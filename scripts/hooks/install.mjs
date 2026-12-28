@@ -10,9 +10,15 @@
  * pre-commit/pre-push is far more likely to already carry a project's own conventions (lint-staged,
  * husky, …) than commit-msg/post-commit ever are.
  *
- * Never resolves `core.hooksPath` (unlike `prdm hooks install`, which deliberately does): this installer
- * always writes to `<git-dir>/hooks`, the conventional location, for exactly the simplicity SDD-017 §4.5
- * asks for.
+ * Always writes to `<git-common-dir>/hooks` (shared by every linked worktree), and only when that is where
+ * git will look (WO-845): if `core.hooksPath` points elsewhere the wrappers would never run, so it writes
+ * nothing, exits 1 and prints the command that fixes it. It deliberately neither writes into that other
+ * directory (it may be versioned, shared across repositories or owned by husky) nor edits git config
+ * on its own -- both are the user's call.
+ *
+ * `--fix` (WO-863) is that call for one case only: a repo-local `core.hooksPath` naming a directory that
+ * exists in no worktree (a leftover of a removed husky) is unset before installing. Global, system,
+ * worktree-scope and included values are never edited, nor is a path that exists.
  *
  * The install logic (`planInstall`/`installOne`) takes its directories as plain arguments rather than
  * reading them from `import.meta.dirname`/`process.cwd()` itself, so tests can point it at a disposable
@@ -21,11 +27,12 @@
  * commit made against it for the rest of the process's life, including any other work happening
  * concurrently in the same tree.
  *
- * Usage: node scripts/hooks/install.mjs
+ * Usage: node scripts/hooks/install.mjs [--fix]
  */
 import { execFileSync } from 'node:child_process';
-import { chmodSync, lstatSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { isEntryPoint } from '../entry-point.mjs';
 
 export const HOOK_KINDS = ['pre-commit', 'pre-push'];
 export const HOOK_MODE = 0o755;
@@ -96,8 +103,78 @@ export function nodeVersionWarning(nodeVersion = process.versions.node) {
   return `hooks:install: running under Node ${nodeVersion}, but this repo requires Node >=24 (see .nvmrc). Run "nvm use 24" before committing/pushing.`;
 }
 
-function gitDir(root) {
-  return execFileSync('git', ['rev-parse', '--git-dir'], { cwd: root, encoding: 'utf8' }).trim();
+function git(root, ...args) {
+  return execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+}
+
+function canonical(path) {
+  try {
+    return realpathSync(path);
+  } catch (err) {
+    if (err.code === 'ENOENT') return path;
+    throw err;
+  }
+}
+
+function isMissing(path) {
+  try {
+    statSync(path);
+    return false;
+  } catch (err) {
+    return err.code === 'ENOENT';
+  }
+}
+
+/** Values of `core.hooksPath` written in the repository's own config file, includes not followed. */
+function localHooksPaths(root) {
+  try {
+    return git(root, 'config', '--local', '--no-includes', '--get-all', 'core.hooksPath').split('\n');
+  } catch (err) {
+    if (err.status === 1) return [];
+    throw err;
+  }
+}
+
+/**
+ * Whether `--fix` may unset `core.hooksPath`: the value in effect is the single one written in the local
+ * config, and it names nothing in any worktree. All are checked because they share that config and a
+ * relative path resolves in each (husky's gitignored `.husky/_` may exist in only one of them).
+ */
+function isStaleLocalHooksPath(root) {
+  const [scope, value] = git(root, 'config', '--show-scope', '--get', 'core.hooksPath').split('\t');
+  const local = localHooksPaths(root);
+  if (scope !== 'local' || local.length !== 1 || local[0] !== value) return false;
+
+  const path = git(root, 'config', '--type=path', '--get', 'core.hooksPath');
+  return git(root, 'worktree', 'list', '--porcelain')
+    .split('\n')
+    .filter((field) => field.startsWith('worktree '))
+    .every((field) => isMissing(resolve(field.slice('worktree '.length), path)));
+}
+
+/** Why the wrappers would never run, with the command that fixes it; `null` when git looks at `hooksDir`. */
+function hooksPathProblem(root, hooksDir) {
+  const effective = git(root, 'rev-parse', '--path-format=absolute', '--git-path', 'hooks');
+  if (canonical(effective) === canonical(hooksDir)) return null;
+
+  const [scope, value] = git(root, 'config', '--show-scope', '--get', 'core.hooksPath').split('\t');
+  const fix = scope === 'local' ? 'git config --local --unset core.hooksPath' : `git config --local core.hooksPath '${hooksDir.replaceAll("'", "'\\''")}'`;
+  const suggestion = isStaleLocalHooksPath(root) ? ['That directory does not exist, so this does it for you: npm run hooks:install -- --fix'] : [];
+  return [
+    `hooks:install: NOT installed. core.hooksPath (${scope} config) is "${value}", so git looks for hooks in`,
+    `${effective} and would never run the ones in ${hooksDir}.`,
+    `Fix it (after checking nothing in that directory is still needed), then re-run "npm run hooks:install":`,
+    `  ${fix}`,
+    ...suggestion,
+  ].join('\n');
+}
+
+/** `--fix`: drops a stale local `core.hooksPath`; anything else is left for `hooksPathProblem` to report. */
+function unsetStaleHooksPath(root, hooksDir) {
+  if (!hooksPathProblem(root, hooksDir) || !isStaleLocalHooksPath(root)) return;
+  const value = git(root, 'config', '--local', '--get', 'core.hooksPath');
+  git(root, 'config', '--local', '--unset', 'core.hooksPath');
+  console.log(`hooks:install: unset local core.hooksPath ("${value}"), which pointed to a directory that does not exist`);
 }
 
 function main() {
@@ -105,7 +182,15 @@ function main() {
   const warning = nodeVersionWarning();
   if (warning) console.warn(warning);
 
-  const hooksDir = join(gitDir(root), 'hooks');
+  const hooksDir = join(git(root, 'rev-parse', '--path-format=absolute', '--git-common-dir'), 'hooks');
+  if (process.argv.includes('--fix')) unsetStaleHooksPath(root, hooksDir);
+  const problem = hooksPathProblem(root, hooksDir);
+  if (problem) {
+    console.error(problem);
+    process.exitCode = 1;
+    return;
+  }
+
   const results = planInstall(hooksDir);
 
   for (const r of results) {
@@ -127,4 +212,4 @@ function main() {
 }
 
 // Only run as a CLI, never on import (so tests can import the pure helpers above without side effects).
-if (import.meta.url === `file://${process.argv[1]}`) main();
+if (isEntryPoint(import.meta.url)) main();

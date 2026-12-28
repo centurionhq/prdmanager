@@ -22,6 +22,15 @@
   color: var(--apagado);
 }
 
+.cancellation {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: 20px;
+  color: var(--texto-secundario);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .driftBox {
   display: flex;
   align-items: center;

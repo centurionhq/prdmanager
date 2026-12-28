@@ -29,7 +29,7 @@ export const ORDENES_STATUS_OPTIONS: readonly OrdenesStatusOption[] = [
   { value: 'in_progress', label: 'En curso' },
   { value: 'out_of_sync', label: 'Fuera de sincronía' },
   { value: 'done', label: 'Hechas' },
-  { value: 'archived', label: 'Archivadas' },
+  { value: 'archived', label: 'Canceladas' },
 ];
 
 export interface OrdenesActorOption {

@@ -9,11 +9,10 @@
  * caller's own `dev:<handle>` (SDD-086 D1, see `resolveClaimAssignee`) — any other `dev:<...>` is a 403.
  *
  * `complete`'s `commitSha` is mandatory (`completeWorkOrderInputSchema`); `@prdm/core`'s own
- * `completeWorkOrder` already refuses a sha that doesn't resolve to a `trust: 'baseline'` commit
- * referencing this work order (`PgProjectEngine.readCommit` only ever returns baseline-trusted rows) —
- * caught here as `CommitNotVerifiedError` and reported as `409 commit_not_verified_by_ci`, matching
- * SDD-010's own remote-MCP error code exactly, rather than falling through to the generic `ConflictError`
- * every other domain-thrown `Error` gets.
+ * `completeWorkOrder` refuses a commit known to the server that does not reference this work order, or an
+ * unknown sha that is not the full 40 characters (FR-087). `CommitNotVerifiedError` is reported as
+ * `409 commit_rejected` (WO-840), rather than falling through to the generic `ConflictError` every other
+ * domain-thrown `Error` gets.
  */
 import { archiveWorkOrder, claimWorkOrder, CommitNotVerifiedError, completeWorkOrder, getWorkOrderContext } from '@prdm/core';
 import { archiveWorkOrderInputSchema, batchWorkOrdersInputSchema, can, claimWorkOrderInputSchema, completeWorkOrderInputSchema, type WorkOrderContextDto } from '@prdm/contracts';
@@ -40,6 +39,10 @@ interface WorkOrderRouteParams {
   orgSlug: string;
   projectSlug: string;
   woId: string;
+}
+
+function validationError(error: { issues: ReadonlyArray<{ message: string }> }): ValidationError {
+  return new ValidationError(error.issues.map((issue) => issue.message).join('; '));
 }
 
 /**
@@ -129,8 +132,8 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
       const { project, subject } = await resolveVisibleProject(pool, org, req.params.projectSlug, session.user.id);
       if (!can(subject, 'complete_work_order')) throw new ForbiddenError();
 
-      const parsed = completeWorkOrderInputSchema.safeParse(req.body);
-      if (!parsed.success) throw new ValidationError('invalid body');
+      const parsed = completeWorkOrderInputSchema.safeParse(req.body ?? {});
+      if (!parsed.success) throw validationError(parsed.error);
 
       const neo4j = requireNeo4j(opts.neo4j);
       const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
@@ -139,7 +142,7 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
         result = await completeWorkOrder(engine, req.params.woId, { commitSha: parsed.data.commitSha });
       } catch (err) {
         if (err instanceof CommitNotVerifiedError) {
-          void reply.code(409).send({ error: 'commit_not_verified_by_ci', message: err.message });
+          void reply.code(409).send({ error: 'commit_rejected', message: err.message });
           return;
         }
         throw new ConflictError(err instanceof Error ? err.message : String(err));
@@ -153,7 +156,8 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
           actorId: session.user.id,
           action: 'work_order.completed',
           target: req.params.woId,
-          metadata: { commitSha: parsed.data.commitSha },
+          // `actorId` is who declared the sha.
+          metadata: { commitSha: parsed.data.commitSha, commitEvidence: result.commitEvidence },
           ip: req.ip,
           userAgent: userAgentOf(req),
         });
@@ -172,13 +176,13 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
       if (!can(subject, 'archive_work_order')) throw new ForbiddenError();
 
       const parsed = archiveWorkOrderInputSchema.safeParse(req.body ?? {});
-      if (!parsed.success) throw new ValidationError('invalid body');
+      if (!parsed.success) throw validationError(parsed.error);
 
       const neo4j = requireNeo4j(opts.neo4j);
       const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
       let result;
       try {
-        result = await archiveWorkOrder(engine, req.params.woId, `dev:${session.user.id}`, { reason: parsed.data.reason });
+        result = await archiveWorkOrder(engine, req.params.woId, `dev:${session.user.id}`, parsed.data);
       } catch (err) {
         throw new ConflictError(err instanceof Error ? err.message : String(err));
       }
@@ -191,7 +195,7 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
           actorId: session.user.id,
           action: 'work_order.archived',
           target: req.params.woId,
-          metadata: { reason: parsed.data.reason },
+          metadata: parsed.data,
           ip: req.ip,
           userAgent: userAgentOf(req),
         });
@@ -217,8 +221,10 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
       const { project, subject } = await resolveVisibleProject(pool, org, req.params.projectSlug, session.user.id);
 
       const parsed = batchWorkOrdersInputSchema.safeParse(req.body);
-      if (!parsed.success) throw new ValidationError('invalid body');
-      const { action, ids, reason } = parsed.data;
+      if (!parsed.success) throw validationError(parsed.error);
+      const { action, ids, category, reason } = parsed.data;
+      // The schema already demands both for `archive`; this narrows the optional types.
+      const cancellation = category !== undefined && reason !== undefined ? { category, reason } : undefined;
 
       const permission = action === 'archive' ? 'archive_work_order' : 'claim_work_order';
       if (!can(subject, permission)) throw new ForbiddenError();
@@ -231,8 +237,8 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
       const results: Array<{ id: string; ok: boolean; error?: string }> = [];
       for (const id of ids) {
         try {
-          if (assignee === undefined) await archiveWorkOrder(engine, id, `dev:${session.user.id}`, { reason });
-          else await claimWorkOrder(engine, id, assignee);
+          if (assignee !== undefined) await claimWorkOrder(engine, id, assignee);
+          else await archiveWorkOrder(engine, id, `dev:${session.user.id}`, cancellation!);
         } catch (err) {
           results.push({ id, ok: false, error: err instanceof Error ? err.message : String(err) });
           continue;
@@ -243,7 +249,7 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
           actorId: session.user.id,
           action: assignee === undefined ? 'work_order.archived' : 'work_order.claimed',
           target: id,
-          metadata: assignee === undefined ? { reason } : { assignee },
+          metadata: assignee === undefined ? { ...cancellation } : { assignee },
           ip: req.ip,
           userAgent: userAgentOf(req),
         });

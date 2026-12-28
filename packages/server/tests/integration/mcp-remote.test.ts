@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { Neo4jGraphDatabase } from '@prdm/core';
+import { PRDM_INSTRUCTIONS } from '@prdm/mcp/lib';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { DEFAULT_MCP_TOOL_RATE_LIMIT_PER_MINUTE } from '../../src/api/mcp-remote.js';
@@ -110,6 +111,20 @@ describe('remote MCP endpoint (SDD-010, WO-184)', () => {
     }
 
     await client.close();
+    await app.close();
+  });
+
+  test('initialize returns the working rules, with and without a project in the path (WO-851)', async () => {
+    const { app, baseUrl } = await startApp();
+    const { project, secret } = await setupProject(app);
+
+    for (const url of [`${baseUrl}/mcp/${project.graphProjectId}`, `${baseUrl}/mcp`]) {
+      const client = new Client({ name: 'test-client', version: '0.0.0' });
+      await client.connect(buildClientTransport(url, secret));
+      expect(client.getInstructions()).toBe(PRDM_INSTRUCTIONS);
+      await client.close();
+    }
+
     await app.close();
   });
 

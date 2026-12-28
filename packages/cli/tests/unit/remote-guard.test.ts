@@ -61,7 +61,8 @@ describe('mutating CLI commands reject in remote mode (WO-191)', () => {
   const cases: { name: string; args: string[] }[] = [
     { name: 'wo generate', args: ['wo', 'generate', 'SDD-001'] },
     { name: 'wo claim', args: ['wo', 'claim', 'WO-001', '--as', 'agent:x'] },
-    { name: 'wo complete', args: ['wo', 'complete', 'WO-001'] },
+    { name: 'wo complete', args: ['wo', 'complete', 'WO-001', '--commit', 'HEAD'] },
+    { name: 'wo archive', args: ['wo', 'archive', 'WO-001', '--category', 'descartada', '--reason', 'x', '--as', 'agent:x'] },
     { name: 'feedback add', args: ['feedback', 'add', '--source', 'email', '--text', 'hi'] },
     { name: 'fr create', args: ['fr', 'create', '--title', 'x', '--parent', 'PRD-001'] },
     { name: 'ingest artifact', args: ['ingest', 'artifact', '/nonexistent/file.txt', '--source', 'other'] },

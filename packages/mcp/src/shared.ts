@@ -89,3 +89,9 @@ export const READ_ONLY = { readOnlyHint: true, destructiveHint: false, idempoten
 export const WRITE_IDEMPOTENT = { readOnlyHint: false, destructiveHint: false, idempotentHint: true } as const;
 export const DESTRUCTIVE_IDEMPOTENT = { readOnlyHint: false, destructiveHint: true, idempotentHint: true } as const;
 export const WRITE_ONCE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false } as const;
+
+/** WO-839: the closing contract both profiles' `complete_work_order` descriptions share. `cancelWith` differs
+ * per profile (WO-850): the local/stdio server has no `archive_work_order` tool, only the CLI. */
+export function completeWorkOrderClosing(cancelWith: string): string {
+  return `commit_sha is required: the commit is declared by the agent or user, so call this right after the last commit and do not wait for CI. Its message must contain the trailer \`Refs: <id>\`; send the full 40-character sha if the server does not know the commit yet. To cancel a work order that has no commit, use ${cancelWith} instead.`;
+}

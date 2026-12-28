@@ -25,7 +25,7 @@ async function login(page: Page): Promise<void> {
   await expect(page).toHaveURL(/\/o\//);
 }
 
-/** Marks the harness's own personal token as used, which is the only evidence the server has that the proxy
+/** Marks the harness's own personal token as used, which is the only evidence the server has that the plugin
  * ever connected from someone's machine. */
 async function markCredentialUsed(): Promise<void> {
   await journey.pg.ownerPool.query(`UPDATE "api_tokens" SET last_used_at = now() WHERE kind = 'personal'`);
@@ -47,33 +47,30 @@ test('el camino de developer: los comandos traen este servidor, y el estado sale
   await expect(page).toHaveURL(`${planta}/construir/developer`);
   await expect(page.getByRole('heading', { level: 1, name: 'Conectar tu entorno a este proyecto' })).toBeVisible();
 
-  // 1) La credencial del harness ya existe y todavía no se usó: falta vincular.
-  await expect(page.getByText('Credencial creada, falta vincular')).toBeVisible();
+  // 1) La credencial del harness ya existe y todavía no se usó: falta instalar el plugin.
+  await expect(page.getByText('Credencial creada, falta instalar el plugin')).toBeVisible();
   await expect(page.getByText(/Todavía no vimos ninguna conexión/)).toBeVisible();
 
   // 2) Los comandos traen el origen real de este servidor y este proyecto, no un literal.
-  const comandos = page.getByRole('group', { name: 'Comandos para vincular el repositorio' });
-  await expect(comandos).toContainText(`prdm login --server ${journey.baseUrl}`);
-  await expect(comandos).toContainText(`prdm link ${journey.org.slug}/${journey.project.slug} --server ${journey.baseUrl} --mcp`);
-  await expect(comandos).toContainText('prdm hooks install');
+  const comandos = page.getByRole('group', { name: 'Comandos para instalar el plugin' });
+  await expect(comandos).toContainText(`claude plugin marketplace add ${journey.baseUrl}/plugins/centurion.git`);
+  await expect(comandos).toContainText('claude plugin install centurion@centurion');
 
   // 3) Copiar deja en el portapapeles exactamente eso.
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await comandos.getByRole('button', { name: 'Copiar' }).click();
   await expect(comandos.getByRole('button', { name: 'Copiado' })).toBeVisible();
   const portapapeles = await page.evaluate(() => navigator.clipboard.readText());
-  expect(portapapeles).toContain(`prdm link ${journey.org.slug}/${journey.project.slug} --server ${journey.baseUrl} --mcp`);
+  expect(portapapeles).toContain(`claude plugin marketplace add ${journey.baseUrl}/plugins/centurion.git`);
 
   // 4) Los datos del proyecto son los de verdad.
   const datos = page.getByRole('complementary', { name: 'Datos de este proyecto' });
   await expect(datos).toContainText(journey.project.graphProjectId);
   await expect(datos).toContainText(journey.baseUrl);
 
-  // 5) La entrada MCP para otro cliente no lleva ningún secreto.
-  await page.getByRole('radio', { name: 'Otro cliente MCP' }).click();
-  const entrada = page.getByRole('group', { name: 'Entrada para tu cliente MCP' });
-  await expect(entrada).toContainText('"prdm-remote"');
-  expect(await entrada.textContent()).not.toContain(journey.mcpTokenSecret);
+  // 5) Ningún comando de la pantalla lleva el secreto de la credencial.
+  await expect(page.getByRole('group', { name: 'Comando dentro de Claude Code' })).toContainText('/plugin configure centurion@centurion');
+  expect(await page.locator('main').textContent()).not.toContain(journey.mcpTokenSecret);
 
   // 6) En cuanto esa credencial se usa, la pantalla lo dice sola.
   await markCredentialUsed();

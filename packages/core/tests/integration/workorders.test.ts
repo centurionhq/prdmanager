@@ -102,12 +102,14 @@ describe('Work Order Generator (F-04)', () => {
     const unrelatedSha = git(root, 'rev-parse', 'HEAD').trim();
     await expect(completeWorkOrder(engine, 'WO-002', { commitSha: unrelatedSha })).rejects.toThrow(/does not reference WO-002/);
     await expect(completeWorkOrder(engine, 'WO-002', { commitSha: 'deadbeefdeadbeef' })).rejects.toThrow(/not found/);
+    await expect(completeWorkOrder(engine, 'WO-002')).rejects.toThrow(/commit sha is required/);
 
     writeFiles(root, { 'src/sync/monitor.ts': 'export function detect() {\n  return 3;\n}\n' });
     const headSha = commitAll(root, 'feat: hash code\n\nRefs: WO-002');
     const completed = await completeWorkOrder(engine, 'WO-002', { commitSha: headSha.slice(0, 12) });
     expect(completed.status).toBe('done');
     expect(completed.resolvedBy).toContain(headSha);
+    expect(completed.commitEvidence).toBe('declarada');
     expect(completed.drift.filter((i) => i.kind !== 'deprecated_field')).toEqual([]);
 
     const content = readFileSync(`${root}/docs/work-orders/WO-002-implementar-hashing-de-codigo.md`, 'utf8');
@@ -126,7 +128,7 @@ describe('Work Order Generator (F-04)', () => {
     for (const update of drift.workOrderUpdates) {
       const claimed = await claimWorkOrder(engine, update.id, 'agent:claude');
       expect(claimed.status).toBe('in_progress');
-      const completed = await completeWorkOrder(engine, update.id);
+      const completed = await completeWorkOrder(engine, update.id, { commitSha: 'a'.repeat(40) });
       expect(completed.status).toBe('done');
     }
 
@@ -136,7 +138,7 @@ describe('Work Order Generator (F-04)', () => {
 
   test('rejects invalid state transitions and malformed inputs', async () => {
     await expect(claimWorkOrder(engine, 'WO-001', 'agent:claude')).rejects.toThrow(/status is done/);
-    await expect(completeWorkOrder(engine, 'WO-003')).rejects.toThrow(/status is pending/);
+    await expect(completeWorkOrder(engine, 'WO-003', { commitSha: 'a'.repeat(40) })).rejects.toThrow(/status is pending/);
     await expect(claimWorkOrder(engine, 'WO-404', 'agent:claude')).rejects.toThrow(/not found/i);
     await expect(claimWorkOrder(engine, 'WO-003', 'not-an-actor')).rejects.toThrow(/invalid assignee/);
     await expect(completeWorkOrder(engine, 'WO-002', { commitSha: 'not-a-sha' })).rejects.toThrow(/invalid commit sha/);
@@ -160,7 +162,7 @@ describe('archiveWorkOrder (WO-413, SDD-018)', () => {
       expect(sourceTaskBefore).toBeDefined();
 
       // pending -> archived
-      const archived = await archiveWorkOrder(archEngine, wo2!.id, 'dev:tester', { reason: 'superseded, no longer needed' });
+      const archived = await archiveWorkOrder(archEngine, wo2!.id, 'dev:tester', { category: 'descartada', reason: 'superseded, no longer needed' });
       expect(archived).toMatchObject({ id: wo2!.id, status: 'archived', archivedBy: 'dev:tester' });
       expect((await archStore.getNode(wo2!.id))?.node.status).toBe('archived');
 
@@ -178,7 +180,7 @@ describe('archiveWorkOrder (WO-413, SDD-018)', () => {
 
       // in_progress -> archived
       await claimWorkOrder(archEngine, wo3!.id, 'agent:claude');
-      const archived3 = await archiveWorkOrder(archEngine, wo3!.id, 'agent:claude', { reason: 'dup of another WO' });
+      const archived3 = await archiveWorkOrder(archEngine, wo3!.id, 'agent:claude', { category: 'descartada', reason: 'dup of another WO' });
       expect(archived3.status).toBe('archived');
 
       // out_of_sync -> archived: reuse WO-001, whose blueprint edit below makes it out_of_sync.
@@ -187,17 +189,17 @@ describe('archiveWorkOrder (WO-413, SDD-018)', () => {
       const drift = await archEngine.refresh();
       expect(drift.workOrderUpdates.map((u) => u.id)).toContain('WO-001');
       expect((await archStore.getNode('WO-001'))?.node.status).toBe('out_of_sync');
-      const archived1 = await archiveWorkOrder(archEngine, 'WO-001', 'dev:tester', { reason: 'stale' });
+      const archived1 = await archiveWorkOrder(archEngine, 'WO-001', 'dev:tester', { category: 'descartada', reason: 'stale' });
       expect(archived1.status).toBe('archived');
 
       // never from done
-      await expect(archiveWorkOrder(archEngine, wo2!.id, 'dev:tester', { reason: 'again' })).rejects.toThrow(/status is archived/);
+      await expect(archiveWorkOrder(archEngine, wo2!.id, 'dev:tester', { category: 'descartada', reason: 'again' })).rejects.toThrow(/status is archived/);
 
       // invalid actor
-      await expect(archiveWorkOrder(archEngine, wo3!.id, 'not-an-actor', { reason: 'x' })).rejects.toThrow(/invalid actor/);
+      await expect(archiveWorkOrder(archEngine, wo3!.id, 'not-an-actor', { category: 'descartada', reason: 'x' })).rejects.toThrow(/invalid actor/);
 
       // missing/not-a-work-order
-      await expect(archiveWorkOrder(archEngine, 'WO-404', 'dev:tester', { reason: 'x' })).rejects.toThrow(/not found/i);
+      await expect(archiveWorkOrder(archEngine, 'WO-404', 'dev:tester', { category: 'descartada', reason: 'x' })).rejects.toThrow(/not found/i);
     } finally {
       await archDb.close();
       removeDir(archRoot);
@@ -206,7 +208,7 @@ describe('archiveWorkOrder (WO-413, SDD-018)', () => {
 
   test('rejects archiving a done work order', async () => {
     // WO-001 in the shared fixture is `done` from the top-level beforeAll.
-    await expect(archiveWorkOrder(engine, 'WO-001', 'dev:tester', { reason: 'x' })).rejects.toThrow(/status is done/);
+    await expect(archiveWorkOrder(engine, 'WO-001', 'dev:tester', { category: 'descartada', reason: 'x' })).rejects.toThrow(/status is done/);
   });
 });
 

@@ -4,11 +4,13 @@ import styles from './StatusBadge.module.css';
 export type StatusBadgeWorkflowStatus = 'draft' | 'in_review' | 'published' | 'archived';
 export type StatusBadgeWorkOrderStatus = 'pending' | 'in_progress' | 'out_of_sync' | 'done' | 'archived';
 export type StatusBadgeFeatureStatus = 'draft' | 'proposed' | 'approved' | 'closed';
+export type StatusBadgeCommitEvidence = 'verificada' | 'declarada';
 
 export type StatusBadgeProps =
   | { readonly kind: 'workflow'; readonly status: StatusBadgeWorkflowStatus }
   | { readonly kind: 'workOrder'; readonly status: StatusBadgeWorkOrderStatus }
-  | { readonly kind: 'feature'; readonly status: StatusBadgeFeatureStatus };
+  | { readonly kind: 'feature'; readonly status: StatusBadgeFeatureStatus }
+  | { readonly kind: 'commitEvidence'; readonly status: StatusBadgeCommitEvidence };
 
 type Tone = 'neutral' | 'cianotipo' | 'senal' | 'paro' | 'apagado' | 'andon';
 type Mark = 'hollow' | 'cianotipo' | 'senal' | 'paro' | 'apagado' | 'andon' | 'regla';
@@ -35,7 +37,7 @@ const WORK_ORDER_CONFIG: Record<StatusBadgeWorkOrderStatus, StatusConfig> = {
   done: { label: 'Hecha', tone: 'senal', mark: 'senal' },
   // Same muted plate the workflow `archived` badge uses: the order left the active queue and stays in
   // the graph read-only. Feminine label because the noun is "orden" (SDD-064, FB-069).
-  archived: { label: 'Archivada', tone: 'apagado', mark: 'regla', archived: true },
+  archived: { label: 'Cancelada', tone: 'apagado', mark: 'regla', archived: true },
 };
 
 // "proposed" has no example on the canvas; it borrows the andon (aviso) tone used for
@@ -46,6 +48,12 @@ const FEATURE_CONFIG: Record<StatusBadgeFeatureStatus, StatusConfig> = {
   proposed: { label: 'Propuesta', tone: 'andon', mark: 'andon' },
   approved: { label: 'Aprobada', tone: 'cianotipo', mark: 'cianotipo' },
   closed: { label: 'Cerrada', tone: 'apagado', mark: 'apagado' },
+};
+
+// What backs a done order's commit (FR-087): CI saw it, or the person who closed the order says so.
+const COMMIT_EVIDENCE_CONFIG: Record<StatusBadgeCommitEvidence, StatusConfig> = {
+  verificada: { label: 'Commit verificado', tone: 'senal', mark: 'senal' },
+  declarada: { label: 'Commit declarado', tone: 'neutral', mark: 'hollow' },
 };
 
 const TONE_CLASS: Record<Tone, string | undefined> = {
@@ -75,6 +83,8 @@ function getConfig(props: StatusBadgeProps): StatusConfig {
       return WORK_ORDER_CONFIG[props.status];
     case 'feature':
       return FEATURE_CONFIG[props.status];
+    case 'commitEvidence':
+      return COMMIT_EVIDENCE_CONFIG[props.status];
   }
 }
 

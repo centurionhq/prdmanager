@@ -323,6 +323,16 @@ test('full product journey', async ({ browser }) => {
 
   await test.step('Alice publishes the PRD', async () => {
     await pageAlice.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${prdDocId}`);
+    // SDD-124: publishing a PRD requires its five sections.
+    await appendAtEnd(
+      pageAlice,
+      '## Problema\n\nLos equipos no colaboran en tiempo real.\n\n## Alcance\n\nEdición colaborativa de documentos.\n\n## Personas y trabajos\n\nUn equipo de producto que co-edita.\n\n## Métrica de éxito\n\nTiempo de ronda de feedback baja a la mitad.\n\n## Features derivadas\n\nPresencia y comentarios.',
+    );
+    await waitForBodyOnServer(
+      pageAlice.context(),
+      `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${prdDocId}`,
+      'Presencia y comentarios.',
+    );
     await pageAlice.getByLabel('Justificado por').fill(bcDocIdRef);
     await pageAlice.getByLabel('Justificado por').blur();
 

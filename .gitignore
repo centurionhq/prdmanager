@@ -4,6 +4,7 @@ packages/*/dist/
 *.tsbuildinfo
 coverage/
 .env
+.env.tmp-*
 .docker/
 *.log
 .claude/settings.local.json

@@ -21,8 +21,32 @@ export function removeDir(root: string): void {
 
 const GIT_IDENTITY = ['-c', 'user.name=prdm-test', '-c', 'user.email=prdm-test@example.com', '-c', 'commit.gpgsign=false'];
 
+/**
+ * Variables that make git act on a repository other than the one at `cwd`. Git sets them when it runs a hook
+ * (always from a linked worktree), so a test run by a hook would otherwise write into the real repository (WO-859).
+ */
+export const GIT_LOCATION_VARS = [
+  'GIT_DIR',
+  'GIT_WORK_TREE',
+  'GIT_IMPLICIT_WORK_TREE',
+  'GIT_COMMON_DIR',
+  'GIT_INDEX_FILE',
+  'GIT_OBJECT_DIRECTORY',
+  'GIT_ALTERNATE_OBJECT_DIRECTORIES',
+  'GIT_NAMESPACE',
+  'GIT_PREFIX',
+  'GIT_CONFIG',
+  'GIT_SHALLOW_FILE',
+  'GIT_GRAFT_FILE',
+];
+
+export function withoutGitLocationEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([name]) => !GIT_LOCATION_VARS.includes(name)));
+}
+
 export function git(root: string, ...args: string[]): string {
-  return execFileSync('git', [...GIT_IDENTITY, ...args], { cwd: root, encoding: 'utf8' });
+  const env = withoutGitLocationEnv(process.env);
+  return execFileSync('git', [...GIT_IDENTITY, ...args], { cwd: root, env, encoding: 'utf8' });
 }
 
 export function gitInit(root: string): void {

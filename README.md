@@ -195,6 +195,21 @@ lifecycle:
       hash: 800d537825a349946beb692ade513646d737e911542cbdaceb439f0d0232283c
 ```
 
+### Cierre de una Work Order
+
+Una Work Order termina de una de dos formas. Las declara el agente o el usuario a través del MCP:
+
+- **Completar** (`complete_work_order`): exige declarar el commit sha del trabajo. No hay cierre sin commit y no se espera a CI.
+- **Cancelar** (`archive_work_order`): exige categoría y motivo.
+
+| Categoría | Cuándo |
+|---|---|
+| `resuelto_sin_commit` | Ya está resuelta y no hay un commit propio que declarar |
+| `descartada` | Se decidió no hacerla |
+| `duplicada` | Otra Work Order cubre el mismo trabajo |
+
+La cancelación existe para que una Work Order resuelta no quede abierta porque no se sabe cuál fue su commit.
+
 ## Política de Commits (Refs)
 
 ### Git Hook `commit-msg`
@@ -305,7 +320,7 @@ Ejecutar: `npm run prdm -- <cmd>` o tras build: `node packages/cli/dist/index.js
 
 **Drift:** `sync [--check] [--json]`, `sync ack <ID|all>`, `watch [--debounce <ms>]`
 
-**Work Orders:** `wo generate <SDD-ID>`, `wo list [--status ...] [--blueprint ID]`, `wo context <WO-ID>`, `wo claim <WO-ID> --as <actor>`, `wo complete <WO-ID> --commit <sha>`
+**Work Orders:** `wo generate <SDD-ID>`, `wo list [--status ...] [--blueprint ID]`, `wo context <WO-ID>`, `wo claim <WO-ID> --as <actor>`, `wo complete <WO-ID> --commit <sha>`, `wo archive <WO-ID> --category <resuelto_sin_commit|descartada|duplicada> --reason <motivo> [--as <actor>]`
 
 **Feedback:** `feedback add --text ... --source <fuente>` (`--file` alt), `feedback triage --text ...`, `fr create --title ... --parent <ID> [--from-feedback <FB-ID>]`
 
@@ -398,6 +413,64 @@ En un Postgres nuevo (o tras cada migración agregada), aplicá el esquema una s
 npm run db:migrate                           # drizzle-kit migrate contra DATABASE_MIGRATION_URL
 ```
 
+### Compartir el servidor en el tailnet (SDD-136)
+
+`packages/server/scripts/expose-tailnet.mjs` publica el servidor local (`127.0.0.1:4601`, unit `prdm-server.service`) en tu tailnet con `tailscale serve` por HTTPS. Nunca usa `funnel`: no queda expuesto a internet.
+
+Requisitos, una sola vez: MagicDNS y HTTPS Certificates activados en la consola de Tailscale, y permiso para administrar `serve` sin sudo:
+
+```bash
+sudo tailscale set --operator=$USER
+```
+
+```bash
+node packages/server/scripts/expose-tailnet.mjs --dry-run   # muestra el plan sin cambiar nada
+node packages/server/scripts/expose-tailnet.mjs             # publica, reinicia y verifica
+node packages/server/scripts/expose-tailnet.mjs --revert    # vuelve a la configuración anterior
+```
+
+El script cambia tres claves del `.env` de la raíz y deja intacto el resto: `PRDM_PUBLIC_URL` (el origen `https://<máquina>.<tailnet>.ts.net`), `PRDM_TRUSTED_ORIGINS` (le agrega ese origen) y `PRDM_TRUST_PROXY=1` (para que el rate limit cuente por IP del tailnet y no todos como `127.0.0.1`). Si la verificación falla, revierte solo. Las líneas anteriores quedan en `~/.local/state/prdmanager/tailnet-expose.json` para `--revert`.
+
+A tener en cuenta:
+
+- El reinicio levanta el código que haya en ese momento en el checkout.
+- El login web pasa a ser **solo** por la URL del tailnet, también desde la propia máquina (en `http://127.0.0.1:4601` `/api/auth/*` responde 404), y hay que iniciar sesión de nuevo. La CLI y el MCP con token siguen funcionando contra `http://127.0.0.1:4601`; el resto del equipo usa la URL `https`.
+
+### Instalar el plugin de Claude Code (SDD-134)
+
+Es la forma de conectar un repositorio: no hace falta clonar este, ni la CLI `prdm`, ni ningún paquete npm. El servidor publica el plugin en `/plugins/centurion.git` (solo lectura, solo lo commiteado en `plugins/`). La pantalla **Construir** de la web (`/o/<org>/p/<proyecto>/construir/developer`) muestra estos mismos pasos con la URL y el proyecto ya puestos.
+
+Requisitos en la máquina del developer: Claude Code, git, Node y acceso de red al servidor. La URL tiene que ser `https` (la del tailnet), salvo en `localhost`, `127.0.0.1` o `[::1]`.
+
+1. Crear en la web una credencial personal con los permisos `mcp:read` y `mcp:write`.
+2. Instalar:
+
+   ```bash
+   claude plugin marketplace add <servidor>/plugins/centurion.git
+   claude plugin install centurion@centurion
+   ```
+
+3. Cargar la credencial, que es lo único que se configura (la URL del servidor ya viene puesta). Dentro de Claude Code, `/plugin configure centurion@centurion` y pegarla en «Token personal». O desde bash o zsh, ejecutando la línea, pegando la credencial (no se ve) y apretando Enter:
+
+   ```bash
+   read -rs CENTURION_TOKEN && printf '{"token":"%s"}' "$CENTURION_TOKEN" | claude plugin configure centurion@centurion --values-stdin; unset CENTURION_TOKEN
+   ```
+
+   No la pases con `--config token=…`: quedaría en el historial de la shell.
+
+   Después de guardarla, reiniciar Claude Code para que el plugin la tome.
+4. Abrir Claude Code en un repositorio con `.prdm.yaml` en la raíz: de ahí sale el proyecto. La pantalla Construir da el contenido si falta.
+
+Cada commit tiene que llevar `Refs: WO-<número>`. El plugin solo revisa los `git commit` que ejecuta Claude Code (si no puede leer el mensaje, avisa sin bloquear): los que se escriben a mano no pasan por él, así que hay que agregar la línea uno mismo.
+
+El plugin no se actualiza solo. Cuando cambie (el servidor lo vuelve a construir al arrancar), correr y reiniciar Claude Code:
+
+```bash
+claude plugin marketplace update centurion && claude plugin update centurion@centurion
+```
+
+La instalación y la actualización se prueban de punta a punta con la CLI real en `packages/server/tests/integration/plugin-install.test.ts` (requiere los servicios de test; se omite si `claude` no está instalado).
+
 ### `@prdm/app`: Centurion Factory conectado (PRD-007)
 
 `packages/app` sirve el frontend Centurion Factory (rediseñado sobre datos mock en PRD-006) ya conectado a este mismo backend SaaS: `npm run dev` lo levanta en `http://localhost:5173` (proxy a `/api`, `/collab` y `/mcp`), con sesión real, CSRF y datos de Postgres/Neo4j en vez de mocks.
@@ -411,7 +484,7 @@ npm run db:migrate                           # drizzle-kit migrate contra DATABA
 
 Para organizaciones que corren prdm como SaaS multi-tenant, los developers trabajan con repositorios **vinculados en remoto**: la documentación y la política de `Refs:` viven en el servidor, no en el repo. La CLI reenvía al code assistant vía un proxy MCP local, y el workflow de CI acredita el estado del código con un token OIDC de GitHub Actions firmado, sin guardar secretos de larga vida accesibles desde cualquier rama.
 
-> **Este mismo repositorio corre en modo remoto** desde que se migró (organización `centurionhq`, proyecto `prdmanager` en su propia instancia SaaS): ya no tiene `docs/`, y `.prdm.yaml` apunta a ese servidor. El servidor vive local en la máquina de desarrollo y se expone con un túnel público estable (ngrok, dominio reservado) para que el workflow de CI de GitHub Actions pueda alcanzarlo con OIDC real — sin eso, `sync-check` nunca podría reportar contra un servidor en `127.0.0.1`. Si el servidor no está corriendo o el túnel no está activo, la CI de este repo falla por no poder reportar (no hay fallback local).
+> **Este mismo repositorio corre en modo remoto** desde que se migró (organización `centurionhq`, proyecto `prdmanager` en su propia instancia SaaS): ya no tiene `docs/`, y `.prdm.yaml` apunta a ese servidor. El servidor vive local en la máquina de desarrollo (`http://127.0.0.1:4601`) y no se expone a internet (a lo sumo al tailnet, ver "Compartir el servidor en el tailnet"). Por eso el workflow de CI de GitHub Actions no puede alcanzarlo y `sync-check` no reporta desde CI (no hay fallback local).
 
 ### Login y vinculación
 
@@ -449,7 +522,7 @@ remote:
 
 ### Uso con un code assistant
 
-Después de `prdm link --mcp`, tu `.mcp.json` incluye:
+Después de `prdm link --mcp`, tu `.mcp.json` incluye (solo si hay un comando `prdm` en el `PATH`; si no, el repo queda vinculado, `.mcp.json` no se toca y la CLI indica cómo instalar el plugin Centurion con `claude plugin marketplace add <servidor>/plugins/centurion.git`):
 
 ```json
 {
@@ -519,7 +592,7 @@ Los developers habilitan el hook `commit-msg` igual que en modo local:
 prdm hooks install
 ```
 
-El hook valida el trailer `Refs: WO-xxx` en los commits que tocan código gobernado, usando la caché de política del servidor. Si la caché tiene más de 10 minutos, intenta un refetch corto antes de evaluar; sin red, cae al `offline_policy` de `.prdm.yaml`:
+El hook valida el trailer `Refs: WO-xxx` en los commits que tocan código gobernado, usando la caché de política del servidor. En una máquina donde la CLI `prdm` no puede ejecutarse (no instalada, sin `node_modules`), el hook solo avisa (`prdm: CLI not available`) y deja pasar el commit; los hooks instalados con una versión anterior se actualizan volviendo a correr `prdm hooks install`. Si la caché tiene más de 10 minutos, intenta un refetch corto antes de evaluar; sin red, cae al `offline_policy` de `.prdm.yaml`:
 
 ```yaml
 remote:
@@ -579,7 +652,7 @@ PRD-008 separa la suite en tests sin BD y tests con BD, y mueve casi toda la val
 |---|---|---|
 | **pre-commit** | `npm run typecheck` + `vitest related --run` sobre los archivos staged (proyectos `unit-node`/`unit-jsdom`; si algún test relacionado es del proyecto `db`, primero corre `test:services:check`) | Solo si hace falta, y solo contra las BD de test locales |
 | **pre-push** | `npm run build` → `npm run test:unit` → `npm run check:test-projects` → chequeo de servicios → `npm run test:db` → e2e de Playwright (`packages/server/tests/e2e/playwright.config.ts`) | Sí, completa |
-| **CI (GitHub Actions)** | `build`, build de `@prdm/web`, `typecheck`, `test:unit`, `npm audit`, `prdm sync --check` | **No** |
+| **CI (GitHub Actions)** | `build`, build de `@prdm/web`, `typecheck`, `test:unit`, `npm audit` | **No** |
 
 Comandos:
 
@@ -597,8 +670,14 @@ npm run test:services
 npm run test:services:check
 
 # Instala los hooks pre-commit/pre-push versionados en scripts/hooks/ dentro de .git/hooks/
-# (no toca commit-msg ni post-commit, no usa core.hooksPath)
+# (no toca commit-msg ni post-commit; si core.hooksPath apunta a otro directorio no instala
+# nada, sale con error e indica el comando para corregirlo; sin --fix nunca cambia la config de git)
 npm run hooks:install
+
+# Si core.hooksPath es local al repo y apunta a un directorio que no existe en ningún worktree
+# (p. ej. resto de un husky ya quitado), lo elimina y después instala. No toca config global,
+# de sistema, de worktree ni incluida, ni un hooksPath cuyo directorio existe (husky en uso)
+npm run hooks:install -- --fix
 ```
 
 Cómo evitar los hooks: `PRDM_SKIP_HOOKS=1` (la misma variable que respeta `commit-msg`) antes del comando, o `git commit --no-verify` / `git push --no-verify`.

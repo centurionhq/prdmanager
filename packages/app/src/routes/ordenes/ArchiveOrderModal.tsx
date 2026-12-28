@@ -1,14 +1,12 @@
-/** "Archivar orden" (SDD-064 §WO-B, FB-069): confirms the archive and takes an optional motive — the
- * same shape `archiveWorkOrder` accepts server-side (`archiveWorkOrderInputSchema.reason`). Archiving is
- * only offered from the drawer for `pending`/`in_progress`/`out_of_sync` orders, matching
- * `@prdm/core`'s own lifecycle rule. */
-import { useId, useState, type ChangeEvent, type ReactElement } from 'react';
+/** "Cancelar orden" (SDD-064 §WO-B, FB-069; the API still calls it archive): confirms it and demands a category and a reason
+ * (WO-838), the same shape `archiveWorkOrderInputSchema` accepts server-side. Cancelling is only offered
+ * from the drawer for `pending`/`in_progress`/`out_of_sync` orders, matching `@prdm/core`'s own lifecycle
+ * rule. */
+import type { ArchiveWorkOrderInput } from '@prdm/contracts';
+import { useState, type ReactElement } from 'react';
 import { Button, Modal } from '../../components/index.js';
+import { ArchiveFields, EMPTY_ARCHIVE_DRAFT, toArchiveInput } from './ArchiveFields.js';
 import styles from './ArchiveOrderModal.module.css';
-
-/** Mirrors `archiveWorkOrderInputSchema`'s own 2000-character cap so the client never sends a body the
- * server will reject with a bare "invalid body". */
-const REASON_MAX_LENGTH = 2000;
 
 export interface ArchiveOrderModalProps {
   readonly open: boolean;
@@ -17,57 +15,37 @@ export interface ArchiveOrderModalProps {
   /** Set once a submit attempt fails; cleared by the caller when the modal is reopened/closed. */
   readonly error: string | null;
   readonly onClose: () => void;
-  readonly onConfirm: (reason?: string) => void;
+  readonly onConfirm: (input: ArchiveWorkOrderInput) => void;
 }
 
 export function ArchiveOrderModal({ open, workOrderId, submitting, error, onClose, onConfirm }: ArchiveOrderModalProps): ReactElement {
-  const [reason, setReason] = useState('');
-  const inputId = useId();
-
-  function reset(): void {
-    setReason('');
-  }
+  const [draft, setDraft] = useState(EMPTY_ARCHIVE_DRAFT);
+  const input = toArchiveInput(draft);
 
   function handleClose(): void {
-    reset();
+    setDraft(EMPTY_ARCHIVE_DRAFT);
     onClose();
-  }
-
-  function handleConfirm(): void {
-    const trimmed = reason.trim();
-    onConfirm(trimmed.length > 0 ? trimmed : undefined);
   }
 
   return (
     <Modal
       open={open}
       onClose={handleClose}
-      title="Archivar orden"
+      title="Cancelar orden"
       description={`${workOrderId} sale de la lista activa y queda en solo lectura en el grafo.`}
       size="sm"
       footer={
         <>
           <Button type="button" variant="secondary" onClick={handleClose}>
-            Cancelar
+            Volver
           </Button>
-          <Button type="button" variant="primary" disabled={submitting} onClick={handleConfirm}>
-            Archivar
+          <Button type="button" variant="primary" disabled={submitting || input === null} onClick={() => input && onConfirm(input)}>
+            Cancelar orden
           </Button>
         </>
       }
     >
-      <div className={styles.field}>
-        <label htmlFor={inputId} className={styles.label}>
-          Motivo (opcional)
-        </label>
-        <textarea
-          id={inputId}
-          className={styles.textarea}
-          value={reason}
-          maxLength={REASON_MAX_LENGTH}
-          onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setReason(event.target.value)}
-        />
-      </div>
+      <ArchiveFields draft={draft} onChange={setDraft} />
       {error ? (
         <p className={styles.error} role="alert">
           {error}

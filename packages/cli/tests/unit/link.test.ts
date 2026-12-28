@@ -2,8 +2,8 @@
  * `runLink` (SDD-010, WO-188): resolves `<org>/<project>` against a fake server exposing `GET
  * /api/v1/me` and the bare `POST /mcp`'s `list_projects` tool, then writes `.prdm.yaml` (version 2).
  */
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { chmodSync, existsSync, readFileSync } from 'node:fs';
+import { delimiter, join } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -103,6 +103,39 @@ describe('runLink (SDD-010, WO-188)', () => {
     } finally {
       removeDir(otherXdg);
     }
+  });
+
+  /** WO-856: runs `--mcp` with `PATH` made of `dirs` (relative to `root`), each holding a `prdm` of `mode`. */
+  async function linkMcp(dirs: string[], mode = 0o755): Promise<string[]> {
+    for (const dir of dirs) {
+      writeFiles(root, { [`${dir}/prdm`]: '#!/bin/sh\n' });
+      chmodSync(join(root, dir, 'prdm'), mode);
+    }
+    const lines: string[] = [];
+    const env = { XDG_CONFIG_HOME: xdgHome, PATH: dirs.map((dir) => join(root, dir)).join(delimiter) };
+    await runLink(root, { server: baseUrl, target: 'acme/widgets', mcp: true }, { stdout: (l) => lines.push(l), env });
+    return lines;
+  }
+
+  test('--mcp writes the prdm-remote entry when "prdm" is on PATH', async () => {
+    const lines = await linkMcp(['global/bin']);
+
+    expect(JSON.parse(readFileSync(join(root, '.mcp.json'), 'utf8')).mcpServers['prdm-remote']).toEqual({ command: 'prdm', args: ['mcp-proxy'] });
+    expect(lines.some((l) => l.startsWith('warning:'))).toBe(false);
+  });
+
+  test.each([
+    ['no "prdm" is on PATH', [], 0o755],
+    ['the only "prdm" is not executable', ['global/bin'], 0o644],
+    ['the only "prdm" is a package-local node_modules/.bin one', ['node_modules/.bin'], 0o755],
+  ])('--mcp links but writes no .mcp.json, and points to the plugin, when %s', async (_case, dirs, mode) => {
+    const lines = await linkMcp(dirs, mode);
+
+    expect(existsSync(join(root, '.mcp.json'))).toBe(false);
+    expect(existsSync(join(root, '.prdm.yaml'))).toBe(true);
+    const output = lines.join('\n');
+    expect(output).toContain('warning: .mcp.json not changed');
+    expect(output).toContain(`claude plugin marketplace add ${baseUrl}/plugins/centurion.git`);
   });
 
   test('--import reads the local .prdm.yaml before it gets overwritten by the version 2 remote file', async () => {

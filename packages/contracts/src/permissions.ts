@@ -54,6 +54,9 @@ export interface PermissionSubject {
   projectRole?: ProjectRole;
 }
 
+/** Closing a work order, by completing or by cancelling it, is one and the same grant (WO-840). */
+const WORK_ORDER_CLOSERS: readonly ProjectRole[] = ['admin', 'editor', 'developer'];
+
 /**
  * One row per SDD-006 §Permisos table row, `projectRoles` listing every project role granted that
  * action (read top-to-bottom, left-to-right against the ✓ marks in the SDD).
@@ -74,8 +77,8 @@ const PERMISSION_MATRIX: Readonly<Record<PermissionAction, readonly ProjectRole[
   close_feature: ['admin'],
   force_close_feature: ['admin'],
   claim_work_order: ['admin', 'editor', 'developer'],
-  complete_work_order: ['admin', 'editor', 'developer'],
-  archive_work_order: ['admin'],
+  complete_work_order: WORK_ORDER_CLOSERS,
+  archive_work_order: WORK_ORDER_CLOSERS,
   generate_work_orders: ['admin', 'editor'],
   report_code_preview: ['admin', 'editor', 'developer'],
   manage_members: ['admin'],

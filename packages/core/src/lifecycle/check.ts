@@ -118,8 +118,8 @@ function hasTerminalOutcome(fm: FeedbackDoc['frontmatter']): boolean {
 /**
  * SDD-126 D1 (FR-073): Work Orders `done` que entregaron trabajo para alguna de `featureIds`.
  * Cadena: Feature <- Blueprint (edge ARCHITECTS) <- WO (`implements`). Una WO cuenta como entregada
- * cuando `status === 'done'` y `resolved_by` no está vacío (la sha la escribe `complete_work_order`, que en
- * remoto sólo acepta commits verificados por CI). Orden determinista por id.
+ * cuando `status === 'done'` y `resolved_by` no está vacío (la sha la escribe `complete_work_order`: la
+ * declara quien cierra la orden, verificada o no por CI según `commit_evidence`, FR-087). Orden determinista por id.
  */
 export function deliveredWorkOrdersOf(featureIds: readonly string[], docs: readonly ParsedDoc[]): ParsedDoc[] {
   const features = new Set(featureIds);

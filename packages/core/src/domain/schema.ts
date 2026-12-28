@@ -153,6 +153,17 @@ export const blueprintSchema = base.extend({
   impacts_paths: z.array(z.string().min(1).max(300)).default([]),
 });
 
+/** Why a work order was cancelled (WO-838). `@prdm/contracts` keeps its own hand-synced copy. */
+export const ARCHIVE_CATEGORIES = ['resuelto_sin_commit', 'descartada', 'duplicada'] as const;
+export type ArchiveCategory = (typeof ARCHIVE_CATEGORIES)[number];
+/** WO-839: what each category means, as shown by the MCP tool and the CLI help. */
+export const ARCHIVE_CATEGORY_HELP: Record<ArchiveCategory, string> = {
+  resuelto_sin_commit: 'already solved and there is no commit of its own to declare',
+  descartada: 'it was decided not to do it',
+  duplicada: 'another work order covers the same work',
+};
+export const ARCHIVE_REASON_MAX_LENGTH = 2000;
+
 export const workOrderSchema = base.extend({
   type: z.literal('WO'),
   status: z.enum(WORK_ORDER_STATUSES).default('pending'),
@@ -161,6 +172,8 @@ export const workOrderSchema = base.extend({
   claimed_at: optionalTimestamp,
   completed_at: optionalTimestamp,
   resolved_by: z.array(z.string().regex(SHA_PATTERN)).default([]),
+  /** FR-087: what backs `resolved_by`, written by `completeWorkOrder`. No default (hash-neutral). */
+  commit_evidence: z.enum(['verificada', 'declarada']).optional(),
   impacts_paths: z.array(z.string().min(1).max(300)).default([]),
   source_task: z.string().max(64).optional(),
   blueprint_hashes: z.record(docId, z.string().regex(/^[0-9a-f]{64}$/)).default({}),
@@ -171,7 +184,9 @@ export const workOrderSchema = base.extend({
    */
   archived_at: optionalTimestamp,
   archived_by: z.string().regex(ACTOR_PATTERN, 'archived_by must look like agent:name or dev:name').optional(),
-  archive_reason: z.string().max(2000).optional(),
+  /** Optional so documents archived before WO-838 still parse; `archiveWorkOrder` demands both. */
+  archive_category: z.enum(ARCHIVE_CATEGORIES).optional(),
+  archive_reason: z.string().max(ARCHIVE_REASON_MAX_LENGTH).optional(),
 });
 
 export const artifactSchema = base.extend({

@@ -1,6 +1,5 @@
 /** "Completar orden" (SDD-013, WO-360): asks for the commit sha carrying `Refs: <id>`, then calls
- * `completeWorkOrder`. A `409 commit_not_verified_by_ci` response is shown as an explanation, not a
- * generic error — the commit exists but hasn't gone through the next CI report on the default branch yet. */
+ * `completeWorkOrder`. The commit is declared by whoever closes the order (FR-087): nothing waits for CI. */
 import { useId, useState, type ChangeEvent, type ReactElement } from 'react';
 import { Button, Modal } from '../../components/index.js';
 import styles from './CompleteOrderModal.module.css';
@@ -41,6 +40,7 @@ export function CompleteOrderModal({ open, workOrderId, submitting, error, onClo
       onClose={onClose}
       title="Completar orden"
       size="sm"
+      description={`El commit queda declarado por vos: no hace falta esperar a CI. Su mensaje tiene que llevar el trailer Refs: ${workOrderId}; si el servidor todavía no lo conoce, pegá el SHA completo de 40 caracteres.`}
       footer={
         <>
           <Button type="button" variant="secondary" onClick={onClose}>

@@ -9,6 +9,10 @@ import { z } from 'zod';
 const NODE_LABELS = ['Feature', 'Blueprint', 'WorkOrder', 'Artifact', 'Feedback'] as const;
 const SHA_PATTERN = /^[0-9a-f]{7,40}$/;
 
+/** Hand-synced with `@prdm/core`'s `ARCHIVE_CATEGORIES` (`packages/core/src/domain/schema.ts`). */
+export const ARCHIVE_CATEGORIES = ['resuelto_sin_commit', 'descartada', 'duplicada'] as const;
+export type ArchiveCategory = (typeof ARCHIVE_CATEGORIES)[number];
+
 const contextNodeSchema = z.object({
   id: z.string(),
   label: z.enum(NODE_LABELS),
@@ -42,6 +46,14 @@ export const workOrderContextDtoSchema = z.object({
     mirrorPath: z.string(),
     body: z.string(),
     acceptanceCriteria: z.array(z.string()),
+    /** What backs the declared commit of a `done` order (WO-840); absent on older documents. */
+    commitEvidence: z.enum(['verificada', 'declarada']).optional(),
+    /** Why an `archived` order was cancelled (WO-840); absent on documents archived before WO-838. */
+    archiveCategory: z.enum(ARCHIVE_CATEGORIES).optional(),
+    archiveReason: z.string().optional(),
+    /** Who cancelled an `archived` order (`dev:name`/`agent:name`) and when (WO-841). */
+    archivedBy: z.string().optional(),
+    archivedAt: z.string().optional(),
   }),
   blueprints: z.array(z.object({ id: z.string(), title: z.string(), status: z.string(), impactsPaths: z.array(z.string()), body: z.string() })),
   featureLineage: z.array(z.object({ id: z.string(), kind: z.string(), title: z.string(), status: z.string(), body: z.string() })),
@@ -65,14 +77,22 @@ export const claimWorkOrderInputSchema = z.object({
 export type ClaimWorkOrderInput = z.infer<typeof claimWorkOrderInputSchema>;
 
 export const completeWorkOrderInputSchema = z.object({
-  commitSha: z.string().regex(SHA_PATTERN),
+  commitSha: z
+    .string({ error: 'commitSha is required: the sha of the commit that resolves the work order' })
+    .regex(SHA_PATTERN, 'commitSha must be a commit sha of 7 to 40 lowercase hex characters'),
 });
 export type CompleteWorkOrderInput = z.infer<typeof completeWorkOrderInputSchema>;
 
-/** `POST .../work-orders/:id/archive` (SDD-018, WO-415): `reason` is optional, matching
- * `@prdm/core`'s `archiveWorkOrder` own `ArchiveOptions.reason`. */
+const archiveReasonSchema = z
+  .string({ error: 'reason is required' })
+  .trim()
+  .min(1, 'reason must not be empty')
+  .max(2000, 'reason must be at most 2000 characters');
+
+/** `POST .../work-orders/:id/archive` (SDD-018, WO-415/WO-838): cancelling demands both fields. */
 export const archiveWorkOrderInputSchema = z.object({
-  reason: z.string().min(1, 'reason must not be empty when given').max(2000).optional(),
+  category: z.enum(ARCHIVE_CATEGORIES, { error: `category is required, one of: ${ARCHIVE_CATEGORIES.join(', ')}` }),
+  reason: archiveReasonSchema,
 });
 export type ArchiveWorkOrderInput = z.infer<typeof archiveWorkOrderInputSchema>;
 
@@ -80,10 +100,18 @@ export const BATCH_WORK_ORDER_ACTIONS = ['archive', 'claim'] as const;
 export type BatchWorkOrderAction = (typeof BATCH_WORK_ORDER_ACTIONS)[number];
 
 /** `POST .../work-orders/batch` (SDD-086 D4): best-effort por ítem; tope 200 ids (misma convención que el `triage-batch` de SDD-065 D5). */
-export const batchWorkOrdersInputSchema = z.object({
-  action: z.enum(BATCH_WORK_ORDER_ACTIONS),
-  ids: z.array(z.string().min(1)).min(1).max(200),
-  reason: z.string().min(1, 'reason must not be empty when given').max(2000).optional(),
-  assignee: z.string().regex(ACTOR_PATTERN, 'assignee must look like agent:name or dev:name').optional(),
-});
+export const batchWorkOrdersInputSchema = z
+  .object({
+    action: z.enum(BATCH_WORK_ORDER_ACTIONS),
+    ids: z.array(z.string().min(1)).min(1).max(200),
+    category: z.enum(ARCHIVE_CATEGORIES).optional(),
+    reason: archiveReasonSchema.optional(),
+    assignee: z.string().regex(ACTOR_PATTERN, 'assignee must look like agent:name or dev:name').optional(),
+  })
+  .superRefine((input, ctx) => {
+    if (input.action !== 'archive') return;
+    for (const field of ['category', 'reason'] as const) {
+      if (input[field] === undefined) ctx.addIssue({ code: 'custom', path: [field], message: `${field} is required to archive` });
+    }
+  });
 export type BatchWorkOrdersInput = z.infer<typeof batchWorkOrdersInputSchema>;

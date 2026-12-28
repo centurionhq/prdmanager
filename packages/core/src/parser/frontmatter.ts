@@ -31,6 +31,7 @@ const VOLATILE_FIELDS = new Set([
   'claimed_at',
   'completed_at',
   'resolved_by',
+  'commit_evidence',
   'blueprint_hashes',
   'closed_at',
   'closed_by',
@@ -38,6 +39,7 @@ const VOLATILE_FIELDS = new Set([
   // closing must never make a document look "changed" against its already-acknowledged baseline.
   'archived_at',
   'archived_by',
+  'archive_category',
   'archive_reason',
   'close_reason',
   'closed_forced',
@@ -199,11 +201,13 @@ function extraProps(fm: Frontmatter): Record<string, PropValue> {
         claimed_at: fm.claimed_at ?? null,
         completed_at: fm.completed_at ?? null,
         resolved_by: fm.resolved_by,
+        commit_evidence: fm.commit_evidence ?? null,
         impacts_paths: fm.impacts_paths,
         source_task: fm.source_task ?? null,
         // SDD-018 "Archivado de Work Orders": same audit-visibility treatment as the fields above.
         archived_at: fm.archived_at ?? null,
         archived_by: fm.archived_by ?? null,
+        archive_category: fm.archive_category ?? null,
         archive_reason: fm.archive_reason ?? null,
       };
     case 'ART':

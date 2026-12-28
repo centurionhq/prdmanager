@@ -4,6 +4,8 @@
  * `commands/login.ts` — `env`/`fetchImpl` are injectable so tests never touch the real
  * `$XDG_CONFIG_HOME` or network.
  */
+import { accessSync, constants, statSync } from 'node:fs';
+import { delimiter, isAbsolute, join, sep } from 'node:path';
 import { applyLink, planLink, type LinkFileWrite, type OfflinePolicy } from '@prdm/core';
 import { CliError } from '../errors.js';
 import { loadCredentials, saveProjectPin } from './credentials.js';
@@ -37,6 +39,37 @@ export function splitOrgProject(target: string): { org: string; project: string 
   return { org: parts[0]!, project: parts[1]! };
 }
 
+const PRDM_EXECUTABLES = process.platform === 'win32' ? ['prdm.cmd', 'prdm.exe'] : ['prdm'];
+
+function isExecutableFile(path: string): boolean {
+  try {
+    accessSync(path, constants.X_OK);
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether the bare `prdm` command of the `prdm-remote` entry would resolve when an MCP client launches it
+ * (WO-856). `node_modules/.bin` directories don't count: `npm run`/`npx` add them to `PATH` only for their
+ * own process, and `mcp-proxy` refuses to run a repository's own dependency anyway.
+ */
+function canRunPrdm(env: NodeJS.ProcessEnv): boolean {
+  return (env.PATH ?? '')
+    .split(delimiter)
+    .filter((dir) => isAbsolute(dir) && !dir.endsWith(join(sep, 'node_modules', '.bin')))
+    .some((dir) => PRDM_EXECUTABLES.some((name) => isExecutableFile(join(dir, name))));
+}
+
+function mcpSkippedWarning(serverOrigin: string): string {
+  return [
+    'warning: .mcp.json not changed: no "prdm" command on PATH, so the prdm-remote entry could not run.',
+    'Connect your assistant with the Centurion plugin instead:',
+    `  claude plugin marketplace add ${serverOrigin}/plugins/centurion.git`,
+  ].join('\n');
+}
+
 export async function runLink(root: string, options: LinkOptions, deps: LinkIoDeps): Promise<LinkResult> {
   const { org, project } = splitOrgProject(options.target);
   const url = parseServerUrl(options.server);
@@ -52,6 +85,8 @@ export async function runLink(root: string, options: LinkOptions, deps: LinkIoDe
   // would be nothing left of the original local project to import from.
   const importPayload = options.import ? await readLocalImportPayload(root) : null;
 
+  const mcp = options.mcp === true && canRunPrdm(deps.env ?? process.env);
+
   const plan = await planLink(root, {
     projectId: resolved.graphProjectId,
     projectName: resolved.name,
@@ -59,7 +94,7 @@ export async function runLink(root: string, options: LinkOptions, deps: LinkIoDe
     org,
     project,
     offlinePolicy: options.offlinePolicy ?? 'warn',
-    mcp: options.mcp,
+    mcp,
     importing: options.import,
   });
   await applyLink(root, plan);
@@ -71,6 +106,7 @@ export async function runLink(root: string, options: LinkOptions, deps: LinkIoDe
 
   if (plan.writes.length === 0) deps.stdout('nothing to do: already linked');
   else for (const write of plan.writes) deps.stdout(`wrote ${write.path}`);
+  if (options.mcp && !mcp) deps.stdout(mcpSkippedWarning(url.origin));
 
   if (importPayload) {
     await uploadImportPayload(importPayload, { server: url.origin, graphProjectId: resolved.graphProjectId, token: credential.token }, { stdout: deps.stdout, fetchImpl: deps.fetchImpl });

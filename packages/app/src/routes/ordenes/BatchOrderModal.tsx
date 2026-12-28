@@ -1,24 +1,23 @@
 /**
- * Confirmation for the batch bar of Órdenes (SDD-086 §D6, FB-147): *Archivar* takes an optional motive —
- * the same shape `archiveWorkOrderInputSchema.reason` accepts — and *Tomar* picks the assignee exactly
+ * Confirmation for the batch bar of Órdenes (SDD-086 §D6, FB-147): *Cancelar* demands a category and a
+ * reason (WO-838), the same shape `archiveWorkOrderInputSchema` accepts, and *Tomar* picks the assignee exactly
  * like the single-order `ClaimOrderModal`: the caller (`dev:<handle>`) by default, an `agent:<name>`
  * otherwise. Both actions go through `POST .../work-orders/batch`, so this modal never knows about
  * single orders. It is only mounted while an action is pending, so its fields start fresh every time.
  */
-import { useId, useState, type ChangeEvent, type ReactElement } from 'react';
+import type { ArchiveCategory } from '@prdm/contracts';
+import { useId, useState, type ReactElement } from 'react';
 import { Button, Modal, TextField } from '../../components/index.js';
+import { ArchiveFields, EMPTY_ARCHIVE_DRAFT, toArchiveInput } from './ArchiveFields.js';
 import styles from './BatchOrderModal.module.css';
 
 /** Same charset the server accepts for an actor (`@prdm/contracts`'s `ACTOR_PATTERN`, name part only). */
 const AGENT_NAME_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
 const AGENT_NAME_ERROR = 'Escribí el nombre del agente (letras, números, punto, guion o guion bajo, hasta 64).';
-/** Mirrors `archiveWorkOrderInputSchema`'s own 2000-character cap, so the client never sends a body the
- * server rejects with a bare "invalid body". */
-const REASON_MAX_LENGTH = 2000;
-
 export type BatchOrderAction = 'archive' | 'claim';
 
 export interface BatchOrderInput {
+  readonly category?: ArchiveCategory;
   readonly reason?: string;
   readonly assignee?: string;
 }
@@ -42,20 +41,19 @@ function selectedLabel(count: number): string {
 }
 
 export function BatchOrderModal({ action, ids, handle, submitting, error, onClose, onConfirm }: BatchOrderModalProps): ReactElement {
-  const [reason, setReason] = useState('');
+  const [draft, setDraft] = useState(EMPTY_ARCHIVE_DRAFT);
   const [chosenMode, setChosenMode] = useState<ClaimMode>('self');
   const [agentName, setAgentName] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
-  const reasonId = useId();
   const groupName = useId();
   const handleNoteId = useId();
   const isArchive = action === 'archive';
   const mode: ClaimMode = handle === null ? 'agent' : chosenMode;
+  const archiveInput = toArchiveInput(draft);
 
   function handleConfirm(): void {
     if (isArchive) {
-      const trimmed = reason.trim();
-      onConfirm(trimmed.length > 0 ? { reason: trimmed } : {});
+      if (archiveInput) onConfirm(archiveInput);
       return;
     }
     if (mode === 'self' && handle !== null) {
@@ -75,7 +73,7 @@ export function BatchOrderModal({ action, ids, handle, submitting, error, onClos
     <Modal
       open
       onClose={onClose}
-      title={isArchive ? 'Archivar órdenes' : 'Tomar órdenes'}
+      title={isArchive ? 'Cancelar órdenes' : 'Tomar órdenes'}
       description={
         isArchive
           ? `${selectedLabel(ids.length)} salen de la lista activa y quedan en solo lectura en el grafo.`
@@ -85,28 +83,16 @@ export function BatchOrderModal({ action, ids, handle, submitting, error, onClos
       footer={
         <>
           <Button type="button" variant="secondary" onClick={onClose}>
-            Cancelar
+            {isArchive ? 'Volver' : 'Cancelar'}
           </Button>
-          <Button type="button" variant="primary" disabled={submitting} onClick={handleConfirm}>
-            {isArchive ? 'Archivar' : 'Tomar órdenes'}
+          <Button type="button" variant="primary" disabled={submitting || (isArchive && archiveInput === null)} onClick={handleConfirm}>
+            {isArchive ? 'Cancelar órdenes' : 'Tomar órdenes'}
           </Button>
         </>
       }
     >
       {isArchive ? (
-        <div className={styles.field}>
-          <label htmlFor={reasonId} className={styles.label}>
-            Motivo (opcional)
-          </label>
-          <textarea
-            id={reasonId}
-            name="reason"
-            className={styles.textarea}
-            value={reason}
-            maxLength={REASON_MAX_LENGTH}
-            onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setReason(event.target.value)}
-          />
-        </div>
+        <ArchiveFields draft={draft} onChange={setDraft} />
       ) : (
         <>
           <div

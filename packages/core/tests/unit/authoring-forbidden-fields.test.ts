@@ -30,6 +30,7 @@ describe('forbiddenFieldIssues', () => {
       source_task: 'abc',
       archived_at: 'now',
       archived_by: 'x',
+      archive_category: 'x',
       archive_reason: 'x',
       close_reason: 'x',
       closed_forced: true,

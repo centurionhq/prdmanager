@@ -13,10 +13,12 @@ import type { LlmClient } from './agent/llm-client.js';
 import { DEFAULT_SERVER_HOST, resolveServerEnv } from './env.js';
 import { buildLoggerOptions } from './logging.js';
 import { NodemailerMailer } from './nodemailer-mailer.js';
+import { preparePluginRepo } from './plugins/build-plugin-repo.js';
 
 // `dist/main.js` and `../../app/dist` are resolved relative to this compiled file's own location — never
 // `process.cwd()` — so `npm run server` works from any directory (mirrors `packages/web/src/server.ts`).
 const APP_DIST = new URL('../../app/dist', import.meta.url);
+const PLUGINS_DIR = new URL('../../../plugins', import.meta.url);
 
 async function main(): Promise<void> {
   const env = resolveServerEnv(process.env);
@@ -48,7 +50,11 @@ async function main(): Promise<void> {
       })
     : undefined;
 
-  const app = buildServer({ env, pool, mailer, staticDir, neo4j, llmClient });
+  const pluginRepo = preparePluginRepo({ pluginsDir: fileURLToPath(PLUGINS_DIR), publicUrl: env.publicUrl }, (err) =>
+    console.warn('[prdm-server] plugin marketplace disabled:', err instanceof Error ? err.message : err),
+  );
+
+  const app = buildServer({ env, pool, mailer, staticDir, neo4j, llmClient, pluginRepoDir: pluginRepo?.repoDir });
 
   // Security review #1 (WO-101): the superadmin-org-creation flow can't be one DB transaction (better-auth's
   // internal writes aren't composable), so a crash mid-flow can leave a superadmin holding a stray `member`
@@ -63,6 +69,7 @@ async function main(): Promise<void> {
     await app.close();
     await neo4j.close();
     await pool.end();
+    pluginRepo?.dispose();
   };
   process.once('SIGINT', () => void shutdown());
   process.once('SIGTERM', () => void shutdown());

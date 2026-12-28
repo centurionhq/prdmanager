@@ -40,6 +40,42 @@ describe('workOrderContextDtoSchema', () => {
   });
 });
 
+describe('workOrderContextDtoSchema closure fields (WO-840)', () => {
+  const workOrder = {
+    id: 'WO-001',
+    title: 't',
+    status: 'done',
+    assignedTo: null,
+    sourcePath: 'docs/work-orders/WO-001.md',
+    mirrorPath: '.prdm/remote/docs/WO-001.md',
+    body: '',
+    acceptanceCriteria: [],
+  };
+  const shape = workOrderContextDtoSchema.shape.workOrder;
+
+  test.each(['verificada', 'declarada'])('keeps commitEvidence %s', (commitEvidence) => {
+    expect(shape.parse({ ...workOrder, commitEvidence })).toEqual({ ...workOrder, commitEvidence });
+  });
+
+  test('keeps archiveCategory', () => {
+    expect(shape.parse({ ...workOrder, archiveCategory: 'duplicada' })).toEqual({ ...workOrder, archiveCategory: 'duplicada' });
+  });
+
+  test('keeps archiveReason', () => {
+    expect(shape.parse({ ...workOrder, archiveReason: 'repetida' })).toEqual({ ...workOrder, archiveReason: 'repetida' });
+  });
+
+  test('keeps who cancelled the order and when', () => {
+    const cancelled = { ...workOrder, archivedBy: 'dev:ana', archivedAt: '2026-12-01T10:00:00.000Z' };
+    expect(shape.parse(cancelled)).toEqual(cancelled);
+  });
+
+  test('rejects unknown values', () => {
+    expect(() => shape.parse({ ...workOrder, commitEvidence: 'otra' })).toThrow();
+    expect(() => shape.parse({ ...workOrder, archiveCategory: 'otra' })).toThrow();
+  });
+});
+
 describe('claimWorkOrderInputSchema', () => {
   test('accepts an empty object', () => {
     expect(claimWorkOrderInputSchema.parse({})).toEqual({});
@@ -68,22 +104,43 @@ describe('completeWorkOrderInputSchema', () => {
   });
 });
 
-describe('archiveWorkOrderInputSchema (WO-415/SDD-018)', () => {
-  test('accepts an omitted reason', () => {
-    expect(archiveWorkOrderInputSchema.parse({})).toEqual({});
+describe('archiveWorkOrderInputSchema (WO-838)', () => {
+  const valid = { category: 'descartada', reason: 'superseded' };
+
+  test.each(['resuelto_sin_commit', 'descartada', 'duplicada'])('accepts category %s with a reason', (category) => {
+    expect(archiveWorkOrderInputSchema.parse({ category, reason: 'superseded' })).toEqual({ category, reason: 'superseded' });
   });
 
-  test('accepts a non-empty reason', () => {
-    expect(archiveWorkOrderInputSchema.parse({ reason: 'superseded' })).toEqual({ reason: 'superseded' });
+  test('trims the reason', () => {
+    expect(archiveWorkOrderInputSchema.parse({ ...valid, reason: '  superseded  ' })).toEqual(valid);
   });
 
-  test('rejects an explicit empty-string reason (an empty justification is not the same as no reason)', () => {
-    expect(() => archiveWorkOrderInputSchema.parse({ reason: '' })).toThrow();
+  test.each([
+    ['nothing', {}],
+    ['no category', { reason: 'x' }],
+    ['an unknown category', { category: 'otra', reason: 'x' }],
+    ['no reason', { category: 'descartada' }],
+    ['an empty reason', { category: 'descartada', reason: '' }],
+    ['a whitespace reason', { category: 'descartada', reason: '   ' }],
+    ['a reason over 2000', { category: 'descartada', reason: 'a'.repeat(2001) }],
+  ])('rejects %s', (_name, input) => {
+    expect(() => archiveWorkOrderInputSchema.parse(input)).toThrow();
   });
 });
 
 describe('batchWorkOrdersInputSchema (SDD-086 D4)', () => {
-  const base = { action: 'archive', ids: ['WO-001', 'WO-002'] };
+  const base = { action: 'archive', ids: ['WO-001', 'WO-002'], category: 'duplicada', reason: 'repetidas' };
+
+  test('rejects an archive batch without category or reason (WO-838)', () => {
+    expect(() => batchWorkOrdersInputSchema.parse({ action: 'archive', ids: base.ids })).toThrow();
+    expect(() => batchWorkOrdersInputSchema.parse({ action: 'archive', ids: base.ids, reason: 'x' })).toThrow();
+    expect(() => batchWorkOrdersInputSchema.parse({ action: 'archive', ids: base.ids, category: 'descartada' })).toThrow();
+  });
+
+  test('accepts a claim batch without category or reason', () => {
+    const input = { action: 'claim', ids: base.ids };
+    expect(batchWorkOrdersInputSchema.parse(input)).toEqual(input);
+  });
 
   test('accepts a minimal archive batch', () => {
     expect(batchWorkOrdersInputSchema.parse(base)).toEqual(base);

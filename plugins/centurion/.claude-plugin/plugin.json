@@ -1,0 +1,20 @@
+{
+  "name": "centurion",
+  "description": "Conecta Claude Code con el proyecto de Centurion del repositorio (el de su .prdm.yaml), exige el trailer Refs: en cada commit y verifica el que cierra una Work Order antes de llamar a complete_work_order.",
+  "author": { "name": "Centurion" },
+  "userConfig": {
+    "server_url": {
+      "type": "string",
+      "title": "URL del servidor de Centurion",
+      "description": "Sin /mcp ni barra final. Tiene que ser https, salvo en localhost, 127.0.0.1 o [::1].",
+      "default": "http://127.0.0.1:4601"
+    },
+    "token": {
+      "type": "string",
+      "title": "Token personal",
+      "description": "Token personal de Centurion (prdm_pat_...). Para escribir necesita el scope mcp:write.",
+      "sensitive": true,
+      "required": true
+    }
+  }
+}

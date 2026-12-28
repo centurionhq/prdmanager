@@ -1,4 +1,12 @@
-import { ACTOR_PATTERN, ID_PATTERN, SHA_PATTERN, type ParsedDoc } from '../domain/schema.js';
+import {
+  ACTOR_PATTERN,
+  ARCHIVE_CATEGORIES,
+  ARCHIVE_REASON_MAX_LENGTH,
+  ID_PATTERN,
+  SHA_PATTERN,
+  type ArchiveCategory,
+  type ParsedDoc,
+} from '../domain/schema.js';
 import type { EngineOps, ProjectEngine } from '../engine.js';
 import type { FieldValue } from '../parser/frontmatter-edit.js';
 import type { DriftIssue } from '../sync/monitor.js';
@@ -39,13 +47,11 @@ export async function claimWorkOrder(engine: ProjectEngine, id: string, assignee
 }
 
 /**
- * Thrown by {@link verifyResolvingCommit} for either failure mode: the sha resolves to nothing at all
- * (SDD-007: `EngineOps.readCommit` only ever answers a commit that arrived through a CI-verified
- * baseline report — an unreported sha or one only ever reported as a preview looks identical to an
- * unknown one), or it resolves but its message carries no `Refs: <id>` trailer for this work order.
- * Named (rather than a bare `Error`) so a caller with a distinct, actionable error code to report — the
- * remote MCP's `complete_work_order` (SDD-010, WO-186) — can `instanceof`-match it instead of parsing
- * an error message string.
+ * Thrown by {@link verifyResolvingCommit} for either failure mode: the sha resolves to nothing and is not
+ * the full 40-character one needed to record it unverified (`not_found`), or it resolves but its message
+ * carries no `Refs: <id>` trailer for this work order (`missing_refs`). Named (rather than a bare `Error`)
+ * so a caller with a distinct, actionable error code to report — the remote MCP's `complete_work_order`
+ * (SDD-010, WO-186) — can `instanceof`-match it instead of parsing an error message string.
  */
 export class CommitNotVerifiedError extends Error {
   constructor(
@@ -55,18 +61,26 @@ export class CommitNotVerifiedError extends Error {
   ) {
     super(
       reason === 'not_found'
-        ? `commit ${sha} was not found in the repository`
+        ? `commit ${sha} was not found; to declare a commit unknown here, send the full 40-character sha`
         : `commit ${sha} does not reference ${workOrderId}; add the trailer "Refs: ${workOrderId}" to its message`,
     );
     this.name = 'CommitNotVerifiedError';
   }
 }
 
-async function verifyResolvingCommit(ops: Pick<EngineOps, 'readCommit'>, id: string, sha: string): Promise<string> {
+/** `verificada`: a CI-verified (baseline) commit backs the closure. `declarada`: the caller's word for it (FR-087). */
+export type CommitEvidence = 'verificada' | 'declarada';
+
+const FULL_SHA_PATTERN = /^[0-9a-f]{40}$/;
+
+async function verifyResolvingCommit(ops: Pick<EngineOps, 'readCommit'>, id: string, sha: string): Promise<{ sha: string; evidence: CommitEvidence }> {
   const commit = await ops.readCommit(sha);
-  if (!commit) throw new CommitNotVerifiedError(sha, id, 'not_found');
+  if (!commit) {
+    if (!FULL_SHA_PATTERN.test(sha)) throw new CommitNotVerifiedError(sha, id, 'not_found');
+    return { sha, evidence: 'declarada' };
+  }
   if (!commit.refs.includes(id)) throw new CommitNotVerifiedError(sha, id, 'missing_refs');
-  return commit.sha;
+  return { sha: commit.sha, evidence: commit.trust === 'baseline' ? 'verificada' : 'declarada' };
 }
 
 export interface CompleteOptions {
@@ -79,13 +93,15 @@ export interface CompleteResult {
   status: 'done';
   completedAt: string;
   resolvedBy: string[];
+  commitEvidence: CommitEvidence;
   drift: DriftIssue[];
 }
 
 /** Completes an in_progress/out_of_sync work order, recording the current content hash of every blueprint it implements. */
 export async function completeWorkOrder(engine: ProjectEngine, id: string, options: CompleteOptions = {}): Promise<CompleteResult> {
   const { commitSha, now = new Date() } = options;
-  if (commitSha !== undefined && !SHA_PATTERN.test(commitSha)) throw new Error(`invalid commit sha: ${commitSha}`);
+  if (commitSha === undefined) throw new Error(`a commit sha is required to complete ${id}`);
+  if (!SHA_PATTERN.test(commitSha)) throw new Error(`invalid commit sha: ${commitSha}`);
 
   return engine.transaction(async (ops) => {
     const { docs } = await ops.scan();
@@ -94,9 +110,9 @@ export async function completeWorkOrder(engine: ProjectEngine, id: string, optio
       throw new Error(`cannot complete ${id}: status is ${doc.frontmatter.status}, expected in_progress or out_of_sync`);
     }
 
-    const resolvingSha = commitSha ? await verifyResolvingCommit(ops, id, commitSha) : null;
+    const resolving = await verifyResolvingCommit(ops, id, commitSha);
     const completedAt = now.toISOString();
-    const resolvedBy = resolvingSha ? [...new Set([...doc.frontmatter.resolved_by, resolvingSha])] : doc.frontmatter.resolved_by;
+    const resolvedBy = [...new Set([...doc.frontmatter.resolved_by, resolving.sha])];
     const blueprintHashes = Object.fromEntries(
       doc.frontmatter.implements.map((bpId) => {
         const blueprint = docs.find((d) => d.node.id === bpId);
@@ -105,17 +121,18 @@ export async function completeWorkOrder(engine: ProjectEngine, id: string, optio
       }),
     );
 
-    await ops.updateDocument(id, { status: 'done', completed_at: completedAt, resolved_by: resolvedBy, blueprint_hashes: blueprintHashes });
+    await ops.updateDocument(id, { status: 'done', completed_at: completedAt, resolved_by: resolvedBy, commit_evidence: resolving.evidence, blueprint_hashes: blueprintHashes });
     const report = await ops.refresh();
 
     const scope = new Set([id, ...doc.frontmatter.implements]);
     const drift = report.issues.filter((issue) => scope.has(issue.nodeId));
-    return { id, status: 'done', completedAt, resolvedBy, drift };
+    return { id, status: 'done', completedAt, resolvedBy, commitEvidence: resolving.evidence, drift };
   });
 }
 
 export interface ArchiveOptions {
-  reason?: string;
+  category: ArchiveCategory;
+  reason: string;
   now?: Date;
 }
 
@@ -128,14 +145,22 @@ export interface ArchiveResult {
 
 /**
  * Archives a pending/in_progress/out_of_sync work order (SDD-018 "Archivado de Work Orders"), never from
- * `done` (that's what `completeWorkOrder` is for). Deliberately writes only `status`/`archived_at`/
- * `archived_by`/`archive_reason` — `source_task` is never touched: `generate_work_orders`'s dedup key
+ * `done` (that's what `completeWorkOrder` is for). Cancelling demands a category and a reason (WO-838).
+ * Deliberately writes only `status`/`archived_at`/`archived_by`/`archive_category`/`archive_reason` — `source_task` is never touched: `generate_work_orders`'s dedup key
  * (`planWorkOrders` in `../workorders/generator.ts`) checks `source_task` across every existing work
  * order regardless of status, so clearing it on archive would let regenerating the same blueprint task
  * create a duplicate work order for something already accounted for.
  */
-export async function archiveWorkOrder(engine: ProjectEngine, id: string, by: string, options: ArchiveOptions = {}): Promise<ArchiveResult> {
+export async function archiveWorkOrder(engine: ProjectEngine, id: string, by: string, options: ArchiveOptions): Promise<ArchiveResult> {
   if (!ACTOR_PATTERN.test(by)) throw new Error(`invalid actor: ${by} (expected agent:name or dev:name)`);
+  const { category } = options;
+  if (!ARCHIVE_CATEGORIES.includes(category)) {
+    throw new Error(`invalid archive category: ${category ?? '(missing)'} (expected one of ${ARCHIVE_CATEGORIES.join(', ')})`);
+  }
+  const reason = options.reason?.trim() ?? '';
+  if (reason.length === 0 || reason.length > ARCHIVE_REASON_MAX_LENGTH) {
+    throw new Error(`invalid archive reason: it is required, at most ${ARCHIVE_REASON_MAX_LENGTH} characters`);
+  }
 
   return engine.transaction(async (ops) => {
     const { docs } = await ops.scan();
@@ -149,7 +174,8 @@ export async function archiveWorkOrder(engine: ProjectEngine, id: string, by: st
       status: 'archived',
       archived_at: archivedAt,
       archived_by: by,
-      ...(options.reason !== undefined ? { archive_reason: options.reason } : {}),
+      archive_category: category,
+      archive_reason: reason,
     };
 
     await ops.updateDocument(id, fields);

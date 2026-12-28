@@ -37,7 +37,7 @@ interface Options {
 
 function renderPath({ tokens = () => Promise.resolve([]), awaitingFirstReport = false }: Options = {}) {
   vi.spyOn(client, 'listOrganizations').mockResolvedValue([makeOrgSummary()]);
-  vi.spyOn(client, 'getProjectsOverview').mockResolvedValue([makeProjectOverview({ myRole: 'editor', graphProjectId: 'prj_abc123', awaitingFirstReport })]);
+  vi.spyOn(client, 'getProjectsOverview').mockResolvedValue([makeProjectOverview({ myRole: 'editor', graphProjectId: 'prj_0123456789abcdef', awaitingFirstReport })]);
   vi.spyOn(client, 'getSession').mockResolvedValue({ user: { id: 'u1', email: 'me@example.test', name: 'Ana Ríos' } });
   vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: 'developer' });
   const listPersonalTokens = vi.spyOn(client, 'listPersonalTokens').mockImplementation(tokens);
@@ -77,7 +77,7 @@ describe('ConstruirDeveloper — nothing set up yet (WO-572, SDD-055)', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Conectar tu entorno a este proyecto' })).toBeTruthy();
     expect(screen.getByText('Sin conectar')).toBeTruthy();
     const pasos = within(screen.getByRole('list', { name: 'Pasos de puesta en marcha' })).getAllByRole('listitem');
-    expect(pasos).toHaveLength(3);
+    expect(pasos).toHaveLength(4);
     expect(pasos[0]?.textContent).toContain('Crear tu credencial');
     expect(pasos[0]?.getAttribute('aria-current')).toBe('step');
     expect(pasos[1]?.getAttribute('aria-current')).toBeNull();
@@ -91,24 +91,41 @@ describe('ConstruirDeveloper — nothing set up yet (WO-572, SDD-055)', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/o/acme/p/web/ajustes/tokens-personales'));
   });
 
-  it('shows the commands for this project and this server, ready to copy', async () => {
+  it('shows the commands to install the plugin from this server, ready to copy', async () => {
     renderPath();
 
-    const comandos = await screen.findByRole('group', { name: 'Comandos para vincular el repositorio' });
-    expect(comandos.textContent).toContain(`prdm login --server ${window.location.origin}`);
-    expect(comandos.textContent).toContain(`prdm link acme/web --server ${window.location.origin} --mcp`);
-    expect(comandos.textContent).toContain('prdm hooks install');
+    const comandos = await screen.findByRole('group', { name: 'Comandos para instalar el plugin' });
+    expect(comandos.textContent).toContain(`claude plugin marketplace add ${window.location.origin}/plugins/centurion.git`);
+    expect(comandos.textContent).toContain('claude plugin install centurion@centurion');
   });
 
   it('copies exactly those commands', async () => {
     renderPath();
-    const comandos = await screen.findByRole('group', { name: 'Comandos para vincular el repositorio' });
+    const comandos = await screen.findByRole('group', { name: 'Comandos para instalar el plugin' });
 
     await userEvent.click(within(comandos).getByRole('button', { name: 'Copiar' }));
 
-    const copied = (navigator.clipboard.writeText as ReturnType<typeof vi.fn>).mock.calls[0]?.[0] as string;
-    expect(copied).toContain('prdm link acme/web');
-    expect(copied).toContain('prdm hooks install');
+    expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+      `claude plugin marketplace add ${window.location.origin}/plugins/centurion.git\nclaude plugin install centurion@centurion`,
+    );
+  });
+
+  it('says how to enter the token without putting it in the shell history, and how to update the plugin', async () => {
+    renderPath();
+
+    expect((await screen.findByRole('group', { name: 'Comando dentro de Claude Code' })).textContent).toContain('/plugin configure centurion@centurion');
+    expect(screen.getByRole('group', { name: 'Comando para cargarla desde la terminal' }).textContent).toContain('read -rs');
+    expect(screen.getByRole('group', { name: 'Comandos para actualizar el plugin' }).textContent).toContain(
+      'claude plugin marketplace update centurion && claude plugin update centurion@centurion',
+    );
+  });
+
+  it('offers the .prdm.yaml of this project', async () => {
+    renderPath();
+
+    const archivo = await screen.findByRole('group', { name: 'Contenido de .prdm.yaml' });
+    expect(archivo.textContent).toContain('id: prj_0123456789abcdef');
+    expect(archivo.textContent).toContain('org: acme');
   });
 });
 
@@ -116,7 +133,7 @@ describe('ConstruirDeveloper — credential created but never used (WO-572, SDD-
   it('marks the credential done and points at linking the repository', async () => {
     renderPath({ tokens: () => Promise.resolve([token()]) });
 
-    expect(await screen.findByText('Credencial creada, falta vincular')).toBeTruthy();
+    expect(await screen.findByText('Credencial creada, falta instalar el plugin')).toBeTruthy();
     const pasos = within(screen.getByRole('list', { name: 'Pasos de puesta en marcha' })).getAllByRole('listitem');
     expect(within(pasos[0] as HTMLElement).getByText('Listo')).toBeTruthy();
     expect(pasos[1]?.getAttribute('aria-current')).toBe('step');
@@ -147,35 +164,12 @@ describe('ConstruirDeveloper — connected (WO-572, SDD-055)', () => {
   });
 });
 
-describe('ConstruirDeveloper — the assistant (WO-572, SDD-055)', () => {
-  it('offers only the assistants this repository documents, and Claude Code needs nothing pasted', async () => {
-    renderPath();
-
-    const grupo = await screen.findByRole('radiogroup', { name: 'Elegí tu asistente' });
-    const chips = within(grupo).getAllByRole('radio');
-    expect(chips.map((c) => c.textContent)).toEqual(['Claude Code', 'Otro cliente MCP']);
-    expect(screen.getByText(/ya escribió el archivo .mcp.json/)).toBeTruthy();
-    expect(screen.queryByRole('group', { name: 'Entrada para tu cliente MCP' })).toBeNull();
-  });
-
-  it('for any other client it shows the entry to paste, with no secret in it', async () => {
-    renderPath();
-
-    await userEvent.click(within(await screen.findByRole('radiogroup', { name: 'Elegí tu asistente' })).getByRole('radio', { name: 'Otro cliente MCP' }));
-
-    const entrada = screen.getByRole('group', { name: 'Entrada para tu cliente MCP' });
-    expect(entrada.textContent).toContain('"prdm-remote"');
-    expect(entrada.textContent).toContain('mcp-proxy');
-    expect(entrada.textContent).not.toMatch(/prdm_[a-z0-9]/i);
-  });
-});
-
 describe('ConstruirDeveloper — this project (WO-571, SDD-055)', () => {
   it('shows the identifier, the server and the official branch', async () => {
     renderPath();
 
     const datos = await screen.findByRole('complementary', { name: 'Datos de este proyecto' });
-    expect(datos.textContent).toContain('prj_abc123');
+    expect(datos.textContent).toContain('prj_0123456789abcdef');
     expect(datos.textContent).toContain(window.location.origin);
     expect(datos.textContent).toContain('main');
   });
@@ -191,6 +185,14 @@ describe('ConstruirDeveloper — this project (WO-571, SDD-055)', () => {
 
     await screen.findByRole('complementary', { name: 'Datos de este proyecto' });
     expect(screen.queryByText(/hasta el primer reporte/)).toBeNull();
+  });
+
+  it('says the plugin only checks the commits Claude Code makes, not the hand-typed ones', async () => {
+    renderPath();
+
+    const datos = await screen.findByRole('complementary', { name: 'Datos de este proyecto' });
+    expect(datos.textContent).toContain('El plugin solo revisa los commits que hace Claude Code');
+    expect(datos.textContent).toContain('en los que hacés a mano, agregala vos');
   });
 
   it('points at the work orders waiting on the other side of the setup', async () => {
@@ -213,10 +215,10 @@ describe('ConstruirDeveloper — around the edges (WO-572, SDD-055)', () => {
   it('when the credentials cannot be read, the steps and the commands are still there', async () => {
     renderPath({ tokens: () => Promise.reject(new Error('sin conexión')) });
 
-    expect(await screen.findByRole('group', { name: 'Comandos para vincular el repositorio' })).toBeTruthy();
+    expect(await screen.findByRole('group', { name: 'Comandos para instalar el plugin' })).toBeTruthy();
     // The screen draws first and the failed read lands a tick later: wait for the notice, do not race it.
     expect(await screen.findByText(/No pudimos leer tus credenciales/)).toBeTruthy();
-    expect(within(screen.getByRole('list', { name: 'Pasos de puesta en marcha' })).getAllByRole('listitem')).toHaveLength(3);
+    expect(within(screen.getByRole('list', { name: 'Pasos de puesta en marcha' })).getAllByRole('listitem')).toHaveLength(4);
   });
 
   it('the way back to the Planta is there', async () => {

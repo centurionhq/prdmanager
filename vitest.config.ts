@@ -30,6 +30,8 @@ export default defineConfig({
     // (`npm run test:unit`, the only suites CI runs), `db` holds everything that talks to Neo4j/Postgres
     // (`npm run test:db`, run locally by the pre-push hook). Classification is by directory only, so a new test
     // lands on the right side by where it's created. Playwright specs use *.spec.ts and never match any project.
+    // WO-859: tests run from a git hook inherit GIT_DIR and friends; every project drops them before it spawns git.
+    setupFiles: ['packages/testkit/src/scrub-git-env.ts'],
     projects: [
       {
         extends: true,

@@ -9,6 +9,7 @@ import type { WorkOrderPage, WorkOrderStatusCounts, WorkOrderSummary } from '@pr
 import * as client from '../../src/api/client.js';
 import { ApiClientError } from '../../src/api/api-client-error.js';
 import { clearQueryCache } from '../../src/api/query-cache.js';
+import { formatDateTime } from '../../src/lib/format-date.js';
 import { Ordenes } from '../../src/routes/Ordenes.js';
 import { makeProjectShellContext } from './fixtures.js';
 
@@ -86,10 +87,15 @@ function mockMobileMediaQuery(matches: boolean): void {
   }));
 }
 
-async function openBatch(action: 'Archivar' | 'Tomar'): Promise<HTMLElement> {
+async function fillArchiveForm(modal: HTMLElement, reason = 'ya no aplica'): Promise<void> {
+  await userEvent.selectOptions(within(modal).getByLabelText('Categoría'), 'descartada');
+  await userEvent.type(within(modal).getByLabelText('Motivo'), reason);
+}
+
+async function openBatch(action: 'Cancelar' | 'Tomar'): Promise<HTMLElement> {
   const bar = await screen.findByRole('group', { name: 'Acciones en lote' });
   await userEvent.click(within(bar).getByRole('button', { name: `${action} seleccionadas` }));
-  return screen.findByRole('dialog', { name: action === 'Archivar' ? 'Archivar órdenes' : 'Tomar órdenes' });
+  return screen.findByRole('dialog', { name: action === 'Cancelar' ? 'Cancelar órdenes' : 'Tomar órdenes' });
 }
 
 describe('Ordenes', () => {
@@ -100,6 +106,15 @@ describe('Ordenes', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     Reflect.deleteProperty(window, 'matchMedia');
+  });
+
+  it('calls the archived state «Canceladas» in the filter and «Cancelada» on the row', async () => {
+    vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
+    renderPage();
+    await screen.findByText('WO-304');
+
+    expect(screen.getByRole('radio', { name: /Canceladas/ })).toBeTruthy();
+    expect(within(screen.getByRole('row', { name: /WO-320/ })).getByText('Cancelada')).toBeTruthy();
   });
 
   it('lists every work order for the project', async () => {
@@ -330,7 +345,7 @@ describe('Ordenes', () => {
   it('completes an in-progress order with a commit sha', async () => {
     vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
     vi.spyOn(client, 'getWorkOrderContext').mockResolvedValue(fakeContext({ id: 'WO-304', status: 'in_progress', assignedTo: 'agent:claude' }));
-    const complete = vi.spyOn(client, 'completeWorkOrder').mockResolvedValue({ id: 'WO-304', status: 'done', completedAt: '2026-01-01T00:00:00.000Z', resolvedBy: [], drift: [] });
+    const complete = vi.spyOn(client, 'completeWorkOrder').mockResolvedValue({ id: 'WO-304', status: 'done', completedAt: '2026-01-01T00:00:00.000Z', resolvedBy: [], commitEvidence: 'declarada', drift: [] });
     renderPage();
 
     await userEvent.click(await screen.findByText('WO-304'));
@@ -343,10 +358,9 @@ describe('Ordenes', () => {
     expect(await screen.findByText('Orden completada')).toBeTruthy();
   });
 
-  it('explains a 409 commit_not_verified_by_ci instead of a generic error', async () => {
+  async function submitCompletion(): Promise<HTMLElement> {
     vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
     vi.spyOn(client, 'getWorkOrderContext').mockResolvedValue(fakeContext({ id: 'WO-304', status: 'in_progress', assignedTo: 'agent:claude' }));
-    vi.spyOn(client, 'completeWorkOrder').mockRejectedValue(new ApiClientError(409, 'unknown', 'commit not verified by CI'));
     renderPage();
 
     await userEvent.click(await screen.findByText('WO-304'));
@@ -354,11 +368,100 @@ describe('Ordenes', () => {
     const modal = await screen.findByRole('dialog', { name: 'Completar orden' });
     await userEvent.type(within(modal).getByLabelText(/SHA del commit con Refs: WO-304/), '3c1a5af1234567890');
     await userEvent.click(within(modal).getByRole('button', { name: 'Completar' }));
+    return modal;
+  }
 
-    expect(await screen.findByText(/todavía no fue verificado por CI/)).toBeTruthy();
+  it.each(['commit_rejected', 'commit_not_verified_by_ci'])('explains a 409 %s in terms of the declared commit', async (code) => {
+    vi.spyOn(client, 'completeWorkOrder').mockRejectedValue(new ApiClientError(409, code, 'commit rejected by the server'));
+    const modal = await submitCompletion();
+
+    const alert = await within(modal).findByRole('alert');
+    expect(alert.textContent).toContain('Refs: WO-304');
+    expect(alert.textContent).toContain('SHA completo de 40 caracteres');
+    expect(alert.textContent).not.toMatch(/verificado por CI/);
   });
 
-  it('archives a pending order with an optional reason, toasts and refreshes the list', async () => {
+  it('shows the server message for any other 409, not the commit explanation', async () => {
+    vi.spyOn(client, 'completeWorkOrder').mockRejectedValue(new ApiClientError(409, 'conflict', 'la orden ya está hecha'));
+    const modal = await submitCompletion();
+
+    expect((await within(modal).findByRole('alert')).textContent).toBe('la orden ya está hecha');
+  });
+
+  it('says the commit is declared, needs no CI wait and takes the full sha when unknown', async () => {
+    vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
+    vi.spyOn(client, 'getWorkOrderContext').mockResolvedValue(fakeContext({ id: 'WO-304', status: 'in_progress', assignedTo: 'agent:claude' }));
+    renderPage();
+
+    await userEvent.click(await screen.findByText('WO-304'));
+    await userEvent.click(await screen.findByRole('button', { name: 'Completar' }));
+    const modal = await screen.findByRole('dialog', { name: 'Completar orden' });
+
+    expect(modal.textContent).toContain('El commit queda declarado por vos: no hace falta esperar a CI.');
+    expect(modal.textContent).toContain('SHA completo de 40 caracteres');
+  });
+
+  async function openOrder(overrides: Partial<WorkOrderContextDto['workOrder']>): Promise<HTMLElement> {
+    vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
+    vi.spyOn(client, 'getWorkOrderContext').mockResolvedValue(fakeContext({ id: 'WO-301', ...overrides }));
+    renderPage();
+    await userEvent.click(await screen.findByText('WO-301'));
+    await screen.findByText('Al terminar una importación, la CLI muestra un resumen.');
+    return screen.getByRole('dialog');
+  }
+
+  it('shows the category label and the reason of a cancelled order', async () => {
+    const drawer = await openOrder({ status: 'archived', archiveCategory: 'resuelto_sin_commit', archiveReason: 'Se arregló en otra orden' });
+
+    const section = within(drawer).getByRole('region', { name: 'Cancelación' });
+    expect(within(section).getByText('Resuelta sin commit')).toBeTruthy();
+    expect(within(section).getByText('Se arregló en otra orden')).toBeTruthy();
+    expect(within(drawer).getByText('Cancelada')).toBeTruthy();
+  });
+
+  it('shows who cancelled the order and when', async () => {
+    const archivedAt = '2026-12-01T10:00:00.000Z';
+    const drawer = await openOrder({ status: 'archived', archiveCategory: 'duplicada', archiveReason: 'Repetida', archivedBy: 'dev:ana', archivedAt });
+
+    const section = within(drawer).getByRole('region', { name: 'Cancelación' });
+    expect(within(section).getByText(`Cancelada por dev:ana · ${formatDateTime(archivedAt)}`)).toBeTruthy();
+  });
+
+  it('draws no cancellation section for an order archived before categories existed', async () => {
+    const drawer = await openOrder({ status: 'archived' });
+
+    expect(within(drawer).queryByRole('region', { name: 'Cancelación' })).toBeNull();
+  });
+
+  it.each([
+    ['declarada', 'Commit declarado'],
+    ['verificada', 'Commit verificado'],
+  ] as const)('badges a done order with %s evidence', async (commitEvidence, label) => {
+    const drawer = await openOrder({ status: 'done', commitEvidence });
+
+    expect(within(drawer).getByText(label)).toBeTruthy();
+  });
+
+  it('draws no evidence badge for an order completed before evidence was recorded', async () => {
+    const drawer = await openOrder({ status: 'done' });
+
+    expect(within(drawer).queryByText(/Commit (declarado|verificado)/)).toBeNull();
+  });
+
+  it('closes the cancel dialog with «Volver», which cancels nothing', async () => {
+    const archive = vi.spyOn(client, 'archiveWorkOrder');
+    await openOrder({ status: 'pending' });
+    await userEvent.click(screen.getByRole('button', { name: 'Cancelar orden' }));
+    const modal = await screen.findByRole('dialog', { name: 'Cancelar orden' });
+
+    expect(within(modal).queryByRole('button', { name: 'Cancelar' })).toBeNull();
+    await userEvent.click(within(modal).getByRole('button', { name: 'Volver' }));
+
+    expect(screen.queryByRole('dialog', { name: 'Cancelar orden' })).toBeNull();
+    expect(archive).not.toHaveBeenCalled();
+  });
+
+  it('cancels a pending order once a category and a reason are given (WO-838)', async () => {
     const list = vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
     vi.spyOn(client, 'getWorkOrderContext').mockResolvedValue(fakeContext());
     const archive = vi
@@ -367,37 +470,42 @@ describe('Ordenes', () => {
     renderPage();
 
     await userEvent.click(await screen.findByText('WO-310'));
-    await userEvent.click(await screen.findByRole('button', { name: 'Archivar' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancelar orden' }));
 
-    const modal = await screen.findByRole('dialog', { name: 'Archivar orden' });
-    await userEvent.type(within(modal).getByLabelText('Motivo (opcional)'), 'Quedó obsoleta');
-    await userEvent.click(within(modal).getByRole('button', { name: 'Archivar' }));
+    const modal = await screen.findByRole('dialog', { name: 'Cancelar orden' });
+    await fillArchiveForm(modal, '  Quedó obsoleta  ');
+    await userEvent.click(within(modal).getByRole('button', { name: 'Cancelar orden' }));
 
-    await waitFor(() => expect(archive).toHaveBeenCalledWith('acme', 'web', 'WO-310', 'Quedó obsoleta'));
-    expect(await screen.findByText('Orden archivada')).toBeTruthy();
+    await waitFor(() =>
+      expect(archive).toHaveBeenCalledWith('acme', 'web', 'WO-310', { category: 'descartada', reason: 'Quedó obsoleta' }),
+    );
+    expect(await screen.findByText('Orden cancelada')).toBeTruthy();
     await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(1));
   });
 
-  it('archives without a reason (an empty motive is a valid archive)', async () => {
+  it('keeps the confirm button disabled until both the category and a non-blank reason are given (WO-838)', async () => {
     vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
     vi.spyOn(client, 'getWorkOrderContext').mockResolvedValue(fakeContext());
-    const archive = vi
-      .spyOn(client, 'archiveWorkOrder')
-      .mockResolvedValue({ id: 'WO-310', status: 'archived', archivedAt: '2026-01-01T00:00:00.000Z', archivedBy: 'dev:ana' });
     renderPage();
 
     await userEvent.click(await screen.findByText('WO-310'));
-    await userEvent.click(await screen.findByRole('button', { name: 'Archivar' }));
-    const modal = await screen.findByRole('dialog', { name: 'Archivar orden' });
-    await userEvent.click(within(modal).getByRole('button', { name: 'Archivar' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancelar orden' }));
+    const modal = await screen.findByRole('dialog', { name: 'Cancelar orden' });
+    const confirm = within(modal).getByRole('button', { name: 'Cancelar orden' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
 
-    await waitFor(() => expect(archive).toHaveBeenCalledWith('acme', 'web', 'WO-310', undefined));
+    await userEvent.type(within(modal).getByLabelText('Motivo'), '   ');
+    await userEvent.selectOptions(within(modal).getByLabelText('Categoría'), 'duplicada');
+    expect(confirm.disabled).toBe(true);
+
+    await userEvent.type(within(modal).getByLabelText('Motivo'), 'repetida');
+    expect(confirm.disabled).toBe(false);
   });
 
   it.each([
     ['done', 'done'],
     ['archived', 'archived'],
-  ])('never offers Archivar on a %s order', async (_label, status) => {
+  ])('never offers Cancelar on a %s order', async (_label, status) => {
     vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
     vi.spyOn(client, 'getWorkOrderContext').mockResolvedValue(
       fakeContext({ id: 'WO-301', status, assignedTo: 'dev:martin' }),
@@ -407,7 +515,7 @@ describe('Ordenes', () => {
     await userEvent.click(await screen.findByText('WO-301'));
     expect(await screen.findByText('Al terminar una importación, la CLI muestra un resumen.')).toBeTruthy();
 
-    expect(screen.queryByRole('button', { name: 'Archivar' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Cancelar orden' })).toBeNull();
   });
 
   it('surfaces the server\'s own message when the session lacks archive_work_order', async () => {
@@ -419,9 +527,10 @@ describe('Ordenes', () => {
     renderPage();
 
     await userEvent.click(await screen.findByText('WO-310'));
-    await userEvent.click(await screen.findByRole('button', { name: 'Archivar' }));
-    const modal = await screen.findByRole('dialog', { name: 'Archivar orden' });
-    await userEvent.click(within(modal).getByRole('button', { name: 'Archivar' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Cancelar orden' }));
+    const modal = await screen.findByRole('dialog', { name: 'Cancelar orden' });
+    await fillArchiveForm(modal);
+    await userEvent.click(within(modal).getByRole('button', { name: 'Cancelar orden' }));
 
     expect(await screen.findByText('No tenés permiso para archivar órdenes en este proyecto.')).toBeTruthy();
   });
@@ -472,7 +581,7 @@ describe('Ordenes', () => {
 
     const bar = await screen.findByRole('group', { name: 'Acciones en lote' });
     expect(within(bar).getByText('2 órdenes seleccionadas')).toBeTruthy();
-    expect(within(bar).getByRole('button', { name: 'Archivar seleccionadas' })).toBeTruthy();
+    expect(within(bar).getByRole('button', { name: 'Cancelar seleccionadas' })).toBeTruthy();
     expect(within(bar).getByRole('button', { name: 'Tomar seleccionadas' })).toBeTruthy();
   });
 
@@ -493,7 +602,7 @@ describe('Ordenes', () => {
     const bar = await screen.findByRole('group', { name: 'Acciones en lote' });
     expect(within(bar).queryByText(/órdenes seleccionadas/)).toBeNull();
     expect(within(bar).getAllByRole('button').map((button) => button.textContent)).toEqual([
-      'Archivar seleccionadas',
+      'Cancelar seleccionadas',
       'Tomar seleccionadas',
       'Limpiar selección',
     ]);
@@ -505,7 +614,7 @@ describe('Ordenes', () => {
     expect(css).toMatch(/@media\s*\(max-width:\s*640px\)\s*\{[\s\S]*?\.batchCount\s*\{[^}]*display:\s*none/s);
   });
 
-  it('archives the whole selection in one batch, with an optional motive, and refreshes the list', async () => {
+  it('cancels the whole selection in one batch, with its category and motive, and refreshes the list', async () => {
     const list = vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
     const batch = vi.spyOn(client, 'batchWorkOrders').mockResolvedValue({
       results: [
@@ -519,14 +628,14 @@ describe('Ordenes', () => {
     await screen.findByText('WO-304');
     await selectOrders(['WO-310', 'WO-301']);
 
-    const modal = await openBatch('Archivar');
-    await userEvent.type(within(modal).getByLabelText('Motivo (opcional)'), 'Quedaron obsoletas');
-    await userEvent.click(within(modal).getByRole('button', { name: 'Archivar' }));
+    const modal = await openBatch('Cancelar');
+    await fillArchiveForm(modal, 'Quedaron obsoletas');
+    await userEvent.click(within(modal).getByRole('button', { name: 'Cancelar órdenes' }));
 
     await waitFor(() =>
-      expect(batch).toHaveBeenCalledWith('acme', 'web', { action: 'archive', ids: ['WO-301', 'WO-310'], reason: 'Quedaron obsoletas' }),
+      expect(batch).toHaveBeenCalledWith('acme', 'web', { action: 'archive', ids: ['WO-301', 'WO-310'], category: 'descartada', reason: 'Quedaron obsoletas' }),
     );
-    expect(await screen.findByText('2 órdenes archivadas')).toBeTruthy();
+    expect(await screen.findByText('2 órdenes canceladas')).toBeTruthy();
     await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(1));
     expect(screen.queryByRole('group', { name: 'Acciones en lote' })).toBeNull();
   });
@@ -545,10 +654,11 @@ describe('Ordenes', () => {
     await screen.findByText('WO-304');
     await selectOrders(['WO-310', 'WO-301']);
 
-    const modal = await openBatch('Archivar');
-    await userEvent.click(within(modal).getByRole('button', { name: 'Archivar' }));
+    const modal = await openBatch('Cancelar');
+    await fillArchiveForm(modal);
+    await userEvent.click(within(modal).getByRole('button', { name: 'Cancelar órdenes' }));
 
-    expect(await screen.findByText(/1 de 2 archivadas/)).toBeTruthy();
+    expect(await screen.findByText(/1 de 2 canceladas/)).toBeTruthy();
     const failures = screen.getByRole('list', { name: 'Órdenes que no se pudieron actualizar' });
     expect(within(failures).getByText('WO-310')).toBeTruthy();
     expect(within(failures).getByText(/la orden no está en un estado archivable/)).toBeTruthy();
@@ -565,8 +675,9 @@ describe('Ordenes', () => {
     await screen.findByText('WO-304');
     await selectOrders(['WO-310', 'WO-301']);
 
-    const modal = await openBatch('Archivar');
-    await userEvent.click(within(modal).getByRole('button', { name: 'Archivar' }));
+    const modal = await openBatch('Cancelar');
+    await fillArchiveForm(modal);
+    await userEvent.click(within(modal).getByRole('button', { name: 'Cancelar órdenes' }));
 
     expect(await within(modal).findByRole('alert')).toHaveProperty(
       'textContent',
@@ -575,6 +686,19 @@ describe('Ordenes', () => {
     expect(list.mock.calls.length).toBe(1);
     expect(screen.getByRole('group', { name: 'Acciones en lote' })).toBeTruthy();
     expect((screen.getByRole('checkbox', { name: 'Seleccionar WO-310' }) as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('closes the batch cancel dialog with «Volver»', async () => {
+    vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
+    renderPage();
+    await screen.findByText('WO-304');
+    await selectOrders(['WO-310', 'WO-301']);
+
+    const modal = await openBatch('Cancelar');
+    expect(within(modal).queryByRole('button', { name: 'Cancelar' })).toBeNull();
+    await userEvent.click(within(modal).getByRole('button', { name: 'Volver' }));
+
+    expect(screen.queryByRole('dialog', { name: 'Cancelar órdenes' })).toBeNull();
   });
 
   it('takes the whole selection in one batch, defaulting to the session handle', async () => {
@@ -618,8 +742,9 @@ describe('Ordenes', () => {
     await screen.findByText('WO-400');
 
     await userEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar todas las filas' }));
-    const modal = await openBatch('Archivar');
-    await userEvent.click(within(modal).getByRole('button', { name: 'Archivar' }));
+    const modal = await openBatch('Cancelar');
+    await fillArchiveForm(modal);
+    await userEvent.click(within(modal).getByRole('button', { name: 'Cancelar órdenes' }));
 
     expect(await within(modal).findByRole('alert')).toHaveProperty(
       'textContent',

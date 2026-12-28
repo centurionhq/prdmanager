@@ -21,13 +21,10 @@
  *    `agent:<name>` — a remote caller can never claim on behalf of an arbitrary actor string (a
  *    `dev:someone-else` assignee is rejected outright, before `@prdm/core` ever sees it). The actual
  *    authenticated user is recorded via `auth.audit`, never just the actor string the request claims.
- *  - `complete_work_order`'s `commit_sha` is mandatory (optional for local/stdio, where there's no
- *    concept of a CI-verified commit at all); `@prdm/core`'s own `completeWorkOrder` already refuses a
- *    sha that doesn't resolve to a `trust: 'baseline'` commit referencing this work order (SDD-007's
- *    `PgProjectEngine.readCommit` only ever returns baseline-trusted rows) — this file only needs to
- *    catch `CommitNotVerifiedError` and turn it into the specific, actionable `commit_not_verified_by_ci`
- *    error code SDD-010 calls for, instead of letting `safeTool`'s generic error boundary flatten it to
- *    a bare message string.
+ *  - `complete_work_order` answers a rejected `commit_sha` (FR-087: a known commit without this work
+ *    order's `Refs:` trailer, or an unknown one not given as the full 40-character sha) with the
+ *    specific, actionable `commit_rejected` error code, instead of letting `safeTool`'s generic error
+ *    boundary flatten `CommitNotVerifiedError` to a bare message string.
  *
  * SDD-092 D5 (FB-092/FB-068): `close_feedback` and `dismiss_feedback` give a published Feedback its
  * terminal transitions (`closed` / `dismissed`) over MCP — before them no terminal state was reachable
@@ -41,10 +38,10 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { addBlueprintTask, archiveWorkOrder, claimWorkOrder, closeFeedback, CommitNotVerifiedError, completeWorkOrder, dismissFeedback, docId, generateWorkOrders, linkFeedback, SHA_PATTERN, submitFeedback } from '@prdm/core';
+import { addBlueprintTask, ARCHIVE_CATEGORIES, ARCHIVE_CATEGORY_HELP, ARCHIVE_REASON_MAX_LENGTH, archiveWorkOrder, claimWorkOrder, closeFeedback, CommitNotVerifiedError, completeWorkOrder, dismissFeedback, docId, generateWorkOrders, linkFeedback, SHA_PATTERN, submitFeedback, type ArchiveCategory } from '@prdm/core';
 import { can, feedbackCloseReasonSchema, type FeedbackCloseReason, type PermissionAction, type PermissionSubject } from '@prdm/contracts';
 import type { PrdmDeps } from './deps.js';
-import { jsonResult, safeTool, WRITE_ONCE } from './shared.js';
+import { completeWorkOrderClosing, jsonResult, safeTool, WRITE_ONCE } from './shared.js';
 
 /**
  * WO-416 (SDD-018): the single source of truth for every write tool `registerRemoteWriteTools` below
@@ -122,7 +119,7 @@ export function registerRemoteWriteTools(server: McpServer, deps: PrdmDeps, auth
     {
       title: 'Complete work order',
       description:
-        'Marks an in_progress/out_of_sync Work Order as done. Over the remote MCP, commit_sha is mandatory and must be a commit already reported and verified by CI (trust: baseline) whose message contains the trailer `Refs: <id>` — anything else is rejected with commit_not_verified_by_ci, never silently accepted.',
+        `Marks an in_progress/out_of_sync Work Order as done. ${completeWorkOrderClosing('archive_work_order')} A commit that cannot be accepted is rejected with commit_rejected.`,
       inputSchema: { id: docId, commit_sha: z.string().regex(SHA_PATTERN, 'invalid commit sha') },
       annotations: { title: 'Complete work order', ...WRITE_ONCE },
     },
@@ -132,10 +129,10 @@ export function registerRemoteWriteTools(server: McpServer, deps: PrdmDeps, auth
 
       try {
         const result = await completeWorkOrder(deps.engine, id, { commitSha: commit_sha });
-        await auth.audit('mcp.complete_work_order', id, { commitSha: commit_sha });
+        await auth.audit('mcp.complete_work_order', id, { commitSha: commit_sha, commitEvidence: result.commitEvidence });
         return jsonResult({ ...result });
       } catch (err) {
-        if (err instanceof CommitNotVerifiedError) return toolErrorResult('commit_not_verified_by_ci', err.message);
+        if (err instanceof CommitNotVerifiedError) return toolErrorResult('commit_rejected', err.message);
         throw err;
       }
     }),
@@ -146,16 +143,16 @@ export function registerRemoteWriteTools(server: McpServer, deps: PrdmDeps, auth
     {
       title: 'Archive work order',
       description:
-        'Archives a pending/in_progress/out_of_sync Work Order (never done), recording who archived it, when, and why. An archived work order counts as resolved for closeFeature\'s work_orders_done check, but never satisfies a commit\'s "Refs:" coverage requirement. Requires an admin project role.',
-      inputSchema: { id: docId, reason: z.string().min(1, 'reason must not be empty when given').max(2000).optional() },
+        `Cancels a pending/in_progress/out_of_sync Work Order (never done) by archiving it, recording who did it, when, and why: a category and a reason are both required. Categories: ${ARCHIVE_CATEGORIES.map((c) => `${c}: ${ARCHIVE_CATEGORY_HELP[c]}`).join('; ')}. Never use it when a commit exists for the work: call complete_work_order with that sha, and if you do not know which commit it is, find it or ask the user. An archived work order counts as resolved for closeFeature's work_orders_done check, but never satisfies a commit's "Refs:" coverage requirement. Requires an admin, editor or developer project role, the same as complete_work_order.`,
+      inputSchema: { id: docId, category: z.enum(ARCHIVE_CATEGORIES), reason: z.string().trim().min(1, 'reason must not be empty').max(ARCHIVE_REASON_MAX_LENGTH) },
       annotations: { title: 'Archive work order', ...WRITE_ONCE },
     },
-    safeTool(async ({ id, reason }: { id: string; reason?: string }) => {
+    safeTool(async ({ id, category, reason }: { id: string; category: ArchiveCategory; reason: string }) => {
       const denial = denyRemoteWrite(auth, 'archive_work_order');
       if (denial) return denial;
 
-      const result = await archiveWorkOrder(deps.engine, id, `dev:${auth.callerHandle}`, { reason });
-      await auth.audit('mcp.archive_work_order', id, { reason });
+      const result = await archiveWorkOrder(deps.engine, id, `dev:${auth.callerHandle}`, { category, reason });
+      await auth.audit('mcp.archive_work_order', id, { category, reason });
       return jsonResult({ ...result });
     }),
   );

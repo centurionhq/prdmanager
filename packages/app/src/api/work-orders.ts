@@ -43,17 +43,16 @@ export function completeWorkOrder(
 
 /**
  * Archives a `pending`/`in_progress`/`out_of_sync` work order (SDD-018, exposed by SDD-064 §WO-B /
- * FB-069). `reason` is optional; omitting it posts `{}` so the server's own optional-field default
- * applies. The server answers with its domain result under `{ result }`, so this unwraps that envelope
- * instead of `{ workOrder }` — `archiveWorkOrder` returns the archive metadata, not the summary.
+ * FB-069). Both the category and the reason are required (WO-838). The server answers with its domain
+ * result under `{ result }`, so this unwraps that envelope instead of `{ workOrder }` —
+ * `archiveWorkOrder` returns the archive metadata, not the summary.
  */
 export function archiveWorkOrder(
   orgSlug: string,
   projectSlug: string,
   workOrderId: string,
-  reason?: string,
+  input: ArchiveWorkOrderInput,
 ): Promise<ArchiveResult> {
-  const input: ArchiveWorkOrderInput = reason !== undefined ? { reason } : {};
   return request<{ result: ArchiveResult }>(`${workOrderBase(orgSlug, projectSlug, workOrderId)}/archive`, {
     method: 'POST',
     body: input,
