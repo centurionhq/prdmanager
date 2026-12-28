@@ -64,14 +64,25 @@ const spaced = (text: string): string => text.replace(/[\t\n\f\r ]+/g, ' ');
 
 const same = (a: DesignTextRun, b: DesignTextRun): boolean => a.bold === b.bold && a.italic === b.italic && a.underline === b.underline && a.color === b.color && a.href === b.href;
 
-/** A line break stays a stretch of its own while reading, so that it is never taken for a space. */
+/**
+ * A line break stays a stretch of its own while reading, so that it is never taken for a space. The list is built
+ * in place: the screen is written by a model, and copying it per stretch would freeze the app.
+ */
 function joined(runs: readonly DesignTextRun[], keepBreaks = false): DesignTextRun[] {
-  return runs.reduce<DesignTextRun[]>((all, run) => {
+  const all: DesignTextRun[] = [];
+  for (const run of runs) {
+    if (run.text === '') continue;
     const last = all.at(-1);
-    if (run.text === '') return all;
-    if (last && same(last, run) && !(keepBreaks && (last.text === '\n' || run.text === '\n'))) return [...all.slice(0, -1), { ...last, text: last.text + run.text }];
-    return [...all, run];
-  }, []);
+    if (last && same(last, run) && !(keepBreaks && (last.text === '\n' || run.text === '\n'))) all[all.length - 1] = { ...last, text: last.text + run.text };
+    else all.push(run);
+  }
+  return all;
+}
+
+/** The color of a span that says nothing else. Cut by hand: a pattern that trims it backtracks over its spaces. */
+function colorOf(span: Element): string {
+  const declaration = (span.getAttribute('style') ?? '').trim().replace(/;$/, '');
+  return declaration.slice(declaration.indexOf(':') + 1).trim();
 }
 
 function runsUnder(node: Node, marks: Omit<DesignTextRun, 'text'>): DesignTextRun[] {
@@ -79,7 +90,7 @@ function runsUnder(node: Node, marks: Omit<DesignTextRun, 'text'>): DesignTextRu
   const element = node as Element;
   const tag = element.localName;
   if (tag === 'br') return [{ ...marks, text: '\n' }];
-  const color = tag === 'span' ? /^\s*color\s*:\s*([^;]*?)\s*;?\s*$/i.exec(element.getAttribute('style') ?? '')?.[1] : undefined;
+  const color = tag === 'span' ? colorOf(element) : undefined;
   const inner: Omit<DesignTextRun, 'text'> = {
     ...marks,
     ...(tag === 'b' || tag === 'strong' ? { bold: true } : {}),
@@ -154,7 +165,8 @@ export function isAll(runs: readonly DesignTextRun[], range: Range, mark: 'bold'
 export function colorTokens(sheets: readonly string[]): ColorToken[] {
   const found = new Map<string, string>();
   for (const sheet of sheets) {
-    for (const [, name, value] of sheet.matchAll(/(--[\w-]+)\s*:\s*(#[0-9a-f]{3,8}|(?:rgb|hsl)a?\([\d\s.,%/]*\))\s*(?=[;}<]|$)/gi)) {
+    // A name only starts where no other one is running: otherwise a long run of dashes is tried from each dash.
+    for (const [, name, value] of sheet.matchAll(/(?<![\w-])(--[\w-]+)\s*:\s*(#[0-9a-f]{3,8}|(?:rgb|hsl)a?\([\d\s.,%/]*\))\s*(?=[;}<]|$)/gi)) {
       if (!found.has(name!)) found.set(name!, value!);
     }
   }

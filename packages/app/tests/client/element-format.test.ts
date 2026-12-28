@@ -73,3 +73,31 @@ it('writes a destination relative to the screen it leaves from', () => {
   expect(relativeTo('a/uno.html', 'dos.html')).toBe('../dos.html');
   expect(relativeTo('a/uno.html', 'a/dos.html')).toBe('dos.html');
 });
+
+// The screen is written by a model: what is read of it on every render must not be able to freeze the app.
+describe('a hostile screen is read in linear time', () => {
+  const LIMIT_MS = 2_000;
+  const timed = <T>(work: () => T): { result: T; ms: number } => {
+    const from = performance.now();
+    const result = work();
+    return { result, ms: performance.now() - from };
+  };
+
+  it('looks for colors past a very long run of dashes', () => {
+    const { result, ms } = timed(() => colorTokens([`/*${'-'.repeat(60_000)}*/ :root{--marca:#fff}`]));
+    expect(result).toEqual([{ name: '--marca', value: '#fff' }]);
+    expect(ms).toBeLessThan(LIMIT_MS);
+  }, 60_000);
+
+  it('reads the color of a stretch whose style is full of spaces', () => {
+    const { result, ms } = timed(() => readElement(source(`<p data-cn-id="p"><span style="color: a${' '.repeat(4_000)}b ;">x</span></p>`), 'p')!);
+    expect(result.runs).toEqual([{ text: 'x', color: `a${' '.repeat(4_000)}b` }]);
+    expect(ms).toBeLessThan(LIMIT_MS);
+  }, 60_000);
+
+  it('joins the stretches of a text with very many line breaks', () => {
+    const { result, ms } = timed(() => readElement(source(`<p data-cn-id="p">${'<br>'.repeat(40_000)}</p>`), 'p')!);
+    expect(result.runs).toHaveLength(40_000);
+    expect(ms).toBeLessThan(LIMIT_MS);
+  }, 60_000);
+});
