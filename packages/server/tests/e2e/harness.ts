@@ -20,7 +20,7 @@ import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey } f
 import { Neo4jGraphDatabase } from '@prdm/core';
 import { assertDbAllowed, createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, type PgTestDb } from '@prdm/testkit';
 import { buildServer } from '../../src/build-server.js';
-import { createFakeLlmClient, type FakeLlmClient } from '../../src/agent/fake-llm-client.js';
+import { createFakeLlmClient, type FakeLlmClient, type FakeLlmScript } from '../../src/agent/fake-llm-client.js';
 import { FakeMailer } from '../../src/mailer.js';
 import { mutationHeaders } from '../helpers/csrf.js';
 import { seedUser, type SeededUser } from '../helpers/seed-auth.js';
@@ -76,7 +76,8 @@ async function signInForm(app: Journey['app'], env: ReturnType<typeof buildTestS
   return raw.split(';')[0]!;
 }
 
-export async function startJourney(): Promise<Journey> {
+/** `llmScript` replaces the model's turns for a journey that talks to it differently (Construir). */
+export async function startJourney(options: { llmScript?: FakeLlmScript } = {}): Promise<Journey> {
   // This harness calls `Neo4jGraphDatabase.connect` directly (it needs the raw driver for `buildServer`,
   // not `openTestDb`'s `GraphStore`), so it can't rely on `openTestPg`'s own internal guard alone —
   // see `assertDbAllowed`'s own doc comment in `@prdm/testkit`.
@@ -92,7 +93,10 @@ export async function startJourney(): Promise<Journey> {
   await neo4j.verify();
   await neo4j.migrate();
 
+  const defaults = buildTestServerEnv();
   const env = buildTestServerEnv({
+    // A Construir journey sends several messages per viewport from one person.
+    agentQuotas: { ...defaults.agentQuotas, dailyTokensPerOrg: 2_000_000, rpmPerUser: 100 },
     neo4j: config.neo4j,
     publicUrl: E2E_BASE_URL,
     trustedOrigins: [E2E_BASE_URL],
@@ -117,7 +121,7 @@ export async function startJourney(): Promise<Journey> {
   const jwk = await exportJWK(publicKey);
   const jwks = createLocalJWKSet({ keys: [{ ...jwk, kid: OIDC_KID, alg: 'RS256' }] });
 
-  const llmClient: FakeLlmClient = createFakeLlmClient([
+  const llmClient: FakeLlmClient = createFakeLlmClient(options.llmScript ?? [
     [
       {
         type: 'tool_call',
