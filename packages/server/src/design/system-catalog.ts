@@ -2,6 +2,8 @@
  * What the server knows of the design systems it ships (SDD-141; WO-939). The content lives in
  * `@prdm/design-content`; this is the port the API and the agent read it through.
  */
+import type { DesignSystemDocument } from '@prdm/contracts';
+
 export interface DesignSystemEntry {
   id: string;
   name: string;
@@ -13,6 +15,10 @@ export interface DesignSystemEntry {
   guide: string;
   /** Markup by component name. */
   components: ReadonlyMap<string, string>;
+  /** Its tokens as shipped, for its sample preview. */
+  tokensCss?: string;
+  /** What a project's copy of it starts from. */
+  document?: DesignSystemDocument;
 }
 
 export interface DesignSystemCatalog {

@@ -9,10 +9,11 @@ import { activeDesignSystem, type DesignSystemCatalog } from '../design/system-c
 import type { ServerEnv } from '../env.js';
 import { ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
 import { requireAppSession } from './app-session.js';
+import { DESIGN_SYSTEMS_ROUTE } from './design-system-access.js';
 import { resolveVisibleProject } from './projects.js';
 import { requireMemberOrg } from './require-member-org.js';
 
-export const DESIGN_SYSTEMS_ROUTE = '/api/app/organizations/:orgSlug/projects/:projectSlug/design-systems';
+export { DESIGN_SYSTEMS_ROUTE };
 
 const activeSchema = z.strictObject({ id: z.string().min(1).max(100) });
 
