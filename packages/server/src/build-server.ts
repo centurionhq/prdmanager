@@ -29,7 +29,7 @@ import { realCollabScheduler, type CollabScheduler } from './collab/scheduler.js
 import { realCollabBatchScheduler, type CollabBatchScheduler } from './collab/batch-scheduler.js';
 import { registerDocumentRoutes } from './api/documents.js';
 import { registerDocumentBlameRoute } from './api/documents-blame.js';
-import { registerDesignJobRoutes } from './api/design-jobs.js';
+import { registerDesignJobRoutes, type DesignJobStreamLimits } from './api/design-jobs.js';
 import { registerDesignPreviewRoutes } from './api/design-preview.js';
 import { registerDesignRoutes } from './api/designs.js';
 import { registerDesignSystemRoutes } from './api/design-systems.js';
@@ -114,6 +114,8 @@ export interface BuildServerDeps {
   mailer?: Mailer;
   /** The design systems offered; the ones the package ships unless a test says otherwise. */
   designSystems?: DesignSystemCatalog;
+  /** Test-only: tighter limits for the design jobs' event streams. */
+  designJobStreams?: Partial<DesignJobStreamLimits>;
   /** Test-only: a `@fastify/rate-limit` store backed by a fake clock (`./rate-limit/clock-store.js`)
    * so rate-limit window tests never `sleep`. Production leaves this unset (real wall-clock `LocalStore`). */
   rateLimitStore?: FastifyRateLimitStoreCtor;
@@ -302,7 +304,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       });
       registerDocumentPublishRoute(app, { auth, pool, env, neo4j });
       registerDesignPreviewRoutes(app, { auth, pool, env });
-      registerDesignJobRoutes(app, { auth, pool, env });
+      registerDesignJobRoutes(app, { auth, pool, env, streams: deps.designJobStreams });
       registerDesignRoutes(app, { auth, pool, env });
       registerDesignSystemRoutes(app, { auth, pool, env, catalog: designSystems });
       registerDocumentBlameRoute(app, { auth, pool, env, blameCache: createBlameCache() });

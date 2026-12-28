@@ -12,7 +12,7 @@ import { disableRequestTimeout } from '../agent/run-turn.js';
 import { readAgentUsage } from '../agent/design-quota.js';
 import type { Auth } from '../auth/build-auth.js';
 import type { ServerEnv } from '../env.js';
-import { ConflictError, ForbiddenError, HttpError, NotFoundError, ValidationError } from '../errors.js';
+import { ConflictError, ForbiddenError, HttpError, NotFoundError, RateLimitedError, ValidationError } from '../errors.js';
 import { enqueueDesignJob, toDesignJobView } from '../jobs/design-jobs.js';
 import { requireAppSession } from './app-session.js';
 import { resolveVisibleProject } from './projects.js';
@@ -20,8 +20,15 @@ import { requireMemberOrg } from './require-member-org.js';
 
 export const DESIGN_JOBS_ROUTE = '/api/app/organizations/:orgSlug/projects/:projectSlug/design-jobs';
 
-/** How often a followed job is read again, and how long the stream stays silent before saying it is alive. */
-const EVENTS_POLL_MS = 500;
+/** Each open stream reads the database, session and permission included, on every poll (SDD-159 M3). */
+export interface DesignJobStreamLimits {
+  perUser: number;
+  pollMs: number;
+  /** After it the stream just ends: an `EventSource` comes back with `Last-Event-ID`. */
+  maxLifetimeMs: number;
+}
+export const DESIGN_JOB_STREAM_LIMITS: DesignJobStreamLimits = { perUser: 4, pollMs: 1_000, maxLifetimeMs: 5 * 60_000 };
+/** How long a stream stays silent before saying it is alive. */
 const EVENTS_HEARTBEAT_MS = 15_000;
 const NO_MODEL_REASON = 'La generación de diseños no está disponible: este servidor no tiene un modelo configurado.';
 
@@ -33,7 +40,17 @@ interface Params {
   jobId: string;
 }
 
-export function registerDesignJobRoutes(app: FastifyInstance, { auth, pool, env }: { auth: Auth; pool: Pool; env: ServerEnv }): void {
+export interface DesignJobRouteDeps {
+  auth: Auth;
+  pool: Pool;
+  env: ServerEnv;
+  streams?: Partial<DesignJobStreamLimits>;
+}
+
+export function registerDesignJobRoutes(app: FastifyInstance, { auth, pool, env, streams }: DesignJobRouteDeps): void {
+  const limits = { ...DESIGN_JOB_STREAM_LIMITS, ...streams };
+  /** The streams each person has open on this server. */
+  const following = new Map<string, number>();
   const config = { access: { kind: 'session' as const } };
   // An open stream would otherwise hold the server's shutdown.
   let closing = false;
@@ -96,6 +113,12 @@ export function registerDesignJobRoutes(app: FastifyInstance, { auth, pool, env 
     let closed = false;
     req.raw.on('close', () => (closed = true));
 
+    const { userId } = first;
+    const open = following.get(userId) ?? 0;
+    if (open >= limits.perUser) throw new RateLimitedError('you are already following as many design jobs as you may at once');
+    following.set(userId, open + 1);
+    const endsAt = Date.now() + limits.maxLifetimeMs;
+
     reply.hijack();
     disableRequestTimeout(reply.raw);
     reply.raw.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' });
@@ -106,7 +129,7 @@ export function registerDesignJobRoutes(app: FastifyInstance, { auth, pool, env 
     try {
       let context: { job: AgentJobRecord; repos: typeof first.repos } = first;
       let spokeAt = Date.now();
-      while (!closed && !closing) {
+      while (!closed && !closing && Date.now() < endsAt) {
         // The job is read before its events: once it reads as finished, no more of them are coming.
         const events = await context.repos.jobs.eventsAfter(context.job.id, seq);
         for (const event of events) {
@@ -118,7 +141,7 @@ export function registerDesignJobRoutes(app: FastifyInstance, { auth, pool, env 
           write(`event: done\ndata: ${JSON.stringify(await toDesignJobView(pool, first.org.id, context.job))}\n\n`);
           break;
         }
-        if (events.length === 0) await new Promise((resolve) => setTimeout(resolve, EVENTS_POLL_MS));
+        if (events.length === 0) await new Promise((resolve) => setTimeout(resolve, limits.pollMs));
         if (Date.now() - spokeAt >= EVENTS_HEARTBEAT_MS) {
           write(': alive\n\n');
           spokeAt = Date.now();
@@ -128,6 +151,10 @@ export function registerDesignJobRoutes(app: FastifyInstance, { auth, pool, env 
       }
     } catch (error: unknown) {
       if (!(error instanceof HttpError)) req.log.error({ error: error instanceof Error ? error.name : 'unknown' }, 'a job event stream failed');
+    } finally {
+      const left = following.get(userId)! - 1;
+      if (left > 0) following.set(userId, left);
+      else following.delete(userId);
     }
     reply.raw.end();
   });
