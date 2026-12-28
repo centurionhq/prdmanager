@@ -16,6 +16,7 @@ import { boundMessagesForResend, DEFAULT_MAX_HISTORY_MESSAGES, runAgentLoop, too
 import type { TurnVerification } from './verify-turn.js';
 import { reconcileAgentTokens, reserveAgentTokens, sumTokenBreakdown, todayUsageDate } from './agent-quota.js';
 import type { AgentStreamRevocationHub } from './agent-stream-revocation.js';
+import { fenceDesignContext } from './design-context.js';
 import type { LlmClient, LlmMessage, LlmToolCall } from './llm-client.js';
 import { safeErrorFields } from './safe-error.js';
 import type { AgentTool, AgentToolContext } from './tools/index.js';
@@ -70,7 +71,7 @@ export function disableRequestTimeout(raw: { setTimeout?: (msecs: number, callba
 function toLlmMessage(row: AgentMessageRecord): LlmMessage {
   return {
     role: row.role,
-    content: row.content,
+    content: row.role === 'user' ? fenceDesignContext(row.content) : row.content,
     ...(row.toolCalls ? { toolCalls: row.toolCalls as LlmToolCall[] } : {}),
     ...(row.toolCallId ? { toolCallId: row.toolCallId } : {}),
     ...(row.toolName ? { name: row.toolName } : {}),
@@ -156,7 +157,7 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
           { role: 'system', content: turn.systemPrompt },
           ...priorMessages.map(toLlmMessage),
           ...(turn.turnContext ? [{ role: 'user' as const, content: turn.turnContext }] : []),
-          { role: 'user', content: turn.userMessage },
+          { role: 'user', content: fenceDesignContext(turn.userMessage) },
         ];
       } catch (error: unknown) {
         await reconcileAgentTokens(pool, orgId, reservationTokens, 0, usageDate);
