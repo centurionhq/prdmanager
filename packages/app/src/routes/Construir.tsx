@@ -7,7 +7,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { can, construirDocumentKindSchema, type ConstruirDocumentKind } from '@prdm/contracts';
-import { Button, ChatComposer, ChatThread, ErrorState, QuestionCard, Skeleton, Tabs, TaskPlan, ToggleChips, isQuotaExhausted } from '../components/index.js';
+import { AgentChanges, Button, ChatComposer, ChatThread, ErrorState, QuestionCard, Skeleton, Tabs, TaskPlan, ToggleChips, isQuotaExhausted } from '../components/index.js';
 import { projectBasePath } from '../components/shell/project-nav.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useMediaQuery } from '../lib/use-media-query.js';
@@ -70,7 +70,7 @@ function ConversationHeader({ conversation, onNew }: WorkspaceProps): ReactEleme
 }
 
 function Chat({ conversation }: { readonly conversation: UseConversation }): ReactElement {
-  const { state, send, answer, stop } = conversation;
+  const { state, send, answer, stop, undo, undoing, undoError } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
   const placeholder = quotaSpent ? 'Sin cupo hasta mañana' : state.busy ? 'Esperá a que termine, o detenelo' : 'Contá qué cambiar o preguntá algo';
 
@@ -86,6 +86,7 @@ function Chat({ conversation }: { readonly conversation: UseConversation }): Rea
         onContinue={() => send('Seguí desde donde quedaste.', null)}
       >
         {state.plan ? <TaskPlan plan={state.plan} stopped={state.finishReason === 'aborted'} /> : null}
+        <AgentChanges edits={state.edits} onUndo={undo} error={undoError} disabled={state.busy || undoing} />
         {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
       </ChatThread>
       {/* Mounting mid-turn means the person just sent from the empty screen: the focus follows them here. */}
@@ -99,7 +100,8 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
   const { state, revision } = conversation;
   const isMobile = useMediaQuery(MOBILE_QUERY);
   const [view, setView] = useState('chat');
-  const [seenEdits, setSeenEdits] = useState(0);
+  // What a restored conversation already had written is not news.
+  const [seenEdits, setSeenEdits] = useState(state.edits.length);
   const unseen = view === 'document' ? 0 : state.edits.length - seenEdits;
 
   useEffect(() => {

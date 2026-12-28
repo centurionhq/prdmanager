@@ -50,6 +50,7 @@ export type ConstruirAction =
   | { type: 'stream_closed' }
   | { type: 'stopped' }
   | { type: 'failed'; code: string; message: string }
+  | { type: 'undone'; edit: ConstruirDocumentEdit }
   | { type: 'reset' };
 
 export const INITIAL_STATE: ConstruirState = {
@@ -151,6 +152,7 @@ export function turnReducer(state: ConstruirState, action: ConstruirAction): Con
         items: action.detail.messages.flatMap((message) => toItem(message) ?? []),
         plan: action.detail.plan,
         card: action.detail.card,
+        edits: action.detail.edits ?? [],
         finishReason: action.detail.messages.at(-1)?.finishReason ?? null,
       };
     case 'send': {
@@ -167,6 +169,9 @@ export function turnReducer(state: ConstruirState, action: ConstruirAction): Con
       return { ...state, busy: false, openMessageId: null, finishReason: 'aborted', items: settle(state.items) };
     case 'failed':
       return { ...state, busy: false, openMessageId: null, error: { code: action.code, message: action.message }, items: settle(state.items) };
+    case 'undone':
+      // The requirements were read over text that is no longer there.
+      return { ...state, edits: upsert(state.edits, action.edit), requirements: null };
     case 'reset':
       return INITIAL_STATE;
   }

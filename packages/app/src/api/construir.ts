@@ -6,11 +6,13 @@ import {
   construirConversationDetailSchema,
   construirConversationListSchema,
   construirConversationSchema,
+  construirDocumentEditSchema,
   construirEventSchema,
   type ConstruirCardAnswer,
   type ConstruirConversation,
   type ConstruirConversationDetail,
   type ConstruirConversationList,
+  type ConstruirDocumentEdit,
   type ConstruirEvent,
   type SendConstruirMessageInput,
 } from '@prdm/contracts';
@@ -94,4 +96,9 @@ export async function answerConstruirCard(
   if (!response.headers.get('content-type')?.startsWith('text/event-stream')) return 'accepted';
   await readEvents(response, onEvent);
   return 'streamed';
+}
+
+export async function undoConstruirEdit(orgSlug: string, projectSlug: string, conversationId: string, editId: string): Promise<ConstruirDocumentEdit> {
+  const body = await request<{ edit?: unknown }>(`${conversationPath(orgSlug, projectSlug, conversationId)}/edits/${encodeURIComponent(editId)}/undo`, { method: 'POST' });
+  return parsed(construirDocumentEditSchema, body.edit);
 }

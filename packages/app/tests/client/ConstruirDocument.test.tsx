@@ -348,3 +348,38 @@ describe('Construir — engine contract (WO-912)', () => {
     expect(screen.queryByRole('button', { name: 'Crear borrador' })).toBeNull();
   });
 });
+
+describe('Construir — undoing what the agent wrote (WO-913)', () => {
+  const EDIT = { id: 'e1', docId: 'BC-014', summary: 'Completa el problema', before: '', after: 'x', undone: false };
+  const undoButton = () => screen.findByRole('button', { name: 'Deshacer: Completa el problema' });
+
+  it('lists the changes of a restored conversation and undoes one', async () => {
+    const undo = vi.spyOn(construir, 'undoConstruirEdit').mockResolvedValue({ ...EDIT, undone: true });
+    const { getDocument } = renderSaved({ saved: detail({ edits: [EDIT] }) });
+    await userEvent.click(await undoButton());
+    expect(await screen.findByText('Deshecho')).toBeTruthy();
+    expect(undo).toHaveBeenCalledWith('acme', 'web', 'conv-1', 'e1');
+    expect(screen.queryByRole('button', { name: 'Deshacer: Completa el problema' })).toBeNull();
+    await waitFor(() => expect(getDocument.mock.calls.length).toBeGreaterThan(1));
+  });
+
+  it('says why a change could not be undone and leaves it as it was', async () => {
+    vi.spyOn(construir, 'undoConstruirEdit').mockRejectedValue(new ApiClientError(409, 'conflict', 'changed since'));
+    renderSaved({ saved: detail({ edits: [EDIT] }) });
+    await userEvent.click(await undoButton());
+    expect((await screen.findByRole('alert')).textContent).toContain('No se pudo deshacer');
+    expect(await undoButton()).toBeTruthy();
+  });
+
+  it('forgets requirements read before the undo', async () => {
+    vi.spyOn(construir, 'undoConstruirEdit').mockResolvedValue({ ...EDIT, undone: true });
+    turn({ type: 'document_edit', edit: EDIT }, { type: 'requirements', requirements: { docId: 'BC-014', publishable: true, issues: [] } });
+    renderSaved();
+    await screen.findByText('Falta la métrica');
+    await write();
+    await screen.findByText('Listo para publicar');
+    await userEvent.click(await undoButton());
+    expect(await screen.findByText('Falta la métrica')).toBeTruthy();
+    expect(publish().disabled).toBe(true);
+  });
+});

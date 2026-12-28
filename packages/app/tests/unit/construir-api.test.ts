@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { answerConstruirCard, createConstruirConversation, getConstruirConversation, sendConstruirMessage } from '../../src/api/construir.js';
+import { answerConstruirCard, createConstruirConversation, getConstruirConversation, sendConstruirMessage, undoConstruirEdit } from '../../src/api/construir.js';
 import { ApiClientError } from '../../src/api/api-client-error.js';
 
 const BASE = '/api/app/organizations/a%20b/projects/web/construir/conversations';
@@ -71,5 +71,16 @@ describe('construir client (WO-909)', () => {
     expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(`${BASE}/conv-1/card`);
     stubFetch(json({ ok: true }));
     expect(await answerConstruirCard('a b', 'web', 'conv-1', answer, vi.fn())).toBe('accepted');
+  });
+});
+
+describe('undoConstruirEdit', () => {
+  it('posts to the edit and returns it undone', async () => {
+    const edit = { id: 'e1', docId: 'BC-001', summary: 's', before: 'a', after: 'b', undone: true };
+    const fetchMock = vi.fn().mockResolvedValueOnce(json({ token: 't' })).mockResolvedValueOnce(json({ edit }));
+    vi.stubGlobal('fetch', fetchMock);
+    expect(await undoConstruirEdit('a b', 'web', 'conv-1', 'e1')).toEqual(edit);
+    expect(fetchMock.mock.calls[1]![0]).toBe('/api/app/organizations/a%20b/projects/web/construir/conversations/conv-1/edits/e1/undo');
+    expect(fetchMock.mock.calls[1]![1]).toMatchObject({ method: 'POST' });
   });
 });

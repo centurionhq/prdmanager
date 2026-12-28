@@ -121,6 +121,8 @@ export type { ChatThreadProps } from './ChatThread/ChatThread';
 export { ChatComposer } from './ChatComposer/ChatComposer';
 export type { ChatComposerProps } from './ChatComposer/ChatComposer';
 
+export { AgentChanges } from './AgentChanges/AgentChanges';
+export type { AgentChangesProps } from './AgentChanges/AgentChanges';
 export { TaskPlan } from './TaskPlan/TaskPlan';
 export type { TaskPlanProps } from './TaskPlan/TaskPlan';
 

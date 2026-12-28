@@ -5,7 +5,7 @@
  */
 import { useEffect, useReducer, useRef, useState } from 'react';
 import type { ConstruirCardAnswer, ConstruirDocumentKind, ConstruirEvent } from '@prdm/contracts';
-import { answerConstruirCard, createConstruirConversation, getConstruirConversation, sendConstruirMessage, type ConstruirConversation } from '../../api/construir.js';
+import { answerConstruirCard, createConstruirConversation, getConstruirConversation, sendConstruirMessage, undoConstruirEdit, type ConstruirConversation } from '../../api/construir.js';
 import { ApiClientError } from '../../api/api-client-error.js';
 import { errorMessage } from '../../api/error-message.js';
 import { INITIAL_STATE, turnReducer, type ConstruirState } from './turn-reducer.js';
@@ -23,6 +23,9 @@ export interface UseConversation {
   readonly send: (text: string, preferredKind: ConstruirDocumentKind | null) => void;
   readonly answer: (answer: ConstruirCardAnswer) => void;
   readonly stop: () => void;
+  readonly undo: (editId: string) => void;
+  readonly undoing: boolean;
+  readonly undoError: string | null;
   readonly reset: () => void;
 }
 
@@ -40,6 +43,8 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
   const [restoring, setRestoring] = useState(savedId !== null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [undoing, setUndoing] = useState(false);
+  const [undoError, setUndoError] = useState<string | null>(null);
   const idRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -144,7 +149,29 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     dispatch({ type: 'stopped' });
   }
 
+  function undo(editId: string): void {
+    const id = idRef.current;
+    if (id === null || undoing) return;
+    setUndoing(true);
+    setUndoError(null);
+    undoConstruirEdit(orgSlug, projectSlug, id, editId)
+      .then(
+        async (edit) => {
+          if (idRef.current !== id) return;
+          dispatch({ type: 'undone', edit });
+          await refresh(id);
+        },
+        (err: unknown) => {
+          if (idRef.current !== id) return;
+          const changed = err instanceof ApiClientError && err.status === 409;
+          setUndoError(`No se pudo deshacer: ${changed ? 'ese texto o el documento cambió desde entonces, así que quedó como está.' : errorMessage(err)}`);
+        },
+      )
+      .finally(() => setUndoing(false));
+  }
+
   function reset(): void {
+    setUndoError(null);
     abortRef.current?.abort();
     idRef.current = null;
     setConversationId(null);
@@ -154,5 +181,5 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     dispatch({ type: 'reset' });
   }
 
-  return { state, conversationId, conversation, revision, restoring, restoreError, retryRestore, send, answer, stop, reset };
+  return { state, conversationId, conversation, revision, restoring, restoreError, retryRestore, send, answer, stop, undo, undoing, undoError, reset };
 }
