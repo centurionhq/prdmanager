@@ -215,6 +215,8 @@ export const construirConversationSchema = z.object({
   documentId: z.string().nullable(),
   /** The same document as the rest of the API names it (`PRD-001`). */
   docId: z.string().nullable(),
+  /** The conversation this one was forked from (R17); absent on older answers. */
+  forkedFromId: idSchema.nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -235,6 +237,9 @@ export type ConstruirConversationDetail = z.infer<typeof construirConversationDe
 
 export const createConstruirConversationInputSchema = z.strictObject({ title: construirTitleSchema.optional() });
 export type CreateConstruirConversationInput = z.infer<typeof createConstruirConversationInputSchema>;
+
+export const forkConstruirConversationInputSchema = z.strictObject({ messageId: z.uuid() });
+export type ForkConstruirConversationInput = z.infer<typeof forkConstruirConversationInputSchema>;
 
 export const sendConstruirMessageInputSchema = sendAgentMessageInputSchema.extend({
   preferredKind: construirDocumentKindSchema.optional(),

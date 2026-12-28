@@ -18,6 +18,8 @@ import { registerCodeReportRoutes } from './api/code-reports.js';
 import { buildCodeReportRateLimiter } from './rate-limit/code-report-rate-limits.js';
 import type { ScannedDocsCache } from './engine/scanned-docs-cache.js';
 import { registerHealthRoute } from './api/health.js';
+import { registerMediaRoutes } from './api/media.js';
+import { createDisabledMediaProvider } from './agent/media-provider.js';
 import { registerInvitationAcceptRoute } from './api/invitation-accept.js';
 import { registerOrganizationInvitationRoutes } from './api/organization-invitations.js';
 import { registerCloseFeatureRoutes } from './api/close-feature.js';
@@ -314,6 +316,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerDesignShareRoutes(app, { auth, pool, env });
       registerDesignEditMetricsRoutes(app, { auth, pool, env });
       registerDesignSystemRoutes(app, { auth, pool, env, catalog: designSystems });
+      registerMediaRoutes(app, { auth, pool, env, media: createDisabledMediaProvider() });
       registerDocumentBlameRoute(app, { auth, pool, env, blameCache: createBlameCache() });
       registerDocumentVersionRoutes(app, { auth, pool, env, hocuspocus });
       registerDocumentCommentRoutes(app, { auth, pool, env, hocuspocus, rateLimiter: buildCommentRateLimiter(app) });

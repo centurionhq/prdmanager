@@ -6,6 +6,7 @@ import {
   construirCardSchema,
   construirPlanSchema,
   createConstruirConversationInputSchema,
+  forkConstruirConversationInputSchema,
   sendConstruirMessageInputSchema,
   type ConstruirConversation,
   type ConstruirConversationDetail,
@@ -18,7 +19,7 @@ import type { FastifyInstance } from 'fastify';
 import type { LlmToolCall } from '../agent/llm-client.js';
 import { toDocumentEdits } from '../agent/construir/document-edit.js';
 import { prepareConstruirTurn, type ConstruirTurnDeps } from '../agent/construir/turn.js';
-import { RateLimitedError, ValidationError } from '../errors.js';
+import { ConflictError, NotFoundError, RateLimitedError, ValidationError } from '../errors.js';
 import type { AgentRateLimiter } from '../rate-limit/agent-rate-limits.js';
 import type { AgentTurnRunner } from '../agent/run-turn.js';
 import type { Auth } from '../auth/build-auth.js';
@@ -38,6 +39,7 @@ function toConversation(conversation: AgentConversationRecord, docIds: ReadonlyM
     title: conversation.title,
     documentId: conversation.documentId,
     docId: (conversation.documentId && docIds.get(conversation.documentId)) || null,
+    forkedFromId: conversation.forkedFromId,
     createdAt: conversation.createdAt.toISOString(),
     updatedAt: conversation.updatedAt.toISOString(),
   };
@@ -95,6 +97,25 @@ export function registerConstruirConversationRoutes(app: FastifyInstance, opts: 
       card: card.success ? card.data : null,
       edits: toDocumentEdits(await access.tenantDb.agent.documentEdits.listForConversation(conversation.id), (documentId) => docIds.get(documentId) ?? ''),
     };
+  });
+
+  // WO-1051 (PRD-046 R17): no model is called, so it spends no tokens; it shares the message rate limit
+  // because each call copies a whole transcript.
+  app.post<{ Params: ConversationRouteParams; Body: unknown }>(`${CONSTRUIR_ROUTE_PREFIX}/:conversationId/fork`, { config }, async (req, reply) => {
+    const access = await requireConstruirAccess(opts, req, req.params);
+    const parsed = forkConstruirConversationInputSchema.safeParse(req.body);
+    if (!parsed.success) throw new ValidationError('invalid body');
+    const source = await requireOwnConversation(access, req.params.conversationId);
+    const rateLimit = await rateLimiter.check(req, access.userId);
+    if (!rateLimit.allowed) {
+      void reply.header('retry-after', String(rateLimit.retryAfterSeconds));
+      throw new RateLimitedError();
+    }
+    const fork = await access.tenantDb.agent.conversations.fork(source.id, parsed.data.messageId);
+    if (!fork) throw new NotFoundError();
+    if (fork === 'limit') throw new RateLimitedError('the daily number of forks is used up');
+    if (fork === 'empty') throw new ConflictError('there is nothing complete to copy up to that message');
+    return { conversation: toConversation(fork, await documentIds(access)) };
   });
 
   app.post<{ Params: ConversationRouteParams; Body: unknown }>(`${CONSTRUIR_ROUTE_PREFIX}/:conversationId/messages`, { config }, async (req, reply) => {

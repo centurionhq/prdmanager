@@ -48,6 +48,11 @@ export const agentConversations = pgTable(
     projectId: uuid('project_id').notNull(),
     documentId: uuid('document_id'),
     title: text('title'),
+    /** WO-1051 (PRD-046 R17): the conversation this one was forked from, if it was. */
+    forkedFromId: uuid('forked_from_id'),
+    /** WO-1051: the last message `seq` written when the document was attached (0 with none), so a fork from
+     * before that does not take it. `null` when it was never attached after the fact. */
+    documentAttachedSeq: integer('document_attached_seq'),
     origin: agentConversationOrigin('origin').notNull().default('panel'),
     /** ADR-012 D6: the task plan shown to the owner; opaque here. */
     plan: jsonb('plan'),
@@ -74,6 +79,12 @@ export const agentConversations = pgTable(
       foreignColumns: [projects.id, projects.orgId],
       name: 'agent_conversations_project_org_fk',
     }),
+    foreignKey({
+      columns: [table.forkedFromId, table.orgId],
+      foreignColumns: [table.id, table.orgId],
+      name: 'agent_conversations_forked_from_org_fk',
+    }),
+    index('agent_conversations_forked_from_id_idx').on(table.forkedFromId),
     index('agent_conversations_project_owner_idx').on(table.projectId, table.ownerId, table.updatedAt),
     index('agent_conversations_org_id_idx').on(table.orgId),
     index('agent_conversations_document_id_idx').on(table.documentId),

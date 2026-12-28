@@ -179,6 +179,7 @@ export function registerBaseIsolationRoutes(): void {
     ['POST', `${agent}/proposals/:proposalId/reject`, documentPath, undefined],
     ['GET', construir, conversationPath, undefined],
     ['GET', construir.replace('/conversations', '/metrics'), conversationPath, undefined],
+    ['POST', `${construir}/:conversationId/fork`, conversationPath, { messageId: '00000000-0000-4000-8000-000000000000' }],
     ['POST', construir, conversationPath, undefined],
     ['GET', `${construir}/:conversationId`, conversationPath, undefined],
     ['GET', `${construir}/:conversationId/requirements`, conversationPath, undefined],
@@ -727,4 +728,7 @@ export function registerBaseIsolationRoutes(): void {
   registerIsolationProbe('GET', designSystems, { crossOrg: crossOrgSession(projectPath), sameOrgOtherProject: sameOrgOutsiderSession(projectPath) });
   const chooseSystem = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...projectPath(f), body: { id: 'centurion' } });
   registerIsolationProbe('PUT', `${designSystems}/active`, { mutating: true, crossOrg: crossOrgSession(chooseSystem), sameOrgOtherProject: sameOrgOutsiderSession(chooseSystem) });
+
+  // WO-1091: which media features the project is offered.
+  registerIsolationProbe('GET', '/api/app/organizations/:orgSlug/projects/:projectSlug/media', { crossOrg: crossOrgSession(projectPath), sameOrgOtherProject: sameOrgOutsiderSession(projectPath) });
 }

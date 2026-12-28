@@ -6,7 +6,7 @@
  * all). Later WOs in this phase (169 tools, 171 loop, 172 endpoint, 173 propose_edit, 174 accept/reject,
  * 175 quotas) build their own logic on top of this thin CRUD layer rather than duplicating query shapes.
  */
-import { and, asc, desc, eq, exists, isNull, max, sql, inArray } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, gt, inArray, isNotNull, isNull, max, sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import { agentConversations, agentDocumentEdits, agentMessages, agentProposals, llmGlobalUsage, llmUsage } from './schema/agent.js';
 import { documents } from './schema/documents.js';
@@ -101,6 +101,14 @@ export interface AgentDocumentEditsRepository {
 export interface AgentConversationsRepository {
   create(input: CreateConversationInput): Promise<AgentConversationRecord>;
   findById(id: string): Promise<AgentConversationRecord | null>;
+  /**
+   * WO-1051: a new conversation of the same owner and project with a copy of `sourceId`'s messages up to
+   * `messageId` (see {@link forkHistory}). It takes the title and, only if the conversation already had it by
+   * then, the document; never the card, the plan, the edits or the token counts. `null` when the message is
+   * not in that conversation, `'empty'` when nothing whole precedes the cut, `'limit'` once the owner made
+   * {@link CONVERSATION_FORKS_PER_DAY} of them in a day. Ownership is the caller's check.
+   */
+  fork(sourceId: string, messageId: string): Promise<AgentConversationRecord | 'empty' | 'limit' | null>;
   /** SDD-009 §Diseño: "visible solo para su dueño" — the lookup a route uses to find (or decide it must
    * create) *this* caller's own conversation for a document; the oldest one if there are several. Only the
    * editor panel's: it never finds one of Construir's. */
@@ -200,6 +208,40 @@ export interface AgentRepositories {
   llmUsage: LlmUsageRepository;
   /** Read-only, over every owner's Construir conversations of the project: counts, never content. */
   construirMetrics(projectId: string): Promise<ConstruirMetricsRows>;
+}
+
+/** A fork copies a whole transcript and nothing deletes conversations, so each person gets so many a day. */
+export const CONVERSATION_FORKS_PER_DAY = 50;
+
+/** Inserted in slices: one statement takes a bounded number of parameters. */
+const FORK_INSERT_BATCH = 500;
+
+/**
+ * The part of a transcript a fork keeps: up to the message `messageId`, never separating a tool call from its
+ * result. An assistant message and the results that follow it are one unit: a cut inside it takes all of it,
+ * and a unit left without one of its results (a turn interrupted half way) is dropped. `null` when the
+ * message is not there.
+ */
+export function forkHistory<T extends Pick<AgentMessageRecord, 'id' | 'role' | 'toolCalls' | 'toolCallId'>>(messages: readonly T[], messageId: string): T[] | null {
+  const at = messages.findIndex((message) => message.id === messageId);
+  if (at < 0) return null;
+  const kept: T[] = [];
+  for (let start = 0; start <= at; ) {
+    let end = start + 1;
+    while (messages[end]?.role === 'tool') end += 1;
+    const unit = messages.slice(start, end);
+    if (isWhole(unit)) kept.push(...unit);
+    start = end;
+  }
+  return kept;
+}
+
+/** Every call of the unit has its result, and it has no result without its call. */
+function isWhole([head, ...results]: readonly Pick<AgentMessageRecord, 'role' | 'toolCalls' | 'toolCallId'>[]): boolean {
+  if (!head || head.role === 'tool') return false;
+  const asked = ((head.toolCalls as { id: string }[] | null) ?? []).map((call) => call.id);
+  const answered = new Set(results.map((result) => result.toolCallId));
+  return asked.length === results.length && asked.every((id) => answered.has(id));
 }
 
 /** WO-469 (SDD-035): the next free position in a conversation, read inside the caller's own transaction.
@@ -319,6 +361,48 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
           return row;
         }),
       findById: (id) => withTenantTx(pool, orgId, async (tx) => (await tx.select().from(agentConversations).where(eq(agentConversations.id, id)))[0] ?? null),
+      fork: (sourceId, messageId) =>
+        withTenantTx(pool, orgId, async (tx) => {
+          const [source] = await tx.select().from(agentConversations).where(eq(agentConversations.id, sourceId));
+          if (!source) return null;
+          // Counted one fork at a time per person, so parallel requests cannot pass the limit together.
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`prdm:forks:${source.ownerId}`}))`);
+          const [today] = await tx
+            .select({ total: count() })
+            .from(agentConversations)
+            .where(and(eq(agentConversations.ownerId, source.ownerId), isNotNull(agentConversations.forkedFromId), gt(agentConversations.createdAt, sql`now() - interval '1 day'`)));
+          if ((today?.total ?? 0) >= CONVERSATION_FORKS_PER_DAY) return 'limit';
+          const messages = await tx.select().from(agentMessages).where(eq(agentMessages.conversationId, sourceId)).orderBy(asc(agentMessages.seq));
+          const kept = forkHistory(messages, messageId);
+          if (!kept) return null;
+          const last = kept.at(-1);
+          if (!last) return 'empty';
+          // The document is taken only from a cut written after it was attached.
+          const attachedAt = source.documentAttachedSeq;
+          const documentId = attachedAt === null || last.seq > attachedAt ? source.documentId : null;
+          const [fork] = await tx
+            .insert(agentConversations)
+            .values({
+              orgId,
+              projectId: source.projectId,
+              ownerId: source.ownerId,
+              origin: source.origin,
+              title: source.title,
+              documentId,
+              documentAttachedSeq: documentId && attachedAt !== null ? kept.filter((message) => message.seq <= attachedAt).length : null,
+              forkedFromId: source.id,
+            })
+            .returning();
+          if (!fork) throw new Error(`failed to fork agent conversation ${sourceId}`);
+          // The copy keeps what the model is given back and drops what was spent to produce it.
+          const copies = kept.map(({ id: _id, promptTokens: _p, completionTokens: _c, totalTokens: _t, cacheHitTokens: _h, cacheMissTokens: _m, reasoningTokens: _r, ...message }, index) => ({
+            ...message,
+            conversationId: fork.id,
+            seq: index + 1,
+          }));
+          for (let from = 0; from < copies.length; from += FORK_INSERT_BATCH) await tx.insert(agentMessages).values(copies.slice(from, from + FORK_INSERT_BATCH));
+          return fork;
+        }),
       findForDocumentAndOwner: (documentId, ownerId) =>
         withTenantTx(
           pool,
@@ -350,7 +434,7 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
             .where(and(eq(documents.id, documentId), eq(documents.projectId, agentConversations.projectId)));
           const [row] = await tx
             .update(agentConversations)
-            .set({ documentId, updatedAt: new Date() })
+            .set({ documentId, documentAttachedSeq: (await nextSeq(tx, id)) - 1, updatedAt: new Date() })
             .where(and(eq(agentConversations.id, id), isNull(agentConversations.documentId), exists(sameProject)))
             .returning();
           return row ?? null;
