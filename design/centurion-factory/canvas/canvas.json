@@ -43,6 +43,10 @@
     {
       "id": "page-11",
       "name": "PRD-046 · Editar y colaborar (fase 3)"
+    },
+    {
+      "id": "page-12",
+      "name": "PRD-046 · Design system (fase 4)"
     }
   ],
   "artboards": [
@@ -788,6 +792,60 @@
       "w": 375,
       "h": 812,
       "page": "page-11"
+    },
+    {
+      "file": "Construir-Sistema.dc.html",
+      "title": "Catálogo de design systems",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-12"
+    },
+    {
+      "file": "Construir-Sistema-Editar.dc.html",
+      "title": "Vista editable por categoría",
+      "x": 1600,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-12"
+    },
+    {
+      "file": "Construir-Sistema-Historial.dc.html",
+      "title": "Historial, deshacer y aprobar",
+      "x": 3200,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-12"
+    },
+    {
+      "file": "Construir-Sistema-Crear.dc.html",
+      "title": "Crear: conversación o archivos",
+      "x": 0,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-12"
+    },
+    {
+      "file": "Construir-Sistema-Transferir.dc.html",
+      "title": "Exportar, importar y errores",
+      "x": 1600,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-12"
+    },
+    {
+      "file": "Construir-Sistema-Mobile.dc.html",
+      "title": "Design system · 375",
+      "x": 3200,
+      "y": 1120,
+      "w": 375,
+      "h": 812,
+      "page": "page-12"
     }
   ],
   "annotations": [
@@ -902,10 +960,18 @@
       "y": -240,
       "w": 900,
       "text": "PRD-046 · fase 2, diseño (WO-890). Pendiente de aprobación.\n\nDatos de ejemplo. Los cupos y tiempos se fijan con la prueba previa (F0-02)."
+    },
+    {
+      "page": "page-12",
+      "id": "prd046-fase4-intro",
+      "x": 0,
+      "y": -240,
+      "w": 900,
+      "text": "PRD-046 · fase 4, design system completo (WO-999). Pendiente de aprobación.\n\nDatos de ejemplo. Cada placa cambia de estado desde la propiedad «Estado»."
     }
   ],
   "launch": {
     "view": "canvas",
-    "page": "page-9"
+    "page": "page-12"
   }
 }

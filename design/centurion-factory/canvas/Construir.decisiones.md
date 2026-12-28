@@ -66,3 +66,22 @@ Propuestas a mirar:
 - **F7 · Comparar es lado a lado** a 1440 y alternando versión a 375 px. Restaurar crea una versión nueva.
 - **F8 · Variantes:** tres columnas a 1440 y una por vez a 375 px; las no elegidas quedan en el historial.
 - **F9 · A 375 px inspector, capas, comentarios, marcas y versiones son una hoja inferior** que se cierra.
+
+## Fase 4: design system completo (WO-999)
+
+**Pendiente de aprobación del usuario.** Placas `Construir-Sistema*.dc.html`, página «PRD-046 · Design system
+(fase 4)»: Sistema (catálogo), -Editar, -Historial, -Crear y -Transferir a 1440 x 960; -Mobile a 375 x 812. Los
+estados se eligen con la propiedad «Estado».
+
+- **S1 · El catálogo es pantalla completa**, no la pestaña angosta del lienzo (ésa sigue siendo el selector, D6).
+- **S2 · Una pestaña por categoría**; color muestra claro y oscuro juntos con el contraste escrito, no sólo en color.
+  El contraste insuficiente avisa y ofrece un valor, pero no impide guardar.
+- **S3 · El error del servidor aparece junto al campo** y el valor escrito no se pierde.
+- **S4 · Componentes sólo en un marco aislado** (borde punteado); nunca entran en la interfaz.
+- **S5 · Deshacer y restaurar crean versión nueva.** Un aprobado se duplica a borrador para cambiarlo.
+- **S6 · Aprobar pide confirmación y rol admin**; el diálogo repite los avisos de contraste. El agente no aprueba.
+- **S7 · Crear desde conversación usa la tarjeta de confirmación** ya aprobada (E1); desde archivos informa qué se
+  reconoció y qué no antes de crear. Sitio y repositorio quedan para la fase 6.
+- **S8 · Importar entra siempre como borrador**; ante un archivo hostil no se importa nada y se lista el motivo.
+- **S9 · A 375 px** las escalas se agrupan en «Escalas» y voz e imágenes comparten pestaña; diálogos como hoja inferior.
+- **S10 · Componentes nuevos:** tokens de color (claro, oscuro, contraste) y hoja inferior si no la cubre `Drawer`.
