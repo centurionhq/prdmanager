@@ -38,7 +38,12 @@ const verdictSchema = z.object({
     .transform((findings) => findings.slice(0, MAX_FINDINGS)),
 });
 
-export type CritiqueRound = z.infer<typeof verdictSchema> & { contrast: ContrastReport };
+export type CritiqueRound = z.infer<typeof verdictSchema> & {
+  contrast: ContrastReport;
+  /** Screens that could be drawn, and those the reviewer was shown: fewer when the provider refused them. */
+  drawn: number;
+  screens: number;
+};
 
 export interface CritiqueResult {
   rounds: CritiqueRound[];
@@ -108,19 +113,27 @@ function parseVerdict(text: string): z.infer<typeof verdictSchema> | null {
 const failedDimensions = (scores: CritiqueRound['scores'], passingScore: number): CritiqueDimension[] => CRITIQUE_DIMENSIONS.filter((name) => scores[name] < passingScore);
 
 /**
- * The index of the best scored round: the highest total less a point for each contrast failure, then the one
- * whose weakest score is higher, then on craft, and the newest when nothing tells them apart.
+ * The index of the scored round to keep: one that passes, then fewer quality findings (`findings[i]` of round
+ * `i`), then the highest total less a point for each contrast failure, the higher weakest score, craft, and
+ * the newest when nothing tells them apart. Only rounds scored the same way as the last one are compared: a
+ * score from the source alone says nothing against one of a screen that was seen. A version that can no
+ * longer be drawn loses to those that could.
  */
-export function bestRound(rounds: readonly CritiqueRound[]): number {
-  const rank = ({ scores, contrast }: CritiqueRound) => {
+export function bestRound(rounds: readonly CritiqueRound[], findings: readonly number[] = [], passingScore = DEFAULT_PASSING_SCORE): number {
+  const rank = (index: number) => {
+    const { scores, contrast } = rounds[index]!;
     const values = CRITIQUE_DIMENSIONS.map((name) => scores[name]);
-    return [values.reduce((sum, value) => sum + value, -contrast.issues.length), Math.min(...values), scores.craft];
+    const passes = contrast.issues.length === 0 && failedDimensions(scores, passingScore).length === 0;
+    return [Number(passes), -(findings[index] ?? 0), values.reduce((sum, value) => sum + value, -contrast.issues.length), Math.min(...values), scores.craft];
   };
   const beats = (a: number[], b: number[]) => {
     const differs = a.findIndex((value, index) => value !== b[index]);
     return differs === -1 || a[differs]! > b[differs]!;
   };
-  return rounds.reduce((best, round, index) => (beats(rank(round), rank(rounds[best]!)) ? index : best), 0);
+  const last = rounds.at(-1);
+  const lost = last?.drawn === 0 && rounds.some((round) => round.drawn > 0);
+  const comparable = rounds.flatMap((round, index) => ((lost ? round.drawn > 0 : round.screens === last!.screens) ? [index] : []));
+  return comparable.reduce((best, index) => (beats(rank(index), rank(best)) ? index : best), comparable[0] ?? 0);
 }
 
 /** What the designer is told a round found. The findings come from reading the design, so they are data. */
@@ -142,8 +155,7 @@ export async function critiqueDesign({ llmClient, toolCtx, files, config, about,
   let chargedTokens = 0;
   let current = files;
   let screens = 0;
-  // Once the provider refuses pictures, the rest of the review goes without them.
-  let blind = !llmClient.capabilities.vision || !see;
+  const sighted = llmClient.capabilities.vision && see;
   const stop = (stoppedBy: CritiqueResult['stoppedBy']): CritiqueResult => ({ rounds, passed: stoppedBy === 'passed', stoppedBy, chargedTokens, screens });
 
   const scoreRound = async (contrast: ContrastReport) => {
@@ -153,21 +165,20 @@ export async function critiqueDesign({ llmClient, toolCtx, files, config, about,
       screens = shots.length;
       return turn;
     };
-    const shots = blind ? [] : await see!().catch(() => []);
+    const shots = sighted ? await see().catch(() => []) : [];
     const turn = await ask(shots);
-    if (turn.finishReason !== 'error' || shots.length === 0) return turn;
-    blind = true;
-    return ask([]);
+    // A provider that refuses the pictures still reads the source; the next round tries them again.
+    return { turn: turn.finishReason === 'error' && shots.length > 0 ? await ask([]) : turn, drawn: shots.length };
   };
 
   while (rounds.length < maxRounds) {
     const contrast = checkContrast(current);
-    const turn = await scoreRound(contrast);
+    const { turn, drawn } = await scoreRound(contrast);
     if (turn.finishReason === 'token_budget_exceeded') return stop('max_tokens');
     if (turn.finishReason === 'aborted' || turn.finishReason === 'error') return stop(turn.finishReason);
     const verdict = parseVerdict(turn.text);
     if (!verdict) return stop('unreadable');
-    const round = { ...verdict, contrast };
+    const round = { ...verdict, contrast, drawn, screens };
     rounds.push(round);
     if (contrast.issues.length === 0 && failedDimensions(verdict.scores, passingScore).length === 0) return stop('passed');
     if (!revise) return stop('no_revision');

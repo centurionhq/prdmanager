@@ -2,13 +2,12 @@
  * The renderer of a screen (SDD-165, SDD-155 R6.11): it never launches a browser it cannot isolate, gives the
  * child nothing of the server's environment, and takes back only a real, bounded PNG file.
  */
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { createScreenRenderer, findHeadlessShell, readScreenshot } from '../../src/render/renderer.js';
+import { createScreenRenderer, findHeadlessShell } from '../../src/render/renderer.js';
 
-const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 const VIEWPORT = { width: 800, height: 600 };
 let root: string;
 let browser: string;
@@ -69,19 +68,39 @@ describe('the isolation is not optional', () => {
 });
 
 describe('what comes back out of the sandbox is not trusted', () => {
-  test('only a regular, bounded PNG is read', async () => {
-    const good = join(root, 'good.png');
-    writeFileSync(good, PNG);
-    const text = join(root, 'text.png');
-    writeFileSync(text, 'SECRET');
-    const link = join(root, 'link.png');
-    symlinkSync(good, link);
-    const directory = join(root, 'dir.png');
-    mkdirSync(directory);
+  /** A wrapper that answers on the pipe the picture comes back through. */
+  const answers = (name: string, body: string) => createScreenRenderer({ browserPath: browser, systemdRun: script(name, body) }).screenshot('<p>x</p>', VIEWPORT);
 
-    await expect(readScreenshot(good)).resolves.toEqual(PNG);
-    for (const path of [text, link, directory, join(root, 'absent.png')]) await expect(readScreenshot(path)).resolves.toBeNull();
-    await expect(readScreenshot(good, PNG.length - 1)).resolves.toBeNull();
+  test('only a bounded PNG is taken from the pipe', async () => {
+    await expect(answers('png', "printf '\\211PNG\\r\\n\\032\\nabc' >&3")).resolves.toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x61, 0x62, 0x63]));
+    await expect(answers('text', 'echo SECRET >&3')).resolves.toBeNull();
+    await expect(answers('nothing', 'true')).resolves.toBeNull();
+    await expect(answers('flood', "printf '\\211PNG\\r\\n\\032\\n' >&3; cat /dev/zero >&3")).resolves.toBeNull();
+  });
+
+  test('the sandbox is given no directory of the machine to write in', async () => {
+    const dump = join(root, 'args');
+    await answers('dump-args', `printf '%s\\n' "$@" > ${dump}`);
+
+    expect(readFileSync(dump, 'utf8').split('\n')).not.toContain('--bind');
+  });
+
+  test('a cancellation that arrives while it is being set up launches nothing', async () => {
+    const launched = join(root, 'launched');
+    const cancel = new AbortController();
+    const drawing = createScreenRenderer({ browserPath: browser, systemdRun: script('mark', `touch ${launched}`) }).screenshot('<p>x</p>', VIEWPORT, cancel.signal);
+    cancel.abort();
+
+    await expect(drawing).resolves.toBeNull();
+    expect(existsSync(launched)).toBe(false);
+  });
+
+  test.each([homedir(), process.cwd()])('a browser whose directory would open %s to it is refused', async (directory) => {
+    const dump = join(root, 'refused');
+    const renderer = createScreenRenderer({ browserPath: join(directory, 'package.json'), systemdRun: script('refused-run', `touch ${dump}`) });
+
+    await expect(renderer.screenshot('<p>x</p>', VIEWPORT)).resolves.toBeNull();
+    expect(existsSync(dump)).toBe(false);
   });
 });
 

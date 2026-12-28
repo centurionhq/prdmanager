@@ -124,25 +124,44 @@ describe('a reviewer that sees the screen (SDD-165)', () => {
 
     expect(llmClient.calls[1]!.messages[1]!.images).toBeUndefined();
     expect(result).toMatchObject({ passed: true, screens: 0 });
+    expect(result.rounds[0]).toMatchObject({ screens: 0, drawn: 1 });
     expect(result.chargedTokens).toBeGreaterThan(1_000);
   });
 });
 
 describe('which scored round is kept (SDD-165)', () => {
-  const round = (hierarchy: number, craft: number, contrastIssues = 0): CritiqueRound => ({
-    scores: { hierarchy, accessibility: 8, brand: 8, copy: 6, craft },
+  const round = (hierarchy: number, craft: number, { contrastIssues = 0, screens = 1, drawn = screens as number } = {}): CritiqueRound => ({
+    scores: { hierarchy, accessibility: 8, brand: 8, copy: 7, craft },
     findings: [],
     contrast: { issues: Array.from({ length: contrastIssues }, () => ({ path: 'index.html', elementId: null, ratio: 1, required: 4.5 })), unresolved: 0 },
+    screens,
+    drawn,
   });
+  const lopsided: CritiqueRound = { ...round(10, 6), scores: { hierarchy: 10, accessibility: 10, brand: 10, copy: 10, craft: 6 } };
 
   test.each([
-    ['the higher total', [round(6, 6), round(5, 5)], 0],
-    ['a later one that is better', [round(6, 6), round(7, 7)], 1],
-    ['fewer contrast failures at the same total', [round(6, 6), round(6, 6, 2)], 0],
+    ['the higher total', [round(6, 6), round(5, 5)], [], 0],
+    ['a later one that is better', [round(6, 6), round(7, 7)], [], 1],
+    ['fewer contrast failures at the same total', [round(6, 6), round(6, 6, { contrastIssues: 2 })], [], 0],
     // The real run: craft 6 to 5 with hierarchy 6 to 7.
-    ['the one whose weakest score is higher', [round(6, 6), round(7, 5)], 0],
-    ['the newest when nothing tells them apart', [round(6, 6), round(6, 6)], 1],
-  ])('%s', (_case, rounds, kept) => {
-    expect(bestRound(rounds)).toBe(kept);
+    ['the one whose weakest score is higher', [round(6, 6), round(7, 5)], [], 0],
+    ['the newest when nothing tells them apart', [round(6, 6), round(6, 6)], [], 1],
+    ['one that passes over a higher total that does not', [lopsided, round(7, 7)], [], 1],
+    ['fewer quality findings over a higher total', [round(6, 6), round(5, 5)], [1, 0], 1],
+    ['a seen one, setting aside a higher score from the source alone', [round(5, 5), round(6, 6, { screens: 0, drawn: 1 }), round(3, 3)], [], 0],
+    ['the newest scored from the source when the other was seen', [round(5, 5), round(3, 3, { screens: 0, drawn: 1 })], [], 1],
+    ['the one that could be drawn over one that no longer can', [round(5, 5), round(9, 9, { screens: 0 })], [], 0],
+  ])('%s', (_case, rounds, findings, kept) => {
+    expect(bestRound(rounds, findings)).toBe(kept);
   });
+});
+
+test('a refusal of the pictures in one round does not leave the next one without them', async () => {
+  const refused = [{ type: 'error', code: 'llm_error', message: 'no' }] as const;
+  const llmClient = createFakeLlmClient([refused, verdict(3), verdict(8)], VISION);
+
+  const result = await critiqueDesign({ llmClient, toolCtx: ctx, files: screen('#000'), config, see: async () => [shot], revise: async () => ({ files: screen('#000'), chargedTokens: 1 }) });
+
+  expect(llmClient.calls[2]!.messages[1]!.images).toEqual([shot.image]);
+  expect(result.rounds.map((round) => round.screens)).toEqual([0, 1]);
 });

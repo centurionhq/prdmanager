@@ -379,12 +379,12 @@ async function critique(run: Run, tools: Tools, { maxRounds, maxTokens }: NonNul
   if (result && !run.signal.aborted) {
     // A correction that scored worse than an earlier version does not stay.
     let kept: number | undefined;
-    const best = bestRound(result.rounds);
+    const best = bestRound(result.rounds, versions.map((version) => version.findings.length));
     if (best < result.rounds.length - 1 && (await restore(versions[best]!.revision))) {
       findings = versions[best]!.findings;
       kept = best + 1;
     }
-    await run.emit({ type: 'critique', passed: result.passed, stoppedBy: result.stoppedBy, rounds: result.rounds.length, kept, screens: result.screens, scores: result.rounds.map((round) => round.scores) });
+    await run.emit({ type: 'critique', passed: result.passed && kept === undefined, stoppedBy: result.stoppedBy, rounds: result.rounds.length, kept, screens: result.screens, scores: result.rounds.map((round) => round.scores) });
   }
   return { chargedTokens: reviewer.tokens() + revisionTokens, findings };
 }
