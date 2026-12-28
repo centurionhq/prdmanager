@@ -15,7 +15,7 @@ const DRAFT: Draft = {
   idea: 'Las órdenes se atrasan y nadie se entera',
   sections: ['Problema', 'Impacto esperado', 'Métrica de éxito', 'Costo estimado'],
   changed: 'Impacto esperado',
-  fields: { justified_by: ['FB-901'] },
+  justifiedBy: 'FB-901',
 };
 
 let journey: Journey;

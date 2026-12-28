@@ -34,8 +34,8 @@ export interface Draft {
   sections: readonly string[];
   /** The section the second request rewrites. */
   changed: string;
-  /** Frontmatter the agent sets besides the body. */
-  fields?: Record<string, unknown>;
+  /** What justifies it, when confirming the card does not link it: the person does, in the full editor. */
+  justifiedBy?: string;
 }
 
 const written = (section: string) => `Lo que contaste sobre ${section.toLowerCase()}.`;
@@ -56,7 +56,6 @@ export function scriptFor(draft: Draft): FakeLlmScript {
         args: {
           summary: 'Escribe el borrador',
           edits: draft.sections.map((section) => ({ expectedText: `## ${section}`, occurrence: 0, replacement: `## ${section}\n\n${written(section)}` })),
-          ...(draft.fields ? { fields: { set: draft.fields } } : {}),
         },
       },
       { name: 'check_requirements' },
@@ -90,6 +89,19 @@ async function expectNoOverflow(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 }
 
+/** The person fills "Justificado por"; a second tab confirms the server has it before going on. */
+async function link(page: Page, title: string, id: string): Promise<void> {
+  // Typing before the live document has arrived can lose to what it brings.
+  await expect(page.getByLabel('Título')).toHaveValue(title);
+  const field = page.getByLabel('Justificado por');
+  await field.fill(id);
+  await field.blur();
+  const probe = await page.context().newPage();
+  await probe.goto(page.url());
+  await expect(probe.getByLabel('Justificado por')).toHaveValue(id);
+  await probe.close();
+}
+
 /** From the empty Construir screen to a published document. Returns its docId. */
 export async function buildAndPublish(page: Page, draft: Draft): Promise<string> {
   const prefix = draft.kind.toLowerCase();
@@ -109,6 +121,10 @@ export async function buildAndPublish(page: Page, draft: Draft): Promise<string>
   await page.getByRole('button', { name: 'Responder' }).click();
 
   await expect(page.getByRole('button', { name: 'Crear borrador' })).toBeVisible();
+  // The model got only the option's position; the person reads the question and what they chose.
+  const thread = page.getByRole('log', { name: 'Conversación' });
+  await expect(thread).toContainText('¿Quién lo sufre? El equipo');
+  await expect(thread).not.toContainText('opción 1');
   await show(page, 'Documento');
   await expect(page.getByRole('heading', { name: 'Todavía no hay documento' })).toBeVisible();
   await show(page, 'Conversación');
@@ -116,10 +132,12 @@ export async function buildAndPublish(page: Page, draft: Draft): Promise<string>
   await page.getByRole('button', { name: 'Crear borrador' }).click();
 
   await expect(page.getByText('El borrador está escrito.')).toBeVisible();
+  await expect(thread).toContainText(`Sí, creá el borrador del ${draft.kind === 'BC' ? 'caso de negocio' : 'PRD'} «${draft.title}».`);
   await show(page, 'Documento');
   const body = page.getByRole('region', { name: 'Contenido del documento' });
   await expect(body).toContainText(written(draft.changed));
-  await expect(page.getByText('Listo para publicar')).toBeVisible();
+  // The agent may not set what justifies a document, so that one stays pending for the person.
+  await expect(page.getByText(draft.justifiedBy ? /has no justification/ : 'Listo para publicar')).toBeVisible();
   await shot(page, `${prefix}-4-borrador`);
 
   // Retomar: the address carries the conversation, so reloading brings thread, changes and draft back.
@@ -127,6 +145,11 @@ export async function buildAndPublish(page: Page, draft: Draft): Promise<string>
   const changes = page.getByRole('region', { name: 'Cambios del agente' });
   await show(page, 'Conversación');
   await expect(page.getByText(draft.idea).first()).toBeVisible();
+  await expect(thread).toContainText('¿Quién lo sufre? El equipo');
+  await expect(thread).toContainText(new RegExp(`Confirmé: se creó el borrador ${draft.kind}-\\d+ «${draft.title}»\\.`));
+  await expect(thread).not.toContainText('opción 1');
+  await thread.evaluate((log) => (log.scrollTop = 0));
+  await shot(page, `${prefix}-4b-respuestas-al-retomar`);
   await expect(changes.getByRole('button', { name: /^Deshacer: Escribe el borrador/ }).first()).toBeVisible();
 
   await message.fill('Cambiá esa parte');
@@ -149,8 +172,14 @@ export async function buildAndPublish(page: Page, draft: Draft): Promise<string>
   await expectNoOverflow(page);
   await shot(page, `${prefix}-7-documento`);
 
-  await page.getByRole('button', { name: 'Publicar', exact: true }).click();
+  if (draft.justifiedBy) {
+    await expect(page.getByRole('button', { name: 'Publicar', exact: true })).toBeDisabled();
+    await page.getByRole('link', { name: 'Abrir editor completo' }).click();
+  } else {
+    await page.getByRole('button', { name: 'Publicar', exact: true }).click();
+  }
   await expect(page).toHaveURL(/\/documents\/(BC|PRD)-\d+$/);
+  if (draft.justifiedBy) await link(page, draft.title, draft.justifiedBy);
   const docId = page.url().split('/').at(-1)!;
   await page.getByRole('tab', { name: 'Validación' }).click();
   await page.getByRole('button', { name: 'Solicitar revisión' }).click();

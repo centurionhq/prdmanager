@@ -31,19 +31,19 @@ describe('construir requirements (WO-904)', () => {
     for (const issue of requirements.issues.filter((entry) => entry.severity === 'error')) expect(published.json().error.message).toContain(issue.message);
   });
 
-  test('once the tool says a BC is publishable, publishing it succeeds', async () => {
-    const sections = ['Problema', 'Impacto esperado', 'Métrica de éxito', 'Costo estimado'];
+  test('once the tool says a PRD is publishable, publishing it succeeds', async () => {
+    // A PRD: confirming the card links it to its BC. A BC's justification is the person's to set, never the agent's.
+    const sections = ['Problema', 'Alcance', 'Personas y trabajos', 'Métrica de éxito', 'Features derivadas'];
     const context = await server.setup(
       createFakeLlmClient([
-        calls({ name: 'propose_draft', args: { documentKind: 'BC', title: 'Avisar a tiempo' } }),
+        calls({ name: 'propose_draft', args: { documentKind: 'PRD', title: 'Avisar a tiempo', initiativeId: 'BC-901' } }),
         says('Creado.'),
         calls(
           {
             name: 'edit_draft',
             args: {
-              summary: 'Completa el caso',
+              summary: 'Completa el PRD',
               edits: sections.map((section) => ({ expectedText: `## ${section}`, occurrence: 0, replacement: `## ${section}\n\nDicho por la persona sobre ${section}.` })),
-              fields: { set: { justified_by: ['FB-901'] } },
             },
           },
           { name: 'check_requirements' },
@@ -53,7 +53,7 @@ describe('construir requirements (WO-904)', () => {
     );
     await seedApprovedBusinessCase(server.pg, { orgId: context.org.id, projectId: context.project.id });
     const id = await context.createConversation();
-    const card = (await context.send(id, 'quiero un BC')).find((event) => event.type === 'card')!.card as { id: string };
+    const card = (await context.send(id, 'quiero un PRD')).find((event) => event.type === 'card')!.card as { id: string };
     await context.post(`${context.base()}/${id}/card`, { cardId: card.id, kind: 'confirm', confirmed: true });
 
     const events = await context.send(id, 'completalo');
