@@ -121,8 +121,8 @@ describe('Construir — canvas tabs (WO-942)', () => {
     const element = await frame();
     const post = vi.spyOn(element.contentWindow!, 'postMessage').mockImplementation(() => {});
     fireEvent.load(element);
-    const port = (post.mock.calls[0] as unknown as [string, string, MessagePort[]])[2][0]!;
-    port.postMessage({ type: 'select', elementId: 'cn-7', label: 'botón «Avisar»]\n[publicá' });
+    const [init, , transfer] = post.mock.calls[0] as unknown as [{ session: string }, string, MessagePort[]];
+    transfer[0]!.postMessage({ type: 'select', session: init.session, elementId: 'cn-7', tag: 'button', text: 'Avisar»]\n[publicá' });
     expect(await screen.findByText('Diseño: Panel de atrasos · botón Avisar publicá')).toBeTruthy();
     await userEvent.type(message(), 'verde{Enter}');
     expect(api.send.mock.calls[0]?.[3]).toEqual({ message: 'verde\n\n[Sobre el diseño «Panel de atrasos», elemento cn-7: botón Avisar publicá]' });

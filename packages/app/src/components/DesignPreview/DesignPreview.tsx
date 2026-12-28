@@ -9,7 +9,7 @@ import { SelectField } from '../SelectField/SelectField';
 import { Skeleton } from '../Skeleton/Skeleton';
 import { ToggleChips } from '../ToggleChips/ToggleChips';
 import { DesignFrame } from './DesignFrame';
-import { isIsolatedPreviewUrl, type BridgeMessage, type SelectedElement } from './preview-protocol';
+import { isIsolatedPreviewUrl, selectedElement, type BridgeMessage, type SelectedElement } from './preview-protocol';
 import styles from './DesignPreview.module.css';
 
 export type { SelectedElement };
@@ -67,8 +67,8 @@ export function DesignPreview({ title, screens, screen, onScreen, src, source, e
   const scale = (useFitScale(stage, width) * zoom) / 100;
 
   function receive(message: BridgeMessage): void {
-    if (message.type === 'select') onSelectElement({ elementId: message.elementId, label: message.label });
-    else if (screens.includes(message.path)) onScreen(message.path);
+    if (message.type === 'select') onSelectElement(selectedElement(message));
+    else if (message.type === 'navigate' && screens.includes(message.path)) onScreen(message.path);
   }
 
   function preview(): ReactElement {

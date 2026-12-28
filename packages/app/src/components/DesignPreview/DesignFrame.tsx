@@ -3,7 +3,7 @@
  * would let the design take the isolation off.
  */
 import { useEffect, useRef, type CSSProperties, type ReactElement } from 'react';
-import { BRIDGE_HANDSHAKE, bridgeMessageSchema, type BridgeMessage } from './preview-protocol';
+import { bridgeMessageSchema, newBridgeSession, type BridgeMessage } from './preview-protocol';
 import styles from './DesignPreview.module.css';
 
 export interface DesignFrameProps {
@@ -24,13 +24,14 @@ export function DesignFrame({ src, title, style, onMessage }: DesignFrameProps):
   function connect(frame: HTMLIFrameElement): void {
     if (port.current || !frame.contentWindow) return;
     const channel = new MessageChannel();
+    const session = newBridgeSession();
     port.current = channel.port1;
     channel.port1.onmessage = (event: MessageEvent<unknown>) => {
       const parsed = bridgeMessageSchema.safeParse(event.data);
-      if (parsed.success) handler.current(parsed.data);
+      if (parsed.success && parsed.data.session === session) handler.current(parsed.data);
     };
-    // An opaque origin cannot be named as a target; the message carries nothing but the port.
-    frame.contentWindow.postMessage(BRIDGE_HANDSHAKE, '*', [channel.port2]);
+    // An opaque origin cannot be named as a target; the message carries only the port and the session.
+    frame.contentWindow.postMessage({ type: 'cn-init', session }, '*', [channel.port2]);
   }
 
   return (

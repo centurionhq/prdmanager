@@ -30,14 +30,20 @@ function setup(props: Partial<DesignPreviewProps> = {}) {
 const frame = () => screen.getByTitle('Vista previa aislada de «Panel de atrasos»') as HTMLIFrameElement;
 const button = (name: string) => screen.getByRole('button', { name });
 
-/** Loads the frame and returns the port the design would hold. */
-function loadFrame(): MessagePort {
+interface Bridge {
+  readonly port: MessagePort;
+  readonly session: string;
+}
+
+/** Loads the frame and returns what the design would hold: its end of the channel and the load's session. */
+function loadFrame(): Bridge {
   const post = vi.spyOn(frame().contentWindow!, 'postMessage').mockImplementation(() => {});
   fireEvent.load(frame());
   expect(post).toHaveBeenCalledOnce();
-  const [message, origin, transfer] = post.mock.calls[0] as unknown as [string, string, MessagePort[]];
-  expect([message, origin]).toEqual(['puente', '*']);
-  return transfer[0]!;
+  const [message, origin, transfer] = post.mock.calls[0] as unknown as [{ type: string; session: string }, string, MessagePort[]];
+  expect([message.type, origin]).toEqual(['cn-init', '*']);
+  expect(message.session).toMatch(/^[A-Za-z0-9_-]{16,128}$/);
+  return { port: transfer[0]!, session: message.session };
 }
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -73,26 +79,39 @@ describe('DesignPreview — isolation', () => {
 });
 
 describe('DesignPreview — the bridge', () => {
-  it('passes on a selected element and a navigation to a screen of the design', async () => {
+  it('passes on a selected element, named by its kind and text, and a navigation to a screen', async () => {
     const { onScreen, onSelectElement } = setup();
-    const port = loadFrame();
-    port.postMessage({ type: 'select', elementId: 'cn-12', label: 'botón «Avisar»' });
-    port.postMessage({ type: 'navigate', path: 'aviso.html' });
+    const { port, session } = loadFrame();
+    port.postMessage({ type: 'ready', session });
+    port.postMessage({ type: 'select', session, elementId: 'cn-12', tag: 'button', text: 'Avisar' });
+    port.postMessage({ type: 'select', session, elementId: 'cn-13', tag: 'div', text: '' });
+    port.postMessage({ type: 'navigate', session, path: 'aviso.html' });
     await waitFor(() => expect(onScreen).toHaveBeenCalledWith('aviso.html'));
-    expect(onSelectElement).toHaveBeenCalledWith({ elementId: 'cn-12', label: 'botón «Avisar»' });
+    expect(onSelectElement.mock.calls).toEqual([[{ elementId: 'cn-12', label: 'botón «Avisar»' }], [{ elementId: 'cn-13', label: 'elemento div' }]]);
   });
 
-  it('ignores anything outside the protocol', async () => {
+  it('keeps a long text short', async () => {
+    const { onSelectElement } = setup();
+    const { port, session } = loadFrame();
+    port.postMessage({ type: 'select', session, elementId: 'cn-1', tag: 'p', text: 'x'.repeat(200) });
+    await waitFor(() => expect(onSelectElement).toHaveBeenCalled());
+    expect(onSelectElement.mock.calls[0]![0].label).toBe(`texto «${'x'.repeat(60)}…»`);
+  });
+
+  it('ignores anything outside the protocol or from another load', async () => {
     const { onScreen, onSelectElement } = setup();
-    const port = loadFrame();
+    const { port, session } = loadFrame();
+    const select = { type: 'select', session, elementId: 'cn-12', tag: 'p', text: 'x' };
     for (const message of [
       'navigate',
-      { type: 'navigate', path: 'otro.html' },
-      { type: 'navigate', path: 'https://evil.example' },
-      { type: 'select', elementId: 'cn 12', label: 'x' },
-      { type: 'select', elementId: 'cn-12', label: 'x'.repeat(200) },
-      { type: 'select', elementId: 'cn-12', label: 'x', run: 'publish' },
-      { type: 'publish' },
+      { type: 'navigate', session, path: 'otro.html' },
+      { type: 'navigate', session, path: 'https://evil.example' },
+      { type: 'navigate', session: 'a'.repeat(32), path: 'aviso.html' },
+      { type: 'navigate', path: 'aviso.html' },
+      { ...select, elementId: 'cn 12' },
+      { ...select, text: 'x'.repeat(201) },
+      { ...select, run: 'publish' },
+      { type: 'publish', session },
     ]) {
       port.postMessage(message);
     }
