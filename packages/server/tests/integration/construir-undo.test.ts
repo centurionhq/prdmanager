@@ -2,6 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { createFakeLlmClient } from '../../src/agent/fake-llm-client.js';
 import { calls, says, sseEvents, useConstruirServer } from '../helpers/construir.js';
+import { injectDbFault } from '../helpers/db-fault.js';
 import { liveBody, typeByHand } from '../helpers/live-body.js';
 
 const HEADING = '## ';
@@ -138,5 +139,22 @@ describe('construir undo (WO-906)', () => {
     expect((await undo(editIds[1]!)).statusCode).toBe(200);
     expect((await undo(editIds[0]!)).statusCode).toBe(200);
     expect(await body()).toBe(original);
+  });
+
+  test('a document that stops being editable while the undo is on its way is not written', async () => {
+    const { undo, textEdit, body, detail, id } = await written();
+    const before = await body();
+    // Archives the document right after the undo is claimed, past the check made on arrival.
+    const remove = await injectDbFault(server.pg.ownerPool, {
+      on: 'AFTER UPDATE ON agent_document_edits',
+      when: 'NEW.undone_at IS NOT NULL',
+      body: "UPDATE documents SET workflow_state = 'archived' WHERE id = NEW.document_id; RETURN NEW;",
+    });
+
+    const res = await undo(textEdit).finally(remove);
+
+    expect(res.statusCode).toBe(409);
+    expect(await body()).toBe(before);
+    expect((await detail(id)).edits[0].undone).toBe(false);
   });
 });
