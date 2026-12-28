@@ -69,7 +69,7 @@ export const SECURITY_FINDINGS: readonly SecurityFinding[] = [
     task: 'F2-10',
     cases: ['forge-bridge-clobber'],
     finding:
-      'El marcado del diseño pisa propiedades de window, document y formularios (id="addEventListener", name="getAttribute"). El puente debe correr antes que el diseño y capturar de los prototipos todo lo que usa.',
+      'El marcado del diseño pisa lo que un script lee por nombre en document y en los formularios (name="getElementById", name="getAttribute") y crea globales nuevos en window. El puente debe correr antes que el diseño y capturar de los prototipos todo lo que usa.',
   },
   {
     id: 'SEC-02',
