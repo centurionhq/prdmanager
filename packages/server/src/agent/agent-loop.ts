@@ -20,6 +20,7 @@
 import type { AgentToolContext } from './tools/context.js';
 import { buildToolDefinitions, executeAgentTool, type AgentTool } from './tools/index.js';
 import { buildFencedToolResultMessage } from './fence.js';
+import { trackVerification, type TurnVerification } from './verify-turn.js';
 import type { LlmClient, LlmEvent, LlmMessage, LlmReasoningEffort, LlmToolCall, LlmUsage, StreamChatInput } from './llm-client.js';
 
 export const DEFAULT_MAX_ITERATIONS = 8;
@@ -188,6 +189,8 @@ export interface RunAgentLoopInput {
   signal?: AbortSignal;
   /** ADR-015 H1: applied to every model call of the turn. */
   reasoningEffort?: LlmReasoningEffort;
+  /** WO-975: run after a write the model did not check itself. */
+  verification?: TurnVerification;
 }
 
 export interface RunAgentLoopResult {
@@ -398,6 +401,7 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
   const history: LlmMessage[] = [...initialMessages];
   let tokensUsedThisTurn = 0;
   const toolDefinitions = buildToolDefinitions(tools);
+  const tracker = trackVerification(input.verification);
 
   for (let iteration = 0; iteration < maxIterations; iteration += 1) {
     if (isAborted(signal)) return 'aborted';
@@ -472,12 +476,18 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
       const toolResultMessage = buildFencedToolResultMessage(toolCall, result.resultJson);
       history.push(toolResultMessage);
       newMessages.push({ ...toolResultMessage, toolOk: result.ok });
+      tracker.record({ name: toolCall.name, writes: tools.some((tool) => tool.name === toolCall.name && tool.writes === true), ok: result.ok });
 
       if (result.terminal) {
+        await tracker.verify();
         yield* skipToolCalls(toolCalls.slice(index + 1), newMessages);
         return 'awaiting_user';
       }
     }
+
+    // Told to the model before its next call, and never persisted: the person did not say it.
+    const note = await tracker.verify();
+    if (note) history.push(note);
   }
 
   return 'max_iterations';

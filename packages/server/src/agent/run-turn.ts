@@ -13,6 +13,7 @@ import { createTenantDb, type AgentMessageRecord } from '@prdm/db';
 import { ConflictError, RateLimitedError } from '../errors.js';
 import type { ServerEnv } from '../env.js';
 import { boundMessagesForResend, DEFAULT_MAX_HISTORY_MESSAGES, runAgentLoop, toolCallSequenceIssues, type AgentLoopEvent, type AgentLoopFinishReason, type AgentTranscriptMessage } from './agent-loop.js';
+import type { TurnVerification } from './verify-turn.js';
 import { reconcileAgentTokens, reserveAgentTokens, sumTokenBreakdown, todayUsageDate } from './agent-quota.js';
 import type { AgentStreamRevocationHub } from './agent-stream-revocation.js';
 import type { LlmClient, LlmMessage, LlmToolCall } from './llm-client.js';
@@ -92,6 +93,8 @@ export interface PreparedTurn {
   toolCtx: AgentToolContext;
   /** Sent before the model is called. */
   openingEvents?: readonly TurnEvent[];
+  /** WO-975: what the loop runs after a write the model did not check. */
+  verification?: TurnVerification;
   /** Events the tools queued since the last drain; they follow the loop event that produced them. */
   drainEvents?: () => TurnEvent[];
 }
@@ -185,7 +188,7 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
 
       // WO-470 (SDD-035/PRD-016): the loop does not throw -- it returns what it produced plus a
       // `finishReason`, so an aborted or failed turn persists its partial transcript.
-      const loop = runAgentLoop({ llmClient, tools, toolCtx, messages, model, maxTokensPerTurn: reservationTokens, signal: controller.signal });
+      const loop = runAgentLoop({ llmClient, tools, toolCtx, messages, model, maxTokensPerTurn: reservationTokens, signal: controller.signal, verification: turn.verification });
       // WO-491: until the first token arrives the socket is otherwise silent, possibly for minutes.
       const turnStartedAt = clock().getTime();
       heartbeat = setInterval(() => sendSseEvent(reply.raw, { type: 'heartbeat', elapsedMs: clock().getTime() - turnStartedAt } satisfies AgentLoopEvent), HEARTBEAT_INTERVAL_MS);
@@ -197,9 +200,14 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
       let actualTokens = reservationTokens;
       try {
         let step = await loop.next();
-        while (!step.done) {
-          sendSseEvent(reply.raw, step.value);
+        const drain = () => {
           for (const event of turn.drainEvents?.() ?? []) sendSseEvent(reply.raw, event);
+        };
+        while (!step.done) {
+          // Nothing is said after `done`: what was queued on the way to it goes first.
+          if (step.value.type === 'done') drain();
+          sendSseEvent(reply.raw, step.value);
+          drain();
           step = await loop.next();
         }
         newMessages = step.value.newMessages;
