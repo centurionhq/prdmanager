@@ -100,7 +100,8 @@ function instructions(id: string): string[] {
     '3. Modify only the code governed by its Blueprint(s); do not touch files outside that scope without justification.',
     '4. Run the project test suite and make sure it passes.',
     `5. Commit your changes with a message that includes the trailer \`Refs: ${id}\`.`,
-    '6. Call complete_work_order with this id and the resulting commit sha.',
+    '6. Close it. Right after the last commit, call complete_work_order with this id and that sha as commit_sha (the full 40-character sha if the server does not know the commit). You declare the commit; do not wait for CI.',
+    '7. Only if the work has no commit at all, cancel it instead: archive_work_order with a category (resuelto_sin_commit, descartada or duplicada) and a reason (admin role; on a local project: `prdm wo archive`). Never cancel work that has a commit: find the sha or ask the user.',
   ];
 }
 

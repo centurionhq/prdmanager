@@ -14,7 +14,7 @@ import {
   type ArtifactSource,
 } from '@prdm/core';
 import type { PrdmDeps } from './deps.js';
-import { jsonResult, safeTool, WRITE_IDEMPOTENT, WRITE_ONCE } from './shared.js';
+import { COMPLETE_WORK_ORDER_CLOSING, jsonResult, safeTool, WRITE_IDEMPOTENT, WRITE_ONCE } from './shared.js';
 
 
 /** `create_feature_request`/`attach_artifact` (SDD-010's remote profile, WO-184): local/stdio profile
@@ -91,7 +91,7 @@ export function registerAuthoringWriteTools(server: McpServer, deps: PrdmDeps): 
 /** `claim_work_order`/`complete_work_order`/`submit_feedback` (SDD-010's remote profile, WO-184): the
  * only three write tools the remote MCP ever exposes — shared verbatim by both profiles today.
  * WO-186 layers additional remote-only checks (assignee bound to the calling token's handle,
- * `commit_sha` verified against a CI-baseline-trusted commit) on top of a dedicated remote
+ * an error code for a rejected `commit_sha`) on top of a dedicated remote
  * registration, without changing this local/stdio-facing one. */
 export function registerCoreWriteTools(server: McpServer, deps: PrdmDeps): void {
   server.registerTool(
@@ -111,11 +111,11 @@ export function registerCoreWriteTools(server: McpServer, deps: PrdmDeps): void 
     {
       title: 'Complete work order',
       description:
-        'Marks an in_progress/out_of_sync Work Order as done and records the sha of the commit that resolved it. Call this only after the code is committed with a message containing the trailer `Refs: <id>`; the response includes any remaining drift for the Work Order and its Blueprints.',
-      inputSchema: { id: docId, commit_sha: z.string().regex(SHA_PATTERN, 'invalid commit sha').optional() },
+        `Marks an in_progress/out_of_sync Work Order as done and records the sha of the commit that resolved it. ${COMPLETE_WORK_ORDER_CLOSING} The response includes any remaining drift for the Work Order and its Blueprints.`,
+      inputSchema: { id: docId, commit_sha: z.string().regex(SHA_PATTERN, 'invalid commit sha') },
       annotations: { title: 'Complete work order', ...WRITE_ONCE },
     },
-    safeTool(async ({ id, commit_sha }: { id: string; commit_sha?: string }) =>
+    safeTool(async ({ id, commit_sha }: { id: string; commit_sha: string }) =>
       jsonResult({ ...(await completeWorkOrder(deps.engine, id, { commitSha: commit_sha })) }),
     ),
   );

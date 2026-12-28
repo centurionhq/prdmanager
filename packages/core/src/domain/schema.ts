@@ -156,6 +156,12 @@ export const blueprintSchema = base.extend({
 /** Why a work order was cancelled (WO-838). `@prdm/contracts` keeps its own hand-synced copy. */
 export const ARCHIVE_CATEGORIES = ['resuelto_sin_commit', 'descartada', 'duplicada'] as const;
 export type ArchiveCategory = (typeof ARCHIVE_CATEGORIES)[number];
+/** WO-839: what each category means, as shown by the MCP tool and the CLI help. */
+export const ARCHIVE_CATEGORY_HELP: Record<ArchiveCategory, string> = {
+  resuelto_sin_commit: 'already solved and there is no commit of its own to declare',
+  descartada: 'it was decided not to do it',
+  duplicada: 'another work order covers the same work',
+};
 export const ARCHIVE_REASON_MAX_LENGTH = 2000;
 
 export const workOrderSchema = base.extend({

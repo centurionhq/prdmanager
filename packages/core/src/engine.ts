@@ -79,8 +79,8 @@ export interface EngineOps {
   inspect(): Promise<RefreshReport>;
   /**
    * Looks up a commit by sha (WO-125/SDD-007): local `Engine` delegates to `git log` on `config.root`; a future
-   * `PgProjectEngine` only returns commits that arrived in a CI-verified baseline report (SDD-010), answering
-   * `commit_not_verified_by_ci` for anything seen only in a preview. Callers must go through this instead of
+   * `PgProjectEngine` returns the commits CI reported, each with its `trust` (`baseline` or `preview`, SDD-010);
+   * `completeWorkOrder` records an unknown or preview commit as merely declared (FR-087). Callers must go through this instead of
    * `sync/git.ts`'s `readCommit` directly, so they never assume local git access.
    */
   readCommit(sha: string): Promise<CommitInfo | null>;

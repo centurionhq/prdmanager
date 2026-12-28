@@ -3,14 +3,18 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { Command } from 'commander';
-import { InvalidArgumentError } from 'commander';
+import { InvalidArgumentError, Option } from 'commander';
 import {
   ACTOR_PATTERN,
+  ARCHIVE_CATEGORIES,
+  ARCHIVE_CATEGORY_HELP,
+  archiveWorkOrder,
   claimWorkOrder,
   completeWorkOrder,
   generateWorkOrders,
   getWorkOrderContext,
   WORK_ORDER_STATUSES,
+  type ArchiveCategory,
   type WorkOrderContext,
   type WorkOrderStatus,
   type WorkOrderSummary,
@@ -117,13 +121,22 @@ async function runClaim(deps: CliDeps, id: string, options: { as?: string }): Pr
   });
 }
 
-async function runComplete(deps: CliDeps, id: string, options: { commit?: string }): Promise<void> {
+async function runComplete(deps: CliDeps, id: string, options: { commit: string }): Promise<void> {
   assertLocalMutationAllowed(deps.root, 'wo complete');
   await withContext(deps, async (ctx) => {
     const commitSha = options.commit === 'HEAD' ? await resolveHead(deps.root) : options.commit;
     const result = await completeWorkOrder(ctx.engine, id, { commitSha });
     deps.stdout(`${result.id}: ${result.status}`);
     deps.stdout(result.drift.length > 0 ? formatIssues(result.drift) : 'drift: none');
+  });
+}
+
+async function runArchive(deps: CliDeps, id: string, options: { category: ArchiveCategory; reason: string; as?: string }): Promise<void> {
+  assertLocalMutationAllowed(deps.root, 'wo archive');
+  await withContext(deps, async (ctx) => {
+    const { category, reason } = options;
+    const result = await archiveWorkOrder(ctx.engine, id, resolveActor(options.as), { category, reason });
+    deps.stdout(`${result.id}: ${result.status} (${category})`);
   });
 }
 
@@ -155,8 +168,18 @@ export function register(program: Command, deps: CliDeps): void {
     .action((id: string, options: { as?: string }) => runClaim(deps, id, options));
 
   wo.command('complete')
-    .description('complete an in_progress/out_of_sync work order')
+    .description('complete an in_progress/out_of_sync work order with a declared commit (no CI wait); to cancel one without a commit, use "wo archive"')
     .argument('<id>', 'work order id')
-    .option('--commit <sha>', 'commit sha to record ("HEAD" resolves the current commit)')
-    .action((id: string, options: { commit?: string }) => runComplete(deps, id, options));
+    .requiredOption('--commit <sha>', 'commit that resolved it: the full 40-character sha, or "HEAD" for the current commit; its message must carry "Refs: <id>"')
+    .action((id: string, options: { commit: string }) => runComplete(deps, id, options));
+
+  wo.command('archive')
+    .description(
+      `cancel a pending/in_progress/out_of_sync work order, never when a commit exists (use "wo complete"). Categories: ${ARCHIVE_CATEGORIES.map((c) => `${c}: ${ARCHIVE_CATEGORY_HELP[c]}`).join('; ')}`,
+    )
+    .argument('<id>', 'work order id')
+    .addOption(new Option('--category <category>', 'why it is cancelled').choices(ARCHIVE_CATEGORIES).makeOptionMandatory())
+    .requiredOption('--reason <reason>', 'explanation of the cancellation')
+    .option('--as <actor>', 'actor cancelling it (agent:name or dev:name); defaults to $PRDM_ACTOR', parseActor)
+    .action((id: string, options: { category: ArchiveCategory; reason: string; as?: string }) => runArchive(deps, id, options));
 }
