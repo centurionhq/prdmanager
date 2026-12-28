@@ -22,6 +22,8 @@
     "packages/db/tests/**/*.ts",
     "packages/server/src/**/*.ts",
     "packages/server/tests/**/*.ts",
+    "packages/design-content/src/**/*.ts",
+    "packages/design-content/tests/**/*.ts",
     "packages/testkit/src/**/*.ts",
     "packages/testkit/tests/**/*.ts",
     "packages/web/src/**/*.ts",
