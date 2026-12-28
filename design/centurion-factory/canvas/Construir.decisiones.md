@@ -85,3 +85,21 @@ estados se eligen con la propiedad «Estado».
 - **S8 · Importar entra siempre como borrador**; ante un archivo hostil no se importa nada y se lista el motivo.
 - **S9 · A 375 px** las escalas se agrupan en «Escalas» y voz e imágenes comparten pestaña; diálogos como hoja inferior.
 - **S10 · Componentes nuevos:** tokens de color (claro, oscuro, contraste) y hoja inferior si no la cubre `Drawer`.
+
+## Fase 5: catálogo, contenido propio, decks, memoria y bifurcar (WO-1022)
+
+**Pendiente de aprobación del usuario.** Placas `Construir-Catalogo*.dc.html` y `Construir-Deck*.dc.html`,
+página «PRD-046 · Catálogo y decks (fase 5)»: a 1440 x 960 y, en las `-Mobile`, a 375 x 812.
+
+- **C1 · Catálogo en tabla** con el estado y, si no está «Lista», el motivo en la misma fila. Lo no disponible se
+  ve, pero no se ofrece al agente.
+- **C2 · Catálogo, Galería, Propios y Preferencias** son pestañas de una misma pantalla.
+- **C3 · Lo propio se revisa como texto plano**, nunca renderizado; la placa marca las declaraciones de permisos que
+  se ignoran. Un cambio vuelve a «Pendiente». Editor sin rol: carga y mira, no aprueba.
+- **C4 · Carga rechazada entera**, con el motivo de cada archivo.
+- **C5 · Deck:** miniaturas a la izquierda, diapositiva en marco aislado, notas debajo y comentarios a la derecha.
+  Reordenar tiene botones y teclado además de arrastrar. Borrar no descarta comentarios.
+- **C6 · Presentar:** proyección sin notas y, aparte, vista del orador con la siguiente.
+- **C7 · Recordar pide clic** (tarjeta como E1) y el texto se puede ajustar antes; borrar pide confirmación.
+- **C8 · «Bifurcar desde acá»** está bajo el mensaje; la lista dice de dónde salió cada conversación.
+- **C9 · Componente nuevo:** navegador de diapositivas (R5.2).

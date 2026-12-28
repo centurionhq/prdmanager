@@ -47,6 +47,10 @@
     {
       "id": "page-12",
       "name": "PRD-046 · Design system (fase 4)"
+    },
+    {
+      "id": "page-13",
+      "name": "PRD-046 · Catálogo y decks (fase 5)"
     }
   ],
   "artboards": [
@@ -846,6 +850,78 @@
       "w": 375,
       "h": 812,
       "page": "page-12"
+    },
+    {
+      "file": "Construir-Catalogo.dc.html",
+      "title": "Catálogo con estados",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-13"
+    },
+    {
+      "file": "Construir-Catalogo-Galeria.dc.html",
+      "title": "Galería y «hacer uno igual»",
+      "x": 1600,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-13"
+    },
+    {
+      "file": "Construir-Catalogo-Propio.dc.html",
+      "title": "Contenido propio: carga y aprobación",
+      "x": 3200,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-13"
+    },
+    {
+      "file": "Construir-Catalogo-Memoria.dc.html",
+      "title": "Memoria y bifurcar",
+      "x": 0,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-13"
+    },
+    {
+      "file": "Construir-Deck.dc.html",
+      "title": "Deck: miniaturas, notas y edición",
+      "x": 1600,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-13"
+    },
+    {
+      "file": "Construir-Deck-Presentar.dc.html",
+      "title": "Presentador de decks",
+      "x": 3200,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-13"
+    },
+    {
+      "file": "Construir-Catalogo-Mobile.dc.html",
+      "title": "Catálogo · 375",
+      "x": 0,
+      "y": 2240,
+      "w": 375,
+      "h": 812,
+      "page": "page-13"
+    },
+    {
+      "file": "Construir-Deck-Mobile.dc.html",
+      "title": "Deck · 375",
+      "x": 460,
+      "y": 2240,
+      "w": 375,
+      "h": 812,
+      "page": "page-13"
     }
   ],
   "annotations": [
@@ -968,10 +1044,18 @@
       "y": -240,
       "w": 900,
       "text": "PRD-046 · fase 4, design system completo (WO-999). Pendiente de aprobación.\n\nDatos de ejemplo. Cada placa cambia de estado desde la propiedad «Estado»."
+    },
+    {
+      "page": "page-13",
+      "id": "prd046-fase5-intro",
+      "x": 0,
+      "y": -240,
+      "w": 900,
+      "text": "PRD-046 · fase 5, catálogo, contenido propio, decks, memoria y bifurcar (WO-1022). Pendiente de aprobación.\n\nDatos de ejemplo. Cada placa cambia de estado desde la propiedad «Estado»."
     }
   ],
   "launch": {
     "view": "canvas",
-    "page": "page-12"
+    "page": "page-13"
   }
 }

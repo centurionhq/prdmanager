@@ -1,0 +1,120 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap">
+  <style>
+    /* Copia de packages/app/src/styles/tokens.css: los colores de la placa salen sólo de acá. */
+    :root {
+      --grafito: #17191C;
+      --acero: #E9ECEB;
+      --cianotipo: #1F4FA0;
+      --andon: #F5C400;
+      --senal: #1E7F4F;
+      --paro: #B8322A;
+      --senal-texto: #19703F;
+      --superficie: #FBFCFB;
+      --regla: #C9CFCD;
+      --regla-fila: #DDE1DF;
+      --relleno: #F1F3F2;
+      --texto-secundario: #33383D;
+      --apagado: #565D63;
+      --cianotipo-hover: #173C7A;
+      --andon-texto: #7A5A00;
+      --seleccion: #D5E0F1;
+      --diff-quitado: #F6E3E1;
+      --diff-agregado: #E1F0E8;
+      --blanco: #FFFFFF;
+      --linea-regla: #2E3338;
+      --linea-apagado: #8E979F;
+      --linea-texto: #C4CAD0;
+      --linea-hecho: #6FCF9A;
+      --linea-pendiente: #3A4046;
+      --linea-tinte-andon: rgba(245, 196, 0, 0.14);
+      --sombra-overlay: 0 12px 32px rgba(23, 25, 28, 0.18);
+      --scrim: rgba(23, 25, 28, 0.45);
+      --font-sans: 'Archivo Variable', 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+      --font-mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+      --text-xs: 0.75rem;   
+      --text-sm: 0.875rem;  
+      --text-md: 1rem;      
+      --text-lg: 1.25rem;   
+      --text-xl: 1.75rem;   
+      --text-2xl: 2.75rem;  
+      --stretch-wide: 112%;
+      --stretch-display: 125%;
+      --space-1: 0.25rem;  
+      --space-2: 0.5rem;   
+      --space-3: 0.75rem;  
+      --space-4: 1rem;     
+      --space-6: 1.5rem;   
+      --space-8: 2rem;     
+      --space-12: 3rem;    
+      --radius-plate: 2px;
+      --radius-input: 4px;
+      --rule: 1px solid var(--regla);
+      --rule-row: 1px solid var(--regla-fila);
+      --sidebar-width: 224px;
+      --bottom-bar-height: 64px;
+      --control-height: 40px;
+      --hit-target: 44px;
+      --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+      --duration-fast: 160ms;
+      --duration-reveal: 420ms;
+      --focus-ring: 0 0 0 2px var(--superficie), 0 0 0 4px var(--cianotipo);
+    }
+    body { margin: 0; background: var(--acero); font-family: var(--font-sans); color: var(--grafito); }
+    a { color: var(--cianotipo); } a:hover { color: var(--cianotipo-hover); }
+    * { box-sizing: border-box; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+    h1, h2, h3, p { margin: 0; }
+    .id { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0; }
+    .num { font-variant-numeric: tabular-nums; }
+    @keyframes cf-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .cf-pulse { animation: cf-pulse 1400ms ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) { .cf-pulse { animation: none; } }
+  </style>
+</helmet>
+<div style="width: 1440px; height: 960px; overflow: hidden; position: relative; background: var(--acero);">
+
+  <sc-if value="{{ es_proyeccion }}" hint-placeholder-val="{{ false }}"><div style="height: 960px; display: flex; flex-direction: column; justify-content: center; gap: 16px; padding: 24px; background: var(--grafito);"><div style="width: 1392px;"><div role="img" aria-label="Diapositiva 3 de 5 en un marco aislado" style="flex: none; position: relative; overflow: hidden; background: var(--acero); border: 1px dashed var(--regla); border-radius: var(--radius-plate); width: 100%; aspect-ratio: 16 / 9;"><div style="height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 21.333333333333332px; padding: 64px; background: var(--superficie);"><div style="font-size: 64px; line-height: 73.6px; font-weight: 800; font-stretch: 112%;">Cuánto tarda hoy</div><div style="font-size: 32px; line-height: 48px; color: var(--texto-secundario);">Una orden atrasada espera 6 días hasta que alguien la atiende. El objetivo es 1.</div><div style="width: 80px; height: 6px; background: var(--cianotipo);"></div></div></div></div><div style="display: flex; align-items: center; gap: 12px; min-width: 0; "><button type="button"  style="height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--superficie); color: var(--grafito); border: 1px solid var(--regla); ">Anterior</button><span class="num" style="color: var(--acero); font-size: 14px;">3 / 5</span><button type="button"  style="height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--superficie); color: var(--grafito); border: 1px solid var(--regla); ">Siguiente</button><span style="margin-left: auto; color: var(--linea-texto); font-size: 13px;">Esc para salir · las notas no se proyectan</span><button type="button"  style="height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--superficie); color: var(--grafito); border: 1px solid var(--regla); ">Salir</button></div></div></sc-if>
+  <sc-if value="{{ es_orador }}" hint-placeholder-val="{{ false }}"><div style="height: 100%; display: grid; grid-template-columns: 224px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);"><nav aria-label="Proyecto" style="display: flex; flex-direction: column; gap: 24px; padding: 24px 16px; border-right: var(--rule); min-height: 0;">
+    <div style="font-size: 18px; font-weight: 800; font-stretch: 125%; letter-spacing: -0.01em; padding: 0 8px;">Centurion Factory</div>
+    <div style="display: flex; flex-direction: column; justify-content: center; height: 52px; margin-top: -8px; padding: 0 12px; border: var(--rule); border-radius: var(--radius-plate);"><span style="font-size: 12px; color: var(--apagado);">Centurion HQ</span><span style="font-size: 15px; font-weight: 600;">prdmanager</span></div>
+    <div style="display: flex; flex-direction: column; gap: 2px;">
+      <div style="display: flex; align-items: center; height: 40px; padding: 0 12px; font-size: 15px; background: var(--superficie); border: var(--rule); border-radius: var(--radius-plate); font-weight: 600;">Planta</div><div style="display: flex; align-items: center; height: 40px; padding: 0 12px; font-size: 15px; color: var(--texto-secundario);">Árbol de features</div><div style="display: flex; align-items: center; height: 40px; padding: 0 12px; font-size: 15px; color: var(--texto-secundario);">Documentos</div><div style="display: flex; align-items: center; height: 40px; padding: 0 12px; font-size: 15px; color: var(--texto-secundario);">Órdenes de trabajo</div><div style="display: flex; align-items: center; height: 40px; padding: 0 12px; font-size: 15px; color: var(--texto-secundario);">Drift</div><div style="display: flex; align-items: center; height: 40px; padding: 0 12px; font-size: 15px; color: var(--texto-secundario);">Bandeja de entrada</div>
+    </div>
+    <div style="margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 12px 8px 0; border-top: var(--rule);">
+      <div style="width: 32px; height: 32px; border-radius: 16px; background: var(--grafito); color: var(--acero); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700;">AR</div>
+      <div style="display: flex; flex-direction: column;"><span style="font-size: 14px; font-weight: 600;">Ana Ríos</span><span style="font-size: 12px; color: var(--apagado);">Admin de proyecto</span></div>
+    </div>
+  </nav>
+  <main style="display: flex; flex-direction: column; min-width: 0; min-height: 0;">
+    <header style="flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 72px; padding: 0 24px; border-bottom: var(--rule);">
+      <div style="min-width: 0;"><h1 style="font-size: 20px; line-height: 26px; font-weight: 800; font-stretch: 112%; letter-spacing: -0.01em;">Vista del orador</h1><div style="font-size: 13px; color: var(--apagado);">3 de 5 · 04:12</div></div>
+      <div style="display: flex; gap: 8px;"><button type="button"  style="height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--superficie); color: var(--grafito); border: 1px solid var(--regla); ">Abrir proyección</button><button type="button"  style="height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--superficie); color: var(--grafito); border: 1px solid var(--regla); ">Salir</button></div>
+    </header>
+    <div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 16px; padding: 16px 24px;"><div style="flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 420px; grid-template-rows: minmax(0, 1fr); gap: 16px;"><div style="display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0;"><div role="img" aria-label="Diapositiva 3 de 5 en un marco aislado" style="flex: none; position: relative; overflow: hidden; background: var(--acero); border: 1px dashed var(--regla); border-radius: var(--radius-plate); width: 100%; aspect-ratio: 16 / 9;"><div style="height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 13.333333333333334px; padding: 40px; background: var(--superficie);"><div style="font-size: 40px; line-height: 46px; font-weight: 800; font-stretch: 112%;">Cuánto tarda hoy</div><div style="font-size: 20px; line-height: 30px; color: var(--texto-secundario);">Una orden atrasada espera 6 días hasta que alguien la atiende. El objetivo es 1.</div><div style="width: 80px; height: 6px; background: var(--cianotipo);"></div></div></div><div style="display: flex; align-items: center; gap: 8px; min-width: 0; "><button type="button"  style="height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--superficie); color: var(--grafito); border: 1px solid var(--regla); ">Anterior</button><button type="button"  style="height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--cianotipo); color: var(--blanco); border: 1px solid var(--cianotipo); ">Siguiente</button></div></div><div style="display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0;"><span style="font-size: 13px; line-height: 19px; color: var(--apagado);">Sigue</span><div role="img" aria-label="Diapositiva 4 de 5 en un marco aislado" style="flex: none; position: relative; overflow: hidden; background: var(--acero); border: 1px dashed var(--regla); border-radius: var(--radius-plate); width: 100%; aspect-ratio: 16 / 9;"><div style="height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 7.333333333333333px; padding: 22px; background: var(--superficie);"><div style="font-size: 22px; line-height: 25.299999999999997px; font-weight: 800; font-stretch: 112%;">La idea</div><div style="font-size: 11px; line-height: 16.5px; color: var(--texto-secundario);">Una orden atrasada espera 6 días hasta que alguien la atiende. El objetivo es 1.</div><div style="width: 80px; height: 6px; background: var(--cianotipo);"></div></div></div><div style="flex: none; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; background: var(--superficie); border: var(--rule); border-radius: var(--radius-plate); "><h3 style="font-size: 15px; line-height: 20px; font-weight: 700;">Notas del orador</h3><p style="font-size: 14px; line-height: 22px; color: var(--texto-secundario); ">Contar el caso de la orden que nadie vio durante una semana. No se proyectan.</p></div></div></div></div>
+  </main></div></sc-if>
+</div>
+</x-dc>
+<script data-dc-script data-props='{"estado":{"editor":"enum","default":"proyeccion","options":["proyeccion","orador"],"section":"Estado"}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const estado = this.props.estado ?? 'proyeccion';
+    return {
+      es_proyeccion: estado === 'proyeccion',
+      es_orador: estado === 'orador',
+    };
+  }
+}
+</script>
+</body>
+</html>
