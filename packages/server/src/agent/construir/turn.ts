@@ -10,6 +10,7 @@ import type { ConstruirAccess } from '../../api/construir-access.js';
 import { requireNeo4j } from '../../engine/resolve-pg-project-engine.js';
 import type { PreparedTurn } from '../run-turn.js';
 import { askUserTool } from '../tools/ask-user.js';
+import { setPlanTool } from '../tools/set-plan.js';
 import { READ_ONLY_AGENT_TOOLS, type AgentTool, type AgentToolContext } from '../tools/index.js';
 
 export interface ConstruirTurnDeps {
@@ -25,7 +26,7 @@ export interface ConstruirTurnInput {
   usageDate: string;
 }
 
-export const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, askUserTool];
+export const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool];
 
 const TITLE_MAX_LENGTH = 80;
 

@@ -110,6 +110,8 @@ export interface AgentConversationsRepository {
   setTitle(id: string, title: string): Promise<void>;
   /** ADR-012 D5: the one pending card, or `null` to retire it. */
   setCard(id: string, card: unknown): Promise<void>;
+  /** ADR-012 D6: the whole plan, replacing the previous one. */
+  setPlan(id: string, plan: unknown): Promise<void>;
   /** Claims the pending card `cardId`: `false` when it is no longer the pending one, so it is used once. */
   takeCard(id: string, cardId: string): Promise<boolean>;
 }
@@ -289,6 +291,10 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
       setCard: (id, card) =>
         withTenantTx(pool, orgId, async (tx) => {
           await tx.update(agentConversations).set({ card }).where(eq(agentConversations.id, id));
+        }),
+      setPlan: (id, plan) =>
+        withTenantTx(pool, orgId, async (tx) => {
+          await tx.update(agentConversations).set({ plan }).where(eq(agentConversations.id, id));
         }),
       takeCard: (id, cardId) =>
         withTenantTx(pool, orgId, async (tx) => {
