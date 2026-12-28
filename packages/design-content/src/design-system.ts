@@ -2,6 +2,7 @@
  * A design system in two layers (SDD-144 H-13): its rules, tokens and an index of components go in the
  * prompt; a component's markup is read on demand.
  */
+import { designSystemDocumentSchema, type DesignSystemDocument } from '@prdm/contracts';
 import { parseFrontmatter } from './frontmatter.js';
 
 export interface DesignComponent {
@@ -16,6 +17,8 @@ export interface DesignSystem {
   rules: string;
   tokens: string;
   components: DesignComponent[];
+  /** The same system in the format a project's systems have (WO-1005). */
+  document?: DesignSystemDocument;
 }
 
 const DESCRIPTION = /^<!--\s*([^\n]+?)\s*-->/;
@@ -33,7 +36,9 @@ export function parseDesignSystem(id: string, files: Record<string, string>): De
       description: DESCRIPTION.exec(markup)?.[1] ?? fail(`${path} does not start with a comment that describes it`),
       markup,
     }));
-  return { id, name: fields.name || fail('no name'), rules: files['RULES.md'] || fail('no RULES.md'), tokens: files['tokens.css'] || fail('no tokens.css'), components };
+  const system = { id, name: fields.name || fail('no name'), rules: files['RULES.md'] || fail('no RULES.md'), tokens: files['tokens.css'] || fail('no tokens.css'), components };
+  const document = files['document.json'];
+  return document ? { ...system, document: designSystemDocumentSchema.parse(JSON.parse(document)) } : system;
 }
 
 export function promptLayer(system: DesignSystem): string {

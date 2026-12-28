@@ -9,7 +9,7 @@ import { IMPORTED, renderImportedSystem, renderImportedTokens } from '../../scri
 import { CONTENT_ROOT, loadDesignSystems, loadSkillCatalog, readContent } from '../../src/catalog.js';
 import { promptLayer } from '../../src/design-system.js';
 
-const IDS = ['corporate', 'default', 'editorial', 'minimal', 'mono'];
+const IDS = ['clean', 'contemporary', 'corporate', 'default', 'editorial', 'elegant', 'enterprise', 'minimal', 'mono', 'professional', 'sleek'];
 
 const used = (text: string) => [...new Set([...text.matchAll(/var\((--[\w-]+)/g)].map((match) => match[1]!))];
 
@@ -61,7 +61,7 @@ describe('the imported design systems', () => {
     const expected = await renderImportedSystem(id);
     const committed = await readContent(join(CONTENT_ROOT, 'systems', id));
 
-    expect(Object.keys(committed).sort(), 'run: node packages/design-content/scripts/generate-imported-systems.mjs').toEqual(['RULES.md', 'system.md', ...Object.keys(expected)].sort());
+    expect(Object.keys(committed).sort(), 'run: node packages/design-content/scripts/generate-imported-systems.mjs').toEqual(['RULES.md', 'document.json', 'system.md', ...Object.keys(expected)].sort());
     for (const [path, content] of Object.entries(expected)) expect(committed[path], path).toBe(content);
   });
 

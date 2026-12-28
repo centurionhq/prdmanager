@@ -1,0 +1,114 @@
+{
+  "name": "Centurion",
+  "category": "Centurion",
+  "rules": "A workshop look: flat surfaces, hairline rules, almost square corners.\n\n- Page on `--bg`, content on `--surface`, separated by 1px `--border` lines rather than shadows.\n- `--accent` (cianotipo blue) is for the primary action and the current place, at most twice per screen.\n- Yellow (`--andon`) marks something stopped or waiting on a person; as text use `--warning`. Red (`--paro`) is for errors and destructive actions; green `--success` for done.\n- A state is a small square mark plus a word, never color alone.\n- Corners: `--radius-plate` for panels, badges and buttons, `--radius` for fields.\n- Type: `--font-sans` for everything, `--font-mono` for identifiers, hashes and figures. Headings are weight 600 and may use `font-stretch: var(--stretch-wide)`.\n- Space on a 4px base with `--space-*`. Controls are `--control-height` tall and at least `--hit-target` on a phone.\n- Shadows only under something that floats over the page: `--sombra-overlay`.\n- Copy is plain Spanish (voseo), says what happened and what to do, and uses no emoji.",
+  "voice": "",
+  "imageRules": "",
+  "tokens": {
+    "color": {
+      "light": {
+        "--grafito": "#17191C",
+        "--acero": "#E9ECEB",
+        "--cianotipo": "#1F4FA0",
+        "--andon": "#F5C400",
+        "--senal": "#1E7F4F",
+        "--paro": "#B8322A",
+        "--senal-texto": "#19703F",
+        "--superficie": "#FBFCFB",
+        "--regla": "#C9CFCD",
+        "--regla-fila": "#DDE1DF",
+        "--relleno": "#F1F3F2",
+        "--texto-secundario": "#33383D",
+        "--apagado": "#565D63",
+        "--cianotipo-hover": "#173C7A",
+        "--andon-texto": "#7A5A00",
+        "--seleccion": "#D5E0F1",
+        "--diff-quitado": "#F6E3E1",
+        "--diff-agregado": "#E1F0E8",
+        "--blanco": "#FFFFFF",
+        "--linea-regla": "#2E3338",
+        "--linea-apagado": "#8E979F",
+        "--linea-texto": "#C4CAD0",
+        "--linea-hecho": "#6FCF9A",
+        "--linea-pendiente": "#3A4046",
+        "--linea-tinte-andon": "rgba(245, 196, 0, 0.14)",
+        "--scrim": "rgba(23, 25, 28, 0.45)",
+        "--bg": "var(--acero)",
+        "--surface": "var(--superficie)",
+        "--fg": "var(--grafito)",
+        "--muted": "var(--apagado)",
+        "--border": "var(--regla)",
+        "--accent": "var(--cianotipo)",
+        "--accent-contrast": "var(--blanco)",
+        "--success": "var(--senal-texto)",
+        "--warning": "var(--andon-texto)",
+        "--danger": "var(--paro)"
+      },
+      "dark": {}
+    },
+    "typography": {
+      "--font-sans": "'Archivo Variable', 'Archivo', 'Helvetica Neue', Arial, sans-serif",
+      "--font-mono": "'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace",
+      "--text-xs": "0.75rem",
+      "--text-sm": "0.875rem",
+      "--text-md": "1rem",
+      "--text-lg": "1.25rem",
+      "--text-xl": "1.75rem",
+      "--text-2xl": "2.75rem",
+      "--stretch-wide": "112%",
+      "--stretch-display": "125%",
+      "--font-display": "var(--font-sans)",
+      "--font-body": "var(--font-sans)"
+    },
+    "spacing": {
+      "--space-1": "0.25rem",
+      "--space-2": "0.5rem",
+      "--space-3": "0.75rem",
+      "--space-4": "1rem",
+      "--space-6": "1.5rem",
+      "--space-8": "2rem",
+      "--space-12": "3rem"
+    },
+    "radius": {
+      "--radius-plate": "2px",
+      "--radius-input": "4px",
+      "--radius": "var(--radius-input)"
+    },
+    "shadow": {
+      "--sombra-overlay": "0 12px 32px rgba(23, 25, 28, 0.18)",
+      "--focus-ring": "0 0 0 2px var(--superficie), 0 0 0 4px var(--cianotipo)"
+    }
+  },
+  "components": [
+    {
+      "name": "button",
+      "description": "Actions: primary, secondary and destructive buttons",
+      "markup": "<style>\n.button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--control-height); padding: 0 var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-plate); background: var(--surface); color: var(--fg); font: 600 var(--text-sm) var(--font-sans); }\n.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }\n.button.destructive { border-color: var(--danger); color: var(--danger); }\n.button:disabled { background: var(--regla-fila); color: var(--muted); }\n</style>\n<button class=\"button primary\" type=\"button\">Publicar</button>\n<button class=\"button\" type=\"button\">Guardar borrador</button>\n<button class=\"button destructive\" type=\"button\">Archivar</button>\n"
+    },
+    {
+      "name": "data-table",
+      "description": "A table of records with hairline rows",
+      "markup": "<style>\n.table-wrap { overflow-x: auto; }\n.table { width: 100%; border-collapse: collapse; background: var(--surface); font: var(--text-sm) var(--font-sans); }\n.table th { text-align: left; font-weight: 400; color: var(--muted); padding: var(--space-2); border-bottom: var(--rule); }\n.table td { padding: var(--space-3) var(--space-2); border-bottom: var(--rule-row); }\n.table .id { font-family: var(--font-mono); }\n</style>\n<div class=\"table-wrap\"><table class=\"table\"><thead><tr><th>Orden</th><th>Título</th></tr></thead><tbody><tr><td class=\"id\">WO-000</td><td>[Título de la orden]</td></tr></tbody></table></div>\n"
+    },
+    {
+      "name": "page-header",
+      "description": "The title of a screen with its one primary action",
+      "markup": "<style>\n.page-header { display: flex; flex-wrap: wrap; gap: var(--space-4); align-items: center; justify-content: space-between; padding-bottom: var(--space-4); border-bottom: var(--rule); font-family: var(--font-sans); }\n.page-header h1 { font-size: var(--text-xl); font-stretch: var(--stretch-wide); }\n.page-header a { min-height: var(--control-height); display: inline-flex; align-items: center; padding: 0 var(--space-4); border-radius: var(--radius-plate); background: var(--accent); color: var(--accent-contrast); text-decoration: none; }\n</style>\n<header class=\"page-header\"><h1>Requisitos</h1><a href=\"#nuevo\">Nuevo requisito</a></header>\n"
+    },
+    {
+      "name": "panel",
+      "description": "A panel that groups related facts",
+      "markup": "<style>\n.panel { display: grid; gap: var(--space-4); padding: var(--space-6); background: var(--surface); border: var(--rule); border-radius: var(--radius-plate); font-family: var(--font-sans); }\n</style>\n<section class=\"panel\"><h2>Evidencia</h2><p>Lo que respalda este pedido.</p></section>\n"
+    },
+    {
+      "name": "status-badge",
+      "description": "A state as a square mark and a word",
+      "markup": "<style>\n.badge { display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); min-height: 1.5rem; background: var(--surface); border: var(--rule); border-radius: var(--radius-plate); font: 600 var(--text-xs) var(--font-sans); }\n.badge i { width: 0.5rem; height: 0.5rem; background: var(--muted); }\n.badge.done i { background: var(--senal); }\n.badge.stopped i { background: var(--andon); }\n.badge.failed i { background: var(--danger); }\n</style>\n<span class=\"badge done\"><i aria-hidden=\"true\"></i>Entregada</span>\n<span class=\"badge stopped\"><i aria-hidden=\"true\"></i>Detenida</span>\n<span class=\"badge failed\"><i aria-hidden=\"true\"></i>Falló</span>\n"
+    },
+    {
+      "name": "text-field",
+      "description": "A labelled field with help and error text",
+      "markup": "<style>\n.field { display: grid; gap: var(--space-1); font: var(--text-sm) var(--font-sans); }\n.field input { min-height: var(--control-height); padding: 0 var(--space-3); border: var(--rule); border-radius: var(--radius); background: var(--surface); color: var(--fg); font: inherit; }\n.field input:focus-visible { box-shadow: var(--focus-ring); outline: none; }\n.field .help { color: var(--muted); }\n.field .error { color: var(--danger); }\n</style>\n<label class=\"field\">Título<input type=\"text\" name=\"titulo\" aria-describedby=\"titulo-ayuda\"><span class=\"help\" id=\"titulo-ayuda\">Corto y concreto.</span></label>\n"
+    }
+  ]
+}
