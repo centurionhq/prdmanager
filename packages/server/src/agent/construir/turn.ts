@@ -10,6 +10,7 @@ import type { ConstruirAccess } from '../../api/construir-access.js';
 import { requireNeo4j } from '../../engine/resolve-pg-project-engine.js';
 import type { PreparedTurn } from '../run-turn.js';
 import { askUserTool } from '../tools/ask-user.js';
+import { checkRequirementsTool } from '../tools/check-requirements.js';
 import { listApprovedInitiativesTool } from '../tools/list-approved-initiatives.js';
 import { proposeDraftTool } from '../tools/propose-draft.js';
 import { proposeFeedbackTool } from '../tools/propose-feedback.js';
@@ -31,7 +32,7 @@ export interface ConstruirTurnInput {
   openingEvents?: ConstruirEvent[];
 }
 
-export const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool];
+export const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool, checkRequirementsTool];
 
 const TITLE_MAX_LENGTH = 80;
 

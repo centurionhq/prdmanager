@@ -15,6 +15,7 @@ import { requireNeo4j, resolvePgProjectEngine } from '../../engine/resolve-pg-pr
 import { ConflictError, ForbiddenError } from '../../errors.js';
 import { AgentToolError } from '../tools/context.js';
 import { assertDraftAllowed } from './draft-rules.js';
+import { checkRequirements } from './requirements.js';
 
 type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm' }>;
 
@@ -42,7 +43,10 @@ async function createDraft(context: ConfirmContext, card: Extract<ConfirmCard, {
   const { document } = await createAndSubmitDocument({ documents: access.documents }, { kind: card.documentKind, title: card.title, createdBy: access.userId, submitForReview: false, fields });
   await audit(context, 'document.created', document.docId, { kind: document.kind, via: 'construir' });
   await access.tenantDb.agent.conversations.attachDocument(conversation.id, document.id);
-  return { userMessage: `Confirmé: se creó el borrador ${document.docId} (${card.documentKind}) «${escapeFenceChars(card.title)}».` };
+  const scope = { pool: context.pool, neo4j: requireNeo4j(context.neo4j), orgId: access.org.id, project: access.project };
+  // Tells the client which document the conversation now has, and what it still needs.
+  const openingEvents: ConstruirEvent[] = [{ type: 'requirements', requirements: await checkRequirements(scope, document.docId) }];
+  return { openingEvents, userMessage: `Confirmé: se creó el borrador ${document.docId} (${card.documentKind}) «${escapeFenceChars(card.title)}».` };
 }
 
 async function createFeedback(context: ConfirmContext, card: Extract<ConfirmCard, { action: 'create_feedback' }>): Promise<CardEffect> {
