@@ -12,7 +12,7 @@ export const DEVICES: Readonly<Record<Device, { readonly label: string; readonly
 };
 
 /** A screen is as tall as its content, up to this. */
-const HEIGHT_MAX = 8000;
+export const HEIGHT_MAX = 8000;
 export const ZOOM_MIN = 0.05;
 export const ZOOM_MAX = 4;
 

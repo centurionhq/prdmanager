@@ -140,6 +140,22 @@ describe('DesignBoard — the active screen', () => {
     await waitFor(() => expect(panel.received).toContainEqual({ type: 'highlight', elementId: null }));
   });
 
+  it('starts a changed screen at the device height again, so that it can shrink', async () => {
+    const at = (stamp: string): BoardDesign[] => [{ id: 'd1', title: 'Panel', generating: false, screens: [{ ...ready('index.html'), stamp }] }];
+    const view = setup({ designs: at('1') });
+    await bridge(frame('index.html', 'Panel')).say({ type: 'height', height: 3000 });
+    expect(frame('index.html', 'Panel').style.height).toBe('3000px');
+    view.rerender(<Board designs={at('2')} />);
+    expect(frame('index.html', 'Panel').style.height).toBe('800px');
+  });
+
+  it('stops following a screen whose height keeps changing', async () => {
+    setup();
+    const { say } = bridge(frame('index.html', 'Panel'));
+    for (let height = 900; height < 900 + 40; height += 1) await say({ type: 'height', height });
+    expect(frame('index.html', 'Panel').style.height).toBe('919px');
+  });
+
   it('grows a frame to the height of its content, within bounds', async () => {
     setup();
     const { say } = bridge(frame('index.html', 'Panel'));
@@ -201,6 +217,15 @@ describe('DesignBoard — moving and zooming', () => {
     expect(document.querySelectorAll('[data-cover]')).toHaveLength(2);
     await say({ type: 'escape' });
     expect(screen.queryByText(/activa \(Esc\)/)).toBeNull();
+  });
+
+  it('takes the wheel with Shift forwarded by the active screen as sideways', async () => {
+    setup();
+    await userEvent.click(pick('index.html', 'Panel')!);
+    const { say } = bridge(frame('index.html', 'Panel'));
+    const before = offset();
+    await say({ type: 'wheel', dx: 0, dy: 40, x: 1, y: 1, ctrl: false, meta: false, shift: true });
+    expect(offset()).toEqual([before[0]! - 40, before[1]]);
   });
 
   it('covers every screen while the space bar is held', () => {

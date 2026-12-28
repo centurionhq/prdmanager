@@ -14,7 +14,7 @@ import { EmptyState } from '../EmptyState/EmptyState';
 import { SelectField } from '../SelectField/SelectField';
 import { ToggleChips } from '../ToggleChips/ToggleChips';
 import { BoardFrame, type FrameState } from './BoardFrame';
-import { boardLayout, clampScale, DEVICES, fitView, frameKey, NAME_HEIGHT, ZOOM_MAX, ZOOM_MIN, type Device, type FrameBox, type Size, type View } from './board-layout';
+import { boardLayout, clampScale, DEVICES, fitView, frameKey, HEIGHT_MAX, NAME_HEIGHT, ZOOM_MAX, ZOOM_MIN, type Device, type FrameBox, type Size, type View } from './board-layout';
 import styles from './DesignBoard.module.css';
 import { liveFrames } from './frame-policy';
 
@@ -23,6 +23,8 @@ export interface BoardScreen {
   /** Signed address on the preview origin; `null` while there is none. */
   readonly src: string | null;
   readonly error: string | null;
+  /** Changes with what the screen is served from: a height reported before no longer holds. */
+  readonly stamp?: string;
 }
 
 export interface BoardDesign {
@@ -59,6 +61,14 @@ const WHEEL_ZOOM_TRAVEL = 50;
 const ANIMATION_MS = 160;
 /** Room between the bar of controls and what is fitted above it. */
 const CONTROLS_GAP = 8;
+/** Heights one screen may report before the board stops following it: an animation would report forever. */
+const HEIGHT_CHANGES_MAX = 20;
+
+interface Reported {
+  readonly stamp: string | undefined;
+  readonly height: number;
+  readonly changes: number;
+}
 const DEVICE_OPTIONS = (Object.keys(DEVICES) as Device[]).map((value) => ({ value, label: DEVICES[value].label }));
 const ARROWS: Readonly<Record<string, readonly [number, number]>> = { ArrowLeft: [PAN_STEP, 0], ArrowRight: [-PAN_STEP, 0], ArrowUp: [0, PAN_STEP], ArrowDown: [0, -PAN_STEP] };
 const PAN_BUTTONS = [['Mover a la izquierda', '←', 'ArrowLeft'], ['Mover arriba', '↑', 'ArrowUp'], ['Mover abajo', '↓', 'ArrowDown'], ['Mover a la derecha', '→', 'ArrowRight']] as const;
@@ -83,7 +93,7 @@ function usePaneSize(element: HTMLElement | null): Size | null {
 
 export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive, onRetry, onSelectElement, onNavigate }: DesignBoardProps): ReactElement {
   const [device, setDevice] = useState<Device>('desktop');
-  const [heights, setHeights] = useState<Readonly<Record<string, number>>>({});
+  const [heights, setHeights] = useState<Readonly<Record<string, Reported>>>({});
   const [pane, setPaneElement] = useState<HTMLDivElement | null>(null);
   const size = usePaneSize(pane);
   const [percent, setPercent] = useState(100);
@@ -103,7 +113,15 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
   const layout = boardLayout(
     designs.map(({ id, title, screens, generating }) => ({ id, title, screens: [...screens.map((screen) => screen.path), ...(generating ? [GENERATING] : [])] })),
     device,
-    heights,
+    Object.fromEntries(
+      designs.flatMap(({ id, screens }) =>
+        screens.flatMap(({ path, stamp }) => {
+          const key = frameKey(id, path);
+          const reported = heights[key];
+          return reported && reported.stamp === stamp ? [[key, reported.height] as const] : [];
+        }),
+      ),
+    ),
   );
 
   const latest = useRef({ layout, size, active, live });
@@ -243,7 +261,13 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
 
   function receive(box: FrameBox, message: BridgeMessage, place: HTMLElement): void {
     if (message.type === 'height') {
-      setHeights((all) => (all[box.key] === message.height ? all : { ...all, [box.key]: message.height }));
+      const stamp = designs.find((design) => design.id === box.designId)?.screens.find((screen) => screen.path === box.path)?.stamp;
+      const height = Math.min(message.height, HEIGHT_MAX);
+      setHeights((all) => {
+        const last = all[box.key]?.stamp === stamp ? all[box.key] : undefined;
+        if (last && (last.height === height || last.changes >= HEIGHT_CHANGES_MAX)) return all;
+        return { ...all, [box.key]: { stamp, height, changes: (last?.changes ?? 0) + 1 } };
+      });
     } else if (message.type === 'select') {
       onActive(box.key);
       onSelectElement(box.designId, box.path, selectedElement(message));
@@ -253,7 +277,8 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
     } else if (box.key === active && message.type === 'wheel') {
       const rect = place.getBoundingClientRect();
       const scale = view.current.scale;
-      wheel(message.dx, message.dy, message.ctrl || message.meta, rect.left + message.x * scale, rect.top + message.y * scale);
+      const sideways = message.shift && message.dx === 0;
+      wheel(sideways ? message.dy : message.dx, sideways ? 0 : message.dy, message.ctrl || message.meta, rect.left + message.x * scale, rect.top + message.y * scale);
     } else if (box.key === active && message.type === 'space') {
       setSpaceHeld(message.down);
     } else if (box.key === active && message.type === 'escape') {
