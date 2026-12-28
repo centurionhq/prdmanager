@@ -71,7 +71,11 @@ describe('preview listener (WO-924)', () => {
     expect(res.status).toBe(200);
     expect(res.body).toContain('<style>b{color:red}</style>');
     expect(res.body).toContain('data-cn-href="two.html"');
-    expect(res.body).not.toMatch(/<script|steal/);
+    // The only script is the bridge, under the nonce of this answer.
+    const nonce = /script-src 'nonce-([^']+)'/.exec(res.headers['content-security-policy'] as string)![1]!;
+    expect(res.body.match(/<script[^>]*>/g)).toEqual([`<script nonce="${nonce}">`]);
+    expect(res.body).not.toContain('steal');
+    expect(res.headers['permissions-policy']).toContain('camera=()');
     expect(res.headers['content-type']).toBe('text/html; charset=utf-8');
     expect(res.headers['content-security-policy']).toMatch(
       /^sandbox allow-scripts; default-src 'none'; script-src 'nonce-[A-Za-z0-9+/=]+'; style-src 'unsafe-inline'; img-src data:; font-src data:; media-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors https:\/\/app\.example\.test$/,

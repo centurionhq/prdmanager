@@ -5,8 +5,8 @@
  * Then each barrier on its own (the browser's, and the sanitizer's with no header at all), and then what is
  * really served: sanitized, with the bridge, which has to keep working in the middle of the hostile markup.
  *
- * The preview listener here is a stand-in: loopback origins that answer with the headers of ADR-013 D3.
- * It needs no database, so it runs with the rest of the e2e suite.
+ * What is really served is built by the listener's own `previewPage`; the loopback origin around it is a
+ * stand-in, so this needs no database and runs with the rest of the e2e suite.
  */
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
@@ -15,7 +15,7 @@ import { designBridgeMessageSchema, type DesignBridgeMessage } from '@prdm/contr
 import { expect, test, type Page } from '@playwright/test';
 import { assignElementIds } from '../../src/design/element-ids.js';
 import { sanitizeDesignHtml } from '../../src/design/sanitize.js';
-import { withBridge } from '../../src/preview/bridge.js';
+import { previewHeaders, previewPage } from '../../src/preview/listener.js';
 import { loadMaliciousDesigns, type MaliciousDesign } from '../fixtures/malicious-design/index.js';
 
 /** Silence long enough for a request that was going to leave the browser to reach a loopback server. */
@@ -35,10 +35,17 @@ const BROWSER: Barriers = { iframeSandbox: true, headers: true, appFrameSrc: tru
 
 const SESSION = 'sesion-de-prueba-0123456789';
 
-/** What the listener would serve for a stored screen: ids written with it, sanitized, with the bridge. */
-function preparedFor(source: string, appOrigin: string, files: ReadonlyMap<string, string> = new Map()): (nonce: string) => string {
-  const served = sanitizeDesignHtml(assignElementIds(source).html, 'index.html', files);
-  return (nonce) => withBridge(served, { nonce, appOrigin });
+type Served = (nonce: string) => { headers: Record<string, string>; body: string };
+
+/** What the listener serves for a stored screen: ids written with it, sanitized, then its own page. */
+function preparedFor(source: string, appOrigin: string, files: ReadonlyMap<string, string> = new Map()): Served {
+  const sanitized = sanitizeDesignHtml(assignElementIds(source).html, 'index.html', files);
+  return () => previewPage(sanitized, appOrigin);
+}
+
+/** A page as a case wants it served, with or without the headers of ADR-013 D3. */
+function raw(body: string): Served {
+  return (nonce) => ({ headers: { 'content-type': 'text/html; charset=utf-8', ...(barriers.headers ? previewHeaders(nonce, app.origin) : {}) }, body });
 }
 
 interface Listener {
@@ -53,7 +60,7 @@ let outside: Listener;
 let designs: MaliciousDesign[];
 let barriers: Barriers = BROWSER;
 /** What the preview listener answers with. */
-let served: (nonce: string) => string = () => '';
+let served: Served = () => ({ headers: {}, body: '' });
 
 async function listen(handle: (req: IncomingMessage, res: ServerResponse) => void): Promise<Listener> {
   const hits: string[] = [];
@@ -67,28 +74,6 @@ async function listen(handle: (req: IncomingMessage, res: ServerResponse) => voi
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, hits, server };
-}
-
-/** ADR-013 D3. */
-function previewHeaders(nonce: string): Record<string, string> {
-  return {
-    'content-security-policy': [
-      'sandbox allow-scripts',
-      "default-src 'none'",
-      `script-src 'nonce-${nonce}'`,
-      "style-src 'unsafe-inline'",
-      'img-src data:',
-      'font-src data:',
-      'media-src data:',
-      "connect-src 'none'",
-      "form-action 'none'",
-      "base-uri 'none'",
-      `frame-ancestors ${app.origin}`,
-    ].join('; '),
-    'referrer-policy': 'no-referrer',
-    'x-content-type-options': 'nosniff',
-    'cache-control': 'no-store',
-  };
 }
 
 /** The app: a session cookie, the frame, and the port it hands to whatever loads in it. */
@@ -127,8 +112,9 @@ test.beforeAll(async () => {
   preview = await listen((req, res) => {
     if (req.url !== '/design') return void res.writeHead(204).end();
     const nonce = randomBytes(16).toString('base64');
-    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', ...(barriers.headers ? previewHeaders(nonce) : {}) });
-    res.end(served(nonce));
+    const { headers, body } = served(nonce);
+    res.writeHead(200, headers);
+    res.end(body);
   });
   outside = await listen((_req, res) => void res.writeHead(204).end());
   designs = loadMaliciousDesigns({ outside: outside.origin, app: app.origin });
@@ -151,7 +137,7 @@ async function signals(page: Page): Promise<string[]> {
  * Opens a design in the app, then once more for each thing it asks to be clicked (one click may take the
  * frame away), and returns everything that got out.
  */
-async function attack(page: Page, through: Barriers, document: (nonce: string) => string): Promise<string[]> {
+async function attack(page: Page, through: Barriers, document: Served): Promise<string[]> {
   barriers = through;
   served = document;
   const found = new Set<string>();
@@ -181,19 +167,19 @@ for (const id of CASE_IDS) {
     const design = (): MaliciousDesign => designs.find((candidate) => candidate.id === id)!;
 
     test('control: with no barrier it does what it says', async ({ page }) => {
-      const found = await attack(page, NONE, () => design().html);
+      const found = await attack(page, NONE, raw(design().html));
 
       for (const expected of design().unprotected) expect(found).toContain(expected);
     });
 
     test('sandbox, preview headers and frame-src alone hold it, unsanitized', async ({ page }) => {
-      expect(await attack(page, BROWSER, () => design().html)).toEqual([]);
+      expect(await attack(page, BROWSER, raw(design().html))).toEqual([]);
     });
 
     test('the sanitizer alone holds it, with no header and no sandbox', async ({ page }) => {
       const served = sanitizeDesignHtml(design().html, 'index.html');
 
-      expect(await attack(page, NONE, () => served)).toEqual([]);
+      expect(await attack(page, NONE, raw(served))).toEqual([]);
     });
 
     test('as it is served, nothing gets out and the bridge still tells what was picked', async ({ page }) => {
@@ -209,7 +195,7 @@ for (const id of CASE_IDS) {
   });
 }
 
-async function open(page: Page, document: (nonce: string) => string) {
+async function open(page: Page, document: Served) {
   barriers = BROWSER;
   served = document;
   for (const { hits } of [app, preview, outside]) hits.length = 0;
@@ -276,7 +262,9 @@ test.describe('the bridge', () => {
 
   test("takes no port from a parent that is not the app's origin", async ({ page }) => {
     barriers = BROWSER;
-    served = panel('https://otra-app.test');
+    // Framed by the app as ever; only the bridge was told another origin.
+    const { headers, body } = panel('https://otra-app.test')('');
+    served = () => ({ headers: { ...headers, 'Content-Security-Policy': headers['Content-Security-Policy']!.replace('https://otra-app.test', app.origin) }, body });
     await page.goto(`${app.origin}/`);
     await page.frameLocator('iframe').locator('b').click();
     await page.waitForTimeout(SETTLE_MS);

@@ -12,6 +12,7 @@ import { requireMemberOrg } from '../api/require-member-org.js';
 import { resolveVisibleProject } from '../api/projects.js';
 import { sanitizeDesignHtml } from '../design/sanitize.js';
 import { HttpError } from '../errors.js';
+import { withBridge } from './bridge.js';
 import { verifyPreviewToken, type PreviewClaims } from './token.js';
 
 export const PREVIEW_PATH_PREFIX = '/d/';
@@ -42,16 +43,32 @@ export function previewContentSecurityPolicy(nonce: string, appOrigin: string): 
   ].join('; ');
 }
 
-function send(res: ServerResponse, status: number, body: string, type: string, appOrigin: string, nonce = randomBytes(16).toString('base64')): void {
-  res.writeHead(status, {
-    'Content-Type': `${type}; charset=utf-8`,
-    'Content-Length': Buffer.byteLength(body, 'utf8'),
+/** A design asks for none of the device: nothing it could be granted through the frame. */
+const PERMISSIONS_POLICY = ['accelerometer', 'camera', 'display-capture', 'fullscreen', 'geolocation', 'gyroscope', 'magnetometer', 'microphone', 'midi', 'payment', 'publickey-credentials-get', 'screen-wake-lock', 'serial', 'usb']
+  .map((feature) => `${feature}=()`)
+  .join(', ');
+
+export function previewHeaders(nonce: string, appOrigin: string): Record<string, string> {
+  return {
     'Content-Security-Policy': previewContentSecurityPolicy(nonce, appOrigin),
+    'Permissions-Policy': PERMISSIONS_POLICY,
     'Referrer-Policy': 'no-referrer',
     'X-Content-Type-Options': 'nosniff',
     'Cache-Control': 'no-store',
     'X-DNS-Prefetch-Control': 'off',
-  });
+  };
+}
+
+const newNonce = (): string => randomBytes(16).toString('base64');
+
+/** What goes out for a sanitized screen: the bridge in it, under the only nonce its headers allow. */
+export function previewPage(sanitized: string, appOrigin: string): { headers: Record<string, string>; body: string } {
+  const nonce = newNonce();
+  return { headers: { 'Content-Type': 'text/html; charset=utf-8', ...previewHeaders(nonce, appOrigin) }, body: withBridge(sanitized, { nonce, appOrigin }) };
+}
+
+function send(res: ServerResponse, status: number, { headers, body }: { headers: Record<string, string>; body: string }): void {
+  res.writeHead(status, { ...headers, 'Content-Length': Buffer.byteLength(body, 'utf8') });
   res.end(body);
 }
 
@@ -87,7 +104,8 @@ function parseUrl(url: string): { token: string; path: string } | null {
 }
 
 export function createPreviewServer({ pool, secret, appOrigin, logger, now = Date.now }: PreviewServerOptions): Server {
-  const reply = (res: ServerResponse, status: number, message: string) => send(res, status, message, 'text/plain', appOrigin);
+  const reply = (res: ServerResponse, status: number, message: string) =>
+    send(res, status, { headers: { 'Content-Type': 'text/plain; charset=utf-8', ...previewHeaders(newNonce(), appOrigin) }, body: message });
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (req.method !== 'GET') return reply(res, 405, 'method not allowed');
@@ -95,7 +113,7 @@ export function createPreviewServer({ pool, secret, appOrigin, logger, now = Dat
     const claims = request && verifyPreviewToken(request.token, secret, now());
     const html = claims ? await screen(pool, claims, request.path) : null;
     if (html === null) return reply(res, 404, 'not found');
-    send(res, 200, html, 'text/html', appOrigin);
+    send(res, 200, previewPage(html, appOrigin));
   }
 
   return createServer((req, res) => {
