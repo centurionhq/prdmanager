@@ -1,0 +1,107 @@
+import { describe, expect, it } from 'vitest';
+import type { FeatureLineDto } from '@prdm/contracts';
+import { applyPlantaView } from '../../src/lib/planta-query.js';
+import { parsePlantaViewState } from '../../src/lib/planta-view-state.js';
+
+function line(id: string, title: string, extra: Partial<FeatureLineDto> = {}): FeatureLineDto {
+  return {
+    id,
+    kind: 'BC',
+    title,
+    status: 'approved',
+    station: 'construccion',
+    progress: { total: 0, done: 0, stopped: 0 },
+    children: [],
+    ...extra,
+  };
+}
+
+const progress = (done: number, total: number) => ({ done, total, stopped: 0 });
+
+const features: readonly FeatureLineDto[] = [
+  line('BC-001', 'Entregada vieja', { station: 'entregado', progress: progress(2, 2) }),
+  line('BC-002', 'Búsqueda de órdenes', { progress: progress(1, 4) }),
+  line('BC-003', 'Zócalo', { station: 'producto' }),
+  line('BC-004', 'Alta de cuentas', { station: 'diseno_tecnico', andonStation: 'diseno_tecnico', progress: progress(3, 4) }),
+  line('BC-005', 'Entregada detenida', { station: 'entregado', andonStation: 'producto', progress: progress(1, 1) }),
+  line('PRD-001', 'Suelto', { kind: 'PRD' }),
+];
+
+const apply = (search = '') => applyPlantaView(features, parsePlantaViewState(new URLSearchParams(search)));
+const ids = (search = '') => apply(search).rows.map((row) => row.feature.id);
+
+describe('applyPlantaView rows', () => {
+  it('orders stopped first, then current, hiding delivered rows without history', () => {
+    expect(ids()).toEqual(['BC-004', 'BC-005', 'BC-002', 'BC-003']);
+  });
+
+  it('puts delivered rows last when the history is on', () => {
+    expect(ids('historial=1')).toEqual(['BC-004', 'BC-005', 'BC-002', 'BC-003', 'BC-001']);
+  });
+
+  it('switches to the prd view', () => {
+    expect(ids('vista=prd')).toEqual(['PRD-001']);
+  });
+
+  it.each(['BUSQUEDA ordenes', 'bc-002'])('searches id and title ignoring case and accents: %s', (query) => {
+    expect(ids(`q=${query}`)).toEqual(['BC-002']);
+  });
+
+  it('combines search, station and stopped filters', () => {
+    expect(ids('estacion=construccion,diseno_tecnico&detenida=si')).toEqual(['BC-004']);
+    expect(ids('estacion=construccion,diseno_tecnico&detenida=no')).toEqual(['BC-002']);
+    expect(ids('estacion=construccion,diseno_tecnico&detenida=no&q=alta')).toEqual([]);
+  });
+
+  it('shows delivered rows when filtering by entregado, even on a state with the history off (D5)', () => {
+    const state = { ...parsePlantaViewState(new URLSearchParams()), stations: ['entregado' as const] };
+
+    expect(applyPlantaView(features, state).rows.map((row) => row.feature.id)).toEqual(['BC-005', 'BC-001']);
+  });
+
+  it.each([
+    ['id:desc', ['BC-005', 'BC-004', 'BC-003', 'BC-002', 'BC-001']],
+    ['iniciativa:asc', ['BC-004', 'BC-002', 'BC-005', 'BC-001', 'BC-003']],
+    ['estacion:asc', ['BC-003', 'BC-004', 'BC-002', 'BC-001', 'BC-005']],
+    ['avance:asc', ['BC-002', 'BC-004', 'BC-001', 'BC-005', 'BC-003']],
+    ['avance:desc', ['BC-001', 'BC-005', 'BC-004', 'BC-002', 'BC-003']],
+    ['detenida:asc', ['BC-005', 'BC-004', 'BC-001', 'BC-002', 'BC-003']],
+    ['detenida:desc', ['BC-001', 'BC-002', 'BC-003', 'BC-004', 'BC-005']],
+  ])('sorts by %s', (sort, expected) => {
+    expect(ids(`historial=1&orden=${sort}`)).toEqual(expected);
+  });
+
+  it('does not mutate its input', () => {
+    const before = structuredClone(features);
+
+    apply('historial=1&orden=id:desc');
+
+    expect(features).toEqual(before);
+  });
+});
+
+describe('applyPlantaView counts', () => {
+  const zero = { entrada: 0, caso_negocio: 0, producto: 0, diseno_tecnico: 0, planificacion: 0, construccion: 0, entregado: 0 };
+
+  it('counts the universe as the view plus the history, and the delivered of the view', () => {
+    expect(apply()).toMatchObject({ total: 4, deliveredCount: 2 });
+    expect(apply('historial=1&q=zocalo')).toMatchObject({ total: 5, deliveredCount: 2 });
+    expect(apply('vista=prd')).toMatchObject({ total: 1, deliveredCount: 0 });
+  });
+
+  it('counts stations ignoring its own filter and including entregado with the history off', () => {
+    expect(apply('estacion=producto').stationCounts).toEqual({ ...zero, producto: 1, diseno_tecnico: 1, construccion: 1, entregado: 2 });
+  });
+
+  it('applies search and the stopped filter to the station counts', () => {
+    expect(apply('detenida=si').stationCounts).toEqual({ ...zero, diseno_tecnico: 1, entregado: 1 });
+    expect(apply('q=entregada').stationCounts).toEqual({ ...zero, entregado: 2 });
+  });
+
+  it('counts stopped values ignoring its own filter but applying the others', () => {
+    expect(apply('detenida=si').stoppedCounts).toEqual({ si: 2, no: 2 });
+    expect(apply('historial=1&detenida=si').stoppedCounts).toEqual({ si: 2, no: 3 });
+    expect(apply('estacion=construccion').stoppedCounts).toEqual({ si: 0, no: 1 });
+    expect(apply('q=alta').stoppedCounts).toEqual({ si: 1, no: 0 });
+  });
+});
