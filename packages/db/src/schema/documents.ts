@@ -41,7 +41,7 @@ export const documentOrigin = pgEnum('document_origin', ['collab', 'generated', 
 /** SDD-007 "Documentos y flujo": `draft -> in_review -> published -> archived`. */
 export const documentWorkflowState = pgEnum('document_workflow_state', ['draft', 'in_review', 'published', 'archived']);
 
-export const documentVersionReason = pgEnum('document_version_reason', ['manual', 'review_request', 'published', 'agent_accept', 'restore', 'engine_write', 'import']);
+export const documentVersionReason = pgEnum('document_version_reason', ['manual', 'review_request', 'published', 'agent_accept', 'restore', 'engine_write', 'import', 'agent_edit']);
 
 export const commitTrust = pgEnum('commit_trust', ['baseline', 'preview', 'import']);
 

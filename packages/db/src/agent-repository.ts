@@ -8,7 +8,7 @@
  */
 import { and, asc, desc, eq, exists, isNull, max } from 'drizzle-orm';
 import type { Pool } from 'pg';
-import { agentConversations, agentMessages, agentProposals, llmGlobalUsage, llmUsage } from './schema/agent.js';
+import { agentConversations, agentDocumentEdits, agentMessages, agentProposals, llmGlobalUsage, llmUsage } from './schema/agent.js';
 import { documents } from './schema/documents.js';
 import { connect, type PgDatabase } from './pool.js';
 import { withTenantTx } from './tenant.js';
@@ -16,6 +16,7 @@ import { withTenantTx } from './tenant.js';
 export type AgentConversationRecord = typeof agentConversations.$inferSelect;
 export type AgentMessageRecord = typeof agentMessages.$inferSelect;
 export type AgentProposalRecord = typeof agentProposals.$inferSelect;
+export type AgentDocumentEditRecord = typeof agentDocumentEdits.$inferSelect;
 export type LlmUsageRecord = typeof llmUsage.$inferSelect;
 export type LlmGlobalUsageRecord = typeof llmGlobalUsage.$inferSelect;
 
@@ -55,6 +56,33 @@ export interface CreateProposalInput {
   fieldsSet?: Record<string, string | number | boolean | string[]> | null;
   fieldsUnset?: string[] | null;
   requestedBy: string;
+}
+
+/** ADR-012 D4: a text change carries all four of these; see the schema's own doc comment. */
+export interface AgentTextEdit {
+  anchorStart: string;
+  anchorEnd: string;
+  textBefore: string;
+  textAfter: string;
+}
+
+export interface CreateDocumentEditInput {
+  conversationId: string;
+  documentId: string;
+  requestedBy: string;
+  /** At least one of `text` or `fields` is required (checked by the database). */
+  text?: AgentTextEdit;
+  fields?: Record<string, { before?: unknown; after?: unknown }>;
+}
+
+export interface AgentDocumentEditsRepository {
+  create(input: CreateDocumentEditInput): Promise<AgentDocumentEditRecord>;
+  findById(id: string): Promise<AgentDocumentEditRecord | null>;
+  /** Both lists are oldest first. Ownership/visibility of the conversation is the caller's check. */
+  listForConversation(conversationId: string): Promise<AgentDocumentEditRecord[]>;
+  listForDocument(documentId: string): Promise<AgentDocumentEditRecord[]>;
+  /** Claims the undo: `null` when the edit doesn't exist or is already undone. */
+  markUndone(id: string, undoneBy: string): Promise<AgentDocumentEditRecord | null>;
 }
 
 export interface AgentConversationsRepository {
@@ -130,6 +158,7 @@ export interface AgentRepositories {
   conversations: AgentConversationsRepository;
   messages: AgentMessagesRepository;
   proposals: AgentProposalsRepository;
+  documentEdits: AgentDocumentEditsRepository;
   llmUsage: LlmUsageRepository;
 }
 
@@ -316,6 +345,32 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
       forceStale: (id) =>
         withTenantTx(pool, orgId, async (tx) => {
           await tx.update(agentProposals).set({ status: 'stale', respondedBy: null, respondedAt: null }).where(eq(agentProposals.id, id));
+        }),
+    },
+
+    documentEdits: {
+      create: ({ text, fields, ...input }) =>
+        withTenantTx(pool, orgId, async (tx) => {
+          const [row] = await tx
+            .insert(agentDocumentEdits)
+            .values({ orgId, ...input, ...text, fields: fields ?? null })
+            .returning();
+          if (!row) throw new Error(`failed to record an agent edit of document ${input.documentId}`);
+          return row;
+        }),
+      findById: (id) => withTenantTx(pool, orgId, async (tx) => (await tx.select().from(agentDocumentEdits).where(eq(agentDocumentEdits.id, id)))[0] ?? null),
+      listForConversation: (conversationId) =>
+        withTenantTx(pool, orgId, (tx) => tx.select().from(agentDocumentEdits).where(eq(agentDocumentEdits.conversationId, conversationId)).orderBy(asc(agentDocumentEdits.createdAt))),
+      listForDocument: (documentId) =>
+        withTenantTx(pool, orgId, (tx) => tx.select().from(agentDocumentEdits).where(eq(agentDocumentEdits.documentId, documentId)).orderBy(asc(agentDocumentEdits.createdAt))),
+      markUndone: (id, undoneBy) =>
+        withTenantTx(pool, orgId, async (tx) => {
+          const [row] = await tx
+            .update(agentDocumentEdits)
+            .set({ undoneAt: new Date(), undoneBy })
+            .where(and(eq(agentDocumentEdits.id, id), isNull(agentDocumentEdits.undoneAt)))
+            .returning();
+          return row ?? null;
         }),
     },
 

@@ -5,7 +5,8 @@
  * this file exercises the actual repository behavior on top.
  */
 import { randomUUID } from 'node:crypto';
-import { buildLlmGlobalUsageRepository, createTenantDb, DEFAULT_MESSAGE_HISTORY_LIMIT } from '@prdm/db';
+import { buildLlmGlobalUsageRepository, createTenantDb, DEFAULT_MESSAGE_HISTORY_LIMIT, withTenantTx } from '@prdm/db';
+import { sql } from 'drizzle-orm';
 import { createOrganizationFixture, createProjectFixture, createUserFixture, openTestPg, truncateAll, type PgTestDb } from '@prdm/testkit';
 import type { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
@@ -322,5 +323,74 @@ describe('agent repositories (SDD-009, WO-168)', () => {
     const after = await global.find('2026-09-14');
     expect(after?.totalTokens).toBe(750);
     expect(after?.requestCount).toBe(3);
+  });
+});
+
+describe('agent document edits (SDD-140/ADR-012 D4, WO-894)', () => {
+  async function editFixture() {
+    const org = await createOrganizationFixture(pg);
+    const project = await createProjectFixture(pg, { orgId: org.id });
+    const owner = await createUserFixture(pg);
+    const documentId = await insertDocumentFixture(pg.ownerPool, { orgId: org.id, projectId: project.id });
+    const db = createTenantDb(pg.appPool).forOrg(org.id);
+    const conversation = await db.agent.conversations.create({ documentId, ownerId: owner.id });
+    const base = { conversationId: conversation.id, documentId, requestedBy: owner.id };
+    const text = { anchorStart: 'c3RhcnQ=', anchorEnd: 'ZW5k', textBefore: 'antes', textAfter: 'después' };
+    return { org, owner, documentId, conversation, db, base, text };
+  }
+
+  test('records a text change and a field change, not yet undone, oldest first', async () => {
+    const { db, base, text, conversation, documentId } = await editFixture();
+    const fields = { title: { before: 'A', after: 'B' } };
+
+    const textEdit = await db.agent.documentEdits.create({ ...base, text });
+    const fieldEdit = await db.agent.documentEdits.create({ ...base, fields });
+
+    expect(textEdit).toMatchObject({ ...text, fields: null, undoneAt: null, undoneBy: null });
+    expect(fieldEdit).toMatchObject({ textBefore: null, anchorStart: null, fields });
+    expect(await db.agent.documentEdits.findById(textEdit.id)).toEqual(textEdit);
+    expect((await db.agent.documentEdits.listForConversation(conversation.id)).map((e) => e.id)).toEqual([textEdit.id, fieldEdit.id]);
+    expect((await db.agent.documentEdits.listForDocument(documentId)).map((e) => e.id)).toEqual([textEdit.id, fieldEdit.id]);
+  });
+
+  test('refuses a row that records no change', async () => {
+    const { db, base } = await editFixture();
+
+    await expect(db.agent.documentEdits.create(base)).rejects.toThrow();
+  });
+
+  test('markUndone claims an edit once, recording who undid it', async () => {
+    const { db, base, text, owner } = await editFixture();
+    const edit = await db.agent.documentEdits.create({ ...base, text });
+
+    const undone = await db.agent.documentEdits.markUndone(edit.id, owner.id);
+
+    expect(undone?.undoneBy).toBe(owner.id);
+    expect(undone?.undoneAt).toBeInstanceOf(Date);
+    expect(await db.agent.documentEdits.markUndone(edit.id, owner.id)).toBeNull();
+  });
+
+  test('is invisible to another organization, and prdm_app can only ever change the undo marks', async () => {
+    const { db, base, text, org, owner, conversation } = await editFixture();
+    const edit = await db.agent.documentEdits.create({ ...base, text });
+    const intruder = createTenantDb(pg.appPool).forOrg((await createOrganizationFixture(pg)).id);
+
+    expect(await intruder.agent.documentEdits.findById(edit.id)).toBeNull();
+    expect(await intruder.agent.documentEdits.listForConversation(conversation.id)).toEqual([]);
+    expect(await intruder.agent.documentEdits.markUndone(edit.id, owner.id)).toBeNull();
+    await expect(intruder.agent.documentEdits.create({ ...base, text })).rejects.toThrow();
+    await expect(withTenantTx(pg.appPool, org.id, (tx) => tx.execute(sql`UPDATE agent_document_edits SET text_before = 'x'`))).rejects.toThrow();
+    await expect(withTenantTx(pg.appPool, org.id, (tx) => tx.execute(sql`DELETE FROM agent_document_edits`))).rejects.toThrow();
+  });
+
+  test('a document version can be captured with the reason agent_edit', async () => {
+    const { org, documentId } = await editFixture();
+
+    const { rows } = await pg.ownerPool.query(
+      `INSERT INTO document_versions (org_id, document_id, version_no, reason, rendered_markdown, content_hash) VALUES ($1, $2, 1, 'agent_edit', '', '') RETURNING reason`,
+      [org.id, documentId],
+    );
+
+    expect(rows).toEqual([{ reason: 'agent_edit' }]);
   });
 });

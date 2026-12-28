@@ -179,6 +179,53 @@ export const agentProposals = pgTable(
   ],
 );
 
+/**
+ * ADR-012 D4 (WO-894): one row per direct write the agent made to a draft, enough to undo it as an inverse
+ * edit: the text change (Yjs relative anchors, base64, plus the text before and after) and/or the fields it
+ * changed. `prdm_app` may only ever UPDATE the two undo marks; what was written is never rewritten.
+ */
+export const agentDocumentEdits = pgTable(
+  'agent_document_edits',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: text('org_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    conversationId: uuid('conversation_id').notNull(),
+    documentId: uuid('document_id').notNull(),
+    anchorStart: text('anchor_start'),
+    anchorEnd: text('anchor_end'),
+    textBefore: text('text_before'),
+    textAfter: text('text_after'),
+    /** `{ [field]: { before, after } }`; a missing side means the field was unset. */
+    fields: jsonb('fields'),
+    requestedBy: text('requested_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    undoneAt: timestamp('undone_at', { withTimezone: true, mode: 'date' }),
+    undoneBy: text('undone_by').references(() => user.id),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.conversationId, table.orgId],
+      foreignColumns: [agentConversations.id, agentConversations.orgId],
+      name: 'agent_document_edits_conversation_org_fk',
+    }),
+    foreignKey({
+      columns: [table.documentId, table.orgId],
+      foreignColumns: [documents.id, documents.orgId],
+      name: 'agent_document_edits_document_org_fk',
+    }),
+    index('agent_document_edits_org_id_idx').on(table.orgId),
+    index('agent_document_edits_conversation_id_idx').on(table.conversationId),
+    index('agent_document_edits_document_id_idx').on(table.documentId),
+    check('agent_document_edits_text_group', sql`num_nonnulls(${table.anchorStart}, ${table.anchorEnd}, ${table.textBefore}, ${table.textAfter}) IN (0, 4)`),
+    check('agent_document_edits_has_change', sql`${table.textBefore} IS NOT NULL OR ${table.fields} IS NOT NULL`),
+    check('agent_document_edits_undo_group', sql`(${table.undoneAt} IS NULL) = (${table.undoneBy} IS NULL)`),
+  ],
+);
+
 /** Per-organization, per-day token/request counters (SDD-009 §Seguridad y costo: "tope diario de tokens y
  * requests por organización") — `(org_id, usage_date)` primary key so a reservation is a single upsert. */
 export const llmUsage = pgTable(
