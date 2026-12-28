@@ -164,6 +164,11 @@ async function openBc001(): Promise<HTMLElement> {
   return button;
 }
 
+/** SDD-143 D11: the median's long notes are closed until «Detalle» is pressed. */
+async function openMedianDetail(): Promise<void> {
+  await userEvent.click(await screen.findByRole('button', { name: 'Detalle de Resolución mediana de una orden' }));
+}
+
 function mockBoard(branch: () => Promise<Subgraph> = () => Promise.resolve(BRANCH)): void {
   vi.spyOn(client, 'getLineBoard').mockResolvedValue(LINE_BOARD);
   vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
@@ -328,6 +333,7 @@ describe('Planta', () => {
     vi.spyOn(client, 'getLineBoard').mockResolvedValue(LINE_BOARD);
     vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS_WITH_UNMEASURED);
     renderPlanta();
+    await openMedianDetail();
 
     expect(await screen.findByText('4 de 486 órdenes sin medición')).toBeTruthy();
     const summary = screen.getByText('Ver las 4 órdenes');
@@ -344,6 +350,7 @@ describe('Planta', () => {
     vi.spyOn(client, 'getLineBoard').mockResolvedValue(LINE_BOARD);
     vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS_WITH_UNMEASURED);
     renderPlanta();
+    await openMedianDetail();
 
     const link = await screen.findByRole('link', { name: 'WO-001' });
     expect(link.getAttribute('href')).toBe('/o/acme/p/web/documents/WO-001');
@@ -371,6 +378,7 @@ describe('Planta', () => {
     vi.spyOn(client, 'getLineBoard').mockResolvedValue(LINE_BOARD);
     vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS_WITH_UNMEASURED);
     renderPlanta();
+    await openMedianDetail();
 
     await screen.findByText('Ver las 4 órdenes');
     const first = screen.getByRole('link', { name: 'WO-001' }).closest('li')!;
@@ -854,6 +862,7 @@ describe('Planta', () => {
     it('suma la línea de cola bajo el KPI y su control abre el drawer con una fila por orden', async () => {
       mockSlow();
       renderPlanta();
+      await openMedianDetail();
 
       expect(await screen.findByText(QUEUE_LINE)).toBeTruthy();
       const button = screen.getByRole('button', { name: 'Ver las 115 órdenes' });
@@ -881,6 +890,7 @@ describe('Planta', () => {
     it('formatea las horas en días desde 48 h y en horas por debajo (SDD-094 D5)', async () => {
       mockSlow();
       renderPlanta();
+      await openMedianDetail();
 
       await userEvent.click(await screen.findByRole('button', { name: 'Ver las 115 órdenes' }));
       const dialog = await screen.findByRole('dialog');
@@ -894,6 +904,7 @@ describe('Planta', () => {
     it('la tabla scrollea en un grupo con nombre y entra en el orden de tabulación (scrollable-region-focusable)', async () => {
       mockSlow();
       renderPlanta();
+      await openMedianDetail();
 
       await userEvent.click(await screen.findByRole('button', { name: 'Ver las 115 órdenes' }));
       const dialog = await screen.findByRole('dialog');
@@ -914,6 +925,7 @@ describe('Planta', () => {
       const efficiency = SLOWEST_METRICS.agentHumanEfficiency;
       mockSlow({ ...SLOWEST_METRICS, agentHumanEfficiency: { ...efficiency, slowest: { thresholdHours: 24, total: 1, items: [efficiency.slowest.items[0]!] } } });
       renderPlanta();
+      await openMedianDetail();
 
       expect(await screen.findByText('1 orden tardó más de un día; la peor, WO-486 · 17,4 d')).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Ver la 1 orden' })).toBeTruthy();
@@ -923,6 +935,7 @@ describe('Planta', () => {
       const efficiency = SLOWEST_METRICS.agentHumanEfficiency;
       mockSlow({ ...SLOWEST_METRICS, agentHumanEfficiency: { ...efficiency, slowest: { ...efficiency.slowest, total: 1234 } } });
       renderPlanta();
+      await openMedianDetail();
 
       expect(await screen.findByText('1.234 órdenes tardaron más de un día; la peor, WO-486 · 17,4 d')).toBeTruthy();
       await userEvent.click(screen.getByRole('button', { name: 'Ver las 1.234 órdenes' }));
@@ -951,6 +964,7 @@ describe('Planta', () => {
     it('Escape cierra el drawer y devuelve el foco al control', async () => {
       mockSlow();
       renderPlanta();
+      await openMedianDetail();
       const button = await screen.findByRole('button', { name: 'Ver las 115 órdenes' });
       await userEvent.click(button);
 

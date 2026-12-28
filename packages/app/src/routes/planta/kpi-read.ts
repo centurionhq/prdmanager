@@ -82,3 +82,8 @@ export function readBusinessCaseBreakdown(traceability: SuccessMetricsDto['trace
 export function missingTracedCopy(missing: number): string {
   return missing === 1 ? 'falta 1' : `faltan ${missing}`;
 }
+
+/** The `total` of a long-tail block of the median (`unmeasured`, `slowest`) when there is something to say. */
+export function readPositiveTotal(block: { readonly total?: unknown } | undefined): number | null {
+  return typeof block?.total === 'number' && block.total > 0 ? block.total : null;
+}
