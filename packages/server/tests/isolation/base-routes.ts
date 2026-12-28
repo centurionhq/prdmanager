@@ -705,4 +705,7 @@ export function registerBaseIsolationRoutes(): void {
   registerIsolationProbe('GET', designSystems, { crossOrg: crossOrgSession(projectPath), sameOrgOtherProject: sameOrgOutsiderSession(projectPath) });
   const chooseSystem = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...projectPath(f), body: { id: 'centurion' } });
   registerIsolationProbe('PUT', `${designSystems}/active`, { mutating: true, crossOrg: crossOrgSession(chooseSystem), sameOrgOtherProject: sameOrgOutsiderSession(chooseSystem) });
+
+  // WO-1091: which media features the project is offered.
+  registerIsolationProbe('GET', '/api/app/organizations/:orgSlug/projects/:projectSlug/media', { crossOrg: crossOrgSession(projectPath), sameOrgOtherProject: sameOrgOutsiderSession(projectPath) });
 }

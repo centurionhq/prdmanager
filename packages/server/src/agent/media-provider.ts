@@ -15,8 +15,19 @@ export interface MediaResult {
   reason: string;
 }
 
+/** What a person would ask for; voice and music are both `audio` to the provider. */
+export const MEDIA_FEATURES = ['image', 'voice', 'music', 'video'] as const;
+
+export interface MediaCapability {
+  feature: (typeof MEDIA_FEATURES)[number];
+  available: false;
+  /** Shown to the person as is. */
+  reason: string;
+}
+
 export interface MediaProvider {
   generate(request: MediaRequest): Promise<MediaResult>;
+  capabilities(): MediaCapability[];
 }
 
 export const MEDIA_DISABLED_REASON = 'no hay un proveedor configurado para generar imágenes, audio o video';
@@ -24,5 +35,6 @@ export const MEDIA_DISABLED_REASON = 'no hay un proveedor configurado para gener
 export function createDisabledMediaProvider(): MediaProvider {
   return {
     generate: () => Promise.resolve({ status: 'disabled', reason: MEDIA_DISABLED_REASON }),
+    capabilities: () => MEDIA_FEATURES.map((feature) => ({ feature, available: false, reason: MEDIA_DISABLED_REASON })),
   };
 }
