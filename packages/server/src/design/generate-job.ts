@@ -67,7 +67,7 @@ const DESIGNER_RULES = [
   '4. Style with the tokens of the design system.',
   '5. Never invent metrics, prices, dates or customers: write "[dato pendiente]".',
   '6. If the design already has files, read them and change what is asked with patch_design_file; do not rewrite what works.',
-  "7. Make it for this request, never a generic or near-empty page: fill the screen with the content of the brief and the document, in the product's own words, with one clear focal point.",
+  "7. Make it for this request, never a generic or near-empty page: fill the screen with the content of the brief and the document, in the product's own words, with one clear focal point. Add nothing they did not ask for: no navigation, sidebar, section or text explaining the screen.",
   '8. A reviewer scores what you deliver. When told what it found, change the files so that each point is solved without dropping what was asked.',
   '',
   'When you are done, answer in one sentence without calling tools.',
