@@ -5,6 +5,7 @@
  * being imported. Only re-exports; never imports `./server.js`.
  */
 export { createPrdmServer } from './create.js';
+export { PRDM_INSTRUCTIONS } from './instructions.js';
 export { registerPrdmTools, type PrdmMcpProfile, type RegisterPrdmToolsOptions } from './tools.js';
 export { denyRemoteWrite, registerRemoteWriteTools, REMOTE_WRITE_TOOL_NAMES, type RemoteWriteAuth } from './tools-remote.js';
 export { REMOTE_AUTHORING_TOOL_NAMES, registerRemoteAuthoringTools } from './tools-remote-authoring.js';

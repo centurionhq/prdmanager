@@ -90,8 +90,21 @@ describe.each([
     expect(description).toMatch(/declared by the agent or user/);
     expect(description).toMatch(/do not wait for CI/i);
     expect(description).toMatch(/full 40-character sha/);
-    expect(description).toContain('archive_work_order');
     expect(description).not.toMatch(/verified by CI|mandatory and must be a commit already reported/);
+  });
+});
+
+describe('complete_work_order cancel hint (WO-850)', () => {
+  test('local points to the CLI, since the stdio server has no archive_work_order tool', async () => {
+    const { description } = await toolNamed(local, 'complete_work_order');
+    expect(description).toContain('prdm wo archive <id> --category <category> --reason <reason>');
+    expect(description).not.toContain('archive_work_order');
+  });
+
+  test('remote keeps pointing to the archive_work_order tool', async () => {
+    const { description } = await toolNamed(remote, 'complete_work_order');
+    expect(description).toContain('archive_work_order');
+    expect(description).not.toContain('prdm wo archive');
   });
 });
 
@@ -149,5 +162,7 @@ describe('implement_work_order prompt (WO-839)', () => {
     expect(steps).toContain('commit_sha');
     expect(steps).toMatch(/do not wait for CI/i);
     expect(steps).toMatch(/archive_work_order.*category.*reason/);
+    expect(steps).not.toMatch(/\(admin role;/);
+    expect(steps).toMatch(/admin, editor or developer/);
   });
 });

@@ -23,4 +23,11 @@ describe('work order context instructions (WO-839)', () => {
     expect(instructions).toMatch(/archive_work_order.*categoría.*motivo/);
     expect(instructions).toMatch(/nunca canceles.*commit/i);
   });
+
+  test('allows cancelling to whoever may complete the order, not only an admin (WO-850)', async () => {
+    const context = await getWorkOrderContext(store, 'WO-001');
+    const instructions = context?.instructions ?? '';
+    expect(instructions).not.toMatch(/requiere rol admin[;)]/);
+    expect(instructions).toMatch(/rol admin, editor o developer/);
+  });
 });

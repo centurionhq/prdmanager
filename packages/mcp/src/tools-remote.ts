@@ -41,7 +41,7 @@ import { z } from 'zod';
 import { addBlueprintTask, ARCHIVE_CATEGORIES, ARCHIVE_CATEGORY_HELP, ARCHIVE_REASON_MAX_LENGTH, archiveWorkOrder, claimWorkOrder, closeFeedback, CommitNotVerifiedError, completeWorkOrder, dismissFeedback, docId, generateWorkOrders, linkFeedback, SHA_PATTERN, submitFeedback, type ArchiveCategory } from '@prdm/core';
 import { can, feedbackCloseReasonSchema, type FeedbackCloseReason, type PermissionAction, type PermissionSubject } from '@prdm/contracts';
 import type { PrdmDeps } from './deps.js';
-import { COMPLETE_WORK_ORDER_CLOSING, jsonResult, safeTool, WRITE_ONCE } from './shared.js';
+import { completeWorkOrderClosing, jsonResult, safeTool, WRITE_ONCE } from './shared.js';
 
 /**
  * WO-416 (SDD-018): the single source of truth for every write tool `registerRemoteWriteTools` below
@@ -119,7 +119,7 @@ export function registerRemoteWriteTools(server: McpServer, deps: PrdmDeps, auth
     {
       title: 'Complete work order',
       description:
-        `Marks an in_progress/out_of_sync Work Order as done. ${COMPLETE_WORK_ORDER_CLOSING} A commit that cannot be accepted is rejected with commit_rejected.`,
+        `Marks an in_progress/out_of_sync Work Order as done. ${completeWorkOrderClosing('archive_work_order')} A commit that cannot be accepted is rejected with commit_rejected.`,
       inputSchema: { id: docId, commit_sha: z.string().regex(SHA_PATTERN, 'invalid commit sha') },
       annotations: { title: 'Complete work order', ...WRITE_ONCE },
     },

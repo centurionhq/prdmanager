@@ -14,7 +14,7 @@ import {
   type ArtifactSource,
 } from '@prdm/core';
 import type { PrdmDeps } from './deps.js';
-import { COMPLETE_WORK_ORDER_CLOSING, jsonResult, safeTool, WRITE_IDEMPOTENT, WRITE_ONCE } from './shared.js';
+import { completeWorkOrderClosing, jsonResult, safeTool, WRITE_IDEMPOTENT, WRITE_ONCE } from './shared.js';
 
 
 /** `create_feature_request`/`attach_artifact` (SDD-010's remote profile, WO-184): local/stdio profile
@@ -111,7 +111,7 @@ export function registerCoreWriteTools(server: McpServer, deps: PrdmDeps): void 
     {
       title: 'Complete work order',
       description:
-        `Marks an in_progress/out_of_sync Work Order as done and records the sha of the commit that resolved it. ${COMPLETE_WORK_ORDER_CLOSING} The response includes any remaining drift for the Work Order and its Blueprints.`,
+        `Marks an in_progress/out_of_sync Work Order as done and records the sha of the commit that resolved it. ${completeWorkOrderClosing('`prdm wo archive <id> --category <category> --reason <reason>`')} The response includes any remaining drift for the Work Order and its Blueprints.`,
       inputSchema: { id: docId, commit_sha: z.string().regex(SHA_PATTERN, 'invalid commit sha') },
       annotations: { title: 'Complete work order', ...WRITE_ONCE },
     },
