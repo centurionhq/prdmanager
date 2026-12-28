@@ -670,4 +670,12 @@ export function registerBaseIsolationRoutes(): void {
     crossOrg: crossOrgSession((f) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug }, body: { headSha: 'a'.repeat(40) } })),
     sameOrgOtherProject: sameOrgOutsiderSession((f) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug }, body: { headSha: 'a'.repeat(40) } })),
   });
+
+  // SDD-141 (WO-925): a design's preview URL. resolveVisibleProject() 404s both callers before the design
+  // id is looked at, so a well-formed one is enough.
+  registerIsolationProbe('POST', '/api/app/organizations/:orgSlug/projects/:projectSlug/designs/:designId/preview', {
+    mutating: true,
+    crossOrg: crossOrgSession((f) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, designId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' } })),
+    sameOrgOtherProject: sameOrgOutsiderSession((f) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, designId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' } })),
+  });
 }

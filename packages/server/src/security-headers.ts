@@ -42,6 +42,9 @@ export function buildContentSecurityPolicy(env: ServerEnv, nonce: string): strin
     "object-src 'none'",
     "base-uri 'self'",
     "frame-ancestors 'none'",
+    // ADR-013 D9: designs are framed from their own origin and never put into the app's DOM. This is also
+    // what keeps a design from navigating its frame elsewhere (see the WO-867 learning test).
+    ...(env.preview ? [`frame-src ${env.preview.url}`] : []),
   ].join('; ');
 }
 

@@ -29,6 +29,7 @@ import { realCollabScheduler, type CollabScheduler } from './collab/scheduler.js
 import { realCollabBatchScheduler, type CollabBatchScheduler } from './collab/batch-scheduler.js';
 import { registerDocumentRoutes } from './api/documents.js';
 import { registerDocumentBlameRoute } from './api/documents-blame.js';
+import { registerDesignPreviewRoutes } from './api/design-preview.js';
 import { registerDocumentPublishRoute } from './api/documents-publish.js';
 import { registerDocumentVersionRoutes } from './api/documents-versions.js';
 import { registerDocumentCommentRoutes } from './api/documents-comments.js';
@@ -292,6 +293,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
         neo4j,
       });
       registerDocumentPublishRoute(app, { auth, pool, env, neo4j });
+      registerDesignPreviewRoutes(app, { auth, pool, env });
       registerDocumentBlameRoute(app, { auth, pool, env, blameCache: createBlameCache() });
       registerDocumentVersionRoutes(app, { auth, pool, env, hocuspocus });
       registerDocumentCommentRoutes(app, { auth, pool, env, hocuspocus, rateLimiter: buildCommentRateLimiter(app) });
