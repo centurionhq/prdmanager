@@ -5,6 +5,7 @@
  */
 import { and, asc, desc, eq, gt, gte, inArray, sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
+import type { CreateDesignInput, DesignRecord } from './design-repository.js';
 import type { PgDatabase } from './pool.js';
 import { designProjects } from './schema/design.js';
 import { agentJobEvents, agentJobs } from './schema/jobs.js';
@@ -30,9 +31,26 @@ export interface AgentJobFilter {
   limit?: number;
 }
 
+/** The design already has a job queued or running. */
+export class DesignBusyError extends Error {
+  constructor() {
+    super('this design already has a job queued or running');
+    this.name = 'DesignBusyError';
+  }
+}
+
+export interface AgentJobLimit {
+  since: Date;
+  max: number;
+  /** Refuses, with {@link DesignBusyError}, a second active job for the same design. */
+  oneActivePerDesign?: boolean;
+}
+
 export interface AgentJobsRepository {
   /** `null` when the organization has already created `limit` jobs since `since`. */
-  createWithinLimit(input: CreateAgentJobInput, limit: { since: Date; max: number }): Promise<AgentJobRecord | null>;
+  createWithinLimit(input: CreateAgentJobInput, limit: AgentJobLimit): Promise<AgentJobRecord | null>;
+  /** A new design and its first job, both or neither; `null` when the limit is used up. */
+  createWithNewDesign(design: CreateDesignInput, job: Omit<CreateAgentJobInput, 'designId'>, limit: AgentJobLimit): Promise<{ design: DesignRecord; job: AgentJobRecord } | null>;
   /** How many of the organization's jobs were created since `since`. */
   countCreatedSince(since: Date): Promise<number>;
   findById(id: string): Promise<AgentJobRecord | null>;
@@ -72,14 +90,26 @@ export function buildAgentJobsRepository(pool: Pool, orgId: string): AgentJobsRe
   const countSince = async (tx: PgDatabase, since: Date) =>
     (await tx.select({ value: sql<number>`count(*)::int` }).from(agentJobs).where(gte(agentJobs.createdAt, since)))[0]!.value;
 
+  // One creation at a time per organization, so two cannot both pass the same check.
+  const lockCreation = (tx: PgDatabase) => tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`prdm:agent-jobs:${orgId}`}))`);
+  const insertJob = async (tx: PgDatabase, input: CreateAgentJobInput) => (await tx.insert(agentJobs).values({ orgId, ...input }).returning())[0]!;
+  const isBusy = async (tx: PgDatabase, designId: string) =>
+    (await tx.select({ id: agentJobs.id }).from(agentJobs).where(and(eq(agentJobs.designId, designId), inArray(agentJobs.status, ['queued', 'running']))).limit(1)).length > 0;
+
   return {
     countCreatedSince: (since) => inTenant((tx) => countSince(tx, since)),
-    createWithinLimit: (input, { since, max }) =>
+    createWithinLimit: (input, { since, max, oneActivePerDesign }) =>
       inTenant(async (tx) => {
-        // One creation at a time per organization, so two cannot both count under the limit.
-        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`prdm:agent-jobs:${orgId}`}))`);
+        await lockCreation(tx);
+        if (oneActivePerDesign && (await isBusy(tx, input.designId))) throw new DesignBusyError();
+        return (await countSince(tx, since)) >= max ? null : insertJob(tx, input);
+      }),
+    createWithNewDesign: (design, job, { since, max }) =>
+      inTenant(async (tx) => {
+        await lockCreation(tx);
         if ((await countSince(tx, since)) >= max) return null;
-        return (await tx.insert(agentJobs).values({ orgId, ...input }).returning())[0]!;
+        const created = (await tx.insert(designProjects).values({ orgId, ...design }).returning())[0]!;
+        return { design: created, job: await insertJob(tx, { ...job, designId: created.id }) };
       }),
     findById: (id) => inTenant((tx) => byId(tx, id)),
     list: ({ projectId, designId, conversationId, limit = DEFAULT_LIST_LIMIT }) =>

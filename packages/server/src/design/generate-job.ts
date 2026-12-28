@@ -268,6 +268,24 @@ async function generate(run: Run, tools: Parameters<typeof runAgentLoop>[0]['too
   }
 }
 
+/** The permission is asked again before every model call: losing it mid-job stops the spending. */
+function gateByRole(llmClient: LlmClient, allowed: () => Promise<boolean>): { llmClient: LlmClient; refused(): boolean } {
+  let refused = false;
+  return {
+    llmClient: {
+      capabilities: llmClient.capabilities,
+      async *streamChat(input) {
+        if (!(await allowed())) {
+          refused = true;
+          throw new JobError('forbidden');
+        }
+        yield* llmClient.streamChat(input);
+      },
+    },
+    refused: () => refused,
+  };
+}
+
 export function createGenerateJobHandler(deps: GenerateJobDeps): JobHandler {
   const systems = deps.designSystems ?? createShippedDesignSystems();
   let catalog: Promise<SkillCatalog> | undefined;
@@ -278,9 +296,12 @@ export function createGenerateJobHandler(deps: GenerateJobDeps): JobHandler {
     const scope = await jobScope(deps.pool, job);
     const run = await prepare(deps, job, context, scope, await skills(), systems);
     const tools = run.toolCtx.document ? [...designTools, readDocumentTool] : designTools;
+    const gate = gateByRole(deps.llmClient, async () => mayDesign(await requesterSubject(deps.pool, job.orgId, scope.project.id, job.requestedBy)));
+    const gated: Run = { ...run, deps: { ...deps, llmClient: gate.llmClient } };
     const failure = await withDesignQuota(deps.pool, job.orgId, deps.env.agentQuotas, async (maxTokens) => {
-      const outcome = await generate(run, tools, scope.request, maxTokens);
-      return { chargedTokens: outcome.chargedTokens, value: outcome.failure };
+      const outcome = await generate(gated, tools, scope.request, maxTokens);
+      // Whatever the loop made of the refused call, the job ends for the role that was lost.
+      return { chargedTokens: outcome.chargedTokens, value: gate.refused() ? new JobError('forbidden') : outcome.failure };
     });
     if (failure) throw failure;
   };

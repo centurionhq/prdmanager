@@ -176,6 +176,21 @@ describe('design generation job (WO-940)', () => {
     void run;
   });
 
+  test('stops calling the model when the role is lost while the job runs', async () => {
+    const { run, editor } = await setup();
+    const script = fake(...delivers());
+    const llm: LlmClient = {
+      capabilities: script.capabilities,
+      async *streamChat(input) {
+        yield* script.streamChat(input);
+        await server.pg.ownerPool.query(`UPDATE project_members SET role = 'viewer' WHERE user_id = $1`, [editor.id]);
+      },
+    };
+
+    expect(await run(llm)).toMatchObject({ status: 'failed', errorCode: 'forbidden' });
+    expect(script.calls).toHaveLength(1);
+  });
+
   test('does nothing for who can no longer edit', async () => {
     const { run, editor } = await setup();
     await server.pg.ownerPool.query(`UPDATE project_members SET role = 'viewer' WHERE user_id = $1`, [editor.id]);

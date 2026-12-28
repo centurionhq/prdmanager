@@ -13,7 +13,7 @@ import { createAndSubmitDocument } from '../../documents/create-and-submit.js';
 import { requireNeo4j, resolvePgProjectEngine } from '../../engine/resolve-pg-project-engine.js';
 import type { ServerEnv } from '../../env.js';
 import { ConflictError, ForbiddenError } from '../../errors.js';
-import { assertDesignJobsLeft, enqueueDesignJob } from '../../jobs/design-jobs.js';
+import { enqueueDesignJob, enqueueNewDesignJob } from '../../jobs/design-jobs.js';
 import { safeErrorFields } from '../safe-error.js';
 import { AgentToolError } from '../tools/context.js';
 import { assertDraftAllowed } from './draft-rules.js';
@@ -89,25 +89,33 @@ async function ownDesign({ access, conversation }: ConfirmContext, designId: str
 
 async function createDesignJob(context: ConfirmContext, card: Extract<ConfirmCard, { action: 'generate_design' }>): ReturnType<CardCreation> {
   const { pool, env, access, conversation } = context;
-  // Before the design: a job that cannot be queued must not leave an empty one behind.
-  await assertDesignJobsLeft(pool, env, access.org.id);
   const existing = card.designId ? await ownDesign(context, card.designId) : null;
   if (card.designId && !existing) throw new ConflictError('that design is no longer part of this conversation');
-  const design =
-    existing ??
-    (await access.tenantDb.designs.create({
-      projectId: access.project.id,
-      conversationId: conversation.id,
-      documentId: conversation.documentId,
-      sectionAnchor: conversation.documentId ? card.sectionAnchor : null,
-      title: card.title,
-      kind: card.designKind,
-      createdBy: access.userId,
-    }));
-  await enqueueDesignJob(pool, env, access.org.id, { designId: design.id, request: { brief: card.brief, ...(existing ? { change: true, baseRevision: existing.revision } : {}) }, requestedBy: access.userId });
+  const request = { brief: card.brief, ...(existing ? { change: true, baseRevision: existing.revision } : {}) };
+  let design = existing;
+  if (design) {
+    await enqueueDesignJob(pool, env, access.org.id, { designId: design.id, request, requestedBy: access.userId });
+  } else {
+    design = await enqueueNewDesignJob(
+      pool,
+      env,
+      access.org.id,
+      {
+        projectId: access.project.id,
+        conversationId: conversation.id,
+        documentId: conversation.documentId,
+        sectionAnchor: conversation.documentId ? card.sectionAnchor : null,
+        title: card.title,
+        kind: card.designKind,
+        createdBy: access.userId,
+      },
+      { request, requestedBy: access.userId },
+    );
+  }
+  const { id, kind } = design;
   return async () => {
-    await bestEffort(context, 'audit', () => audit(context, 'design.requested', design.id, { kind: design.kind, via: 'construir' }));
-    return { userMessage: `Confirmé: se encoló el diseño ${design.id}.` };
+    await bestEffort(context, 'audit', () => audit(context, 'design.requested', id, { kind, via: 'construir' }));
+    return { userMessage: `Confirmé: se encoló el diseño ${id}.` };
   };
 }
 

@@ -17,7 +17,8 @@ async function setup(script: FakeLlmScript) {
   const designs = () => repos.designs.list({ projectId: context.project.id });
   const jobs = () => repos.jobs.list({ projectId: context.project.id });
   const answer = (cardId: string, confirmed = true) => context.post(`${context.base()}/${conversationId}/card`, { cardId, kind: 'confirm', confirmed });
-  return { ...context, llm, repos, conversationId, designs, jobs, answer };
+  const finishJobs = () => server.pg.ownerPool.query(`UPDATE agent_jobs SET status = 'succeeded', finished_at = now()`);
+  return { ...context, llm, repos, conversationId, designs, jobs, answer, finishJobs };
 }
 
 describe('propose_design (WO-940)', () => {
@@ -57,9 +58,10 @@ describe('propose_design (WO-940)', () => {
       },
       says('En cola.'),
     ];
-    const { send, conversationId, designs, jobs, answer } = await setup(script);
+    const { send, conversationId, designs, jobs, answer, finishJobs } = await setup(script);
     await answer(cardOf(await send(conversationId, 'diseñame un tablero'))!.id);
 
+    await finishJobs();
     const change = cardOf(await send(conversationId, 'agrandá el título'))!;
     // The person confirms against the real name of what will change, not one the model made up.
     expect(change).toMatchObject({ title: PROPOSAL.title });
@@ -67,6 +69,39 @@ describe('propose_design (WO-940)', () => {
 
     expect(await designs()).toHaveLength(1);
     expect((await jobs())[0]).toMatchObject({ request: { brief: 'Título más grande.', change: true, baseRevision: expect.any(Number) } });
+  });
+
+  test.each(['queued', 'running'])('refuses a second change while the job of that design is %s, keeping the card', async (status) => {
+    const script: FakeLlmScript = [
+      calls({ name: 'propose_design', args: PROPOSAL }),
+      says('En cola.'),
+      (input) => calls({ name: 'propose_design', args: { ...PROPOSAL, designId: /"id":"([0-9a-f-]{36})"/.exec(input.messages.at(-2)!.content)![1]! } }),
+    ];
+    const { send, conversationId, jobs, answer, detail } = await setup(script);
+    await answer(cardOf(await send(conversationId, 'diseñame un tablero'))!.id);
+    await server.pg.ownerPool.query(`UPDATE agent_jobs SET status = $1`, [status]);
+    const change = cardOf(await send(conversationId, 'agrandá el título'))!;
+
+    expect((await answer(change.id)).statusCode).toBe(409);
+
+    expect(await jobs()).toHaveLength(1);
+    expect((await detail(conversationId)).card).toMatchObject({ id: change.id });
+  });
+
+  test('leaves no empty design behind when its job cannot be queued', async () => {
+    const { send, conversationId, designs, answer, detail } = await setup([calls({ name: 'propose_design', args: PROPOSAL })]);
+    const card = cardOf(await send(conversationId, 'diseñame un tablero'))!;
+    await server.pg.ownerPool.query(`CREATE FUNCTION refuse_job() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'no queue'; END $$`);
+    await server.pg.ownerPool.query(`CREATE TRIGGER refuse_job BEFORE INSERT ON agent_jobs FOR EACH ROW EXECUTE FUNCTION refuse_job()`);
+    try {
+      expect((await answer(card.id)).statusCode).toBe(500);
+    } finally {
+      await server.pg.ownerPool.query(`DROP TRIGGER refuse_job ON agent_jobs`);
+      await server.pg.ownerPool.query(`DROP FUNCTION refuse_job()`);
+    }
+
+    expect(await designs()).toEqual([]);
+    expect((await detail(conversationId)).card).toMatchObject({ id: card.id });
   });
 
   test("refuses a design that is not this conversation's", async () => {

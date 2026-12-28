@@ -47,7 +47,7 @@ async function setup(overrides: Partial<ServerEnv> = {}) {
   const editor = await user('editor');
   const repos = createTenantDb(pg.appPool).forOrg(org.id);
   const design = await repos.designs.create({ projectId: project.id, title: 't', kind: 'landing', createdBy: editor.id });
-  const enqueue = () => enqueueDesignJob(pg.appPool, env, org.id, { designId: design.id, request: { prompt: 'secret prompt' }, requestedBy: editor.id });
+  const enqueue = (designId = design.id) => enqueueDesignJob(pg.appPool, env, org.id, { designId, request: { prompt: 'secret prompt' }, requestedBy: editor.id });
   const base = `/api/app/organizations/${org.slug}/projects/${project.slug}/design-jobs`;
   const get = (path = '', cookie = editor.cookie, headers: Record<string, string> = {}) => app.inject({ method: 'GET', url: `${base}${path}`, headers: { host, cookie, ...headers } });
   const post = async (path: string, cookie = editor.cookie) => app.inject({ method: 'POST', url: `${base}${path}`, headers: await mutationHeaders(app, { host }, env.publicUrl, cookie) });
@@ -63,9 +63,10 @@ const frames = (body: string) =>
 
 describe('design jobs API (WO-930)', () => {
   test('lists the jobs with their place in the queue and progress, never what was asked', async () => {
-    const { enqueue, get, repos } = await setup();
+    const { enqueue, get, repos, project, editor } = await setup();
     const running = await enqueue();
-    const queued = await enqueue();
+    const other = await repos.designs.create({ projectId: project.id, title: 'u', kind: 'landing', createdBy: editor.id });
+    const queued = await enqueue(other.id);
     await claim();
     await repos.jobs.appendEvent(running.id, { type: 'progress', step: 1, total: 3, label: 'Escribiendo' });
 
@@ -115,6 +116,8 @@ describe('design jobs API (WO-930)', () => {
 
     expect(retried).toMatchObject({ status: 'queued' });
     expect((await repos.jobs.findById(retried.id))!.request).toEqual({ prompt: 'secret prompt' });
+    // The design already has that one in line.
+    expect((await post(`/${job.id}/retry`)).statusCode).toBe(409);
   });
 
   test('holds the daily limit of jobs', async () => {
