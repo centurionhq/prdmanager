@@ -32,3 +32,4 @@ export * from './tokens.js';
 export * from './user-profile.js';
 export * from './work-orders.js';
 export * from './design-comments.js';
+export * from './design-locks.js';

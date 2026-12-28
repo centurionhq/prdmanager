@@ -260,6 +260,13 @@
       "when": 1798473700029,
       "tag": "0037_design_comments",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798483524429,
+      "tag": "0050_design_element_locks",
+      "breakpoints": true
     }
   ]
 }

@@ -6,21 +6,11 @@ import { designEditRequestSchema, designStepRequestSchema } from '@prdm/contract
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
-import { SourcePatchError } from '../design/source-patches.js';
-import { createDesignStore, DesignStoreError, type DesignStoreErrorCode } from '../design/store.js';
+import { createDesignStore } from '../design/store.js';
 import type { ServerEnv } from '../env.js';
-import { ConflictError, NotFoundError, ValidationError } from '../errors.js';
+import { ValidationError } from '../errors.js';
 import { createDesignAccess, DESIGNS_ROUTE } from './design-access.js';
-
-const CONFLICTS: readonly DesignStoreErrorCode[] = ['version_conflict', 'nothing_to_undo', 'nothing_to_redo'];
-const MISSING: readonly DesignStoreErrorCode[] = ['not_found', 'file_not_found', 'revision_not_found'];
-
-function toHttpError(error: unknown): unknown {
-  if (error instanceof SourcePatchError) return new ValidationError(error.message);
-  if (!(error instanceof DesignStoreError)) return error;
-  if (CONFLICTS.includes(error.code)) return new ConflictError(error.message);
-  return MISSING.includes(error.code) ? new NotFoundError() : new ValidationError(error.message);
-}
+import { toDesignHttpError } from './design-errors.js';
 
 export function registerDesignEditRoutes(app: FastifyInstance, deps: { auth: Auth; pool: Pool; env: ServerEnv }): void {
   const config = { access: { kind: 'session' as const } };
@@ -33,7 +23,7 @@ export function registerDesignEditRoutes(app: FastifyInstance, deps: { auth: Aut
     try {
       return await createDesignStore(deps.pool, org.id).editFile(design.id, body.data, { createdBy: userId });
     } catch (error: unknown) {
-      throw toHttpError(error);
+      throw toDesignHttpError(error);
     }
   });
 
@@ -45,7 +35,7 @@ export function registerDesignEditRoutes(app: FastifyInstance, deps: { auth: Aut
       try {
         return await createDesignStore(deps.pool, org.id)[direction](design.id, { createdBy: userId, ...body.data });
       } catch (error: unknown) {
-        throw toHttpError(error);
+        throw toDesignHttpError(error);
       }
     });
   }
