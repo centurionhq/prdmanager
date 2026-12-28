@@ -104,6 +104,20 @@ describe('Construir — conversation and living document (WO-912)', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/o/acme/p/web/documents/BC-014'));
   });
 
+  it('warns about required sections left empty, as the text stands, without blocking publishing', async () => {
+    const body = (collab.doc as Y.Doc).getText('body');
+    body.delete(0, body.length);
+    body.insert(0, '## Problema\n\nx\n\n## Impacto esperado\n\nx\n\n## Métrica de éxito\n\nx\n\n## Costo estimado\n');
+    renderSaved({ document: { ...DOCUMENT, lastValidation: [] } });
+
+    expect(await screen.findByText('Se puede publicar, pero está vacía: Costo estimado.')).toBeTruthy();
+    expect(screen.queryByText('Listo para publicar')).toBeNull();
+    expect(publish().disabled).toBe(false);
+
+    act(() => body.insert(body.length, '\nUna iteración.\n'));
+    expect(screen.getByText('Listo para publicar')).toBeTruthy();
+  });
+
   it('an editor, who cannot publish, gets it disabled', async () => {
     renderSaved({ document: { ...DOCUMENT, lastValidation: [] }, myRole: 'editor' });
     await screen.findByText('Listo para publicar');

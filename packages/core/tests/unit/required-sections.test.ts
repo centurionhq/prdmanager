@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BC_REQUIRED_SECTIONS, DOC_KINDS, MISSING_SECTIONS_MESSAGE, REQUIRED_SECTIONS, missingSections } from '../../src/domain/index.js';
+import { BC_REQUIRED_SECTIONS, DOC_KINDS, MISSING_SECTIONS_MESSAGE, REQUIRED_SECTIONS, emptySections, missingSections } from '../../src/domain/index.js';
 
 describe('required-sections (WO-801/SDD-124)', () => {
   it('REQUIRED_SECTIONS declara una lista para cada DocKind', () => {
@@ -15,6 +15,15 @@ describe('required-sections (WO-801/SDD-124)', () => {
 
   it('missingSections devuelve [] para un kind sin secciones obligatorias', () => {
     expect(missingSections('MRD', '')).toEqual([]);
+  });
+
+  it('emptySections lista los headings presentes sin nada escrito hasta el próximo "##"', () => {
+    const body = ['## Problema', '', '### Detalle', '## Impacto esperado', '   ', '## Métrica de éxito', 'algo', '## Costo estimado', ''].join('\n');
+    expect(emptySections('BC', body)).toEqual(['## Impacto esperado', '## Costo estimado']);
+  });
+
+  it('emptySections no repite lo que ya falta', () => {
+    expect(emptySections('BC', 'texto suelto')).toEqual([]);
   });
 
   it('MISSING_SECTIONS_MESSAGE arma el mensaje del contrato', () => {
