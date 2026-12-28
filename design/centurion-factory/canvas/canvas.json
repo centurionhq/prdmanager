@@ -51,6 +51,10 @@
     {
       "id": "page-13",
       "name": "PRD-046 · Catálogo y decks (fase 5)"
+    },
+    {
+      "id": "page-14",
+      "name": "PRD-046 · Exportar e importar (fase 6)"
     }
   ],
   "artboards": [
@@ -922,6 +926,51 @@
       "w": 375,
       "h": 812,
       "page": "page-13"
+    },
+    {
+      "file": "Construir-Exportar.dc.html",
+      "title": "Exportar: menú, progreso, descargas y errores",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-14"
+    },
+    {
+      "file": "Construir-Importar-Adjuntos.dc.html",
+      "title": "Adjuntos",
+      "x": 1600,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-14"
+    },
+    {
+      "file": "Construir-Importar.dc.html",
+      "title": "Importar: web, repositorio, captura y Figma",
+      "x": 3200,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-14"
+    },
+    {
+      "file": "Construir-Exportar-Mobile.dc.html",
+      "title": "Exportar · 375",
+      "x": 0,
+      "y": 1120,
+      "w": 375,
+      "h": 812,
+      "page": "page-14"
+    },
+    {
+      "file": "Construir-Importar-Mobile.dc.html",
+      "title": "Adjuntar e importar · 375",
+      "x": 460,
+      "y": 1120,
+      "w": 375,
+      "h": 812,
+      "page": "page-14"
     }
   ],
   "annotations": [
@@ -1052,10 +1101,18 @@
       "y": -240,
       "w": 900,
       "text": "PRD-046 · fase 5, catálogo, contenido propio, decks, memoria y bifurcar (WO-1022). Pendiente de aprobación.\n\nDatos de ejemplo. Cada placa cambia de estado desde la propiedad «Estado»."
+    },
+    {
+      "page": "page-14",
+      "id": "prd046-fase6-intro",
+      "x": 0,
+      "y": -240,
+      "w": 900,
+      "text": "PRD-046 · fase 6, exportar, adjuntar e importar (WO-1056). Pendiente de aprobación.\n\nDatos de ejemplo. Cada placa cambia de estado desde la propiedad «Estado»."
     }
   ],
   "launch": {
     "view": "canvas",
-    "page": "page-13"
+    "page": "page-14"
   }
 }

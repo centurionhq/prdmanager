@@ -103,3 +103,17 @@ página «PRD-046 · Catálogo y decks (fase 5)»: a 1440 x 960 y, en las `-Mobi
 - **C7 · Recordar pide clic** (tarjeta como E1) y el texto se puede ajustar antes; borrar pide confirmación.
 - **C8 · «Bifurcar desde acá»** está bajo el mensaje; la lista dice de dónde salió cada conversación.
 - **C9 · Componente nuevo:** navegador de diapositivas (R5.2).
+
+## Fase 6: exportar, adjuntos e importar (WO-1056)
+
+**Pendiente de aprobación del usuario.** Placas `Construir-Exportar*.dc.html` y `Construir-Importar*.dc.html`,
+página «PRD-046 · Exportar e importar (fase 6)»: a 1440 x 960 y, en las `-Mobile`, a 375 x 812.
+
+- **X1 · Exportar es una columna junto al diseño**, no un menú flotante: caben el motivo, el progreso y las descargas.
+- **X2 · Deshabilitado se ve y dice por qué** (sin aislamiento no hay PNG, PDF ni PPTX).
+- **X3 · Exportar es un trabajo en cola** con progreso y cancelar; no frena el chat. Las descargas vencen.
+- **X4 · La entrega a desarrollo da un enlace** que agrega la persona; nada se escribe en el repositorio.
+- **X5 · Adjuntos como chips** dentro del campo de chat, con aviso de que el modelo no ve imágenes.
+- **X6 · Importar es un diálogo con cuatro orígenes** y vista previa antes de crear, que dice qué se quitó.
+- **X7 · La red apagada, sin token de Figma o un destino interno** se explican y no dejan continuar.
+- **X8 · La captura con anotaciones** (R11.4) es para personas; muestra aparte el texto que recibe el agente.
