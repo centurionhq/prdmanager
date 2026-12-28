@@ -83,10 +83,24 @@ describe('applyPlantaView rows', () => {
 describe('applyPlantaView counts', () => {
   const zero = { entrada: 0, caso_negocio: 0, producto: 0, diseno_tecnico: 0, planificacion: 0, construccion: 0, entregado: 0 };
 
-  it('counts the universe as the view plus the history, and the delivered of the view', () => {
-    expect(apply()).toMatchObject({ total: 4, deliveredCount: 2 });
-    expect(apply('historial=1&q=zocalo')).toMatchObject({ total: 5, deliveredCount: 2 });
-    expect(apply('vista=prd')).toMatchObject({ total: 1, deliveredCount: 0 });
+  it('counts the universe as the view plus the history, and the rows the history adds', () => {
+    // BC-005 is delivered but stopped: it is on screen already, so the history does not add it.
+    expect(apply()).toMatchObject({ total: 4, historyCount: 1 });
+    expect(apply('historial=1&q=zocalo')).toMatchObject({ total: 5, historyCount: 1 });
+    expect(apply('vista=prd')).toMatchObject({ total: 1, historyCount: 0 });
+  });
+
+  it('does not count a delivered BC that stays visible because a child of it is open', () => {
+    const open = line('BC-006', 'Entregada con hijo vigente', {
+      station: 'entregado',
+      children: [line('PRD-002', 'Hijo', { kind: 'PRD' })],
+    });
+    const state = parsePlantaViewState(new URLSearchParams());
+    const off = applyPlantaView([...features, open], state);
+    const on = applyPlantaView([...features, open], { ...state, history: true });
+
+    expect(off.historyCount).toBe(on.rows.length - off.rows.length);
+    expect(on.historyCount).toBe(off.historyCount);
   });
 
   it('counts stations ignoring its own filter and including entregado with the history off', () => {

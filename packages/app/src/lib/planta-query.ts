@@ -8,7 +8,8 @@ export interface PlantaQueryResult {
   readonly rows: readonly PlantaRow[];
   /** Initiatives of the view plus the history, before search and filters ("N de M"). */
   readonly total: number;
-  readonly deliveredCount: number;
+  /** Delivered rows of the view that only the history adds (the ones already on screen are not counted). */
+  readonly historyCount: number;
   readonly stationCounts: Readonly<Record<Station, number>>;
   readonly stoppedCounts: Readonly<Record<PlantaStopped, number>>;
 }
@@ -60,7 +61,7 @@ export function applyPlantaView(features: readonly FeatureLineDto[], state: Plan
   return {
     rows: sortRows(filterItems(found, [inUniverse, inStations, inStopped]), state.sort),
     total: universe.length,
-    deliveredCount: viewRows.filter(isDelivered).length,
+    historyCount: viewRows.filter((row) => isHiddenWithoutHistory(row, state.view)).length,
     stationCounts: Object.fromEntries(
       STATIONS.map((station) => [station, forStationCounts.filter((row) => row.feature.station === station).length]),
     ) as Record<Station, number>,
