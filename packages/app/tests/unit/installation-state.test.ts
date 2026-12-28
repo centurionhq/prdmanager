@@ -40,7 +40,7 @@ describe('installationState (WO-569)', () => {
 
   it('with a credential that was never used, the step to do is linking the repository', () => {
     const state = installationState([token()], NOW);
-    expect(state).toMatchObject({ hasCredential: true, everConnected: false, currentStep: 'vincular' });
+    expect(state).toMatchObject({ hasCredential: true, everConnected: false, currentStep: 'instalar' });
   });
 
   it('once something connected with it, the installation is done and no step is pending', () => {

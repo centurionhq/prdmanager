@@ -1,94 +1,95 @@
 /**
- * The setup a developer has to do, as data (SDD-055/PRD-033 R4, canvas `ConstruirDeveloper.dc.html`).
+ * The setup a developer has to do, as data (SDD-134/FR-088, screen of SDD-055/PRD-033 R4).
  *
- * One table, not commands spread through JSX: R4 asks this screen to *be* the source of truth of the setup
- * that today travels from person to person, so adding or fixing a step has to be editing one row.
- *
- * Every command is built from the project being looked at and the browser's own origin — the server serves
- * this bundle, so that origin *is* the server's. A command copied with the wrong server is worse than no
- * command at all.
+ * One table, not commands spread through JSX: adding or fixing a step is editing one row. Every command is
+ * built from the project being looked at and the browser's own origin (the server serves this bundle, so that
+ * origin *is* the server's). No block ever carries the token: it is typed where it is not echoed nor saved in
+ * the shell history.
  */
-export type SetupStepId = 'credencial' | 'vincular' | 'asistente';
+export type SetupStepId = 'credencial' | 'instalar' | 'token' | 'repositorio';
+
+export interface SetupBlock {
+  /** Accessible name of the copy block. */
+  readonly label: string;
+  /** Literal text to copy. */
+  readonly text: string;
+  /** Said before the block, when the step offers more than one. */
+  readonly intro?: string;
+}
 
 export interface SetupStep {
   readonly id: SetupStepId;
   readonly title: string;
   readonly body: string;
-  /** Literal text for the step's copy block, when the step is something to run. */
-  readonly commands?: string;
+  readonly blocks: readonly SetupBlock[];
 }
 
 export interface SetupTarget {
   readonly orgSlug: string;
   readonly projectSlug: string;
+  /** The graph project id (`prj_…`) the plugin reads from the repository's `.prdm.yaml`. */
+  readonly projectId: string;
+  readonly projectName: string;
   /** Origin of this server, from the browser: `window.location.origin`. */
   readonly origin: string;
 }
 
-/**
- * The `prdm-remote` entry `prdm link --mcp` merges into `.mcp.json` (`@prdm/core`'s `planRemoteMcpJson`).
- * It is a literal here because `packages/app` may only import *types* from `@prdm/core`; that it stays
- * identical to what the command actually writes is asserted in `tests/unit/developer-setup.test.ts`, which
- * has no such restriction. No secret is ever in it: `prdm mcp-proxy` resolves the credential at runtime.
- */
-export const MCP_ENTRY_SNIPPET = `{
-  "mcpServers": {
-    "prdm-remote": {
-      "command": "prdm",
-      "args": [
-        "mcp-proxy"
-      ]
-    }
-  }
-}`;
+const PLUGIN = 'centurion@centurion';
 
-export function developerSetupSteps({ orgSlug, projectSlug, origin }: SetupTarget): readonly SetupStep[] {
+/** The marketplace clone first, then the installed copy: neither command does the other's part. */
+export const PLUGIN_UPDATE_COMMAND = `claude plugin marketplace update centurion && claude plugin update ${PLUGIN}`;
+
+/** One line on purpose: pasted as several, `read` would take the next line as the token. */
+const TOKEN_FROM_TERMINAL = `read -rs CENTURION_TOKEN && printf '{"token":"%s"}' "$CENTURION_TOKEN" | claude plugin configure ${PLUGIN} --values-stdin; unset CENTURION_TOKEN`;
+
+/** `JSON.stringify` gives a valid YAML double-quoted string, whatever the project is called. */
+function projectFile({ projectId, projectName, origin, orgSlug, projectSlug }: SetupTarget): string {
+  return [
+    'version: 2',
+    'project:',
+    `  id: ${projectId}`,
+    `  name: ${JSON.stringify(projectName)}`,
+    'remote:',
+    `  server: ${origin}`,
+    `  org: ${orgSlug}`,
+    `  project: ${projectSlug}`,
+    '  offline_policy: warn',
+  ].join('\n');
+}
+
+export function developerSetupSteps(target: SetupTarget): readonly SetupStep[] {
   return [
     {
       id: 'credencial',
       title: 'Crear tu credencial',
-      body: 'Una credencial personal tuya, con permiso de leer y escribir documentos. No la compartas: es lo que identifica tus cambios.',
+      body: 'Una credencial personal tuya, con los permisos mcp:read y mcp:write. No la compartas: es lo que identifica tus cambios.',
+      blocks: [],
     },
     {
-      id: 'vincular',
-      title: 'Vincular el repositorio',
-      body: 'Corré esto en la raíz de tu copia del repositorio. Deja el proyecto atado, escribe la configuración del asistente e instala el gancho que exige nombrar la orden de trabajo en cada commit.',
-      commands: [`prdm login --server ${origin}`, `prdm link ${orgSlug}/${projectSlug} --server ${origin} --mcp`, 'prdm hooks install'].join('\n'),
+      id: 'instalar',
+      title: 'Instalar el plugin',
+      body: 'En una terminal, una sola vez por máquina. Necesitás Claude Code, git y Node. El plugin ya viene apuntando a este servidor.',
+      blocks: [
+        {
+          label: 'Comandos para instalar el plugin',
+          text: `claude plugin marketplace add ${target.origin}/plugins/centurion.git\nclaude plugin install ${PLUGIN}`,
+        },
+      ],
     },
     {
-      id: 'asistente',
-      title: 'Elegir tu asistente',
-      body: 'Abrí el asistente en el repositorio y aprobá el servidor la primera vez que te lo pida.',
+      id: 'token',
+      title: 'Cargar tu credencial en el plugin',
+      body: 'Es lo único que hay que configurar. Claude Code la guarda en su almacén de credenciales.',
+      blocks: [
+        { label: 'Comando dentro de Claude Code', text: `/plugin configure ${PLUGIN}`, intro: 'Dentro de Claude Code, y pegá la credencial en «Token personal», que no la muestra:' },
+        { label: 'Comando para cargarla desde la terminal', text: TOKEN_FROM_TERMINAL, intro: 'O desde bash o zsh: ejecutá la línea, pegá la credencial (no se ve) y apretá Enter.' },
+      ],
+    },
+    {
+      id: 'repositorio',
+      title: 'Abrir Claude Code en el repositorio',
+      body: 'El plugin toma el proyecto del archivo .prdm.yaml del repositorio. Si ya está, no hay nada que hacer; si falta, crealo en la raíz con este contenido y commitealo. Después abrí Claude Code ahí.',
+      blocks: [{ label: 'Contenido de .prdm.yaml', text: projectFile(target) }],
     },
   ];
 }
-
-export interface Assistant {
-  readonly id: string;
-  readonly label: string;
-  readonly body: string;
-  /** Whether the person has to paste the entry themselves: false when `prdm link --mcp` already wrote the
-   * file that assistant reads. */
-  readonly needsSnippet: boolean;
-}
-
-/**
- * Only what this repository can actually back up. Claude Code reads `.mcp.json` at the repository root, which
- * is exactly the file `prdm link --mcp` writes. Cursor is drawn on the canvas but nothing here documents where
- * it expects its configuration, nor that anyone tried it against this MCP: claiming it on the screen R4 wants
- * as the source of truth would be inventing. FB-034 carries that as a product question.
- */
-export const ASSISTANTS: readonly Assistant[] = [
-  {
-    id: 'claude-code',
-    label: 'Claude Code',
-    body: 'El paso anterior ya escribió el archivo .mcp.json en la raíz del repositorio, que es el que lee. No tenés que pegar nada.',
-    needsSnippet: false,
-  },
-  {
-    id: 'otro',
-    label: 'Otro cliente MCP',
-    body: 'Pegá esta entrada donde tu cliente lea sus servidores MCP. No lleva ningún secreto: la credencial la resuelve el proxy en tu máquina, al momento de usarla.',
-    needsSnippet: true,
-  },
-];
