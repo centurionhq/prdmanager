@@ -9,6 +9,7 @@ import type { Pool } from 'pg';
 import type { ConstruirAccess } from '../../api/construir-access.js';
 import { requireNeo4j } from '../../engine/resolve-pg-project-engine.js';
 import type { PreparedTurn } from '../run-turn.js';
+import { askUserTool } from '../tools/ask-user.js';
 import { READ_ONLY_AGENT_TOOLS, type AgentTool, type AgentToolContext } from '../tools/index.js';
 
 export interface ConstruirTurnDeps {
@@ -24,7 +25,7 @@ export interface ConstruirTurnInput {
   usageDate: string;
 }
 
-export const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS];
+export const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, askUserTool];
 
 const TITLE_MAX_LENGTH = 80;
 
@@ -36,6 +37,8 @@ function titleFrom(message: string): string {
 
 export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: ConstruirTurnInput): Promise<PreparedTurn> {
   const { access, conversation, userMessage, preferredKind, usageDate } = input;
+  // A new message, typed or from the card, leaves no question pending.
+  if (conversation.card) await access.tenantDb.agent.conversations.setCard(conversation.id, null);
   if (!conversation.title) await access.tenantDb.agent.conversations.setTitle(conversation.id, titleFrom(userMessage));
 
   const documentId = conversation.documentId;

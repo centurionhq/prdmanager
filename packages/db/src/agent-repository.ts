@@ -6,7 +6,7 @@
  * all). Later WOs in this phase (169 tools, 171 loop, 172 endpoint, 173 propose_edit, 174 accept/reject,
  * 175 quotas) build their own logic on top of this thin CRUD layer rather than duplicating query shapes.
  */
-import { and, asc, desc, eq, exists, isNull, max } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, isNull, max, sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import { agentConversations, agentDocumentEdits, agentMessages, agentProposals, llmGlobalUsage, llmUsage } from './schema/agent.js';
 import { documents } from './schema/documents.js';
@@ -108,6 +108,10 @@ export interface AgentConversationsRepository {
   touch(id: string): Promise<void>;
   /** Names a conversation that has no title yet; an existing one stays. */
   setTitle(id: string, title: string): Promise<void>;
+  /** ADR-012 D5: the one pending card, or `null` to retire it. */
+  setCard(id: string, card: unknown): Promise<void>;
+  /** Claims the pending card `cardId`: `false` when it is no longer the pending one, so it is used once. */
+  takeCard(id: string, cardId: string): Promise<boolean>;
 }
 
 export interface AgentMessagesRepository {
@@ -281,6 +285,19 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
       setTitle: (id, title) =>
         withTenantTx(pool, orgId, async (tx) => {
           await tx.update(agentConversations).set({ title }).where(and(eq(agentConversations.id, id), isNull(agentConversations.title)));
+        }),
+      setCard: (id, card) =>
+        withTenantTx(pool, orgId, async (tx) => {
+          await tx.update(agentConversations).set({ card }).where(eq(agentConversations.id, id));
+        }),
+      takeCard: (id, cardId) =>
+        withTenantTx(pool, orgId, async (tx) => {
+          const rows = await tx
+            .update(agentConversations)
+            .set({ card: null })
+            .where(and(eq(agentConversations.id, id), sql`${agentConversations.card}->>'id' = ${cardId}`))
+            .returning({ id: agentConversations.id });
+          return rows.length > 0;
         }),
       touch: (id) =>
         withTenantTx(pool, orgId, async (tx) => {

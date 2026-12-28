@@ -34,6 +34,7 @@ import { registerDocumentVersionRoutes } from './api/documents-versions.js';
 import { registerDocumentCommentRoutes } from './api/documents-comments.js';
 import { registerDocumentAgentRoutes } from './api/documents-agent.js';
 import { createAgentTurnRunner } from './agent/run-turn.js';
+import { registerConstruirCardRoutes } from './api/construir-cards.js';
 import { registerConstruirConversationRoutes } from './api/construir-conversations.js';
 import { createAgentStreamRevocationHub, type AgentStreamRevocationHub } from './agent/agent-stream-revocation.js';
 import { buildCommentRateLimiter } from './rate-limit/comment-rate-limits.js';
@@ -296,7 +297,9 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
         const turnRunner = createAgentTurnRunner({ pool, env, llmClient, model: env.deepseek?.model, clock, agentStreamRevocationHub });
         const agentRateLimiter = buildAgentRateLimiter(app, env.agentQuotas.rpmPerUser);
         registerDocumentAgentRoutes(app, { auth, pool, env, neo4j, hocuspocus, turnRunner, rateLimiter: agentRateLimiter });
-        registerConstruirConversationRoutes(app, { auth, pool, env, neo4j, turnRunner, rateLimiter: agentRateLimiter });
+        const construir = { auth, pool, env, neo4j, turnRunner, rateLimiter: agentRateLimiter };
+        registerConstruirConversationRoutes(app, construir);
+        registerConstruirCardRoutes(app, construir);
       }
       registerDriftRoutes(app, { auth, pool, env, neo4j });
       registerForcePushOverrideRoutes(app, { auth, pool, env });
