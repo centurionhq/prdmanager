@@ -86,8 +86,8 @@ del lienzo ya está aprobado; esto queda **pendiente de aprobación del usuario*
   lleva a Versiones.
 - **E-5 · Conflicto:** a mano se relee y se conserva lo escrito; el agente relee y reintenta una vez, y si vuelve a
   chocar no guarda y lo dice.
-- **E-6 · Un estilo compartido** (`estilos.css`) cambia todas las pantallas de ese diseño y ninguna de otro. La
-  tarjeta dice cuáles, y un solo «Deshacer» las revierte.
+- **E-6 · Un ajuste compartido** (el acento en `estilos.css`, a mano, WO-956) se ve en todas las pantallas de ese
+  diseño y en ninguna de otro, y un solo «Deshacer» las revierte. Pedirlo por chat no está en SDD-161.
 
 ## Fase 4: design system completo (WO-999)
 
