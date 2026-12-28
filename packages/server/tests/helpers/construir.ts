@@ -148,5 +148,8 @@ export function useConstruirServer(options: { rpmPerUser?: number } = {}) {
     get neo4j() {
       return neo4j;
     },
+    get publicUrl() {
+      return env.publicUrl;
+    },
   };
 }
