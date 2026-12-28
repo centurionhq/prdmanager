@@ -16,6 +16,7 @@ import { composePrompt } from '../prompt/compose.js';
 import type { PreparedTurn } from '../run-turn.js';
 import type { ProjectScope } from './initiatives.js';
 import { checkRequirements } from './requirements.js';
+import { designProgressEvent, designProgressStatus } from './design-events.js';
 import { resolveDesignScope } from './design-scope.js';
 import { resolveTurnElement } from './element-target.js';
 import { askUserTool } from '../tools/ask-user.js';
@@ -130,7 +131,8 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
       ...(element ? [readDesignElementTool, createEditDesignElementTool()] : []),
     ],
     toolCtx,
-    openingEvents: input.openingEvents,
+    openingEvents: element ? [...(input.openingEvents ?? []), designProgressEvent(element, 'working')] : input.openingEvents,
+    closingEvents: element && ((finishReason) => [designProgressEvent(element, designProgressStatus(element.outcome, finishReason))]),
     drainEvents: () => queued.splice(0),
     verification: {
       checkTool: checkRequirementsTool.name,

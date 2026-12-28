@@ -16,6 +16,8 @@ export interface TurnElement extends DesignElementTarget {
   text: string;
   /** What the person asked: the summary of the revision. */
   request: string;
+  /** What the turn has done with it, once it has tried to change it. */
+  outcome?: 'written' | 'refused';
 }
 
 export async function resolveTurnElement(access: ConstruirAccess, conversationId: string, target: DesignElementTarget, request: string): Promise<TurnElement> {

@@ -16,6 +16,7 @@ import {
 import type { AgentConversationRecord, AgentMessageRecord } from '@prdm/db';
 import type { FastifyInstance } from 'fastify';
 import type { LlmToolCall } from '../agent/llm-client.js';
+import { persistedDesignEdits } from '../agent/construir/design-events.js';
 import { toDocumentEdit } from '../agent/construir/document-edit.js';
 import { prepareConstruirTurn, type ConstruirTurnDeps } from '../agent/construir/turn.js';
 import { RateLimitedError, ValidationError } from '../errors.js';
@@ -91,6 +92,7 @@ export function registerConstruirConversationRoutes(app: FastifyInstance, opts: 
     return {
       conversation: toConversation(conversation, docIds),
       messages: messages.map(toMessage),
+      designEdits: persistedDesignEdits(messages),
       plan: plan.success ? plan.data : null,
       card: card.success ? card.data : null,
       edits: (await access.tenantDb.agent.documentEdits.listForConversation(conversation.id)).map((edit) => toDocumentEdit(edit, docIds.get(edit.documentId) ?? '')),

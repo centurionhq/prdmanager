@@ -5,6 +5,7 @@
  */
 import { designPatchSchema, type DesignPatchOperation } from '@prdm/contracts';
 import { z } from 'zod';
+import { designEditEvent, EDIT_DESIGN_ELEMENT_TOOL } from '../construir/design-events.js';
 import { lintDesign, type DesignLintFinding } from '../../design/lint.js';
 import { SourcePatchError } from '../../design/source-patches.js';
 import { createDesignStore, DesignStoreError } from '../../design/store.js';
@@ -56,7 +57,7 @@ export function createEditDesignElementTool(): AgentTool {
   const givenUp = () => new AgentToolError('version_conflict', 'the screen keeps changing while you work: do not try again, tell the person it was not changed');
 
   return {
-    name: 'edit_design_element',
+    name: EDIT_DESIGN_ELEMENT_TOOL,
     description:
       'Changes the element the person selected, at once and as one change they can undo. Read it first with read_design_element. Call it once, with every operation. It cannot touch anything outside the element; "replace-element" gives it new HTML, one element, with no scripts, handlers or outside addresses.',
     inputSchema,
@@ -72,7 +73,8 @@ export function createEditDesignElementTool(): AgentTool {
       try {
         const { element, written, warnings } = await write(ctx, operations.map((operation) => ({ ...operation, id }) as DesignPatchOperation));
         changed = true;
-        return {
+        element.outcome = 'written';
+        const result = {
           designId: element.designId,
           path: element.path,
           elementId: element.elementId,
@@ -82,7 +84,11 @@ export function createEditDesignElementTool(): AgentTool {
           changes: [...new Set(operations.map((operation) => operation.kind))],
           ...(warnings.length > 0 ? { warnings } : {}),
         };
+        const event = designEditEvent(result);
+        if (event) ctx.emit?.(event);
+        return result;
       } catch (error: unknown) {
+        if (ctx.element) ctx.element.outcome = 'refused';
         if (error instanceof SourcePatchError) throw new AgentToolError(error.code, error.message);
         if (!(error instanceof DesignStoreError)) throw error;
         if (error.code !== 'version_conflict') throw new AgentToolError(error.code, error.message);

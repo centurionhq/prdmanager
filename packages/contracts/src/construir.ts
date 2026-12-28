@@ -209,6 +209,8 @@ export const construirConversationDetailSchema = z.object({
   card: construirCardSchema.nullable(),
   /** What the agent has written in the conversation's document, oldest first. */
   edits: z.array(construirDocumentEditSchema).optional(),
+  /** The changes the agent has made to elements of the conversation's designs, oldest first (SDD-161). */
+  designEdits: z.array(construirDesignEditSchema).optional(),
 });
 export type ConstruirConversationDetail = z.infer<typeof construirConversationDetailSchema>;
 

@@ -93,6 +93,8 @@ export interface PreparedTurn {
   toolCtx: AgentToolContext;
   /** Sent before the model is called. */
   openingEvents?: readonly TurnEvent[];
+  /** Sent right before `done`, once it is known how the turn ended. */
+  closingEvents?: (finishReason: AgentLoopFinishReason) => TurnEvent[];
   /** WO-975: what the loop runs after a write the model did not check. */
   verification?: TurnVerification;
   /** Events the tools queued since the last drain; they follow the loop event that produced them. */
@@ -203,9 +205,18 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
         const drain = () => {
           for (const event of turn.drainEvents?.() ?? []) sendSseEvent(reply.raw, event);
         };
+        // The loop answers `stop` after a provider's error: how the turn ended has to remember it.
+        let failed = false;
+        const close = (reason: AgentLoopFinishReason) => {
+          for (const event of turn.closingEvents?.(reason) ?? []) sendSseEvent(reply.raw, event);
+        };
         while (!step.done) {
           // Nothing is said after `done`: what was queued on the way to it goes first.
-          if (step.value.type === 'done') drain();
+          if (step.value.type === 'done') {
+            drain();
+            close(failed ? 'error' : step.value.finishReason);
+          }
+          failed ||= step.value.type === 'error';
           sendSseEvent(reply.raw, step.value);
           drain();
           step = await loop.next();
@@ -215,6 +226,7 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
         actualTokens = step.value.chargedTokens;
       } catch (error: unknown) {
         req.log.error({ err: error }, 'agent loop failed unexpectedly');
+        for (const event of turn.closingEvents?.('error') ?? []) sendSseEvent(reply.raw, event);
         sendSseEvent(reply.raw, { type: 'error', code: 'llm_error', message: 'El agente tuvo un problema inesperado. Probá de nuevo.' } satisfies AgentLoopEvent);
       }
 

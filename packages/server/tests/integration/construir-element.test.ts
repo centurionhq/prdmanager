@@ -6,6 +6,7 @@
 import { createTenantDb } from '@prdm/db';
 import { describe, expect, test } from 'vitest';
 import { createFakeLlmClient, type FakeLlmScript } from '../../src/agent/fake-llm-client.js';
+import { designProgressStatus } from '../../src/agent/construir/design-events.js';
 import { createDesignStore } from '../../src/design/store.js';
 import { calls, says, sseEvents, toolResults, useConstruirServer } from '../helpers/construir.js';
 
@@ -95,5 +96,57 @@ describe('the turn of a selected element (WO-1149)', () => {
 
     expect(offered(llm)).toEqual([]);
     expect(llm.calls[0]!.tools!.map((tool) => tool.name)).toContain('propose_design');
+  });
+});
+
+describe('what the turn says about the element (WO-1150)', () => {
+  const progress = (events: ReturnType<typeof sseEvents>) => events.filter((event) => event.type === 'design_progress');
+
+  test('that it is working on it, what changed, and that it finished, also when the conversation is reopened', async () => {
+    const { ask, design, detail, conversationId } = await setup(recolor);
+
+    const events = sseEvents((await ask('ponelo en el color de acento')).payload);
+
+    const working = { type: 'design_progress', designId: design.id, screens: ['index.html'], elementId: 'go' };
+    expect(progress(events)).toEqual([{ ...working, status: 'working' }, { ...working, status: 'done' }]);
+    expect(events[0]).toEqual({ ...working, status: 'working' });
+    const edit = {
+      designId: design.id,
+      revision: 2,
+      screens: ['index.html'],
+      variables: [],
+      literals: [],
+      element: { path: 'index.html', elementId: 'go', version: 2, summary: 'Color de acento', changes: ['set-style'] },
+    };
+    expect(events.filter((event) => event.type === 'design_edit')).toEqual([{ type: 'design_edit', edit }]);
+    expect(events.findIndex((event) => event.type === 'design_edit')).toBeLessThan(events.findIndex((event) => event.type === 'done'));
+    expect((await detail(conversationId)).designEdits).toEqual([edit]);
+  });
+
+  test.each([
+    ['the model fails', [[{ type: 'error' as const, message: 'x', code: 'llm_error' }, { type: 'done' as const, finishReason: 'error' as const }]]],
+    ['the change is refused', [calls({ name: 'edit_design_element', args: { summary: 'x', operations: [{ kind: 'set-image', src: 'a.svg', alt: '' }] } }), says('No pude.')]],
+  ])('closes the progress as failed when %s, with nothing written', async (_name, script) => {
+    const { ask, read, detail, conversationId } = await setup(script as FakeLlmScript);
+
+    const events = sseEvents((await ask('cambialo')).payload);
+
+    expect(progress(events).map((event) => event.status)).toEqual(['working', 'failed']);
+    expect(events.some((event) => event.type === 'design_edit')).toBe(false);
+    expect((await read()).version).toBe(1);
+    expect((await detail(conversationId)).designEdits).toEqual([]);
+  });
+
+  test('a stop before writing is a stop, and a change already made stays made', () => {
+    expect(designProgressStatus(undefined, 'aborted')).toBe('stopped');
+    expect(designProgressStatus('written', 'aborted')).toBe('done');
+    expect(designProgressStatus(undefined, 'token_budget_exceeded')).toBe('failed');
+    expect(designProgressStatus(undefined, 'stop')).toBe('done');
+  });
+
+  test('a turn without a selected element says nothing of a design', async () => {
+    const { send, conversationId } = await setup([says('Hola.')]);
+
+    expect(progress(await send(conversationId, 'hola'))).toEqual([]);
   });
 });
