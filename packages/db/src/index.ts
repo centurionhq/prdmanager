@@ -21,6 +21,8 @@ export * from './organizations.js';
 export * from './pagination.js';
 export * from './platform-admins.js';
 export * from './platform-audit.js';
+export * from './preferences-repository.js';
+export { PREFERENCE_MAX_LENGTH } from './schema/preferences.js';
 export * from './pool.js';
 export * from './project-code-refs-repository.js';
 export * from './repositories.js';

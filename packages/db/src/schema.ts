@@ -20,6 +20,7 @@ export * from './schema/doc-comments.js';
 export * from './schema/agent.js';
 export * from './schema/design.js';
 export * from './schema/design-system.js';
+export * from './schema/preferences.js';
 export * from './schema/jobs.js';
 export * from './schema/code-reports.js';
 export * from './schema/force-push-overrides.js';
