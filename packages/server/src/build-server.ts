@@ -38,6 +38,7 @@ import { registerDesignCommentRoutes } from './api/design-comments.js';
 import { registerDesignEditRoutes } from './api/design-edit.js';
 import { registerDesignShareRoutes } from './api/design-share.js';
 import { registerDesignRoutes } from './api/designs.js';
+import { registerDesignSystemApprovalRoutes } from './api/design-system-approval.js';
 import { registerDesignSystemEditRoutes } from './api/design-system-edit.js';
 import { registerDesignSystemRoutes } from './api/design-systems.js';
 import { createShippedDesignSystems } from './design/shipped-systems.js';
@@ -320,6 +321,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerDesignEditMetricsRoutes(app, { auth, pool, env });
       registerDesignSystemRoutes(app, { auth, pool, env, catalog: designSystems });
       registerDesignSystemEditRoutes(app, { auth, pool, env, catalog: designSystems });
+      registerDesignSystemApprovalRoutes(app, { auth, pool, env });
       registerMediaRoutes(app, { auth, pool, env, media: createDisabledMediaProvider() });
       registerDocumentBlameRoute(app, { auth, pool, env, blameCache: createBlameCache() });
       registerDocumentVersionRoutes(app, { auth, pool, env, hocuspocus });

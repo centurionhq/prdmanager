@@ -7,7 +7,7 @@ import { z } from 'zod';
 import type { Auth } from '../auth/build-auth.js';
 import { activeDesignSystem, type DesignSystemCatalog } from '../design/system-catalog.js';
 import type { ServerEnv } from '../env.js';
-import { ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
 import { requireAppSession } from './app-session.js';
 import { DESIGN_SYSTEMS_ROUTE } from './design-system-access.js';
 import { resolveVisibleProject } from './projects.js';
@@ -26,7 +26,7 @@ export function registerDesignSystemRoutes(app: FastifyInstance, { auth, pool, e
     const org = await requireMemberOrg(pool, params.orgSlug, session.user.id);
     const { project, subject } = await resolveVisibleProject(pool, org, params.projectSlug, session.user.id);
     if (!can(subject, action)) throw new ForbiddenError();
-    return { project, userId: session.user.id, systems: createTenantDb(pool).forOrg(org.id).designSystems };
+    return { project, subject, userId: session.user.id, systems: createTenantDb(pool).forOrg(org.id).designSystems };
   }
 
   app.get(DESIGN_SYSTEMS_ROUTE, { config }, async (req) => {
@@ -40,10 +40,21 @@ export function registerDesignSystemRoutes(app: FastifyInstance, { auth, pool, e
 
   app.put(`${DESIGN_SYSTEMS_ROUTE}/active`, { config }, async (req) => {
     // Whoever designs chooses what with (PRD-046 R10.2).
-    const { project, userId, systems } = await access(req, 'edit_document');
+    const { project, subject, userId, systems } = await access(req, 'edit_document');
     const body = activeSchema.safeParse(req.body);
     if (!body.success) throw new ValidationError('invalid request body');
-    if (!(await catalog.list()).some((entry) => entry.id === body.data.id)) throw new NotFoundError();
+    const shipped = new Set((await catalog.list()).map((entry) => entry.id));
+    // A project's own system is its default: taking it, or leaving it, is the admin's call (SDD-153).
+    const admin = can(subject, 'manage_project_settings');
+    if (!shipped.has(body.data.id)) {
+      const chosen = await systems.find(project.id, body.data.id);
+      if (!chosen) throw new NotFoundError();
+      if (!admin) throw new ForbiddenError();
+      if (chosen.approvedVersion === null) throw new ConflictError('only an approved design system can be the project default');
+    } else if (!admin) {
+      const current = await systems.activeId(project.id);
+      if (current !== null && !shipped.has(current) && (await systems.find(project.id, current))) throw new ForbiddenError();
+    }
     await systems.setActive(project.id, body.data.id, userId);
     return { activeId: body.data.id };
   });
