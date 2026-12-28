@@ -125,12 +125,3 @@
     background: var(--grafito);
   }
 }
-
-@media (max-width: 767px) {
-  .andonSummary {
-    display: list-item;
-    min-height: var(--hit-target);
-    margin-left: 0;
-    align-content: center;
-  }
-}
