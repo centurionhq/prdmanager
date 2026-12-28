@@ -313,7 +313,7 @@ describe('remote claim_work_order / complete_work_order (WO-186)', () => {
     const client = new Client({ name: 'test-client', version: '0.0.0' });
     await client.connect(buildClient(`${baseUrl}/mcp/${project.graphProjectId}`, secret));
 
-    const result = await client.callTool({ name: 'archive_work_order', arguments: { id: 'WO-001', reason: 'no longer needed' } });
+    const result = await client.callTool({ name: 'archive_work_order', arguments: { id: 'WO-001', category: 'descartada', reason: 'no longer needed' } });
     expect(result.isError).toBeFalsy();
     const body = JSON.parse((result.content as { text: string }[])[0]!.text) as { id: string; status: string };
     expect(body).toMatchObject({ id: 'WO-001', status: 'archived' });
@@ -379,7 +379,7 @@ describe('remote claim_work_order / complete_work_order (WO-186)', () => {
 
     const client = new Client({ name: 'test-client', version: '0.0.0' });
     await client.connect(buildClient(`${baseUrl}/mcp/${project.graphProjectId}`, secret));
-    const result = await client.callTool({ name: 'archive_work_order', arguments: { id: 'WO-001', reason: 'x' } });
+    const result = await client.callTool({ name: 'archive_work_order', arguments: { id: 'WO-001', category: 'descartada', reason: 'x' } });
     expect(result.isError).toBe(true);
     const body = JSON.parse((result.content as { text: string }[])[0]!.text) as { error: string };
     expect(body.error).toBe('insufficient_role');
@@ -421,7 +421,7 @@ describe('remote claim_work_order / complete_work_order (WO-186)', () => {
     for (const call of [
       { name: 'generate_work_orders', arguments: { blueprint_id: 'SDD-001' } },
       { name: 'add_blueprint_task', arguments: { blueprint_id: 'SDD-001', task: 'x' } },
-      { name: 'archive_work_order', arguments: { id: 'WO-001', reason: 'x' } },
+      { name: 'archive_work_order', arguments: { id: 'WO-001', category: 'descartada', reason: 'x' } },
       { name: 'close_feedback', arguments: { id: 'FB-001', reason: 'falso' } },
       { name: 'dismiss_feedback', arguments: { id: 'FB-001', reason: 'falso' } },
     ]) {

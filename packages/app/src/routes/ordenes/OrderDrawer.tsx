@@ -4,7 +4,7 @@
  * (`completeWorkOrder`) — matching `Ordenes.dc.html`'s "Resumen del importador" aside.
  */
 import { useEffect, useState, type ReactElement } from 'react';
-import type { WorkOrderContextDto } from '@prdm/contracts';
+import type { ArchiveWorkOrderInput, WorkOrderContextDto } from '@prdm/contracts';
 import type { WorkOrderSummary } from '@prdm/core';
 import { ApiClientError, archiveWorkOrder, claimWorkOrder, completeWorkOrder, getProfile, getWorkOrderContext } from '../../api/client.js';
 import { useApiQuery } from '../../api/use-api-query.js';
@@ -93,11 +93,11 @@ export function OrderDrawer({ orgSlug, projectSlug, workOrderId, onClose, onChan
     }
   }
 
-  async function handleArchive(reason?: string): Promise<void> {
+  async function handleArchive(input: ArchiveWorkOrderInput): Promise<void> {
     setArchiving(true);
     setArchiveError(null);
     try {
-      await archiveWorkOrder(orgSlug, projectSlug, workOrderId, reason);
+      await archiveWorkOrder(orgSlug, projectSlug, workOrderId, input);
       setArchiveOpen(false);
       onChanged();
       show('Orden archivada', { tone: 'success' });
@@ -268,7 +268,7 @@ export function OrderDrawer({ orgSlug, projectSlug, workOrderId, onClose, onChan
           setArchiveOpen(false);
           setArchiveError(null);
         }}
-        onConfirm={(reason) => void handleArchive(reason)}
+        onConfirm={(input) => void handleArchive(input)}
       />
     </>
   );

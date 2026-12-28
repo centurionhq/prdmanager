@@ -177,7 +177,7 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
       const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
       let result;
       try {
-        result = await archiveWorkOrder(engine, req.params.woId, `dev:${session.user.id}`, { reason: parsed.data.reason });
+        result = await archiveWorkOrder(engine, req.params.woId, `dev:${session.user.id}`, parsed.data);
       } catch (err) {
         throw new ConflictError(err instanceof Error ? err.message : String(err));
       }
@@ -190,7 +190,7 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
           actorId: session.user.id,
           action: 'work_order.archived',
           target: req.params.woId,
-          metadata: { reason: parsed.data.reason },
+          metadata: parsed.data,
           ip: req.ip,
           userAgent: userAgentOf(req),
         });
@@ -217,7 +217,9 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
 
       const parsed = batchWorkOrdersInputSchema.safeParse(req.body);
       if (!parsed.success) throw new ValidationError('invalid body');
-      const { action, ids, reason } = parsed.data;
+      const { action, ids, category, reason } = parsed.data;
+      // The schema already demands both for `archive`; this narrows the optional types.
+      const cancellation = category !== undefined && reason !== undefined ? { category, reason } : undefined;
 
       const permission = action === 'archive' ? 'archive_work_order' : 'claim_work_order';
       if (!can(subject, permission)) throw new ForbiddenError();
@@ -230,8 +232,8 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
       const results: Array<{ id: string; ok: boolean; error?: string }> = [];
       for (const id of ids) {
         try {
-          if (assignee === undefined) await archiveWorkOrder(engine, id, `dev:${session.user.id}`, { reason });
-          else await claimWorkOrder(engine, id, assignee);
+          if (assignee !== undefined) await claimWorkOrder(engine, id, assignee);
+          else await archiveWorkOrder(engine, id, `dev:${session.user.id}`, cancellation!);
         } catch (err) {
           results.push({ id, ok: false, error: err instanceof Error ? err.message : String(err) });
           continue;
@@ -242,7 +244,7 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
           actorId: session.user.id,
           action: assignee === undefined ? 'work_order.archived' : 'work_order.claimed',
           target: id,
-          metadata: assignee === undefined ? { reason } : { assignee },
+          metadata: assignee === undefined ? { ...cancellation } : { assignee },
           ip: req.ip,
           userAgent: userAgentOf(req),
         });

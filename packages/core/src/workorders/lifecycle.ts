@@ -1,4 +1,12 @@
-import { ACTOR_PATTERN, ID_PATTERN, SHA_PATTERN, type ParsedDoc } from '../domain/schema.js';
+import {
+  ACTOR_PATTERN,
+  ARCHIVE_CATEGORIES,
+  ARCHIVE_REASON_MAX_LENGTH,
+  ID_PATTERN,
+  SHA_PATTERN,
+  type ArchiveCategory,
+  type ParsedDoc,
+} from '../domain/schema.js';
 import type { EngineOps, ProjectEngine } from '../engine.js';
 import type { FieldValue } from '../parser/frontmatter-edit.js';
 import type { DriftIssue } from '../sync/monitor.js';
@@ -123,7 +131,8 @@ export async function completeWorkOrder(engine: ProjectEngine, id: string, optio
 }
 
 export interface ArchiveOptions {
-  reason?: string;
+  category: ArchiveCategory;
+  reason: string;
   now?: Date;
 }
 
@@ -136,14 +145,22 @@ export interface ArchiveResult {
 
 /**
  * Archives a pending/in_progress/out_of_sync work order (SDD-018 "Archivado de Work Orders"), never from
- * `done` (that's what `completeWorkOrder` is for). Deliberately writes only `status`/`archived_at`/
- * `archived_by`/`archive_reason` — `source_task` is never touched: `generate_work_orders`'s dedup key
+ * `done` (that's what `completeWorkOrder` is for). Cancelling demands a category and a reason (WO-838).
+ * Deliberately writes only `status`/`archived_at`/`archived_by`/`archive_category`/`archive_reason` — `source_task` is never touched: `generate_work_orders`'s dedup key
  * (`planWorkOrders` in `../workorders/generator.ts`) checks `source_task` across every existing work
  * order regardless of status, so clearing it on archive would let regenerating the same blueprint task
  * create a duplicate work order for something already accounted for.
  */
-export async function archiveWorkOrder(engine: ProjectEngine, id: string, by: string, options: ArchiveOptions = {}): Promise<ArchiveResult> {
+export async function archiveWorkOrder(engine: ProjectEngine, id: string, by: string, options: ArchiveOptions): Promise<ArchiveResult> {
   if (!ACTOR_PATTERN.test(by)) throw new Error(`invalid actor: ${by} (expected agent:name or dev:name)`);
+  const { category } = options;
+  if (!ARCHIVE_CATEGORIES.includes(category)) {
+    throw new Error(`invalid archive category: ${category ?? '(missing)'} (expected one of ${ARCHIVE_CATEGORIES.join(', ')})`);
+  }
+  const reason = options.reason?.trim() ?? '';
+  if (reason.length === 0 || reason.length > ARCHIVE_REASON_MAX_LENGTH) {
+    throw new Error(`invalid archive reason: it is required, at most ${ARCHIVE_REASON_MAX_LENGTH} characters`);
+  }
 
   return engine.transaction(async (ops) => {
     const { docs } = await ops.scan();
@@ -157,7 +174,8 @@ export async function archiveWorkOrder(engine: ProjectEngine, id: string, by: st
       status: 'archived',
       archived_at: archivedAt,
       archived_by: by,
-      ...(options.reason !== undefined ? { archive_reason: options.reason } : {}),
+      archive_category: category,
+      archive_reason: reason,
     };
 
     await ops.updateDocument(id, fields);

@@ -153,6 +153,11 @@ export const blueprintSchema = base.extend({
   impacts_paths: z.array(z.string().min(1).max(300)).default([]),
 });
 
+/** Why a work order was cancelled (WO-838). `@prdm/contracts` keeps its own hand-synced copy. */
+export const ARCHIVE_CATEGORIES = ['resuelto_sin_commit', 'descartada', 'duplicada'] as const;
+export type ArchiveCategory = (typeof ARCHIVE_CATEGORIES)[number];
+export const ARCHIVE_REASON_MAX_LENGTH = 2000;
+
 export const workOrderSchema = base.extend({
   type: z.literal('WO'),
   status: z.enum(WORK_ORDER_STATUSES).default('pending'),
@@ -173,7 +178,9 @@ export const workOrderSchema = base.extend({
    */
   archived_at: optionalTimestamp,
   archived_by: z.string().regex(ACTOR_PATTERN, 'archived_by must look like agent:name or dev:name').optional(),
-  archive_reason: z.string().max(2000).optional(),
+  /** Optional so documents archived before WO-838 still parse; `archiveWorkOrder` demands both. */
+  archive_category: z.enum(ARCHIVE_CATEGORIES).optional(),
+  archive_reason: z.string().max(ARCHIVE_REASON_MAX_LENGTH).optional(),
 });
 
 export const artifactSchema = base.extend({

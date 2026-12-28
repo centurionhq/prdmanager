@@ -39,6 +39,7 @@ const VOLATILE_FIELDS = new Set([
   // closing must never make a document look "changed" against its already-acknowledged baseline.
   'archived_at',
   'archived_by',
+  'archive_category',
   'archive_reason',
   'close_reason',
   'closed_forced',
@@ -205,6 +206,7 @@ function extraProps(fm: Frontmatter): Record<string, PropValue> {
         // SDD-018 "Archivado de Work Orders": same audit-visibility treatment as the fields above.
         archived_at: fm.archived_at ?? null,
         archived_by: fm.archived_by ?? null,
+        archive_category: fm.archive_category ?? null,
         archive_reason: fm.archive_reason ?? null,
       };
     case 'ART':

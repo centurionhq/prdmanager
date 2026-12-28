@@ -269,6 +269,7 @@ function OrdenesContent(): ReactElement {
       const result = await batchWorkOrders(orgSlug, projectSlug, {
         action,
         ids: selectedIds,
+        ...(input.category !== undefined ? { category: input.category } : {}),
         ...(input.reason !== undefined ? { reason: input.reason } : {}),
         ...(input.assignee !== undefined ? { assignee: input.assignee } : {}),
       });

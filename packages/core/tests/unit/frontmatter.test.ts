@@ -198,10 +198,10 @@ Objetivo
   });
 
   test('archived_at/archived_by/archive_reason reach the graph node props (WO-412/SDD-018)', () => {
-    const content = `---\nid: WO-004\ntype: WO\ntitle: Archived task\nstatus: archived\nimplements: [SDD-001]\narchived_at: "2026-09-17T00:00:00.000Z"\narchived_by: dev:tester\narchive_reason: superseded\n---\nObjetivo\n`;
+    const content = `---\nid: WO-004\ntype: WO\ntitle: Archived task\nstatus: archived\nimplements: [SDD-001]\narchived_at: "2026-09-17T00:00:00.000Z"\narchived_by: dev:tester\narchive_category: descartada\narchive_reason: superseded\n---\nObjetivo\n`;
     const result = parseDocument(content, 'docs/work-orders/WO-004.md');
     if (!result?.ok) throw new Error('expected ok');
-    expect(result.doc.node.props).toMatchObject({ archived_at: '2026-09-17T00:00:00.000Z', archived_by: 'dev:tester', archive_reason: 'superseded' });
+    expect(result.doc.node.props).toMatchObject({ archived_at: '2026-09-17T00:00:00.000Z', archived_by: 'dev:tester', archive_category: 'descartada', archive_reason: 'superseded' });
   });
 
   test('close_reason/closed_forced reach the graph node props (WO-418/SDD-018)', () => {
@@ -285,7 +285,7 @@ Objetivo
       return r.doc.node.contentHash;
     };
     const base = `---\nid: WO-001\ntype: WO\ntitle: x\nstatus: archived\nimplements: [SDD-001]\n---\nbody\n`;
-    const withArchiveFields = `---\nid: WO-001\ntype: WO\ntitle: x\nstatus: archived\nimplements: [SDD-001]\narchived_at: "2026-09-17T00:00:00.000Z"\narchived_by: "dev:tester"\narchive_reason: "superseded"\n---\nbody\n`;
+    const withArchiveFields = `---\nid: WO-001\ntype: WO\ntitle: x\nstatus: archived\nimplements: [SDD-001]\narchived_at: "2026-09-17T00:00:00.000Z"\narchived_by: "dev:tester"\narchive_category: "descartada"\narchive_reason: "superseded"\n---\nbody\n`;
     expect(h(withArchiveFields)).toBe(h(base));
   });
 

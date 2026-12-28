@@ -69,10 +69,16 @@ export const completeWorkOrderInputSchema = z.object({
 });
 export type CompleteWorkOrderInput = z.infer<typeof completeWorkOrderInputSchema>;
 
-/** `POST .../work-orders/:id/archive` (SDD-018, WO-415): `reason` is optional, matching
- * `@prdm/core`'s `archiveWorkOrder` own `ArchiveOptions.reason`. */
+/** Hand-synced with `@prdm/core`'s `ARCHIVE_CATEGORIES` (`packages/core/src/domain/schema.ts`). */
+export const ARCHIVE_CATEGORIES = ['resuelto_sin_commit', 'descartada', 'duplicada'] as const;
+export type ArchiveCategory = (typeof ARCHIVE_CATEGORIES)[number];
+
+const archiveReasonSchema = z.string().trim().min(1, 'reason must not be empty').max(2000);
+
+/** `POST .../work-orders/:id/archive` (SDD-018, WO-415/WO-838): cancelling demands both fields. */
 export const archiveWorkOrderInputSchema = z.object({
-  reason: z.string().min(1, 'reason must not be empty when given').max(2000).optional(),
+  category: z.enum(ARCHIVE_CATEGORIES),
+  reason: archiveReasonSchema,
 });
 export type ArchiveWorkOrderInput = z.infer<typeof archiveWorkOrderInputSchema>;
 
@@ -80,10 +86,18 @@ export const BATCH_WORK_ORDER_ACTIONS = ['archive', 'claim'] as const;
 export type BatchWorkOrderAction = (typeof BATCH_WORK_ORDER_ACTIONS)[number];
 
 /** `POST .../work-orders/batch` (SDD-086 D4): best-effort por ítem; tope 200 ids (misma convención que el `triage-batch` de SDD-065 D5). */
-export const batchWorkOrdersInputSchema = z.object({
-  action: z.enum(BATCH_WORK_ORDER_ACTIONS),
-  ids: z.array(z.string().min(1)).min(1).max(200),
-  reason: z.string().min(1, 'reason must not be empty when given').max(2000).optional(),
-  assignee: z.string().regex(ACTOR_PATTERN, 'assignee must look like agent:name or dev:name').optional(),
-});
+export const batchWorkOrdersInputSchema = z
+  .object({
+    action: z.enum(BATCH_WORK_ORDER_ACTIONS),
+    ids: z.array(z.string().min(1)).min(1).max(200),
+    category: z.enum(ARCHIVE_CATEGORIES).optional(),
+    reason: archiveReasonSchema.optional(),
+    assignee: z.string().regex(ACTOR_PATTERN, 'assignee must look like agent:name or dev:name').optional(),
+  })
+  .superRefine((input, ctx) => {
+    if (input.action !== 'archive') return;
+    for (const field of ['category', 'reason'] as const) {
+      if (input[field] === undefined) ctx.addIssue({ code: 'custom', path: [field], message: `${field} is required to archive` });
+    }
+  });
 export type BatchWorkOrdersInput = z.infer<typeof batchWorkOrdersInputSchema>;

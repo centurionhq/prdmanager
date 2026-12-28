@@ -41,7 +41,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { addBlueprintTask, archiveWorkOrder, claimWorkOrder, closeFeedback, CommitNotVerifiedError, completeWorkOrder, dismissFeedback, docId, generateWorkOrders, linkFeedback, SHA_PATTERN, submitFeedback } from '@prdm/core';
+import { addBlueprintTask, ARCHIVE_CATEGORIES, ARCHIVE_REASON_MAX_LENGTH, archiveWorkOrder, claimWorkOrder, closeFeedback, CommitNotVerifiedError, completeWorkOrder, dismissFeedback, docId, generateWorkOrders, linkFeedback, SHA_PATTERN, submitFeedback, type ArchiveCategory } from '@prdm/core';
 import { can, feedbackCloseReasonSchema, type FeedbackCloseReason, type PermissionAction, type PermissionSubject } from '@prdm/contracts';
 import type { PrdmDeps } from './deps.js';
 import { jsonResult, safeTool, WRITE_ONCE } from './shared.js';
@@ -146,16 +146,16 @@ export function registerRemoteWriteTools(server: McpServer, deps: PrdmDeps, auth
     {
       title: 'Archive work order',
       description:
-        'Archives a pending/in_progress/out_of_sync Work Order (never done), recording who archived it, when, and why. An archived work order counts as resolved for closeFeature\'s work_orders_done check, but never satisfies a commit\'s "Refs:" coverage requirement. Requires an admin project role.',
-      inputSchema: { id: docId, reason: z.string().min(1, 'reason must not be empty when given').max(2000).optional() },
+        'Archives a pending/in_progress/out_of_sync Work Order (never done), recording who archived it, when, and why: a category and a reason are both required. An archived work order counts as resolved for closeFeature\'s work_orders_done check, but never satisfies a commit\'s "Refs:" coverage requirement. Requires an admin project role.',
+      inputSchema: { id: docId, category: z.enum(ARCHIVE_CATEGORIES), reason: z.string().trim().min(1, 'reason must not be empty').max(ARCHIVE_REASON_MAX_LENGTH) },
       annotations: { title: 'Archive work order', ...WRITE_ONCE },
     },
-    safeTool(async ({ id, reason }: { id: string; reason?: string }) => {
+    safeTool(async ({ id, category, reason }: { id: string; category: ArchiveCategory; reason: string }) => {
       const denial = denyRemoteWrite(auth, 'archive_work_order');
       if (denial) return denial;
 
-      const result = await archiveWorkOrder(deps.engine, id, `dev:${auth.callerHandle}`, { reason });
-      await auth.audit('mcp.archive_work_order', id, { reason });
+      const result = await archiveWorkOrder(deps.engine, id, `dev:${auth.callerHandle}`, { category, reason });
+      await auth.audit('mcp.archive_work_order', id, { category, reason });
       return jsonResult({ ...result });
     }),
   );

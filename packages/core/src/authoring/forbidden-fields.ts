@@ -17,6 +17,7 @@ export const FORBIDDEN_STATIC_FIELDS: ReadonlySet<string> = new Set([
   'source_task',
   'archived_at',
   'archived_by',
+  'archive_category',
   'archive_reason',
   'close_reason',
   'closed_forced',

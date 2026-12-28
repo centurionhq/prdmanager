@@ -86,6 +86,11 @@ function mockMobileMediaQuery(matches: boolean): void {
   }));
 }
 
+async function fillArchiveForm(modal: HTMLElement, reason = 'ya no aplica'): Promise<void> {
+  await userEvent.selectOptions(within(modal).getByLabelText('Categoría'), 'descartada');
+  await userEvent.type(within(modal).getByLabelText('Motivo'), reason);
+}
+
 async function openBatch(action: 'Archivar' | 'Tomar'): Promise<HTMLElement> {
   const bar = await screen.findByRole('group', { name: 'Acciones en lote' });
   await userEvent.click(within(bar).getByRole('button', { name: `${action} seleccionadas` }));
@@ -358,7 +363,7 @@ describe('Ordenes', () => {
     expect(await screen.findByText(/todavía no fue verificado por CI/)).toBeTruthy();
   });
 
-  it('archives a pending order with an optional reason, toasts and refreshes the list', async () => {
+  it('archives a pending order once a category and a reason are given (WO-838)', async () => {
     const list = vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
     vi.spyOn(client, 'getWorkOrderContext').mockResolvedValue(fakeContext());
     const archive = vi
@@ -370,28 +375,33 @@ describe('Ordenes', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Archivar' }));
 
     const modal = await screen.findByRole('dialog', { name: 'Archivar orden' });
-    await userEvent.type(within(modal).getByLabelText('Motivo (opcional)'), 'Quedó obsoleta');
+    await fillArchiveForm(modal, '  Quedó obsoleta  ');
     await userEvent.click(within(modal).getByRole('button', { name: 'Archivar' }));
 
-    await waitFor(() => expect(archive).toHaveBeenCalledWith('acme', 'web', 'WO-310', 'Quedó obsoleta'));
+    await waitFor(() =>
+      expect(archive).toHaveBeenCalledWith('acme', 'web', 'WO-310', { category: 'descartada', reason: 'Quedó obsoleta' }),
+    );
     expect(await screen.findByText('Orden archivada')).toBeTruthy();
     await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(1));
   });
 
-  it('archives without a reason (an empty motive is a valid archive)', async () => {
+  it('keeps Archivar disabled until both the category and a non-blank reason are given (WO-838)', async () => {
     vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
     vi.spyOn(client, 'getWorkOrderContext').mockResolvedValue(fakeContext());
-    const archive = vi
-      .spyOn(client, 'archiveWorkOrder')
-      .mockResolvedValue({ id: 'WO-310', status: 'archived', archivedAt: '2026-01-01T00:00:00.000Z', archivedBy: 'dev:ana' });
     renderPage();
 
     await userEvent.click(await screen.findByText('WO-310'));
     await userEvent.click(await screen.findByRole('button', { name: 'Archivar' }));
     const modal = await screen.findByRole('dialog', { name: 'Archivar orden' });
-    await userEvent.click(within(modal).getByRole('button', { name: 'Archivar' }));
+    const confirm = within(modal).getByRole('button', { name: 'Archivar' }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
 
-    await waitFor(() => expect(archive).toHaveBeenCalledWith('acme', 'web', 'WO-310', undefined));
+    await userEvent.type(within(modal).getByLabelText('Motivo'), '   ');
+    await userEvent.selectOptions(within(modal).getByLabelText('Categoría'), 'duplicada');
+    expect(confirm.disabled).toBe(true);
+
+    await userEvent.type(within(modal).getByLabelText('Motivo'), 'repetida');
+    expect(confirm.disabled).toBe(false);
   });
 
   it.each([
@@ -421,6 +431,7 @@ describe('Ordenes', () => {
     await userEvent.click(await screen.findByText('WO-310'));
     await userEvent.click(await screen.findByRole('button', { name: 'Archivar' }));
     const modal = await screen.findByRole('dialog', { name: 'Archivar orden' });
+    await fillArchiveForm(modal);
     await userEvent.click(within(modal).getByRole('button', { name: 'Archivar' }));
 
     expect(await screen.findByText('No tenés permiso para archivar órdenes en este proyecto.')).toBeTruthy();
@@ -505,7 +516,7 @@ describe('Ordenes', () => {
     expect(css).toMatch(/@media\s*\(max-width:\s*640px\)\s*\{[\s\S]*?\.batchCount\s*\{[^}]*display:\s*none/s);
   });
 
-  it('archives the whole selection in one batch, with an optional motive, and refreshes the list', async () => {
+  it('archives the whole selection in one batch, with its category and motive, and refreshes the list', async () => {
     const list = vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
     const batch = vi.spyOn(client, 'batchWorkOrders').mockResolvedValue({
       results: [
@@ -520,11 +531,11 @@ describe('Ordenes', () => {
     await selectOrders(['WO-310', 'WO-301']);
 
     const modal = await openBatch('Archivar');
-    await userEvent.type(within(modal).getByLabelText('Motivo (opcional)'), 'Quedaron obsoletas');
+    await fillArchiveForm(modal, 'Quedaron obsoletas');
     await userEvent.click(within(modal).getByRole('button', { name: 'Archivar' }));
 
     await waitFor(() =>
-      expect(batch).toHaveBeenCalledWith('acme', 'web', { action: 'archive', ids: ['WO-301', 'WO-310'], reason: 'Quedaron obsoletas' }),
+      expect(batch).toHaveBeenCalledWith('acme', 'web', { action: 'archive', ids: ['WO-301', 'WO-310'], category: 'descartada', reason: 'Quedaron obsoletas' }),
     );
     expect(await screen.findByText('2 órdenes archivadas')).toBeTruthy();
     await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(1));
@@ -546,6 +557,7 @@ describe('Ordenes', () => {
     await selectOrders(['WO-310', 'WO-301']);
 
     const modal = await openBatch('Archivar');
+    await fillArchiveForm(modal);
     await userEvent.click(within(modal).getByRole('button', { name: 'Archivar' }));
 
     expect(await screen.findByText(/1 de 2 archivadas/)).toBeTruthy();
@@ -566,6 +578,7 @@ describe('Ordenes', () => {
     await selectOrders(['WO-310', 'WO-301']);
 
     const modal = await openBatch('Archivar');
+    await fillArchiveForm(modal);
     await userEvent.click(within(modal).getByRole('button', { name: 'Archivar' }));
 
     expect(await within(modal).findByRole('alert')).toHaveProperty(
@@ -619,6 +632,7 @@ describe('Ordenes', () => {
 
     await userEvent.click(screen.getByRole('checkbox', { name: 'Seleccionar todas las filas' }));
     const modal = await openBatch('Archivar');
+    await fillArchiveForm(modal);
     await userEvent.click(within(modal).getByRole('button', { name: 'Archivar' }));
 
     expect(await within(modal).findByRole('alert')).toHaveProperty(
