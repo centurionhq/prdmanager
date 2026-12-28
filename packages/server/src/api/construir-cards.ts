@@ -5,7 +5,7 @@
 import { construirCardAnswerSchema, construirCardSchema, type ConstruirCard, type ConstruirCardAnswer } from '@prdm/contracts';
 import type { FastifyInstance } from 'fastify';
 import { describeAnswers } from '../agent/construir/card-answer.js';
-import { resolveConfirmation, type CardEffect, type ConfirmContext } from '../agent/construir/card-confirm.js';
+import { resolveConfirmation, type CardCreation, type ConfirmContext } from '../agent/construir/card-confirm.js';
 import { prepareConstruirTurn } from '../agent/construir/turn.js';
 import { ConflictError, RateLimitedError, ValidationError } from '../errors.js';
 import { CONSTRUIR_ROUTE_PREFIX, requireConstruirAccess, requireOwnConversation, type ConversationRouteParams } from './construir-access.js';
@@ -14,10 +14,10 @@ import type { RegisterConstruirConversationRoutesOptions } from './construir-con
 const NOT_PENDING = 'that card is no longer pending';
 
 /** Checks `answer` against the card; what it returns runs once the card has been claimed. */
-async function resolveAnswer(context: ConfirmContext, card: ConstruirCard, answer: ConstruirCardAnswer): Promise<() => Promise<CardEffect>> {
+async function resolveAnswer(context: ConfirmContext, card: ConstruirCard, answer: ConstruirCardAnswer): Promise<CardCreation> {
   if (card.kind === 'questions' && answer.kind === 'questions') {
-    const message = `Mis respuestas:\n${describeAnswers(card, answer)}`;
-    return async () => ({ userMessage: message });
+    const { userMessage, answers } = describeAnswers(card, answer);
+    return async () => async () => ({ userMessage, answeredCard: { ...card, answers } });
   }
   if (card.kind === 'confirm' && answer.kind === 'confirm') return resolveConfirmation(context, card, answer.confirmed);
   throw new ValidationError('the answer does not match the card');
@@ -48,13 +48,14 @@ export function registerConstruirCardRoutes(app: FastifyInstance, opts: Register
       // Claimed only once the quota is reserved, so a turn that cannot run leaves the card to answer later.
       prepare: async (usageDate) => {
         if (!(await access.tenantDb.agent.conversations.takeCard(conversation.id, card.data.id))) throw new ConflictError(NOT_PENDING);
-        // A failed action gives the card back, so the person can try again.
-        const effect = await apply().catch(async (error: unknown) => {
+        // Nothing created gives the card back, so the person can try again; a later failure does not.
+        const finish = await apply().catch(async (error: unknown) => {
           await access.tenantDb.agent.conversations.setCard(conversation.id, card.data);
           throw error;
         });
+        const effect = await finish();
         const fresh = await requireOwnConversation(access, conversation.id);
-        return prepareConstruirTurn(opts, { access, conversation: fresh, usageDate, answeredCard: card.data, ...effect });
+        return prepareConstruirTurn(opts, { access, conversation: fresh, log: req.log, usageDate, answeredCard: card.data, ...effect });
       },
     });
   });

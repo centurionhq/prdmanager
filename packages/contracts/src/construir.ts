@@ -16,7 +16,8 @@ export const construirDocumentKindSchema = z.enum(['BC', 'PRD']);
 export type ConstruirDocumentKind = z.infer<typeof construirDocumentKindSchema>;
 
 const idSchema = z.string().min(1).max(100);
-const titleSchema = z.string().min(1).max(200);
+/** Every title of Construir's cards and plan: what a tool accepts is what a card can hold. */
+export const construirTitleSchema = z.string().min(1).max(200);
 const freeTextSchema = z.string().min(1).max(AGENT_USER_MESSAGE_MAX_LENGTH);
 
 function areUnique(values: readonly string[]): boolean {
@@ -27,7 +28,7 @@ function hasUniqueIds(items: readonly { id: string }[]): boolean {
   return areUnique(items.map((item) => item.id));
 }
 
-export const construirOptionSchema = z.object({ id: idSchema, label: titleSchema, description: z.string().min(1).max(500).optional() });
+export const construirOptionSchema = z.object({ id: idSchema, label: construirTitleSchema, description: z.string().min(1).max(500).optional() });
 
 /** Without options it is a free-text question; with options it says which one it recommends, so the
  * person can just take it (ADR-015). */
@@ -63,7 +64,7 @@ export const construirCardSchema = z.union([
     kind: z.literal('confirm'),
     action: z.literal('create_draft'),
     documentKind: construirDocumentKindSchema,
-    title: titleSchema,
+    title: construirTitleSchema,
     /** The approved BC a PRD hangs from; the server validates it (F1-11). */
     initiativeId: idSchema.optional(),
   }),
@@ -71,7 +72,7 @@ export const construirCardSchema = z.union([
     id: idSchema,
     kind: z.literal('confirm'),
     action: z.literal('create_feedback'),
-    title: titleSchema,
+    title: construirTitleSchema,
     body: freeTextSchema,
   }),
 ]);
@@ -107,7 +108,7 @@ export type ConstruirCardAnswer = z.infer<typeof construirCardAnswerSchema>;
 
 export const construirPlanSchema = z.object({
   tasks: z
-    .array(z.object({ id: idSchema, title: titleSchema, status: z.enum(['pending', 'in_progress', 'done']) }))
+    .array(z.object({ id: idSchema, title: construirTitleSchema, status: z.enum(['pending', 'in_progress', 'done']) }))
     .max(CONSTRUIR_MAX_PLAN_TASKS)
     .refine(hasUniqueIds, 'task ids must be unique'),
 });
@@ -152,7 +153,7 @@ export type ConstruirMessage = z.infer<typeof construirMessageSchema>;
 
 export const construirConversationSchema = z.object({
   id: idSchema,
-  title: titleSchema.nullable(),
+  title: construirTitleSchema.nullable(),
   documentId: z.string().nullable(),
   /** The same document as the rest of the API names it (`PRD-001`). */
   docId: z.string().nullable(),
@@ -174,7 +175,7 @@ export const construirConversationDetailSchema = z.object({
 });
 export type ConstruirConversationDetail = z.infer<typeof construirConversationDetailSchema>;
 
-export const createConstruirConversationInputSchema = z.strictObject({ title: titleSchema.optional() });
+export const createConstruirConversationInputSchema = z.strictObject({ title: construirTitleSchema.optional() });
 export type CreateConstruirConversationInput = z.infer<typeof createConstruirConversationInputSchema>;
 
 export const sendConstruirMessageInputSchema = sendAgentMessageInputSchema.extend({

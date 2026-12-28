@@ -12,6 +12,7 @@
 import type { ConstruirEvent, PermissionSubject } from '@prdm/contracts';
 import type { DocumentRecord, ProjectRecord } from '@prdm/db';
 import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { FastifyBaseLogger } from 'fastify';
 import type { Pool } from 'pg';
 import type { ForcedReadOnlyDocumentFields } from '../../collab/authorize-document.js';
 
@@ -35,6 +36,8 @@ export interface AgentToolContext {
   loadSubject(): Promise<PermissionSubject>;
   /** Construir only (SDD-140): puts an event on the turn's stream, after the tool's own result. */
   emit?(event: ConstruirEvent): void;
+  /** The request's logger, for what fails without failing the tool call. */
+  log?: FastifyBaseLogger;
 }
 
 /** SDD-009 §Herramientas: "salidas acotadas a ~20 KB" — the default cap. Each tool declares its own

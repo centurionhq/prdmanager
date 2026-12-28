@@ -68,7 +68,7 @@ export function registerConstruirConversationRoutes(app: FastifyInstance, opts: 
 
   app.get<{ Params: ConstruirRouteParams }>(CONSTRUIR_ROUTE_PREFIX, { config }, async (req): Promise<ConstruirConversationList> => {
     const access = await requireConstruirAccess(opts, req, req.params);
-    const conversations = await access.tenantDb.agent.conversations.listForProjectAndOwner(access.project.id, access.userId);
+    const conversations = await access.tenantDb.agent.conversations.listForProjectAndOwner(access.project.id, access.userId, undefined, 'construir');
     const docIds = await documentIds(access);
     return { conversations: conversations.map((conversation) => toConversation(conversation, docIds)) };
   });
@@ -77,7 +77,7 @@ export function registerConstruirConversationRoutes(app: FastifyInstance, opts: 
     const access = await requireConstruirAccess(opts, req, req.params);
     const parsed = createConstruirConversationInputSchema.safeParse(req.body ?? {});
     if (!parsed.success) throw new ValidationError('invalid body');
-    const conversation = await access.tenantDb.agent.conversations.create({ projectId: access.project.id, ownerId: access.userId, title: parsed.data.title });
+    const conversation = await access.tenantDb.agent.conversations.create({ projectId: access.project.id, ownerId: access.userId, title: parsed.data.title, origin: 'construir' });
     return { conversation: toConversation(conversation, new Map()) };
   });
 
@@ -113,7 +113,7 @@ export function registerConstruirConversationRoutes(app: FastifyInstance, opts: 
       reply,
       orgId: access.org.id,
       userId: access.userId,
-      prepare: (usageDate) => prepareConstruirTurn(opts, { access, conversation, userMessage: parsed.data.message, preferredKind: parsed.data.preferredKind, usageDate }),
+      prepare: (usageDate) => prepareConstruirTurn(opts, { access, conversation, log: req.log, userMessage: parsed.data.message, preferredKind: parsed.data.preferredKind, usageDate }),
     });
   });
 }

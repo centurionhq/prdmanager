@@ -22,7 +22,9 @@ export type LlmUsageBucket = LlmUsageRecord['bucket'];
 export type LlmGlobalUsageRecord = typeof llmGlobalUsage.$inferSelect;
 
 /** SDD-140/ADR-012 D1: either on a document (its project is taken from it) or on a bare project. */
-export type CreateConversationInput = { ownerId: string; title?: string | null } & (
+export type AgentConversationOrigin = AgentConversationRecord['origin'];
+
+export type CreateConversationInput = { ownerId: string; title?: string | null; origin?: AgentConversationOrigin } & (
   | { documentId: string; projectId?: string }
   | { documentId?: null; projectId: string }
 );
@@ -84,6 +86,8 @@ export interface CreateDocumentEditInput {
 
 export interface AgentDocumentEditsRepository {
   create(input: CreateDocumentEditInput): Promise<AgentDocumentEditRecord>;
+  /** All of one write's changes, in one transaction: either all are recorded or none. */
+  createMany(inputs: readonly CreateDocumentEditInput[]): Promise<AgentDocumentEditRecord[]>;
   findById(id: string): Promise<AgentDocumentEditRecord | null>;
   /** Both lists are oldest first. Ownership/visibility of the conversation is the caller's check. */
   listForConversation(conversationId: string): Promise<AgentDocumentEditRecord[]>;
@@ -98,10 +102,11 @@ export interface AgentConversationsRepository {
   create(input: CreateConversationInput): Promise<AgentConversationRecord>;
   findById(id: string): Promise<AgentConversationRecord | null>;
   /** SDD-009 §Diseño: "visible solo para su dueño" — the lookup a route uses to find (or decide it must
-   * create) *this* caller's own conversation for a document; the oldest one if there are several. */
+   * create) *this* caller's own conversation for a document; the oldest one if there are several. Only the
+   * editor panel's: it never finds one of Construir's. */
   findForDocumentAndOwner(documentId: string, ownerId: string): Promise<AgentConversationRecord | null>;
   /** WO-893: this owner's conversations in a project, most recently touched first. */
-  listForProjectAndOwner(projectId: string, ownerId: string, limit?: number): Promise<AgentConversationRecord[]>;
+  listForProjectAndOwner(projectId: string, ownerId: string, limit?: number, origin?: AgentConversationOrigin): Promise<AgentConversationRecord[]>;
   /** WO-893: associates a document with a conversation that has none yet. `null` when the conversation
    * already has one, or the document is not in the conversation's own project. Ownership is the caller's
    * check. */
@@ -237,6 +242,16 @@ function toAgentMessageValues(orgId: string, input: AppendMessageInput, seq: num
   };
 }
 
+async function insertDocumentEdit(tx: PgDatabase, orgId: string, { text, fields, ...input }: CreateDocumentEditInput): Promise<AgentDocumentEditRecord> {
+  await assertDocumentInConversationProject(tx, input.conversationId, input.documentId);
+  const [row] = await tx
+    .insert(agentDocumentEdits)
+    .values({ orgId, ...input, ...text, fields: fields ?? null })
+    .returning();
+  if (!row) throw new Error(`failed to record an agent edit of document ${input.documentId}`);
+  return row;
+}
+
 export function buildAgentRepositories(pool: Pool, orgId: string): AgentRepositories {
   return {
     conversations: {
@@ -245,7 +260,7 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
           const projectId = await conversationProjectId(tx, input);
           const [row] = await tx
             .insert(agentConversations)
-            .values({ orgId, projectId, documentId: input.documentId ?? null, ownerId: input.ownerId, title: input.title ?? null })
+            .values({ orgId, projectId, documentId: input.documentId ?? null, ownerId: input.ownerId, title: input.title ?? null, origin: input.origin })
             .returning();
           if (!row) throw new Error(`failed to create agent conversation in project ${projectId}`);
           return row;
@@ -260,17 +275,17 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
               await tx
                 .select()
                 .from(agentConversations)
-                .where(and(eq(agentConversations.documentId, documentId), eq(agentConversations.ownerId, ownerId)))
+                .where(and(eq(agentConversations.documentId, documentId), eq(agentConversations.ownerId, ownerId), eq(agentConversations.origin, 'panel')))
                 .orderBy(asc(agentConversations.createdAt))
                 .limit(1)
             )[0] ?? null,
         ),
-      listForProjectAndOwner: (projectId, ownerId, limit = DEFAULT_CONVERSATION_LIST_LIMIT) =>
+      listForProjectAndOwner: (projectId, ownerId, limit = DEFAULT_CONVERSATION_LIST_LIMIT, origin) =>
         withTenantTx(pool, orgId, (tx) =>
           tx
             .select()
             .from(agentConversations)
-            .where(and(eq(agentConversations.projectId, projectId), eq(agentConversations.ownerId, ownerId)))
+            .where(and(eq(agentConversations.projectId, projectId), eq(agentConversations.ownerId, ownerId), origin && eq(agentConversations.origin, origin)))
             .orderBy(desc(agentConversations.updatedAt))
             .limit(limit),
         ),
@@ -402,15 +417,12 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
     },
 
     documentEdits: {
-      create: ({ text, fields, ...input }) =>
+      create: (input) => withTenantTx(pool, orgId, (tx) => insertDocumentEdit(tx, orgId, input)),
+      createMany: (inputs) =>
         withTenantTx(pool, orgId, async (tx) => {
-          await assertDocumentInConversationProject(tx, input.conversationId, input.documentId);
-          const [row] = await tx
-            .insert(agentDocumentEdits)
-            .values({ orgId, ...input, ...text, fields: fields ?? null })
-            .returning();
-          if (!row) throw new Error(`failed to record an agent edit of document ${input.documentId}`);
-          return row;
+          const rows: AgentDocumentEditRecord[] = [];
+          for (const input of inputs) rows.push(await insertDocumentEdit(tx, orgId, input));
+          return rows;
         }),
       findById: (id) => withTenantTx(pool, orgId, async (tx) => (await tx.select().from(agentDocumentEdits).where(eq(agentDocumentEdits.id, id)))[0] ?? null),
       listForConversation: (conversationId) =>

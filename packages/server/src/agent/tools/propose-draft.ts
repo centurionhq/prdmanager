@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { construirDocumentKindSchema, documentTitleSchema } from '@prdm/contracts';
+import { construirDocumentKindSchema, construirTitleSchema } from '@prdm/contracts';
 import { assertDraftAllowed } from '../construir/draft-rules.js';
 import { openCard } from '../construir/open-card.js';
 import { TOOL_OUTPUT_MAX_BYTES } from './context.js';
@@ -12,7 +12,7 @@ import type { AgentTool } from './tool.js';
 
 const inputSchema = z.object({
   documentKind: construirDocumentKindSchema,
-  title: documentTitleSchema,
+  title: construirTitleSchema,
   initiativeId: z.string().min(1).max(20).optional(),
 });
 

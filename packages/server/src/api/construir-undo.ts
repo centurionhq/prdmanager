@@ -6,6 +6,7 @@ import type { ConstruirDocumentEdit } from '@prdm/contracts';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { toDocumentEdit } from '../agent/construir/document-edit.js';
+import { safeErrorFields } from '../agent/safe-error.js';
 import { applyAgentUpdate } from '../collab/apply-agent-update.js';
 import { isDocumentForcedReadOnly } from '../collab/authorize-document.js';
 import { revertAgentEdit } from '../collab/undo-agent-edit.js';
@@ -34,9 +35,13 @@ export function registerConstruirUndoRoutes(app: FastifyInstance, opts: Register
     const edits = access.tenantDb.agent.documentEdits;
     const edit = z.uuid().safeParse(req.params.editId).success ? await edits.findById(req.params.editId) : null;
     if (!edit || edit.conversationId !== conversation.id) throw new NotFoundError();
-    const document = await access.documents.findById(edit.documentId);
-    if (!document) throw new NotFoundError();
-    if (isDocumentForcedReadOnly(document) || !WRITABLE_STATES.has(document.workflowState)) throw new ConflictError('this document can no longer be edited');
+    const editableDocument = async () => {
+      const document = await access.documents.findById(edit.documentId);
+      if (!document) throw new NotFoundError();
+      if (isDocumentForcedReadOnly(document) || !WRITABLE_STATES.has(document.workflowState)) throw new ConflictError('this document can no longer be edited');
+      return document;
+    };
+    const document = await editableDocument();
 
     // Claimed first, so two clicks cannot both invert the same edit.
     const undone = await edits.markUndone(edit.id, access.userId);
@@ -47,7 +52,11 @@ export function registerConstruirUndoRoutes(app: FastifyInstance, opts: Register
       documentId: document.id,
       onBehalfOf: access.userId,
       actor: 'user',
-      prepare: async () => (doc) => revertAgentEdit(doc, edit),
+      // Checked again with the live document open: it may have been frozen since the request arrived.
+      prepare: async () => {
+        await editableDocument();
+        return (doc) => revertAgentEdit(doc, edit);
+      },
     }).catch(async (error: unknown) => {
       await edits.clearUndone(edit.id);
       throw error;
@@ -56,7 +65,10 @@ export function registerConstruirUndoRoutes(app: FastifyInstance, opts: Register
       await edits.clearUndone(edit.id);
       throw new ConflictError('what the agent wrote has since been changed, so it was left as it is');
     }
-    await captureDocumentVersion(pool, access.org.id, { documentId: document.id, reason: 'agent_edit', label: 'undo', createdBy: access.userId });
+    // The undo is already in the document: a version that cannot be captured does not make it a failure.
+    await captureDocumentVersion(pool, access.org.id, { documentId: document.id, reason: 'agent_edit', label: 'undo', createdBy: access.userId }).catch((error: unknown) => {
+      req.log.error({ conversationId: conversation.id, ...safeErrorFields(error) }, 'an undone agent edit was not versioned');
+    });
 
     return { edit: toDocumentEdit(undone, document.docId) };
   });

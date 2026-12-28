@@ -16,6 +16,7 @@ import { boundMessagesForResend, DEFAULT_MAX_HISTORY_MESSAGES, runAgentLoop, too
 import { reconcileAgentTokens, reserveAgentTokens, sumTokenBreakdown, todayUsageDate } from './agent-quota.js';
 import type { AgentStreamRevocationHub } from './agent-stream-revocation.js';
 import type { LlmClient, LlmMessage, LlmToolCall } from './llm-client.js';
+import { safeErrorFields } from './safe-error.js';
 import type { AgentTool, AgentToolContext } from './tools/index.js';
 
 /**
@@ -211,30 +212,37 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
 
       await reconcileAgentTokens(pool, orgId, reservationTokens, actualTokens, usageDate, 'chat', sumTokenBreakdown(newMessages.map((message) => message.usage)));
 
-      // WO-256: one batched insert instead of one `append` per message.
-      await tenantDb.agent.messages.appendMany(
-        newMessages.map((message, index) => ({
-          conversationId,
-          role: message.role,
-          content: message.content,
-          toolCalls: message.toolCalls ?? null,
-          toolCallId: message.toolCallId ?? null,
-          toolName: message.name ?? null,
-          promptTokens: message.usage?.promptTokens ?? null,
-          completionTokens: message.usage?.completionTokens ?? null,
-          totalTokens: message.usage?.totalTokens ?? null,
-          reasoningContent: message.reasoningContent ?? null,
-          cacheHitTokens: message.usage?.cacheHitTokens ?? null,
-          cacheMissTokens: message.usage?.cacheMissTokens ?? null,
-          reasoningTokens: message.usage?.reasoningTokens ?? null,
-          model: message.model ?? null,
-          // WO-492/WO-493 (SDD-040): written here, in the turn's own INSERT, because `agent_messages` is
-          // append-only for the app. The finish reason rides the turn's *last* message.
-          toolOk: message.toolOk ?? null,
-          finishReason: index === newMessages.length - 1 ? finishReason : null,
-        })),
-      );
-      await tenantDb.agent.conversations.touch(conversationId);
+      // The reply is already hijacked: a failed save has to be said on the stream, which must still end.
+      try {
+        // WO-256: one batched insert instead of one `append` per message.
+        await tenantDb.agent.messages.appendMany(
+          newMessages.map((message, index) => ({
+            conversationId,
+            role: message.role,
+            content: message.content,
+            toolCalls: message.toolCalls ?? null,
+            toolCallId: message.toolCallId ?? null,
+            toolName: message.name ?? null,
+            promptTokens: message.usage?.promptTokens ?? null,
+            completionTokens: message.usage?.completionTokens ?? null,
+            totalTokens: message.usage?.totalTokens ?? null,
+            reasoningContent: message.reasoningContent ?? null,
+            cacheHitTokens: message.usage?.cacheHitTokens ?? null,
+            cacheMissTokens: message.usage?.cacheMissTokens ?? null,
+            reasoningTokens: message.usage?.reasoningTokens ?? null,
+            model: message.model ?? null,
+            // WO-492/WO-493 (SDD-040): written here, in the turn's own INSERT, because `agent_messages` is
+            // append-only for the app. The finish reason rides the turn's *last* message.
+            toolOk: message.toolOk ?? null,
+            finishReason: index === newMessages.length - 1 ? finishReason : null,
+          })),
+        );
+        await tenantDb.agent.conversations.touch(conversationId);
+      } catch (error: unknown) {
+        // Never the error itself: a failed insert carries the messages and the reasoning as its parameters.
+        req.log.error({ conversationId, ...safeErrorFields(error) }, 'the agent transcript could not be saved');
+        sendSseEvent(reply.raw, { type: 'error', code: 'transcript_not_saved', message: 'this turn could not be saved' } satisfies AgentLoopEvent);
+      }
 
       reply.raw.end();
     } finally {

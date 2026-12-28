@@ -109,4 +109,17 @@ describe('construir confirmations (WO-902, WO-903)', () => {
     expect(item!.title).toBe(args.title);
     expect(toolResults(await send(id, 'buscá'))[0]!.result.evidence).toEqual([expect.objectContaining({ id: item!.id, title: args.title })]);
   });
+
+  test.each([
+    ['propose_draft', { documentKind: 'BC', title: 'x'.repeat(201) }],
+    ['propose_feedback', { title: 'x'.repeat(201), body: 'algo' }],
+  ])('%s refuses a title longer than a card can hold', async (name, args) => {
+    const { createConversation, send, detail } = await server.setup(createFakeLlmClient([calls({ name, args }), says('ok')]));
+    const id = await createConversation();
+
+    const [result] = toolResults(await send(id, 'quiero'));
+
+    expect(result).toMatchObject({ ok: false, result: { error: { code: 'invalid_arguments' } } });
+    expect((await detail(id)).card).toBeNull();
+  });
 });

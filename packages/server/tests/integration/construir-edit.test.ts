@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { createFakeLlmClient } from '../../src/agent/fake-llm-client.js';
 import type { LlmEvent } from '../../src/agent/llm-client.js';
 import { calls, says, sseEvents, toolResults, useConstruirServer } from '../helpers/construir.js';
+import { injectDbFault } from '../helpers/db-fault.js';
 import { liveBody, typeByHand } from '../helpers/live-body.js';
 
 const PROPOSE = calls({ name: 'propose_draft', args: { documentKind: 'BC', title: 'Alta rápida' } });
@@ -76,5 +77,30 @@ describe('construir edit_draft (WO-905)', () => {
     const { createConversation, send } = await server.setup(createFakeLlmClient([edit({ edits: [{ expectedText: 'a', replacement: 'b' }] }), says('ok')]));
 
     expect(toolResults(await send(await createConversation(), 'editá'))[0]!.result.error.code).toBe('no_document');
+  });
+
+  test('the records of one call are saved together or not at all, and the applied write is reported as done', async () => {
+    const context = await withDraft(edit({ edits: [{ expectedText: HEADING, occurrence: 0, replacement: '## Hecho: ' }], fields: { set: { tags: ['alta'] } } }), says('Listo.'));
+    const remove = await injectDbFault(server.pg.ownerPool, { on: 'BEFORE INSERT ON agent_document_edits', when: 'NEW.fields IS NOT NULL' });
+
+    const [result] = toolResults(await context.send(context.id, 'completalo').finally(remove));
+
+    expect(result).toMatchObject({ ok: true, result: { written: [] } });
+    expect(await context.body()).toContain('## Hecho: ');
+    expect((await context.detail(context.id)).edits).toEqual([]);
+  });
+
+  test('a version that cannot be captured does not turn a write or its undo into a failure', async () => {
+    const context = await withDraft(edit({ edits: [{ expectedText: HEADING, occurrence: 0, replacement: '## Hecho: ' }] }), says('Listo.'));
+    const remove = await injectDbFault(server.pg.ownerPool, { on: 'BEFORE INSERT ON document_versions', when: "NEW.reason = 'agent_edit'" });
+    try {
+      const events = await context.send(context.id, 'completalo');
+      expect(toolResults(events)[0]).toMatchObject({ ok: true });
+      const [written] = (await context.detail(context.id)).edits as { id: string }[];
+
+      expect((await context.post(`${context.base()}/${context.id}/edits/${written!.id}/undo`)).statusCode).toBe(200);
+    } finally {
+      await remove();
+    }
   });
 });

@@ -2,10 +2,11 @@
  * What one turn of a Construir conversation is made of (SDD-140): its prompt, its tools and the context
  * those run in. The SSE mechanics are `../run-turn.ts`'s.
  */
-import type { ConstruirCard, ConstruirDocumentKind, ConstruirEvent } from '@prdm/contracts';
+import type { ConstruirDocumentKind, ConstruirEvent } from '@prdm/contracts';
 import type { Neo4jGraphDatabase } from '@prdm/core';
 import type { AgentConversationRecord } from '@prdm/db';
 import type { Hocuspocus } from '@hocuspocus/server';
+import type { FastifyBaseLogger } from 'fastify';
 import type { Pool } from 'pg';
 import type { ConstruirAccess } from '../../api/construir-access.js';
 import { requireNeo4j } from '../../engine/resolve-pg-project-engine.js';
@@ -37,8 +38,9 @@ export interface ConstruirTurnInput {
   preferredKind?: ConstruirDocumentKind;
   usageDate: string;
   openingEvents?: ConstruirEvent[];
-  /** The card this turn answers, when it comes from one. */
-  answeredCard?: ConstruirCard;
+  /** The card this turn answers, when it comes from one: the model's own words, so fenced as data. */
+  answeredCard?: unknown;
+  log: FastifyBaseLogger;
 }
 
 const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool, checkRequirementsTool];
@@ -81,6 +83,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     requestedBy: access.userId,
     loadSubject: access.loadSubject,
     emit: (event) => void queued.push(event),
+    log: input.log,
   };
 
   const prompt = composePrompt(
