@@ -1,0 +1,96 @@
+{
+  "name": "Minimal",
+  "category": "Modern & Minimal",
+  "rules": "Stripped back: white space, near-black type, hairline borders and very little else.\n\n- Page on `--bg`, blocks on `--surface`. Use whitespace to separate before adding a border; shadows almost never.\n- `--accent` is near black: it marks the primary action and nothing decorative. Secondary actions are outlined.\n- The only colors beyond greys are the states `--success`, `--warning` and `--danger`, always with a word.\n- Type: `--font-display` and `--font-body` are the same family; build hierarchy with size and weight. Headings tight (`--leading-tight`, `--tracking-display`).\n- Space generously on the `--space-*` steps; sections breathe with `--section-y-desktop`.\n- Corners nearly square: `--radius`. Content no wider than `--container-max`.",
+  "voice": "- Tone should reflect the visual style: concise, confident, and product-specific.\n- Keep microcopy action-oriented and avoid generic filler language.\n- Preserve the style identity in headlines while keeping UI labels literal and clear.",
+  "imageRules": "",
+  "tokens": {
+    "color": {
+      "light": {
+        "--bg": "#ffffff",
+        "--surface": "#fafafa",
+        "--surface-warm": "#f5f5f5",
+        "--fg": "#111111",
+        "--fg-2": "#3a3a3a",
+        "--muted": "#6b6b6b",
+        "--meta": "#111111",
+        "--border": "#e2e2e2",
+        "--border-soft": "#eeeeee",
+        "--accent": "#111111",
+        "--accent-on": "#ffffff",
+        "--accent-hover": "color-mix(in oklab, var(--accent), black 8%)",
+        "--accent-active": "color-mix(in oklab, var(--accent), black 14%)",
+        "--success": "#168a46",
+        "--warn": "#b7791f",
+        "--danger": "#c53030",
+        "--accent-contrast": "var(--accent-on)",
+        "--warning": "color-mix(in srgb, var(--warn), var(--fg) 45%)"
+      },
+      "dark": {}
+    },
+    "typography": {
+      "--font-display": "Inter, system-ui, sans-serif",
+      "--font-body": "Inter, system-ui, sans-serif",
+      "--font-mono": "\"SF Mono\", ui-monospace, Menlo, monospace",
+      "--text-xs": "12px",
+      "--text-sm": "14px",
+      "--text-base": "16px",
+      "--text-lg": "18px",
+      "--text-xl": "22px",
+      "--text-2xl": "32px",
+      "--text-3xl": "48px",
+      "--text-4xl": "64px",
+      "--leading-body": "1.55",
+      "--leading-tight": "1.08",
+      "--tracking-display": "-0.02em",
+      "--text-md": "var(--text-base)"
+    },
+    "spacing": {
+      "--space-1": "4px",
+      "--space-2": "8px",
+      "--space-3": "12px",
+      "--space-4": "16px",
+      "--space-5": "20px",
+      "--space-6": "24px",
+      "--space-8": "32px",
+      "--space-12": "48px",
+      "--section-y-desktop": "112px",
+      "--section-y-tablet": "80px",
+      "--section-y-phone": "56px",
+      "--container-max": "1120px",
+      "--container-gutter-desktop": "36px",
+      "--container-gutter-tablet": "24px",
+      "--container-gutter-phone": "16px"
+    },
+    "radius": {
+      "--radius-sm": "2px",
+      "--radius-md": "4px",
+      "--radius-lg": "8px",
+      "--radius-pill": "9999px",
+      "--radius": "var(--radius-sm)"
+    },
+    "shadow": {
+      "--elev-flat": "none",
+      "--elev-ring": "0 0 0 1px var(--border)",
+      "--elev-raised": "0 12px 30px rgba(0, 0, 0, 0.08)",
+      "--focus-ring": "0 0 0 3px rgba(17, 17, 17, 0.18)"
+    }
+  },
+  "components": [
+    {
+      "name": "button",
+      "description": "Actions: primary, secondary and destructive buttons",
+      "markup": "<style>\n.button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: 2.75rem; padding: 0 var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--fg); font: 600 var(--text-sm) var(--font-body); }\n.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }\n.button.destructive { border-color: var(--danger); color: var(--danger); }\n.button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }\n.button:disabled { background: var(--bg); color: var(--muted); }\n</style>\n<button class=\"button primary\" type=\"button\">Publicar</button>\n<button class=\"button\" type=\"button\">Guardar borrador</button>\n<button class=\"button destructive\" type=\"button\">Archivar</button>\n"
+    },
+    {
+      "name": "panel",
+      "description": "Surfaces: a panel with a heading, a line of context and its content",
+      "markup": "<style>\n.panel { display: grid; gap: var(--space-3); padding: var(--space-6); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--fg); font: var(--text-md) var(--font-body); }\n.panel h2 { margin: 0; font: 600 var(--text-lg) var(--font-display); }\n.panel p { margin: 0; }\n.panel .context { color: var(--muted); font-size: var(--text-sm); }\n</style>\n<section class=\"panel\">\n  <h2>Pedidos de hoy</h2>\n  <p class=\"context\">Actualizado hace 5 minutos</p>\n  <p>Tres pedidos esperan tu revisión.</p>\n</section>\n"
+    },
+    {
+      "name": "text-field",
+      "description": "Forms: a labelled text field with its error message",
+      "markup": "<style>\n.field { display: grid; gap: var(--space-1); color: var(--fg); font: var(--text-sm) var(--font-body); }\n.field label { font-weight: 600; }\n.field input { min-height: 2.75rem; padding: 0 var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--fg); font: var(--text-md) var(--font-body); }\n.field input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }\n.field input[aria-invalid=\"true\"] { border-color: var(--danger); }\n.field .error { color: var(--danger); }\n</style>\n<div class=\"field\">\n  <label for=\"email\">Correo</label>\n  <input id=\"email\" type=\"email\" value=\"ana@\" aria-invalid=\"true\" aria-describedby=\"email-error\">\n  <span class=\"error\" id=\"email-error\">Completá el dominio, por ejemplo ana@empresa.com.</span>\n</div>\n"
+    }
+  ]
+}

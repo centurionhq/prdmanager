@@ -4,3 +4,4 @@ export { PAGE_MAX_BYTES, pageOf, type Page } from './pages.js';
 export * from './skill.js';
 export { UPSTREAM_COMMIT, UPSTREAM_REPOSITORY } from './upstream.js';
 export * from './catalog.js';
+export * from './convert.js';

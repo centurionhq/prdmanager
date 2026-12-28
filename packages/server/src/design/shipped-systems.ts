@@ -12,12 +12,14 @@ function toEntry(system: DesignSystem): DesignSystemEntry {
   return {
     id: system.id,
     name: system.name,
-    category: '',
+    category: system.document?.category ?? '',
     theme: '',
     // `colorsIn` names each colour as `r,g,b`.
     swatches: colorsIn(system.tokens).slice(0, SWATCHES).map(toHex),
     guide: promptLayer(system),
     components: new Map(system.components.map((component) => [component.name, component.markup])),
+    tokensCss: system.tokens,
+    ...(system.document && { document: system.document }),
   };
 }
 

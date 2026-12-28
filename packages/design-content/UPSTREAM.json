@@ -111,6 +111,22 @@
       "sha256": "197f084a1b73858c14f9bea683000209a880b13956c00d54eb5323b52d36c695"
     },
     {
+      "path": "design-systems/clean/DESIGN.md",
+      "sha256": "a24ab35183490435c5a7aad7d372155a82a8d36c65872433385cebdbe02bfd54"
+    },
+    {
+      "path": "design-systems/clean/tokens.css",
+      "sha256": "f3ad1e89d3074a542d61f207ad5825167984d020fa9d788791883ad41d0bc928"
+    },
+    {
+      "path": "design-systems/contemporary/DESIGN.md",
+      "sha256": "09aa3e111754ea8b6c55669da8b455e8731f2cd823ccd35b4755f921e04de12f"
+    },
+    {
+      "path": "design-systems/contemporary/tokens.css",
+      "sha256": "ce8c9731a7dd92370e086977dea641cf15ded2f61c27d7534a5b76639c7d5c9a"
+    },
+    {
       "path": "design-systems/corporate/DESIGN.md",
       "sha256": "3c8c80294a48d3295738d8575e93f0cd5d85f092eae3fc9e192cb39864f0453b"
     },
@@ -135,6 +151,22 @@
       "sha256": "47f3dea08a51dac4781b790b9bf4096ef7965d597358fe956aed23f0577308e9"
     },
     {
+      "path": "design-systems/elegant/DESIGN.md",
+      "sha256": "aab8a3bce10d8fac8763b7dee99168083963e1a0ec79c18546be75b46dd36cae"
+    },
+    {
+      "path": "design-systems/elegant/tokens.css",
+      "sha256": "885571d2bccb6d78a0721c202c2c6a5fc4225c8154f10d6079debee55069e74f"
+    },
+    {
+      "path": "design-systems/enterprise/DESIGN.md",
+      "sha256": "13b943a0c0de43ac84bbb0951ae13f7d613d2cbf2279ff08e0ced3e187b11cf7"
+    },
+    {
+      "path": "design-systems/enterprise/tokens.css",
+      "sha256": "3974363f949d2bc746561f68db5b5be527403126eacad623cd304c1e061ecb1e"
+    },
+    {
       "path": "design-systems/minimal/DESIGN.md",
       "sha256": "70f28c2c184ed4634d1d1ab03a88fd940aca526f4c04603209caf03561d6d6bb"
     },
@@ -149,6 +181,22 @@
     {
       "path": "design-systems/mono/tokens.css",
       "sha256": "993b109da29bd8f6a286e4305b9700c3cc59121816010732ec462a2692d93474"
+    },
+    {
+      "path": "design-systems/professional/DESIGN.md",
+      "sha256": "c3c652fdf2c08441088b79b859ed0e25a48c0bcd679333b7bc909e7199e61cb6"
+    },
+    {
+      "path": "design-systems/professional/tokens.css",
+      "sha256": "b1b11763a4d519c3239b9adb213717f31d42ef67167c0ed567b2665f589f6782"
+    },
+    {
+      "path": "design-systems/sleek/DESIGN.md",
+      "sha256": "cf29cb7c9e679f02c2311a664d95cffd64009b858b363fdd19b492ad1a98649f"
+    },
+    {
+      "path": "design-systems/sleek/tokens.css",
+      "sha256": "c8e2e26ea97ddd79b903ea5570c2186e4dda3dea2c572690409e85a320276cd2"
     }
   ]
 }

@@ -738,6 +738,31 @@ export function registerBaseIsolationRoutes(): void {
   const chooseSystem = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...projectPath(f), body: { id: 'centurion' } });
   registerIsolationProbe('PUT', `${designSystems}/active`, { mutating: true, crossOrg: crossOrgSession(chooseSystem), sameOrgOtherProject: sameOrgOutsiderSession(chooseSystem) });
 
+  // SDD-153 (WO-1007): a project's own design systems.
+  const aSystem = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { ...projectPath(f).path, systemId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' } });
+  const newSystem = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...projectPath(f), body: { name: 'x' } });
+  const changeSystem = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...aSystem(f), body: { expectedVersion: 2, rules: 'x' } });
+  const undoSystem = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...aSystem(f), body: { expectedVersion: 2 } });
+  registerIsolationProbe('POST', designSystems, { mutating: true, crossOrg: crossOrgSession(newSystem), sameOrgOtherProject: sameOrgOutsiderSession(newSystem) });
+  registerIsolationProbe('PATCH', `${designSystems}/:systemId`, { mutating: true, crossOrg: crossOrgSession(changeSystem), sameOrgOtherProject: sameOrgOutsiderSession(changeSystem) });
+  registerIsolationProbe('GET', `${designSystems}/:systemId/versions`, { crossOrg: crossOrgSession(aSystem), sameOrgOtherProject: sameOrgOutsiderSession(aSystem) });
+  registerIsolationProbe('POST', `${designSystems}/:systemId/undo`, { mutating: true, crossOrg: crossOrgSession(undoSystem), sameOrgOtherProject: sameOrgOutsiderSession(undoSystem) });
+
+  const approveIt = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...aSystem(f), body: { version: 1 } });
+  registerIsolationProbe('POST', `${designSystems}/:systemId/approve`, { mutating: true, crossOrg: crossOrgSession(approveIt), sameOrgOtherProject: sameOrgOutsiderSession(approveIt) });
+
+  registerIsolationProbe('GET', `${designSystems}/:systemId`, { crossOrg: crossOrgSession(aSystem), sameOrgOtherProject: sameOrgOutsiderSession(aSystem) });
+  const sampleIt = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...aSystem(f), body: {} });
+  registerIsolationProbe('POST', `${designSystems}/:systemId/preview`, { mutating: true, crossOrg: crossOrgSession(sampleIt), sameOrgOtherProject: sameOrgOutsiderSession(sampleIt) });
+
+  const exportIt = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...aSystem(f), query: { format: 'css' } });
+  registerIsolationProbe('GET', `${designSystems}/:systemId/export`, { crossOrg: crossOrgSession(exportIt), sameOrgOtherProject: sameOrgOutsiderSession(exportIt) });
+  const importIt = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...projectPath(f), body: { archive: 'UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==' } });
+  registerIsolationProbe('POST', `${designSystems}/import`, { mutating: true, crossOrg: crossOrgSession(importIt), sameOrgOtherProject: sameOrgOutsiderSession(importIt) });
+
+  const uploadIt = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...projectPath(f), body: { name: 'x', files: [{ name: 'a.css', content: ':root{--a:#fff}' }] } });
+  registerIsolationProbe('POST', `${designSystems}/from-files`, { mutating: true, crossOrg: crossOrgSession(uploadIt), sameOrgOtherProject: sameOrgOutsiderSession(uploadIt) });
+
   // WO-1091: which media features the project is offered.
   registerIsolationProbe('GET', '/api/app/organizations/:orgSlug/projects/:projectSlug/media', { crossOrg: crossOrgSession(projectPath), sameOrgOtherProject: sameOrgOutsiderSession(projectPath) });
 }

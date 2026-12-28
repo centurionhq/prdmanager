@@ -27,11 +27,17 @@ export const COMMON_NAMES = {
  * the values that did not reach WCAG AA as text or under text.
  */
 export const IMPORTED = {
+  clean: {},
+  contemporary: {},
   corporate: {},
   default: {},
   editorial: { '--muted': '#6e635b' },
+  elegant: {},
+  enterprise: {},
   minimal: { '--muted': '#6b6b6b' },
   mono: {},
+  professional: {},
+  sleek: {},
 };
 
 export function renderImportedTokens(id, upstreamTokens, adjustments) {

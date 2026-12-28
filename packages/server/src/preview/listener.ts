@@ -10,13 +10,20 @@ import { createTenantDb, type DesignsRepository, type DesignRevisionRecord } fro
 import type { Pool } from 'pg';
 import { requireMemberOrg } from '../api/require-member-org.js';
 import { resolveVisibleProject } from '../api/projects.js';
+import { samplePage, projectEntry } from '../design/project-catalog.js';
+import { withDesignTokens } from './design-tokens.js';
 import { embeddedReferences, sanitizeDesignHtml } from '../design/sanitize.js';
+import { createShippedDesignSystems } from '../design/shipped-systems.js';
+import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import { HttpError } from '../errors.js';
-import { bridgeOffset, withBridge } from './bridge.js';
+import { pageOffsets, withBridge } from './bridge.js';
 import { createLruCache, createRateWindow } from './limits.js';
+import { verifySystemPreviewToken, type SystemPreviewClaims } from './system-token.js';
 import { verifyPreviewToken, type PreviewClaims } from './token.js';
 
 export const PREVIEW_PATH_PREFIX = '/d/';
+/** A design system's sample: `/s/<token>`. */
+export const SYSTEM_PREVIEW_PATH_PREFIX = '/s/';
 
 export interface PreviewLimits {
   requestsPerMinutePerUser: number;
@@ -36,6 +43,21 @@ export interface PreviewServerOptions {
   logger?: { error(data: Record<string, unknown>, message: string): void };
   now?: () => number;
   limits?: Partial<PreviewLimits>;
+  designSystems?: DesignSystemCatalog;
+}
+
+/** The sample page of the system, if the person the link was made for can still see the project. */
+async function systemSample(pool: Pool, catalog: DesignSystemCatalog, claims: SystemPreviewClaims): Promise<string | null> {
+  const org = await requireMemberOrg(pool, claims.org, claims.user);
+  const { project, subject } = await resolveVisibleProject(pool, org, claims.project, claims.user);
+  if (!can(subject, 'view')) return null;
+  const systems = createTenantDb(pool).forOrg(org.id).designSystems;
+  const shipped = (await catalog.list()).find((entry) => entry.id === claims.system);
+  // A draft is shown too: this is where a person looks before approving it.
+  const own = shipped ? null : await systems.find(project.id, claims.system);
+  const entry = shipped ?? (own ? await projectEntry(systems, project.id, claims.system, own.version) : null);
+  if (!entry) return null;
+  return sanitizeDesignHtml(samplePage(entry.name, entry.tokensCss ?? '', entry.components.values()), 'index.html');
 }
 
 /** ADR-013 D3. `sandbox` repeats the iframe's, for a preview URL opened on its own. */
@@ -111,6 +133,8 @@ interface Rendered {
   html: string;
   /** Where the bridge goes. */
   at: number;
+  /** Where the head closes. */
+  headEnd: number;
 }
 
 async function render({ design, requested, files, designs }: Screen): Promise<Rendered | null> {
@@ -125,7 +149,7 @@ async function render({ design, requested, files, designs }: Screen): Promise<Re
     else if (referenced.has(file.path)) resources.set(file.path, (await designs.readFileVersion(design, file.path, file.version)) ?? '');
   }
   const html = sanitizeDesignHtml(content, requested.path, resources);
-  return { html, at: bridgeOffset(html) };
+  return { html, ...pageOffsets(html) };
 }
 
 class BusyError extends Error {}
@@ -150,6 +174,16 @@ function createRenderer({ concurrentRenders, cacheChars }: Pick<PreviewLimits, '
   };
 }
 
+/** The CSS of the project's own design system, at its approved version; `null` when it designs with a shipped one. */
+async function currentTokens(pool: Pool, catalog: DesignSystemCatalog, claims: PreviewClaims): Promise<string | null> {
+  const org = await requireMemberOrg(pool, claims.org, claims.user);
+  const { project } = await resolveVisibleProject(pool, org, claims.project, claims.user);
+  const systems = createTenantDb(pool).forOrg(org.id).designSystems;
+  const chosen = await systems.activeId(project.id);
+  if (chosen === null || (await catalog.list()).some((entry) => entry.id === chosen)) return null;
+  return (await projectEntry(systems, project.id, chosen))?.tokensCss ?? null;
+}
+
 /** `/d/<token>/<path in the design>`. */
 function parseUrl(url: string): { token: string; path: string } | null {
   const pathname = url.split('?')[0]!;
@@ -159,7 +193,7 @@ function parseUrl(url: string): { token: string; path: string } | null {
   return slash === -1 ? null : { token: rest.slice(0, slash), path: rest.slice(slash + 1) };
 }
 
-export function createPreviewServer({ pool, secret, appOrigin, logger, now = Date.now, limits = {} }: PreviewServerOptions): Server {
+export function createPreviewServer({ pool, secret, appOrigin, logger, now = Date.now, limits = {}, designSystems = createShippedDesignSystems() }: PreviewServerOptions): Server {
   const bounds = { ...PREVIEW_LIMITS, ...limits };
   const waitFor = createRateWindow({ max: bounds.requestsPerMinutePerUser, windowMs: 60_000, now });
   const renderScreen = createRenderer(bounds);
@@ -169,6 +203,14 @@ export function createPreviewServer({ pool, secret, appOrigin, logger, now = Dat
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (req.method !== 'GET') return reply(res, 405, 'method not allowed');
+    if (req.url?.startsWith(SYSTEM_PREVIEW_PATH_PREFIX)) {
+      const claims = verifySystemPreviewToken(req.url.slice(SYSTEM_PREVIEW_PATH_PREFIX.length).split('?')[0]!, secret, now());
+      if (!claims) return reply(res, 404, 'not found');
+      const wait = waitFor(claims.user);
+      if (wait > 0) return tooMany(res, wait);
+      const html = await systemSample(pool, designSystems, claims);
+      return html === null ? reply(res, 404, 'not found') : send(res, 200, previewPage(html, appOrigin));
+    }
     const request = parseUrl(req.url ?? '/');
     const claims = request && verifyPreviewToken(request.token, secret, now());
     if (!claims) return reply(res, 404, 'not found');
@@ -178,7 +220,9 @@ export function createPreviewServer({ pool, secret, appOrigin, logger, now = Dat
     const found = await findScreen(pool, claims, request.path);
     const rendered = found && (await renderScreen(found));
     if (!rendered) return reply(res, 404, 'not found');
-    send(res, 200, previewPage(rendered.html, appOrigin, rendered.at));
+    // Read on every request, unlike the rendering: a token changes without the design changing (R10.4).
+    const themed = withDesignTokens(rendered, await currentTokens(pool, designSystems, claims));
+    send(res, 200, previewPage(themed.html, appOrigin, themed.at));
   }
 
   const server = createServer((req, res) => {

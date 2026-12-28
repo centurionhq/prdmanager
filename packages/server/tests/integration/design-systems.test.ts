@@ -70,9 +70,11 @@ describe('design systems (WO-939)', () => {
 
     expect((await get()).json()).toEqual({
       systems: [
-        { id: 'other', name: 'OTHER', category: 'base', theme: 'dark', swatches: ['#000000'] },
-        { id: 'centurion', name: 'CENTURION', category: 'base', theme: 'dark', swatches: ['#000000'] },
+        { id: 'other', name: 'OTHER', category: 'base', theme: 'dark', swatches: ['#000000'], source: 'shipped', status: 'approved', version: 1 },
+        { id: 'centurion', name: 'CENTURION', category: 'base', theme: 'dark', swatches: ['#000000'], source: 'shipped', status: 'approved', version: 1 },
       ],
+      total: 2,
+      categories: ['base'],
       activeId: 'centurion',
     });
     expect((await put('other')).statusCode).toBe(200);

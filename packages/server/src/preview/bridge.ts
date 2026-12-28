@@ -223,14 +223,18 @@ export interface BridgeOptions {
 
 const isHttpOrigin = (value: string): boolean => /^https?:\/\//.test(value) && URL.canParse(value) && new URL(value).origin === value;
 
-/** Right inside the head of `html`: finding it takes a parse. */
-export function bridgeOffset(html: string): number {
+/** Right inside the head of `html`, and where the head closes. Only a parse tells: an attribute value may spell `</head>`. */
+export function pageOffsets(html: string): { at: number; headEnd: number } {
   const root = parseDesignHtml(html, { sourceCodeLocationInfo: true }).childNodes.find((node) => node.nodeName === 'html');
   const head = root && 'childNodes' in root ? root.childNodes.find((node) => node.nodeName === 'head') : undefined;
-  const at = head?.sourceCodeLocation && 'startTag' in head.sourceCodeLocation ? head.sourceCodeLocation.startTag?.endOffset : undefined;
+  const location = head?.sourceCodeLocation && 'startTag' in head.sourceCodeLocation ? head.sourceCodeLocation : undefined;
+  const at = location?.startTag?.endOffset;
   if (at === undefined) throw new Error('the page has no head: sanitize it first');
-  return at;
+  return { at, headEnd: location?.endTag?.startOffset ?? at };
 }
+
+/** Where the bridge goes: finding it takes a parse. */
+export const bridgeOffset = (html: string): number => pageOffsets(html).at;
 
 /** `html`, as the sanitizer wrote it, with the bridge as the first thing in its head. */
 export function withBridge(html: string, { nonce, appOrigin, at = bridgeOffset(html) }: BridgeOptions): string {
