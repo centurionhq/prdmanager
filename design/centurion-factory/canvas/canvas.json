@@ -531,6 +531,64 @@
       "h": 812,
       "page": "page-8",
       "is_interactive": true
+    },
+    {
+      "file": "Construir-Chat-Preguntas.dc.html",
+      "title": "Construir · confirmación, preguntas y sin caso aprobado",
+      "x": 0,
+      "y": 2240,
+      "w": 1440,
+      "h": 960,
+      "page": "page-8",
+      "is_interactive": true
+    },
+    {
+      "file": "Construir-Chat-Plan.dc.html",
+      "title": "Construir · plan, detener, cambio señalado y deshacer",
+      "x": 1600,
+      "y": 2240,
+      "w": 1440,
+      "h": 960,
+      "page": "page-8",
+      "is_interactive": true
+    },
+    {
+      "file": "Construir-Chat-Explorar.dc.html",
+      "title": "Construir · explorador de sección",
+      "x": 3200,
+      "y": 2240,
+      "w": 1440,
+      "h": 960,
+      "page": "page-8"
+    },
+    {
+      "file": "Construir-Chat-Errores.dc.html",
+      "title": "Construir · errores, conflicto y sin cupo",
+      "x": 0,
+      "y": 3360,
+      "w": 1440,
+      "h": 960,
+      "page": "page-8",
+      "is_interactive": true
+    },
+    {
+      "file": "Construir-Chat-SinPermiso.dc.html",
+      "title": "Construir · sin permiso",
+      "x": 1600,
+      "y": 3360,
+      "w": 1440,
+      "h": 960,
+      "page": "page-8"
+    },
+    {
+      "file": "Construir-Chat-EstadosMobile.dc.html",
+      "title": "Construir · estados 375",
+      "x": 3200,
+      "y": 3360,
+      "w": 375,
+      "h": 812,
+      "page": "page-8",
+      "is_interactive": true
     }
   ],
   "annotations": [
@@ -629,6 +687,14 @@
       "y": -240,
       "w": 900,
       "text": "PRD-046 · Construir conversando, fase 1 (WO-888). Pendiente de aprobación.\n\nArriba las dos direcciones en baja fidelidad; abajo la elegida (A) en alta, a 1440 y 375. Decisiones en Construir.decisiones.md."
+    },
+    {
+      "page": "page-8",
+      "id": "prd046-fase1-estados",
+      "x": 0,
+      "y": 2000,
+      "w": 900,
+      "text": "PRD-046 · fase 1, estados (WO-889). Pendiente de aprobación.\n\nLas placas interactivas cambian de estado desde la propiedad «Estado»."
     }
   ],
   "launch": {

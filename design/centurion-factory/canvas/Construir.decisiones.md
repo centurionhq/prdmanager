@@ -19,3 +19,17 @@ y `Construir-Chat.dc.html` (1440 x 960), `-EntradaMobile.dc.html` y `-Mobile.dc.
 - **P5 · A 375 px son dos vistas alternables** («Conversación» y «Documento»), con el recuento de cambios sin ver.
 - **P6 · Componentes nuevos para el design system** (R5.2): hilo de conversación, campo de chat, lienzo con pestañas,
   bloque de sección del documento. Botones, insignias y pestañas son los que ya existen.
+
+## Fase 1: estados (WO-889)
+
+Placas: `Construir-Chat-Preguntas`, `-Plan`, `-Explorar`, `-Errores`, `-SinPermiso` y `-EstadosMobile`
+(`.dc.html`). Las que tienen varios estados los eligen con la propiedad «Estado».
+
+- **E1 · Nada se crea sin confirmar.** La tarjeta dice el tipo, el porqué y el título editable; hasta entonces el
+  panel derecho dice «Todavía no hay documento».
+- **E2 · Preguntas en una sola tarjeta**, con opciones como botones, contador y texto libre como alternativa.
+- **E3 · El plan vive en el hilo**, con estado escrito además del color; «Detener» reemplaza a «Enviar».
+- **E4 · Deshacer** está en la sección y el aviso en el hilo ofrece «Rehacer».
+- **E5 · Si el usuario editó a mano, gana su texto**; el del agente queda para comparar.
+- **E6 · Sin cupo** bloquea sólo el chat; el documento se sigue editando. No usa el amarillo andon, reservado a
+  drift y parada de línea.
