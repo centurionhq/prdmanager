@@ -55,6 +55,10 @@
     {
       "id": "page-14",
       "name": "PRD-046 · Exportar e importar (fase 6)"
+    },
+    {
+      "id": "page-15",
+      "name": "PRD-046 · Vivo y medios (fase 7)"
     }
   ],
   "artboards": [
@@ -971,6 +975,60 @@
       "w": 375,
       "h": 812,
       "page": "page-14"
+    },
+    {
+      "file": "Construir-Vivo-Medios.dc.html",
+      "title": "Medios deshabilitados",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-15"
+    },
+    {
+      "file": "Construir-Vivo-Animacion.dc.html",
+      "title": "Animación y video",
+      "x": 1600,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-15"
+    },
+    {
+      "file": "Construir-Vivo-Conectores.dc.html",
+      "title": "Conectores",
+      "x": 3200,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-15"
+    },
+    {
+      "file": "Construir-Vivo-Tablero.dc.html",
+      "title": "Tablero vivo: actualizado, viejo y caído",
+      "x": 0,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-15"
+    },
+    {
+      "file": "Construir-Vivo-Boceto.dc.html",
+      "title": "Boceto a mano alzada",
+      "x": 1600,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-15"
+    },
+    {
+      "file": "Construir-Vivo-Mobile.dc.html",
+      "title": "Vivo · 375",
+      "x": 3200,
+      "y": 1120,
+      "w": 375,
+      "h": 812,
+      "page": "page-15"
     }
   ],
   "annotations": [
@@ -1109,10 +1167,18 @@
       "y": -240,
       "w": 900,
       "text": "PRD-046 · fase 6, exportar, adjuntar e importar (WO-1056). Pendiente de aprobación.\n\nDatos de ejemplo. Cada placa cambia de estado desde la propiedad «Estado»."
+    },
+    {
+      "page": "page-15",
+      "id": "prd046-fase7-intro",
+      "x": 0,
+      "y": -240,
+      "w": 900,
+      "text": "PRD-046 · fase 7, medios, animación, datos vivos y boceto (WO-1090). Pendiente de aprobación.\n\nDatos de ejemplo. Las placas con varios estados usan la propiedad «Estado»."
     }
   ],
   "launch": {
     "view": "canvas",
-    "page": "page-14"
+    "page": "page-15"
   }
 }

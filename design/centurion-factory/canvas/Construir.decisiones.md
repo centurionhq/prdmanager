@@ -117,3 +117,19 @@ página «PRD-046 · Exportar e importar (fase 6)»: a 1440 x 960 y, en las `-Mo
 - **X6 · Importar es un diálogo con cuatro orígenes** y vista previa antes de crear, que dice qué se quitó.
 - **X7 · La red apagada, sin token de Figma o un destino interno** se explican y no dejan continuar.
 - **X8 · La captura con anotaciones** (R11.4) es para personas; muestra aparte el texto que recibe el agente.
+
+## Fase 7: medios, animación y video, datos vivos y boceto (WO-1090)
+
+**Pendiente de aprobación del usuario.** Placas `Construir-Vivo*.dc.html`, página «PRD-046 · Vivo y medios
+(fase 7)»: a 1440 x 960 y, en `-Mobile`, a 375 x 812.
+
+- **V1 · Medios a la vista y deshabilitados**, cada uno con su motivo. No hay costo ni tope diario porque no se
+  genera (R16.1 queda sin construir).
+- **V2 · Animación con reproducir, pausar y reiniciar**; con movimiento reducido empieza en pausa.
+- **V3 · Video WebM** con máximos escritos; sin aislamiento, deshabilitado con el motivo.
+- **V4 · Fuentes de datos** sólo para administradores; la credencial no se vuelve a mostrar.
+- **V5 · El tablero dice la frescura** (actualizado, viejo, caído) arriba; una fuente caída deja «Sin dato», no un cero.
+- **V6 · El aviso de quién ve los datos** está en la lista, al agregar y junto al tablero.
+- **V7 · Boceto con descripción obligatoria**, que además es la alternativa de teclado.
+- **V8 · No hay publicar ni enlace público** en ninguna placa (R13.5).
+- **V9 · Componente nuevo:** lienzo de boceto.
