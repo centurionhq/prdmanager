@@ -1,5 +1,6 @@
 .root {
-  position: relative;
+  /* A narrow header sets this to `static`, so the panel hangs from the whole header instead of its own button. */
+  position: var(--column-filter-anchor, relative);
   display: inline-flex;
 }
 

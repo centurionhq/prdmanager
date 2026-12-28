@@ -189,12 +189,14 @@
     --column-filter-color: var(--texto-secundario);
     --column-filter-active-bg: var(--grafito);
     --column-filter-active-color: var(--acero);
+    --column-filter-anchor: static;
     background: none;
     color: var(--grafito);
     padding: 0;
   }
 
   .controls {
+    position: relative;
     gap: var(--space-1) var(--space-4);
   }
 

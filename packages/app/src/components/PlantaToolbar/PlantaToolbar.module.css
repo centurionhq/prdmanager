@@ -15,8 +15,9 @@
   white-space: nowrap;
 }
 
-.historyOn,
-.historyOn:hover {
+/* Three classes deep so it also wins over `Button`'s own hover, which a tapped button keeps. */
+.controls .historyOn.history,
+.controls .historyOn.history:hover:not(:disabled) {
   background: var(--grafito);
   border-color: var(--grafito);
   color: var(--acero);

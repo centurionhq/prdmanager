@@ -3,7 +3,9 @@
 import './zod-jitless';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { RouterProvider } from 'react-router';
+// The DOM provider hands React's `flushSync` to the router; without it `flushSync` navigations (the Planta's search box,
+// controlled by the URL) stay in a transition and fast typing loses characters.
+import { RouterProvider } from 'react-router/dom';
 // ADR-008: Centurion Factory's own tokens/base styles (design/centurion-factory/src/styles), the
 // canvas-approved visual source of truth, replace @prdm/ui's tokens as this SPA's design system.
 import './styles/tokens.css';
