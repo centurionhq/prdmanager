@@ -1,0 +1,165 @@
+/**
+ * Construir (SDD-140, ADR-012; PRD-046 phase 1): the DTOs of
+ * `/api/app/organizations/:org/projects/:project/construir/conversations` and the events its message
+ * stream emits. A conversation belongs to a project and its owner; its document is optional and gets
+ * attached later (ADR-012 D1).
+ */
+import { z } from 'zod';
+import { AGENT_USER_MESSAGE_MAX_LENGTH, sendAgentMessageInputSchema } from './agent.js';
+
+export const CONSTRUIR_MAX_QUESTIONS = 5;
+export const CONSTRUIR_MAX_OPTIONS = 6;
+export const CONSTRUIR_MAX_PLAN_TASKS = 20;
+
+/** The only kinds a person starts from in Construir. */
+export const construirDocumentKindSchema = z.enum(['BC', 'PRD']);
+export type ConstruirDocumentKind = z.infer<typeof construirDocumentKindSchema>;
+
+const idSchema = z.string().min(1).max(100);
+const titleSchema = z.string().min(1).max(200);
+const freeTextSchema = z.string().min(1).max(AGENT_USER_MESSAGE_MAX_LENGTH);
+
+function hasUniqueIds(items: readonly { id: string }[]): boolean {
+  return new Set(items.map((item) => item.id)).size === items.length;
+}
+
+export const construirOptionSchema = z.object({ id: idSchema, label: titleSchema });
+
+export const construirQuestionSchema = z.object({
+  id: idSchema,
+  prompt: z.string().min(1).max(500),
+  options: z.array(construirOptionSchema).min(1).max(CONSTRUIR_MAX_OPTIONS).refine(hasUniqueIds, 'option ids must be unique'),
+  multiple: z.boolean().optional(),
+});
+export type ConstruirQuestion = z.infer<typeof construirQuestionSchema>;
+
+/** A card ends the turn with `awaiting_user` (ADR-012 D5). Confirmation cards exist because the model
+ * never creates anything by itself (D2): the person's click does. */
+export const construirCardSchema = z.union([
+  z.object({
+    id: idSchema,
+    kind: z.literal('questions'),
+    questions: z.array(construirQuestionSchema).min(1).max(CONSTRUIR_MAX_QUESTIONS).refine(hasUniqueIds, 'question ids must be unique'),
+  }),
+  z.object({
+    id: idSchema,
+    kind: z.literal('confirm'),
+    action: z.literal('create_draft'),
+    documentKind: construirDocumentKindSchema,
+    title: titleSchema,
+    /** The approved BC a PRD hangs from; the server validates it (F1-11). */
+    initiativeId: idSchema.optional(),
+  }),
+  z.object({
+    id: idSchema,
+    kind: z.literal('confirm'),
+    action: z.literal('create_feedback'),
+    title: titleSchema,
+    body: freeTextSchema,
+  }),
+]);
+export type ConstruirCard = z.infer<typeof construirCardSchema>;
+
+const questionAnswerSchema = z
+  .strictObject({
+    questionId: idSchema,
+    optionIds: z.array(idSchema).min(1).max(CONSTRUIR_MAX_OPTIONS).optional(),
+    text: freeTextSchema.optional(),
+  })
+  .refine((answer) => answer.optionIds !== undefined || answer.text !== undefined, 'choose an option or write an answer');
+
+/** Shape only: the server still checks the ids against the persisted card (F1-09). */
+export const construirCardAnswerSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ cardId: idSchema, kind: z.literal('questions'), answers: z.array(questionAnswerSchema).min(1).max(CONSTRUIR_MAX_QUESTIONS) }),
+  z.strictObject({ cardId: idSchema, kind: z.literal('confirm'), confirmed: z.boolean() }),
+]);
+export type ConstruirCardAnswer = z.infer<typeof construirCardAnswerSchema>;
+
+export const construirPlanSchema = z.object({
+  tasks: z
+    .array(z.object({ id: idSchema, title: titleSchema, status: z.enum(['pending', 'in_progress', 'done']) }))
+    .max(CONSTRUIR_MAX_PLAN_TASKS)
+    .refine(hasUniqueIds, 'task ids must be unique'),
+});
+export type ConstruirPlan = z.infer<typeof construirPlanSchema>;
+
+/** What still blocks publishing: the same issues the publication rules report (F1-13). */
+export const construirRequirementsSchema = z.object({
+  docId: idSchema,
+  publishable: z.boolean(),
+  issues: z.array(z.object({ severity: z.enum(['error', 'warning']), code: z.string(), message: z.string(), field: z.string().optional() })),
+});
+export type ConstruirRequirements = z.infer<typeof construirRequirementsSchema>;
+
+export const construirDocumentEditSchema = z.object({
+  id: idSchema,
+  docId: idSchema,
+  summary: z.string(),
+  before: z.string(),
+  after: z.string(),
+  changedFields: z.array(z.string()).optional(),
+  undone: z.boolean(),
+});
+export type ConstruirDocumentEdit = z.infer<typeof construirDocumentEditSchema>;
+
+export const construirFinishReasonSchema = z.enum(['stop', 'max_iterations', 'token_budget_exceeded', 'aborted', 'error', 'truncated', 'awaiting_user']);
+export type ConstruirFinishReason = z.infer<typeof construirFinishReasonSchema>;
+
+const toolCallSchema = z.object({ id: z.string(), name: z.string(), argumentsJson: z.string() });
+
+export const construirMessageSchema = z.object({
+  id: idSchema,
+  role: z.enum(['user', 'assistant', 'tool']),
+  content: z.string(),
+  toolCalls: z.array(toolCallSchema).nullable(),
+  toolCallId: z.string().nullable(),
+  toolName: z.string().nullable(),
+  toolOk: z.boolean().nullable(),
+  finishReason: construirFinishReasonSchema.nullable(),
+  createdAt: z.string(),
+});
+export type ConstruirMessage = z.infer<typeof construirMessageSchema>;
+
+export const construirConversationSchema = z.object({
+  id: idSchema,
+  title: titleSchema.nullable(),
+  documentId: z.string().nullable(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type ConstruirConversation = z.infer<typeof construirConversationSchema>;
+
+export const construirConversationListSchema = z.object({ conversations: z.array(construirConversationSchema) });
+export type ConstruirConversationList = z.infer<typeof construirConversationListSchema>;
+
+export const construirConversationDetailSchema = z.object({
+  conversation: construirConversationSchema,
+  messages: z.array(construirMessageSchema),
+  plan: construirPlanSchema.nullable(),
+  card: construirCardSchema.nullable(),
+});
+export type ConstruirConversationDetail = z.infer<typeof construirConversationDetailSchema>;
+
+export const sendConstruirMessageInputSchema = sendAgentMessageInputSchema.extend({
+  preferredKind: construirDocumentKindSchema.optional(),
+});
+export type SendConstruirMessageInput = z.infer<typeof sendConstruirMessageInputSchema>;
+
+/** The editor panel's loop events plus the four Construir adds (SDD-140): `plan`, `card`,
+ * `requirements` and `document_edit`. */
+export const construirEventSchema = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('message_start') }),
+  z.object({ type: z.literal('token'), text: z.string() }),
+  z.object({ type: z.literal('tool_call'), toolCall: toolCallSchema }),
+  z.object({ type: z.literal('tool_result'), toolCall: toolCallSchema, resultJson: z.string(), ok: z.boolean() }),
+  z.object({ type: z.literal('usage'), promptTokens: z.number(), completionTokens: z.number(), totalTokens: z.number() }),
+  z.object({ type: z.literal('reasoning'), chars: z.number() }),
+  z.object({ type: z.literal('heartbeat'), elapsedMs: z.number() }),
+  z.object({ type: z.literal('error'), code: z.string(), message: z.string() }),
+  z.object({ type: z.literal('done'), finishReason: construirFinishReasonSchema }),
+  z.object({ type: z.literal('plan'), plan: construirPlanSchema }),
+  z.object({ type: z.literal('card'), card: construirCardSchema }),
+  z.object({ type: z.literal('requirements'), requirements: construirRequirementsSchema }),
+  z.object({ type: z.literal('document_edit'), edit: construirDocumentEditSchema }),
+]);
+export type ConstruirEvent = z.infer<typeof construirEventSchema>;
