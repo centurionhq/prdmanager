@@ -57,3 +57,16 @@ export async function holdLocks(design: LockedDesign): Promise<() => Promise<Loc
     });
   };
 }
+
+/**
+ * Whether that element is locked, or inside one that is: what is asked about it could only be refused.
+ * `lockedIds` are those of its screen.
+ */
+export function isUnderLock(content: string, lockedIds: ReadonlySet<string>, elementId: string): boolean {
+  if (lockedIds.size === 0) return false;
+  const elements = elementsOf(content);
+  const locked = new Set<unknown>(elements.filter((element) => element.id !== undefined && lockedIds.has(element.id)).map((element) => element.element));
+  let node: unknown = only(elements, elementId)?.element;
+  while (node && !locked.has(node)) node = (node as { parentNode?: unknown }).parentNode;
+  return Boolean(node);
+}

@@ -10,6 +10,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { Auth } from '../auth/build-auth.js';
 import { createAnchorReader, takeAnchorSnapshot, type AnchorReader, type AnchorSnapshot } from '../design/comment-anchors.js';
+import { isUnderLock } from '../design/lock-guard.js';
 import type { ServerEnv } from '../env.js';
 import { ConflictError, ForbiddenError, NotFoundError, RateLimitedError, ValidationError } from '../errors.js';
 import { enqueueDesignJob, toDesignJobView } from '../jobs/design-jobs.js';
@@ -37,6 +38,18 @@ async function toComments(designs: DesignsRepository, designId: string, rows: re
       resolvedBy: row.resolvedBy,
     };
   });
+}
+
+/** Whether every one of them is about an element a person locked: there is nothing the designer could do. */
+async function allUnderLock(designs: DesignsRepository, designId: string, comments: readonly DesignCommentWithAuthor[]): Promise<boolean> {
+  const locks = await designs.listLocks(designId);
+  for (const { path, anchor } of comments) {
+    const { elementId } = anchor as DesignCommentAnchor;
+    if (elementId === undefined) return false;
+    const lockedIds = new Set(locks.filter((lock) => lock.path === path).map((lock) => lock.elementId));
+    if (!isUnderLock((await designs.readFile(designId, path))?.content ?? '', lockedIds, elementId)) return false;
+  }
+  return true;
 }
 
 /** Comments are never deleted, and each read of the list goes over all of them. */
@@ -94,6 +107,9 @@ export function registerDesignCommentRoutes(app: FastifyInstance, deps: { auth: 
     const known = new Map((await repos.designComments.list(design.id)).map((comment) => [comment.id, comment]));
     if (commentIds.some((id) => !known.has(id))) throw new NotFoundError('one of those comments is not of this design');
     if (commentIds.some((id) => known.get(id)!.status !== 'open')) throw new ConflictError('one of those comments is already resolved');
+    if (await allUnderLock(repos.designs, design.id, commentIds.map((id) => known.get(id)!))) {
+      throw new ConflictError('those comments are on locked elements; unlock them to have them changed');
+    }
     const request = { brief: 'Resolver los comentarios enviados', change: true, commentIds };
     const job = await enqueueDesignJob(deps.pool, deps.env, org.id, { designId: design.id, request, requestedBy: userId });
     return { job: await toDesignJobView(deps.pool, org.id, job) };

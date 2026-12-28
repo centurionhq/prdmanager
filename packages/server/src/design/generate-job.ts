@@ -26,6 +26,7 @@ import { readDocumentTool } from '../agent/tools/read-document.js';
 import type { ServerEnv } from '../env.js';
 import { createJobRunner, JobError, type JobContext, type JobHandler, type JobRunner, type JobRunnerOptions } from '../jobs/runner.js';
 import { loadSentComments, type SentComments } from './comment-feedback.js';
+import type { LockedElement } from './lock-guard.js';
 import { colorsIn, lintDesign, MAX_DESIGN_CORRECTIONS, renderFindingsForModel, type DesignLintFinding } from './lint.js';
 import { createShippedDesignSystems } from './shipped-systems.js';
 import { activeDesignSystem, type DesignSystemCatalog } from './system-catalog.js';
@@ -37,6 +38,8 @@ const MAX_ITERATIONS = 30;
 const MAX_COMPLETION_TOKENS = 16_000;
 const MAX_CONTINUATIONS = 4;
 const STEPS = 3;
+/** A designer told that something is locked, and still writing over it, is stopped. */
+const MAX_LOCK_REFUSALS = 3;
 
 /** Rules, turn context and the request itself. */
 const PINNED_MESSAGES = 3;
@@ -79,6 +82,10 @@ interface Run {
   allowedColors: readonly string[];
   report(step: number, label: string): Promise<void>;
   emit(data: unknown): Promise<void>;
+  /** What a person locked and the designer tried to change. */
+  refused: Map<string, LockedElement>;
+  /** Aborted when it keeps trying. */
+  stop: AbortSignal;
 }
 
 /** What the person who asked may still do: a role lost while the job waited stops it. */
@@ -140,7 +147,16 @@ async function prepare(deps: GenerateJobDeps, job: AgentJobRecord, context: JobC
     },
   );
   const about = { title: design.title, kind: design.kind, section: design.sectionAnchor ?? undefined, brief: request.brief };
-  const ask = `${request.change ? 'Change this design as asked.' : 'Make this design.'}\n${fenceUntrustedContent('design_request', JSON.stringify(about))}${comments ? `\n\n${comments.block}` : ''}`;
+  const locks = (await repos.designs.listLocks(design.id)).map(({ path, elementId }) => ({ screen: path, elementId }));
+  const locked = locks.length > 0 ? `\n\nA person locked these elements. Do not change or remove them or what is inside them; nothing you have unlocks them. Do the rest and say what you left.\n${fenceUntrustedContent('design_locks', JSON.stringify(locks))}` : '';
+  const ask = `${request.change ? 'Change this design as asked.' : 'Make this design.'}\n${fenceUntrustedContent('design_request', JSON.stringify(about))}${comments ? `\n\n${comments.block}` : ''}${locked}`;
+  const refused = new Map<string, LockedElement>();
+  let refusals = 0;
+  const stop = new AbortController();
+  toolCtx.onLocked = (elements) => {
+    for (const element of elements) refused.set(`${element.path}#${element.elementId}`, element);
+    if (++refusals >= MAX_LOCK_REFUSALS) stop.abort();
+  };
   let reached = 0;
   return {
     deps,
@@ -155,6 +171,8 @@ async function prepare(deps: GenerateJobDeps, job: AgentJobRecord, context: JobC
     ],
     allowedColors: system ? colorsIn(system.guide) : [],
     emit: context.emit,
+    refused,
+    stop: stop.signal,
     // Steps only move forward, and the same one is said again only for another file.
     report: async (step, label) => {
       if (step < reached) return;
@@ -188,7 +206,7 @@ async function designerTurn(run: Run, tools: Parameters<typeof runAgentLoop>[0][
     maxIterations: MAX_ITERATIONS,
     maxCompletionTokensPerCall: MAX_COMPLETION_TOKENS,
     maxContinuations: MAX_CONTINUATIONS,
-    signal: run.signal,
+    signal: AbortSignal.any([run.signal, run.stop]),
     log: deps.log,
     // The rules, the turn context and the brief: nothing else says what is being made.
     pinnedMessages: PINNED_MESSAGES,
@@ -257,8 +275,10 @@ async function generate(run: Run, tools: Parameters<typeof runAgentLoop>[0]['too
     await run.report(3, 'Revisando');
     const result = await review(run, change, baseRevision);
     if (passes(result)) return done();
+    // Nothing was written because what was asked is locked: asking again can only be refused again.
+    if (result.unchanged && run.refused.size > 0) return done(new JobError('element_locked'));
     const outOfBudget = budget - spent < FINAL_ANSWER_HEADROOM_TOKENS;
-    if (correction >= MAX_DESIGN_CORRECTIONS || outOfBudget) {
+    if (correction >= MAX_DESIGN_CORRECTIONS || outOfBudget || run.stop.aborted) {
       if (result.issues.length > 0) return done(new JobError(outOfBudget ? 'job_budget_exceeded' : 'validation_failed'));
       if (result.unchanged) return done(new JobError('no_changes'));
       // Quality findings are said, never a reason to withhold a design that can be shown.
@@ -285,6 +305,7 @@ export function createGenerateJobHandler(deps: GenerateJobDeps): JobHandler {
       const outcome = await generate(run, tools, scope.request, maxTokens);
       return { chargedTokens: outcome.chargedTokens, value: outcome.failure };
     });
+    if (run.refused.size > 0) await context.emit({ type: 'locked', elements: [...run.refused.values()] });
     if (failure) throw failure;
     // A job that was cancelled or stopped delivered nothing.
     if (comments && !context.signal.aborted) await context.emit({ type: 'comments', ...(await comments.settle(job.requestedBy)) });
