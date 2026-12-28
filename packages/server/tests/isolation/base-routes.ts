@@ -178,6 +178,7 @@ export function registerBaseIsolationRoutes(): void {
     ['POST', `${agent}/proposals/:proposalId/accept`, documentPath, undefined],
     ['POST', `${agent}/proposals/:proposalId/reject`, documentPath, undefined],
     ['GET', construir, conversationPath, undefined],
+    ['GET', construir.replace('/conversations', '/metrics'), conversationPath, undefined],
     ['POST', construir, conversationPath, undefined],
     ['GET', `${construir}/:conversationId`, conversationPath, undefined],
     ['GET', `${construir}/:conversationId/requirements`, conversationPath, undefined],

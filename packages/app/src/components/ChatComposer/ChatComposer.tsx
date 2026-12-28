@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type KeyboardEvent, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement } from 'react';
 import { AGENT_USER_MESSAGE_MAX_LENGTH } from '@prdm/contracts';
 import { Button } from '../Button/Button';
 import styles from './ChatComposer.module.css';
@@ -21,7 +21,14 @@ export interface ChatComposerProps {
 /** The chat field. Enter sends; Shift+Enter breaks the line. */
 export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabled = false, rows = 2, autoFocus = false, context = null, reserved = 0 }: ChatComposerProps): ReactElement {
   const [text, setText] = useState('');
+  const field = useRef<HTMLTextAreaElement>(null);
+  const contextLabel = context?.label;
   const canSend = !busy && !disabled && text.trim() !== '';
+
+  // Choosing what to talk about is followed by talking about it.
+  useEffect(() => {
+    if (contextLabel !== undefined) field.current?.focus();
+  }, [contextLabel]);
 
   function send(): void {
     if (!canSend) return;
@@ -45,12 +52,19 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
       {context ? (
         <span className={styles.context}>
           <span className={styles.contextLabel}>{context.label}</span>
-          <button type="button" className={styles.remove} aria-label="Quitar del contexto" onClick={context.onRemove}>
+          <button type="button" className={styles.remove}
+            aria-label="Quitar del contexto"
+            onClick={() => {
+              context.onRemove();
+              field.current?.focus();
+            }}
+          >
             ×
           </button>
         </span>
       ) : null}
       <textarea
+        ref={field}
         className={styles.field}
         aria-label="Mensaje"
         rows={rows}

@@ -158,6 +158,28 @@ export type ConstruirJustifyInput = z.infer<typeof construirJustifyInputSchema>;
 export const construirJustifiedSchema = z.object({ justifiedBy: z.array(z.string()) });
 export type ConstruirJustified = z.infer<typeof construirJustifiedSchema>;
 
+/** Every tool a Construir turn offers the model: the server offers exactly these and the app names each one. */
+export const CONSTRUIR_TOOL_NAMES = [
+  'get_project_status',
+  'get_product_tree',
+  'read_document',
+  'search_project',
+  'get_node',
+  'get_feature_branch',
+  'get_template',
+  'validate_document',
+  'set_plan',
+  'ask_user',
+  'propose_draft',
+  'list_approved_initiatives',
+  'search_evidence',
+  'propose_feedback',
+  'propose_design',
+  'check_requirements',
+  'edit_draft',
+] as const;
+export type ConstruirToolName = (typeof CONSTRUIR_TOOL_NAMES)[number];
+
 export const construirDocumentEditSchema = z.object({
   id: idSchema,
   docId: idSchema,
@@ -216,6 +238,8 @@ export type CreateConstruirConversationInput = z.infer<typeof createConstruirCon
 
 export const sendConstruirMessageInputSchema = sendAgentMessageInputSchema.extend({
   preferredKind: construirDocumentKindSchema.optional(),
+  /** The title of the document section the person took as context for this message (WO-914). */
+  section: construirTitleSchema.optional(),
 });
 export type SendConstruirMessageInput = z.infer<typeof sendConstruirMessageInputSchema>;
 

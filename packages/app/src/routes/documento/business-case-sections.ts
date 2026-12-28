@@ -7,7 +7,7 @@
  * lives here. Note the two different questions asked about the same list: the gate asks whether the *heading*
  * exists (the template seeds all four), and the guide asks whether anything is *written under* it.
  */
-import { BC_REQUIRED_SECTIONS } from '@prdm/core/domain';
+import { BC_REQUIRED_SECTIONS, emptySections, missingSections } from '@prdm/core/domain';
 
 export interface BusinessCaseSectionCopy {
   /** The exact `## ...` heading in the document. */
@@ -30,18 +30,6 @@ export const BUSINESS_CASE_SECTIONS: readonly BusinessCaseSectionCopy[] = BC_REQ
   hint: COPY_BY_HEADING[heading]?.hint ?? '',
 }));
 
-const ANY_HEADING = /^##\s+.+$/m;
-
-/** True when `body` has that exact heading line and something other than whitespace before the next heading. */
-function isWritten(body: string, heading: string): boolean {
-  const lines = body.split('\n');
-  const index = lines.findIndex((line) => line.trim() === heading);
-  if (index === -1) return false;
-  const rest = lines.slice(index + 1).join('\n');
-  const next = ANY_HEADING.exec(rest);
-  return (next ? rest.slice(0, next.index) : rest).trim().length > 0;
-}
-
 export interface BusinessCaseSectionState extends BusinessCaseSectionCopy {
   readonly written: boolean;
   /** The first section still missing: the one the guide points at. At most one, none once all four are done. */
@@ -49,7 +37,8 @@ export interface BusinessCaseSectionState extends BusinessCaseSectionCopy {
 }
 
 export function businessCaseSectionStates(body: string): BusinessCaseSectionState[] {
-  const written = BUSINESS_CASE_SECTIONS.map((section) => isWritten(body, section.heading));
+  const unwritten = new Set([...missingSections('BC', body), ...emptySections('BC', body)]);
+  const written = BUSINESS_CASE_SECTIONS.map((section) => !unwritten.has(section.heading));
   const currentIndex = written.indexOf(false);
   return BUSINESS_CASE_SECTIONS.map((section, index) => ({ ...section, written: written[index] ?? false, current: index === currentIndex }));
 }

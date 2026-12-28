@@ -5,18 +5,20 @@
  */
 import { useEffect, useState, type ReactElement } from 'react';
 import { Link, useNavigate } from 'react-router';
+import { emptySections } from '@prdm/core/domain';
 import { can, type ConstruirJustifyInput, type ConstruirRequirements, type DocumentDetail, type PermissionSubject } from '@prdm/contracts';
 import { getDocument } from '../../api/client.js';
 import { errorMessage } from '../../api/error-message.js';
 import { CollabDocumentProvider, useCollabDocumentContext } from '../../collab/collab-document-context.js';
 import { formatCollabDocumentName } from '../../collab/document-name.js';
-import { MarkdownPreview } from '../../components/MarkdownPreview.js';
 import { Button, ErrorState, IdTag, Skeleton, StatusBadge } from '../../components/index.js';
 import { projectBasePath } from '../../components/shell/project-nav.js';
 import { documentBody } from '../../lib/document-body.js';
 import styles from './DocumentPane.module.css';
+import { DocumentBody, type DocumentBodyProps, type DocumentChanges } from './DocumentBody.js';
 import { Justification } from './Justification.js';
 import { requirementText } from './requirement-text.js';
+import { replaceSection, type Section } from './sections.js';
 
 export interface DocumentPaneProps {
   readonly orgSlug: string;
@@ -30,15 +32,22 @@ export interface DocumentPaneProps {
   readonly revision: number;
   readonly conversationId: string | null;
   readonly onJustify: (input: ConstruirJustifyInput) => Promise<void>;
+  /** The person took a section as context for their next message. */
+  readonly onUseAsContext: (sectionTitle: string) => void;
+  /** Every change of this conversation, with its undo. */
+  readonly changes: DocumentChanges;
 }
 
-function Body({ markdown }: { readonly markdown: string }): ReactElement {
-  if (markdown.trim() === '') return <p className={styles.muted}>Todavía no tiene contenido.</p>;
-  return <MarkdownPreview body={markdown} />;
+function emptyNotice(empty: readonly string[], publishable: boolean): string {
+  const names = empty.map((heading) => heading.replace(/^##\s*/, '')).join(', ');
+  const which = empty.length === 1 ? 'está vacía' : 'están vacías';
+  return publishable ? `Se puede publicar, pero ${which}: ${names}.` : `También ${which}: ${names}.`;
 }
 
-/** The stored body until the live one has synced. */
-function LiveBody({ stored }: { readonly stored: string }): ReactElement {
+type BodyProps = Pick<DocumentBodyProps, 'onUseAsContext' | 'changes'>;
+
+/** The stored body until the live one has synced; only the live one can be written. */
+function LiveBody({ stored, editable, onShown, onUseAsContext, changes }: BodyProps & { readonly stored: string; readonly editable: boolean; readonly onShown: (markdown: string) => void }): ReactElement {
   const { provider, state } = useCollabDocumentContext();
   const [live, setLive] = useState<string | null>(null);
 
@@ -51,12 +60,28 @@ function LiveBody({ stored }: { readonly stored: string }): ReactElement {
     return () => text.unobserve(update);
   }, [provider]);
 
+  const connected = state.status === 'connected' && state.synced;
+  const shown = state.synced && live !== null ? live : stored;
+  useEffect(() => onShown(shown), [shown, onShown]);
+
+  function write(opened: Section, content: string): boolean {
+    if (!provider) return false;
+    const text = provider.document.getText('body');
+    const edit = replaceSection(text.toString(), opened, content);
+    if (!edit) return false;
+    provider.document.transact(() => {
+      text.delete(edit.from, edit.to - edit.from);
+      text.insert(edit.from, edit.insert);
+    });
+    return true;
+  }
+
   return (
     <>
       <p role="status" className={styles.muted}>
-        {state.status === 'connected' && state.synced ? 'En vivo' : 'Conectando…'}
+        {connected ? 'En vivo' : 'Conectando…'}
       </p>
-      <Body markdown={state.synced && live !== null ? live : stored} />
+      <DocumentBody markdown={shown} changes={changes} onUseAsContext={onUseAsContext} onWrite={editable && connected && state.scope === 'read-write' ? write : undefined} />
     </>
   );
 }
@@ -65,11 +90,12 @@ function blockers(issues: ConstruirRequirements['issues']): ConstruirRequirement
   return issues.filter((issue) => issue.severity === 'error');
 }
 
-export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documentRef, requirements, revision, conversationId, onJustify }: DocumentPaneProps): ReactElement {
+export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documentRef, requirements, revision, conversationId, onJustify, onUseAsContext, changes }: DocumentPaneProps): ReactElement {
   const navigate = useNavigate();
   const [loaded, setLoaded] = useState<DocumentDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
+  const [shown, setShown] = useState('');
 
   useEffect(() => {
     if (documentRef === null) return undefined;
@@ -106,6 +132,9 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
   const issues = requirements?.docId === current.docId ? requirements.issues : current.lastValidation;
   const publishable = requirements?.docId === current.docId ? requirements.publishable : issues !== null && blockers(issues).length === 0;
   const missing = issues ? blockers(issues) : [];
+  const empty = emptySections(current.kind, current.origin === 'collab' ? shown : stored);
+  const editable = can(subject, 'edit_document') && (current.workflowState === 'draft' || current.workflowState === 'in_review');
+  const ownChanges = { ...changes, edits: changes.edits.filter((edit) => edit.docId === current.docId), disabled: changes.disabled || !editable };
   const editorPath = `${projectBasePath(orgSlug, projectSlug)}/documents/${current.docId}`;
 
   return (
@@ -121,10 +150,10 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
       <div className={styles.body} tabIndex={0} role="region" aria-label="Contenido del documento">
         {current.origin === 'collab' ? (
           <CollabDocumentProvider documentName={formatCollabDocumentName(projectId, current.id)} orgSlug={orgSlug} projectSlug={projectSlug} docId={current.docId}>
-            <LiveBody stored={stored} />
+            <LiveBody stored={stored} editable={editable} onShown={setShown} onUseAsContext={onUseAsContext} changes={ownChanges} />
           </CollabDocumentProvider>
         ) : (
-          <Body markdown={stored} />
+          <DocumentBody markdown={stored} changes={ownChanges} onUseAsContext={onUseAsContext} />
         )}
       </div>
 
@@ -138,17 +167,18 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
               ))}
             </ul>
           </details>
-        ) : (
+        ) : publishable && empty.length > 0 ? null : (
           <p className={styles.muted}>{publishable ? 'Listo para publicar' : 'Todavía no se revisó qué falta para publicar'}</p>
         )}
+        {empty.length > 0 ? <p className={styles.warning}>{emptyNotice(empty, publishable)}</p> : null}
         {current.kind === 'BC' && conversationId !== null && (current.workflowState === 'draft' || current.workflowState === 'in_review') ? (
           <Justification orgSlug={orgSlug} projectSlug={projectSlug} conversationId={conversationId} revision={revision} onJustify={onJustify} />
         ) : null}
         <div className={styles.actions}>
           <Link to={editorPath}>Abrir editor completo</Link>
           {/* Publishing stays in the editor, where the person reviews what goes out. */}
-          <Button variant="primary" disabled={!publishable || !can(subject, 'publish')} onClick={() => void navigate(editorPath)}>
-            Publicar
+          <Button variant="primary" disabled={!publishable || !can(subject, 'publish')} onClick={() => void navigate(`${editorPath}?panel=validacion`)}>
+            Revisar y publicar
           </Button>
         </div>
       </footer>

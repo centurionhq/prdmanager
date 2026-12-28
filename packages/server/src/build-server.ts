@@ -43,6 +43,7 @@ import { createAgentTurnRunner } from './agent/run-turn.js';
 import { registerConstruirCardRoutes } from './api/construir-cards.js';
 import { registerConstruirConversationRoutes } from './api/construir-conversations.js';
 import { registerConstruirJustificationRoutes } from './api/construir-justification.js';
+import { registerConstruirMetricsRoutes } from './api/construir-metrics.js';
 import { registerConstruirRequirementsRoutes } from './api/construir-requirements.js';
 import { registerConstruirUndoRoutes } from './api/construir-undo.js';
 import { createAgentStreamRevocationHub, type AgentStreamRevocationHub } from './agent/agent-stream-revocation.js';
@@ -319,6 +320,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
         registerConstruirUndoRoutes(app, construir);
         registerConstruirRequirementsRoutes(app, construir);
         registerConstruirJustificationRoutes(app, construir);
+        registerConstruirMetricsRoutes(app, construir);
       }
       registerDriftRoutes(app, { auth, pool, env, neo4j });
       registerForcePushOverrideRoutes(app, { auth, pool, env });

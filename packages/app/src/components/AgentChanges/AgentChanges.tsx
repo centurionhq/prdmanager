@@ -10,9 +10,11 @@ export interface AgentChangesProps {
   /** Why the last undo did not happen. */
   readonly error: string | null;
   readonly disabled?: boolean;
+  /** Its heading and accessible name. */
+  readonly title?: string;
 }
 
-/** One `edit_draft` call can leave several changes under the same summary: they are told apart. */
+/** Two calls can carry the same summary: they are told apart. */
 function labelled(edits: readonly ConstruirDocumentEdit[]): { edit: ConstruirDocumentEdit; label: string }[] {
   const seen = new Map<string, number>();
   return edits.map((edit) => {
@@ -23,12 +25,12 @@ function labelled(edits: readonly ConstruirDocumentEdit[]): { edit: ConstruirDoc
   });
 }
 
-export function AgentChanges({ edits, onUndo, error, disabled = false }: AgentChangesProps): ReactElement | null {
+export function AgentChanges({ edits, onUndo, error, disabled = false, title = 'Cambios del agente' }: AgentChangesProps): ReactElement | null {
   if (edits.length === 0) return null;
 
   return (
-    <section aria-label="Cambios del agente" className={styles.changes}>
-      <strong>Cambios del agente</strong>
+    <section aria-label={title} className={styles.changes}>
+      <strong>{title}</strong>
       <ul className={styles.list}>
         {labelled(edits).map(({ edit, label }) => (
           <li key={edit.id} className={styles.change}>

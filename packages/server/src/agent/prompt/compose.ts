@@ -26,6 +26,8 @@ export interface TurnBlock {
   answeredCard?: unknown;
   /** The conversation's designs, so a change can name the one it is for. */
   designs?: unknown;
+  /** The title of the section the person's message is about. */
+  section?: string;
 }
 
 export interface ComposedPrompt {
@@ -58,6 +60,7 @@ export function composePrompt(stable: StableLayers, turn: TurnBlock): ComposedPr
     ['requirements', turn.requirements ? fenceUntrustedContent('requirements', JSON.stringify(turn.requirements)) : undefined],
     ['designs', turn.designs ? fenceUntrustedContent('designs', JSON.stringify(turn.designs)) : undefined],
     ['plan', turn.plan ? fenceUntrustedContent('plan', JSON.stringify(turn.plan)) : undefined],
+    ['selected_section', turn.section ? `The person's message refers to this section of the document:\n${fenceUntrustedContent('selected_section', JSON.stringify(turn.section))}` : undefined],
     ['answered_card', turn.answeredCard ? fenceUntrustedContent('answered_card', JSON.stringify(turn.answeredCard)) : undefined],
   ];
   const present = (entries: [string, string | undefined][]) => entries.filter((entry): entry is [string, string] => entry[1] !== undefined);

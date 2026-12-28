@@ -37,6 +37,8 @@ export interface ConstruirTurnInput {
   conversation: AgentConversationRecord;
   userMessage: string;
   preferredKind?: ConstruirDocumentKind;
+  /** The document section the person pointed at, as its title. */
+  section?: string;
   usageDate: string;
   openingEvents?: ConstruirEvent[];
   /** The card this turn answers, when it comes from one: the model's own words, so fenced as data. */
@@ -47,7 +49,7 @@ export interface ConstruirTurnInput {
 const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool, proposeDesignTool, checkRequirementsTool];
 
 /** `edit_draft` writes through the live collaboration server, so it is built with it. */
-function construirTools(hocuspocus: Hocuspocus): readonly AgentTool[] {
+export function construirTools(hocuspocus: Hocuspocus): readonly AgentTool[] {
   return [...CONSTRUIR_TOOLS, createEditDraftTool(hocuspocus)];
 }
 
@@ -98,6 +100,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
       plan: conversation.plan ?? undefined,
       designs: designs.length > 0 ? designs.map(({ id, title, kind, revision }) => ({ id, title, kind, revision })) : undefined,
       answeredCard: input.answeredCard,
+      section: document && input.section,
     },
   );
 

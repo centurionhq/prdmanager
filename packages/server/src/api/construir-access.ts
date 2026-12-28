@@ -15,7 +15,9 @@ import { requireAppSession } from './app-session.js';
 import { resolveVisibleProject } from './projects.js';
 import { requireMemberOrg } from './require-member-org.js';
 
-export const CONSTRUIR_ROUTE_PREFIX = '/api/app/organizations/:orgSlug/projects/:projectSlug/construir/conversations';
+const CONSTRUIR_PROJECT_PREFIX = '/api/app/organizations/:orgSlug/projects/:projectSlug/construir';
+export const CONSTRUIR_ROUTE_PREFIX = `${CONSTRUIR_PROJECT_PREFIX}/conversations`;
+export const CONSTRUIR_METRICS_ROUTE = `${CONSTRUIR_PROJECT_PREFIX}/metrics`;
 
 export interface ConstruirRouteParams {
   orgSlug: string;

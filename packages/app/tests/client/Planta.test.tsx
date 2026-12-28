@@ -1096,7 +1096,7 @@ describe('Planta', () => {
     renderPlanta();
 
     // BC-002 is stopped but is NOT the project-wide andon: it must still be marked.
-    const other = await screen.findByRole('link', { name: /BC-002 Reducir el churn de cuentas, estación Caso de negocio, línea detenida en Producto/ });
+    const other = await screen.findByRole('link', { name: /BC-002 Reducir el churn de cuentas, estación Producto, línea detenida en Producto/ });
     expect(within(other.closest('li')!).getByText(/detenida en producto/i)).toBeTruthy();
 
     const andon = screen.getByRole('link', { name: /BC-001 Importador incremental de repos, estación Construcción, línea detenida en Construcción/ });

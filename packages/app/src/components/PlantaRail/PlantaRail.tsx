@@ -7,7 +7,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { Link } from 'react-router';
 import { STATIONS, type FeatureLineDto, type Station } from '@prdm/contracts';
 import type { SortState } from '../../lib/filter-sort.js';
-import type { PlantaRow } from '../../lib/planta-rows.js';
+import { lineStation, type PlantaRow } from '../../lib/planta-rows.js';
 import type { PlantaSortKey } from '../../lib/planta-view-state.js';
 import { STATION_META } from '../../lib/station-meta.js';
 import { Tooltip } from '../Tooltip/Tooltip';
@@ -84,7 +84,7 @@ function rowName(row: PlantaRow): string {
   const { ids, relation, none } = related(row);
   const stop = feature.andonStation === undefined ? [] : [`línea detenida en ${STATION_META[feature.andonStation].label}`];
   const links = ids.length > 0 ? `${relation} ${ids.join(', ')}` : none;
-  return [`${feature.id} ${feature.title}`, `estación ${STATION_META[feature.station].label}`, ...stop, links].join(', ');
+  return [`${feature.id} ${feature.title}`, `estación ${STATION_META[lineStation(feature)].label}`, ...stop, links].join(', ');
 }
 
 function markerTone(feature: FeatureLineDto): string {
@@ -98,8 +98,11 @@ interface RailRowProps extends Pick<PlantaRailProps, 'orgSlug' | 'projectSlug' |
 
 function RailRow({ row, orgSlug, projectSlug, openOrdersId, onToggleOrders }: RailRowProps): ReactElement {
   const { feature } = row;
-  const current = STATIONS.indexOf(feature.station);
-  const meta = STATION_META[feature.station];
+  const station = lineStation(feature);
+  const current = STATIONS.indexOf(station);
+  // A stop can be ahead of the work: what was never reached is not drawn as done.
+  const reached = STATIONS.indexOf(feature.station);
+  const meta = STATION_META[station];
 
   const progress = progressLabel(feature);
   const { ids, none } = related(row);
@@ -118,7 +121,7 @@ function RailRow({ row, orgSlug, projectSlug, openOrdersId, onToggleOrders }: Ra
       </span>
       {STATIONS.map((station, index) => (
         <span key={station} className={index === current ? `${styles.cell} ${styles.current} ${markerTone(feature)}` : styles.cell}>
-          {index < current ? <span aria-hidden="true" className={styles.done} /> : null}
+          {index < current && index <= reached ? <span aria-hidden="true" className={styles.done} /> : null}
           {index === current ? <span aria-hidden="true" className={styles.marker} /> : null}
         </span>
       ))}

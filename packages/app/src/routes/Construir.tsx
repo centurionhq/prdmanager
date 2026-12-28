@@ -15,6 +15,7 @@ import styles from './Construir.module.css';
 import { CanvasTabs, DOCUMENT_TAB, designTab } from './construir/CanvasTabs.js';
 import { contextLabel, contextSuffix, type DesignContext } from './construir/design-context.js';
 import { DocumentPane } from './construir/DocumentPane.js';
+import { RecentConversations } from './construir/RecentConversations.js';
 import { useConversation, type UseConversation } from './construir/use-conversation.js';
 import { useDesigns, type UseDesigns } from './construir/use-designs.js';
 import { useProjectShellContext } from './ProjectShell.js';
@@ -41,15 +42,18 @@ interface EntryProps {
   readonly kind: ConstruirDocumentKind | null;
   readonly onKind: (kind: ConstruirDocumentKind | null) => void;
   readonly onSend: (text: string) => void;
+  /** The earlier conversations, below what starts a new one. */
+  readonly earlier: ReactElement;
 }
 
-function Entry({ kind, onKind, onSend }: EntryProps): ReactElement {
+function Entry({ kind, onKind, onSend, earlier }: EntryProps): ReactElement {
   return (
     <div className={styles.entry}>
       <h1 className={styles.entryTitle}>¿Qué querés construir?</h1>
       <p className={styles.lead}>Contalo con tus palabras. El agente propone si es un caso de negocio o un PRD, pregunta lo que falta y escribe el borrador a la vista.</p>
       <ChatComposer onSend={onSend} rows={4} placeholder="Contá qué problema querés resolver" />
       <ToggleChips label="Qué querés armar (opcional)" options={KINDS} value={kind} onChange={onKind} />
+      {earlier}
     </div>
   );
 }
@@ -77,6 +81,9 @@ interface ChatProps {
   readonly designs: UseDesigns;
   readonly context: DesignContext | null;
   readonly onRemoveContext: () => void;
+  /** The document section the next message is about. */
+  readonly section: string | null;
+  readonly onSection: (section: string | null) => void;
 }
 
 /** The design jobs, in the thread where they were asked for. */
@@ -92,7 +99,7 @@ function DesignJobs({ designs }: { readonly designs: UseDesigns }): ReactElement
   );
 }
 
-function Chat({ conversation, designs, context, onRemoveContext }: ChatProps): ReactElement {
+function Chat({ conversation, designs, context, onRemoveContext, section, onSection }: ChatProps): ReactElement {
   const { state, send, answer, stop, undo, undoing, undoError } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
   const placeholder = quotaSpent ? 'Sin cupo hasta mañana' : state.busy ? 'Esperá a que termine, o detenelo' : 'Contá qué cambiar o preguntá algo';
@@ -116,12 +123,21 @@ function Chat({ conversation, designs, context, onRemoveContext }: ChatProps): R
       {/* Mounting mid-turn means the person just sent from the empty screen: the focus follows them here. */}
       <ChatComposer
         autoFocus={state.busy}
-        onSend={(text) => send(context ? `${text}${contextSuffix(context)}` : text, null)}
+        onSend={(text) => {
+          send(context ? `${text}${contextSuffix(context)}` : text, null, section);
+          onSection(null);
+        }}
         busy={state.busy}
         onStop={stop}
         disabled={quotaSpent}
         placeholder={placeholder}
-        context={context ? { label: contextLabel(context), onRemove: onRemoveContext } : null}
+        context={
+          context
+            ? { label: contextLabel(context), onRemove: onRemoveContext }
+            : section === null
+              ? null
+              : { label: `Sección: ${section}`, onRemove: () => onSection(null) }
+        }
         reserved={context ? contextSuffix(context).length : 0}
       />
     </section>
@@ -130,7 +146,7 @@ function Chat({ conversation, designs, context, onRemoveContext }: ChatProps): R
 
 function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
   const { orgSlug, projectSlug, project, subject } = useProjectShellContext();
-  const { state, revision } = conversation;
+  const { state, revision, undo, undoing, undoError } = conversation;
   const isMobile = useMediaQuery(MOBILE_QUERY);
   const [view, setView] = useState('chat');
   // What a restored conversation already had written is not news.
@@ -145,6 +161,7 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
   const [activeTab, setActiveTab] = useState(DOCUMENT_TAB);
   const [element, setElement] = useState<SelectedElement | null>(null);
   const [contextRemoved, setContextRemoved] = useState(false);
+  const [section, setSection] = useState<string | null>(null);
   const activeDesign = designs.designs.find((design) => designTab(design.id) === activeTab);
   const context: DesignContext | null = activeDesign && !contextRemoved ? { title: activeDesign.title, element } : null;
 
@@ -152,6 +169,8 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
     setActiveTab(tab);
     setElement(null);
     setContextRemoved(false);
+    // A message is about one thing: moving to a design leaves the document section behind.
+    if (tab !== DOCUMENT_TAB) setSection(null);
   }
 
   function selectElement(selected: SelectedElement): void {
@@ -159,8 +178,22 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
     setContextRemoved(false);
   }
 
+  function useAsContext(title: string): void {
+    setSection(title);
+    setView('chat');
+  }
+
   const header = <ConversationHeader conversation={conversation} onNew={onNew} />;
-  const chat = <Chat conversation={conversation} designs={designs} context={context} onRemoveContext={() => setContextRemoved(true)} />;
+  const chat = (
+    <Chat
+      conversation={conversation}
+      designs={designs}
+      context={context}
+      onRemoveContext={() => setContextRemoved(true)}
+      section={section}
+      onSection={setSection}
+    />
+  );
   const pane = (
     <DocumentPane
       orgSlug={orgSlug}
@@ -172,6 +205,8 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
       revision={revision}
       conversationId={conversation.conversationId}
       onJustify={conversation.justify}
+      onUseAsContext={useAsContext}
+      changes={{ edits: state.edits, onUndo: undo, error: undoError, disabled: state.busy || undoing }}
     />
   );
   const canvas = designs.available ? (
@@ -263,7 +298,10 @@ export function Construir(): ReactElement {
       </div>
     );
   }
-  if (state.items.length === 0 && state.card === null && !conversation.conversation?.documentId) return <Entry kind={kind} onKind={setKind} onSend={(text) => conversation.send(text, kind)} />;
+  if (state.items.length === 0 && state.card === null && !conversation.conversation?.documentId) {
+    const earlier = <RecentConversations orgSlug={orgSlug} projectSlug={projectSlug} onOpen={(id) => setParams({ conversacion: id })} />;
+    return <Entry kind={kind} onKind={setKind} onSend={(text) => conversation.send(text, kind)} earlier={earlier} />;
+  }
 
   return <Workspace conversation={conversation} onNew={startOver} />;
 }
