@@ -85,6 +85,8 @@ export interface PreparedTurn {
   /** ADR-015 H2: what changes from turn to turn, sent right before the message and never persisted, so the
    * prefix the provider caches stays put. */
   turnContext?: string;
+  /** ADR-015 H2: one hash per prompt section, logged so a prefix that stopped being cached can be traced. */
+  promptSections?: readonly { name: string; hash: string }[];
   tools: readonly AgentTool[];
   toolCtx: AgentToolContext;
   /** Sent before the model is called. */
@@ -157,6 +159,7 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
         throw error;
       }
       const { conversationId, tools, toolCtx } = turn;
+      if (turn.promptSections) req.log.info({ conversationId, promptSections: turn.promptSections }, 'agent prompt composed');
 
       // WO-471/WO-505 (SDD-035/SDD-042): checked on the *bounded* list, which is what reaches the provider.
       // Logged rather than thrown: refusing to answer would turn a recoverable history defect into an outage.

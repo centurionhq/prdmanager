@@ -2,13 +2,16 @@
  * What one turn of a Construir conversation is made of (SDD-140): its prompt, its tools and the context
  * those run in. The SSE mechanics are `../run-turn.ts`'s.
  */
-import type { ConstruirDocumentKind, ConstruirEvent } from '@prdm/contracts';
+import type { ConstruirCard, ConstruirDocumentKind, ConstruirEvent } from '@prdm/contracts';
 import type { Neo4jGraphDatabase } from '@prdm/core';
 import type { AgentConversationRecord } from '@prdm/db';
 import type { Pool } from 'pg';
 import type { ConstruirAccess } from '../../api/construir-access.js';
 import { requireNeo4j } from '../../engine/resolve-pg-project-engine.js';
+import { composePrompt } from '../prompt/compose.js';
 import type { PreparedTurn } from '../run-turn.js';
+import type { ProjectScope } from './initiatives.js';
+import { checkRequirements } from './requirements.js';
 import { askUserTool } from '../tools/ask-user.js';
 import { checkRequirementsTool } from '../tools/check-requirements.js';
 import { listApprovedInitiativesTool } from '../tools/list-approved-initiatives.js';
@@ -30,9 +33,13 @@ export interface ConstruirTurnInput {
   preferredKind?: ConstruirDocumentKind;
   usageDate: string;
   openingEvents?: ConstruirEvent[];
+  /** The card this turn answers, when it comes from one. */
+  answeredCard?: ConstruirCard;
 }
 
 export const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool, checkRequirementsTool];
+
+const RULES = 'You guide the person to a BC or PRD draft. Reply in the language they write to you in.';
 
 const TITLE_MAX_LENGTH = 80;
 
@@ -40,6 +47,11 @@ const TITLE_MAX_LENGTH = 80;
 function titleFrom(message: string): string {
   const line = message.trim().split('\n')[0] ?? '';
   return line.slice(0, TITLE_MAX_LENGTH) || 'Sin título';
+}
+
+/** Context, not a gate: a document that cannot be checked just travels without it. */
+async function currentRequirements(scope: ProjectScope, docId: string) {
+  return checkRequirements(scope, docId).catch(() => undefined);
 }
 
 export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: ConstruirTurnInput): Promise<PreparedTurn> {
@@ -64,10 +76,23 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     emit: (event) => void queued.push(event),
   };
 
+  const prompt = composePrompt(
+    { rules: RULES, project: { name: access.project.name, slug: access.project.slug, orgSlug: access.org.slug } },
+    {
+      today: usageDate,
+      preferredKind,
+      document: document ? { docId: document.docId, kind: document.kind, workflowState: document.workflowState, title: document.title } : null,
+      requirements: document && (await currentRequirements(toolCtx, document.docId)),
+      plan: conversation.plan ?? undefined,
+      answeredCard: input.answeredCard,
+    },
+  );
+
   return {
     conversationId: conversation.id,
-    systemPrompt: 'You guide the person to a BC or PRD draft. Reply in the language they write to you in.',
-    turnContext: JSON.stringify({ today: usageDate, preferredKind: preferredKind ?? null, document: document?.docId ?? null }),
+    systemPrompt: prompt.systemPrompt,
+    turnContext: prompt.turnContext,
+    promptSections: prompt.sections,
     userMessage,
     tools: CONSTRUIR_TOOLS,
     toolCtx,
