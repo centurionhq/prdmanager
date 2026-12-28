@@ -16,6 +16,8 @@ const METHOD_NOT_FOUND = -32601;
 const SERVER_ERROR = -32000;
 /** The only hosts the token may travel to in clear text (same list as the CLI's `server-url.ts`). */
 const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
+/** A Centurion token and nothing else: `fetch` quotes an invalid header value in full in its error. */
+const TOKEN_FORMAT = /^prdm_(?:pat|ci)_[A-Za-z0-9._-]+$/;
 
 /** Where to forward, or why this session has no Centurion project to talk to. */
 function resolveTarget(env) {
@@ -30,8 +32,10 @@ function resolveTarget(env) {
   if (protocol === 'http:' && !LOOPBACK_HOSTNAMES.has(hostname)) {
     return { problem: 'La URL del servidor de Centurion tiene que usar https: con http el token viajaría sin cifrar (solo se admite http en localhost, 127.0.0.1 o [::1]). Corregila en la configuración del plugin (/plugin).' };
   }
-  if (!env.CENTURION_TOKEN) return { problem: 'Falta el token personal de Centurion. Cargalo en la configuración del plugin (/plugin).' };
-  return { id: project.id, url: `${base.replace(/\/+$/, '')}/mcp/${project.id}`, token: env.CENTURION_TOKEN };
+  const token = env.CENTURION_TOKEN?.trim();
+  if (!token) return { problem: 'Falta el token personal de Centurion. Cargalo en la configuración del plugin (/plugin).' };
+  if (!TOKEN_FORMAT.test(token)) return { problem: 'El token de Centurion no tiene un formato válido (prdm_pat_...). Volvé a copiarlo en la configuración del plugin (/plugin).' };
+  return { id: project.id, url: `${base.replace(/\/+$/, '')}/mcp/${project.id}`, token };
 }
 
 /** Answers on behalf of an absent project: a healthy server with no tools, which sends nothing anywhere. */
@@ -112,8 +116,10 @@ async function handle(target, line) {
     for (const reply of await forward(target, message)) send(reply);
   } catch (error) {
     const reason = error.message.startsWith('Centurion') ? error.message : `No se pudo conectar con Centurion en ${new URL(target.url).origin}: ${error.cause?.message ?? error.message}`;
-    process.stderr.write(`centurion: ${reason}\n`);
-    if (message.id !== undefined && message.method !== undefined) send({ jsonrpc: '2.0', id: message.id, error: { code: SERVER_ERROR, message: reason } });
+    // A server or a library may quote what it was sent.
+    const safeReason = reason.replaceAll(target.token, '[token]');
+    process.stderr.write(`centurion: ${safeReason}\n`);
+    if (message.id !== undefined && message.method !== undefined) send({ jsonrpc: '2.0', id: message.id, error: { code: SERVER_ERROR, message: safeReason } });
   }
 }
 

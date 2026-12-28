@@ -37,7 +37,7 @@ afterAll(() => {
 describe('centurion plugin: MCP proxy against the SDK server transport', () => {
   it('lets a client fall back from discovery, initialize, list and call tools', async () => {
     const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-    const child = spawn(process.execPath, [PROXY], { env: { PATH: process.env.PATH, CLAUDE_PROJECT_DIR: dir, CENTURION_SERVER_URL: url, CENTURION_TOKEN: 't' } });
+    const child = spawn(process.execPath, [PROXY], { env: { PATH: process.env.PATH, CLAUDE_PROJECT_DIR: dir, CENTURION_SERVER_URL: url, CENTURION_TOKEN: 'prdm_pat_t' } });
     const lines = createInterface({ input: child.stdout })[Symbol.asyncIterator]();
     const ask = async (message: object) => {
       child.stdin.write(`${JSON.stringify(message)}\n`);

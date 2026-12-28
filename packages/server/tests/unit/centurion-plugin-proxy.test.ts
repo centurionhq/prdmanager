@@ -173,6 +173,32 @@ describe('centurion plugin: MCP proxy in a linked repository', () => {
     expect(JSON.stringify(replies) + stderr).not.toContain(TOKEN);
   });
 
+  it.each([
+    ['an embedded newline', 'prdm_pat_secreto\nsegunda-mitad'],
+    ['an embedded space', 'prdm_pat_secreto segunda-mitad'],
+    ['a non-latin1 character', 'prdm_pat_secreto\u2026segunda-mitad'],
+    ['no Centurion prefix', 'secreto-segunda-mitad'],
+  ])('rejects a token with %s without ever printing it', async (_name, token) => {
+    const { replies, stderr } = await run(repo(linked()), [INITIALIZE, call(2, 'tools/list'), call(4, 'resources/list')], { CENTURION_TOKEN: token });
+    const output = JSON.stringify(replies) + stderr;
+    expect(configured.seen).toEqual([]);
+    expect(byId(replies, 1).result.instructions).toMatch(/token.*formato/i);
+    expect(output).not.toContain('secreto');
+    expect(output).not.toContain('segunda-mitad');
+  });
+
+  it('accepts a token pasted with surrounding whitespace', async () => {
+    await run(repo(linked()), [call(2, 'tools/list')], { CENTURION_TOKEN: ` ${TOKEN}\n` });
+    expect(configured.seen.map((entry) => entry.headers.authorization)).toEqual([`Bearer ${TOKEN}`]);
+  });
+
+  it('redacts the token from an error message that echoes it', async () => {
+    configured.respond = (_message, res) => reply(res, 200, TOKEN);
+    const { replies, stderr } = await run(repo(linked()), [call(2, 'tools/list')]);
+    expect(byId(replies, 2).error).toBeDefined();
+    expect(JSON.stringify(replies) + stderr).not.toContain(TOKEN);
+  });
+
   it('ignores lines that are not JSON-RPC messages', async () => {
     const { status, replies } = await run(repo(linked()), ['no es json', 'null', call(2, 'tools/list')]);
     expect(status).toBe(0);
