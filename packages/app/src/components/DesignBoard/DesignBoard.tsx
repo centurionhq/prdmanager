@@ -1,0 +1,418 @@
+/**
+ * The board (WO-1131, SDD-160, ADR-016): every screen of every design at once, on a surface that pans and
+ * zooms with mouse, trackpad, touch and keyboard. It is the only place that knows the library underneath (D1).
+ * The wheel is handled here, so the one over the board and the one the active screen forwards move it alike,
+ * with a zoom step proportional to the scale.
+ */
+import 'react-zoom-pan-pinch/dist/styles.css';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from 'react-zoom-pan-pinch';
+import { useMediaQuery } from '../../lib/use-media-query';
+import { Button } from '../Button/Button';
+import { selectedElement, type BridgeMessage, type SelectedElement } from '../DesignPreview/preview-protocol';
+import { EmptyState } from '../EmptyState/EmptyState';
+import { SelectField } from '../SelectField/SelectField';
+import { ToggleChips } from '../ToggleChips/ToggleChips';
+import { BoardFrame, type FrameState } from './BoardFrame';
+import { boardLayout, clampScale, DEVICES, fitView, frameKey, NAME_HEIGHT, ZOOM_MAX, ZOOM_MIN, type Device, type FrameBox, type Size, type View } from './board-layout';
+import styles from './DesignBoard.module.css';
+import { liveFrames } from './frame-policy';
+
+export interface BoardScreen {
+  readonly path: string;
+  /** Signed address on the preview origin; `null` while there is none. */
+  readonly src: string | null;
+  readonly error: string | null;
+}
+
+export interface BoardDesign {
+  readonly id: string;
+  readonly title: string;
+  readonly screens: readonly BoardScreen[];
+  /** A job is writing this design: the next screen has its place already. */
+  readonly generating: boolean;
+}
+
+export interface DesignBoardProps {
+  readonly designs: readonly BoardDesign[];
+  /** The one screen that takes input, as `frameKey`. */
+  readonly active: string | null;
+  readonly onActive: (key: string | null) => void;
+  /** The element chosen in the active screen. */
+  readonly highlight: string | null;
+  /** Takes the view to a screen; `at` tells one request from the next. */
+  readonly goTo: { readonly key: string; readonly at: number } | null;
+  /** The screens that hold a live frame, and so need an address. */
+  readonly onLive: (keys: readonly string[]) => void;
+  readonly onRetry: (key: string) => void;
+  readonly onSelectElement: (designId: string, path: string, element: SelectedElement) => void;
+  readonly onNavigate: (designId: string, path: string) => void;
+}
+
+/** A name no file of a design can have. */
+const GENERATING = '*';
+const PAN_STEP = 80;
+const ZOOM_STEP = 1.25;
+/** Per px of wheel with Ctrl or Cmd held, and the travel one event may count: a notch zooms about 35 %. */
+const WHEEL_ZOOM = 0.006;
+const WHEEL_ZOOM_TRAVEL = 50;
+const ANIMATION_MS = 160;
+/** Room between the bar of controls and what is fitted above it. */
+const CONTROLS_GAP = 8;
+const DEVICE_OPTIONS = (Object.keys(DEVICES) as Device[]).map((value) => ({ value, label: DEVICES[value].label }));
+const ARROWS: Readonly<Record<string, readonly [number, number]>> = { ArrowLeft: [PAN_STEP, 0], ArrowRight: [-PAN_STEP, 0], ArrowUp: [0, PAN_STEP], ArrowDown: [0, -PAN_STEP] };
+const PAN_BUTTONS = [['Mover a la izquierda', '←', 'ArrowLeft'], ['Mover arriba', '↑', 'ArrowUp'], ['Mover abajo', '↓', 'ArrowDown'], ['Mover a la derecha', '→', 'ArrowRight']] as const;
+
+const sameKeys = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((key, i) => key === b[i]);
+const isField = (target: EventTarget): boolean => target instanceof HTMLElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName);
+
+/** The pane's size: `null` where it cannot be measured, and the last known one while it is hidden. */
+function usePaneSize(element: HTMLElement | null): Size | null {
+  const [size, setSize] = useState<Size | null>(null);
+  useLayoutEffect(() => {
+    if (!element || typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width = 0, height = 0 } = entry?.contentRect ?? {};
+      if (width > 0 && height > 0) setSize({ width, height });
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  return size;
+}
+
+export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive, onRetry, onSelectElement, onNavigate }: DesignBoardProps): ReactElement {
+  const [device, setDevice] = useState<Device>('desktop');
+  const [heights, setHeights] = useState<Readonly<Record<string, number>>>({});
+  const [pane, setPaneElement] = useState<HTMLDivElement | null>(null);
+  const size = usePaneSize(pane);
+  const [percent, setPercent] = useState(100);
+  const [live, setLive] = useState<readonly string[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const [spaceHeld, setSpaceHeld] = useState(false);
+  const [arrows, setArrows] = useState(false);
+  const api = useRef<ReactZoomPanPinchContentRef>(null);
+  const view = useRef<View>({ scale: 1, x: 0, y: 0 });
+  /** Until the person moves the view, it keeps showing everything. */
+  const following = useRef(true);
+  const released = useRef<string | null>(null);
+  const controls = useRef<HTMLDivElement>(null);
+  const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
+  const duration = reducedMotion ? 0 : ANIMATION_MS;
+
+  const layout = boardLayout(
+    designs.map(({ id, title, screens, generating }) => ({ id, title, screens: [...screens.map((screen) => screen.path), ...(generating ? [GENERATING] : [])] })),
+    device,
+    heights,
+  );
+
+  const latest = useRef({ layout, size, active, live });
+  latest.current = { layout, size, active, live };
+
+  /** Which frames live follows the view. Without a measure of the pane, everything counts as in view. */
+  const refresh = useCallback(() => {
+    const now = latest.current;
+    const frames = now.layout.frames.filter((frame) => frame.path !== GENERATING);
+    const next = liveFrames({
+      frames,
+      view: now.size ? view.current : { scale: 1, x: 0, y: 0 },
+      pane: now.size ?? { width: Number.MAX_SAFE_INTEGER, height: Number.MAX_SAFE_INTEGER },
+      margin: now.size ? undefined : 0,
+      active: now.active,
+      previous: now.live,
+    });
+    if (!sameKeys(next, now.live)) {
+      now.live = next;
+      setLive(next);
+    }
+  }, []);
+
+  const apply = useCallback(
+    (next: View, animationMs = 0) => {
+      view.current = next;
+      void api.current?.setTransform(next.x, next.y, next.scale, animationMs);
+      setPercent(Math.round(next.scale * 100));
+      refresh();
+    },
+    [refresh],
+  );
+
+  const panBy = (dx: number, dy: number): void => {
+    following.current = false;
+    const { scale, x, y } = view.current;
+    apply({ scale, x: x + dx, y: y + dy });
+  };
+
+  /** Zooms keeping the point of the pane at (`px`, `py`) where it is. */
+  const zoomAt = (scale: number, px: number, py: number, animationMs = 0): void => {
+    following.current = false;
+    const now = view.current;
+    const next = clampScale(scale);
+    apply({ scale: next, x: px - ((px - now.x) * next) / now.scale, y: py - ((py - now.y) * next) / now.scale }, animationMs);
+  };
+
+  const zoomCentred = (scale: number): void => zoomAt(scale, (size?.width ?? 0) / 2, (size?.height ?? 0) / 2, duration);
+
+  /** The pane above the controls, which lie over it: what is fitted there is not hidden by them. */
+  const room = (pane: Size): Size => ({ width: pane.width, height: pane.height - (controls.current?.offsetHeight ?? 0) - CONTROLS_GAP });
+
+  const fit = (animationMs: number): void => {
+    following.current = true;
+    if (size) apply(fitView(layout, room(size)), animationMs);
+  };
+
+  const whole = (box: FrameBox) => ({ x: box.x, y: box.y - NAME_HEIGHT, width: box.width, height: box.height + NAME_HEIGHT });
+
+  const show = (box: FrameBox): void => {
+    following.current = false;
+    if (size) apply(fitView(whole(box), room(size)), duration);
+  };
+
+  const wheel = (dx: number, dy: number, zoom: boolean, clientX: number, clientY: number): void => {
+    if (!zoom) return panBy(-dx, -dy);
+    const rect = pane?.getBoundingClientRect();
+    const travel = Math.max(-WHEEL_ZOOM_TRAVEL, Math.min(WHEEL_ZOOM_TRAVEL, dy));
+    zoomAt(view.current.scale * Math.exp(-travel * WHEEL_ZOOM), clientX - (rect?.left ?? 0), clientY - (rect?.top ?? 0));
+  };
+  const wheelRef = useRef(wheel);
+  wheelRef.current = wheel;
+
+  // Not React's `onWheel`: that one is passive, and the browser would scroll and zoom the page.
+  useEffect(() => {
+    if (!pane) return undefined;
+    const listener = (event: WheelEvent): void => {
+      event.preventDefault();
+      const unit = event.deltaMode === 1 ? 16 : 1;
+      const sideways = event.shiftKey && event.deltaX === 0;
+      wheelRef.current((sideways ? event.deltaY : event.deltaX) * unit, (sideways ? 0 : event.deltaY) * unit, event.ctrlKey || event.metaKey, event.clientX, event.clientY);
+    };
+    pane.addEventListener('wheel', listener, { passive: false });
+    return () => pane.removeEventListener('wheel', listener);
+  }, [pane]);
+
+  useLayoutEffect(() => {
+    if (size && following.current) apply(fitView(layout, room(size)));
+    else refresh();
+  }, [size?.width, size?.height, layout.width, layout.height, layout.frames.length, active, apply, refresh]);
+
+  useEffect(() => onLive(live), [live, onLive]);
+
+  useEffect(() => {
+    const box = goTo ? latest.current.layout.frames.find((frame) => frame.key === goTo.key) : undefined;
+    if (box) show(box);
+    // Only a new request moves the view, or the first time the pane can be measured.
+  }, [goTo, size === null]);
+
+  useEffect(() => {
+    const release = (): void => setSpaceHeld(false);
+    window.addEventListener('blur', release);
+    return () => window.removeEventListener('blur', release);
+  }, []);
+
+  const coverOf = (key: string): HTMLElement | null => pane?.querySelector<HTMLElement>(`[data-board-frame="${CSS.escape(key)}"] [data-cover]`) ?? null;
+
+  useEffect(() => {
+    if (active !== null || released.current === null) return;
+    coverOf(released.current)?.focus({ preventScroll: true });
+    released.current = null;
+  }, [active]);
+
+  function release(): void {
+    released.current = active;
+    setSpaceHeld(false);
+    onActive(null);
+  }
+
+  function activate(key: string): void {
+    onActive(key);
+    // The cover goes away with its focus: the board keeps the keyboard, so Escape releases.
+    pane?.focus({ preventScroll: true });
+  }
+
+  /** A screen reached with Tab that is out of view is brought in. */
+  function reveal(box: FrameBox, cover: Element | null): void {
+    if (!size || !cover?.matches(':focus-visible')) return;
+    const { scale, x, y } = view.current;
+    const area = whole(box);
+    const left = x + area.x * scale;
+    const top = y + area.y * scale;
+    if (left >= 0 && top >= 0 && left + area.width * scale <= size.width && top + area.height * scale <= size.height) return;
+    following.current = false;
+    apply({ scale, x: size.width / 2 - (area.x + area.width / 2) * scale, y: size.height / 2 - (area.y + area.height / 2) * scale }, duration);
+  }
+
+  function receive(box: FrameBox, message: BridgeMessage, place: HTMLElement): void {
+    if (message.type === 'height') {
+      setHeights((all) => (all[box.key] === message.height ? all : { ...all, [box.key]: message.height }));
+    } else if (message.type === 'select') {
+      onActive(box.key);
+      onSelectElement(box.designId, box.path, selectedElement(message));
+    } else if (message.type === 'navigate') {
+      const design = designs.find((candidate) => candidate.id === box.designId);
+      if (design?.screens.some((screen) => screen.path === message.path)) onNavigate(box.designId, message.path);
+    } else if (box.key === active && message.type === 'wheel') {
+      const rect = place.getBoundingClientRect();
+      const scale = view.current.scale;
+      wheel(message.dx, message.dy, message.ctrl || message.meta, rect.left + message.x * scale, rect.top + message.y * scale);
+    } else if (box.key === active && message.type === 'space') {
+      setSpaceHeld(message.down);
+    } else if (box.key === active && message.type === 'escape') {
+      release();
+    }
+  }
+
+  function keyDown(event: KeyboardEvent): void {
+    if (event.key === 'Escape' && active !== null) return release();
+    if (isField(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
+    const arrow = ARROWS[event.key];
+    if (arrow) panBy(...arrow);
+    else if (event.key === '+' || event.key === '=') zoomCentred(view.current.scale * ZOOM_STEP);
+    else if (event.key === '-') zoomCentred(view.current.scale / ZOOM_STEP);
+    else if (event.key === '0') fit(duration);
+    else if (event.key === '1') zoomCentred(1);
+    else if (event.key === ' ') setSpaceHeld(true);
+    else return;
+    event.preventDefault();
+  }
+
+  function keyUp(event: KeyboardEvent): void {
+    if (event.key !== ' ' || isField(event.target)) return;
+    // Held to move the board, not to press the cover it started on.
+    event.preventDefault();
+    setSpaceHeld(false);
+  }
+
+  function stateOf(box: FrameBox): FrameState {
+    if (box.path === GENERATING) return { kind: 'generating' };
+    const screen = designs.find((design) => design.id === box.designId)!.screens.find((candidate) => candidate.path === box.path)!;
+    if (screen.error !== null) return { kind: 'error', message: screen.error };
+    if (!live.includes(box.key)) return { kind: 'placeholder' };
+    return screen.src === null ? { kind: 'loading' } : { kind: 'live', src: screen.src };
+  }
+
+  if (layout.rows.length === 0) return <EmptyState title="Todavía no hay pantallas" body="Pedí un diseño en el chat y aparecen acá." />;
+
+  const screens = layout.frames.filter((frame) => frame.path !== GENERATING);
+  const titleOf = (designId: string): string => designs.find((design) => design.id === designId)?.title ?? '';
+  const jump = (key: string): void => {
+    const box = screens.find((frame) => frame.key === key);
+    if (!box) return;
+    activate(key);
+    show(box);
+  };
+
+  return (
+    <div className={styles.board}>
+      <div className={styles.topBar}>
+        <ToggleChips
+          label="Dispositivo"
+          options={DEVICE_OPTIONS}
+          value={device}
+          onChange={(value) => {
+            if (!value) return;
+            setDevice(value);
+            setHeights({});
+          }}
+        />
+      </div>
+      <div className={styles.stage}>
+        <div
+          ref={setPaneElement}
+          className={styles.pane}
+          tabIndex={0}
+          role="application"
+          aria-label="Lienzo con todas las pantallas. Flechas para mover, más y menos para zoom, 0 para ajustar, Tab recorre las pantallas y Enter elige."
+          onKeyDown={keyDown}
+          onKeyUp={keyUp}
+          // Focusing something out of view makes the browser scroll the clipped boxes under the board.
+          onScrollCapture={(event) => {
+            const scrolled = event.target as HTMLElement;
+            scrolled.scrollLeft = 0;
+            scrolled.scrollTop = 0;
+          }}
+        >
+          <TransformWrapper
+            ref={api}
+            minScale={ZOOM_MIN}
+            maxScale={ZOOM_MAX}
+            limitToBounds={false}
+            wheel={{ disabled: true }}
+            doubleClick={{ disabled: true }}
+            panning={{ velocityDisabled: true }}
+            autoAlignment={{ disabled: true }}
+            onPanningStart={() => setDragging(true)}
+            onPanningStop={() => setDragging(false)}
+            onPinchStart={() => setDragging(true)}
+            onPinchStop={() => setDragging(false)}
+            onTransform={(_ref, state) => {
+              const moved = { scale: state.scale, x: state.positionX, y: state.positionY };
+              if (dragging) following.current = false;
+              view.current = moved;
+              setPercent(Math.round(moved.scale * 100));
+              refresh();
+            }}
+          >
+            <TransformComponent disableStyleInjection wrapperClass={styles.wrapper!}>
+              <div data-board-world="" className={styles.world} style={{ width: layout.width, height: layout.height }}>
+                {layout.rows.map((row) => (
+                  <h3 key={row.designId} className={styles.title} style={{ top: row.y }}>
+                    {row.title}
+                  </h3>
+                ))}
+                {layout.frames.map((box) => (
+                  <BoardFrame
+                    key={box.key}
+                    box={box}
+                    designTitle={titleOf(box.designId)}
+                    state={stateOf(box)}
+                    active={box.key === active}
+                    covered={box.key !== active || dragging || spaceHeld}
+                    highlight={box.key === active ? highlight : null}
+                    onActivate={() => activate(box.key)}
+                    onFocus={() => reveal(box, coverOf(box.key))}
+                    onRetry={() => onRetry(box.key)}
+                    onMessage={(message, place) => receive(box, message, place)}
+                  />
+                ))}
+              </div>
+            </TransformComponent>
+          </TransformWrapper>
+        </div>
+        <div ref={controls} role="group" aria-label="Zoom y desplazamiento del lienzo" className={styles.controls}>
+          <Button size="sm" aria-label="Alejar" onClick={() => zoomCentred(view.current.scale / ZOOM_STEP)}>
+            −
+          </Button>
+          <output aria-label="Zoom" className={styles.percent}>
+            {percent} %
+          </output>
+          <Button size="sm" aria-label="Acercar" onClick={() => zoomCentred(view.current.scale * ZOOM_STEP)}>
+            +
+          </Button>
+          <Button size="sm" aria-label="Ajustar todo (tecla 0)" onClick={() => fit(duration)}>
+            Ajustar todo
+          </Button>
+          <Button size="sm" aria-label="Ver al 100 % (tecla 1)" onClick={() => zoomCentred(1)}>
+            100 %
+          </Button>
+          <SelectField
+            label="Ir a pantalla"
+            hideLabel
+            value=""
+            options={[{ value: '', label: `Ir a pantalla (${screens.length})` }, ...screens.map((box) => ({ value: box.key, label: `${titleOf(box.designId)} · ${box.path}` }))]}
+            onChange={jump}
+          />
+          <Button size="sm" className={styles.arrowsToggle} aria-label="Botones para mover" aria-expanded={arrows} onClick={() => setArrows(!arrows)}>
+            ✥
+          </Button>
+          {arrows
+            ? PAN_BUTTONS.map(([label, symbol, key]) => (
+                <Button key={key} size="sm" className={styles.arrow} aria-label={label} onClick={() => panBy(...ARROWS[key]!)}>
+                  {symbol}
+                </Button>
+              ))
+            : null}
+        </div>
+      </div>
+    </div>
+  );
+}
