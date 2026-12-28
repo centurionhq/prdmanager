@@ -54,4 +54,7 @@ export declare function createHttpDriver(options: {
   orgSlug: string;
   projectSlug: string;
   fetchImpl?: (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<Response>;
-}): EvalDriver;
+}): EvalDriver & {
+  /** A read with the signed-in session. */
+  get(path: string): Promise<any>;
+};

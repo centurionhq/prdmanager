@@ -216,14 +216,22 @@ export function createHttpDriver({ baseUrl, email, password, orgSlug, projectSlu
     return response;
   }
 
+  const signIn = () => request(`${origin}/api/auth/sign-in/email`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password }) });
+
   async function post(url, body) {
-    session ??= request(`${origin}/api/auth/sign-in/email`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password }) });
+    session ??= signIn();
     await session;
     const { token } = await (await request(`${origin}/api/app/csrf-token`)).json();
     return request(url, { method: 'POST', headers: { 'content-type': 'application/json', 'x-csrf-token': token }, body: JSON.stringify(body) });
   }
 
   return {
+    /** A read with the same session; the answer's JSON. */
+    get: async (path) => {
+      session ??= signIn();
+      await session;
+      return (await request(`${origin}${path}`)).json();
+    },
     createConversation: async () => (await (await post(conversations, {})).json()).conversation.id,
     send: async (id, message) => eventsOf(await (await post(`${conversations}/${id}/messages`, { message })).text()),
     confirm: async (id, cardId) => eventsOf(await (await post(`${conversations}/${id}/card`, { cardId, kind: 'confirm', confirmed: true })).text()),
