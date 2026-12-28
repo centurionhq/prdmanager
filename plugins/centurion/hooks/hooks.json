@@ -1,0 +1,19 @@
+{
+  "description": "Exige un commit local con trailer Refs: antes de cerrar una Work Order",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "^mcp__.+__complete_work_order$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/verify-closing-commit.mjs"],
+            "timeout": 30,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ]
+  }
+}

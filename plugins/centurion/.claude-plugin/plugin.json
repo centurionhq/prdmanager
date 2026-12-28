@@ -1,0 +1,6 @@
+{
+  "name": "centurion",
+  "version": "0.1.0",
+  "description": "Verifica en el repositorio local el commit que cierra una Work Order (trailer Refs:) antes de llamar a complete_work_order.",
+  "author": { "name": "Centurion" }
+}
