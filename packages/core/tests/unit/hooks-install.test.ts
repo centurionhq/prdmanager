@@ -89,7 +89,10 @@ describe('scripts/hooks/install.mjs run against a temporary repository', () => {
   const git = (cwd: string, ...args: string[]): string =>
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.com', '-c', 'commit.gpgsign=false', ...args], { cwd, env, encoding: 'utf8' });
 
-  const install = (cwd: string) => spawnSync(process.execPath, [join(cwd, 'scripts/hooks/install.mjs')], { cwd, env, encoding: 'utf8' });
+  const install = (cwd: string, args: string[] = [], extraEnv: Record<string, string> = {}) =>
+    spawnSync(process.execPath, [join(cwd, 'scripts/hooks/install.mjs'), ...args], { cwd, env: { ...env, ...extraEnv }, encoding: 'utf8' });
+
+  const hooksPathIn = (cwd: string, scope: string): string => git(cwd, 'config', scope, '--get', 'core.hooksPath').trim();
 
   const commitRunsPreCommit = (cwd: string): boolean => {
     git(cwd, 'commit', '-q', '--allow-empty', '-m', 'probe');
@@ -171,5 +174,105 @@ describe('scripts/hooks/install.mjs run against a temporary repository', () => {
     const result = install(spaced);
     expect(result.status).toBe(0);
     expect(existsSync(join(spaced, '.git/hooks/pre-commit'))).toBe(true);
+  });
+
+  /** WO-863: `--fix` removes a repo-local core.hooksPath that names a directory nobody has. */
+  describe('--fix', () => {
+    const SUGGESTION = 'npm run hooks:install -- --fix';
+
+    test.each(['.husky', '/nonexistent-prdm/hooks'])('unsets a local core.hooksPath pointing to the missing %s, then installs', (value) => {
+      git(repo, 'config', 'core.hooksPath', value);
+
+      const result = install(repo, ['--fix']);
+
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain(`unset local core.hooksPath ("${value}")`);
+      expect(git(repo, 'config', '--list', '--local')).not.toMatch(/core\.hookspath/i);
+      expect(commitRunsPreCommit(repo)).toBe(true);
+    });
+
+    test('is only suggested, never applied, when run without the flag', () => {
+      git(repo, 'config', 'core.hooksPath', '.husky');
+
+      const result = install(repo);
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(SUGGESTION);
+      expect(hooksPathIn(repo, '--local')).toBe('.husky');
+    });
+
+    test('leaves a hooksPath whose directory exists (real husky)', () => {
+      mkdirSync(join(repo, '.husky'));
+      git(repo, 'config', 'core.hooksPath', '.husky');
+
+      const result = install(repo, ['--fix']);
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).not.toContain(SUGGESTION);
+      expect(hooksPathIn(repo, '--local')).toBe('.husky');
+      expect(existsSync(join(repo, '.git/hooks/pre-commit'))).toBe(false);
+    });
+
+    test('leaves a relative hooksPath that exists in another worktree sharing the config', () => {
+      const worktree = join(base, 'wt');
+      git(repo, 'worktree', 'add', '-q', '-b', 'side', worktree);
+      mkdirSync(join(repo, '.husky/_'), { recursive: true });
+      git(repo, 'config', 'core.hooksPath', '.husky/_');
+
+      const result = install(worktree, ['--fix']);
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).not.toContain(SUGGESTION);
+      expect(hooksPathIn(repo, '--local')).toBe('.husky/_');
+    });
+
+    test('never touches a global core.hooksPath', () => {
+      const globalConfig = join(base, 'gitconfig');
+      const content = `[core]\n\thooksPath = ${join(base, 'missing')}\n`;
+      writeFileSync(globalConfig, content);
+
+      const result = install(repo, ['--fix'], { GIT_CONFIG_GLOBAL: globalConfig });
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).not.toContain(SUGGESTION);
+      expect(readFileSync(globalConfig, 'utf8')).toBe(content);
+    });
+
+    test('unsets only the local value when a global one also exists, and still reports the global one', () => {
+      const globalConfig = join(base, 'gitconfig');
+      const content = `[core]\n\thooksPath = ${join(base, 'shared-hooks')}\n`;
+      writeFileSync(globalConfig, content);
+      git(repo, 'config', 'core.hooksPath', '.husky');
+
+      const result = install(repo, ['--fix'], { GIT_CONFIG_GLOBAL: globalConfig });
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('global config');
+      expect(git(repo, 'config', '--list', '--local')).not.toMatch(/core\.hookspath/i);
+      expect(readFileSync(globalConfig, 'utf8')).toBe(content);
+    });
+
+    test('never touches a worktree-scope core.hooksPath', () => {
+      git(repo, 'config', 'extensions.worktreeConfig', 'true');
+      git(repo, 'config', '--worktree', 'core.hooksPath', '.husky');
+
+      const result = install(repo, ['--fix']);
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).not.toContain(SUGGESTION);
+      expect(hooksPathIn(repo, '--worktree')).toBe('.husky');
+    });
+
+    test('leaves a value that comes from a file the local config includes', () => {
+      const included = join(base, 'included');
+      writeFileSync(included, '[core]\n\thooksPath = .husky\n');
+      git(repo, 'config', 'include.path', included);
+
+      const result = install(repo, ['--fix']);
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).not.toContain(SUGGESTION);
+      expect(readFileSync(included, 'utf8')).toContain('.husky');
+    });
   });
 });

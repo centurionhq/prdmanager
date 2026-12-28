@@ -636,8 +636,13 @@ npm run test:services:check
 
 # Instala los hooks pre-commit/pre-push versionados en scripts/hooks/ dentro de .git/hooks/
 # (no toca commit-msg ni post-commit; si core.hooksPath apunta a otro directorio no instala
-# nada, sale con error e indica el comando para corregirlo: nunca cambia la config de git)
+# nada, sale con error e indica el comando para corregirlo; sin --fix nunca cambia la config de git)
 npm run hooks:install
+
+# Si core.hooksPath es local al repo y apunta a un directorio que no existe en ningún worktree
+# (p. ej. resto de un husky ya quitado), lo elimina y después instala. No toca config global,
+# de sistema, de worktree ni incluida, ni un hooksPath cuyo directorio existe (husky en uso)
+npm run hooks:install -- --fix
 ```
 
 Cómo evitar los hooks: `PRDM_SKIP_HOOKS=1` (la misma variable que respeta `commit-msg`) antes del comando, o `git commit --no-verify` / `git push --no-verify`.
