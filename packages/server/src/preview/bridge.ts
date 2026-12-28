@@ -1,13 +1,14 @@
 /**
  * Centurion's bridge (ADR-013 D4/D8, WO-927): the only script a design's preview runs. It tells the app which
  * element was picked and which screen a link leads to, over the `MessageChannel` the app hands it. For the
- * board (ADR-016 D3, WO-1124) it also forwards the gestures that move the view. None of it runs an action.
+ * board (ADR-016 D3, WO-1124, WO-1125) it also forwards the gestures that move the view, says how tall the content
+ * is. None of it runs an action.
  *
  * The markup around it is hostile and shadows what a script reads by name from the document or a form
  * (`<img name="querySelector">`, `<input name="getAttribute">`), so it runs before any of it is parsed and
  * takes from the prototypes everything it will use (learning test `preview-bridge.spec.ts`).
  */
-import { DESIGN_BRIDGE_COORDINATE_MAX, DESIGN_BRIDGE_DELTA_MAX, DESIGN_BRIDGE_TEXT_MAX } from '@prdm/contracts';
+import { DESIGN_BRIDGE_COORDINATE_MAX, DESIGN_BRIDGE_DELTA_MAX, DESIGN_BRIDGE_HEIGHT_MAX, DESIGN_BRIDGE_TEXT_MAX } from '@prdm/contracts';
 import { parseDesignHtml } from '../design/parse.js';
 
 const SELECTED = 'data-cn-selected';
@@ -40,8 +41,13 @@ const source = (appOrigin: string): string => `(() => {
   const metaKey = get(MouseEvent.prototype, 'metaKey');
   const shiftKey = get(MouseEvent.prototype, 'shiftKey');
   const keyOf = get(KeyboardEvent.prototype, 'key');
+  const rootOf = get(Document.prototype, 'documentElement');
+  const bodyOf = get(Document.prototype, 'body');
+  const scrollHeight = get(Element.prototype, 'scrollHeight');
+  const Observer = ResizeObserver;
+  const observe = bound(ResizeObserver.prototype.observe);
   const nextFrame = window.requestAnimationFrame.bind(window);
-  const { min, max, round } = Math;
+  const { min, max, ceil, round } = Math;
   const page = window.document;
   const app = window.parent;
   const ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -59,6 +65,39 @@ const source = (appOrigin: string): string => `(() => {
     if (selected) removeAttribute(selected, '${SELECTED}');
     selected = next;
     if (selected) setAttribute(selected, '${SELECTED}', '');
+  };
+
+  let reported = 0;
+  let viewport = 0;
+  let width = 0;
+  const measure = () => {
+    const height = max(1, min(${DESIGN_BRIDGE_HEIGHT_MAX}, ceil(scrollHeight(rootOf(page)))));
+    const tall = window.innerHeight;
+    const wide = window.innerWidth;
+    // A screen sized in vh grows with its frame: answering that growth would never end.
+    const follows = wide === width && tall > viewport && height - reported >= tall - viewport;
+    if (!follows && height !== reported) send({ type: 'height', height });
+    reported = height;
+    viewport = tall;
+    width = wide;
+  };
+
+  let scheduled = false;
+  const changed = () => {
+    if (scheduled) return;
+    scheduled = true;
+    nextFrame(() => {
+      scheduled = false;
+      measure();
+    });
+  };
+
+  const watch = () => {
+    const observer = new Observer(changed);
+    observe(observer, rootOf(page));
+    if (bodyOf(page)) observe(observer, bodyOf(page));
+    for (const type of ['resize', 'scroll', 'load', 'toggle', 'change', 'click']) listen(window, type, changed, true);
+    changed();
   };
 
   const command = (event) => {
@@ -122,6 +161,7 @@ const source = (appOrigin: string): string => `(() => {
     listen(port, 'message', command);
     MessagePort.prototype.start.call(port);
     send({ type: 'ready' });
+    watch();
   };
   listen(window, 'message', init);
 

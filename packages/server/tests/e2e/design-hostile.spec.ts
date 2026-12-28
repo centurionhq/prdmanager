@@ -211,10 +211,15 @@ async function received(page: Page): Promise<DesignBridgeMessage[]> {
   return messages.map((message) => designBridgeMessageSchema.parse(message));
 }
 
-/** What the bridge said after `ready`. */
+/** What the bridge said after `ready`, without the height it reports on its own. */
 async function said(page: Page): Promise<DesignBridgeMessage[]> {
-  return (await received(page)).slice(1);
+  return (await received(page)).slice(1).filter((message) => message.type !== 'height');
 }
+
+const heights = async (page: Page): Promise<number[]> => (await received(page)).flatMap((message) => (message.type === 'height' ? [message.height] : []));
+
+/** The app sizes the frame: the content must not chase it. */
+const resizeFrame = (page: Page, height: number): Promise<void> => page.evaluate((px) => document.querySelector('iframe')!.setAttribute('style', `height:${px}px`), height);
 
 const PANEL = `<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><title>Panel</title></head><body>
@@ -289,6 +294,11 @@ const VIEW = `<!doctype html>
 <div class="alto"></div><div class="alto"></div>
 </body></html>`;
 
+const VH_PAGES = [
+  ['100vh plus a margin', 'min-height:100vh;margin:16px'],
+  ['200vh', 'height:200vh;margin:0'],
+] as const;
+
 /**
  * In the full Chromium: the headless shell keeps sandboxed frames in the page's process, Chrome does not, and
  * their wheel and key events take another route (WO-1120).
@@ -346,4 +356,33 @@ test.describe('the bridge and the view', () => {
     await expect(field).toHaveValue('a b');
     expect((await said(page)).slice(count)).toEqual([]);
   });
+
+  inChrome("reports the content's height, and again when it changes", async (page) => {
+    const frame = await open(page, view(app.origin));
+    // Two screens of 900 px and the line with the controls, far taller than the frame.
+    const content = await frame.locator('html').evaluate((root) => root.scrollHeight);
+    expect(content).toBeGreaterThan(1800);
+    await expect.poll(() => heights(page)).toEqual([content]);
+
+    await resizeFrame(page, content);
+    await page.waitForTimeout(SETTLE_MS);
+    expect(await heights(page)).toEqual([content]);
+
+    await frame.locator('.alto').first().evaluate((element) => element.setAttribute('style', 'height:1400px'));
+    await expect.poll(async () => (await heights(page)).at(-1)).toBe(content + 500);
+  });
+
+  for (const [name, css] of VH_PAGES) {
+    inChrome(`a screen of ${name} does not grow without end with its frame`, async (page) => {
+      await open(page, view(app.origin, `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>vh</title></head><body style="${css}"><p>x</p></body></html>`));
+      await expect.poll(async () => (await heights(page)).length).toBeGreaterThan(0);
+      // The app follows every report, as the board does.
+      for (let turn = 0; turn < 6; turn += 1) {
+        await resizeFrame(page, (await heights(page)).at(-1)!);
+        await page.waitForTimeout(150);
+      }
+      expect(await heights(page)).toHaveLength(1);
+    });
+  }
+
 });
