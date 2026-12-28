@@ -37,7 +37,9 @@ export function DesignView({ orgSlug, projectSlug, design, screen: chosen, onScr
   const viewed = viewing === null ? undefined : history.data?.find((item) => item.number === viewing);
   const files = viewed && viewed.files.length > 0 ? viewed.files : (detail.data?.files ?? []);
   const screens = files.map((file) => file.path).filter((path) => path.endsWith('.html'));
-  const screen = chosen !== null && screens.includes(chosen) ? chosen : (screens[0] ?? null);
+  // `index.html` is where a design starts; files come sorted by name.
+  const first = screens.includes('index.html') ? 'index.html' : (screens[0] ?? null);
+  const screen = chosen !== null && screens.includes(chosen) ? chosen : first;
 
   const previewKey = screen === null ? null : `${version}:${screen}:${viewing ?? 'current'}`;
   const preview = useLoad(previewKey, () => requestDesignPreview(orgSlug, projectSlug, design.id, viewing === null ? { path: screen! } : { path: screen!, revision: viewing }));

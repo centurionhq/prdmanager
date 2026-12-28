@@ -102,6 +102,13 @@ describe('Construir — canvas tabs (WO-942)', () => {
     expect(screen.getByRole('meter', { name: 'Cupo de diseño' }).getAttribute('aria-valuenow')).toBe('65');
   });
 
+  it('opens a design on its index.html, whatever sorts before it', async () => {
+    const api = renderConstruir();
+    api.detail.mockResolvedValue({ design: PANEL, files: [{ path: 'detalle.html', version: 1, bytes: 10 }, { path: 'index.html', version: 1, bytes: 10 }] });
+    await openDesign();
+    expect((await frame()).getAttribute('src')).toBe('https://preview.example.test/index.html?r=now');
+  });
+
   it('sends the open design as context, and not once removed', async () => {
     const api = renderConstruir();
     await openDesign();
