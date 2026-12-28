@@ -5,7 +5,8 @@
  * other commit made against it for the rest of the process's life, including work happening concurrently
  * in the same tree.
  */
-import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -70,5 +71,105 @@ describe('scripts/hooks/install.mjs', () => {
     expect(nodeVersionWarning('24.21.0')).toBeNull();
     expect(nodeVersionWarning('26.0.0')).toBeNull();
     expect(nodeVersionWarning('20.20.2')).toMatch(/Node 20\.20\.2/);
+  });
+});
+
+/** WO-845: the installer run for real, as `npm run hooks:install` does, inside a disposable repository. */
+describe('scripts/hooks/install.mjs run against a temporary repository', () => {
+  const SCRIPTS = join(import.meta.dirname, '../../../../scripts');
+  // No `GIT_*` from an enclosing hook, and no global/system config of the machine running the tests.
+  const env = {
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_'))),
+    GIT_CONFIG_GLOBAL: '/dev/null',
+    GIT_CONFIG_NOSYSTEM: '1',
+  };
+  let base: string;
+  let repo: string;
+
+  const git = (cwd: string, ...args: string[]): string =>
+    execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t.com', '-c', 'commit.gpgsign=false', ...args], { cwd, env, encoding: 'utf8' });
+
+  const install = (cwd: string) => spawnSync(process.execPath, [join(cwd, 'scripts/hooks/install.mjs')], { cwd, env, encoding: 'utf8' });
+
+  const commitRunsPreCommit = (cwd: string): boolean => {
+    git(cwd, 'commit', '-q', '--allow-empty', '-m', 'probe');
+    return existsSync(join(cwd, 'pre-commit-ran'));
+  };
+
+  function makeRepo(dirName: string): string {
+    const root = join(base, dirName);
+    mkdirSync(join(root, 'scripts/hooks'), { recursive: true });
+    copyFileSync(join(SCRIPTS, 'entry-point.mjs'), join(root, 'scripts/entry-point.mjs'));
+    copyFileSync(join(SCRIPTS, 'hooks/install.mjs'), join(root, 'scripts/hooks/install.mjs'));
+    writeFileSync(join(root, 'scripts/hooks/pre-commit'), '#!/bin/sh\ntouch pre-commit-ran\n');
+    chmodSync(join(root, 'scripts/hooks/pre-commit'), 0o755);
+    git(root, 'init', '-q', '-b', 'main');
+    git(root, 'add', 'scripts');
+    git(root, 'commit', '-q', '-m', 'init');
+    return root;
+  }
+
+  beforeEach(() => {
+    base = mkdtempSync(join(tmpdir(), 'prdm-hooks-repo-'));
+    repo = makeRepo('repo');
+  });
+
+  afterEach(() => {
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  test('the installed pre-commit actually runs on commit', () => {
+    expect(install(repo).status).toBe(0);
+    expect(commitRunsPreCommit(repo)).toBe(true);
+  });
+
+  test('fails loudly, writing nothing and leaving git config alone, when core.hooksPath points elsewhere', () => {
+    git(repo, 'config', 'core.hooksPath', '.husky');
+
+    const result = install(repo);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('core.hooksPath');
+    expect(result.stderr).toContain('.husky');
+    expect(result.stderr).toContain('git config --local --unset core.hooksPath');
+    expect(result.stdout).not.toContain('wrote');
+    expect(existsSync(join(repo, '.git/hooks/pre-commit'))).toBe(false);
+    expect(existsSync(join(repo, '.husky'))).toBe(false);
+    expect(git(repo, 'config', '--get', 'core.hooksPath').trim()).toBe('.husky');
+  });
+
+  test('suggests a repo-local override, not editing the global config, when core.hooksPath is global', () => {
+    const globalConfig = join(base, 'gitconfig');
+    writeFileSync(globalConfig, `[core]\n\thooksPath = ${join(base, 'shared-hooks')}\n`);
+    const result = spawnSync(process.execPath, [join(repo, 'scripts/hooks/install.mjs')], {
+      cwd: repo,
+      env: { ...env, GIT_CONFIG_GLOBAL: globalConfig },
+      encoding: 'utf8',
+    });
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(`git config --local core.hooksPath '${join(repo, '.git/hooks')}'`);
+    expect(result.stderr).not.toContain('--unset');
+  });
+
+  test('succeeds when core.hooksPath names the conventional hooks directory', () => {
+    git(repo, 'config', 'core.hooksPath', join(repo, '.git/hooks'));
+    expect(install(repo).status).toBe(0);
+    expect(commitRunsPreCommit(repo)).toBe(true);
+  });
+
+  test('installs where git looks when run from a linked worktree', () => {
+    const worktree = join(base, 'wt');
+    git(repo, 'worktree', 'add', '-q', '-b', 'side', worktree);
+
+    expect(install(worktree).status).toBe(0);
+    expect(commitRunsPreCommit(worktree)).toBe(true);
+  });
+
+  test('is not a silent no-op when the repository path needs URL encoding', () => {
+    const spaced = makeRepo('a repo');
+    const result = install(spaced);
+    expect(result.status).toBe(0);
+    expect(existsSync(join(spaced, '.git/hooks/pre-commit'))).toBe(true);
   });
 });

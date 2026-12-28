@@ -612,7 +612,8 @@ npm run test:services
 npm run test:services:check
 
 # Instala los hooks pre-commit/pre-push versionados en scripts/hooks/ dentro de .git/hooks/
-# (no toca commit-msg ni post-commit, no usa core.hooksPath)
+# (no toca commit-msg ni post-commit; si core.hooksPath apunta a otro directorio no instala
+# nada, sale con error e indica el comando para corregirlo: nunca cambia la config de git)
 npm run hooks:install
 ```
 
