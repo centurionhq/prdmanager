@@ -6,6 +6,7 @@ import { Neo4jGraphDatabase } from '@prdm/core';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { buildServer } from '../../src/build-server.js';
+import { TEXT_ONLY_CAPABILITIES } from '../../src/agent/llm-client.js';
 import { createFakeLlmClient, type FakeLlmClient } from '../../src/agent/fake-llm-client.js';
 import { toolCallSequenceIssues } from '../../src/agent/agent-loop.js';
 import type { LlmClient, LlmMessage } from '../../src/agent/llm-client.js';
@@ -391,6 +392,7 @@ describe('.../documents/:docId/agent/messages (WO-172)', () => {
     // A hand-rolled LlmClient (not the scripted fake) so the test can hold the first request's stream
     // open deterministically — no wall-clock wait, just an explicit gate this test controls.
     const controlledLlmClient: LlmClient = {
+      capabilities: TEXT_ONLY_CAPABILITIES,
       async *streamChat() {
         yield { type: 'token' as const, text: 'still working' };
         await gate;

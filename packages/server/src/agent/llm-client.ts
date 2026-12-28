@@ -72,6 +72,20 @@ export type LlmEvent =
    * too, never the raw SDK error (which could embed request/response details). */
   | { type: 'error'; code: 'llm_error'; message: string };
 
+/** What the model behind a client can take in or produce (ADR-012 D14). Declared by each adapter so a
+ * second provider can be added without changing the agent loop. */
+export interface LlmCapabilities {
+  readonly text: boolean;
+  readonly vision: boolean;
+  readonly image: boolean;
+  readonly audio: boolean;
+  readonly video: boolean;
+}
+
+/** DeepSeek's capabilities, and the only set any client has today. */
+export const TEXT_ONLY_CAPABILITIES: LlmCapabilities = Object.freeze({ text: true, vision: false, image: false, audio: false, video: false });
+
 export interface LlmClient {
+  readonly capabilities: LlmCapabilities;
   streamChat(input: StreamChatInput): AsyncIterable<LlmEvent>;
 }

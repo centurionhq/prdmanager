@@ -9,6 +9,7 @@
  * exhausted: a test whose agent loop calls `streamChat` more times than the test author scripted for is a
  * bug in the test or the loop, not something that should degrade into an infinite silent loop.
  */
+import { TEXT_ONLY_CAPABILITIES } from './llm-client.js';
 import type { LlmClient, LlmEvent, StreamChatInput } from './llm-client.js';
 
 /** A turn is either a fixed list of events, or a function of the actual call input — the latter lets a
@@ -47,6 +48,7 @@ export function createFakeLlmClient(script: FakeLlmScript): FakeLlmClient {
 
   return {
     calls,
+    capabilities: TEXT_ONLY_CAPABILITIES,
     streamChat(input) {
       const callIndex = nextCallIndex;
       nextCallIndex += 1;

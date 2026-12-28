@@ -21,6 +21,7 @@
 import OpenAI from 'openai';
 import type { ChatCompletionChunk } from 'openai/resources/chat/completions.js';
 import type { Logger } from 'openai/client.js';
+import { TEXT_ONLY_CAPABILITIES } from './llm-client.js';
 import type { LlmClient, LlmEvent, LlmFinishReason, LlmMessage, LlmToolCall, LlmToolDefinition, StreamChatInput } from './llm-client.js';
 
 export const DEFAULT_DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
@@ -199,6 +200,7 @@ export function createDeepSeekClient(options: DeepSeekClientOptions): LlmClient 
   const client = new OpenAI({ apiKey, baseURL: baseUrl, maxRetries: 1, logLevel: 'warn', logger });
 
   return {
+    capabilities: TEXT_ONLY_CAPABILITIES,
     async *streamChat(input: StreamChatInput): AsyncGenerator<LlmEvent> {
       try {
         const stream = await client.chat.completions.create(
