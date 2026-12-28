@@ -9,14 +9,20 @@
   },
   "exports": {
     ".": {
-      "@prdm/source": "./src/upstream.ts",
-      "types": "./dist/upstream.d.ts",
-      "import": "./dist/upstream.js"
+      "@prdm/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
     }
   },
   "files": [
     "dist",
+    "skills",
+    "systems",
+    "craft",
     "LICENSE",
     "UPSTREAM.json"
-  ]
+  ],
+  "dependencies": {
+    "@prdm/contracts": "0.2.0"
+  }
 }
