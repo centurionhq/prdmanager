@@ -73,16 +73,20 @@ Las `Construir-Editar*` se quitaron: suponían una pantalla por vez.
 - **L10 · Fuera de vista quedan marcadores con nombre**; una pantalla que no carga lo dice y reintenta.
 - **L11 · A 375 px** se alterna «Conversación / Lienzo»; inspector, capas, comentarios y versiones son un cajón.
 
-Edición en vivo, paso a paso (`Construir-Lienzo-Edicion*.dc.html`, «Estado» 1 a 8). El resto del lienzo ya está
-aprobado; esto queda **pendiente de aprobación del usuario**.
+Edición en vivo, paso a paso (`Construir-Lienzo-Edicion*.dc.html`, «Estado» 01 a 12; WO-1158, SDD-161). El resto
+del lienzo ya está aprobado; esto queda **pendiente de aprobación del usuario**.
 
 - **E-1 · Un clic elige el elemento:** contorno, rótulo, barra (Texto, Color, Tamaño, Pedir en el chat) y chip en
   el campo del chat.
-- **E-2 · A mano,** el texto se escribe sobre el elemento y color, tamaño y espaciado en el inspector; la pantalla
-  cambia al instante, sin gastar tokens. Al guardar se ven antes y ahora, y «Deshacer».
-- **E-3 · Hablando,** el pedido viaja con el chip; el elemento se marca «cambiando», se actualiza en el lugar, queda
-  señalado y se puede deshacer desde el chat o el lienzo.
-- **E-4 · Un estilo compartido** (`estilos.css`) cambia todas las pantallas de ese diseño y ninguna de otro. La
+- **E-2 · A mano,** texto, estilos y atributos se ven al instante y se guardan al confirmar el campo, sin gastar
+  tokens; mover o eliminar se ve al guardar. Quedan a la vista antes, ahora y «Deshacer».
+- **E-3 · Hablando,** el pedido sobre el elemento se aplica directo, sin tarjeta de confirmación; el elemento se
+  marca «cambiando», se puede detener, se actualiza en el lugar y queda señalado.
+- **E-4 · «Deshacer» del chat** sirve mientras ese cambio sea el último del diseño (con «Rehacer» después); si no,
+  lleva a Versiones.
+- **E-5 · Conflicto:** a mano se relee y se conserva lo escrito; el agente relee y reintenta una vez, y si vuelve a
+  chocar no guarda y lo dice.
+- **E-6 · Un estilo compartido** (`estilos.css`) cambia todas las pantallas de ese diseño y ninguna de otro. La
   tarjeta dice cuáles, y un solo «Deshacer» las revierte.
 
 ## Fase 4: design system completo (WO-999)
