@@ -10,6 +10,7 @@
  * matching entry in `./registry.js` fails a dedicated test below, so a newly added route without a
  * reviewed probe (or an explicit, reasoned `skip`) breaks the suite instead of silently passing.
  */
+import { createFakeLlmClient } from '../../src/agent/fake-llm-client.js';
 import { AUTH_ALLOWED_PATHS } from '../../src/auth/allowlist.js';
 import { openTestPg, type PgTestDb } from '@prdm/testkit';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -33,7 +34,7 @@ describe('isolation suite (SDD-006 §Aislamiento por capas, WO-111)', () => {
 
   beforeAll(async () => {
     pg = await openTestPg();
-    app = buildServer({ env: ISOLATION_TEST_ENV, pool: pg.appPool, mailer: new FakeMailer(), logger: false });
+    app = buildServer({ env: ISOLATION_TEST_ENV, pool: pg.appPool, mailer: new FakeMailer(), logger: false, llmClient: createFakeLlmClient([]) });
     await app.ready();
     fixtures = await buildIsolationFixtures(app, pg);
     governedRoutes = app.routeAccessRegistry.routes.filter((route) => !('public' in route.access));

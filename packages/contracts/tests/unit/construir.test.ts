@@ -99,7 +99,7 @@ describe('construirCardAnswerSchema', () => {
 
 describe('construir conversation and message', () => {
   test('a conversation may have no document yet', () => {
-    const conversation = { id: 'c1', title: null, documentId: null, createdAt: '2026-12-28T00:00:00.000Z', updatedAt: '2026-12-28T00:00:00.000Z' };
+    const conversation = { id: 'c1', title: null, documentId: null, docId: null, createdAt: '2026-12-28T00:00:00.000Z', updatedAt: '2026-12-28T00:00:00.000Z' };
     expect(construirConversationSchema.safeParse(conversation).success).toBe(true);
   });
 

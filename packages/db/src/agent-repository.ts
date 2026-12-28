@@ -106,6 +106,8 @@ export interface AgentConversationsRepository {
   /** Bumps `updated_at` to now — called whenever a new message/proposal is recorded, so a conversation
    * list can sort by recency without a join. */
   touch(id: string): Promise<void>;
+  /** Names a conversation that has no title yet; an existing one stays. */
+  setTitle(id: string, title: string): Promise<void>;
 }
 
 export interface AgentMessagesRepository {
@@ -275,6 +277,10 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
             .where(and(eq(agentConversations.id, id), isNull(agentConversations.documentId), exists(sameProject)))
             .returning();
           return row ?? null;
+        }),
+      setTitle: (id, title) =>
+        withTenantTx(pool, orgId, async (tx) => {
+          await tx.update(agentConversations).set({ title }).where(and(eq(agentConversations.id, id), isNull(agentConversations.title)));
         }),
       touch: (id) =>
         withTenantTx(pool, orgId, async (tx) => {

@@ -52,6 +52,8 @@ export interface IsolationFixtures {
   projectA2: { id: string; slug: string; name: string };
   invitationA: { id: string; email: string };
   personalTokenA: { id: string };
+  /** A Construir conversation of org A's owner in project A1, titled with the canary. */
+  conversationA1: { id: string };
   ciTokenA1: { id: string };
   orgAOwnerUserId: string;
   /** Member of org A, but with a `project_members` row only in `projectA2` — never `projectA1` — the

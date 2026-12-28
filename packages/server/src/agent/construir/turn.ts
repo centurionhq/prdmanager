@@ -1,0 +1,66 @@
+/**
+ * What one turn of a Construir conversation is made of (SDD-140): its prompt, its tools and the context
+ * those run in. The SSE mechanics are `../run-turn.ts`'s.
+ */
+import type { ConstruirDocumentKind, ConstruirEvent } from '@prdm/contracts';
+import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { AgentConversationRecord } from '@prdm/db';
+import type { Pool } from 'pg';
+import type { ConstruirAccess } from '../../api/construir-access.js';
+import { requireNeo4j } from '../../engine/resolve-pg-project-engine.js';
+import type { PreparedTurn } from '../run-turn.js';
+import { READ_ONLY_AGENT_TOOLS, type AgentTool, type AgentToolContext } from '../tools/index.js';
+
+export interface ConstruirTurnDeps {
+  pool: Pool;
+  neo4j?: Neo4jGraphDatabase;
+}
+
+export interface ConstruirTurnInput {
+  access: ConstruirAccess;
+  conversation: AgentConversationRecord;
+  userMessage: string;
+  preferredKind?: ConstruirDocumentKind;
+  usageDate: string;
+}
+
+export const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS];
+
+const TITLE_MAX_LENGTH = 80;
+
+/** The list of conversations needs a name for each: the first thing the person said. */
+function titleFrom(message: string): string {
+  const line = message.trim().split('\n')[0] ?? '';
+  return line.slice(0, TITLE_MAX_LENGTH) || 'Sin título';
+}
+
+export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: ConstruirTurnInput): Promise<PreparedTurn> {
+  const { access, conversation, userMessage, preferredKind, usageDate } = input;
+  if (!conversation.title) await access.tenantDb.agent.conversations.setTitle(conversation.id, titleFrom(userMessage));
+
+  const documentId = conversation.documentId;
+  const document = documentId ? ((await access.documents.findById(documentId)) ?? undefined) : undefined;
+  const queued: ConstruirEvent[] = [];
+  const toolCtx: AgentToolContext = {
+    pool: deps.pool,
+    neo4j: requireNeo4j(deps.neo4j),
+    orgId: access.org.id,
+    project: access.project,
+    document,
+    loadDocument: async () => (documentId ? access.documents.findById(documentId) : null),
+    conversationId: conversation.id,
+    requestedBy: access.userId,
+    loadSubject: access.loadSubject,
+    emit: (event) => void queued.push(event),
+  };
+
+  return {
+    conversationId: conversation.id,
+    systemPrompt: 'You guide the person to a BC or PRD draft. Reply in the language they write to you in.',
+    turnContext: JSON.stringify({ today: usageDate, preferredKind: preferredKind ?? null, document: document?.docId ?? null }),
+    userMessage,
+    tools: CONSTRUIR_TOOLS,
+    toolCtx,
+    drainEvents: () => queued.splice(0),
+  };
+}
