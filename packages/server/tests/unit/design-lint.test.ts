@@ -132,3 +132,23 @@ describe('what goes back to the model', () => {
     expect(reviewDesign(advisory, 0)).toEqual({ action: 'deliver', remaining: advisory });
   });
 });
+
+describe('every scan stays linear on hostile input (SDD-159 H1)', () => {
+  test.each([
+    ['a tag name cut at every hyphen that never closes', `<a${'-a'.repeat(100_000)}`],
+    ['hyphenated tags, one after another', `<a${'-a'.repeat(50_000)} <b${'-b'.repeat(50_000)}`],
+  ])('%s', (_name, content) => {
+    const started = performance.now();
+
+    lintDesign([{ path: 'index.html', content }]);
+
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
+  test('a hyphenated element with an emoji is still read whole', () => {
+    const findings = lintDesign([{ path: 'index.html', content: '<my-icon>🚀</my-icon>' }]);
+
+    expect(findings.map((finding) => finding.id)).toEqual([]);
+    expect(lintDesign([{ path: 'index.html', content: '<span class="icon">🚀</span>' }]).map((finding) => finding.id)).toEqual(['emoji-icon']);
+  });
+});

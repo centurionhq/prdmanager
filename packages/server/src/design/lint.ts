@@ -198,8 +198,9 @@ function lintUppercase(rules: readonly Rule[], report: Report): void {
   }
 }
 
-/** A tag, its attributes and the text right after it. */
-const TAG = /<([a-z][a-z0-9-]*)\b([^<>]*)>([^<]*)/gi;
+/** A tag, its attributes and the text right after it. The name is taken whole: ending it at any word boundary
+ * would let a long hyphenated one be retried at every hyphen. */
+const TAG = /<([a-z][a-z0-9-]*)(?![a-z0-9-])([^<>]*)>([^<]*)/gi;
 const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F/u;
 const ICON_TAGS = /^(?:h[1-6]|button|li|a)$/i;
 
