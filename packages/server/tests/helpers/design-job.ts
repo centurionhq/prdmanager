@@ -14,7 +14,7 @@ export const BROKEN_SCREEN = SCREEN.replace('<p>', '<img src="https://example.co
 export const loadsTheSkill = (): LlmEvent[] =>
   calls(
     { name: 'load_skill', args: { skill: 'web-prototype' } },
-    ...['seed.html', 'references/layouts.md', 'references/checklist.md'].map((path) => ({ name: 'read_skill_file', args: { skill: 'web-prototype', path } })),
+    ...['seed.html', 'references/layouts.md', 'references/checklist.md', 'craft/anti-generic.md'].map((path) => ({ name: 'read_skill_file', args: { skill: 'web-prototype', path } })),
   );
 
 export const writes = (content: string, path = 'index.html'): LlmEvent[] => calls({ name: 'create_design_file', args: { path, content } });

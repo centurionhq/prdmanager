@@ -21,8 +21,8 @@ const catalog: SkillCatalog = {
   offered: [web],
   index: () => '- web (web_prototype): Web. One screen',
   get: (id) => [video, web].find((skill) => skill.id === id) ?? null,
-  filesOf: (skill) => [...skill.files.keys()],
-  read: (skill, path) => skill.files.get(path) ?? null,
+  filesOf: (skill) => [...skill.files.keys(), 'craft/anti-generic.md'],
+  read: (skill, path) => (path === 'craft/anti-generic.md' ? '# Against generic design' : (skill.files.get(path) ?? null)),
 };
 const tools = createSkillTools(async () => catalog);
 
@@ -43,8 +43,8 @@ describe('load_skill', () => {
     expect(await call(ctx, 'load_skill', { skill: 'web' })).toEqual({
       skill: 'web',
       instructions: 'Compose the seed.',
-      files: ['seed.html', 'references/layouts.md', 'references/checklist.md'],
-      readBeforeWriting: ['seed.html', 'references/layouts.md', 'references/checklist.md'],
+      files: ['seed.html', 'references/layouts.md', 'references/checklist.md', 'craft/anti-generic.md'],
+      readBeforeWriting: ['seed.html', 'references/layouts.md', 'references/checklist.md', 'craft/anti-generic.md'],
     });
     expect(ctx.skillReading!.blocker()).toContain('seed.html');
   });
@@ -66,6 +66,7 @@ describe('read_skill_file', () => {
     const first = await call(ctx, 'read_skill_file', { skill: 'web', path: 'seed.html' });
     await call(ctx, 'read_skill_file', { skill: 'web', path: 'references/layouts.md' });
     await call(ctx, 'read_skill_file', { skill: 'web', path: 'references/checklist.md' });
+    await call(ctx, 'read_skill_file', { skill: 'web', path: 'craft/anti-generic.md' });
 
     expect(first).toMatchObject({ page: 1, pages: 2, more: expect.stringContaining('page 2') });
     expect(ctx.skillReading!.blocker()).toContain('seed.html');

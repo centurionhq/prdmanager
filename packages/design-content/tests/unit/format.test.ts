@@ -5,7 +5,7 @@
 import { describe, expect, test } from 'vitest';
 import { parseDesignSystem, promptLayer, readComponent } from '../../src/design-system.js';
 import { PAGE_MAX_BYTES, pageOf } from '../../src/pages.js';
-import { createReadingLedger, parseSkill, REQUIRED_SKILL_FILES } from '../../src/skill.js';
+import { ANTI_GENERIC_PATH, createReadingLedger, parseSkill, REQUIRED_SKILL_FILES } from '../../src/skill.js';
 
 const skillMd = (frontmatter: Record<string, string>, body = 'Do the thing.') => `---\n${Object.entries(frontmatter).map(([key, value]) => `${key}: ${value}`).join('\n')}\n---\n\n${body}\n`;
 const READY = { name: 'Web prototype', when: 'A single screen', kinds: 'web_prototype, landing', status: 'ready' };
@@ -21,7 +21,7 @@ describe('the skill format', () => {
     const parsed = skill({ 'references/extra.md': 'x' });
 
     expect(parsed).toMatchObject({ id: 'web-prototype', name: 'Web prototype', when: 'A single screen', kinds: ['web_prototype', 'landing'], status: 'ready', instructions: 'Do the thing.' });
-    expect(parsed.required).toEqual(REQUIRED_SKILL_FILES);
+    expect(parsed.required).toEqual([...REQUIRED_SKILL_FILES, ANTI_GENERIC_PATH]);
     expect([...parsed.files.keys()].sort()).toEqual(['references/checklist.md', 'references/extra.md', 'references/layouts.md', 'seed.html']);
   });
 
@@ -75,6 +75,7 @@ describe('reading before writing', () => {
 
     ledger.read('web-prototype', 'seed.html', 2, 2);
     ledger.read('web-prototype', 'references/checklist.md', 1, 1);
+    ledger.read('web-prototype', ANTI_GENERIC_PATH, 1, 1);
 
     expect(ledger.blocker()).toBeNull();
   });
@@ -85,6 +86,17 @@ describe('reading before writing', () => {
 
     expect(ledger.blocker()).not.toBeNull();
   });
+});
+
+test('nothing is written until the rules against generic design were read (PRD-046)', () => {
+  const ledger = createReadingLedger();
+  ledger.load(skill());
+  for (const path of REQUIRED_SKILL_FILES) ledger.read('web-prototype', path, 1, 1);
+
+  expect(ledger.blocker()).toContain('craft/anti-generic.md');
+
+  ledger.read('web-prototype', ANTI_GENERIC_PATH, 1, 1);
+  expect(ledger.blocker()).toBeNull();
 });
 
 describe('a design system in two layers', () => {

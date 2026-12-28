@@ -89,3 +89,14 @@ describe('adapted content', () => {
     expect(source).not.toContain("'upstream'");
   });
 });
+
+test('every shipped skill that is offered demands the anti-generic craft rules, and can read them', async () => {
+  const catalog = await loadSkillCatalog();
+
+  expect(catalog.offered.length).toBeGreaterThan(0);
+  for (const skill of catalog.offered) {
+    expect(skill.required).toContain('craft/anti-generic.md');
+    expect(catalog.read(skill, 'craft/anti-generic.md')).toContain('generic');
+    expect(skill.instructions).toContain('craft/anti-generic.md');
+  }
+});

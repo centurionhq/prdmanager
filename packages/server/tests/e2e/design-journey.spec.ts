@@ -50,11 +50,11 @@ const model: LlmClient = {
     if (answered === 0) {
       yield* calls(
         { name: 'load_skill', args: { skill: 'dashboard' } },
-        ...['seed.html', 'references/layouts.md', 'references/checklist.md'].map((path) => ({ name: 'read_skill_file', args: { skill: 'dashboard', path } })),
+        ...['seed.html', 'references/layouts.md', 'references/checklist.md', 'craft/anti-generic.md'].map((path) => ({ name: 'read_skill_file', args: { skill: 'dashboard', path } })),
       );
-    } else if (answered === 4) {
-      yield* calls({ name: 'create_design_file', args: { path: 'index.html', content: screen(title) } });
     } else if (answered === 5) {
+      yield* calls({ name: 'create_design_file', args: { path: 'index.html', content: screen(title) } });
+    } else if (answered === 6) {
       await Promise.race([gate, new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve(), { once: true }))]);
       if (signal?.aborted) return yield { type: 'done', finishReason: 'aborted' };
       yield* calls({ name: 'create_design_file', args: { path: 'detalle.html', content: screen(`Detalle de ${title}`).replace('detalle.html', 'index.html') } });

@@ -166,6 +166,10 @@ const rawServerEnvSchema = z.object({
   // SDD-141: design generation jobs per organization and day, and how many run at once on this server.
   PRDM_DESIGN_JOBS_PER_DAY: positiveIntegerSchema(20, 'PRDM_DESIGN_JOBS_PER_DAY'),
   PRDM_DESIGN_JOB_CONCURRENCY: positiveIntegerSchema(1, 'PRDM_DESIGN_JOB_CONCURRENCY'),
+  // PRD-046 R4.7: a reviewer scores each generated design and sends what it finds back. On unless `off`.
+  PRDM_DESIGN_CRITIQUE: z.enum(['on', 'off']).optional().default('on'),
+  PRDM_DESIGN_CRITIQUE_ROUNDS: z.enum(['1', '2', '3']).optional().default('2'),
+  PRDM_DESIGN_CRITIQUE_TOKENS: positiveIntegerSchema(200_000, 'PRDM_DESIGN_CRITIQUE_TOKENS'),
   PRDM_AGENT_DAILY_TOKENS_GLOBAL: positiveIntegerSchema(2_000_000, 'PRDM_AGENT_DAILY_TOKENS_GLOBAL'),
   PRDM_AGENT_RPM_PER_USER: positiveIntegerSchema(10, 'PRDM_AGENT_RPM_PER_USER'),
   // WO-1111 (ADR-015 H4): `1` adds a reviewer to Construir's writing turns. Off by default.
@@ -250,6 +254,8 @@ export interface ServerEnv {
   databaseMaxConnections: number;
   trustedOrigins: string[];
   designJobs: { perDay: number; concurrency: number };
+  /** Absent while generated designs are not reviewed. */
+  designCritique?: { maxRounds: number; maxTokens: number };
   /** Absent while designs cannot be previewed. */
   preview?: { url: string; port: number };
   trustProxy: boolean;
@@ -289,6 +295,8 @@ export function resolveServerEnv(env: NodeJS.ProcessEnv): ServerEnv {
     databaseMaxConnections: Number.parseInt(data.PRDM_DATABASE_MAX_CONNECTIONS, 10),
     trustedOrigins: data.PRDM_TRUSTED_ORIGINS,
     designJobs: { perDay: Number.parseInt(data.PRDM_DESIGN_JOBS_PER_DAY, 10), concurrency: Number.parseInt(data.PRDM_DESIGN_JOB_CONCURRENCY, 10) },
+    designCritique:
+      data.PRDM_DESIGN_CRITIQUE === 'on' ? { maxRounds: Number.parseInt(data.PRDM_DESIGN_CRITIQUE_ROUNDS, 10), maxTokens: Number.parseInt(data.PRDM_DESIGN_CRITIQUE_TOKENS, 10) } : undefined,
     preview: data.PRDM_PREVIEW_URL ? { url: data.PRDM_PREVIEW_URL, port: Number.parseInt(data.PRDM_PREVIEW_PORT, 10) } : undefined,
     trustProxy: data.PRDM_TRUST_PROXY,
     collabMaxPayloadBytes: Number.parseInt(data.PRDM_COLLAB_MAX_PAYLOAD_BYTES, 10),

@@ -31,6 +31,8 @@ export interface SubTurnInput {
   /** Ceiling on prompt and completion tokens of all its calls. */
   maxTokens: number;
   maxIterations?: number;
+  /** The provider's cap on each answer, reasoning included. */
+  maxCompletionTokens?: number;
   signal?: AbortSignal;
 }
 
@@ -43,7 +45,7 @@ export interface SubTurnResult {
 /** The contexts handed to the tools of a sub-turn: one of these cannot start another. */
 const inside = new WeakSet<AgentToolContext>();
 
-export async function runSubTurn({ llmClient, toolCtx, tools = [], system, prompt, maxTokens, maxIterations = SUB_TURN_DEFAULT_ITERATIONS, signal }: SubTurnInput): Promise<SubTurnResult> {
+export async function runSubTurn({ llmClient, toolCtx, tools = [], system, prompt, maxTokens, maxIterations = SUB_TURN_DEFAULT_ITERATIONS, maxCompletionTokens = MAX_COMPLETION_TOKENS, signal }: SubTurnInput): Promise<SubTurnResult> {
   if (inside.has(toolCtx)) throw new SubTurnError('a sub-turn cannot launch another');
   if (tools.some((tool) => tool.terminal)) throw new SubTurnError('a sub-turn cannot stop to wait for the person');
   const childCtx: AgentToolContext = { ...toolCtx };
@@ -69,7 +71,7 @@ export async function runSubTurn({ llmClient, toolCtx, tools = [], system, promp
     let reasoningContent = '';
     let reason: string | undefined;
     text = '';
-    const call = { messages: [...messages], tools: definitions, maxTokens: Math.min(MAX_COMPLETION_TOKENS, left), signal };
+    const call = { messages: [...messages], tools: definitions, maxTokens: Math.min(maxCompletionTokens, left), signal };
     for await (const event of meteredStreamChat(llmClient, call, meter)) {
       if (event.type === 'token') text += event.text;
       else if (event.type === 'reasoning') reasoningContent += event.text ?? '';
