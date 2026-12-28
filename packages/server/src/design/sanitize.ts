@@ -60,15 +60,44 @@ export function resolveDesignReference(from: string, reference: string): string 
   return isDesignPath(path) ? path : null;
 }
 
-/** Keeps only `url()`s that stay inside the document; the CSP blocks whatever an escape could hide. */
+/** An escaped letter or hyphen is that letter: written out, so `u\72l(` cannot pass for something else. */
+function unescapeNames(css: string): string {
+  return css.replace(/\\(?:([0-9a-f]{1,6})[ \t\n]?|([^\n]))/gi, (escape, hex: string | undefined, literal: string | undefined) => {
+    const character = hex ? String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff)) : literal!;
+    return /^[a-z-]$/i.test(character) ? character : escape;
+  });
+}
+
+/** A whole `url()` and its target. Every part is bounded or excludes what follows it: no backtracking. */
+const URL_FUNCTION = /url\([ \t\n\r\f]{0,16}(?:"([^"\\\n\r\f]*)"|'([^'\\\n\r\f]*)'|([^"'()\\ \t\n\r\f]*))[ \t\n\r\f]{0,16}\)/iy;
+
+/**
+ * Keeps only `url()`s that are written out whole and stay inside the document. Anything else is made to mean
+ * nothing: an unsafe target is emptied, and a `url(` that does not close cleanly becomes a function no
+ * browser knows, which takes what follows with it.
+ */
 export function sanitizeCss(css: string): string {
-  return css
-    .replace(/@import\b[^;]*(;|$)/gi, '')
-    .replace(/url\(\s*(?:"([^"]*)"|'([^']*)'|([^"')]*))\s*\)/gi, (whole, double: string | undefined, single: string | undefined, bare: string | undefined) => {
-      const target = (double ?? single ?? bare ?? '').trim();
-      return SAFE_DATA_URL.test(target) || FRAGMENT.test(target) ? whole : 'url("")';
-    })
-    .replace(/<\//g, '<\\/');
+  // A space where an `@import` was, so that what is around it cannot join into another one, or into an
+  // `image-set(`, which fetches bare strings and so is renamed to a function no browser knows.
+  const named = unescapeNames(css)
+    .replace(/@import\b[^;]*;?/gi, ' ')
+    .replace(/image-set\(/gi, 'removed(');
+  const opening = /url\(/gi;
+  let result = '';
+  let copied = 0;
+  for (let found = opening.exec(named); found; found = opening.exec(named)) {
+    URL_FUNCTION.lastIndex = found.index;
+    const whole = URL_FUNCTION.exec(named);
+    const target = (whole?.[1] ?? whole?.[2] ?? whole?.[3] ?? '').trim();
+    if (whole && (SAFE_DATA_URL.test(target) || FRAGMENT.test(target))) {
+      opening.lastIndex = URL_FUNCTION.lastIndex;
+      continue;
+    }
+    result += named.slice(copied, found.index) + (whole ? 'url("")' : 'removed(');
+    copied = whole ? URL_FUNCTION.lastIndex : opening.lastIndex;
+    opening.lastIndex = copied;
+  }
+  return (result + named.slice(copied)).replace(/<\//g, '<\\/');
 }
 
 interface Context {
