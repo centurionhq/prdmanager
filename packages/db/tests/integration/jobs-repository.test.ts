@@ -60,6 +60,54 @@ describe('agent jobs (WO-928)', () => {
     expect(claimed.filter(Boolean)).toHaveLength(1);
   });
 
+  test('runs one job of an organization at a time, however much the server can run (SDD-159 M2)', async () => {
+    const { create } = await fixture();
+    await create();
+    await create();
+
+    expect(await claim('a', 3)).not.toBeNull();
+    expect(await claim('b', 3)).toBeNull();
+  });
+
+  test('organizations take turns, whoever queued first (SDD-159 M2)', async () => {
+    const busy = await fixture();
+    const other = await fixture();
+    const made = [(await busy.create())!, (await busy.create())!, (await busy.create())!];
+    const late = (await other.create())!;
+    const positions = () => Promise.all([...made, late].map((job) => agentJobQueuePosition(pg.appPool, job.id)));
+    const run = async () => {
+      const claimed = (await claim())!;
+      const owner = claimed.orgId === busy.orgId ? busy : other;
+      await owner.jobs.finish(claimed.jobId, 'a', { status: 'succeeded' });
+      return claimed.jobId;
+    };
+
+    expect(await positions()).toEqual([1, 3, 4, 2]);
+    expect([await run(), await run(), await run(), await run()]).toEqual([made[0]!.id, late.id, made[1]!.id, made[2]!.id]);
+  });
+
+  test('takes a job left behind before a new one of the same organization (SDD-159 M2)', async () => {
+    const { create } = await fixture();
+    const first = (await create())!;
+    await create();
+    await claim('a', 3);
+    await expireLeases();
+
+    expect(await claim('b', 3)).toMatchObject({ jobId: first.id });
+  });
+
+  test('holds how many jobs an organization may have waiting (SDD-159 M2)', async () => {
+    const { jobs, designId } = await fixture();
+    const user = await createUserFixture(pg);
+    const create = () => jobs.createWithinLimit({ designId, request: {}, requestedBy: user.id }, { since: EVER, max: 100, maxQueued: 2 });
+
+    const made = await Promise.allSettled([create(), create(), create()]);
+
+    expect(made.filter((result) => result.status === 'fulfilled')).toHaveLength(2);
+    expect(made.find((result) => result.status === 'rejected')).toMatchObject({ reason: { name: 'AgentJobQueueFullError' } });
+    expect(await jobs.countQueued()).toBe(2);
+  });
+
   test('only the owner of the lease renews or finishes a job', async () => {
     const { jobs, create } = await fixture();
     const job = (await create())!;

@@ -3,7 +3,7 @@
  * the view of one that leaves the server. What was asked stays inside.
  */
 import type { DesignJob } from '@prdm/contracts';
-import { agentJobQueuePosition, createTenantDb, type AgentJobRecord } from '@prdm/db';
+import { AgentJobQueueFullError, agentJobQueuePosition, createTenantDb, type AgentJobRecord } from '@prdm/db';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { ServerEnv } from '../env.js';
@@ -16,11 +16,15 @@ export type DesignJobView = DesignJob & { progress?: z.infer<typeof progressSche
 /** The daily limit counts from midnight UTC. */
 const startOfDay = (clock: () => Date): Date => new Date(clock().toISOString().slice(0, 10));
 const LIMIT_REACHED = 'this organization has used its daily design jobs';
+/** Waiting at once: the queue is one for every organization. */
+export const MAX_QUEUED_DESIGN_JOBS = 5;
+const QUEUE_FULL = 'this organization already has as many design jobs waiting as it may; wait for one to start or cancel one';
 
 /** Refuses before anything else is created for a job that could not be. The limit is held again on creation. */
 export async function assertDesignJobsLeft(pool: Pool, env: Pick<ServerEnv, 'designJobs'>, orgId: string, clock: () => Date = () => new Date()): Promise<void> {
-  const made = await createTenantDb(pool).forOrg(orgId).jobs.countCreatedSince(startOfDay(clock));
-  if (made >= env.designJobs.perDay) throw new RateLimitedError(LIMIT_REACHED);
+  const jobs = createTenantDb(pool).forOrg(orgId).jobs;
+  if ((await jobs.countCreatedSince(startOfDay(clock))) >= env.designJobs.perDay) throw new RateLimitedError(LIMIT_REACHED);
+  if ((await jobs.countQueued()) >= MAX_QUEUED_DESIGN_JOBS) throw new RateLimitedError(QUEUE_FULL);
 }
 
 /** The person's click creates the job, never the model (ADR-012 D2). */
@@ -31,7 +35,14 @@ export async function enqueueDesignJob(
   input: { designId: string; request: unknown; requestedBy: string },
   clock: () => Date = () => new Date(),
 ): Promise<AgentJobRecord> {
-  const job = await createTenantDb(pool).forOrg(orgId).jobs.createWithinLimit(input, { since: startOfDay(clock), max: env.designJobs.perDay });
+  const limit = { since: startOfDay(clock), max: env.designJobs.perDay, maxQueued: MAX_QUEUED_DESIGN_JOBS };
+  const job = await createTenantDb(pool)
+    .forOrg(orgId)
+    .jobs.createWithinLimit(input, limit)
+    .catch((error: unknown) => {
+      if (error instanceof AgentJobQueueFullError) throw new RateLimitedError(QUEUE_FULL);
+      throw error;
+    });
   if (!job) throw new RateLimitedError(LIMIT_REACHED);
   return job;
 }

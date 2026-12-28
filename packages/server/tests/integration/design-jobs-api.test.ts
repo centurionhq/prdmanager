@@ -126,6 +126,17 @@ describe('design jobs API (WO-930)', () => {
     expect((await post(`/${job.id}/retry`)).statusCode).toBe(429);
   });
 
+  test('holds how many jobs an organization may have waiting (SDD-159 M2)', async () => {
+    const { enqueue, post } = await setup();
+    const first = await enqueue();
+    await post(`/${first.id}/cancel`);
+    for (let i = 0; i < 5; i += 1) await enqueue();
+
+    await expect(enqueue()).rejects.toThrow('jobs waiting');
+    const retry = await post(`/${first.id}/retry`);
+    expect(retry.statusCode).toBe(429);
+  });
+
   test('streams the events of a job, ends when it does and resumes after the last one seen', async () => {
     const { enqueue, get, repos } = await setup();
     const job = await enqueue();

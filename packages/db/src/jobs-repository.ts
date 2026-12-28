@@ -30,9 +30,20 @@ export interface AgentJobFilter {
   limit?: number;
 }
 
+/** The organization already has as many jobs waiting as it may. */
+export class AgentJobQueueFullError extends Error {
+  constructor() {
+    super('the organization has too many jobs waiting');
+    this.name = 'AgentJobQueueFullError';
+  }
+}
+
 export interface AgentJobsRepository {
-  /** `null` when the organization has already created `limit` jobs since `since`. */
-  createWithinLimit(input: CreateAgentJobInput, limit: { since: Date; max: number }): Promise<AgentJobRecord | null>;
+  /** `null` when the organization has already created `limit` jobs since `since`; with `maxQueued`, throws
+   * {@link AgentJobQueueFullError} when that many of its jobs are waiting. */
+  createWithinLimit(input: CreateAgentJobInput, limit: { since: Date; max: number; maxQueued?: number }): Promise<AgentJobRecord | null>;
+  /** How many of the organization's jobs are waiting. */
+  countQueued(): Promise<number>;
   /** How many of the organization's jobs were created since `since`. */
   countCreatedSince(since: Date): Promise<number>;
   findById(id: string): Promise<AgentJobRecord | null>;
@@ -72,13 +83,18 @@ export function buildAgentJobsRepository(pool: Pool, orgId: string): AgentJobsRe
   const countSince = async (tx: PgDatabase, since: Date) =>
     (await tx.select({ value: sql<number>`count(*)::int` }).from(agentJobs).where(gte(agentJobs.createdAt, since)))[0]!.value;
 
+  const queuedCount = async (tx: PgDatabase) =>
+    (await tx.select({ value: sql<number>`count(*)::int` }).from(agentJobs).where(eq(agentJobs.status, 'queued')))[0]!.value;
+
   return {
+    countQueued: () => inTenant(queuedCount),
     countCreatedSince: (since) => inTenant((tx) => countSince(tx, since)),
-    createWithinLimit: (input, { since, max }) =>
+    createWithinLimit: (input, { since, max, maxQueued }) =>
       inTenant(async (tx) => {
         // One creation at a time per organization, so two cannot both count under the limit.
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`prdm:agent-jobs:${orgId}`}))`);
         if ((await countSince(tx, since)) >= max) return null;
+        if (maxQueued !== undefined && (await queuedCount(tx)) >= maxQueued) throw new AgentJobQueueFullError();
         return (await tx.insert(agentJobs).values({ orgId, ...input }).returning())[0]!;
       }),
     findById: (id) => inTenant((tx) => byId(tx, id)),
