@@ -486,3 +486,103 @@ describe('DataTable stacked layout CSS', () => {
     expect(css).toMatch(/\.table \.cell\s*\{\s*display:\s*grid/);
   });
 });
+
+describe('DataTable header filters (SDD-143 D8)', () => {
+  function columnsWithFilter(): readonly DataTableColumn<Row>[] {
+    return makeColumns().map((column) => {
+      if (column.key === 'updated') return { ...column, headerFilter: <button type="button">Filtrar fecha</button> };
+      if (column.key === 'title') return { ...column, headerFilter: <button type="button">Filtrar título</button> };
+      return column;
+    });
+  }
+
+  function renderFiltered(extra: { sort?: SortState<string>; onSortChange?: (next: SortState<string>) => void; rows?: readonly Row[] } = {}) {
+    return render(
+      <DataTable
+        caption="Órdenes"
+        columns={columnsWithFilter()}
+        rows={extra.rows ?? rows}
+        getRowId={(row) => row.id}
+        sort={extra.sort}
+        onSortChange={extra.onSortChange}
+        emptyState={<span>Nada coincide.</span>}
+      />,
+    );
+  }
+
+  it('renders the filter inside its column header, next to the sort button, on desktop', () => {
+    mockMobileMediaQuery(false);
+    renderFiltered({ onSortChange: vi.fn() });
+    const header = screen.getByRole('columnheader', { name: /Actualizada/ });
+    expect(within(header).getByRole('button', { name: 'Actualizada' })).toBeTruthy();
+    expect(within(header).getByRole('button', { name: 'Filtrar fecha' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Filtrar fecha' })).toHaveLength(1);
+  });
+
+  it('renders the filter of a column that is not sortable next to its header text', () => {
+    renderFiltered();
+    const header = screen.getByRole('columnheader', { name: /Título/ });
+    expect(header.textContent).toContain('Título');
+    expect(within(header).getByRole('button', { name: 'Filtrar título' })).toBeTruthy();
+  });
+
+  it('does not sort when the filter is used', async () => {
+    const user = userEvent.setup();
+    const onSortChange = vi.fn();
+    renderFiltered({ onSortChange });
+    await user.click(screen.getByRole('button', { name: 'Filtrar fecha' }));
+    expect(onSortChange).not.toHaveBeenCalled();
+  });
+
+  it('moves the filters to the mobile bar under 640px, as a single instance with its column name', () => {
+    mockMobileMediaQuery(true);
+    renderFiltered({ onSortChange: vi.fn() });
+    expect(screen.getAllByRole('button', { name: 'Filtrar fecha' })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Filtrar fecha' }).closest('table')).toBeNull();
+    const group = screen.getByRole('group', { name: 'Filtros' });
+    expect(within(group).getByText('Actualizada')).toBeTruthy();
+    expect(within(group).getByText('Título')).toBeTruthy();
+  });
+
+  it('keeps the mobile filters when sorting is not enabled', () => {
+    mockMobileMediaQuery(true);
+    renderFiltered();
+    expect(screen.queryByRole('combobox', { name: 'Ordenar por' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Filtrar fecha' })).toBeTruthy();
+  });
+
+  it('renders no mobile filter group without header filters', () => {
+    mockMobileMediaQuery(true);
+    render(<DataTable caption="Órdenes" columns={makeColumns()} rows={rows} getRowId={(row) => row.id} />);
+    expect(screen.queryByRole('group', { name: 'Filtros' })).toBeNull();
+  });
+
+  it('keeps the header and its filters when there are no rows', () => {
+    renderFiltered({ rows: [], onSortChange: vi.fn() });
+    expect(screen.getByText('Nada coincide.')).toBeTruthy();
+    expect(screen.getAllByRole('columnheader')).toHaveLength(3);
+    expect(screen.getByRole('button', { name: 'Filtrar fecha' })).toBeTruthy();
+  });
+
+  it('states the sort with aria-sort and a different icon shape, not with color', () => {
+    const shapes = (['asc', 'desc'] as const).map((direction) => {
+      const view = renderFiltered({ sort: { key: 'updated', direction }, onSortChange: vi.fn() });
+      const header = screen.getByRole('columnheader', { name: /Actualizada/ });
+      const shape = [header.getAttribute('aria-sort'), within(header).getByRole('button', { name: 'Actualizada' }).querySelector('svg')?.innerHTML];
+      view.unmount();
+      return shape;
+    });
+    expect(shapes.map(([state]) => state)).toEqual(['ascending', 'descending']);
+    expect(shapes[0]?.[1]).not.toBe(shapes[1]?.[1]);
+  });
+
+  it('does not clip a filter panel only in a table that has header filters', () => {
+    const filtered = renderFiltered();
+    expect((filtered.container.firstElementChild as HTMLElement).className).toContain('wrapperOpen');
+    filtered.unmount();
+    const plain = render(<DataTable caption="Órdenes" columns={makeColumns()} rows={rows} getRowId={(row) => row.id} />);
+    expect((plain.container.firstElementChild as HTMLElement).className).not.toContain('wrapperOpen');
+    const css = readFileSync(resolve(import.meta.dirname, '../../../src/components/DataTable/DataTable.module.css'), 'utf8');
+    expect(css).toMatch(/\.wrapperOpen\s*\{[^}]*overflow:\s*visible/);
+  });
+});
