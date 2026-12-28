@@ -464,7 +464,7 @@ remote:
 
 ### Uso con un code assistant
 
-Después de `prdm link --mcp`, tu `.mcp.json` incluye:
+Después de `prdm link --mcp`, tu `.mcp.json` incluye (solo si hay un comando `prdm` en el `PATH`; si no, el repo queda vinculado, `.mcp.json` no se toca y la CLI indica cómo instalar el plugin Centurion con `claude plugin marketplace add <servidor>/plugins/centurion.git`):
 
 ```json
 {
