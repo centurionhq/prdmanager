@@ -78,6 +78,19 @@ async function fetchCsrfToken(): Promise<string> {
   return token;
 }
 
+/**
+ * Requests made at once share one token. Without the CSRF cookie yet, each fetch of a token would set a
+ * secret of its own, the last cookie would win and the other requests would be refused.
+ */
+let pendingToken: Promise<string> | null = null;
+
+function csrfToken(): Promise<string> {
+  pendingToken ??= fetchCsrfToken().finally(() => {
+    pendingToken = null;
+  });
+  return pendingToken;
+}
+
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   body?: unknown;
@@ -146,7 +159,7 @@ export async function buildFetchInit(path: string, options: RequestOptions, incl
     requestBody = JSON.stringify(options.body);
   }
   if (includeCsrf && isMutating(method) && path.startsWith(APP_PREFIX)) {
-    headers[CSRF_HEADER] = await fetchCsrfToken();
+    headers[CSRF_HEADER] = await csrfToken();
   }
   return { method, headers, body: requestBody, credentials: 'include' };
 }

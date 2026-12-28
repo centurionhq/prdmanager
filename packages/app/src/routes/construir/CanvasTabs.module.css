@@ -1,7 +1,6 @@
 .canvas,
 .tabs,
-.panel,
-.design {
+.panel {
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -11,6 +10,22 @@
 
 .panel[hidden] {
   display: none;
+}
+
+.canvas {
+  position: relative;
+}
+
+/* «Ampliar» sits at the end of the tab list, which leaves it room. */
+.expandable .tablist {
+  padding-right: 9rem;
+}
+
+.canvas .expand {
+  position: absolute;
+  top: 0;
+  right: var(--space-2);
+  min-height: var(--hit-target);
 }
 
 /* Many designs scroll sideways instead of wrapping or shrinking. */
@@ -50,21 +65,6 @@
 .tabSelected:focus-visible {
   outline: 2px solid var(--cianotipo);
   outline-offset: -2px;
-}
-
-.history {
-  flex: none;
-  max-height: 40%;
-  overflow-y: auto;
-  padding: var(--space-3) var(--space-4);
-  border-bottom: var(--rule);
-}
-
-.row {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-2);
-  padding: var(--space-2) var(--space-4);
 }
 
 .note {

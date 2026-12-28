@@ -135,8 +135,9 @@ export type { JustificationCandidate, JustificationPickerProps } from './Justifi
 export { ToggleChips } from './ToggleChips/ToggleChips';
 export type { ToggleChipsProps } from './ToggleChips/ToggleChips';
 
-export { DesignPreview } from './DesignPreview/DesignPreview';
-export type { DesignPreviewProps, SelectedElement } from './DesignPreview/DesignPreview';
+export { DesignBoard } from './DesignBoard/DesignBoard';
+export type { BoardDesign, BoardScreen, DesignBoardProps } from './DesignBoard/DesignBoard';
+export type { SelectedElement } from './DesignPreview/preview-protocol';
 
 export { JobStatus, QuotaMeters } from './JobStatus/JobStatus';
 export type { JobStatusProps } from './JobStatus/JobStatus';

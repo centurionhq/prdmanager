@@ -4,7 +4,7 @@
  * writes.
  */
 import { useEffect, useReducer, useRef, useState } from 'react';
-import type { ConstruirCardAnswer, ConstruirDocumentKind, ConstruirEvent, ConstruirJustifyInput } from '@prdm/contracts';
+import type { ConstruirCardAnswer, ConstruirDocumentKind, ConstruirEvent, ConstruirJustifyInput, ConstruirTarget } from '@prdm/contracts';
 import { answerConstruirCard, createConstruirConversation, getConstruirConversation, getConstruirRequirements, justifyConstruirDocument, sendConstruirMessage, undoConstruirEdit, type ConstruirConversation } from '../../api/construir.js';
 import { ApiClientError } from '../../api/api-client-error.js';
 import { errorMessage } from '../../api/error-message.js';
@@ -21,8 +21,8 @@ export interface UseConversation {
   /** The saved conversation could not be read. */
   readonly restoreError: string | null;
   readonly retryRestore: () => void;
-  /** `section` is the title of the document section the message is about. */
-  readonly send: (text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null) => void;
+  /** `section` is the title of the document section the message is about; `target`, what is chosen on the canvas. */
+  readonly send: (text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null, target?: ConstruirTarget) => void;
   readonly answer: (answer: ConstruirCardAnswer) => void;
   readonly stop: () => void;
   readonly undo: (editId: string) => void;
@@ -124,7 +124,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     if (idRef.current !== null) await refresh(idRef.current);
   }
 
-  function send(text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null): void {
+  function send(text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null, target?: ConstruirTarget): void {
     dispatch({ type: 'send', text });
     void run(async (signal) => {
       if (idRef.current === null) {
@@ -133,7 +133,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
         idRef.current = created.id;
         setConversationId(created.id);
       }
-      const input = { message: text, ...(preferredKind ? { preferredKind } : {}), ...(section ? { section: section.slice(0, 200) } : {}) };
+      const input = { message: text, ...(preferredKind ? { preferredKind } : {}), ...(section ? { section: section.slice(0, 200) } : {}), ...(target ? { target } : {}) };
       await sendConstruirMessage(orgSlug, projectSlug, idRef.current, input, (event) => dispatch({ type: 'event', event }), signal);
     });
   }

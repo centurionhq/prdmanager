@@ -169,7 +169,7 @@ async function editByHand(page: Page, draft: Draft, prefix: string): Promise<voi
 export async function buildAndPublish(page: Page, draft: Draft): Promise<string> {
   const prefix = draft.kind.toLowerCase();
   const chip = draft.kind === 'BC' ? 'Caso de negocio' : 'PRD';
-  await expect(page.getByRole('heading', { level: 1, name: '¿Qué querés construir?' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: '¿Qué querés construir o diseñar?' })).toBeVisible();
   await expect(page.getByRole('button', { name: chip, exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expectNoViolations(page, `${prefix} entry`);
   await shot(page, `${prefix}-1-entrada`);

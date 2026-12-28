@@ -4,16 +4,17 @@
  * switchable views at 375 px). `construir/negocio` and `construir/producto` redirect here with `?tipo=`.
  * The kind is a hint for the agent and nothing is created until the person confirms it.
  */
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { can, construirDocumentKindSchema, type ConstruirDocumentKind } from '@prdm/contracts';
-import { AgentChanges, Button, ChatComposer, ChatThread, ErrorState, JobStatus, QuestionCard, Skeleton, Tabs, TaskPlan, ToggleChips, isQuotaExhausted, type SelectedElement } from '../components/index.js';
+import { AgentChanges, Button, ChatComposer, ChatThread, ErrorState, JobStatus, QuestionCard, Skeleton, Tabs, TaskPlan, ToggleChips, isQuotaExhausted } from '../components/index.js';
 import { projectBasePath } from '../components/shell/project-nav.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useMediaQuery } from '../lib/use-media-query.js';
 import styles from './Construir.module.css';
-import { CanvasTabs, DOCUMENT_TAB, designTab } from './construir/CanvasTabs.js';
-import { contextLabel, contextSuffix, type DesignContext } from './construir/design-context.js';
+import { CanvasTabs, DESIGN_TAB, DOCUMENT_TAB } from './construir/CanvasTabs.js';
+import { contextLabel, contextSuffix, contextTarget, type DesignContext } from './construir/design-context.js';
+import type { BoardSelection } from './construir/DesignTab.js';
 import { DocumentPane } from './construir/DocumentPane.js';
 import { RecentConversations } from './construir/RecentConversations.js';
 import { useConversation, type UseConversation } from './construir/use-conversation.js';
@@ -49,9 +50,9 @@ interface EntryProps {
 function Entry({ kind, onKind, onSend, earlier }: EntryProps): ReactElement {
   return (
     <div className={styles.entry}>
-      <h1 className={styles.entryTitle}>¿Qué querés construir?</h1>
-      <p className={styles.lead}>Contalo con tus palabras. El agente propone si es un caso de negocio o un PRD, pregunta lo que falta y escribe el borrador a la vista.</p>
-      <ChatComposer onSend={onSend} rows={4} placeholder="Contá qué problema querés resolver" />
+      <h1 className={styles.entryTitle}>¿Qué querés construir o diseñar?</h1>
+      <p className={styles.lead}>Con o sin documento, contalo como lo dirías. El agente propone si es un caso de negocio, un PRD o un diseño, pregunta lo que falta y lo escribe a la vista.</p>
+      <ChatComposer onSend={onSend} rows={4} placeholder="Contá qué problema querés resolver o qué querés diseñar" />
       <ToggleChips label="Qué querés armar (opcional)" options={KINDS} value={kind} onChange={onKind} />
       {earlier}
     </div>
@@ -85,6 +86,7 @@ interface ChatProps {
   readonly section: string | null;
   readonly onSection: (section: string | null) => void;
   readonly onOpenDesign: (designId: string) => void;
+  readonly focusRequest: number;
 }
 
 /** The design jobs, in the thread where they were asked for. */
@@ -100,7 +102,7 @@ function DesignJobs({ designs, onOpen }: { readonly designs: UseDesigns; readonl
   );
 }
 
-function Chat({ conversation, designs, context, onRemoveContext, section, onSection, onOpenDesign }: ChatProps): ReactElement {
+function Chat({ conversation, designs, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest }: ChatProps): ReactElement {
   const { state, send, answer, stop, undo, undoing, undoError } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
   const placeholder = quotaSpent ? 'Sin cupo hasta mañana' : state.busy ? 'Esperá a que termine, o detenelo' : 'Contá qué cambiar o preguntá algo';
@@ -124,8 +126,9 @@ function Chat({ conversation, designs, context, onRemoveContext, section, onSect
       {/* Mounting mid-turn means the person just sent from the empty screen: the focus follows them here. */}
       <ChatComposer
         autoFocus={state.busy}
+        focusRequest={focusRequest}
         onSend={(text) => {
-          send(context ? `${text}${contextSuffix(context)}` : text, null, section);
+          send(context ? `${text}${contextSuffix(context)}` : text, null, section, context ? contextTarget(context) : undefined);
           onSection(null);
         }}
         busy={state.busy}
@@ -160,22 +163,39 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
 
   const designs = useDesigns(orgSlug, projectSlug, conversation.conversationId, revision);
   const [activeTab, setActiveTab] = useState(DOCUMENT_TAB);
-  const [element, setElement] = useState<SelectedElement | null>(null);
+  const [selection, setSelection] = useState<BoardSelection | null>(null);
   const [contextRemoved, setContextRemoved] = useState(false);
   const [section, setSection] = useState<string | null>(null);
-  const activeDesign = designs.designs.find((design) => designTab(design.id) === activeTab);
-  const context: DesignContext | null = activeDesign && !contextRemoved ? { title: activeDesign.title, element } : null;
+  const chosen = activeTab === DESIGN_TAB ? designs.designs.find((design) => design.id === selection?.designId) : undefined;
+  const context: DesignContext | null = chosen && !contextRemoved ? { designId: chosen.id, title: chosen.title, path: selection!.path, element: selection!.element } : null;
+  /** The design the person asked to see from its finished job; `at` tells one request from the next. */
+  const [openRequest, setOpenRequest] = useState<{ designId: string; at: number } | null>(null);
+  const designsSeen = useRef(false);
+  /** Set while the conversation is known to have no design: the first one then arrives in front of the person. */
+  const hadNone = useRef(false);
+  const [focusRequest, setFocusRequest] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+
+  // The first design to appear is shown: the person asked for it and is waiting to see it.
+  useEffect(() => {
+    if (designs.available && designs.designs.length === 0) hadNone.current = true;
+    if (designsSeen.current || designs.designs.length === 0) return;
+    designsSeen.current = true;
+    // It was asked for in the chat, and the card that asked has just gone: the keyboard stays there.
+    if (hadNone.current && !isMobile) setFocusRequest((n) => n + 1);
+    setActiveTab(DESIGN_TAB);
+    setSection(null);
+  }, [designs.available, designs.designs.length]);
 
   function changeTab(tab: string): void {
     setActiveTab(tab);
-    setElement(null);
     setContextRemoved(false);
     // A message is about one thing: moving to a design leaves the document section behind.
     if (tab !== DOCUMENT_TAB) setSection(null);
   }
 
-  function selectElement(selected: SelectedElement): void {
-    setElement(selected);
+  function select(selected: BoardSelection | null): void {
+    setSelection(selected);
     setContextRemoved(false);
   }
 
@@ -185,7 +205,8 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
   }
 
   function openDesign(designId: string): void {
-    changeTab(designTab(designId));
+    changeTab(DESIGN_TAB);
+    setOpenRequest((last) => ({ designId, at: (last?.at ?? 0) + 1 }));
     setView('document');
   }
 
@@ -199,6 +220,7 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
       section={section}
       onSection={setSection}
       onOpenDesign={openDesign}
+      focusRequest={focusRequest}
     />
   );
   const pane = (
@@ -217,7 +239,7 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
     />
   );
   const canvas = designs.available ? (
-    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} activeTab={activeTab} onTab={changeTab} onSelectElement={selectElement} />
+    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} />
   ) : (
     <>
       {designs.error !== null ? (
@@ -237,11 +259,11 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
   if (!isMobile) {
     return (
       <div className={styles.workspace}>
-        <div className={styles.column}>
+        <div className={styles.column} hidden={expanded}>
           {header}
           {chat}
         </div>
-        <aside aria-label={hasDesigns ? 'Lienzo' : 'Documento vivo'} className={hasDesigns ? `${styles.document} ${styles.wide}` : styles.document}>
+        <aside aria-label={hasDesigns ? 'Lienzo' : 'Documento vivo'} className={[styles.document, hasDesigns ? styles.wide : null, expanded ? styles.expanded : null].filter(Boolean).join(' ')}>
           {canvas}
         </aside>
       </div>

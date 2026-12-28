@@ -25,6 +25,10 @@ const FAILURES: Readonly<Record<string, { readonly title: string; readonly body:
     title: 'El diseño no pasó la comprobación',
     body: 'Quedó algo que no se puede mostrar, como un recurso externo, y el agente no pudo quitarlo. El documento no cambió.',
   },
+  element_locked: {
+    title: 'Lo pedido está bloqueado',
+    body: 'El cambio tocaba un elemento que alguien bloqueó, así que no se hizo. Desbloquealo para cambiarlo.',
+  },
 };
 const GENERIC_FAILURE = { title: 'No se pudo terminar el diseño', body: 'Lo que alcanzó a escribir quedó guardado. El documento no cambió.' };
 

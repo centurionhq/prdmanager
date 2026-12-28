@@ -183,7 +183,7 @@ describe('Construir — conversation and living document (WO-912)', () => {
     await userEvent.click(screen.getByRole('button', { name: /Reintentar/ }));
     expect(await screen.findByText('Texto en vivo')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Nueva conversación' }));
-    expect(await screen.findByRole('heading', { name: '¿Qué querés construir?' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: '¿Qué querés construir o diseñar?' })).toBeTruthy();
     expect(router.state.location.search).toBe('');
   });
 });

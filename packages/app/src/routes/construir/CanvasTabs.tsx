@@ -1,19 +1,20 @@
 /**
- * The canvas beside the conversation (WO-942, SDD-141, canvas `Construir-Diseno*.dc.html`): the living document,
- * one tab per design, the files and the design system.
+ * The canvas beside the conversation (WO-942, WO-1134, SDD-160): the living document, the board with every
+ * screen of every design, the files and the design system.
  */
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { listDesignSystems, setActiveDesignSystem } from '../../api/design.js';
 import { errorMessage } from '../../api/error-message.js';
-import { DesignSystemPicker, QuotaMeters, Skeleton, Tabs, type SelectedElement, type TabDef } from '../../components/index.js';
+import { frameKey } from '../../components/DesignBoard/board-layout.js';
+import { Button, DesignSystemPicker, QuotaMeters, Skeleton, Tabs, type TabDef } from '../../components/index.js';
 import styles from './CanvasTabs.module.css';
 import { DesignFiles } from './DesignFiles.js';
-import { DesignView } from './DesignView.js';
+import { DesignTab, type BoardSelection, type OpenRequest } from './DesignTab.js';
 import type { UseDesigns } from './use-designs.js';
 import { useLoad } from './use-load.js';
 
 export const DOCUMENT_TAB = 'document';
-export const designTab = (designId: string): string => `design:${designId}`;
+export const DESIGN_TAB = 'design';
 
 export interface CanvasTabsProps {
   readonly orgSlug: string;
@@ -22,7 +23,13 @@ export interface CanvasTabsProps {
   readonly designs: UseDesigns;
   readonly activeTab: string;
   readonly onTab: (tab: string) => void;
-  readonly onSelectElement: (element: SelectedElement) => void;
+  readonly selection: BoardSelection | null;
+  readonly onSelection: (selection: BoardSelection | null) => void;
+  /** A design to take the board to, asked for from outside the canvas. */
+  readonly openRequest?: OpenRequest | null;
+  /** Whether the panel takes the chat's place too; without `onExpanded` there is nothing to widen. */
+  readonly expanded?: boolean;
+  readonly onExpanded?: (expanded: boolean) => void;
 }
 
 function Systems({ orgSlug, projectSlug }: { readonly orgSlug: string; readonly projectSlug: string }): ReactElement {
@@ -51,28 +58,21 @@ function Systems({ orgSlug, projectSlug }: { readonly orgSlug: string; readonly 
   );
 }
 
-export function CanvasTabs({ orgSlug, projectSlug, document, designs, activeTab, onTab, onSelectElement }: CanvasTabsProps): ReactElement {
-  const [screens, setScreens] = useState<Readonly<Record<string, string>>>({});
-  const chooseScreen = (designId: string, path: string): void => setScreens((all) => ({ ...all, [designId]: path }));
+export function CanvasTabs({ orgSlug, projectSlug, document, designs, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded }: CanvasTabsProps): ReactElement {
+  const [goTo, setGoTo] = useState<{ key: string; at: number } | null>(null);
+  const reach = (key: string): void => setGoTo((last) => ({ key, at: (last?.at ?? 0) + 1 }));
 
   const tabs: TabDef[] = [
     { id: DOCUMENT_TAB, label: 'Documento', panel: document, keepMounted: true },
-    ...designs.designs.map((design) => ({
-      id: designTab(design.id),
-      label: design.title,
+    {
+      id: DESIGN_TAB,
+      label: 'Diseño',
+      // Stays mounted: coming back must not reload every screen nor lose the view.
+      keepMounted: true,
       panel: (
-        <DesignView
-          key={design.id}
-          orgSlug={orgSlug}
-          projectSlug={projectSlug}
-          design={design}
-          screen={screens[design.id] ?? null}
-          onScreen={(path) => chooseScreen(design.id, path)}
-          onSelectElement={onSelectElement}
-          onChanged={designs.reload}
-        />
+        <DesignTab orgSlug={orgSlug} projectSlug={projectSlug} designs={designs.designs} jobs={designs.jobs} selection={selection} onSelection={onSelection} goTo={goTo} onGoTo={reach} openRequest={openRequest} onChanged={designs.reload} />
       ),
-    })),
+    },
     {
       id: 'files',
       label: 'Archivos',
@@ -82,8 +82,11 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, activeTab,
           projectSlug={projectSlug}
           designs={designs.designs}
           onOpen={(designId, path) => {
-            chooseScreen(designId, path);
-            onTab(designTab(designId));
+            onTab(DESIGN_TAB);
+            // Only a screen has a place on the board.
+            if (!path.endsWith('.html')) return;
+            onSelection({ designId, path, element: null });
+            reach(frameKey(designId, path));
           }}
         />
       ),
@@ -92,11 +95,16 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, activeTab,
   ];
 
   return (
-    <div className={styles.canvas}>
+    <div className={onExpanded ? `${styles.canvas} ${styles.expandable}` : styles.canvas}>
+      {onExpanded ? (
+        <Button variant="ghost" size="sm" className={styles.expand} onClick={() => onExpanded(!expanded)}>
+          {expanded ? 'Mostrar el chat' : 'Ampliar'}
+        </Button>
+      ) : null}
       <Tabs
         ariaLabel="Lienzo"
         idPrefix="lienzo"
-        activeId={tabs.some((item) => item.id === activeTab) ? activeTab : DOCUMENT_TAB}
+        activeId={activeTab}
         onChange={onTab}
         classNames={{ wrapper: styles.tabs, tablist: styles.tablist, tab: (selected) => (selected ? styles.tabSelected! : styles.tab!), panel: styles.panel }}
         tabs={tabs}

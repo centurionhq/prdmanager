@@ -16,10 +16,12 @@ export interface ChatComposerProps {
   readonly context?: { readonly label: string; readonly onRemove: () => void } | null;
   /** Room for what the screen appends to the message. */
   readonly reserved?: number;
+  /** Each new value brings the keyboard back to the field. */
+  readonly focusRequest?: number;
 }
 
 /** The chat field. Enter sends; Shift+Enter breaks the line. */
-export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabled = false, rows = 2, autoFocus = false, context = null, reserved = 0 }: ChatComposerProps): ReactElement {
+export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabled = false, rows = 2, autoFocus = false, context = null, reserved = 0, focusRequest = 0 }: ChatComposerProps): ReactElement {
   const [text, setText] = useState('');
   const field = useRef<HTMLTextAreaElement>(null);
   const contextLabel = context?.label;
@@ -29,6 +31,10 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
   useEffect(() => {
     if (contextLabel !== undefined) field.current?.focus();
   }, [contextLabel]);
+
+  useEffect(() => {
+    if (focusRequest > 0) field.current?.focus();
+  }, [focusRequest]);
 
   function send(): void {
     if (!canSend) return;

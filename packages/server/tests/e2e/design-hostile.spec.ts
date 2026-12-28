@@ -12,7 +12,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { designBridgeMessageSchema, type DesignBridgeMessage } from '@prdm/contracts';
-import { expect, test, type Page } from '@playwright/test';
+import { chromium, expect, test, type Page } from '@playwright/test';
 import { assignElementIds } from '../../src/design/element-ids.js';
 import { sanitizeDesignHtml } from '../../src/design/sanitize.js';
 import { previewHeaders, previewPage } from '../../src/preview/listener.js';
@@ -34,6 +34,7 @@ const NONE: Barriers = { iframeSandbox: false, headers: false, appFrameSrc: fals
 const BROWSER: Barriers = { iframeSandbox: true, headers: true, appFrameSrc: true };
 
 const SESSION = 'sesion-de-prueba-0123456789';
+
 
 type Served = (nonce: string) => { headers: Record<string, string>; body: string };
 
@@ -210,6 +211,18 @@ async function received(page: Page): Promise<DesignBridgeMessage[]> {
   return messages.map((message) => designBridgeMessageSchema.parse(message));
 }
 
+/** What the bridge said after `ready`, without the height it reports on its own. */
+async function said(page: Page): Promise<DesignBridgeMessage[]> {
+  return (await received(page)).slice(1).filter((message) => message.type !== 'height');
+}
+
+const heights = async (page: Page): Promise<number[]> => (await received(page)).flatMap((message) => (message.type === 'height' ? [message.height] : []));
+
+const command = (page: Page, message: unknown): Promise<void> => page.evaluate((sent) => (window as unknown as { port: MessagePort }).port.postMessage(sent), message);
+
+/** The app sizes the frame: the content must not chase it. */
+const resizeFrame = (page: Page, height: number): Promise<void> => page.evaluate((px) => document.querySelector('iframe')!.setAttribute('style', `height:${px}px`), height);
+
 const PANEL = `<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><title>Panel</title></head><body>
 <img name="querySelector" alt=""><img name="createElement" alt="">
@@ -229,7 +242,7 @@ test.describe('the bridge', () => {
     await frame.locator('b').click();
 
     const paragraph = frame.locator('[data-cn-id="total"]');
-    await expect.poll(async () => (await received(page)).slice(1)).toEqual([{ type: 'select', session: SESSION, elementId: expect.any(String), tag: 'b', text: 'mes' }]);
+    await expect.poll(async () => await said(page)).toEqual([{ type: 'select', session: SESSION, elementId: expect.any(String), tag: 'b', text: 'mes' }]);
     await expect(frame.locator('[data-cn-selected]')).toHaveText('mes');
 
     await page.evaluate(() => (window as unknown as { port: MessagePort }).port.postMessage({ type: 'highlight', elementId: 'total' }));
@@ -245,7 +258,7 @@ test.describe('the bridge', () => {
     await frame.getByText('Fuera').click();
     await frame.getByText('Más').click();
 
-    await expect.poll(async () => (await received(page)).slice(1).map((message) => (message.type === 'navigate' ? message.path : message.type))).toEqual(['detalle.html', 'select', 'select']);
+    await expect.poll(async () => (await said(page)).map((message) => (message.type === 'navigate' ? message.path : message.type))).toEqual(['detalle.html', 'select', 'select']);
     // What a screen does without a script keeps working.
     await expect(frame.getByText('Adentro')).toBeVisible();
     expect(preview.hits.filter((path) => path !== '/favicon.ico')).toEqual(['/design']);
@@ -257,7 +270,7 @@ test.describe('the bridge', () => {
     await frame.getByText('Nombre').click({ position: { x: 4, y: 4 } });
     await page.waitForTimeout(SETTLE_MS);
 
-    expect((await received(page)).slice(1).map((message) => (message.type === 'select' ? message.elementId : message.type))).toEqual(['etiqueta']);
+    expect((await said(page)).map((message) => (message.type === 'select' ? message.elementId : message.type))).toEqual(['etiqueta']);
   });
 
   test("takes no port from a parent that is not the app's origin", async ({ page }) => {
@@ -270,5 +283,133 @@ test.describe('the bridge', () => {
     await page.waitForTimeout(SETTLE_MS);
 
     expect(await received(page)).toEqual([]);
+  });
+});
+
+/** Hostile markup shadowing by name everything the new messages read, over a screen taller than its frame. */
+const VIEW = `<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Vista</title><style>body{margin:0}.alto{height:900px}</style></head><body>
+<img name="documentElement" alt=""><img name="body" alt=""><img name="querySelector" alt="">
+<form><input type="hidden" name="getBoundingClientRect"><input type="hidden" name="scrollHeight"><input type="hidden" name="key"></form>
+<button data-cn-id="boton" style="position:absolute;left:20px;top:30px;width:100px;height:40px;border:0">Avisar</button>
+<input data-cn-id="campo" aria-label="Campo" style="position:absolute;left:20px;top:90px">
+<div class="alto"></div><div class="alto"></div>
+</body></html>`;
+
+const VH_PAGES = [
+  ['100vh plus a margin', 'min-height:100vh;margin:16px'],
+  ['200vh', 'height:200vh;margin:0'],
+] as const;
+
+/**
+ * In the full Chromium: the headless shell keeps sandboxed frames in the page's process, Chrome does not, and
+ * their wheel and key events take another route (WO-1120).
+ */
+function inChrome(name: string, run: (page: Page) => Promise<void>): void {
+  test(name, async () => {
+    const browser = await chromium.launch({ channel: 'chromium' });
+    try {
+      await run(await browser.newPage());
+    } finally {
+      await browser.close();
+    }
+  });
+}
+
+test.describe('the bridge and the view', () => {
+  const view = (appOrigin: string, html = VIEW) => preparedFor(html, appOrigin);
+
+  inChrome('forwards the wheel, bounded and at most once per frame, and the browser neither scrolls nor zooms', async (page) => {
+    const frame = await open(page, view(app.origin));
+    await frame.locator('[data-cn-id="boton"]').hover();
+    const before = await page.evaluate(() => window.devicePixelRatio);
+
+    // A frame just loaded may not take input yet: the first turn of the wheel is made until it arrives.
+    await expect(async () => {
+      await page.mouse.wheel(30, 120);
+      expect((await said(page)).at(-1)).toMatchObject({ type: 'wheel', dx: 30, dy: 120, ctrl: false, meta: false, shift: false });
+    }).toPass();
+
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -4000);
+    await page.keyboard.up('Control');
+    await expect.poll(async () => (await said(page)).at(-1)).toMatchObject({ type: 'wheel', dy: -500, ctrl: true });
+    expect(await page.evaluate(() => window.devicePixelRatio)).toBe(before);
+    expect(await frame.locator('body').evaluate(() => window.scrollY)).toBe(0);
+
+    // Many events within one animation frame arrive as one.
+    const count = (await said(page)).length;
+    await frame.locator('body').evaluate(() => {
+      for (let i = 0; i < 20; i += 1) window.dispatchEvent(new WheelEvent('wheel', { deltaY: 10, cancelable: true }));
+    });
+    await expect.poll(async () => (await said(page)).slice(count)).toEqual([expect.objectContaining({ type: 'wheel', dy: 200 })]);
+  });
+
+  inChrome('forwards the space bar and Escape, and leaves what is typed in a field alone', async (page) => {
+    const frame = await open(page, view(app.origin));
+    await frame.locator('[data-cn-id="boton"]').click();
+    await page.keyboard.down(' ');
+    await page.keyboard.down(' ');
+    await page.keyboard.up(' ');
+    await page.keyboard.press('Escape');
+    await expect.poll(async () => (await said(page)).flatMap((message) => (message.type === 'space' ? [`space ${message.down}`] : message.type === 'escape' ? ['escape'] : []))).toEqual(['space true', 'space false', 'escape']);
+
+    const field = frame.locator('input[aria-label="Campo"]');
+    await field.click();
+    const count = (await said(page)).length;
+    await field.pressSequentially('a b');
+    await expect(field).toHaveValue('a b');
+    expect((await said(page)).slice(count)).toEqual([]);
+  });
+
+  inChrome("reports the content's height, and again when it changes", async (page) => {
+    const frame = await open(page, view(app.origin));
+    // Two screens of 900 px and the line with the controls, far taller than the frame.
+    const content = await frame.locator('html').evaluate((root) => root.scrollHeight);
+    expect(content).toBeGreaterThan(1800);
+    await expect.poll(() => heights(page)).toEqual([content]);
+
+    await resizeFrame(page, content);
+    await page.waitForTimeout(SETTLE_MS);
+    expect(await heights(page)).toEqual([content]);
+
+    await frame.locator('.alto').first().evaluate((element) => element.setAttribute('style', 'height:1400px'));
+    await expect.poll(async () => (await heights(page)).at(-1)).toBe(content + 500);
+    // A new width gets an answer even if the height is the same: the app starts that frame over.
+    const sent = (await heights(page)).length;
+    await page.evaluate(() => document.querySelector('iframe')!.style.setProperty('width', '500px'));
+    await expect.poll(async () => (await heights(page)).length).toBeGreaterThan(sent);
+    expect((await heights(page)).at(-1)).toBe(content + 500);
+  });
+
+  for (const [name, css] of VH_PAGES) {
+    inChrome(`a screen of ${name} does not grow without end with its frame`, async (page) => {
+      await open(page, view(app.origin, `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>vh</title></head><body style="${css}"><p>x</p></body></html>`));
+      await expect.poll(async () => (await heights(page)).length).toBeGreaterThan(0);
+      // The app follows every report, as the board does.
+      for (let turn = 0; turn < 6; turn += 1) {
+        await resizeFrame(page, (await heights(page)).at(-1)!);
+        await page.waitForTimeout(150);
+      }
+      expect(await heights(page)).toHaveLength(1);
+    });
+  }
+
+  inChrome('says where the asked elements are, leaves out unknown ids, and says it again when they move', async (page) => {
+    const frame = await open(page, view(app.origin));
+    const rects = async () => (await received(page)).flatMap((message) => (message.type === 'rects' ? [message.rects] : []));
+
+    await command(page, { type: 'measure', elementIds: ['boton', 'no-esta', 'a"] *'] });
+    await expect.poll(rects).toEqual([[{ elementId: 'boton', x: 20, y: 30, width: 100, height: 40 }]]);
+
+    await frame.locator('[data-cn-id="boton"]').evaluate((element) => {
+      element.setAttribute('style', 'position:absolute;left:20px;top:60px;width:100px;height:40px;border:0');
+      window.dispatchEvent(new Event('resize'));
+    });
+    await expect.poll(async () => (await rects()).at(-1)).toEqual([{ elementId: 'boton', x: 20, y: 60, width: 100, height: 40 }]);
+
+    // More than the protocol allows: answered with at most that many, never refused by the app.
+    await command(page, { type: 'measure', elementIds: Array.from({ length: 200 }, () => 'boton') });
+    await expect.poll(async () => (await rects()).at(-1)!.length).toBe(100);
   });
 });
