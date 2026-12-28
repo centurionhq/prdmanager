@@ -17,7 +17,7 @@ const EDITOR: PermissionSubject = { orgRole: 'member', projectRole: 'editor' };
 const VIEWER: PermissionSubject = { orgRole: 'member', projectRole: 'viewer' };
 
 function context(subject: PermissionSubject, document?: Partial<NonNullable<AgentToolContext['document']>>): AgentToolContext {
-  return { loadSubject: async () => subject, ...(document ? { document } : {}) } as unknown as AgentToolContext;
+  return { loadSubject: async () => subject, ...(document ? { document, loadDocument: async () => document } : {}) } as unknown as AgentToolContext;
 }
 
 function tool(overrides: Partial<AgentTool> = {}): AgentTool {
@@ -44,6 +44,20 @@ describe('executeAgentTool enforces the tool declaration', () => {
 
     expect(result.ok).toBe(false);
     expect(errorCode(result.resultJson)).toBe('forbidden');
+    expect(execute).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['archived', { origin: 'collab', workflowState: 'archived' }],
+    ['generated', { origin: 'generated', workflowState: 'draft' }],
+    ['gone', null],
+  ] as const)('refuses a writing tool when the document became %s after the turn started', async (_label, current) => {
+    const execute = vi.fn(async () => ({}));
+    const ctx = { ...context(EDITOR, { origin: 'collab', workflowState: 'draft' }), loadDocument: async () => current } as unknown as AgentToolContext;
+
+    const result = await call(ctx, tool({ writes: true, permission: 'edit_document', execute }));
+
+    expect(errorCode(result.resultJson)).toBe('document_read_only');
     expect(execute).not.toHaveBeenCalled();
   });
 

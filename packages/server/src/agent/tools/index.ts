@@ -65,7 +65,9 @@ export interface AgentToolCallResult {
 /** The half of a tool's declaration that is checked before it runs, on fresh permissions every call. */
 async function assertAllowed(ctx: AgentToolContext, tool: AgentTool): Promise<void> {
   if (!can(await ctx.loadSubject(), tool.permission)) throw new AgentToolPermissionError();
-  if (tool.writes && ctx.document && isDocumentForcedReadOnly(ctx.document)) {
+  if (!tool.writes || !ctx.document) return;
+  const current = await ctx.loadDocument();
+  if (!current || isDocumentForcedReadOnly(current)) {
     throw new AgentToolError('document_read_only', 'this document is archived or generated and cannot be written');
   }
 }

@@ -13,6 +13,7 @@ import type { PermissionSubject } from '@prdm/contracts';
 import type { DocumentRecord, ProjectRecord } from '@prdm/db';
 import type { Neo4jGraphDatabase } from '@prdm/core';
 import type { Pool } from 'pg';
+import type { ForcedReadOnlyDocumentFields } from '../../collab/authorize-document.js';
 
 export interface AgentToolContext {
   pool: Pool;
@@ -22,6 +23,9 @@ export interface AgentToolContext {
   /** Absent while a conversation has no document yet (ADR-012 D1); tools that need one go through
    * {@link requireDocument}. */
   document?: DocumentRecord;
+  /** Re-reads {@link document}'s frozen-or-not state, since it can be archived mid-turn; `null` if it is
+   * gone. The dispatcher calls it before every writing tool. */
+  loadDocument(): Promise<ForcedReadOnlyDocumentFields | null>;
   /** The conversation this tool call belongs to — `propose_edit` (WO-173) stamps every proposal it
    * creates with this. Never sent to the model as a tool argument, same as `orgId`/`project`/`document`. */
   conversationId: string;

@@ -284,6 +284,7 @@ export function registerDocumentAgentRoutes(app: FastifyInstance, opts: Register
           orgId: org.id,
           project,
           document: existing.document,
+          loadDocument: async () => (await tenantDb.forProject(project.id).documents.findByDocId(req.params.docId))?.document ?? null,
           conversationId: conversation.id,
           requestedBy: userId,
           // Re-resolved on every tool call (SDD-009 "re-leídos en cada llamada") — a role change or
