@@ -716,6 +716,9 @@ export function registerBaseIsolationRoutes(): void {
   }
   registerIsolationProbe('POST', comments, { mutating: true, crossOrg: crossOrgSession(newComment), sameOrgOtherProject: sameOrgOutsiderSession(newComment) });
   registerIsolationProbe('PATCH', `${comments}/:commentId`, { mutating: true, crossOrg: crossOrgSession(commentStatus), sameOrgOtherProject: sameOrgOutsiderSession(commentStatus) });
+  // SDD-142 (WO-961): sending comments to the designer.
+  const sendThem = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: { commentIds: ['6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11'] } });
+  registerIsolationProbe('POST', `${comments}/send`, { mutating: true, crossOrg: crossOrgSession(sendThem), sameOrgOtherProject: sameOrgOutsiderSession(sendThem) });
 
   // SDD-141 (WO-939): the project's design systems.
   const designSystems = '/api/app/organizations/:orgSlug/projects/:projectSlug/design-systems';

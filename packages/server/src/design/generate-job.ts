@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import process from 'node:process';
 import { z } from 'zod';
-import { can, CONSTRUIR_BRIEF_MAX_LENGTH, type PermissionSubject } from '@prdm/contracts';
+import { can, CONSTRUIR_BRIEF_MAX_LENGTH, DESIGN_COMMENTS_SEND_MAX, type PermissionSubject } from '@prdm/contracts';
 import type { Neo4jGraphDatabase } from '@prdm/core';
 import { createTenantDb, findMembership, type AgentJobRecord, type DesignRecord, type ProjectRecord } from '@prdm/db';
 import { createReadingLedger, loadSkillCatalog, type SkillCatalog } from '@prdm/design-content';
@@ -25,6 +25,7 @@ import { readDesignSystemTool } from '../agent/tools/read-design-system.js';
 import { readDocumentTool } from '../agent/tools/read-document.js';
 import type { ServerEnv } from '../env.js';
 import { createJobRunner, JobError, type JobContext, type JobHandler, type JobRunner, type JobRunnerOptions } from '../jobs/runner.js';
+import { loadSentComments, type SentComments } from './comment-feedback.js';
 import { colorsIn, lintDesign, MAX_DESIGN_CORRECTIONS, renderFindingsForModel, type DesignLintFinding } from './lint.js';
 import { createShippedDesignSystems } from './shipped-systems.js';
 import { activeDesignSystem, type DesignSystemCatalog } from './system-catalog.js';
@@ -40,7 +41,7 @@ const STEPS = 3;
 /** Rules, turn context and the request itself. */
 const PINNED_MESSAGES = 3;
 
-const requestSchema = z.object({ brief: z.string().min(1).max(CONSTRUIR_BRIEF_MAX_LENGTH), change: z.boolean().optional(), baseRevision: z.number().int().min(0).optional() });
+const requestSchema = z.object({ brief: z.string().min(1).max(CONSTRUIR_BRIEF_MAX_LENGTH), change: z.boolean().optional(), baseRevision: z.number().int().min(0).optional(), commentIds: z.array(z.uuid()).max(DESIGN_COMMENTS_SEND_MAX).optional() });
 type DesignRequest = z.infer<typeof requestSchema>;
 
 const DESIGNER_RULES = [
@@ -107,7 +108,7 @@ async function jobScope(pool: Pool, job: AgentJobRecord): Promise<Scope> {
   return { design, project, request: request.data };
 }
 
-async function prepare(deps: GenerateJobDeps, job: AgentJobRecord, context: JobContext, scope: Scope, skills: SkillCatalog, systems: DesignSystemCatalog): Promise<Run> {
+async function prepare(deps: GenerateJobDeps, job: AgentJobRecord, context: JobContext, scope: Scope, skills: SkillCatalog, systems: DesignSystemCatalog, comments?: SentComments): Promise<Run> {
   const { pool, neo4j } = deps;
   const { design, project, request } = scope;
   const repos = createTenantDb(pool).forOrg(job.orgId);
@@ -139,7 +140,7 @@ async function prepare(deps: GenerateJobDeps, job: AgentJobRecord, context: JobC
     },
   );
   const about = { title: design.title, kind: design.kind, section: design.sectionAnchor ?? undefined, brief: request.brief };
-  const ask = `${request.change ? 'Change this design as asked.' : 'Make this design.'}\n${fenceUntrustedContent('design_request', JSON.stringify(about))}`;
+  const ask = `${request.change ? 'Change this design as asked.' : 'Make this design.'}\n${fenceUntrustedContent('design_request', JSON.stringify(about))}${comments ? `\n\n${comments.block}` : ''}`;
   let reached = 0;
   return {
     deps,
@@ -276,13 +277,17 @@ export function createGenerateJobHandler(deps: GenerateJobDeps): JobHandler {
 
   return async (job, context) => {
     const scope = await jobScope(deps.pool, job);
-    const run = await prepare(deps, job, context, scope, await skills(), systems);
-    const tools = run.toolCtx.document ? [...designTools, readDocumentTool] : designTools;
+    const { commentIds } = scope.request;
+    const comments = commentIds && (await loadSentComments(deps.pool, job.orgId, scope.design.id, commentIds));
+    const run = await prepare(deps, job, context, scope, await skills(), systems, comments);
+    const tools = [...designTools, ...(run.toolCtx.document ? [readDocumentTool] : []), ...(comments ? [comments.tool] : [])];
     const failure = await withDesignQuota(deps.pool, job.orgId, deps.env.agentQuotas, async (maxTokens) => {
       const outcome = await generate(run, tools, scope.request, maxTokens);
       return { chargedTokens: outcome.chargedTokens, value: outcome.failure };
     });
     if (failure) throw failure;
+    // A job that was cancelled or stopped delivered nothing.
+    if (comments && !context.signal.aborted) await context.emit({ type: 'comments', ...(await comments.settle(job.requestedBy)) });
   };
 }
 

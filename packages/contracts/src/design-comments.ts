@@ -33,6 +33,9 @@ export type CreateDesignComment = z.infer<typeof createDesignCommentSchema>;
 
 export const updateDesignCommentSchema = z.strictObject({ status: designCommentStatusSchema });
 
+/** Comments sent together to the designer (R11.2): all of them or none. */
+export const sendDesignCommentsSchema = z.strictObject({ commentIds: z.array(z.uuid()).min(1).max(DESIGN_COMMENTS_SEND_MAX) });
+
 export const designCommentSchema = z.object({
   id: z.string(),
   path: screenSchema,
