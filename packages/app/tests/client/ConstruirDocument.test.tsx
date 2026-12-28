@@ -63,7 +63,7 @@ function renderSaved({ saved = detail(), document = DOCUMENT, myRole = 'admin' }
   return { router, get, getDocument };
 }
 
-const publish = () => screen.getByRole('button', { name: 'Publicar' }) as HTMLButtonElement;
+const publish = () => screen.getByRole('button', { name: 'Revisar y publicar' }) as HTMLButtonElement;
 
 beforeEach(() => {
   clearQueryCache();
@@ -89,7 +89,7 @@ describe('Construir — conversation and living document (WO-912)', () => {
     expect(screen.getByText('Lo que agregó el agente. Texto en vivo')).toBeTruthy();
   });
 
-  it('says what blocks publishing, keeps Publicar disabled and links the full editor', async () => {
+  it('says what blocks publishing, keeps Revisar y publicar disabled and links the full editor', async () => {
     renderSaved();
     expect(await screen.findByText('Para publicar falta 1 cosa')).toBeTruthy();
     expect(screen.getByText('Faltan secciones: Métrica de éxito.')).toBeTruthy();
@@ -97,11 +97,26 @@ describe('Construir — conversation and living document (WO-912)', () => {
     expect(screen.getByRole('link', { name: 'Abrir editor completo' }).getAttribute('href')).toBe('/o/acme/p/web/documents/BC-014');
   });
 
-  it('with nothing missing, Publicar leads to the editor where the person reviews and publishes', async () => {
+  it('with nothing missing, Revisar y publicar lands on the Validación tab of the editor', async () => {
     const { router } = renderSaved({ document: { ...DOCUMENT, lastValidation: [] } });
     await screen.findByText('Listo para publicar');
     await userEvent.click(publish());
     await waitFor(() => expect(router.state.location.pathname).toBe('/o/acme/p/web/documents/BC-014'));
+    expect(router.state.location.search).toBe('?panel=validacion');
+  });
+
+  it('warns about required sections left empty, as the text stands, without blocking publishing', async () => {
+    const body = (collab.doc as Y.Doc).getText('body');
+    body.delete(0, body.length);
+    body.insert(0, '## Problema\n\nx\n\n## Impacto esperado\n\nx\n\n## Métrica de éxito\n\nx\n\n## Costo estimado\n');
+    renderSaved({ document: { ...DOCUMENT, lastValidation: [] } });
+
+    expect(await screen.findByText('Se puede publicar, pero está vacía: Costo estimado.')).toBeTruthy();
+    expect(screen.queryByText('Listo para publicar')).toBeNull();
+    expect(publish().disabled).toBe(false);
+
+    act(() => body.insert(body.length, '\nUna iteración.\n'));
+    expect(screen.getByText('Listo para publicar')).toBeTruthy();
   });
 
   it('an editor, who cannot publish, gets it disabled', async () => {

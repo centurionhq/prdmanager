@@ -46,7 +46,7 @@ export interface ConstruirTurnInput {
 const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool, checkRequirementsTool];
 
 /** `edit_draft` writes through the live collaboration server, so it is built with it. */
-function construirTools(hocuspocus: Hocuspocus): readonly AgentTool[] {
+export function construirTools(hocuspocus: Hocuspocus): readonly AgentTool[] {
   return [...CONSTRUIR_TOOLS, createEditDraftTool(hocuspocus)];
 }
 

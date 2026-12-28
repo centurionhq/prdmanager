@@ -37,9 +37,9 @@ describe('construir edit_draft (WO-905)', () => {
     expect(toolResults(events)[0]).toMatchObject({ ok: true });
     expect(await body()).toContain('## Hecho: ');
     const streamed = events.filter((event) => event.type === 'document_edit').map((event) => event.edit as Record<string, unknown>);
+    // One call is one edit, whatever it touched.
     expect(streamed).toEqual([
-      expect.objectContaining({ docId, before: HEADING, after: '## Hecho: ', undone: false, summary: 'Completa el título' }),
-      expect.objectContaining({ docId, changedFields: ['tags'], after: 'tags: ["alta"]' }),
+      expect.objectContaining({ docId, before: `${HEADING}\ntags: []`, after: '## Hecho: \ntags: ["alta"]', changedFields: ['tags'], undone: false, summary: 'Completa el título' }),
     ]);
     expect((await detail(id)).edits).toEqual(streamed);
     const updates = await server.pg.ownerPool.query(`SELECT actor_kind, on_behalf_of FROM doc_updates WHERE document_id = $1 ORDER BY seq DESC LIMIT 1`, [documentId]);

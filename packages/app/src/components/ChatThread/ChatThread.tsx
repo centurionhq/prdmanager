@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactElement, type ReactNode } from 'react';
-import type { ConstruirFinishReason } from '@prdm/contracts';
+import type { ConstruirFinishReason, ConstruirToolName } from '@prdm/contracts';
 import type { ActivityItem, ConstruirState, ThreadItem } from '../../routes/construir/turn-reducer';
 import { Button } from '../Button/Button';
 import { MarkdownPreview } from '../MarkdownPreview';
@@ -24,7 +24,15 @@ interface ToolCopy {
   readonly infinitive: string;
 }
 
-const TOOL_COPY: Readonly<Record<string, ToolCopy>> = {
+const TOOL_COPY: Readonly<Record<ConstruirToolName, ToolCopy>> = {
+  get_project_status: { running: 'Revisando el estado del proyecto', done: 'Revisó el estado del proyecto', infinitive: 'revisar el estado del proyecto' },
+  get_product_tree: { running: 'Mirando el árbol del producto', done: 'Miró el árbol del producto', infinitive: 'mirar el árbol del producto' },
+  read_document: { running: 'Leyendo el documento', done: 'Leyó el documento', infinitive: 'leer el documento' },
+  search_project: { running: 'Buscando en el proyecto', done: 'Buscó en el proyecto', infinitive: 'buscar en el proyecto' },
+  get_node: { running: 'Abriendo un documento del proyecto', done: 'Abrió un documento del proyecto', infinitive: 'abrir el documento del proyecto' },
+  get_feature_branch: { running: 'Revisando lo que cuelga de la iniciativa', done: 'Revisó lo que cuelga de la iniciativa', infinitive: 'revisar lo que cuelga de la iniciativa' },
+  get_template: { running: 'Consultando la plantilla', done: 'Consultó la plantilla', infinitive: 'consultar la plantilla' },
+  validate_document: { running: 'Validando el documento', done: 'Validó el documento', infinitive: 'validar el documento' },
   propose_draft: { running: 'Proponiendo un borrador', done: 'Propuso un borrador', infinitive: 'proponer el borrador' },
   ask_user: { running: 'Preparando preguntas', done: 'Te hizo preguntas', infinitive: 'preguntar' },
   set_plan: { running: 'Armando el plan', done: 'Actualizó el plan', infinitive: 'armar el plan' },
@@ -35,12 +43,15 @@ const TOOL_COPY: Readonly<Record<string, ToolCopy>> = {
   check_requirements: { running: 'Revisando qué falta para publicar', done: 'Revisó qué falta para publicar', infinitive: 'revisar qué falta' },
 };
 
+/** For a name the model made up: it is never shown as it came. */
+const UNKNOWN_TOOL: ToolCopy = { running: 'Usando una herramienta', done: 'Usó una herramienta', infinitive: 'usar una herramienta' };
+
 function activityText({ toolName, status }: ActivityItem): string {
-  const copy = TOOL_COPY[toolName];
-  if (status === 'running') return copy?.running ?? toolName;
-  if (status === 'failed') return `No se pudo: ${copy?.infinitive ?? toolName}`;
-  if (status === 'skipped') return `${copy?.done ?? toolName} (no se ejecutó)`;
-  return copy?.done ?? toolName;
+  const copy = (TOOL_COPY as Readonly<Partial<Record<string, ToolCopy>>>)[toolName] ?? UNKNOWN_TOOL;
+  if (status === 'running') return copy.running;
+  if (status === 'failed') return `No se pudo: ${copy.infinitive}`;
+  if (status === 'skipped') return `${copy.done} (no se ejecutó)`;
+  return copy.done;
 }
 
 function currentActivity({ items, reasoningChars }: ChatThreadProps): string {

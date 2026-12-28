@@ -1,7 +1,7 @@
 /** What the Planta table shows for a view state: rows, order and counts (SDD-143 D5/D6/D7). Pure. */
 import { STATIONS, type FeatureLineDto, type Station } from '@prdm/contracts';
 import { filterItems, searchItems, sortItems, type SortState } from './filter-sort.js';
-import { isDelivered, isHiddenWithoutHistory, isStopped, toPlantaRows, type PlantaRow } from './planta-rows.js';
+import { isDelivered, isHiddenWithoutHistory, isStopped, lineStation, toPlantaRows, type PlantaRow } from './planta-rows.js';
 import type { PlantaSortKey, PlantaStopped, PlantaViewState } from './planta-view-state.js';
 
 export interface PlantaQueryResult {
@@ -24,7 +24,7 @@ function compareValue(key: PlantaSortKey, row: PlantaRow): string | number | und
     case 'iniciativa':
       return feature.title;
     case 'estacion':
-      return STATIONS.indexOf(feature.station);
+      return STATIONS.indexOf(lineStation(feature));
     case 'avance':
       return feature.progress.total === 0 ? undefined : feature.progress.done / feature.progress.total;
     case 'detenida':
@@ -48,7 +48,7 @@ export function applyPlantaView(features: readonly FeatureLineDto[], state: Plan
   const viewRows = toPlantaRows(features, state.view);
   const history = state.history || state.stations.includes('entregado');
   const inUniverse: Predicate = (row) => history || !isHiddenWithoutHistory(row, state.view);
-  const inStations: Predicate = (row) => state.stations.length === 0 || state.stations.includes(row.feature.station);
+  const inStations: Predicate = (row) => state.stations.length === 0 || state.stations.includes(lineStation(row.feature));
   const inStopped: Predicate = (row) => state.stopped === null || isStopped(row) === (state.stopped === 'si');
 
   const universe = viewRows.filter(inUniverse);
@@ -63,7 +63,7 @@ export function applyPlantaView(features: readonly FeatureLineDto[], state: Plan
     total: universe.length,
     historyCount: viewRows.filter((row) => isHiddenWithoutHistory(row, state.view)).length,
     stationCounts: Object.fromEntries(
-      STATIONS.map((station) => [station, forStationCounts.filter((row) => row.feature.station === station).length]),
+      STATIONS.map((station) => [station, forStationCounts.filter((row) => lineStation(row.feature) === station).length]),
     ) as Record<Station, number>,
     stoppedCounts: { si: stopped, no: forStoppedCounts.length - stopped },
   };

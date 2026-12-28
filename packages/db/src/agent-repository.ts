@@ -6,7 +6,7 @@
  * all). Later WOs in this phase (169 tools, 171 loop, 172 endpoint, 173 propose_edit, 174 accept/reject,
  * 175 quotas) build their own logic on top of this thin CRUD layer rather than duplicating query shapes.
  */
-import { and, asc, desc, eq, exists, isNull, max, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, isNull, max, sql, inArray } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import { agentConversations, agentDocumentEdits, agentMessages, agentProposals, llmGlobalUsage, llmUsage } from './schema/agent.js';
 import { documents } from './schema/documents.js';
@@ -93,9 +93,9 @@ export interface AgentDocumentEditsRepository {
   listForConversation(conversationId: string): Promise<AgentDocumentEditRecord[]>;
   listForDocument(documentId: string): Promise<AgentDocumentEditRecord[]>;
   /** Gives the claim back when the undo could not be applied. */
-  clearUndone(id: string): Promise<void>;
-  /** Claims the undo: `null` when the edit doesn't exist or is already undone. */
-  markUndone(id: string, undoneBy: string): Promise<AgentDocumentEditRecord | null>;
+  clearUndone(ids: readonly string[]): Promise<void>;
+  /** Claims the undo in one statement; an edit that doesn't exist or is already undone is not returned. */
+  markUndone(ids: readonly string[], undoneBy: string): Promise<AgentDocumentEditRecord[]>;
 }
 
 export interface AgentConversationsRepository {
@@ -476,19 +476,18 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
         withTenantTx(pool, orgId, (tx) => tx.select().from(agentDocumentEdits).where(eq(agentDocumentEdits.conversationId, conversationId)).orderBy(asc(agentDocumentEdits.createdAt))),
       listForDocument: (documentId) =>
         withTenantTx(pool, orgId, (tx) => tx.select().from(agentDocumentEdits).where(eq(agentDocumentEdits.documentId, documentId)).orderBy(asc(agentDocumentEdits.createdAt))),
-      clearUndone: (id) =>
+      clearUndone: (ids) =>
         withTenantTx(pool, orgId, async (tx) => {
-          await tx.update(agentDocumentEdits).set({ undoneAt: null, undoneBy: null }).where(eq(agentDocumentEdits.id, id));
+          await tx.update(agentDocumentEdits).set({ undoneAt: null, undoneBy: null }).where(inArray(agentDocumentEdits.id, [...ids]));
         }),
-      markUndone: (id, undoneBy) =>
-        withTenantTx(pool, orgId, async (tx) => {
-          const [row] = await tx
+      markUndone: (ids, undoneBy) =>
+        withTenantTx(pool, orgId, (tx) =>
+          tx
             .update(agentDocumentEdits)
             .set({ undoneAt: new Date(), undoneBy })
-            .where(and(eq(agentDocumentEdits.id, id), isNull(agentDocumentEdits.undoneAt)))
-            .returning();
-          return row ?? null;
-        }),
+            .where(and(inArray(agentDocumentEdits.id, [...ids]), isNull(agentDocumentEdits.undoneAt)))
+            .returning(),
+        ),
     },
 
     llmUsage: {

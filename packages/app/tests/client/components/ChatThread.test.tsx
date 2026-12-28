@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { CONSTRUIR_TOOL_NAMES } from '@prdm/contracts';
 import { ChatComposer } from '../../../src/components/ChatComposer/ChatComposer.js';
 import { ChatThread, type ChatThreadProps } from '../../../src/components/ChatThread/ChatThread.js';
 import { TaskPlan } from '../../../src/components/TaskPlan/TaskPlan.js';
@@ -32,7 +33,7 @@ describe('ChatThread (WO-910)', () => {
     expect(screen.getByText('Editó el documento')).toBeTruthy();
     expect(screen.getByText('No se pudo: editar el documento')).toBeTruthy();
     expect(screen.getByText('text_not_found')).toBeTruthy();
-    expect(screen.getByText('mystery (no se ejecutó)')).toBeTruthy();
+    expect(screen.getByText('Usó una herramienta (no se ejecutó)')).toBeTruthy();
   });
 
   it('shows what is happening and for how long while the turn runs', () => {
@@ -201,5 +202,29 @@ describe('ChatThread — a turn that could not be saved', () => {
     expect(alert.textContent).toContain('puede no estar cuando vuelvas');
     expect(alert.textContent).not.toContain('could not be saved');
     expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('ChatThread — every Construir tool has its words (SDD-152)', () => {
+  const show = (toolName: string, status: 'running' | 'done' | 'failed' | 'skipped') =>
+    render(
+      <ChatThread items={[{ kind: 'activity', id: 'a', toolName, status }]} busy={false} elapsedMs={0} reasoningChars={0} finishReason={null} error={null} />,
+    );
+
+  it.each(CONSTRUIR_TOOL_NAMES)('never shows %s by its name', (toolName) => {
+    for (const status of ['running', 'done', 'failed', 'skipped'] as const) {
+      const { container, unmount } = show(toolName, status);
+      expect(container.textContent).not.toContain(toolName);
+      expect(container.textContent).not.toContain('otra herramienta');
+      expect(container.textContent).not.toContain('Usó una herramienta');
+      unmount();
+    }
+  });
+
+  it('does not show the name of a tool it does not know either', () => {
+    const { container } = show('invented_by_the_model', 'done');
+
+    expect(container.textContent).toContain('Usó una herramienta');
+    expect(container.textContent).not.toContain('invented_by_the_model');
   });
 });

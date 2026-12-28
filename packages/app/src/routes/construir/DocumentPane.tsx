@@ -5,6 +5,7 @@
  */
 import { useEffect, useState, type ReactElement } from 'react';
 import { Link, useNavigate } from 'react-router';
+import { emptySections } from '@prdm/core/domain';
 import { can, type ConstruirJustifyInput, type ConstruirRequirements, type DocumentDetail, type PermissionSubject } from '@prdm/contracts';
 import { getDocument } from '../../api/client.js';
 import { errorMessage } from '../../api/error-message.js';
@@ -37,8 +38,14 @@ function Body({ markdown }: { readonly markdown: string }): ReactElement {
   return <MarkdownPreview body={markdown} />;
 }
 
+function emptyNotice(empty: readonly string[], publishable: boolean): string {
+  const names = empty.map((heading) => heading.replace(/^##\s*/, '')).join(', ');
+  const which = empty.length === 1 ? 'está vacía' : 'están vacías';
+  return publishable ? `Se puede publicar, pero ${which}: ${names}.` : `También ${which}: ${names}.`;
+}
+
 /** The stored body until the live one has synced. */
-function LiveBody({ stored }: { readonly stored: string }): ReactElement {
+function LiveBody({ stored, onShown }: { readonly stored: string; readonly onShown: (markdown: string) => void }): ReactElement {
   const { provider, state } = useCollabDocumentContext();
   const [live, setLive] = useState<string | null>(null);
 
@@ -51,12 +58,15 @@ function LiveBody({ stored }: { readonly stored: string }): ReactElement {
     return () => text.unobserve(update);
   }, [provider]);
 
+  const shown = state.synced && live !== null ? live : stored;
+  useEffect(() => onShown(shown), [shown, onShown]);
+
   return (
     <>
       <p role="status" className={styles.muted}>
         {state.status === 'connected' && state.synced ? 'En vivo' : 'Conectando…'}
       </p>
-      <Body markdown={state.synced && live !== null ? live : stored} />
+      <Body markdown={shown} />
     </>
   );
 }
@@ -70,6 +80,7 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
   const [loaded, setLoaded] = useState<DocumentDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
+  const [shown, setShown] = useState('');
 
   useEffect(() => {
     if (documentRef === null) return undefined;
@@ -106,6 +117,7 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
   const issues = requirements?.docId === current.docId ? requirements.issues : current.lastValidation;
   const publishable = requirements?.docId === current.docId ? requirements.publishable : issues !== null && blockers(issues).length === 0;
   const missing = issues ? blockers(issues) : [];
+  const empty = emptySections(current.kind, current.origin === 'collab' ? shown : stored);
   const editorPath = `${projectBasePath(orgSlug, projectSlug)}/documents/${current.docId}`;
 
   return (
@@ -121,7 +133,7 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
       <div className={styles.body} tabIndex={0} role="region" aria-label="Contenido del documento">
         {current.origin === 'collab' ? (
           <CollabDocumentProvider documentName={formatCollabDocumentName(projectId, current.id)} orgSlug={orgSlug} projectSlug={projectSlug} docId={current.docId}>
-            <LiveBody stored={stored} />
+            <LiveBody stored={stored} onShown={setShown} />
           </CollabDocumentProvider>
         ) : (
           <Body markdown={stored} />
@@ -138,17 +150,18 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
               ))}
             </ul>
           </details>
-        ) : (
+        ) : publishable && empty.length > 0 ? null : (
           <p className={styles.muted}>{publishable ? 'Listo para publicar' : 'Todavía no se revisó qué falta para publicar'}</p>
         )}
+        {empty.length > 0 ? <p className={styles.warning}>{emptyNotice(empty, publishable)}</p> : null}
         {current.kind === 'BC' && conversationId !== null && (current.workflowState === 'draft' || current.workflowState === 'in_review') ? (
           <Justification orgSlug={orgSlug} projectSlug={projectSlug} conversationId={conversationId} revision={revision} onJustify={onJustify} />
         ) : null}
         <div className={styles.actions}>
           <Link to={editorPath}>Abrir editor completo</Link>
           {/* Publishing stays in the editor, where the person reviews what goes out. */}
-          <Button variant="primary" disabled={!publishable || !can(subject, 'publish')} onClick={() => void navigate(editorPath)}>
-            Publicar
+          <Button variant="primary" disabled={!publishable || !can(subject, 'publish')} onClick={() => void navigate(`${editorPath}?panel=validacion`)}>
+            Revisar y publicar
           </Button>
         </div>
       </footer>

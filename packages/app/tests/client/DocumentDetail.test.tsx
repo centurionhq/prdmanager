@@ -29,12 +29,12 @@ function baseDoc(overrides: Partial<DocumentDetailDto> = {}): DocumentDetailDto 
   };
 }
 
-function renderPage(doc: DocumentDetailDto, projectRole: 'admin' | 'editor' | 'viewer') {
+function renderPage(doc: DocumentDetailDto, projectRole: 'admin' | 'editor' | 'viewer', search = '') {
   vi.spyOn(client, 'getDocument').mockResolvedValue(doc);
 
   const router = createMemoryRouter(
     [{ path: '/ctx/:docId', element: <Outlet context={makeProjectShellContext('member', projectRole)} />, children: [{ index: true, element: <DocumentDetail /> }] }],
-    { initialEntries: ['/ctx/PRD-001'] },
+    { initialEntries: [`/ctx/PRD-001${search}`] },
   );
   render(<RouterProvider router={router} />);
 }
@@ -285,6 +285,12 @@ describe('DocumentDetail', () => {
 
     expect(await screen.findByTestId('collab-editor-container')).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: 'Guía del caso de negocio' })).toBeNull();
+  });
+
+  it('opens the side panel on the tab named by ?panel=', async () => {
+    renderPage(baseDoc({ origin: 'collab' }), 'editor', '?panel=validacion');
+
+    expect((await screen.findByRole('tab', { name: 'Validación' })).getAttribute('aria-selected')).toBe('true');
   });
 
   it('a collab-origin document renders the live CollabEditor instead of the static body view', async () => {

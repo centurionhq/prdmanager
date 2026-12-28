@@ -1,5 +1,5 @@
 /** Pure row model of the Planta table (SDD-143 D2/D3): one row per initiative of the chosen view. */
-import type { FeatureLineDto } from '@prdm/contracts';
+import type { FeatureLineDto, Station } from '@prdm/contracts';
 
 export type PlantaView = 'bc' | 'prd';
 
@@ -29,6 +29,14 @@ function toPrdRows(features: readonly FeatureLineDto[]): PlantaRow[] {
 export function toPlantaRows(features: readonly FeatureLineDto[], view: PlantaView): PlantaRow[] {
   if (view === 'prd') return toPrdRows(features);
   return features.filter((feature) => feature.kind === 'BC').map((feature) => ({ feature, parentIds: [] }));
+}
+
+/**
+ * Where the line has this initiative: at its stop while it has one, even if the work went further (same
+ * rule as the projects board, SDD-101 D3), otherwise at the furthest station it reached.
+ */
+export function lineStation(feature: FeatureLineDto): Station {
+  return feature.andonStation ?? feature.station;
 }
 
 export function isDelivered(row: PlantaRow): boolean {

@@ -1,11 +1,11 @@
 /**
  * `POST .../construir/conversations/:id/edits/:editId/undo` (SDD-140, ADR-012 D4): undoes one edit of the
- * agent as the person's own inverse edit, or answers 409 without touching anything.
+ * agent, the whole `edit_draft` call, as the person's own inverse edit, or answers 409 without touching anything.
  */
 import type { ConstruirDocumentEdit } from '@prdm/contracts';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { toDocumentEdit } from '../agent/construir/document-edit.js';
+import { rowsOfCall, toDocumentEdits } from '../agent/construir/document-edit.js';
 import { safeErrorFields } from '../agent/safe-error.js';
 import { applyAgentUpdate } from '../collab/apply-agent-update.js';
 import { isDocumentForcedReadOnly } from '../collab/authorize-document.js';
@@ -43,9 +43,15 @@ export function registerConstruirUndoRoutes(app: FastifyInstance, opts: Register
     };
     const document = await editableDocument();
 
+    const rows = rowsOfCall(await edits.listForConversation(conversation.id), edit);
+    const pending = rows.filter((row) => row.undoneAt === null);
     // Claimed first, so two clicks cannot both invert the same edit.
-    const undone = await edits.markUndone(edit.id, access.userId);
-    if (!undone) throw new ConflictError('this edit was already undone');
+    const claimed = await edits.markUndone(pending.map((row) => row.id), access.userId);
+    const claimedIds = claimed.map((row) => row.id);
+    if (pending.length === 0 || claimed.length !== pending.length) {
+      await edits.clearUndone(claimedIds);
+      throw new ConflictError('this edit was already undone');
+    }
     const reverted = await applyAgentUpdate(pool, hocuspocus, {
       orgId: access.org.id,
       projectId: access.project.id,
@@ -55,14 +61,15 @@ export function registerConstruirUndoRoutes(app: FastifyInstance, opts: Register
       // Checked again with the live document open: it may have been frozen since the request arrived.
       prepare: async () => {
         await editableDocument();
-        return (doc) => revertAgentEdit(doc, edit);
+        // All or nothing: declining discards whatever the earlier rows changed in this clone.
+        return (doc) => claimed.every((row) => revertAgentEdit(doc, row));
       },
     }).catch(async (error: unknown) => {
-      await edits.clearUndone(edit.id);
+      await edits.clearUndone(claimedIds);
       throw error;
     });
     if (!reverted) {
-      await edits.clearUndone(edit.id);
+      await edits.clearUndone(claimedIds);
       throw new ConflictError('what the agent wrote has since been changed, so it was left as it is');
     }
     // The undo is already in the document: a version that cannot be captured does not make it a failure.
@@ -70,6 +77,7 @@ export function registerConstruirUndoRoutes(app: FastifyInstance, opts: Register
       req.log.error({ conversationId: conversation.id, ...safeErrorFields(error) }, 'an undone agent edit was not versioned');
     });
 
-    return { edit: toDocumentEdit(undone, document.docId) };
+    const after = rows.map((row) => claimed.find((other) => other.id === row.id) ?? row);
+    return { edit: toDocumentEdits(after, () => document.docId)[0]! };
   });
 }

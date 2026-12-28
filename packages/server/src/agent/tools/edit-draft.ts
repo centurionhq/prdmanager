@@ -11,7 +11,7 @@ import { applyAgentUpdate } from '../../collab/apply-agent-update.js';
 import { isDocumentForcedReadOnly } from '../../collab/authorize-document.js';
 import { captureDocumentVersion } from '../../collab/versions.js';
 import { applyDraftEdit, type AppliedDraftEdit } from '../construir/draft-edit.js';
-import { toDocumentEdit } from '../construir/document-edit.js';
+import { toDocumentEdits } from '../construir/document-edit.js';
 import { safeErrorFields } from '../safe-error.js';
 import { AgentToolError, requireDocument, TOOL_OUTPUT_MAX_BYTES, type AgentToolContext } from './context.js';
 import type { AgentTool } from './tool.js';
@@ -83,7 +83,7 @@ export function createEditDraftTool(hocuspocus: Hocuspocus): AgentTool<z.input<t
       const records = (await bestEffort('record', createTenantDb(ctx.pool).forOrg(ctx.orgId).agent.documentEdits.createMany(changes))) ?? [];
       await bestEffort('version', captureDocumentVersion(ctx.pool, ctx.orgId, { documentId: document.id, reason: 'agent_edit', createdBy: ctx.requestedBy }));
 
-      const written: ConstruirDocumentEdit[] = records.map((record) => toDocumentEdit(record, document.docId));
+      const written: ConstruirDocumentEdit[] = toDocumentEdits(records, () => document.docId);
       for (const edit of written) ctx.emit?.({ type: 'document_edit', edit });
       const note = records.length === 0 ? { note: 'written, but it cannot be undone from here; do not write it again' } : {};
       return { written: written.map((edit) => edit.id), summary: input.summary, ...note };

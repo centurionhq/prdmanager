@@ -37,3 +37,20 @@ export function missingSections(kind: DocKind, body: string): string[] {
   const lines = new Set(body.split('\n').map((line) => line.trim()));
   return REQUIRED_SECTIONS[kind].filter((heading) => !lines.has(heading));
 }
+
+const SECTION_HEADING = /^##\s/;
+
+/**
+ * Required headings that are present with nothing written under them. The publish gate does not ask for
+ * content (SDD-124): this is what the authoring screens warn about.
+ */
+export function emptySections(kind: DocKind, body: string): string[] {
+  const lines = body.split('\n').map((line) => line.trim());
+  return REQUIRED_SECTIONS[kind].filter((heading) => {
+    const start = lines.indexOf(heading);
+    if (start < 0) return false;
+    const rest = lines.slice(start + 1);
+    const end = rest.findIndex((line) => SECTION_HEADING.test(line));
+    return (end < 0 ? rest : rest.slice(0, end)).every((line) => line === '');
+  });
+}
