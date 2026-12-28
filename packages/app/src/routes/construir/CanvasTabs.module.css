@@ -13,20 +13,22 @@
   display: none;
 }
 
-/* Many designs scroll sideways instead of wrapping or shrinking. */
+/* Long design titles are cut and many designs take another row: the strip never scrolls sideways. */
 .tablist {
   display: flex;
   flex: none;
+  flex-wrap: wrap;
   gap: var(--space-1);
-  overflow-x: auto;
   padding: 0 var(--space-3);
   border-bottom: var(--rule);
 }
 
+/* A short label keeps its own width; a long one takes what is left, from 8rem up. */
 .tab,
 .tabSelected {
-  flex: none;
-  max-width: 14rem;
+  flex: 1 1 8rem;
+  max-width: max-content;
+  min-width: 0;
   min-height: var(--hit-target);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -45,7 +47,7 @@
   box-shadow: inset 0 -2px 0 var(--grafito);
 }
 
-/* Inset: the tab list scrolls, and an outer ring would be cut off. */
+/* Inset: a cut tab hides its overflow, and the ring stays inside it. */
 .tab:focus-visible,
 .tabSelected:focus-visible {
   outline: 2px solid var(--cianotipo);
