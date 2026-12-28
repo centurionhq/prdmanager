@@ -121,7 +121,7 @@ export function AjustesPerfil(): ReactElement {
                 onChange={setHandleInput}
                 placeholder="tu-handle"
                 error={handleError}
-                hint="Se usa como tu identidad dev:<handle> al reclamar o archivar Work Orders. Se puede setear una sola vez."
+                hint="Se usa como tu identidad dev:<handle> al reclamar o cancelar Work Orders. Se puede setear una sola vez."
               />
               <div className={styles.actions}>
                 <Button type="submit" variant="primary" disabled={submittingHandle || !handleInput.trim()}>
