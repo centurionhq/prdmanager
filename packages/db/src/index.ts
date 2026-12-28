@@ -10,6 +10,7 @@ export * from './doc-updates-repository.js';
 export * from './documents-repository.js';
 export * from './design-repository.js';
 export * from './id-counters.js';
+export * from './design-system-repository.js';
 export * from './import-repository.js';
 export * from './jobs-repository.js';
 export * from './access-requests.js';

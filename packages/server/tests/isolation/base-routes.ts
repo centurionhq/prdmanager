@@ -698,4 +698,11 @@ export function registerBaseIsolationRoutes(): void {
   }
   const restoreRevision = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: { expectedRevision: 1 } });
   registerIsolationProbe('POST', `${designsRoute}/:designId/revisions/:number/restore`, { mutating: true, crossOrg: crossOrgSession(restoreRevision), sameOrgOtherProject: sameOrgOutsiderSession(restoreRevision) });
+
+  // SDD-141 (WO-939): the project's design systems.
+  const designSystems = '/api/app/organizations/:orgSlug/projects/:projectSlug/design-systems';
+  const projectPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug } });
+  registerIsolationProbe('GET', designSystems, { crossOrg: crossOrgSession(projectPath), sameOrgOtherProject: sameOrgOutsiderSession(projectPath) });
+  const chooseSystem = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...projectPath(f), body: { id: 'centurion' } });
+  registerIsolationProbe('PUT', `${designSystems}/active`, { mutating: true, crossOrg: crossOrgSession(chooseSystem), sameOrgOtherProject: sameOrgOutsiderSession(chooseSystem) });
 }

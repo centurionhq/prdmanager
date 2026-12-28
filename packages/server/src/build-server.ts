@@ -32,6 +32,9 @@ import { registerDocumentBlameRoute } from './api/documents-blame.js';
 import { registerDesignJobRoutes } from './api/design-jobs.js';
 import { registerDesignPreviewRoutes } from './api/design-preview.js';
 import { registerDesignRoutes } from './api/designs.js';
+import { registerDesignSystemRoutes } from './api/design-systems.js';
+import { createShippedDesignSystems } from './design/shipped-systems.js';
+import type { DesignSystemCatalog } from './design/system-catalog.js';
 import { registerDocumentPublishRoute } from './api/documents-publish.js';
 import { registerDocumentVersionRoutes } from './api/documents-versions.js';
 import { registerDocumentCommentRoutes } from './api/documents-comments.js';
@@ -109,6 +112,8 @@ export interface BuildServerDeps {
    * omitted, `/api/auth/*` simply 404s like any other unmatched route. */
   pool?: Pool;
   mailer?: Mailer;
+  /** The design systems offered; the ones the package ships unless a test says otherwise. */
+  designSystems?: DesignSystemCatalog;
   /** Test-only: a `@fastify/rate-limit` store backed by a fake clock (`./rate-limit/clock-store.js`)
    * so rate-limit window tests never `sleep`. Production leaves this unset (real wall-clock `LocalStore`). */
   rateLimitStore?: FastifyRateLimitStoreCtor;
@@ -166,6 +171,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
     pluginRepoDir,
     neo4j,
     collabScheduler = realCollabScheduler,
+    designSystems = createShippedDesignSystems(),
     collabBatchScheduler = realCollabBatchScheduler,
     collabPersistDebounce,
     llmClient,
@@ -298,6 +304,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerDesignPreviewRoutes(app, { auth, pool, env });
       registerDesignJobRoutes(app, { auth, pool, env });
       registerDesignRoutes(app, { auth, pool, env });
+      registerDesignSystemRoutes(app, { auth, pool, env, catalog: designSystems });
       registerDocumentBlameRoute(app, { auth, pool, env, blameCache: createBlameCache() });
       registerDocumentVersionRoutes(app, { auth, pool, env, hocuspocus });
       registerDocumentCommentRoutes(app, { auth, pool, env, hocuspocus, rateLimiter: buildCommentRateLimiter(app) });
