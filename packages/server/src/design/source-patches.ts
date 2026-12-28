@@ -9,33 +9,14 @@
  *
  * What comes out is still a source like any other: it is sanitized before it is shown.
  */
-import { serialize, type DefaultTreeAdapterTypes } from 'parse5';
-import { isDesignStyleValue, type DesignPatchOperation } from '@prdm/contracts';
+import { serialize, serializeOuter, type DefaultTreeAdapterTypes } from 'parse5';
+import type { DesignPatchOperation } from '@prdm/contracts';
 import { indexElements, type SourceElement } from './element-ids.js';
 import { DesignTooComplexError, parseDesignHtml } from './parse.js';
+import { assertStyleValue, assertText, assertUrl, declarations, refuse, SourcePatchError } from './patch-checks.js';
+import { replacementFor } from './replace-element.js';
 
-export type SourcePatchErrorCode =
-  | 'element_not_found'
-  | 'ambiguous_id'
-  | 'wrong_element'
-  | 'nested_markup'
-  | 'invalid_value'
-  | 'invalid_attribute'
-  | 'root_element'
-  | 'last_element'
-  | 'invalid_target'
-  | 'unsafe_source'
-  | 'too_complex';
-
-export class SourcePatchError extends Error {
-  constructor(
-    public readonly code: SourcePatchErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'SourcePatchError';
-  }
-}
+export { SourcePatchError, type SourcePatchErrorCode } from './patch-checks.js';
 
 type Element = DefaultTreeAdapterTypes.Element;
 type ChildNode = DefaultTreeAdapterTypes.ChildNode;
@@ -57,51 +38,9 @@ const NOT_TEXT = new Set(['script', 'style', 'template']);
 const FORBIDDEN_ATTRIBUTE = /^(on|data-cn-|xmlns)|^(href|src|srcset|srcdoc|style|action|formaction|nonce|http-equiv|is|ping|poster|background|data)$/;
 const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9-]*$/;
 const PROPERTY_NAME = /^(--[A-Za-z0-9_-]+|-?[a-z][a-z-]*)$/;
-const IMAGE_DATA = /^data:image\/(png|jpeg|gif|webp|avif|svg\+xml)[;,]/i;
-
-const refuse = (code: SourcePatchErrorCode, message: string): never => {
-  throw new SourcePatchError(code, message);
-};
 
 const escapeText = (value: string): string => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
 const escapeAttribute = (value: string): string => escapeText(value).replaceAll('"', '&quot;');
-
-function assertText(value: string): void {
-  if (value.includes('\0') || /\p{Surrogate}/u.test(value)) refuse('invalid_value', 'the text must be well-formed and without NUL characters');
-}
-
-/** A place inside the design: a fragment, or a relative path. Images may also carry their own data. */
-function assertUrl(url: string, { image }: { image: boolean }): void {
-  const inside = url !== '' && !/[\u0000- \\]/.test(url) && !url.startsWith('/') && !url.includes(':');
-  if (!inside && !(image && IMAGE_DATA.test(url) && !/[\u0000-\u001f]/.test(url))) refuse('invalid_value', 'it can only point inside the design');
-}
-
-function assertStyleValue(value: string): void {
-  if (!isDesignStyleValue(value)) refuse('invalid_value', 'not a single CSS value');
-}
-
-function declarations(style: string): string[] {
-  const found: string[] = [];
-  let current = '';
-  let depth = 0;
-  let quote = '';
-  for (const character of style) {
-    if (quote) {
-      if (character === quote) quote = '';
-    } else if (character === '"' || character === "'") quote = character;
-    else if (character === '(') depth += 1;
-    else if (character === ')') depth -= 1;
-    else if (character === ';' && depth <= 0) {
-      found.push(current);
-      current = '';
-      continue;
-    }
-    current += character;
-  }
-  // Whatever is added after an open string, function or comment would be swallowed by it.
-  if (quote || depth !== 0 || /\/\*(?![\s\S]*\*\/)/.test(style)) refuse('unsafe_source', 'the style it has is left open; edit the source instead');
-  return [...found, current].map((declaration) => declaration.trim()).filter(Boolean);
-}
 
 const propertyOf = (declaration: string): string => {
   const name = declaration.split(':', 1)[0]!.trim();
@@ -256,6 +195,17 @@ function move(source: string, target: SourceElement, anchor: SourceElement, posi
   return [cut(source, moved.start, moved.end), insert];
 }
 
+/** Puts the checked element where the target was, in the source and in the tree. */
+function replace(source: string, target: SourceElement, html: string): Edit {
+  movable(target);
+  const parent = target.element.parentNode as Element;
+  const element = replacementFor(html, target);
+  const { start, end } = extent(source, target);
+  parent.childNodes = parent.childNodes.map((child) => (child === target.element ? element : child));
+  element.parentNode = parent;
+  return { start, end, text: serializeOuter(element) };
+}
+
 /** The edits for one operation; the parsed tree is changed the same way, to check the result against. */
 function plan(source: string, target: SourceElement, find: (id: string) => SourceElement, patch: DesignPatchOperation): Edit[] {
   switch (patch.kind) {
@@ -294,7 +244,7 @@ function plan(source: string, target: SourceElement, find: (id: string) => Sourc
       if (patch.targetId === patch.id) refuse('invalid_target', 'an element cannot go next to itself');
       return move(source, target, find(patch.targetId), patch.position);
     case 'replace-element':
-      return refuse('wrong_element', 'an element cannot be replaced yet');
+      return [replace(source, target, patch.html)];
   }
 }
 

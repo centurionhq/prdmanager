@@ -206,3 +206,88 @@ describe('changes that would be lost silently', () => {
     expect(refused({ kind: 'set-style', id: 'a', styles: { color: 'red' } }, page(`<p data-cn-id="a" style="${style}">x</p>`))).toBe('unsafe_source');
   });
 });
+
+describe('replace-element (SDD-161, WO-1144)', () => {
+  const BOX = page(`  <main data-cn-id="main">
+    <!-- antes -->
+    <div data-cn-id="caja" class="x"><span data-cn-id="dentro">hola</span></div>
+    <p data-cn-id="otro">queda</p>
+  </main>`);
+  const WAS = '<div data-cn-id="caja" class="x"><span data-cn-id="dentro">hola</span></div>';
+  const replace = (html: string, id = 'caja', source = BOX) => apply({ kind: 'replace-element', id, html }, source);
+  const no = (html: string, id = 'caja', source = BOX) => refused({ kind: 'replace-element', id, html }, source);
+  const idOf = (html: string, tag: string) => new RegExp(`<${tag} [^>]*data-cn-id="([^"]+)"`).exec(html)?.[1];
+
+  test('puts the new element in its place, with its id, and leaves the rest byte for byte', () => {
+    expectOnly(replace('<section class="y">listo</section>'), WAS, '<section data-cn-id="caja" class="y">listo</section>', BOX);
+  });
+
+  test('gives new children their own ids and lets the ones it already had keep theirs', () => {
+    const result = replace('<div data-cn-id="caja"><span data-cn-id="dentro">hola</span><button type="button">Guardar</button></div>');
+
+    expect(result).toContain('<span data-cn-id="dentro">hola</span>');
+    expect(idOf(result, 'button')).toMatch(/^cn-/);
+    expect(result).toContain('<p data-cn-id="otro">queda</p>');
+  });
+
+  test('does not let a child take the id of an element outside it, or repeat one', () => {
+    const result = replace('<div><i data-cn-id="otro">a</i><b data-cn-id="dentro">b</b><u data-cn-id="dentro">c</u><em data-cn-id="caja">d</em></div>');
+
+    expect(idOf(result, 'i')).toMatch(/^cn-/);
+    expect(idOf(result, 'b')).toBe('dentro');
+    expect(idOf(result, 'u')).toMatch(/^cn-/);
+    expect(idOf(result, 'em')).toMatch(/^cn-/);
+  });
+
+  test('accepts links and images inside the design, drawings and safe styles', () => {
+    const html =
+      '<div style="color: var(--accent); padding: 2px"><a href="detalle.html">Ver</a><a href="#fin">Fin</a><img src="img/a.svg" alt=""><svg viewBox="0 0 1 1"><path d="M0 0" fill="url(#g)"></path></svg></div>';
+
+    expect(replace(html)).toContain('href="detalle.html"');
+  });
+
+  test('replaces an item of a list that was never closed', () => {
+    expect(replace('<li>z</li>', 'li1', SOURCE)).toContain('<li data-cn-id="li1">z</li>');
+  });
+
+  test.each([
+    '<div><script>alert(1)</script></div>',
+    '<script>alert(1)</script>',
+    '<div onclick="alert(1)">x</div>',
+    '<div><img src="a.svg" onerror="alert(1)"></div>',
+    '<div><a href="https://evil.example">x</a></div>',
+    '<div><a href="javascript:alert(1)">x</a></div>',
+    '<div><a href="//evil.example">x</a></div>',
+    '<div><img src="https://evil.example/a.png"></div>',
+    '<div><img srcset="//evil.example/a.png 2x"></div>',
+    '<div style="background: url(https://evil.example/a)">x</div>',
+    '<div style="color: red; @import &quot;x&quot;">x</div>',
+    '<div><style>body{display:none}</style></div>',
+    '<div><link rel="stylesheet" href="a.css"></div>',
+    '<div><meta http-equiv="refresh" content="0"></div>',
+    '<div><iframe src="a.html"></iframe></div>',
+    '<div><object data="a.svg"></object></div>',
+    '<div><template><b>x</b></template></div>',
+    '<form action="https://evil.example"><button>x</button></form>',
+    '<div><button formaction="x.html">x</button></div>',
+    '<div><svg><a href="https://evil.example"><text>x</text></a></svg></div>',
+    '<div><svg><path fill="url(//evil.example/x)"></path></svg></div>',
+    '<div><svg><use xlink:href="https://evil.example/s.svg#a"></use></svg></div>',
+    '<div><math><mi>x</mi></math></div>',
+    '<div data-cn-href="otra.html">x</div>',
+    '<div><!-- nota --></div>',
+    '<div></div><div></div>',
+    'texto suelto',
+    '<div></div> y algo más',
+    '<div data-cn-id="otro">x</div>',
+    '<body>x</body>',
+    '<html><body><p>x</p></body></html>',
+  ])('refuses %s and changes nothing', (html) => {
+    expect(no(html)).not.toBe('applied');
+  });
+
+  test('refuses to replace the body, or with something the page would read differently', () => {
+    expect(no('<div>x</div>', 'cuerpo')).toBe('root_element');
+    expect(no(`<div>${'<div>'.repeat(600)}</div>`)).toBe('too_complex');
+  });
+});
