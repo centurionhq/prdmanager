@@ -1,15 +1,18 @@
 /**
  * `/o/:orgSlug/p/:projectSlug/construir` (PRD-046 phase 1, SDD-140, canvas `Construir-Chat*.dc.html`): one
- * chat field to start from; `construir/negocio` and `construir/producto` redirect here with `?tipo=`.
+ * chat field to start from, then the conversation in the centre and the living document on the right (two
+ * switchable views at 375 px). `construir/negocio` and `construir/producto` redirect here with `?tipo=`.
  * The kind is a hint for the agent and nothing is created until the person confirms it.
  */
 import { useEffect, useState, type ReactElement } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { can, construirDocumentKindSchema, type ConstruirDocumentKind } from '@prdm/contracts';
-import { Button, ChatComposer, ChatThread, TaskPlan, ToggleChips, isQuotaExhausted } from '../components/index.js';
+import { Button, ChatComposer, ChatThread, ErrorState, QuestionCard, Skeleton, Tabs, TaskPlan, ToggleChips, isQuotaExhausted } from '../components/index.js';
 import { projectBasePath } from '../components/shell/project-nav.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
+import { useMediaQuery } from '../lib/use-media-query.js';
 import styles from './Construir.module.css';
+import { DocumentPane } from './construir/DocumentPane.js';
 import { useConversation, type UseConversation } from './construir/use-conversation.js';
 import { useProjectShellContext } from './ProjectShell.js';
 
@@ -48,33 +51,108 @@ function Entry({ kind, onKind, onSend }: EntryProps): ReactElement {
   );
 }
 
-function Workspace({ conversation, onNew }: { readonly conversation: UseConversation; readonly onNew: () => void }): ReactElement {
-  const { state, send, stop } = conversation;
+const MOBILE_QUERY = '(max-width: 767px)';
+
+interface WorkspaceProps {
+  readonly conversation: UseConversation;
+  readonly onNew: () => void;
+}
+
+function ConversationHeader({ conversation, onNew }: WorkspaceProps): ReactElement {
+  return (
+    <header className={styles.header}>
+      <h1 className={styles.title}>{conversation.conversation?.title ?? 'Conversación'}</h1>
+      <Button variant="ghost" onClick={onNew}>
+        Nueva conversación
+      </Button>
+    </header>
+  );
+}
+
+function Chat({ conversation }: { readonly conversation: UseConversation }): ReactElement {
+  const { state, send, answer, stop } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
   const placeholder = quotaSpent ? 'Sin cupo hasta mañana' : state.busy ? 'Esperá a que termine, o detenelo' : 'Contá qué cambiar o preguntá algo';
 
   return (
-    <div className={styles.workspace}>
-      <section aria-label="Conversación con el agente" className={styles.chat}>
-        <header className={styles.header}>
-          <h1 className={styles.title}>Conversación</h1>
-          <Button variant="ghost" onClick={onNew}>
-            Nueva conversación
-          </Button>
-        </header>
-        <ChatThread
-          items={state.items}
-          busy={state.busy}
-          elapsedMs={state.elapsedMs}
-          reasoningChars={state.reasoningChars}
-          finishReason={state.finishReason}
-          error={state.error}
-          onContinue={() => send('Seguí desde donde quedaste.', null)}
-        >
-          {state.plan ? <TaskPlan plan={state.plan} stopped={state.finishReason === 'aborted'} /> : null}
-        </ChatThread>
-        <ChatComposer onSend={(text) => send(text, null)} busy={state.busy} onStop={stop} disabled={quotaSpent} placeholder={placeholder} />
-      </section>
+    <section aria-label="Conversación con el agente" className={styles.chat}>
+      <ChatThread
+        items={state.items}
+        busy={state.busy}
+        elapsedMs={state.elapsedMs}
+        reasoningChars={state.reasoningChars}
+        finishReason={state.finishReason}
+        error={state.error}
+        onContinue={() => send('Seguí desde donde quedaste.', null)}
+      >
+        {state.plan ? <TaskPlan plan={state.plan} stopped={state.finishReason === 'aborted'} /> : null}
+        {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
+      </ChatThread>
+      <ChatComposer onSend={(text) => send(text, null)} busy={state.busy} onStop={stop} disabled={quotaSpent} placeholder={placeholder} />
+    </section>
+  );
+}
+
+function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
+  const { orgSlug, projectSlug, project, subject } = useProjectShellContext();
+  const { state, revision } = conversation;
+  const isMobile = useMediaQuery(MOBILE_QUERY);
+  const [view, setView] = useState('chat');
+  const [seenEdits, setSeenEdits] = useState(0);
+  const unseen = view === 'document' ? 0 : state.edits.length - seenEdits;
+
+  useEffect(() => {
+    if (view === 'document') setSeenEdits(state.edits.length);
+  }, [view, state.edits.length]);
+
+  const header = <ConversationHeader conversation={conversation} onNew={onNew} />;
+  const chat = <Chat conversation={conversation} />;
+  const document = (
+    <DocumentPane
+      orgSlug={orgSlug}
+      projectSlug={projectSlug}
+      projectId={project.id}
+      subject={subject}
+      documentRef={conversation.conversation?.documentId ?? state.requirements?.docId ?? state.edits.at(-1)?.docId ?? null}
+      requirements={state.requirements}
+      revision={revision}
+    />
+  );
+
+  if (!isMobile) {
+    return (
+      <div className={styles.workspace}>
+        <div className={styles.column}>
+          {header}
+          {chat}
+        </div>
+        <aside aria-label="Documento vivo" className={styles.document}>
+          {document}
+        </aside>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`${styles.workspace} ${styles.stacked}`}>
+      {header}
+      <Tabs
+        ariaLabel="Vista"
+        idPrefix="construir"
+        activeId={view}
+        onChange={setView}
+        classNames={{ wrapper: styles.views, tablist: styles.tablist, tab: (selected) => (selected ? styles.tabSelected! : styles.tab!), panel: styles.panel }}
+        tabs={[
+          // Both stay mounted: switching views must not drop the turn or the live document.
+          { id: 'chat', label: 'Conversación', panel: chat, keepMounted: true },
+          {
+            id: 'document',
+            label: unseen > 0 ? `Documento (${unseen} ${unseen === 1 ? 'cambio' : 'cambios'})` : 'Documento',
+            panel: document,
+            keepMounted: true,
+          },
+        ]}
+      />
     </div>
   );
 }
@@ -85,14 +163,15 @@ export function Construir(): ReactElement {
   const [params, setParams] = useSearchParams();
   const preselected = construirDocumentKindSchema.safeParse(params.get('tipo'));
   const [kind, setKind] = useState<ConstruirDocumentKind | null>(preselected.success ? preselected.data : null);
-  const conversation = useConversation(orgSlug, projectSlug);
-  const { conversationId, state } = conversation;
+  const allowed = can(subject, 'use_agent') && can(subject, 'edit_document');
+  const conversation = useConversation(orgSlug, projectSlug, allowed ? params.get('conversacion') : null);
+  const { conversationId, state, restoring } = conversation;
 
   useEffect(() => {
     if (conversationId) setParams({ conversacion: conversationId }, { replace: true });
   }, [conversationId, setParams]);
 
-  if (!can(subject, 'use_agent') || !can(subject, 'edit_document')) {
+  if (!allowed) {
     return <NoPermission documentsPath={`${projectBasePath(orgSlug, projectSlug)}/documents`} />;
   }
 
@@ -102,7 +181,16 @@ export function Construir(): ReactElement {
     setParams({}, { replace: true });
   }
 
-  if (state.items.length === 0) return <Entry kind={kind} onKind={setKind} onSend={(text) => conversation.send(text, kind)} />;
+  if (restoring) return <Skeleton rows={6} />;
+  if (conversation.restoreError) {
+    return (
+      <div className={styles.entry}>
+        <ErrorState title="No pudimos abrir la conversación" body={conversation.restoreError} onRetry={conversation.retryRestore} />
+        <Button onClick={startOver}>Nueva conversación</Button>
+      </div>
+    );
+  }
+  if (state.items.length === 0 && state.card === null && !conversation.conversation?.documentId) return <Entry kind={kind} onKind={setKind} onSend={(text) => conversation.send(text, kind)} />;
 
   return <Workspace conversation={conversation} onNew={startOver} />;
 }

@@ -20,6 +20,7 @@ import { CollabDocumentProvider } from '../collab/collab-document-context.js';
 import { formatCollabDocumentName } from '../collab/document-name.js';
 import { FormError } from '../components/FormError.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
+import { documentBody } from '../lib/document-body.js';
 import { useProjectShellContext } from './ProjectShell.js';
 import formStyles from '../styles/forms.module.css';
 import styles from './DocumentDetail.module.css';
@@ -46,23 +47,6 @@ function readingLinks(frontmatter: Record<string, unknown> | undefined): Frontma
     if (!Array.isArray(value)) return [];
     return value.filter((id): id is string => typeof id === 'string').map((id) => ({ rel, id }));
   });
-}
-
-/**
- * WO-466 (SDD-034/PRD-015): the body of a non-`collab` document, with its leading `---` frontmatter
- * block removed. `publishedRaw`/`renderedMarkdown` are the whole file, so rendering them as-is printed
- * the YAML as if it were part of the text. Deliberately a small local split rather than `@prdm/core`'s
- * parser: `packages/app` doesn't depend on it, and the only thing needed here is "drop the front block".
- * A document with no frontmatter (or an unterminated one) is returned whole — never truncated.
- */
-function documentBody(content: string): string {
-  if (!content.startsWith('---')) return content;
-  const afterOpen = content.indexOf('\n');
-  if (afterOpen === -1) return content;
-  const close = content.indexOf('\n---', afterOpen);
-  if (close === -1) return content;
-  const afterClose = content.indexOf('\n', close + 1);
-  return afterClose === -1 ? '' : content.slice(afterClose + 1).replace(/^\n+/, '');
 }
 
 export function DocumentDetail(): ReactElement {
