@@ -74,5 +74,5 @@ export function truncateToolOutput(json: string, maxBytes: number = TOOL_OUTPUT_
   // trailing bytes of such a character rather than emitting replacement characters, which is exactly the
   // conservative behavior wanted here (a slightly-shorter valid string over a corrupted one).
   const truncated = Buffer.from(json, 'utf8').subarray(0, maxBytes).toString('utf8');
-  return `${truncated}\n… [truncated: output exceeded ${maxBytes} bytes]`;
+  return `${truncated}\n… [truncated: output exceeded ${maxBytes} bytes; call the tool again with narrower arguments, such as sections or page for read_document]`;
 }
