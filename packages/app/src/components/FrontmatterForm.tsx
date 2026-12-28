@@ -47,7 +47,8 @@ export function FrontmatterForm({ kind }: FrontmatterFormProps): ReactElement | 
   // "," before the next character lands). These fields commit to the Y.Map on blur instead — still no
   // save button, just a natural point to canonicalize "a, b" from whatever the user was typing.
   const [listDrafts, setListDrafts] = useState<Record<string, string>>({});
-  const readOnly = state.scope === 'readonly';
+  // Until the first sync the map is not the document's yet: what is typed there can be overwritten by it.
+  const readOnly = state.scope === 'readonly' || !state.synced;
   // Which `id-list`/`string-list` field (if any) currently has focus, i.e. has draft keystrokes the user
   // hasn't committed (blurred) yet — a `ref`, not state, since it's read from inside `fm.observe`'s
   // callback and must never itself trigger a re-render. WO-243's own root cause: `fm.observe` fires for
