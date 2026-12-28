@@ -65,7 +65,7 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, activeTab,
       // Stays mounted: coming back must not reload every screen nor lose the view.
       keepMounted: true,
       panel: (
-        <DesignTab orgSlug={orgSlug} projectSlug={projectSlug} designs={designs.designs} jobs={designs.jobs} selection={selection} onSelection={onSelection} goTo={goTo} onGoTo={reach} />
+        <DesignTab orgSlug={orgSlug} projectSlug={projectSlug} designs={designs.designs} jobs={designs.jobs} selection={selection} onSelection={onSelection} goTo={goTo} onGoTo={reach} onChanged={designs.reload} />
       ),
     },
     {

@@ -3,13 +3,16 @@
  * ones still being generated in their place. Which screen is chosen, and which element of it, belongs to the
  * page: it is what the next message is about.
  */
-import { useState, type ReactElement } from 'react';
+import { useRef, useState, type ReactElement } from 'react';
 import { isDesignJobFinished, type DesignProject } from '@prdm/contracts';
 import type { DesignJobView } from '../../api/design.js';
 import { Button, DesignBoard, type SelectedElement } from '../../components/index.js';
 import { frameKey } from '../../components/DesignBoard/board-layout.js';
 import styles from './CanvasTabs.module.css';
-import { useBoardFrames } from './use-board-frames.js';
+import { DesignPanel, type PanelKind } from './DesignPanel.js';
+import panelStyles from './DesignPanel.module.css';
+import { ScreenToolbar } from './ScreenToolbar.js';
+import { useBoardFrames, type ViewedRevision } from './use-board-frames.js';
 
 export interface BoardSelection {
   readonly designId: string;
@@ -27,6 +30,8 @@ export interface DesignTabProps {
   /** Takes the board to a screen chosen elsewhere; `at` tells one request from the next. */
   readonly goTo: { readonly key: string; readonly at: number } | null;
   readonly onGoTo: (key: string) => void;
+  /** A design was written from here, or turned out to have moved on. */
+  readonly onChanged: () => void;
 }
 
 /** A path has no `:`, so the first one ends the design's id. */
@@ -35,12 +40,21 @@ function selectionOf(key: string): BoardSelection {
   return { designId: key.slice(0, colon), path: key.slice(colon + 1), element: null };
 }
 
-export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo }: DesignTabProps): ReactElement {
+export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, onChanged }: DesignTabProps): ReactElement {
   const [live, setLive] = useState<readonly string[]>([]);
+  const [viewing, setViewing] = useState<ViewedRevision | null>(null);
+  const [panel, setPanel] = useState<PanelKind | null>(null);
+  /** The panel stays on the last screen chosen when the board is let go of. */
+  const last = useRef(selection);
+  if (selection) last.current = selection;
   // Oldest first: a design that changes must not move the others, which would reload their frames.
   const ordered = [...designs].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
-  const frames = useBoardFrames(orgSlug, projectSlug, ordered, live);
+  const frames = useBoardFrames(orgSlug, projectSlug, ordered, live, viewing);
   const active = selection ? frameKey(selection.designId, selection.path) : null;
+  const designOf = (id: string | undefined): DesignProject | undefined => designs.find((design) => design.id === id);
+  const chosen = designOf(selection?.designId);
+  const panelled = designOf(last.current?.designId);
+  const viewed = designOf(viewing?.designId);
 
   return (
     <>
@@ -52,6 +66,21 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
           </Button>
         </p>
       ) : null}
+      {viewed ? (
+        <p role="status" className={panelStyles.viewing}>
+          <span>
+            <b>
+              Estás viendo la versión {viewing!.revision} de «{viewed.title}»
+            </b>
+            <span className={panelStyles.note}>En una versión anterior no se edita.</span>
+          </span>
+          <Button size="sm" onClick={() => setViewing(null)}>
+            Volver a la actual
+          </Button>
+        </p>
+      ) : null}
+      <div className={panelStyles.area}>
+      <div className={panelStyles.main}>
       <DesignBoard
         designs={frames.designs.map((design) => ({ ...design, generating: jobs.some((job) => job.designId === design.id && !isDesignJobFinished(job.status)) }))}
         active={active}
@@ -63,13 +92,42 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
         goTo={goTo}
         onLive={setLive}
         onRetry={frames.retry}
-        onSelectElement={(designId, path, element) => onSelection({ designId, path, element })}
+        // An element of an earlier version is not something to ask a change about.
+        onSelectElement={(designId, path, element) => onSelection({ designId, path, element: viewing?.designId === designId ? null : element })}
         onNavigate={(designId, path) => {
           const key = frameKey(designId, path);
           onSelection(selectionOf(key));
           onGoTo(key);
         }}
+        overlay={
+          chosen ? (
+            <ScreenToolbar
+              orgSlug={orgSlug}
+              projectSlug={projectSlug}
+              design={chosen}
+              path={selection!.path}
+              revision={viewing?.designId === chosen.id ? viewing.revision : chosen.revision}
+              panel={panel}
+              onPanel={setPanel}
+            />
+          ) : null
+        }
       />
+      </div>
+      {panel && panelled ? (
+        <DesignPanel
+          kind={panel}
+          orgSlug={orgSlug}
+          projectSlug={projectSlug}
+          design={panelled}
+          path={last.current!.path}
+          viewing={viewing}
+          onViewing={setViewing}
+          onChanged={onChanged}
+          onClose={() => setPanel(null)}
+        />
+      ) : null}
+      </div>
     </>
   );
 }

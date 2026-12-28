@@ -11,6 +11,7 @@ import type { DesignProject } from '@prdm/contracts';
 import * as client from '../../src/api/client.js';
 import * as construir from '../../src/api/construir.js';
 import * as design from '../../src/api/design.js';
+import * as revisions from '../../src/api/design-revisions.js';
 import type { DesignJobs } from '../../src/api/design.js';
 import { ApiClientError } from '../../src/api/api-client-error.js';
 import { clearQueryCache } from '../../src/api/query-cache.js';
@@ -56,6 +57,12 @@ function renderConstruir({ designs = [PANEL], jobs = [JOBS], missing = false }: 
     }),
     detail: vi.spyOn(design, 'getDesign').mockResolvedValue({ design: PANEL, files: FILES }),
     preview: vi.spyOn(design, 'requestDesignPreview').mockImplementation(async (_o, _p, _d, input) => ({ url: `https://preview.example.test/${input.path}?r=${input.revision ?? 'now'}` })),
+    file: vi.spyOn(design, 'getDesignFile').mockImplementation(async (_o, _p, _d, path) => ({ path, version: 1, content: `<h1>${path}</h1>` })),
+    revisions: vi.spyOn(revisions, 'listDesignRevisions').mockResolvedValue([
+      { number: 1, origin: 'agent', summary: 'Primera', createdBy: 'u1', createdAt: AT, files: [{ path: 'panel.html', version: 1, bytes: 10 }] },
+      { number: 2, origin: 'agent', summary: 'Segunda', createdBy: 'u1', createdAt: AT, files: FILES },
+    ]),
+    restore: vi.spyOn(revisions, 'restoreDesignRevision').mockResolvedValue({ number: 3, origin: 'restore', summary: 'Vuelve a la 1', createdBy: 'u1', createdAt: AT, files: [] }),
     cancel: vi.spyOn(design, 'cancelDesignJob').mockResolvedValue(),
     systems: vi.spyOn(design, 'listDesignSystems').mockResolvedValue({ systems: [{ id: 'plano', name: 'Plano', category: 'Tableros', theme: 'claro', swatches: [] }], activeId: null }),
     use: vi.spyOn(design, 'setActiveDesignSystem').mockResolvedValue(),
@@ -208,5 +215,86 @@ describe('Construir — canvas tabs (WO-942)', () => {
     await userEvent.click(await tab('Design system'));
     await userEvent.click(await screen.findByRole('button', { name: 'Usar Plano' }));
     expect(api.use).toHaveBeenCalledWith('acme', 'web', 'plano');
+  });
+});
+
+/** Opens the channel of a frame as its bridge would and returns how to speak through it. */
+async function bridge(element: HTMLIFrameElement) {
+  const post = vi.spyOn(element.contentWindow!, 'postMessage').mockImplementation(() => {});
+  fireEvent.load(element);
+  const [init, , transfer] = post.mock.calls[0] as unknown as [{ session: string }, string, MessagePort[]];
+  return (data: Record<string, unknown>) => transfer[0]!.postMessage({ ...data, session: init.session });
+}
+
+const toolbar = () => screen.findByRole('toolbar', { name: 'Pantalla elegida' });
+const press = async (name: string | RegExp) => userEvent.click(await screen.findByRole('button', { name }));
+
+describe('Construir — panel of the chosen design (WO-1135)', () => {
+  it('names the chosen screen, its version and the section it illustrates', async () => {
+    renderConstruir();
+    await frame();
+    expect(screen.queryByRole('toolbar', { name: 'Pantalla elegida' })).toBeNull();
+    await choose();
+    const bar = await toolbar();
+    expect(within(bar).getByText('Panel de atrasos · panel.html')).toBeTruthy();
+    expect(within(bar).getByText('v2')).toBeTruthy();
+    expect(within(bar).getByRole('link', { name: 'como-sabremos' }).getAttribute('href')).toBe('/o/acme/p/web/documents/BC-014#como-sabremos');
+  });
+
+  it('shows the source of the chosen screen, follows the choice, and says why it cannot', async () => {
+    const api = renderConstruir();
+    await openDesign();
+    await press('Código');
+    expect(await screen.findByText('<h1>panel.html</h1>')).toBeTruthy();
+    api.file.mockRejectedValue(NOT_FOUND);
+    await choose('aviso.html');
+    expect(await screen.findByText('No encontramos lo que buscabas.')).toBeTruthy();
+    expect(screen.queryByText('<h1>panel.html</h1>')).toBeNull();
+    await press('Cerrar panel');
+    expect(screen.queryByRole('complementary', { name: /Código/ })).toBeNull();
+  });
+
+  it('draws the row of the design at an earlier version, without editing, and comes back', async () => {
+    const api = renderConstruir();
+    await openDesign();
+    await press('Versiones');
+    await press('Ver versión 1');
+    await waitFor(async () => expect((await frame()).getAttribute('src')).toBe('https://preview.example.test/panel.html?r=1'));
+    expect(screen.queryByTitle('Vista previa aislada de «Panel de atrasos» · aviso.html')).toBeNull();
+    expect(screen.getByText('Estás viendo la versión 1 de «Panel de atrasos»')).toBeTruthy();
+    expect(within(await toolbar()).getByText('v1')).toBeTruthy();
+    await press('Código');
+    expect(screen.getByText('El código de versiones anteriores no se muestra acá.')).toBeTruthy();
+
+    // An element of an old version is not something to ask a change about.
+    (await bridge(await frame()))({ type: 'select', elementId: 'cn-1', tag: 'button', text: 'Viejo' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(screen.queryByText(/botón Viejo/)).toBeNull();
+
+    await press('Volver a la actual');
+    await waitFor(async () => expect((await frame()).getAttribute('src')).toBe('https://preview.example.test/panel.html?r=now'));
+    expect(await frame('aviso.html')).toBeTruthy();
+    expect(api.preview).toHaveBeenCalledWith('acme', 'web', 'd1', { path: 'panel.html', revision: 1 });
+  });
+
+  it('restores a version against the one it was looking at and reads the design again', async () => {
+    const api = renderConstruir();
+    await openDesign();
+    await press('Versiones');
+    await press('Ver versión 1');
+    const reads = api.designs.mock.calls.length;
+    await press('Restaurar versión 1');
+    await waitFor(() => expect(api.restore).toHaveBeenCalledWith('acme', 'web', 'd1', 1, 2));
+    await waitFor(() => expect(api.designs.mock.calls.length).toBeGreaterThan(reads));
+    expect(screen.queryByText(/Estás viendo la versión/)).toBeNull();
+  });
+
+  it('says so when the design moved on before restoring', async () => {
+    const api = renderConstruir();
+    api.restore.mockRejectedValue(new ApiClientError(409, 'conflict', 'conflict'));
+    await openDesign();
+    await press('Versiones');
+    await press('Restaurar versión 1');
+    expect(await screen.findByText('El diseño cambió desde entonces. Mirá las versiones de nuevo.')).toBeTruthy();
   });
 });

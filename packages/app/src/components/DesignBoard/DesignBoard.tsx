@@ -5,7 +5,7 @@
  * with a zoom step proportional to the scale.
  */
 import 'react-zoom-pan-pinch/dist/styles.css';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from 'react-zoom-pan-pinch';
 import { useMediaQuery } from '../../lib/use-media-query';
 import { Button } from '../Button/Button';
@@ -49,6 +49,8 @@ export interface DesignBoardProps {
   readonly onRetry: (key: string) => void;
   readonly onSelectElement: (designId: string, path: string, element: SelectedElement) => void;
   readonly onNavigate: (designId: string, path: string) => void;
+  /** Floats over the top of the surface: what is said and done about the chosen screen. */
+  readonly overlay?: ReactNode;
 }
 
 /** A name no file of a design can have. */
@@ -91,7 +93,7 @@ function usePaneSize(element: HTMLElement | null): Size | null {
   return size;
 }
 
-export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive, onRetry, onSelectElement, onNavigate }: DesignBoardProps): ReactElement {
+export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive, onRetry, onSelectElement, onNavigate, overlay = null }: DesignBoardProps): ReactElement {
   const [device, setDevice] = useState<Device>('desktop');
   const [heights, setHeights] = useState<Readonly<Record<string, Reported>>>({});
   const [pane, setPaneElement] = useState<HTMLDivElement | null>(null);
@@ -107,6 +109,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
   const following = useRef(true);
   const released = useRef<string | null>(null);
   const controls = useRef<HTMLDivElement>(null);
+  const [floating, setFloating] = useState<HTMLDivElement | null>(null);
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const duration = reducedMotion ? 0 : ANIMATION_MS;
 
@@ -171,19 +174,24 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
 
   const zoomCentred = (scale: number): void => zoomAt(scale, (size?.width ?? 0) / 2, (size?.height ?? 0) / 2, duration);
 
-  /** The pane above the controls, which lie over it: what is fitted there is not hidden by them. */
-  const room = (pane: Size): Size => ({ width: pane.width, height: pane.height - (controls.current?.offsetHeight ?? 0) - CONTROLS_GAP });
+  /** What floats over the pane, at its top and at its bottom: what is fitted between them is not hidden. */
+  const covered = (): number => (floating?.offsetHeight ? floating.offsetHeight + CONTROLS_GAP : 0);
+  const fitted = (bounds: Parameters<typeof fitView>[0], pane: Size): View => {
+    const top = covered();
+    const view = fitView(bounds, { width: pane.width, height: pane.height - top - (controls.current?.offsetHeight ?? 0) - CONTROLS_GAP });
+    return { ...view, y: view.y + top };
+  };
 
   const fit = (animationMs: number): void => {
     following.current = true;
-    if (size) apply(fitView(layout, room(size)), animationMs);
+    if (size) apply(fitted(layout, size), animationMs);
   };
 
   const whole = (box: FrameBox) => ({ x: box.x, y: box.y - NAME_HEIGHT, width: box.width, height: box.height + NAME_HEIGHT });
 
   const show = (box: FrameBox): void => {
     following.current = false;
-    if (size) apply(fitView(whole(box), room(size)), duration);
+    if (size) apply(fitted(whole(box), size), duration);
   };
 
   const wheel = (dx: number, dy: number, zoom: boolean, clientX: number, clientY: number): void => {
@@ -209,9 +217,9 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
   }, [pane]);
 
   useLayoutEffect(() => {
-    if (size && following.current) apply(fitView(layout, room(size)));
+    if (size && following.current) apply(fitted(layout, size));
     else refresh();
-  }, [size?.width, size?.height, layout.width, layout.height, layout.frames.length, active, apply, refresh]);
+  }, [size?.width, size?.height, layout.width, layout.height, layout.frames.length, active, floating, apply, refresh]);
 
   useEffect(() => onLive(live), [live, onLive]);
 
@@ -403,6 +411,11 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
             </TransformComponent>
           </TransformWrapper>
         </div>
+        {overlay ? (
+          <div ref={setFloating} className={styles.overlay}>
+            {overlay}
+          </div>
+        ) : null}
         <div ref={controls} role="group" aria-label="Zoom y desplazamiento del lienzo" className={styles.controls}>
           <Button size="sm" aria-label="Alejar" onClick={() => zoomCentred(view.current.scale / ZOOM_STEP)}>
             −

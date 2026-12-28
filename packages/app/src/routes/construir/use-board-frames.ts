@@ -23,6 +23,13 @@ interface Address {
   readonly error: string | null;
 }
 
+/** A design whose row is drawn as it was at an earlier revision. */
+export interface ViewedRevision {
+  readonly designId: string;
+  readonly revision: number;
+  readonly files: readonly DesignFile[];
+}
+
 export interface BoardFramesDesign {
   readonly id: string;
   readonly title: string;
@@ -66,7 +73,7 @@ function stampOf(files: readonly DesignFile[], file: DesignFile): string {
   return [file.version, ...shared, ...files.filter(isScreen).map((other) => other.path)].join('|');
 }
 
-export function useBoardFrames(orgSlug: string, projectSlug: string, designs: readonly DesignProject[], live: readonly string[]): BoardFrames {
+export function useBoardFrames(orgSlug: string, projectSlug: string, designs: readonly DesignProject[], live: readonly string[], viewing: ViewedRevision | null = null): BoardFrames {
   const [details, setDetails] = useState<Readonly<Record<string, Detail>>>({});
   const [addresses, setAddresses] = useState<Readonly<Record<string, Address>>>({});
   const [failed, setFailed] = useState<Readonly<Record<string, string>>>({});
@@ -77,6 +84,15 @@ export function useBoardFrames(orgSlug: string, projectSlug: string, designs: re
   const queue = useRef<ReturnType<typeof limiter> | null>(null);
   queue.current ??= limiter(AT_ONCE);
   const versions = designs.map((design) => `${design.id}:${design.revision}`).join();
+  const viewed = viewing ? `${viewing.designId}@${viewing.revision}` : '';
+
+  /** What the row of a design shows: its files now, or those of the revision being looked at. */
+  function shownOf(id: string): { readonly files: readonly DesignFile[]; readonly revision: number | undefined } {
+    // A revision listed without its files keeps the screens the design has now.
+    if (viewing?.designId === id) return { files: viewing.files.length > 0 ? viewing.files : (details[id]?.files ?? []), revision: viewing.revision };
+    return { files: details[id]?.files ?? [], revision: undefined };
+  }
+  const stampIn = (revision: number | undefined, files: readonly DesignFile[], file: DesignFile): string => `${revision ?? ''}~${stampOf(files, file)}`;
 
   useEffect(() => {
     for (const { id, revision } of designs) {
@@ -101,8 +117,8 @@ export function useBoardFrames(orgSlug: string, projectSlug: string, designs: re
   useEffect(() => {
     const wanted = new Map(
       designs.flatMap(({ id }) => {
-        const files = details[id]?.files ?? [];
-        return files.filter(isScreen).map((file) => [frameKey(id, file.path), { id, path: file.path, stamp: stampOf(files, file) }] as const);
+        const { files, revision } = shownOf(id);
+        return files.filter(isScreen).map((file) => [frameKey(id, file.path), { id, path: file.path, revision, stamp: stampIn(revision, files, file) }] as const);
       }),
     );
     const alive = new Set(live);
@@ -118,7 +134,7 @@ export function useBoardFrames(orgSlug: string, projectSlug: string, designs: re
       const current = (): boolean => askedAddresses.current.get(key) === asked;
       queue.current!(async () => {
         if (!current()) return;
-        await requestDesignPreview(orgSlug, projectSlug, screen.id, { path: screen.path }).then(
+        await requestDesignPreview(orgSlug, projectSlug, screen.id, screen.revision === undefined ? { path: screen.path } : { path: screen.path, revision: screen.revision }).then(
           ({ url }) => {
             if (current()) setAddresses((all) => ({ ...all, [key]: { src: url, error: null } }));
           },
@@ -128,17 +144,20 @@ export function useBoardFrames(orgSlug: string, projectSlug: string, designs: re
         );
       });
     }
-  }, [orgSlug, projectSlug, versions, details, live, attempt]);
+  }, [orgSlug, projectSlug, versions, viewed, details, live, attempt]);
 
   return {
-    designs: designs.map(({ id, title }) => ({
-      id,
-      title,
-      screens: (details[id]?.files ?? []).filter(isScreen).map((file) => {
-        const address = addresses[frameKey(id, file.path)];
-        return { path: file.path, src: address?.src ?? null, error: address?.error ?? null, stamp: stampOf(details[id]!.files, file) };
-      }),
-    })),
+    designs: designs.map(({ id, title }) => {
+      const { files, revision } = shownOf(id);
+      return {
+        id,
+        title,
+        screens: files.filter(isScreen).map((file) => {
+          const address = addresses[frameKey(id, file.path)];
+          return { path: file.path, src: address?.src ?? null, error: address?.error ?? null, stamp: stampIn(revision, files, file) };
+        }),
+      };
+    }),
     error: designs.map((design) => failed[design.id]).find(Boolean) ?? null,
     reload: () => {
       for (const id of Object.keys(failed)) askedDetails.current.delete(id);

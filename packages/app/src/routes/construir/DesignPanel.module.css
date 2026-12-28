@@ -1,0 +1,126 @@
+/* The board and, beside it, the panel of the chosen design (canvas `Construir-Lienzo-Editar`). */
+.area {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.panel {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  width: 17rem;
+  min-height: 0;
+  background: var(--superficie);
+  border-left: var(--rule);
+}
+
+.head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: var(--rule-row);
+}
+
+.title {
+  margin: 0;
+  min-width: 0;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-3);
+  font-size: var(--text-sm);
+}
+
+.code {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  padding: var(--space-1) var(--space-2);
+  background: var(--superficie);
+  border: var(--rule);
+  border-radius: var(--radius-input);
+  box-shadow: var(--sombra-overlay);
+}
+
+.screenName {
+  flex: 1;
+  min-width: 8rem;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.illustrates,
+.version {
+  font-size: var(--text-xs);
+  color: var(--apagado);
+}
+
+.version {
+  font-variant-numeric: tabular-nums;
+}
+
+.viewing {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  background: var(--seleccion);
+  font-size: var(--text-sm);
+}
+
+.note {
+  display: block;
+  color: var(--texto-secundario);
+}
+
+/* At 375 px the panel covers the lower part of the board instead of squeezing it. */
+@media (max-width: 767px) {
+  .panel {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 2;
+    width: auto;
+    height: 65%;
+    border-top: var(--rule);
+    border-left: 0;
+    box-shadow: var(--sombra-overlay);
+  }
+
+  .toolbar button {
+    min-height: var(--hit-target);
+  }
+}
