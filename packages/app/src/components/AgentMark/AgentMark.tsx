@@ -30,3 +30,20 @@ export function AgentMark({ place, summary, onUndo, disabled = false, error = nu
     </div>
   );
 }
+
+export interface AgentTraceProps {
+  /** The section it is shown in. */
+  readonly place: string;
+  /** Changes told whole, with their undo, in an earlier section. */
+  readonly changes: readonly { readonly id: string; readonly summary: string; readonly from: string }[];
+}
+
+/** A section a change also wrote, marked briefly: the change is told and undone once, where it starts. */
+export function AgentTrace({ place, changes }: AgentTraceProps): ReactElement {
+  return (
+    <div role="group" aria-label={`Cambio del agente en ${place}`} className={styles.trace}>
+      Agente
+      <span className="visually-hidden">: {changes.map(({ summary, from }) => `parte de «${summary}», que se deshace entero desde ${from}`).join('; ')}</span>
+    </div>
+  );
+}

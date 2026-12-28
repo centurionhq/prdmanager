@@ -141,5 +141,5 @@ export type { ConversationListProps } from './ConversationList/ConversationList'
 export { SectionExplorer } from './SectionExplorer/SectionExplorer';
 export type { SectionExplorerProps } from './SectionExplorer/SectionExplorer';
 
-export { AgentMark } from './AgentMark/AgentMark';
-export type { AgentMarkProps } from './AgentMark/AgentMark';
+export { AgentMark, AgentTrace } from './AgentMark/AgentMark';
+export type { AgentMarkProps, AgentTraceProps } from './AgentMark/AgentMark';

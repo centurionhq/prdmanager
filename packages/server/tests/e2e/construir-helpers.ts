@@ -201,6 +201,9 @@ export async function buildAndPublish(page: Page, draft: Draft): Promise<string>
   await expect(page.getByText(draft.justifiedBy ? UNJUSTIFIED : 'Listo para publicar')).toBeVisible();
   // The document reads in the page's own ink at both widths.
   await expect(body).toHaveCSS('color', await page.evaluate(() => getComputedStyle(document.body).color));
+  // One call that wrote every section is told, and undone, in one place.
+  await expect(body.getByRole('button', { name: /^Deshacer todo el cambio/ })).toHaveCount(1);
+  await expect(body.getByRole('group', { name: /^Cambio del agente en / })).toHaveCount(draft.sections.length);
   await shot(page, `${prefix}-4-borrador`);
 
   // Retomar: the address carries the conversation, so reloading brings thread, changes and draft back.

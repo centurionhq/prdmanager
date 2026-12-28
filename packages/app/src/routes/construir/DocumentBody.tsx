@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import type { ConstruirDocumentEdit } from '@prdm/contracts';
 import { MarkdownPreview } from '../../components/MarkdownPreview.js';
-import { AgentChanges, AgentMark, Button, SectionExplorer } from '../../components/index.js';
+import { AgentChanges, AgentMark, AgentTrace, Button, SectionExplorer } from '../../components/index.js';
 import styles from './DocumentPane.module.css';
 import { locateEdits } from './section-edits.js';
 import { splitSections, type Section } from './sections.js';
@@ -83,36 +83,52 @@ export function DocumentBody({ markdown, changes, onUseAsContext, onWrite }: Doc
     );
   }
   const preamble = markdown.slice(0, sections[0]!.start);
+  // Where each change is told: the first section it wrote.
+  const told = new Map<string, { readonly from: Section; elsewhere: boolean }>();
+  for (const section of sections) {
+    for (const { id } of bySection.get(section) ?? []) {
+      const seen = told.get(id);
+      if (seen) seen.elsewhere = true;
+      else told.set(id, { from: section, elsewhere: false });
+    }
+  }
 
   return (
     <>
       {others}
       {preamble.trim() === '' ? null : <MarkdownPreview body={preamble} />}
-      {sections.map((section, position) => (
-        <div
-          key={keyOf(section)}
-          className={styles.section}
-          ref={(node) => {
-            if (node) buttons.current.set(keyOf(section), node);
-          }}
-        >
-          <MarkdownPreview body={markdown.slice(section.start, sections[position + 1]?.start)} />
-          {bySection.get(section)?.map((edit) => (
-            <AgentMark
-              key={edit.id}
-              place={section.title}
-              elsewhere={[...bySection.values()].filter((found) => found.includes(edit)).length > 1}
-              summary={edit.summary}
-              disabled={changes.disabled}
-              error={clicked === edit.id ? changes.error : null}
-              onUndo={() => undo(edit.id)}
-            />
-          ))}
-          <Button variant="ghost" size="sm" className={styles.explore} aria-label={`Explorar la sección ${section.title}`} onClick={() => setExploring(keyOf(section))}>
-            Explorar
-          </Button>
-        </div>
-      ))}
+      {sections.map((section, position) => {
+        const wrote = bySection.get(section) ?? [];
+        const here = wrote.filter((edit) => told.get(edit.id)!.from === section);
+        return (
+          <div
+            key={keyOf(section)}
+            className={styles.section}
+            ref={(node) => {
+              if (node) buttons.current.set(keyOf(section), node);
+            }}
+          >
+            <MarkdownPreview body={markdown.slice(section.start, sections[position + 1]?.start)} />
+            {here.map((edit) => (
+              <AgentMark
+                key={edit.id}
+                place={section.title}
+                elsewhere={told.get(edit.id)!.elsewhere}
+                summary={edit.summary}
+                disabled={changes.disabled}
+                error={clicked === edit.id ? changes.error : null}
+                onUndo={() => undo(edit.id)}
+              />
+            ))}
+            {here.length === 0 && wrote.length > 0 ? (
+              <AgentTrace place={section.title} changes={wrote.map(({ id, summary }) => ({ id, summary, from: told.get(id)!.from.title }))} />
+            ) : null}
+            <Button variant="ghost" size="sm" className={styles.explore} aria-label={`Explorar la sección ${section.title}`} onClick={() => setExploring(keyOf(section))}>
+              Explorar
+            </Button>
+          </div>
+        );
+      })}
     </>
   );
 }

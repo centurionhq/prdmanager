@@ -577,6 +577,20 @@ describe('Construir — the agent’s changes in the document (WO-913)', () => {
     expect(within(mark).getByRole('button', { name: 'Deshacer todo el cambio, también fuera de Problema: Redacta' }).textContent).toBe('Deshacer todo el cambio');
   });
 
+  it('says once what a change across sections did and marks the other sections briefly', async () => {
+    const both = { id: 'e3', docId: 'BC-014', summary: 'Redacta', before: '', after: 'Nadie se entera.\n\nDos iteraciones.', undone: false };
+    renderSaved({ saved: detail({ edits: [both] }) });
+    const pane = await screen.findByRole('complementary', { name: 'Documento vivo' });
+    await within(pane).findByRole('group', { name: 'Cambio del agente en Problema' });
+
+    expect(within(pane).getAllByRole('button', { name: /Deshacer todo el cambio/ })).toHaveLength(1);
+    expect(within(pane).getAllByText('Agente · Redacta')).toHaveLength(1);
+    const other = within(pane).getByRole('group', { name: 'Cambio del agente en Costo estimado' });
+    expect(within(other).queryByRole('button')).toBeNull();
+    expect(within(other).getByText('Agente')).toBeTruthy();
+    expect(other.textContent).toBe('Agente: parte de «Redacta», que se deshace entero desde Problema');
+  });
+
   it('lists apart, also with undo, what has no section to mark', async () => {
     renderSaved({ saved: detail({ edits: EDITS }) });
     const others = await within(await screen.findByRole('complementary', { name: 'Documento vivo' })).findByRole('region', { name: 'Otros cambios del agente' });
