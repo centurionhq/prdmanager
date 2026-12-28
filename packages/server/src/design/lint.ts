@@ -8,6 +8,7 @@
  *
  * The input is model output and this runs in the server process, so every scan is linear.
  */
+import { without } from './without.js';
 
 export type DesignLintSeverity = 'P0' | 'P1';
 
@@ -91,19 +92,6 @@ interface Declaration {
 interface Rule {
   selector: string;
   declarations: Declaration[];
-}
-
-/** Removes `open … close` blocks, an unterminated one to the end, as a browser does with comments. */
-function without(text: string, open: string, close: string): string {
-  let kept = '';
-  let from = 0;
-  for (let start = text.indexOf(open); start !== -1; start = text.indexOf(open, from)) {
-    kept += text.slice(from, start);
-    const end = text.indexOf(close, start + open.length);
-    if (end === -1) return kept;
-    from = end + close.length;
-  }
-  return kept + text.slice(from);
 }
 
 const GLOBAL_SELECTOR = /^(?=.)(?::root|html)?(?:\[data-[\w-]{1,40}(?:=[^\]]{0,40})?\])?$/;

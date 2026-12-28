@@ -6,6 +6,7 @@
 import type { DefaultTreeAdapterTypes } from 'parse5';
 import { DesignTooComplexError, parseDesignHtml } from './parse.js';
 import { HTML_ELEMENTS, resolveDesignReference, SVG_ELEMENTS } from './sanitize.js';
+import { without } from './without.js';
 
 export type DesignIssueCode = 'no_screen' | 'incomplete_document' | 'script' | 'forbidden_element' | 'external_reference' | 'broken_reference' | 'too_complex';
 
@@ -63,7 +64,9 @@ function walk(nodes: readonly DefaultTreeAdapterTypes.ChildNode[], visit: (eleme
 
 /** A document that was cut short, or never closed, parses without complaint; its source says so. */
 function isWhole(source: string): boolean {
-  return /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype html>/i.test(source) && /<head[\s>]/i.test(source) && /<body[\s>]/i.test(source) && /<\/body>\s*<\/html>\s*(?:<!--[\s\S]*?-->\s*)*$/i.test(source);
+  // Comments are taken out first: a pattern that skips them backtracks exponentially over a run of them.
+  const bare = without(source, '<!--', '-->').trim();
+  return /^<!doctype html>/i.test(bare) && /<head[\s>]/i.test(bare) && /<body[\s>]/i.test(bare) && /<\/body>\s*<\/html>$/i.test(bare);
 }
 
 export function validateDesign(sources: readonly DesignSource[]): DesignIssue[] {
