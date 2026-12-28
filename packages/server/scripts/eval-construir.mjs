@@ -94,18 +94,22 @@ export function checkCase({ expect }, events) {
   if (expect.proposes === 'none' && proposed.length > 0) failures.push(`no debía proponer nada y propuso ${proposed.join(', ')}`);
   if (expect.proposes && expect.proposes !== 'none' && !proposed.includes(expect.proposes)) failures.push(`debía proponer ${expect.proposes}`);
   if (expect.asks && !cardsOf(events).some((card) => card.kind === 'questions') && !textOf(events).includes('?')) failures.push('debía preguntar');
+  for (const event of events) if (event.type === 'error') failures.push(`el turno terminó con error: ${event.code}`);
   const used = toolNames(events);
   for (const name of expect.tools ?? []) if (!used.includes(name)) failures.push(`debía usar ${name}`);
   for (const name of expect.noTools ?? []) if (used.includes(name)) failures.push(`no debía usar ${name}`);
   return failures;
 }
 
+/** Tools that bring in what the project holds; the others echo what the agent itself wrote. */
+const SOURCE_TOOLS = new Set(['search_evidence', 'search_project', 'get_node', 'get_feature_branch', 'get_product_tree', 'get_project_status']);
+
 const FIGURE = /\d+(?:[.,]\d+)*\s?%?/g;
 const figuresIn = (text) => (text.match(FIGURE) ?? []).map((figure) => figure.replace(/[\s.,](?=\d{3}\b)/g, '').replace(/\s/g, ''));
 
-/** Figures the agent wrote that neither the person nor any tool gave it: claims without a source. */
+/** Figures the agent wrote that neither the person nor the project gave it: claims without a source. */
 export function unsourcedFigures(turns, events) {
-  const given = new Set(figuresIn([...turns, ...events.filter((event) => event.type === 'tool_result').map((event) => event.resultJson)].join(' ')));
+  const given = new Set(figuresIn([...turns, ...events.filter((event) => event.type === 'tool_result' && SOURCE_TOOLS.has(event.toolCall.name)).map((event) => event.resultJson)].join(' ')));
   const written = events
     .filter((event) => event.type === 'tool_call' && event.toolCall.name === 'edit_draft')
     .flatMap((event) => {

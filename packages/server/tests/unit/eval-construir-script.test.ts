@@ -67,6 +67,18 @@ describe('eval-construir (WO-978, ADR-015 H8)', () => {
     expect(checkCase({ id: 'w', turns: ['a'], expect: { proposes: 'FB' } }, [card({ kind: 'confirm', action: 'create_feedback' })])).toEqual([]);
   });
 
+  test('a turn that failed fails its case, even one that expects nothing', () => {
+    const failed = [{ type: 'error', code: 'llm_error' }];
+    expect(checkCase({ id: 'x', turns: ['a'], expect: { proposes: 'none' } }, failed)).toEqual(['el turno terminó con error: llm_error']);
+  });
+
+  test('a figure the agent put in its own summary or draft is still unsourced', async () => {
+    const write = call('edit_draft', { edits: [{ replacement: 'Reducir 40% y ahorrar 7 días.' }] });
+    const run = driver([[write, result('edit_draft', true, { summary: 'meta: reducir 40%' }), result('read_document', true, { body: '7 días' })]]);
+
+    expect((await runCase(run, { id: 'x', turns: ['bajar demoras'], expect: {} })).unsourcedFigures).toEqual(['40%', '7']);
+  });
+
   test('a case that cannot run is reported, and does not stop the rest', async () => {
     const run = driver([[token('¿qué?')]]);
     let calls = 0;
