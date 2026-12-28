@@ -47,17 +47,17 @@ describe('design quota (WO-931)', () => {
       return { chargedTokens: 0, value: null };
     });
 
-    await expect(refused).rejects.toMatchObject({ name: 'JobError', code: 'design_quota_exceeded', retryable: false });
+    await expect(refused).rejects.toMatchObject({ name: 'JobError', code: 'quota_exhausted', retryable: false });
     expect(ran).toBe(false);
     expect(await reserveAgentTokens(pg.appPool, orgId, 100, QUOTAS, todayUsageDate())).toEqual({ ok: true });
   });
 
-  test('names the shared cap apart', async () => {
+  test('says the same when the shared cap is what ran out', async () => {
     const { orgId } = await setup();
 
     const refused = withDesignQuota(pg.appPool, orgId, { ...QUOTAS, dailyTokensGlobal: 10 }, async () => ({ chargedTokens: 0, value: null }));
 
-    await expect(refused).rejects.toMatchObject({ code: 'global_quota_exceeded' });
+    await expect(refused).rejects.toMatchObject({ code: 'quota_exhausted' });
   });
 
   test('keeps the reservation of work that died without saying what it spent', async () => {

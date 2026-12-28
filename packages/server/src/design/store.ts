@@ -61,7 +61,7 @@ export interface DesignStore {
   patchFile(designId: string, input: DesignPatch & { expectedVersion?: number }, author: DesignAuthor): Promise<DesignWrite>;
   deleteFile(designId: string, input: { path: string; expectedVersion?: number }, author: DesignAuthor): Promise<{ revision: number }>;
   /** Puts the files back as revision `number` had them, as a new revision (R12.2). */
-  restoreRevision(designId: string, number: number, author: { createdBy: string }): Promise<{ revision: number }>;
+  restoreRevision(designId: string, number: number, author: { createdBy: string; expectedRevision?: number }): Promise<{ revision: number }>;
 }
 
 const SUMMARY_MAX_LENGTH = 500;
@@ -168,13 +168,16 @@ export function createDesignStore(pool: Pool, orgId: string): DesignStore {
         return { revision: await revise(design, author) };
       });
     },
-    restoreRevision: async (designId, number, { createdBy }) => {
+    restoreRevision: async (designId, number, { createdBy, expectedRevision }) => {
       const target = await designs.findRevision(designId, number);
       if (!target) throw new DesignStoreError('revision_not_found', `no revision ${number}`);
       // A file version's content never changes, so it can be read outside the lock.
       const contents = new Map<string, string>();
       for (const file of target.files) contents.set(file.path, (await designs.readFileVersion(designId, file.path, file.version))!);
       return locked(designId, async (design) => {
+        if (expectedRevision !== undefined && design.design.revision !== expectedRevision) {
+          throw new DesignStoreError('version_conflict', `the design is now at revision ${design.design.revision}, not ${expectedRevision}`);
+        }
         for (const file of await design.listFiles()) if (!contents.has(file.path)) await design.deleteFile(file.path);
         for (const [path, content] of contents) {
           if ((await design.readFile(path))?.content !== content) await design.putFile({ path, content, createdBy });

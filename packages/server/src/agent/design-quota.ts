@@ -28,7 +28,8 @@ export async function withDesignQuota<T>(
   const usageDate = todayUsageDate(clock);
   const reservationTokens = quotas.reservationTokens.design;
   const reservation = await reserveAgentTokens(pool, orgId, reservationTokens, quotas, usageDate, 'design');
-  if (!reservation.ok) throw new JobError(reservation.reason === 'global_quota_exceeded' ? 'global_quota_exceeded' : 'design_quota_exceeded');
+  // The code the canvas tells apart from a failure: it comes back tomorrow, so there is nothing to retry now.
+  if (!reservation.ok) throw new JobError('quota_exhausted');
   const { chargedTokens, breakdown, value } = await work(reservationTokens);
   await reconcileAgentTokens(pool, orgId, reservationTokens, chargedTokens, usageDate, 'design', breakdown);
   return value;

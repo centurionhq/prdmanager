@@ -689,4 +689,13 @@ export function registerBaseIsolationRoutes(): void {
       sameOrgOtherProject: sameOrgOutsiderSession(jobPath),
     });
   }
+
+  // SDD-141: a project's designs. The project is resolved before any design id is looked at.
+  const designsRoute = '/api/app/organizations/:orgSlug/projects/:projectSlug/designs';
+  const designPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, designId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11', number: '1' } });
+  for (const suffix of ['', '/:designId', '/:designId/file', '/:designId/revisions']) {
+    registerIsolationProbe('GET', `${designsRoute}${suffix}`, { crossOrg: crossOrgSession(designPath), sameOrgOtherProject: sameOrgOutsiderSession(designPath) });
+  }
+  const restoreRevision = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: { expectedRevision: 1 } });
+  registerIsolationProbe('POST', `${designsRoute}/:designId/revisions/:number/restore`, { mutating: true, crossOrg: crossOrgSession(restoreRevision), sameOrgOtherProject: sameOrgOutsiderSession(restoreRevision) });
 }

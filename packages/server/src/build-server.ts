@@ -31,6 +31,7 @@ import { registerDocumentRoutes } from './api/documents.js';
 import { registerDocumentBlameRoute } from './api/documents-blame.js';
 import { registerDesignJobRoutes } from './api/design-jobs.js';
 import { registerDesignPreviewRoutes } from './api/design-preview.js';
+import { registerDesignRoutes } from './api/designs.js';
 import { registerDocumentPublishRoute } from './api/documents-publish.js';
 import { registerDocumentVersionRoutes } from './api/documents-versions.js';
 import { registerDocumentCommentRoutes } from './api/documents-comments.js';
@@ -296,6 +297,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerDocumentPublishRoute(app, { auth, pool, env, neo4j });
       registerDesignPreviewRoutes(app, { auth, pool, env });
       registerDesignJobRoutes(app, { auth, pool, env });
+      registerDesignRoutes(app, { auth, pool, env });
       registerDocumentBlameRoute(app, { auth, pool, env, blameCache: createBlameCache() });
       registerDocumentVersionRoutes(app, { auth, pool, env, hocuspocus });
       registerDocumentCommentRoutes(app, { auth, pool, env, hocuspocus, rateLimiter: buildCommentRateLimiter(app) });
