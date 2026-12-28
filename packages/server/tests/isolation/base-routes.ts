@@ -711,7 +711,7 @@ export function registerBaseIsolationRoutes(): void {
     path: { ...designPath(f).path, commentId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' },
     body: { status: 'resolved' },
   });
-  for (const route of [comments]) {
+  for (const route of [comments, `${designsRoute}/:designId/share`]) {
     registerIsolationProbe('GET', route, { crossOrg: crossOrgSession(designPath), sameOrgOtherProject: sameOrgOutsiderSession(designPath) });
   }
   registerIsolationProbe('POST', comments, { mutating: true, crossOrg: crossOrgSession(newComment), sameOrgOtherProject: sameOrgOutsiderSession(newComment) });
