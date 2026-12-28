@@ -56,13 +56,14 @@ describe('applyPlantaView rows', () => {
   it('shows delivered rows when filtering by entregado, even on a state with the history off (D5)', () => {
     const state = { ...parsePlantaViewState(new URLSearchParams()), stations: ['entregado' as const] };
 
-    expect(applyPlantaView(features, state).rows.map((row) => row.feature.id)).toEqual(['BC-005', 'BC-001']);
+    // BC-005 finished its work but is stopped at Producto: it is there, not in Entregado.
+    expect(applyPlantaView(features, state).rows.map((row) => row.feature.id)).toEqual(['BC-001']);
   });
 
   it.each([
     ['id:desc', ['BC-005', 'BC-004', 'BC-003', 'BC-002', 'BC-001']],
     ['iniciativa:asc', ['BC-004', 'BC-002', 'BC-005', 'BC-001', 'BC-003']],
-    ['estacion:asc', ['BC-003', 'BC-004', 'BC-002', 'BC-001', 'BC-005']],
+    ['estacion:asc', ['BC-003', 'BC-005', 'BC-004', 'BC-002', 'BC-001']],
     ['avance:asc', ['BC-002', 'BC-004', 'BC-001', 'BC-005', 'BC-003']],
     ['avance:desc', ['BC-001', 'BC-005', 'BC-004', 'BC-002', 'BC-003']],
     ['detenida:asc', ['BC-005', 'BC-004', 'BC-001', 'BC-002', 'BC-003']],
@@ -111,12 +112,12 @@ describe('applyPlantaView counts', () => {
   });
 
   it('counts stations ignoring its own filter and including entregado with the history off', () => {
-    expect(apply('estacion=producto').stationCounts).toEqual({ ...zero, producto: 1, diseno_tecnico: 1, construccion: 1, entregado: 2 });
+    expect(apply('estacion=producto').stationCounts).toEqual({ ...zero, producto: 2, diseno_tecnico: 1, construccion: 1, entregado: 1 });
   });
 
   it('applies search and the stopped filter to the station counts', () => {
-    expect(apply('detenida=si').stationCounts).toEqual({ ...zero, diseno_tecnico: 1, entregado: 1 });
-    expect(apply('q=entregada').stationCounts).toEqual({ ...zero, entregado: 2 });
+    expect(apply('detenida=si').stationCounts).toEqual({ ...zero, producto: 1, diseno_tecnico: 1 });
+    expect(apply('q=entregada').stationCounts).toEqual({ ...zero, producto: 1, entregado: 1 });
   });
 
   it('counts stopped values ignoring its own filter but applying the others', () => {

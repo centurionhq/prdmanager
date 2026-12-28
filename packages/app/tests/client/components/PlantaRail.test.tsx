@@ -62,7 +62,7 @@ describe('PlantaRail', () => {
     renderRail();
 
     expect(rowItems()).toHaveLength(2);
-    const link = within(rowItems()[0]!).getByRole('link', { name: 'BC-001 Importador, estación Construcción, línea detenida en Diseño técnico, incluye PRD-010' });
+    const link = within(rowItems()[0]!).getByRole('link', { name: 'BC-001 Importador, estación Diseño técnico, línea detenida en Diseño técnico, incluye PRD-010' });
     expect(link.getAttribute('href')).toBe('/o/acme/p/web/arbol/BC-001');
   });
 
@@ -71,6 +71,25 @@ describe('PlantaRail', () => {
 
     expect(within(rowItems()[0]!).getByText('detenida en Diseño técnico')).toBeDefined();
     expect(within(rowItems()[1]!).queryByText(/detenida en/)).toBeNull();
+  });
+
+  /** What each of the seven cells of a row draws. */
+  const cells = (item: HTMLElement) =>
+    Array.from(item.children)
+      .slice(2, 9)
+      .map((cell) => (cell.firstElementChild?.className.includes('marker') ? 'marca' : cell.firstElementChild ? 'hecho' : '-'));
+
+  it.each([
+    ['delivered but stopped earlier', 'entregado', 'construccion', ['hecho', 'hecho', 'hecho', 'hecho', 'hecho', 'marca', '-'], 'Construcción'],
+    ['stopped ahead of the work', 'producto', 'construccion', ['hecho', 'hecho', 'hecho', '-', '-', 'marca', '-'], 'Construcción'],
+  ] as const)('puts the marker of a row %s where it is stopped', (_case, station, andonStation, expected, label) => {
+    renderRail({ rows: [{ feature: line('BC-005', 'Parada', { station, andonStation }), parentIds: [] }] });
+    const item = rowItems()[0]!;
+
+    expect(cells(item)).toEqual(expected);
+    expect(within(item).getByRole('link', { name: new RegExp(`estación ${label}, línea detenida en ${label}`) })).toBeDefined();
+    expect(within(item).getByText(`detenida en ${label}`)).toBeDefined();
+    expect(item.children[1]!.textContent).toBe(label);
   });
 
   it('names the children of a BC, and the BCs of a PRD', () => {
