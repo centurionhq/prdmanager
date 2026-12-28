@@ -31,6 +31,7 @@ import { registerDocumentRoutes } from './api/documents.js';
 import { registerDocumentBlameRoute } from './api/documents-blame.js';
 import { registerDesignJobRoutes } from './api/design-jobs.js';
 import { registerDesignPreviewRoutes } from './api/design-preview.js';
+import { registerDesignCommentRoutes } from './api/design-comments.js';
 import { registerDesignEditRoutes } from './api/design-edit.js';
 import { registerDesignRoutes } from './api/designs.js';
 import { registerDesignSystemRoutes } from './api/design-systems.js';
@@ -306,6 +307,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerDesignJobRoutes(app, { auth, pool, env });
       registerDesignRoutes(app, { auth, pool, env });
       registerDesignEditRoutes(app, { auth, pool, env });
+      registerDesignCommentRoutes(app, { auth, pool, env, rateLimiter: buildCommentRateLimiter(app) });
       registerDesignSystemRoutes(app, { auth, pool, env, catalog: designSystems });
       registerDocumentBlameRoute(app, { auth, pool, env, blameCache: createBlameCache() });
       registerDocumentVersionRoutes(app, { auth, pool, env, hocuspocus });

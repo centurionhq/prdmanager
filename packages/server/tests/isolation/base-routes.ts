@@ -704,6 +704,18 @@ export function registerBaseIsolationRoutes(): void {
   for (const [suffix, request] of [['edit', editDesign], ['undo', restoreRevision], ['redo', restoreRevision]] as const) {
     registerIsolationProbe('POST', `${designsRoute}/:designId/${suffix}`, { mutating: true, crossOrg: crossOrgSession(request), sameOrgOtherProject: sameOrgOutsiderSession(request) });
   }
+  // SDD-142 (WO-959, WO-967, WO-968): comments, sharing and the metrics of manual edits.
+  const comments = `${designsRoute}/:designId/comments`;
+  const newComment = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: { path: 'index.html', anchor: { type: 'point', x: 0, y: 0 }, body: 'x' } });
+  const commentStatus = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({
+    path: { ...designPath(f).path, commentId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' },
+    body: { status: 'resolved' },
+  });
+  for (const route of [comments]) {
+    registerIsolationProbe('GET', route, { crossOrg: crossOrgSession(designPath), sameOrgOtherProject: sameOrgOutsiderSession(designPath) });
+  }
+  registerIsolationProbe('POST', comments, { mutating: true, crossOrg: crossOrgSession(newComment), sameOrgOtherProject: sameOrgOutsiderSession(newComment) });
+  registerIsolationProbe('PATCH', `${comments}/:commentId`, { mutating: true, crossOrg: crossOrgSession(commentStatus), sameOrgOtherProject: sameOrgOutsiderSession(commentStatus) });
 
   // SDD-141 (WO-939): the project's design systems.
   const designSystems = '/api/app/organizations/:orgSlug/projects/:projectSlug/design-systems';
