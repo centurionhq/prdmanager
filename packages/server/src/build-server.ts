@@ -33,6 +33,7 @@ import { registerDocumentPublishRoute } from './api/documents-publish.js';
 import { registerDocumentVersionRoutes } from './api/documents-versions.js';
 import { registerDocumentCommentRoutes } from './api/documents-comments.js';
 import { registerDocumentAgentRoutes } from './api/documents-agent.js';
+import { createAgentTurnRunner } from './agent/run-turn.js';
 import { createAgentStreamRevocationHub, type AgentStreamRevocationHub } from './agent/agent-stream-revocation.js';
 import { buildCommentRateLimiter } from './rate-limit/comment-rate-limits.js';
 import { buildAgentRateLimiter } from './rate-limit/agent-rate-limits.js';
@@ -289,19 +290,12 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerDocumentBlameRoute(app, { auth, pool, env, blameCache: createBlameCache() });
       registerDocumentVersionRoutes(app, { auth, pool, env, hocuspocus });
       registerDocumentCommentRoutes(app, { auth, pool, env, hocuspocus, rateLimiter: buildCommentRateLimiter(app) });
-      if (llmClient)
-        registerDocumentAgentRoutes(app, {
-          auth,
-          pool,
-          env,
-          neo4j,
-          llmClient,
-          model: env.deepseek?.model,
-          hocuspocus,
-          rateLimiter: buildAgentRateLimiter(app, env.agentQuotas.rpmPerUser),
-          clock,
-          agentStreamRevocationHub,
-        });
+      if (llmClient) {
+        // One runner and one rate limiter for every agent route family: both limits are per user.
+        const turnRunner = createAgentTurnRunner({ pool, env, llmClient, model: env.deepseek?.model, clock, agentStreamRevocationHub });
+        const agentRateLimiter = buildAgentRateLimiter(app, env.agentQuotas.rpmPerUser);
+        registerDocumentAgentRoutes(app, { auth, pool, env, neo4j, hocuspocus, turnRunner, rateLimiter: agentRateLimiter });
+      }
       registerDriftRoutes(app, { auth, pool, env, neo4j });
       registerForcePushOverrideRoutes(app, { auth, pool, env });
       registerGraphRoutes(app, { auth, pool, env, neo4j });
