@@ -95,6 +95,22 @@ async function expectNoOverflow(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 }
 
+/** Nothing in the canvas beside the conversation scrolls sideways (the tab list may, with many designs). */
+async function expectNoSidewaysScroll(page: Page): Promise<void> {
+  const size = page.viewportSize()!;
+  await page.setViewportSize({ width: 1304, height: size.height });
+  await expect
+    .poll(() =>
+      page.getByRole('complementary', { name: 'Lienzo' }).evaluate((pane) =>
+        [pane, ...pane.querySelectorAll('*')]
+          .filter((node) => node.getAttribute('role') !== 'tablist' && node.scrollWidth > node.clientWidth && ['auto', 'scroll'].includes(getComputedStyle(node).overflowX))
+          .map((node) => `${node.tagName} ${node.getAttribute('aria-label') ?? node.className}: ${node.scrollWidth - node.clientWidth}`),
+      ),
+    )
+    .toEqual([]);
+  await page.setViewportSize(size);
+}
+
 const isMobile = (page: Page) => page.viewportSize()!.width < 768;
 
 /** At 375 px conversation and canvas are two views. */
@@ -137,6 +153,7 @@ for (const viewport of VIEWPORTS) {
     await expect(page.getByText(`Diseñando «${title}»`)).toBeVisible();
     release();
     await expect(page.getByText(`Diseñando «${title}»`)).toBeHidden();
+    await expect(page.getByText(`«${title}» está listo`)).toBeVisible();
 
     await show(page, 'Lienzo');
     await page.getByRole('tab', { name: title, exact: true }).click();
@@ -145,6 +162,7 @@ for (const viewport of VIEWPORTS) {
     await expect(page.getByText('está apagado')).toBeHidden();
     await expectNoViolations(page, 'design preview');
     await expectNoOverflow(page);
+    if (!isMobile(page)) await expectNoSidewaysScroll(page);
     await shot(page, '3-vista-previa');
 
     // The bridge follows a link to another screen and tells what was picked.

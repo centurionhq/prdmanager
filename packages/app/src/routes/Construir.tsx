@@ -84,11 +84,12 @@ interface ChatProps {
   /** The document section the next message is about. */
   readonly section: string | null;
   readonly onSection: (section: string | null) => void;
+  readonly onOpenDesign: (designId: string) => void;
 }
 
 /** The design jobs, in the thread where they were asked for. */
-function DesignJobs({ designs }: { readonly designs: UseDesigns }): ReactElement {
-  const actions = { onCancel: designs.cancel, onRetry: designs.retry, onDismiss: designs.dismiss };
+function DesignJobs({ designs, onOpen }: { readonly designs: UseDesigns; readonly onOpen: (designId: string) => void }): ReactElement {
+  const actions = { onCancel: designs.cancel, onRetry: designs.retry, onDismiss: designs.dismiss, onOpen };
   return (
     <>
       {designs.disabledReason !== null ? <JobStatus title="" job={null} disabledReason={designs.disabledReason} {...actions} /> : null}
@@ -99,7 +100,7 @@ function DesignJobs({ designs }: { readonly designs: UseDesigns }): ReactElement
   );
 }
 
-function Chat({ conversation, designs, context, onRemoveContext, section, onSection }: ChatProps): ReactElement {
+function Chat({ conversation, designs, context, onRemoveContext, section, onSection, onOpenDesign }: ChatProps): ReactElement {
   const { state, send, answer, stop, undo, undoing, undoError } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
   const placeholder = quotaSpent ? 'Sin cupo hasta mañana' : state.busy ? 'Esperá a que termine, o detenelo' : 'Contá qué cambiar o preguntá algo';
@@ -118,7 +119,7 @@ function Chat({ conversation, designs, context, onRemoveContext, section, onSect
         {state.plan ? <TaskPlan plan={state.plan} stopped={state.finishReason === 'aborted'} /> : null}
         <AgentChanges edits={state.edits} onUndo={undo} error={undoError} disabled={state.busy || undoing} />
         {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
-        <DesignJobs designs={designs} />
+        <DesignJobs designs={designs} onOpen={onOpenDesign} />
       </ChatThread>
       {/* Mounting mid-turn means the person just sent from the empty screen: the focus follows them here. */}
       <ChatComposer
@@ -183,6 +184,11 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
     setView('chat');
   }
 
+  function openDesign(designId: string): void {
+    changeTab(designTab(designId));
+    setView('document');
+  }
+
   const header = <ConversationHeader conversation={conversation} onNew={onNew} />;
   const chat = (
     <Chat
@@ -192,6 +198,7 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
       onRemoveContext={() => setContextRemoved(true)}
       section={section}
       onSection={setSection}
+      onOpenDesign={openDesign}
     />
   );
   const pane = (

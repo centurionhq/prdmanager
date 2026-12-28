@@ -53,9 +53,9 @@
 .sizer {
   margin: 0 auto;
   overflow: hidden;
-  border: var(--rule);
+  /* An outline, not a border: the sizer is exactly as wide as the pane, and a border made it scroll sideways. */
+  outline: var(--rule);
   background: var(--blanco);
-  box-sizing: content-box;
 }
 
 .frame {

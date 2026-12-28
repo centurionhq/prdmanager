@@ -55,7 +55,7 @@ async function setup() {
   const get = (path = '', cookie = admin.cookie) => app.inject({ method: 'GET', url: `${base}${path}`, headers: { host, cookie } });
   const restore = async (number: number | string, body: object, cookie = admin.cookie) =>
     app.inject({ method: 'POST', url: `${base}/${design.id}/revisions/${number}/restore`, headers: await mutationHeaders(app, { host }, env.publicUrl, cookie), payload: body });
-  return { org, project, design, user, get, restore };
+  return { org, project, design, user, get, restore, admin, store };
 }
 
 describe('designs API', () => {
@@ -66,6 +66,21 @@ describe('designs API', () => {
     expect((await get(`/${design.id}`)).json()).toMatchObject({ design: { id: design.id }, files: [{ path: 'a.css', version: 2, bytes: 13 }] });
     expect((await get(`/${design.id}/file?path=a.css`)).json()).toEqual({ file: { path: 'a.css', version: 2, content: 'b{color:blue}' } });
     expect((await get(`/${design.id}/revisions`)).json().revisions.map((r: { number: number }) => r.number).sort()).toEqual([1, 2]);
+  });
+
+  test('keeps what was asked in a private conversation from everyone but its owner', async () => {
+    const { org, project, user, get, admin, store } = await setup();
+    const repos = createTenantDb(pg.appPool).forOrg(org.id);
+    const conversation = await repos.agent.conversations.create({ projectId: project.id, ownerId: admin.id, origin: 'construir' });
+    const own = await repos.designs.create({ projectId: project.id, conversationId: conversation.id, title: 'Privado', kind: 'landing', createdBy: admin.id });
+    await store.writeFile(own.id, { path: 'a.css', content: 'b{}', expectedVersion: null }, { createdBy: admin.id, origin: 'agent', summary: 'Despidos de marzo' });
+    const viewer = await user('viewer');
+
+    const seen = await get(`/${own.id}/revisions`, viewer.cookie);
+    expect(seen.statusCode).toBe(200);
+    expect(seen.body).not.toContain('Despidos');
+    expect(seen.json().revisions).toMatchObject([{ number: 1, summary: 'Cambio del diseñador' }]);
+    expect((await get(`/${own.id}/revisions`)).json().revisions).toMatchObject([{ summary: 'Despidos de marzo' }]);
   });
 
   test('finds nothing for an outsider, another project, or what is not there', async () => {

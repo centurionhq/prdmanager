@@ -82,7 +82,8 @@ export function useDesigns(orgSlug: string, projectSlug: string, conversationId:
   return {
     available: current !== null,
     designs: current?.designs ?? [],
-    jobs: current?.jobs.jobs.filter((job) => job.status !== 'succeeded' && !dismissed.includes(job.id)) ?? [],
+    // Newest first: a finished job is news only while it is the last thing that happened to its design.
+    jobs: current?.jobs.jobs.filter((job, at, all) => !dismissed.includes(job.id) && (job.status !== 'succeeded' || all.findIndex((other) => other.designId === job.designId) === at)) ?? [],
     disabledReason: current && !current.jobs.availability.enabled ? (current.jobs.availability.reason ?? 'No está disponible.') : null,
     quota: current?.jobs.quota ?? null,
     error,

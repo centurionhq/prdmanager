@@ -15,6 +15,8 @@ export interface JobStatusProps {
   readonly onCancel: (jobId: string) => void;
   readonly onRetry: (jobId: string) => void;
   readonly onDismiss: (jobId: string) => void;
+  /** Shows what a finished job made; without it a finished job says nothing. */
+  readonly onOpen?: (designId: string) => void;
 }
 
 /** Codes are for logs; the person gets a sentence, and an unknown code a generic one. */
@@ -48,7 +50,7 @@ function Progress({ job }: { readonly job: DesignJobView }): ReactElement {
   );
 }
 
-export function JobStatus({ title, job, disabledReason = null, onCancel, onRetry, onDismiss }: JobStatusProps): ReactElement | null {
+export function JobStatus({ title, job, disabledReason = null, onCancel, onRetry, onDismiss, onOpen }: JobStatusProps): ReactElement | null {
   if (disabledReason !== null) {
     return (
       <Card title="El diseño está apagado en este proyecto">
@@ -56,7 +58,19 @@ export function JobStatus({ title, job, disabledReason = null, onCancel, onRetry
       </Card>
     );
   }
-  if (!job || job.status === 'succeeded') return null;
+  if (!job) return null;
+  if (job.status === 'succeeded') {
+    if (!onOpen) return null;
+    return (
+      <Card title={`«${title}» está listo`}>
+        <div className={styles.actions}>
+          <Button variant="primary" onClick={() => onOpen(job.designId)}>
+            Abrir diseño
+          </Button>
+        </div>
+      </Card>
+    );
+  }
 
   const cancel = (
     <div className={styles.actions}>

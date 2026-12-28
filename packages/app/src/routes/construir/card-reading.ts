@@ -28,7 +28,7 @@ export function answerText(card: ConstruirCard, answer: ConstruirCardAnswer): st
   if (card.kind === 'confirm' && answer.kind === 'confirm') {
     if (!answer.confirmed) return declined(card.title);
     if (card.action === 'create_feedback') return `Sí, registrá «${card.title}».`;
-    if (card.action === 'generate_design') return `Sí, generá el diseño «${card.title}».`;
+    if (card.action === 'generate_design') return card.designId ? `Sí, cambiá el diseño «${card.title}».` : `Sí, generá el diseño «${card.title}».`;
     return `Sí, creá el borrador del ${card.documentKind === 'BC' ? 'caso de negocio' : 'PRD'} «${card.title}».`;
   }
   if (card.kind !== 'questions' || answer.kind !== 'questions') return '';
@@ -87,7 +87,9 @@ const CONFIRMED: Readonly<Record<ConfirmCard['action'], RegExp>> = {
 function readConfirmation(card: ConfirmCard, content: string): string | null {
   if (content === 'No, no lo crees.') return declined(card.title);
   const created = CONFIRMED[card.action].exec(content);
-  return created ? `${created[1]} «${card.title}».` : null;
+  if (!created) return null;
+  const done = card.action === 'generate_design' && card.designId ? 'Confirmé: se encoló el cambio del diseño' : created[1];
+  return `${done} «${card.title}».`;
 }
 
 const CARD_TOOLS: Readonly<Record<string, (args: object) => object>> = {

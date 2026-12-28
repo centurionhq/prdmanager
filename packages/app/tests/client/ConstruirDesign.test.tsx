@@ -189,6 +189,15 @@ describe('Construir — canvas tabs (WO-942)', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancelar diseño' })).toBeNull(), { timeout: 9000 });
   }, 15_000);
 
+  it('keeps a finished job in the conversation and opens its design from there', async () => {
+    const done = { ...JOB, status: 'succeeded' as const, finishedAt: AT };
+    renderConstruir({ jobs: [{ ...JOBS, jobs: [done, { ...done, id: 'j0' }] }] });
+    const open = await screen.findByRole('button', { name: 'Abrir diseño' });
+    expect(screen.getByText('«Panel de atrasos» está listo')).toBeTruthy();
+    await userEvent.click(open);
+    expect((await tab('Panel de atrasos')).getAttribute('aria-selected')).toBe('true');
+  });
+
   it('says why design is off', async () => {
     renderConstruir({ designs: [], jobs: [{ ...JOBS, availability: { enabled: false, reason: 'No hay proveedor de modelo configurado.' } }] });
     expect(await screen.findByText('No hay proveedor de modelo configurado.')).toBeTruthy();

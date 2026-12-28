@@ -22,6 +22,9 @@ const revisionNumberSchema = z.coerce.number().int().positive().max(2_147_483_64
 
 const toRevision = ({ number, origin, summary, createdBy, createdAt, files }: DesignRevisionRecord) => ({ number, origin, summary, createdBy, createdAt: createdAt.toISOString(), files });
 
+/** The designer's summary is what was asked of it, which belongs to the conversation: only its owner reads it. */
+const withoutBrief = (revision: DesignRevisionRecord): DesignRevisionRecord => (revision.origin === 'agent' ? { ...revision, summary: 'Cambio del diseñador' } : revision);
+
 export function registerDesignRoutes(app: FastifyInstance, { auth, pool, env }: { auth: Auth; pool: Pool; env: ServerEnv }): void {
   const config = { access: { kind: 'session' as const } };
   const { access, findDesign } = createDesignAccess({ auth, pool, env });
@@ -64,8 +67,10 @@ export function registerDesignRoutes(app: FastifyInstance, { auth, pool, env }: 
   });
 
   app.get(`${DESIGNS_ROUTE}/:designId/revisions`, { config }, async (req) => {
-    const { design, repos } = await findDesign(req, 'view');
-    return { revisions: (await repos.designs.listRevisions(design.id)).map(toRevision) };
+    const { design, repos, userId } = await findDesign(req, 'view');
+    const conversation = design.conversationId ? await repos.agent.conversations.findById(design.conversationId) : null;
+    const revisions = await repos.designs.listRevisions(design.id);
+    return { revisions: (conversation?.ownerId === userId ? revisions : revisions.map(withoutBrief)).map(toRevision) };
   });
 
   app.post(`${DESIGNS_ROUTE}/:designId/revisions/:number/restore`, { config }, async (req) => {

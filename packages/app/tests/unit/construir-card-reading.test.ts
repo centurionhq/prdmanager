@@ -42,6 +42,7 @@ describe('answerText: what the person sees right after answering a card', () => 
     [draft, false, 'No, no lo crees: «Avisar atrasos».'],
     [feedback, true, 'Sí, registrá «Nadie avisa».'],
     [design, true, 'Sí, generá el diseño «Tablero».'],
+    [{ ...design, designId: '0b0e5c1e-4a3b-4c55-9d5e-2f6a1d3c9b11' }, true, 'Sí, cambiá el diseño «Tablero».'],
   ])('names what a confirmation was about', (card, confirmed, expected) => {
     expect(answerText(card, { cardId: card.id, kind: 'confirm', confirmed })).toBe(expected);
   });
@@ -63,6 +64,11 @@ describe('readableMessages: a restored conversation reads the same', () => {
   it('names the design that was queued', () => {
     const args = { title: 'Tablero', designKind: 'dashboard', brief: 'Las atrasadas.' };
     expect(shown(transcript('propose_design', args, 'Confirmé: se encoló el diseño 0b0e5c1e-4a3b-4c55-9d5e-2f6a1d3c9b11.'))).toBe('Confirmé: se encoló el diseño «Tablero».');
+  });
+
+  it('says a change was queued, not a new design', () => {
+    const args = { title: 'Tablero', designKind: 'dashboard', brief: 'Más grande.', designId: '0b0e5c1e-4a3b-4c55-9d5e-2f6a1d3c9b11' };
+    expect(shown(transcript('propose_design', args, 'Confirmé: se encoló el diseño 0b0e5c1e-4a3b-4c55-9d5e-2f6a1d3c9b11.'))).toBe('Confirmé: se encoló el cambio del diseño «Tablero».');
   });
 
   it('leaves a typed message as it was written', () => {
