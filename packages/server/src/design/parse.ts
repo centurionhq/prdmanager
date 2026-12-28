@@ -1,0 +1,59 @@
+/**
+ * The one way a screen is parsed (WO-921). A screen is untrusted and up to 1 MB, parse5 does quadratic work
+ * on some shapes of markup (deep nesting, foster parenting, thousands of attributes), and it runs on the
+ * server's only thread: such a screen is refused as soon as it shows that shape.
+ */
+import { Parser, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes, defaultTreeAdapter } from 'parse5';
+
+export const DESIGN_MARKUP_LIMITS = {
+  maxDepth: 512,
+  maxElements: 20_000,
+  maxAttributesPerTag: 256,
+  /** `<html>` and `<body>` collect the attributes of every repetition of their tag. */
+  maxRootAttributes: 64,
+} as const;
+
+export class DesignTooComplexError extends Error {
+  constructor() {
+    super('the screen has too many elements, attributes or levels of nesting');
+    this.name = 'DesignTooComplexError';
+  }
+}
+
+/** The tokenizer has no hook for attributes, and its duplicate check is what goes quadratic; pinned version,
+ * and `tests/unit/design-parse.test.ts` fails if an upgrade renames this. */
+interface AttributeHook {
+  _leaveAttrName(): void;
+  currentToken: { tagName: string; attrs: unknown[] };
+}
+
+export function parseDesignHtml(source: string, { sourceCodeLocationInfo = false } = {}): DefaultTreeAdapterTypes.Document {
+  let elements = 0;
+  let rootAttributes = 0;
+  const refuse = () => {
+    throw new DesignTooComplexError();
+  };
+  const parser: Parser<DefaultTreeAdapterMap> = new Parser<DefaultTreeAdapterMap>({
+    sourceCodeLocationInfo,
+    treeAdapter: {
+      ...defaultTreeAdapter,
+      createElement: (...args) => {
+        if (++elements > DESIGN_MARKUP_LIMITS.maxElements) refuse();
+        return defaultTreeAdapter.createElement(...args);
+      },
+      onItemPush: () => {
+        if (parser.openElements.stackTop >= DESIGN_MARKUP_LIMITS.maxDepth) refuse();
+      },
+    },
+  });
+  const tokenizer = parser.tokenizer as unknown as AttributeHook;
+  const leaveAttributeName = tokenizer._leaveAttrName;
+  tokenizer._leaveAttrName = function (this: AttributeHook) {
+    const { tagName, attrs } = this.currentToken;
+    if (attrs.length >= DESIGN_MARKUP_LIMITS.maxAttributesPerTag) refuse();
+    if ((tagName === 'body' || tagName === 'html') && ++rootAttributes > DESIGN_MARKUP_LIMITS.maxRootAttributes) refuse();
+    leaveAttributeName.call(this);
+  };
+  parser.tokenizer.write(source, true);
+  return parser.document;
+}

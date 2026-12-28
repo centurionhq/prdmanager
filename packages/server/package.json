@@ -38,6 +38,7 @@
     "fastify": "5.12.4",
     "nodemailer": "10.0.9",
     "openai": "7.15.0",
+    "parse5": "8.0.1",
     "pg": "8.23.0",
     "pino": "10.3.1",
     "y-protocols": "1.0.7",
