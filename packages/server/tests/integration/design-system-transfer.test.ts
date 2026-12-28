@@ -82,3 +82,17 @@ describe('export and import (WO-1011)', () => {
     expect((await send('POST', '/import', { archive }, await user('viewer'))).statusCode).toBe(403);
   });
 });
+
+describe('a draft from files over the API (WO-1013)', () => {
+  test('creates a draft and reports what it did not recognize, within the size cap', async () => {
+    const { send, user } = await designSystemSetup(pg, apps);
+    const files = [{ name: 'a.css', content: ':root{--accent:#123456; --x: url(y)}' }];
+
+    const res = await send('POST', '/from-files', { name: 'Mine', files });
+
+    expect(res.statusCode).toBe(201);
+    expect(res.json()).toMatchObject({ system: { status: 'draft', origin: { kind: 'files' } }, unrecognized: ['a.css: --x'] });
+    expect((await send('POST', '/from-files', { name: 'x', files: [{ name: 'a.css', content: 'a'.repeat(100_001) }] })).statusCode).toBe(400);
+    expect((await send('POST', '/from-files', { name: 'x', files }, await user('viewer'))).statusCode).toBe(403);
+  });
+});

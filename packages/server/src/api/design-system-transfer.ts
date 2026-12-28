@@ -4,6 +4,7 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { createSystem, findSystem } from '../design/project-systems.js';
 import { MAX_ARCHIVE_BYTES, packSystem, unpackSystem } from '../design/system-archive.js';
+import { documentFromFiles } from '../design/system-from-files.js';
 import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import { tokensToCss, tokensToJson, tokensToTailwind } from '../design/token-export.js';
 import { NotFoundError, ValidationError } from '../errors.js';
@@ -12,6 +13,15 @@ import { parseBody } from './design-system-edit.js';
 
 const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
 const importSchema = z.strictObject({ archive: z.string().min(1).max(Math.ceil(MAX_ARCHIVE_BYTES / 3) * 4).regex(BASE64) });
+
+const MAX_UPLOAD_CHARS = 100_000;
+const uploadSchema = z.strictObject({
+  name: z.string().min(1).max(80),
+  files: z
+    .array(z.strictObject({ name: z.string().regex(/^[\w. -]{1,100}$/), content: z.string().max(MAX_UPLOAD_CHARS) }))
+    .min(1)
+    .max(5),
+});
 
 const EXPORTS = {
   zip: { type: 'application/zip', suffix: 'design-system.zip', write: (document: DesignSystemDocument) => Buffer.from(packSystem(document)) },
@@ -48,5 +58,13 @@ export function registerDesignSystemTransferRoutes(app: FastifyInstance, deps: D
     const document = unpackSystem(Buffer.from(archive, 'base64'));
     const created = await createSystem(systems, project.id, { document, origin: { kind: 'import' }, createdBy: userId });
     return reply.code(201).send(created);
+  });
+
+  app.post(`${DESIGN_SYSTEMS_ROUTE}/from-files`, { config }, async (req, reply) => {
+    const { project, userId, systems } = await designSystemAccess(deps, req, 'edit_document');
+    const { name, files } = parseBody(uploadSchema, req.body);
+    const { document, unrecognized } = documentFromFiles(name, files);
+    const system = await createSystem(systems, project.id, { document, origin: { kind: 'files' }, createdBy: userId });
+    return reply.code(201).send({ system, unrecognized });
   });
 }

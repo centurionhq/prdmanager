@@ -751,6 +751,9 @@ export function registerBaseIsolationRoutes(): void {
   const importIt = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...projectPath(f), body: { archive: 'UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==' } });
   registerIsolationProbe('POST', `${designSystems}/import`, { mutating: true, crossOrg: crossOrgSession(importIt), sameOrgOtherProject: sameOrgOutsiderSession(importIt) });
 
+  const uploadIt = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...projectPath(f), body: { name: 'x', files: [{ name: 'a.css', content: ':root{--a:#fff}' }] } });
+  registerIsolationProbe('POST', `${designSystems}/from-files`, { mutating: true, crossOrg: crossOrgSession(uploadIt), sameOrgOtherProject: sameOrgOutsiderSession(uploadIt) });
+
   // WO-1091: which media features the project is offered.
   registerIsolationProbe('GET', '/api/app/organizations/:orgSlug/projects/:projectSlug/media', { crossOrg: crossOrgSession(projectPath), sameOrgOtherProject: sameOrgOutsiderSession(projectPath) });
 }
