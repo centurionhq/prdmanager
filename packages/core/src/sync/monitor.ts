@@ -173,8 +173,14 @@ class DriftContext {
     return this.input.commits.find((c) => c.files.includes(path));
   }
 
+  /**
+   * The commit's own `Refs:` is the proof, per sha; a CI-verified closure always has it. `resolved_by` alone may be
+   * an unchecked declaration (FR-087), so it only counts for work orders closed before `commit_evidence` existed.
+   */
   private isReferencedBy(wo: WorkOrderDoc, latest: CommitInfo): boolean {
-    return latest.refs.includes(wo.node.id) || wo.frontmatter.resolved_by.some((sha) => latest.sha.startsWith(sha) || sha.startsWith(latest.sha));
+    if (latest.refs.includes(wo.node.id)) return true;
+    if (wo.frontmatter.commit_evidence !== undefined) return false;
+    return wo.frontmatter.resolved_by.some((sha) => latest.sha.startsWith(sha) || sha.startsWith(latest.sha));
   }
 
   /** Strict same-blueprint coverage: only a work order that implements exactly this blueprint and is current for it. Required when the blueprint's own design changed (X2 never covers `blueprint_changed`/`feature_changed` across blueprints). */

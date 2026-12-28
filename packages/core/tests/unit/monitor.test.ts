@@ -237,6 +237,28 @@ describe('detectDrift', () => {
   });
 });
 
+describe('declared commits do not grant coverage by themselves (WO-837)', () => {
+  const run = (extra: string, refs: string[] = []) => {
+    const docs = [mrd(), prd(), sdd(), wo('WO-001', 'done', extra)];
+    const baseline = baselineOf(docs, { 'SDD-001': { 'src/sync/a.ts': 'old' } });
+    return detectDrift(input({ docs, baseline, commits: [commit(['src/sync/a.ts'], refs)] }));
+  };
+
+  test.each([
+    ['a declared sha', 'resolved_by: ["abc1234"]\ncommit_evidence: declarada'],
+    ['an earlier declared sha under a later verified completion', 'resolved_by: ["abc1234", "def5678"]\ncommit_evidence: verificada'],
+  ])('%s without a Refs trailer stays out of sync and keeps the baseline', (_name, extra) => {
+    const result = run(extra);
+    expect(result.governed[0]).toMatchObject({ status: 'out_of_sync', reason: 'code_changed' });
+    expect(result.baseline.governs['SDD-001']).toEqual({ 'src/sync/a.ts': 'old' });
+  });
+
+  test('a declared sha whose commit carries the Refs trailer covers the code', () => {
+    const result = run('resolved_by: ["abc1234"]\ncommit_evidence: declarada', ['WO-001']);
+    expect(result.governed[0]).toMatchObject({ status: 'synced', reason: 'resolved_by_commit' });
+  });
+});
+
 describe('X2 shared coverage across blueprints', () => {
   const sdd2 = (body = 'design2', impactsPaths = '["src/sync/**"]'): ParsedDoc =>
     doc(`id: SDD-002\ntype: SDD\ntitle: Design 2\narchitects: [PRD-001]\nimpacts_paths: ${impactsPaths}`, body);
