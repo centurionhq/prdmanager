@@ -1,0 +1,248 @@
+/**
+ * One agent turn streamed over SSE (WO-898, extracted from `../api/documents-agent.ts` so Construir's
+ * conversations run the very same thing): one active stream per user, quota reservation and reconciliation,
+ * history replay, heartbeat, abort on disconnect or session revocation, and persistence of the transcript.
+ *
+ * Permissions, the rate limit and resolving what the turn is about are the route's job, done before
+ * calling {@link AgentTurnRunner.run}. One runner serves every route family, so "one active stream per
+ * user" (SDD-009; this server runs as a single instance, ADR-006) holds across all of them.
+ */
+import type { FastifyReply, FastifyRequest } from 'fastify';
+import type { Pool } from 'pg';
+import { createTenantDb, type AgentMessageRecord } from '@prdm/db';
+import { ConflictError, RateLimitedError } from '../errors.js';
+import type { ServerEnv } from '../env.js';
+import { boundMessagesForResend, DEFAULT_MAX_HISTORY_MESSAGES, runAgentLoop, toolCallSequenceIssues, type AgentLoopEvent, type AgentLoopFinishReason, type AgentTranscriptMessage } from './agent-loop.js';
+import { reconcileAgentTokens, reserveAgentTokens, sumTokenBreakdown, todayUsageDate } from './agent-quota.js';
+import type { AgentStreamRevocationHub } from './agent-stream-revocation.js';
+import type { LlmClient, LlmMessage, LlmToolCall } from './llm-client.js';
+import type { AgentTool, AgentToolContext } from './tools/index.js';
+
+/**
+ * WO-491 (SDD-040/PRD-020): how often the stream says "still here" while waiting on the model. Short
+ * enough to beat the idle timeouts of intermediaries the stream passes through, long enough that a
+ * multi-minute thinking phase does not flood the client with events.
+ */
+const HEARTBEAT_INTERVAL_MS = 10_000;
+
+/** Anything a turn can put on the stream: the loop's events, or a route's own (`{type, ...}`). */
+export interface TurnEvent {
+  type: string;
+}
+
+interface SseSink {
+  write: (chunk: string) => void;
+  writableEnded?: boolean;
+  destroyed?: boolean;
+}
+
+/** Structurally typed against just the `write` method every real and Fastify-injected `reply.raw` has —
+ * avoids importing Node's own `ServerResponse` type just for this one call site.
+ *
+ * WO-470 (SDD-035/PRD-016): writing to a socket the client already closed throws, and that throw used to
+ * escape past the loop and cost the caller the turn's whole transcript. A disconnected reader is the
+ * expected end of an SSE stream, not an error: the events simply have nowhere to go, while the turn's
+ * output still has somewhere to be persisted. */
+function sendSseEvent<E extends TurnEvent>(raw: SseSink, event: E): void {
+  if (raw.writableEnded === true || raw.destroyed === true) return;
+  try {
+    raw.write(`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+  } catch {
+    // The reader went away mid-turn. Persistence is what still matters.
+  }
+}
+
+/** Node's default `server.requestTimeout` is 5 minutes — verified against the real DeepSeek API (never
+ * in CI) to be too short: this account's model runs in "thinking mode" and can take several minutes to
+ * produce even a trivial completion's first token. Disables the timeout for this one hijacked SSE
+ * response only (never globally), so every other route keeps its slowloris protection.
+ *
+ * Always passes an explicit no-op callback: Node's real `OutgoingMessage.setTimeout` tolerates omitting
+ * it, but Fastify's test-injection mock (`light-my-request`'s `Response.setTimeout`) unconditionally does
+ * `this.on('timeout', callback)`, which throws on `undefined` — passing a callback keeps this safe under
+ * both a real server and `.inject()`-based tests. */
+export function disableRequestTimeout(raw: { setTimeout?: (msecs: number, callback: () => void) => unknown }): void {
+  raw.setTimeout?.(0, () => {});
+}
+
+function toLlmMessage(row: AgentMessageRecord): LlmMessage {
+  return {
+    role: row.role,
+    content: row.content,
+    ...(row.toolCalls ? { toolCalls: row.toolCalls as LlmToolCall[] } : {}),
+    ...(row.toolCallId ? { toolCallId: row.toolCallId } : {}),
+    ...(row.toolName ? { name: row.toolName } : {}),
+    ...(row.reasoningContent ? { reasoningContent: row.reasoningContent } : {}),
+  };
+}
+
+/** What a route knows about one turn, resolved once the quota has been reserved. */
+export interface PreparedTurn {
+  conversationId: string;
+  systemPrompt: string;
+  /** The person's message: persisted, and the last thing the model reads. */
+  userMessage: string;
+  /** ADR-015 H2: what changes from turn to turn, sent right before the message and never persisted, so the
+   * prefix the provider caches stays put. */
+  turnContext?: string;
+  /** ADR-015 H2: one hash per prompt section, logged so a prefix that stopped being cached can be traced. */
+  promptSections?: readonly { name: string; hash: string }[];
+  tools: readonly AgentTool[];
+  toolCtx: AgentToolContext;
+  /** Sent before the model is called. */
+  openingEvents?: readonly TurnEvent[];
+  /** Events the tools queued since the last drain; they follow the loop event that produced them. */
+  drainEvents?: () => TurnEvent[];
+}
+
+export interface AgentTurnRunnerDeps {
+  pool: Pool;
+  env: ServerEnv;
+  llmClient: LlmClient;
+  /** Stamped onto every assistant message (SDD-009 §Persistencia: `agent_messages.model`). */
+  model?: string;
+  clock?: () => Date;
+  /** WO-253/WO-258: lets a revoked session's stream be aborted instantly. */
+  agentStreamRevocationHub?: AgentStreamRevocationHub;
+}
+
+export interface RunTurnInput {
+  req: FastifyRequest;
+  reply: FastifyReply;
+  orgId: string;
+  userId: string;
+  /** Throwing here releases the reservation and answers as a normal HTTP error. */
+  prepare(usageDate: string): Promise<PreparedTurn>;
+}
+
+export interface AgentTurnRunner {
+  run(input: RunTurnInput): Promise<void>;
+}
+
+export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunner {
+  const { pool, env, llmClient, model, clock = () => new Date(), agentStreamRevocationHub } = deps;
+  const activeStreamUserIds = new Set<string>();
+
+  async function run({ req, reply, orgId, userId, prepare }: RunTurnInput): Promise<void> {
+    if (activeStreamUserIds.has(userId)) throw new ConflictError('an agent conversation is already streaming for this user');
+    activeStreamUserIds.add(userId);
+
+    // Declared outside the `try` below so `finally` — a separate block scope — can still reach them;
+    // `undefined` covers the early-throw paths.
+    let controller: AbortController | undefined;
+    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    try {
+      // Reserved *before* the model is ever called (SDD-009 "reserva de tokens antes de llamar (los
+      // turnos concurrentes no exceden la cuota)"), reconciled once the turn finishes.
+      const usageDate = todayUsageDate(clock);
+      const reservationTokens = env.agentQuotas.reservationTokens.chat;
+      const reservation = await reserveAgentTokens(pool, orgId, reservationTokens, env.agentQuotas, usageDate);
+      // WO-494 (SDD-040): distinct from the per-user rate limit. A daily quota will not come back in a
+      // moment, so the message says so.
+      if (!reservation.ok) throw new RateLimitedError(reservation.reason === 'global_quota_exceeded' ? 'the shared daily token budget is exhausted' : 'this organization has used its daily token budget');
+
+      const tenantDb = createTenantDb(pool).forOrg(orgId);
+      let turn: PreparedTurn;
+      let messages: LlmMessage[];
+      try {
+        turn = await prepare(usageDate);
+        const priorMessages = await tenantDb.agent.messages.listForConversation(turn.conversationId);
+        await tenantDb.agent.messages.append({ conversationId: turn.conversationId, role: 'user', content: turn.userMessage });
+        messages = [
+          { role: 'system', content: turn.systemPrompt },
+          ...priorMessages.map(toLlmMessage),
+          ...(turn.turnContext ? [{ role: 'user' as const, content: turn.turnContext }] : []),
+          { role: 'user', content: turn.userMessage },
+        ];
+      } catch (error: unknown) {
+        await reconcileAgentTokens(pool, orgId, reservationTokens, 0, usageDate);
+        throw error;
+      }
+      const { conversationId, tools, toolCtx } = turn;
+      if (turn.promptSections) req.log.info({ conversationId, promptSections: turn.promptSections }, 'agent prompt composed');
+
+      // WO-471/WO-505 (SDD-035/SDD-042): checked on the *bounded* list, which is what reaches the provider.
+      // Logged rather than thrown: refusing to answer would turn a recoverable history defect into an outage.
+      const sequenceIssues = toolCallSequenceIssues(boundMessagesForResend(messages, DEFAULT_MAX_HISTORY_MESSAGES));
+      if (sequenceIssues.length > 0) req.log.warn({ conversationId, issues: sequenceIssues }, 'replayed agent history violates the tool-call sequence invariant');
+
+      controller = new AbortController();
+      req.raw.on('close', () => controller?.abort());
+      // WO-253/WO-258: the same controller a client disconnect aborts is also reachable from a session
+      // revocation that lands mid-turn.
+      agentStreamRevocationHub?.register(userId, controller);
+
+      reply.hijack();
+      disableRequestTimeout(reply.raw);
+      reply.raw.writeHead(200, {
+        'content-type': 'text/event-stream',
+        'cache-control': 'no-cache, no-transform',
+        connection: 'keep-alive',
+        'x-accel-buffering': 'no',
+      });
+      for (const event of turn.openingEvents ?? []) sendSseEvent(reply.raw, event);
+
+      // WO-470 (SDD-035/PRD-016): the loop does not throw -- it returns what it produced plus a
+      // `finishReason`, so an aborted or failed turn persists its partial transcript.
+      const loop = runAgentLoop({ llmClient, tools, toolCtx, messages, model, maxTokensPerTurn: reservationTokens, signal: controller.signal });
+      // WO-491: until the first token arrives the socket is otherwise silent, possibly for minutes.
+      const turnStartedAt = clock().getTime();
+      heartbeat = setInterval(() => sendSseEvent(reply.raw, { type: 'heartbeat', elapsedMs: clock().getTime() - turnStartedAt } satisfies AgentLoopEvent), HEARTBEAT_INTERVAL_MS);
+
+      let newMessages: AgentTranscriptMessage[] = [];
+      // WO-493: persisted on the turn's last message. `'error'` is the right default for the catch below.
+      let finishReason: AgentLoopFinishReason = 'error';
+      // The whole reservation stands if the loop never gets to say what it spent.
+      let actualTokens = reservationTokens;
+      try {
+        let step = await loop.next();
+        while (!step.done) {
+          sendSseEvent(reply.raw, step.value);
+          for (const event of turn.drainEvents?.() ?? []) sendSseEvent(reply.raw, event);
+          step = await loop.next();
+        }
+        newMessages = step.value.newMessages;
+        finishReason = step.value.finishReason;
+        actualTokens = step.value.chargedTokens;
+      } catch (error: unknown) {
+        req.log.error({ err: error }, 'agent loop failed unexpectedly');
+        sendSseEvent(reply.raw, { type: 'error', code: 'llm_error', message: 'the agent failed unexpectedly' } satisfies AgentLoopEvent);
+      }
+
+      await reconcileAgentTokens(pool, orgId, reservationTokens, actualTokens, usageDate, 'chat', sumTokenBreakdown(newMessages.map((message) => message.usage)));
+
+      // WO-256: one batched insert instead of one `append` per message.
+      await tenantDb.agent.messages.appendMany(
+        newMessages.map((message, index) => ({
+          conversationId,
+          role: message.role,
+          content: message.content,
+          toolCalls: message.toolCalls ?? null,
+          toolCallId: message.toolCallId ?? null,
+          toolName: message.name ?? null,
+          promptTokens: message.usage?.promptTokens ?? null,
+          completionTokens: message.usage?.completionTokens ?? null,
+          totalTokens: message.usage?.totalTokens ?? null,
+          reasoningContent: message.reasoningContent ?? null,
+          cacheHitTokens: message.usage?.cacheHitTokens ?? null,
+          cacheMissTokens: message.usage?.cacheMissTokens ?? null,
+          reasoningTokens: message.usage?.reasoningTokens ?? null,
+          model: message.model ?? null,
+          // WO-492/WO-493 (SDD-040): written here, in the turn's own INSERT, because `agent_messages` is
+          // append-only for the app. The finish reason rides the turn's *last* message.
+          toolOk: message.toolOk ?? null,
+          finishReason: index === newMessages.length - 1 ? finishReason : null,
+        })),
+      );
+      await tenantDb.agent.conversations.touch(conversationId);
+
+      reply.raw.end();
+    } finally {
+      if (heartbeat) clearInterval(heartbeat);
+      activeStreamUserIds.delete(userId);
+      if (controller) agentStreamRevocationHub?.unregister(userId, controller);
+    }
+  }
+
+  return { run };
+}

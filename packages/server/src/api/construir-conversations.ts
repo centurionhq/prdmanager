@@ -1,0 +1,119 @@
+/**
+ * `.../projects/:project/construir/conversations` (SDD-140, WO-899): list, create, read and stream
+ * Construir's conversations. They belong to a project and its owner and start with no document.
+ */
+import {
+  construirCardSchema,
+  construirPlanSchema,
+  createConstruirConversationInputSchema,
+  sendConstruirMessageInputSchema,
+  type ConstruirConversation,
+  type ConstruirConversationDetail,
+  type ConstruirConversationList,
+  type ConstruirFinishReason,
+  type ConstruirMessage,
+} from '@prdm/contracts';
+import type { AgentConversationRecord, AgentMessageRecord } from '@prdm/db';
+import type { FastifyInstance } from 'fastify';
+import type { LlmToolCall } from '../agent/llm-client.js';
+import { toDocumentEdit } from '../agent/construir/document-edit.js';
+import { prepareConstruirTurn, type ConstruirTurnDeps } from '../agent/construir/turn.js';
+import { RateLimitedError, ValidationError } from '../errors.js';
+import type { AgentRateLimiter } from '../rate-limit/agent-rate-limits.js';
+import type { AgentTurnRunner } from '../agent/run-turn.js';
+import type { Auth } from '../auth/build-auth.js';
+import type { ServerEnv } from '../env.js';
+import { CONSTRUIR_ROUTE_PREFIX, requireConstruirAccess, requireOwnConversation, type ConstruirAccess, type ConstruirRouteParams, type ConversationRouteParams } from './construir-access.js';
+
+export interface RegisterConstruirConversationRoutesOptions extends ConstruirTurnDeps {
+  auth: Auth;
+  env: ServerEnv;
+  turnRunner: AgentTurnRunner;
+  rateLimiter: AgentRateLimiter;
+}
+
+function toConversation(conversation: AgentConversationRecord, docIds: ReadonlyMap<string, string>): ConstruirConversation {
+  return {
+    id: conversation.id,
+    title: conversation.title,
+    documentId: conversation.documentId,
+    docId: (conversation.documentId && docIds.get(conversation.documentId)) || null,
+    createdAt: conversation.createdAt.toISOString(),
+    updatedAt: conversation.updatedAt.toISOString(),
+  };
+}
+
+async function documentIds(access: ConstruirAccess): Promise<Map<string, string>> {
+  return new Map((await access.documents.list()).map((document) => [document.id, document.docId]));
+}
+
+/** The reasoning, token counts and model stay on the server. */
+function toMessage(message: AgentMessageRecord): ConstruirMessage {
+  return {
+    id: message.id,
+    role: message.role as ConstruirMessage['role'],
+    content: message.content,
+    toolCalls: (message.toolCalls as LlmToolCall[] | null) ?? null,
+    toolCallId: message.toolCallId,
+    toolName: message.toolName,
+    toolOk: message.toolOk,
+    finishReason: message.finishReason as ConstruirFinishReason | null,
+    createdAt: message.createdAt.toISOString(),
+  };
+}
+
+export function registerConstruirConversationRoutes(app: FastifyInstance, opts: RegisterConstruirConversationRoutesOptions): void {
+  const { turnRunner, rateLimiter } = opts;
+  const config = { access: { kind: 'session' as const } };
+
+  app.get<{ Params: ConstruirRouteParams }>(CONSTRUIR_ROUTE_PREFIX, { config }, async (req): Promise<ConstruirConversationList> => {
+    const access = await requireConstruirAccess(opts, req, req.params);
+    const conversations = await access.tenantDb.agent.conversations.listForProjectAndOwner(access.project.id, access.userId);
+    const docIds = await documentIds(access);
+    return { conversations: conversations.map((conversation) => toConversation(conversation, docIds)) };
+  });
+
+  app.post<{ Params: ConstruirRouteParams; Body: unknown }>(CONSTRUIR_ROUTE_PREFIX, { config }, async (req) => {
+    const access = await requireConstruirAccess(opts, req, req.params);
+    const parsed = createConstruirConversationInputSchema.safeParse(req.body ?? {});
+    if (!parsed.success) throw new ValidationError('invalid body');
+    const conversation = await access.tenantDb.agent.conversations.create({ projectId: access.project.id, ownerId: access.userId, title: parsed.data.title });
+    return { conversation: toConversation(conversation, new Map()) };
+  });
+
+  app.get<{ Params: ConversationRouteParams }>(`${CONSTRUIR_ROUTE_PREFIX}/:conversationId`, { config }, async (req): Promise<ConstruirConversationDetail> => {
+    const access = await requireConstruirAccess(opts, req, req.params);
+    const conversation = await requireOwnConversation(access, req.params.conversationId);
+    const messages = await access.tenantDb.agent.messages.listForConversation(conversation.id, null);
+    const plan = construirPlanSchema.safeParse(conversation.plan);
+    const card = construirCardSchema.safeParse(conversation.card);
+    const docIds = await documentIds(access);
+    return {
+      conversation: toConversation(conversation, docIds),
+      messages: messages.map(toMessage),
+      plan: plan.success ? plan.data : null,
+      card: card.success ? card.data : null,
+      edits: (await access.tenantDb.agent.documentEdits.listForConversation(conversation.id)).map((edit) => toDocumentEdit(edit, docIds.get(edit.documentId) ?? '')),
+    };
+  });
+
+  app.post<{ Params: ConversationRouteParams; Body: unknown }>(`${CONSTRUIR_ROUTE_PREFIX}/:conversationId/messages`, { config }, async (req, reply) => {
+    const access = await requireConstruirAccess(opts, req, req.params);
+    const parsed = sendConstruirMessageInputSchema.safeParse(req.body);
+    if (!parsed.success) throw new ValidationError('invalid body');
+    const rateLimit = await rateLimiter.check(req, access.userId);
+    if (!rateLimit.allowed) {
+      void reply.header('retry-after', String(rateLimit.retryAfterSeconds));
+      throw new RateLimitedError();
+    }
+    const conversation = await requireOwnConversation(access, req.params.conversationId);
+
+    await turnRunner.run({
+      req,
+      reply,
+      orgId: access.org.id,
+      userId: access.userId,
+      prepare: (usageDate) => prepareConstruirTurn(opts, { access, conversation, userMessage: parsed.data.message, preferredKind: parsed.data.preferredKind, usageDate }),
+    });
+  });
+}

@@ -124,6 +124,13 @@ export const agentMessages = pgTable(
      * exactly like one that finished cleanly, so a reload could never show "this turn ran out" or offer
      * to retry it. Same append-only reason as `toolOk` for writing it at INSERT time. */
     finishReason: text('finish_reason'),
+    /** ADR-015 H1 (WO-971): the provider's reasoning of an `assistant` turn, replayed to it on later turns.
+     * Never put in a DTO nor in a log. */
+    reasoningContent: text('reasoning_content'),
+    /** ADR-015 H7: the breakdown of the token columns above, when the provider sends it. */
+    cacheHitTokens: integer('cache_hit_tokens'),
+    cacheMissTokens: integer('cache_miss_tokens'),
+    reasoningTokens: integer('reasoning_tokens'),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (table) => [
@@ -199,6 +206,8 @@ export const agentDocumentEdits = pgTable(
     anchorEnd: text('anchor_end'),
     textBefore: text('text_before'),
     textAfter: text('text_after'),
+    /** What the agent said it was doing. */
+    summary: text('summary'),
     /** `{ [field]: { before, after } }`; a missing side means the field was unset. */
     fields: jsonb('fields'),
     requestedBy: text('requested_by')

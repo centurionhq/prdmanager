@@ -9,7 +9,7 @@
  * re-leídos en cada llamada" — a role change or removal mid-conversation takes effect on the very next
  * tool call, not only at the next HTTP request.
  */
-import type { PermissionSubject } from '@prdm/contracts';
+import type { ConstruirEvent, PermissionSubject } from '@prdm/contracts';
 import type { DocumentRecord, ProjectRecord } from '@prdm/db';
 import type { Neo4jGraphDatabase } from '@prdm/core';
 import type { Pool } from 'pg';
@@ -33,6 +33,8 @@ export interface AgentToolContext {
    * records this as `agent_proposals.requested_by` (SDD-009: "guarda ... quién la pidió"). */
   requestedBy: string;
   loadSubject(): Promise<PermissionSubject>;
+  /** Construir only (SDD-140): puts an event on the turn's stream, after the tool's own result. */
+  emit?(event: ConstruirEvent): void;
 }
 
 /** SDD-009 §Herramientas: "salidas acotadas a ~20 KB" — the default cap. Each tool declares its own
@@ -72,5 +74,5 @@ export function truncateToolOutput(json: string, maxBytes: number = TOOL_OUTPUT_
   // trailing bytes of such a character rather than emitting replacement characters, which is exactly the
   // conservative behavior wanted here (a slightly-shorter valid string over a corrupted one).
   const truncated = Buffer.from(json, 'utf8').subarray(0, maxBytes).toString('utf8');
-  return `${truncated}\n… [truncated: output exceeded ${maxBytes} bytes]`;
+  return `${truncated}\n… [truncated: output exceeded ${maxBytes} bytes; call the tool again with narrower arguments, such as sections or page for read_document]`;
 }

@@ -154,6 +154,8 @@ export const construirConversationSchema = z.object({
   id: idSchema,
   title: titleSchema.nullable(),
   documentId: z.string().nullable(),
+  /** The same document as the rest of the API names it (`PRD-001`). */
+  docId: z.string().nullable(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -167,8 +169,13 @@ export const construirConversationDetailSchema = z.object({
   messages: z.array(construirMessageSchema),
   plan: construirPlanSchema.nullable(),
   card: construirCardSchema.nullable(),
+  /** What the agent has written in the conversation's document, oldest first. */
+  edits: z.array(construirDocumentEditSchema).optional(),
 });
 export type ConstruirConversationDetail = z.infer<typeof construirConversationDetailSchema>;
+
+export const createConstruirConversationInputSchema = z.strictObject({ title: titleSchema.optional() });
+export type CreateConstruirConversationInput = z.infer<typeof createConstruirConversationInputSchema>;
 
 export const sendConstruirMessageInputSchema = sendAgentMessageInputSchema.extend({
   preferredKind: construirDocumentKindSchema.optional(),

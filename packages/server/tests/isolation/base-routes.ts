@@ -9,6 +9,7 @@
  * route with no cross-tenant resource id to probe at all (it lists only the caller's own resources, or
  * creates a brand-new one).
  */
+import type { IsolationFixtures } from './types.js';
 import { registerIsolationProbe } from './registry.js';
 import type { RouteProbeCase, RouteProbeConfig } from './types.js';
 
@@ -164,6 +165,28 @@ export function registerBaseIsolationRoutes(): void {
     crossOrg: crossOrgSession((f) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, docId: 'PRD-001' } })),
     sameOrgOtherProject: sameOrgOutsiderSession((f) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, docId: 'PRD-001' } })),
   });
+
+  // SDD-009/SDD-140: the editor panel's agent routes and Construir's conversations. Registered only with a
+  // model configured, which is why `isolation.test.ts` passes a fake one.
+  const documentPath = (f: IsolationFixtures) => ({ orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, docId: 'PRD-001', proposalId: 'x' });
+  const conversationPath = (f: IsolationFixtures) => ({ orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, conversationId: f.conversationA1.id, editId: f.conversationA1.id });
+  const agent = '/api/app/organizations/:orgSlug/projects/:projectSlug/documents/:docId/agent';
+  const construir = '/api/app/organizations/:orgSlug/projects/:projectSlug/construir/conversations';
+  for (const [method, path, pathFor, body] of [
+    ['GET', `${agent}/conversation`, documentPath, undefined],
+    ['POST', `${agent}/messages`, documentPath, { message: 'hi' }],
+    ['POST', `${agent}/proposals/:proposalId/accept`, documentPath, undefined],
+    ['POST', `${agent}/proposals/:proposalId/reject`, documentPath, undefined],
+    ['GET', construir, conversationPath, undefined],
+    ['POST', construir, conversationPath, undefined],
+    ['GET', `${construir}/:conversationId`, conversationPath, undefined],
+    ['POST', `${construir}/:conversationId/messages`, conversationPath, { message: 'hi' }],
+    ['POST', `${construir}/:conversationId/edits/:editId/undo`, conversationPath, {}],
+    ['POST', `${construir}/:conversationId/card`, conversationPath, { cardId: 'c', kind: 'confirm', confirmed: true }],
+  ] as const) {
+    const params = (f: IsolationFixtures) => ({ path: pathFor(f), ...(body ? { body } : {}) });
+    registerIsolationProbe(method, path, { mutating: method === 'POST', crossOrg: crossOrgSession(params), sameOrgOtherProject: sameOrgOutsiderSession(params) });
+  }
 
   registerIsolationProbe('POST', '/api/app/organizations/:orgSlug/projects/:projectSlug/documents/:docId/request-review', {
     mutating: true,

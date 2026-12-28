@@ -29,6 +29,9 @@ export interface ApplyAgentUpdateInput {
   documentId: string;
   /** The person the agent writes for. */
   onBehalfOf: string;
+  /** `'user'` when the change is the person's own click (undoing the agent): attributed to them, not to the
+   * agent. */
+  actor?: 'agent' | 'user';
   /** Does the asynchronous checks and returns the change to make, or `null` to write nothing. */
   prepare(): Promise<AgentChange | null>;
 }
@@ -40,8 +43,9 @@ function freshClientId(): number {
   return Math.floor(Math.random() * 2 ** 32);
 }
 
-async function logAgentUpdate(pool: Pool, input: ApplyAgentUpdateInput, update: Uint8Array): Promise<void> {
-  const { orgId, documentId, onBehalfOf } = input;
+async function logAgentUpdate(pool: Pool, input: ApplyAgentUpdateInput, update: Uint8Array, clientId: number): Promise<void> {
+  const { orgId, documentId, onBehalfOf, actor = 'agent' } = input;
+  const attribution = actor === 'user' ? { userId: onBehalfOf, onBehalfOf: null, agentId: null } : { userId: null, onBehalfOf, agentId: AGENT_ACTOR_ID };
   const { structRanges, deleteRanges } = decodeUpdateRanges(update);
   await withTenantTx(pool, orgId, async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${documentId}::text, ${DOC_UPDATES_LOCK_SALT}))`);
@@ -51,18 +55,20 @@ async function logAgentUpdate(pool: Pool, input: ApplyAgentUpdateInput, update: 
       orgId,
       documentId,
       seq: (latest?.seq ?? 0) + 1,
-      actorKind: 'agent',
-      userId: null,
-      onBehalfOf,
-      agentId: AGENT_ACTOR_ID,
+      actorKind: actor,
+      ...attribution,
       connectionId: null,
       update: Buffer.from(update),
       structRanges,
       deleteRanges,
     });
-    // No doc_client_bindings row (mirrors ./doc-update-writer.js's own note): bindings only ever bind a
-    // *user's* client id to look up who's typing live — an agent-attributed server transaction is
-    // never itself a live connection.
+    // Bindings only ever map a *user's* client id to who typed; an agent's server transaction has none.
+    if (actor === 'user') {
+      await tx
+        .insert(schema.docClientBindings)
+        .values({ documentId, orgId, clientId: String(clientId), userId: onBehalfOf, actorKind: 'user' })
+        .onConflictDoNothing({ target: [schema.docClientBindings.documentId, schema.docClientBindings.clientId] });
+    }
   });
 }
 
@@ -80,14 +86,15 @@ export async function applyAgentUpdate(pool: Pool, hocuspocus: Hocuspocus, input
     // No `await` between the clone and the captured change: see the module doc comment.
     const scratch = createDocumentYDoc();
     Y.applyUpdate(scratch, Y.encodeStateAsUpdate(liveDocument));
-    scratch.clientID = freshClientId();
+    const clientId = freshClientId();
+    scratch.clientID = clientId;
     let declined = false;
     const update = captureUpdate(scratch, () => scratch.transact(() => void (declined = change(scratch) === false), AGENT_ACTOR_ID));
     scratch.destroy();
     if (declined) return false;
 
     if (update) {
-      await logAgentUpdate(pool, input, update);
+      await logAgentUpdate(pool, input, update, clientId);
       await direct.transact((doc) => Y.applyUpdate(doc, update, AGENT_ACTOR_ID));
     }
     return true;

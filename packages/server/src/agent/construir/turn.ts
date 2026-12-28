@@ -1,0 +1,109 @@
+/**
+ * What one turn of a Construir conversation is made of (SDD-140): its prompt, its tools and the context
+ * those run in. The SSE mechanics are `../run-turn.ts`'s.
+ */
+import type { ConstruirCard, ConstruirDocumentKind, ConstruirEvent } from '@prdm/contracts';
+import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { AgentConversationRecord } from '@prdm/db';
+import type { Hocuspocus } from '@hocuspocus/server';
+import type { Pool } from 'pg';
+import type { ConstruirAccess } from '../../api/construir-access.js';
+import { requireNeo4j } from '../../engine/resolve-pg-project-engine.js';
+import { CONSTRUIR_RULES } from '../construir-prompt.js';
+import { composePrompt } from '../prompt/compose.js';
+import type { PreparedTurn } from '../run-turn.js';
+import type { ProjectScope } from './initiatives.js';
+import { checkRequirements } from './requirements.js';
+import { askUserTool } from '../tools/ask-user.js';
+import { checkRequirementsTool } from '../tools/check-requirements.js';
+import { createEditDraftTool } from '../tools/edit-draft.js';
+import { listApprovedInitiativesTool } from '../tools/list-approved-initiatives.js';
+import { proposeDraftTool } from '../tools/propose-draft.js';
+import { proposeFeedbackTool } from '../tools/propose-feedback.js';
+import { searchEvidenceTool } from '../tools/search-evidence.js';
+import { setPlanTool } from '../tools/set-plan.js';
+import { READ_ONLY_AGENT_TOOLS, type AgentTool, type AgentToolContext } from '../tools/index.js';
+
+export interface ConstruirTurnDeps {
+  pool: Pool;
+  neo4j?: Neo4jGraphDatabase;
+  hocuspocus: Hocuspocus;
+}
+
+export interface ConstruirTurnInput {
+  access: ConstruirAccess;
+  conversation: AgentConversationRecord;
+  userMessage: string;
+  preferredKind?: ConstruirDocumentKind;
+  usageDate: string;
+  openingEvents?: ConstruirEvent[];
+  /** The card this turn answers, when it comes from one. */
+  answeredCard?: ConstruirCard;
+}
+
+const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool, checkRequirementsTool];
+
+/** `edit_draft` writes through the live collaboration server, so it is built with it. */
+function construirTools(hocuspocus: Hocuspocus): readonly AgentTool[] {
+  return [...CONSTRUIR_TOOLS, createEditDraftTool(hocuspocus)];
+}
+
+const TITLE_MAX_LENGTH = 80;
+
+/** The list of conversations needs a name for each: the first thing the person said. */
+function titleFrom(message: string): string {
+  const line = message.trim().split('\n')[0] ?? '';
+  return line.slice(0, TITLE_MAX_LENGTH) || 'Sin título';
+}
+
+/** Context, not a gate: a document that cannot be checked just travels without it. */
+async function currentRequirements(scope: ProjectScope, docId: string) {
+  return checkRequirements(scope, docId).catch(() => undefined);
+}
+
+export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: ConstruirTurnInput): Promise<PreparedTurn> {
+  const { access, conversation, userMessage, preferredKind, usageDate } = input;
+  // A new message, typed or from the card, leaves no question pending.
+  if (conversation.card) await access.tenantDb.agent.conversations.setCard(conversation.id, null);
+  if (!conversation.title) await access.tenantDb.agent.conversations.setTitle(conversation.id, titleFrom(userMessage));
+
+  const documentId = conversation.documentId;
+  const document = documentId ? ((await access.documents.findById(documentId)) ?? undefined) : undefined;
+  const queued: ConstruirEvent[] = [];
+  const toolCtx: AgentToolContext = {
+    pool: deps.pool,
+    neo4j: requireNeo4j(deps.neo4j),
+    orgId: access.org.id,
+    project: access.project,
+    document,
+    loadDocument: async () => (documentId ? access.documents.findById(documentId) : null),
+    conversationId: conversation.id,
+    requestedBy: access.userId,
+    loadSubject: access.loadSubject,
+    emit: (event) => void queued.push(event),
+  };
+
+  const prompt = composePrompt(
+    { rules: CONSTRUIR_RULES, project: { name: access.project.name, slug: access.project.slug, orgSlug: access.org.slug } },
+    {
+      today: usageDate,
+      preferredKind,
+      document: document ? { docId: document.docId, kind: document.kind, workflowState: document.workflowState, title: document.title } : null,
+      requirements: document && (await currentRequirements(toolCtx, document.docId)),
+      plan: conversation.plan ?? undefined,
+      answeredCard: input.answeredCard,
+    },
+  );
+
+  return {
+    conversationId: conversation.id,
+    systemPrompt: prompt.systemPrompt,
+    turnContext: prompt.turnContext,
+    promptSections: prompt.sections,
+    userMessage,
+    tools: construirTools(deps.hocuspocus),
+    toolCtx,
+    openingEvents: input.openingEvents,
+    drainEvents: () => queued.splice(0),
+  };
+}

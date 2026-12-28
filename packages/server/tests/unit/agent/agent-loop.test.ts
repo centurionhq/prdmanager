@@ -628,3 +628,37 @@ describe('runAgentLoop charges every model call', () => {
     expect(await charged([], { signal: controller.signal })).toBe(0);
   });
 });
+
+describe('runAgentLoop: DeepSeek reasoning as provider state (WO-970, ADR-015 H1)', () => {
+  test('the reasoning is kept on the assistant turn and resent, and its text never leaves the loop', async () => {
+    const llmClient = createFakeLlmClient([
+      [
+        { type: 'reasoning', chars: 6, text: 'secret' },
+        { type: 'tool_call', toolCall: { id: 'call_1', name: 'echo', argumentsJson: '{"value":"hi"}' } },
+        { type: 'usage', promptTokens: 10, completionTokens: 5, totalTokens: 15, cacheHitTokens: 4, cacheMissTokens: 6, reasoningTokens: 3 },
+        { type: 'done', finishReason: 'tool_calls' },
+      ],
+      [{ type: 'reasoning', chars: 5, text: 'later' }, { type: 'token', text: 'done' }, { type: 'done', finishReason: 'stop' }],
+    ]);
+    const { events, result } = await collect(runAgentLoop({ llmClient, tools: [echoTool()], toolCtx: FAKE_CTX, messages: baseMessages }));
+
+    expect(llmClient.calls[1]!.messages.find((m) => m.role === 'assistant')).toMatchObject({ reasoningContent: 'secret' });
+    expect(events.filter((e) => e.type === 'reasoning')).toEqual([
+      { type: 'reasoning', chars: 6 },
+      { type: 'reasoning', chars: 5 },
+    ]);
+    expect(events.find((e) => e.type === 'usage')).toEqual({ type: 'usage', promptTokens: 10, completionTokens: 5, totalTokens: 15 });
+    expect(JSON.stringify(events)).not.toContain('secret');
+    const assistant = (result as { newMessages: { role: string; reasoningContent?: string; usage?: unknown }[] }).newMessages.filter((m) => m.role === 'assistant');
+    expect(assistant.map((m) => m.reasoningContent)).toEqual(['secret', 'later']);
+    expect(assistant[0]!.usage).toEqual({ promptTokens: 10, completionTokens: 5, totalTokens: 15, cacheHitTokens: 4, cacheMissTokens: 6, reasoningTokens: 3 });
+  });
+
+  test('the reasoning effort asked for reaches every model call, and reasoning counts against the history window', async () => {
+    const llmClient = createFakeLlmClient([[{ type: 'token', text: 'ok' }, { type: 'done', finishReason: 'stop' }]]);
+    await collect(runAgentLoop({ llmClient, tools: [], toolCtx: FAKE_CTX, messages: baseMessages, reasoningEffort: 'low' }));
+
+    expect(llmClient.calls[0]!.reasoningEffort).toBe('low');
+    expect(estimateTokens({ role: 'assistant', content: '', reasoningContent: 'x'.repeat(300) })).toBe(100);
+  });
+});

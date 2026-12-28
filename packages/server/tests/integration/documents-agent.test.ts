@@ -458,4 +458,36 @@ describe('.../documents/:docId/agent/messages (WO-172)', () => {
 
     await app.close();
   });
+
+  test('WO-971 (ADR-015): the reasoning is persisted and replayed to the provider, never shown to the client, and its breakdown counted', async () => {
+    const llmClient = createFakeLlmClient([
+      [
+        { type: 'reasoning', chars: 14, text: 'private-thought' },
+        { type: 'token', text: 'first' },
+        { type: 'usage', promptTokens: 100, completionTokens: 20, totalTokens: 120, cacheHitTokens: 60, cacheMissTokens: 40, reasoningTokens: 12 },
+        { type: 'done', finishReason: 'stop' },
+      ],
+      [{ type: 'token', text: 'second' }, { type: 'done', finishReason: 'stop' }],
+    ]);
+    const app = buildApp(llmClient);
+    const { org, project, docId, editorACookie } = await setupOrgProjectAndDocument(app);
+    const send = async (message: string) =>
+      app.inject({ method: 'POST', url: sseUrl(org, project, docId), headers: await mutationHeaders(app, AUTH_HOST(), ORIGIN(), editorACookie), payload: { message } });
+
+    const first = await send('one');
+    await send('two');
+
+    expect(llmClient.calls[1]!.messages.find((m) => m.role === 'assistant')).toMatchObject({ content: 'first', reasoningContent: 'private-thought' });
+    const restored = await app.inject({
+      method: 'GET',
+      url: `/api/app/organizations/${org.slug}/projects/${project.slug}/documents/${docId}/agent/conversation`,
+      headers: { ...AUTH_HOST(), cookie: editorACookie },
+    });
+    expect(first.payload + restored.payload).not.toContain('private-thought');
+    const usage = await pg.ownerPool.query(`SELECT cache_hit_tokens, cache_miss_tokens, reasoning_tokens FROM llm_usage WHERE org_id = $1`, [org.id]);
+    expect(usage.rows).toEqual([{ cache_hit_tokens: 60, cache_miss_tokens: 40, reasoning_tokens: 12 }]);
+
+    await app.close();
+  });
 });
+

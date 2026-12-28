@@ -1,0 +1,80 @@
+/**
+ * WO-905 — `edit_draft`: writes only a draft, attributed to the agent on behalf of the person, versioned and
+ * recorded; a text that has since changed is not overwritten.
+ */
+import { describe, expect, test } from 'vitest';
+import { createFakeLlmClient } from '../../src/agent/fake-llm-client.js';
+import type { LlmEvent } from '../../src/agent/llm-client.js';
+import { calls, says, sseEvents, toolResults, useConstruirServer } from '../helpers/construir.js';
+import { liveBody, typeByHand } from '../helpers/live-body.js';
+
+const PROPOSE = calls({ name: 'propose_draft', args: { documentKind: 'BC', title: 'Alta rápida' } });
+const edit = (args: Record<string, unknown>) => calls({ name: 'edit_draft', args: { summary: 'Completa el título', ...args } });
+
+describe('construir edit_draft (WO-905)', () => {
+  const server = useConstruirServer();
+
+  /** A conversation with a fresh BC, plus the heading its template starts with. */
+  async function withDraft(...script: LlmEvent[][]) {
+    const llmClient = createFakeLlmClient([PROPOSE, says('Creado.'), ...script]);
+    const context = await server.setup(llmClient);
+    const id = await context.createConversation();
+    const card = (await context.send(id, 'quiero un BC')).find((event) => event.type === 'card')!.card as { id: string };
+    sseEvents((await context.post(`${context.base()}/${id}/card`, { cardId: card.id, kind: 'confirm', confirmed: true })).payload);
+    const { documentId, docId } = (await context.detail(id)).conversation as { documentId: string; docId: string };
+    const body = () => liveBody(server.pg, context.org.id, documentId);
+    return { ...context, llmClient, id, documentId, docId, body };
+  }
+
+  const HEADING = '## ';
+
+  test('the edit reaches the document, attributed, versioned, recorded and streamed', async () => {
+    const { send, id, body, documentId, docId, editor, detail } = await withDraft(edit({ edits: [{ expectedText: HEADING, occurrence: 0, replacement: '## Hecho: ' }], fields: { set: { tags: ['alta'] } } }), says('Listo.'));
+
+    const events = await send(id, 'completalo');
+
+    expect(toolResults(events)[0]).toMatchObject({ ok: true });
+    expect(await body()).toContain('## Hecho: ');
+    const streamed = events.filter((event) => event.type === 'document_edit').map((event) => event.edit as Record<string, unknown>);
+    expect(streamed).toEqual([
+      expect.objectContaining({ docId, before: HEADING, after: '## Hecho: ', undone: false, summary: 'Completa el título' }),
+      expect.objectContaining({ docId, changedFields: ['tags'], after: 'tags: ["alta"]' }),
+    ]);
+    expect((await detail(id)).edits).toEqual(streamed);
+    const updates = await server.pg.ownerPool.query(`SELECT actor_kind, on_behalf_of FROM doc_updates WHERE document_id = $1 ORDER BY seq DESC LIMIT 1`, [documentId]);
+    expect(updates.rows).toEqual([{ actor_kind: 'agent', on_behalf_of: editor.id }]);
+    const versions = await server.pg.ownerPool.query(`SELECT reason, created_by FROM document_versions WHERE document_id = $1 ORDER BY version_no DESC LIMIT 1`, [documentId]);
+    expect(versions.rows).toEqual([{ reason: 'agent_edit', created_by: editor.id }]);
+  });
+
+  test('what the person typed in between is not overwritten: the tool returns the text as it reads', async () => {
+    const context = await withDraft(edit({ edits: [{ expectedText: 'texto original', replacement: 'del agente' }] }), says('No se pudo.'));
+    const { send, id, body, documentId, org } = context;
+    await typeByHand(server.pg, org.id, documentId, (text) => text.insert(0, '## Notas\n\ntexto cambiado a mano\n\n'));
+    const before = await body();
+
+    const [result] = toolResults(await send(id, 'editá'));
+
+    expect(result).toMatchObject({ ok: false, result: { error: { code: 'text_changed' } } });
+    expect(await body()).toBe(before);
+    expect((await context.detail(id)).edits).toEqual([]);
+  });
+
+  test('a document that is no longer a draft or in review is not written', async () => {
+    const context = await withDraft(edit({ edits: [{ expectedText: HEADING, occurrence: 0, replacement: 'x' }] }), says('No se puede.'));
+    const { send, id, body, documentId } = context;
+    const before = await body();
+    await server.pg.ownerPool.query(`UPDATE documents SET workflow_state = 'archived' WHERE id = $1`, [documentId]);
+
+    const [result] = toolResults(await send(id, 'editá'));
+
+    expect(result).toMatchObject({ ok: false, result: { error: { code: 'document_read_only' } } });
+    expect(await body()).toBe(before);
+  });
+
+  test('a conversation without a document has nothing to edit', async () => {
+    const { createConversation, send } = await server.setup(createFakeLlmClient([edit({ edits: [{ expectedText: 'a', replacement: 'b' }] }), says('ok')]));
+
+    expect(toolResults(await send(await createConversation(), 'editá'))[0]!.result.error.code).toBe('no_document');
+  });
+});

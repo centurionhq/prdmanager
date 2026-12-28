@@ -20,7 +20,7 @@
 import type { AgentToolContext } from './tools/context.js';
 import { buildToolDefinitions, executeAgentTool, type AgentTool } from './tools/index.js';
 import { buildFencedToolResultMessage } from './fence.js';
-import type { LlmClient, LlmEvent, LlmMessage, LlmToolCall, StreamChatInput } from './llm-client.js';
+import type { LlmClient, LlmEvent, LlmMessage, LlmReasoningEffort, LlmToolCall, LlmUsage, StreamChatInput } from './llm-client.js';
 
 export const DEFAULT_MAX_ITERATIONS = 8;
 
@@ -107,7 +107,7 @@ const ESTIMATED_BYTES_PER_TOKEN = 3;
  * along on an assistant turn. */
 export function estimateTokens(message: LlmMessage): number {
   const toolCallBytes = (message.toolCalls ?? []).reduce((sum, call) => sum + call.name.length + call.argumentsJson.length, 0);
-  return Math.ceil((message.content.length + toolCallBytes) / ESTIMATED_BYTES_PER_TOKEN);
+  return Math.ceil((message.content.length + (message.reasoningContent?.length ?? 0) + toolCallBytes) / ESTIMATED_BYTES_PER_TOKEN);
 }
 
 /**
@@ -160,7 +160,7 @@ export type AgentLoopEvent =
  * on a later call is still valid (the extra fields are simply ignored by `LlmClient` implementations). */
 export interface AgentTranscriptMessage extends LlmMessage {
   model?: string;
-  usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
+  usage?: LlmUsage;
   /** WO-492 (SDD-040/PRD-020): only on a `role: 'tool'` message — whether that tool call succeeded.
    * Carried here so the caller can persist it in the same INSERT as the message; `executeAgentTool`
    * never rejects, so without this bit a failure is indistinguishable from a success once the wire
@@ -186,6 +186,8 @@ export interface RunAgentLoopInput {
   maxCompletionTokensPerCall?: number;
   maxHistoryMessages?: number;
   signal?: AbortSignal;
+  /** ADR-015 H1: applied to every model call of the turn. */
+  reasoningEffort?: LlmReasoningEffort;
 }
 
 export interface RunAgentLoopResult {
@@ -199,6 +201,13 @@ export interface RunAgentLoopResult {
 
 interface TokenMeter {
   total: number;
+}
+
+/** What a client is told about these events: the reasoning's volume and the three token totals, never the
+ * reasoning itself (ADR-015 H1) nor the provider's breakdown. */
+function clientEvent(event: Extract<LlmEvent, { type: 'reasoning' | 'usage' }>): AgentLoopEvent {
+  if (event.type === 'reasoning') return { type: 'reasoning', chars: event.chars };
+  return { type: 'usage', promptTokens: event.promptTokens, completionTokens: event.completionTokens, totalTokens: event.totalTokens };
 }
 
 /**
@@ -383,6 +392,7 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
     maxHistoryMessages = DEFAULT_MAX_HISTORY_MESSAGES,
     model,
     signal,
+    reasoningEffort,
   } = input;
 
   const history: LlmMessage[] = [...initialMessages];
@@ -403,11 +413,12 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
     const toolCalls: LlmToolCall[] = [];
     let modelFinishReason: string | undefined;
     let sawError = false;
-    let iterationUsage: { promptTokens: number; completionTokens: number; totalTokens: number } | undefined;
+    let iterationUsage: LlmUsage | undefined;
+    let reasoningContent = '';
 
     const resendMessages = boundMessagesForResend(history, maxHistoryMessages);
     // WO-486: a fixed generation cap, never the turn's remaining budget. See the constant's own comment.
-    for await (const event of meteredStreamChat(llmClient, { messages: resendMessages, tools: toolDefinitions, maxTokens: maxCompletionTokensPerCall, signal }, meter)) {
+    for await (const event of meteredStreamChat(llmClient, { messages: resendMessages, tools: toolDefinitions, maxTokens: maxCompletionTokensPerCall, signal, reasoningEffort }, meter)) {
       if (event.type === 'token') {
         assistantText += event.text;
         yield event;
@@ -415,11 +426,13 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
         toolCalls.push(event.toolCall);
         yield event;
       } else if (event.type === 'reasoning') {
-        yield event;
+        reasoningContent += event.text ?? '';
+        yield clientEvent(event);
       } else if (event.type === 'usage') {
         tokensUsedThisTurn += event.totalTokens;
-        iterationUsage = { promptTokens: event.promptTokens, completionTokens: event.completionTokens, totalTokens: event.totalTokens };
-        yield event;
+        const { type: _type, ...usage } = event;
+        iterationUsage = usage;
+        yield clientEvent(event);
       } else if (event.type === 'error') {
         sawError = true;
         yield event;
@@ -434,6 +447,7 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
     const assistantMessage: AgentTranscriptMessage = {
       role: 'assistant',
       content: assistantText,
+      ...(reasoningContent ? { reasoningContent } : {}),
       ...(toolCalls.length > 0 ? { toolCalls } : {}),
       ...(model ? { model } : {}),
       ...(iterationUsage ? { usage: iterationUsage } : {}),
@@ -497,10 +511,11 @@ async function* finalAnswer(
   newMessages: AgentTranscriptMessage[],
   meter: TokenMeter,
 ): AsyncGenerator<AgentLoopEvent, AgentLoopFinishReason> {
-  const { llmClient, maxHistoryMessages = DEFAULT_MAX_HISTORY_MESSAGES, model, signal } = input;
+  const { llmClient, maxHistoryMessages = DEFAULT_MAX_HISTORY_MESSAGES, model, signal, reasoningEffort } = input;
 
   let assistantText = '';
-  let iterationUsage: { promptTokens: number; completionTokens: number; totalTokens: number } | undefined;
+  let reasoningContent = '';
+  let iterationUsage: LlmUsage | undefined;
   let modelFinishReason: string | undefined;
   let sawError = false;
 
@@ -515,15 +530,17 @@ async function* finalAnswer(
     ...boundMessagesForResend(history, maxHistoryMessages),
     { role: 'user' as const, content: FINAL_ANSWER_INSTRUCTION },
   ];
-  for await (const event of meteredStreamChat(llmClient, { messages: resendMessages, tools: [], maxTokens: FINAL_ANSWER_MAX_COMPLETION_TOKENS, signal }, meter)) {
+  for await (const event of meteredStreamChat(llmClient, { messages: resendMessages, tools: [], maxTokens: FINAL_ANSWER_MAX_COMPLETION_TOKENS, signal, reasoningEffort }, meter)) {
     if (event.type === 'token') {
       assistantText += event.text;
       yield event;
     } else if (event.type === 'reasoning') {
-      yield event;
+      reasoningContent += event.text ?? '';
+      yield clientEvent(event);
     } else if (event.type === 'usage') {
-      iterationUsage = { promptTokens: event.promptTokens, completionTokens: event.completionTokens, totalTokens: event.totalTokens };
-      yield event;
+      const { type: _type, ...usage } = event;
+      iterationUsage = usage;
+      yield clientEvent(event);
     } else if (event.type === 'error') {
       sawError = true;
       yield event;
@@ -538,6 +555,7 @@ async function* finalAnswer(
     newMessages.push({
       role: 'assistant',
       content: assistantText,
+      ...(reasoningContent ? { reasoningContent } : {}),
       ...(model ? { model } : {}),
       ...(iterationUsage ? { usage: iterationUsage } : {}),
     });

@@ -96,6 +96,25 @@ export async function reserveAgentTokens(
   }
 }
 
+/** ADR-015 H7: recorded per organization beside the totals, to size the quotas later. */
+export interface TokenBreakdown {
+  cacheHitTokens: number;
+  cacheMissTokens: number;
+  reasoningTokens: number;
+}
+
+/** Adds up the breakdown the provider reported for each model call of a turn. */
+export function sumTokenBreakdown(usages: readonly (Partial<TokenBreakdown> | undefined)[]): TokenBreakdown {
+  return usages.reduce<TokenBreakdown>(
+    (sum, usage) => ({
+      cacheHitTokens: sum.cacheHitTokens + (usage?.cacheHitTokens ?? 0),
+      cacheMissTokens: sum.cacheMissTokens + (usage?.cacheMissTokens ?? 0),
+      reasoningTokens: sum.reasoningTokens + (usage?.reasoningTokens ?? 0),
+    }),
+    { cacheHitTokens: 0, cacheMissTokens: 0, reasoningTokens: 0 },
+  );
+}
+
 /** Adjusts both counters by `actualTokens - reservationTokens` — a plain (possibly negative) increment,
  * never re-checked against the limit (the capacity was already reserved by {@link reserveAgentTokens}). */
 export async function reconcileAgentTokens(
@@ -105,12 +124,16 @@ export async function reconcileAgentTokens(
   actualTokens: number,
   usageDate: string,
   bucket: LlmUsageBucket = 'chat',
+  breakdown: TokenBreakdown = { cacheHitTokens: 0, cacheMissTokens: 0, reasoningTokens: 0 },
 ): Promise<void> {
   const delta = actualTokens - reservationTokens;
-  if (delta === 0) return;
+  const { cacheHitTokens, cacheMissTokens, reasoningTokens } = breakdown;
+  if (delta === 0 && cacheHitTokens === 0 && cacheMissTokens === 0 && reasoningTokens === 0) return;
   await withTenantTx(pool, orgId, async (tx) => {
     await tx.execute(sql`
-      UPDATE llm_usage SET total_tokens = total_tokens + ${delta}, updated_at = now() WHERE org_id = ${orgId} AND usage_date = ${usageDate}::date AND bucket = ${bucket}
+      UPDATE llm_usage SET total_tokens = total_tokens + ${delta},
+        cache_hit_tokens = cache_hit_tokens + ${cacheHitTokens}, cache_miss_tokens = cache_miss_tokens + ${cacheMissTokens},
+        reasoning_tokens = reasoning_tokens + ${reasoningTokens}, updated_at = now() WHERE org_id = ${orgId} AND usage_date = ${usageDate}::date AND bucket = ${bucket}
     `);
     await tx.execute(sql`
       UPDATE llm_global_usage SET total_tokens = total_tokens + ${delta}, updated_at = now() WHERE usage_date = ${usageDate}::date
