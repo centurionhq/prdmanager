@@ -1,0 +1,12 @@
+{
+  "name": "centurion",
+  "description": "Plugins de Claude Code para trabajar contra un proyecto de Centurion.",
+  "owner": { "name": "Centurion" },
+  "plugins": [
+    {
+      "name": "centurion",
+      "source": "./centurion",
+      "description": "Conexión al MCP de Centurion y verificación del commit que cierra una Work Order."
+    }
+  ]
+}

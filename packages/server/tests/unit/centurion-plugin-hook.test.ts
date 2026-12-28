@@ -151,7 +151,7 @@ describe('centurion plugin: manifest and hook registration', () => {
   const json = (path: string) => JSON.parse(readFileSync(join(PLUGIN, path), 'utf8'));
 
   it('declares a manifest named centurion', () => {
-    expect(json('.claude-plugin/plugin.json')).toMatchObject({ name: 'centurion', version: expect.any(String) });
+    expect(json('.claude-plugin/plugin.json')).toMatchObject({ name: 'centurion' });
   });
 
   it('registers a blocking PreToolUse command hook in exec form', () => {

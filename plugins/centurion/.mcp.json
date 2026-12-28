@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "centurion": {
+      "type": "http",
+      "url": "${user_config.server_url}/mcp/${CENTURION_PROJECT_ID:-${user_config.project_id}}",
+      "headers": { "Authorization": "Bearer ${user_config.token}" }
+    }
+  }
+}
