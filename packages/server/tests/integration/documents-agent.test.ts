@@ -389,11 +389,16 @@ describe('.../documents/:docId/agent/messages (WO-172)', () => {
     const gate = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });
+    let firstIsStreaming: () => void = () => {};
+    const streaming = new Promise<void>((resolve) => {
+      firstIsStreaming = resolve;
+    });
     // A hand-rolled LlmClient (not the scripted fake) so the test can hold the first request's stream
     // open deterministically — no wall-clock wait, just an explicit gate this test controls.
     const controlledLlmClient: LlmClient = {
       capabilities: TEXT_ONLY_CAPABILITIES,
       async *streamChat() {
+        firstIsStreaming();
         yield { type: 'token' as const, text: 'still working' };
         await gate;
         yield { type: 'done' as const, finishReason: 'stop' as const };
@@ -409,8 +414,9 @@ describe('.../documents/:docId/agent/messages (WO-172)', () => {
       payload: { message: 'first' },
     });
 
-    // Give the first request's handler a tick to register itself as an active stream before firing the second.
-    await new Promise((resolve) => setImmediate(resolve));
+    // Only once the model is being called is the first stream surely registered: a tick was not enough under
+    // load, and then the second request took its place and waited on the gate for ever.
+    await streaming;
 
     const secondRes = await app.inject({
       method: 'POST',
