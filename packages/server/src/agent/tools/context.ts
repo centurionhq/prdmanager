@@ -34,6 +34,9 @@ export interface AgentToolContext {
    * records this as `agent_proposals.requested_by` (SDD-009: "guarda ... quién la pidió"). */
   requestedBy: string;
   loadSubject(): Promise<PermissionSubject>;
+  /** The design this turn works on (SDD-141) and what was asked of it; the design file tools reach no other.
+   * Never a tool argument. */
+  design?: { id: string; request: string };
   /** Construir only (SDD-140): puts an event on the turn's stream, after the tool's own result. */
   emit?(event: ConstruirEvent): void;
   /** The request's logger, for what fails without failing the tool call. */

@@ -1,0 +1,136 @@
+/**
+ * The agent's file tools for a design (SDD-141, WO-923; PRD-046 R4.4): list, read in pages, create, append,
+ * patch and delete. They reach only the design the turn is working on (`ctx.design`), never one named by the
+ * model, and write through the design store, which holds the path rules and the limits.
+ */
+import { z } from 'zod';
+import { createTenantDb, type DesignRecord } from '@prdm/db';
+import { createDesignStore, DesignStoreError, type DesignAuthor, type DesignStore } from '../../design/store.js';
+import { AgentToolError, TOOL_OUTPUT_MAX_BYTES, type AgentToolContext } from './context.js';
+import type { AgentTool } from './tool.js';
+
+/** What one call may carry: below the model's own output cap, so a large screen is written in parts (ADR-012 D9). */
+export const DESIGN_WRITE_MAX_CHARS = 40_000;
+export const DESIGN_READ_MAX_CHARS = 16_000;
+/** A page of text, at its worst when escaped as JSON. */
+const DESIGN_READ_MAX_BYTES = 100 * 1024;
+
+const pathSchema = z.string().min(1).max(200);
+const versionSchema = z.number().int().positive();
+const contentSchema = z.string().max(DESIGN_WRITE_MAX_CHARS);
+
+async function turnDesign(ctx: AgentToolContext): Promise<DesignRecord> {
+  if (!ctx.design) throw new AgentToolError('no_design', 'there is no design to work on in this turn');
+  const design = await createTenantDb(ctx.pool).forOrg(ctx.orgId).designs.findById(ctx.design.id);
+  if (!design || design.projectId !== ctx.project.id) throw new AgentToolError('no_design', 'the design of this turn no longer exists');
+  return design;
+}
+
+interface Writer {
+  store: DesignStore;
+  designId: string;
+  author: DesignAuthor;
+}
+
+/** Runs a change on the turn's design, handing the store's refusals to the model as they are. */
+async function change<T>(ctx: AgentToolContext, work: (writer: Writer) => Promise<T>): Promise<T> {
+  const design = await turnDesign(ctx);
+  const author: DesignAuthor = { createdBy: ctx.requestedBy, origin: 'agent', summary: ctx.design!.request };
+  try {
+    return await work({ store: createDesignStore(ctx.pool, ctx.orgId), designId: design.id, author });
+  } catch (error: unknown) {
+    if (error instanceof DesignStoreError) throw new AgentToolError(error.code, error.message);
+    throw error;
+  }
+}
+
+interface ToolSpec<TSchema extends z.ZodType> {
+  name: string;
+  description: string;
+  inputSchema: TSchema;
+  execute(ctx: AgentToolContext, input: z.output<TSchema>): Promise<unknown>;
+}
+
+function designTool<TSchema extends z.ZodType>(spec: ToolSpec<TSchema>, declaration: { writes: boolean; maxOutputBytes?: number }): AgentTool {
+  return {
+    ...spec,
+    writes: declaration.writes,
+    permission: declaration.writes ? 'edit_document' : 'view',
+    maxOutputBytes: declaration.maxOutputBytes ?? TOOL_OUTPUT_MAX_BYTES,
+    terminal: false,
+    execute: (ctx, input) => spec.execute(ctx, input as z.output<TSchema>),
+  };
+}
+
+const listTool = designTool(
+  {
+    name: 'list_design_files',
+    description: 'Lists the files of the design: path, version and size.',
+    inputSchema: z.object({}),
+    async execute(ctx) {
+      const design = await turnDesign(ctx);
+      return { kind: design.kind, title: design.title, files: await createTenantDb(ctx.pool).forOrg(ctx.orgId).designs.listFiles(design.id) };
+    },
+  },
+  { writes: false },
+);
+
+const readTool = designTool(
+  {
+    name: 'read_design_file',
+    description: `Reads a design file, at most ${DESIGN_READ_MAX_CHARS} characters at a time; continue from "nextOffset".`,
+    inputSchema: z.object({ path: pathSchema, offset: z.number().int().nonnegative().default(0), limit: z.number().int().positive().max(DESIGN_READ_MAX_CHARS).default(DESIGN_READ_MAX_CHARS) }),
+    async execute(ctx, { path, offset, limit }) {
+      const design = await turnDesign(ctx);
+      const file = await createTenantDb(ctx.pool).forOrg(ctx.orgId).designs.readFile(design.id, path);
+      if (!file) throw new AgentToolError('file_not_found', `no file at ${path}`);
+      const end = offset + limit;
+      return { path, version: file.version, totalChars: file.content.length, offset, content: file.content.slice(offset, end), ...(end < file.content.length ? { nextOffset: end } : {}) };
+    },
+  },
+  { writes: false, maxOutputBytes: DESIGN_READ_MAX_BYTES },
+);
+
+const written = ({ file, revision }: { file: { path: string; version: number; bytes: number }; revision: number }) => ({ ...file, revision });
+
+const createTool = designTool(
+  {
+    name: 'create_design_file',
+    description: `Creates a new file of the design (html, css, svg, md, json or txt; no scripts), with at most ${DESIGN_WRITE_MAX_CHARS} characters. For a long screen create its skeleton and add the rest with append_design_file or patch_design_file.`,
+    inputSchema: z.object({ path: pathSchema, content: contentSchema }),
+    execute: (ctx, { path, content }) => change(ctx, async ({ store, designId, author }) => written(await store.writeFile(designId, { path, content, expectedVersion: null }, author))),
+  },
+  { writes: true },
+);
+
+const appendTool = designTool(
+  {
+    name: 'append_design_file',
+    description: 'Adds text at the end of a design file.',
+    inputSchema: z.object({ path: pathSchema, content: contentSchema.min(1), expectedVersion: versionSchema.optional() }),
+    execute: (ctx, input) => change(ctx, async ({ store, designId, author }) => written(await store.appendFile(designId, input, author))),
+  },
+  { writes: true },
+);
+
+const patchTool = designTool(
+  {
+    name: 'patch_design_file',
+    description: 'Replaces one exact piece of text of a design file; read it first and quote it exactly. Say which "occurrence" (from 0) when it appears more than once. Prefer this to rewriting a file.',
+    inputSchema: z.object({ path: pathSchema, expectedText: z.string().min(1).max(DESIGN_WRITE_MAX_CHARS), replacement: contentSchema, occurrence: z.number().int().nonnegative().optional(), expectedVersion: versionSchema.optional() }),
+    execute: (ctx, input) => change(ctx, async ({ store, designId, author }) => written(await store.patchFile(designId, input, author))),
+  },
+  { writes: true },
+);
+
+const deleteTool = designTool(
+  {
+    name: 'delete_design_file',
+    description: 'Deletes a file of the design.',
+    inputSchema: z.object({ path: pathSchema, expectedVersion: versionSchema.optional() }),
+    execute: (ctx, input) => change(ctx, async ({ store, designId, author }) => ({ deleted: input.path, ...(await store.deleteFile(designId, input, author)) })),
+  },
+  { writes: true },
+);
+
+export const DESIGN_FILE_TOOLS: readonly AgentTool[] = [listTool, readTool, createTool, appendTool, patchTool, deleteTool];
