@@ -195,6 +195,21 @@ lifecycle:
       hash: 800d537825a349946beb692ade513646d737e911542cbdaceb439f0d0232283c
 ```
 
+### Cierre de una Work Order
+
+Una Work Order termina de una de dos formas. Las declara el agente o el usuario a través del MCP:
+
+- **Completar** (`complete_work_order`): exige declarar el commit sha del trabajo. No hay cierre sin commit y no se espera a CI.
+- **Cancelar** (`archive_work_order`): exige categoría y motivo.
+
+| Categoría | Cuándo |
+|---|---|
+| `resuelto_sin_commit` | Ya está resuelta y no hay un commit propio que declarar |
+| `descartada` | Se decidió no hacerla |
+| `duplicada` | Otra Work Order cubre el mismo trabajo |
+
+La cancelación existe para que una Work Order resuelta no quede abierta porque no se sabe cuál fue su commit.
+
 ## Política de Commits (Refs)
 
 ### Git Hook `commit-msg`
@@ -411,7 +426,7 @@ npm run db:migrate                           # drizzle-kit migrate contra DATABA
 
 Para organizaciones que corren prdm como SaaS multi-tenant, los developers trabajan con repositorios **vinculados en remoto**: la documentación y la política de `Refs:` viven en el servidor, no en el repo. La CLI reenvía al code assistant vía un proxy MCP local, y el workflow de CI acredita el estado del código con un token OIDC de GitHub Actions firmado, sin guardar secretos de larga vida accesibles desde cualquier rama.
 
-> **Este mismo repositorio corre en modo remoto** desde que se migró (organización `centurionhq`, proyecto `prdmanager` en su propia instancia SaaS): ya no tiene `docs/`, y `.prdm.yaml` apunta a ese servidor. El servidor vive local en la máquina de desarrollo y se expone con un túnel público estable (ngrok, dominio reservado) para que el workflow de CI de GitHub Actions pueda alcanzarlo con OIDC real — sin eso, `sync-check` nunca podría reportar contra un servidor en `127.0.0.1`. Si el servidor no está corriendo o el túnel no está activo, la CI de este repo falla por no poder reportar (no hay fallback local).
+> **Este mismo repositorio corre en modo remoto** desde que se migró (organización `centurionhq`, proyecto `prdmanager` en su propia instancia SaaS): ya no tiene `docs/`, y `.prdm.yaml` apunta a ese servidor. El servidor vive local en la máquina de desarrollo (`http://127.0.0.1:4601`) y no se expone a internet. Por eso el workflow de CI de GitHub Actions no puede alcanzarlo y `sync-check` no reporta desde CI (no hay fallback local).
 
 ### Login y vinculación
 
@@ -579,7 +594,7 @@ PRD-008 separa la suite en tests sin BD y tests con BD, y mueve casi toda la val
 |---|---|---|
 | **pre-commit** | `npm run typecheck` + `vitest related --run` sobre los archivos staged (proyectos `unit-node`/`unit-jsdom`; si algún test relacionado es del proyecto `db`, primero corre `test:services:check`) | Solo si hace falta, y solo contra las BD de test locales |
 | **pre-push** | `npm run build` → `npm run test:unit` → `npm run check:test-projects` → chequeo de servicios → `npm run test:db` → e2e de Playwright (`packages/server/tests/e2e/playwright.config.ts`) | Sí, completa |
-| **CI (GitHub Actions)** | `build`, build de `@prdm/web`, `typecheck`, `test:unit`, `npm audit`, `prdm sync --check` | **No** |
+| **CI (GitHub Actions)** | `build`, build de `@prdm/web`, `typecheck`, `test:unit`, `npm audit` | **No** |
 
 Comandos:
 
