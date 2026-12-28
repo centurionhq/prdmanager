@@ -30,7 +30,7 @@ export const WORK_PROFILE_COPY: Readonly<Record<WorkProfile, WorkProfileCopy>> =
     identity: 'Traés una necesidad del negocio',
     nextStep: 'Escribir el caso de negocio de una iniciativa nueva',
     action: 'Empezar el caso de negocio',
-    destination: 'construir/negocio',
+    destination: 'construir?tipo=BC',
   },
   producto: {
     title: 'Defino qué se construye',
@@ -38,7 +38,7 @@ export const WORK_PROFILE_COPY: Readonly<Record<WorkProfile, WorkProfileCopy>> =
     identity: 'Definís qué se construye',
     nextStep: 'Convertir una iniciativa aprobada en requisitos',
     action: 'Escribir los requisitos',
-    destination: 'construir/producto',
+    destination: 'construir?tipo=PRD',
   },
   developer: {
     title: 'Escribo el código',

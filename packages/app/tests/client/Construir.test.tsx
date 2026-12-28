@@ -1,0 +1,132 @@
+/**
+ * WO-908 (SDD-140): the Construir screen through the real route table and `ProjectShell`; only the API is faked.
+ */
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ConstruirEvent } from '@prdm/contracts';
+import * as client from '../../src/api/client.js';
+import * as construir from '../../src/api/construir.js';
+import { ApiClientError } from '../../src/api/api-client-error.js';
+import { clearQueryCache } from '../../src/api/query-cache.js';
+import { routes } from '../../src/router';
+import { makeOrgSummary, makeProjectOverview } from './fixtures.js';
+
+const PROJECT = '/o/acme/p/web';
+const CONVERSATION = { id: 'conv-1', title: null, documentId: null, createdAt: '2026-12-28T00:00:00Z', updatedAt: '2026-12-28T00:00:00Z' };
+
+type Send = typeof construir.sendConstruirMessage;
+
+const streams =
+  (...events: ConstruirEvent[]): Send =>
+  async (_org, _project, _id, _input, onEvent) => {
+    events.forEach(onEvent);
+  };
+
+function renderAt(path: string, { myRole = 'editor', send = streams({ type: 'token', text: 'Contame más' }, { type: 'done', finishReason: 'stop' }) }: { myRole?: 'viewer' | 'editor'; send?: Send } = {}) {
+  vi.spyOn(client, 'listOrganizations').mockResolvedValue([makeOrgSummary({ role: 'member' })]);
+  vi.spyOn(client, 'getProjectsOverview').mockResolvedValue([makeProjectOverview({ myRole })]);
+  vi.spyOn(client, 'getSession').mockResolvedValue({ user: { id: 'u1', email: 'me@example.test', name: 'Ana Ríos' } });
+  vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: 'negocio' });
+  vi.spyOn(client, 'listDocuments').mockResolvedValue([]);
+  const create = vi.spyOn(construir, 'createConstruirConversation').mockResolvedValue(CONVERSATION);
+  const sendMessage = vi.spyOn(construir, 'sendConstruirMessage').mockImplementation(send);
+  vi.spyOn(construir, 'getConstruirConversation').mockResolvedValue({ conversation: CONVERSATION, messages: [], plan: null, card: null });
+  const router = createMemoryRouter(routes, { initialEntries: [path] });
+  render(<RouterProvider router={router} />);
+  return { router, create, sendMessage };
+}
+
+const heading = () => screen.findByRole('heading', { level: 1, name: '¿Qué querés construir?' });
+const chip = (name: string) => screen.getByRole('button', { name });
+
+beforeEach(() => clearQueryCache());
+afterEach(() => vi.restoreAllMocks());
+
+describe('Construir — empty screen (WO-908)', () => {
+  it('offers one field and the two kinds, none chosen, and creates nothing by itself', async () => {
+    const { create } = renderAt(`${PROJECT}/construir`);
+    expect(await heading()).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Mensaje' })).toBeTruthy();
+    expect(chip('Caso de negocio').getAttribute('aria-pressed')).toBe('false');
+    expect(chip('PRD').getAttribute('aria-pressed')).toBe('false');
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['negocio', 'BC', 'Caso de negocio'],
+    ['producto', 'PRD', 'PRD'],
+  ])('construir/%s redirects with that kind preselected', async (old, kind, name) => {
+    const { router } = renderAt(`${PROJECT}/construir/${old}`);
+    await heading();
+    expect(router.state.location.pathname).toBe(`${PROJECT}/construir`);
+    expect(router.state.location.search).toBe(`?tipo=${kind}`);
+    expect(chip(name).getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('starts the conversation with the message and the chosen kind, and shows the reply', async () => {
+    const { create, sendMessage, router } = renderAt(`${PROJECT}/construir`);
+    await heading();
+    await userEvent.click(chip('PRD'));
+    await userEvent.type(screen.getByRole('textbox'), 'Avisar atrasos{Enter}');
+    expect(await screen.findByText('Contame más')).toBeTruthy();
+    expect(screen.getByRole('log').textContent).toContain('Avisar atrasos');
+    expect(create).toHaveBeenCalledOnce();
+    expect(sendMessage.mock.calls[0]?.slice(0, 4)).toEqual(['acme', 'web', 'conv-1', { message: 'Avisar atrasos', preferredKind: 'PRD' }]);
+    await waitFor(() => expect(router.state.location.search).toContain('conversacion=conv-1'));
+  });
+
+  it('keeps the same conversation for the next message', async () => {
+    const { create, sendMessage } = renderAt(`${PROJECT}/construir`);
+    await heading();
+    await userEvent.type(screen.getByRole('textbox'), 'uno{Enter}');
+    await screen.findByText('Contame más');
+    await userEvent.type(screen.getByRole('textbox'), 'dos{Enter}');
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2));
+    expect(create).toHaveBeenCalledOnce();
+    expect(sendMessage.mock.calls[1]?.[3]).toEqual({ message: 'dos' });
+  });
+
+  it('can be stopped while the agent answers', async () => {
+    let signal: AbortSignal | undefined;
+    const hangs: Send = (_o, _p, _i, _input, _onEvent, given) =>
+      new Promise((_resolve, reject) => {
+        signal = given;
+        given?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      });
+    renderAt(`${PROJECT}/construir`, { send: hangs });
+    await heading();
+    await userEvent.type(screen.getByRole('textbox'), 'uno{Enter}');
+    await userEvent.click(await screen.findByRole('button', { name: 'Detener' }));
+    expect(signal?.aborted).toBe(true);
+    expect((await screen.findByRole('alert')).textContent).toContain('Lo detuviste');
+  });
+
+  it('shows a refused turn and lets the person retry it', async () => {
+    const refuse: Send = () => Promise.reject(new ApiClientError(429, 'rate_limited', 'this organization has used its daily token budget'));
+    renderAt(`${PROJECT}/construir`, { send: refuse });
+    await heading();
+    await userEvent.type(screen.getByRole('textbox'), 'uno{Enter}');
+    expect((await screen.findByRole('alert')).textContent).toContain('Se agotó el cupo de chat de hoy');
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(true);
+  });
+
+  it('goes back to the empty screen with "Nueva conversación"', async () => {
+    const { router } = renderAt(`${PROJECT}/construir`);
+    await heading();
+    await userEvent.type(screen.getByRole('textbox'), 'uno{Enter}');
+    await userEvent.click(await screen.findByRole('button', { name: 'Nueva conversación' }));
+    await heading();
+    expect(router.state.location.search).toBe('');
+  });
+
+  it('tells someone without permission why, creates nothing and offers the documents', async () => {
+    const { router, create } = renderAt(`${PROJECT}/construir`, { myRole: 'viewer' });
+    expect(await screen.findByRole('heading', { level: 1, name: 'No podés construir en este proyecto' })).toBeTruthy();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Ver documentos' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(`${PROJECT}/documents`));
+    expect(create).not.toHaveBeenCalled();
+  });
+});
