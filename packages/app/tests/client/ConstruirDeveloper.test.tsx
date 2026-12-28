@@ -187,6 +187,14 @@ describe('ConstruirDeveloper — this project (WO-571, SDD-055)', () => {
     expect(screen.queryByText(/hasta el primer reporte/)).toBeNull();
   });
 
+  it('says the plugin only checks the commits Claude Code makes, not the hand-typed ones', async () => {
+    renderPath();
+
+    const datos = await screen.findByRole('complementary', { name: 'Datos de este proyecto' });
+    expect(datos.textContent).toContain('El plugin solo revisa los commits que hace Claude Code');
+    expect(datos.textContent).toContain('en los que hacés a mano, agregala vos');
+  });
+
   it('points at the work orders waiting on the other side of the setup', async () => {
     const { router } = renderPath();
 

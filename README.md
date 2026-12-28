@@ -457,7 +457,11 @@ Requisitos en la máquina del developer: Claude Code, git, Node y acceso de red 
    ```
 
    No la pases con `--config token=…`: quedaría en el historial de la shell.
+
+   Después de guardarla, reiniciar Claude Code para que el plugin la tome.
 4. Abrir Claude Code en un repositorio con `.prdm.yaml` en la raíz: de ahí sale el proyecto. La pantalla Construir da el contenido si falta.
+
+Cada commit tiene que llevar `Refs: WO-<número>`. El plugin solo revisa los `git commit` que ejecuta Claude Code (si no puede leer el mensaje, avisa sin bloquear): los que se escriben a mano no pasan por él, así que hay que agregar la línea uno mismo.
 
 El plugin no se actualiza solo. Cuando cambie (el servidor lo vuelve a construir al arrancar), correr y reiniciar Claude Code:
 

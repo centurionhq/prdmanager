@@ -46,4 +46,12 @@ describe('developerSetupSteps (WO-857)', () => {
     expect(parsed.project).toEqual({ id: SETUP.projectId, name: SETUP.projectName });
     expect(parsed.remote).toMatchObject({ server: SETUP.origin, org: 'acme', project: 'web' });
   });
+
+  it('says to restart Claude Code after saving the token', () => {
+    expect(step('token').body).toMatch(/Después de guardarla, reiniciá Claude Code/);
+  });
+
+  it('says the server has to be https, except on this machine', () => {
+    expect(step('instalar').body).toContain('https, salvo en localhost, 127.0.0.1 o [::1]');
+  });
 });

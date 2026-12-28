@@ -146,7 +146,7 @@ export function ConstruirDeveloper(): ReactElement {
 
           <div className={styles.after}>
             <span className={styles.cardTitle}>Después de conectar</span>
-            <p className={styles.stepText}>Pedile a Claude Code las órdenes pendientes de este proyecto. Cada commit tuyo tiene que referenciar la orden que resuelve.</p>
+            <p className={styles.stepText}>Pedile a Claude Code las órdenes pendientes de este proyecto. Cada commit tiene que referenciar la orden que resuelve con una línea «Refs: WO-número». El plugin solo revisa los commits que hace Claude Code, y si no puede leer el mensaje avisa sin bloquear; en los que hacés a mano, agregala vos.</p>
             <Link to={`${base}/ordenes`}>Ver órdenes pendientes</Link>
           </div>
         </aside>

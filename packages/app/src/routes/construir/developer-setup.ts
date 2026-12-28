@@ -68,7 +68,7 @@ export function developerSetupSteps(target: SetupTarget): readonly SetupStep[] {
     {
       id: 'instalar',
       title: 'Instalar el plugin',
-      body: 'En una terminal, una sola vez por máquina. Necesitás Claude Code, git y Node. El plugin ya viene apuntando a este servidor.',
+      body: 'En una terminal, una sola vez por máquina. Necesitás Claude Code, git y Node. El plugin ya viene apuntando a este servidor, que tiene que usar https, salvo en localhost, 127.0.0.1 o [::1].',
       blocks: [
         {
           label: 'Comandos para instalar el plugin',
@@ -79,7 +79,7 @@ export function developerSetupSteps(target: SetupTarget): readonly SetupStep[] {
     {
       id: 'token',
       title: 'Cargar tu credencial en el plugin',
-      body: 'Es lo único que hay que configurar. Claude Code la guarda en su almacén de credenciales.',
+      body: 'Es lo único que hay que configurar. Claude Code la guarda en su almacén de credenciales. Después de guardarla, reiniciá Claude Code para que el plugin la tome.',
       blocks: [
         { label: 'Comando dentro de Claude Code', text: `/plugin configure ${PLUGIN}`, intro: 'Dentro de Claude Code, y pegá la credencial en «Token personal», que no la muestra:' },
         { label: 'Comando para cargarla desde la terminal', text: TOKEN_FROM_TERMINAL, intro: 'O desde bash o zsh: ejecutá la línea, pegá la credencial (no se ve) y apretá Enter.' },
