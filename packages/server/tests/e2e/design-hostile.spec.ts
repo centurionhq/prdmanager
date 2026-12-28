@@ -324,8 +324,11 @@ test.describe('the bridge and the view', () => {
     await frame.locator('[data-cn-id="boton"]').hover();
     const before = await page.evaluate(() => window.devicePixelRatio);
 
-    await page.mouse.wheel(30, 120);
-    await expect.poll(async () => (await said(page)).at(-1)).toMatchObject({ type: 'wheel', dx: 30, dy: 120, ctrl: false, meta: false, shift: false });
+    // A frame just loaded may not take input yet: the first turn of the wheel is made until it arrives.
+    await expect(async () => {
+      await page.mouse.wheel(30, 120);
+      expect((await said(page)).at(-1)).toMatchObject({ type: 'wheel', dx: 30, dy: 120, ctrl: false, meta: false, shift: false });
+    }).toPass();
 
     await page.keyboard.down('Control');
     await page.mouse.wheel(0, -4000);
@@ -372,6 +375,11 @@ test.describe('the bridge and the view', () => {
 
     await frame.locator('.alto').first().evaluate((element) => element.setAttribute('style', 'height:1400px'));
     await expect.poll(async () => (await heights(page)).at(-1)).toBe(content + 500);
+    // A new width gets an answer even if the height is the same: the app starts that frame over.
+    const sent = (await heights(page)).length;
+    await page.evaluate(() => document.querySelector('iframe')!.style.setProperty('width', '500px'));
+    await expect.poll(async () => (await heights(page)).length).toBeGreaterThan(sent);
+    expect((await heights(page)).at(-1)).toBe(content + 500);
   });
 
   for (const [name, css] of VH_PAGES) {

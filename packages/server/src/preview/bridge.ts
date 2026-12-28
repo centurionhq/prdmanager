@@ -98,7 +98,8 @@ const source = (appOrigin: string): string => `(() => {
     const wide = window.innerWidth;
     // A screen sized in vh grows with its frame: answering that growth would never end.
     const follows = wide === width && tall > viewport && height - reported >= tall - viewport;
-    if (!follows && height !== reported) send({ type: 'height', height });
+    // A new width is answered even with the same height: the app starts that frame over.
+    if (!follows && (height !== reported || wide !== width)) send({ type: 'height', height });
     reported = height;
     viewport = tall;
     width = wide;
