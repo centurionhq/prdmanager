@@ -5,7 +5,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import type { DesignKind } from '@prdm/contracts';
+import { designKindSchema, type DesignKind } from '@prdm/contracts';
 import { CONTENT_ROOT, createReadingLedger, loadDesignSystems, loadSkillCatalog, pageOf, type Skill } from '@prdm/design-content';
 import { runAgentLoop, type RunAgentLoopResult } from '../../src/agent/agent-loop.js';
 import { createFakeLlmClient, type FakeLlmScript } from '../../src/agent/fake-llm-client.js';
@@ -20,7 +20,15 @@ const SKILLS: [string, DesignKind, string[]][] = [
   ['wireframe', 'wireframe', ['design-templates/wireframe-greybox/SKILL.md']],
   ['dashboard', 'dashboard', ['design-templates/dashboard/SKILL.md']],
   ['landing', 'landing', ['design-templates/saas-landing/SKILL.md']],
+  ['document', 'document', ['design-templates/digital-eguide/SKILL.md']],
+  ['deck', 'deck', ['design-templates/simple-deck/SKILL.md', 'design-templates/simple-deck/assets/template.html', 'design-templates/simple-deck/references/checklist.md', 'design-templates/simple-deck/references/layouts.md']],
+  ['graphic', 'graphic', ['design-templates/magazine-poster/SKILL.md']],
+  ['email', 'email', ['design-templates/email-marketing/SKILL.md']],
 ];
+
+test('every kind of design has a skill', () => {
+  expect(SKILLS.map(([, kind]) => kind).sort()).toEqual([...designKindSchema.options].sort());
+});
 
 const catalog = await loadSkillCatalog();
 const centurion = (await loadDesignSystems()).find((system) => system.id === 'centurion')!;

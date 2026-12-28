@@ -81,6 +81,34 @@
     {
       "path": "design-templates/saas-landing/SKILL.md",
       "sha256": "38b3ab78e02c44710912ce63683d0bf4c2319dad78a3d225ac046a07ef3ef0e3"
+    },
+    {
+      "path": "design-templates/digital-eguide/SKILL.md",
+      "sha256": "79c861215b7db5ab08c1e6bd5fc826af251853b84d94c43a13875783f4ccc6cc"
+    },
+    {
+      "path": "design-templates/simple-deck/SKILL.md",
+      "sha256": "db2be4b432619e4a61badbc509c3718d454bd742484bf580d58e14fdac6e3310"
+    },
+    {
+      "path": "design-templates/simple-deck/assets/template.html",
+      "sha256": "bf5a24108fc32591eaa7ed1d488a78a0f1954a2c96cc98c3f5e8a5dfdabfe2cb"
+    },
+    {
+      "path": "design-templates/simple-deck/references/checklist.md",
+      "sha256": "87fc845a4fad0ca615a1a0730d33188f24501613c97768ff8d65cf6f8674ea0b"
+    },
+    {
+      "path": "design-templates/simple-deck/references/layouts.md",
+      "sha256": "807d9b3fdb4827012a7c4f638639f007bfdfa72524774aba4c995acfc727a24d"
+    },
+    {
+      "path": "design-templates/magazine-poster/SKILL.md",
+      "sha256": "3aec85e228ca828d4cda8b2a9b39ff7a32a84dd4614396eb5d88ca57401c79eb"
+    },
+    {
+      "path": "design-templates/email-marketing/SKILL.md",
+      "sha256": "197f084a1b73858c14f9bea683000209a880b13956c00d54eb5323b52d36c695"
     }
   ]
 }
