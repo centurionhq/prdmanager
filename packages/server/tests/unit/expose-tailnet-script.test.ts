@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -28,6 +28,7 @@ interface FakeOptions {
   serveFails?: string;
   restartFails?: boolean;
   httpsAuthStatus?: number;
+  onServe?: () => void;
 }
 
 function ourConfig(port = 4601) {
@@ -41,11 +42,13 @@ function fakeHost(options: FakeOptions = {}) {
   const calls: string[] = [];
   let serve: Record<string, unknown> = options.serveConfig ?? {};
   let restarts = 0;
+  let down = false;
   const ok = (stdout = '') => ({ status: 0, stdout, stderr: '' });
 
   const run = (command: string, args: string[]) => {
     const line = [command, ...args].join(' ');
     calls.push(line);
+    if (down && command === 'tailscale') return { status: 1, stdout: '', stderr: 'failed to connect to local tailscaled' };
     if (line === 'tailscale status --json') {
       return ok(
         JSON.stringify({
@@ -59,6 +62,7 @@ function fakeHost(options: FakeOptions = {}) {
     if (line.startsWith('tailscale serve --bg')) {
       if (options.serveFails) return { status: 1, stdout: '', stderr: options.serveFails };
       serve = ourConfig();
+      options.onServe?.();
       return ok();
     }
     if (line === 'tailscale serve --https=443 off') {
@@ -80,7 +84,7 @@ function fakeHost(options: FakeOptions = {}) {
     return { ok: status < 300, status };
   };
 
-  return { run, fetchImpl, calls, urls };
+  return { run, fetchImpl, calls, urls, tailscaleDown: (value = true) => void (down = value) };
 }
 
 const MUTATING = /^tailscale serve --|^systemctl --user (?!status)/;
@@ -208,6 +212,67 @@ describe('expose', () => {
     expect(output.join('\n')).toMatch(message);
   });
 
+  const funnelOn = (port: number, proxy: string) => ({
+    TCP: { [port]: { HTTPS: true } },
+    Web: { [`${HOST}:${port}`]: { Handlers: { '/api': { Proxy: proxy } } } },
+    AllowFunnel: { [`${HOST}:${port}`]: true },
+  });
+
+  test.each<[string, Record<string, unknown>]>([
+    ['another https port', funnelOn(8443, 'http://127.0.0.1:4601')],
+    ['a localhost proxy', funnelOn(10000, 'http://localhost:4601/')],
+    ['a raw TCP forward', { TCP: { '8443': { TCPForward: '127.0.0.1:4601' } }, AllowFunnel: { [`${HOST}:8443`]: true } }],
+    ['a foreground session', { Foreground: { abc: funnelOn(8443, 'http://127.0.0.1:4601') } }],
+  ])('aborts when a funnel reaches the server port through %s', async (_name, serveConfig) => {
+    const host = fakeHost({ serveConfig });
+
+    expect(await expose(host)).toBe(1);
+
+    expect(host.calls.filter((call) => MUTATING.test(call))).toEqual([]);
+    expect(readEnv()).toBe(ENV);
+    expect(output.join('\n')).toMatch(/funnel/i);
+  });
+
+  test('ignores a funnel that serves a different local port', async () => {
+    expect(await expose(fakeHost({ serveConfig: funnelOn(8443, 'http://127.0.0.1:9999') }))).toBe(0);
+  });
+
+  test.each(['0.0.0.0', '::', '100.101.102.103', 'dev-box'])('refuses when PRDM_SERVER_HOST is %s', async (value) => {
+    const content = `${ENV}PRDM_SERVER_HOST=${value}\n`;
+    writeFileSync(envPath, content);
+    const host = fakeHost();
+
+    expect(await expose(host)).toBe(1);
+
+    expect(host.calls).toEqual([]);
+    expect(readEnv()).toBe(content);
+    expect(output.join('\n')).toMatch(/PRDM_SERVER_HOST.*loopback/);
+  });
+
+  test.each(['127.0.0.1', 'localhost', '::1'])('accepts PRDM_SERVER_HOST=%s', async (value) => {
+    writeFileSync(envPath, `${ENV}PRDM_SERVER_HOST=${value}\n`);
+    expect(await expose(fakeHost())).toBe(0);
+  });
+
+  test('leaves no temporary copy of .env behind when writing it fails', async () => {
+    // A directory in place of .env makes the final rename fail, after the temporary file was written.
+    const host = fakeHost({
+      onServe: () => {
+        rmSync(envPath);
+        mkdirSync(join(envPath, 'blocker'), { recursive: true });
+      },
+    });
+
+    expect(await expose(host)).toBe(1);
+
+    expect(readdirSync(dir).filter((name) => name.includes('.tmp-'))).toEqual([]);
+  });
+
+  test('git ignores the temporary copy of .env', () => {
+    const gitignore = readFileSync(join(import.meta.dirname, '../../../../.gitignore'), 'utf8');
+    expect(gitignore.split('\n')).toContain('.env.tmp-*');
+  });
+
   test('explains the operator setup when tailscale denies access, leaving .env untouched', async () => {
     const host = fakeHost({ serveFails: 'Access denied: serve config denied' });
 
@@ -288,6 +353,26 @@ describe('--revert', () => {
     expect(readEnv()).toBe(EXPOSED_ENV);
     expect(existsSync(statePath)).toBe(true);
     expect(output.join('\n')).not.toContain(SECRET);
+  });
+
+  test('restores .env when tailscale is down, and turns serve off on the next run', async () => {
+    const host = fakeHost();
+    await expose(host);
+    host.tailscaleDown();
+    host.calls.length = 0;
+
+    expect(await expose(host, ['--revert'])).toBe(1);
+
+    expect(readEnv()).toBe(ENV);
+    expect(host.calls).toContain('systemctl --user restart prdm-server.service');
+    expect(existsSync(statePath)).toBe(true);
+    expect(output.join('\n')).toMatch(/tailscale.*--revert/s);
+
+    host.tailscaleDown(false);
+    expect(await expose(host, ['--revert'])).toBe(0);
+    expect(host.calls).toContain('tailscale serve --https=443 off');
+    expect(readEnv()).toBe(ENV);
+    expect(existsSync(statePath)).toBe(false);
   });
 
   test('fails without saved state', async () => {

@@ -24,6 +24,7 @@ import { smokeCheck } from './smoke-check.mjs';
 const HTTPS_PORT = '443';
 const DEFAULT_SERVER_PORT = '4601';
 const KEYS = ['PRDM_PUBLIC_URL', 'PRDM_TRUSTED_ORIGINS', 'PRDM_TRUST_PROXY'];
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 const FLAGS = new Set(['--dry-run', '--revert']);
 const DEFAULT_STATE_PATH = join(homedir(), '.local', 'state', 'prdmanager', 'tailnet-expose.json');
 const COMMAND_TIMEOUT_MS = 60_000;
@@ -81,9 +82,14 @@ function replaceKey(content, key, replacements) {
 
 function writeAtomic(path, content, mode) {
   const temporary = `${path}.tmp-${process.pid}`;
-  writeFileSync(temporary, content, { mode });
-  chmodSync(temporary, mode);
-  renameSync(temporary, path);
+  try {
+    writeFileSync(temporary, content, { mode });
+    chmodSync(temporary, mode);
+    renameSync(temporary, path);
+  } finally {
+    // Ya no existe si el rename salió bien; si algo falló, no queda una copia de los secretos.
+    rmSync(temporary, { force: true });
+  }
 }
 
 function readEnvFile(envPath) {
@@ -100,6 +106,15 @@ function serverPort(values) {
   const port = values.PRDM_SERVER_PORT || DEFAULT_SERVER_PORT;
   if (!/^\d{1,5}$/.test(port)) throw new Error('PRDM_SERVER_PORT no es un puerto válido');
   return port;
+}
+
+/** `PRDM_TRUST_PROXY=1` sólo es seguro si nadie llega al servidor sin pasar por el proxy. El servidor hoy
+ * escucha siempre en 127.0.0.1; un `.env` que declare otra cosa indica un despliegue que no lo cumple. */
+function assertLoopbackHost(values) {
+  const host = values.PRDM_SERVER_HOST;
+  if (host && !LOOPBACK_HOSTS.has(host)) {
+    throw new Error('PRDM_SERVER_HOST no es una dirección loopback: este script sólo publica un servidor que escucha en 127.0.0.1.');
+  }
 }
 
 function readState(statePath) {
@@ -123,10 +138,35 @@ function tailnetHost(run) {
   return host;
 }
 
+/** Si el destino de un handler (`http://127.0.0.1:4601`) o de un forward TCP (`127.0.0.1:4601`) es nuestro
+ * servidor. */
+function reachesPort(target, port) {
+  const address = `http://${target.replace(/^[a-z+-]+:\/\//i, '')}`;
+  if (!URL.canParse(address)) return false;
+  const url = new URL(address);
+  return LOOPBACK_HOSTS.has(url.hostname) && Number(url.port || 80) === Number(port);
+}
+
+/** Un funnel en el 443, o en cualquier otro puerto que termine en nuestro servidor. */
+function hasFunnel(config, port) {
+  return [config, ...Object.values(config.Foreground ?? {})].some((section) =>
+    Object.entries(section.AllowFunnel ?? {}).some(([key, on]) => {
+      if (!on) return false;
+      const funnelPort = key.slice(key.lastIndexOf(':') + 1);
+      if (funnelPort === HTTPS_PORT) return true;
+      const targets = [
+        section.TCP?.[funnelPort]?.TCPForward,
+        ...Object.values(section.Web?.[key]?.Handlers ?? {}).map((handler) => handler.Proxy),
+      ];
+      return targets.some((target) => target && reachesPort(target, port));
+    }),
+  );
+}
+
 /** `'none'` (443 libre), `'ours'` (ya apunta sólo a nuestro puerto) u `'other'`, más si hay funnel. */
 function serveState(run, host, port) {
   const config = JSON.parse(runChecked(run, 'tailscale', ['serve', 'status', '--json']) || '{}');
-  const funnel = Object.entries(config.AllowFunnel ?? {}).some(([key, on]) => on && key.endsWith(`:${HTTPS_PORT}`));
+  const funnel = hasFunnel(config, port);
   const tcp = config.TCP?.[HTTPS_PORT];
   const handlers = config.Web?.[`${host}:${HTTPS_PORT}`]?.Handlers;
   if (!tcp && !handlers) return { use: 'none', funnel };
@@ -204,10 +244,11 @@ async function rollback(context, { env, port, serveAdded, previousState }) {
 async function expose(context, dryRun) {
   const { run, envPath, statePath, log } = context;
   const env = readEnvFile(envPath);
+  assertLoopbackHost(env.values);
   const port = serverPort(env.values);
   const host = tailnetHost(run);
   const serve = serveState(run, host, port);
-  if (serve.funnel) throw new Error(`Hay un funnel activo en el puerto ${HTTPS_PORT}: desactivalo antes (este script nunca publica a internet).`);
+  if (serve.funnel) throw new Error(`Hay un funnel activo en el puerto ${HTTPS_PORT} o hacia el puerto ${port}: desactivalo antes (este script nunca publica a internet).`);
   if (serve.use === 'other') {
     throw new Error(`El puerto ${HTTPS_PORT} de tailscale serve ya se usa para otra cosa (\`tailscale serve status\`); no lo piso.`);
   }
@@ -258,19 +299,39 @@ async function revert(context, dryRun) {
   const env = readEnvFile(envPath);
   const port = serverPort(env.values);
   const content = KEYS.reduce((current, key) => replaceKey(current, key, state.lines[key] ?? []), env.content);
-  const turnOff = state.serveAdded && serveState(run, tailnetHost(run), port).use === 'ours';
+  // Con tailscale caído el `.env` se restaura igual; apagar el serve queda para otra corrida.
+  let turnOff = false;
+  let tailscaleError;
+  try {
+    turnOff = state.serveAdded && serveState(run, tailnetHost(run), port).use === 'ours';
+  } catch (error) {
+    tailscaleError = error;
+  }
 
   if (dryRun) {
     log.info('dry-run: no se cambia nada. Se haría:');
     if (turnOff) log.info(`- tailscale ${SERVE_OFF_ARGS.join(' ')}`);
+    if (tailscaleError) log.info(`- tailscale serve no se puede consultar ahora: ${tailscaleError.message}`);
     for (const key of KEYS) log.info(`- en ${env.path}: ${(state.lines[key] ?? []).join(' ') || `borrar ${key}`}`);
     log.info(`- systemctl ${RESTART_ARGS.join(' ')}`);
     return 0;
   }
 
-  if (turnOff) runChecked(run, 'tailscale', SERVE_OFF_ARGS);
+  if (turnOff) {
+    try {
+      runChecked(run, 'tailscale', SERVE_OFF_ARGS);
+    } catch (error) {
+      tailscaleError = error;
+    }
+  }
   writeAtomic(env.path, content, env.mode);
   await restartAndCheckLocal(context, port);
+  if (tailscaleError && state.serveAdded) {
+    // Se conserva el estado: es lo que permite apagar el serve más tarde.
+    throw new Error(
+      `${tailscaleError.message}\n.env restaurado y servidor reiniciado, pero tailscale serve puede seguir activo: con tailscale conectado, volvé a correr el script con --revert.`,
+    );
+  }
   rmSync(statePath, { force: true });
   log.info('Revertido: el servidor vuelve a la configuración anterior.');
   return 0;
