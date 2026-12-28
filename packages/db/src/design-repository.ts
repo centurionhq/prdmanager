@@ -4,7 +4,7 @@
  * versions a caller checks are still true when it writes. What is allowed to be written is the store's job
  * (`packages/server/src/design/store.ts`), not this module's.
  */
-import { and, asc, desc, eq, max, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, max, sql, type SQL } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import type { PgDatabase } from './pool.js';
 import { user } from './schema/auth.js';
@@ -41,6 +41,15 @@ export interface ListDesignsFilter {
   documentId?: string;
 }
 
+/** How a design was changed by hand (WO-968). */
+export interface DesignEditCounts {
+  designId: string;
+  title: string;
+  manualEdits: number;
+  undos: number;
+  redos: number;
+}
+
 export interface LockedDesign {
   design: DesignRecord;
   listFiles(): Promise<DesignFileMeta[]>;
@@ -64,6 +73,8 @@ export interface DesignsRepository {
   readFileVersion(designId: string, path: string, version: number): Promise<string | null>;
   listRevisions(designId: string): Promise<DesignRevisionRecord[]>;
   findRevision(designId: string, number: number): Promise<DesignRevisionRecord | null>;
+  /** Every design of the project, oldest first. */
+  editCounts(projectId: string): Promise<DesignEditCounts[]>;
   /** `null` when the design does not exist for this organization. */
   withLockedDesign<T>(designId: string, work: (locked: LockedDesign) => Promise<T>): Promise<T | null>;
 }
@@ -164,6 +175,23 @@ export function buildDesignsRepository(pool: Pool, orgId: string): DesignsReposi
     readFileVersion: (designId, path, version) => inTenant((tx) => selectFileVersion(tx, designId, path, version)),
     listRevisions: (designId) => inTenant((tx) => tx.select().from(designRevisions).where(eq(designRevisions.designId, designId)).orderBy(desc(designRevisions.number))),
     findRevision: (designId, number) => inTenant((tx) => selectRevision(tx, designId, number)),
+    editCounts: (projectId) =>
+      inTenant((tx) => {
+        const counted = (condition: SQL) => sql<number>`count(*) filter (where ${condition})::int`;
+        return tx
+          .select({
+            designId: designProjects.id,
+            title: designProjects.title,
+            manualEdits: counted(sql`${designRevisions.origin} = 'manual'`),
+            undos: counted(sql`${designRevisions.historyStep} = 'undo'`),
+            redos: counted(sql`${designRevisions.historyStep} = 'redo'`),
+          })
+          .from(designProjects)
+          .leftJoin(designRevisions, eq(designRevisions.designId, designProjects.id))
+          .where(eq(designProjects.projectId, projectId))
+          .groupBy(designProjects.id)
+          .orderBy(asc(designProjects.createdAt), asc(designProjects.id));
+      }),
     withLockedDesign: (designId, work) =>
       inTenant(async (tx) => {
         const [design] = await tx.select().from(designProjects).where(eq(designProjects.id, designId)).for('update');
