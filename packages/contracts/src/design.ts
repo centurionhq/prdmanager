@@ -1,0 +1,90 @@
+/**
+ * Design (SDD-141; PRD-046 phase 2): kinds, the limits of a design's files, its revisions and the states of
+ * its generation jobs.
+ */
+import { z } from 'zod';
+
+/** PRD-046 R4.2. */
+export const designKindSchema = z.enum(['web_prototype', 'mobile_app', 'wireframe', 'dashboard', 'landing', 'document', 'deck', 'graphic', 'email']);
+export type DesignKind = z.infer<typeof designKindSchema>;
+
+export const DESIGN_LIMITS = {
+  maxFiles: 50,
+  maxFileBytes: 1024 * 1024,
+  maxTotalBytes: 5 * 1024 * 1024,
+  maxPathLength: 200,
+  maxPathDepth: 6,
+} as const;
+
+/** Text files only, and never a script: a design's scripts do not run (ADR-013 D4). */
+export const DESIGN_FILE_EXTENSIONS = ['html', 'css', 'svg', 'md', 'json', 'txt'] as const;
+
+const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9._-]*$/;
+
+/** A relative path inside a design. No segment starts with a dot, so none can be `.`, `..` or hidden. */
+export function isDesignPath(path: string): boolean {
+  if (path.length > DESIGN_LIMITS.maxPathLength) return false;
+  const segments = path.split('/');
+  if (segments.length > DESIGN_LIMITS.maxPathDepth || !segments.every((segment) => SEGMENT.test(segment))) return false;
+  const name = segments[segments.length - 1]!;
+  return DESIGN_FILE_EXTENSIONS.some((extension) => name.endsWith(`.${extension}`));
+}
+
+export const designPathSchema = z.string().refine(isDesignPath, `a relative path of letters, digits, "_", "-" and ".", ending in ${DESIGN_FILE_EXTENSIONS.join(', ')}`);
+
+const idSchema = z.string().min(1).max(100);
+export const designTitleSchema = z.string().min(1).max(200);
+const countSchema = z.number().int().nonnegative();
+
+export const designProjectSchema = z.object({
+  id: idSchema,
+  title: designTitleSchema,
+  kind: designKindSchema,
+  /** A design may exist without a document, and may illustrate one of its sections (R4.5). */
+  documentId: idSchema.nullable(),
+  docId: idSchema.nullable(),
+  sectionAnchor: z.string().max(200).nullable(),
+  /** The number of the last revision; 0 before the first. */
+  revision: countSchema,
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+export type DesignProject = z.infer<typeof designProjectSchema>;
+
+export const designFileSchema = z.object({ path: designPathSchema, version: z.number().int().positive(), bytes: countSchema });
+export type DesignFile = z.infer<typeof designFileSchema>;
+
+export const designRevisionOriginSchema = z.enum(['agent', 'manual', 'restore']);
+export type DesignRevisionOrigin = z.infer<typeof designRevisionOriginSchema>;
+
+export const designRevisionSchema = z.object({
+  number: z.number().int().positive(),
+  origin: designRevisionOriginSchema,
+  /** What was asked, or what changed (R12.1). */
+  summary: z.string().max(500),
+  createdBy: idSchema,
+  createdAt: z.string(),
+  files: z.array(designFileSchema).max(DESIGN_LIMITS.maxFiles),
+});
+export type DesignRevision = z.infer<typeof designRevisionSchema>;
+
+export const designJobStatusSchema = z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled']);
+export type DesignJobStatus = z.infer<typeof designJobStatusSchema>;
+
+export function isDesignJobFinished(status: DesignJobStatus): boolean {
+  return status === 'succeeded' || status === 'failed' || status === 'cancelled';
+}
+
+export const designJobSchema = z.object({
+  id: idSchema,
+  designId: idSchema,
+  status: designJobStatusSchema,
+  attempt: countSchema,
+  /** 1 is next to run; `null` once it is no longer queued. */
+  queuePosition: z.number().int().positive().nullable(),
+  errorCode: z.string().max(100).nullable(),
+  createdAt: z.string(),
+  startedAt: z.string().nullable(),
+  finishedAt: z.string().nullable(),
+});
+export type DesignJob = z.infer<typeof designJobSchema>;
