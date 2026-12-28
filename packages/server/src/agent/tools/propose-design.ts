@@ -15,11 +15,12 @@ const inputSchema = z.object({
   designId: z.uuid().optional(),
 });
 
-async function assertOwnDesign(ctx: AgentToolContext, designId: string): Promise<void> {
+async function ownTitle(ctx: AgentToolContext, designId: string): Promise<string> {
   const design = await createTenantDb(ctx.pool).forOrg(ctx.orgId).designs.findById(designId);
   if (!design || design.projectId !== ctx.project.id || design.conversationId !== ctx.conversationId) {
     throw new AgentToolError('unknown_design', 'this conversation has no design with that id; omit designId to make a new one');
   }
+  return design.title;
 }
 
 export const proposeDesignTool: AgentTool<z.infer<typeof inputSchema>> = {
@@ -32,8 +33,9 @@ export const proposeDesignTool: AgentTool<z.infer<typeof inputSchema>> = {
     'Proposes generating a design (or, with designId, changing one of this conversation) and ends your turn: the person confirms it with a button. "brief" is all the designer gets.',
   inputSchema,
   async execute(ctx: AgentToolContext, input) {
-    if (input.designId) await assertOwnDesign(ctx, input.designId);
-    await openCard(ctx, { id: randomUUID(), kind: 'confirm', action: 'generate_design', ...input });
+    // A change is confirmed against the real name of the design, not one the model gave it.
+    const title = input.designId ? await ownTitle(ctx, input.designId) : input.title;
+    await openCard(ctx, { id: randomUUID(), kind: 'confirm', action: 'generate_design', ...input, title });
     return { proposed: input.designKind, status: 'waiting for the person to confirm' };
   },
 };

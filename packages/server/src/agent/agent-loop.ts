@@ -196,6 +196,8 @@ export interface RunAgentLoopInput {
    * of how large the history has grown. See {@link DEFAULT_MAX_COMPLETION_TOKENS_PER_CALL}. */
   maxCompletionTokensPerCall?: number;
   maxHistoryMessages?: number;
+  /** How many leading messages are resent whole however long the turn gets. */
+  pinnedMessages?: number;
   /** WO-932: how many times an answer cut by the output limit is asked to go on. 0: it ends `truncated`. */
   maxContinuations?: number;
   signal?: AbortSignal;
@@ -297,6 +299,14 @@ export function boundMessagesForResend(messages: readonly LlmMessage[], maxMessa
   const summary = compactedSummary(rest.slice(0, start));
   const kept = rest.slice(start);
   return [...(system ? [system] : []), ...(summary ? [summary] : []), ...kept];
+}
+
+/** The resend window after elision, with the first `pinned` messages kept out of the cut. */
+function resendWindow(history: readonly LlmMessage[], maxMessages: number, pinned = 0): LlmMessage[] {
+  const elided = elideOldToolResults(summarizeWrittenContent(history));
+  const head = elided.slice(0, pinned);
+  const headTokens = head.reduce((sum, message) => sum + estimateTokens(message), 0);
+  return [...head, ...boundMessagesForResend(elided.slice(pinned), maxMessages - head.length, DEFAULT_MAX_HISTORY_TOKENS - headTokens)];
 }
 
 /** The first index at or before `start` whose message does not depend on an earlier one. A `tool` always
@@ -435,7 +445,7 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
     let iterationUsage: LlmUsage | undefined;
     let reasoningContent = '';
 
-    const resendMessages = boundMessagesForResend(elideOldToolResults(summarizeWrittenContent(history)), maxHistoryMessages);
+    const resendMessages = resendWindow(history, maxHistoryMessages, input.pinnedMessages);
     // WO-486: a fixed generation cap, never the turn's remaining budget. See the constant's own comment.
     for await (const event of meteredStreamChat(llmClient, { messages: resendMessages, tools: toolDefinitions, maxTokens: maxCompletionTokensPerCall, signal, reasoningEffort }, meter)) {
       if (event.type === 'token') {
@@ -580,7 +590,7 @@ async function* finalAnswer(
   // Sent as a message of this turn, never by touching the system prompt: this is a condition of *this*
   // call, and the system prompt is deliberately stable across the whole conversation.
   const resendMessages = [
-    ...boundMessagesForResend(elideOldToolResults(summarizeWrittenContent(history)), maxHistoryMessages),
+    ...resendWindow(history, maxHistoryMessages, input.pinnedMessages),
     { role: 'user' as const, content: FINAL_ANSWER_INSTRUCTION },
   ];
   for await (const event of meteredStreamChat(llmClient, { messages: resendMessages, tools: [], maxTokens: FINAL_ANSWER_MAX_COMPLETION_TOKENS, signal, reasoningEffort }, meter)) {

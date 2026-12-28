@@ -37,7 +37,10 @@ const MAX_COMPLETION_TOKENS = 16_000;
 const MAX_CONTINUATIONS = 4;
 const STEPS = 3;
 
-const requestSchema = z.object({ brief: z.string().min(1).max(CONSTRUIR_BRIEF_MAX_LENGTH), change: z.boolean().optional() });
+/** Rules, turn context and the request itself. */
+const PINNED_MESSAGES = 3;
+
+const requestSchema = z.object({ brief: z.string().min(1).max(CONSTRUIR_BRIEF_MAX_LENGTH), change: z.boolean().optional(), baseRevision: z.number().int().min(0).optional() });
 type DesignRequest = z.infer<typeof requestSchema>;
 
 const DESIGNER_RULES = [
@@ -186,6 +189,8 @@ async function designerTurn(run: Run, tools: Parameters<typeof runAgentLoop>[0][
     maxContinuations: MAX_CONTINUATIONS,
     signal: run.signal,
     log: deps.log,
+    // The rules, the turn context and the brief: nothing else says what is being made.
+    pinnedMessages: PINNED_MESSAGES,
   });
   let modelFailed = false;
   let said = '';
@@ -209,13 +214,14 @@ interface Review {
   unchanged: boolean;
 }
 
-async function review(run: Run, change: boolean): Promise<Review> {
+/** `since`: the revision the change was asked on, so that what an earlier attempt wrote counts. */
+async function review(run: Run, change: boolean, since: number): Promise<Review> {
   const designs = createTenantDb(run.deps.pool).forOrg(run.job.orgId).designs;
   const files = await Promise.all((await designs.listFiles(run.design.id)).map(async ({ path }) => ({ path, content: (await designs.readFile(run.design.id, path))!.content })));
   return {
     issues: validateDesign(files),
     findings: lintDesign(files, { allowedColors: run.allowedColors }).filter((finding) => finding.severity === 'P0'),
-    unchanged: change && (await designs.findById(run.design.id))!.revision === run.design.revision,
+    unchanged: change && (await designs.findById(run.design.id))!.revision === since,
   };
 }
 
@@ -236,7 +242,7 @@ interface Outcome {
 }
 
 /** Writes, checks and corrects within `budget`. It returns what it spent whatever happens to the design. */
-async function generate(run: Run, tools: Parameters<typeof runAgentLoop>[0]['tools'], change: boolean, budget: number): Promise<Outcome> {
+async function generate(run: Run, tools: Parameters<typeof runAgentLoop>[0]['tools'], { change = false, baseRevision = run.design.revision }: DesignRequest, budget: number): Promise<Outcome> {
   let spent = 0;
   const done = (failure?: JobError): Outcome => ({ chargedTokens: spent, ...(failure ? { failure } : {}) });
   for (let correction = 0; ; correction += 1) {
@@ -248,7 +254,7 @@ async function generate(run: Run, tools: Parameters<typeof runAgentLoop>[0]['too
     run.messages.push(...turn.newMessages);
 
     await run.report(3, 'Revisando');
-    const result = await review(run, change);
+    const result = await review(run, change, baseRevision);
     if (passes(result)) return done();
     const outOfBudget = budget - spent < FINAL_ANSWER_HEADROOM_TOKENS;
     if (correction >= MAX_DESIGN_CORRECTIONS || outOfBudget) {
@@ -273,7 +279,7 @@ export function createGenerateJobHandler(deps: GenerateJobDeps): JobHandler {
     const run = await prepare(deps, job, context, scope, await skills(), systems);
     const tools = run.toolCtx.document ? [...designTools, readDocumentTool] : designTools;
     const failure = await withDesignQuota(deps.pool, job.orgId, deps.env.agentQuotas, async (maxTokens) => {
-      const outcome = await generate(run, tools, scope.request.change === true, maxTokens);
+      const outcome = await generate(run, tools, scope.request, maxTokens);
       return { chargedTokens: outcome.chargedTokens, value: outcome.failure };
     });
     if (failure) throw failure;

@@ -104,7 +104,7 @@ async function createDesignJob(context: ConfirmContext, card: Extract<ConfirmCar
       kind: card.designKind,
       createdBy: access.userId,
     }));
-  await enqueueDesignJob(pool, env, access.org.id, { designId: design.id, request: { brief: card.brief, ...(existing ? { change: true } : {}) }, requestedBy: access.userId });
+  await enqueueDesignJob(pool, env, access.org.id, { designId: design.id, request: { brief: card.brief, ...(existing ? { change: true, baseRevision: existing.revision } : {}) }, requestedBy: access.userId });
   return async () => {
     await bestEffort(context, 'audit', () => audit(context, 'design.requested', design.id, { kind: design.kind, via: 'construir' }));
     return { userMessage: `Confirmé: se encoló el diseño ${design.id}.` };

@@ -108,6 +108,24 @@ describe('design generation job (WO-940)', () => {
     expect((await repos.jobs.findById(job.id))!.attempt).toBe(1);
   });
 
+  test('keeps the whole brief in front of the model however long the run gets', async () => {
+    const brief = `${'Un tablero. '.repeat(40)}Con una columna llamada estación.`;
+    const { run } = await setup({ brief });
+    const reads = Array.from({ length: 25 }, () => calls({ name: 'read_design_system', args: {} }));
+    const llm = fake(loadsTheSkill(), ...reads, writes(SCREEN), says('Listo.'));
+
+    expect(await run(llm)).toMatchObject({ status: 'succeeded' });
+    expect(llm.calls.at(-1)!.messages.map((message) => message.content).join('\n')).toContain('columna llamada estación');
+  });
+
+  test('a retried change that was already written is not sent back as unchanged', async () => {
+    // Revision 0 is what the design was at when the change was asked; an earlier attempt already wrote it.
+    const { run, design, org, editor } = await setup({ change: true, baseRevision: 0 });
+    await createDesignStore(server.pg.appPool, org.id).writeFile(design.id, { path: 'index.html', content: SCREEN, expectedVersion: null }, { createdBy: editor.id, origin: 'agent', summary: 'intento anterior' });
+
+    expect(await run(fake(says('Ya está.')))).toMatchObject({ status: 'succeeded' });
+  });
+
   test('spends from the design quota and not from chat', async () => {
     const { run, usage } = await setup();
     const [skill, write, done] = delivers();

@@ -53,17 +53,20 @@ describe('propose_design (WO-940)', () => {
       says('En cola.'),
       (input) => {
         const designId = /"id":"([0-9a-f-]{36})"/.exec(input.messages.at(-2)!.content)![1]!;
-        return calls({ name: 'propose_design', args: { ...PROPOSAL, brief: 'Título más grande.', designId } });
+        return calls({ name: 'propose_design', args: { ...PROPOSAL, title: 'Otro nombre', brief: 'Título más grande.', designId } });
       },
       says('En cola.'),
     ];
     const { send, conversationId, designs, jobs, answer } = await setup(script);
     await answer(cardOf(await send(conversationId, 'diseñame un tablero'))!.id);
 
-    await answer(cardOf(await send(conversationId, 'agrandá el título'))!.id);
+    const change = cardOf(await send(conversationId, 'agrandá el título'))!;
+    // The person confirms against the real name of what will change, not one the model made up.
+    expect(change).toMatchObject({ title: PROPOSAL.title });
+    await answer(change.id);
 
     expect(await designs()).toHaveLength(1);
-    expect((await jobs())[0]).toMatchObject({ request: { brief: 'Título más grande.', change: true } });
+    expect((await jobs())[0]).toMatchObject({ request: { brief: 'Título más grande.', change: true, baseRevision: expect.any(Number) } });
   });
 
   test("refuses a design that is not this conversation's", async () => {
