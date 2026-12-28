@@ -23,7 +23,7 @@ import { buildDocUpdatesRepository, type DocUpdatesRepository } from './doc-upda
 import { buildDocCommentsRepository, type DocCommentsRepository } from './doc-comments-repository.js';
 import { buildAgentJobsRepository, type AgentJobsRepository } from './jobs-repository.js';
 import { buildDesignSystemsRepository, type DesignSystemsRepository } from './design-system-repository.js';
-import { buildDesignsRepository, type DesignsRepository } from './design-repository.js';
+import { buildDesignCommentsRepository, buildDesignsRepository, type DesignCommentsRepository, type DesignsRepository } from './design-repository.js';
 import { buildAgentRepositories, type AgentRepositories } from './agent-repository.js';
 
 export type ProjectRecord = typeof projects.$inferSelect;
@@ -148,6 +148,7 @@ export interface OrgRepositories {
   docComments: DocCommentsRepository;
   agent: AgentRepositories;
   designs: DesignsRepository;
+  designComments: DesignCommentsRepository;
   jobs: AgentJobsRepository;
   designSystems: DesignSystemsRepository;
   forProject(projectId: string): ProjectScope;
@@ -168,6 +169,7 @@ export function createTenantDb(pool: Pool): TenantDb {
         docComments: buildDocCommentsRepository(pool, orgId),
         agent: buildAgentRepositories(pool, orgId),
         designs: buildDesignsRepository(pool, orgId),
+        designComments: buildDesignCommentsRepository(pool, orgId),
         jobs: buildAgentJobsRepository(pool, orgId),
         designSystems: buildDesignSystemsRepository(pool, orgId),
         forProject: (projectId: string) => buildProjectScope(pool, orgId, projectId),

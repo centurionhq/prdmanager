@@ -7,7 +7,8 @@
 import { and, asc, desc, eq, max, sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import type { PgDatabase } from './pool.js';
-import { designFiles, designFileVersions, designProjects, designRevisions } from './schema/design.js';
+import { user } from './schema/auth.js';
+import { designComments, designFiles, designFileVersions, designProjects, designRevisions } from './schema/design.js';
 import { withTenantTx } from './tenant.js';
 
 export type DesignRecord = typeof designProjects.$inferSelect;
@@ -167,6 +168,53 @@ export function buildDesignsRepository(pool: Pool, orgId: string): DesignsReposi
       inTenant(async (tx) => {
         const [design] = await tx.select().from(designProjects).where(eq(designProjects.id, designId)).for('update');
         return design ? work(lockedDesign(tx, design)) : null;
+      }),
+  };
+}
+
+export type DesignCommentRecord = typeof designComments.$inferSelect;
+export type DesignCommentWithAuthor = DesignCommentRecord & { authorName: string };
+
+export interface NewDesignComment {
+  designId: string;
+  path: string;
+  anchor: unknown;
+  snapshot: unknown;
+  body: string;
+  createdBy: string;
+}
+
+export interface DesignCommentsRepository {
+  create(input: NewDesignComment): Promise<DesignCommentRecord>;
+  /** Oldest first. */
+  list(designId: string): Promise<DesignCommentWithAuthor[]>;
+  /** `null` when the design has no such comment for this organization. */
+  setStatus(designId: string, id: string, status: DesignCommentRecord['status'], userId: string): Promise<DesignCommentRecord | null>;
+}
+
+export function buildDesignCommentsRepository(pool: Pool, orgId: string): DesignCommentsRepository {
+  const inTenant = <T>(work: (tx: PgDatabase) => Promise<T>) => withTenantTx(pool, orgId, work);
+  return {
+    create: (input) => inTenant(async (tx) => (await tx.insert(designComments).values({ orgId, ...input }).returning())[0]!),
+    list: (designId) =>
+      inTenant(async (tx) => {
+        const rows = await tx
+          .select({ comment: designComments, authorName: user.name })
+          .from(designComments)
+          .innerJoin(user, eq(user.id, designComments.createdBy))
+          .where(eq(designComments.designId, designId))
+          .orderBy(asc(designComments.createdAt), asc(designComments.id));
+        return rows.map(({ comment, authorName }) => ({ ...comment, authorName }));
+      }),
+    setStatus: (designId, id, status, userId) =>
+      inTenant(async (tx) => {
+        const resolved = status === 'resolved';
+        const [row] = await tx
+          .update(designComments)
+          .set({ status, resolvedBy: resolved ? userId : null, resolvedAt: resolved ? new Date() : null })
+          .where(and(eq(designComments.designId, designId), eq(designComments.id, id)))
+          .returning();
+        return row ?? null;
       }),
   };
 }

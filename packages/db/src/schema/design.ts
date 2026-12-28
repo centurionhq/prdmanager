@@ -13,6 +13,7 @@ import { projects } from './projects.js';
 export const designKind = pgEnum('design_kind', ['web_prototype', 'mobile_app', 'wireframe', 'dashboard', 'landing', 'document', 'deck', 'graphic', 'email']);
 export const designRevisionOrigin = pgEnum('design_revision_origin', ['agent', 'manual', 'restore']);
 export const designHistoryStep = pgEnum('design_history_step', ['undo', 'redo']);
+export const designCommentStatus = pgEnum('design_comment_status', ['open', 'resolved']);
 
 /** The same 1 MB the contracts declare, enforced again by the database. */
 export const DESIGN_FILE_MAX_BYTES = 1024 * 1024;
@@ -123,5 +124,34 @@ export const designRevisions = pgTable(
     foreignKey({ columns: [table.designId, table.orgId], foreignColumns: [designProjects.id, designProjects.orgId], name: 'design_revisions_design_org_fk' }),
     unique('design_revisions_design_number_key').on(table.designId, table.number),
     index('design_revisions_org_id_idx').on(table.orgId),
+  ],
+);
+
+/** A comment on an element, a point or an area of a screen (WO-957). The application never deletes one (R11.3). */
+export const designComments = pgTable(
+  'design_comments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: text('org_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    designId: uuid('design_id').notNull(),
+    path: text('path').notNull(),
+    anchor: jsonb('anchor').notNull(),
+    /** What was anchored to looked like when the comment was made; its current state is worked out from it. */
+    snapshot: jsonb('snapshot').notNull(),
+    body: text('body').notNull(),
+    status: designCommentStatus('status').notNull().default('open'),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    resolvedBy: text('resolved_by').references(() => user.id),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true, mode: 'date' }),
+  },
+  (table) => [
+    foreignKey({ columns: [table.designId, table.orgId], foreignColumns: [designProjects.id, designProjects.orgId], name: 'design_comments_design_org_fk' }),
+    index('design_comments_org_id_idx').on(table.orgId),
+    index('design_comments_design_idx').on(table.designId, table.createdAt),
   ],
 );
