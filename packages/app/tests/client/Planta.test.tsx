@@ -210,10 +210,7 @@ describe('Planta', () => {
     // WO-680: the stopped initiatives are named in the notice too, so their id/title now appear twice.
     expect((await screen.findAllByText('BC-001')).length).toBeGreaterThan(0);
     expect(screen.getAllByText('Importador incremental de repos').length).toBeGreaterThan(0);
-    // The 375px layout (`LineBoard.module.css`'s `@media (max-width: 767px)`) renders a second, CSS-only
-    // hidden copy of a row's own current station next to the desktop rail -- real browsers exclude
-    // `display: none` content from the accessibility tree, but jsdom doesn't apply external stylesheet
-    // rules at all, so both copies are present here. `getAllByText` documents that instead of fighting it.
+    // The station label also appears in the 375px badge (CSS-only toggle, which jsdom does not apply).
     expect(screen.getAllByText(/14\/22/).length).toBeGreaterThan(0);
     for (const label of ['Entrada', 'Caso de negocio', 'Producto', 'Diseño técnico', 'Planificación', 'Construcción', 'Entregado']) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
@@ -259,24 +256,49 @@ describe('Planta', () => {
     expect(screen.getByText('sin PRD/FR todavía')).toBeTruthy();
   });
 
-  it('a legacy PRD without a BC keeps its own row and names what it is missing', async () => {
-    vi.spyOn(client, 'getLineBoard').mockResolvedValue(LINE_BOARD);
-    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
+  it('a legacy PRD without a BC has its own row in the PRD view and names what it is missing', async () => {
+    mockBoard();
     renderPlanta();
 
-    expect(await screen.findByText('PRD-006')).toBeTruthy();
-    // WO-451: FR-001 (also in this fixture) now gets the same annotation, so "sin caso de negocio" is no
-    // longer unique -- assert it's attached to PRD-006's own row specifically.
-    expect(screen.getAllByText('sin caso de negocio').length).toBeGreaterThan(0);
+    await userEvent.click(await screen.findByRole('radio', { name: 'PRD' }));
+
+    const row = await screen.findByRole('link', { name: /PRD-006 Rediseño del frontend/ });
+    expect(within(row).getByText('sin caso de negocio')).toBeTruthy();
   });
 
-  it('a legacy FR without a BC keeps its own row and names what it is missing (WO-451, SDD-025)', async () => {
-    vi.spyOn(client, 'getLineBoard').mockResolvedValue(LINE_BOARD);
-    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
+  it('draws no FR row in either view, only its stop in the notice (PRD-045 R1)', async () => {
+    mockBoard();
     renderPlanta();
 
-    expect((await screen.findAllByText('FR-001')).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('sin caso de negocio').length).toBeGreaterThan(0);
+    const row = /FR-001 Persistencia de borradores, estación/;
+    await screen.findByRole('list', { name: 'Iniciativas' });
+    expect(screen.queryByRole('link', { name: row })).toBeNull();
+    await userEvent.click(screen.getByRole('radio', { name: 'PRD' }));
+    expect(screen.queryByRole('link', { name: row })).toBeNull();
+    expect(screen.getByRole('link', { name: /FR-001 Persistencia de borradores, línea detenida/ })).toBeTruthy();
+  });
+
+  const precedes = (a: Element, b: Element): boolean => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it('draws the indicators first under the title, then the entry band, then the line (PRD-045 R7)', async () => {
+    mockBoard();
+    renderPlanta();
+
+    const line = await screen.findByRole('region', { name: 'La línea' });
+    const strip = screen.getByRole('region', { name: 'Indicadores de la planta' });
+    const band = screen.getByRole('heading', { name: '¿Qué venís a hacer acá?' }).closest('section')!;
+    expect(precedes(screen.getByRole('heading', { level: 1, name: 'Planta' }), strip)).toBe(true);
+    expect(precedes(strip, band)).toBe(true);
+    expect(precedes(band, line)).toBe(true);
+  });
+
+  it('keeps the indicators block on top, and the line, when the metrics fail (PRD-045 R7)', async () => {
+    vi.spyOn(client, 'getLineBoard').mockResolvedValue(LINE_BOARD);
+    vi.spyOn(client, 'getMetrics').mockRejectedValue(new Error('metrics down'));
+    renderPlanta();
+
+    const line = await screen.findByRole('region', { name: 'La línea' });
+    expect(precedes(screen.getByRole('region', { name: 'Indicadores de la planta' }), line)).toBe(true);
   });
 
   it('renders the real metrics as KPIs', async () => {
@@ -1035,12 +1057,10 @@ describe('Planta', () => {
   });
 
   it('clicking a feature row navigates to its node in the feature tree', async () => {
-    vi.spyOn(client, 'getLineBoard').mockResolvedValue(LINE_BOARD);
-    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
+    mockBoard();
     renderPlanta();
 
-    // WO-680: two links now mention FR-001 (the row and the notice); click the row, by its own name.
-    await userEvent.click(await screen.findByRole('link', { name: /FR-001 Persistencia de borradores, estación Entregado/ }));
+    await userEvent.click(await screen.findByRole('link', { name: /BC-002 Reducir el churn de cuentas, estación Caso de negocio/ }));
     expect(await screen.findByText('arbol screen')).toBeTruthy();
   });
 
@@ -1067,16 +1087,19 @@ describe('Planta', () => {
   });
 
   it('marks every stopped row with text and an accessible name, not just the project andon (WO-680, SDD-084 D2)', async () => {
-    vi.spyOn(client, 'getLineBoard').mockResolvedValue(LINE_BOARD);
-    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
+    mockBoard();
+    vi.spyOn(client, 'getLineBoard').mockResolvedValue({
+      ...LINE_BOARD,
+      features: LINE_BOARD.features.map((feature) => (feature.id === 'BC-002' ? { ...feature, andonStation: 'producto' as const } : feature)),
+    });
     renderPlanta();
 
-    // FR-001 is stopped at Diseño técnico but is NOT the project-wide andon: it must still be marked.
-    const frRow = await screen.findByRole('link', { name: /FR-001 Persistencia de borradores, estación Entregado, línea detenida en Diseño técnico/ });
-    expect(within(frRow).getByText(/detenida en diseño técnico/i)).toBeTruthy();
+    // BC-002 is stopped but is NOT the project-wide andon: it must still be marked.
+    const other = await screen.findByRole('link', { name: /BC-002 Reducir el churn de cuentas, estación Caso de negocio, línea detenida en Producto/ });
+    expect(within(other).getByText(/detenida en producto/i)).toBeTruthy();
 
-    const bcRow = screen.getByRole('link', { name: /BC-001 Importador incremental de repos, estación Construcción, línea detenida en Construcción/ });
-    expect(within(bcRow).getByText(/detenida en construcción/i)).toBeTruthy();
+    const andon = screen.getByRole('link', { name: /BC-001 Importador incremental de repos, estación Construcción, línea detenida en Construcción/ });
+    expect(within(andon).getByText(/detenida en construcción/i)).toBeTruthy();
   });
 
   it('keeps the drift destination only in the notice: the station cell is no longer a link to drift (WO-680, SDD-084 D4)', async () => {
@@ -1145,7 +1168,7 @@ describe('Planta', () => {
     // The defect's own scale (35 stopped initiatives, measured by the owner): jsdom cannot compute
     // `max-height`, so this case defends what it *can* see -- the notice is born closed, counts every one in
     // text, and the panel is still the single element whose class carries the cap
-    // (`LineBoard.module.css`'s `.andon`). The measured geometry is enforced over the real bundle in
+    // (`StoppedNotice.module.css`'s `.andon`). The measured geometry is enforced over the real bundle in
     // `packages/server/tests/e2e/planta-entrada-ordenes.spec.ts`.
     const stopped = Array.from({ length: 35 }, (_, index) => ({
       id: `FR-${String(900 + index)}`,
