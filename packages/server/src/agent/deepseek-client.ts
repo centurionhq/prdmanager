@@ -28,7 +28,7 @@ export const DEFAULT_DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
 /** `deepseek-v4-flash` is a legacy alias of this since DeepSeek-V4.1 (verified on the pricing page). */
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
 
-const FIXED_ERROR_MESSAGE = 'the language model is temporarily unavailable';
+const FIXED_ERROR_MESSAGE = 'El modelo de lenguaje no está disponible en este momento. Probá de nuevo en unos minutos.';
 
 export interface DeepSeekClientOptions {
   apiKey: string;
@@ -37,26 +37,6 @@ export interface DeepSeekClientOptions {
   /** Defaults to a no-op logger — callers (`main.ts`) pass a redacting logger built from the app's own
    * pino instance via {@link createRedactingLogger} below. */
   logger?: Logger;
-}
-
-/** Wraps `base` so that any occurrence of `secret` in a logged message or any of its `rest` args is
- * replaced before ever reaching the underlying logger — defense in depth on top of the `openai` SDK's own
- * header/query redaction (SDD-009 §Seguridad y costo: "un test verifica que la clave no aparece en logs
- * ni respuestas"). */
-export function createRedactingLogger(base: Logger, secret: string): Logger {
-  /** Recurses into plain objects/arrays too — the SDK logs structured request/response details (headers,
-   * bodies) as extra args, not just plain message strings, and the secret can end up nested inside those. */
-  function redact(value: unknown, seen: Set<unknown> = new Set()): unknown {
-    if (typeof value === 'string') return secret.length > 0 ? value.split(secret).join('[redacted]') : value;
-    if (value === null || typeof value !== 'object' || seen.has(value)) return value;
-    seen.add(value);
-    if (Array.isArray(value)) return value.map((entry) => redact(entry, seen));
-    return Object.fromEntries(Object.entries(value).map(([key, entryValue]) => [key, redact(entryValue, seen)]));
-  }
-  function wrap(fn: Logger[keyof Logger]): Logger[keyof Logger] {
-    return (message: string, ...rest: unknown[]) => fn(redact(message) as string, ...rest.map((entry) => redact(entry)));
-  }
-  return { error: wrap(base.error), warn: wrap(base.warn), info: wrap(base.info), debug: wrap(base.debug) };
 }
 
 function toOpenAiMessages(messages: readonly LlmMessage[]): OpenAI.Chat.ChatCompletionMessageParam[] {

@@ -188,7 +188,7 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
 
       // WO-470 (SDD-035/PRD-016): the loop does not throw -- it returns what it produced plus a
       // `finishReason`, so an aborted or failed turn persists its partial transcript.
-      const loop = runAgentLoop({ llmClient, tools, toolCtx, messages, model, maxTokensPerTurn: reservationTokens, signal: controller.signal, verification: turn.verification });
+      const loop = runAgentLoop({ llmClient, tools, toolCtx, messages, model, maxTokensPerTurn: reservationTokens, signal: controller.signal, verification: turn.verification, log: req.log });
       // WO-491: until the first token arrives the socket is otherwise silent, possibly for minutes.
       const turnStartedAt = clock().getTime();
       heartbeat = setInterval(() => sendSseEvent(reply.raw, { type: 'heartbeat', elapsedMs: clock().getTime() - turnStartedAt } satisfies AgentLoopEvent), HEARTBEAT_INTERVAL_MS);
@@ -215,7 +215,7 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
         actualTokens = step.value.chargedTokens;
       } catch (error: unknown) {
         req.log.error({ err: error }, 'agent loop failed unexpectedly');
-        sendSseEvent(reply.raw, { type: 'error', code: 'llm_error', message: 'the agent failed unexpectedly' } satisfies AgentLoopEvent);
+        sendSseEvent(reply.raw, { type: 'error', code: 'llm_error', message: 'El agente tuvo un problema inesperado. Probá de nuevo.' } satisfies AgentLoopEvent);
       }
 
       await reconcileAgentTokens(pool, orgId, reservationTokens, actualTokens, usageDate, 'chat', sumTokenBreakdown(newMessages.map((message) => message.usage)));
@@ -249,7 +249,7 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
       } catch (error: unknown) {
         // Never the error itself: a failed insert carries the messages and the reasoning as its parameters.
         req.log.error({ conversationId, ...safeErrorFields(error) }, 'the agent transcript could not be saved');
-        sendSseEvent(reply.raw, { type: 'error', code: 'transcript_not_saved', message: 'this turn could not be saved' } satisfies AgentLoopEvent);
+        sendSseEvent(reply.raw, { type: 'error', code: 'transcript_not_saved', message: 'No se pudo guardar este turno.' } satisfies AgentLoopEvent);
       }
 
       reply.raw.end();
