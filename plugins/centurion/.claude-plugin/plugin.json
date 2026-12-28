@@ -1,6 +1,6 @@
 {
   "name": "centurion",
-  "description": "Conecta Claude Code con un proyecto de Centurion (MCP remoto) y verifica en el repositorio local el commit que cierra una Work Order (trailer Refs:) antes de llamar a complete_work_order.",
+  "description": "Conecta Claude Code con el proyecto de Centurion del repositorio (el de su .prdm.yaml) y verifica en el repositorio local el commit que cierra una Work Order (trailer Refs:) antes de llamar a complete_work_order.",
   "author": { "name": "Centurion" },
   "userConfig": {
     "server_url": {
@@ -8,12 +8,6 @@
       "title": "URL del servidor de Centurion",
       "description": "Sin /mcp ni barra final.",
       "default": "http://127.0.0.1:4601"
-    },
-    "project_id": {
-      "type": "string",
-      "title": "Id del proyecto",
-      "description": "El id del proyecto en el grafo. La variable de entorno CENTURION_PROJECT_ID, si está definida, lo reemplaza.",
-      "required": true
     },
     "token": {
       "type": "string",

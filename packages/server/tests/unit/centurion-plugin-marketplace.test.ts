@@ -33,16 +33,15 @@ describe('centurion marketplace', () => {
 describe('centurion plugin: user configuration', () => {
   const userConfig = () => json(join(PLUGIN, '.claude-plugin/plugin.json')).userConfig;
 
-  it('asks for the server URL, the project and the token, and nothing else', () => {
-    expect(Object.keys(userConfig())).toEqual(['server_url', 'project_id', 'token']);
+  it('asks for the server URL and the token, and nothing per repository (WO-860)', () => {
+    expect(Object.keys(userConfig())).toEqual(['server_url', 'token']);
     for (const option of Object.values(userConfig())) {
       expect(option).toMatchObject({ type: 'string', title: expect.any(String), description: expect.any(String) });
     }
   });
 
-  it('defaults the server to the local one, requires the project and keeps the token secret', () => {
+  it('defaults the server to the local one and keeps the token secret', () => {
     expect(userConfig().server_url.default).toBe('http://127.0.0.1:4601');
-    expect(userConfig().project_id.required).toBe(true);
     expect(userConfig().token).toMatchObject({ required: true, sensitive: true });
     expect(userConfig().token).not.toHaveProperty('default');
   });
@@ -51,14 +50,11 @@ describe('centurion plugin: user configuration', () => {
 describe('centurion plugin: MCP server', () => {
   const server = () => json(join(PLUGIN, '.mcp.json')).mcpServers.centurion;
 
-  it('connects over HTTP to the configured project, which an environment variable can override', () => {
-    expect(server()).toMatchObject({
-      type: 'http',
-      url: '${user_config.server_url}/mcp/${CENTURION_PROJECT_ID:-${user_config.project_id}}',
+  it('runs the bundled proxy, giving it the server and the token from the user configuration only', () => {
+    expect(server()).toEqual({
+      command: 'node',
+      args: ['${CLAUDE_PLUGIN_ROOT}/scripts/mcp-proxy.mjs'],
+      env: { CENTURION_SERVER_URL: '${user_config.server_url}', CENTURION_TOKEN: '${user_config.token}' },
     });
-  });
-
-  it('authenticates with the configured token and writes no literal secret', () => {
-    expect(server().headers).toEqual({ Authorization: 'Bearer ${user_config.token}' });
   });
 });
