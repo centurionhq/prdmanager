@@ -7,8 +7,8 @@
  * wire shape exactly (duplicated rather than shared: `packages/app` never depends on `packages/server`,
  * SDD-006 §Arquitectura's one-way dependency graph).
  */
-import { ApiClientError } from './api-client-error.js';
 import { buildFetchInit, request } from './request.js';
+import { readSseStream, streamRequestError } from './sse.js';
 
 export interface AgentToolCallDto {
   id: string;
@@ -85,37 +85,6 @@ function agentBase(orgSlug: string, projectSlug: string, docId: string): string 
   return `/api/app/organizations/${encodeURIComponent(orgSlug)}/projects/${encodeURIComponent(projectSlug)}/documents/${encodeURIComponent(docId)}/agent`;
 }
 
-interface AppErrorBody {
-  error: { code: string; message: string };
-}
-
-function isAppErrorBody(body: unknown): body is AppErrorBody {
-  if (typeof body !== 'object' || body === null || !('error' in body)) return false;
-  const { error } = body as { error: unknown };
-  return typeof error === 'object' && error !== null && typeof (error as { code?: unknown }).code === 'string';
-}
-
-/** Parses complete `event: X\ndata: Y\n\n` frames out of `buffer`, returning the leftover partial tail so
- * the caller can keep accumulating it across `reader.read()` chunks (a frame boundary is never guaranteed
- * to land on a single chunk). */
-function drainSseFrames(buffer: string, onEvent: (event: AgentSseEvent) => void): string {
-  let rest = buffer;
-  let separatorIndex: number;
-  while ((separatorIndex = rest.indexOf('\n\n')) !== -1) {
-    const frame = rest.slice(0, separatorIndex);
-    rest = rest.slice(separatorIndex + 2);
-    const dataLine = frame.split('\n').find((line) => line.startsWith('data: '));
-    if (!dataLine) continue;
-    try {
-      onEvent(JSON.parse(dataLine.slice('data: '.length)) as AgentSseEvent);
-    } catch {
-      // A malformed frame is dropped rather than crashing the whole stream — the model/server misbehaving
-      // on one event is not a reason to stop rendering the rest of the conversation.
-    }
-  }
-  return rest;
-}
-
 /** Streams one chat turn, invoking `onEvent` for every SSE frame as it arrives. Resolves once the stream
  * ends (normally or via `signal` aborting it) — never buffers the whole response before the caller sees
  * anything, which is the entire point of streaming the reply token by token in the UI. */
@@ -124,27 +93,8 @@ export async function sendAgentMessage(orgSlug: string, projectSlug: string, doc
   const init = await buildFetchInit(path, { method: 'POST', body: { message } }, true);
   const response = await fetch(path, { ...init, signal });
 
-  if (!response.ok) {
-    let body: unknown;
-    try {
-      body = await response.json();
-    } catch {
-      // no body to parse — falls through to the generic error below.
-    }
-    if (isAppErrorBody(body)) throw new ApiClientError(response.status, body.error.code as ApiClientError['code'], body.error.message);
-    throw new ApiClientError(response.status, 'unknown', `agent request failed with status ${response.status}`);
-  }
-
-  const reader = response.body?.getReader();
-  if (!reader) throw new ApiClientError(response.status, 'unknown', 'the agent response had no readable stream body');
-
-  const decoder = new TextDecoder();
-  let buffer = '';
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer = drainSseFrames(buffer + decoder.decode(value, { stream: true }), onEvent);
-  }
+  if (!response.ok) throw await streamRequestError(response);
+  await readSseStream(response, (event) => onEvent(event as AgentSseEvent));
 }
 
 export type AcceptAgentProposalResult = { status: 'accepted'; proposal: AgentProposalDto | null; versionNo: number | null } | { status: 'stale' };

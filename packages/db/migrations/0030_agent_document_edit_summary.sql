@@ -1,0 +1,1 @@
+ALTER TABLE "agent_document_edits" ADD COLUMN "summary" text;

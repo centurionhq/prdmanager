@@ -1,0 +1,9 @@
+{
+  "repository": "https://github.com/nexu-io/open-design",
+  "commit": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+  "license": {
+    "path": "LICENSE",
+    "sha256": "9d95806a26532623360eb84bb17d298f394b55ef73fb4c0796d99b4319b2b0da"
+  },
+  "files": []
+}

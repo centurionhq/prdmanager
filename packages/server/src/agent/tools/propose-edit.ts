@@ -18,7 +18,8 @@ import { createCommentAnchor, projectDoc } from '@prdm/collab';
 import { createTenantDb } from '@prdm/db';
 import { isDocumentForcedReadOnly } from '../../collab/authorize-document.js';
 import { reconstructLiveYDoc } from '../../collab/reconstruct-ydoc.js';
-import { AgentToolError, AgentToolPermissionError, type AgentToolContext } from './context.js';
+import { findOccurrenceRange, rangesOverlap, type CharRange } from './text-ranges.js';
+import { AgentToolError, AgentToolPermissionError, requireDocument, TOOL_OUTPUT_MAX_BYTES, type AgentToolContext } from './context.js';
 import type { AgentTool } from './tool.js';
 
 const MAX_EDITS_PER_PROPOSAL = 20;
@@ -63,28 +64,6 @@ export interface ResolvedProposalEdit {
   anchorEnd: string;
 }
 
-interface CharRange {
-  from: number;
-  to: number;
-}
-
-/** Finds the `[from, to)` character range of the `occurrence`-th (0-indexed) match of `needle` in
- * `haystack` — `null` if there are fewer than `occurrence + 1` matches. Plain substring search, not regex
- * (SDD-009: the agent is expected to quote exact text, not patterns). */
-function findOccurrenceRange(haystack: string, needle: string, occurrence: number): CharRange | null {
-  let searchFrom = 0;
-  for (let seen = 0; seen <= occurrence; seen += 1) {
-    const index = haystack.indexOf(needle, searchFrom);
-    if (index === -1) return null;
-    if (seen === occurrence) return { from: index, to: index + needle.length };
-    searchFrom = index + 1; // allow overlapping occurrences of the same needle to still be found individually
-  }
-  return null;
-}
-
-function rangesOverlap(a: CharRange, b: CharRange): boolean {
-  return a.from < b.to && b.from < a.to;
-}
 
 /** WO-535 (SDD-049/FB-027): is this `expectedText` nothing a human reviewer could actually see in the
  * proposal's diff? `min(1)` already rejects the empty string, but a lone newline or a run of spaces
@@ -132,6 +111,10 @@ function isFrontmatterLine(expectedText: string, currentFields: Record<string, u
 
 export const proposeEditTool: AgentTool<z.infer<typeof inputSchema>> = {
   name: 'propose_edit',
+  writes: true,
+  permission: 'use_agent',
+  maxOutputBytes: TOOL_OUTPUT_MAX_BYTES,
+  terminal: false,
   description:
     'Proposes one or more precise text replacements and/or frontmatter field changes for a human to review. Two separate paths: "edits" replaces text in the document BODY, and each edit must quote expectedText exactly as it appears there (see read_document); "fields" changes frontmatter (title, tags, justified_by, ...) — frontmatter is never matched by expectedText. This never modifies the document itself.',
   inputSchema,
@@ -139,15 +122,17 @@ export const proposeEditTool: AgentTool<z.infer<typeof inputSchema>> = {
     const subject = await ctx.loadSubject();
     if (!can(subject, 'use_agent')) throw new AgentToolPermissionError();
 
+    const document = requireDocument(ctx);
+
     // WO-228 (security review #3, HIGH): mirrors `authorizeCollabDocument`'s own forced-read-only freeze
     // for human live editing — a document a human can't touch directly (archived, or agent-generated
     // `origin`) can't receive a proposal either. Reuses the exact same predicate so the two enforcement
     // points can never drift apart.
-    if (isDocumentForcedReadOnly(ctx.document)) {
+    if (isDocumentForcedReadOnly(document)) {
       throw new AgentToolError('document_read_only', 'this document is archived or generated and cannot receive proposed edits');
     }
 
-    const { ydoc } = await reconstructLiveYDoc(ctx.pool, ctx.orgId, ctx.document.id);
+    const { ydoc } = await reconstructLiveYDoc(ctx.pool, ctx.orgId, document.id);
     const projection = projectDoc(ydoc);
 
     if (input.fields) {
@@ -232,7 +217,7 @@ export const proposeEditTool: AgentTool<z.infer<typeof inputSchema>> = {
       .forOrg(ctx.orgId)
       .agent.proposals.create({
         conversationId: ctx.conversationId,
-        documentId: ctx.document.id,
+        documentId: document.id,
         summary: input.summary,
         edits: resolvedEdits,
         fieldsSet: input.fields?.set ?? null,

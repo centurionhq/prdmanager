@@ -60,6 +60,8 @@ export interface DocumentsRepository {
   list(filter?: DocumentListFilter): Promise<DocumentRecord[]>;
   /** `null` for both "wrong org" and "doesn't exist" (SDD-006 §Arquitectura: both map to 404). */
   findByDocId(docId: string): Promise<DocumentWithLatestVersion | null>;
+  /** By row id, still scoped to the project. */
+  findById(id: string): Promise<DocumentRecord | null>;
   createDraft(input: CreateDraftDocumentInput): Promise<DocumentWithLatestVersion>;
   /**
    * Inserts a new `document_versions` row (`reason: 'engine_write'`, matching the enum value already
@@ -106,6 +108,9 @@ export function buildDocumentsRepository(pool: Pool, orgId: string, projectId: s
         const versions = await tx.select().from(documentVersions).where(eq(documentVersions.documentId, document.id));
         return { document, latestVersion: latestVersionOf(versions) };
       }),
+
+    findById: (id) =>
+      withTenantTx(pool, orgId, async (tx) => (await tx.select().from(documents).where(and(eq(documents.projectId, projectId), eq(documents.id, id))))[0] ?? null),
 
     createDraft: (input) =>
       withTenantTx(pool, orgId, async (tx) => {

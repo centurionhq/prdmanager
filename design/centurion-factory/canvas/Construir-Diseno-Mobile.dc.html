@@ -1,0 +1,157 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap">
+  <style>
+    /* Copia de packages/app/src/styles/tokens.css: los colores de la placa salen sólo de acá. */
+    :root {
+      --grafito: #17191C;
+      --acero: #E9ECEB;
+      --cianotipo: #1F4FA0;
+      --andon: #F5C400;
+      --senal: #1E7F4F;
+      --paro: #B8322A;
+      --senal-texto: #19703F;
+      --superficie: #FBFCFB;
+      --regla: #C9CFCD;
+      --regla-fila: #DDE1DF;
+      --relleno: #F1F3F2;
+      --texto-secundario: #33383D;
+      --apagado: #565D63;
+      --cianotipo-hover: #173C7A;
+      --andon-texto: #7A5A00;
+      --seleccion: #D5E0F1;
+      --diff-quitado: #F6E3E1;
+      --diff-agregado: #E1F0E8;
+      --blanco: #FFFFFF;
+      --linea-regla: #2E3338;
+      --linea-apagado: #8E979F;
+      --linea-texto: #C4CAD0;
+      --linea-hecho: #6FCF9A;
+      --linea-pendiente: #3A4046;
+      --linea-tinte-andon: rgba(245, 196, 0, 0.14);
+      --sombra-overlay: 0 12px 32px rgba(23, 25, 28, 0.18);
+      --scrim: rgba(23, 25, 28, 0.45);
+      --font-sans: 'Archivo Variable', 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+      --font-mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+      --text-xs: 0.75rem;   
+      --text-sm: 0.875rem;  
+      --text-md: 1rem;      
+      --text-lg: 1.25rem;   
+      --text-xl: 1.75rem;   
+      --text-2xl: 2.75rem;  
+      --stretch-wide: 112%;
+      --stretch-display: 125%;
+      --space-1: 0.25rem;  
+      --space-2: 0.5rem;   
+      --space-3: 0.75rem;  
+      --space-4: 1rem;     
+      --space-6: 1.5rem;   
+      --space-8: 2rem;     
+      --space-12: 3rem;    
+      --radius-plate: 2px;
+      --radius-input: 4px;
+      --rule: 1px solid var(--regla);
+      --rule-row: 1px solid var(--regla-fila);
+      --sidebar-width: 224px;
+      --bottom-bar-height: 64px;
+      --control-height: 40px;
+      --hit-target: 44px;
+      --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+      --duration-fast: 160ms;
+      --duration-reveal: 420ms;
+      --focus-ring: 0 0 0 2px var(--superficie), 0 0 0 4px var(--cianotipo);
+    }
+    body { margin: 0; background: var(--acero); font-family: var(--font-sans); color: var(--grafito); }
+    a { color: var(--cianotipo); } a:hover { color: var(--cianotipo-hover); }
+    * { box-sizing: border-box; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+    h1, h2, h3, p { margin: 0; }
+    .id { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0; }
+    .num { font-variant-numeric: tabular-nums; }
+    @keyframes cf-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .cf-pulse { animation: cf-pulse 1400ms ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) { .cf-pulse { animation: none; } }
+  </style>
+</helmet>
+<div style="width: 375px; height: 812px; overflow: hidden; position: relative; background: var(--acero);">
+<div style="height: 100%; display: flex; flex-direction: column; background: var(--superficie);">
+  <header style="height: 56px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px 0 16px; border-bottom: var(--rule); background: var(--acero);"><span style="font-size: 16px; font-weight: 700;">Lienzo</span><button type="button"  style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 8px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: transparent; color: var(--cianotipo); border: 1px solid transparent; ">Volver al chat</button></header>
+  <sc-if value="{{ es_diseno }}" hint-placeholder-val="{{ false }}"><div role="tablist" aria-label="Lienzo" style="flex: none; display: flex; gap: 4px; height: 45px; padding: 0 12px; border-bottom: var(--rule); overflow: hidden;"><button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; color: var(--texto-secundario);">Documento</button><button type="button" role="tab" aria-selected="true" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; font-weight: 600; box-shadow: inset 0 -2px 0 var(--grafito);">Panel</button><button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; color: var(--texto-secundario);">Archivos</button><button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; color: var(--texto-secundario);">Sistema</button></div><div style="flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 16px; border-bottom: var(--rule-row);">
+  <div role="group" aria-label="Dispositivo" style="display: flex; gap: 4px;"><button type="button" aria-pressed="{{ p_escritorio }}" onClick="{{ ver_escritorio }}" style="{{ b_escritorio }}">Escritorio</button><button type="button" aria-pressed="{{ p_tablet }}" onClick="{{ ver_tablet }}" style="{{ b_tablet }}">Tablet</button><button type="button" aria-pressed="{{ p_movil }}" onClick="{{ ver_movil }}" style="{{ b_movil }}">375 px</button></div>
+  <div role="group" aria-label="Zoom" style="display: flex; align-items: center; gap: 4px;"><button type="button" aria-label="Alejar" onClick="{{ menos }}" style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--superficie); color: var(--grafito); border: 1px solid var(--regla); width: 44px; padding: 0;">−</button><span class="num" style="width: 48px; text-align: center; font-size: 13px;">{{ zoomTexto }}</span><button type="button" aria-label="Acercar" onClick="{{ mas }}" style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--superficie); color: var(--grafito); border: 1px solid var(--regla); width: 44px; padding: 0;">+</button></div>
+  <div role="group" aria-label="Qué ver" style="display: flex; gap: 4px;"><button type="button" aria-pressed="{{ esVista }}" onClick="{{ verVista }}" style="{{ bVista }}">Vista previa</button><button type="button" aria-pressed="{{ esCodigo }}" onClick="{{ verCodigo }}" style="{{ bCodigo }}">Código</button></div>
+</div><div style="flex: 1; min-height: 0; overflow: hidden; display: flex; justify-content: center; align-items: flex-start; padding: 16px; background: var(--relleno);">
+  <sc-if value="{{ esVista }}" hint-placeholder-val="{{ false }}"><div role="img" aria-label="Vista previa aislada del diseño" style="{{ marco }}"><sc-if value="{{ ancho }}" hint-placeholder-val="{{ false }}"><div style="height: 100%; display: flex; flex-direction: column; gap: 12px; padding: 20px; background: var(--acero);">
+  <div style="font-size: 22px; font-weight: 800;">Órdenes atrasadas</div>
+  <div style="display: flex; flex-direction: row; gap: 8px;"><div style="flex: 1; padding: 10px 12px; background: var(--superficie); border: var(--rule);"><div class="num" style="font-size: 22px; font-weight: 800;">3</div><div style="font-size: 12px; color: var(--apagado);">atrasadas hoy</div></div><div style="flex: 1; padding: 10px 12px; background: var(--superficie); border: var(--rule);"><div class="num" style="font-size: 22px; font-weight: 800;">6 días</div><div style="font-size: 12px; color: var(--apagado);">hasta que alguien atiende</div></div><div style="flex: 1; padding: 10px 12px; background: var(--superficie); border: var(--rule);"><div class="num" style="font-size: 22px; font-weight: 800;">1</div><div style="font-size: 12px; color: var(--apagado);">sin asignar</div></div></div>
+  <div style="background: var(--superficie); border: var(--rule);"><div style="display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: var(--rule-row); font-size: 13px;"><span>Escaneo incremental</span><span class="num" style="color: var(--paro); font-weight: 600; white-space: nowrap;">4 días</span></div><div style="display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: var(--rule-row); font-size: 13px;"><span>Reintento de subida</span><span class="num" style="color: var(--paro); font-weight: 600; white-space: nowrap;">2 días</span></div><div style="display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: var(--rule-row); font-size: 13px;"><span>Resumen del importador</span><span class="num" style="color: var(--paro); font-weight: 600; white-space: nowrap;">1 día</span></div></div>
+  <div style="align-self: flex-start; padding: 10px 14px; background: var(--cianotipo); color: var(--blanco); font-size: 13px; font-weight: 600; border-radius: var(--radius-plate);">Avisar al responsable</div>
+</div></sc-if><sc-if value="{{ angosto }}" hint-placeholder-val="{{ false }}"><div style="height: 100%; display: flex; flex-direction: column; gap: 12px; padding: 12px; background: var(--acero);">
+  <div style="font-size: 18px; font-weight: 800;">Órdenes atrasadas</div>
+  <div style="display: flex; flex-direction: column; gap: 8px;"><div style="flex: 1; padding: 10px 12px; background: var(--superficie); border: var(--rule);"><div class="num" style="font-size: 22px; font-weight: 800;">3</div><div style="font-size: 12px; color: var(--apagado);">atrasadas hoy</div></div><div style="flex: 1; padding: 10px 12px; background: var(--superficie); border: var(--rule);"><div class="num" style="font-size: 22px; font-weight: 800;">6 días</div><div style="font-size: 12px; color: var(--apagado);">hasta que alguien atiende</div></div><div style="flex: 1; padding: 10px 12px; background: var(--superficie); border: var(--rule);"><div class="num" style="font-size: 22px; font-weight: 800;">1</div><div style="font-size: 12px; color: var(--apagado);">sin asignar</div></div></div>
+  <div style="background: var(--superficie); border: var(--rule);"><div style="display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: var(--rule-row); font-size: 13px;"><span>Escaneo incremental</span><span class="num" style="color: var(--paro); font-weight: 600; white-space: nowrap;">4 días</span></div><div style="display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: var(--rule-row); font-size: 13px;"><span>Reintento de subida</span><span class="num" style="color: var(--paro); font-weight: 600; white-space: nowrap;">2 días</span></div><div style="display: flex; justify-content: space-between; gap: 8px; padding: 10px 12px; border-bottom: var(--rule-row); font-size: 13px;"><span>Resumen del importador</span><span class="num" style="color: var(--paro); font-weight: 600; white-space: nowrap;">1 día</span></div></div>
+  <div style="align-self: flex-start; padding: 10px 14px; background: var(--cianotipo); color: var(--blanco); font-size: 13px; font-weight: 600; border-radius: var(--radius-plate);">Avisar al responsable</div>
+</div></sc-if></div></sc-if>
+  <sc-if value="{{ esCodigo }}" hint-placeholder-val="{{ false }}"><pre class="id" style="margin: 0; width: 100%; padding: 16px; line-height: 22px; white-space: pre-wrap; background: var(--superficie); border: var(--rule);">&lt;main class="panel"&gt;
+  &lt;h1&gt;Órdenes atrasadas&lt;/h1&gt;
+  &lt;section class="cifras"&gt;…&lt;/section&gt;
+  &lt;ul class="ordenes"&gt;…&lt;/ul&gt;
+  &lt;button&gt;Avisar al responsable&lt;/button&gt;
+&lt;/main&gt;</pre></sc-if>
+</div></sc-if>
+  <sc-if value="{{ es_generando }}" hint-placeholder-val="{{ false }}"><div role="tablist" aria-label="Lienzo" style="flex: none; display: flex; gap: 4px; height: 45px; padding: 0 12px; border-bottom: var(--rule); overflow: hidden;"><button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; color: var(--texto-secundario);">Documento</button><button type="button" role="tab" aria-selected="true" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; font-weight: 600; box-shadow: inset 0 -2px 0 var(--grafito);">Panel</button><button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; color: var(--texto-secundario);">Archivos</button><button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; color: var(--texto-secundario);">Sistema</button></div><div style="flex: none; padding: 12px;"><div style="flex: none; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; background: var(--superficie); border: var(--rule); border-radius: var(--radius-plate); "><div style="display: flex; justify-content: space-between; gap: 8px; font-size: 14px;"><strong>Diseñando «Panel de atrasos»</strong><span class="num" style="color: var(--apagado);">1 min 12 s</span></div><div role="progressbar" aria-label="Paso 2 de 4" aria-valuemin="0" aria-valuemax="4" aria-valuenow="2" style="height: 8px; background: var(--relleno); border: var(--rule);"><div style="width: 50%; height: 100%; background: var(--cianotipo);"></div></div><span style="font-size: 13px; color: var(--texto-secundario);">Paso 2 de 4: escribiendo <span class="id">panel.html</span>. Sigue aunque cierres la pestaña.</span><div><button type="button"  style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--superficie); color: var(--grafito); border: 1px solid var(--regla); ">Cancelar diseño</button></div></div></div><div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; background: var(--relleno);"><h2 style="font-size: 18px; font-weight: 700;">Generando</h2><p style="max-width: 360px; font-size: 14px; line-height: 20px; color: var(--apagado);">Podés seguir conversando y editando el documento.</p></div></sc-if><sc-if value="{{ es_en_cola }}" hint-placeholder-val="{{ false }}"><div role="tablist" aria-label="Lienzo" style="flex: none; display: flex; gap: 4px; height: 45px; padding: 0 12px; border-bottom: var(--rule); overflow: hidden;"><button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; color: var(--texto-secundario);">Documento</button><button type="button" role="tab" aria-selected="true" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; font-weight: 600; box-shadow: inset 0 -2px 0 var(--grafito);">Panel</button><button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; color: var(--texto-secundario);">Archivos</button><button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; color: var(--texto-secundario);">Sistema</button></div><div style="flex: none; padding: 12px;"><div style="flex: none; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; background: var(--superficie); border: var(--rule); border-radius: var(--radius-plate); "><strong style="font-size: 14px;">En cola, sos el segundo</strong><span style="font-size: 13px; line-height: 19px; color: var(--texto-secundario);">Se genera un diseño a la vez. Hay uno de otra persona en curso; el tuyo arranca solo.</span><div><button type="button"  style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--superficie); color: var(--grafito); border: 1px solid var(--regla); ">Cancelar diseño</button></div></div></div><div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; background: var(--relleno);"><h2 style="font-size: 18px; font-weight: 700;">En cola</h2><p style="max-width: 360px; font-size: 14px; line-height: 20px; color: var(--apagado);">La vista previa aparece cuando termine tu turno.</p></div></sc-if><sc-if value="{{ es_deshabilitada }}" hint-placeholder-val="{{ false }}"><div role="tablist" aria-label="Lienzo" style="flex: none; display: flex; gap: 4px; height: 45px; padding: 0 12px; border-bottom: var(--rule); overflow: hidden;"><button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; color: var(--texto-secundario);">Documento</button><button type="button" role="tab" aria-selected="true" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; font-weight: 600; box-shadow: inset 0 -2px 0 var(--grafito);">Panel</button><button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; color: var(--texto-secundario);">Archivos</button><button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; color: var(--texto-secundario);">Sistema</button></div><div style="flex: none; padding: 12px;"><div style="flex: none; display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; background: var(--superficie); border: var(--rule); border-radius: var(--radius-plate); "><strong style="font-size: 14px;">El diseño está apagado en este proyecto</strong><span style="font-size: 13px; line-height: 19px; color: var(--texto-secundario);">No hay proveedor de modelo configurado. Un admin puede activarlo en Ajustes.</span><div><button type="button" aria-disabled="true" style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--relleno); color: var(--apagado); border: 1px solid var(--regla); cursor: default; ">Diseñar</button></div></div></div><div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 24px; text-align: center; background: var(--relleno);"><h2 style="font-size: 18px; font-weight: 700;">Función deshabilitada</h2><p style="max-width: 360px; font-size: 14px; line-height: 20px; color: var(--apagado);">El resto de Construir funciona igual.</p></div></sc-if>
+  <sc-if value="{{ es_archivos }}" hint-placeholder-val="{{ false }}"><div role="tablist" aria-label="Lienzo" style="flex: none; display: flex; gap: 4px; height: 45px; padding: 0 12px; border-bottom: var(--rule); overflow: hidden;"><button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; color: var(--texto-secundario);">Documento</button><button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; color: var(--texto-secundario);">Panel</button><button type="button" role="tab" aria-selected="true" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; font-weight: 600; box-shadow: inset 0 -2px 0 var(--grafito);">Archivos</button><button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; color: var(--texto-secundario);">Sistema</button></div><button type="button" style="flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 0 16px; border: 0; border-bottom: var(--rule-row); background: transparent;"><span class="id">panel.html</span><span class="num" style="font-size: 13px; color: var(--apagado);">12 KB</span></button><button type="button" style="flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 0 16px; border: 0; border-bottom: var(--rule-row); background: transparent;"><span class="id">aviso.html</span><span class="num" style="font-size: 13px; color: var(--apagado);">6 KB</span></button><button type="button" style="flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 0 16px; border: 0; border-bottom: var(--rule-row); background: transparent;"><span class="id">estilos.css</span><span class="num" style="font-size: 13px; color: var(--apagado);">4 KB</span></button><button type="button" style="flex: none; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 0 16px; border: 0; border-bottom: var(--rule-row); background: transparent;"><span class="id">tokens.css</span><span class="num" style="font-size: 13px; color: var(--apagado);">3 KB</span></button></sc-if>
+  <sc-if value="{{ es_sistema }}" hint-placeholder-val="{{ false }}"><div role="tablist" aria-label="Lienzo" style="flex: none; display: flex; gap: 4px; height: 45px; padding: 0 12px; border-bottom: var(--rule); overflow: hidden;"><button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; color: var(--texto-secundario);">Documento</button><button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; color: var(--texto-secundario);">Panel</button><button type="button" role="tab" aria-selected="false" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; color: var(--texto-secundario);">Archivos</button><button type="button" role="tab" aria-selected="true" style="height: 44px; padding: 0 10px; border: 0; background: transparent; font-size: 14px; white-space: nowrap; font-weight: 600; box-shadow: inset 0 -2px 0 var(--grafito);">Sistema</button></div><div style="flex: none; display: flex; flex-direction: column; gap: 8px; padding: 12px 16px; border-bottom: var(--rule);">
+  <div tabindex="0" role="searchbox" aria-label="Buscar design system" style="height: 44px; display: flex; align-items: center; padding: 0 12px; border: var(--rule); border-radius: var(--radius-input); font-size: 14px; color: var(--apagado);">Buscar design system</div>
+  <div role="radiogroup" aria-label="Categoría" style="display: flex; flex-wrap: wrap; gap: 4px;"><button type="button" role="radio" aria-checked="true" style="height: 44px; padding: 0 12px; border: var(--rule); border-radius: var(--radius-plate); font-size: 13px; background: var(--grafito); color: var(--blanco); font-weight: 600;">Todos</button><button type="button" role="radio" aria-checked="false" style="height: 44px; padding: 0 12px; border: var(--rule); border-radius: var(--radius-plate); font-size: 13px; background: var(--superficie);">Producto</button><button type="button" role="radio" aria-checked="false" style="height: 44px; padding: 0 12px; border: var(--rule); border-radius: var(--radius-plate); font-size: 13px; background: var(--superficie);">Tableros</button></div>
+</div><div style="flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: var(--rule-row); background: var(--relleno); border-left: 3px solid var(--cianotipo);"><span aria-hidden="true" style="display: flex; gap: 2px; flex: none;"><span style="width: 20px; height: 32px; border: var(--rule); background: var(--grafito);"></span><span style="width: 20px; height: 32px; border: var(--rule); background: var(--acero);"></span><span style="width: 20px; height: 32px; border: var(--rule); background: var(--cianotipo);"></span><span style="width: 20px; height: 32px; border: var(--rule); background: var(--andon);"></span></span><span style="flex: 1; min-width: 0;"><span style="display: block; font-size: 15px; font-weight: 600;">Centurion</span><span style="display: block; font-size: 13px; color: var(--apagado);">Producto · claro · del proyecto</span></span><span style="font-size: 13px; font-weight: 600; white-space: nowrap;">En uso</span></div><div style="flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: var(--rule-row); border-left: 3px solid transparent;"><span aria-hidden="true" style="display: flex; gap: 2px; flex: none;"><span style="width: 20px; height: 32px; border: var(--rule); background: var(--grafito);"></span><span style="width: 20px; height: 32px; border: var(--rule); background: var(--relleno);"></span><span style="width: 20px; height: 32px; border: var(--rule); background: var(--senal);"></span><span style="width: 20px; height: 32px; border: var(--rule); background: var(--paro);"></span></span><span style="flex: 1; min-width: 0;"><span style="display: block; font-size: 15px; font-weight: 600;">Plano</span><span style="display: block; font-size: 13px; color: var(--apagado);">Tableros · claro</span></span><button type="button" aria-label="Usar Plano" style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--superficie); color: var(--grafito); border: 1px solid var(--regla); ">Usar</button></div><div style="flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: var(--rule-row); border-left: 3px solid transparent;"><span aria-hidden="true" style="display: flex; gap: 2px; flex: none;"><span style="width: 20px; height: 32px; border: var(--rule); background: var(--grafito);"></span><span style="width: 20px; height: 32px; border: var(--rule); background: var(--linea-regla);"></span><span style="width: 20px; height: 32px; border: var(--rule); background: var(--linea-hecho);"></span><span style="width: 20px; height: 32px; border: var(--rule); background: var(--linea-texto);"></span></span><span style="flex: 1; min-width: 0;"><span style="display: block; font-size: 15px; font-weight: 600;">Nocturno</span><span style="display: block; font-size: 13px; color: var(--apagado);">Producto · oscuro</span></span><button type="button" aria-label="Usar Nocturno" style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--superficie); color: var(--grafito); border: 1px solid var(--regla); ">Usar</button></div></sc-if>
+</div>
+</div>
+</x-dc>
+<script data-dc-script data-props='{"estado":{"editor":"enum","default":"diseno","options":["diseno","generando","en_cola","deshabilitada","archivos","sistema"],"section":"Estado"}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { equipo: 'movil', zoom: 100, modo: 'vista' };
+  }
+
+  renderVals() {
+    const { equipo, zoom, modo } = this.state;
+    const seg = (on) => 'height: 44px; padding: 0 10px; border: var(--rule); border-radius: var(--radius-plate); font-size: 13px; ' + (on ? 'background: var(--grafito); color: var(--blanco); font-weight: 600;' : 'background: var(--superficie);');
+    const anchos = { escritorio: 660, tablet: 500, movil: 300 };
+    const vals = {
+      esVista: modo === 'vista',
+      esCodigo: modo === 'codigo',
+      angosto: equipo === 'movil',
+      ancho: equipo !== 'movil',
+      marco: 'width: ' + anchos[equipo] + 'px; max-width: 100%; height: 460px; flex: none; border: var(--rule); background: var(--superficie); transform: scale(' + zoom / 100 + '); transform-origin: top center;',
+      zoomTexto: zoom + ' %',
+      menos: () => this.setState({ zoom: Math.max(50, zoom - 25) }),
+      mas: () => this.setState({ zoom: Math.min(150, zoom + 25) }),
+      verVista: () => this.setState({ modo: 'vista' }),
+      verCodigo: () => this.setState({ modo: 'codigo' }),
+      bVista: seg(modo === 'vista'),
+      bCodigo: seg(modo === 'codigo'),
+    };
+    for (const e of ['escritorio', 'tablet', 'movil']) {
+      vals['b_' + e] = seg(equipo === e);
+      vals['p_' + e] = equipo === e;
+      vals['ver_' + e] = () => this.setState({ equipo: e });
+    }
+    const estado = this.props.estado ?? 'diseno';
+    for (const e of ["diseno","generando","en_cola","deshabilitada","archivos","sistema"]) vals['es_' + e] = e === estado;
+    return vals;
+  }
+}
+</script>
+</body>
+</html>

@@ -5,7 +5,8 @@
  * this file exercises the actual repository behavior on top.
  */
 import { randomUUID } from 'node:crypto';
-import { buildLlmGlobalUsageRepository, createTenantDb, DEFAULT_MESSAGE_HISTORY_LIMIT } from '@prdm/db';
+import { buildLlmGlobalUsageRepository, createTenantDb, DEFAULT_MESSAGE_HISTORY_LIMIT, withTenantTx } from '@prdm/db';
+import { sql } from 'drizzle-orm';
 import { createOrganizationFixture, createProjectFixture, createUserFixture, openTestPg, truncateAll, type PgTestDb } from '@prdm/testkit';
 import type { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
@@ -32,7 +33,7 @@ async function seedLlmUsage(pool: Pool, orgId: string, usageDate: string, deltaT
   await pool.query(
     `INSERT INTO llm_usage (org_id, usage_date, total_tokens, request_count)
      VALUES ($1, $2::date, $3, $4)
-     ON CONFLICT (org_id, usage_date) DO UPDATE SET total_tokens = llm_usage.total_tokens + $3, request_count = llm_usage.request_count + $4, updated_at = now()`,
+     ON CONFLICT (org_id, usage_date, bucket) DO UPDATE SET total_tokens = llm_usage.total_tokens + $3, request_count = llm_usage.request_count + $4, updated_at = now()`,
     [orgId, usageDate, deltaTokens, deltaRequests],
   );
 }
@@ -214,6 +215,73 @@ describe('agent repositories (SDD-009, WO-168)', () => {
     expect(await db.agent.proposals.markRejected(proposal.id, owner.id)).toBeNull();
   });
 
+  async function conversationFixture() {
+    const org = await createOrganizationFixture(pg);
+    const project = await createProjectFixture(pg, { orgId: org.id });
+    const owner = await createUserFixture(pg);
+    const db = createTenantDb(pg.appPool).forOrg(org.id);
+    return { org, project, owner, db };
+  }
+
+  test('WO-893: a conversation can start with no document, carrying its project and title', async () => {
+    const { project, owner, db } = await conversationFixture();
+
+    const conversation = await db.agent.conversations.create({ projectId: project.id, ownerId: owner.id, title: 'Idea nueva' });
+
+    expect(conversation).toMatchObject({ projectId: project.id, documentId: null, title: 'Idea nueva', plan: null, card: null });
+  });
+
+  test('WO-893: a conversation created on a document takes that document’s project, and a mismatch is refused', async () => {
+    const { org, project, owner, db } = await conversationFixture();
+    const otherProject = await createProjectFixture(pg, { orgId: org.id });
+    const documentId = await insertDocumentFixture(pg.ownerPool, { orgId: org.id, projectId: project.id });
+
+    const conversation = await db.agent.conversations.create({ documentId, ownerId: owner.id });
+
+    expect(conversation.projectId).toBe(project.id);
+    await expect(db.agent.conversations.create({ documentId, projectId: otherProject.id, ownerId: owner.id })).rejects.toThrow(/project/);
+  });
+
+  test('WO-893: listForProjectAndOwner returns only the caller’s conversations of that project, most recently touched first', async () => {
+    const { org, project, owner, db } = await conversationFixture();
+    const otherProject = await createProjectFixture(pg, { orgId: org.id });
+    const stranger = await createUserFixture(pg);
+    const older = await db.agent.conversations.create({ projectId: project.id, ownerId: owner.id });
+    const newer = await db.agent.conversations.create({ projectId: project.id, ownerId: owner.id });
+    await db.agent.conversations.create({ projectId: otherProject.id, ownerId: owner.id });
+    await db.agent.conversations.create({ projectId: project.id, ownerId: stranger.id });
+
+    expect((await db.agent.conversations.listForProjectAndOwner(project.id, owner.id)).map((c) => c.id)).toEqual([newer.id, older.id]);
+    await db.agent.conversations.touch(older.id);
+    expect((await db.agent.conversations.listForProjectAndOwner(project.id, owner.id)).map((c) => c.id)).toEqual([older.id, newer.id]);
+    expect((await db.agent.conversations.listForProjectAndOwner(project.id, owner.id, 1)).map((c) => c.id)).toEqual([older.id]);
+  });
+
+  test('WO-893: attachDocument associates a document once, and only one of the conversation’s own project', async () => {
+    const { org, project, owner, db } = await conversationFixture();
+    const otherProject = await createProjectFixture(pg, { orgId: org.id });
+    const documentId = await insertDocumentFixture(pg.ownerPool, { orgId: org.id, projectId: project.id });
+    const secondDocumentId = await insertDocumentFixture(pg.ownerPool, { orgId: org.id, projectId: project.id });
+    const foreignDocumentId = await insertDocumentFixture(pg.ownerPool, { orgId: org.id, projectId: otherProject.id });
+    const conversation = await db.agent.conversations.create({ projectId: project.id, ownerId: owner.id });
+
+    expect(await db.agent.conversations.attachDocument(conversation.id, foreignDocumentId)).toBeNull();
+    expect(await db.agent.conversations.attachDocument(conversation.id, documentId)).toMatchObject({ documentId });
+    expect(await db.agent.conversations.attachDocument(conversation.id, secondDocumentId)).toBeNull();
+    expect((await db.agent.conversations.findForDocumentAndOwner(documentId, owner.id))?.id).toBe(conversation.id);
+  });
+
+  test('WO-893: another organization can neither list nor attach to a conversation (RLS)', async () => {
+    const { org, project, owner, db } = await conversationFixture();
+    const intruder = createTenantDb(pg.appPool).forOrg((await createOrganizationFixture(pg)).id);
+    const documentId = await insertDocumentFixture(pg.ownerPool, { orgId: org.id, projectId: project.id });
+    const conversation = await db.agent.conversations.create({ projectId: project.id, ownerId: owner.id });
+
+    expect(await intruder.agent.conversations.listForProjectAndOwner(project.id, owner.id)).toEqual([]);
+    expect(await intruder.agent.conversations.attachDocument(conversation.id, documentId)).toBeNull();
+    await expect(intruder.agent.conversations.create({ projectId: project.id, ownerId: owner.id })).rejects.toThrow();
+  });
+
   test('llm_usage increments are additive upserts per org and day', async () => {
     const org = await createOrganizationFixture(pg);
     const db = createTenantDb(pg.appPool).forOrg(org.id);
@@ -255,5 +323,107 @@ describe('agent repositories (SDD-009, WO-168)', () => {
     const after = await global.find('2026-09-14');
     expect(after?.totalTokens).toBe(750);
     expect(after?.requestCount).toBe(3);
+  });
+});
+
+describe('agent document edits (SDD-140/ADR-012 D4, WO-894)', () => {
+  async function editFixture() {
+    const org = await createOrganizationFixture(pg);
+    const project = await createProjectFixture(pg, { orgId: org.id });
+    const owner = await createUserFixture(pg);
+    const documentId = await insertDocumentFixture(pg.ownerPool, { orgId: org.id, projectId: project.id });
+    const db = createTenantDb(pg.appPool).forOrg(org.id);
+    const conversation = await db.agent.conversations.create({ documentId, ownerId: owner.id });
+    const base = { conversationId: conversation.id, documentId, requestedBy: owner.id };
+    const text = { anchorStart: 'c3RhcnQ=', anchorEnd: 'ZW5k', textBefore: 'antes', textAfter: 'después' };
+    return { org, owner, documentId, conversation, db, base, text };
+  }
+
+  test('records a text change and a field change, not yet undone, oldest first', async () => {
+    const { db, base, text, conversation, documentId } = await editFixture();
+    const fields = { title: { before: 'A', after: 'B' } };
+
+    const textEdit = await db.agent.documentEdits.create({ ...base, text });
+    const fieldEdit = await db.agent.documentEdits.create({ ...base, fields });
+
+    expect(textEdit).toMatchObject({ ...text, fields: null, undoneAt: null, undoneBy: null });
+    expect(fieldEdit).toMatchObject({ textBefore: null, anchorStart: null, fields });
+    expect(await db.agent.documentEdits.findById(textEdit.id)).toEqual(textEdit);
+    expect((await db.agent.documentEdits.listForConversation(conversation.id)).map((e) => e.id)).toEqual([textEdit.id, fieldEdit.id]);
+    expect((await db.agent.documentEdits.listForDocument(documentId)).map((e) => e.id)).toEqual([textEdit.id, fieldEdit.id]);
+  });
+
+  test('refuses a row that records no change', async () => {
+    const { db, base } = await editFixture();
+
+    await expect(db.agent.documentEdits.create(base)).rejects.toThrow();
+  });
+
+  test('markUndone claims an edit once, recording who undid it', async () => {
+    const { db, base, text, owner } = await editFixture();
+    const edit = await db.agent.documentEdits.create({ ...base, text });
+
+    const undone = await db.agent.documentEdits.markUndone(edit.id, owner.id);
+
+    expect(undone?.undoneBy).toBe(owner.id);
+    expect(undone?.undoneAt).toBeInstanceOf(Date);
+    expect(await db.agent.documentEdits.markUndone(edit.id, owner.id)).toBeNull();
+  });
+
+  test('is invisible to another organization, and prdm_app can only ever change the undo marks', async () => {
+    const { db, base, text, org, owner, conversation } = await editFixture();
+    const edit = await db.agent.documentEdits.create({ ...base, text });
+    const intruder = createTenantDb(pg.appPool).forOrg((await createOrganizationFixture(pg)).id);
+
+    expect(await intruder.agent.documentEdits.findById(edit.id)).toBeNull();
+    expect(await intruder.agent.documentEdits.listForConversation(conversation.id)).toEqual([]);
+    expect(await intruder.agent.documentEdits.markUndone(edit.id, owner.id)).toBeNull();
+    await expect(intruder.agent.documentEdits.create({ ...base, text })).rejects.toThrow();
+    await expect(withTenantTx(pg.appPool, org.id, (tx) => tx.execute(sql`UPDATE agent_document_edits SET text_before = 'x'`))).rejects.toThrow();
+    await expect(withTenantTx(pg.appPool, org.id, (tx) => tx.execute(sql`DELETE FROM agent_document_edits`))).rejects.toThrow();
+  });
+
+  test('refuses a change or a proposal for a document outside the conversation’s own project', async () => {
+    const { db, org, owner, conversation, base, text } = await editFixture();
+    const otherProject = await createProjectFixture(pg, { orgId: org.id });
+    const documentId = await insertDocumentFixture(pg.ownerPool, { orgId: org.id, projectId: otherProject.id });
+
+    await expect(db.agent.documentEdits.create({ ...base, documentId, text })).rejects.toThrow(/project/);
+    await expect(db.agent.proposals.create({ conversationId: conversation.id, documentId, summary: 'x', edits: [], requestedBy: owner.id })).rejects.toThrow(/project/);
+
+    expect(await db.agent.documentEdits.listForConversation(conversation.id)).toEqual([]);
+    expect(await db.agent.proposals.listForConversation(conversation.id)).toEqual([]);
+  });
+
+  test('a document version can be captured with the reason agent_edit', async () => {
+    const { org, documentId } = await editFixture();
+
+    const { rows } = await pg.ownerPool.query(
+      `INSERT INTO document_versions (org_id, document_id, version_no, reason, rendered_markdown, content_hash) VALUES ($1, $2, 1, 'agent_edit', '', '') RETURNING reason`,
+      [org.id, documentId],
+    );
+
+    expect(rows).toEqual([{ reason: 'agent_edit' }]);
+  });
+});
+
+describe('the provider reasoning and token breakdown of a message (WO-971, ADR-015)', () => {
+  test('are stored with the message, and another organization reads neither', async () => {
+    const org = await createOrganizationFixture(pg);
+    const other = await createOrganizationFixture(pg);
+    const project = await createProjectFixture(pg, { orgId: org.id });
+    const owner = await createUserFixture(pg);
+    const db = createTenantDb(pg.appPool).forOrg(org.id);
+    const conversation = await db.agent.conversations.create({ projectId: project.id, ownerId: owner.id });
+
+    await db.agent.messages.appendMany([
+      { conversationId: conversation.id, role: 'assistant', content: '', reasoningContent: 'thinking', cacheHitTokens: 60, cacheMissTokens: 40, reasoningTokens: 12 },
+      { conversationId: conversation.id, role: 'user', content: 'hi' },
+    ]);
+
+    const [assistant, user] = await db.agent.messages.listForConversation(conversation.id);
+    expect(assistant).toMatchObject({ reasoningContent: 'thinking', cacheHitTokens: 60, cacheMissTokens: 40, reasoningTokens: 12 });
+    expect(user).toMatchObject({ reasoningContent: null, cacheHitTokens: null, cacheMissTokens: null, reasoningTokens: null });
+    expect(await createTenantDb(pg.appPool).forOrg(other.id).agent.messages.listForConversation(conversation.id)).toEqual([]);
   });
 });

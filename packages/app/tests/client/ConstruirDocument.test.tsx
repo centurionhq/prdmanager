@@ -1,0 +1,385 @@
+/**
+ * WO-912 (SDD-140): conversation and living document side by side, through the real route table; the API and the
+ * collaboration provider are faked.
+ */
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as Y from 'yjs';
+import type { ConstruirEvent, DocumentDetail, DocumentSummary } from '@prdm/contracts';
+import * as client from '../../src/api/client.js';
+import * as construir from '../../src/api/construir.js';
+import type { ConstruirConversationDetail } from '../../src/api/construir.js';
+import { ApiClientError, type ApiErrorCode } from '../../src/api/api-client-error.js';
+import { clearQueryCache } from '../../src/api/query-cache.js';
+import { routes } from '../../src/router';
+import { makeOrgSummary, makeProjectOverview } from './fixtures.js';
+
+const collab = vi.hoisted(() => ({ doc: null as unknown, synced: true }));
+vi.mock('../../src/collab/use-collab-provider.js', () => ({
+  useCollabProvider: () => ({ provider: { document: collab.doc }, state: { status: 'connected', synced: collab.synced, scope: 'read-write', presence: [] } }),
+}));
+
+const PATH = '/o/acme/p/web/construir';
+const AT = '2026-12-28T00:00:00Z';
+const ISSUE = { severity: 'error' as const, code: 'missing_section', message: 'Falta la métrica' };
+
+const SUMMARY: DocumentSummary = { id: 'uuid-bc', docId: 'BC-014', kind: 'BC', title: 'Avisar atrasos', origin: 'collab', workflowState: 'draft', sourcePath: 'docs/bc/BC-014.md', updatedAt: AT };
+const DOCUMENT = {
+  ...SUMMARY,
+  latestVersion: { id: 'v1', versionNo: 1, label: null, reason: 'manual', renderedMarkdown: '---\nid: BC-014\n---\n\nTexto guardado', frontmatter: {}, contentHash: 'h', contributors: [], createdAt: AT },
+  publishedVersionId: null,
+  publishedRaw: null,
+  publishedContentHash: null,
+  lastValidation: [ISSUE],
+} as unknown as DocumentDetail;
+
+function detail(overrides: Partial<ConstruirConversationDetail> = {}, documentId: string | null = 'uuid-bc'): ConstruirConversationDetail {
+  return {
+    conversation: { id: 'conv-1', title: 'Avisar atrasos', documentId, docId: documentId === null ? null : 'BC-014', createdAt: AT, updatedAt: AT },
+    messages: [{ id: 'm1', role: 'user', content: 'Se atrasan las órdenes', toolCalls: null, toolCallId: null, toolName: null, toolOk: null, finishReason: null, createdAt: AT }],
+    plan: null,
+    card: null,
+    ...overrides,
+  };
+}
+
+interface Options {
+  saved?: ConstruirConversationDetail;
+  document?: DocumentDetail;
+  myRole?: 'editor' | 'admin';
+}
+
+function renderSaved({ saved = detail(), document = DOCUMENT, myRole = 'admin' }: Options = {}) {
+  vi.spyOn(client, 'listOrganizations').mockResolvedValue([makeOrgSummary({ role: 'member' })]);
+  vi.spyOn(client, 'getProjectsOverview').mockResolvedValue([makeProjectOverview({ myRole })]);
+  vi.spyOn(client, 'getSession').mockResolvedValue({ user: { id: 'u1', email: 'me@example.test', name: 'Ana Ríos' } });
+  vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: 'negocio' });
+  const getDocument = vi.spyOn(client, 'getDocument').mockResolvedValue(document);
+  const get = vi.spyOn(construir, 'getConstruirConversation').mockResolvedValue(saved);
+  const router = createMemoryRouter(routes, { initialEntries: [`${PATH}?conversacion=conv-1`] });
+  render(<RouterProvider router={router} />);
+  return { router, get, getDocument };
+}
+
+const publish = () => screen.getByRole('button', { name: 'Publicar' }) as HTMLButtonElement;
+
+beforeEach(() => {
+  clearQueryCache();
+  const doc = new Y.Doc();
+  doc.getText('body').insert(0, 'Texto en vivo');
+  collab.doc = doc;
+  collab.synced = true;
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe('Construir — conversation and living document (WO-912)', () => {
+  it('restores the conversation and shows its document live beside it', async () => {
+    const { getDocument } = renderSaved();
+    expect(await screen.findByText('Texto en vivo')).toBeTruthy();
+    expect(screen.getByRole('log').textContent).toContain('Se atrasan las órdenes');
+    expect(screen.getByRole('complementary', { name: 'Documento vivo' }).textContent).toContain('BC-014');
+    expect(getDocument).toHaveBeenCalledWith('acme', 'web', 'BC-014');
+
+    act(() => (collab.doc as Y.Doc).getText('body').insert(0, 'Lo que agregó el agente. '));
+    expect(screen.getByText('Lo que agregó el agente. Texto en vivo')).toBeTruthy();
+  });
+
+  it('says what blocks publishing, keeps Publicar disabled and links the full editor', async () => {
+    renderSaved();
+    expect(await screen.findByText('Para publicar falta 1 cosa')).toBeTruthy();
+    expect(screen.getByText('Falta la métrica')).toBeTruthy();
+    expect(publish().disabled).toBe(true);
+    expect(screen.getByRole('link', { name: 'Abrir editor completo' }).getAttribute('href')).toBe('/o/acme/p/web/documents/BC-014');
+  });
+
+  it('with nothing missing, Publicar leads to the editor where the person reviews and publishes', async () => {
+    const { router } = renderSaved({ document: { ...DOCUMENT, lastValidation: [] } });
+    await screen.findByText('Listo para publicar');
+    await userEvent.click(publish());
+    await waitFor(() => expect(router.state.location.pathname).toBe('/o/acme/p/web/documents/BC-014'));
+  });
+
+  it('an editor, who cannot publish, gets it disabled', async () => {
+    renderSaved({ document: { ...DOCUMENT, lastValidation: [] }, myRole: 'editor' });
+    await screen.findByText('Listo para publicar');
+    expect(publish().disabled).toBe(true);
+  });
+
+  it('says there is no document yet while the card asks to create it, and attaches it after confirming', async () => {
+    const card = { id: 'c1', kind: 'confirm' as const, action: 'create_draft' as const, documentKind: 'BC' as const, title: 'Avisar atrasos' };
+    const answer = vi.spyOn(construir, 'answerConstruirCard').mockResolvedValue('accepted');
+    const { get } = renderSaved({ saved: detail({ card }, null) });
+    expect(await screen.findByRole('heading', { name: 'Todavía no hay documento' })).toBeTruthy();
+
+    get.mockResolvedValue(detail());
+    await userEvent.click(screen.getByRole('button', { name: 'Crear borrador' }));
+
+    expect(await screen.findByText('Texto en vivo')).toBeTruthy();
+    expect(answer.mock.calls[0]?.slice(0, 4)).toEqual(['acme', 'web', 'conv-1', { cardId: 'c1', kind: 'confirm', confirmed: true }]);
+    expect(screen.queryByRole('button', { name: 'Crear borrador' })).toBeNull();
+  });
+
+  it('puts the card back when answering it fails', async () => {
+    const card = { id: 'c1', kind: 'confirm' as const, action: 'create_draft' as const, documentKind: 'BC' as const, title: 'Avisar atrasos' };
+    vi.spyOn(construir, 'answerConstruirCard').mockRejectedValue(new Error('down'));
+    renderSaved({ saved: detail({ card }, null) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Crear borrador' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Crear borrador' })).toBeTruthy();
+  });
+
+  it('follows the requirements the turn reports', async () => {
+    vi.spyOn(construir, 'sendConstruirMessage').mockImplementation(async (_o, _p, _i, _input, onEvent) => {
+      onEvent({ type: 'requirements', requirements: { docId: 'BC-014', publishable: true, issues: [] } });
+      onEvent({ type: 'done', finishReason: 'stop' });
+    });
+    renderSaved();
+    await screen.findByText('Falta la métrica');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Mensaje' }), 'seguí{Enter}');
+    expect(await screen.findByText('Listo para publicar')).toBeTruthy();
+    expect(publish().disabled).toBe(false);
+  });
+
+  it('at 375 px switches between the two views and counts the changes not seen yet', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 767px)', addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    vi.spyOn(construir, 'sendConstruirMessage').mockImplementation(async (_o, _p, _i, _input, onEvent) => {
+      onEvent({ type: 'document_edit', edit: { id: 'e1', docId: 'BC-014', summary: 's', before: '', after: 'x', undone: false } });
+      onEvent({ type: 'done', finishReason: 'stop' });
+    });
+    renderSaved();
+    const chatTab = await screen.findByRole('tab', { name: 'Conversación' });
+    expect(chatTab.getAttribute('aria-selected')).toBe('true');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Mensaje' }), 'seguí{Enter}');
+    await userEvent.click(await screen.findByRole('tab', { name: 'Documento (1 cambio)' }));
+    expect(screen.getByRole('tab', { name: 'Documento' }).getAttribute('aria-selected')).toBe('true');
+    expect(await screen.findByText('Texto en vivo')).toBeTruthy();
+  });
+
+  it('says so when the saved conversation cannot be read, and lets the person retry or start over', async () => {
+    const { get, router } = renderSaved();
+    get.mockReset().mockRejectedValue(new Error('gone'));
+    expect(await screen.findByText('No pudimos abrir la conversación')).toBeTruthy();
+    get.mockResolvedValue(detail());
+    await userEvent.click(screen.getByRole('button', { name: /Reintentar/ }));
+    expect(await screen.findByText('Texto en vivo')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Nueva conversación' }));
+    expect(await screen.findByRole('heading', { name: '¿Qué querés construir?' })).toBeTruthy();
+    expect(router.state.location.search).toBe('');
+  });
+});
+
+const AGENT_MESSAGE = { ...detail().messages[0]!, id: 'm2', role: 'assistant' as const, content: 'Ya lo creé' };
+const PUBLISHED = { ...DOCUMENT, origin: 'generated' as const, latestVersion: null, publishedRaw: '---\nid: BC-014\n---\n\nTexto publicado' } as DocumentDetail;
+const WARNING = { severity: 'warning' as const, code: 'w', message: 'Ojo' };
+
+function turn(...events: ConstruirEvent[]) {
+  return vi.spyOn(construir, 'sendConstruirMessage').mockImplementation(async (_o, _p, _i, _input, onEvent) => {
+    events.forEach(onEvent);
+    onEvent({ type: 'done', finishReason: 'stop' });
+  });
+}
+
+const write = () => userEvent.type(screen.getByRole('textbox', { name: 'Mensaje' }), 'seguí{Enter}');
+
+function mobile() {
+  vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 767px)', addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+}
+
+describe('Construir — what the document pane shows (WO-912)', () => {
+  it('shows the stored body, without frontmatter, until the live one syncs', async () => {
+    collab.synced = false;
+    renderSaved();
+    expect(await screen.findByText('Texto guardado')).toBeTruthy();
+    expect(screen.getByText('Conectando…')).toBeTruthy();
+    expect(screen.queryByText('Texto en vivo')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Contenido del documento' }).textContent).not.toContain('id: BC-014');
+  });
+
+  it('shows the published text of a document that is not collaborative', async () => {
+    renderSaved({ document: PUBLISHED });
+    expect(await screen.findByText('Texto publicado')).toBeTruthy();
+    expect(screen.queryByText('En vivo')).toBeNull();
+  });
+
+  it('says when the document is still empty', async () => {
+    renderSaved({ document: { ...PUBLISHED, publishedRaw: null } });
+    expect(await screen.findByText('Todavía no tiene contenido.')).toBeTruthy();
+  });
+
+  it('does not let a warning block publishing', async () => {
+    renderSaved({ document: { ...DOCUMENT, lastValidation: [WARNING] } });
+    expect(await screen.findByText('Listo para publicar')).toBeTruthy();
+    expect(publish().disabled).toBe(false);
+  });
+
+  it('does not claim a never validated document is ready', async () => {
+    renderSaved({ document: { ...DOCUMENT, lastValidation: null } });
+    expect(await screen.findByText('Todavía no se revisó qué falta para publicar')).toBeTruthy();
+    expect(publish().disabled).toBe(true);
+  });
+
+  it('ignores the requirements of another document', async () => {
+    turn({ type: 'requirements', requirements: { docId: 'BC-999', publishable: true, issues: [] } });
+    renderSaved();
+    await screen.findByText('Falta la métrica');
+    await write();
+    await screen.findByRole('button', { name: 'Enviar' });
+    expect(screen.getByText('Falta la métrica')).toBeTruthy();
+  });
+
+  it('reads the document again after each turn', async () => {
+    turn();
+    const { getDocument } = renderSaved();
+    await screen.findByText('Falta la métrica');
+    getDocument.mockResolvedValue({ ...DOCUMENT, title: 'Título nuevo' });
+    await write();
+    expect(await screen.findByRole('heading', { name: 'Título nuevo' })).toBeTruthy();
+  });
+
+  it('says when the document cannot be loaded, and retries', async () => {
+    const { getDocument } = renderSaved();
+    getDocument.mockRejectedValue(new Error('down'));
+    expect(await screen.findByText('No pudimos cargar el documento')).toBeTruthy();
+    getDocument.mockResolvedValue(DOCUMENT);
+    await userEvent.click(screen.getByRole('button', { name: /Reintentar/ }));
+    expect(await screen.findByText('Texto en vivo')).toBeTruthy();
+  });
+
+  it.each<[string, ConstruirEvent]>([
+    ['requirements', { type: 'requirements', requirements: { docId: 'BC-014', publishable: true, issues: [] } }],
+    ['edits', { type: 'document_edit', edit: { id: 'e1', docId: 'BC-014', summary: 's', before: '', after: 'x', undone: false } }],
+  ])('finds the document named by the turn %s before the conversation says it', async (_name, event) => {
+    turn(event);
+    renderSaved({ saved: detail({}, null) });
+    await screen.findByRole('heading', { name: 'Todavía no hay documento' });
+    await write();
+    expect(await screen.findByText('Texto en vivo')).toBeTruthy();
+  });
+
+  it('reads the conversation again when the card answer is only accepted', async () => {
+    const card = { id: 'c1', kind: 'confirm' as const, action: 'create_draft' as const, documentKind: 'BC' as const, title: 'x' };
+    vi.spyOn(construir, 'answerConstruirCard').mockResolvedValue('accepted');
+    const { get } = renderSaved({ saved: detail({ card }, null) });
+    const accept = await screen.findByRole('button', { name: 'Crear borrador' });
+    get.mockResolvedValue(detail({ messages: [...detail().messages, AGENT_MESSAGE] }));
+    await userEvent.click(accept);
+    expect(await screen.findByText('Ya lo creé')).toBeTruthy();
+  });
+
+  it('shows the saved plan and can go on from a turn that was stopped', async () => {
+    const send = turn();
+    renderSaved({ saved: detail({ plan: { tasks: [{ id: 't', title: 'Escribir el problema', status: 'pending' }] }, messages: [{ ...AGENT_MESSAGE, finishReason: 'aborted' }] }) });
+    expect(await screen.findByText('Escribir el problema')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Seguir desde acá' }));
+    expect(send.mock.calls[0]?.[3]).toEqual({ message: 'Seguí desde donde quedaste.' });
+  });
+
+  it('at 375 px keeps both views mounted and forgets the changes once seen', async () => {
+    mobile();
+    turn({ type: 'document_edit', edit: { id: 'e1', docId: 'BC-014', summary: 's', before: '', after: 'x', undone: false } });
+    renderSaved();
+    await screen.findByRole('tab', { name: 'Conversación' });
+    expect(await screen.findByText('Texto en vivo')).toBeTruthy();
+    await write();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Documento (1 cambio)' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Conversación' }));
+    expect(screen.getByRole('tab', { name: 'Documento' })).toBeTruthy();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Mensaje' }), 'a medias');
+    await userEvent.click(screen.getByRole('tab', { name: 'Documento' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Conversación' }));
+    expect((screen.getByRole('textbox', { name: 'Mensaje' }) as HTMLTextAreaElement).value).toBe('a medias');
+  });
+});
+
+describe('Construir — engine contract (WO-912)', () => {
+  const CARD = { id: 'c1', kind: 'confirm' as const, action: 'create_draft' as const, documentKind: 'BC' as const, title: 'Avisar atrasos' };
+  const accept = () => screen.findByRole('button', { name: 'Crear borrador' });
+
+  it('names the document by its docId, never by the row id', async () => {
+    const { getDocument } = renderSaved();
+    await screen.findByText('Texto en vivo');
+    expect(getDocument.mock.calls.map((call) => call[2])).toEqual(expect.arrayContaining(['BC-014']));
+    expect(getDocument.mock.calls.map((call) => call[2])).not.toContain('uuid-bc');
+  });
+
+  it('attaches the draft from the requirements that open the card stream', async () => {
+    vi.spyOn(construir, 'answerConstruirCard').mockImplementation(async (_o, _p, _i, _a, onEvent) => {
+      onEvent({ type: 'requirements', requirements: { docId: 'BC-014', publishable: false, issues: [ISSUE] } });
+      onEvent({ type: 'done', finishReason: 'stop' });
+      return 'streamed';
+    });
+    renderSaved({ saved: detail({ card: CARD }, null) });
+    await userEvent.click(await accept());
+    expect(await screen.findByText('Texto en vivo')).toBeTruthy();
+  });
+
+  it('drops a card that was no longer pending (409) and shows the conversation as it is', async () => {
+    vi.spyOn(construir, 'answerConstruirCard').mockRejectedValue(new ApiClientError(409, 'conflict', 'card not pending'));
+    const { get } = renderSaved({ saved: detail({ card: CARD }, null) });
+    const button = await accept();
+    get.mockResolvedValue(detail({ messages: [...detail().messages, AGENT_MESSAGE] }));
+    await userEvent.click(button);
+    expect(await screen.findByText('Ya lo creé')).toBeTruthy();
+    expect((await screen.findByRole('alert')).textContent).toContain('ya no estaba pendiente');
+    expect(screen.queryByRole('button', { name: 'Crear borrador' })).toBeNull();
+  });
+
+  it('keeps the card when the answer does not fit it (400)', async () => {
+    vi.spyOn(construir, 'answerConstruirCard').mockRejectedValue(new ApiClientError(400, 'validation_error' as ApiErrorCode, 'bad answer'));
+    renderSaved({ saved: detail({ card: CARD }, null) });
+    await userEvent.click(await accept());
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(await accept()).toBeTruthy();
+  });
+
+  it('does not bring the card back when the stream breaks after the server took the answer', async () => {
+    vi.spyOn(construir, 'answerConstruirCard').mockImplementation(async (_o, _p, _i, _a, onEvent) => {
+      onEvent({ type: 'token', text: 'Creando' });
+      throw new TypeError('network');
+    });
+    renderSaved({ saved: detail({ card: CARD }, null) });
+    await userEvent.click(await accept());
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Crear borrador' })).toBeNull();
+  });
+});
+
+describe('Construir — undoing what the agent wrote (WO-913)', () => {
+  const EDIT = { id: 'e1', docId: 'BC-014', summary: 'Completa el problema', before: '', after: 'x', undone: false };
+  const undoButton = () => screen.findByRole('button', { name: 'Deshacer: Completa el problema' });
+
+  it('lists the changes of a restored conversation and undoes one', async () => {
+    const undo = vi.spyOn(construir, 'undoConstruirEdit').mockResolvedValue({ ...EDIT, undone: true });
+    const { getDocument } = renderSaved({ saved: detail({ edits: [EDIT] }) });
+    await userEvent.click(await undoButton());
+    expect(await screen.findByText('Deshecho')).toBeTruthy();
+    expect(undo).toHaveBeenCalledWith('acme', 'web', 'conv-1', 'e1');
+    expect(screen.queryByRole('button', { name: 'Deshacer: Completa el problema' })).toBeNull();
+    await waitFor(() => expect(getDocument.mock.calls.length).toBeGreaterThan(1));
+  });
+
+  it('says why a change could not be undone and leaves it as it was', async () => {
+    vi.spyOn(construir, 'undoConstruirEdit').mockRejectedValue(new ApiClientError(409, 'conflict', 'changed since'));
+    renderSaved({ saved: detail({ edits: [EDIT] }) });
+    await userEvent.click(await undoButton());
+    expect((await screen.findByRole('alert')).textContent).toContain('No se pudo deshacer');
+    expect(await undoButton()).toBeTruthy();
+  });
+
+  it('forgets requirements read before the undo', async () => {
+    vi.spyOn(construir, 'undoConstruirEdit').mockResolvedValue({ ...EDIT, undone: true });
+    turn({ type: 'document_edit', edit: EDIT }, { type: 'requirements', requirements: { docId: 'BC-014', publishable: true, issues: [] } });
+    renderSaved();
+    await screen.findByText('Falta la métrica');
+    await write();
+    await screen.findByText('Listo para publicar');
+    await userEvent.click(await undoButton());
+    expect(await screen.findByText('Falta la métrica')).toBeTruthy();
+    expect(publish().disabled).toBe(true);
+  });
+});

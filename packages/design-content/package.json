@@ -1,0 +1,22 @@
+{
+  "name": "@prdm/design-content",
+  "version": "0.2.0",
+  "description": "Design content taken from an upstream project, pinned to a commit, and Centurion's own adaptations of it (ADR-014)",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "exports": {
+    ".": {
+      "@prdm/source": "./src/upstream.ts",
+      "types": "./dist/upstream.d.ts",
+      "import": "./dist/upstream.js"
+    }
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "UPSTREAM.json"
+  ]
+}

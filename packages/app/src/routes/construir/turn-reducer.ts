@@ -1,0 +1,182 @@
+/**
+ * The state of one Construir conversation as a pure function of what the person did and what the server
+ * streamed (WO-909). A saved conversation restores into the same shape a live turn builds.
+ */
+import type {
+  ConstruirCard,
+  ConstruirConversationDetail,
+  ConstruirDocumentEdit,
+  ConstruirEvent,
+  ConstruirFinishReason,
+  ConstruirMessage,
+  ConstruirPlan,
+  ConstruirRequirements,
+} from '@prdm/contracts';
+import { readableMessages } from './card-reading.js';
+
+export type ActivityStatus = 'running' | 'done' | 'failed' | 'skipped';
+
+export interface ActivityItem {
+  readonly kind: 'activity';
+  readonly id: string;
+  readonly toolName: string;
+  readonly status: ActivityStatus;
+  readonly errorCode?: string;
+}
+
+export type ThreadItem = { readonly kind: 'user' | 'agent'; readonly id: string; readonly text: string } | ActivityItem;
+
+export interface ConstruirState {
+  readonly items: readonly ThreadItem[];
+  readonly busy: boolean;
+  readonly plan: ConstruirPlan | null;
+  readonly card: ConstruirCard | null;
+  readonly requirements: ConstruirRequirements | null;
+  readonly edits: readonly ConstruirDocumentEdit[];
+  readonly finishReason: ConstruirFinishReason | null;
+  readonly error: { readonly code: string; readonly message: string } | null;
+  /** Both as the server reports them, never a client-side stopwatch. */
+  readonly elapsedMs: number;
+  readonly reasoningChars: number;
+  /** The agent message still receiving tokens. */
+  readonly openMessageId: string | null;
+  readonly sequence: number;
+}
+
+export type ConstruirAction =
+  | { type: 'hydrate'; detail: ConstruirConversationDetail }
+  | { type: 'send'; text: string }
+  | { type: 'answered'; text: string }
+  | { type: 'unanswered'; card: ConstruirCard }
+  | { type: 'event'; event: ConstruirEvent }
+  | { type: 'stream_closed' }
+  | { type: 'stopped' }
+  | { type: 'failed'; code: string; message: string }
+  | { type: 'undone'; edit: ConstruirDocumentEdit }
+  | { type: 'reset' };
+
+export const INITIAL_STATE: ConstruirState = {
+  items: [],
+  busy: false,
+  plan: null,
+  card: null,
+  requirements: null,
+  edits: [],
+  finishReason: null,
+  error: null,
+  elapsedMs: 0,
+  reasoningChars: 0,
+  openMessageId: null,
+  sequence: 0,
+};
+
+const NEW_TURN = { busy: true, finishReason: null, error: null, elapsedMs: 0, reasoningChars: 0, openMessageId: null, card: null } as const;
+
+function errorCodeOf(resultJson: string): string | undefined {
+  try {
+    const code = (JSON.parse(resultJson) as { error?: { code?: unknown } } | null)?.error?.code;
+    return typeof code === 'string' ? code : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function toolOutcome(ok: boolean | null, result: string): Pick<ActivityItem, 'status' | 'errorCode'> {
+  if (ok !== false) return { status: 'done' };
+  const errorCode = errorCodeOf(result);
+  return errorCode === undefined ? { status: 'failed' } : { status: 'failed', errorCode };
+}
+
+function settle(items: readonly ThreadItem[]): ThreadItem[] {
+  return items.map((item) => (item.kind === 'activity' && item.status === 'running' ? { ...item, status: 'skipped' } : item));
+}
+
+function upsert<T extends { id: string }>(list: readonly T[], next: T): T[] {
+  return list.some((entry) => entry.id === next.id) ? list.map((entry) => (entry.id === next.id ? next : entry)) : [...list, next];
+}
+
+function appendToken(state: ConstruirState, text: string): ConstruirState {
+  if (state.openMessageId !== null) {
+    const items = state.items.map((item) => (item.kind === 'agent' && item.id === state.openMessageId ? { ...item, text: item.text + text } : item));
+    return { ...state, items };
+  }
+  const sequence = state.sequence + 1;
+  const id = `local-${sequence}`;
+  return { ...state, sequence, openMessageId: id, items: [...state.items, { kind: 'agent', id, text }] };
+}
+
+function applyEvent(state: ConstruirState, event: ConstruirEvent): ConstruirState {
+  switch (event.type) {
+    case 'message_start':
+      return { ...state, busy: true, openMessageId: null };
+    case 'token':
+      return appendToken(state, event.text);
+    case 'tool_call':
+      return { ...state, openMessageId: null, items: [...state.items, { kind: 'activity', id: event.toolCall.id, toolName: event.toolCall.name, status: 'running' }] };
+    case 'tool_result': {
+      const outcome: Pick<ActivityItem, 'status' | 'errorCode'> = event.skipped ? { status: 'skipped' } : toolOutcome(event.ok, event.resultJson);
+      return { ...state, items: state.items.map((item) => (item.kind === 'activity' && item.id === event.toolCall.id ? { ...item, ...outcome } : item)) };
+    }
+    case 'usage':
+      return state;
+    case 'reasoning':
+      return { ...state, reasoningChars: state.reasoningChars + event.chars };
+    case 'heartbeat':
+      return { ...state, elapsedMs: event.elapsedMs };
+    case 'error':
+      return { ...state, error: { code: event.code, message: event.message } };
+    case 'done':
+      return { ...state, busy: false, openMessageId: null, finishReason: event.finishReason, items: settle(state.items) };
+    case 'plan':
+      return { ...state, plan: event.plan };
+    case 'card':
+      return { ...state, card: event.card };
+    case 'requirements':
+      return { ...state, requirements: event.requirements };
+    case 'document_edit':
+      return { ...state, edits: upsert(state.edits, event.edit) };
+  }
+}
+
+function toItem(message: ConstruirMessage): ThreadItem | null {
+  if (message.role === 'tool') {
+    return { kind: 'activity', id: message.id, toolName: message.toolName ?? '', ...toolOutcome(message.toolOk, message.content) };
+  }
+  if (message.content === '') return null;
+  return { kind: message.role === 'user' ? 'user' : 'agent', id: message.id, text: message.content };
+}
+
+export function turnReducer(state: ConstruirState, action: ConstruirAction): ConstruirState {
+  switch (action.type) {
+    case 'hydrate':
+      return {
+        ...INITIAL_STATE,
+        items: readableMessages(action.detail.messages).flatMap((message) => toItem(message) ?? []),
+        plan: action.detail.plan,
+        card: action.detail.card,
+        edits: action.detail.edits ?? [],
+        finishReason: action.detail.messages.at(-1)?.finishReason ?? null,
+      };
+    case 'send':
+    case 'answered': {
+      const sequence = state.sequence + 1;
+      return { ...state, ...NEW_TURN, sequence, items: [...state.items, { kind: 'user', id: `local-${sequence}`, text: action.text }] };
+    }
+    // Refused before the server took it: the last bubble was never a message.
+    case 'unanswered':
+      return { ...state, items: state.items.filter((item) => item.id !== `local-${state.sequence}`), card: action.card };
+    case 'event':
+      return applyEvent(state, action.event);
+    case 'stream_closed':
+      return state.busy ? { ...state, busy: false, openMessageId: null, finishReason: 'error', items: settle(state.items) } : state;
+    case 'stopped':
+      return { ...state, busy: false, openMessageId: null, finishReason: 'aborted', items: settle(state.items) };
+    case 'failed':
+      return { ...state, busy: false, openMessageId: null, error: { code: action.code, message: action.message }, items: settle(state.items) };
+    case 'undone':
+      // The requirements were read over text that is no longer there.
+      return { ...state, edits: upsert(state.edits, action.edit), requirements: null };
+    case 'reset':
+      return INITIAL_STATE;
+  }
+}

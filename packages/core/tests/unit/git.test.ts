@@ -15,6 +15,21 @@ describe('git integration', () => {
     expect(await readCommits(root, 10)).toEqual([]);
   });
 
+  test('the fixture identity wins over the author git exports to the hooks that run the tests', async () => {
+    root = makeTmpDir();
+    gitInit(root);
+    writeFiles(root, { 'a.txt': 'a' });
+    const previous = process.env.GIT_AUTHOR_NAME;
+    process.env.GIT_AUTHOR_NAME = 'Hook Author';
+    try {
+      commitAll(root, 'chore: init');
+    } finally {
+      if (previous === undefined) delete process.env.GIT_AUTHOR_NAME;
+      else process.env.GIT_AUTHOR_NAME = previous;
+    }
+    expect((await readCommits(root, 1))[0]?.author).toBe('prdm-test');
+  });
+
   test('reads commits newest-first with Refs trailers and touched files', async () => {
     root = makeTmpDir();
     gitInit(root);

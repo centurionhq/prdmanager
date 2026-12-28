@@ -85,6 +85,7 @@ describe('propose_edit tool (SDD-009 §Diseño, WO-173)', () => {
       orgId: org.id,
       project: projectRecord,
       document: document.document,
+      loadDocument: async () => document.document,
       conversationId: conversation.id,
       requestedBy: user.id,
       loadSubject: async () => ({ orgRole: 'owner' }),

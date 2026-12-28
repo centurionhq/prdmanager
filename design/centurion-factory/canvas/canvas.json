@@ -30,6 +30,14 @@
     },
     {
       "id": "page-8",
+      "name": "PRD-046 · Construir conversando"
+    },
+    {
+      "id": "page-9",
+      "name": "PRD-046 · Diseño (fase 2)"
+    },
+    {
+      "id": "page-10",
       "name": "PRD-045 · Planta legible"
     }
   ],
@@ -476,13 +484,176 @@
       "page": "page-3"
     },
     {
+      "file": "Construir-Chat-DireccionA.dc.html",
+      "title": "Construir · dirección A (elegida, baja fidelidad)",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-8"
+    },
+    {
+      "file": "Construir-Chat-DireccionB.dc.html",
+      "title": "Construir · dirección B (descartada, baja fidelidad)",
+      "x": 1600,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-8"
+    },
+    {
+      "file": "Construir-Chat-Entrada.dc.html",
+      "title": "Construir · entrada vacía",
+      "x": 0,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-8",
+      "is_interactive": true
+    },
+    {
+      "file": "Construir-Chat.dc.html",
+      "title": "Construir · conversación con documento vivo",
+      "x": 1600,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-8"
+    },
+    {
+      "file": "Construir-Chat-EntradaMobile.dc.html",
+      "title": "Construir · entrada 375",
+      "x": 3200,
+      "y": 1120,
+      "w": 375,
+      "h": 812,
+      "page": "page-8",
+      "is_interactive": true
+    },
+    {
+      "file": "Construir-Chat-Mobile.dc.html",
+      "title": "Construir · conversación y documento 375",
+      "x": 3655,
+      "y": 1120,
+      "w": 375,
+      "h": 812,
+      "page": "page-8",
+      "is_interactive": true
+    },
+    {
+      "file": "Construir-Chat-Preguntas.dc.html",
+      "title": "Construir · confirmación, preguntas y sin caso aprobado",
+      "x": 0,
+      "y": 2240,
+      "w": 1440,
+      "h": 960,
+      "page": "page-8",
+      "is_interactive": true
+    },
+    {
+      "file": "Construir-Chat-Plan.dc.html",
+      "title": "Construir · plan, detener, cambio señalado y deshacer",
+      "x": 1600,
+      "y": 2240,
+      "w": 1440,
+      "h": 960,
+      "page": "page-8",
+      "is_interactive": true
+    },
+    {
+      "file": "Construir-Chat-Explorar.dc.html",
+      "title": "Construir · explorador de sección",
+      "x": 3200,
+      "y": 2240,
+      "w": 1440,
+      "h": 960,
+      "page": "page-8"
+    },
+    {
+      "file": "Construir-Chat-Errores.dc.html",
+      "title": "Construir · errores, conflicto y sin cupo",
+      "x": 0,
+      "y": 3360,
+      "w": 1440,
+      "h": 960,
+      "page": "page-8",
+      "is_interactive": true
+    },
+    {
+      "file": "Construir-Chat-SinPermiso.dc.html",
+      "title": "Construir · sin permiso",
+      "x": 1600,
+      "y": 3360,
+      "w": 1440,
+      "h": 960,
+      "page": "page-8"
+    },
+    {
+      "file": "Construir-Chat-EstadosMobile.dc.html",
+      "title": "Construir · estados 375",
+      "x": 3200,
+      "y": 3360,
+      "w": 375,
+      "h": 812,
+      "page": "page-8",
+      "is_interactive": true
+    },
+    {
+      "file": "Construir-Diseno.dc.html",
+      "title": "Diseño · pestañas, dispositivo, zoom y código",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-9",
+      "is_interactive": true
+    },
+    {
+      "file": "Construir-Diseno-Archivos.dc.html",
+      "title": "Diseño · archivos",
+      "x": 1600,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-9"
+    },
+    {
+      "file": "Construir-Diseno-Trabajos.dc.html",
+      "title": "Diseño · propuesta, progreso, cola, fallos y deshabilitada",
+      "x": 3200,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-9",
+      "is_interactive": true
+    },
+    {
+      "file": "Construir-Diseno-Sistema.dc.html",
+      "title": "Diseño · selector de design system",
+      "x": 0,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-9"
+    },
+    {
+      "file": "Construir-Diseno-Mobile.dc.html",
+      "title": "Diseño · 375",
+      "x": 1600,
+      "y": 1120,
+      "w": 375,
+      "h": 812,
+      "page": "page-9",
+      "is_interactive": true
+    },
+    {
       "file": "PlantaLegible.dc.html",
       "title": "A · tabla (por defecto)",
       "x": 0,
       "y": 0,
       "w": 1440,
       "h": 900,
-      "page": "page-8",
+      "page": "page-10",
       "is_interactive": true
     },
     {
@@ -492,7 +663,7 @@
       "y": 0,
       "w": 375,
       "h": 812,
-      "page": "page-8",
+      "page": "page-10",
       "is_interactive": true
     },
     {
@@ -502,7 +673,7 @@
       "y": 1060,
       "w": 1440,
       "h": 900,
-      "page": "page-8",
+      "page": "page-10",
       "is_interactive": true
     },
     {
@@ -512,7 +683,7 @@
       "y": 1060,
       "w": 375,
       "h": 812,
-      "page": "page-8",
+      "page": "page-10",
       "is_interactive": true
     }
   ],
@@ -604,10 +775,34 @@
       "w": 900,
       "page": "page-1",
       "text": "Órdenes: barra de lote y vacío con salida (SDD-086 §D6/§D7, FB-147/148, WO-688)\n\nEstas placas gobiernan lo que el código ya implementa (commit 1857a77, PR #82) y que el canvas no dibujaba: selección múltiple opt-in en la tabla (checkbox por fila con el id en el nombre accesible, select-all indeterminado, aria-selected), barra de lote que aparece desde 2 seleccionadas, y el vacío sin órdenes con la línea de que se generan del checklist «## Tareas» de un blueprint publicado más «Ir a Construir».\n\nQué mirar en Ordenes.dc.html (interactivo): los tres estados del control de maqueta. Con órdenes y 3 seleccionadas la barra está visible; en «Proyecto sin órdenes» desaparece la barra de filtros y la salida es Construir; en «Lote con 1 falla» queda la lista persistente con el mensaje del servidor tal cual y el toast efímero, y las dos órdenes que sí se archivaron salen de la lista. El vacío por filtros se llega por el chip «Tomadas por mí»: los filtros siguen a la vista y la acción es «Quitar filtros». La diferencia entre los dos vacíos es estructural, no de copy: uno conserva los filtros.\n\nOrdenes-Lote.dc.html: las dos caras del modal de confirmación. El mismo componente cambia el cuerpo (motivo opcional para archivar, radiogroup con el asignado elegible para tomar) y el copy cambia de número (orden → órdenes), que es cómo el usuario sabe que el alcance es el lote.\n\nNo dibujado a propósito: el error del request entero dentro del modal (conserva la selección y no cierra) y el caso «sin handle» del radiogroup; los dos son el mismo modal ya dibujado en Ordenes-Tomar.dc.html.\n\nA 390 px (OrdenesMobile.dc.html y OrdenesMobileVacio.dc.html): checkbox en la tarjeta, barra de selección con select-all y el recuento una sola vez, y la barra de lote pegada sobre la barra inferior con tres controles de 44 px."
+    },
+    {
+      "page": "page-8",
+      "id": "prd046-fase1-intro",
+      "x": 0,
+      "y": -240,
+      "w": 900,
+      "text": "PRD-046 · Construir conversando, fase 1 (WO-888). Pendiente de aprobación.\n\nArriba las dos direcciones en baja fidelidad; abajo la elegida (A) en alta, a 1440 y 375. Decisiones en Construir.decisiones.md."
+    },
+    {
+      "page": "page-8",
+      "id": "prd046-fase1-estados",
+      "x": 0,
+      "y": 2000,
+      "w": 900,
+      "text": "PRD-046 · fase 1, estados (WO-889). Pendiente de aprobación.\n\nLas placas interactivas cambian de estado desde la propiedad «Estado»."
+    },
+    {
+      "page": "page-9",
+      "id": "prd046-fase2-intro",
+      "x": 0,
+      "y": -240,
+      "w": 900,
+      "text": "PRD-046 · fase 2, diseño (WO-890). Pendiente de aprobación.\n\nDatos de ejemplo. Los cupos y tiempos se fijan con la prueba previa (F0-02)."
     }
   ],
   "launch": {
     "view": "canvas",
-    "page": "page-6"
+    "page": "page-9"
   }
 }

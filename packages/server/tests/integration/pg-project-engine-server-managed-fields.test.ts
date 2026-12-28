@@ -9,10 +9,14 @@
  * returned success and audited `feature.closed` while `scan()` kept reporting the feature as still open
  * forever, unless someone happened to open its editor).
  */
+import { BODY_ROOT } from '@prdm/collab';
+import { Hocuspocus, type Extension } from '@hocuspocus/server';
 import { closeFeature, closureReadiness, createFeatureRequest, Neo4jGraphDatabase, parseDocument, type GraphStore } from '@prdm/core';
 import { createTenantDb } from '@prdm/db';
 import { createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { formatDocumentName } from '../../src/collab/document-name.js';
+import { createCollabPersistenceExtension } from '../../src/collab/persistence.js';
 import { createPgProjectEngine, type PgProjectEngine } from '../../src/engine/pg-project-engine.js';
 import { buildProjectSettings, saasProjectRoot } from '../../src/engine/pg-project-settings.js';
 
@@ -155,6 +159,28 @@ describe('PgProjectEngine server-managed collab-field writes (WO-250)', () => {
     const row = await readDocumentRow(projectId, 'FB-001');
     expect(row.published_raw).toContain('closed_at: "2026-09-15T00:00:00.000Z"');
     expect(row.pending_editable_patch).toEqual({ informs: ['FR-001'] });
+  });
+
+  test('the live-document sync of an engine write is not credited with deletions made before it', async () => {
+    const { orgId, projectId, store } = await makeEngine();
+    await seedDocument(orgId, projectId, 'PRD-001', 'PRD', 'docs/prd/PRD-001.md', '---\nid: PRD-001\ntype: PRD\ntitle: "Parent feature"\nstatus: approved\n---\n\n## Resumen\n');
+    const { rows: documents } = await pg.ownerPool.query<{ id: string }>('SELECT id FROM documents WHERE project_id = $1', [projectId]);
+    const documentId = documents[0]!.id;
+    const project = await createTenantDb(pg.appPool).forOrg(orgId).projects.findById(projectId);
+    const hocuspocus = new Hocuspocus({
+      yDocOptions: { gc: false, gcFilter: () => true },
+      extensions: [createCollabPersistenceExtension({ pool: pg.appPool }) as unknown as Extension],
+    });
+    const engine = createPgProjectEngine({ pool: pg.appPool, orgId, projectId, settings: buildProjectSettings(project!), store, hocuspocus });
+    const direct = await hocuspocus.openDirectConnection(formatDocumentName(projectId, documentId), {});
+    await direct.transact((doc) => doc.getText(BODY_ROOT).insert(0, 'typed and erased'));
+    await direct.transact((doc) => doc.getText(BODY_ROOT).delete(0, 6));
+
+    await engine.transaction((ops) => ops.updateDocument('PRD-001', { closed_at: '2026-09-15T00:00:00.000Z' }));
+
+    const { rows } = await pg.ownerPool.query<{ delete_ranges: unknown[] }>(`SELECT delete_ranges FROM doc_updates WHERE document_id = $1 AND actor_kind = 'system' ORDER BY seq DESC LIMIT 1`, [documentId]);
+    expect(rows[0]!.delete_ranges).toEqual([]);
+    await direct.disconnect();
   });
 
   test("createFeatureRequest's informs link-back is unaffected: still a genuinely editable field, still queued", async () => {

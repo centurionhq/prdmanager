@@ -61,8 +61,7 @@ function renderPageWithConstruir(workProfile: WorkProfile | null = null) {
   const router = createMemoryRouter(
     [
       { path: '/ctx', element: <Outlet context={makeProjectShellContext('owner', 'admin', workProfile)} />, children: [{ index: true, element: <Ordenes /> }] },
-      { path: '/o/acme/p/web/construir/negocio', element: <p>destino: negocio</p> },
-      { path: '/o/acme/p/web/construir/producto', element: <p>destino: producto</p> },
+      { path: '/o/acme/p/web/construir', element: <p>destino: construir</p> },
       { path: '/o/acme/p/web/construir/developer', element: <p>destino: developer</p> },
     ],
     { initialEntries: ['/ctx'] },
@@ -546,8 +545,9 @@ describe('Ordenes', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Ir a Construir' }));
 
     // Nobody has picked a work profile yet, so the line starts where it starts: the business case.
-    await waitFor(() => expect(router.state.location.pathname).toBe('/o/acme/p/web/construir/negocio'));
-    expect(await screen.findByText('destino: negocio')).toBeTruthy();
+    await waitFor(() => expect(router.state.location.search).toBe('?tipo=BC'));
+    expect(router.state.location.pathname).toBe('/o/acme/p/web/construir');
+    expect(await screen.findByText('destino: construir')).toBeTruthy();
   });
 
   it('sends whoever already chose a work profile to their own Construir path', async () => {

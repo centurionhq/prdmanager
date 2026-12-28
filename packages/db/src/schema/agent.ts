@@ -1,6 +1,6 @@
 /**
- * Agent conversation persistence (SDD-009 §Diseño/§Persistencia, WO-168): `agent_conversations` (one per
- * document, private to whoever started it), `agent_messages` (the full transcript, tool calls included),
+ * Agent conversation persistence (SDD-009 §Diseño/§Persistencia, WO-168): `agent_conversations` (scoped to
+ * a project, optionally about one document, private to whoever started it), `agent_messages` (the full transcript, tool calls included),
  * `agent_proposals` (`propose_edit` outputs — pending until a human accepts/rejects, WO-173/174) and the
  * two token-usage counters the quota system (WO-175) reserves against.
  *
@@ -21,9 +21,15 @@ import { boolean, check, foreignKey, index, integer, jsonb, pgEnum, pgTable, pri
 import { sql } from 'drizzle-orm';
 import { organization, user } from './auth.js';
 import { documents } from './documents.js';
+import { projects } from './projects.js';
 
 export const agentMessageRole = pgEnum('agent_message_role', ['system', 'user', 'assistant', 'tool']);
+/** Where a conversation was started: the editor panel (writes only through accepted proposals) or Construir
+ * (writes drafts directly). Neither surface may see the other's. */
+export const agentConversationOrigin = pgEnum('agent_conversation_origin', ['panel', 'construir']);
 export const agentProposalStatus = pgEnum('agent_proposal_status', ['pending', 'accepted', 'rejected', 'stale']);
+/** ADR-012 D13: chat and design spend against separate daily quotas. */
+export const llmUsageBucket = pgEnum('llm_usage_bucket', ['chat', 'design']);
 
 /** SDD-009 §Herramientas: tool outputs are capped ~20 KB; a message's own text content (a user's prompt,
  * or the model's own prose) is capped more generously since it isn't a tool result — comfortably above
@@ -37,9 +43,17 @@ export const agentConversations = pgTable(
     orgId: text('org_id')
       .notNull()
       .references(() => organization.id, { onDelete: 'cascade' }),
-    documentId: uuid('document_id').notNull(),
-    /** SDD-009 §Diseño: "cada conversación es por documento y visible solo para su dueño" — the user who
-     * started it; never derived from `agent_messages.role = 'user'` rows, since visibility must hold even
+    /** SDD-140/ADR-012 D1: a conversation belongs to a project and its owner; the document is optional and
+     * may be associated later. */
+    projectId: uuid('project_id').notNull(),
+    documentId: uuid('document_id'),
+    title: text('title'),
+    origin: agentConversationOrigin('origin').notNull().default('panel'),
+    /** ADR-012 D6: the task plan shown to the owner; opaque here. */
+    plan: jsonb('plan'),
+    /** ADR-012 D5: the pending question/confirmation card a turn ended on; opaque here. */
+    card: jsonb('card'),
+    /** SDD-009 §Diseño: "visible solo para su dueño" — the user who started it; never derived from `agent_messages.role = 'user'` rows, since visibility must hold even
      * before the first message is sent. */
     ownerId: text('owner_id')
       .notNull()
@@ -55,6 +69,12 @@ export const agentConversations = pgTable(
       foreignColumns: [documents.id, documents.orgId],
       name: 'agent_conversations_document_org_fk',
     }),
+    foreignKey({
+      columns: [table.projectId, table.orgId],
+      foreignColumns: [projects.id, projects.orgId],
+      name: 'agent_conversations_project_org_fk',
+    }),
+    index('agent_conversations_project_owner_idx').on(table.projectId, table.ownerId, table.updatedAt),
     index('agent_conversations_org_id_idx').on(table.orgId),
     index('agent_conversations_document_id_idx').on(table.documentId),
     index('agent_conversations_owner_id_idx').on(table.ownerId),
@@ -108,6 +128,13 @@ export const agentMessages = pgTable(
      * exactly like one that finished cleanly, so a reload could never show "this turn ran out" or offer
      * to retry it. Same append-only reason as `toolOk` for writing it at INSERT time. */
     finishReason: text('finish_reason'),
+    /** ADR-015 H1 (WO-971): the provider's reasoning of an `assistant` turn, replayed to it on later turns.
+     * Never put in a DTO nor in a log. */
+    reasoningContent: text('reasoning_content'),
+    /** ADR-015 H7: the breakdown of the token columns above, when the provider sends it. */
+    cacheHitTokens: integer('cache_hit_tokens'),
+    cacheMissTokens: integer('cache_miss_tokens'),
+    reasoningTokens: integer('reasoning_tokens'),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
   (table) => [
@@ -165,8 +192,57 @@ export const agentProposals = pgTable(
   ],
 );
 
-/** Per-organization, per-day token/request counters (SDD-009 §Seguridad y costo: "tope diario de tokens y
- * requests por organización") — `(org_id, usage_date)` primary key so a reservation is a single upsert. */
+/**
+ * ADR-012 D4 (WO-894): one row per direct write the agent made to a draft, enough to undo it as an inverse
+ * edit: the text change (Yjs relative anchors, base64, plus the text before and after) and/or the fields it
+ * changed. `prdm_app` may only ever UPDATE the two undo marks; what was written is never rewritten.
+ */
+export const agentDocumentEdits = pgTable(
+  'agent_document_edits',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: text('org_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    conversationId: uuid('conversation_id').notNull(),
+    documentId: uuid('document_id').notNull(),
+    anchorStart: text('anchor_start'),
+    anchorEnd: text('anchor_end'),
+    textBefore: text('text_before'),
+    textAfter: text('text_after'),
+    /** What the agent said it was doing. */
+    summary: text('summary'),
+    /** `{ [field]: { before, after } }`; a missing side means the field was unset. */
+    fields: jsonb('fields'),
+    requestedBy: text('requested_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    undoneAt: timestamp('undone_at', { withTimezone: true, mode: 'date' }),
+    undoneBy: text('undone_by').references(() => user.id),
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.conversationId, table.orgId],
+      foreignColumns: [agentConversations.id, agentConversations.orgId],
+      name: 'agent_document_edits_conversation_org_fk',
+    }),
+    foreignKey({
+      columns: [table.documentId, table.orgId],
+      foreignColumns: [documents.id, documents.orgId],
+      name: 'agent_document_edits_document_org_fk',
+    }),
+    index('agent_document_edits_org_id_idx').on(table.orgId),
+    index('agent_document_edits_conversation_id_idx').on(table.conversationId),
+    index('agent_document_edits_document_id_idx').on(table.documentId),
+    check('agent_document_edits_text_group', sql`num_nonnulls(${table.anchorStart}, ${table.anchorEnd}, ${table.textBefore}, ${table.textAfter}) IN (0, 4)`),
+    check('agent_document_edits_has_change', sql`${table.textBefore} IS NOT NULL OR ${table.fields} IS NOT NULL`),
+    check('agent_document_edits_undo_group', sql`(${table.undoneAt} IS NULL) = (${table.undoneBy} IS NULL)`),
+  ],
+);
+
+/** Per-organization, per-day, per-bucket token/request counters (SDD-009 §Seguridad y costo: "tope diario de tokens y
+ * requests por organización") — `(org_id, usage_date, bucket)` primary key so a reservation is a single upsert. */
 export const llmUsage = pgTable(
   'llm_usage',
   {
@@ -174,13 +250,19 @@ export const llmUsage = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: 'cascade' }),
     usageDate: date('usage_date', { mode: 'string' }).notNull(),
+    bucket: llmUsageBucket('bucket').notNull().default('chat'),
     promptTokens: integer('prompt_tokens').notNull().default(0),
     completionTokens: integer('completion_tokens').notNull().default(0),
     totalTokens: integer('total_tokens').notNull().default(0),
     requestCount: integer('request_count').notNull().default(0),
+    /** ADR-015: the provider's breakdown of the tokens above (prompt cache hits and misses, and the
+     * reasoning part of the completion); written by WO-971. */
+    cacheHitTokens: integer('cache_hit_tokens').notNull().default(0),
+    cacheMissTokens: integer('cache_miss_tokens').notNull().default(0),
+    reasoningTokens: integer('reasoning_tokens').notNull().default(0),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
-  (table) => [primaryKey({ columns: [table.orgId, table.usageDate], name: 'llm_usage_pkey' }), index('llm_usage_org_id_idx').on(table.orgId)],
+  (table) => [primaryKey({ columns: [table.orgId, table.usageDate, table.bucket], name: 'llm_usage_pkey' }), index('llm_usage_org_id_idx').on(table.orgId)],
 );
 
 /** See the module doc comment: deliberately global, no `org_id`, no RLS — allowlisted in the catalog test

@@ -114,3 +114,20 @@ export type { MarkdownInlineProps } from './MarkdownInline';
 
 export { NotFoundPanel } from './NotFoundPanel/NotFoundPanel';
 export type { NotFoundPanelAction, NotFoundPanelDestination, NotFoundPanelProps } from './NotFoundPanel/NotFoundPanel';
+
+export { ChatThread, isQuotaExhausted } from './ChatThread/ChatThread';
+export type { ChatThreadProps } from './ChatThread/ChatThread';
+
+export { ChatComposer } from './ChatComposer/ChatComposer';
+export type { ChatComposerProps } from './ChatComposer/ChatComposer';
+
+export { AgentChanges } from './AgentChanges/AgentChanges';
+export type { AgentChangesProps } from './AgentChanges/AgentChanges';
+export { TaskPlan } from './TaskPlan/TaskPlan';
+export type { TaskPlanProps } from './TaskPlan/TaskPlan';
+
+export { QuestionCard } from './QuestionCard/QuestionCard';
+export type { QuestionCardProps } from './QuestionCard/QuestionCard';
+
+export { ToggleChips } from './ToggleChips/ToggleChips';
+export type { ToggleChipsProps } from './ToggleChips/ToggleChips';

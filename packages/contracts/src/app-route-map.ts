@@ -23,6 +23,7 @@ const APP_ROUTE_PATTERNS = [
   '/o/:orgSlug/ajustes/perfil',
   '/o/:orgSlug/ajustes/tokens-personales',
   '/o/:orgSlug/p/:projectSlug',
+  '/o/:orgSlug/p/:projectSlug/construir',
   '/o/:orgSlug/p/:projectSlug/construir/negocio',
   '/o/:orgSlug/p/:projectSlug/construir/developer',
   '/o/:orgSlug/p/:projectSlug/construir/producto',

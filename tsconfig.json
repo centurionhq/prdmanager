@@ -10,6 +10,7 @@
     { "path": "packages/db" },
     { "path": "packages/server" },
     { "path": "packages/app" },
-    { "path": "packages/ui" }
+    { "path": "packages/ui" },
+    { "path": "packages/design-content" }
   ]
 }

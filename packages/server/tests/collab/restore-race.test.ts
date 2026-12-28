@@ -19,12 +19,13 @@
  */
 import { randomUUID } from 'node:crypto';
 import * as Y from 'yjs';
-import type { Hocuspocus } from '@hocuspocus/server';
+import { Hocuspocus, type Extension } from '@hocuspocus/server';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, openTestPg, type PgTestDb } from '@prdm/testkit';
 import type { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { createDocumentYDoc, decodeUpdateRanges } from '@prdm/collab';
 import { restoreDocumentVersion } from '../../src/collab/restore.js';
+import { createCollabPersistenceExtension } from '../../src/collab/persistence.js';
 import { captureDocumentVersion } from '../../src/collab/versions.js';
 import { seedUser } from '../helpers/seed-auth.js';
 import { mutationHeaders } from '../helpers/csrf.js';
@@ -132,6 +133,46 @@ describe('version restore durable-write-before-broadcast (SDD-008, WO-218)', () 
 
     expect(observation.attributionRowCommittedBeforeApply).toBe(true);
     expect(observation.bindingCommittedBeforeApply).toBe(true);
+  });
+});
+
+describe('what a restore is attributed with', () => {
+  let pg: PgTestDb;
+
+  beforeAll(async () => {
+    pg = await openTestPg();
+  });
+
+  afterAll(async () => {
+    await pg.close();
+  });
+
+  test('only the deletions the restore itself made, not the ones already in the document', async () => {
+    const author = await seedUser(ISOLATION_TEST_ENV, pg.appPool);
+    const org = await createOrganizationFixture(pg);
+    await createMemberFixture(pg, { organizationId: org.id, userId: author.id, role: 'member' });
+    const project = await createProjectFixture(pg, { orgId: org.id });
+    const documentId = await insertCollabDocumentFixture(pg, { orgId: org.id, projectId: project.id });
+    const target = { orgId: org.id, documentId, actorId: author.id };
+
+    const shared = new Y.Doc({ gc: false });
+    await seedEdit(pg, shared, { ...target, seq: 1 }, (doc) => doc.getText('body').insert(0, 'kept, then gone'));
+    await seedEdit(pg, shared, { ...target, seq: 2 }, (doc) => doc.getText('body').delete(4, 11));
+    const version = await captureDocumentVersion(pg.appPool, org.id, { documentId, reason: 'manual', label: 'v1', createdBy: author.id });
+    await seedEdit(pg, shared, { ...target, seq: 3 }, (doc) => doc.getText('body').insert(4, ' plus more'));
+
+    const hocuspocus = new Hocuspocus({
+      yDocOptions: { gc: false, gcFilter: () => true },
+      extensions: [createCollabPersistenceExtension({ pool: pg.appPool }) as unknown as Extension],
+    });
+    await restoreDocumentVersion(pg.appPool, hocuspocus, { orgId: org.id, projectId: project.id, documentId, versionNo: version!.versionNo, restoringUserId: author.id });
+
+    type Range = { client: number; clock: number; len: number };
+    const { rows } = await pg.ownerPool.query<{ delete_ranges: Range[] }>('SELECT delete_ranges FROM doc_updates WHERE document_id = $1 AND seq IN (2, 4) ORDER BY seq', [documentId]);
+    const [erasedBefore, restored] = rows.map((row) => row.delete_ranges);
+    const overlaps = (a: Range, b: Range) => a.client === b.client && a.clock < b.clock + b.len && b.clock < a.clock + a.len;
+    expect(restored!.length).toBeGreaterThan(0);
+    expect(restored!.filter((range) => erasedBefore!.some((old) => overlaps(range, old)))).toEqual([]);
   });
 });
 

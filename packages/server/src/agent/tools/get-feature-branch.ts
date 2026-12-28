@@ -12,12 +12,13 @@ import { can } from '@prdm/contracts';
 import { resolvePgProjectEngine } from '../../engine/resolve-pg-project-engine.js';
 import { AgentToolPermissionError, type AgentToolContext } from './context.js';
 import { toStructuralNode } from './get-node.js';
-import type { AgentTool } from './tool.js';
+import { READ_ONLY_DECLARATION, type AgentTool } from './tool.js';
 
 const inputSchema = z.object({ featureId: z.string().min(1).max(200) });
 
 export const getFeatureBranchTool: AgentTool<z.infer<typeof inputSchema>> = {
   name: 'get_feature_branch',
+  ...READ_ONLY_DECLARATION,
   description:
     'Reads the full branch of nodes and edges rooted at a Feature (or any node) id, e.g. a Feature and everything it architects/informs. Structure only — ids, kinds, titles, statuses and edges; document bodies are never included here. To read one of those documents, call get_node with includeBody: true. Returns { found: false } if the root id does not exist.',
   inputSchema,
