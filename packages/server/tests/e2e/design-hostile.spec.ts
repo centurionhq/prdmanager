@@ -242,8 +242,9 @@ test.describe('the bridge', () => {
     await frame.locator('b').click();
 
     const paragraph = frame.locator('[data-cn-id="total"]');
-    await expect.poll(async () => await said(page)).toEqual([{ type: 'select', session: SESSION, elementId: expect.any(String), tag: 'b', text: 'mes' }]);
-    await expect(frame.locator('[data-cn-selected]')).toHaveText('mes');
+    // A click on bold words is a click on the paragraph they are part of (SDD-163 B-08).
+    await expect.poll(async () => await said(page)).toEqual([{ type: 'select', session: SESSION, elementId: expect.any(String), tag: 'p', text: 'Total   del mes' }]);
+    await expect(frame.locator('[data-cn-selected]')).toHaveText('Total del mes');
 
     await page.evaluate(() => (window as unknown as { port: MessagePort }).port.postMessage({ type: 'highlight', elementId: 'total' }));
     await expect(paragraph).toHaveAttribute('data-cn-selected', '');
