@@ -10,7 +10,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { Auth } from '../auth/build-auth.js';
 import { createAnchorReader, takeAnchorSnapshot, type AnchorReader, type AnchorSnapshot } from '../design/comment-anchors.js';
-import { isUnderLock } from '../design/lock-guard.js';
+import { areUnderLock } from '../design/lock-guard.js';
 import type { ServerEnv } from '../env.js';
 import { ConflictError, ForbiddenError, NotFoundError, RateLimitedError, ValidationError } from '../errors.js';
 import { enqueueDesignJob, toDesignJobView } from '../jobs/design-jobs.js';
@@ -43,11 +43,15 @@ async function toComments(designs: DesignsRepository, designId: string, rows: re
 /** Whether every one of them is about an element a person locked: there is nothing the designer could do. */
 async function allUnderLock(designs: DesignsRepository, designId: string, comments: readonly DesignCommentWithAuthor[]): Promise<boolean> {
   const locks = await designs.listLocks(designId);
+  const targets = new Map<string, string[]>();
   for (const { path, anchor } of comments) {
     const { elementId } = anchor as DesignCommentAnchor;
     if (elementId === undefined) return false;
+    targets.set(path, [...(targets.get(path) ?? []), elementId]);
+  }
+  for (const [path, elementIds] of targets) {
     const lockedIds = new Set(locks.filter((lock) => lock.path === path).map((lock) => lock.elementId));
-    if (!isUnderLock((await designs.readFile(designId, path))?.content ?? '', lockedIds, elementId)) return false;
+    if (!areUnderLock((await designs.readFile(designId, path))?.content ?? '', lockedIds, elementIds)) return false;
   }
   return true;
 }

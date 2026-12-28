@@ -113,6 +113,67 @@ describe('locked elements in the design store', () => {
     expect(await tenant.designs.listFiles(other.id)).toHaveLength(2);
   });
 
+  test('it may not be wrapped in what the preview drops or keeps shut', async () => {
+    const { lock, patch, state } = await setup();
+    await lock();
+    const before = await state();
+    const h1 = /<h1[^>]*>Alta<\/h1>/.exec(before.content)![0];
+
+    for (const wrapper of ['x-w', 'details', 'dialog', 'datalist', 'progress']) {
+      await expect(patch(h1, `<${wrapper}>${h1}</${wrapper}>`), wrapper).rejects.toMatchObject({ code: 'element_locked' });
+    }
+    await expect(patch(h1, `<x-w>${h1}`)).rejects.toMatchObject(refused);
+    expect(await state()).toEqual(before);
+    await patch(h1, `<section>${h1}</section>`);
+  });
+
+  test('a link may not be moved where it would be another kind of element', async () => {
+    const { lock, patch, state } = await setup('go');
+    await lock();
+    const before = await state();
+    const link = /<a [^>]*>Seguir<\/a>/.exec(before.content)![0];
+
+    await expect(patch(link, `<math>${link}</math>`)).rejects.toMatchObject({ code: 'element_locked' });
+    expect(await state()).toEqual(before);
+  });
+
+  test('the copies the parser makes of it are protected too', async () => {
+    const { store, design, author, lock, patch, read } = await setup();
+    const screen = (body: string) => `<!doctype html>\n<body>${body}</body>`;
+    await store.writeFile(design.id, { path, content: screen('<p><b data-cn-id="title">uno<p>dos</b></p>'), expectedVersion: (await read()).version }, author);
+    await lock();
+    const locked = { code: 'element_locked' };
+
+    await expect(patch('dos', 'CAMBIADO')).rejects.toMatchObject(locked);
+    await expect(patch('</b></p>', '</b></p><p>sigue</p>')).resolves.toBeDefined();
+    await expect(patch('sigue</p>', 'sigue</p><b data-cn-id="title">MENTIRA</b>')).rejects.toMatchObject(locked);
+  });
+
+  test('a hidden copy cannot take the lock off the one on screen', async () => {
+    const { lock, patch, state } = await setup();
+    await lock();
+    const before = await state();
+    const h1 = /<h1[^>]*>Alta<\/h1>/.exec(before.content)![0];
+
+    await expect(patch(h1, `<div hidden>${h1}</div>${h1.replace('Alta', 'Gratis')}`)).rejects.toMatchObject(refused);
+    await expect(patch(h1, `${h1}${h1}`)).rejects.toMatchObject(refused);
+    expect(await state()).toEqual(before);
+  });
+
+  test('many nested locks over a large screen stay cheap to check', async () => {
+    const { store, design, editor, author, read, edit, org } = await setup();
+    const ids = Array.from({ length: 200 }, (_, index) => `l${index}`);
+    const nested = `${ids.map((id) => `<div data-cn-id="${id}">`).join('')}${'<i></i>'.repeat(15_000)}${'</div>'.repeat(ids.length)}`;
+    await store.writeFile(design.id, { path, content: `<body>${nested}<p data-cn-id="lead">x</p></body>`, expectedVersion: (await read()).version }, author);
+    const locks = createDesignLocks(pg.appPool, org.id);
+    for (const elementId of ids) await locks.lock(design.id, { path, elementId }, editor.id);
+
+    const started = Date.now();
+    await edit({ kind: 'set-text', id: 'lead', value: 'y' });
+
+    expect(Date.now() - started).toBeLessThan(2_500);
+  }, 60_000);
+
   test('a lock and a write made at once never leave the locked element changed', async () => {
     const { lock, edit, read, tenant, design } = await setup();
     for (let round = 0; round < 5; round += 1) {

@@ -8,7 +8,7 @@ import { DESIGN_LIMITS, isDesignPath, type DesignEditRequest, type DesignRevisio
 import { createTenantDb, type DesignFileMeta, type DesignFileRecord, type DesignRevisionRecord, type LockedDesign } from '@prdm/db';
 import type { Pool } from 'pg';
 import { assignElementIds } from './element-ids.js';
-import { holdLocks, type LockedElement } from './lock-guard.js';
+import { holdLocks, repeatedLocks, type LockedElement } from './lock-guard.js';
 import { DesignTooComplexError } from './parse.js';
 import { applySourcePatch } from './source-patches.js';
 import { validateDesign } from './validate.js';
@@ -143,6 +143,9 @@ async function withElementIds(design: LockedDesign, path: string, content: strin
 
 async function save(design: LockedDesign, path: string, written: string, author: DesignAuthor): Promise<DesignWrite> {
   assertContent(written);
+  // Checked over what was written, before ids are handed out again.
+  const repeated = await repeatedLocks(design, path, written);
+  if (repeated.length > 0) throw new ElementLockedError(repeated);
   const content = await withElementIds(design, path, written);
   await assertFits(design, path, content);
   const file = await design.putFile({ path, content, createdBy: author.createdBy });

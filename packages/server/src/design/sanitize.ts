@@ -179,6 +179,11 @@ function isHarmlessMeta({ attrs }: Element): boolean {
   return attrs.every(({ name }) => (viewport ? name === 'name' || name === 'content' : name === 'charset'));
 }
 
+/** Whether the element itself would be in what is served; a `<link>` or a `<meta>` is nothing to see. */
+export function survivesSanitizing({ tagName, namespaceURI }: Element): boolean {
+  return namespaceURI === SVG_NAMESPACE ? SVG_ELEMENTS.has(tagName) : namespaceURI === HTML_NAMESPACE && HTML_ELEMENTS.has(tagName);
+}
+
 function clean(node: Node, context: Context): Node | null {
   if (node.nodeName === '#text') return node;
   if (node.nodeName === '#documentType') return { ...(node as DefaultTreeAdapterTypes.DocumentType), name: 'html', publicId: '', systemId: '' };
