@@ -41,6 +41,7 @@ import {
   registerPrdmTools,
   registerRemoteAuthoringTools,
   registerRemoteWriteTools,
+  PRDM_INSTRUCTIONS,
   REMOTE_AUTHORING_TOOL_NAMES,
   REMOTE_WRITE_TOOL_NAMES,
   type PrdmDeps,
@@ -78,6 +79,11 @@ export interface RegisterMcpRemoteRoutesOptions {
   pool: Pool;
   neo4j?: Neo4jGraphDatabase;
   rateLimiter: McpToolRateLimiter;
+}
+
+/** The one place both remote routes build their server, so `initialize` always returns the working rules (WO-851). */
+export function createRemoteMcpServer(): McpServer {
+  return new McpServer({ name: 'prdm-graph-remote', version: SERVER_VERSION }, { instructions: PRDM_INSTRUCTIONS });
 }
 
 interface McpRouteParams {
@@ -270,7 +276,7 @@ async function handleProjectMcpPost(req: FastifyRequest<{ Params: McpRouteParams
   // tool is unaffected.
   const profile = await findUserProfile(pool, auth.userId);
 
-  const server = new McpServer({ name: 'prdm-graph-remote', version: SERVER_VERSION });
+  const server = createRemoteMcpServer();
   const remoteAuth: RemoteWriteAuth = {
     subject,
     scopes: token.scopes,
@@ -348,7 +354,7 @@ async function handleBareMcpPost(req: FastifyRequest, reply: FastifyReply, opts:
     return;
   }
 
-  const server = new McpServer({ name: 'prdm-graph-remote', version: SERVER_VERSION });
+  const server = createRemoteMcpServer();
   instrumentMcpCalls(server, async (toolName) => {
     if (!token.scopes.includes('mcp:read')) return missingScopeResult('mcp:read');
     const allowed = await rateLimiter.check(req, token.tokenId);
