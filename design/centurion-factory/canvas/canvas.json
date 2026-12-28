@@ -35,6 +35,10 @@
     {
       "id": "page-9",
       "name": "PRD-046 · Diseño (fase 2)"
+    },
+    {
+      "id": "page-10",
+      "name": "PRD-045 · Planta legible"
     }
   ],
   "artboards": [
@@ -640,6 +644,46 @@
       "w": 375,
       "h": 812,
       "page": "page-9",
+      "is_interactive": true
+    },
+    {
+      "file": "PlantaLegible.dc.html",
+      "title": "A · tabla (por defecto)",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "page": "page-10",
+      "is_interactive": true
+    },
+    {
+      "file": "PlantaLegibleMobile.dc.html",
+      "title": "A · tabla · 375",
+      "x": 1600,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "page": "page-10",
+      "is_interactive": true
+    },
+    {
+      "file": "PlantaRiel.dc.html",
+      "title": "B · riel de estaciones",
+      "x": 0,
+      "y": 1060,
+      "w": 1440,
+      "h": 900,
+      "page": "page-10",
+      "is_interactive": true
+    },
+    {
+      "file": "PlantaRielMobile.dc.html",
+      "title": "B · riel · 375",
+      "x": 1600,
+      "y": 1060,
+      "w": 375,
+      "h": 812,
+      "page": "page-10",
       "is_interactive": true
     }
   ],

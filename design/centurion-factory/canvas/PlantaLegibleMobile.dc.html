@@ -1,0 +1,151 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap">
+  <style>
+    body { margin: 0; background: #E9ECEB; font-family: 'Archivo', 'Helvetica Neue', Arial, sans-serif; color: #17191C; }
+    a { color: #1F4FA0; } a:hover { color: #173C7A; }
+    .id { font-family: 'IBM Plex Mono', ui-monospace, Menlo, monospace; font-size: 12px; letter-spacing: 0; }
+    * { box-sizing: border-box; }
+    .num { font-variant-numeric: tabular-nums; }
+    button { font-family: inherit; }
+  </style>
+</helmet>
+<!--
+  PRD-045 · variante A a 375 px: la tabla se apila en tarjetas, con la barra de orden y los filtros visibles sin hover ni scroll horizontal (R8).
+-->
+<div style="position: relative; overflow: hidden; width: 375px; height: 812px; display: flex; flex-direction: column; gap: 12px; padding: 12px; background: #E9ECEB; overflow-y: auto;">
+    <h1 style="margin: 0; font-size: 28px; line-height: 1; font-weight: 800; font-stretch: 112%;">Planta</h1>
+    <section aria-label="Indicadores de la planta" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid #C9CFCD; border-bottom: 1px solid #C9CFCD;">
+      <div style="display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-left: 1px solid #C9CFCD;"><span style="font-size: 12px; color: #565D63;">Resolución mediana</span><span style="display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;"><span class="num" style="font-size: 20px; font-weight: 700; font-stretch: 112%;">5 min</span><span style="font-size: 12px; color: #565D63;">4 órdenes sin medición</span><button type="button" aria-expanded="false" style="border: 0; background: none; padding: 0; font-size: 12px; color: #1F4FA0; text-decoration: underline; cursor: pointer;">Detalle</button></span></div>
+      <div style="display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-left: 1px solid #C9CFCD;"><span style="font-size: 12px; color: #565D63;">Código sincronizado</span><span style="display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;"><span class="num" style="font-size: 20px; font-weight: 700; font-stretch: 112%;">99,6 %</span></span></div>
+      <div style="display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-left: 1px solid #C9CFCD;"><span style="font-size: 12px; color: #565D63;">Features trazadas</span><span style="display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;"><span class="num" style="font-size: 20px; font-weight: 700; font-stretch: 112%;">21/46</span><span style="font-size: 12px; color: #565D63;">faltan 25</span><button type="button" aria-expanded="false" style="border: 0; background: none; padding: 0; font-size: 12px; color: #1F4FA0; text-decoration: underline; cursor: pointer;">Detalle</button></span></div>
+      <div style="display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-left: 1px solid #C9CFCD;"><span style="font-size: 12px; color: #565D63;">Commits trazados</span><span style="display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;"><span class="num" style="font-size: 20px; font-weight: 700; font-stretch: 112%;">166/250</span><span style="font-size: 12px; color: #565D63;">66,4 %</span><button type="button" aria-expanded="false" style="border: 0; background: none; padding: 0; font-size: 12px; color: #1F4FA0; text-decoration: underline; cursor: pointer;">Detalle</button></span></div>
+      <div style="display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; border-left: 1px solid #C9CFCD; grid-column: 1 / -1;"><span style="font-size: 12px; color: #565D63;">Commits con Refs</span><span style="display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;"><span class="num" style="font-size: 20px; font-weight: 700; font-stretch: 112%;">172/250</span><span style="font-size: 12px; color: #565D63;">68,8 %</span></span></div>
+    </section>
+    <section aria-label="Tu próximo paso" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; background: #FBFCFB; border: 1px solid #C9CFCD; border-radius: 2px;">
+      <span style="font-size: 15px; font-weight: 700;">Convertir una iniciativa aprobada en requisitos</span>
+      <span style="flex: none; height: 40px; display: flex; align-items: center; padding: 0 16px; background: #1F4FA0; color: #FFFFFF; font-weight: 600; font-size: 14px; border-radius: 2px;">Escribir</span>
+    </section>
+    <section aria-label="La línea" style="display: flex; flex-direction: column; gap: 10px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+        <h2 style="margin: 0; font-size: 20px; font-weight: 700; font-stretch: 118%;">La línea</h2>
+        <span style="background: #F5C400; color: #17191C; padding: 4px 10px; font-size: 13px; font-weight: 600;">▸ 1 iniciativa detenida</span>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px;">
+        <div role="radiogroup" aria-label="Vista" style="display: flex; gap: 4px;">
+          <button type="button" role="radio" onClick="{{ pickBc }}" style="{{ bcStyle }}">BC</button>
+          <button type="button" role="radio" onClick="{{ pickPrd }}" style="{{ prdStyle }}">PRD</button>
+        </div>
+        <button type="button" onClick="{{ toggleHistory }}" style="{{ histStyle }}">{{ historyLabel }}</button>
+        <input type="search" aria-label="Buscar por id o título" placeholder="Buscar por id o título" style="height: 40px; width: 100%; padding: 0 12px; border: 1px solid #C9CFCD; border-radius: 4px; background: #FBFCFB; font-family: inherit; font-size: 14px;">
+      </div>
+      <div style="display: flex; align-items: center; gap: 12px; font-size: 13px; color: #565D63;">
+        <span class="num">{{ count }}</span>
+        <sc-if value="{{ hasFilters }}" hint-placeholder-val="{{ false }}"><span style="color: #17191C; font-weight: 600;">{{ activeLabel }}</span><button type="button" onClick="{{ clear }}" style="border: 0; background: none; padding: 0; color: #1F4FA0; font-size: 13px; font-weight: 600; cursor: pointer;">Limpiar</button></sc-if>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px;">
+        <span style="color: #565D63;">Ordenar</span><button type="button" onClick="{{ sId }}" style="border: 0; background: none; padding: 0; min-height: 28px; font-size: 13px; font-weight: 600; color: #17191C; cursor: pointer; white-space: nowrap;">Id {{ aId }}</button><button type="button" onClick="{{ sTitle }}" style="border: 0; background: none; padding: 0; min-height: 28px; font-size: 13px; font-weight: 600; color: #17191C; cursor: pointer; white-space: nowrap;">Iniciativa {{ aTitle }}</button><button type="button" onClick="{{ sProgress }}" style="border: 0; background: none; padding: 0; min-height: 28px; font-size: 13px; font-weight: 600; color: #17191C; cursor: pointer; white-space: nowrap;">Avance {{ aProgress }}</button>
+        <span style="position: relative; display: flex; align-items: center; gap: 4px;"><button type="button" onClick="{{ sStation }}" style="border: 0; background: none; padding: 0; min-height: 28px; font-size: 13px; font-weight: 600; color: #17191C; cursor: pointer; white-space: nowrap;">Estación {{ aStation }}</button><button type="button" aria-expanded="false" aria-label="Filtrar por estación" onClick="{{ openStation }}" style="height: 28px; min-width: 28px; border: 1px solid #C9CFCD; border-radius: 2px; background: none; color: #17191C; cursor: pointer;">▾</button><sc-if value="{{ stationMenu }}" hint-placeholder-val="{{ false }}"><div style="position: absolute; z-index: 2; top: 100%; left: 0; min-width: 210px; display: flex; flex-direction: column; background: #FBFCFB; color: #17191C; border: 1px solid #C9CFCD; border-radius: 2px; box-shadow: 0 12px 32px rgba(23, 25, 28, 0.18);"><sc-for list="{{ stationOptions }}" as="o" hint-placeholder-count="7"><button type="button" onClick="{{ o.pick }}" style="display: flex; justify-content: space-between; gap: 16px; min-height: 36px; align-items: center; padding: 0 12px; border: 0; background: none; font-size: 14px; cursor: pointer; text-align: left;"><span>{{ o.mark }} {{ o.label }}</span><span class="num">{{ o.count }}</span></button></sc-for></div></sc-if></span>
+        <span style="position: relative; display: flex; align-items: center; gap: 4px;"><button type="button" onClick="{{ sStopped }}" style="border: 0; background: none; padding: 0; min-height: 28px; font-size: 13px; font-weight: 600; color: #17191C; cursor: pointer; white-space: nowrap;">Detenida {{ aStopped }}</button><button type="button" aria-expanded="false" aria-label="Filtrar por detenida" onClick="{{ openStopped }}" style="height: 28px; min-width: 28px; border: 1px solid #C9CFCD; border-radius: 2px; background: none; color: #17191C; cursor: pointer;">▾</button><sc-if value="{{ stoppedMenu }}" hint-placeholder-val="{{ false }}"><div style="position: absolute; z-index: 2; top: 100%; left: 0; min-width: 210px; display: flex; flex-direction: column; background: #FBFCFB; color: #17191C; border: 1px solid #C9CFCD; border-radius: 2px; box-shadow: 0 12px 32px rgba(23, 25, 28, 0.18);"><button type="button" onClick="{{ pickStopped }}" style="display: flex; justify-content: space-between; gap: 16px; min-height: 36px; align-items: center; padding: 0 12px; border: 0; background: none; font-size: 14px; cursor: pointer; text-align: left;"><span>{{ stoppedMark }} Detenidas</span><span class="num">{{ stoppedCount }}</span></button></div></sc-if></span>
+      </div>
+      <div style="display: flex; flex-direction: column; gap: 8px;">
+        <sc-for list="{{ rows }}" as="row" hint-placeholder-count="4">
+          <div style="display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; background: #FBFCFB; border: 1px solid #C9CFCD; border-radius: 2px;">
+            <span style="display: flex; justify-content: space-between; gap: 8px;"><span class="id">{{ row.id }}</span><span style="{{ row.badgeStyle }}">{{ row.station }}</span></span>
+            <a href="#" style="font-size: 15px; font-weight: 600; text-decoration: none;">{{ row.title }}</a>
+            
+            <span style="display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px;"><button type="button" class="num" style="min-height: 44px; border: 0; background: none; padding: 0; color: #1F4FA0; text-decoration: underline; cursor: pointer;">{{ row.progress }}</button><span style="{{ row.stopStyle }}">{{ row.stopText }}</span></span>
+          </div>
+        </sc-for>
+        <sc-if value="{{ isEmpty }}" hint-placeholder-val="{{ false }}"><div style="padding: 24px; text-align: center; font-size: 14px;">Ninguna iniciativa coincide. <button type="button" onClick="{{ clear }}" style="border: 0; background: none; color: #1F4FA0; font-weight: 600; cursor: pointer;">Limpiar búsqueda y filtros</button></div></sc-if>
+      </div>
+    </section>
+</div>
+</x-dc>
+<script data-dc-script data-props='{}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { view: 'bc', history: false, sort: null, dir: 'asc', station: '', stopped: false, menu: '' };
+  }
+
+  renderVals() {
+    const S = ['Entrada', 'Caso de negocio', 'Producto', 'Diseño técnico', 'Planificación', 'Construcción', 'Entregado'];
+    const data = [
+      { kind: 'bc', id: 'BC-054', title: 'La Planta no se lee de un vistazo', st: 3, done: 0, total: 0, sub: 'PRD-045' },
+      { kind: 'bc', id: 'BC-031', title: 'El panel del agente no muestra qué hizo', st: 5, done: 4, total: 9, stop: 5, sub: 'PRD-038' },
+      { kind: 'bc', id: 'BC-032', title: 'Cerrar una feature sin CI', st: 4, done: 0, total: 6, sub: 'PRD-040' },
+      { kind: 'bc', id: 'BC-055', title: 'Instalar el plugin en otro equipo', st: 1, done: 0, total: 0, sub: 'sin PRD/FR todavía' },
+      { kind: 'bc', id: 'BC-001', title: 'Importador de repos existentes', st: 6, done: 21, total: 21, sub: 'PRD-010' },
+      { kind: 'bc', id: 'BC-002', title: 'Gobernanza multi-proyecto', st: 6, done: 12, total: 12, sub: 'PRD-002' },
+      { kind: 'prd', id: 'PRD-045', title: 'Planta legible', st: 3, done: 0, total: 0, sub: 'BC-054' },
+      { kind: 'prd', id: 'PRD-038', title: 'Bitácora del agente por orden', st: 5, done: 4, total: 9, stop: 5, sub: 'BC-031' },
+      { kind: 'prd', id: 'PRD-040', title: 'Cierre verificado sin CI remoto', st: 4, done: 0, total: 6, sub: 'BC-032' },
+      { kind: 'prd', id: 'PRD-011', title: 'La línea de siete estaciones', st: 6, done: 14, total: 14, sub: 'sin caso de negocio' },
+      { kind: 'prd', id: 'PRD-010', title: 'Importación incremental', st: 6, done: 21, total: 21, sub: 'BC-001' }
+    ];
+    const s = this.state;
+    const inView = data.filter((r) => r.kind === s.view);
+    const delivered = inView.filter((r) => r.st === 6).length;
+    const universe = inView.filter((r) => s.history || r.st !== 6 || r.stop !== undefined);
+    let rows = universe.filter((r) => (s.station === '' || S[r.st] === s.station) && (!s.stopped || r.stop !== undefined));
+    const rank = (r) => (r.stop !== undefined ? 0 : r.st === 6 ? 2 : 1);
+    const value = { id: (r) => r.id, title: (r) => r.title, station: (r) => r.st, progress: (r) => (r.total ? r.done / r.total : null), stopped: rank };
+    rows = rows.slice().sort((a, b) => {
+      if (!s.sort) return rank(a) - rank(b);
+      const x = value[s.sort](a); const y = value[s.sort](b);
+      if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
+      const c = x < y ? -1 : x > y ? 1 : 0;
+      return s.dir === 'asc' ? c : -c;
+    });
+    const arrow = (k) => (s.sort === k ? (s.dir === 'asc' ? '↑' : '↓') : '↕');
+    const sortBy = (k) => () => this.setState({ sort: k, dir: s.sort === k && s.dir === 'asc' ? 'desc' : 'asc' });
+    const chip = (on) => 'height: 40px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border-radius: 2px; font-size: 14px; cursor: pointer; white-space: nowrap; border: 1px solid ' + (on ? '#17191C; background: #17191C; color: #E9ECEB; font-weight: 600;' : '#C9CFCD; background: #FBFCFB; color: #17191C;');
+    const badge = (r) => 'display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border: 1px solid #C9CFCD; border-radius: 2px; font-size: 12px; font-weight: 600; white-space: nowrap; background: #FBFCFB; color: ' + (r.st === 6 ? '#19703F' : '#33383D') + ';';
+    const active = [s.station ? 'Estación: ' + s.station : '', s.stopped ? 'Solo detenidas' : ''].filter(Boolean);
+    return {
+      bcStyle: chip(s.view === 'bc'), prdStyle: chip(s.view === 'prd'), histStyle: chip(s.history),
+      pickBc: () => this.setState({ view: 'bc' }), pickPrd: () => this.setState({ view: 'prd' }),
+      toggleHistory: () => this.setState({ history: !s.history, station: s.history && s.station === 'Entregado' ? '' : s.station }),
+      historyLabel: (s.history ? 'Ocultar historial' : 'Ver historial') + ' (' + delivered + ')',
+      count: rows.length + ' de ' + universe.length + ' iniciativas',
+      hasFilters: active.length > 0, activeLabel: active.join(' · '),
+      clear: () => this.setState({ station: '', stopped: false, menu: '' }),
+      isEmpty: rows.length === 0, hasRows: rows.length > 0,
+      aId: arrow('id'), aTitle: arrow('title'), aStation: arrow('station'), aProgress: arrow('progress'), aStopped: arrow('stopped'),
+      sId: sortBy('id'), sTitle: sortBy('title'), sStation: sortBy('station'), sProgress: sortBy('progress'), sStopped: sortBy('stopped'),
+      stationMenu: s.menu === 'station', stoppedMenu: s.menu === 'stopped',
+      openStation: () => this.setState({ menu: s.menu === 'station' ? '' : 'station' }),
+      openStopped: () => this.setState({ menu: s.menu === 'stopped' ? '' : 'stopped' }),
+      stationOptions: S.map((name, i) => ({
+        label: name, count: inView.filter((r) => r.st === i && (i === 6 || universe.includes(r))).length,
+        mark: s.station === name ? '■' : '□',
+        pick: () => this.setState({ station: s.station === name ? '' : name, history: s.history || (i === 6 && s.station !== name), menu: '' })
+      })),
+      stoppedMark: s.stopped ? '■' : '□', stoppedCount: universe.filter((r) => r.stop !== undefined).length,
+      pickStopped: () => this.setState({ stopped: !s.stopped, menu: '' }),
+      rows: rows.map((r) => ({
+        id: r.id, title: r.title, sub: r.sub, station: S[r.st], badgeStyle: badge(r),
+        progress: r.total ? r.done + '/' + r.total : 'Sin órdenes',
+        stopText: r.stop !== undefined ? '■ en ' + S[r.stop] : '—',
+        stopStyle: r.stop !== undefined ? 'justify-self: start; background: #F5C400; padding: 2px 8px; font-size: 13px; font-weight: 600;' : 'color: #565D63;',
+        cells: S.map((name, i) => ({
+          style: 'height: 100%; display: flex; align-items: center; gap: 6px; border-left: 1px solid #2E3338; padding: 0 8px;',
+          mark: i < r.st ? 'height: 8px; width: 100%; background: #6FCF9A;' : i === r.st ? 'flex: none; width: 14px; height: 14px; background: ' + (r.stop !== undefined ? '#F5C400;' : r.st === 6 ? '#6FCF9A;' : '#E9ECEB;') : 'display: none;',
+          text: i === r.st ? (r.total ? r.done + '/' + r.total : '0') : ''
+        }))
+      }))
+    };
+  }
+}
+</script>
+</body>
+</html>

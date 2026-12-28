@@ -1,0 +1,70 @@
+/** What the Planta table shows for a view state: rows, order and counts (SDD-143 D5/D6/D7). Pure. */
+import { STATIONS, type FeatureLineDto, type Station } from '@prdm/contracts';
+import { filterItems, searchItems, sortItems, type SortState } from './filter-sort.js';
+import { isDelivered, isHiddenWithoutHistory, isStopped, toPlantaRows, type PlantaRow } from './planta-rows.js';
+import type { PlantaSortKey, PlantaStopped, PlantaViewState } from './planta-view-state.js';
+
+export interface PlantaQueryResult {
+  readonly rows: readonly PlantaRow[];
+  /** Initiatives of the view plus the history, before search and filters ("N de M"). */
+  readonly total: number;
+  /** Delivered rows of the view that only the history adds (the ones already on screen are not counted). */
+  readonly historyCount: number;
+  readonly stationCounts: Readonly<Record<Station, number>>;
+  readonly stoppedCounts: Readonly<Record<PlantaStopped, number>>;
+}
+
+type Predicate = (row: PlantaRow) => boolean;
+
+function compareValue(key: PlantaSortKey, row: PlantaRow): string | number | undefined {
+  const { feature } = row;
+  switch (key) {
+    case 'id':
+      return feature.id;
+    case 'iniciativa':
+      return feature.title;
+    case 'estacion':
+      return STATIONS.indexOf(feature.station);
+    case 'avance':
+      return feature.progress.total === 0 ? undefined : feature.progress.done / feature.progress.total;
+    case 'detenida':
+      // Not stopped goes after every station, so reversing the direction reverses the whole column.
+      return feature.andonStation === undefined ? STATIONS.length : STATIONS.indexOf(feature.andonStation);
+  }
+}
+
+/** Without a chosen order: stopped, then the rest still in progress, then delivered. */
+function defaultRank(row: PlantaRow): number {
+  if (isStopped(row)) return 0;
+  return isDelivered(row) ? 2 : 1;
+}
+
+function sortRows(rows: readonly PlantaRow[], sort: SortState<PlantaSortKey> | undefined): PlantaRow[] {
+  if (!sort) return sortItems(rows, defaultRank, 'asc');
+  return sortItems(rows, (row) => compareValue(sort.key, row), sort.direction);
+}
+
+export function applyPlantaView(features: readonly FeatureLineDto[], state: PlantaViewState): PlantaQueryResult {
+  const viewRows = toPlantaRows(features, state.view);
+  const history = state.history || state.stations.includes('entregado');
+  const inUniverse: Predicate = (row) => history || !isHiddenWithoutHistory(row, state.view);
+  const inStations: Predicate = (row) => state.stations.length === 0 || state.stations.includes(row.feature.station);
+  const inStopped: Predicate = (row) => state.stopped === null || isStopped(row) === (state.stopped === 'si');
+
+  const universe = viewRows.filter(inUniverse);
+  const found = searchItems(viewRows, state.query, (row) => [row.feature.id, row.feature.title]);
+  // Over `found`, not the universe: the Entregado count stays visible with the history off.
+  const forStationCounts = found.filter(inStopped);
+  const forStoppedCounts = filterItems(found, [inUniverse, inStations]);
+  const stopped = forStoppedCounts.filter(isStopped).length;
+
+  return {
+    rows: sortRows(filterItems(found, [inUniverse, inStations, inStopped]), state.sort),
+    total: universe.length,
+    historyCount: viewRows.filter((row) => isHiddenWithoutHistory(row, state.view)).length,
+    stationCounts: Object.fromEntries(
+      STATIONS.map((station) => [station, forStationCounts.filter((row) => row.feature.station === station).length]),
+    ) as Record<Station, number>,
+    stoppedCounts: { si: stopped, no: forStoppedCounts.length - stopped },
+  };
+}

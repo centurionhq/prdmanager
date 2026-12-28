@@ -1,7 +1,7 @@
 /**
  * The Árbol de features' left-hand ARIA tree (WO-461, SDD-029; approved canvas:
  * `design/centurion-factory/canvas/Arbol.dc.html`), extracted out of `ProjectGraph.tsx` as its own
- * design-system component now that it's the screen's only real reusable piece -- same pattern `LineBoard`
+ * design-system component now that it's the screen's only real reusable piece -- same pattern `PlantaRail`
  * set in SDD-024. Keyboard navigation (arrows, Home/End, expand/collapse) is unchanged from the original
  * inline implementation; only the markup moved, from inline styles to this module's CSS classes.
  */

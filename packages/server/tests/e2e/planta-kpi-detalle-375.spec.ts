@@ -258,7 +258,11 @@ test('el KPI de commits abre su drill-down y Escape lo cierra (WO-669)', async (
   await expect(tracedKpi).toBeVisible();
 
   await test.step('el KPI de commits declara su ventana y desglosa el hueco (WO-723, SDD-095 D4/D6)', async () => {
-    await expect(strip.getByText('544 commits del reporte de main@1a2b3c4 del 06/10/2026, 12:00')).toBeVisible();
+    // PRD-045 R7: the long note is closed until asked for.
+    const note = strip.getByText('544 commits del reporte de main@1a2b3c4 del 06/10/2026, 12:00');
+    await expect(note).toBeHidden();
+    await strip.getByRole('button', { name: 'Detalle de Commits trazados' }).click();
+    await expect(note).toBeVisible();
     await expect(strip.getByText('84 merges, 25 bookkeeping, 10 de código')).toBeVisible();
   });
 
