@@ -10,6 +10,7 @@ import { Button, DesignBoard, type SelectedElement } from '../../components/inde
 import { frameKey } from '../../components/DesignBoard/board-layout.js';
 import { useMediaQuery } from '../../lib/use-media-query.js';
 import styles from './CanvasTabs.module.css';
+import { useElementToolbar } from './element/use-element-toolbar.js';
 import { DesignPanel, type PanelKind } from './DesignPanel.js';
 import panelStyles from './DesignPanel.module.css';
 import { ScreenToolbar } from './ScreenToolbar.js';
@@ -41,6 +42,8 @@ export interface DesignTabProps {
   readonly openRequest: OpenRequest | null;
   /** A design was written from here, or turned out to have moved on. */
   readonly onChanged: () => void;
+  /** Takes the person to the chat, to ask about what is picked. */
+  readonly onAsk?: () => void;
 }
 
 /** A path has no `:`, so the first one ends the design's id. */
@@ -49,7 +52,7 @@ function selectionOf(key: string): BoardSelection {
   return { designId: key.slice(0, colon), path: key.slice(colon + 1), element: null };
 }
 
-export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged }: DesignTabProps): ReactElement {
+export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {} }: DesignTabProps): ReactElement {
   const [live, setLive] = useState<readonly string[]>([]);
   const isMobile = useMediaQuery('(max-width: 767px)');
   const [viewing, setViewing] = useState<ViewedRevision | null>(null);
@@ -84,8 +87,22 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     if (canStep) steps.step(chosen, direction);
   };
 
+  // The floating bar of the picked element; an earlier version is only looked at.
+  const elementId = selection?.element?.elementId;
+  const bar = useElementToolbar({
+    orgSlug,
+    projectSlug,
+    target: chosen && elementId !== undefined && viewing?.designId !== chosen.id ? { design: chosen, path: selection!.path, elementId } : null,
+    compact: isMobile,
+    onChanged,
+    onWritten: steps.note,
+    onReselect: (id) => onSelection({ ...selection!, element: { elementId: id, label: 'lista' } }),
+    onAsk,
+  });
+
   /** Ctrl or Cmd with Z or Y, on the board only and for the chosen design only. */
   function shortcut(event: KeyboardEvent): void {
+    bar.keyDown(event);
     const key = event.key.toLowerCase();
     if (!(event.ctrlKey || event.metaKey) || event.altKey || (key !== 'z' && key !== 'y')) return;
     if (event.target instanceof HTMLElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target.tagName)) return;
@@ -121,9 +138,10 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
           {steps.notice.text}
         </p>
       ) : null}
-      <div className={panelStyles.area} onKeyDown={shortcut}>
+      <div className={panelStyles.area} data-element-area="" onKeyDown={shortcut}>
       <div className={panelStyles.main}>
       <DesignBoard
+        layer={bar.layer}
         designs={frames.designs.map((design) => ({ ...design, generating: jobs.some((job) => job.designId === design.id && !isDesignJobFinished(job.status)) }))}
         active={active}
         onActive={(key) => {
@@ -152,7 +170,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
               panel={panel}
               onPanel={setPanel}
               onStep={step}
-              canStep={canStep && !steps.pending}
+              canStep={canStep && !steps.pending && !bar.saving}
               onRelease={isMobile ? () => onSelection(null) : undefined}
             />
           ) : null

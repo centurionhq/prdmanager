@@ -210,6 +210,14 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
     setView('document');
   }
 
+  /** The element stays picked: its chip is already on the field the keyboard goes to. */
+  function askInChat(): void {
+    setView('chat');
+    setExpanded(false);
+    setContextRemoved(false);
+    setFocusRequest((n) => n + 1);
+  }
+
   const header = <ConversationHeader conversation={conversation} onNew={onNew} />;
   const chat = (
     <Chat
@@ -239,7 +247,7 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
     />
   );
   const canvas = designs.available ? (
-    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} />
+    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} />
   ) : (
     <>
       {designs.error !== null ? (

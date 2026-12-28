@@ -1,0 +1,75 @@
+/* What the floating bar draws besides itself: the name of the element, its lock marks, its notices and forms. */
+.tag,
+.badge {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.tag {
+  max-width: 16rem;
+  overflow: hidden;
+  padding: 2px var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--blanco);
+  background: var(--cianotipo);
+  border-radius: var(--radius-plate);
+}
+
+.badge {
+  display: flex;
+  padding: 2px;
+  color: var(--blanco);
+  background: var(--grafito);
+  border-radius: var(--radius-plate);
+}
+
+.notice {
+  position: absolute;
+  right: var(--space-2);
+  bottom: 4.5rem;
+  left: var(--space-2);
+  z-index: 4;
+  width: fit-content;
+  max-width: calc(100% - var(--space-4));
+  margin: 0 auto;
+  font-size: var(--text-sm);
+  background: var(--superficie);
+  border-radius: var(--radius-input);
+  box-shadow: var(--sombra-overlay);
+}
+
+.notice:not(:empty) {
+  padding: var(--space-2) var(--space-3);
+  border: var(--rule);
+}
+
+.problem:not(:empty) {
+  border-color: var(--paro);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 14rem;
+  padding: var(--space-1);
+}
+
+.panelActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.panelNote {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: 14rem;
+  margin: 0;
+  font-size: var(--text-sm);
+}

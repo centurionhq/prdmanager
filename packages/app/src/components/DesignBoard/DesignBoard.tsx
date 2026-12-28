@@ -5,11 +5,14 @@
  * with a zoom step proportional to the scale.
  */
 import 'react-zoom-pan-pinch/dist/styles.css';
+import type { DesignBridgeRect } from '@prdm/contracts';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from 'react-zoom-pan-pinch';
 import { useMediaQuery } from '../../lib/use-media-query';
 import { Button } from '../Button/Button';
+import type { BridgeLink } from '../DesignPreview/DesignFrame';
 import { selectedElement, type BridgeMessage, type SelectedElement } from '../DesignPreview/preview-protocol';
+import type { Bounds, Box } from '../ElementToolbar/place-toolbar';
 import { EmptyState } from '../EmptyState/EmptyState';
 import { SelectField } from '../SelectField/SelectField';
 import { ToggleChips } from '../ToggleChips/ToggleChips';
@@ -51,6 +54,23 @@ export interface DesignBoardProps {
   readonly onNavigate: (designId: string, path: string) => void;
   /** What is said and done about the chosen screen: over the top of the surface, or under it at 375 px. */
   readonly overlay?: ReactNode;
+  /** What is drawn over the chosen elements of the active screen (SDD-163). */
+  readonly layer?: ElementLayer;
+}
+
+export interface LayerView {
+  /** Where the asked elements are, in the pixels of the canvas. */
+  readonly rects: ReadonlyMap<string, Box>;
+  readonly bounds: Bounds;
+}
+
+export interface ElementLayer {
+  readonly measure: readonly string[];
+  readonly locked: readonly string[];
+  readonly link: BridgeLink;
+  /** What the active screen says about its elements. */
+  readonly onMessage: (message: BridgeMessage) => void;
+  readonly render: (view: LayerView) => ReactNode;
 }
 
 /** A name no file of a design can have. */
@@ -94,7 +114,7 @@ function usePaneSize(element: HTMLElement | null): Size | null {
   return size;
 }
 
-export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive, onRetry, onSelectElement, onNavigate, overlay = null }: DesignBoardProps): ReactElement {
+export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive, onRetry, onSelectElement, onNavigate, overlay = null, layer }: DesignBoardProps): ReactElement {
   const [device, setDevice] = useState<Device>('desktop');
   const [heights, setHeights] = useState<Readonly<Record<string, Reported>>>({});
   const [pane, setPaneElement] = useState<HTMLDivElement | null>(null);
@@ -116,6 +136,11 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
   const compact = useMediaQuery(COMPACT_QUERY);
   /** The screen the view was last taken to, while nothing else has moved it since. */
   const shown = useRef<FrameBox | null>(null);
+  /** Where the bridge last said the asked elements are, and in which frame. */
+  const [reported, setReported] = useState<{ key: string; rects: readonly DesignBridgeRect[] } | null>(null);
+  const [placed, setPlaced] = useState<LayerView | null>(null);
+  /** Counts moves of the view: what is drawn over a screen is placed again after each one. */
+  const [moves, setMoves] = useState(0);
 
   const layout = boardLayout(
     designs.map(({ id, title, screens, generating }) => ({ id, title, screens: [...screens.map((screen) => screen.path), ...(generating ? [GENERATING] : [])] })),
@@ -131,8 +156,8 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
     ),
   );
 
-  const latest = useRef({ layout, size, active, live });
-  latest.current = { layout, size, active, live };
+  const latest = useRef({ layout, size, active, live, layered: false });
+  latest.current = { layout, size, active, live, layered: layer !== undefined };
 
   /** Which frames live follows the view. Without a measure of the pane, everything counts as in view. */
   const refresh = useCallback(() => {
@@ -157,6 +182,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
       view.current = next;
       void api.current?.setTransform(next.x, next.y, next.scale, animationMs);
       setPercent(Math.round(next.scale * 100));
+      setMoves((n) => n + 1);
       refresh();
     },
     [refresh],
@@ -240,6 +266,21 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
 
   useEffect(() => onLive(live), [live, onLive]);
 
+  // After the view moved on screen: the frame's box says where each reported element ended up.
+  useLayoutEffect(() => {
+    const frame = layer && reported && reported.key === active ? pane?.querySelector(`[data-board-frame="${CSS.escape(reported.key)}"] iframe`) : null;
+    if (!layer || !pane) return setPlaced(null);
+    // A screen being loaded anew keeps what was drawn over it where it was.
+    if (!frame) return reported?.key === active ? undefined : setPlaced(null);
+    const stage = pane.getBoundingClientRect();
+    const box = frame.getBoundingClientRect();
+    const scale = view.current.scale;
+    setPlaced({
+      rects: new Map(reported!.rects.map((rect) => [rect.elementId, { x: box.left - stage.left + rect.x * scale, y: box.top - stage.top + rect.y * scale, width: rect.width * scale, height: rect.height * scale }])),
+      bounds: { top: covered(), width: stage.width, height: stage.height - (controls.current?.offsetHeight ?? 0) - CONTROLS_GAP },
+    });
+  }, [layer !== undefined, reported, active, moves, size?.width, size?.height, layout.width, layout.height, floating]);
+
   useEffect(() => {
     const box = goTo ? latest.current.layout.frames.find((frame) => frame.key === goTo.key) : undefined;
     if (box) show(box);
@@ -297,6 +338,10 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
     } else if (message.type === 'select') {
       onActive(box.key);
       onSelectElement(box.designId, box.path, selectedElement(message));
+    } else if (box.key === active && message.type === 'rects') {
+      setReported({ key: box.key, rects: message.rects });
+    } else if (box.key === active && (message.type === 'ready' || message.type === 'inspected' || message.type === 'range' || message.type === 'shortcut')) {
+      layer?.onMessage(message);
     } else if (message.type === 'navigate') {
       const design = designs.find((candidate) => candidate.id === box.designId);
       if (design?.screens.some((screen) => screen.path === message.path)) onNavigate(box.designId, message.path);
@@ -406,6 +451,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
               if (dragging) following.current = false;
               view.current = moved;
               setPercent(Math.round(moved.scale * 100));
+              if (latest.current.layered) setMoves((n) => n + 1);
               refresh();
             }}
           >
@@ -425,6 +471,9 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
                     active={box.key === active}
                     covered={box.key !== active || dragging || spaceHeld}
                     highlight={box.key === active ? highlight : null}
+                    measure={box.key === active ? layer?.measure : undefined}
+                    locked={box.key === active ? layer?.locked : undefined}
+                    link={box.key === active ? layer?.link : undefined}
                     onActivate={() => activate(box.key)}
                     onFocus={() => reveal(box, coverOf(box.key))}
                     onRetry={() => onRetry(box.key)}
@@ -435,6 +484,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
             </TransformComponent>
           </TransformWrapper>
         </div>
+        {layer && placed && !dragging ? layer.render(placed) : null}
         {overlay && !compact ? (
           <div ref={setFloating} className={styles.overlay}>
             {overlay}
