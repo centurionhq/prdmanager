@@ -2,9 +2,9 @@
  * The compare-and-swap of `edit_draft` (ADR-012 D3): everything is checked against the very copy it is then
  * written to, and it is all or nothing. Pure over a `Y.Doc`; the caller decides what to persist.
  */
-import { BODY_ROOT, createCommentAnchor, FRONTMATTER_ROOT, projectDoc, type FrontmatterValue } from '@prdm/collab';
+import { BODY_ROOT, FRONTMATTER_ROOT, projectDoc, type FrontmatterValue } from '@prdm/collab';
 import { assertValidFieldKeys, forbiddenFieldInjectionIssues, type FieldValue } from '@prdm/core';
-import type * as Y from 'yjs';
+import * as Y from 'yjs';
 import { AgentToolError } from '../tools/context.js';
 import { indexSections } from '../tools/sections.js';
 import { findOccurrenceRange, rangesOverlap, type CharRange } from '../tools/text-ranges.js';
@@ -89,6 +89,14 @@ function checkFields(current: Record<string, FieldValue>, changes: FieldChanges)
   return Object.fromEntries(keys.map((key) => [key, { ...(key in current ? { before: current[key] } : {}), ...(key in rendered ? { after: rendered[key] } : {}) }]));
 }
 
+/** An anchor on exactly `[from, to)`: its end holds on to the last character inside, so that what is typed
+ * right after it never becomes part of it. */
+function anchorSpan(doc: Y.Doc, from: number, to: number): { anchorStart: string; anchorEnd: string } {
+  const body = doc.getText(BODY_ROOT);
+  const encode = (index: number, assoc: number) => Buffer.from(Y.encodeRelativePosition(Y.createRelativePositionFromTypeIndex(body, index, assoc))).toString('base64');
+  return { anchorStart: encode(from, 0), anchorEnd: encode(to, -1) };
+}
+
 /** Throws before touching `doc` when anything does not hold. */
 export function applyDraftEdit(doc: Y.Doc, edits: readonly TextEdit[], changes: FieldChanges): AppliedDraftEdit {
   const projection = projectDoc(doc);
@@ -109,10 +117,8 @@ export function applyDraftEdit(doc: Y.Doc, edits: readonly TextEdit[], changes: 
   const texts = located.map(({ from, to, edit }) => {
     const start = from + shift;
     shift += edit.replacement.length - (to - from);
-    const anchor = createCommentAnchor(doc, start, start + edit.replacement.length);
     return {
-      anchorStart: Buffer.from(anchor.start).toString('base64'),
-      anchorEnd: Buffer.from(anchor.end).toString('base64'),
+      ...anchorSpan(doc, start, start + edit.replacement.length),
       textBefore: edit.expectedText,
       textAfter: edit.replacement,
     };

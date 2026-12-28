@@ -74,4 +74,12 @@ describe('construir undo (WO-906)', () => {
     expect((await undo(textEdit)).statusCode).toBe(409);
     expect(await body()).toBe(before);
   });
+
+  test('what the person types right after the agent’s text does not block the undo', async () => {
+    const { undo, textEdit, body, original, documentId, org } = await written();
+    await typeByHand(server.pg, org.id, documentId, (text) => text.insert(text.toString().indexOf('Del agente: ') + 'Del agente: '.length, 'Mío. '));
+
+    expect((await undo(textEdit)).statusCode).toBe(200);
+    expect(await body()).toBe(original.replace(HEADING, `${HEADING}Mío. `));
+  });
 });
