@@ -1,0 +1,85 @@
+.preview {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+.context,
+.toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: var(--rule-row);
+  font-size: var(--text-sm);
+  color: var(--texto-secundario);
+}
+
+.zoom {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.step {
+  min-width: var(--control-height);
+  padding: 0;
+}
+
+.zoomValue {
+  min-width: 3.5rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.stage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-4);
+  background: var(--relleno);
+}
+
+.stage[hidden] {
+  display: none;
+}
+
+/* Takes the scaled size; the frame inside keeps the device's real one. */
+.sizer {
+  margin: 0 auto;
+  overflow: hidden;
+  border: var(--rule);
+  background: var(--blanco);
+  box-sizing: content-box;
+}
+
+.frame {
+  display: block;
+  border: 0;
+  transform-origin: top left;
+}
+
+.message {
+  margin: var(--space-6) auto;
+  max-width: 30rem;
+  text-align: center;
+  color: var(--texto-secundario);
+}
+
+.code {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: var(--space-4);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

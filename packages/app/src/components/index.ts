@@ -134,3 +134,6 @@ export type { JustificationCandidate, JustificationPickerProps } from './Justifi
 
 export { ToggleChips } from './ToggleChips/ToggleChips';
 export type { ToggleChipsProps } from './ToggleChips/ToggleChips';
+
+export { DesignPreview } from './DesignPreview/DesignPreview';
+export type { DesignPreviewProps, SelectedElement } from './DesignPreview/DesignPreview';
