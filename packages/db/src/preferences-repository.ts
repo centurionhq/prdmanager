@@ -1,13 +1,17 @@
 /** A project's saved preferences (SDD-154, PRD-046 R15; WO-1048). Who may save or delete is the caller's check. */
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, count, eq, sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import { PREFERENCE_MAX_LENGTH, projectPreferences } from './schema/preferences.js';
 import { withTenantTx } from './tenant.js';
 
+/** Every one of them enters the prompt, so a project keeps only so many. */
+export const PREFERENCE_MAX_PER_PROJECT = 50;
+
 export type ProjectPreferenceRecord = typeof projectPreferences.$inferSelect;
 
 export interface PreferencesRepository {
-  /** Trims the text; throws when it is empty or longer than {@link PREFERENCE_MAX_LENGTH}. */
+  /** Trims the text; throws when it is empty or longer than {@link PREFERENCE_MAX_LENGTH}, or when the project
+   * already has {@link PREFERENCE_MAX_PER_PROJECT}. */
   add(input: { projectId: string; text: string; createdBy: string }): Promise<ProjectPreferenceRecord>;
   /** Oldest first. */
   list(projectId: string): Promise<ProjectPreferenceRecord[]>;
@@ -23,6 +27,10 @@ export function buildPreferencesRepository(pool: Pool, orgId: string): Preferenc
       const length = [...trimmed].length;
       if (length === 0 || length > PREFERENCE_MAX_LENGTH) throw new Error(`a preference has between 1 and ${PREFERENCE_MAX_LENGTH} characters`);
       return withTenantTx(pool, orgId, async (tx) => {
+        // One save at a time per project, so two cannot both take the last place.
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`prdm:preferences:${projectId}`}))`);
+        const [existing] = await tx.select({ total: count() }).from(projectPreferences).where(eq(projectPreferences.projectId, projectId));
+        if ((existing?.total ?? 0) >= PREFERENCE_MAX_PER_PROJECT) throw new Error(`a project keeps at most ${PREFERENCE_MAX_PER_PROJECT} preferences`);
         const [row] = await tx.insert(projectPreferences).values({ orgId, projectId, text: trimmed, createdBy }).returning();
         if (!row) throw new Error(`failed to save a preference of project ${projectId}`);
         return row;

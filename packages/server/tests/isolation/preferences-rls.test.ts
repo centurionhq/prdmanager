@@ -2,7 +2,7 @@
  * WO-1048 (SDD-154, PRD-046 R15): a project's preferences are bounded text with an author and a date, can be
  * deleted, and are kept apart by the database itself.
  */
-import { createTenantDb, PREFERENCE_MAX_LENGTH, withTenantTx } from '@prdm/db';
+import { createTenantDb, PREFERENCE_MAX_LENGTH, PREFERENCE_MAX_PER_PROJECT, withTenantTx } from '@prdm/db';
 import { createOrganizationFixture, createProjectFixture, createUserFixture, openTestPg, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
@@ -56,6 +56,17 @@ describe('project preferences (WO-1048)', () => {
         pg.ownerPool.query(`INSERT INTO project_preferences (org_id, project_id, text, created_by) VALUES ($1, $2, $3, $4)`, [org.id, project.id, text, user.id]),
       ).rejects.toThrow(/project_preferences_text_length/);
     }
+  });
+
+  test('a project keeps a bounded number of them', async () => {
+    const { project, user, preferences } = await tenant();
+    const add = () => preferences.add({ projectId: project.id, text: 'Una.', createdBy: user.id });
+    for (let index = 0; index < PREFERENCE_MAX_PER_PROJECT - 1; index += 1) await add();
+
+    const results = await Promise.allSettled([add(), add(), add()]);
+
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(await preferences.list(project.id)).toHaveLength(PREFERENCE_MAX_PER_PROJECT);
   });
 
   test('another organization can neither read, delete nor write them', async () => {
