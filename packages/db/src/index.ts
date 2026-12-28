@@ -11,6 +11,7 @@ export * from './documents-repository.js';
 export * from './design-repository.js';
 export * from './id-counters.js';
 export * from './import-repository.js';
+export * from './jobs-repository.js';
 export * from './access-requests.js';
 export * from './invitations.js';
 export * from './migrate.js';

@@ -232,6 +232,13 @@
       "when": 1798465138849,
       "tag": "0032_design_storage",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798468762818,
+      "tag": "0033_agent_jobs",
+      "breakpoints": true
     }
   ]
 }
