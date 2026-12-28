@@ -1,0 +1,187 @@
+/** WO-940 — the generation job, run by the real runner with a fake model. */
+import { createTenantDb } from '@prdm/db';
+import { describe, expect, test } from 'vitest';
+import { createFakeLlmClient, type FakeLlmScript } from '../../src/agent/fake-llm-client.js';
+import type { LlmClient } from '../../src/agent/llm-client.js';
+import { readAgentUsage } from '../../src/agent/design-quota.js';
+import { createDesignJobRunner } from '../../src/design/generate-job.js';
+import { createDesignStore } from '../../src/design/store.js';
+import { enqueueDesignJob } from '../../src/jobs/design-jobs.js';
+import { buildTestServerEnv } from '../helpers/test-env.js';
+import { calls, says, useConstruirServer } from '../helpers/construir.js';
+import { BROKEN_SCREEN, delivers, loadsTheSkill, SCREEN, writes } from '../helpers/design-job.js';
+
+const server = useConstruirServer();
+
+async function setup(request: Record<string, unknown> = {}) {
+  const context = await server.setup(createFakeLlmClient([]));
+  const { org, project, editor } = context;
+  const repos = createTenantDb(server.pg.appPool).forOrg(org.id);
+  const design = await repos.designs.create({ projectId: project.id, title: 'Tablero', kind: 'web_prototype', createdBy: editor.id });
+  const env = buildTestServerEnv();
+  const job = await enqueueDesignJob(server.pg.appPool, env, org.id, { designId: design.id, request: { brief: 'Un tablero de órdenes atrasadas', ...request }, requestedBy: editor.id });
+
+  async function run(llm: LlmClient, options: { quotas?: Partial<typeof env.agentQuotas> } = {}) {
+    const runner = createDesignJobRunner({ pool: server.pg.appPool, neo4j: server.neo4j, llmClient: llm, env: { ...env, agentQuotas: { ...env.agentQuotas, ...options.quotas } } });
+    await runner.tick();
+    await runner.idle();
+    return (await repos.jobs.findById(job.id))!;
+  }
+  const events = async () => (await repos.jobs.eventsAfter(job.id, 0)).map((event) => event.data as Record<string, unknown>);
+  const file = async (path = 'index.html') => (await repos.designs.readFile(design.id, path))?.content;
+  const usage = () => readAgentUsage(server.pg.appPool, org.id, env.agentQuotas);
+  return { ...context, repos, design, job, env, run, events, file, usage };
+}
+
+const fake = (...script: FakeLlmScript) => createFakeLlmClient(script);
+const usageTurn = (totalTokens: number) => ({ type: 'usage' as const, promptTokens: totalTokens, completionTokens: 0, totalTokens });
+
+describe('design generation job (WO-940)', () => {
+  test('reads the skill, writes the screen with element ids, reports progress and succeeds', async () => {
+    const { run, events, file } = await setup();
+    const llm = fake(...delivers());
+
+    expect(await run(llm)).toMatchObject({ status: 'succeeded', errorCode: null });
+
+    expect(await file()).toContain('data-cn-id=');
+    const progress = (await events()).filter((event) => event.type === 'progress');
+    expect(progress.map((event) => event.step)).toEqual([1, 2, 3]);
+    expect(progress[1]).toMatchObject({ total: 3, label: 'Escribiendo index.html' });
+    const first = llm.calls[0]!;
+    expect(first.messages[0]!.content).toContain('web-prototype');
+    expect(first.messages[0]!.content).toContain('Design system: Centurion');
+    expect(first.messages.at(-1)!.content).toContain('Un tablero de órdenes atrasadas');
+    expect(first.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(['load_skill', 'read_skill_file', 'read_design_system', 'create_design_file', 'patch_design_file']));
+    expect(first.tools.map((tool) => tool.name)).not.toContain('read_document');
+  });
+
+  test('refuses to write before the skill was read', async () => {
+    const { run, file } = await setup();
+    const llm = fake(writes(SCREEN), ...delivers());
+
+    expect(await run(llm)).toMatchObject({ status: 'succeeded' });
+    expect(llm.calls[1]!.messages.at(-1)!.content).toContain('skill_not_read');
+    expect(await file()).toBeDefined();
+  });
+
+  test('sends what does not pass the check back to the model and delivers the correction', async () => {
+    const { run, file } = await setup();
+    const fix = calls({ name: 'patch_design_file', args: { path: 'index.html', expectedText: 'https://example.com/a.png', replacement: 'data:image/gif;base64,R0lGODlhAQABAAAAACw=' } });
+    const llm = fake(...delivers(BROKEN_SCREEN), fix, says('Corregido.'));
+
+    expect(await run(llm)).toMatchObject({ status: 'succeeded' });
+
+    expect(llm.calls[3]!.messages.at(-1)!.content).toContain('external_reference');
+    expect(await file()).not.toContain('example.com');
+  });
+
+  test('gives up with validation_failed after two corrections', async () => {
+    const { run, file } = await setup();
+    const llm = fake(...delivers(BROKEN_SCREEN), says('No sé.'), says('Tampoco.'));
+
+    expect(await run(llm)).toMatchObject({ status: 'failed', errorCode: 'validation_failed' });
+    expect(llm.calls).toHaveLength(5);
+    expect(await file()).toBeDefined();
+  });
+
+  test('delivers with lint findings that survive the corrections', async () => {
+    const { run, events } = await setup();
+    const llm = fake(...delivers(SCREEN.replace('[dato pendiente]', '🚀 Lorem ipsum dolor sit amet')), says('Así queda.'), says('Así queda.'));
+
+    expect(await run(llm)).toMatchObject({ status: 'succeeded' });
+    expect(llm.calls[3]!.messages.at(-1)!.content).toContain('design-lint');
+    expect((await events()).some((event) => event.type === 'warnings')).toBe(true);
+  });
+
+  test('goes on after an answer cut by the output limit', async () => {
+    const { run } = await setup();
+    const llm = fake(loadsTheSkill(), [{ type: 'token', text: 'Voy' }, { type: 'done', finishReason: 'length' }], writes(SCREEN), says('Listo.'));
+
+    expect(await run(llm)).toMatchObject({ status: 'succeeded' });
+  });
+
+  test('a change that writes nothing does not pass as done', async () => {
+    const { run, job, repos, design, org, editor } = await setup({ change: true });
+    await createDesignStore(server.pg.appPool, org.id).writeFile(design.id, { path: 'index.html', content: SCREEN, expectedVersion: null }, { createdBy: editor.id, origin: 'agent', summary: 'antes' });
+
+    expect(await run(fake(says('Ya está.'), says('Ya está.'), says('Ya está.')))).toMatchObject({ status: 'failed', errorCode: 'no_changes' });
+    expect((await repos.jobs.findById(job.id))!.attempt).toBe(1);
+  });
+
+  test('keeps the whole brief in front of the model however long the run gets', async () => {
+    const brief = `${'Un tablero. '.repeat(40)}Con una columna llamada estación.`;
+    const { run } = await setup({ brief });
+    const reads = Array.from({ length: 25 }, () => calls({ name: 'read_design_system', args: {} }));
+    const llm = fake(loadsTheSkill(), ...reads, writes(SCREEN), says('Listo.'));
+
+    expect(await run(llm)).toMatchObject({ status: 'succeeded' });
+    expect(llm.calls.at(-1)!.messages.map((message) => message.content).join('\n')).toContain('columna llamada estación');
+  });
+
+  test('a retried change that was already written is not sent back as unchanged', async () => {
+    // Revision 0 is what the design was at when the change was asked; an earlier attempt already wrote it.
+    const { run, design, org, editor } = await setup({ change: true, baseRevision: 0 });
+    await createDesignStore(server.pg.appPool, org.id).writeFile(design.id, { path: 'index.html', content: SCREEN, expectedVersion: null }, { createdBy: editor.id, origin: 'agent', summary: 'intento anterior' });
+
+    expect(await run(fake(says('Ya está.')))).toMatchObject({ status: 'succeeded' });
+  });
+
+  test('spends from the design quota and not from chat', async () => {
+    const { run, usage } = await setup();
+    const [skill, write, done] = delivers();
+
+    await run(fake([usageTurn(1_000), ...skill!], [usageTurn(2_000), ...write!], [usageTurn(500), ...done!]));
+
+    expect((await usage()).design.used).toBe(3_500);
+    expect((await usage()).chat.used).toBe(0);
+  });
+
+  test('fails with quota_exhausted without calling the model', async () => {
+    const { run } = await setup();
+    const llm = fake();
+
+    expect(await run(llm, { quotas: { dailyDesignTokensPerOrg: 10 } })).toMatchObject({ status: 'failed', errorCode: 'quota_exhausted' });
+    expect(llm.calls).toHaveLength(0);
+  });
+
+  test('a model error puts the job back in line while it has attempts', async () => {
+    const { run } = await setup();
+
+    expect(await run(fake([{ type: 'error', code: 'llm_error', message: 'no' }]))).toMatchObject({ status: 'queued', attempt: 1 });
+  });
+
+  test('cancelling stops the model and keeps what was written', async () => {
+    const { run, repos, job, file } = await setup();
+    const llm: LlmClient = {
+      capabilities: createFakeLlmClient([]).capabilities,
+      streamChat: (() => {
+        const script = fake(loadsTheSkill(), writes(SCREEN));
+        let turn = 0;
+        return (input) => {
+          if ((turn += 1) <= 2) return script.streamChat(input);
+          return (async function* () {
+            await repos.jobs.requestCancel(job.id);
+            await new Promise<void>((resolve) => input.signal!.addEventListener('abort', () => resolve(), { once: true }));
+            yield { type: 'done' as const, finishReason: 'aborted' as const };
+          })();
+        };
+      })(),
+    };
+    const runner = createDesignJobRunner({ pool: server.pg.appPool, neo4j: server.neo4j, llmClient: llm, env: buildTestServerEnv(), heartbeatMs: 20 });
+    await runner.tick();
+    await runner.idle();
+
+    expect((await repos.jobs.findById(job.id))!.status).toBe('cancelled');
+    expect(await file()).toBeDefined();
+    void run;
+  });
+
+  test('does nothing for who can no longer edit', async () => {
+    const { run, editor } = await setup();
+    await server.pg.ownerPool.query(`UPDATE project_members SET role = 'viewer' WHERE user_id = $1`, [editor.id]);
+    const llm = fake();
+
+    expect(await run(llm)).toMatchObject({ status: 'failed', errorCode: 'forbidden' });
+    expect(llm.calls).toHaveLength(0);
+  });
+});

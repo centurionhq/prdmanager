@@ -24,6 +24,8 @@ export interface TurnBlock {
   document: { docId: string; kind: string; workflowState: string; title: string } | null;
   requirements?: unknown;
   answeredCard?: unknown;
+  /** The conversation's designs, so a change can name the one it is for. */
+  designs?: unknown;
 }
 
 export interface ComposedPrompt {
@@ -54,6 +56,7 @@ export function composePrompt(stable: StableLayers, turn: TurnBlock): ComposedPr
     ['preferred_kind', turn.preferredKind ? `The person preselected: ${turn.preferredKind}` : undefined],
     ['document', document ? fenceUntrustedContent('document_state', JSON.stringify(document)) : 'This conversation has no document yet.'],
     ['requirements', turn.requirements ? fenceUntrustedContent('requirements', JSON.stringify(turn.requirements)) : undefined],
+    ['designs', turn.designs ? fenceUntrustedContent('designs', JSON.stringify(turn.designs)) : undefined],
     ['plan', turn.plan ? fenceUntrustedContent('plan', JSON.stringify(turn.plan)) : undefined],
     ['answered_card', turn.answeredCard ? fenceUntrustedContent('answered_card', JSON.stringify(turn.answeredCard)) : undefined],
   ];

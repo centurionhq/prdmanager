@@ -38,7 +38,8 @@ export function registerDesignSystemRoutes(app: FastifyInstance, { auth, pool, e
   });
 
   app.put(`${DESIGN_SYSTEMS_ROUTE}/active`, { config }, async (req) => {
-    const { project, userId, systems } = await access(req, 'manage_project_settings');
+    // Whoever designs chooses what with (PRD-046 R10.2).
+    const { project, userId, systems } = await access(req, 'edit_document');
     const body = activeSchema.safeParse(req.body);
     if (!body.success) throw new ValidationError('invalid request body');
     if (!(await catalog.list()).some((entry) => entry.id === body.data.id)) throw new NotFoundError();

@@ -48,7 +48,7 @@ async function setup() {
   const project = await createProjectFixture(pg, { orgId: org.id });
   const host = new URL(env.publicUrl).host;
 
-  async function user(role: 'viewer' | 'admin') {
+  async function user(role: 'viewer' | 'editor' | 'admin') {
     const seeded = await seedUser(env, pg.appPool, PASSWORD);
     await createMemberFixture(pg, { organizationId: org.id, userId: seeded.id, role: 'member' });
     await pg.ownerPool.query(`INSERT INTO "project_members" (project_id, user_id, org_id, role) VALUES ($1, $2, $3, $4)`, [project.id, seeded.id, org.id, role]);
@@ -81,10 +81,11 @@ describe('design systems (WO-939)', () => {
     expect((await get()).json().activeId).toBe('centurion');
   });
 
-  test('only who manages the project chooses, and only what exists', async () => {
+  test('whoever edits the project chooses, and only what exists', async () => {
     const { get, put, user } = await setup();
     const viewer = await user('viewer');
 
+    expect((await put('other', await user('editor'))).statusCode).toBe(200);
     expect((await get(viewer)).statusCode).toBe(200);
     expect((await put('other', viewer)).statusCode).toBe(403);
     expect((await put('nope')).statusCode).toBe(404);

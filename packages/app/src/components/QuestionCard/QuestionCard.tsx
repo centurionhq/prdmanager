@@ -126,7 +126,24 @@ function Questions({ card, onAnswer, disabled }: { card: QuestionsCard; onAnswer
   );
 }
 
+const DESIGN_KINDS: Readonly<Record<Extract<ConfirmCard, { action: 'generate_design' }>['designKind'], string>> = {
+  web_prototype: 'prototipo web',
+  mobile_app: 'app móvil',
+  wireframe: 'wireframe',
+  dashboard: 'tablero',
+  landing: 'página de presentación',
+  document: 'documento maquetado',
+  deck: 'presentación',
+  graphic: 'pieza gráfica',
+  email: 'correo',
+};
+
 function confirmCopy(card: ConfirmCard): { heading: string; body: string | null; accept: string } {
+  if (card.action === 'generate_design') {
+    return card.designId
+      ? { heading: 'Cambiar el diseño', body: card.brief, accept: 'Cambiar diseño' }
+      : { heading: `Generar un diseño: ${DESIGN_KINDS[card.designKind]}`, body: card.brief, accept: 'Generar diseño' };
+  }
   if (card.action === 'create_feedback') return { heading: 'Registrar en la bandeja de entrada', body: card.body, accept: 'Registrar' };
   return { heading: card.documentKind === 'BC' ? 'Esto es un caso de negocio' : 'Esto es un PRD', body: null, accept: 'Crear borrador' };
 }

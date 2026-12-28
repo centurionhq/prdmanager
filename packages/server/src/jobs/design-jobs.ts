@@ -13,6 +13,16 @@ const progressSchema = z.object({ step: z.number().int().nonnegative(), total: z
 
 export type DesignJobView = DesignJob & { progress?: z.infer<typeof progressSchema> };
 
+/** The daily limit counts from midnight UTC. */
+const startOfDay = (clock: () => Date): Date => new Date(clock().toISOString().slice(0, 10));
+const LIMIT_REACHED = 'this organization has used its daily design jobs';
+
+/** Refuses before anything else is created for a job that could not be. The limit is held again on creation. */
+export async function assertDesignJobsLeft(pool: Pool, env: Pick<ServerEnv, 'designJobs'>, orgId: string, clock: () => Date = () => new Date()): Promise<void> {
+  const made = await createTenantDb(pool).forOrg(orgId).jobs.countCreatedSince(startOfDay(clock));
+  if (made >= env.designJobs.perDay) throw new RateLimitedError(LIMIT_REACHED);
+}
+
 /** The person's click creates the job, never the model (ADR-012 D2). */
 export async function enqueueDesignJob(
   pool: Pool,
@@ -21,9 +31,8 @@ export async function enqueueDesignJob(
   input: { designId: string; request: unknown; requestedBy: string },
   clock: () => Date = () => new Date(),
 ): Promise<AgentJobRecord> {
-  const since = new Date(clock().toISOString().slice(0, 10));
-  const job = await createTenantDb(pool).forOrg(orgId).jobs.createWithinLimit(input, { since, max: env.designJobs.perDay });
-  if (!job) throw new RateLimitedError('this organization has used its daily design jobs');
+  const job = await createTenantDb(pool).forOrg(orgId).jobs.createWithinLimit(input, { since: startOfDay(clock), max: env.designJobs.perDay });
+  if (!job) throw new RateLimitedError(LIMIT_REACHED);
   return job;
 }
 

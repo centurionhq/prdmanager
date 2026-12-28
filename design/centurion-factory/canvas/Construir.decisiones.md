@@ -47,3 +47,22 @@ Placas: `Construir-Diseno.dc.html`, `-Archivos`, `-Trabajos`, `-Sistema` (1440 x
   los números de la placa son de ejemplo.
 - **D6 · El selector de design system** no cambia la interfaz de Centurion (R10.8).
 - **D7 · Fuera de estas placas** (fases posteriores): edición directa, comentarios, variantes, exportar.
+
+## Fase 3: editar y colaborar (WO-947)
+
+**Pendiente de aprobación del usuario.** Placas `Construir-Editar*.dc.html`, página «PRD-046 · Editar y colaborar
+(fase 3)»: a 1440 x 960, Editar, Comentarios, Anotar, Versiones y Variantes; a 375 x 812, además, Capas. Son
+placas quietas: el estado de cada una es el de su nombre.
+
+Propuestas a mirar:
+
+- **F1 · Editar toma toda la pantalla.** La conversación se guarda detrás de «← Conversación»: capas a la
+  izquierda, diseño al centro e inspector a la derecha no entran junto al chat.
+- **F2 · Cuatro modos excluyentes:** Ver, Editar, Comentar y Anotar.
+- **F3 · El inspector ofrece tokens primero** y marca con texto lo que queda fuera de token (no sólo con color).
+- **F4 · Mover y redimensionar tienen alternativa de teclado** y botones «Subir» y «Bajar».
+- **F5 · Cada comentario dice su estado** (vigente, movido, desactualizado, perdido); ninguno se borra solo.
+- **F6 · Anotar muestra el texto que se va a enviar** antes de adjuntarlo: el agente no ve imágenes.
+- **F7 · Comparar es lado a lado** a 1440 y alternando versión a 375 px. Restaurar crea una versión nueva.
+- **F8 · Variantes:** tres columnas a 1440 y una por vez a 375 px; las no elegidas quedan en el historial.
+- **F9 · A 375 px inspector, capas, comentarios, marcas y versiones son una hoja inferior** que se cierra.

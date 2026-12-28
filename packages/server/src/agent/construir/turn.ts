@@ -19,6 +19,7 @@ import { askUserTool } from '../tools/ask-user.js';
 import { checkRequirementsTool } from '../tools/check-requirements.js';
 import { createEditDraftTool } from '../tools/edit-draft.js';
 import { listApprovedInitiativesTool } from '../tools/list-approved-initiatives.js';
+import { proposeDesignTool } from '../tools/propose-design.js';
 import { proposeDraftTool } from '../tools/propose-draft.js';
 import { proposeFeedbackTool } from '../tools/propose-feedback.js';
 import { searchEvidenceTool } from '../tools/search-evidence.js';
@@ -43,7 +44,7 @@ export interface ConstruirTurnInput {
   log: FastifyBaseLogger;
 }
 
-const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool, checkRequirementsTool];
+const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool, proposeDesignTool, checkRequirementsTool];
 
 /** `edit_draft` writes through the live collaboration server, so it is built with it. */
 function construirTools(hocuspocus: Hocuspocus): readonly AgentTool[] {
@@ -86,6 +87,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     log: input.log,
   };
 
+  const designs = await access.tenantDb.designs.list({ projectId: access.project.id, conversationId: conversation.id });
   const prompt = composePrompt(
     { rules: CONSTRUIR_RULES, project: { name: access.project.name, slug: access.project.slug, orgSlug: access.org.slug } },
     {
@@ -94,6 +96,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
       document: document ? { docId: document.docId, kind: document.kind, workflowState: document.workflowState, title: document.title } : null,
       requirements: document && (await currentRequirements(toolCtx, document.docId)),
       plan: conversation.plan ?? undefined,
+      designs: designs.length > 0 ? designs.map(({ id, title, kind, revision }) => ({ id, title, kind, revision })) : undefined,
       answeredCard: input.answeredCard,
     },
   );
