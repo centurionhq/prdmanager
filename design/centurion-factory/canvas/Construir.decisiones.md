@@ -102,9 +102,12 @@ usuario (2026-12-28)**.
 Sin dibujar respecto de SDD-163 (B-01, WO-1167): la selección de un rango de texto. Y a 375 px las placas anclan la
 barra al elemento, mientras SDD-163 la describe fija abajo.
 
+En las fases 4 a 7 (S, C, X y V, aprobadas el 2026-12-28), la edición de un elemento usa la barra flotante aprobada
+(E-7 a E-10).
+
 ## Fase 4: design system completo (WO-999)
 
-**Pendiente de aprobación del usuario.** Placas `Construir-Sistema*.dc.html`, página «PRD-046 · Design system (fase 4)»: a 1440 x 960 y 375 x 812. El chat
+**Aprobado por el usuario (2026-12-28).** Placas `Construir-Sistema*.dc.html`, página «PRD-046 · Design system (fase 4)»: a 1440 x 960 y 375 x 812. El chat
 queda al centro y el resultado sale a la derecha; a 375 px se alterna «Conversación / Lienzo».
 
 - **S1 · El catálogo y el editor viven en la pestaña «Design system»**, sin pantalla aparte.
@@ -120,7 +123,7 @@ queda al centro y el resultado sale a la derecha; a 375 px se alterna «Conversa
 
 ## Fase 5: catálogo, contenido propio, decks, memoria y bifurcar (WO-1022)
 
-**Pendiente de aprobación del usuario.** Placas `Construir-Catalogo*.dc.html` y `Construir-Deck*.dc.html`, página «PRD-046 · Catálogo y decks (fase 5)»: a 1440 x 960 y 375 x 812. El chat
+**Aprobado por el usuario (2026-12-28).** Placas `Construir-Catalogo*.dc.html` y `Construir-Deck*.dc.html`, página «PRD-046 · Catálogo y decks (fase 5)»: a 1440 x 960 y 375 x 812. El chat
 queda al centro y el resultado sale a la derecha; a 375 px se alterna «Conversación / Lienzo».
 
 - **C1 · Catálogo, Galería, Propios y Preferencias** son secciones de la pestaña «Catálogo»; lo no disponible dice
@@ -135,7 +138,7 @@ queda al centro y el resultado sale a la derecha; a 375 px se alterna «Conversa
 
 ## Fase 6: exportar, adjuntos e importar (WO-1056)
 
-**Pendiente de aprobación del usuario.** Placas `Construir-Exportar*.dc.html` y `Construir-Importar*.dc.html`, página «PRD-046 · Exportar e importar (fase 6)»: a 1440 x 960 y 375 x 812. El chat
+**Aprobado por el usuario (2026-12-28).** Placas `Construir-Exportar*.dc.html` y `Construir-Importar*.dc.html`, página «PRD-046 · Exportar e importar (fase 6)»: a 1440 x 960 y 375 x 812. El chat
 queda al centro y el resultado sale a la derecha; a 375 px se alterna «Conversación / Lienzo».
 
 - **X1 · Exportar se pide en el chat;** formatos y descargas van al costado del lienzo.
@@ -149,7 +152,7 @@ queda al centro y el resultado sale a la derecha; a 375 px se alterna «Conversa
 
 ## Fase 7: medios, animación y video, datos vivos y boceto (WO-1090)
 
-**Pendiente de aprobación del usuario.** Placas `Construir-Vivo*.dc.html`, página «PRD-046 · Vivo y medios (fase 7)»: a 1440 x 960 y 375 x 812. El chat
+**Aprobado por el usuario (2026-12-28).** Placas `Construir-Vivo*.dc.html`, página «PRD-046 · Vivo y medios (fase 7)»: a 1440 x 960 y 375 x 812. El chat
 queda al centro y el resultado sale a la derecha; a 375 px se alterna «Conversación / Lienzo».
 
 - **V1 · Medios a la vista y deshabilitados**, cada uno con su motivo (R16.1 queda sin construir).
