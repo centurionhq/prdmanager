@@ -23,6 +23,7 @@ describe('resolveServerEnv', () => {
       databaseUrl: 'postgres://prdm_app:secret@127.0.0.1:55433/prdm',
       databaseMaxConnections: 20,
       trustedOrigins: ['https://app.example.test'],
+      designJobs: { perDay: 20, concurrency: 1 },
       trustProxy: false,
       collabMaxPayloadBytes: 1_048_576,
       collabLimits: {

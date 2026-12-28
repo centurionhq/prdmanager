@@ -678,4 +678,15 @@ export function registerBaseIsolationRoutes(): void {
     crossOrg: crossOrgSession((f) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, designId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' } })),
     sameOrgOtherProject: sameOrgOutsiderSession((f) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, designId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' } })),
   });
+
+  // SDD-141 (WO-930): design jobs. As above, the project is resolved before any job id is looked at.
+  const designJobs = '/api/app/organizations/:orgSlug/projects/:projectSlug/design-jobs';
+  const jobPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, jobId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' } });
+  for (const [method, suffix] of [['GET', ''], ['GET', '/:jobId'], ['GET', '/:jobId/events'], ['POST', '/:jobId/cancel'], ['POST', '/:jobId/retry']] as const) {
+    registerIsolationProbe(method, `${designJobs}${suffix}`, {
+      ...(method === 'POST' ? { mutating: true } : {}),
+      crossOrg: crossOrgSession(jobPath),
+      sameOrgOtherProject: sameOrgOutsiderSession(jobPath),
+    });
+  }
 }

@@ -162,6 +162,9 @@ const rawServerEnvSchema = z.object({
   PRDM_AGENT_DAILY_DESIGN_TOKENS_PER_ORG: positiveIntegerSchema(1_000_000, 'PRDM_AGENT_DAILY_DESIGN_TOKENS_PER_ORG'),
   PRDM_AGENT_CHAT_RESERVATION_TOKENS: positiveIntegerSchema(160_000, 'PRDM_AGENT_CHAT_RESERVATION_TOKENS'),
   PRDM_AGENT_DESIGN_RESERVATION_TOKENS: positiveIntegerSchema(250_000, 'PRDM_AGENT_DESIGN_RESERVATION_TOKENS'),
+  // SDD-141: design generation jobs per organization and day, and how many run at once on this server.
+  PRDM_DESIGN_JOBS_PER_DAY: positiveIntegerSchema(20, 'PRDM_DESIGN_JOBS_PER_DAY'),
+  PRDM_DESIGN_JOB_CONCURRENCY: positiveIntegerSchema(1, 'PRDM_DESIGN_JOB_CONCURRENCY'),
   PRDM_AGENT_DAILY_TOKENS_GLOBAL: positiveIntegerSchema(2_000_000, 'PRDM_AGENT_DAILY_TOKENS_GLOBAL'),
   PRDM_AGENT_RPM_PER_USER: positiveIntegerSchema(10, 'PRDM_AGENT_RPM_PER_USER'),
   // SDD-007 "PgProjectEngine" (WO-137): the graph store every project's outbox projection writes to.
@@ -243,6 +246,7 @@ export interface ServerEnv {
   databaseUrl: string;
   databaseMaxConnections: number;
   trustedOrigins: string[];
+  designJobs: { perDay: number; concurrency: number };
   /** Absent while designs cannot be previewed. */
   preview?: { url: string; port: number };
   trustProxy: boolean;
@@ -280,6 +284,7 @@ export function resolveServerEnv(env: NodeJS.ProcessEnv): ServerEnv {
     databaseUrl: data.DATABASE_URL,
     databaseMaxConnections: Number.parseInt(data.PRDM_DATABASE_MAX_CONNECTIONS, 10),
     trustedOrigins: data.PRDM_TRUSTED_ORIGINS,
+    designJobs: { perDay: Number.parseInt(data.PRDM_DESIGN_JOBS_PER_DAY, 10), concurrency: Number.parseInt(data.PRDM_DESIGN_JOB_CONCURRENCY, 10) },
     preview: data.PRDM_PREVIEW_URL ? { url: data.PRDM_PREVIEW_URL, port: Number.parseInt(data.PRDM_PREVIEW_PORT, 10) } : undefined,
     trustProxy: data.PRDM_TRUST_PROXY,
     collabMaxPayloadBytes: Number.parseInt(data.PRDM_COLLAB_MAX_PAYLOAD_BYTES, 10),
