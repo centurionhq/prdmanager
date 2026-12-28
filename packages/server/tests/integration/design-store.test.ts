@@ -123,4 +123,19 @@ describe('design store (WO-920)', () => {
     await expect(theirs.store.writeFile(mine.designId, { path: 'a.html', content: 'x', expectedVersion: null }, theirs.author)).rejects.toMatchObject({ code: 'not_found' });
     await expect(theirs.store.restoreRevision(mine.designId, 1, { createdBy: theirs.author.createdBy })).rejects.toMatchObject({ code: 'revision_not_found' });
   });
+
+  test('bounds what every version of a design adds up to (SDD-159 M1)', async () => {
+    const { store, designs, designId, author } = await fixture();
+    await store.writeFile(designId, { path: 'a.txt', content: 'uno', expectedVersion: null }, author);
+    await store.writeFile(designId, { path: 'a.txt', content: 'dos', expectedVersion: 1 }, author);
+    // A history that reached the cap, without writing it all.
+    await pg.ownerPool.query('UPDATE design_file_versions SET bytes = $1 WHERE design_id = $2 AND version = 1', [DESIGN_LIMITS.maxVersionBytes - 3, designId]);
+    const full = { code: 'design_too_large' };
+
+    await expect(store.writeFile(designId, { path: 'a.txt', content: 'tres', expectedVersion: 2 }, author)).rejects.toMatchObject(full);
+    await expect(store.writeFile(designId, { path: 'b.txt', content: 'x', expectedVersion: null }, author)).rejects.toMatchObject(full);
+    await expect(store.restoreRevision(designId, 1, { createdBy: author.createdBy })).rejects.toMatchObject(full);
+    expect((await designs.readFile(designId, 'a.txt'))!.content).toBe('dos');
+    await expect(store.deleteFile(designId, { path: 'a.txt' }, author)).resolves.toBeDefined();
+  });
 });

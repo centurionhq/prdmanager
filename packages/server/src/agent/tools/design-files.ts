@@ -38,6 +38,7 @@ async function change<T>(ctx: AgentToolContext, work: (writer: Writer) => Promis
   const blocker = ctx.skillReading?.blocker();
   if (blocker) throw new AgentToolError('skill_not_read', blocker);
   const design = await turnDesign(ctx);
+  if (ctx.design!.claimWrite?.() === false) throw new AgentToolError('write_limit', 'this job has made all the writes it may; answer now without calling tools');
   const author: DesignAuthor = { createdBy: ctx.requestedBy, origin: 'agent', summary: ctx.design!.request };
   try {
     return await work({ store: createDesignStore(ctx.pool, ctx.orgId), designId: design.id, author });

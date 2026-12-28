@@ -12,6 +12,8 @@ export const DESIGN_LIMITS = {
   maxFiles: 50,
   maxFileBytes: 1024 * 1024,
   maxTotalBytes: 5 * 1024 * 1024,
+  /** Every version ever written is kept, for restoring: this bounds what one design can pile up. */
+  maxVersionBytes: 50 * 1024 * 1024,
   maxPathLength: 200,
   maxPathDepth: 6,
 } as const;

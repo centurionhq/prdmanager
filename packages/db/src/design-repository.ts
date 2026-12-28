@@ -41,6 +41,8 @@ export interface LockedDesign {
   design: DesignRecord;
   listFiles(): Promise<DesignFileMeta[]>;
   readFile(path: string): Promise<DesignFileRecord | null>;
+  /** What every version of every file of the design adds up to, the deleted ones too. */
+  versionBytes(): Promise<number>;
   /** Creates or replaces a file under a version it has never had, even if it was deleted before. */
   putFile(input: { path: string; content: string; createdBy: string }): Promise<DesignFileMeta>;
   deleteFile(path: string): Promise<boolean>;
@@ -107,6 +109,14 @@ function lockedDesign(tx: PgDatabase, design: DesignRecord): LockedDesign {
     design,
     listFiles: () => selectFiles(tx, design.id),
     readFile: (path) => selectFile(tx, design.id, path),
+    versionBytes: async () => {
+      // `bigint` comes back as text: the sum of an integer column can pass what `int` holds.
+      const [row] = await tx
+        .select({ value: sql<string>`coalesce(sum(${designFileVersions.bytes}), 0)` })
+        .from(designFileVersions)
+        .where(eq(designFileVersions.designId, design.id));
+      return Number(row!.value);
+    },
     putFile: (input) => putFile(tx, design, input),
     deleteFile: async (path) => {
       const deleted = await tx
