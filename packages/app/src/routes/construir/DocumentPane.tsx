@@ -6,7 +6,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { can, type ConstruirRequirements, type DocumentDetail, type PermissionSubject } from '@prdm/contracts';
-import { getDocument, listDocuments } from '../../api/client.js';
+import { getDocument } from '../../api/client.js';
 import { errorMessage } from '../../api/error-message.js';
 import { CollabDocumentProvider, useCollabDocumentContext } from '../../collab/collab-document-context.js';
 import { formatCollabDocumentName } from '../../collab/document-name.js';
@@ -21,16 +21,11 @@ export interface DocumentPaneProps {
   readonly projectSlug: string;
   readonly projectId: string;
   readonly subject: PermissionSubject;
-  /** The conversation's document, as its internal id or its `KIND-NNN`; `null` before there is one. */
+  /** The conversation's document as its `KIND-NNN`; `null` before there is one. */
   readonly documentRef: string | null;
   readonly requirements: ConstruirRequirements | null;
   /** Changes after every turn, so status and requirements are read again. */
   readonly revision: number;
-}
-
-async function findDocument(orgSlug: string, projectSlug: string, ref: string): Promise<DocumentDetail> {
-  const summary = (await listDocuments(orgSlug, projectSlug)).find((document) => document.id === ref || document.docId === ref);
-  return getDocument(orgSlug, projectSlug, summary?.docId ?? ref);
 }
 
 function Body({ markdown }: { readonly markdown: string }): ReactElement {
@@ -68,7 +63,7 @@ function blockers(issues: ConstruirRequirements['issues']): ConstruirRequirement
 
 export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documentRef, requirements, revision }: DocumentPaneProps): ReactElement {
   const navigate = useNavigate();
-  const [loaded, setLoaded] = useState<{ ref: string; document: DocumentDetail } | null>(null);
+  const [loaded, setLoaded] = useState<DocumentDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
 
@@ -76,9 +71,9 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
     if (documentRef === null) return undefined;
     let cancelled = false;
     setError(null);
-    findDocument(orgSlug, projectSlug, documentRef).then(
+    getDocument(orgSlug, projectSlug, documentRef).then(
       (document) => {
-        if (!cancelled) setLoaded({ ref: documentRef, document });
+        if (!cancelled) setLoaded(document);
       },
       (err: unknown) => {
         if (!cancelled) setError(errorMessage(err));
@@ -98,8 +93,7 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
     );
   }
 
-  // The same document can be named by id or by `KIND-NNN` across one conversation.
-  const current = loaded && [loaded.ref, loaded.document.id, loaded.document.docId].includes(documentRef) ? loaded.document : null;
+  const current = loaded?.docId === documentRef ? loaded : null;
   if (!current) {
     return error ? <ErrorState title="No pudimos cargar el documento" body={error} onRetry={() => setRetry((n) => n + 1)} /> : <Skeleton rows={6} />;
   }

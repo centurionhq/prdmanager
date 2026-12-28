@@ -1,7 +1,7 @@
 /**
  * WO-908 (SDD-140): the Construir screen through the real route table and `ProjectShell`; only the API is faked.
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,7 +14,7 @@ import { routes } from '../../src/router';
 import { makeOrgSummary, makeProjectOverview } from './fixtures.js';
 
 const PROJECT = '/o/acme/p/web';
-const CONVERSATION = { id: 'conv-1', title: null, documentId: null, createdAt: '2026-12-28T00:00:00Z', updatedAt: '2026-12-28T00:00:00Z' };
+const CONVERSATION = { id: 'conv-1', title: null, documentId: null, docId: null, createdAt: '2026-12-28T00:00:00Z', updatedAt: '2026-12-28T00:00:00Z' };
 
 type Send = typeof construir.sendConstruirMessage;
 
@@ -128,5 +128,53 @@ describe('Construir — empty screen (WO-908)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Ver documentos' }));
     await waitFor(() => expect(router.state.location.pathname).toBe(`${PROJECT}/documents`));
     expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe('Construir — edges of the empty screen and the turn (WO-908)', () => {
+  it('lets the chosen kind be unchosen', async () => {
+    renderAt(`${PROJECT}/construir`);
+    await heading();
+    await userEvent.click(chip('PRD'));
+    await userEvent.click(chip('PRD'));
+    expect(chip('PRD').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('forgets the kind when starting a new conversation', async () => {
+    renderAt(`${PROJECT}/construir`);
+    await heading();
+    await userEvent.click(chip('PRD'));
+    await userEvent.type(screen.getByRole('textbox'), 'uno{Enter}');
+    await userEvent.click(await screen.findByRole('button', { name: 'Nueva conversación' }));
+    await heading();
+    expect(chip('PRD').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('does not read a saved conversation for someone without permission', async () => {
+    renderAt(`${PROJECT}/construir?conversacion=conv-1`, { myRole: 'viewer' });
+    await screen.findByRole('heading', { level: 1, name: 'No podés construir en este proyecto' });
+    expect(construir.getConstruirConversation).not.toHaveBeenCalled();
+  });
+
+  it('aborts the turn when the person leaves the screen', async () => {
+    let signal: AbortSignal | undefined;
+    const hangs: Send = (_o, _p, _i, _input, _onEvent, given) =>
+      new Promise(() => {
+        signal = given;
+      });
+    const { router } = renderAt(`${PROJECT}/construir`, { send: hangs });
+    await heading();
+    await userEvent.type(screen.getByRole('textbox'), 'uno{Enter}');
+    await waitFor(() => expect(signal).toBeDefined());
+    await act(() => router.navigate(`${PROJECT}/documents`));
+    expect(signal?.aborted).toBe(true);
+  });
+
+  it('keeps the focus in the chat field after the first message', async () => {
+    renderAt(`${PROJECT}/construir`);
+    await heading();
+    await userEvent.type(screen.getByRole('textbox'), 'uno{Enter}');
+    await screen.findByText('Contame más');
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Mensaje' }));
   });
 });

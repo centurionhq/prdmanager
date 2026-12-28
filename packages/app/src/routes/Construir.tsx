@@ -88,7 +88,8 @@ function Chat({ conversation }: { readonly conversation: UseConversation }): Rea
         {state.plan ? <TaskPlan plan={state.plan} stopped={state.finishReason === 'aborted'} /> : null}
         {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
       </ChatThread>
-      <ChatComposer onSend={(text) => send(text, null)} busy={state.busy} onStop={stop} disabled={quotaSpent} placeholder={placeholder} />
+      {/* Mounting mid-turn means the person just sent from the empty screen: the focus follows them here. */}
+      <ChatComposer autoFocus={state.busy} onSend={(text) => send(text, null)} busy={state.busy} onStop={stop} disabled={quotaSpent} placeholder={placeholder} />
     </section>
   );
 }
@@ -113,7 +114,7 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
       projectSlug={projectSlug}
       projectId={project.id}
       subject={subject}
-      documentRef={conversation.conversation?.documentId ?? state.requirements?.docId ?? state.edits.at(-1)?.docId ?? null}
+      documentRef={conversation.conversation?.docId ?? state.requirements?.docId ?? state.edits.at(-1)?.docId ?? null}
       requirements={state.requirements}
       revision={revision}
     />

@@ -4,8 +4,8 @@
  * writes.
  */
 import { useEffect, useReducer, useRef, useState } from 'react';
-import type { ConstruirCardAnswer, ConstruirConversation, ConstruirDocumentKind } from '@prdm/contracts';
-import { answerConstruirCard, createConstruirConversation, getConstruirConversation, sendConstruirMessage } from '../../api/construir.js';
+import type { ConstruirCardAnswer, ConstruirDocumentKind, ConstruirEvent } from '@prdm/contracts';
+import { answerConstruirCard, createConstruirConversation, getConstruirConversation, sendConstruirMessage, type ConstruirConversation } from '../../api/construir.js';
 import { ApiClientError } from '../../api/api-client-error.js';
 import { errorMessage } from '../../api/error-message.js';
 import { INITIAL_STATE, turnReducer, type ConstruirState } from './turn-reducer.js';
@@ -116,13 +116,26 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     const card = state.card;
     if (id === null || card === null || state.busy) return;
     dispatch({ type: 'resume' });
+    let consumed = false;
+    const reread = async (): Promise<void> => dispatch({ type: 'hydrate', detail: await getConstruirConversation(orgSlug, projectSlug, id) });
     void run(
       async (signal) => {
-        const outcome = await answerConstruirCard(orgSlug, projectSlug, id, cardAnswer, (event) => dispatch({ type: 'event', event }), signal);
-        if (outcome === 'accepted') dispatch({ type: 'hydrate', detail: await getConstruirConversation(orgSlug, projectSlug, id) });
+        const onEvent = (event: ConstruirEvent): void => {
+          consumed = true;
+          dispatch({ type: 'event', event });
+        };
+        try {
+          if ((await answerConstruirCard(orgSlug, projectSlug, id, cardAnswer, onEvent, signal)) === 'accepted') await reread();
+        } catch (err) {
+          if (!(err instanceof ApiClientError && err.status === 409)) throw err;
+          await reread();
+          dispatch({ type: 'failed', code: err.code, message: 'Esa tarjeta ya no estaba pendiente. Así quedó la conversación.' });
+        }
       },
-      // The card was not consumed: put it back so it can be answered again.
-      () => dispatch({ type: 'event', event: { type: 'card', card } }),
+      // Refused before streaming anything, so the card was not consumed: put it back to answer it again.
+      () => {
+        if (!consumed) dispatch({ type: 'event', event: { type: 'card', card } });
+      },
     );
   }
 

@@ -3,7 +3,7 @@ import { answerConstruirCard, createConstruirConversation, getConstruirConversat
 import { ApiClientError } from '../../src/api/api-client-error.js';
 
 const BASE = '/api/app/organizations/a%20b/projects/web/construir/conversations';
-const conversation = { id: 'conv-1', title: null, documentId: null, createdAt: '2026-12-28T00:00:00Z', updatedAt: '2026-12-28T00:00:00Z' };
+const conversation = { id: 'conv-1', title: null, documentId: null, docId: null, createdAt: '2026-12-28T00:00:00Z', updatedAt: '2026-12-28T00:00:00Z' };
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -34,6 +34,11 @@ describe('construir client (WO-909)', () => {
     const fetchMock = stubFetch(json({ conversation }));
     expect(await createConstruirConversation('a b', 'web')).toEqual(conversation);
     expect(fetchMock.mock.calls.at(-1)?.[0]).toBe(BASE);
+  });
+
+  it('keeps the docId that names the attached document', async () => {
+    stubFetch(json({ conversation: { ...conversation, documentId: 'row-uuid', docId: 'PRD-001' }, messages: [], plan: null, card: null }));
+    expect((await getConstruirConversation('a b', 'web', 'conv-1')).conversation.docId).toBe('PRD-001');
   });
 
   it('rejects a response that does not have the contract shape', async () => {

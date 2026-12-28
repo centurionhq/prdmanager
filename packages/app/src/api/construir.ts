@@ -8,15 +8,21 @@ import {
   construirConversationSchema,
   construirEventSchema,
   type ConstruirCardAnswer,
-  type ConstruirConversation,
-  type ConstruirConversationDetail,
   type ConstruirConversationList,
   type ConstruirEvent,
   type SendConstruirMessageInput,
 } from '@prdm/contracts';
+import { z } from 'zod';
 import { ApiClientError } from './api-client-error.js';
 import { buildFetchInit, request } from './request.js';
 import { readSseStream, streamRequestError } from './sse.js';
+
+/** `docId` (`PRD-001`) names the attached document; `documentId` is its row id. Declared here, optional, until
+ * the server contract carries it: zod would otherwise strip it. */
+const conversationSchema = construirConversationSchema.extend({ docId: z.string().nullable().optional() });
+const conversationDetailSchema = construirConversationDetailSchema.extend({ conversation: conversationSchema });
+export type ConstruirConversation = z.infer<typeof conversationSchema>;
+export type ConstruirConversationDetail = z.infer<typeof conversationDetailSchema>;
 
 export type ConstruirEventHandler = (event: ConstruirEvent) => void;
 
@@ -46,11 +52,11 @@ export async function createConstruirConversation(orgSlug: string, projectSlug: 
   const body = await request<unknown>(base(orgSlug, projectSlug), { method: 'POST', body: {} });
   // The contract fixes the conversation, not the create envelope: accept it bare or wrapped.
   const wrapped = (body as { conversation?: unknown }).conversation;
-  return parsed(construirConversationSchema, wrapped ?? body);
+  return parsed(conversationSchema, wrapped ?? body);
 }
 
 export async function getConstruirConversation(orgSlug: string, projectSlug: string, conversationId: string): Promise<ConstruirConversationDetail> {
-  return parsed(construirConversationDetailSchema, await request<unknown>(conversationPath(orgSlug, projectSlug, conversationId)));
+  return parsed(conversationDetailSchema, await request<unknown>(conversationPath(orgSlug, projectSlug, conversationId)));
 }
 
 async function post(path: string, body: unknown, signal: AbortSignal | undefined): Promise<Response> {
