@@ -56,6 +56,15 @@ describe('resolveServerEnv', () => {
     expect(() => resolveServerEnv({ ...VALID_RAW_ENV, PRDM_AGENT_RPM_PER_USER: '0' })).toThrow(/PRDM_AGENT_RPM_PER_USER/);
   });
 
+  test.each([
+    ['PRDM_AGENT_CHAT_RESERVATION_TOKENS', { PRDM_AGENT_CHAT_RESERVATION_TOKENS: '600001' }],
+    ['PRDM_AGENT_CHAT_RESERVATION_TOKENS', { PRDM_AGENT_DAILY_TOKENS_GLOBAL: '159999' }],
+    ['PRDM_AGENT_DESIGN_RESERVATION_TOKENS', { PRDM_AGENT_DESIGN_RESERVATION_TOKENS: '1000001' }],
+    ['PRDM_AGENT_DESIGN_RESERVATION_TOKENS', { PRDM_AGENT_DAILY_TOKENS_GLOBAL: '200000' }],
+  ])('refuses to start when %s can never fit under the daily limits (%o)', (name, overrides) => {
+    expect(() => resolveServerEnv({ ...VALID_RAW_ENV, ...overrides })).toThrow(new RegExp(name));
+  });
+
   test('passes through NODE_ENV production and test, defaulting anything else to development', () => {
     expect(resolveServerEnv({ ...VALID_RAW_ENV, NODE_ENV: 'production' }).nodeEnv).toBe('production');
     expect(resolveServerEnv({ ...VALID_RAW_ENV, NODE_ENV: 'test' }).nodeEnv).toBe('test');

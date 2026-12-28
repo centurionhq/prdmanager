@@ -125,6 +125,25 @@ describe('.../agent/messages rate limit and quota (SDD-009 §Seguridad y costo, 
     await app.close();
   });
 
+  test('a turn whose model call failed is still charged to the organization', async () => {
+    const env = buildTestServerEnv({ agentQuotas: { ...buildTestServerEnv().agentQuotas, rpmPerUser: 100 } });
+    const llmClient = createFakeLlmClient([[{ type: 'token', text: 'partial' }, { type: 'error', code: 'llm_error', message: 'down' }]]);
+    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, llmClient, neo4j });
+    const { org, project, cookie, docId } = await setupEditorAndDocument(app, env);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: messagesUrl(org, project, docId),
+      headers: await mutationHeaders(app, { host: new URL(env.publicUrl).host }, env.publicUrl, cookie),
+      payload: { message: 'hi' },
+    });
+    expect(res.statusCode).toBe(200);
+
+    const { rows } = await pg.ownerPool.query<{ total_tokens: number }>('SELECT total_tokens FROM llm_usage WHERE org_id = $1', [org.id]);
+    expect(rows[0]!.total_tokens).toBeGreaterThan(0);
+    await app.close();
+  });
+
   test('a request under quota succeeds and reconciles the reservation down to what was actually used', async () => {
     const env = buildTestServerEnv({ agentQuotas: { ...buildTestServerEnv().agentQuotas, dailyTokensPerOrg: 200_000, dailyTokensGlobal: 2_000_000, rpmPerUser: 100 } });
     const llmClient = createFakeLlmClient([

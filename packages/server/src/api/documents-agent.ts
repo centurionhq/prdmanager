@@ -328,6 +328,8 @@ export function registerDocumentAgentRoutes(app: FastifyInstance, opts: Register
         // WO-493: persisted on the turn's last message. `'error'` is the right default for the catch
         // below -- a turn that never reached a `done` did not end cleanly.
         let finishReason: AgentLoopFinishReason = 'error';
+        // The whole reservation stands if the loop never gets to say what it spent.
+        let actualTokens = reservationTokens;
         try {
           let step = await loop.next();
           while (!step.done) {
@@ -336,12 +338,12 @@ export function registerDocumentAgentRoutes(app: FastifyInstance, opts: Register
           }
           newMessages = step.value.newMessages;
           finishReason = step.value.finishReason;
+          actualTokens = step.value.chargedTokens;
         } catch (error: unknown) {
           req.log.error({ err: error }, 'agent loop failed unexpectedly');
           sendSseEvent(reply.raw, { type: 'error', code: 'llm_error', message: 'the agent failed unexpectedly' });
         }
 
-        const actualTokens = newMessages.reduce((sum, message) => sum + (message.usage?.totalTokens ?? 0), 0);
         await reconcileAgentTokens(pool, org.id, reservationTokens, actualTokens, usageDate);
 
         // WO-256: one batched insert instead of one `append` per message.

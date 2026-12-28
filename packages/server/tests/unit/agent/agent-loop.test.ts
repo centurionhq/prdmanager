@@ -58,6 +58,8 @@ describe('runAgentLoop (WO-171, SDD-009 §Diseño)', () => {
 
     expect(result).toEqual({
       finishReason: 'stop',
+      // The provider reported 15 for the second call; the first reported nothing and is estimated.
+      chargedTokens: expect.any(Number),
       newMessages: [
         { role: 'assistant', content: '', toolCalls: [{ id: 'call_1', name: 'echo', argumentsJson: '{"value":"hi"}' }] },
         expect.objectContaining({ role: 'tool', toolCallId: 'call_1', name: 'echo' }),
@@ -143,7 +145,7 @@ describe('runAgentLoop (WO-171, SDD-009 §Diseño)', () => {
     controller.abort();
     const llmClient = createFakeLlmClient([[{ type: 'token', text: 'never' }, { type: 'done', finishReason: 'stop' }]]);
     const { result } = await collect(runAgentLoop({ llmClient, tools: [], toolCtx: FAKE_CTX, messages: baseMessages, signal: controller.signal }));
-    expect(result).toEqual({ newMessages: [], finishReason: 'aborted' });
+    expect(result).toEqual({ newMessages: [], finishReason: 'aborted', chargedTokens: 0 });
     expect(llmClient.calls).toHaveLength(0);
   });
 
@@ -579,5 +581,50 @@ describe('boundMessagesForResend (WO-171, SDD-009 "historial reenviado acotado")
     const bounded = boundMessagesForResend(messages, 5);
     expect(bounded[0]?.content).toContain('Resumen de');
     expect(bounded.slice(1)).toEqual(messages.slice(15));
+  });
+});
+
+describe('runAgentLoop charges every model call', () => {
+  const tools: AgentTool[] = [];
+  const messages: LlmMessage[] = [{ role: 'user', content: 'x'.repeat(3_000) }];
+
+  async function charged(script: FakeLlmScript, extra: { signal?: AbortSignal } = {}): Promise<number> {
+    const loop = runAgentLoop({ llmClient: createFakeLlmClient(script), tools, toolCtx: FAKE_CTX, messages, ...extra });
+    let step = await loop.next();
+    while (!step.done) step = await loop.next();
+    return step.value.chargedTokens;
+  }
+
+  test('the provider’s own count when it reports one', async () => {
+    expect(await charged([[{ type: 'usage', promptTokens: 10, completionTokens: 5, totalTokens: 15 }, { type: 'done', finishReason: 'stop' }]])).toBe(15);
+  });
+
+  test('an estimate of the prompt and of what was streamed when the call errored before reporting usage', async () => {
+    const tokens = await charged([[{ type: 'token', text: 'y'.repeat(300) }, { type: 'error', code: 'llm_error', message: 'down' }]]);
+
+    expect(tokens).toBeGreaterThanOrEqual(1_100);
+  });
+
+  test('an estimate when the call was aborted, including what the model reasoned', async () => {
+    const tokens = await charged([[{ type: 'reasoning', chars: 600 }, { type: 'done', finishReason: 'aborted' }]]);
+
+    expect(tokens).toBeGreaterThanOrEqual(1_200);
+  });
+
+  test('an estimate when the call threw', async () => {
+    const tokens = await charged([
+      () => {
+        throw new Error('boom');
+      },
+    ]);
+
+    expect(tokens).toBeGreaterThanOrEqual(1_000);
+  });
+
+  test('nothing when it was aborted before the model was ever called', async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    expect(await charged([], { signal: controller.signal })).toBe(0);
   });
 });

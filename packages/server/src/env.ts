@@ -157,6 +157,16 @@ const rawServerEnvSchema = z.object({
   NEO4J_USERNAME: z.string().min(1).optional().default('neo4j'),
   NEO4J_PASSWORD: z.string().min(1, 'NEO4J_PASSWORD is required'),
   NEO4J_DATABASE: z.string().min(1).optional().default('neo4j'),
+}).superRefine((data, ctx) => {
+  // A reservation above a daily limit would make every turn of that kind be refused.
+  for (const [reservation, limits] of [
+    ['PRDM_AGENT_CHAT_RESERVATION_TOKENS', ['PRDM_AGENT_DAILY_TOKENS_PER_ORG', 'PRDM_AGENT_DAILY_TOKENS_GLOBAL']],
+    ['PRDM_AGENT_DESIGN_RESERVATION_TOKENS', ['PRDM_AGENT_DAILY_DESIGN_TOKENS_PER_ORG', 'PRDM_AGENT_DAILY_TOKENS_GLOBAL']],
+  ] as const) {
+    for (const limit of limits) {
+      if (Number(data[reservation]) > Number(data[limit])) ctx.addIssue({ code: 'custom', path: [reservation], message: `${reservation} must not exceed ${limit}` });
+    }
+  }
 });
 
 export interface SmtpEnv {
