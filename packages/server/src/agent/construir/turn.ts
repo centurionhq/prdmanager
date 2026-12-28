@@ -36,6 +36,8 @@ export interface ConstruirTurnInput {
   conversation: AgentConversationRecord;
   userMessage: string;
   preferredKind?: ConstruirDocumentKind;
+  /** The document section the person pointed at, as its title. */
+  section?: string;
   usageDate: string;
   openingEvents?: ConstruirEvent[];
   /** The card this turn answers, when it comes from one: the model's own words, so fenced as data. */
@@ -95,6 +97,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
       requirements: document && (await currentRequirements(toolCtx, document.docId)),
       plan: conversation.plan ?? undefined,
       answeredCard: input.answeredCard,
+      section: document && input.section,
     },
   );
 

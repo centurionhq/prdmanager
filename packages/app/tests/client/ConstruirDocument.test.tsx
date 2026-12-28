@@ -476,3 +476,71 @@ describe('Construir — a slow read of the requirements (WO-988)', () => {
     expect(screen.getByText('Listo para publicar')).toBeTruthy();
   });
 });
+
+describe('Construir — exploring a section (WO-914)', () => {
+  const BODY = '## Problema\n\nNadie se entera.\n\n## Costo estimado\n\nUna iteración.\n';
+  const text = () => (collab.doc as Y.Doc).getText('body');
+
+  beforeEach(() => {
+    text().delete(0, text().length);
+    text().insert(0, BODY);
+  });
+
+  const explore = async (title: string) => userEvent.click(await screen.findByRole('button', { name: `Explorar la sección ${title}` }));
+
+  it('reads one section alone and comes back to where it was', async () => {
+    renderSaved();
+    await explore('Problema');
+    const pane = screen.getByRole('complementary', { name: 'Documento vivo' });
+    expect(screen.getByText('Sección 1 de 2')).toBeTruthy();
+    expect(pane.textContent).not.toContain('Una iteración.');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Ver todo el documento' }));
+    expect(pane.textContent).toContain('Una iteración.');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Explorar la sección Problema' }));
+  });
+
+  it('writes the person’s edit into the live text, leaving the rest alone', async () => {
+    renderSaved();
+    await explore('Costo estimado');
+    await userEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    await userEvent.clear(screen.getByRole('textbox', { name: 'Texto de la sección' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Texto de la sección' }), 'Dos.');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(text().toString()).toBe(BODY.replace('Una iteración.', 'Dos.'));
+  });
+
+  it('does not write over a section that changed meanwhile', async () => {
+    renderSaved();
+    await explore('Problema');
+    await userEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    act(() => text().insert(text().toString().indexOf('Nadie'), 'Agente: '));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(screen.getByRole('alert').textContent).toContain('cambió');
+    expect(text().toString()).toBe(BODY.replace('Nadie', 'Agente: Nadie'));
+  });
+
+  it('offers no editing while the live text is not connected', async () => {
+    collab.synced = false;
+    renderSaved({ document: { ...DOCUMENT, latestVersion: { ...DOCUMENT.latestVersion!, renderedMarkdown: BODY } } });
+    await explore('Problema');
+    expect(screen.queryByRole('button', { name: 'Editar' })).toBeNull();
+  });
+
+  it('sends the section as context of the next message only, and lets it be removed', async () => {
+    const sendMessage = vi.spyOn(construir, 'sendConstruirMessage').mockImplementation(async (_o, _p, _i, _input, onEvent) => onEvent({ type: 'done', finishReason: 'stop' }));
+    renderSaved();
+    await explore('Problema');
+    await userEvent.click(screen.getByRole('button', { name: 'Usar como contexto' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar del contexto' }));
+    expect(screen.queryByText('Sección: Problema')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Usar como contexto' }));
+    const field = screen.getByRole('textbox', { name: 'Mensaje' });
+    expect(document.activeElement).toBe(field);
+    await userEvent.type(field, 'Acortalo{Enter}');
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
+    expect(sendMessage.mock.calls[0]![3]).toEqual({ message: 'Acortalo', section: 'Problema' });
+    expect(screen.queryByText('Sección: Problema')).toBeNull();
+  });
+});

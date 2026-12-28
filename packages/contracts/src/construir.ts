@@ -221,6 +221,8 @@ export type CreateConstruirConversationInput = z.infer<typeof createConstruirCon
 
 export const sendConstruirMessageInputSchema = sendAgentMessageInputSchema.extend({
   preferredKind: construirDocumentKindSchema.optional(),
+  /** The title of the document section the person took as context for this message (WO-914). */
+  section: construirTitleSchema.optional(),
 });
 export type SendConstruirMessageInput = z.infer<typeof sendConstruirMessageInputSchema>;
 

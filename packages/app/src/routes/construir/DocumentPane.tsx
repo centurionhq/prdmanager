@@ -11,13 +11,14 @@ import { getDocument } from '../../api/client.js';
 import { errorMessage } from '../../api/error-message.js';
 import { CollabDocumentProvider, useCollabDocumentContext } from '../../collab/collab-document-context.js';
 import { formatCollabDocumentName } from '../../collab/document-name.js';
-import { MarkdownPreview } from '../../components/MarkdownPreview.js';
 import { Button, ErrorState, IdTag, Skeleton, StatusBadge } from '../../components/index.js';
 import { projectBasePath } from '../../components/shell/project-nav.js';
 import { documentBody } from '../../lib/document-body.js';
 import styles from './DocumentPane.module.css';
+import { DocumentBody, type DocumentBodyProps } from './DocumentBody.js';
 import { Justification } from './Justification.js';
 import { requirementText } from './requirement-text.js';
+import { replaceSection, type Section } from './sections.js';
 
 export interface DocumentPaneProps {
   readonly orgSlug: string;
@@ -31,11 +32,8 @@ export interface DocumentPaneProps {
   readonly revision: number;
   readonly conversationId: string | null;
   readonly onJustify: (input: ConstruirJustifyInput) => Promise<void>;
-}
-
-function Body({ markdown }: { readonly markdown: string }): ReactElement {
-  if (markdown.trim() === '') return <p className={styles.muted}>Todavía no tiene contenido.</p>;
-  return <MarkdownPreview body={markdown} />;
+  /** The person took a section as context for their next message. */
+  readonly onUseAsContext: (sectionTitle: string) => void;
 }
 
 function emptyNotice(empty: readonly string[], publishable: boolean): string {
@@ -44,8 +42,10 @@ function emptyNotice(empty: readonly string[], publishable: boolean): string {
   return publishable ? `Se puede publicar, pero ${which}: ${names}.` : `También ${which}: ${names}.`;
 }
 
-/** The stored body until the live one has synced. */
-function LiveBody({ stored, onShown }: { readonly stored: string; readonly onShown: (markdown: string) => void }): ReactElement {
+type BodyProps = Pick<DocumentBodyProps, 'onUseAsContext'>;
+
+/** The stored body until the live one has synced; only the live one can be written. */
+function LiveBody({ stored, editable, onShown, onUseAsContext }: BodyProps & { readonly stored: string; readonly editable: boolean; readonly onShown: (markdown: string) => void }): ReactElement {
   const { provider, state } = useCollabDocumentContext();
   const [live, setLive] = useState<string | null>(null);
 
@@ -58,15 +58,28 @@ function LiveBody({ stored, onShown }: { readonly stored: string; readonly onSho
     return () => text.unobserve(update);
   }, [provider]);
 
+  const connected = state.status === 'connected' && state.synced;
   const shown = state.synced && live !== null ? live : stored;
   useEffect(() => onShown(shown), [shown, onShown]);
+
+  function write(opened: Section, content: string): boolean {
+    if (!provider) return false;
+    const text = provider.document.getText('body');
+    const edit = replaceSection(text.toString(), opened, content);
+    if (!edit) return false;
+    provider.document.transact(() => {
+      text.delete(edit.from, edit.to - edit.from);
+      text.insert(edit.from, edit.insert);
+    });
+    return true;
+  }
 
   return (
     <>
       <p role="status" className={styles.muted}>
-        {state.status === 'connected' && state.synced ? 'En vivo' : 'Conectando…'}
+        {connected ? 'En vivo' : 'Conectando…'}
       </p>
-      <Body markdown={shown} />
+      <DocumentBody markdown={shown} onUseAsContext={onUseAsContext} onWrite={editable && connected && state.scope === 'read-write' ? write : undefined} />
     </>
   );
 }
@@ -75,7 +88,7 @@ function blockers(issues: ConstruirRequirements['issues']): ConstruirRequirement
   return issues.filter((issue) => issue.severity === 'error');
 }
 
-export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documentRef, requirements, revision, conversationId, onJustify }: DocumentPaneProps): ReactElement {
+export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documentRef, requirements, revision, conversationId, onJustify, onUseAsContext }: DocumentPaneProps): ReactElement {
   const navigate = useNavigate();
   const [loaded, setLoaded] = useState<DocumentDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -118,6 +131,7 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
   const publishable = requirements?.docId === current.docId ? requirements.publishable : issues !== null && blockers(issues).length === 0;
   const missing = issues ? blockers(issues) : [];
   const empty = emptySections(current.kind, current.origin === 'collab' ? shown : stored);
+  const editable = can(subject, 'edit_document') && (current.workflowState === 'draft' || current.workflowState === 'in_review');
   const editorPath = `${projectBasePath(orgSlug, projectSlug)}/documents/${current.docId}`;
 
   return (
@@ -133,10 +147,10 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
       <div className={styles.body} tabIndex={0} role="region" aria-label="Contenido del documento">
         {current.origin === 'collab' ? (
           <CollabDocumentProvider documentName={formatCollabDocumentName(projectId, current.id)} orgSlug={orgSlug} projectSlug={projectSlug} docId={current.docId}>
-            <LiveBody stored={stored} onShown={setShown} />
+            <LiveBody stored={stored} editable={editable} onShown={setShown} onUseAsContext={onUseAsContext} />
           </CollabDocumentProvider>
         ) : (
-          <Body markdown={stored} />
+          <DocumentBody markdown={stored} onUseAsContext={onUseAsContext} />
         )}
       </div>
 

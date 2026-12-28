@@ -21,7 +21,8 @@ export interface UseConversation {
   /** The saved conversation could not be read. */
   readonly restoreError: string | null;
   readonly retryRestore: () => void;
-  readonly send: (text: string, preferredKind: ConstruirDocumentKind | null) => void;
+  /** `section` is the title of the document section the message is about. */
+  readonly send: (text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null) => void;
   readonly answer: (answer: ConstruirCardAnswer) => void;
   readonly stop: () => void;
   readonly undo: (editId: string) => void;
@@ -123,7 +124,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     if (idRef.current !== null) await refresh(idRef.current);
   }
 
-  function send(text: string, preferredKind: ConstruirDocumentKind | null): void {
+  function send(text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null): void {
     dispatch({ type: 'send', text });
     void run(async (signal) => {
       if (idRef.current === null) {
@@ -132,7 +133,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
         idRef.current = created.id;
         setConversationId(created.id);
       }
-      const input = preferredKind ? { message: text, preferredKind } : { message: text };
+      const input = { message: text, ...(preferredKind ? { preferredKind } : {}), ...(section ? { section: section.slice(0, 200) } : {}) };
       await sendConstruirMessage(orgSlug, projectSlug, idRef.current, input, (event) => dispatch({ type: 'event', event }), signal);
     });
   }

@@ -31,3 +31,38 @@
   display: flex;
   justify-content: flex-end;
 }
+
+.context {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: var(--space-2);
+  max-width: 100%;
+  padding-left: var(--space-3);
+  background: var(--relleno);
+  border-radius: var(--radius-plate);
+  font-size: var(--text-sm);
+}
+
+.contextLabel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.remove {
+  flex: none;
+  min-width: var(--control-height);
+  min-height: var(--control-height);
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  color: var(--grafito);
+  cursor: pointer;
+}
+
+@media (max-width: 767px) {
+  .remove {
+    min-width: var(--hit-target);
+    min-height: var(--hit-target);
+  }
+}

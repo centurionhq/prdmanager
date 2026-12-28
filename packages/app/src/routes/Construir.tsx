@@ -73,7 +73,14 @@ function ConversationHeader({ conversation, onNew }: WorkspaceProps): ReactEleme
   );
 }
 
-function Chat({ conversation }: { readonly conversation: UseConversation }): ReactElement {
+interface ChatProps {
+  readonly conversation: UseConversation;
+  /** The document section the next message is about. */
+  readonly section: string | null;
+  readonly onSection: (section: string | null) => void;
+}
+
+function Chat({ conversation, section, onSection }: ChatProps): ReactElement {
   const { state, send, answer, stop, undo, undoing, undoError } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
   const placeholder = quotaSpent ? 'Sin cupo hasta mañana' : state.busy ? 'Esperá a que termine, o detenelo' : 'Contá qué cambiar o preguntá algo';
@@ -94,7 +101,18 @@ function Chat({ conversation }: { readonly conversation: UseConversation }): Rea
         {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
       </ChatThread>
       {/* Mounting mid-turn means the person just sent from the empty screen: the focus follows them here. */}
-      <ChatComposer autoFocus={state.busy} onSend={(text) => send(text, null)} busy={state.busy} onStop={stop} disabled={quotaSpent} placeholder={placeholder} />
+      <ChatComposer
+        autoFocus={state.busy}
+        onSend={(text) => {
+          send(text, null, section);
+          onSection(null);
+        }}
+        busy={state.busy}
+        onStop={stop}
+        disabled={quotaSpent}
+        placeholder={placeholder}
+        context={section === null ? undefined : { label: `Sección: ${section}`, onRemove: () => onSection(null) }}
+      />
     </section>
   );
 }
@@ -112,8 +130,15 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
     if (view === 'document') setSeenEdits(state.edits.length);
   }, [view, state.edits.length]);
 
+  const [section, setSection] = useState<string | null>(null);
+
+  function useAsContext(title: string): void {
+    setSection(title);
+    setView('chat');
+  }
+
   const header = <ConversationHeader conversation={conversation} onNew={onNew} />;
-  const chat = <Chat conversation={conversation} />;
+  const chat = <Chat conversation={conversation} section={section} onSection={setSection} />;
   const document = (
     <DocumentPane
       orgSlug={orgSlug}
@@ -125,6 +150,7 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
       revision={revision}
       conversationId={conversation.conversationId}
       onJustify={conversation.justify}
+      onUseAsContext={useAsContext}
     />
   );
 

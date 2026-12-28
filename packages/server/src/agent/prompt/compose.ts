@@ -24,6 +24,8 @@ export interface TurnBlock {
   document: { docId: string; kind: string; workflowState: string; title: string } | null;
   requirements?: unknown;
   answeredCard?: unknown;
+  /** The title of the section the person's message is about. */
+  section?: string;
 }
 
 export interface ComposedPrompt {
@@ -55,6 +57,7 @@ export function composePrompt(stable: StableLayers, turn: TurnBlock): ComposedPr
     ['document', document ? fenceUntrustedContent('document_state', JSON.stringify(document)) : 'This conversation has no document yet.'],
     ['requirements', turn.requirements ? fenceUntrustedContent('requirements', JSON.stringify(turn.requirements)) : undefined],
     ['plan', turn.plan ? fenceUntrustedContent('plan', JSON.stringify(turn.plan)) : undefined],
+    ['selected_section', turn.section ? `The person's message refers to this section of the document:\n${fenceUntrustedContent('selected_section', JSON.stringify(turn.section))}` : undefined],
     ['answered_card', turn.answeredCard ? fenceUntrustedContent('answered_card', JSON.stringify(turn.answeredCard)) : undefined],
   ];
   const present = (entries: [string, string | undefined][]) => entries.filter((entry): entry is [string, string] => entry[1] !== undefined);

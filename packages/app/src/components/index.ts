@@ -137,3 +137,6 @@ export type { ToggleChipsProps } from './ToggleChips/ToggleChips';
 
 export { ConversationList } from './ConversationList/ConversationList';
 export type { ConversationListProps } from './ConversationList/ConversationList';
+
+export { SectionExplorer } from './SectionExplorer/SectionExplorer';
+export type { SectionExplorerProps } from './SectionExplorer/SectionExplorer';
