@@ -9,12 +9,13 @@
  *
  * What comes out is still a source like any other: it is sanitized before it is shown.
  */
-import { serialize, serializeOuter, type DefaultTreeAdapterTypes } from 'parse5';
+import { parseFragment, serialize, serializeOuter, type DefaultTreeAdapterTypes } from 'parse5';
 import type { DesignPatchOperation } from '@prdm/contracts';
 import { indexElements, type SourceElement } from './element-ids.js';
 import { DesignTooComplexError, parseDesignHtml } from './parse.js';
 import { assertStyleValue, assertText, assertUrl, declarations, refuse, SourcePatchError } from './patch-checks.js';
 import { replacementFor } from './replace-element.js';
+import { escapeAttribute, escapeText, richContent } from './rich-text.js';
 
 export { SourcePatchError, type SourcePatchErrorCode } from './patch-checks.js';
 
@@ -39,8 +40,6 @@ const FORBIDDEN_ATTRIBUTE = /^(on|data-cn-|xmlns)|^(href|src|srcset|srcdoc|style
 const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9-]*$/;
 const PROPERTY_NAME = /^(--[A-Za-z0-9_-]+|-?[a-z][a-z-]*)$/;
 
-const escapeText = (value: string): string => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-const escapeAttribute = (value: string): string => escapeText(value).replaceAll('"', '&quot;');
 
 const propertyOf = (declaration: string): string => {
   const name = declaration.split(':', 1)[0]!.trim();
@@ -206,6 +205,18 @@ function replace(source: string, target: SourceElement, html: string): Edit {
   return { start, end, text: serializeOuter(element) };
 }
 
+/** What is between the element's tags, in the source. */
+function contentOf(source: string, target: SourceElement): { start: number; end: number } {
+  return { start: target.location.startTag.endOffset, end: target.element.sourceCodeLocation?.endTag?.startOffset ?? extent(source, target).end };
+}
+
+/** Writes the content of the element anew, and reads it into the tree to check the result against. */
+function setContent(source: string, target: SourceElement, content: string): Edit {
+  const { start, end } = contentOf(source, target);
+  target.element.childNodes = parseFragment(target.element, content, {}).childNodes.map((child) => Object.assign(child, { parentNode: target.element }));
+  return { start, end, text: opening(target, start, content) + content };
+}
+
 /** The edits for one operation; the parsed tree is changed the same way, to check the result against. */
 function plan(source: string, target: SourceElement, find: (id: string) => SourceElement, patch: DesignPatchOperation): Edit[] {
   switch (patch.kind) {
@@ -246,8 +257,9 @@ function plan(source: string, target: SourceElement, find: (id: string) => Sourc
     case 'replace-element':
       return [replace(source, target, patch.html)];
     case 'set-rich-text':
+      return [setContent(source, target, richContent(target.element, patch.runs))];
     case 'set-block':
-      return refuse('wrong_element', 'the format cannot be changed yet');
+      return refuse('wrong_element', 'the kind of block cannot be changed yet');
   }
 }
 

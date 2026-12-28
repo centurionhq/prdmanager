@@ -291,3 +291,48 @@ describe('replace-element (SDD-161, WO-1144)', () => {
     expect(no(`<div>${'<div>'.repeat(600)}</div>`)).toBe('too_complex');
   });
 });
+
+describe('set-rich-text (SDD-163, WO-1169)', () => {
+  const RICH = page(`  <p data-cn-id="rico" class="x">uno <b data-cn-id="n">dos</b> <span style="color: red">tres</span> <a href="#fin">cuatro</a><br>cinco</p>
+  <p data-cn-id="otro">queda   igual</p>`);
+  const write = (runs: Extract<DesignPatchOperation, { kind: 'set-rich-text' }>['runs'], id = 'rico', source = RICH) => apply({ kind: 'set-rich-text', id, runs }, source);
+  const no = (id: string, source: string, runs: Extract<DesignPatchOperation, { kind: 'set-rich-text' }>['runs'] = [{ text: 'x' }]) => refused({ kind: 'set-rich-text', id, runs }, source);
+  const inner = (result: string) => /data-cn-id="rico" class="x">([\s\S]*?)<\/p>/.exec(result)![1];
+
+  test('writes a text that already has format again, leaving the rest byte for byte', () => {
+    const result = write([{ text: 'Uno ' }, { text: 'dos', bold: true, italic: true, underline: true }, { text: '\nfin', color: 'var(--accent)' }]);
+
+    expect(inner(result)).toBe('Uno <b><i><u>dos</u></i></b><span style="color: var(--accent)"><br>fin</span>');
+    expect(result.replace(inner(result)!, '')).toBe(RICH.replace(inner(RICH)!, ''));
+  });
+
+  test('can be applied over what it wrote', () => {
+    const once = write([{ text: 'a ', bold: true }, { text: 'b', href: 'otra.html' }]);
+
+    expect(inner(write([{ text: 'c', italic: true }], 'rico', once))).toBe('<i>c</i>');
+  });
+
+  test('escapes the text and the addresses, and keeps one link over stretches of one destination', () => {
+    const result = write([{ text: '<script>&"', href: 'a.html?x="' }, { text: 'más', href: 'a.html?x="', bold: true }]);
+
+    expect(inner(result)).toBe('<a href="a.html?x=&quot;">&lt;script&gt;&amp;"<b>más</b></a>');
+  });
+
+  test.each([
+    ['a child with a class', '<p data-cn-id="p">a <b class="k">b</b></p>'],
+    ['a child that is not format', '<p data-cn-id="p">a <img src="a.svg" alt=""></p>'],
+    ['a span with more than a color', '<p data-cn-id="p"><span style="color: red; margin: 1px">b</span></p>'],
+    ['a link that leaves the design', '<p data-cn-id="p"><a href="https://evil.example">b</a></p>'],
+    ['a comment inside', '<p data-cn-id="p">a<!-- nota --></p>'],
+  ])('refuses to flatten %s', (_name, html) => {
+    expect(no('p', page(html))).toBe('nested_markup');
+  });
+
+  test('refuses where there is no text to format, an outside destination or a link inside a link', () => {
+    expect(no('foto', SOURCE)).toBe('wrong_element');
+    expect(no('lista', SOURCE)).not.toBe('applied');
+    expect(no('cuerpo', SOURCE)).not.toBe('applied');
+    expect(refused({ kind: 'set-rich-text', id: 'rico', runs: [{ text: 'x', href: 'https://evil.example' }] }, RICH)).toBe('invalid_value');
+    expect(no('enlace', page('<a data-cn-id="enlace" href="#">x</a>'), [{ text: 'x', href: '#fin' }])).toBe('invalid_value');
+  });
+});
