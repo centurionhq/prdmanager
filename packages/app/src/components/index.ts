@@ -114,3 +114,12 @@ export type { MarkdownInlineProps } from './MarkdownInline';
 
 export { NotFoundPanel } from './NotFoundPanel/NotFoundPanel';
 export type { NotFoundPanelAction, NotFoundPanelDestination, NotFoundPanelProps } from './NotFoundPanel/NotFoundPanel';
+
+export { ChatThread, isQuotaExhausted } from './ChatThread/ChatThread';
+export type { ChatThreadProps } from './ChatThread/ChatThread';
+
+export { ChatComposer } from './ChatComposer/ChatComposer';
+export type { ChatComposerProps } from './ChatComposer/ChatComposer';
+
+export { TaskPlan } from './TaskPlan/TaskPlan';
+export type { TaskPlanProps } from './TaskPlan/TaskPlan';
