@@ -12,6 +12,7 @@ import type {
   ConstruirPlan,
   ConstruirRequirements,
 } from '@prdm/contracts';
+import { readableMessages } from './card-reading.js';
 
 export type ActivityStatus = 'running' | 'done' | 'failed' | 'skipped';
 
@@ -45,7 +46,8 @@ export interface ConstruirState {
 export type ConstruirAction =
   | { type: 'hydrate'; detail: ConstruirConversationDetail }
   | { type: 'send'; text: string }
-  | { type: 'resume' }
+  | { type: 'answered'; text: string }
+  | { type: 'unanswered'; card: ConstruirCard }
   | { type: 'event'; event: ConstruirEvent }
   | { type: 'stream_closed' }
   | { type: 'stopped' }
@@ -149,18 +151,20 @@ export function turnReducer(state: ConstruirState, action: ConstruirAction): Con
     case 'hydrate':
       return {
         ...INITIAL_STATE,
-        items: action.detail.messages.flatMap((message) => toItem(message) ?? []),
+        items: readableMessages(action.detail.messages).flatMap((message) => toItem(message) ?? []),
         plan: action.detail.plan,
         card: action.detail.card,
         edits: action.detail.edits ?? [],
         finishReason: action.detail.messages.at(-1)?.finishReason ?? null,
       };
-    case 'send': {
+    case 'send':
+    case 'answered': {
       const sequence = state.sequence + 1;
       return { ...state, ...NEW_TURN, sequence, items: [...state.items, { kind: 'user', id: `local-${sequence}`, text: action.text }] };
     }
-    case 'resume':
-      return { ...state, ...NEW_TURN };
+    // Refused before the server took it: the last bubble was never a message.
+    case 'unanswered':
+      return { ...state, items: state.items.filter((item) => item.id !== `local-${state.sequence}`), card: action.card };
     case 'event':
       return applyEvent(state, action.event);
     case 'stream_closed':

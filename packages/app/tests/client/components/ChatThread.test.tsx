@@ -192,3 +192,14 @@ describe('ChatThread — following the conversation (WO-910)', () => {
     expect(log.scrollTop).toBe(1000);
   });
 });
+
+describe('ChatThread — a turn that could not be saved', () => {
+  it('says so in words the person can act on, without a retry', () => {
+    render(<ChatThread items={[]} busy={false} elapsedMs={0} reasoningChars={0} finishReason="stop" error={{ code: 'transcript_not_saved', message: 'this turn could not be saved' }} onContinue={() => {}} />);
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toContain('No se pudo guardar este turno');
+    expect(alert.textContent).toContain('puede no estar cuando vuelvas');
+    expect(alert.textContent).not.toContain('could not be saved');
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});

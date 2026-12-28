@@ -79,6 +79,9 @@ function errorEnding(error: NonNullable<ConstruirState['error']>): Ending {
   if (isQuotaExhausted(error)) {
     return { title: 'Se agotó el cupo de chat de hoy', body: 'Se renueva mañana. La conversación y el borrador quedan guardados, y podés seguir escribiendo a mano.' };
   }
+  if (error.code === 'transcript_not_saved') {
+    return { title: 'No se pudo guardar este turno', body: 'Lo que ves de este turno puede no estar cuando vuelvas a abrir la conversación. Lo que el agente escribió en el documento sí quedó.' };
+  }
   if (error.code === 'rate_limited') return { title: 'Demasiados mensajes seguidos', body: 'Esperá un momento y volvé a intentar.' };
   return { title: 'El turno se interrumpió', body: error.message };
 }

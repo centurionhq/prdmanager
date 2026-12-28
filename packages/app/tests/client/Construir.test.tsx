@@ -178,3 +178,32 @@ describe('Construir — edges of the empty screen and the turn (WO-908)', () => 
     expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Mensaje' }));
   });
 });
+
+describe('Construir — answering a card', () => {
+  const card = { id: 'c1', kind: 'confirm' as const, action: 'create_draft' as const, documentKind: 'BC' as const, title: 'Avisar atrasos' };
+  const offers = streams({ type: 'card', card }, { type: 'done', finishReason: 'awaiting_user' });
+
+  async function reachCard() {
+    renderAt(`${PROJECT}/construir`, { send: offers });
+    await heading();
+    await userEvent.type(screen.getByRole('textbox'), 'idea{Enter}');
+    await screen.findByRole('button', { name: 'Crear borrador' });
+  }
+
+  it('shows the answer in words, with the title of what was confirmed', async () => {
+    const reply = vi.spyOn(construir, 'answerConstruirCard').mockResolvedValue('streamed');
+    await reachCard();
+    await userEvent.click(screen.getByRole('button', { name: 'Crear borrador' }));
+    expect(await screen.findByText('Sí, creá el borrador del caso de negocio «Avisar atrasos».')).toBeTruthy();
+    expect(reply.mock.calls[0]?.[3]).toEqual({ cardId: 'c1', kind: 'confirm', confirmed: true });
+  });
+
+  it('takes the words back and keeps the card when the answer is refused', async () => {
+    vi.spyOn(construir, 'answerConstruirCard').mockRejectedValue(new ApiClientError(429, 'rate_limited', 'slow down'));
+    await reachCard();
+    await userEvent.click(screen.getByRole('button', { name: 'Crear borrador' }));
+    expect(await screen.findByText('Demasiados mensajes seguidos')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Crear borrador' })).toBeTruthy();
+    expect(screen.queryByText(/^Sí, creá el borrador/)).toBeNull();
+  });
+});

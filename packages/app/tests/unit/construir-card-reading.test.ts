@@ -1,0 +1,95 @@
+import { describe, expect, it } from 'vitest';
+import type { ConstruirCard, ConstruirConversationDetail, ConstruirMessage } from '@prdm/contracts';
+import { answerText, readableMessages } from '../../src/routes/construir/card-reading.js';
+import { INITIAL_STATE, turnReducer } from '../../src/routes/construir/turn-reducer.js';
+
+const QUESTIONS = [
+  { id: 'q1', prompt: '¿Quién lo sufre?', options: [{ id: 'a', label: 'El equipo' }, { id: 'b', label: 'El cliente' }], recommendedOptionId: 'a', multiple: true },
+  { id: 'q2', prompt: '¿Desde cuándo?', options: [] },
+];
+const questions: ConstruirCard = { id: 'c1', kind: 'questions', questions: QUESTIONS };
+const draft: ConstruirCard = { id: 'c2', kind: 'confirm', action: 'create_draft', documentKind: 'BC', title: 'Avisar atrasos' };
+const feedback: ConstruirCard = { id: 'c3', kind: 'confirm', action: 'create_feedback', title: 'Nadie avisa', body: 'cuerpo' };
+
+const base = { toolCalls: null, toolCallId: null, toolName: null, toolOk: null, finishReason: null, createdAt: '2026-12-28T00:00:00Z' };
+
+/** The turn that left a card: the model's call, its result, then the person's next message. */
+function transcript(name: string, args: unknown, reply: string, result: { ok?: boolean; content?: string } = {}): ConstruirMessage[] {
+  const id = `call-${name}`;
+  return [
+    { ...base, id: `a-${name}`, role: 'assistant', content: '', toolCalls: [{ id, name, argumentsJson: JSON.stringify(args) }] },
+    { ...base, id: `t-${name}`, role: 'tool', content: result.content ?? '{}', toolCallId: id, toolName: name, toolOk: result.ok ?? true },
+    { ...base, id: `u-${name}`, role: 'user', content: reply },
+  ];
+}
+
+const shown = (messages: ConstruirMessage[]) => readableMessages(messages).at(-1)!.content;
+
+describe('answerText: what the person sees right after answering a card', () => {
+  it('names each question and what was chosen or written', () => {
+    const text = answerText(questions, { cardId: 'c1', kind: 'questions', answers: [{ questionId: 'q1', optionIds: ['b', 'a'] }, { questionId: 'q2', text: 'Ayer' }] });
+    expect(text).toBe('¿Quién lo sufre?\nEl cliente, El equipo\n\n¿Desde cuándo?\nAyer');
+  });
+
+  it('says when the recommendation was taken', () => {
+    expect(answerText(questions, { cardId: 'c1', kind: 'questions', answers: [{ questionId: 'q1', useRecommended: true }] })).toBe('¿Quién lo sufre?\nEl equipo (la recomendada)');
+  });
+
+  it.each([
+    [draft, true, 'Sí, creá el borrador del caso de negocio «Avisar atrasos».'],
+    [draft, false, 'No, no lo crees: «Avisar atrasos».'],
+    [feedback, true, 'Sí, registrá «Nadie avisa».'],
+  ])('names what a confirmation was about', (card, confirmed, expected) => {
+    expect(answerText(card, { cardId: card.id, kind: 'confirm', confirmed })).toBe(expected);
+  });
+});
+
+describe('readableMessages: a restored conversation reads the same', () => {
+  it('turns option positions back into the card prompts and labels, keeping free text', () => {
+    const reply = 'Mis respuestas:\n- Pregunta 1: opción 2, opción 1 (la recomendada)\n- Pregunta 2: desde \\u003cayer\\u003e, opción 9\ny sigue';
+    expect(shown(transcript('ask_user', { questions: QUESTIONS }, reply))).toBe('¿Quién lo sufre?\nEl cliente, El equipo (la recomendada)\n\n¿Desde cuándo?\ndesde <ayer>, opción 9\ny sigue');
+  });
+
+  it('puts the title back on each confirmation', () => {
+    const args = { documentKind: 'BC', title: 'Avisar atrasos' };
+    expect(shown(transcript('propose_draft', args, 'Confirmé: se creó el borrador BC-014 (BC).'))).toBe('Confirmé: se creó el borrador BC-014 «Avisar atrasos».');
+    expect(shown(transcript('propose_draft', args, 'No, no lo crees.'))).toBe('No, no lo crees: «Avisar atrasos».');
+    expect(shown(transcript('propose_feedback', { title: 'Nadie avisa', body: 'cuerpo' }, 'Confirmé: quedó registrado FB-7.'))).toBe('Confirmé: quedó registrado FB-7 «Nadie avisa».');
+  });
+
+  it('leaves a typed message as it was written', () => {
+    expect(shown(transcript('ask_user', { questions: QUESTIONS }, 'Mejor contame vos'))).toBe('Mejor contame vos');
+    expect(shown([{ ...base, id: 'u', role: 'user', content: 'Mis respuestas:\n- Pregunta 1: opción 1' }])).toContain('opción 1');
+  });
+
+  it('ignores a card call that failed, was skipped, or was already answered', () => {
+    const reply = 'No, no lo crees.';
+    const args = { documentKind: 'BC', title: 'T' };
+    expect(shown(transcript('propose_draft', args, reply, { ok: false }))).toBe(reply);
+    expect(shown(transcript('propose_draft', args, reply, { content: '{"skipped":true}' }))).toBe(reply);
+    expect(shown([...transcript('propose_draft', args, 'otra cosa'), { ...base, id: 'u2', role: 'user', content: reply }])).toBe(reply);
+  });
+
+  it('keeps the message when the card cannot be read back', () => {
+    expect(shown(transcript('ask_user', { questions: 'x' }, 'Mis respuestas:\n- Pregunta 1: opción 1'))).toContain('opción 1');
+    expect(shown(transcript('ask_user', { questions: QUESTIONS }, 'Mis respuestas:\n- Pregunta 1: opción 8'))).toContain('opción 8');
+  });
+
+  it('is what hydrating shows', () => {
+    const detail: ConstruirConversationDetail = {
+      conversation: { id: 'conv', title: null, documentId: null, docId: null, createdAt: base.createdAt, updatedAt: base.createdAt },
+      messages: transcript('propose_draft', { documentKind: 'BC', title: 'Avisar atrasos' }, 'No, no lo crees.'),
+      plan: null,
+      card: null,
+    };
+    expect(turnReducer(INITIAL_STATE, { type: 'hydrate', detail }).items.at(-1)).toMatchObject({ kind: 'user', text: 'No, no lo crees: «Avisar atrasos».' });
+  });
+});
+
+describe('turnReducer: a refused answer', () => {
+  it('takes back the bubble and leaves the card to answer again', () => {
+    const answered = turnReducer(turnReducer(INITIAL_STATE, { type: 'answered', text: 'Sí' }), { type: 'failed', code: 'rate_limited', message: 'no' });
+    const state = turnReducer(answered, { type: 'unanswered', card: draft });
+    expect(state).toMatchObject({ items: [], card: draft });
+  });
+});

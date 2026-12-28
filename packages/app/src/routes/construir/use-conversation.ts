@@ -8,6 +8,7 @@ import type { ConstruirCardAnswer, ConstruirDocumentKind, ConstruirEvent } from 
 import { answerConstruirCard, createConstruirConversation, getConstruirConversation, sendConstruirMessage, undoConstruirEdit, type ConstruirConversation } from '../../api/construir.js';
 import { ApiClientError } from '../../api/api-client-error.js';
 import { errorMessage } from '../../api/error-message.js';
+import { answerText } from './card-reading.js';
 import { INITIAL_STATE, turnReducer, type ConstruirState } from './turn-reducer.js';
 
 export interface UseConversation {
@@ -120,7 +121,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     const id = idRef.current;
     const card = state.card;
     if (id === null || card === null || state.busy) return;
-    dispatch({ type: 'resume' });
+    dispatch({ type: 'answered', text: answerText(card, cardAnswer) });
     let consumed = false;
     const reread = async (): Promise<void> => dispatch({ type: 'hydrate', detail: await getConstruirConversation(orgSlug, projectSlug, id) });
     void run(
@@ -139,7 +140,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
       },
       // Refused before streaming anything, so the card was not consumed: put it back to answer it again.
       () => {
-        if (!consumed) dispatch({ type: 'event', event: { type: 'card', card } });
+        if (!consumed) dispatch({ type: 'unanswered', card });
       },
     );
   }
