@@ -134,3 +134,6 @@ export type { JustificationCandidate, JustificationPickerProps } from './Justifi
 
 export { ToggleChips } from './ToggleChips/ToggleChips';
 export type { ToggleChipsProps } from './ToggleChips/ToggleChips';
+
+export { ConversationList } from './ConversationList/ConversationList';
+export type { ConversationListProps } from './ConversationList/ConversationList';

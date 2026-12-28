@@ -13,6 +13,7 @@ import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useMediaQuery } from '../lib/use-media-query.js';
 import styles from './Construir.module.css';
 import { DocumentPane } from './construir/DocumentPane.js';
+import { RecentConversations } from './construir/RecentConversations.js';
 import { useConversation, type UseConversation } from './construir/use-conversation.js';
 import { useProjectShellContext } from './ProjectShell.js';
 
@@ -38,15 +39,18 @@ interface EntryProps {
   readonly kind: ConstruirDocumentKind | null;
   readonly onKind: (kind: ConstruirDocumentKind | null) => void;
   readonly onSend: (text: string) => void;
+  /** The earlier conversations, below what starts a new one. */
+  readonly earlier: ReactElement;
 }
 
-function Entry({ kind, onKind, onSend }: EntryProps): ReactElement {
+function Entry({ kind, onKind, onSend, earlier }: EntryProps): ReactElement {
   return (
     <div className={styles.entry}>
       <h1 className={styles.entryTitle}>¿Qué querés construir?</h1>
       <p className={styles.lead}>Contalo con tus palabras. El agente propone si es un caso de negocio o un PRD, pregunta lo que falta y escribe el borrador a la vista.</p>
       <ChatComposer onSend={onSend} rows={4} placeholder="Contá qué problema querés resolver" />
       <ToggleChips label="Qué querés armar (opcional)" options={KINDS} value={kind} onChange={onKind} />
+      {earlier}
     </div>
   );
 }
@@ -195,7 +199,10 @@ export function Construir(): ReactElement {
       </div>
     );
   }
-  if (state.items.length === 0 && state.card === null && !conversation.conversation?.documentId) return <Entry kind={kind} onKind={setKind} onSend={(text) => conversation.send(text, kind)} />;
+  if (state.items.length === 0 && state.card === null && !conversation.conversation?.documentId) {
+    const earlier = <RecentConversations orgSlug={orgSlug} projectSlug={projectSlug} onOpen={(id) => setParams({ conversacion: id })} />;
+    return <Entry kind={kind} onKind={setKind} onSend={(text) => conversation.send(text, kind)} earlier={earlier} />;
+  }
 
   return <Workspace conversation={conversation} onNew={startOver} />;
 }
