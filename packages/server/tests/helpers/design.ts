@@ -1,7 +1,7 @@
 /** A project with a design of one screen, and people with each role, for the design API tests. */
 import { createTenantDb } from '@prdm/db';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, type PgTestDb } from '@prdm/testkit';
-import { buildServer } from '../../src/build-server.js';
+import { buildServer, type BuildServerDeps } from '../../src/build-server.js';
 import { createDesignStore } from '../../src/design/store.js';
 import { FakeMailer } from '../../src/mailer.js';
 import { mutationHeaders } from './csrf.js';
@@ -13,9 +13,9 @@ const PASSWORD = 'correct-horse-battery-staple';
 export const SCREEN =
   '<!doctype html>\n<html>\n<head><title>Alta</title></head>\n<body>\n  <h1 data-cn-id="title">Alta</h1>\n  <p data-cn-id="lead">Datos del cliente</p>\n  <a data-cn-id="go" href="#fin">Seguir</a>\n</body>\n</html>\n';
 
-export async function setupDesign(pg: PgTestDb) {
+export async function setupDesign(pg: PgTestDb, deps: Partial<BuildServerDeps> = {}) {
   const env = buildTestServerEnv();
-  const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false });
+  const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, ...deps });
   const org = await createOrganizationFixture(pg);
   const project = await createProjectFixture(pg, { orgId: org.id });
   const host = new URL(env.publicUrl).host;

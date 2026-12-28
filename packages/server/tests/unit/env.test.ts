@@ -43,6 +43,8 @@ describe('resolveServerEnv', () => {
       smtp: { host: '127.0.0.1', port: 1025, secure: false, from: 'prdm <no-reply@example.test>' },
       deepseek: undefined,
       documentReview: false,
+      renderer: true,
+      imports: { allowedHosts: [], githubToken: undefined, figmaToken: undefined, credentialOrgs: [] },
       agentQuotas: { dailyTokensPerOrg: 600_000, dailyDesignTokensPerOrg: 1_000_000, dailyTokensGlobal: 2_000_000, rpmPerUser: 10, reservationTokens: { chat: 160_000, design: 250_000 } },
       neo4j: { uri: 'neo4j://127.0.0.1:7687', username: 'neo4j', password: 'test-password', database: 'neo4j' },
     });
@@ -179,5 +181,14 @@ describe('the critique of a generated design (PRD-046 R4.7)', () => {
     expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_DESIGN_CRITIQUE_ROUNDS: '3', PRDM_DESIGN_CRITIQUE_TOKENS: '90000' }).designCritique).toEqual({ maxRounds: 3, maxTokens: 90_000 });
     expect(() => resolveServerEnv({ ...VALID_RAW_ENV, PRDM_DESIGN_CRITIQUE_ROUNDS: '50' })).toThrow('PRDM_DESIGN_CRITIQUE_ROUNDS');
     expect(() => resolveServerEnv({ ...VALID_RAW_ENV, PRDM_DESIGN_CRITIQUE: 'maybe' })).toThrow('PRDM_DESIGN_CRITIQUE');
+  });
+
+  test('importing connects nowhere unless hosts are listed, and tokens are only for the listed organizations', () => {
+    expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_IMPORT_ALLOWED_HOSTS: ' api.github.com, site.test ,', PRDM_IMPORT_FIGMA_TOKEN: 't', PRDM_IMPORT_CREDENTIAL_ORGS: 'acme' }).imports).toEqual({
+      allowedHosts: ['api.github.com', 'site.test'],
+      figmaToken: 't',
+      githubToken: undefined,
+      credentialOrgs: ['acme'],
+    });
   });
 });

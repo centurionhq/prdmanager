@@ -2,6 +2,7 @@
  * Exporting a design (SDD-155; PRD-046 phase 6): formats, job states and why a format can be disabled.
  */
 import { z } from 'zod';
+import { designPathSchema } from './design.js';
 
 export const exportFormatSchema = z.enum(['html', 'zip', 'markdown', 'png', 'pdf', 'pptx', 'react', 'handoff']);
 export type ExportFormat = z.infer<typeof exportFormatSchema>;
@@ -31,8 +32,9 @@ export const exportCapabilitySchema = z.discriminatedUnion('available', [
 export type ExportCapability = z.infer<typeof exportCapabilitySchema>;
 
 export const exportRequestSchema = z
-  .strictObject({ format: exportFormatSchema, viewport: exportViewportSchema.optional() })
-  .refine((request) => request.viewport === undefined || request.format === 'png', { path: ['viewport'], message: 'only an image has a screen size' });
+  .strictObject({ format: exportFormatSchema, viewport: exportViewportSchema.optional(), screen: designPathSchema.optional() })
+  .refine((request) => request.viewport === undefined || request.format === 'png', { path: ['viewport'], message: 'only an image has a screen size' })
+  .refine((request) => request.screen === undefined || ['html', 'png', 'react'].includes(request.format), { path: ['screen'], message: 'this format is of the whole design' });
 export type ExportRequest = z.infer<typeof exportRequestSchema>;
 
 const idSchema = z.string().min(1).max(100);

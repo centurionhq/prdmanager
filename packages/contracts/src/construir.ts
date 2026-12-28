@@ -176,6 +176,7 @@ export const CONSTRUIR_TOOL_NAMES = [
   'search_evidence',
   'propose_feedback',
   'propose_design',
+  'read_attachment',
   'check_requirements',
   'edit_draft',
 ] as const;

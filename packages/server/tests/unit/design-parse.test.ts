@@ -76,3 +76,9 @@ describe('formatting elements the parser copies do not multiply their attributes
     expect(() => parseDesignHtml(source)).not.toThrow();
   });
 });
+
+describe('shapes that make parse5 rescan its siblings (security review H1)', () => {
+  test('refuses text fostered out of a table after a long run of siblings', () => {
+    expect(() => parseDesignHtml(`${'<!---->'.repeat(100_000)}<table>${'x<!---->'.repeat(8_000)}`)).toThrow(DesignTooComplexError);
+  });
+});

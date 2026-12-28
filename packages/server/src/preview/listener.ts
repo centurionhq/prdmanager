@@ -10,6 +10,7 @@ import { createTenantDb, type DesignsRepository, type DesignRevisionRecord } fro
 import type { Pool } from 'pg';
 import { requireMemberOrg } from '../api/require-member-org.js';
 import { resolveVisibleProject } from '../api/projects.js';
+import { loadDesignImages } from '../design/assets.js';
 import { embeddedReferences, sanitizeDesignHtml } from '../design/sanitize.js';
 import { HttpError } from '../errors.js';
 import { bridgeOffset, withBridge } from './bridge.js';
@@ -90,6 +91,7 @@ interface Screen {
   requested: DesignRevisionRecord['files'][number];
   files: DesignRevisionRecord['files'];
   designs: DesignsRepository;
+  images: (references: ReadonlySet<string>) => Promise<Map<string, string>>;
 }
 
 /** The design's screen, if the person the link was made for can still see it; `null` otherwise. */
@@ -97,13 +99,14 @@ async function findScreen(pool: Pool, claims: PreviewClaims, path: string): Prom
   const org = await requireMemberOrg(pool, claims.org, claims.user);
   const { project, subject } = await resolveVisibleProject(pool, org, claims.project, claims.user);
   if (!can(subject, 'view')) return null;
-  const designs = createTenantDb(pool).forOrg(org.id).designs;
+  const repos = createTenantDb(pool).forOrg(org.id);
+  const designs = repos.designs;
   const design = await designs.findById(claims.design);
   if (!design || design.projectId !== project.id) return null;
   const revision = await designs.findRevision(design.id, claims.revision);
   const requested = revision?.files.find((file) => file.path === path);
   if (!revision || !requested || !path.endsWith('.html')) return null;
-  return { design: design.id, revision: revision.number, requested, files: revision.files, designs };
+  return { design: design.id, revision: revision.number, requested, files: revision.files, designs, images: (references) => loadDesignImages(repos, design, references) };
 }
 
 /** What a revision's screen is served as. It never changes, so it is worth keeping. */
@@ -111,9 +114,11 @@ interface Rendered {
   html: string;
   /** Where the bridge goes. */
   at: number;
+  /** An attached image can be removed, so a screen that names one is rendered each time. */
+  keep: boolean;
 }
 
-async function render({ design, requested, files, designs }: Screen): Promise<Rendered | null> {
+async function render({ design, requested, files, designs, images }: Screen): Promise<Rendered | null> {
   const content = await designs.readFileVersion(design, requested.path, requested.version);
   if (content === null) return null;
   const referenced = embeddedReferences(content, requested.path);
@@ -124,8 +129,9 @@ async function render({ design, requested, files, designs }: Screen): Promise<Re
     if (file.path.endsWith('.html')) resources.set(file.path, '');
     else if (referenced.has(file.path)) resources.set(file.path, (await designs.readFileVersion(design, file.path, file.version)) ?? '');
   }
-  const html = sanitizeDesignHtml(content, requested.path, resources);
-  return { html, at: bridgeOffset(html) };
+  const keep = ![...referenced].some((reference) => reference.startsWith('assets/'));
+  const html = sanitizeDesignHtml(content, requested.path, resources, keep ? undefined : await images(referenced));
+  return { html, at: bridgeOffset(html), keep };
 }
 
 class BusyError extends Error {}
@@ -141,7 +147,7 @@ function createRenderer({ concurrentRenders, cacheChars }: Pick<PreviewLimits, '
     if (pending.size >= concurrentRenders) throw new BusyError();
     const work = render(found)
       .then((rendered) => {
-        if (rendered) cache.set(key, rendered);
+        if (rendered?.keep) cache.set(key, rendered);
         return rendered;
       })
       .finally(() => pending.delete(key));

@@ -1,0 +1,316 @@
+/**
+ * The isolated renderer (SDD-155, R6.11; WO-1061). What it draws is hostile, so the browser only ever runs
+ * inside bubblewrap (no network, no files of the machine but the system libraries, the browser and one input
+ * and one output directory) and inside a systemd scope that caps its memory, with a deadline that kills it.
+ * If any of that cannot be set up, the renderer is unavailable: nothing is ever drawn outside the sandbox.
+ *
+ * The protocol is closed: files go in, one file of a fixed name comes out. Nothing the sandboxed process
+ * says is read, and the output is not followed if it is a link.
+ */
+import { spawn } from 'node:child_process';
+import { constants, existsSync } from 'node:fs';
+import { mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+export type RenderErrorCode = 'isolation_unavailable' | 'invalid_request' | 'timeout' | 'cancelled' | 'failed' | 'output_too_large';
+
+export class RenderError extends Error {
+  constructor(public readonly code: RenderErrorCode) {
+    super(`render: ${code}`);
+    this.name = 'RenderError';
+  }
+}
+
+export interface PngRequest {
+  /** A page that stands alone: it has nothing else to load from. */
+  html: string;
+  width: number;
+  height: number;
+}
+
+export interface RenderService {
+  /** Whether this machine can draw in isolation. */
+  available(): Promise<boolean>;
+  png(request: PngRequest, signal?: AbortSignal): Promise<Buffer>;
+  /** Whether this machine can take the text out of a PDF in isolation. */
+  canReadPdf(): Promise<boolean>;
+  pdfText(pdf: Buffer, signal?: AbortSignal): Promise<PdfText>;
+}
+
+export interface PdfText {
+  text: string;
+  truncated: boolean;
+}
+
+export interface RunResult {
+  code: number | null;
+  timedOut: boolean;
+}
+
+export type RunSandbox = (command: string[], options: { timeoutMs: number; signal?: AbortSignal }) => Promise<RunResult>;
+
+export interface RenderServiceOptions {
+  enabled?: boolean;
+  /** The headless shell; by default the one Playwright installed. */
+  browserPath?: string;
+  timeoutMs?: number;
+  memoryMb?: number;
+  maxPdfChars?: number;
+  /** Test-only. */
+  exists?: (path: string) => boolean;
+  run?: RunSandbox;
+}
+
+const BWRAP = '/usr/bin/bwrap';
+const SYSTEMD_RUN = '/usr/bin/systemd-run';
+const PRLIMIT = '/usr/bin/prlimit';
+/** Poppler, if the machine has it; it parses a hostile file, so only ever inside the sandbox. */
+const PDFTOTEXT = '/usr/bin/pdftotext';
+const MAX_PDF_PAGES = 200;
+const PDF_TIMEOUT_MS = 15_000;
+
+const MAX_SIDE = 10_000;
+const MAX_OUTPUT_BYTES = 20 * 1024 * 1024;
+const MAX_FILE_BYTES = 256 * 1024 * 1024;
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+/** How long a failed probe is believed before trying again. */
+const PROBE_RETRY_MS = 60_000;
+
+/** The browser Playwright installs next to Chromium: the full one never exits after a screenshot. */
+export function playwrightHeadlessShell(): string | null {
+  try {
+    const { chromium } = createRequire(import.meta.url)('playwright-core') as { chromium: { executablePath(): string } };
+    const path = chromium.executablePath().replace(/chromium-(\d+)\/chrome-linux64\/chrome$/, 'chromium_headless_shell-$1/chrome-headless-shell-linux64/chrome-headless-shell');
+    return path.endsWith('chrome-headless-shell') ? path : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface SandboxSpec {
+  browserPath: string;
+  inDir: string;
+  outDir: string;
+  memoryMb: number;
+  /** Read-only, besides the system and the browser. */
+  readOnly?: readonly string[];
+  command: readonly string[];
+}
+
+export function sandboxCommand({ browserPath, inDir, outDir, memoryMb, readOnly = [], command }: SandboxSpec): string[] {
+  const roBind = (from: string, to = from) => ['--ro-bind', from, to];
+  return [
+    SYSTEMD_RUN,
+    ...['--user', '--scope', '--quiet', '--collect'],
+    ...['-p', `MemoryMax=${memoryMb}M`, '-p', 'MemorySwapMax=0', '-p', 'TasksMax=512'],
+    '--',
+    BWRAP,
+    ...['--unshare-all', '--die-with-parent', '--new-session'],
+    ...roBind('/usr'),
+    ...['--symlink', 'usr/lib', '/lib', '--symlink', 'usr/lib64', '/lib64', '--symlink', 'usr/bin', '/bin'],
+    ...['--ro-bind-try', '/etc/fonts', '/etc/fonts'],
+    ...['--proc', '/proc', '--dev', '/dev', '--tmpfs', '/tmp'],
+    ...roBind(dirname(browserPath)),
+    ...readOnly.flatMap((path) => roBind(path)),
+    ...roBind(inDir, '/in'),
+    ...['--bind', outDir, '/out'],
+    ...['--clearenv', '--setenv', 'HOME', '/tmp'],
+    '--',
+    ...[PRLIMIT, `--fsize=${MAX_FILE_BYTES}`, '--core=0', '--'],
+    ...command,
+  ];
+}
+
+/** In its own process group, so the deadline takes all of it; the server's environment does not go with it. */
+export const runSandbox: RunSandbox = (command, { timeoutMs, signal }) =>
+  new Promise((resolve) => {
+    const env: NodeJS.ProcessEnv = {};
+    for (const name of ['XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS']) if (process.env[name]) env[name] = process.env[name];
+    const child = spawn(command[0]!, command.slice(1), { detached: true, stdio: 'ignore', env });
+    let timedOut = false;
+    const kill = () => {
+      try {
+        if (child.pid) process.kill(-child.pid, 'SIGKILL');
+      } catch {
+        // Already gone.
+      }
+    };
+    const deadline = setTimeout(() => {
+      timedOut = true;
+      kill();
+    }, timeoutMs);
+    signal?.addEventListener('abort', kill, { once: true });
+    if (signal?.aborted) kill();
+    const done = (code: number | null) => {
+      clearTimeout(deadline);
+      signal?.removeEventListener('abort', kill);
+      resolve({ code, timedOut });
+    };
+    child.on('error', () => done(null));
+    child.on('close', done);
+  });
+
+/** Never follows a link the sandbox may have left there, and never reads more than the cap. */
+async function readOutput(path: string, mayBeEmpty = false): Promise<Buffer> {
+  const file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch(() => null);
+  if (!file) throw new RenderError('failed');
+  try {
+    const stat = await file.stat();
+    if (!stat.isFile() || (stat.size === 0 && !mayBeEmpty)) throw new RenderError('failed');
+    if (stat.size > MAX_OUTPUT_BYTES) throw new RenderError('output_too_large');
+    return await file.readFile();
+  } finally {
+    await file.close();
+  }
+}
+
+export interface SandboxJob {
+  inputName: string;
+  input: string | Buffer;
+  outputName: string;
+  /** An empty output is an answer, not a failure. */
+  mayBeEmpty?: boolean;
+  timeoutMs?: number;
+  readOnly?: readonly string[];
+  /** The command, with `/in` and `/out` as the sandbox sees them. */
+  command: (browserPath: string) => string[];
+}
+
+export function createRenderService({
+  enabled = true,
+  browserPath = playwrightHeadlessShell() ?? undefined,
+  timeoutMs = 45_000,
+  memoryMb = 1024,
+  maxPdfChars = 500_000,
+  exists = existsSync,
+  run = runSandbox,
+}: RenderServiceOptions = {}): RenderService {
+  const has = (paths: string[]) => enabled && [BWRAP, SYSTEMD_RUN, PRLIMIT, ...paths].every(exists);
+  const equipped = () => browserPath !== undefined && has([browserPath]);
+
+  async function inSandbox(job: SandboxJob, signal?: AbortSignal): Promise<Buffer> {
+    const work = await mkdtemp(join(tmpdir(), 'prdm-render-'));
+    try {
+      const inDir = join(work, 'in');
+      const outDir = join(work, 'out');
+      await mkdir(inDir);
+      await mkdir(outDir);
+      await writeFile(join(inDir, job.inputName), job.input);
+      // Without a browser (a PDF needs none) there is nothing of it to bind.
+      const browser = browserPath && exists(browserPath) ? browserPath : PDFTOTEXT;
+      const command = sandboxCommand({ browserPath: browser, inDir, outDir, memoryMb, readOnly: job.readOnly, command: job.command(browser) });
+      const result = await run(command, { timeoutMs: job.timeoutMs ?? timeoutMs, signal });
+      if (signal?.aborted) throw new RenderError('cancelled');
+      if (result.timedOut) throw new RenderError('timeout');
+      if (result.code !== 0) throw new RenderError('failed');
+      return await readOutput(join(outDir, job.outputName), job.mayBeEmpty);
+    } finally {
+      await rm(work, { recursive: true, force: true });
+    }
+  }
+
+  async function screenshot({ html, width, height }: PngRequest, signal?: AbortSignal): Promise<Buffer> {
+    const image = await inSandbox(
+      {
+        inputName: 'page.html',
+        input: html,
+        outputName: 'screen.png',
+        command: (browser) => [
+          browser,
+          '--headless',
+          '--disable-gpu',
+          '--disable-dev-shm-usage',
+          '--hide-scrollbars',
+          '--force-device-scale-factor=1',
+          `--window-size=${width},${height}`,
+          '--user-data-dir=/tmp/profile',
+          '--screenshot=/out/screen.png',
+          'file:///in/page.html',
+        ],
+      },
+      signal,
+    );
+    if (!image.subarray(0, PNG_MAGIC.length).equals(PNG_MAGIC)) throw new RenderError('failed');
+    return image;
+  }
+
+  // One browser at a time: it shares the machine with everything else (R7.4).
+  let turn: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+    const next = turn.then(work, work);
+    turn = next.catch(() => undefined);
+    return next;
+  };
+
+  let probed: { result: Promise<boolean>; at: number; ok?: boolean } | undefined;
+  /** Only a drawing that came out proves the machine can isolate one. */
+  function available(): Promise<boolean> {
+    if (!equipped()) return Promise.resolve(false);
+    if (probed && (probed.ok !== false || Date.now() - probed.at < PROBE_RETRY_MS)) return probed.result;
+    const probe: NonNullable<typeof probed> = {
+      at: Date.now(),
+      result: inTurn(() => screenshot({ html: '<p>ok</p>', width: 64, height: 64 })).then(
+        () => true,
+        () => false,
+      ),
+    };
+    void probe.result.then((ok) => (probe.ok = ok));
+    probed = probe;
+    return probe.result;
+  }
+
+  async function extract(pdf: Buffer, signal?: AbortSignal): Promise<PdfText> {
+    const output = await inSandbox(
+      {
+        inputName: 'file.pdf',
+        input: pdf,
+        outputName: 'text.txt',
+        mayBeEmpty: true,
+        // Text comes out in seconds or the file is hostile, and others are waiting their turn.
+        timeoutMs: Math.min(timeoutMs, PDF_TIMEOUT_MS),
+        command: () => [PDFTOTEXT, '-q', '-enc', 'UTF-8', '-l', String(MAX_PDF_PAGES), '/in/file.pdf', '/out/text.txt'],
+      },
+      signal,
+    );
+    const text = output.toString('utf8');
+    return { text: text.slice(0, maxPdfChars), truncated: text.length > maxPdfChars };
+  }
+
+  let pdfProbe: Promise<boolean> | undefined;
+  /** An unreadable file that the extractor refuses still proves the sandbox starts, so the probe is a real one. */
+  function canReadPdf(): Promise<boolean> {
+    if (!has([PDFTOTEXT])) return Promise.resolve(false);
+    pdfProbe ??= inTurn(() => inSandbox({ inputName: 'none', input: '', outputName: 'ok', mayBeEmpty: true, command: () => ['/usr/bin/touch', '/out/ok'] })).then(
+      () => true,
+      () => {
+        pdfProbe = undefined;
+        return false;
+      },
+    );
+    return pdfProbe;
+  }
+
+  const isSide = (side: number) => Number.isInteger(side) && side > 0 && side <= MAX_SIDE;
+
+  return {
+    available,
+    canReadPdf,
+    async pdfText(pdf, signal) {
+      if (!(await canReadPdf())) throw new RenderError('isolation_unavailable');
+      return inTurn(async () => {
+        if (signal?.aborted) throw new RenderError('cancelled');
+        return extract(pdf, signal);
+      });
+    },
+    async png(request, signal) {
+      if (!isSide(request.width) || !isSide(request.height)) throw new RenderError('invalid_request');
+      if (!(await available())) throw new RenderError('isolation_unavailable');
+      return inTurn(async () => {
+        if (signal?.aborted) throw new RenderError('cancelled');
+        return screenshot(request, signal);
+      });
+    },
+  };
+}

@@ -7,6 +7,7 @@ import { DESIGN_LIMITS, isDesignPath, type DesignEditRequest, type DesignRevisio
 import { createTenantDb, type DesignFileMeta, type DesignFileRecord, type DesignRevisionRecord, type LockedDesign } from '@prdm/db';
 import type { Pool } from 'pg';
 import { assignElementIds } from './element-ids.js';
+import { embeddedReferences } from './sanitize.js';
 import { DesignTooComplexError } from './parse.js';
 import { applySourcePatch } from './source-patches.js';
 import { validateDesign } from './validate.js';
@@ -141,9 +142,48 @@ async function withElementIds(design: LockedDesign, path: string, content: strin
   }
 }
 
-async function save(design: LockedDesign, path: string, written: string, author: DesignAuthor): Promise<DesignWrite> {
+/** What the store would refuse of a new design's files, asked before the design exists. */
+export function assertStorable(files: readonly { path: string; content: string }[]): void {
+  if (files.length > DESIGN_LIMITS.maxFiles) throw new DesignStoreError('too_many_files', `a design holds at most ${DESIGN_LIMITS.maxFiles} files`);
+  let total = 0;
+  for (const { path, content } of files) {
+    assertPath(path);
+    assertContent(content);
+    const written = Buffer.byteLength(content, 'utf8');
+    // Twice over: before it is parsed, and with the element ids it is stored with.
+    const tooLarge = () => new DesignStoreError('file_too_large', `a file holds at most ${DESIGN_LIMITS.maxFileBytes} bytes`);
+    if (written > DESIGN_LIMITS.maxFileBytes) throw tooLarge();
+    let bytes = written;
+    if (path.endsWith('.html')) {
+      try {
+        bytes = Buffer.byteLength(assignElementIds(content, {}).html, 'utf8');
+      } catch (error: unknown) {
+        if (error instanceof DesignTooComplexError) throw new DesignStoreError('invalid_content', `${path} is nested or repeated too much to be shown`);
+        throw error;
+      }
+      if (bytes > DESIGN_LIMITS.maxFileBytes) throw tooLarge();
+    }
+    total += bytes;
+  }
+  if (total > DESIGN_LIMITS.maxTotalBytes) throw new DesignStoreError('design_too_large', `a design holds at most ${DESIGN_LIMITS.maxTotalBytes} bytes in all`);
+}
+
+/** Whether the one writing owns the design's conversation, whose attached images are only theirs to use. */
+type OwnsImages = (design: LockedDesign, userId: string) => Promise<boolean>;
+
+/** A screen names an attached image only if its owner put the name there (security review M1). */
+async function assertImagesAreTheirs(design: LockedDesign, path: string, content: string, userId: string, ownsImages: OwnsImages): Promise<void> {
+  if (!path.endsWith('.html') || !content.includes('assets/')) return;
+  const named = (html: string) => [...embeddedReferences(html, path)].filter((reference) => reference.startsWith('assets/'));
+  const known = new Set(named((await design.readFile(path))?.content ?? ''));
+  if (named(content).every((reference) => known.has(reference)) || (await ownsImages(design, userId))) return;
+  throw new DesignStoreError('invalid_content', `${path} names an attached image; only the person who attached it may add it to a screen`);
+}
+
+async function save(design: LockedDesign, path: string, written: string, author: DesignAuthor, ownsImages: OwnsImages): Promise<DesignWrite> {
   assertContent(written);
   const content = await withElementIds(design, path, written);
+  await assertImagesAreTheirs(design, path, content, author.createdBy, ownsImages);
   await assertFits(design, path, content);
   await assertHistoryFits(design, Buffer.byteLength(content, 'utf8'));
   const file = await design.putFile({ path, content, createdBy: author.createdBy });
@@ -151,7 +191,7 @@ async function save(design: LockedDesign, path: string, written: string, author:
 }
 
 /** The limits hold over how the design ends up, not over each file on the way. */
-async function saveAll(design: LockedDesign, files: DesignFilesEdit['files'], author: DesignAuthor): Promise<{ revision: number; files: DesignFileMeta[] }> {
+async function saveAll(design: LockedDesign, files: DesignFilesEdit['files'], author: DesignAuthor, ownsImages: OwnsImages): Promise<{ revision: number; files: DesignFileMeta[] }> {
   const present = await design.listFiles();
   const total = new Map(present.map((file) => [file.path, file.bytes]));
   const contents: { path: string; content: string }[] = [];
@@ -161,6 +201,7 @@ async function saveAll(design: LockedDesign, files: DesignFilesEdit['files'], au
     const content = await withElementIds(design, path, written);
     const bytes = Buffer.byteLength(content, 'utf8');
     if (bytes > DESIGN_LIMITS.maxFileBytes) throw new DesignStoreError('file_too_large', `a file holds at most ${DESIGN_LIMITS.maxFileBytes} bytes`);
+    await assertImagesAreTheirs(design, path, content, author.createdBy, ownsImages);
     total.set(path, bytes);
     contents.push({ path, content });
   }
@@ -243,7 +284,9 @@ async function step(design: LockedDesign, direction: 'undo' | 'redo', createdBy:
 }
 
 export function createDesignStore(pool: Pool, orgId: string): DesignStore {
-  const designs = createTenantDb(pool).forOrg(orgId).designs;
+  const repos = createTenantDb(pool).forOrg(orgId);
+  const designs = repos.designs;
+  const ownsImages: OwnsImages = async ({ design }, userId) => design.conversationId !== null && (await repos.agent.conversations.findById(design.conversationId))?.ownerId === userId;
   const locked = async <T>(designId: string, work: (design: LockedDesign) => Promise<T>): Promise<T> => {
     const result = await designs.withLockedDesign(designId, async (design) => ({ value: await work(design) }));
     if (!result) throw new DesignStoreError('not_found', 'no such design');
@@ -259,16 +302,16 @@ export function createDesignStore(pool: Pool, orgId: string): DesignStore {
         } else {
           await currentFile(design, path, expectedVersion);
         }
-        return save(design, path, content, author);
+        return save(design, path, content, author, ownsImages);
       });
     },
     appendFile: async (designId, { path, content, expectedVersion }, author) => {
       assertPath(path);
-      return locked(designId, async (design) => save(design, path, (await currentFile(design, path, expectedVersion)).content + content, author));
+      return locked(designId, async (design) => save(design, path, (await currentFile(design, path, expectedVersion)).content + content, author, ownsImages));
     },
     patchFile: async (designId, { expectedVersion, ...patch }, author) => {
       assertPath(patch.path);
-      return locked(designId, async (design) => save(design, patch.path, patched((await currentFile(design, patch.path, expectedVersion)).content, patch), author));
+      return locked(designId, async (design) => save(design, patch.path, patched((await currentFile(design, patch.path, expectedVersion)).content, patch), author, ownsImages));
     },
     deleteFile: async (designId, { path, expectedVersion }, author) => {
       assertPath(path);
@@ -295,7 +338,7 @@ export function createDesignStore(pool: Pool, orgId: string): DesignStore {
         const content = operations.reduce(applySourcePatch, current);
         await assertNothingNewIsWrong(design, path, content);
         const summary = `manual edit: ${[...new Set(operations.map((operation) => operation.kind))].join(', ')}`;
-        return save(design, path, content, { createdBy, origin: 'manual', summary });
+        return save(design, path, content, { createdBy, origin: 'manual', summary }, ownsImages);
       });
     },
     editFiles: async (designId, { expectedRevision, files }, author) => {
@@ -303,7 +346,7 @@ export function createDesignStore(pool: Pool, orgId: string): DesignStore {
       if (files.length === 0 || new Set(files.map((file) => file.path)).size !== files.length) throw new DesignStoreError('invalid_content', 'name each file to change once');
       return locked(designId, async (design) => {
         assertRevision(design, expectedRevision);
-        return saveAll(design, files, author);
+        return saveAll(design, files, author, ownsImages);
       });
     },
     undo: async (designId, { createdBy, expectedRevision }) =>

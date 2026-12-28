@@ -27,6 +27,7 @@ import { listApprovedInitiativesTool } from '../tools/list-approved-initiatives.
 import { proposeDesignTool } from '../tools/propose-design.js';
 import { proposeDraftTool } from '../tools/propose-draft.js';
 import { proposeFeedbackTool } from '../tools/propose-feedback.js';
+import { readAttachmentTool } from '../tools/read-attachment.js';
 import { searchEvidenceTool } from '../tools/search-evidence.js';
 import { setPlanTool } from '../tools/set-plan.js';
 import { READ_ONLY_AGENT_TOOLS, type AgentTool, type AgentToolContext } from '../tools/index.js';
@@ -56,7 +57,7 @@ export interface ConstruirTurnInput {
   log: FastifyBaseLogger;
 }
 
-const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool, proposeDesignTool, checkRequirementsTool];
+const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool, proposeDesignTool, checkRequirementsTool, readAttachmentTool];
 
 /** `edit_draft` writes through the live collaboration server, so it is built with it. */
 export function construirTools(hocuspocus: Hocuspocus): readonly AgentTool[] {

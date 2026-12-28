@@ -12,6 +12,8 @@ import { createDeepSeekClient } from './agent/deepseek-client.js';
 import { createRedactingLogger } from './agent/redacting-logger.js';
 import type { LlmClient } from './agent/llm-client.js';
 import { createDesignJobRunner } from './design/generate-job.js';
+import { createExportJobRunner } from './export/export-job.js';
+import { createRenderService } from './render/service.js';
 import { DEFAULT_SERVER_HOST, resolveServerEnv } from './env.js';
 import { buildLoggerOptions } from './logging.js';
 import { NodemailerMailer } from './nodemailer-mailer.js';
@@ -57,7 +59,9 @@ async function main(): Promise<void> {
     console.warn('[prdm-server] plugin marketplace disabled:', err instanceof Error ? err.message : err),
   );
 
-  const app = buildServer({ env, pool, mailer, staticDir, neo4j, llmClient, pluginRepoDir: pluginRepo?.repoDir });
+  // SDD-155: one renderer for the routes, which say what it can do, and the exports, which use it.
+  const renderer = createRenderService({ enabled: env.renderer !== false });
+  const app = buildServer({ env, pool, mailer, staticDir, neo4j, llmClient, pluginRepoDir: pluginRepo?.repoDir, renderer });
 
   // Security review #1 (WO-101): the superadmin-org-creation flow can't be one DB transaction (better-auth's
   // internal writes aren't composable), so a crash mid-flow can leave a superadmin holding a stray `member`
@@ -73,6 +77,8 @@ async function main(): Promise<void> {
   // ADR-012 D7: design generation runs in this process, and only when there is a model to run it.
   const designJobs = llmClient && createDesignJobRunner({ pool, neo4j, llmClient, env, model: env.deepseek!.model, concurrency: env.designJobs.concurrency, logger: app.log });
 
+  const exportJobs = createExportJobRunner({ pool, renderer, logger: app.log });
+
   let closing = false;
   const shutdown = async (): Promise<void> => {
     if (closing) return;
@@ -80,6 +86,7 @@ async function main(): Promise<void> {
     preview?.close();
     // Before the pool closes: what was running goes back to the queue.
     await designJobs?.stop();
+    await exportJobs.stop();
     await app.close();
     await neo4j.close();
     await pool.end();
@@ -90,6 +97,7 @@ async function main(): Promise<void> {
 
   await app.listen({ host: DEFAULT_SERVER_HOST, port: env.serverPort });
   designJobs?.start();
+  exportJobs.start();
   preview?.listen(env.preview!.port, DEFAULT_SERVER_HOST, () => app.log.info({ port: env.preview!.port }, '[prdm-server] design previews listening'));
 }
 

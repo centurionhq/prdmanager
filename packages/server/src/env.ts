@@ -170,6 +170,14 @@ const rawServerEnvSchema = z.object({
   PRDM_DESIGN_CRITIQUE: z.enum(['on', 'off']).optional().default('on'),
   PRDM_DESIGN_CRITIQUE_ROUNDS: z.enum(['1', '2', '3']).optional().default('2'),
   PRDM_DESIGN_CRITIQUE_TOKENS: positiveIntegerSchema(200_000, 'PRDM_DESIGN_CRITIQUE_TOKENS'),
+  // SDD-155 (R6.11): `off` never draws designs; on, only where the machine can isolate the browser.
+  PRDM_RENDERER: z.enum(['on', 'off']).optional().default('on'),
+  // SDD-155 (R18.5): the hosts imports may connect to. Empty, the default, means nothing goes out.
+  PRDM_IMPORT_ALLOWED_HOSTS: z.string().optional().default(''),
+  PRDM_IMPORT_GITHUB_TOKEN: z.string().min(1).optional(),
+  PRDM_IMPORT_FIGMA_TOKEN: z.string().min(1).optional(),
+  /** The organizations (slugs) whose imports may use those tokens. */
+  PRDM_IMPORT_CREDENTIAL_ORGS: z.string().optional().default(''),
   PRDM_AGENT_DAILY_TOKENS_GLOBAL: positiveIntegerSchema(2_000_000, 'PRDM_AGENT_DAILY_TOKENS_GLOBAL'),
   PRDM_AGENT_RPM_PER_USER: positiveIntegerSchema(10, 'PRDM_AGENT_RPM_PER_USER'),
   // WO-1111 (ADR-015 H4): `1` adds a reviewer to Construir's writing turns. Off by default.
@@ -256,6 +264,10 @@ export interface ServerEnv {
   designJobs: { perDay: number; concurrency: number };
   /** Absent while generated designs are not reviewed. */
   designCritique?: { maxRounds: number; maxTokens: number };
+  /** Absent, nothing is imported from the network. */
+  imports?: { allowedHosts: string[]; githubToken?: string; figmaToken?: string; credentialOrgs: string[] };
+  /** `false` switches the isolated renderer off. */
+  renderer?: boolean;
   /** Absent while designs cannot be previewed. */
   preview?: { url: string; port: number };
   trustProxy: boolean;
@@ -267,6 +279,8 @@ export interface ServerEnv {
   documentReview?: boolean;
   neo4j: Neo4jEnv;
 }
+
+const list = (value: string): string[] => value.split(',').map((item) => item.trim()).filter(Boolean);
 
 function resolveNodeEnv(value: string | undefined): NodeEnv {
   return value === 'production' ? 'production' : value === 'test' ? 'test' : 'development';
@@ -298,6 +312,13 @@ export function resolveServerEnv(env: NodeJS.ProcessEnv): ServerEnv {
     designCritique:
       data.PRDM_DESIGN_CRITIQUE === 'on' ? { maxRounds: Number.parseInt(data.PRDM_DESIGN_CRITIQUE_ROUNDS, 10), maxTokens: Number.parseInt(data.PRDM_DESIGN_CRITIQUE_TOKENS, 10) } : undefined,
     preview: data.PRDM_PREVIEW_URL ? { url: data.PRDM_PREVIEW_URL, port: Number.parseInt(data.PRDM_PREVIEW_PORT, 10) } : undefined,
+    renderer: data.PRDM_RENDERER === 'on',
+    imports: {
+      allowedHosts: list(data.PRDM_IMPORT_ALLOWED_HOSTS),
+      githubToken: data.PRDM_IMPORT_GITHUB_TOKEN,
+      figmaToken: data.PRDM_IMPORT_FIGMA_TOKEN,
+      credentialOrgs: list(data.PRDM_IMPORT_CREDENTIAL_ORGS),
+    },
     trustProxy: data.PRDM_TRUST_PROXY,
     collabMaxPayloadBytes: Number.parseInt(data.PRDM_COLLAB_MAX_PAYLOAD_BYTES, 10),
     collabLimits: {

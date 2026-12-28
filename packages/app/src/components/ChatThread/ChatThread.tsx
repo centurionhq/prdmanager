@@ -41,6 +41,7 @@ const TOOL_COPY: Readonly<Record<ConstruirToolName, ToolCopy>> = {
   search_evidence: { running: 'Buscando evidencia', done: 'Buscó evidencia', infinitive: 'buscar evidencia' },
   propose_feedback: { running: 'Preparando un comentario', done: 'Propuso registrar un comentario', infinitive: 'proponer el comentario' },
   propose_design: { running: 'Preparando un diseño', done: 'Propuso generar un diseño', infinitive: 'proponer el diseño' },
+  read_attachment: { running: 'Leyendo un adjunto', done: 'Leyó un adjunto', infinitive: 'leer el adjunto' },
   check_requirements: { running: 'Revisando qué falta para publicar', done: 'Revisó qué falta para publicar', infinitive: 'revisar qué falta' },
 };
 

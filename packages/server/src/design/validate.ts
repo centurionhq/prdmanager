@@ -5,7 +5,7 @@
  */
 import type { DefaultTreeAdapterTypes } from 'parse5';
 import { DesignTooComplexError, parseDesignHtml } from './parse.js';
-import { HTML_ELEMENTS, resolveDesignReference, SVG_ELEMENTS } from './sanitize.js';
+import { HTML_ELEMENTS, resolveDesignReference, resolveImageReference, SVG_ELEMENTS } from './sanitize.js';
 import { without } from './without.js';
 
 export type DesignIssueCode = 'no_screen' | 'incomplete_document' | 'script' | 'forbidden_element' | 'external_reference' | 'broken_reference' | 'too_complex';
@@ -48,6 +48,8 @@ function checkElement(element: DefaultTreeAdapterTypes.Element, path: string, fi
   if (tagName === 'meta' && element.attrs.some(({ name }) => name === 'http-equiv')) return report('forbidden_element', '<meta http-equiv> is removed');
   for (const { name, value } of element.attrs) {
     if (name.startsWith('on')) report('script', `the "${name}" handler does not run; remove it`);
+    // An attached image is not one of the design's files.
+    else if (tagName === 'img' && name === 'src' && resolveImageReference(path, value)) continue;
     else if (REFERENCE_ATTRIBUTES.has(name)) checkReference(value, path, files, report);
     else if (name === 'style') checkCss(value, path, files, report);
   }

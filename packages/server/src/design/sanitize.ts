@@ -42,6 +42,8 @@ const SVG_ATTRIBUTES = words(
   'aria-hidden aria-label class clip-path clip-rule clipPathUnits color cx cy d dominant-baseline dx dy fill fill-opacity fill-rule filter flood-color flood-opacity font-family font-size font-weight focusable fx fy gradientTransform gradientUnits height id in in2 letter-spacing marker-end marker-mid marker-start markerHeight markerUnits markerWidth mask maskUnits mode offset opacity operator orient patternTransform patternUnits points preserveAspectRatio r refX refY result role rx ry stdDeviation stop-color stop-opacity stroke stroke-dasharray stroke-dashoffset stroke-linecap stroke-linejoin stroke-miterlimit stroke-opacity stroke-width style text-anchor transform type values vector-effect viewBox width x x1 x2 xmlns y y1 y2',
 );
 
+const MAX_ATTACHED_BYTES = 16 * 1024 * 1024;
+
 const SAFE_DATA_URL = /^data:(image\/(png|jpeg|gif|webp|svg\+xml|avif)|font\/(woff2?|ttf|otf))[;,]/i;
 const FRAGMENT = /^#[A-Za-z0-9_\-.:]*$/;
 
@@ -58,6 +60,15 @@ export function resolveDesignReference(from: string, reference: string): string 
   }
   const path = segments.join('/');
   return isDesignPath(path) ? path : null;
+}
+
+const IMAGE_PATH = /^assets\/[A-Za-z0-9_][A-Za-z0-9._-]{0,120}\.(png|jpg|gif|webp|svg)$/;
+
+/** `reference` as an attached image of the design (`assets/<name>`), seen from the file at `from`. */
+export function resolveImageReference(from: string, reference: string): string | null {
+  const bare = reference.trim();
+  const path = from.includes('/') || !bare.startsWith('./') ? bare : bare.slice(2);
+  return IMAGE_PATH.test(path) ? path : null;
 }
 
 /** An escaped letter or hyphen is that letter: written out, so `u\72l(` cannot pass for something else. */
@@ -103,8 +114,10 @@ export function sanitizeCss(css: string): string {
 interface Context {
   path: string;
   resources: DesignResources;
+  /** Images attached to the design, by the path the screen names them with. */
+  images: ReadonlyMap<string, string>;
   /** What has been taken from other files so far, in this one screen. */
-  embedded: { bytes: number; stylesheets: Set<string>; images: Map<string, string> };
+  embedded: { bytes: number; attachedBytes: number; stylesheets: Set<string>; images: Map<string, string> };
 }
 
 /** Counts every copy: a screen can name one file as often as its own size allows. */
@@ -114,8 +127,18 @@ function embed(content: string, { embedded }: Context): string {
   return content;
 }
 
+/** Attached images have a budget of their own, counted per copy too: they are far larger than a design's text. */
+function embedAttached(source: string, { embedded }: Context): string {
+  embedded.attachedBytes += source.length;
+  if (embedded.attachedBytes > MAX_ATTACHED_BYTES) throw new DesignTooComplexError();
+  return source;
+}
+
 function imageSource(value: string, context: Context): string | null {
   if (SAFE_DATA_URL.test(value.trim())) return value.trim();
+  const attached = resolveImageReference(context.path, value);
+  const image = attached === null ? undefined : context.images.get(attached);
+  if (image !== undefined) return embedAttached(image, context);
   const target = resolveDesignReference(context.path, value);
   if (!target?.endsWith('.svg')) return null;
   const content = context.resources.get(target);
@@ -228,7 +251,7 @@ export function embeddedReferences(html: string, path: string): ReadonlySet<stri
       if (!('tagName' in node)) continue;
       const attribute = node.tagName === 'link' ? 'href' : node.tagName === 'img' ? 'src' : null;
       const value = attribute && node.attrs.find(({ name }) => name === attribute)?.value;
-      const target = value ? resolveDesignReference(path, value) : null;
+      const target = value ? (resolveImageReference(path, value) ?? resolveDesignReference(path, value)) : null;
       if (target) references.add(target);
       visit(node.childNodes);
     }
@@ -241,16 +264,52 @@ export function embeddedReferences(html: string, path: string): ReadonlySet<stri
   return references;
 }
 
-const TOO_COMPLEX = '<!DOCTYPE html><html><head></head><body><p>Este diseño es demasiado complejo para mostrarlo.</p></body></html>';
+export const TOO_COMPLEX = '<!DOCTYPE html><html><head></head><body><p>Este diseño es demasiado complejo para mostrarlo.</p></body></html>';
 
 /** The HTML to serve for the design file at `path`, standing alone. */
-export function sanitizeDesignHtml(html: string, path: string, resources: DesignResources = new Map()): string {
+export function sanitizeDesignHtml(html: string, path: string, resources: DesignResources = new Map(), images: ReadonlyMap<string, string> = new Map()): string {
   try {
     const document = parseDesignHtml(html);
-    document.childNodes = cleanAll(document.childNodes, { path, resources, embedded: { bytes: 0, stylesheets: new Set(), images: new Map() } });
+    document.childNodes = cleanAll(document.childNodes, { path, resources, images, embedded: { bytes: 0, attachedBytes: 0, stylesheets: new Set(), images: new Map() } });
     return serialize(document);
   } catch (error: unknown) {
     if (error instanceof DesignTooComplexError) return TOO_COMPLEX;
+    throw error;
+  }
+}
+
+/** A file read as XML keeps none of the HTML a `<title>` or `<desc>` may hold: written out unescaped there,
+ * it would read back as markup of its own. */
+function onlySvg(element: Element): Element {
+  const childNodes = element.childNodes.flatMap((child): Node[] => {
+    if (!('tagName' in child)) return [child];
+    return child.namespaceURI === SVG_NAMESPACE ? [onlySvg(child)] : [];
+  });
+  if (element.tagName !== 'style') return { ...element, childNodes };
+  return { ...element, childNodes: childNodes.map((child) => ('value' in child ? { ...child, value: sanitizeCss(child.value) } : child)) };
+}
+
+/** An uploaded SVG rebuilt from the same allowlist as the SVG of a screen, as a standalone XML image; `null`
+ * if it holds none or is too complex to clean. */
+export function sanitizeSvg(source: string): string | null {
+  try {
+    // Read from the end, so that neither taking nor adding moves the rest.
+    const stack: Node[] = [...parseDesignHtml(source).childNodes].reverse();
+    while (stack.length > 0) {
+      const node = stack.pop()!;
+      if (!('tagName' in node)) continue;
+      if (node.tagName === 'svg' && node.namespaceURI === SVG_NAMESPACE) {
+        const context = { path: 'image.svg', resources: new Map<string, string>(), images: new Map<string, string>(), embedded: { bytes: 0, attachedBytes: 0, stylesheets: new Set<string>(), images: new Map<string, string>() } };
+        const svg = onlySvg(clean(node, context) as Element);
+        if (!svg.attrs.some(({ name, prefix }) => name === 'xmlns' && !prefix)) svg.attrs = [{ name: 'xmlns', value: SVG_NAMESPACE }, ...svg.attrs];
+        // XML knows no `&nbsp;`, which the HTML serializer writes.
+        return serialize({ nodeName: '#document-fragment', childNodes: [svg] }).replaceAll('&nbsp;', '&#160;');
+      }
+      for (let at = node.childNodes.length - 1; at >= 0; at -= 1) stack.push(node.childNodes[at]!);
+    }
+    return null;
+  } catch (error: unknown) {
+    if (error instanceof DesignTooComplexError) return null;
     throw error;
   }
 }

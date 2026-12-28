@@ -1,6 +1,7 @@
 export * from './audit-log-query.js';
 export * from './audit-metadata.js';
 export * from './agent-repository.js';
+export * from './asset-repository.js';
 export * from './code-reports-repository.js';
 export * from './commits-repository.js';
 export * from './force-push-overrides-repository.js';
@@ -11,6 +12,7 @@ export * from './documents-repository.js';
 export * from './design-repository.js';
 export * from './id-counters.js';
 export * from './design-system-repository.js';
+export * from './export-repository.js';
 export * from './import-repository.js';
 export * from './jobs-repository.js';
 export * from './access-requests.js';

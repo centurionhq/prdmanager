@@ -25,3 +25,5 @@ export * from './schema/jobs.js';
 export * from './schema/code-reports.js';
 export * from './schema/force-push-overrides.js';
 export * from './schema/oidc.js';
+export * from './schema/export.js';
+export * from './schema/asset.js';

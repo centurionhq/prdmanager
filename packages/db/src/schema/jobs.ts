@@ -10,6 +10,8 @@ import { designProjects } from './design.js';
 
 export const agentJobStatus = pgEnum('agent_job_status', ['queued', 'running', 'succeeded', 'failed', 'cancelled']);
 
+export type AgentJobKind = 'design' | 'export';
+
 export const agentJobs = pgTable(
   'agent_jobs',
   {
@@ -19,6 +21,8 @@ export const agentJobs = pgTable(
       .references(() => organization.id, { onDelete: 'cascade' }),
     designId: uuid('design_id').notNull(),
     status: agentJobStatus('status').notNull().default('queued'),
+    /** What runs it. Each kind has its own queue order and concurrency. */
+    kind: text('kind').$type<AgentJobKind>().notNull().default('design'),
     /** What was asked; opaque here. */
     request: jsonb('request').notNull(),
     attempt: integer('attempt').notNull().default(0),
