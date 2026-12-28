@@ -31,3 +31,39 @@
   display: flex;
   justify-content: flex-end;
 }
+
+.context {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  max-width: 100%;
+  padding-left: var(--space-3);
+  background: var(--relleno);
+  border: var(--rule);
+  border-radius: var(--radius-plate);
+  font-size: var(--text-sm);
+}
+
+.contextLabel {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.remove {
+  flex: none;
+  min-width: 32px;
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: var(--text-md);
+  color: var(--grafito);
+}
+
+@media (max-width: 767px) {
+  .remove {
+    min-width: var(--hit-target);
+    min-height: var(--hit-target);
+  }
+}

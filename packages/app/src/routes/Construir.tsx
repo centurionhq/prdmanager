@@ -7,13 +7,16 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { can, construirDocumentKindSchema, type ConstruirDocumentKind } from '@prdm/contracts';
-import { AgentChanges, Button, ChatComposer, ChatThread, ErrorState, QuestionCard, Skeleton, Tabs, TaskPlan, ToggleChips, isQuotaExhausted } from '../components/index.js';
+import { AgentChanges, Button, ChatComposer, ChatThread, ErrorState, JobStatus, QuestionCard, Skeleton, Tabs, TaskPlan, ToggleChips, isQuotaExhausted, type SelectedElement } from '../components/index.js';
 import { projectBasePath } from '../components/shell/project-nav.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useMediaQuery } from '../lib/use-media-query.js';
 import styles from './Construir.module.css';
+import { CanvasTabs, DOCUMENT_TAB, designTab } from './construir/CanvasTabs.js';
+import { contextLabel, contextSuffix, type DesignContext } from './construir/design-context.js';
 import { DocumentPane } from './construir/DocumentPane.js';
 import { useConversation, type UseConversation } from './construir/use-conversation.js';
+import { useDesigns, type UseDesigns } from './construir/use-designs.js';
 import { useProjectShellContext } from './ProjectShell.js';
 
 const KINDS: readonly { value: ConstruirDocumentKind; label: string }[] = [
@@ -69,7 +72,27 @@ function ConversationHeader({ conversation, onNew }: WorkspaceProps): ReactEleme
   );
 }
 
-function Chat({ conversation }: { readonly conversation: UseConversation }): ReactElement {
+interface ChatProps {
+  readonly conversation: UseConversation;
+  readonly designs: UseDesigns;
+  readonly context: DesignContext | null;
+  readonly onRemoveContext: () => void;
+}
+
+/** The design jobs, in the thread where they were asked for. */
+function DesignJobs({ designs }: { readonly designs: UseDesigns }): ReactElement {
+  const actions = { onCancel: designs.cancel, onRetry: designs.retry, onDismiss: designs.dismiss };
+  return (
+    <>
+      {designs.disabledReason !== null ? <JobStatus title="" job={null} disabledReason={designs.disabledReason} {...actions} /> : null}
+      {designs.jobs.map((job) => (
+        <JobStatus key={job.id} title={designs.designs.find((design) => design.id === job.designId)?.title ?? 'Diseño'} job={job} {...actions} />
+      ))}
+    </>
+  );
+}
+
+function Chat({ conversation, designs, context, onRemoveContext }: ChatProps): ReactElement {
   const { state, send, answer, stop, undo, undoing, undoError } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
   const placeholder = quotaSpent ? 'Sin cupo hasta mañana' : state.busy ? 'Esperá a que termine, o detenelo' : 'Contá qué cambiar o preguntá algo';
@@ -88,9 +111,19 @@ function Chat({ conversation }: { readonly conversation: UseConversation }): Rea
         {state.plan ? <TaskPlan plan={state.plan} stopped={state.finishReason === 'aborted'} /> : null}
         <AgentChanges edits={state.edits} onUndo={undo} error={undoError} disabled={state.busy || undoing} />
         {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
+        <DesignJobs designs={designs} />
       </ChatThread>
       {/* Mounting mid-turn means the person just sent from the empty screen: the focus follows them here. */}
-      <ChatComposer autoFocus={state.busy} onSend={(text) => send(text, null)} busy={state.busy} onStop={stop} disabled={quotaSpent} placeholder={placeholder} />
+      <ChatComposer
+        autoFocus={state.busy}
+        onSend={(text) => send(context ? `${text}${contextSuffix(context)}` : text, null)}
+        busy={state.busy}
+        onStop={stop}
+        disabled={quotaSpent}
+        placeholder={placeholder}
+        context={context ? { label: contextLabel(context), onRemove: onRemoveContext } : null}
+        reserved={context ? contextSuffix(context).length : 0}
+      />
     </section>
   );
 }
@@ -108,9 +141,27 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
     if (view === 'document') setSeenEdits(state.edits.length);
   }, [view, state.edits.length]);
 
+  const designs = useDesigns(orgSlug, projectSlug, conversation.conversationId, revision);
+  const [activeTab, setActiveTab] = useState(DOCUMENT_TAB);
+  const [element, setElement] = useState<SelectedElement | null>(null);
+  const [contextRemoved, setContextRemoved] = useState(false);
+  const activeDesign = designs.designs.find((design) => designTab(design.id) === activeTab);
+  const context: DesignContext | null = activeDesign && !contextRemoved ? { title: activeDesign.title, element } : null;
+
+  function changeTab(tab: string): void {
+    setActiveTab(tab);
+    setElement(null);
+    setContextRemoved(false);
+  }
+
+  function selectElement(selected: SelectedElement): void {
+    setElement(selected);
+    setContextRemoved(false);
+  }
+
   const header = <ConversationHeader conversation={conversation} onNew={onNew} />;
-  const chat = <Chat conversation={conversation} />;
-  const document = (
+  const chat = <Chat conversation={conversation} designs={designs} context={context} onRemoveContext={() => setContextRemoved(true)} />;
+  const pane = (
     <DocumentPane
       orgSlug={orgSlug}
       projectSlug={projectSlug}
@@ -123,6 +174,23 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
       onJustify={conversation.justify}
     />
   );
+  const canvas = designs.available ? (
+    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} activeTab={activeTab} onTab={changeTab} onSelectElement={selectElement} />
+  ) : (
+    <>
+      {designs.error !== null ? (
+        <p role="status" className={styles.designError}>
+          No pudimos cargar los diseños: {designs.error}{' '}
+          <Button size="sm" variant="ghost" onClick={designs.reload}>
+            Volver a cargar
+          </Button>
+        </p>
+      ) : null}
+      {pane}
+    </>
+  );
+  const hasDesigns = designs.designs.length > 0;
+  const canvasName = hasDesigns ? 'Lienzo' : 'Documento';
 
   if (!isMobile) {
     return (
@@ -131,8 +199,8 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
           {header}
           {chat}
         </div>
-        <aside aria-label="Documento vivo" className={styles.document}>
-          {document}
+        <aside aria-label={hasDesigns ? 'Lienzo' : 'Documento vivo'} className={hasDesigns ? `${styles.document} ${styles.wide}` : styles.document}>
+          {canvas}
         </aside>
       </div>
     );
@@ -152,8 +220,8 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
           { id: 'chat', label: 'Conversación', panel: chat, keepMounted: true },
           {
             id: 'document',
-            label: unseen > 0 ? `Documento (${unseen} ${unseen === 1 ? 'cambio' : 'cambios'})` : 'Documento',
-            panel: document,
+            label: unseen > 0 ? `${canvasName} (${unseen} ${unseen === 1 ? 'cambio' : 'cambios'})` : canvasName,
+            panel: canvas,
             keepMounted: true,
           },
         ]}
