@@ -40,6 +40,7 @@ import { registerDesignShareRoutes } from './api/design-share.js';
 import { registerDesignRoutes } from './api/designs.js';
 import { registerDesignSystemApprovalRoutes } from './api/design-system-approval.js';
 import { registerDesignSystemEditRoutes } from './api/design-system-edit.js';
+import { registerDesignSystemTransferRoutes } from './api/design-system-transfer.js';
 import { registerDesignSystemRoutes } from './api/design-systems.js';
 import { createShippedDesignSystems } from './design/shipped-systems.js';
 import type { DesignSystemCatalog } from './design/system-catalog.js';
@@ -322,6 +323,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerDesignSystemRoutes(app, { auth, pool, env, catalog: designSystems });
       registerDesignSystemEditRoutes(app, { auth, pool, env, catalog: designSystems });
       registerDesignSystemApprovalRoutes(app, { auth, pool, env });
+      registerDesignSystemTransferRoutes(app, { auth, pool, env, catalog: designSystems });
       registerMediaRoutes(app, { auth, pool, env, media: createDisabledMediaProvider() });
       registerDocumentBlameRoute(app, { auth, pool, env, blameCache: createBlameCache() });
       registerDocumentVersionRoutes(app, { auth, pool, env, hocuspocus });
