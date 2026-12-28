@@ -18,6 +18,7 @@ import { createCommentAnchor, projectDoc } from '@prdm/collab';
 import { createTenantDb } from '@prdm/db';
 import { isDocumentForcedReadOnly } from '../../collab/authorize-document.js';
 import { reconstructLiveYDoc } from '../../collab/reconstruct-ydoc.js';
+import { findOccurrenceRange, rangesOverlap, type CharRange } from './text-ranges.js';
 import { AgentToolError, AgentToolPermissionError, requireDocument, TOOL_OUTPUT_MAX_BYTES, type AgentToolContext } from './context.js';
 import type { AgentTool } from './tool.js';
 
@@ -63,28 +64,6 @@ export interface ResolvedProposalEdit {
   anchorEnd: string;
 }
 
-interface CharRange {
-  from: number;
-  to: number;
-}
-
-/** Finds the `[from, to)` character range of the `occurrence`-th (0-indexed) match of `needle` in
- * `haystack` — `null` if there are fewer than `occurrence + 1` matches. Plain substring search, not regex
- * (SDD-009: the agent is expected to quote exact text, not patterns). */
-function findOccurrenceRange(haystack: string, needle: string, occurrence: number): CharRange | null {
-  let searchFrom = 0;
-  for (let seen = 0; seen <= occurrence; seen += 1) {
-    const index = haystack.indexOf(needle, searchFrom);
-    if (index === -1) return null;
-    if (seen === occurrence) return { from: index, to: index + needle.length };
-    searchFrom = index + 1; // allow overlapping occurrences of the same needle to still be found individually
-  }
-  return null;
-}
-
-function rangesOverlap(a: CharRange, b: CharRange): boolean {
-  return a.from < b.to && b.from < a.to;
-}
 
 /** WO-535 (SDD-049/FB-027): is this `expectedText` nothing a human reviewer could actually see in the
  * proposal's diff? `min(1)` already rejects the empty string, but a lone newline or a run of spaces

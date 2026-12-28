@@ -297,7 +297,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
         const turnRunner = createAgentTurnRunner({ pool, env, llmClient, model: env.deepseek?.model, clock, agentStreamRevocationHub });
         const agentRateLimiter = buildAgentRateLimiter(app, env.agentQuotas.rpmPerUser);
         registerDocumentAgentRoutes(app, { auth, pool, env, neo4j, hocuspocus, turnRunner, rateLimiter: agentRateLimiter });
-        const construir = { auth, pool, env, neo4j, turnRunner, rateLimiter: agentRateLimiter };
+        const construir = { auth, pool, env, neo4j, hocuspocus, turnRunner, rateLimiter: agentRateLimiter };
         registerConstruirConversationRoutes(app, construir);
         registerConstruirCardRoutes(app, construir);
       }

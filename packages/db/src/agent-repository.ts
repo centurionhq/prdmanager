@@ -78,6 +78,7 @@ export interface CreateDocumentEditInput {
   requestedBy: string;
   /** At least one of `text` or `fields` is required (checked by the database). */
   text?: AgentTextEdit;
+  summary?: string;
   fields?: Record<string, { before?: unknown; after?: unknown }>;
 }
 

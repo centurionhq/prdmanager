@@ -5,6 +5,7 @@
 import type { ConstruirCard, ConstruirDocumentKind, ConstruirEvent } from '@prdm/contracts';
 import type { Neo4jGraphDatabase } from '@prdm/core';
 import type { AgentConversationRecord } from '@prdm/db';
+import type { Hocuspocus } from '@hocuspocus/server';
 import type { Pool } from 'pg';
 import type { ConstruirAccess } from '../../api/construir-access.js';
 import { requireNeo4j } from '../../engine/resolve-pg-project-engine.js';
@@ -14,6 +15,7 @@ import type { ProjectScope } from './initiatives.js';
 import { checkRequirements } from './requirements.js';
 import { askUserTool } from '../tools/ask-user.js';
 import { checkRequirementsTool } from '../tools/check-requirements.js';
+import { createEditDraftTool } from '../tools/edit-draft.js';
 import { listApprovedInitiativesTool } from '../tools/list-approved-initiatives.js';
 import { proposeDraftTool } from '../tools/propose-draft.js';
 import { proposeFeedbackTool } from '../tools/propose-feedback.js';
@@ -24,6 +26,7 @@ import { READ_ONLY_AGENT_TOOLS, type AgentTool, type AgentToolContext } from '..
 export interface ConstruirTurnDeps {
   pool: Pool;
   neo4j?: Neo4jGraphDatabase;
+  hocuspocus: Hocuspocus;
 }
 
 export interface ConstruirTurnInput {
@@ -37,7 +40,12 @@ export interface ConstruirTurnInput {
   answeredCard?: ConstruirCard;
 }
 
-export const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool, checkRequirementsTool];
+const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool, checkRequirementsTool];
+
+/** `edit_draft` writes through the live collaboration server, so it is built with it. */
+function construirTools(hocuspocus: Hocuspocus): readonly AgentTool[] {
+  return [...CONSTRUIR_TOOLS, createEditDraftTool(hocuspocus)];
+}
 
 const RULES = 'You guide the person to a BC or PRD draft. Reply in the language they write to you in.';
 
@@ -94,7 +102,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     turnContext: prompt.turnContext,
     promptSections: prompt.sections,
     userMessage,
-    tools: CONSTRUIR_TOOLS,
+    tools: construirTools(deps.hocuspocus),
     toolCtx,
     openingEvents: input.openingEvents,
     drainEvents: () => queued.splice(0),

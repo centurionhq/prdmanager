@@ -206,6 +206,8 @@ export const agentDocumentEdits = pgTable(
     anchorEnd: text('anchor_end'),
     textBefore: text('text_before'),
     textAfter: text('text_after'),
+    /** What the agent said it was doing. */
+    summary: text('summary'),
     /** `{ [field]: { before, after } }`; a missing side means the field was unset. */
     fields: jsonb('fields'),
     requestedBy: text('requested_by')
