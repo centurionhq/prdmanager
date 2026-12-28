@@ -21,12 +21,16 @@ describe('getWorkOrderContext closure fields (WO-840)', () => {
     expect(await workOrderFor({ archive_category: 'duplicada', archive_reason: 'repetida' })).toMatchObject({ archiveCategory: 'duplicada', archiveReason: 'repetida' });
   });
 
+  test('reports who cancelled the order and when', async () => {
+    expect(await workOrderFor({ archived_by: 'dev:ana', archived_at: '2026-12-01T10:00:00.000Z' })).toMatchObject({ archivedBy: 'dev:ana', archivedAt: '2026-12-01T10:00:00.000Z' });
+  });
+
   test.each([
     ['absent', {}],
-    ['null', { commit_evidence: null, archive_category: null, archive_reason: null }],
+    ['null', { commit_evidence: null, archive_category: null, archive_reason: null, archived_by: null, archived_at: null }],
     ['unrecognised', { commit_evidence: 'otra', archive_category: 'otra', archive_reason: 7 }],
   ])('omits the fields when the node values are %s', async (_name, props) => {
     const workOrder = await workOrderFor(props);
-    for (const field of ['commitEvidence', 'archiveCategory', 'archiveReason']) expect(workOrder).not.toHaveProperty(field);
+    for (const field of ['commitEvidence', 'archiveCategory', 'archiveReason', 'archivedBy', 'archivedAt']) expect(workOrder).not.toHaveProperty(field);
   });
 });

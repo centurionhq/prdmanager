@@ -9,6 +9,7 @@ import type { WorkOrderPage, WorkOrderStatusCounts, WorkOrderSummary } from '@pr
 import * as client from '../../src/api/client.js';
 import { ApiClientError } from '../../src/api/api-client-error.js';
 import { clearQueryCache } from '../../src/api/query-cache.js';
+import { formatDateTime } from '../../src/lib/format-date.js';
 import { Ordenes } from '../../src/routes/Ordenes.js';
 import { makeProjectShellContext } from './fixtures.js';
 
@@ -416,6 +417,14 @@ describe('Ordenes', () => {
     expect(within(section).getByText('Resuelta sin commit')).toBeTruthy();
     expect(within(section).getByText('Se arregló en otra orden')).toBeTruthy();
     expect(within(drawer).getByText('Cancelada')).toBeTruthy();
+  });
+
+  it('shows who cancelled the order and when', async () => {
+    const archivedAt = '2026-12-01T10:00:00.000Z';
+    const drawer = await openOrder({ status: 'archived', archiveCategory: 'duplicada', archiveReason: 'Repetida', archivedBy: 'dev:ana', archivedAt });
+
+    const section = within(drawer).getByRole('region', { name: 'Cancelación' });
+    expect(within(section).getByText(`Cancelada por dev:ana · ${formatDateTime(archivedAt)}`)).toBeTruthy();
   });
 
   it('draws no cancellation section for an order archived before categories existed', async () => {

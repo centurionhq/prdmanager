@@ -51,6 +51,9 @@ export const workOrderContextDtoSchema = z.object({
     /** Why an `archived` order was cancelled (WO-840); absent on documents archived before WO-838. */
     archiveCategory: z.enum(ARCHIVE_CATEGORIES).optional(),
     archiveReason: z.string().optional(),
+    /** Who cancelled an `archived` order (`dev:name`/`agent:name`) and when (WO-841). */
+    archivedBy: z.string().optional(),
+    archivedAt: z.string().optional(),
   }),
   blueprints: z.array(z.object({ id: z.string(), title: z.string(), status: z.string(), impactsPaths: z.array(z.string()), body: z.string() })),
   featureLineage: z.array(z.object({ id: z.string(), kind: z.string(), title: z.string(), status: z.string(), body: z.string() })),

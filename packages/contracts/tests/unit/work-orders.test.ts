@@ -65,6 +65,11 @@ describe('workOrderContextDtoSchema closure fields (WO-840)', () => {
     expect(shape.parse({ ...workOrder, archiveReason: 'repetida' })).toEqual({ ...workOrder, archiveReason: 'repetida' });
   });
 
+  test('keeps who cancelled the order and when', () => {
+    const cancelled = { ...workOrder, archivedBy: 'dev:ana', archivedAt: '2026-12-01T10:00:00.000Z' };
+    expect(shape.parse(cancelled)).toEqual(cancelled);
+  });
+
   test('rejects unknown values', () => {
     expect(() => shape.parse({ ...workOrder, commitEvidence: 'otra' })).toThrow();
     expect(() => shape.parse({ ...workOrder, archiveCategory: 'otra' })).toThrow();

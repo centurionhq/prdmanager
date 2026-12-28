@@ -15,17 +15,21 @@ function stringProp(node: NodeView, key: string): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-type ClosureFields = Pick<WorkOrderContext['workOrder'], 'commitEvidence' | 'archiveCategory' | 'archiveReason'>;
+type ClosureFields = Pick<WorkOrderContext['workOrder'], 'commitEvidence' | 'archiveCategory' | 'archiveReason' | 'archivedBy' | 'archivedAt'>;
 
 /** How the work order was closed (WO-840); an absent or unrecognised node value is simply omitted. */
 function closureFields(node: NodeView): ClosureFields {
   const evidence = (['verificada', 'declarada'] as const).find((value) => value === node.commit_evidence);
   const category = ARCHIVE_CATEGORIES.find((value) => value === node.archive_category);
   const reason = stringProp(node, 'archive_reason');
+  const by = stringProp(node, 'archived_by');
+  const at = stringProp(node, 'archived_at');
   return {
     ...(evidence ? { commitEvidence: evidence } : {}),
     ...(category ? { archiveCategory: category } : {}),
     ...(reason ? { archiveReason: reason } : {}),
+    ...(by ? { archivedBy: by } : {}),
+    ...(at ? { archivedAt: at } : {}),
   };
 }
 
@@ -42,6 +46,8 @@ export interface WorkOrderContext {
     commitEvidence?: 'verificada' | 'declarada';
     archiveCategory?: ArchiveCategory;
     archiveReason?: string;
+    archivedBy?: string;
+    archivedAt?: string;
   };
   blueprints: { id: string; title: string; status: string; impactsPaths: string[]; body: string }[];
   featureLineage: { id: string; kind: string; title: string; status: string; body: string }[];
