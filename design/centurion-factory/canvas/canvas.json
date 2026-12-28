@@ -27,6 +27,10 @@
     {
       "id": "page-7",
       "name": "SDD-070 · previews por rama"
+    },
+    {
+      "id": "page-8",
+      "name": "PRD-045 · Planta legible"
     }
   ],
   "artboards": [
@@ -470,6 +474,46 @@
       "w": 1440,
       "h": 1960,
       "page": "page-3"
+    },
+    {
+      "file": "PlantaLegible.dc.html",
+      "title": "A · tabla (por defecto)",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 900,
+      "page": "page-8",
+      "is_interactive": true
+    },
+    {
+      "file": "PlantaLegibleMobile.dc.html",
+      "title": "A · tabla · 375",
+      "x": 1600,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "page": "page-8",
+      "is_interactive": true
+    },
+    {
+      "file": "PlantaRiel.dc.html",
+      "title": "B · riel de estaciones",
+      "x": 0,
+      "y": 1060,
+      "w": 1440,
+      "h": 900,
+      "page": "page-8",
+      "is_interactive": true
+    },
+    {
+      "file": "PlantaRielMobile.dc.html",
+      "title": "B · riel · 375",
+      "x": 1600,
+      "y": 1060,
+      "w": 375,
+      "h": 812,
+      "page": "page-8",
+      "is_interactive": true
     }
   ],
   "annotations": [
