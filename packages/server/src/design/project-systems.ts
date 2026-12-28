@@ -25,15 +25,17 @@ export function sanitizeComponent(markup: string): string {
   return `${inner('head')}${inner('body')}`.trim();
 }
 
-export function cleanDocument(input: unknown): DesignSystemDocument {
+function validated(input: unknown): DesignSystemDocument {
   const parsed = designSystemDocumentSchema.safeParse(input);
-  if (!parsed.success) {
-    const [issue] = parsed.error.issues;
-    throw new ValidationError(`invalid design system: ${issue!.path.join('.')}: ${issue!.message}`);
-  }
-  const components = parsed.data.components.map((component) => ({ ...component, markup: sanitizeComponent(component.markup) }));
+  if (parsed.success) return parsed.data;
+  const [issue] = parsed.error.issues;
+  throw new ValidationError(`invalid design system: ${issue!.path.join('.')}: ${issue!.message}`);
+}
+
+export function cleanDocument(input: unknown): DesignSystemDocument {
+  const document = validated(input);
   // Cleaning can rewrite markup into something longer than what was accepted.
-  return designSystemDocumentSchema.parse({ ...parsed.data, components });
+  return validated({ ...document, components: document.components.map((component) => ({ ...component, markup: sanitizeComponent(component.markup) })) });
 }
 
 export const blankDocument = (name: string): DesignSystemDocument => ({

@@ -47,9 +47,11 @@ export function documentFromFiles(name: string, files: readonly UploadedFile[]):
       unrecognized.push(...omitted.map((token) => `${file.name}: ${token}`));
       used += 1;
     } else if (extension === 'md') {
+      // Before reading it: the size is what bounds the work.
+      if (file.content.length > DESIGN_SYSTEM_LIMITS.textChars) throw new ValidationError(`${file.name} is too long`);
       const rules = plainProse(file.content);
       const voice = plainProse(voiceOf(file.content));
-      if (rules.length > DESIGN_SYSTEM_LIMITS.textChars || voice.length > DESIGN_SYSTEM_LIMITS.notesChars) throw new ValidationError(`${file.name} is too long`);
+      if (voice.length > DESIGN_SYSTEM_LIMITS.notesChars) throw new ValidationError(`the voice section of ${file.name} is too long`);
       document = { ...document, rules, voice };
       used += 1;
     } else {

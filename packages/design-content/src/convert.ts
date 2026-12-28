@@ -18,11 +18,26 @@ const GROUPS: readonly (readonly [Exclude<TokenKind, 'color'>, RegExp])[] = [
   ['shadow', /^--(?:elev|shadow|sombra|focus-ring)(?:-|$)/],
 ];
 
+const MAX_NESTING = 4;
+
+/** By hand: a pattern for this is quadratic on comments that never close. */
+function withoutComments(css: string): string {
+  let result = '';
+  let at = 0;
+  for (let open = css.indexOf('/*'); open >= 0; open = css.indexOf('/*', at)) {
+    const close = css.indexOf('*/', open + 2);
+    if (close < 0) break;
+    result += css.slice(at, open);
+    at = close + 2;
+  }
+  return result + css.slice(at);
+}
+
 /** The declarations of the root, light and dark apart. Other media queries are about layout and are skipped. */
 function declarations(css: string): Record<'light' | 'dark', Map<string, string>> {
   const found = { light: new Map<string, string>(), dark: new Map<string, string>() };
-  const source = css.replace(/\/\*[\s\S]*?\*\//g, '');
-  const walk = (text: string, dark: boolean): void => {
+  const source = withoutComments(css);
+  const walk = (text: string, dark: boolean, nesting: number): void => {
     let at = 0;
     while (at < text.length) {
       const open = text.indexOf('{', at);
@@ -34,14 +49,14 @@ function declarations(css: string): Record<'light' | 'dark', Map<string, string>
       const body = text.slice(open + 1, end - 1);
       const asksDark = dark || /prefers-color-scheme:\s*dark|data-theme=["']?dark/.test(selector);
       if (selector.startsWith('@media')) {
-        if (asksDark) walk(body, true);
+        if (asksDark && nesting < MAX_NESTING) walk(body, true, nesting + 1);
       } else if (selector.includes(':root')) {
-        for (const [, name, value] of body.matchAll(/(--[\w-]+)\s*:\s*([^;]+)(?:;|$)/g)) found[asksDark ? 'dark' : 'light'].set(name!, value!.trim());
+        for (const [, name, value] of body.matchAll(/(?<![\w-])(--[\w-]{1,64})\s*:\s*([^;]+)(?:;|$)/g)) found[asksDark ? 'dark' : 'light'].set(name!, value!.trim());
       }
       at = end;
     }
   };
-  walk(source, false);
+  walk(source, false, 0);
   return found;
 }
 
@@ -65,9 +80,9 @@ export const plainProse = (text: string): string =>
   text
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/<(script|style)\b[\s\S]*?(<\/\1>|$)/gi, '')
-    .replace(/<\/?[a-z][^>]*>/gi, '')
-    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\b(?:[a-z][a-z0-9+.-]*:\/\/|www\.|data:|javascript:)\S*/gi, '')
+    .replace(/<\/?[a-z][^<>]{0,2000}>/gi, '')
+    .replace(/!?\[([^[\]\n]{0,300})\]\([^()\n]{0,2000}\)/g, '$1')
+    .replace(/\b(?:[a-z][a-z0-9+.-]{0,30}:\/\/|www\.|data:|javascript:)\S*/gi, '')
     .trim();
 
 /** The body of the `## … <title>` section of a DESIGN.md. */

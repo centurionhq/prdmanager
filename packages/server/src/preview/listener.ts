@@ -16,7 +16,7 @@ import { embeddedReferences, sanitizeDesignHtml } from '../design/sanitize.js';
 import { createShippedDesignSystems } from '../design/shipped-systems.js';
 import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import { HttpError } from '../errors.js';
-import { bridgeOffset, withBridge } from './bridge.js';
+import { pageOffsets, withBridge } from './bridge.js';
 import { createLruCache, createRateWindow } from './limits.js';
 import { verifySystemPreviewToken, type SystemPreviewClaims } from './system-token.js';
 import { verifyPreviewToken, type PreviewClaims } from './token.js';
@@ -133,6 +133,8 @@ interface Rendered {
   html: string;
   /** Where the bridge goes. */
   at: number;
+  /** Where the head closes. */
+  headEnd: number;
 }
 
 async function render({ design, requested, files, designs }: Screen): Promise<Rendered | null> {
@@ -147,7 +149,7 @@ async function render({ design, requested, files, designs }: Screen): Promise<Re
     else if (referenced.has(file.path)) resources.set(file.path, (await designs.readFileVersion(design, file.path, file.version)) ?? '');
   }
   const html = sanitizeDesignHtml(content, requested.path, resources);
-  return { html, at: bridgeOffset(html) };
+  return { html, ...pageOffsets(html) };
 }
 
 class BusyError extends Error {}

@@ -8,6 +8,9 @@ import { isTokenValue, type TokenKind } from './design-token-grammar.js';
 export const DESIGN_SYSTEM_LIMITS = { tokensPerGroup: 100, valueChars: 200, textChars: 20_000, notesChars: 5_000, components: 40, markupChars: 20_000 } as const;
 
 export const designTokenNameSchema = z.string().regex(/^--[a-z][a-z0-9-]{0,63}$/);
+/** Goes in a list or a heading of the agent's prompt, so it cannot start a line of its own. */
+const oneLine = (max: number) => z.string().max(max).regex(/^[^\p{Cc}\u2028\u2029]*$/u);
+
 const tokenValue = (kind: TokenKind) => z.string().refine((value) => isTokenValue(kind, value), `not a ${kind} value`);
 
 const tokenGroup = (kind: TokenKind) =>
@@ -26,14 +29,14 @@ export type DesignTokens = z.infer<typeof designTokensSchema>;
 
 export const designSystemComponentSchema = z.strictObject({
   name: z.string().regex(/^[a-z][a-z0-9-]{0,59}$/),
-  description: z.string().max(200),
+  description: oneLine(200),
   markup: z.string().max(DESIGN_SYSTEM_LIMITS.markupChars),
 });
 export type DesignSystemComponent = z.infer<typeof designSystemComponentSchema>;
 
 export const designSystemDocumentSchema = z.strictObject({
-  name: z.string().min(1).max(80),
-  category: z.string().max(60),
+  name: oneLine(80).min(1),
+  category: oneLine(60),
   rules: z.string().max(DESIGN_SYSTEM_LIMITS.textChars),
   voice: z.string().max(DESIGN_SYSTEM_LIMITS.notesChars),
   imageRules: z.string().max(DESIGN_SYSTEM_LIMITS.notesChars),
