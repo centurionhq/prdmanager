@@ -2,21 +2,26 @@
  * Builds the bare git repository the server publishes as the plugin marketplace (WO-852), from the
  * repo's own `plugins/` directory: its contents become the root tree of a single commit on `main`.
  *
+ * Only content committed at HEAD is published, read from git's object database and never from the working
+ * tree: the repository is served publicly and its scripts run on users' machines, so an untracked file or an
+ * edit in progress must not reach them. Without git or a checkout holding `plugins/`, there is no marketplace.
+ *
  * Deterministic: the tree is assembled with plumbing commands, author/committer/date/message are fixed,
- * and git runs with a from-scratch environment, so the same files always give the same commit sha (a
+ * and git runs with a from-scratch environment, so the same commit always gives the same commit sha (a
  * restart does not look like a new release to a client).
  */
 import { execFileSync } from 'node:child_process';
-import { lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const PLUGIN_MANIFEST_PATH = 'centurion/.claude-plugin/plugin.json';
 const COMMIT_IDENTITY = { name: 'Centurion', email: 'plugins@centurion.invalid', date: '1767225600 +0000' } as const;
 const COMMIT_MESSAGE = 'centurion plugin marketplace\n';
-/** Untracked leftovers of a working checkout that must never be served to the public. */
+/** Never served to the public, even if someone committed them. */
 const UNPUBLISHED_NAME = /^(\.git|\.DS_Store|\.env(\..*)?|.*~|\..*\.sw[a-p])$/;
 const GIT_TIMEOUT_MS = 30_000;
+const GIT_MAX_BUFFER_BYTES = 32 * 1024 * 1024;
 
 /**
  * The only environment any git process of the plugin server gets. Built from nothing rather than copied
@@ -42,21 +47,44 @@ interface PublishedFile {
   content: Buffer;
 }
 
-function readPublishedFiles(root: string, prefix = ''): PublishedFile[] {
-  const files: PublishedFile[] = [];
-  for (const name of readdirSync(join(root, prefix))) {
-    if (UNPUBLISHED_NAME.test(name)) continue;
-    const path = prefix ? `${prefix}/${name}` : name;
-    const stats = lstatSync(join(root, path));
-    if (stats.isDirectory()) {
-      files.push(...readPublishedFiles(root, path));
-    } else if (stats.isFile()) {
-      files.push({ path, mode: stats.mode & 0o100 ? '100755' : '100644', content: readFileSync(join(root, path)) });
-    } else {
-      throw new Error(`plugins/${path} is not a regular file (symlinks are never published)`);
-    }
+/** The files of `pluginsDir` as committed at HEAD of the checkout that contains it. */
+function readCommittedFiles(pluginsDir: string): PublishedFile[] {
+  // `isolatedGitEnv` drops any inherited GIT_DIR and friends, so `-C` alone decides which repository is read.
+  const git = (args: string[]): Buffer =>
+    execFileSync('git', ['--no-replace-objects', '-C', pluginsDir, ...args], {
+      env: isolatedGitEnv({ GIT_NO_LAZY_FETCH: '1' }),
+      timeout: GIT_TIMEOUT_MS,
+      maxBuffer: GIT_MAX_BUFFER_BYTES,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+  const line = (args: string[]): string => git(args).toString('utf8').replace(/\n$/, '');
+
+  let listing: string;
+  try {
+    const head = line(['rev-parse', '--verify', 'HEAD^{commit}']);
+    const prefix = line(['rev-parse', '--show-prefix']);
+    // `--full-tree`: otherwise ls-tree filters the listed tree by the directory it runs in.
+    listing = git(['ls-tree', '-r', '-z', '--full-tree', `${head}:${prefix}`]).toString('utf8');
+  } catch (error) {
+    throw new Error(
+      `cannot read the committed content of ${pluginsDir} with git (it needs the git binary and a checkout with plugins/ committed; the working tree is never published): ${(error as Error).message.trim()}`,
+      { cause: error },
+    );
   }
-  return files;
+
+  return listing
+    .split('\0')
+    .filter(Boolean)
+    .flatMap((entry) => {
+      const tab = entry.indexOf('\t');
+      const [mode, , sha] = entry.slice(0, tab).split(' ');
+      const path = entry.slice(tab + 1);
+      if (path.split('/').some((name) => UNPUBLISHED_NAME.test(name))) return [];
+      if (mode !== '100644' && mode !== '100755') {
+        throw new Error(`plugins/${path} is not a regular file (symlinks and submodules are never published)`);
+      }
+      return [{ path, mode, content: git(['cat-file', 'blob', sha!]) }];
+    });
 }
 
 function withoutCredentialsOrTrailingSlash(publicUrl: string): string {
@@ -82,7 +110,7 @@ export interface BuildPluginRepoOptions {
 }
 
 export function buildPluginRepo({ pluginsDir, repoDir, publicUrl }: BuildPluginRepoOptions): { commit: string } {
-  const files = readPublishedFiles(pluginsDir).map((file) =>
+  const files = readCommittedFiles(pluginsDir).map((file) =>
     publicUrl && file.path === PLUGIN_MANIFEST_PATH ? withServerUrlDefault(file, publicUrl) : file,
   );
 
@@ -116,7 +144,7 @@ export interface PreparedPluginRepo {
 }
 
 /** Startup wrapper: builds into a fresh temp directory. The marketplace is an extra, so a failure (no
- * `plugins/` in the deployment, no `git` binary) is reported and the server boots without it. */
+ * committed `plugins/` in the deployment, no `git` binary) is reported and the server boots without it. */
 export function preparePluginRepo(
   options: Omit<BuildPluginRepoOptions, 'repoDir'>,
   onError: (error: unknown) => void,

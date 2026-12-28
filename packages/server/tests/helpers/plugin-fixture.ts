@@ -1,4 +1,5 @@
 /** Fixtures for the plugin marketplace repo (WO-852..854): a throwaway `plugins/` tree and a git client. */
+import { commitAll, gitInit } from '@prdm/testkit';
 import { execFile } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,6 +21,7 @@ export function writeTree(root: string, files: Record<string, string>): void {
 
 export const PLUGIN_JSON_PATH = 'centurion/.claude-plugin/plugin.json';
 
+/** A `plugins/` tree committed to its own repository: only committed content is published. */
 export function createPluginsFixture(pluginJson: unknown = { name: 'centurion', userConfig: { server_url: { type: 'string' } } }): string {
   const root = tempDir('plugins');
   writeTree(root, {
@@ -28,6 +30,8 @@ export function createPluginsFixture(pluginJson: unknown = { name: 'centurion', 
     'centurion/scripts/run.sh': '#!/bin/sh\necho ok\n',
   });
   chmodSync(join(root, 'centurion/scripts/run.sh'), 0o755);
+  gitInit(root);
+  commitAll(root, 'fixture');
   return root;
 }
 
