@@ -5,7 +5,7 @@ import { createTenantDb } from '@prdm/db';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, createUserFixture, openTestPg, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { createDesignStore } from '../../src/design/store.js';
-import { createPreviewServer } from '../../src/preview/listener.js';
+import { createPreviewServer, type PreviewServerOptions } from '../../src/preview/listener.js';
 import { signPreviewToken } from '../../src/preview/token.js';
 
 const SECRET = 's'.repeat(32);
@@ -28,7 +28,7 @@ afterAll(async () => {
 
 const SCREEN = '<!doctype html><html><head><link rel="stylesheet" href="a.css"></head><body><script>steal()</script><a href="two.html">dos</a></body></html>';
 
-async function setup() {
+async function setup(options: Partial<PreviewServerOptions> = {}) {
   const org = await createOrganizationFixture(pg);
   const project = await createProjectFixture(pg, { orgId: org.id });
   const user = await createUserFixture(pg);
@@ -42,7 +42,7 @@ async function setup() {
     await store.writeFile(design.id, { path, content, expectedVersion: null }, author);
   }
   const logged: unknown[] = [];
-  const server = createPreviewServer({ pool: pg.appPool, secret: SECRET, appOrigin: APP, logger: { error: (data, message) => logged.push([data, message]) } });
+  const server = createPreviewServer({ pool: pg.appPool, secret: SECRET, appOrigin: APP, logger: { error: (data, message) => logged.push([data, message]) }, ...options });
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
@@ -59,7 +59,7 @@ async function setup() {
         .on('error', reject)
         .end();
     });
-  return { org, project, user, design, store, author, url, fetch: fetchRaw, logged, claims };
+  return { org, project, user, design, store, author, url, fetch: fetchRaw, logged, claims, server };
 }
 
 describe('preview listener (WO-924)', () => {
@@ -142,5 +142,110 @@ describe('preview listener (WO-924)', () => {
 
     expect(logged).toHaveLength(1);
     expect(JSON.stringify(logged)).not.toContain(link.split('/')[2]!);
+  });
+});
+
+/** A pool that records the parameters of every query made through it. */
+function recording() {
+  const values: unknown[] = [];
+  const pool = new Proxy(pg.appPool, {
+    get(target, property) {
+      const member = Reflect.get(target, property, target) as unknown;
+      if (property !== 'connect') return typeof member === 'function' ? member.bind(target) : member;
+      return async () => {
+        const client = await target.connect();
+        return new Proxy(client, {
+          get(inner, name) {
+            if (name !== 'query') {
+              const member = Reflect.get(inner, name, inner) as unknown;
+              return typeof member === 'function' ? member.bind(inner) : member;
+            }
+            return (...args: unknown[]) => {
+              values.push(...args.flatMap((arg) => (Array.isArray(arg) ? arg : [])));
+              return (inner.query as (...all: unknown[]) => unknown).apply(inner, args);
+            };
+          },
+        });
+      };
+    },
+  });
+  return { pool, values };
+}
+
+describe('preview listener under load (SDD-159 H2)', () => {
+  test('limits how often one person is answered, until the minute passes', async () => {
+    let time = Date.now();
+    const { url, fetch } = await setup({ now: () => time, limits: { requestsPerMinutePerUser: 3 } });
+    const link = url();
+    for (let i = 0; i < 3; i += 1) expect((await fetch(link)).status).toBe(200);
+
+    const refused = await fetch(link);
+    expect(refused.status).toBe(429);
+    expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0);
+    expect(refused.headers['content-security-policy']).toContain('sandbox');
+
+    time += 61_000;
+    expect((await fetch(link)).status).toBe(200);
+  });
+
+  test('renders a revision once, and still checks access on every request', async () => {
+    const { org, user, url, fetch } = await setup();
+    expect((await fetch(url())).body).toContain('color:red');
+    // Behind the listener's back, so only a second render would show it.
+    await pg.ownerPool.query(`UPDATE design_file_versions SET content = 'b{color:green}' WHERE path = 'a.css'`);
+
+    const again = await fetch(url());
+    expect(again.body).toContain('color:red');
+
+    await pg.ownerPool.query(`DELETE FROM "project_members" WHERE user_id = $1 AND org_id = $2`, [user.id, org.id]);
+    expect((await fetch(url())).status).toBe(404);
+  });
+
+  test('gives each cached answer a nonce of its own', async () => {
+    const { url, fetch } = await setup();
+    const nonceOf = async () => /<script nonce="([^"]+)">/.exec((await fetch(url())).body)![1];
+
+    expect(await nonceOf()).not.toBe(await nonceOf());
+  });
+
+  test('reads only the files the screen refers to', async () => {
+    const { pool, values } = recording();
+    const { design, store, author, url, fetch } = await setup({ pool });
+    await store.writeFile(design.id, { path: 'unused.css', content: 'i{}', expectedVersion: null }, author);
+
+    expect((await fetch(url('index.html', { revision: 4 }))).status).toBe(200);
+
+    expect(values).toContain('a.css');
+    expect(values).not.toContain('unused.css');
+  });
+
+  test('refuses to start more renders than it can hold at once', async () => {
+    const { url, fetch } = await setup({ limits: { concurrentRenders: 1 } });
+    const lock = await pg.ownerPool.connect();
+    await lock.query('BEGIN');
+    // The first render stops at reading the content; checking access does not touch this table.
+    await lock.query('LOCK TABLE design_file_versions IN ACCESS EXCLUSIVE MODE');
+    const first = fetch(url());
+    const same = fetch(url());
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      // Were it started too, it would wait on the lock: that must fail the test, not hang it.
+      const other = await Promise.race([fetch(url('two.html')), new Promise<never>((_, reject) => setTimeout(() => reject(new Error('the render was started')), 2_000))]);
+      expect(other.status).toBe(429);
+      expect(other.headers['retry-after']).toBe('1');
+    } finally {
+      await lock.query('ROLLBACK');
+      lock.release();
+    }
+
+    // The same screen asked twice is one render.
+    expect([(await first).status, (await same).status]).toEqual([200, 200]);
+    expect((await fetch(url('two.html'))).status).toBe(200);
+  });
+
+  test('holds a bounded number of connections', async () => {
+    const { server } = await setup();
+
+    expect(server.maxConnections).toBe(200);
   });
 });

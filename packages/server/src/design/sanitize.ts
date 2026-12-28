@@ -220,6 +220,27 @@ function cleanAll(nodes: readonly Node[], context: Context): Node[] {
   return nodes.map((node) => clean(node, context)).filter((node): node is Node => node !== null);
 }
 
+/** The files of the design that serving the screen at `path` may embed (SDD-159 H2): the only ones to read. */
+export function embeddedReferences(html: string, path: string): ReadonlySet<string> {
+  const references = new Set<string>();
+  const visit = (nodes: readonly Node[]): void => {
+    for (const node of nodes) {
+      if (!('tagName' in node)) continue;
+      const attribute = node.tagName === 'link' ? 'href' : node.tagName === 'img' ? 'src' : null;
+      const value = attribute && node.attrs.find(({ name }) => name === attribute)?.value;
+      const target = value ? resolveDesignReference(path, value) : null;
+      if (target) references.add(target);
+      visit(node.childNodes);
+    }
+  };
+  try {
+    visit(parseDesignHtml(html).childNodes);
+  } catch (error: unknown) {
+    if (!(error instanceof DesignTooComplexError)) throw error;
+  }
+  return references;
+}
+
 const TOO_COMPLEX = '<!DOCTYPE html><html><head></head><body><p>Este diseño es demasiado complejo para mostrarlo.</p></body></html>';
 
 /** The HTML to serve for the design file at `path`, standing alone. */
