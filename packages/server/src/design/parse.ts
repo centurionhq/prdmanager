@@ -11,6 +11,8 @@ export const DESIGN_MARKUP_LIMITS = {
   maxAttributesPerTag: 256,
   /** `<html>` and `<body>` collect the attributes of every repetition of their tag. */
   maxRootAttributes: 64,
+  /** What the elements may carry in attributes beyond what the source spells out. */
+  maxCopiedAttributeChars: 256 * 1024,
 } as const;
 
 export class DesignTooComplexError extends Error {
@@ -30,6 +32,9 @@ interface AttributeHook {
 export function parseDesignHtml(source: string, { sourceCodeLocationInfo = false } = {}): DefaultTreeAdapterTypes.Document {
   let elements = 0;
   let rootAttributes = 0;
+  // An unclosed `<b style=…>` is opened again in every paragraph after it, attributes and all: a few
+  // hundred kilobytes of source become gigabytes of tree for whoever walks or writes it.
+  let attributeChars = source.length + DESIGN_MARKUP_LIMITS.maxCopiedAttributeChars;
   const refuse = () => {
     throw new DesignTooComplexError();
   };
@@ -39,6 +44,8 @@ export function parseDesignHtml(source: string, { sourceCodeLocationInfo = false
       ...defaultTreeAdapter,
       createElement: (...args) => {
         if (++elements > DESIGN_MARKUP_LIMITS.maxElements) refuse();
+        for (const { name, value } of args[2]) attributeChars -= name.length + value.length;
+        if (attributeChars < 0) refuse();
         return defaultTreeAdapter.createElement(...args);
       },
       onItemPush: () => {
