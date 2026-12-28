@@ -4,6 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { ARCHIVE_CATEGORIES } from '@prdm/core';
 import { REQUIRED_SECTIONS } from '@prdm/core/domain';
 import { registerPrdmTools, registerRemoteAuthoringTools, registerRemoteWriteTools, type PrdmDeps, type RemoteWriteAuth } from '@prdm/mcp/lib';
 import { describe, expect, it } from 'vitest';
@@ -90,5 +91,22 @@ describe('centurion plugin: skill implement-wo', () => {
     const { body } = skill('implement-wo');
     expect(body).toContain('Refs: WO-');
     expect(body).toContain('`close-wo`');
+  });
+});
+
+describe('centurion plugin: skill close-wo', () => {
+  describeSkill('close-wo', ['list_work_orders', 'claim_work_order', 'complete_work_order', 'archive_work_order']);
+
+  it('declares the sha of a commit with the Refs trailer', () => {
+    const { body } = skill('close-wo');
+    expect(body).toContain('Refs: WO-');
+    expect(body).toContain('git rev-parse HEAD');
+    expect(body).toContain('`commit_rejected`');
+  });
+
+  it('lists every cancel category and forbids cancelling when a commit exists', () => {
+    const { body } = skill('close-wo');
+    for (const category of ARCHIVE_CATEGORIES) expect(body).toContain(`\`${category}\``);
+    expect(body).toMatch(/nunca.*cancel.*commit/i);
   });
 });
