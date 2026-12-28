@@ -243,6 +243,34 @@ describe('DesignBoard — moving and zooming', () => {
     for (const iframe of document.querySelectorAll('iframe')) expect(iframe.style.width).toBe('375px');
   });
 
+  it('keeps the screen it went to in view when the pane changes size under it (WO-1139)', async () => {
+    let resize: (width: number, height: number) => void = () => {};
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly report: ResizeObserverCallback) {}
+        observe(element: Element) {
+          resize = (width, height) => this.report([{ target: element, contentRect: { width, height } } as unknown as ResizeObserverEntry], this as unknown as ResizeObserver);
+          resize(848, 500);
+        }
+        disconnect() {}
+        unobserve() {}
+      },
+    );
+    setup();
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Ir a pantalla' }), 'd1:detalle.html');
+    const went = percent();
+    act(() => resize(848, 250));
+    await waitFor(() => expect(percent()).not.toBe(went));
+
+    // Once the person has moved the view, a new size leaves it where they put it.
+    await userEvent.click(button('Acercar'));
+    const moved = transform();
+    act(() => resize(848, 500));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(transform()).toBe(moved);
+  });
+
   it('shows everything on demand, and goes to a screen from the list', async () => {
     vi.stubGlobal(
       'ResizeObserver',

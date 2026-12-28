@@ -73,7 +73,7 @@ function renderConstruir({ designs = [PANEL], jobs = [JOBS], missing = false }: 
   return api;
 }
 
-const tab = (name: string) => screen.findByRole('tab', { name });
+const tab = (name: string | RegExp) => screen.findByRole('tab', { name });
 const frame = (path = 'panel.html') => screen.findByTitle(`Vista previa aislada de «Panel de atrasos» · ${path}`) as Promise<HTMLIFrameElement>;
 const choose = async (path = 'panel.html') => userEvent.click(await screen.findByRole('button', { name: `Elegir la pantalla ${path} de «Panel de atrasos»` }));
 const openDesign = async () => (await frame(), choose());
@@ -423,5 +423,27 @@ describe('Construir — from the centred chat to the board (WO-1138)', () => {
     expect(screen.queryByRole('textbox', { name: 'Mensaje' })).toBeNull();
     await press('Mostrar el chat');
     expect((message() as HTMLTextAreaElement).value).toBe('a medio escribir');
+  });
+});
+
+describe('Construir — the board at 375 px (WO-1139)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query.includes('max-width') || query.includes('reduced-motion'), addEventListener: () => {}, removeEventListener: () => {} }));
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('puts the actions of the chosen screen below the board and lets go of it by touch', async () => {
+    renderConstruir();
+    await userEvent.click(await tab(/^Lienzo/));
+    await openDesign();
+    const bar = await toolbar();
+    // Below the board, not floating over the screen.
+    expect(screen.getByRole('application').compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(bar.parentElement!.parentElement!.contains(screen.getByRole('application'))).toBe(true);
+    expect(bar.parentElement!.previousElementSibling!.contains(screen.getByRole('application'))).toBe(true);
+    await userEvent.click(within(bar).getByRole('button', { name: 'Soltar la pantalla' }));
+    expect(screen.queryByRole('toolbar', { name: 'Pantalla elegida' })).toBeNull();
+    expect(screen.queryByText('panel.html · activa (Esc)')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ampliar' })).toBeNull();
   });
 });

@@ -49,7 +49,7 @@ export interface DesignBoardProps {
   readonly onRetry: (key: string) => void;
   readonly onSelectElement: (designId: string, path: string, element: SelectedElement) => void;
   readonly onNavigate: (designId: string, path: string) => void;
-  /** Floats over the top of the surface: what is said and done about the chosen screen. */
+  /** What is said and done about the chosen screen: over the top of the surface, or under it at 375 px. */
   readonly overlay?: ReactNode;
 }
 
@@ -71,6 +71,7 @@ interface Reported {
   readonly height: number;
   readonly changes: number;
 }
+const COMPACT_QUERY = '(max-width: 767px)';
 const DEVICE_OPTIONS = (Object.keys(DEVICES) as Device[]).map((value) => ({ value, label: DEVICES[value].label }));
 const ARROWS: Readonly<Record<string, readonly [number, number]>> = { ArrowLeft: [PAN_STEP, 0], ArrowRight: [-PAN_STEP, 0], ArrowUp: [0, PAN_STEP], ArrowDown: [0, -PAN_STEP] };
 const PAN_BUTTONS = [['Mover a la izquierda', '←', 'ArrowLeft'], ['Mover arriba', '↑', 'ArrowUp'], ['Mover abajo', '↓', 'ArrowDown'], ['Mover a la derecha', '→', 'ArrowRight']] as const;
@@ -112,6 +113,9 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
   const [floating, setFloating] = useState<HTMLDivElement | null>(null);
   const reducedMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
   const duration = reducedMotion ? 0 : ANIMATION_MS;
+  const compact = useMediaQuery(COMPACT_QUERY);
+  /** The screen the view was last taken to, while nothing else has moved it since. */
+  const shown = useRef<FrameBox | null>(null);
 
   const layout = boardLayout(
     designs.map(({ id, title, screens, generating }) => ({ id, title, screens: [...screens.map((screen) => screen.path), ...(generating ? [GENERATING] : [])] })),
@@ -158,15 +162,21 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
     [refresh],
   );
 
-  const panBy = (dx: number, dy: number): void => {
+  /** The person is moving the view: it no longer follows the whole board, nor a screen it was taken to. */
+  const letGo = (): void => {
     following.current = false;
+    shown.current = null;
+  };
+
+  const panBy = (dx: number, dy: number): void => {
+    letGo();
     const { scale, x, y } = view.current;
     apply({ scale, x: x + dx, y: y + dy });
   };
 
   /** Zooms keeping the point of the pane at (`px`, `py`) where it is. */
   const zoomAt = (scale: number, px: number, py: number, animationMs = 0): void => {
-    following.current = false;
+    letGo();
     const now = view.current;
     const next = clampScale(scale);
     apply({ scale: next, x: px - ((px - now.x) * next) / now.scale, y: py - ((py - now.y) * next) / now.scale }, animationMs);
@@ -184,6 +194,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
 
   const fit = (animationMs: number): void => {
     following.current = true;
+    shown.current = null;
     if (size) apply(fitted(layout, size), animationMs);
   };
 
@@ -191,6 +202,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
 
   const show = (box: FrameBox): void => {
     following.current = false;
+    shown.current = box;
     if (size) apply(fitted(whole(box), size), duration);
   };
 
@@ -221,6 +233,11 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
     else refresh();
   }, [size?.width, size?.height, layout.width, layout.height, layout.frames.length, active, floating, apply, refresh]);
 
+  // A screen the view was taken to stays in it when what is around the pane takes or gives room.
+  useLayoutEffect(() => {
+    if (size && !following.current && shown.current) apply(fitted(whole(shown.current), size));
+  }, [size?.width, size?.height, floating]);
+
   useEffect(() => onLive(live), [live, onLive]);
 
   useEffect(() => {
@@ -250,6 +267,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
   }
 
   function activate(key: string): void {
+    shown.current = null;
     onActive(key);
     // The cover goes away with its focus: the board keeps the keyboard, so Escape releases.
     pane?.focus({ preventScroll: true });
@@ -373,9 +391,15 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
             doubleClick={{ disabled: true }}
             panning={{ velocityDisabled: true }}
             autoAlignment={{ disabled: true }}
-            onPanningStart={() => setDragging(true)}
+            onPanningStart={() => {
+              shown.current = null;
+              setDragging(true);
+            }}
             onPanningStop={() => setDragging(false)}
-            onPinchStart={() => setDragging(true)}
+            onPinchStart={() => {
+              shown.current = null;
+              setDragging(true);
+            }}
             onPinchStop={() => setDragging(false)}
             onTransform={(_ref, state) => {
               const moved = { scale: state.scale, x: state.positionX, y: state.positionY };
@@ -411,7 +435,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
             </TransformComponent>
           </TransformWrapper>
         </div>
-        {overlay ? (
+        {overlay && !compact ? (
           <div ref={setFloating} className={styles.overlay}>
             {overlay}
           </div>
@@ -451,6 +475,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
             : null}
         </div>
       </div>
+      {overlay && compact ? <div className={styles.sheet}>{overlay}</div> : null}
     </div>
   );
 }

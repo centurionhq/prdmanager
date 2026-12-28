@@ -126,6 +126,10 @@
   left: var(--space-2);
 }
 
+.sheet {
+  flex: none;
+}
+
 .controls {
   position: absolute;
   bottom: var(--space-2);

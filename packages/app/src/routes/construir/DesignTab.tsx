@@ -8,6 +8,7 @@ import { isDesignJobFinished, type DesignProject } from '@prdm/contracts';
 import type { DesignJobView } from '../../api/design.js';
 import { Button, DesignBoard, type SelectedElement } from '../../components/index.js';
 import { frameKey } from '../../components/DesignBoard/board-layout.js';
+import { useMediaQuery } from '../../lib/use-media-query.js';
 import styles from './CanvasTabs.module.css';
 import { DesignPanel, type PanelKind } from './DesignPanel.js';
 import panelStyles from './DesignPanel.module.css';
@@ -43,6 +44,7 @@ function selectionOf(key: string): BoardSelection {
 
 export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, onChanged }: DesignTabProps): ReactElement {
   const [live, setLive] = useState<readonly string[]>([]);
+  const isMobile = useMediaQuery('(max-width: 767px)');
   const [viewing, setViewing] = useState<ViewedRevision | null>(null);
   const [panel, setPanel] = useState<PanelKind | null>(null);
   /** The panel stays on the last screen chosen when the board is let go of. */
@@ -131,6 +133,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
               onPanel={setPanel}
               onStep={step}
               canStep={canStep && !steps.pending}
+              onRelease={isMobile ? () => onSelection(null) : undefined}
             />
           ) : null
         }

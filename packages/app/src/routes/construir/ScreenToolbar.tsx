@@ -22,9 +22,11 @@ export interface ScreenToolbarProps {
   readonly onPanel: (panel: PanelKind | null) => void;
   readonly onStep: (direction: StepDirection) => void;
   readonly canStep: boolean;
+  /** Where there is no Escape key to let go of the screen with. */
+  readonly onRelease?: () => void;
 }
 
-export function ScreenToolbar({ orgSlug, projectSlug, design, path, revision, panel, onPanel, onStep, canStep }: ScreenToolbarProps): ReactElement {
+export function ScreenToolbar({ orgSlug, projectSlug, design, path, revision, panel, onPanel, onStep, canStep, onRelease }: ScreenToolbarProps): ReactElement {
   const toggle = (kind: PanelKind) => (
     <Button size="sm" variant="ghost" aria-expanded={panel === kind} onClick={() => onPanel(panel === kind ? null : kind)}>
       {kind === 'versions' ? 'Versiones' : 'Código'}
@@ -49,6 +51,11 @@ export function ScreenToolbar({ orgSlug, projectSlug, design, path, revision, pa
       </Button>
       {toggle('versions')}
       {toggle('code')}
+      {onRelease ? (
+        <Button size="sm" variant="ghost" aria-label="Soltar la pantalla" onClick={onRelease}>
+          ×
+        </Button>
+      ) : null}
     </div>
   );
 }

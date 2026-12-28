@@ -76,9 +76,11 @@ test.afterAll(async () => {
 });
 
 let refused: string[] = [];
+/** The conversation the 375 px pass left behind, with its designs. */
+let atPhone = '';
 
-async function signedIn(browser: Browser, viewport: (typeof VIEWPORTS)[number]): Promise<{ context: BrowserContext; page: Page }> {
-  const context = await browser.newContext({ viewport });
+async function signedIn(browser: Browser, viewport: (typeof VIEWPORTS)[number], touch = false): Promise<{ context: BrowserContext; page: Page }> {
+  const context = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch });
   // The board's library must run under the app's own CSP (ADR-016): whatever it refuses is kept to fail on.
   await context.addInitScript(() => {
     document.addEventListener('securitypolicyviolation', (event) => console.error(`CSP ${event.violatedDirective} ${event.blockedURI}`));
@@ -202,6 +204,24 @@ for (const viewport of VIEWPORTS) {
     await page.getByRole('combobox', { name: 'Ir a pantalla' }).selectOption({ label: `${title} · index.html` });
     await expect(page.getByText('index.html · activa (Esc)')).toBeVisible();
     await shot(page, '4-activa');
+
+    // The versions and the code of the chosen design, without leaving the board (WO-1135).
+    await page.getByRole('button', { name: 'Versiones' }).click();
+    await page.getByRole('button', { name: 'Ver versión 1' }).click();
+    await expect(page.getByText(`Estás viendo la versión 1 de «${title}»`)).toBeVisible();
+    await expect(cover('detalle.html')).toBeHidden();
+    await expectNoViolations(page, 'design earlier version');
+    await expectNoOverflow(page);
+    await shot(page, '4b-version-anterior');
+    await page.getByRole('button', { name: 'Volver a la actual' }).click();
+    // At 375 px the panel is a drawer over the actions: it is closed to reach them again.
+    await page.getByRole('button', { name: 'Cerrar panel' }).click();
+    await page.getByRole('button', { name: 'Código' }).click();
+    await expect(page.getByRole('region', { name: 'Código de index.html' })).toContainText('<h1');
+    await expectNoViolations(page, 'design code');
+    await expectNoOverflow(page);
+    await shot(page, '4c-codigo');
+    await page.getByRole('button', { name: 'Cerrar panel' }).click();
     await screenOf('index.html').getByRole('link', { name: 'Ver detalle' }).click();
     await expect(page.getByText('detalle.html · activa (Esc)')).toBeVisible();
     await screenOf('detalle.html').getByRole('heading', { name: `Detalle de ${title}` }).click();
@@ -239,8 +259,87 @@ for (const viewport of VIEWPORTS) {
     await expectNoOverflow(page);
     await shot(page, '8-cancelado');
     release();
+    if (viewport.width < 768) atPhone = page.url();
     // Only the app's own document: a design's frame refuses what it must.
     expect(refused.filter((line) => !line.includes('eval'))).toEqual([]);
     await first.context.close();
   });
 }
+
+type Point = { x: number; y: number };
+
+/** Real touch events, which a page handles as a finger's: each step moves every finger to its next point. */
+async function touches(page: Page, from: Point[], to: Point[]): Promise<void> {
+  const client = await page.context().newCDPSession(page);
+  const at = (step: number) => from.map((start, id) => ({ id, x: start.x + ((to[id]!.x - start.x) * step) / 8, y: start.y + ((to[id]!.y - start.y) * step) / 8 }));
+  await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(0) });
+  for (let step = 1; step <= 8; step += 1) await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(step) });
+  await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await client.detach();
+}
+
+test('see and choose every screen with touch and with the keyboard at 375 px', async ({ browser }) => {
+  const { context, page } = await signedIn(browser, VIEWPORTS[1], true);
+  await page.goto(atPhone);
+  await show(page, 'Lienzo');
+  await page.getByRole('tab', { name: 'Diseño', exact: true }).tap();
+  const title = 'Atrasos 375';
+  const cover = (path: string) => page.getByRole('button', { name: `Elegir la pantalla ${path} de «${title}»` });
+  const zoom = page.getByRole('status', { name: 'Zoom' });
+  await expect(cover('detalle.html')).toBeVisible();
+  const percent = async () => Number.parseInt((await zoom.textContent())!, 10);
+
+  // One finger over a screen moves the board and chooses nothing; two pinch it.
+  const centre = async (path: string): Promise<Point> => {
+    const box = (await cover(path).boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+  const start = await centre('index.html');
+  await touches(page, [start], [{ x: start.x + 40, y: start.y + 60 }]);
+  await expect.poll(async () => (await centre('index.html')).y - start.y).toBeGreaterThan(40);
+  await expect(page.getByText('activa (Esc)')).toBeHidden();
+  const before = await percent();
+  const pane = (await page.getByRole('application').boundingBox())!;
+  const mid = { x: pane.x + pane.width / 2, y: pane.y + pane.height / 3 };
+  await touches(page, [{ x: mid.x - 30, y: mid.y }, { x: mid.x + 30, y: mid.y }], [{ x: mid.x - 120, y: mid.y }, { x: mid.x + 120, y: mid.y }]);
+  await expect.poll(percent).toBeGreaterThan(before);
+  await expectNoOverflow(page);
+
+  for (const path of ['index.html', 'detalle.html']) {
+    await page.getByRole('button', { name: 'Ajustar todo (tecla 0)' }).tap();
+    await cover(path).tap();
+    await expect(page.getByText(`${path} · activa (Esc)`)).toBeVisible();
+    const bar = page.getByRole('toolbar', { name: 'Pantalla elegida' });
+    await expect(bar.getByText(`${title} · ${path}`)).toBeVisible();
+    // The actions sit under the board, over none of it.
+    const frame = page.getByRole('application');
+    expect((await bar.boundingBox())!.y).toBeGreaterThanOrEqual((await frame.boundingBox())!.y + (await frame.boundingBox())!.height - 1);
+    await expectNoViolations(page, 'touch board, screen chosen');
+    await shot(page, `9-tactil-${path.replace('.html', '')}`);
+    await bar.getByRole('button', { name: 'Soltar la pantalla' }).tap();
+    await expect(page.getByText('activa (Esc)')).toBeHidden();
+  }
+
+  // The panel is a drawer over the lower part of the board.
+  await cover('index.html').tap();
+  await page.getByRole('button', { name: 'Versiones' }).tap();
+  await expect(page.getByRole('complementary', { name: `Versiones · ${title}` })).toBeVisible();
+  await expectNoViolations(page, 'touch versions drawer');
+  await expectNoOverflow(page);
+  await shot(page, '9-tactil-versiones');
+  await page.getByRole('button', { name: 'Cerrar panel' }).tap();
+  await page.getByRole('button', { name: 'Soltar la pantalla' }).tap();
+
+  await page.getByRole('application').focus();
+  await page.keyboard.press('Tab');
+  await expect(cover('index.html')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('index.html · activa (Esc)')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(cover('index.html')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(cover('detalle.html')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('detalle.html · activa (Esc)')).toBeVisible();
+  await context.close();
+});
