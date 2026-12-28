@@ -13,7 +13,8 @@ import { resolvePgProjectEngine } from '../../engine/resolve-pg-project-engine.j
 import { AgentToolError } from '../tools/context.js';
 import type { ProjectScope } from './initiatives.js';
 
-export async function checkRequirements(scope: ProjectScope, docId: string): Promise<ConstruirRequirements> {
+/** The document as a version of it would read right now: the live working copy when there is one. */
+export async function renderCurrentDocument(scope: ProjectScope, docId: string) {
   const found = await createTenantDb(scope.pool).forOrg(scope.orgId).forProject(scope.project.id).documents.findByDocId(docId);
   if (!found) throw new AgentToolError('not_found', `${docId} does not exist in this project`);
   const { document, latestVersion } = found;
@@ -22,12 +23,17 @@ export async function checkRequirements(scope: ProjectScope, docId: string): Pro
   const { ydoc, hasLiveHistory } = await reconstructLiveYDoc(scope.pool, scope.orgId, document.id);
   const renderedMarkdown = hasLiveHistory ? renderWorkingCopy(document, projectDoc(ydoc)).renderedMarkdown : latestVersion?.renderedMarkdown;
   if (renderedMarkdown === undefined) throw new AgentToolError('empty_document', 'this document has no content yet');
+  return { document, kind: document.kind, latestVersion, renderedMarkdown };
+}
+
+export async function checkRequirements(scope: ProjectScope, docId: string): Promise<ConstruirRequirements> {
+  const { document, kind, latestVersion, renderedMarkdown } = await renderCurrentDocument(scope, docId);
 
   const scan = await resolvePgProjectEngine(scope.pool, scope.neo4j, scope.orgId, scope.project).scan();
   const validation = validateForPublish(scan, {
     docId: document.docId,
     sourcePath: document.sourcePath,
-    kind: document.kind,
+    kind,
     renderedMarkdown,
     contentHash: latestVersion?.contentHash ?? '',
     grandfathered: buildProjectSettings(scope.project).lifecycle.grandfathered,

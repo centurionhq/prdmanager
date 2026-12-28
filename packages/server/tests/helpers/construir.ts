@@ -65,7 +65,7 @@ export async function seedApprovedBusinessCase(pg: PgTestDb, scope: { orgId: str
   );
 }
 
-export function useConstruirServer(options: { rpmPerUser?: number } = {}) {
+export function useConstruirServer(options: { rpmPerUser?: number; documentReview?: boolean } = {}) {
   let pg: PgTestDb;
   let neo4j: Neo4jGraphDatabase;
   let tmpRoot: string;
@@ -80,7 +80,7 @@ export function useConstruirServer(options: { rpmPerUser?: number } = {}) {
     await neo4j.verify();
     await neo4j.migrate();
     env = buildTestServerEnv({ neo4j: config.neo4j });
-    env = { ...env, agentQuotas: { ...env.agentQuotas, dailyTokensPerOrg: 2_000_000, rpmPerUser: options.rpmPerUser ?? 1_000 } };
+    env = { ...env, agentQuotas: { ...env.agentQuotas, dailyTokensPerOrg: 2_000_000, rpmPerUser: options.rpmPerUser ?? 1_000 }, documentReview: options.documentReview };
   });
 
   afterEach(async () => {

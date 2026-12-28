@@ -3,6 +3,9 @@ import { describe, expect, test } from 'vitest';
 import { createFakeLlmClient } from '../../src/agent/fake-llm-client.js';
 import { calls, says, seedApprovedBusinessCase, sseEvents, toolResults, useConstruirServer } from '../helpers/construir.js';
 
+/** The research the server launches when a draft is created in a project with evidence. */
+const noResearch = calls({ name: 'record_evidence', args: { records: [] } });
+
 describe('construir requirements (WO-904)', () => {
   const server = useConstruirServer();
 
@@ -37,6 +40,7 @@ describe('construir requirements (WO-904)', () => {
     const context = await server.setup(
       createFakeLlmClient([
         calls({ name: 'propose_draft', args: { documentKind: 'PRD', title: 'Avisar a tiempo', initiativeId: 'BC-901' } }),
+        noResearch,
         says('Creado.'),
         calls(
           {

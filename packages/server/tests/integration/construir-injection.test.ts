@@ -23,6 +23,8 @@ describe('construir injection defence (WO-907)', () => {
       says('Registrado.'),
       calls({ name: 'search_evidence', args: {} }),
       calls({ name: 'propose_draft', args: { documentKind: 'BC', title: 'Alta' } }),
+      // The research launched on creation: the project holds the feedback registered above.
+      calls({ name: 'record_evidence', args: { records: [] } }),
       says('Creado.'),
       calls({ name: 'read_document' }),
       says('Leído.'),

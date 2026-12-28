@@ -26,6 +26,8 @@ export interface CardEffect {
   openingEvents?: ConstruirEvent[];
   /** What the answered card said, when the answer adds a reading of it (see `card-answer.ts`). */
   answeredCard?: unknown;
+  /** WO-1111: a question for the server to research before the turn. */
+  research?: string;
 }
 
 /** Creates what the card asked for; what it returns does the rest. Only a failure of the creation itself
@@ -67,7 +69,9 @@ async function createDraft(context: ConfirmContext, card: Extract<ConfirmCard, {
     // Tells the client which document the conversation now has, and what it still needs.
     const requirements = await bestEffort(context, 'requirements', () => checkRequirements(scope, document.docId));
     const openingEvents: ConstruirEvent[] = requirements ? [{ type: 'requirements', requirements }] : [];
-    return { openingEvents, userMessage: `Confirmé: se creó el borrador ${document.docId} (${card.documentKind}).` };
+    const from = card.initiativeId ? `, que cuelga de ${card.initiativeId}` : '';
+    const research = `¿Qué hay en este proyecto que sustente, acote o contradiga el ${card.documentKind} «${card.title}»${from}?`;
+    return { openingEvents, research, userMessage: `Confirmé: se creó el borrador ${document.docId} (${card.documentKind}).` };
   };
 }
 

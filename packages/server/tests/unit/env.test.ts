@@ -13,6 +13,11 @@ const VALID_RAW_ENV: NodeJS.ProcessEnv = {
 };
 
 describe('resolveServerEnv', () => {
+  test('turns the document review on only when asked with 1', () => {
+    expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_AGENT_DOCUMENT_REVIEW: '1' }).documentReview).toBe(true);
+    expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_AGENT_DOCUMENT_REVIEW: 'true' }).documentReview).toBe(false);
+  });
+
   test('parses a minimal valid environment with defaults', () => {
     const env = resolveServerEnv(VALID_RAW_ENV);
     expect(env).toEqual({
@@ -36,6 +41,7 @@ describe('resolveServerEnv', () => {
       },
       smtp: { host: '127.0.0.1', port: 1025, secure: false, from: 'prdm <no-reply@example.test>' },
       deepseek: undefined,
+      documentReview: false,
       agentQuotas: { dailyTokensPerOrg: 600_000, dailyDesignTokensPerOrg: 1_000_000, dailyTokensGlobal: 2_000_000, rpmPerUser: 10, reservationTokens: { chat: 160_000, design: 250_000 } },
       neo4j: { uri: 'neo4j://127.0.0.1:7687', username: 'neo4j', password: 'test-password', database: 'neo4j' },
     });

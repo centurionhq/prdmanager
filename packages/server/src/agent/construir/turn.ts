@@ -10,11 +10,13 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Pool } from 'pg';
 import type { ConstruirAccess } from '../../api/construir-access.js';
 import { requireNeo4j } from '../../engine/resolve-pg-project-engine.js';
+import type { ServerEnv } from '../../env.js';
 import { CONSTRUIR_RULES } from '../construir-prompt.js';
 import { composePrompt } from '../prompt/compose.js';
 import type { PreparedTurn } from '../run-turn.js';
 import type { ProjectScope } from './initiatives.js';
 import { checkRequirements } from './requirements.js';
+import { evidenceNote, reviewNote } from './subturns.js';
 import { askUserTool } from '../tools/ask-user.js';
 import { checkRequirementsTool } from '../tools/check-requirements.js';
 import { createEditDraftTool } from '../tools/edit-draft.js';
@@ -30,6 +32,7 @@ export interface ConstruirTurnDeps {
   pool: Pool;
   neo4j?: Neo4jGraphDatabase;
   hocuspocus: Hocuspocus;
+  env: Pick<ServerEnv, 'documentReview'>;
 }
 
 export interface ConstruirTurnInput {
@@ -41,6 +44,8 @@ export interface ConstruirTurnInput {
   openingEvents?: ConstruirEvent[];
   /** The card this turn answers, when it comes from one: the model's own words, so fenced as data. */
   answeredCard?: unknown;
+  /** Set on the turn that created the draft (see `card-confirm.ts`). */
+  research?: string;
   log: FastifyBaseLogger;
 }
 
@@ -111,6 +116,10 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     toolCtx,
     openingEvents: input.openingEvents,
     drainEvents: () => queued.splice(0),
+    preamble: (subTurn) => evidenceNote(subTurn, toolCtx, input.research),
+    review: deps.env.documentReview
+      ? async (subTurn) => (toolCtx.document ? reviewNote(subTurn, toolCtx, toolCtx.document.docId) : null)
+      : undefined,
     verification: {
       checkTool: checkRequirementsTool.name,
       run: async () => {

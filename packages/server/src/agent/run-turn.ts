@@ -12,7 +12,7 @@ import type { Pool } from 'pg';
 import { createTenantDb, type AgentMessageRecord } from '@prdm/db';
 import { ConflictError, RateLimitedError } from '../errors.js';
 import type { ServerEnv } from '../env.js';
-import { boundMessagesForResend, DEFAULT_MAX_HISTORY_MESSAGES, runAgentLoop, toolCallSequenceIssues, type AgentLoopEvent, type AgentLoopFinishReason, type AgentTranscriptMessage } from './agent-loop.js';
+import { boundMessagesForResend, DEFAULT_MAX_HISTORY_MESSAGES, meteredLlmClient, runAgentLoop, toolCallSequenceIssues, type AgentLoopEvent, type AgentLoopFinishReason, type AgentTranscriptMessage } from './agent-loop.js';
 import type { TurnVerification } from './verify-turn.js';
 import { reconcileAgentTokens, reserveAgentTokens, sumTokenBreakdown, todayUsageDate } from './agent-quota.js';
 import type { AgentStreamRevocationHub } from './agent-stream-revocation.js';
@@ -78,6 +78,12 @@ function toLlmMessage(row: AgentMessageRecord): LlmMessage {
   };
 }
 
+/** WO-1111: what a sub-turn the code launches gets: the model, metered against this turn, and its abort. */
+export interface SubTurn {
+  llmClient: LlmClient;
+  signal?: AbortSignal;
+}
+
 /** What a route knows about one turn, resolved once the quota has been reserved. */
 export interface PreparedTurn {
   conversationId: string;
@@ -95,6 +101,10 @@ export interface PreparedTurn {
   openingEvents?: readonly TurnEvent[];
   /** WO-975: what the loop runs after a write the model did not check. */
   verification?: TurnVerification;
+  /** WO-1111: runs once the stream is open; its message goes right before the person's and is not saved. */
+  preamble?: (subTurn: SubTurn) => Promise<LlmMessage | null>;
+  /** WO-1111: runs once, after the turn's first write; its message is for the model and is not saved. */
+  review?: (subTurn: SubTurn) => Promise<LlmMessage | null>;
   /** Events the tools queued since the last drain; they follow the loop event that produced them. */
   drainEvents?: () => TurnEvent[];
 }
@@ -186,12 +196,23 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
       });
       for (const event of turn.openingEvents ?? []) sendSseEvent(reply.raw, event);
 
-      // WO-470 (SDD-035/PRD-016): the loop does not throw -- it returns what it produced plus a
-      // `finishReason`, so an aborted or failed turn persists its partial transcript.
-      const loop = runAgentLoop({ llmClient, tools, toolCtx, messages, model, maxTokensPerTurn: reservationTokens, signal: controller.signal, verification: turn.verification, log: req.log });
       // WO-491: until the first token arrives the socket is otherwise silent, possibly for minutes.
       const turnStartedAt = clock().getTime();
       heartbeat = setInterval(() => sendSseEvent(reply.raw, { type: 'heartbeat', elapsedMs: clock().getTime() - turnStartedAt } satisfies AgentLoopEvent), HEARTBEAT_INTERVAL_MS);
+
+      const side = meteredLlmClient(llmClient);
+      const subTurn: SubTurn = { llmClient: side.llmClient, signal: controller.signal };
+      const preamble = await turn.preamble?.(subTurn).catch((error: unknown) => {
+        req.log.warn({ conversationId, ...safeErrorFields(error) }, 'the turn preamble failed');
+        return null;
+      });
+      if (preamble) messages.splice(-1, 0, preamble);
+      const { review } = turn;
+      const verification = turn.verification && { ...turn.verification, ...(review ? { review: () => review(subTurn) } : {}) };
+
+      // WO-470 (SDD-035/PRD-016): the loop does not throw -- it returns what it produced plus a
+      // `finishReason`, so an aborted or failed turn persists its partial transcript.
+      const loop = runAgentLoop({ llmClient, tools, toolCtx, messages, model, maxTokensPerTurn: reservationTokens, signal: controller.signal, verification, spentElsewhere: side.tokens, log: req.log });
 
       let newMessages: AgentTranscriptMessage[] = [];
       // WO-493: persisted on the turn's last message. `'error'` is the right default for the catch below.
@@ -218,7 +239,7 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
         sendSseEvent(reply.raw, { type: 'error', code: 'llm_error', message: 'El agente tuvo un problema inesperado. Probá de nuevo.' } satisfies AgentLoopEvent);
       }
 
-      await reconcileAgentTokens(pool, orgId, reservationTokens, actualTokens, usageDate, 'chat', sumTokenBreakdown(newMessages.map((message) => message.usage)));
+      await reconcileAgentTokens(pool, orgId, reservationTokens, actualTokens, usageDate, 'chat', sumTokenBreakdown([...newMessages.map((message) => message.usage), ...side.usages()]));
 
       // The reply is already hijacked: a failed save has to be said on the stream, which must still end.
       try {
