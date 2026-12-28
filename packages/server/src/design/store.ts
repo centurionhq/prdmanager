@@ -78,8 +78,8 @@ export interface DesignStore {
   deleteFile(designId: string, input: { path: string; expectedVersion?: number }, author: DesignAuthor): Promise<{ revision: number }>;
   /** Puts the files back as revision `number` had them, as a new revision (R12.2). */
   restoreRevision(designId: string, number: number, author: { createdBy: string; expectedRevision?: number }): Promise<{ revision: number }>;
-  /** A person's operations over one screen, all of them or none, as one `manual` revision (R9.5). */
-  editFile(designId: string, input: DesignEditRequest, author: { createdBy: string }): Promise<DesignWrite>;
+  /** Operations over one screen, all of them or none, as one revision: `manual` for a person (R9.5), unless an author with an origin is given (SDD-161). */
+  editFile(designId: string, input: DesignEditRequest, author: DesignAuthor | { createdBy: string }): Promise<DesignWrite>;
   /** Changes several files as one revision, all of them or none. */
   editFiles(designId: string, input: DesignFilesEdit, author: DesignAuthor): Promise<{ revision: number; files: DesignFileMeta[] }>;
   /** Puts back the files as they were before the last change that has not been undone, as a new revision. */
@@ -275,15 +275,16 @@ export function createDesignStore(pool: Pool, orgId: string): DesignStore {
         return { revision: await revise(design, { createdBy, origin: 'restore', summary: `restored revision ${number}` }) };
       });
     },
-    editFile: async (designId, { path, expectedVersion, operations }, { createdBy }) => {
+    editFile: async (designId, { path, expectedVersion, operations }, author) => {
       assertPath(path);
       return locked(designId, async (design) => {
         const current = (await currentFile(design, path, expectedVersion)).content;
         if (current.length * operations.length > MAX_EDIT_WORK) throw new DesignStoreError('edit_rejected', 'too many operations at once for a screen of this size');
         const content = operations.reduce(applySourcePatch, current);
         await assertNothingNewIsWrong(design, path, content);
+        // Without an origin it is a person's own edit (SDD-142); the agent says it is its own and what was asked (SDD-161).
         const summary = `manual edit: ${[...new Set(operations.map((operation) => operation.kind))].join(', ')}`;
-        return save(design, path, content, { createdBy, origin: 'manual', summary });
+        return save(design, path, content, 'origin' in author ? author : { createdBy: author.createdBy, origin: 'manual', summary });
       });
     },
     editFiles: async (designId, { expectedRevision, files }, author) => {
