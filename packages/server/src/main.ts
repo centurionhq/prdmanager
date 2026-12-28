@@ -17,6 +17,7 @@ import { buildLoggerOptions } from './logging.js';
 import { NodemailerMailer } from './nodemailer-mailer.js';
 import { preparePluginRepo } from './plugins/build-plugin-repo.js';
 import { createPreviewServer } from './preview/listener.js';
+import { createScreenRenderer } from './render/renderer.js';
 
 // `dist/main.js` and `../../app/dist` are resolved relative to this compiled file's own location — never
 // `process.cwd()` — so `npm run server` works from any directory (mirrors `packages/web/src/server.ts`).
@@ -71,7 +72,8 @@ async function main(): Promise<void> {
   preview?.on('error', (error) => app.log.error({ error: error.name }, '[prdm-server] design previews are unavailable'));
 
   // ADR-012 D7: design generation runs in this process, and only when there is a model to run it.
-  const designJobs = llmClient && createDesignJobRunner({ pool, neo4j, llmClient, env, model: env.deepseek!.model, concurrency: env.designJobs.concurrency, logger: app.log });
+  const renderer = env.designRenderer && createScreenRenderer({ browserPath: env.designRenderer.browserPath, log: app.log });
+  const designJobs = llmClient && createDesignJobRunner({ pool, neo4j, llmClient, env, renderer, model: env.deepseek!.model, concurrency: env.designJobs.concurrency, logger: app.log });
 
   let closing = false;
   const shutdown = async (): Promise<void> => {

@@ -20,3 +20,10 @@ Avoid:
 - Perfect symmetry everywhere: vary density so there is a focal point.
 
 Aim for mostly proven patterns plus one distinctive choice that only this product would make: a real example of its output, its own vocabulary, one strong typographic move.
+
+## Only what was asked
+
+The request and its document say what is on the screen. Filling it is using their content fully, never adding to it.
+
+- No navigation, sidebar, header menu or section that neither names.
+- No text that explains the screen, describes its purpose or narrates how to use it. Headings, labels, data and actions are enough.

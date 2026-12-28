@@ -6,11 +6,16 @@ import { createDisabledMediaProvider, MEDIA_DISABLED_REASON } from '../../src/ag
 const TEXT_ONLY = { text: true, vision: false, image: false, audio: false, video: false };
 
 describe('LlmClient capabilities (ADR-012 D14)', () => {
-  test('DeepSeek declares text only', () => {
-    expect(createDeepSeekClient({ apiKey: 'unused' }).capabilities).toEqual(TEXT_ONLY);
+  // api-docs.deepseek.com/guides/vision: `deepseek-flash` takes images; the legacy ids are served by it.
+  test.each([undefined, 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp'])('DeepSeek %s takes text and images', (model) => {
+    expect(createDeepSeekClient({ apiKey: 'unused', model }).capabilities).toEqual({ ...TEXT_ONLY, vision: true });
   });
 
-  test('the fake client declares the same capabilities as the real one', () => {
+  test('any other DeepSeek model is taken to read text only', () => {
+    expect(createDeepSeekClient({ apiKey: 'unused', model: 'deepseek-v4-pro' }).capabilities).toEqual(TEXT_ONLY);
+  });
+
+  test('the fake client declares text only unless told otherwise', () => {
     expect(createFakeLlmClient([]).capabilities).toEqual(TEXT_ONLY);
   });
 });

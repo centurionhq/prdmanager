@@ -42,13 +42,13 @@ async function* replay(events: readonly LlmEvent[], signal: AbortSignal | undefi
   }
 }
 
-export function createFakeLlmClient(script: FakeLlmScript): FakeLlmClient {
+export function createFakeLlmClient(script: FakeLlmScript, capabilities = TEXT_ONLY_CAPABILITIES): FakeLlmClient {
   const calls: StreamChatInput[] = [];
   let nextCallIndex = 0;
 
   return {
     calls,
-    capabilities: TEXT_ONLY_CAPABILITIES,
+    capabilities,
     streamChat(input) {
       const callIndex = nextCallIndex;
       nextCallIndex += 1;

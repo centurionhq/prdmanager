@@ -30,6 +30,7 @@ describe('resolveServerEnv', () => {
       trustedOrigins: ['https://app.example.test'],
       designJobs: { perDay: 20, concurrency: 1 },
       designCritique: { maxRounds: 2, maxTokens: 200_000 },
+      designRenderer: {},
       trustProxy: false,
       collabMaxPayloadBytes: 1_048_576,
       collabLimits: {
@@ -179,5 +180,13 @@ describe('the critique of a generated design (PRD-046 R4.7)', () => {
     expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_DESIGN_CRITIQUE_ROUNDS: '3', PRDM_DESIGN_CRITIQUE_TOKENS: '90000' }).designCritique).toEqual({ maxRounds: 3, maxTokens: 90_000 });
     expect(() => resolveServerEnv({ ...VALID_RAW_ENV, PRDM_DESIGN_CRITIQUE_ROUNDS: '50' })).toThrow('PRDM_DESIGN_CRITIQUE_ROUNDS');
     expect(() => resolveServerEnv({ ...VALID_RAW_ENV, PRDM_DESIGN_CRITIQUE: 'maybe' })).toThrow('PRDM_DESIGN_CRITIQUE');
+  });
+});
+
+describe('the renderer the reviewer looks through (SDD-165)', () => {
+  test('is on unless it is switched off, and takes a browser of its own', () => {
+    expect(resolveServerEnv(VALID_RAW_ENV).designRenderer).toEqual({ browserPath: undefined });
+    expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_DESIGN_RENDERER_BROWSER: '/opt/chrome-headless-shell' }).designRenderer).toEqual({ browserPath: '/opt/chrome-headless-shell' });
+    expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_DESIGN_RENDERER: 'off' }).designRenderer).toBeUndefined();
   });
 });

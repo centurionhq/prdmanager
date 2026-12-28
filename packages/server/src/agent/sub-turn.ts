@@ -5,7 +5,7 @@
  */
 import { estimateTokens, meteredStreamChat, type TokenMeter } from './agent-loop.js';
 import { buildFencedToolResultMessage } from './fence.js';
-import type { LlmClient, LlmMessage, LlmToolCall } from './llm-client.js';
+import type { LlmClient, LlmImage, LlmMessage, LlmToolCall } from './llm-client.js';
 import type { AgentToolContext } from './tools/context.js';
 import { buildToolDefinitions, executeAgentTool, type AgentTool } from './tools/index.js';
 
@@ -28,6 +28,8 @@ export interface SubTurnInput {
   tools?: readonly AgentTool[];
   system: string;
   prompt: string;
+  /** Pictures that go with the prompt. */
+  images?: LlmImage[];
   /** Ceiling on prompt and completion tokens of all its calls. */
   maxTokens: number;
   maxIterations?: number;
@@ -45,7 +47,7 @@ export interface SubTurnResult {
 /** The contexts handed to the tools of a sub-turn: one of these cannot start another. */
 const inside = new WeakSet<AgentToolContext>();
 
-export async function runSubTurn({ llmClient, toolCtx, tools = [], system, prompt, maxTokens, maxIterations = SUB_TURN_DEFAULT_ITERATIONS, maxCompletionTokens = MAX_COMPLETION_TOKENS, signal }: SubTurnInput): Promise<SubTurnResult> {
+export async function runSubTurn({ llmClient, toolCtx, tools = [], system, prompt, images, maxTokens, maxIterations = SUB_TURN_DEFAULT_ITERATIONS, maxCompletionTokens = MAX_COMPLETION_TOKENS, signal }: SubTurnInput): Promise<SubTurnResult> {
   if (inside.has(toolCtx)) throw new SubTurnError('a sub-turn cannot launch another');
   if (tools.some((tool) => tool.terminal)) throw new SubTurnError('a sub-turn cannot stop to wait for the person');
   const childCtx: AgentToolContext = { ...toolCtx };
@@ -55,7 +57,7 @@ export async function runSubTurn({ llmClient, toolCtx, tools = [], system, promp
   const definitionTokens = definitions.length > 0 ? Math.ceil(JSON.stringify(definitions).length / BYTES_PER_TOKEN) : 0;
   const messages: LlmMessage[] = [
     { role: 'system', content: system },
-    { role: 'user', content: prompt },
+    { role: 'user', content: prompt, ...(images?.length ? { images } : {}) },
   ];
   const meter: TokenMeter = { total: 0 };
   let text = '';
@@ -77,8 +79,10 @@ export async function runSubTurn({ llmClient, toolCtx, tools = [], system, promp
       else if (event.type === 'reasoning') reasoningContent += event.text ?? '';
       else if (event.type === 'tool_call') toolCalls.push(event.toolCall);
       else if (event.type === 'done') reason = event.finishReason;
-      else if (event.type === 'error') return done('error');
+      // Read to the end: a call is charged when its stream closes.
+      else if (event.type === 'error') reason = 'error';
     }
+    if (reason === 'error') return done('error');
     if (reason === 'aborted' || signal?.aborted) return done('aborted');
     if (reason === 'length') return done('truncated');
     if (toolCalls.length === 0 || reason !== 'tool_calls') return done('stop');

@@ -27,6 +27,8 @@ import type { LlmClient, LlmEvent, LlmFinishReason, LlmMessage, LlmToolCall, Llm
 export const DEFAULT_DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
 /** `deepseek-v4-flash` is a legacy alias of this since DeepSeek-V4.1 (verified on the pricing page). */
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
+/** The ids that take images (api-docs.deepseek.com/guides/vision); the legacy ones are served by the first. */
+const VISION_MODELS: ReadonlySet<string> = new Set([DEFAULT_DEEPSEEK_MODEL, 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp']);
 
 const FIXED_ERROR_MESSAGE = 'El modelo de lenguaje no está disponible en este momento. Probá de nuevo en unos minutos.';
 /** 402: retrying cannot help until someone tops up the account. */
@@ -58,6 +60,10 @@ function toOpenAiMessages(messages: readonly LlmMessage[]): OpenAI.Chat.ChatComp
           ? { tool_calls: toolCalls.map((call) => ({ id: call.id, type: 'function' as const, function: { name: call.name, arguments: call.argumentsJson } })) }
           : {}),
       };
+    }
+    if (message.role === 'user' && message.images?.length) {
+      const pictures = message.images.map(({ mediaType, base64 }) => ({ type: 'image_url' as const, image_url: { url: `data:${mediaType};base64,${base64}` } }));
+      return { role: 'user', content: [{ type: 'text', text: message.content }, ...pictures] };
     }
     return { role: message.role, content: message.content };
   });
@@ -194,7 +200,7 @@ export function createDeepSeekClient(options: DeepSeekClientOptions): LlmClient 
   const client = new OpenAI({ apiKey, baseURL: baseUrl, maxRetries: 1, logLevel: 'warn', logger });
 
   return {
-    capabilities: TEXT_ONLY_CAPABILITIES,
+    capabilities: VISION_MODELS.has(model) ? { ...TEXT_ONLY_CAPABILITIES, vision: true } : TEXT_ONLY_CAPABILITIES,
     async *streamChat(input: StreamChatInput): AsyncGenerator<LlmEvent> {
       try {
         const stream = await client.chat.completions.create(
