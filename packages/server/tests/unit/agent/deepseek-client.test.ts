@@ -240,6 +240,63 @@ describe('DeepSeekClient contract (WO-167)', () => {
     const events = await collect(client.streamChat({ ...input, signal: controller.signal }));
     expect(events).toEqual([{ type: 'done', finishReason: 'aborted' }]);
   });
+
+  test('WO-970 (ADR-015): the default model is the current name', () => {
+    expect(DEFAULT_DEEPSEEK_MODEL).toBe('deepseek-flash');
+  });
+
+  test('WO-970: an assistant turn goes back with its reasoning_content, and the call sets the reasoning effort', async () => {
+    respond = (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      sseChunk(res, { choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }] });
+      res.write('data: [DONE]\n\n');
+      res.end();
+    };
+
+    const client = createDeepSeekClient({ apiKey: FAKE_API_KEY, baseUrl });
+    await collect(
+      client.streamChat({
+        ...input,
+        reasoningEffort: 'none',
+        messages: [
+          { role: 'user', content: 'read it' },
+          { role: 'assistant', content: '', reasoningContent: 'I should read first', toolCalls: [{ id: 'c1', name: 'read_document', argumentsJson: '{}' }] },
+          { role: 'tool', content: 'body', toolCallId: 'c1', name: 'read_document' },
+        ],
+      }),
+    );
+
+    expect(lastRequest?.body.reasoning_effort).toBe('none');
+    expect((lastRequest?.body.messages as Record<string, unknown>[])[1]).toMatchObject({ role: 'assistant', reasoning_content: 'I should read first' });
+  });
+
+  test('WO-970: without an effort none is sent, and reasoning text and the token breakdown come back', async () => {
+    respond = (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      sseChunk(res, { choices: [{ index: 0, delta: { reasoning_content: 'thinking' } }] });
+      sseChunk(res, { choices: [{ index: 0, delta: { content: 'ok' }, finish_reason: 'stop' }] });
+      sseChunk(res, {
+        choices: [],
+        usage: {
+          prompt_tokens: 100,
+          completion_tokens: 20,
+          total_tokens: 120,
+          prompt_cache_hit_tokens: 60,
+          prompt_cache_miss_tokens: 40,
+          completion_tokens_details: { reasoning_tokens: 12 },
+        },
+      });
+      res.write('data: [DONE]\n\n');
+      res.end();
+    };
+
+    const client = createDeepSeekClient({ apiKey: FAKE_API_KEY, baseUrl });
+    const events = await collect(client.streamChat(input));
+
+    expect(lastRequest?.body).not.toHaveProperty('reasoning_effort');
+    expect(events).toContainEqual({ type: 'reasoning', chars: 8, text: 'thinking' });
+    expect(events).toContainEqual({ type: 'usage', promptTokens: 100, completionTokens: 20, totalTokens: 120, cacheHitTokens: 60, cacheMissTokens: 40, reasoningTokens: 12 });
+  });
 });
 
 describe('createRedactingLogger (WO-167 / WO-175 secret-in-logs guard)', () => {
