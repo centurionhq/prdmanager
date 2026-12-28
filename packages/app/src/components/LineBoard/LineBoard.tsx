@@ -11,28 +11,11 @@
 import { useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
 import { STATIONS, type FeatureLineDto, type LineBoardDto, type Station } from '@prdm/contracts';
+import { STATION_META } from '../../lib/station-meta';
+import { StationOrdersDrawer } from '../StationOrdersDrawer/StationOrdersDrawer';
+import { StoppedNotice } from '../StoppedNotice/StoppedNotice';
 import { Tooltip } from '../Tooltip/Tooltip';
-import { StationOrdersDrawer } from './StationOrdersDrawer';
 import styles from './LineBoard.module.css';
-
-interface StationMeta {
-  readonly label: string;
-  readonly help: string;
-  readonly pillar: 'Negocio' | 'Producto' | 'Tecnología' | null;
-}
-
-/** WO-455 (SDD-027): `help` names the document that lives in the step, not the condition that lights the
- * station up ("Idea o feedback sin evaluar", not "Llegó sin evaluar"), and it is shown in a `Tooltip`
- * instead of inline under the title -- see this component's own doc comment. */
-const STATION_META: Record<Station, StationMeta> = {
-  entrada: { label: 'Entrada', help: 'Idea o feedback sin evaluar', pillar: null },
-  caso_negocio: { label: 'Caso de negocio', help: 'El BC: por qué conviene hacerlo', pillar: 'Negocio' },
-  producto: { label: 'Producto', help: 'El PRD o FR: qué construimos', pillar: 'Producto' },
-  diseno_tecnico: { label: 'Diseño técnico', help: 'El SDD o ADR: cómo lo hacemos', pillar: 'Tecnología' },
-  planificacion: { label: 'Planificación', help: 'Órdenes de trabajo generadas, sin arrancar', pillar: 'Tecnología' },
-  construccion: { label: 'Construcción', help: 'Órdenes de trabajo en curso', pillar: 'Tecnología' },
-  entregado: { label: 'Entregado', help: 'Cerrado, o todas las órdenes resueltas', pillar: null },
-};
 
 function stationIndex(station: Station): number {
   return STATIONS.indexOf(station);
@@ -61,23 +44,6 @@ function isStoppedFeature(feature: FeatureLineDto): boolean {
 function rowAccessibleName(feature: FeatureLineDto): string {
   const base = `${feature.id} ${feature.title}, estación ${STATION_META[feature.station].label}`;
   return feature.andonStation === undefined ? base : `${base}, línea detenida en ${STATION_META[feature.andonStation].label}`;
-}
-
-/** WO-680 (SDD-084 D1): the initiatives the line is stopped on, read from the per-feature
- * `andonStation` core already ships (`issue-attribution.ts:97-102`, propagated recursively into a BC's
- * nested children) — the app used to ignore it entirely. Nested children are listed even though the
- * board draws no row for them: for a collapsed PRD the notice is its only way in. */
-interface StoppedInitiative {
-  readonly feature: FeatureLineDto;
-  readonly station: Station;
-}
-
-function collectStopped(features: readonly FeatureLineDto[], acc: StoppedInitiative[] = []): StoppedInitiative[] {
-  for (const feature of features) {
-    if (feature.andonStation !== undefined) acc.push({ feature, station: feature.andonStation });
-    collectStopped(feature.children, acc);
-  }
-  return acc;
 }
 
 interface SecondaryLine {
@@ -200,44 +166,16 @@ export interface LineBoardProps {
  */
 export function LineBoard({ orgSlug, projectSlug, lineBoard }: LineBoardProps): ReactElement {
   const andonStationIndex = lineBoard.andon === null ? -1 : stationIndex(lineBoard.andon.station);
-  // WO-680 (SDD-084 D1): earliest stop first, the same criterion core uses to pick the project-wide
-  // andon (`issue-attribution.ts:104-110`); `sort` is stable, so equal stations keep their board order.
   // The drawer stays mounted after closing (`open: false`) so `Drawer` can hand focus back to the cell.
   const [orders, setOrders] = useState<{ readonly feature: FeatureLineDto | null; readonly open: boolean }>({ feature: null, open: false });
   const toggleOrders = (feature: FeatureLineDto): void =>
     setOrders((prev) => (prev.open && prev.feature?.id === feature.id ? { ...prev, open: false } : { feature, open: true }));
-  const stopped = collectStopped(lineBoard.features).sort((a, b) => stationIndex(a.station) - stationIndex(b.station));
 
   return (
     <section aria-label="La línea" className={styles.band}>
       <div className={styles.header}>
         <h2 className={styles.title}>La línea</h2>
-        {/* WO-680 (SDD-084 D1/D4): the notice names and links *every* stopped initiative (id + title +
-          * station) instead of printing only the station. It carries the `drift?feature=` destination
-          * the andon cell used to own. */}
-        {stopped.length > 0 ? (
-          <details className={styles.andonDetails}>
-            <summary className={styles.andonSummary}>
-              {stopped.length} {stopped.length === 1 ? 'iniciativa detenida' : 'iniciativas detenidas'}
-            </summary>
-            <ul className={styles.andon} aria-label="Iniciativas detenidas">
-              {stopped.map(({ feature, station }) => (
-                <li key={feature.id}>
-                  <Link
-                    to={`/o/${orgSlug}/p/${projectSlug}/drift?feature=${encodeURIComponent(feature.id)}`}
-                    className={styles.andonLink}
-                    aria-label={`${feature.id} ${feature.title}, línea detenida en ${STATION_META[station].label}. Ver drift.`}
-                  >
-                    <span aria-hidden="true" className={styles.andonDot} />
-                    <span className={`id ${styles.andonId}`}>{feature.id}</span>
-                    <span className={styles.andonTitle}>{feature.title}</span>
-                    <span className={styles.andonStation}>detenida en {STATION_META[station].label}</span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </details>
-        ) : null}
+        <StoppedNotice orgSlug={orgSlug} projectSlug={projectSlug} features={lineBoard.features} />
       </div>
 
       <div className={`${styles.grid} ${styles.pillarRow}`} aria-hidden="true">

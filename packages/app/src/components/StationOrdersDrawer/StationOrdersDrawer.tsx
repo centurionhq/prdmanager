@@ -10,7 +10,7 @@ import type { FeatureLineDto } from '@prdm/contracts';
 import { getFeatureBranch } from '../../api/client.js';
 import { errorMessage } from '../../api/error-message.js';
 import { Drawer, ErrorState, IdTag, Skeleton, StatusBadge, type StatusBadgeWorkOrderStatus } from '../index.js';
-import styles from './LineBoard.module.css';
+import styles from './StationOrdersDrawer.module.css';
 
 /** `SubgraphNode.status` is a free `string | null`: only these reach `StatusBadge`, anything else is shown raw. */
 const WORK_ORDER_STATUSES: ReadonlySet<string> = new Set(['pending', 'in_progress', 'out_of_sync', 'done', 'archived']);
