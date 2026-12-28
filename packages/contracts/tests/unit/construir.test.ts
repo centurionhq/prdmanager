@@ -14,8 +14,10 @@ import {
 const question = (n: number) => ({
   id: `q${n}`,
   prompt: `¿Pregunta ${n}?`,
-  options: [{ id: 'a', label: 'Sí' }],
+  options: [{ id: 'a', label: 'Sí', description: 'Se publica hoy' }],
+  recommendedOptionId: 'a',
 });
+const freeText = { id: 'libre', prompt: '¿Qué te preocupa?', options: [] };
 const questionsCard = (count: number) => ({
   id: 'card_1',
   kind: 'questions',
@@ -34,14 +36,29 @@ describe('construirCardSchema', () => {
     expect(construirCardSchema.safeParse(questionsCard(6)).success).toBe(false);
   });
 
-  test('rejects a question without options and repeated ids', () => {
-    const noOptions = { ...questionsCard(1), questions: [{ ...question(1), options: [] }] };
+  test('accepts a free-text question, with or without an options key', () => {
+    const card = { ...questionsCard(1), questions: [freeText, { id: 'otra', prompt: '¿Algo más?' }] };
+    expect(construirCardSchema.safeParse(card).success).toBe(true);
+  });
+
+  test('a question with options names which one it recommends', () => {
+    const withRecommended = (recommendedOptionId?: string) => ({ ...questionsCard(1), questions: [{ ...question(1), recommendedOptionId }] });
+    expect(construirCardSchema.safeParse(withRecommended(undefined)).success).toBe(false);
+    expect(construirCardSchema.safeParse(withRecommended('z')).success).toBe(false);
+    expect(construirCardSchema.safeParse({ ...questionsCard(1), questions: [{ ...freeText, recommendedOptionId: 'a' }] }).success).toBe(false);
+  });
+
+  test('never asks the same question twice', () => {
+    const card = { ...questionsCard(1), questions: [question(1), { ...question(2), prompt: '  ¿PREGUNTA 1? ' }] };
+    expect(construirCardSchema.safeParse(card).success).toBe(false);
+  });
+
+  test('rejects repeated ids', () => {
     const repeated = { ...questionsCard(1), questions: [question(1), question(1)] };
     const repeatedOption = {
       ...questionsCard(1),
       questions: [{ ...question(1), options: [{ id: 'a', label: 'x' }, { id: 'a', label: 'y' }] }],
     };
-    expect(construirCardSchema.safeParse(noOptions).success).toBe(false);
     expect(construirCardSchema.safeParse(repeated).success).toBe(false);
     expect(construirCardSchema.safeParse(repeatedOption).success).toBe(false);
   });
@@ -60,6 +77,18 @@ describe('construirCardAnswerSchema', () => {
     const answers = { cardId: 'c', kind: 'questions', answers: [{ questionId: 'q1', optionIds: ['a'] }, { questionId: 'q2', text: 'otra cosa' }] };
     expect(construirCardAnswerSchema.safeParse(answers).success).toBe(true);
     expect(construirCardAnswerSchema.safeParse({ cardId: 'c', kind: 'confirm', confirmed: false }).success).toBe(true);
+  });
+
+  test('lets the person take the recommendation instead of answering', () => {
+    const answer = (extra: object) => ({ cardId: 'c', kind: 'questions', answers: [{ questionId: 'q1', useRecommended: true, ...extra }] });
+    expect(construirCardAnswerSchema.safeParse(answer({})).success).toBe(true);
+    expect(construirCardAnswerSchema.safeParse(answer({ optionIds: ['a'] })).success).toBe(false);
+    expect(construirCardAnswerSchema.safeParse(answer({ text: 'x' })).success).toBe(false);
+  });
+
+  test('rejects two answers to one question', () => {
+    const answers = [{ questionId: 'q1', text: 'a' }, { questionId: 'q1', text: 'b' }];
+    expect(construirCardAnswerSchema.safeParse({ cardId: 'c', kind: 'questions', answers }).success).toBe(false);
   });
 
   test('rejects an empty answer and unknown keys', () => {

@@ -19,18 +19,30 @@ const idSchema = z.string().min(1).max(100);
 const titleSchema = z.string().min(1).max(200);
 const freeTextSchema = z.string().min(1).max(AGENT_USER_MESSAGE_MAX_LENGTH);
 
-function hasUniqueIds(items: readonly { id: string }[]): boolean {
-  return new Set(items.map((item) => item.id)).size === items.length;
+function areUnique(values: readonly string[]): boolean {
+  return new Set(values).size === values.length;
 }
 
-export const construirOptionSchema = z.object({ id: idSchema, label: titleSchema });
+function hasUniqueIds(items: readonly { id: string }[]): boolean {
+  return areUnique(items.map((item) => item.id));
+}
 
-export const construirQuestionSchema = z.object({
-  id: idSchema,
-  prompt: z.string().min(1).max(500),
-  options: z.array(construirOptionSchema).min(1).max(CONSTRUIR_MAX_OPTIONS).refine(hasUniqueIds, 'option ids must be unique'),
-  multiple: z.boolean().optional(),
-});
+export const construirOptionSchema = z.object({ id: idSchema, label: titleSchema, description: z.string().min(1).max(500).optional() });
+
+/** Without options it is a free-text question; with options it says which one it recommends, so the
+ * person can just take it (ADR-015). */
+export const construirQuestionSchema = z
+  .object({
+    id: idSchema,
+    prompt: z.string().min(1).max(500),
+    options: z.array(construirOptionSchema).max(CONSTRUIR_MAX_OPTIONS).refine(hasUniqueIds, 'option ids must be unique').default([]),
+    recommendedOptionId: idSchema.optional(),
+    multiple: z.boolean().optional(),
+  })
+  .refine(
+    ({ options, recommendedOptionId }) => (options.length === 0 ? recommendedOptionId === undefined : options.some((option) => option.id === recommendedOptionId)),
+    { path: ['recommendedOptionId'], message: 'recommend one of the options, and none for a free-text question' },
+  );
 export type ConstruirQuestion = z.infer<typeof construirQuestionSchema>;
 
 /** A card ends the turn with `awaiting_user` (ADR-012 D5). Confirmation cards exist because the model
@@ -39,7 +51,12 @@ export const construirCardSchema = z.union([
   z.object({
     id: idSchema,
     kind: z.literal('questions'),
-    questions: z.array(construirQuestionSchema).min(1).max(CONSTRUIR_MAX_QUESTIONS).refine(hasUniqueIds, 'question ids must be unique'),
+    questions: z
+      .array(construirQuestionSchema)
+      .min(1)
+      .max(CONSTRUIR_MAX_QUESTIONS)
+      .refine(hasUniqueIds, 'question ids must be unique')
+      .refine((questions) => areUnique(questions.map((question) => question.prompt.trim().toLowerCase())), 'a question cannot be asked twice'),
   }),
   z.object({
     id: idSchema,
@@ -65,12 +82,25 @@ const questionAnswerSchema = z
     questionId: idSchema,
     optionIds: z.array(idSchema).min(1).max(CONSTRUIR_MAX_OPTIONS).optional(),
     text: freeTextSchema.optional(),
+    /** "Usar lo recomendado". */
+    useRecommended: z.literal(true).optional(),
   })
-  .refine((answer) => answer.optionIds !== undefined || answer.text !== undefined, 'choose an option or write an answer');
+  .refine(({ optionIds, text, useRecommended }) => {
+    const answered = optionIds !== undefined || text !== undefined;
+    return useRecommended ? !answered : answered;
+  }, 'choose an option, write an answer or take the recommendation');
 
 /** Shape only: the server still checks the ids against the persisted card (F1-09). */
 export const construirCardAnswerSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ cardId: idSchema, kind: z.literal('questions'), answers: z.array(questionAnswerSchema).min(1).max(CONSTRUIR_MAX_QUESTIONS) }),
+  z.strictObject({
+    cardId: idSchema,
+    kind: z.literal('questions'),
+    answers: z
+      .array(questionAnswerSchema)
+      .min(1)
+      .max(CONSTRUIR_MAX_QUESTIONS)
+      .refine((answers) => areUnique(answers.map((answer) => answer.questionId)), 'one answer per question'),
+  }),
   z.strictObject({ cardId: idSchema, kind: z.literal('confirm'), confirmed: z.boolean() }),
 ]);
 export type ConstruirCardAnswer = z.infer<typeof construirCardAnswerSchema>;
