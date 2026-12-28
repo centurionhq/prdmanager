@@ -527,18 +527,19 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await expect(page).not.toHaveURL(/actor=mio/);
   });
 
-  await test.step('Órdenes: archivar una orden elegible la saca de la cola y su estado queda visible (WO-614)', async () => {
+  await test.step('Órdenes: cancelar una orden elegible la saca de la cola y su estado queda visible (WO-614)', async () => {
     await expect(page.locator('p', { hasText: `Mostrando 25 de ${SDD_TASKS.length} órdenes` })).toBeVisible();
 
     await page.getByRole('row', { name: new RegExp(secondWorkOrderId) }).click();
     const drawer = page.getByRole('dialog');
-    await drawer.getByRole('button', { name: 'Archivar' }).click();
+    await drawer.getByRole('button', { name: 'Cancelar orden' }).click();
 
-    const modal = page.getByRole('dialog', { name: 'Archivar orden' });
-    await modal.getByLabel('Motivo (opcional)').fill('Quedó obsoleta: la cubre otra orden');
-    await modal.getByRole('button', { name: 'Archivar' }).click();
+    const modal = page.getByRole('dialog', { name: 'Cancelar orden' });
+    await modal.getByLabel('Categoría').selectOption('descartada');
+    await modal.getByLabel('Motivo').fill('Quedó obsoleta: la cubre otra orden');
+    await modal.getByRole('button', { name: 'Cancelar orden' }).click();
     await expect(modal).toBeHidden();
-    await expect(page.getByText('Orden archivada')).toBeVisible();
+    await expect(page.getByText('Orden cancelada')).toBeVisible();
 
     await page.getByRole('button', { name: 'Cerrar' }).click();
     // Archived orders leave the default «Todas» view (SDD-064 D3)...
@@ -546,12 +547,12 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await expect(page.locator('p', { hasText: `Mostrando ${restantes} de ${restantes} órdenes` })).toBeVisible();
     await expect(page.getByRole('row', { name: new RegExp(secondWorkOrderId) })).toHaveCount(0);
 
-    // ...and stay reachable through their own chip, with the muted «Archivada» badge.
-    await page.getByRole('radio', { name: /Archivadas/ }).click();
+    // ...and stay reachable through their own chip, with the muted «Cancelada» badge.
+    await page.getByRole('radio', { name: /Canceladas/ }).click();
     await expect(page).toHaveURL(/status=archived/);
     const archived = page.getByRole('row', { name: new RegExp(secondWorkOrderId) });
     await expect(archived).toBeVisible();
-    await expect(archived.getByText('Archivada', { exact: true })).toBeVisible();
+    await expect(archived.getByText('Cancelada', { exact: true })).toBeVisible();
   });
 
   await test.step('Órdenes: el asignado elegible se elige al tomar y la lista lo muestra (SDD-086 D1/D2, FB-146)', async () => {
@@ -621,13 +622,14 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     // Each selected row declares its own state, too.
     await expect(page.getByRole('row', { name: new RegExp(batchIds[0]!) })).toHaveAttribute('aria-selected', 'true');
 
-    await batchBar.getByRole('button', { name: 'Archivar seleccionadas' }).click();
-    const batchModal = page.getByRole('dialog', { name: 'Archivar órdenes' });
+    await batchBar.getByRole('button', { name: 'Cancelar seleccionadas' }).click();
+    const batchModal = page.getByRole('dialog', { name: 'Cancelar órdenes' });
     await expect(batchModal.getByText('Las 2 órdenes seleccionadas')).toBeVisible();
-    await batchModal.getByLabel('Motivo (opcional)').fill('Obsoletas: las cubre otra orden del lote');
-    await batchModal.getByRole('button', { name: 'Archivar' }).click();
+    await batchModal.getByLabel('Categoría').selectOption('descartada');
+    await batchModal.getByLabel('Motivo').fill('Obsoletas: las cubre otra orden del lote');
+    await batchModal.getByRole('button', { name: 'Cancelar órdenes' }).click();
     await expect(batchModal).toBeHidden();
-    await expect(page.getByRole('status').filter({ hasText: '2 órdenes archivadas' })).toBeVisible();
+    await expect(page.getByRole('status').filter({ hasText: '2 órdenes canceladas' })).toBeVisible();
 
     // Both leave «Todas» (SDD-064 D3)...
     for (const id of batchIds) await expect(page.getByRole('row', { name: new RegExp(id) })).toHaveCount(0);
@@ -639,11 +641,11 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     expect(readBack.map((item) => item.id).sort()).toEqual([...batchIds].sort());
 
     // The chip keeps them reachable with the muted badge.
-    await page.getByRole('radio', { name: /Archivadas/ }).click();
+    await page.getByRole('radio', { name: /Canceladas/ }).click();
     for (const id of batchIds) {
       const row = page.getByRole('row', { name: new RegExp(id) });
       await expect(row).toBeVisible();
-      await expect(row.getByText('Archivada', { exact: true })).toBeVisible();
+      await expect(row.getByText('Cancelada', { exact: true })).toBeVisible();
     }
 
     // D4's best-effort contract, seen from the screen: one item that cannot be claimed (already in

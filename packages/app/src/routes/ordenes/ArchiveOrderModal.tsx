@@ -1,5 +1,5 @@
-/** "Archivar orden" (SDD-064 §WO-B, FB-069): confirms the archive and demands a category and a reason
- * (WO-838), the same shape `archiveWorkOrderInputSchema` accepts server-side. Archiving is only offered
+/** "Cancelar orden" (SDD-064 §WO-B, FB-069; the API still calls it archive): confirms it and demands a category and a reason
+ * (WO-838), the same shape `archiveWorkOrderInputSchema` accepts server-side. Cancelling is only offered
  * from the drawer for `pending`/`in_progress`/`out_of_sync` orders, matching `@prdm/core`'s own lifecycle
  * rule. */
 import type { ArchiveWorkOrderInput } from '@prdm/contracts';
@@ -31,16 +31,16 @@ export function ArchiveOrderModal({ open, workOrderId, submitting, error, onClos
     <Modal
       open={open}
       onClose={handleClose}
-      title="Archivar orden"
+      title="Cancelar orden"
       description={`${workOrderId} sale de la lista activa y queda en solo lectura en el grafo.`}
       size="sm"
       footer={
         <>
           <Button type="button" variant="secondary" onClick={handleClose}>
-            Cancelar
+            Volver
           </Button>
           <Button type="button" variant="primary" disabled={submitting || input === null} onClick={() => input && onConfirm(input)}>
-            Archivar
+            Cancelar orden
           </Button>
         </>
       }

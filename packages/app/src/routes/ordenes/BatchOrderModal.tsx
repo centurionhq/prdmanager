@@ -1,5 +1,5 @@
 /**
- * Confirmation for the batch bar of Órdenes (SDD-086 §D6, FB-147): *Archivar* demands a category and a
+ * Confirmation for the batch bar of Órdenes (SDD-086 §D6, FB-147): *Cancelar* demands a category and a
  * reason (WO-838), the same shape `archiveWorkOrderInputSchema` accepts, and *Tomar* picks the assignee exactly
  * like the single-order `ClaimOrderModal`: the caller (`dev:<handle>`) by default, an `agent:<name>`
  * otherwise. Both actions go through `POST .../work-orders/batch`, so this modal never knows about
@@ -73,7 +73,7 @@ export function BatchOrderModal({ action, ids, handle, submitting, error, onClos
     <Modal
       open
       onClose={onClose}
-      title={isArchive ? 'Archivar órdenes' : 'Tomar órdenes'}
+      title={isArchive ? 'Cancelar órdenes' : 'Tomar órdenes'}
       description={
         isArchive
           ? `${selectedLabel(ids.length)} salen de la lista activa y quedan en solo lectura en el grafo.`
@@ -83,10 +83,10 @@ export function BatchOrderModal({ action, ids, handle, submitting, error, onClos
       footer={
         <>
           <Button type="button" variant="secondary" onClick={onClose}>
-            Cancelar
+            {isArchive ? 'Volver' : 'Cancelar'}
           </Button>
           <Button type="button" variant="primary" disabled={submitting || (isArchive && archiveInput === null)} onClick={handleConfirm}>
-            {isArchive ? 'Archivar' : 'Tomar órdenes'}
+            {isArchive ? 'Cancelar órdenes' : 'Tomar órdenes'}
           </Button>
         </>
       }

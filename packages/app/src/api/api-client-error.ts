@@ -13,9 +13,10 @@ export type ApiErrorCode = ErrorCode;
  * `docs_outdated`/`idempotency_mismatch`) reply `{error: '<flat_code>', message}` instead of the shared
  * `{error: {code, message}}` envelope: they're ad-hoc, route-specific outcomes, not part of SDD-006's
  * general error taxonomy. `FlatApiErrorCode` keeps known ones autocompletable while `(string & {})` still
- * accepts any future flat code without a contracts change.
+ * accepts any future flat code without a contracts change. `commit_not_verified_by_ci` stays listed
+ * only for servers older than FR-087.
  */
-export type FlatApiErrorCode = 'commit_rejected' | 'pending_republish' | (string & {});
+export type FlatApiErrorCode = 'commit_rejected' | 'commit_not_verified_by_ci' | 'pending_republish' | (string & {});
 
 /**
  * Thrown by every function in `./client.ts` on a non-2xx response or a body that isn't valid,

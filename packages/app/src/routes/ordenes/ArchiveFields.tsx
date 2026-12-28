@@ -7,7 +7,7 @@ import styles from './ArchiveOrderModal.module.css';
 /** Mirrors `archiveWorkOrderInputSchema`'s own cap, so the client never sends a body the server rejects. */
 const REASON_MAX_LENGTH = 2000;
 
-const CATEGORY_LABELS: Record<ArchiveCategory, string> = {
+export const CATEGORY_LABELS: Record<ArchiveCategory, string> = {
   resuelto_sin_commit: 'Resuelta sin commit',
   descartada: 'Descartada',
   duplicada: 'Duplicada',

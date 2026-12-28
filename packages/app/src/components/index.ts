@@ -3,6 +3,7 @@ export type { ButtonProps, ButtonSize, ButtonVariant } from './Button/Button';
 
 export { StatusBadge } from './StatusBadge/StatusBadge';
 export type {
+  StatusBadgeCommitEvidence,
   StatusBadgeFeatureStatus,
   StatusBadgeProps,
   StatusBadgeWorkflowStatus,

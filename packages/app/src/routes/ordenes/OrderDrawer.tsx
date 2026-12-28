@@ -11,6 +11,7 @@ import { useApiQuery } from '../../api/use-api-query.js';
 import { errorMessage } from '../../api/error-message.js';
 import { Button, Drawer, ErrorState, IdTag, Severity, Skeleton, StatusBadge, useToast } from '../../components/index.js';
 import { ArchiveOrderModal } from './ArchiveOrderModal.js';
+import { CancellationSection } from './CancellationSection.js';
 import { ClaimOrderModal } from './ClaimOrderModal.js';
 import { CompleteOrderModal } from './CompleteOrderModal.js';
 import { asWorkOrderStatus } from './ordenes-filters.js';
@@ -26,8 +27,12 @@ export interface OrderDrawerProps {
   readonly onChanged: (next?: WorkOrderSummary) => void;
 }
 
-const COMMIT_NOT_VERIFIED_MESSAGE =
-  'Ese commit todavía no fue verificado por CI. Esperá el próximo reporte de CI sobre la rama por defecto antes de completar la orden.';
+/** `commit_not_verified_by_ci` is what the same rejection was called before FR-087. */
+const COMMIT_REJECTION_CODES: ReadonlySet<string> = new Set(['commit_rejected', 'commit_not_verified_by_ci']);
+
+function commitRejectedMessage(workOrderId: string): string {
+  return `El servidor rechazó ese commit. Su mensaje tiene que llevar el trailer Refs: ${workOrderId}; si el servidor todavía no lo conoce, pegá el SHA completo de 40 caracteres.`;
+}
 
 export function OrderDrawer({ orgSlug, projectSlug, workOrderId, onClose, onChanged }: OrderDrawerProps): ReactElement {
   const { show } = useToast();
@@ -83,11 +88,8 @@ export function OrderDrawer({ orgSlug, projectSlug, workOrderId, onClose, onChan
       show('Orden completada', { tone: 'success' });
       load();
     } catch (err) {
-      if (err instanceof ApiClientError && err.status === 409) {
-        setCompleteError(COMMIT_NOT_VERIFIED_MESSAGE);
-      } else {
-        setCompleteError(errorMessage(err));
-      }
+      const rejected = err instanceof ApiClientError && COMMIT_REJECTION_CODES.has(err.code);
+      setCompleteError(rejected ? commitRejectedMessage(workOrderId) : errorMessage(err));
     } finally {
       setCompleting(false);
     }
@@ -100,7 +102,7 @@ export function OrderDrawer({ orgSlug, projectSlug, workOrderId, onClose, onChan
       await archiveWorkOrder(orgSlug, projectSlug, workOrderId, input);
       setArchiveOpen(false);
       onChanged();
-      show('Orden archivada', { tone: 'success' });
+      show('Orden cancelada', { tone: 'success' });
       load();
     } catch (err) {
       // No silent hiding: whatever the server answered (missing `archive_work_order`, a lifecycle
@@ -138,7 +140,7 @@ export function OrderDrawer({ orgSlug, projectSlug, workOrderId, onClose, onChan
               ) : null}
               {canArchive ? (
                 <Button type="button" variant="secondary" onClick={() => setArchiveOpen(true)}>
-                  Archivar
+                  Cancelar orden
                 </Button>
               ) : null}
             </div>
@@ -158,6 +160,9 @@ export function OrderDrawer({ orgSlug, projectSlug, workOrderId, onClose, onChan
 
             <div className={styles.statusLine}>
               {status ? <StatusBadge kind="workOrder" status={status} /> : null}
+              {status === 'done' && context.workOrder.commitEvidence ? (
+                <StatusBadge kind="commitEvidence" status={context.workOrder.commitEvidence} />
+              ) : null}
               <span className={styles.assignee}>
                 {context.workOrder.assignedTo ? (
                   <>
@@ -175,6 +180,8 @@ export function OrderDrawer({ orgSlug, projectSlug, workOrderId, onClose, onChan
                 <span>Esta orden quedó fuera de sincronía: revisá los criterios antes de retomarla.</span>
               </div>
             ) : null}
+
+            {status === 'archived' ? <CancellationSection workOrder={context.workOrder} /> : null}
 
             <section className={styles.section}>
               <h3 className={styles.sectionTitle}>Objetivo</h3>

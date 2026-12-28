@@ -114,13 +114,13 @@ interface BatchFailure {
  */
 function batchToastMessage(action: BatchOrderAction, applied: number, total: number, failures: readonly BatchFailure[]): string {
   const archive = action === 'archive';
-  const singular = archive ? 'archivada' : 'tomada';
-  const plural = archive ? 'archivadas' : 'tomadas';
+  const singular = archive ? 'cancelada' : 'tomada';
+  const plural = archive ? 'canceladas' : 'tomadas';
   if (failures.length === 0) return applied === 1 ? `1 orden ${singular}` : `${applied} órdenes ${plural}`;
 
   const named = failures.slice(0, 3).map((failure) => `${failure.id} (${failure.error})`).join(', ');
   const rest = failures.length > 3 ? ` y ${failures.length - 3} más` : '';
-  return `${applied} de ${total} ${plural}; no se pudieron ${archive ? 'archivar' : 'tomar'}: ${named}${rest}`;
+  return `${applied} de ${total} ${plural}; no se pudieron ${archive ? 'cancelar' : 'tomar'}: ${named}${rest}`;
 }
 
 function buildColumns(): readonly DataTableColumn<WorkOrderSummary>[] {
@@ -360,7 +360,7 @@ function OrdenesContent(): ReactElement {
                   select-all, so the batch bar keeps only the actions here. */}
               {tableStacks ? null : <span className={styles.batchCount}>{selected.size} órdenes seleccionadas</span>}
               <Button type="button" variant="secondary" size="sm" onClick={() => setBatchAction('archive')}>
-                Archivar seleccionadas
+                Cancelar seleccionadas
               </Button>
               <Button type="button" variant="secondary" size="sm" onClick={() => setBatchAction('claim')}>
                 Tomar seleccionadas
