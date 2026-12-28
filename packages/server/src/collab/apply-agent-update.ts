@@ -6,8 +6,9 @@
  * doc comment explains why a direct connection has to do this itself). The logged update carries actor
  * `agent:deepseek` on behalf of a person, never a user's own authorship.
  *
- * Permissions, the document's read-only freeze and versions are the caller's job: check the first two
- * inside `prepare`, against the scratch clone of the actual live document.
+ * Permissions, the document's read-only freeze and versions are the caller's job: await the first two in
+ * `prepare`, and check anything about the document's content in the change it returns, which runs
+ * synchronously against a clone taken after those awaits, so nothing can be typed in between.
  */
 import { desc, eq, sql } from 'drizzle-orm';
 import * as Y from 'yjs';
@@ -28,10 +29,12 @@ export interface ApplyAgentUpdateInput {
   documentId: string;
   /** The person the agent writes for. */
   onBehalfOf: string;
-  /** Receives a clone of the live document and returns the change to make to it, or `null` to write
-   * nothing. The change runs inside one transaction. */
-  prepare(scratch: Y.Doc): Promise<((doc: Y.Doc) => void) | null>;
+  /** Does the asynchronous checks and returns the change to make, or `null` to write nothing. */
+  prepare(): Promise<AgentChange | null>;
 }
+
+/** Runs inside one transaction, on a clone of the live document; returning `false` writes nothing. */
+export type AgentChange = (doc: Y.Doc) => boolean | void;
 
 function freshClientId(): number {
   return Math.floor(Math.random() * 2 ** 32);
@@ -63,7 +66,7 @@ async function logAgentUpdate(pool: Pool, input: ApplyAgentUpdateInput, update: 
   });
 }
 
-/** `false` when `prepare` declined and nothing was written. */
+/** `false` when `prepare` or the change declined and nothing was written. */
 export async function applyAgentUpdate(pool: Pool, hocuspocus: Hocuspocus, input: ApplyAgentUpdateInput): Promise<boolean> {
   const documentName = formatDocumentName(input.projectId, input.documentId);
   const direct = await hocuspocus.openDirectConnection(documentName, {});
@@ -71,17 +74,17 @@ export async function applyAgentUpdate(pool: Pool, hocuspocus: Hocuspocus, input
     const liveDocument = direct.document;
     if (!liveDocument) throw new Error(`direct connection to ${documentName} has no document`);
 
+    const change = await input.prepare();
+    if (!change) return false;
+
+    // No `await` between the clone and the captured change: see the module doc comment.
     const scratch = createDocumentYDoc();
     Y.applyUpdate(scratch, Y.encodeStateAsUpdate(liveDocument));
     scratch.clientID = freshClientId();
-
-    const change = await input.prepare(scratch);
-    if (!change) {
-      scratch.destroy();
-      return false;
-    }
-    const update = captureUpdate(scratch, () => scratch.transact(() => change(scratch), AGENT_ACTOR_ID));
+    let declined = false;
+    const update = captureUpdate(scratch, () => scratch.transact(() => void (declined = change(scratch) === false), AGENT_ACTOR_ID));
     scratch.destroy();
+    if (declined) return false;
 
     if (update) {
       await logAgentUpdate(pool, input, update);

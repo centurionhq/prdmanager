@@ -87,6 +87,38 @@ describe('applyAgentUpdate', () => {
     return rows.map((row) => row.delete_ranges.reduce((sum, range) => sum + range.len, 0));
   }
 
+  test('applies the change to the document as it is after the last check, not as it was before it', async () => {
+    const { hocuspocus, target } = await setup();
+    const direct = await hocuspocus.openDirectConnection(formatDocumentName(target.projectId, target.documentId), {});
+    let seenByChange: string | undefined;
+
+    await applyAgentUpdate(pg.appPool, hocuspocus, {
+      ...target,
+      prepare: async () => {
+        // A person types while the caller's checks are still awaiting.
+        await direct.transact((doc) => doc.getText(BODY_ROOT).insert(0, 'typed meanwhile. '));
+        return (doc) => {
+          const body = doc.getText(BODY_ROOT);
+          seenByChange = body.toString();
+          body.insert(body.length, 'agent');
+        };
+      },
+    });
+
+    expect(seenByChange).toBe('typed meanwhile. ');
+    expect(direct.document!.getText(BODY_ROOT).toString()).toBe('typed meanwhile. agent');
+    await direct.disconnect();
+  });
+
+  test('writes nothing when the change itself declines the document it receives', async () => {
+    const { hocuspocus, target } = await setup();
+
+    const applied = await applyAgentUpdate(pg.appPool, hocuspocus, { ...target, prepare: async () => () => false });
+
+    expect(applied).toBe(false);
+    expect(await updateRows(target.documentId)).toEqual([]);
+  });
+
   test('writes nothing when the caller’s last check refuses', async () => {
     const { hocuspocus, target } = await setup();
 

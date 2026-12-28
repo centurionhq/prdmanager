@@ -106,6 +106,31 @@ function findStaleReason(
   return null;
 }
 
+/** Every anchor is resolved before anything is mutated, then the edits are applied back to front, so that
+ * an edit's delete+insert never shifts an offset still to be used. */
+function applyProposal(doc: Y.Doc, edits: readonly ResolvedProposalEdit[], proposal: AgentProposalRecord): void {
+  const resolvedRanges = edits.map((edit) => {
+    const relStart = Y.decodeRelativePosition(toAnchor(edit.anchorStart, edit.anchorEnd).start);
+    const relEnd = Y.decodeRelativePosition(toAnchor(edit.anchorStart, edit.anchorEnd).end);
+    const absStart = Y.createAbsolutePositionFromRelativePosition(relStart, doc);
+    const absEnd = Y.createAbsolutePositionFromRelativePosition(relEnd, doc);
+    if (!absStart || !absEnd) throw new Error('anchor unexpectedly failed to resolve after passing staleness checks');
+    return { edit, from: absStart.index, to: absEnd.index };
+  });
+  resolvedRanges.sort((a, b) => b.from - a.from);
+
+  const body = doc.getText(BODY_ROOT);
+  for (const { edit, from, to } of resolvedRanges) {
+    body.delete(from, to - from);
+    body.insert(from, edit.replacement);
+  }
+  if (proposal.fieldsSet || proposal.fieldsUnset) {
+    const fm = doc.getMap<FrontmatterValue>(FRONTMATTER_ROOT);
+    for (const [key, value] of Object.entries((proposal.fieldsSet as Record<string, FrontmatterValue> | null) ?? {})) fm.set(key, value);
+    for (const key of (proposal.fieldsUnset as string[] | null) ?? []) fm.delete(key);
+  }
+}
+
 export async function acceptAgentProposal(pool: Pool, hocuspocus: Hocuspocus, input: AcceptAgentProposalInput): Promise<AcceptAgentProposalResult> {
   const { orgId, projectId, documentId, proposalId, acceptingUserId } = input;
   const tenantDb = createTenantDb(pool).forOrg(orgId);
@@ -139,49 +164,24 @@ export async function acceptAgentProposal(pool: Pool, hocuspocus: Hocuspocus, in
     projectId,
     documentId,
     onBehalfOf: acceptingUserId,
-    prepare: async (scratch) => {
-      // Last-instant re-check against the scratch clone of the *actual* live document (rather than the
-      // slightly-earlier `liveDocSnapshot` reconstruction above) — closes the narrow window between that
-      // reconstruction and opening the direct connection.
-      const lastInstantFields: Record<string, FrontmatterValue> = {};
-      scratch.getMap<FrontmatterValue>(FRONTMATTER_ROOT).forEach((value, key) => {
-        lastInstantFields[key] = value;
-      });
+    prepare: async () => {
       const lastInstantDocumentFlags = await loadDocumentReadOnlyFlags(pool, orgId, documentId);
-      const staleReason = findStaleReason(edits, lastInstantFields, proposal, scratch, lastInstantDocumentFlags);
-      if (staleReason !== null) {
-        // Already claimed above — revert rather than markStale (which would no-op: status is no longer
-        // 'pending'). Safe unconditionally: this call is only ever reached by whichever request just won
-        // the claim above, so nothing else can be concurrently deciding this same proposal's fate.
-        await tenantDb.agent.proposals.forceStale(proposalId);
-        return null;
-      }
-
-      const resolvedRanges = edits.map((edit) => {
-        const relStart = Y.decodeRelativePosition(toAnchor(edit.anchorStart, edit.anchorEnd).start);
-        const relEnd = Y.decodeRelativePosition(toAnchor(edit.anchorStart, edit.anchorEnd).end);
-        const absStart = Y.createAbsolutePositionFromRelativePosition(relStart, scratch);
-        const absEnd = Y.createAbsolutePositionFromRelativePosition(relEnd, scratch);
-        if (!absStart || !absEnd) throw new Error('anchor unexpectedly failed to resolve after passing staleness checks');
-        return { edit, from: absStart.index, to: absEnd.index };
-      });
-      // Back-to-front: an edit's delete+insert only ever shifts offsets *after* it, never before.
-      resolvedRanges.sort((a, b) => b.from - a.from);
-
+      // Last-instant re-check against a clone of the *actual* live document (rather than the
+      // slightly-earlier `liveDocSnapshot` reconstruction above).
       return (doc) => {
-        const body = doc.getText(BODY_ROOT);
-        for (const { edit, from, to } of resolvedRanges) {
-          body.delete(from, to - from);
-          body.insert(from, edit.replacement);
-        }
-        if (proposal.fieldsSet || proposal.fieldsUnset) {
-          const fm = doc.getMap<FrontmatterValue>(FRONTMATTER_ROOT);
-          for (const [key, value] of Object.entries((proposal.fieldsSet as Record<string, FrontmatterValue> | null) ?? {})) fm.set(key, value);
-          for (const key of (proposal.fieldsUnset as string[] | null) ?? []) fm.delete(key);
-        }
+        const lastInstantFields: Record<string, FrontmatterValue> = {};
+        doc.getMap<FrontmatterValue>(FRONTMATTER_ROOT).forEach((value, key) => {
+          lastInstantFields[key] = value;
+        });
+        if (findStaleReason(edits, lastInstantFields, proposal, doc, lastInstantDocumentFlags) !== null) return false;
+        applyProposal(doc, edits, proposal);
+        return true;
       };
     },
   });
+  // Already claimed above — revert rather than markStale (which would no-op: status is no longer
+  // 'pending'). Safe unconditionally: only the request that won the claim gets here.
+  if (!applied) await tenantDb.agent.proposals.forceStale(proposalId);
   if (!applied) return { status: 'stale' };
 
   const version = await captureDocumentVersion(pool, orgId, { documentId, reason: 'agent_accept', createdBy: acceptingUserId });
