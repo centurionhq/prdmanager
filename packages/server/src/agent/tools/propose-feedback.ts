@@ -1,12 +1,12 @@
 /** `propose_feedback` (ADR-012 D2): a confirmation card; the feedback is registered only by the person's click. */
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { AGENT_USER_MESSAGE_MAX_LENGTH, documentTitleSchema } from '@prdm/contracts';
+import { AGENT_USER_MESSAGE_MAX_LENGTH, construirTitleSchema } from '@prdm/contracts';
 import { openCard } from '../construir/open-card.js';
 import { TOOL_OUTPUT_MAX_BYTES } from './context.js';
 import type { AgentTool } from './tool.js';
 
-const inputSchema = z.object({ title: documentTitleSchema, body: z.string().min(1).max(AGENT_USER_MESSAGE_MAX_LENGTH) });
+const inputSchema = z.object({ title: construirTitleSchema, body: z.string().min(1).max(AGENT_USER_MESSAGE_MAX_LENGTH) });
 
 export const proposeFeedbackTool: AgentTool<z.infer<typeof inputSchema>> = {
   name: 'propose_feedback',
