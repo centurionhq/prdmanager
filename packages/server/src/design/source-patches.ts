@@ -295,6 +295,8 @@ function plan(source: string, target: SourceElement, find: (id: string) => Sourc
       for (const [name, value] of Object.entries(patch.attributes)) {
         if (!ATTRIBUTE_NAME.test(name) || FORBIDDEN_ATTRIBUTE.test(name.toLowerCase())) refuse('invalid_attribute', `"${name}" cannot be set here`);
         if (value !== null) assertText(value);
+        // Paint and filters take `url()` too, in drawings and in `style`; escapes could spell it.
+        if (value !== null && /url\s*\((?!\s*["']?#)|\\[0-9a-f]/i.test(value)) refuse('invalid_value', 'it can only point inside this screen');
         attrs = withAttribute(attrs, name, value);
       }
       return [startTag(source, target, attrs)];

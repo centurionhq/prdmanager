@@ -3,11 +3,13 @@
  * path and the content, holds the limits of a design, refuses a write made against a version that is no
  * longer the current one, and records a revision for each change (PRD-046 R6.8, R12.1).
  */
-import { DESIGN_LIMITS, isDesignPath, type DesignRevisionOrigin } from '@prdm/contracts';
-import { createTenantDb, type DesignFileMeta, type DesignFileRecord, type LockedDesign } from '@prdm/db';
+import { DESIGN_LIMITS, isDesignPath, type DesignEditRequest, type DesignRevisionOrigin } from '@prdm/contracts';
+import { createTenantDb, type DesignFileMeta, type DesignFileRecord, type DesignRevisionRecord, type LockedDesign } from '@prdm/db';
 import type { Pool } from 'pg';
 import { assignElementIds } from './element-ids.js';
 import { DesignTooComplexError } from './parse.js';
+import { applySourcePatch } from './source-patches.js';
+import { validateDesign } from './validate.js';
 
 export type DesignStoreErrorCode =
   | 'not_found'
@@ -21,7 +23,10 @@ export type DesignStoreErrorCode =
   | 'design_too_large'
   | 'text_not_found'
   | 'text_ambiguous'
-  | 'revision_not_found';
+  | 'revision_not_found'
+  | 'edit_rejected'
+  | 'nothing_to_undo'
+  | 'nothing_to_redo';
 
 export class DesignStoreError extends Error {
   constructor(
@@ -54,6 +59,11 @@ export interface DesignPatch {
   occurrence?: number;
 }
 
+export interface DesignStep {
+  createdBy: string;
+  expectedRevision: number;
+}
+
 export interface DesignStore {
   /** `expectedVersion: null` creates the file; a number replaces exactly that version. */
   writeFile(designId: string, input: { path: string; content: string; expectedVersion: number | null }, author: DesignAuthor): Promise<DesignWrite>;
@@ -62,6 +72,11 @@ export interface DesignStore {
   deleteFile(designId: string, input: { path: string; expectedVersion?: number }, author: DesignAuthor): Promise<{ revision: number }>;
   /** Puts the files back as revision `number` had them, as a new revision (R12.2). */
   restoreRevision(designId: string, number: number, author: { createdBy: string; expectedRevision?: number }): Promise<{ revision: number }>;
+  /** A person's operations over one screen, all of them or none, as one `manual` revision (R9.5). */
+  editFile(designId: string, input: DesignEditRequest, author: { createdBy: string }): Promise<DesignWrite>;
+  /** Puts back the files as they were before the last change that has not been undone, as a new revision. */
+  undo(designId: string, step: DesignStep): Promise<{ revision: number }>;
+  redo(designId: string, step: DesignStep): Promise<{ revision: number }>;
 }
 
 const SUMMARY_MAX_LENGTH = 500;
@@ -132,6 +147,59 @@ function patched(content: string, { path, expectedText, replacement, occurrence 
   return content.slice(0, start) + replacement + content.slice(start + expectedText.length);
 }
 
+/** Each operation parses the whole screen again, so their product is what one request costs. */
+const MAX_EDIT_WORK = 4_000_000;
+
+/** An edit by hand may not bring in what delivering a design refuses, such as an address outside it. */
+async function assertNothingNewIsWrong(design: LockedDesign, path: string, content: string): Promise<void> {
+  // The other files are only names a reference may point at; their own content is not read nor parsed.
+  const others = (await design.listFiles()).filter((file) => file.path !== path).map((file) => ({ path: file.path, content: '' }));
+  const issuesOf = (edited: string) => validateDesign([{ path, content: edited }, ...others], Infinity).filter((issue) => issue.path === path);
+  const known = issuesOf((await design.readFile(path))!.content).map((issue) => `${issue.code} ${issue.message}`);
+  for (const issue of issuesOf(content)) {
+    const at = known.indexOf(`${issue.code} ${issue.message}`);
+    if (at === -1) throw new DesignStoreError('edit_rejected', issue.message);
+    known.splice(at, 1);
+  }
+}
+
+/** Leaves the design with the files that revision had. */
+async function putBack(design: LockedDesign, target: DesignRevisionRecord, createdBy: string): Promise<void> {
+  const kept = new Set(target.files.map((file) => file.path));
+  for (const file of await design.listFiles()) if (!kept.has(file.path)) await design.deleteFile(file.path);
+  for (const { path, version } of target.files) {
+    const content = (await design.readFileVersion(path, version))!;
+    if ((await design.readFile(path))?.content !== content) await design.putFile({ path, content, createdBy });
+  }
+}
+
+function assertRevision(design: LockedDesign, expected: number | undefined): void {
+  if (expected !== undefined && design.design.revision !== expected) {
+    throw new DesignStoreError('version_conflict', `the design is now at revision ${design.design.revision}, not ${expected}`);
+  }
+}
+
+/** A revision made by undo or redo stands for the one it put back, so the walk never goes over its own steps. */
+const stateOf = (revision: DesignRevisionRecord): number => revision.restoredFrom ?? revision.number;
+
+async function step(design: LockedDesign, direction: 'undo' | 'redo', createdBy: string): Promise<number> {
+  const current = await design.findRevision(design.design.revision);
+  let target: DesignRevisionRecord | null = null;
+  if (current && direction === 'undo' && stateOf(current) > 1) target = await design.findRevision(stateOf(current) - 1);
+  if (current && direction === 'redo' && current.redoTo !== null) target = await design.findRevision(current.redoTo);
+  if (!current || !target) throw new DesignStoreError(`nothing_to_${direction}`, `there is nothing to ${direction}`);
+  await putBack(design, target, createdBy);
+  const revision = await design.addRevision({
+    origin: 'restore',
+    summary: `${direction} to revision ${stateOf(target)}`,
+    createdBy,
+    restoredFrom: stateOf(target),
+    redoTo: direction === 'undo' ? current.number : target.redoTo,
+    historyStep: direction,
+  });
+  return revision.number;
+}
+
 export function createDesignStore(pool: Pool, orgId: string): DesignStore {
   const designs = createTenantDb(pool).forOrg(orgId).designs;
   const locked = async <T>(designId: string, work: (design: LockedDesign) => Promise<T>): Promise<T> => {
@@ -171,19 +239,32 @@ export function createDesignStore(pool: Pool, orgId: string): DesignStore {
     restoreRevision: async (designId, number, { createdBy, expectedRevision }) => {
       const target = await designs.findRevision(designId, number);
       if (!target) throw new DesignStoreError('revision_not_found', `no revision ${number}`);
-      // A file version's content never changes, so it can be read outside the lock.
-      const contents = new Map<string, string>();
-      for (const file of target.files) contents.set(file.path, (await designs.readFileVersion(designId, file.path, file.version))!);
       return locked(designId, async (design) => {
-        if (expectedRevision !== undefined && design.design.revision !== expectedRevision) {
-          throw new DesignStoreError('version_conflict', `the design is now at revision ${design.design.revision}, not ${expectedRevision}`);
-        }
-        for (const file of await design.listFiles()) if (!contents.has(file.path)) await design.deleteFile(file.path);
-        for (const [path, content] of contents) {
-          if ((await design.readFile(path))?.content !== content) await design.putFile({ path, content, createdBy });
-        }
+        assertRevision(design, expectedRevision);
+        await putBack(design, target, createdBy);
         return { revision: await revise(design, { createdBy, origin: 'restore', summary: `restored revision ${number}` }) };
       });
     },
+    editFile: async (designId, { path, expectedVersion, operations }, { createdBy }) => {
+      assertPath(path);
+      return locked(designId, async (design) => {
+        const current = (await currentFile(design, path, expectedVersion)).content;
+        if (current.length * operations.length > MAX_EDIT_WORK) throw new DesignStoreError('edit_rejected', 'too many operations at once for a screen of this size');
+        const content = operations.reduce(applySourcePatch, current);
+        await assertNothingNewIsWrong(design, path, content);
+        const summary = `manual edit: ${[...new Set(operations.map((operation) => operation.kind))].join(', ')}`;
+        return save(design, path, content, { createdBy, origin: 'manual', summary });
+      });
+    },
+    undo: async (designId, { createdBy, expectedRevision }) =>
+      locked(designId, async (design) => {
+        assertRevision(design, expectedRevision);
+        return { revision: await step(design, 'undo', createdBy) };
+      }),
+    redo: async (designId, { createdBy, expectedRevision }) =>
+      locked(designId, async (design) => {
+        assertRevision(design, expectedRevision);
+        return { revision: await step(design, 'redo', createdBy) };
+      }),
   };
 }

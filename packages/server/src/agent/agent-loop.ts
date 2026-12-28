@@ -216,7 +216,7 @@ export interface RunAgentLoopResult {
   chargedTokens: number;
 }
 
-interface TokenMeter {
+export interface TokenMeter {
   total: number;
 }
 
@@ -232,7 +232,7 @@ function clientEvent(event: Extract<LlmEvent, { type: 'reasoning' | 'usage' }>):
  * reports usage last, so a call that errored or was aborted has none: it is charged an estimate of the
  * prompt sent and of whatever came back, or aborting would be a way to use the model for free.
  */
-async function* meteredStreamChat(llmClient: LlmClient, input: StreamChatInput, meter: TokenMeter): AsyncGenerator<LlmEvent> {
+export async function* meteredStreamChat(llmClient: LlmClient, input: StreamChatInput, meter: TokenMeter): AsyncGenerator<LlmEvent> {
   let reportedTokens: number | undefined;
   let outputBytes = 0;
   try {

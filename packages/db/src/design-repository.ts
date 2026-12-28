@@ -4,10 +4,11 @@
  * versions a caller checks are still true when it writes. What is allowed to be written is the store's job
  * (`packages/server/src/design/store.ts`), not this module's.
  */
-import { and, asc, desc, eq, max, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, max, sql, type SQL } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import type { PgDatabase } from './pool.js';
-import { designFiles, designFileVersions, designProjects, designRevisions } from './schema/design.js';
+import { user } from './schema/auth.js';
+import { designComments, designFiles, designFileVersions, designProjects, designRevisions } from './schema/design.js';
 import { withTenantTx } from './tenant.js';
 
 export type DesignRecord = typeof designProjects.$inferSelect;
@@ -29,12 +30,24 @@ export interface NewDesignRevision {
   origin: DesignRevisionRecord['origin'];
   summary: string;
   createdBy: string;
+  restoredFrom?: number | null;
+  redoTo?: number | null;
+  historyStep?: DesignRevisionRecord['historyStep'];
 }
 
 export interface ListDesignsFilter {
   projectId: string;
   conversationId?: string;
   documentId?: string;
+}
+
+/** How a design was changed by hand (WO-968). */
+export interface DesignEditCounts {
+  designId: string;
+  title: string;
+  manualEdits: number;
+  undos: number;
+  redos: number;
 }
 
 export interface LockedDesign {
@@ -44,6 +57,8 @@ export interface LockedDesign {
   /** Creates or replaces a file under a version it has never had, even if it was deleted before. */
   putFile(input: { path: string; content: string; createdBy: string }): Promise<DesignFileMeta>;
   deleteFile(path: string): Promise<boolean>;
+  findRevision(number: number): Promise<DesignRevisionRecord | null>;
+  readFileVersion(path: string, version: number): Promise<string | null>;
   /** Records the files as they are now and advances the design to that revision. */
   addRevision(input: NewDesignRevision): Promise<DesignRevisionRecord>;
 }
@@ -58,6 +73,8 @@ export interface DesignsRepository {
   readFileVersion(designId: string, path: string, version: number): Promise<string | null>;
   listRevisions(designId: string): Promise<DesignRevisionRecord[]>;
   findRevision(designId: string, number: number): Promise<DesignRevisionRecord | null>;
+  /** Every design of the project, oldest first. */
+  editCounts(projectId: string): Promise<DesignEditCounts[]>;
   /** `null` when the design does not exist for this organization. */
   withLockedDesign<T>(designId: string, work: (locked: LockedDesign) => Promise<T>): Promise<T | null>;
 }
@@ -70,6 +87,19 @@ function selectFiles(tx: PgDatabase, designId: string): Promise<DesignFileMeta[]
 
 async function selectFile(tx: PgDatabase, designId: string, path: string): Promise<DesignFileRecord | null> {
   const [row] = await tx.select().from(designFiles).where(and(eq(designFiles.designId, designId), eq(designFiles.path, path)));
+  return row ?? null;
+}
+
+async function selectFileVersion(tx: PgDatabase, designId: string, path: string, version: number): Promise<string | null> {
+  const [row] = await tx
+    .select({ content: designFileVersions.content })
+    .from(designFileVersions)
+    .where(and(eq(designFileVersions.designId, designId), eq(designFileVersions.path, path), eq(designFileVersions.version, version)));
+  return row?.content ?? null;
+}
+
+async function selectRevision(tx: PgDatabase, designId: string, number: number): Promise<DesignRevisionRecord | null> {
+  const [row] = await tx.select().from(designRevisions).where(and(eq(designRevisions.designId, designId), eq(designRevisions.number, number)));
   return row ?? null;
 }
 
@@ -115,6 +145,8 @@ function lockedDesign(tx: PgDatabase, design: DesignRecord): LockedDesign {
         .returning({ id: designFiles.id });
       return deleted.length > 0;
     },
+    findRevision: (number) => selectRevision(tx, design.id, number),
+    readFileVersion: (path, version) => selectFileVersion(tx, design.id, path, version),
     addRevision: (input) => addRevision(tx, design, input),
   };
 }
@@ -140,21 +172,77 @@ export function buildDesignsRepository(pool: Pool, orgId: string): DesignsReposi
       ),
     listFiles: (designId) => inTenant((tx) => selectFiles(tx, designId)),
     readFile: (designId, path) => inTenant((tx) => selectFile(tx, designId, path)),
-    readFileVersion: (designId, path, version) =>
-      inTenant(async (tx) => {
-        const [row] = await tx
-          .select({ content: designFileVersions.content })
-          .from(designFileVersions)
-          .where(and(eq(designFileVersions.designId, designId), eq(designFileVersions.path, path), eq(designFileVersions.version, version)));
-        return row?.content ?? null;
-      }),
+    readFileVersion: (designId, path, version) => inTenant((tx) => selectFileVersion(tx, designId, path, version)),
     listRevisions: (designId) => inTenant((tx) => tx.select().from(designRevisions).where(eq(designRevisions.designId, designId)).orderBy(desc(designRevisions.number))),
-    findRevision: (designId, number) =>
-      inTenant(async (tx) => (await tx.select().from(designRevisions).where(and(eq(designRevisions.designId, designId), eq(designRevisions.number, number))))[0] ?? null),
+    findRevision: (designId, number) => inTenant((tx) => selectRevision(tx, designId, number)),
+    editCounts: (projectId) =>
+      inTenant((tx) => {
+        const counted = (condition: SQL) => sql<number>`count(*) filter (where ${condition})::int`;
+        return tx
+          .select({
+            designId: designProjects.id,
+            title: designProjects.title,
+            manualEdits: counted(sql`${designRevisions.origin} = 'manual'`),
+            undos: counted(sql`${designRevisions.historyStep} = 'undo'`),
+            redos: counted(sql`${designRevisions.historyStep} = 'redo'`),
+          })
+          .from(designProjects)
+          .leftJoin(designRevisions, eq(designRevisions.designId, designProjects.id))
+          .where(eq(designProjects.projectId, projectId))
+          .groupBy(designProjects.id)
+          .orderBy(asc(designProjects.createdAt), asc(designProjects.id));
+      }),
     withLockedDesign: (designId, work) =>
       inTenant(async (tx) => {
         const [design] = await tx.select().from(designProjects).where(eq(designProjects.id, designId)).for('update');
         return design ? work(lockedDesign(tx, design)) : null;
+      }),
+  };
+}
+
+export type DesignCommentRecord = typeof designComments.$inferSelect;
+export type DesignCommentWithAuthor = DesignCommentRecord & { authorName: string };
+
+export interface NewDesignComment {
+  designId: string;
+  path: string;
+  anchor: unknown;
+  snapshot: unknown;
+  body: string;
+  createdBy: string;
+}
+
+export interface DesignCommentsRepository {
+  create(input: NewDesignComment): Promise<DesignCommentRecord>;
+  /** Oldest first. */
+  list(designId: string): Promise<DesignCommentWithAuthor[]>;
+  /** `null` when the design has no such comment for this organization. */
+  setStatus(designId: string, id: string, status: DesignCommentRecord['status'], userId: string): Promise<DesignCommentRecord | null>;
+}
+
+export function buildDesignCommentsRepository(pool: Pool, orgId: string): DesignCommentsRepository {
+  const inTenant = <T>(work: (tx: PgDatabase) => Promise<T>) => withTenantTx(pool, orgId, work);
+  return {
+    create: (input) => inTenant(async (tx) => (await tx.insert(designComments).values({ orgId, ...input }).returning())[0]!),
+    list: (designId) =>
+      inTenant(async (tx) => {
+        const rows = await tx
+          .select({ comment: designComments, authorName: user.name })
+          .from(designComments)
+          .innerJoin(user, eq(user.id, designComments.createdBy))
+          .where(eq(designComments.designId, designId))
+          .orderBy(asc(designComments.createdAt), asc(designComments.id));
+        return rows.map(({ comment, authorName }) => ({ ...comment, authorName }));
+      }),
+    setStatus: (designId, id, status, userId) =>
+      inTenant(async (tx) => {
+        const resolved = status === 'resolved';
+        const [row] = await tx
+          .update(designComments)
+          .set({ status, resolvedBy: resolved ? userId : null, resolvedAt: resolved ? new Date() : null })
+          .where(and(eq(designComments.designId, designId), eq(designComments.id, id)))
+          .returning();
+        return row ?? null;
       }),
   };
 }

@@ -713,9 +713,9 @@ describe('ProjectGraph (árbol de features)', () => {
 
     renderPage(); // MRD-001, the default root -- a real Feature, just one with nothing linked yet.
 
-    await screen.findByRole('heading', { level: 2 });
+    // The heading comes from the node; the counters only once the branch has been read.
+    expect(await screen.findByText('0 de 0 hechas')).toBeTruthy();
     expect(screen.queryByText('Todavía no hay trazabilidad')).toBeNull();
-    expect(screen.getByText('0 de 0 hechas')).toBeTruthy();
     expect(await screen.findByText('0 referencias')).toBeTruthy();
     expect(screen.getByText('0 con Refs: a este documento')).toBeTruthy();
   });

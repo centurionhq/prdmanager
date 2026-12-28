@@ -61,12 +61,35 @@ function walk(nodes: readonly DefaultTreeAdapterTypes.ChildNode[], visit: (eleme
   }
 }
 
-/** A document that was cut short, or never closed, parses without complaint; its source says so. */
-function isWhole(source: string): boolean {
-  return /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype html>/i.test(source) && /<head[\s>]/i.test(source) && /<body[\s>]/i.test(source) && /<\/body>\s*<\/html>\s*(?:<!--[\s\S]*?-->\s*)*$/i.test(source);
+/** Where the space and comments that start at `from` end. A loop: as one expression it backtracks without bound. */
+function pastComments(source: string, from: number): number {
+  let at = from;
+  for (;;) {
+    const space = /\s*/y;
+    space.lastIndex = at;
+    space.exec(source);
+    at = space.lastIndex;
+    const end = source.startsWith('<!--', at) ? source.indexOf('-->', at + 4) : -1;
+    if (end === -1) return at;
+    at = end + 3;
+  }
 }
 
-export function validateDesign(sources: readonly DesignSource[]): DesignIssue[] {
+/** Whether nothing but space and comments follows the last `</html>`. */
+function isClosed(source: string): boolean {
+  const lower = source.toLowerCase();
+  const end = lower.lastIndexOf('</html>');
+  if (end === -1 || pastComments(source, end + '</html>'.length) !== source.length) return false;
+  return lower.slice(0, end).trimEnd().endsWith('</body>');
+}
+
+/** A document that was cut short, or never closed, parses without complaint; its source says so. */
+function isWhole(source: string): boolean {
+  const start = pastComments(source, 0);
+  return source.slice(start, start + 15).toLowerCase() === '<!doctype html>' && /<head[\s>]/i.test(source) && /<body[\s>]/i.test(source) && isClosed(source);
+}
+
+export function validateDesign(sources: readonly DesignSource[], max = MAX_ISSUES): DesignIssue[] {
   const files = new Set(sources.map((source) => source.path));
   const screens = sources.filter((source) => source.path.endsWith('.html'));
   const issues: DesignIssue[] = screens.length === 0 ? [{ path: 'index.html', code: 'no_screen', message: 'the design has no HTML screen' }] : [];
@@ -84,5 +107,5 @@ export function validateDesign(sources: readonly DesignSource[]): DesignIssue[] 
       report('too_complex', error.message);
     }
   }
-  return issues.slice(0, MAX_ISSUES);
+  return issues.slice(0, max);
 }
