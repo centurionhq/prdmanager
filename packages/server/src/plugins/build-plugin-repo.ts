@@ -7,7 +7,8 @@
  * restart does not look like a new release to a client).
  */
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const PLUGIN_MANIFEST_PATH = 'centurion/.claude-plugin/plugin.json';
@@ -107,4 +108,28 @@ export function buildPluginRepo({ pluginsDir, repoDir, publicUrl }: BuildPluginR
   rmSync(join(repoDir, 'index'), { force: true });
 
   return { commit };
+}
+
+export interface PreparedPluginRepo {
+  repoDir: string;
+  dispose: () => void;
+}
+
+/** Startup wrapper: builds into a fresh temp directory. The marketplace is an extra, so a failure (no
+ * `plugins/` in the deployment, no `git` binary) is reported and the server boots without it. */
+export function preparePluginRepo(
+  options: Omit<BuildPluginRepoOptions, 'repoDir'>,
+  onError: (error: unknown) => void,
+): PreparedPluginRepo | undefined {
+  const workDir = mkdtempSync(join(tmpdir(), 'prdm-plugin-repo-'));
+  const dispose = (): void => rmSync(workDir, { recursive: true, force: true });
+  try {
+    const repoDir = join(workDir, 'centurion.git');
+    buildPluginRepo({ ...options, repoDir });
+    return { repoDir, dispose };
+  } catch (error) {
+    dispose();
+    onError(error);
+    return undefined;
+  }
 }

@@ -48,6 +48,7 @@ import { buildImportRateLimiter } from './rate-limit/import-rate-limits.js';
 import { registerGraphRoutes } from './api/graph.js';
 import { registerLineBoardRoutes } from './api/line-board.js';
 import { registerOrganizationRoutes } from './api/organizations.js';
+import { buildPluginGitRateLimiter, registerPluginGitRoutes } from './api/plugin-git.js';
 import { registerPolicyDocsRoutes } from './api/policy-docs.js';
 import { registerProjectMetricsRoutes } from './api/project-metrics.js';
 import { registerProjectCodeHistoryRoutes } from './api/project-code-history.js';
@@ -105,6 +106,9 @@ export interface BuildServerDeps {
   /** `packages/app`'s built bundle (`dist/`), or a temp dir in tests; static serving — and the SPA fallback in
    * `setNotFoundHandler` — is skipped entirely when omitted (SDD-006 "Local y despliegue"). */
   staticDir?: string;
+  /** The bare plugin marketplace repository (WO-854, `./plugins/build-plugin-repo.js`) served read-only
+   * at `/plugins/centurion.git`; omitted, those routes do not exist. */
+  pluginRepoDir?: string;
   /** The graph store every project's `PgProjectEngine` outbox projection writes to (SDD-007, WO-137).
    * Optional so every existing test that never touches a document/graph route keeps working unchanged;
    * a route that actually needs one calls `requireNeo4j` (`./engine/resolve-pg-project-engine.js`). */
@@ -150,6 +154,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
     mailer,
     rateLimitStore,
     staticDir,
+    pluginRepoDir,
     neo4j,
     collabScheduler = realCollabScheduler,
     collabBatchScheduler = realCollabBatchScheduler,
@@ -319,6 +324,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerPolicyDocsRoutes(app, { pool });
       registerMcpRemoteRoutes(app, { pool, neo4j, rateLimiter: buildMcpToolRateLimiter(app, DEFAULT_MCP_TOOL_RATE_LIMIT_PER_MINUTE) });
       registerImportRoutes(app, { pool, rateLimiter: buildImportRateLimiter(app) });
+      if (pluginRepoDir) registerPluginGitRoutes(app, { repoDir: pluginRepoDir, rateLimiter: buildPluginGitRateLimiter(app) });
     });
   }
 

@@ -10,7 +10,7 @@ import { gunzipSync } from 'node:zlib';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ForbiddenError, HttpError, RateLimitedError, ValidationError } from '../errors.js';
 import { isolatedGitEnv } from '../plugins/build-plugin-repo.js';
-import type { KeyedRateLimiter } from '../rate-limit/keyed-rate-limit.js';
+import { createKeyedRateLimiter, type KeyedRateLimiter } from '../rate-limit/keyed-rate-limit.js';
 
 export const PLUGIN_GIT_PATH = '/plugins/centurion.git';
 
@@ -21,6 +21,12 @@ const UPLOAD_PACK_TIMEOUT_MS = 30_000;
 const MAX_CONCURRENT_UPLOAD_PACKS = 8;
 /** `key=value` items separated by `:` (gitprotocol-http); anything else is dropped, not forwarded. */
 const GIT_PROTOCOL_PATTERN = /^version=[0-2](:[a-z0-9-]+(=[a-z0-9._-]+)?){0,8}$/;
+
+/** A clone costs about three requests, and a whole team can share one IP (NAT, or a proxy without
+ * `PRDM_TRUST_PROXY`), so this is looser than the public form endpoints: 300 per 15 minutes. */
+export function buildPluginGitRateLimiter(app: FastifyInstance): KeyedRateLimiter {
+  return createKeyedRateLimiter(app, { max: 300, timeWindowMs: 15 * 60_000 });
+}
 
 class PayloadTooLargeError extends HttpError {
   constructor() {
