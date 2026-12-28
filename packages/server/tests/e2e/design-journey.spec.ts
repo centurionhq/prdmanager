@@ -95,7 +95,7 @@ async function expectNoOverflow(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 }
 
-/** Nothing in the canvas beside the conversation scrolls sideways (the tab list may, with many designs). */
+/** Nothing in the canvas beside the conversation scrolls sideways, its tab list included. */
 async function expectNoSidewaysScroll(page: Page): Promise<void> {
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: 1304, height: size.height });
@@ -103,7 +103,7 @@ async function expectNoSidewaysScroll(page: Page): Promise<void> {
     .poll(() =>
       page.getByRole('complementary', { name: 'Lienzo' }).evaluate((pane) =>
         [pane, ...pane.querySelectorAll('*')]
-          .filter((node) => node.getAttribute('role') !== 'tablist' && node.scrollWidth > node.clientWidth && ['auto', 'scroll'].includes(getComputedStyle(node).overflowX))
+          .filter((node) => node.scrollWidth > node.clientWidth && ['auto', 'scroll'].includes(getComputedStyle(node).overflowX))
           .map((node) => `${node.tagName} ${node.getAttribute('aria-label') ?? node.className}: ${node.scrollWidth - node.clientWidth}`),
       ),
     )
@@ -126,7 +126,8 @@ async function ask(page: Page, text: string): Promise<void> {
 
 for (const viewport of VIEWPORTS) {
   test(`generate, leave and return, explore and cancel at ${viewport.width} px`, async ({ browser }) => {
-    const title = `Atrasos ${viewport.width}`;
+    // Long on purpose: with the two designs of the journey the tab strip has to fit them beside its own tabs.
+    const title = `Órdenes de trabajo atrasadas por estación ${viewport.width}`;
     hold();
     const first = await signedIn(browser, viewport);
     await first.page.goto(`${journey.baseUrl}/o/${journey.org.slug}/p/${journey.project.slug}/construir`);
@@ -206,6 +207,11 @@ for (const viewport of VIEWPORTS) {
     await expectNoViolations(page, 'design cancelled');
     await expectNoOverflow(page);
     await shot(page, '8-cancelado');
+    // With two designs the tab strip still fits the pane.
+    await show(page, 'Lienzo');
+    await page.getByRole('tab', { name: title, exact: true }).click();
+    if (!isMobile(page)) await expectNoSidewaysScroll(page);
+    await shot(page, '9-dos-disenos');
     release();
     await first.context.close();
   });

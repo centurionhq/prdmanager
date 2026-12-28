@@ -3,7 +3,7 @@ import type { ScreenRenderer } from '../../src/render/renderer.js';
 import { createTenantDb } from '@prdm/db';
 import { describe, expect, test } from 'vitest';
 import { createFakeLlmClient, type FakeLlmScript } from '../../src/agent/fake-llm-client.js';
-import type { LlmClient } from '../../src/agent/llm-client.js';
+import type { LlmClient, LlmEvent } from '../../src/agent/llm-client.js';
 import { readAgentUsage } from '../../src/agent/design-quota.js';
 import { createDesignJobRunner } from '../../src/design/generate-job.js';
 import { createDesignStore } from '../../src/design/store.js';
@@ -22,8 +22,8 @@ async function setup(request: Record<string, unknown> = {}) {
   const env = buildTestServerEnv();
   const job = await enqueueDesignJob(server.pg.appPool, env, org.id, { designId: design.id, request: { brief: 'Un tablero de órdenes atrasadas', ...request }, requestedBy: editor.id });
 
-  async function run(llm: LlmClient, options: { quotas?: Partial<typeof env.agentQuotas>; critique?: { maxRounds: number; maxTokens: number }; renderer?: ScreenRenderer } = {}) {
-    const runner = createDesignJobRunner({ pool: server.pg.appPool, neo4j: server.neo4j, llmClient: llm, renderer: options.renderer, env: { ...env, agentQuotas: { ...env.agentQuotas, ...options.quotas }, designCritique: options.critique } });
+  async function run(llm: LlmClient, options: { heartbeatMs?: number; quotas?: Partial<typeof env.agentQuotas>; critique?: { maxRounds: number; maxTokens: number }; renderer?: ScreenRenderer } = {}) {
+    const runner = createDesignJobRunner({ pool: server.pg.appPool, neo4j: server.neo4j, llmClient: llm, renderer: options.renderer, heartbeatMs: options.heartbeatMs, env: { ...env, agentQuotas: { ...env.agentQuotas, ...options.quotas }, designCritique: options.critique } });
     await runner.tick();
     await runner.idle();
     return (await repos.jobs.findById(job.id))!;
@@ -351,5 +351,96 @@ describe('the critique of a generated design (PRD-046 R4.7)', () => {
 
     expect(await run(llm, { critique: CRITIQUE })).toMatchObject({ status: 'failed', errorCode: 'forbidden' });
     expect(script.calls).toHaveLength(3);
+  });
+});
+
+describe('a generation that runs short of budget (PRD-046)', () => {
+  /** A scripted turn that also reports what it cost. */
+  const costing = (tokens: number, turn: LlmEvent[]): LlmEvent[] => [usageTurn(tokens), ...turn];
+  const cutsTheScreen = calls({ name: 'patch_design_file', args: { path: 'index.html', expectedText: '</body>', replacement: '' } });
+  const half = '<!doctype html>\n<html lang="es">\n<head><meta charset="utf-8"><style>\nbody {';
+
+  test('may spend what was reserved for the review before the screen exists', async () => {
+    const { run, file } = await setup();
+    const llm = fake(costing(240_000, loadsTheSkill()), writes(SCREEN), says('Listo.'));
+
+    expect(await run(llm, { critique: { maxRounds: 2, maxTokens: 200_000 } })).toMatchObject({ status: 'succeeded' });
+    expect(await file()).toContain('Órdenes atrasadas');
+  });
+
+  test('delivers the last complete revision when the budget ends with the screen cut', async () => {
+    const { run, file, events } = await setup();
+    const llm = fake(loadsTheSkill(), writes(SCREEN), costing(230_000, cutsTheScreen), says('No llego.'));
+
+    expect(await run(llm)).toMatchObject({ status: 'succeeded', errorCode: null });
+    expect(await file()).toContain('</body>');
+    expect((await events()).map((event) => event.label)).toContain('Entregando la última versión completa');
+  });
+
+  test('leaves no half-written screen on a new design with no complete revision', async () => {
+    const { run, file, repos, design } = await setup();
+    const llm = fake(loadsTheSkill(), costing(230_000, writes(half)), says('No llego.'));
+
+    expect(await run(llm)).toMatchObject({ status: 'failed', errorCode: 'job_budget_exceeded' });
+    expect(await file()).toBeUndefined();
+    // What was written stays in the history.
+    expect((await repos.designs.listRevisions(design.id)).length).toBeGreaterThan(1);
+  });
+
+  test('puts a change left half-written back as it was, and does not call it done', async () => {
+    const { run, file, design, org, editor } = await setup({ change: true });
+    await createDesignStore(server.pg.appPool, org.id).writeFile(design.id, { path: 'index.html', content: SCREEN, expectedVersion: null }, { createdBy: editor.id, origin: 'agent', summary: 'antes' });
+    const llm = fake(loadsTheSkill(), costing(230_000, cutsTheScreen), says('No llego.'));
+
+    expect(await run(llm)).toMatchObject({ status: 'failed', errorCode: 'job_budget_exceeded' });
+    expect(await file()).toContain('</body>');
+  });
+
+  test('a cancelled job leaves no half-written screen', async () => {
+    const { run, file, repos, job } = await setup();
+    const script = fake(loadsTheSkill(), writes(half), says('Listo.'));
+    let turn = 0;
+    const llm: LlmClient = {
+      capabilities: script.capabilities,
+      async *streamChat(input) {
+        if ((turn += 1) === 3) {
+          await server.pg.ownerPool.query('UPDATE agent_jobs SET cancel_requested = true WHERE id = $1', [job.id]);
+          await new Promise((resolve) => input.signal!.addEventListener('abort', resolve, { once: true }));
+        }
+        yield* script.streamChat(input);
+      },
+    };
+
+    expect(await run(llm, { heartbeatMs: 50 })).toMatchObject({ status: 'cancelled' });
+    expect(await file()).toBeUndefined();
+    expect(await repos.jobs.findById(job.id)).toMatchObject({ status: 'cancelled' });
+  });
+
+  test('tells the designer to close the screen while it can still write', async () => {
+    const { run } = await setup();
+    const llm = fake(costing(190_000, loadsTheSkill()), writes(SCREEN), says('Listo.'));
+
+    expect(await run(llm)).toMatchObject({ status: 'succeeded' });
+    expect(llm.calls[0]!.messages.map((message) => message.content).join()).not.toContain('running out of budget');
+    expect(llm.calls[1]!.messages.at(-1)!.content).toContain('running out of budget');
+    expect(llm.calls[1]!.tools.length).toBeGreaterThan(0);
+  });
+
+  test('loading a skill brings the files it requires, so writing needs no further reads', async () => {
+    const { run, file } = await setup();
+    const llm = fake(calls({ name: 'load_skill', args: { skill: 'dashboard' } }), writes(SCREEN), says('Listo.'));
+
+    expect(await run(llm)).toMatchObject({ status: 'succeeded' });
+    expect(llm.calls[1]!.messages.at(-1)!.content).toContain('Against generic design');
+    expect(await file()).toBeDefined();
+  });
+
+  test('records how much of what it spent was cached or reasoning', async () => {
+    const { run, org } = await setup();
+    const llm = fake([{ type: 'usage', promptTokens: 900, completionTokens: 100, totalTokens: 1_000, cacheHitTokens: 700, cacheMissTokens: 200, reasoningTokens: 60 }, ...loadsTheSkill()], writes(SCREEN), says('Listo.'));
+
+    expect(await run(llm)).toMatchObject({ status: 'succeeded' });
+    const { rows } = await server.pg.ownerPool.query(`SELECT cache_hit_tokens, cache_miss_tokens, reasoning_tokens FROM llm_usage WHERE org_id = $1 AND bucket = 'design'`, [org.id]);
+    expect(rows).toEqual([{ cache_hit_tokens: 700, cache_miss_tokens: 200, reasoning_tokens: 60 }]);
   });
 });

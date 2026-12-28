@@ -200,6 +200,8 @@ export interface RunAgentLoopInput {
   maxHistoryMessages?: number;
   /** How many leading messages are resent whole however long the turn gets. */
   pinnedMessages?: number;
+  /** Told once, while tools are still offered, when less than `below` tokens of the turn's budget remain. */
+  wrapUp?: { below: number; content: string };
   /** WO-932: how many times an answer cut by the output limit is asked to go on. 0: it ends `truncated`. */
   maxContinuations?: number;
   signal?: AbortSignal;
@@ -455,6 +457,7 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
   const history: LlmMessage[] = [...initialMessages];
   let tokensUsedThisTurn = 0;
   let continuations = 0;
+  let wrappingUp = false;
   const toolDefinitions = buildToolDefinitions(tools);
   const tracker = trackVerification(input.verification);
 
@@ -466,6 +469,12 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
     // empty assistant bubbles and no reply.
     if (maxTokensPerTurn - tokensUsedThisTurn - (input.spentElsewhere?.() ?? 0) < FINAL_ANSWER_HEADROOM_TOKENS) {
       return yield* finalAnswer(input, history, newMessages, meter);
+    }
+
+    // Said before the tools go, so what is half made can still be finished.
+    if (!wrappingUp && input.wrapUp && maxTokensPerTurn - tokensUsedThisTurn - (input.spentElsewhere?.() ?? 0) < input.wrapUp.below) {
+      wrappingUp = true;
+      history.push({ role: 'user', content: input.wrapUp.content });
     }
 
     let assistantText = '';
