@@ -4,16 +4,17 @@
  * switchable views at 375 px). `construir/negocio` and `construir/producto` redirect here with `?tipo=`.
  * The kind is a hint for the agent and nothing is created until the person confirms it.
  */
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { can, construirDocumentKindSchema, type ConstruirDocumentKind } from '@prdm/contracts';
-import { AgentChanges, Button, ChatComposer, ChatThread, ErrorState, JobStatus, QuestionCard, Skeleton, Tabs, TaskPlan, ToggleChips, isQuotaExhausted, type SelectedElement } from '../components/index.js';
+import { AgentChanges, Button, ChatComposer, ChatThread, ErrorState, JobStatus, QuestionCard, Skeleton, Tabs, TaskPlan, ToggleChips, isQuotaExhausted } from '../components/index.js';
 import { projectBasePath } from '../components/shell/project-nav.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useMediaQuery } from '../lib/use-media-query.js';
 import styles from './Construir.module.css';
-import { CanvasTabs, DOCUMENT_TAB, designTab } from './construir/CanvasTabs.js';
+import { CanvasTabs, DESIGN_TAB, DOCUMENT_TAB } from './construir/CanvasTabs.js';
 import { contextLabel, contextSuffix, type DesignContext } from './construir/design-context.js';
+import type { BoardSelection } from './construir/DesignTab.js';
 import { DocumentPane } from './construir/DocumentPane.js';
 import { RecentConversations } from './construir/RecentConversations.js';
 import { useConversation, type UseConversation } from './construir/use-conversation.js';
@@ -159,22 +160,30 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
 
   const designs = useDesigns(orgSlug, projectSlug, conversation.conversationId, revision);
   const [activeTab, setActiveTab] = useState(DOCUMENT_TAB);
-  const [element, setElement] = useState<SelectedElement | null>(null);
+  const [selection, setSelection] = useState<BoardSelection | null>(null);
   const [contextRemoved, setContextRemoved] = useState(false);
   const [section, setSection] = useState<string | null>(null);
-  const activeDesign = designs.designs.find((design) => designTab(design.id) === activeTab);
-  const context: DesignContext | null = activeDesign && !contextRemoved ? { title: activeDesign.title, element } : null;
+  const chosen = activeTab === DESIGN_TAB ? designs.designs.find((design) => design.id === selection?.designId) : undefined;
+  const context: DesignContext | null = chosen && !contextRemoved ? { title: chosen.title, element: selection!.element } : null;
+  const designsSeen = useRef(false);
+
+  // The first design to appear is shown: the person asked for it and is waiting to see it.
+  useEffect(() => {
+    if (designsSeen.current || designs.designs.length === 0) return;
+    designsSeen.current = true;
+    setActiveTab(DESIGN_TAB);
+    setSection(null);
+  }, [designs.designs.length]);
 
   function changeTab(tab: string): void {
     setActiveTab(tab);
-    setElement(null);
     setContextRemoved(false);
     // A message is about one thing: moving to a design leaves the document section behind.
     if (tab !== DOCUMENT_TAB) setSection(null);
   }
 
-  function selectElement(selected: SelectedElement): void {
-    setElement(selected);
+  function select(selected: BoardSelection | null): void {
+    setSelection(selected);
     setContextRemoved(false);
   }
 
@@ -210,7 +219,7 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
     />
   );
   const canvas = designs.available ? (
-    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} activeTab={activeTab} onTab={changeTab} onSelectElement={selectElement} />
+    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} />
   ) : (
     <>
       {designs.error !== null ? (

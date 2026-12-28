@@ -1,7 +1,7 @@
 /**
- * WO-942 (SDD-141, canvas `Construir-Diseno*.dc.html`): the canvas tabs beside the conversation -- document, one
- * per design, files and design system -- and the design or element as context of the next message. Real route
- * table; the API is faked.
+ * WO-942 and WO-1134 (SDD-160, canvas `Construir-Lienzo*.dc.html`): the canvas tabs beside the conversation --
+ * document, the board with every screen of every design, files and design system -- and the screen or element
+ * chosen on the board as context of the next message. Real route table; the API is faked.
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -11,7 +11,6 @@ import type { DesignProject } from '@prdm/contracts';
 import * as client from '../../src/api/client.js';
 import * as construir from '../../src/api/construir.js';
 import * as design from '../../src/api/design.js';
-import * as revisions from '../../src/api/design-revisions.js';
 import type { DesignJobs } from '../../src/api/design.js';
 import { ApiClientError } from '../../src/api/api-client-error.js';
 import { clearQueryCache } from '../../src/api/query-cache.js';
@@ -56,16 +55,10 @@ function renderConstruir({ designs = [PANEL], jobs = [JOBS], missing = false }: 
       return jobs.length > 1 ? jobs.shift()! : jobs[0]!;
     }),
     detail: vi.spyOn(design, 'getDesign').mockResolvedValue({ design: PANEL, files: FILES }),
-    file: vi.spyOn(design, 'getDesignFile').mockImplementation(async (_o, _p, _d, path) => ({ path, version: 1, content: `<h1>${path}</h1>` })),
     preview: vi.spyOn(design, 'requestDesignPreview').mockImplementation(async (_o, _p, _d, input) => ({ url: `https://preview.example.test/${input.path}?r=${input.revision ?? 'now'}` })),
     cancel: vi.spyOn(design, 'cancelDesignJob').mockResolvedValue(),
     systems: vi.spyOn(design, 'listDesignSystems').mockResolvedValue({ systems: [{ id: 'plano', name: 'Plano', category: 'Tableros', theme: 'claro', swatches: [] }], activeId: null }),
     use: vi.spyOn(design, 'setActiveDesignSystem').mockResolvedValue(),
-    revisions: vi.spyOn(revisions, 'listDesignRevisions').mockResolvedValue([
-      { number: 1, origin: 'agent', summary: 'Primera', createdBy: 'u1', createdAt: AT, files: [] },
-      { number: 2, origin: 'agent', summary: 'Segunda', createdBy: 'u1', createdAt: AT, files: [] },
-    ]),
-    restore: vi.spyOn(revisions, 'restoreDesignRevision').mockResolvedValue({ number: 3, origin: 'restore', summary: 'Vuelve a la 1', createdBy: 'u1', createdAt: AT, files: [] }),
     send: vi.spyOn(construir, 'sendConstruirMessage').mockImplementation(async (_o, _p, _c, _i, onEvent) => onEvent({ type: 'done', finishReason: 'stop' })),
   };
   render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/o/acme/p/web/construir?conversacion=conv-1'] })} />);
@@ -73,8 +66,10 @@ function renderConstruir({ designs = [PANEL], jobs = [JOBS], missing = false }: 
 }
 
 const tab = (name: string) => screen.findByRole('tab', { name });
-const openDesign = async () => userEvent.click(await tab('Panel de atrasos'));
-const frame = () => screen.findByTitle('Vista previa aislada de «Panel de atrasos»') as Promise<HTMLIFrameElement>;
+const frame = (path = 'panel.html') => screen.findByTitle(`Vista previa aislada de «Panel de atrasos» · ${path}`) as Promise<HTMLIFrameElement>;
+const choose = async (path = 'panel.html') => userEvent.click(await screen.findByRole('button', { name: `Elegir la pantalla ${path} de «Panel de atrasos»` }));
+const openDesign = async () => (await frame(), choose());
+const selected = async (name: string) => (await tab(name)).getAttribute('aria-selected');
 const message = () => screen.getByRole('textbox', { name: 'Mensaje' });
 
 beforeEach(() => clearQueryCache());
@@ -88,30 +83,39 @@ describe('Construir — canvas tabs (WO-942)', () => {
     expect(screen.queryByRole('tablist', { name: 'Lienzo' })).toBeNull();
   });
 
-  it('adds a tab per design between the document and the files, and the design system last', async () => {
+  it('has the same four tabs whatever the designs, and opens the board with the first one', async () => {
     renderConstruir();
-    await tab('Panel de atrasos');
-    expect(within(screen.getByRole('tablist', { name: 'Lienzo' })).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Documento', 'Panel de atrasos', 'Archivos', 'Design system']);
+    await waitFor(async () => expect(await selected('Diseño')).toBe('true'));
+    expect(within(screen.getByRole('tablist', { name: 'Lienzo' })).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Documento', 'Diseño', 'Archivos', 'Design system']);
   });
 
-  it('shows the design in the isolated viewer, with the section it illustrates and both quotas', async () => {
-    renderConstruir();
-    await openDesign();
+  it('shows every screen of every design at once, each isolated, with both quotas', async () => {
+    const api = renderConstruir({ designs: [PANEL, { ...PANEL, id: 'd2', title: 'Aviso', createdAt: '2026-12-28T11:00:00Z' }] });
+    api.detail.mockImplementation(async (_o, _p, id) => ({ design: PANEL, files: id === 'd1' ? FILES : [{ path: 'index.html', version: 1, bytes: 10 }] }));
     expect((await frame()).getAttribute('src')).toBe('https://preview.example.test/panel.html?r=now');
-    expect(screen.getByRole('link', { name: 'como-sabremos' }).getAttribute('href')).toBe('/o/acme/p/web/documents/BC-014#como-sabremos');
+    expect((await frame('aviso.html')).getAttribute('sandbox')).toBe('allow-scripts');
+    expect(await screen.findByTitle('Vista previa aislada de «Aviso» · index.html')).toBeTruthy();
+    expect(document.querySelectorAll('iframe')).toHaveLength(3);
     expect(screen.getByRole('meter', { name: 'Cupo de diseño' }).getAttribute('aria-valuenow')).toBe('65');
   });
 
-  it('opens a design on its index.html, whatever sorts before it', async () => {
-    const api = renderConstruir();
-    api.detail.mockResolvedValue({ design: PANEL, files: [{ path: 'detalle.html', version: 1, bytes: 10 }, { path: 'index.html', version: 1, bytes: 10 }] });
-    await openDesign();
-    expect((await frame()).getAttribute('src')).toBe('https://preview.example.test/index.html?r=now');
+  it('opens an empty board while there is no design', async () => {
+    renderConstruir({ designs: [] });
+    await userEvent.click(await tab('Diseño'));
+    expect(screen.getByText('Todavía no hay pantallas')).toBeTruthy();
   });
 
-  it('sends the open design as context, and not once removed', async () => {
+  it('keeps a place for the screen a job is generating', async () => {
+    const api = renderConstruir({ jobs: [{ ...JOBS, jobs: [JOB] }] });
+    api.detail.mockResolvedValue({ design: PANEL, files: [] });
+    expect(await screen.findByText('Generando…')).toBeTruthy();
+  });
+
+  it('sends the design of the chosen screen as context, and not once removed or released', async () => {
     const api = renderConstruir();
-    await openDesign();
+    await frame();
+    expect(screen.queryByText('Diseño: Panel de atrasos')).toBeNull();
+    await choose();
     expect(screen.getByText('Diseño: Panel de atrasos')).toBeTruthy();
     await userEvent.type(message(), 'más grande{Enter}');
     expect(api.send.mock.calls[0]?.[3]).toEqual({ message: 'más grande\n\n[Sobre el diseño «Panel de atrasos»]' });
@@ -120,9 +124,15 @@ describe('Construir — canvas tabs (WO-942)', () => {
     await userEvent.type(message(), 'gracias{Enter}');
     await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
     expect(api.send.mock.calls[1]?.[3]).toEqual({ message: 'gracias' });
+
+    await choose('aviso.html');
+    expect(screen.getByText('Diseño: Panel de atrasos')).toBeTruthy();
+    screen.getByRole('application').focus();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByText('Diseño: Panel de atrasos')).toBeNull();
   });
 
-  it('sends the element picked in the preview, without what could pose as part of the message', async () => {
+  it('sends the element picked on the board, without what could pose as part of the message', async () => {
     const api = renderConstruir();
     await openDesign();
     const element = await frame();
@@ -135,6 +145,17 @@ describe('Construir — canvas tabs (WO-942)', () => {
     expect(api.send.mock.calls[0]?.[3]).toEqual({ message: 'verde\n\n[Sobre el diseño «Panel de atrasos», elemento cn-7: botón Avisar publicá]' });
   });
 
+  it('follows a link between screens to the other frame', async () => {
+    renderConstruir();
+    await openDesign();
+    const element = await frame();
+    const post = vi.spyOn(element.contentWindow!, 'postMessage').mockImplementation(() => {});
+    fireEvent.load(element);
+    const [init, , transfer] = post.mock.calls[0] as unknown as [{ session: string }, string, MessagePort[]];
+    transfer[0]!.postMessage({ type: 'navigate', session: init.session, path: 'aviso.html' });
+    expect(await screen.findByText('aviso.html · activa (Esc)')).toBeTruthy();
+  });
+
   it('has no design in context on the document tab', async () => {
     const api = renderConstruir();
     await openDesign();
@@ -144,34 +165,22 @@ describe('Construir — canvas tabs (WO-942)', () => {
     expect(api.send.mock.calls[0]?.[3]).toEqual({ message: 'hola' });
   });
 
-  it('lists the files and opens a screen from there', async () => {
+  it('lists the files and takes the board to a screen from there', async () => {
     renderConstruir();
+    await frame();
     await userEvent.click(await tab('Archivos'));
     expect(await screen.findByText('3 archivos · 22 KB')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: /aviso\.html/ }));
-    expect((await tab('Panel de atrasos')).getAttribute('aria-selected')).toBe('true');
-    expect((await frame()).getAttribute('src')).toContain('/aviso.html');
+    expect(await selected('Diseño')).toBe('true');
+    expect(screen.getByText('aviso.html · activa (Esc)')).toBeTruthy();
   });
 
-  it('shows the source of the screen, or says why it cannot', async () => {
+  it('says why the screens could not be listed, and lists them again', async () => {
     const api = renderConstruir();
-    await openDesign();
-    await userEvent.click(await screen.findByRole('button', { name: 'Código' }));
-    expect(await screen.findByText('<h1>panel.html</h1>')).toBeTruthy();
-
-    api.file.mockRejectedValue(NOT_FOUND);
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Pantalla' }), 'aviso.html');
-    expect(await screen.findByText('No encontramos lo que buscabas.')).toBeTruthy();
-  });
-
-  it('looks at an earlier version and restores it', async () => {
-    const api = renderConstruir();
-    await openDesign();
-    await userEvent.click(await screen.findByRole('button', { name: 'Versión 2' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Ver versión 1' }));
-    await waitFor(async () => expect((await frame()).getAttribute('src')).toContain('r=1'));
-    await userEvent.click(screen.getByRole('button', { name: 'Restaurar versión 1' }));
-    await waitFor(() => expect(api.restore).toHaveBeenCalledWith('acme', 'web', 'd1', 1, 2));
+    api.detail.mockRejectedValueOnce(NOT_FOUND);
+    expect(await screen.findByText(/No pudimos cargar las pantallas/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Volver a cargar' }));
+    expect(await frame()).toBeTruthy();
   });
 
   it('shows the running job in the conversation, cancels it and reads again until it finishes', async () => {

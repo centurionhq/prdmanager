@@ -1,6 +1,6 @@
 /**
- * PRD-046 phase 2 through a real browser (WO-946): ask for a design, confirm it, leave while it is generated and
- * come back, explore it in the isolated preview, and cancel another one, at 1440 and at 375 px. The model is a
+ * PRD-046 phase 2 through a real browser (WO-946, WO-1134): ask for a design, confirm it, leave while it is
+ * generated and come back, explore its screens on the board, and cancel another one, at 1440 and at 375 px. The model is a
  * scripted one, held where the journey needs the job to be still running. Set `E2E_SHOTS_DIR` to save screenshots.
  */
 import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
@@ -75,8 +75,17 @@ test.afterAll(async () => {
   await stopJourney(journey);
 });
 
+let refused: string[] = [];
+
 async function signedIn(browser: Browser, viewport: (typeof VIEWPORTS)[number]): Promise<{ context: BrowserContext; page: Page }> {
   const context = await browser.newContext({ viewport });
+  // The board's library must run under the app's own CSP (ADR-016): whatever it refuses is kept to fail on.
+  await context.addInitScript(() => {
+    document.addEventListener('securitypolicyviolation', (event) => console.error(`CSP ${event.violatedDirective} ${event.blockedURI}`));
+  });
+  context.on('console', (message) => {
+    if (message.text().startsWith('CSP ')) refused.push(message.text());
+  });
   const page = await context.newPage();
   await page.goto(`${journey.baseUrl}/login`);
   await page.getByLabel('Email').fill(journey.bob.email);
@@ -88,6 +97,8 @@ async function signedIn(browser: Browser, viewport: (typeof VIEWPORTS)[number]):
 
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env.E2E_SHOTS_DIR;
+  // Changes of view are animated: the picture is of where they end.
+  await page.waitForTimeout(400);
   if (dir) await page.screenshot({ path: `${dir}/design-${name}-${page.viewportSize()!.width}.png` });
 }
 
@@ -112,6 +123,7 @@ for (const viewport of VIEWPORTS) {
   test(`generate, leave and return, explore and cancel at ${viewport.width} px`, async ({ browser }) => {
     const title = `Atrasos ${viewport.width}`;
     hold();
+    refused = [];
     const first = await signedIn(browser, viewport);
     await first.page.goto(`${journey.baseUrl}/o/${journey.org.slug}/p/${journey.project.slug}/construir`);
     await ask(first.page, `Diseñame un tablero «${title}» con las órdenes atrasadas`);
@@ -138,38 +150,64 @@ for (const viewport of VIEWPORTS) {
     release();
     await expect(page.getByText(`Diseñando «${title}»`)).toBeHidden();
 
+    // Every screen is on the board at once, without picking a tab for the design (WO-1134).
     await show(page, 'Lienzo');
-    await page.getByRole('tab', { name: title, exact: true }).click();
-    const frame = page.frameLocator(`iframe[title="Vista previa aislada de «${title}»"]`);
-    await expect(frame.getByRole('heading', { name: title, exact: true })).toBeVisible();
+    await expect(page.getByRole('tab', { name: 'Diseño', exact: true })).toHaveAttribute('aria-selected', 'true');
+    const screenOf = (path: string) => page.frameLocator(`iframe[title="Vista previa aislada de «${title}» · ${path}"]`);
+    const cover = (path: string) => page.getByRole('button', { name: `Elegir la pantalla ${path} de «${title}»` });
+    await expect(screenOf('index.html').getByRole('heading', { name: title, exact: true })).toBeVisible();
+    await expect(screenOf('detalle.html').getByRole('heading', { name: `Detalle de ${title}` })).toBeVisible();
     await expect(page.getByText('está apagado')).toBeHidden();
-    await expectNoViolations(page, 'design preview');
+    await expectNoViolations(page, 'design board');
     await expectNoOverflow(page);
-    await shot(page, '3-vista-previa');
+    await shot(page, '3-lienzo');
 
-    // The bridge follows a link to another screen and tells what was picked.
-    await frame.getByRole('link', { name: 'Ver detalle' }).click();
-    await expect(frame.getByRole('heading', { name: `Detalle de ${title}` })).toBeVisible();
-    await frame.getByRole('heading', { name: `Detalle de ${title}` }).click();
+    // The wheel moves the board and Ctrl with it zooms, over a screen too, without the browser scrolling or zooming.
+    const board = page.getByRole('application');
+    const zoom = page.getByRole('status', { name: 'Zoom' });
+    const place = () => cover('index.html').boundingBox();
+    const fitted = await zoom.textContent();
+    const before = (await place())!;
+    await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
+    await page.mouse.wheel(40, 60);
+    await expect.poll(async () => (await place())!.y).toBeCloseTo(before.y - 60, 0);
+    await page.keyboard.down('Control');
+    await page.mouse.wheel(0, -100);
+    await page.keyboard.up('Control');
+    await expect(zoom).not.toHaveText(fitted!);
+    await page.getByRole('button', { name: 'Ajustar todo (tecla 0)' }).click();
+    await expect(zoom).toHaveText(fitted!);
+    // A drag on a screen moves the board and chooses nothing.
+    const at = (await place())!;
+    await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(at.x + at.width / 2 + 50, at.y + at.height / 2 + 30, { steps: 5 });
+    await page.mouse.up();
+    await expect.poll(async () => (await place())!.x - at.x).toBeGreaterThan(40);
+    await expect(page.getByText('activa (Esc)')).toBeHidden();
+
+    // Choosing a screen lets it take the input: its links lead to the other frame and its elements are picked.
+    await page.getByRole('combobox', { name: 'Ir a pantalla' }).selectOption({ label: `${title} · index.html` });
+    await expect(page.getByText('index.html · activa (Esc)')).toBeVisible();
+    await shot(page, '4-activa');
+    await screenOf('index.html').getByRole('link', { name: 'Ver detalle' }).click();
+    await expect(page.getByText('detalle.html · activa (Esc)')).toBeVisible();
+    await screenOf('detalle.html').getByRole('heading', { name: `Detalle de ${title}` }).click();
     await show(page, 'Conversación');
     await expect(page.getByText(new RegExp(`Diseño: ${title} · título`))).toBeVisible();
+    await shot(page, '5-contexto');
     await show(page, 'Lienzo');
+    await expectNoViolations(page, 'design active screen');
+    await board.focus();
+    await page.keyboard.press('Escape');
+    await expect(page.getByText('activa (Esc)')).toBeHidden();
+    await expect(cover('detalle.html')).toBeFocused();
 
-    await page.getByRole('button', { name: '375 px' }).click();
-    await shot(page, '4-375');
-    await page.getByRole('button', { name: 'Código' }).click();
-    await expect(page.getByRole('region', { name: /^Código de/ })).toContainText('data-cn-id');
-    await expectNoViolations(page, 'design code');
-    await shot(page, '5-codigo');
-    await page.getByRole('button', { name: /^Versión \d+$/ }).click();
-    const versions = page.getByRole('region', { name: 'Versiones del diseño' });
-    await expect(versions.getByRole('listitem', { name: 'Versión 1' })).toBeVisible();
-    await expectNoViolations(page, 'design versions');
+    await page.getByRole('button', { name: '375', exact: true }).click();
+    await page.getByRole('button', { name: 'Ajustar todo (tecla 0)' }).click();
+    await expectNoViolations(page, 'design board mobile size');
     await expectNoOverflow(page);
-    await shot(page, '6-versiones');
-    // Restoring adds a version with the files of the chosen one (R13.3).
-    await versions.getByRole('button', { name: 'Restaurar versión 1' }).click();
-    await expect(versions.getByRole('listitem', { name: 'Versión 3' })).toContainText('Actual');
+    await shot(page, '6-lienzo-375');
 
     await page.getByRole('tab', { name: 'Design system' }).click();
     await expect(page.getByText('En uso')).toBeVisible();
@@ -189,6 +227,8 @@ for (const viewport of VIEWPORTS) {
     await expectNoOverflow(page);
     await shot(page, '8-cancelado');
     release();
+    // Only the app's own document: a design's frame refuses what it must.
+    expect(refused.filter((line) => !line.includes('eval'))).toEqual([]);
     await first.context.close();
   });
 }
