@@ -73,11 +73,11 @@ Las `Construir-Editar*` se quitaron: suponían una pantalla por vez.
 - **L10 · Fuera de vista quedan marcadores con nombre**; una pantalla que no carga lo dice y reintenta.
 - **L11 · A 375 px** se alterna «Conversación / Lienzo»; inspector, capas, comentarios y versiones son un cajón.
 
-Edición en vivo, paso a paso (`Construir-Lienzo-Edicion*.dc.html`, «Estado» 01 a 13; WO-1158, SDD-161 y SDD-162).
-**Aprobada por el usuario (2026-12-28)**; el estado 13 se dibujó después, sobre el comportamiento aprobado.
+Edición en vivo, paso a paso (`Construir-Lienzo-Edicion*.dc.html`, «Estado» 01 a 20; WO-1158, SDD-161 y SDD-162).
+El comportamiento está **aprobado por el usuario (2026-12-28)**. La barra flotante (E-7 a E-10) se dibujó después, a
+partir de una referencia suya, y queda **pendiente de aprobación**.
 
-- **E-1 · Un clic elige el elemento:** contorno, rótulo, barra (Texto, Color, Tamaño, Pedir en el chat) y chip en
-  el campo del chat.
+- **E-1 · Un clic elige el elemento:** contorno, rótulo, barra flotante y chip en el campo del chat.
 - **E-2 · A mano,** texto, estilos y atributos se ven al instante y se guardan al confirmar el campo, sin gastar
   tokens; mover o eliminar se ve al guardar. Quedan a la vista antes, ahora y «Deshacer».
 - **E-3 · Hablando,** el pedido sobre el elemento se aplica directo, sin tarjeta de confirmación; el elemento se
@@ -90,6 +90,13 @@ Edición en vivo, paso a paso (`Construir-Lienzo-Edicion*.dc.html`, «Estado» 0
   ninguna de otro, a mano (WO-956) o pidiéndolo en el chat (SDD-162). Por chat se aplica directo, con el diseño
   activo como alcance; el agente dice cuántas pantallas cambió y qué valores escritos sin variable quedaron igual.
   Un solo «Deshacer» revierte todo, con la regla de E-4.
+- **E-7 · La barra cambia según el elemento** (texto, botón, imagen, contenedor) y está anclada arriba de él; sin
+  lugar, pasa abajo. Se dibuja fuera del iframe con componentes y tokens de Centurion. Ajustes abre el inspector.
+- **E-8 · A 375 px** queda una fila con lo principal y «Más», con controles de 44 px.
+- **E-9 · Teclado:** es un `toolbar` con un solo punto de tabulación; Alt+F10 lleva a la barra, las flechas recorren,
+  Esc vuelve al elemento y cada control tiene nombre.
+- **E-10 · Candado:** un elemento bloqueado no lo cambia el agente ni la edición a mano hasta que una persona lo
+  desbloquee. Es nuevo: ni SDD-161 ni SDD-162 lo cubren todavía.
 
 ## Fase 4: design system completo (WO-999)
 
