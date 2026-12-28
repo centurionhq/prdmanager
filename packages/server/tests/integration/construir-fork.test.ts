@@ -2,7 +2,9 @@
  * WO-1051 (SDD-154, PRD-046 R17): forking an own conversation from one of its messages: tool calls keep their
  * results, no card is pending, nothing is consumed, and nobody else's conversation can be forked.
  */
-import { createTenantDb } from '@prdm/db';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { CONVERSATION_FORKS_PER_DAY, createTenantDb, MIGRATIONS_FOLDER } from '@prdm/db';
 import { describe, expect, test } from 'vitest';
 import { createFakeLlmClient } from '../../src/agent/fake-llm-client.js';
 import { calls, says, useConstruirServer } from '../helpers/construir.js';
@@ -144,6 +146,39 @@ describe('forking a construir conversation (WO-1051)', () => {
     await pg.ownerPool.query(`UPDATE agent_conversations SET origin = 'panel' WHERE id = $1`, [id]);
     expect((await fork(messageId)).statusCode).toBe(404);
     expect(await count()).toBe(2);
+  });
+
+  test('a person can fork only so many times a day', async () => {
+    const { id, messages, fork, org, project, editor } = await conversationWithTools();
+    // As many forks as a day allows, one of them already older than that.
+    await server.pg.ownerPool.query(
+      `INSERT INTO agent_conversations (org_id, project_id, owner_id, origin, forked_from_id, created_at)
+       SELECT $1, $2, $3, 'construir', $4, now() - CASE WHEN n = 1 THEN interval '25 hours' ELSE interval '1 hour' END FROM generate_series(1, $5::int) AS n`,
+      [org.id, project.id, editor.id, id, CONVERSATION_FORKS_PER_DAY],
+    );
+
+    expect((await fork(messages[1]!.id)).statusCode).toBe(200);
+    expect((await fork(messages[1]!.id)).statusCode).toBe(429);
+  });
+
+  test('conversations from before the column take their document only from the confirmation on', async () => {
+    const { id, messages, fork, org, project } = await conversationWithTools();
+    const documentId = (
+      await server.pg.ownerPool.query(
+        `INSERT INTO documents (org_id, project_id, doc_id, kind, title, source_path, origin, workflow_state)
+         VALUES ($1, $2, 'PRD-902', 'PRD', 'Avisos', 'docs/prd/PRD-902.md', 'collab', 'draft') RETURNING id`,
+        [org.id, project.id],
+      )
+    ).rows[0].id as string;
+    await server.pg.ownerPool.query(`UPDATE agent_conversations SET document_id = $2 WHERE id = $1`, [id, documentId]);
+    const confirmation = messages.findIndex((message) => message.content === 'segundo pedido');
+    await server.pg.ownerPool.query(`UPDATE agent_messages SET content = 'Confirmé: se creó el borrador PRD-902 (PRD).' WHERE id = $1`, [messages[confirmation]!.id]);
+    const migration = readFileSync(join(MIGRATIONS_FOLDER, '0041_agent_conversation_fork.sql'), 'utf8');
+
+    await server.pg.ownerPool.query(migration.split('--> statement-breakpoint').find((statement) => /^\s*(--.*\n\s*)*UPDATE/.test(statement))!);
+
+    expect((await fork(messages[1]!.id)).json().conversation).toMatchObject({ documentId: null });
+    expect((await fork(messages.at(-1)!.id)).json().conversation).toMatchObject({ documentId });
   });
 
   test('asks for a message, and for someone who can use the agent', async () => {

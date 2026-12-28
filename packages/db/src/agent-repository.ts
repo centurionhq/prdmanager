@@ -6,7 +6,7 @@
  * all). Later WOs in this phase (169 tools, 171 loop, 172 endpoint, 173 propose_edit, 174 accept/reject,
  * 175 quotas) build their own logic on top of this thin CRUD layer rather than duplicating query shapes.
  */
-import { and, asc, desc, eq, exists, isNull, max, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, exists, gt, isNotNull, isNull, max, sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import { agentConversations, agentDocumentEdits, agentMessages, agentProposals, llmGlobalUsage, llmUsage } from './schema/agent.js';
 import { documents } from './schema/documents.js';
@@ -105,9 +105,10 @@ export interface AgentConversationsRepository {
    * WO-1051: a new conversation of the same owner and project with a copy of `sourceId`'s messages up to
    * `messageId` (see {@link forkHistory}). It takes the title and, only if the conversation already had it by
    * then, the document; never the card, the plan, the edits or the token counts. `null` when the message is
-   * not in that conversation, `'empty'` when nothing whole precedes the cut. Ownership is the caller's check.
+   * not in that conversation, `'empty'` when nothing whole precedes the cut, `'limit'` once the owner made
+   * {@link CONVERSATION_FORKS_PER_DAY} of them in a day. Ownership is the caller's check.
    */
-  fork(sourceId: string, messageId: string): Promise<AgentConversationRecord | 'empty' | null>;
+  fork(sourceId: string, messageId: string): Promise<AgentConversationRecord | 'empty' | 'limit' | null>;
   /** SDD-009 §Diseño: "visible solo para su dueño" — the lookup a route uses to find (or decide it must
    * create) *this* caller's own conversation for a document; the oldest one if there are several. Only the
    * editor panel's: it never finds one of Construir's. */
@@ -190,6 +191,9 @@ export interface AgentRepositories {
   documentEdits: AgentDocumentEditsRepository;
   llmUsage: LlmUsageRepository;
 }
+
+/** A fork copies a whole transcript and nothing deletes conversations, so each person gets so many a day. */
+export const CONVERSATION_FORKS_PER_DAY = 50;
 
 /** Inserted in slices: one statement takes a bounded number of parameters. */
 const FORK_INSERT_BATCH = 500;
@@ -308,6 +312,13 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
         withTenantTx(pool, orgId, async (tx) => {
           const [source] = await tx.select().from(agentConversations).where(eq(agentConversations.id, sourceId));
           if (!source) return null;
+          // Counted one fork at a time per person, so parallel requests cannot pass the limit together.
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`prdm:forks:${source.ownerId}`}))`);
+          const [today] = await tx
+            .select({ total: count() })
+            .from(agentConversations)
+            .where(and(eq(agentConversations.ownerId, source.ownerId), isNotNull(agentConversations.forkedFromId), gt(agentConversations.createdAt, sql`now() - interval '1 day'`)));
+          if ((today?.total ?? 0) >= CONVERSATION_FORKS_PER_DAY) return 'limit';
           const messages = await tx.select().from(agentMessages).where(eq(agentMessages.conversationId, sourceId)).orderBy(asc(agentMessages.seq));
           const kept = forkHistory(messages, messageId);
           if (!kept) return null;

@@ -113,6 +113,7 @@ export function registerConstruirConversationRoutes(app: FastifyInstance, opts: 
     }
     const fork = await access.tenantDb.agent.conversations.fork(source.id, parsed.data.messageId);
     if (!fork) throw new NotFoundError();
+    if (fork === 'limit') throw new RateLimitedError('the daily number of forks is used up');
     if (fork === 'empty') throw new ConflictError('there is nothing complete to copy up to that message');
     return { conversation: toConversation(fork, await documentIds(access)) };
   });
