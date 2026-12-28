@@ -40,6 +40,12 @@ describe('DesignSystemPicker', () => {
     expect(onUse).not.toHaveBeenCalled();
   });
 
+  it('offers no empty category and writes no separator for what a system does not say', () => {
+    setup({ systems: [{ id: 'centurion', name: 'Centurion', category: '', theme: '', swatches: [] }] });
+    expect(screen.queryAllByRole('button', { name: '' })).toEqual([]);
+    expect(screen.queryByText('·', { exact: false })).toBeNull();
+  });
+
   it('says it does not restyle Centurion', () => {
     setup();
     expect(screen.getByText(/No cambia la interfaz de Centurion/)).toBeTruthy();

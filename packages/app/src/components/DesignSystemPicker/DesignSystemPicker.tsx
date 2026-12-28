@@ -19,7 +19,7 @@ export interface DesignSystemPickerProps {
 export function DesignSystemPicker({ systems, activeId, onUse, disabledReason = null }: DesignSystemPickerProps): ReactElement {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<string | null>(null);
-  const categories = [...new Set(systems.map((system) => system.category))].map((value) => ({ value, label: value }));
+  const categories = [...new Set(systems.map((system) => system.category).filter(Boolean))].map((value) => ({ value, label: value }));
   const wanted = query.trim().toLowerCase();
   const shown = systems.filter((system) => (category === null || system.category === category) && system.name.toLowerCase().includes(wanted));
 
@@ -28,7 +28,7 @@ export function DesignSystemPicker({ systems, activeId, onUse, disabledReason = 
       <p className={styles.note}>Con qué estilo se generan los diseños. No cambia la interfaz de Centurion.</p>
       {disabledReason !== null ? <p className={styles.note}>{disabledReason}</p> : null}
       <SearchField label="Buscar design system" placeholder="Buscar design system" value={query} onChange={setQuery} />
-      <ToggleChips label="Categoría" options={categories} value={category} onChange={setCategory} />
+      {categories.length > 0 ? <ToggleChips label="Categoría" options={categories} value={category} onChange={setCategory} /> : null}
       {shown.length === 0 ? <p className={styles.note}>Ningún design system coincide</p> : null}
       <ul className={styles.list}>
         {shown.map((system) => (
@@ -40,9 +40,7 @@ export function DesignSystemPicker({ systems, activeId, onUse, disabledReason = 
             </span>
             <span className={styles.name}>
               <span>{system.name}</span>
-              <span className={styles.meta}>
-                {system.category} · {system.theme}
-              </span>
+              <span className={styles.meta}>{[system.category, system.theme].filter(Boolean).join(' · ')}</span>
             </span>
             {system.id === activeId ? (
               <span className={styles.active}>En uso</span>

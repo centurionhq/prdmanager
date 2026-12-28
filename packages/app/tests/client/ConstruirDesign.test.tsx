@@ -83,7 +83,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('Construir — canvas tabs (WO-942)', () => {
   it('keeps only the document while the server has no design endpoints', async () => {
     const api = renderConstruir({ missing: true });
-    await waitFor(() => expect(api.designs).toHaveBeenCalled());
+    await waitFor(() => expect(api.jobs).toHaveBeenCalled());
     expect(await screen.findByRole('complementary', { name: 'Documento vivo' })).toBeTruthy();
     expect(screen.queryByRole('tablist', { name: 'Lienzo' })).toBeNull();
   });

@@ -45,8 +45,13 @@ export function useDesigns(orgSlug: string, projectSlug: string, conversationId:
   useEffect(() => {
     if (conversationId === null) return undefined;
     let cancelled = false;
-    Promise.all([listDesigns(orgSlug, projectSlug, conversationId), listDesignJobs(orgSlug, projectSlug, conversationId)]).then(
-      ([designs, jobs]) => {
+    // Jobs first: a job read as finished is then followed by a read of what it wrote.
+    const read = async () => {
+      const jobs = await listDesignJobs(orgSlug, projectSlug, conversationId);
+      return { jobs, designs: await listDesigns(orgSlug, projectSlug, conversationId) };
+    };
+    read().then(
+      ({ designs, jobs }) => {
         if (cancelled) return;
         setReads((n) => n + 1);
         setState({ conversationId, designs, jobs });
