@@ -218,6 +218,8 @@ async function said(page: Page): Promise<DesignBridgeMessage[]> {
 
 const heights = async (page: Page): Promise<number[]> => (await received(page)).flatMap((message) => (message.type === 'height' ? [message.height] : []));
 
+const command = (page: Page, message: unknown): Promise<void> => page.evaluate((sent) => (window as unknown as { port: MessagePort }).port.postMessage(sent), message);
+
 /** The app sizes the frame: the content must not chase it. */
 const resizeFrame = (page: Page, height: number): Promise<void> => page.evaluate((px) => document.querySelector('iframe')!.setAttribute('style', `height:${px}px`), height);
 
@@ -385,4 +387,21 @@ test.describe('the bridge and the view', () => {
     });
   }
 
+  inChrome('says where the asked elements are, leaves out unknown ids, and says it again when they move', async (page) => {
+    const frame = await open(page, view(app.origin));
+    const rects = async () => (await received(page)).flatMap((message) => (message.type === 'rects' ? [message.rects] : []));
+
+    await command(page, { type: 'measure', elementIds: ['boton', 'no-esta', 'a"] *'] });
+    await expect.poll(rects).toEqual([[{ elementId: 'boton', x: 20, y: 30, width: 100, height: 40 }]]);
+
+    await frame.locator('[data-cn-id="boton"]').evaluate((element) => {
+      element.setAttribute('style', 'position:absolute;left:20px;top:60px;width:100px;height:40px;border:0');
+      window.dispatchEvent(new Event('resize'));
+    });
+    await expect.poll(async () => (await rects()).at(-1)).toEqual([{ elementId: 'boton', x: 20, y: 60, width: 100, height: 40 }]);
+
+    // More than the protocol allows: answered with at most that many, never refused by the app.
+    await command(page, { type: 'measure', elementIds: Array.from({ length: 200 }, () => 'boton') });
+    await expect.poll(async () => (await rects()).at(-1)!.length).toBe(100);
+  });
 });

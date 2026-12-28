@@ -1,14 +1,14 @@
 /**
  * Centurion's bridge (ADR-013 D4/D8, WO-927): the only script a design's preview runs. It tells the app which
  * element was picked and which screen a link leads to, over the `MessageChannel` the app hands it. For the
- * board (ADR-016 D3, WO-1124, WO-1125) it also forwards the gestures that move the view, says how tall the content
- * is. None of it runs an action.
+ * board (ADR-016 D3, WO-1124..1126) it also forwards the gestures that move the view, says how tall the content
+ * is and where the elements the app asks about are. None of it runs an action.
  *
  * The markup around it is hostile and shadows what a script reads by name from the document or a form
  * (`<img name="querySelector">`, `<input name="getAttribute">`), so it runs before any of it is parsed and
  * takes from the prototypes everything it will use (learning test `preview-bridge.spec.ts`).
  */
-import { DESIGN_BRIDGE_COORDINATE_MAX, DESIGN_BRIDGE_DELTA_MAX, DESIGN_BRIDGE_HEIGHT_MAX, DESIGN_BRIDGE_TEXT_MAX } from '@prdm/contracts';
+import { DESIGN_BRIDGE_COORDINATE_MAX, DESIGN_BRIDGE_DELTA_MAX, DESIGN_BRIDGE_HEIGHT_MAX, DESIGN_BRIDGE_RECTS_MAX, DESIGN_BRIDGE_TEXT_MAX } from '@prdm/contracts';
 import { parseDesignHtml } from '../design/parse.js';
 
 const SELECTED = 'data-cn-selected';
@@ -44,9 +44,15 @@ const source = (appOrigin: string): string => `(() => {
   const rootOf = get(Document.prototype, 'documentElement');
   const bodyOf = get(Document.prototype, 'body');
   const scrollHeight = get(Element.prototype, 'scrollHeight');
+  const boxOf = bound(Element.prototype.getBoundingClientRect);
+  const boxX = get(DOMRectReadOnly.prototype, 'x');
+  const boxY = get(DOMRectReadOnly.prototype, 'y');
+  const boxWidth = get(DOMRectReadOnly.prototype, 'width');
+  const boxHeight = get(DOMRectReadOnly.prototype, 'height');
   const Observer = ResizeObserver;
   const observe = bound(ResizeObserver.prototype.observe);
   const nextFrame = window.requestAnimationFrame.bind(window);
+  const { stringify } = JSON;
   const { min, max, ceil, round } = Math;
   const page = window.document;
   const app = window.parent;
@@ -65,6 +71,22 @@ const source = (appOrigin: string): string => `(() => {
     if (selected) removeAttribute(selected, '${SELECTED}');
     selected = next;
     if (selected) setAttribute(selected, '${SELECTED}', '');
+  };
+
+  let wanted = [];
+  let placed = '';
+  const place = (always) => {
+    const rects = [];
+    for (let i = 0; i < wanted.length; i += 1) {
+      const found = element(wanted[i]);
+      if (!found) continue;
+      const box = boxOf(found);
+      rects[rects.length] = { elementId: wanted[i], x: coordinate(boxX(box)), y: coordinate(boxY(box)), width: coordinate(boxWidth(box)), height: coordinate(boxHeight(box)) };
+    }
+    const now = stringify(rects);
+    if (!always && now === placed) return;
+    placed = now;
+    send({ type: 'rects', rects });
   };
 
   let reported = 0;
@@ -89,6 +111,7 @@ const source = (appOrigin: string): string => `(() => {
     nextFrame(() => {
       scheduled = false;
       measure();
+      if (wanted.length) place(false);
     });
   };
 
@@ -102,9 +125,14 @@ const source = (appOrigin: string): string => `(() => {
 
   const command = (event) => {
     const message = data(event);
-    if (message?.type !== 'highlight') return;
-    const id = message.elementId;
-    highlight(typeof id === 'string' && ID.test(id) ? element(id) : null);
+    if (message?.type === 'highlight') {
+      const id = message.elementId;
+      highlight(typeof id === 'string' && ID.test(id) ? element(id) : null);
+      return;
+    }
+    if (message?.type !== 'measure' || !Array.isArray(message.elementIds)) return;
+    wanted = message.elementIds.filter((id) => typeof id === 'string' && ID.test(id)).slice(0, ${DESIGN_BRIDGE_RECTS_MAX});
+    place(true);
   };
 
   // One message per animation frame, with everything the wheel moved since the last one.
