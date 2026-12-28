@@ -3,7 +3,7 @@
  * (SDD-161, SDD-162; WO-1160). The model never chooses any of these ids.
  */
 import { z } from 'zod';
-import { designElementIdSchema } from './design-patch.js';
+import { designElementIdSchema, designPatchKindSchema } from './design-patch.js';
 import { DESIGN_LIMITS, designPathSchema } from './design.js';
 
 const screenSchema = designPathSchema.refine((path) => path.endsWith('.html'), 'a screen');
@@ -34,7 +34,14 @@ export const designVariableChangesSchema = z
   .max(DESIGN_VARIABLES_MAX_CHANGES)
   .refine((changes) => new Set(changes.map((change) => change.name)).size === changes.length, 'each variable once');
 
-export const construirDesignProgressSchema = z.object({ designId: z.uuid(), status: z.enum(['working', 'done', 'failed']), screens: screensSchema });
+export const construirDesignProgressSchema = z.object({
+  designId: z.uuid(),
+  /** `stopped`: the person stopped the turn before anything was written. */
+  status: z.enum(['working', 'done', 'stopped', 'failed']),
+  screens: screensSchema,
+  /** The element being changed, when the request is about one (SDD-161); its screen is in `screens`. */
+  elementId: designElementIdSchema.optional(),
+});
 export type ConstruirDesignProgress = z.infer<typeof construirDesignProgressSchema>;
 
 /** One change of a design by the agent, as one revision. */
@@ -47,5 +54,15 @@ export const construirDesignEditSchema = z.object({
   variables: z.array(z.object({ name: designVariableNameSchema, value: z.string(), previous: z.array(z.string()) })).max(DESIGN_VARIABLES_MAX_CHANGES),
   /** Where a previous value is written out instead of through the variable, so it did not change. */
   literals: z.array(z.object({ value: z.string(), count: countSchema })),
+  /** A change of one element (SDD-161): which, what the screen's version became and what was done to it. */
+  element: z
+    .strictObject({
+      path: screenSchema,
+      elementId: designElementIdSchema,
+      version: z.number().int().positive(),
+      summary: z.string().max(500),
+      changes: z.array(designPatchKindSchema).min(1),
+    })
+    .optional(),
 });
 export type ConstruirDesignEdit = z.infer<typeof construirDesignEditSchema>;

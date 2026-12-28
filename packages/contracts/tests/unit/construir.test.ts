@@ -155,3 +155,43 @@ describe('construirEventSchema', () => {
     expect(construirEventSchema.safeParse({ type: 'nope' }).success).toBe(false);
   });
 });
+
+const TARGET = { designId: '11111111-1111-4111-8111-111111111111', path: 'screens/alta.html', elementId: 'cn-abc_1' };
+
+describe('the selected element of a message (SDD-161, WO-1142)', () => {
+  test('travels with the message, and a message without one stays as it was', () => {
+    expect(sendConstruirMessageInputSchema.parse({ message: 'más grande', target: TARGET })).toEqual({ message: 'más grande', target: TARGET });
+    expect(sendConstruirMessageInputSchema.parse({ message: 'hola' })).toEqual({ message: 'hola' });
+  });
+
+  test.each([
+    { ...TARGET, designId: 'x' },
+    { ...TARGET, path: '../alta.html' },
+    { ...TARGET, path: 'site.css' },
+    { ...TARGET, elementId: 'a b' },
+    { ...TARGET, elementId: '' },
+    { ...TARGET, extra: 1 },
+    { designId: TARGET.designId, path: TARGET.path },
+    null,
+  ])('refuses the message instead of dropping the target %j', (target) => {
+    expect(sendConstruirMessageInputSchema.safeParse({ message: 'x', target }).success).toBe(false);
+  });
+
+  const element = { path: TARGET.path, elementId: TARGET.elementId, version: 2, summary: 'Color de acento', changes: ['set-style'] };
+  const edit = { designId: TARGET.designId, revision: 3, screens: [TARGET.path], variables: [], literals: [], element };
+  const progress = { type: 'design_progress', designId: TARGET.designId, screens: [TARGET.path], elementId: TARGET.elementId };
+
+  test.each([{ ...progress, status: 'working' }, { ...progress, status: 'stopped' }, { ...progress, status: 'failed' }, { type: 'design_edit', edit }])('has the event $type $status', (event) => {
+    expect(construirEventSchema.parse(event)).toEqual(event);
+  });
+
+  test.each([
+    { ...progress, status: 'thinking' },
+    { ...progress, status: 'working', elementId: '<b>' },
+    { type: 'design_edit', edit: { ...edit, revision: 0 } },
+    { type: 'design_edit', edit: { ...edit, element: { ...element, changes: ['run-script'] } } },
+    { type: 'design_edit', edit: { ...edit, element: { ...element, extra: 1 } } },
+  ])('refuses %j', (event) => {
+    expect(construirEventSchema.safeParse(event).success).toBe(false);
+  });
+});

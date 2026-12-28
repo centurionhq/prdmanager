@@ -79,10 +79,12 @@ describe('shared styles from the chat (WO-1164)', () => {
   });
 
   test('an element target does not offer to change the whole design', async () => {
-    const { send, conversationId, design, offered } = await setup([says('Ok.')]);
+    const { send, conversationId, design, offered, repos } = await setup([says('Ok.')]);
     const id = await design('Uno');
+    // The store gave the element its id when the screen was written; one that is not there is a 404 (WO-1146).
+    const elementId = /<p data-cn-id="([^"]+)"/.exec((await repos.designs.readFile(id, 'index.html'))!.content)![1];
 
-    await send(conversationId, 'más grande', { target: { designId: id, path: 'index.html', elementId: 'abc' } });
+    await send(conversationId, 'más grande', { target: { designId: id, path: 'index.html', elementId } });
 
     expect(offered()).toEqual([]);
   });

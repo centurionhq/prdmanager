@@ -9,33 +9,16 @@
  *
  * What comes out is still a source like any other: it is sanitized before it is shown.
  */
-import { serialize, type DefaultTreeAdapterTypes } from 'parse5';
-import type { DesignPatchOperation } from '@prdm/contracts';
+import { parseFragment, serialize, serializeOuter, type DefaultTreeAdapterTypes } from 'parse5';
+import type { DesignBlock, DesignPatchOperation } from '@prdm/contracts';
+import { blockContent } from './block.js';
 import { indexElements, type SourceElement } from './element-ids.js';
 import { DesignTooComplexError, parseDesignHtml } from './parse.js';
+import { assertStyleValue, assertText, assertUrl, declarations, OUTSIDE_PAINT, refuse, SourcePatchError } from './patch-checks.js';
+import { replacementFor } from './replace-element.js';
+import { escapeAttribute, escapeText, richContent } from './rich-text.js';
 
-export type SourcePatchErrorCode =
-  | 'element_not_found'
-  | 'ambiguous_id'
-  | 'wrong_element'
-  | 'nested_markup'
-  | 'invalid_value'
-  | 'invalid_attribute'
-  | 'root_element'
-  | 'last_element'
-  | 'invalid_target'
-  | 'unsafe_source'
-  | 'too_complex';
-
-export class SourcePatchError extends Error {
-  constructor(
-    public readonly code: SourcePatchErrorCode,
-    message: string,
-  ) {
-    super(message);
-    this.name = 'SourcePatchError';
-  }
-}
+export { SourcePatchError, type SourcePatchErrorCode } from './patch-checks.js';
 
 type Element = DefaultTreeAdapterTypes.Element;
 type ChildNode = DefaultTreeAdapterTypes.ChildNode;
@@ -57,64 +40,7 @@ const NOT_TEXT = new Set(['script', 'style', 'template']);
 const FORBIDDEN_ATTRIBUTE = /^(on|data-cn-|xmlns)|^(href|src|srcset|srcdoc|style|action|formaction|nonce|http-equiv|is|ping|poster|background|data)$/;
 const ATTRIBUTE_NAME = /^[A-Za-z][A-Za-z0-9-]*$/;
 const PROPERTY_NAME = /^(--[A-Za-z0-9_-]+|-?[a-z][a-z-]*)$/;
-const IMAGE_DATA = /^data:image\/(png|jpeg|gif|webp|avif|svg\+xml)[;,]/i;
 
-const refuse = (code: SourcePatchErrorCode, message: string): never => {
-  throw new SourcePatchError(code, message);
-};
-
-const escapeText = (value: string): string => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
-const escapeAttribute = (value: string): string => escapeText(value).replaceAll('"', '&quot;');
-
-function assertText(value: string): void {
-  if (value.includes('\0') || /\p{Surrogate}/u.test(value)) refuse('invalid_value', 'the text must be well-formed and without NUL characters');
-}
-
-/** A place inside the design: a fragment, or a relative path. Images may also carry their own data. */
-function assertUrl(url: string, { image }: { image: boolean }): void {
-  const inside = url !== '' && !/[\u0000- \\]/.test(url) && !url.startsWith('/') && !url.includes(':');
-  if (!inside && !(image && IMAGE_DATA.test(url) && !/[\u0000-\u001f]/.test(url))) refuse('invalid_value', 'it can only point inside the design');
-}
-
-/** A value that stays one declaration: nothing that ends it, opens another, or fetches. */
-function assertStyleValue(value: string): void {
-  let depth = 0;
-  let quote = '';
-  for (const character of value) {
-    if (quote) {
-      if (character === quote) quote = '';
-    } else if (character === '"' || character === "'") quote = character;
-    else if (character === '(') depth += 1;
-    else if (character === ')') depth -= 1;
-    if (depth < 0) break;
-  }
-  if (quote || depth !== 0 || /[;{}<>\\@\u0000-\u001f]|\/\*|(url|expression|image|image-set|src)\s*\(/i.test(value)) {
-    refuse('invalid_value', 'not a single CSS value');
-  }
-}
-
-function declarations(style: string): string[] {
-  const found: string[] = [];
-  let current = '';
-  let depth = 0;
-  let quote = '';
-  for (const character of style) {
-    if (quote) {
-      if (character === quote) quote = '';
-    } else if (character === '"' || character === "'") quote = character;
-    else if (character === '(') depth += 1;
-    else if (character === ')') depth -= 1;
-    else if (character === ';' && depth <= 0) {
-      found.push(current);
-      current = '';
-      continue;
-    }
-    current += character;
-  }
-  // Whatever is added after an open string, function or comment would be swallowed by it.
-  if (quote || depth !== 0 || /\/\*(?![\s\S]*\*\/)/.test(style)) refuse('unsafe_source', 'the style it has is left open; edit the source instead');
-  return [...found, current].map((declaration) => declaration.trim()).filter(Boolean);
-}
 
 const propertyOf = (declaration: string): string => {
   const name = declaration.split(':', 1)[0]!.trim();
@@ -181,7 +107,7 @@ function writeText(source: string, target: SourceElement, value: string): Edit {
   const { startOffset: start, endOffset: end } = node.sourceCodeLocation!;
   const written = source.slice(start, end);
   const before = nodes.length > 0 ? /^\s*/.exec(written)![0] : '';
-  const after = nodes.length > 0 ? /\s*$/.exec(written)![0] : '';
+  const after = nodes.length > 0 ? written.slice(written.trimEnd().length) : '';
   node.value = before + value + after;
   return { start, end, text: opening(target, start, before + value) + before + escapeText(value) + after };
 }
@@ -269,6 +195,47 @@ function move(source: string, target: SourceElement, anchor: SourceElement, posi
   return [cut(source, moved.start, moved.end), insert];
 }
 
+/** Puts the checked element where the target was, in the source and in the tree. */
+function replace(source: string, target: SourceElement, html: string): Edit {
+  movable(target);
+  const parent = target.element.parentNode as Element;
+  const element = replacementFor(html, target);
+  const { start, end } = extent(source, target);
+  parent.childNodes = parent.childNodes.map((child) => (child === target.element ? element : child));
+  element.parentNode = parent;
+  return { start, end, text: serializeOuter(element) };
+}
+
+/** What is between the element's tags, in the source. */
+function contentOf(source: string, target: SourceElement): { start: number; end: number } {
+  return { start: target.location.startTag.endOffset, end: target.element.sourceCodeLocation?.endTag?.startOffset ?? extent(source, target).end };
+}
+
+/** Writes the content of the element anew, and reads it into the tree to check the result against. */
+function setContent(source: string, target: SourceElement, content: string): Edit {
+  const { start, end } = contentOf(source, target);
+  target.element.childNodes = parseFragment(target.element, content, {}).childNodes.map((child) => Object.assign(child, { parentNode: target.element }));
+  return { start, end, text: opening(target, start, content) + content };
+}
+
+/** Turns the block into another one: its tags change, and its content only between text and list. */
+function setBlock(source: string, target: SourceElement, block: DesignBlock): Edit {
+  const { element, location } = target;
+  const written = (node: Element): string => {
+    const { startTag: open, endTag } = node.sourceCodeLocation!;
+    return source.slice(open!.endOffset, endTag?.startOffset ?? endOf(node));
+  };
+  const { content, children } = blockContent(target, block, source, contentOf(source, target), written);
+  const attributes = element.attrs.map((attribute) => ` ${attribute.name}="${escapeAttribute(attribute.value)}"`).join('');
+  element.tagName = block;
+  element.nodeName = block;
+  element.childNodes = children;
+  return { start: location.startTag.startOffset, end: extent(source, target).end, text: `<${block}${attributes}>${content}</${block}>` };
+}
+
+/** Elsewhere an attribute is text, where a backslash is fine unless it could spell a `url(`. */
+const ESCAPED_PAINT = /url\s*\((?!\s*["']?#)|\\[0-9a-f]/i;
+
 /** The edits for one operation; the parsed tree is changed the same way, to check the result against. */
 function plan(source: string, target: SourceElement, find: (id: string) => SourceElement, patch: DesignPatchOperation): Edit[] {
   switch (patch.kind) {
@@ -296,7 +263,8 @@ function plan(source: string, target: SourceElement, find: (id: string) => Sourc
         if (!ATTRIBUTE_NAME.test(name) || FORBIDDEN_ATTRIBUTE.test(name.toLowerCase())) refuse('invalid_attribute', `"${name}" cannot be set here`);
         if (value !== null) assertText(value);
         // Paint and filters take `url()` too, in drawings and in `style`; escapes could spell it.
-        if (value !== null && /url\s*\((?!\s*["']?#)|\\[0-9a-f]/i.test(value)) refuse('invalid_value', 'it can only point inside this screen');
+        const drawing = target.element.namespaceURI === 'http://www.w3.org/2000/svg';
+        if (value !== null && (drawing ? OUTSIDE_PAINT : ESCAPED_PAINT).test(value)) refuse('invalid_value', 'it can only point inside this screen');
         attrs = withAttribute(attrs, name, value);
       }
       return [startTag(source, target, attrs)];
@@ -306,6 +274,12 @@ function plan(source: string, target: SourceElement, find: (id: string) => Sourc
     case 'move':
       if (patch.targetId === patch.id) refuse('invalid_target', 'an element cannot go next to itself');
       return move(source, target, find(patch.targetId), patch.position);
+    case 'replace-element':
+      return [replace(source, target, patch.html)];
+    case 'set-rich-text':
+      return [setContent(source, target, richContent(target.element, patch.runs))];
+    case 'set-block':
+      return target.tag === patch.block ? [] : [setBlock(source, target, patch.block)];
   }
 }
 
@@ -316,6 +290,20 @@ function documentOf(element: Element): DefaultTreeAdapterTypes.Document {
   let node: unknown = element;
   while ((node as Element).parentNode) node = (node as Element).parentNode;
   return node as DefaultTreeAdapterTypes.Document;
+}
+
+/** The one element `id` names, and the stretch of the source that writes it. */
+export function locateElement(source: string, id: string): { node: Element; html: string } {
+  try {
+    const found = indexElements(source).filter((element) => element.id === id);
+    if (found.length > 1) refuse('ambiguous_id', `more than one element is "${id}"`);
+    const target = found[0] ?? refuse('element_not_found', `no element "${id}"`);
+    const { start, end } = extent(source, target);
+    return { node: target.element, html: source.slice(start, end) };
+  } catch (error: unknown) {
+    if (error instanceof DesignTooComplexError) return refuse('too_complex', error.message);
+    throw error;
+  }
 }
 
 /** The source with `patch` applied. Throws `SourcePatchError` and changes nothing when it cannot be done cleanly. */

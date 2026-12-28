@@ -18,15 +18,19 @@ import type { PreparedTurn } from '../run-turn.js';
 import type { ProjectScope } from './initiatives.js';
 import { checkRequirements } from './requirements.js';
 import { evidenceNote, reviewNote } from './subturns.js';
+import { designProgressEvent, designProgressStatus } from './design-events.js';
 import { resolveDesignScope } from './design-scope.js';
+import { resolveTurnElement } from './element-target.js';
 import { askUserTool } from '../tools/ask-user.js';
 import { checkRequirementsTool } from '../tools/check-requirements.js';
 import { createDesignTokenTools } from '../tools/design-tokens.js';
+import { createEditDesignElementTool } from '../tools/edit-design-element.js';
 import { createEditDraftTool } from '../tools/edit-draft.js';
 import { listApprovedInitiativesTool } from '../tools/list-approved-initiatives.js';
 import { proposeDesignTool } from '../tools/propose-design.js';
 import { proposeDraftTool } from '../tools/propose-draft.js';
 import { proposeFeedbackTool } from '../tools/propose-feedback.js';
+import { readDesignElementTool } from '../tools/read-design-element.js';
 import { searchEvidenceTool } from '../tools/search-evidence.js';
 import { setPlanTool } from '../tools/set-plan.js';
 import { READ_ONLY_AGENT_TOOLS, type AgentTool, type AgentToolContext } from '../tools/index.js';
@@ -87,6 +91,8 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
   const designs = await access.tenantDb.designs.list({ projectId: access.project.id, conversationId: conversation.id });
   const scope = resolveDesignScope(designs, target);
   if (scope.kind === 'unknown') throw new NotFoundError('no such design in this conversation');
+  // A file the design does not hold is a 404 here, before the model is called (WO-1146).
+  const element = target && 'elementId' in target ? await resolveTurnElement(access, conversation.id, target, userMessage) : undefined;
   // A new message, typed or from the card, leaves no question pending.
   if (conversation.card) await access.tenantDb.agent.conversations.setCard(conversation.id, null);
   if (!conversation.title) await access.tenantDb.agent.conversations.setTitle(conversation.id, titleFrom(userMessage));
@@ -104,6 +110,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     conversationId: conversation.id,
     requestedBy: access.userId,
     loadSubject: access.loadSubject,
+    ...(element ? { element } : {}),
     emit: (event) => void queued.push(event),
     log: input.log,
     ...(scope.kind === 'design' ? { design: { id: scope.designId, request: userMessage } } : {}),
@@ -119,6 +126,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
       plan: conversation.plan ?? undefined,
       designs: designs.length > 0 ? await Promise.all(designs.map((design) => designContext(access.tenantDb.designs, design))) : undefined,
       designScope: scope.kind === 'design' || scope.kind === 'ambiguous' ? scope : undefined,
+      selectedElement: element && { designId: element.designId, path: element.path, elementId: element.elementId, tag: element.tag, text: element.text },
       answeredCard: input.answeredCard,
       section: document && input.section,
     },
@@ -130,9 +138,15 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     turnContext: prompt.turnContext,
     promptSections: prompt.sections,
     userMessage,
-    tools: [...construirTools(deps.hocuspocus), ...(scope.kind === 'design' ? createDesignTokenTools() : [])],
+    tools: [
+      ...construirTools(deps.hocuspocus),
+      ...(scope.kind === 'design' ? createDesignTokenTools() : []),
+      // The person selecting an element is what authorizes changing it without a card (SDD-161 D2).
+      ...(element ? [readDesignElementTool, createEditDesignElementTool()] : []),
+    ],
     toolCtx,
-    openingEvents: input.openingEvents,
+    openingEvents: element ? [...(input.openingEvents ?? []), designProgressEvent(element, 'working')] : input.openingEvents,
+    closingEvents: element && ((finishReason) => [designProgressEvent(element, designProgressStatus(element.outcome, finishReason))]),
     drainEvents: () => queued.splice(0),
     preamble: (subTurn) => evidenceNote(subTurn, toolCtx, input.research),
     review: deps.env.documentReview

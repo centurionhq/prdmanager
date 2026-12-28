@@ -17,6 +17,7 @@ import type { FastifyBaseLogger } from 'fastify';
 import type { Pool } from 'pg';
 import type { ForcedReadOnlyDocumentFields } from '../../collab/authorize-document.js';
 import type { LockedElement } from '../../design/lock-guard.js';
+import type { TurnElement } from '../construir/element-target.js';
 
 export interface AgentToolContext {
   pool: Pool;
@@ -44,6 +45,8 @@ export interface AgentToolContext {
     /** Asked before each write: `false` once the design job has made all it may (SDD-159 M1). */
     claimWrite?(): boolean;
   };
+  /** Construir only (SDD-161): the element the person selected. The element tools reach no other. */
+  element?: TurnElement;
   /** Construir only (SDD-140): puts an event on the turn's stream, after the tool's own result. */
   emit?(event: ConstruirEvent): void;
   /** Design generation only (SDD-144 H-13): what the job read of its skills, which the tools that write a

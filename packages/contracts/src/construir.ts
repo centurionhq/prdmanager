@@ -233,6 +233,8 @@ export const construirConversationDetailSchema = z.object({
   card: construirCardSchema.nullable(),
   /** What the agent has written in the conversation's document, oldest first. */
   edits: z.array(construirDocumentEditSchema).optional(),
+  /** The changes the agent has made to elements of the conversation's designs, oldest first (SDD-161). */
+  designEdits: z.array(construirDesignEditSchema).optional(),
 });
 export type ConstruirConversationDetail = z.infer<typeof construirConversationDetailSchema>;
 
@@ -250,8 +252,8 @@ export const sendConstruirMessageInputSchema = sendAgentMessageInputSchema.exten
 });
 export type SendConstruirMessageInput = z.infer<typeof sendConstruirMessageInputSchema>;
 
-/** The editor panel's loop events plus the four Construir adds (SDD-140): `plan`, `card`,
- * `requirements` and `document_edit`, and the two of a design changed in the turn (SDD-162). */
+/** The editor panel's loop events plus the ones Construir adds (SDD-140): `plan`, `card`, `requirements` and
+ * `document_edit`, and the two of a design changed in the turn (SDD-161, SDD-162). */
 export const construirEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('message_start') }),
   z.object({ type: z.literal('token'), text: z.string() }),

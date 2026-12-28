@@ -82,6 +82,30 @@ describe('locked elements in the design store', () => {
     expect((await read()).content).toBe(before.content);
   });
 
+  test('the element operations of the floating bar and of the chat cannot touch it either (SDD-161)', async () => {
+    const { lock, edit, state } = await setup();
+    await lock();
+    const before = await state();
+
+    await expect(edit({ kind: 'set-rich-text', id: 'title', runs: [{ text: 'Alta', bold: true }] })).rejects.toMatchObject(refused);
+    await expect(edit({ kind: 'set-block', id: 'title', block: 'h2' })).rejects.toMatchObject(refused);
+    await expect(edit({ kind: 'replace-element', id: 'title', html: '<h1>Otra</h1>' })).rejects.toMatchObject(refused);
+    expect(await state()).toEqual(before);
+  });
+
+  test('replacing what holds a locked element may not change it (SDD-161)', async () => {
+    const { store, design, author, lock, edit, read, state } = await setup('go');
+    await store.writeFile(design.id, { path, content: BOXED, expectedVersion: (await read()).version }, author);
+    await lock();
+    const before = await state();
+    const inside = { code: 'element_locked', message: expect.stringContaining('<a> "go"') };
+
+    await expect(edit({ kind: 'replace-element', id: 'box', html: '<div><a data-cn-id="go" href="#fin">Otro</a></div>' })).rejects.toMatchObject(inside);
+    await expect(edit({ kind: 'replace-element', id: 'box', html: '<div>nada</div>' })).rejects.toMatchObject(inside);
+    await expect(edit({ kind: 'set-rich-text', id: 'box', runs: [{ text: 'nada' }] })).rejects.toThrow();
+    expect(await state()).toEqual(before);
+  });
+
   test('undo, redo and restore cannot bring back another state of it', async () => {
     const { store, design, editor, edit, lock, unlock, state } = await setup();
     const step = { createdBy: editor.id };

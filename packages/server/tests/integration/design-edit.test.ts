@@ -141,3 +141,19 @@ describe('undo and redo', () => {
     expect(await title()).toBe('Dos');
   });
 });
+
+describe('an edit by operations made by the agent (SDD-161, WO-1145)', () => {
+  const operations = [{ kind: 'set-text' as const, id: 'title', value: 'Nuevo' }, { kind: 'set-style' as const, id: 'lead', styles: { color: '#333' } }];
+
+  test('is one revision of the agent, with what was asked, and undo takes all of it back', async () => {
+    const { store, read, tenant, design, editor, step } = await setup();
+    const before = (await read()).content;
+
+    const write = await store.editFile(design.id, { path: 'index.html', expectedVersion: 1, operations }, { createdBy: editor.id, origin: 'agent', summary: 'ponelo en el color de acento' });
+
+    expect(write).toMatchObject({ file: { version: 2 }, revision: 2 });
+    expect((await tenant.designs.findRevision(design.id, 2))!).toMatchObject({ origin: 'agent', createdBy: editor.id, summary: 'ponelo en el color de acento' });
+    expect((await step('undo', 2)).statusCode).toBe(200);
+    expect((await read()).content).toBe(before);
+  });
+});

@@ -30,6 +30,8 @@ export interface TurnBlock {
   section?: string;
   /** The design whose shared styles this turn may change, or that the person has not chosen one. */
   designScope?: { kind: 'design'; designId: string } | { kind: 'ambiguous' };
+  /** The element of a screen the person selected: what it shows is content of the design. */
+  selectedElement?: unknown;
 }
 
 export interface ComposedPrompt {
@@ -68,6 +70,7 @@ export function composePrompt(stable: StableLayers, turn: TurnBlock): ComposedPr
     ['requirements', turn.requirements ? fenceUntrustedContent('requirements', JSON.stringify(turn.requirements)) : undefined],
     ['designs', turn.designs ? fenceUntrustedContent('designs', JSON.stringify(turn.designs)) : undefined],
     ['design_scope', turn.designScope ? designScopeLine(turn.designScope) : undefined],
+    ['selected_element', turn.selectedElement ? fenceUntrustedContent('selected_element', JSON.stringify(turn.selectedElement)) : undefined],
     ['plan', turn.plan ? fenceUntrustedContent('plan', JSON.stringify(turn.plan)) : undefined],
     ['selected_section', turn.section ? `The person's message refers to this section of the document:\n${fenceUntrustedContent('selected_section', JSON.stringify(turn.section))}` : undefined],
     ['answered_card', turn.answeredCard ? fenceUntrustedContent('answered_card', JSON.stringify(turn.answeredCard)) : undefined],
