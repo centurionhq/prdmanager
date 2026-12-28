@@ -18,7 +18,7 @@ import { createCommentAnchor, projectDoc } from '@prdm/collab';
 import { createTenantDb } from '@prdm/db';
 import { isDocumentForcedReadOnly } from '../../collab/authorize-document.js';
 import { reconstructLiveYDoc } from '../../collab/reconstruct-ydoc.js';
-import { AgentToolError, AgentToolPermissionError, type AgentToolContext } from './context.js';
+import { AgentToolError, AgentToolPermissionError, requireDocument, TOOL_OUTPUT_MAX_BYTES, type AgentToolContext } from './context.js';
 import type { AgentTool } from './tool.js';
 
 const MAX_EDITS_PER_PROPOSAL = 20;
@@ -132,6 +132,10 @@ function isFrontmatterLine(expectedText: string, currentFields: Record<string, u
 
 export const proposeEditTool: AgentTool<z.infer<typeof inputSchema>> = {
   name: 'propose_edit',
+  writes: true,
+  permission: 'use_agent',
+  maxOutputBytes: TOOL_OUTPUT_MAX_BYTES,
+  terminal: false,
   description:
     'Proposes one or more precise text replacements and/or frontmatter field changes for a human to review. Two separate paths: "edits" replaces text in the document BODY, and each edit must quote expectedText exactly as it appears there (see read_document); "fields" changes frontmatter (title, tags, justified_by, ...) — frontmatter is never matched by expectedText. This never modifies the document itself.',
   inputSchema,
@@ -139,15 +143,17 @@ export const proposeEditTool: AgentTool<z.infer<typeof inputSchema>> = {
     const subject = await ctx.loadSubject();
     if (!can(subject, 'use_agent')) throw new AgentToolPermissionError();
 
+    const document = requireDocument(ctx);
+
     // WO-228 (security review #3, HIGH): mirrors `authorizeCollabDocument`'s own forced-read-only freeze
     // for human live editing — a document a human can't touch directly (archived, or agent-generated
     // `origin`) can't receive a proposal either. Reuses the exact same predicate so the two enforcement
     // points can never drift apart.
-    if (isDocumentForcedReadOnly(ctx.document)) {
+    if (isDocumentForcedReadOnly(document)) {
       throw new AgentToolError('document_read_only', 'this document is archived or generated and cannot receive proposed edits');
     }
 
-    const { ydoc } = await reconstructLiveYDoc(ctx.pool, ctx.orgId, ctx.document.id);
+    const { ydoc } = await reconstructLiveYDoc(ctx.pool, ctx.orgId, document.id);
     const projection = projectDoc(ydoc);
 
     if (input.fields) {
@@ -232,7 +238,7 @@ export const proposeEditTool: AgentTool<z.infer<typeof inputSchema>> = {
       .forOrg(ctx.orgId)
       .agent.proposals.create({
         conversationId: ctx.conversationId,
-        documentId: ctx.document.id,
+        documentId: document.id,
         summary: input.summary,
         edits: resolvedEdits,
         fieldsSet: input.fields?.set ?? null,

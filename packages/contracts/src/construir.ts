@@ -181,7 +181,7 @@ export const construirEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('message_start') }),
   z.object({ type: z.literal('token'), text: z.string() }),
   z.object({ type: z.literal('tool_call'), toolCall: toolCallSchema }),
-  z.object({ type: z.literal('tool_result'), toolCall: toolCallSchema, resultJson: z.string(), ok: z.boolean() }),
+  z.object({ type: z.literal('tool_result'), toolCall: toolCallSchema, resultJson: z.string(), ok: z.boolean(), skipped: z.literal(true).optional() }),
   z.object({ type: z.literal('usage'), promptTokens: z.number(), completionTokens: z.number(), totalTokens: z.number() }),
   z.object({ type: z.literal('reasoning'), chars: z.number() }),
   z.object({ type: z.literal('heartbeat'), elapsedMs: z.number() }),

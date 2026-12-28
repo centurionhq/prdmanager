@@ -133,13 +133,15 @@ export function compactedSummary(dropped: readonly LlmMessage[]): LlmMessage | n
 /** WO-470 (SDD-035): `'error'` is how the loop reports that it fell over. It used to *throw*, which threw
  * away every message the turn had already produced along with it — the caller could only persist what the
  * generator returned, and a generator that throws returns nothing. */
-export type AgentLoopFinishReason = 'stop' | 'max_iterations' | 'token_budget_exceeded' | 'aborted' | 'error' | 'truncated';
+/** `'awaiting_user'` (ADR-012 D5): a terminal tool left something for the person to answer. */
+export type AgentLoopFinishReason = 'stop' | 'max_iterations' | 'token_budget_exceeded' | 'aborted' | 'error' | 'truncated' | 'awaiting_user';
 
 export type AgentLoopEvent =
   | { type: 'message_start' }
   | { type: 'token'; text: string }
   | { type: 'tool_call'; toolCall: LlmToolCall }
-  | { type: 'tool_result'; toolCall: LlmToolCall; resultJson: string; ok: boolean }
+  /** `skipped`: queued behind a terminal tool and never run — not a failure. */
+  | { type: 'tool_result'; toolCall: LlmToolCall; resultJson: string; ok: boolean; skipped?: true }
   | { type: 'usage'; promptTokens: number; completionTokens: number; totalTokens: number }
   /** WO-524 (SDD-046): forwarded so the panel can keep saying "Pensando" honestly during a long
    * think, instead of showing a turn that looks stalled. Volume only, never the reasoning text. */
@@ -412,7 +414,7 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
     if (toolCalls.length === 0 && modelFinishReason === 'length') return 'truncated';
     if (toolCalls.length === 0 || modelFinishReason !== 'tool_calls') return 'stop';
 
-    for (const toolCall of toolCalls) {
+    for (const [index, toolCall] of toolCalls.entries()) {
       // An abort landing here leaves `assistantMessage`'s tool_calls unanswered; `sealUnansweredToolCalls`
       // is what keeps that from reaching the provider as an invalid history next turn.
       if (isAborted(signal)) return 'aborted';
@@ -423,10 +425,25 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
       const toolResultMessage = buildFencedToolResultMessage(toolCall, result.resultJson);
       history.push(toolResultMessage);
       newMessages.push({ ...toolResultMessage, toolOk: result.ok });
+
+      if (result.terminal) {
+        yield* skipToolCalls(toolCalls.slice(index + 1), newMessages);
+        return 'awaiting_user';
+      }
     }
   }
 
   return 'max_iterations';
+}
+
+/** Answers the calls left behind a terminal tool, which the protocol requires, without running them.
+ * No `toolOk` on the message: they did not fail, so no surface should show them as failures. */
+function* skipToolCalls(toolCalls: readonly LlmToolCall[], newMessages: AgentTranscriptMessage[]): Generator<AgentLoopEvent, void> {
+  for (const toolCall of toolCalls) {
+    const resultJson = JSON.stringify({ skipped: true, message: 'not run: the turn is waiting for the person to answer' });
+    newMessages.push(buildFencedToolResultMessage(toolCall, resultJson));
+    yield { type: 'tool_result', toolCall, resultJson, ok: true, skipped: true };
+  }
 }
 
 /**

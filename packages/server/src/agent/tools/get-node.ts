@@ -16,7 +16,7 @@ import { z } from 'zod';
 import { can } from '@prdm/contracts';
 import { resolvePgProjectEngine } from '../../engine/resolve-pg-project-engine.js';
 import { AgentToolPermissionError, type AgentToolContext } from './context.js';
-import type { AgentTool } from './tool.js';
+import { READ_ONLY_DECLARATION, type AgentTool } from './tool.js';
 
 const inputSchema = z.object({
   id: z.string().min(1).max(200),
@@ -45,6 +45,7 @@ export function toStructuralNode(node: Record<string, unknown>, includeBody: boo
 
 export const getNodeTool: AgentTool<z.infer<typeof inputSchema>> = {
   name: 'get_node',
+  ...READ_ONLY_DECLARATION,
   description:
     'Reads a single graph node (a document, Feature, Work Order, ...) by its id: its kind, title, status and immediate links. The document’s body is NOT included unless you pass includeBody: true — ask for it only when you actually need to read the text. Returns { found: false } if the id does not exist in this project.',
   inputSchema,

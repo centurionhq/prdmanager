@@ -136,6 +136,7 @@ describe('construirEventSchema', () => {
     { type: 'tool_call', toolCall: { id: '1', name: 'n', argumentsJson: '{}' } },
     { type: 'tool_result', toolCall: { id: '1', name: 'n', argumentsJson: '{}' }, resultJson: '{}', ok: true },
     { type: 'usage', promptTokens: 1, completionTokens: 1, totalTokens: 2 },
+    { type: 'tool_result', toolCall: { id: '2', name: 'n', argumentsJson: '{}' }, resultJson: '{}', ok: true, skipped: true },
     { type: 'reasoning', chars: 10 },
     { type: 'heartbeat', elapsedMs: 10 },
     { type: 'error', code: 'x', message: 'y' },

@@ -4,8 +4,10 @@
  * lists together). `buildToolDefinitions` is what `LlmClient.streamChat` advertises to the model;
  * `executeAgentTool` is what the agent loop calls once the model actually requests one.
  */
+import { can } from '@prdm/contracts';
+import { isDocumentForcedReadOnly } from '../../collab/authorize-document.js';
 import type { LlmToolDefinition } from '../llm-client.js';
-import { AgentToolError, truncateToolOutput, type AgentToolContext } from './context.js';
+import { AgentToolError, AgentToolPermissionError, truncateToolOutput, type AgentToolContext } from './context.js';
 import { getFeatureBranchTool } from './get-feature-branch.js';
 import { getNodeTool } from './get-node.js';
 import { getProductTreeTool } from './get-product-tree.js';
@@ -17,7 +19,7 @@ import { searchProjectTool } from './search-project.js';
 import { toJsonSchemaParameters, type AgentTool } from './tool.js';
 import { validateDocumentTool } from './validate-document.js';
 
-export type { AgentTool } from './tool.js';
+export type { AgentTool, AgentToolDeclaration } from './tool.js';
 export { AgentToolError, AgentToolPermissionError, type AgentToolContext } from './context.js';
 
 /** WO-169's six read-only tools, in the order SDD-009 §Herramientas lists them, plus WO-478 (SDD-037)'s
@@ -56,6 +58,16 @@ export interface AgentToolCallResult {
   /** `false` for both "unknown tool name" and any error the tool itself raised — the loop (WO-171) uses
    * this only to decide whether to log more loudly server-side, never to change what reaches the model. */
   ok: boolean;
+  /** Set when a terminal tool succeeded: the loop ends the turn here. */
+  terminal?: true;
+}
+
+/** The half of a tool's declaration that is checked before it runs, on fresh permissions every call. */
+async function assertAllowed(ctx: AgentToolContext, tool: AgentTool): Promise<void> {
+  if (!can(await ctx.loadSubject(), tool.permission)) throw new AgentToolPermissionError();
+  if (tool.writes && ctx.document && isDocumentForcedReadOnly(ctx.document)) {
+    throw new AgentToolError('document_read_only', 'this document is archived or generated and cannot be written');
+  }
 }
 
 function errorResult(code: string, message: string): AgentToolCallResult {
@@ -101,8 +113,10 @@ export async function executeAgentTool(ctx: AgentToolContext, tools: readonly Ag
   if (!parsed.success) return errorResult('invalid_arguments', describeSchemaFailure(parsed.error));
 
   try {
+    await assertAllowed(ctx, tool);
     const output = await tool.execute(ctx, parsed.data);
-    return { ok: true, resultJson: truncateToolOutput(JSON.stringify(output)) };
+    const resultJson = truncateToolOutput(JSON.stringify(output), tool.maxOutputBytes);
+    return { ok: true, resultJson, ...(tool.terminal ? { terminal: true as const } : {}) };
   } catch (error: unknown) {
     if (error instanceof AgentToolError) return errorResult(error.code, error.message);
     return errorResult('tool_error', 'the tool failed unexpectedly');

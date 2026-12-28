@@ -17,7 +17,7 @@ import { can } from '@prdm/contracts';
 import type { Subgraph, SubgraphNode } from '@prdm/core';
 import { resolvePgProjectEngine } from '../../engine/resolve-pg-project-engine.js';
 import { AgentToolPermissionError, type AgentToolContext } from './context.js';
-import type { AgentTool } from './tool.js';
+import { READ_ONLY_DECLARATION, type AgentTool } from './tool.js';
 
 const inputSchema = z.object({});
 
@@ -121,6 +121,7 @@ export function buildProductForest(graph: Subgraph): ProductForest {
 
 export const getProductTreeTool: AgentTool<z.infer<typeof inputSchema>> = {
   name: 'get_product_tree',
+  ...READ_ONLY_DECLARATION,
   description:
     'Reads the PRODUCT — the feature tree (MRD → BC → PRD/FR) with each feature’s id, title and status, nested so a PRD/FR sits under the business case that justifies it. Use this for questions about what the product does and why it is justified, e.g. "what does the product do?". Takes no arguments. It deliberately excludes blueprints, work orders, commits and code; for those, use get_project_status.',
   inputSchema,

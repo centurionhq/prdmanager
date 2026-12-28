@@ -23,10 +23,13 @@ import type { AgentTool, AgentToolContext } from '../../../src/agent/tools/index
 import type { LlmMessage } from '../../../src/agent/llm-client.js';
 import { z } from 'zod';
 
-const FAKE_CTX = {} as AgentToolContext; // opaque to the loop — only ever forwarded to executeAgentTool.
+const READ_DECLARATION = { writes: false, permission: 'view', maxOutputBytes: 20 * 1024, terminal: false } as const;
+
+// The loop only forwards the context; the dispatcher re-reads the permission from it on every call.
+const FAKE_CTX = { loadSubject: async () => ({ orgRole: 'owner' }) } as unknown as AgentToolContext;
 
 function echoTool(execute: (input: { value: string }) => Promise<unknown> = async (input) => ({ echoed: input.value })): AgentTool<{ value: string }> {
-  return { name: 'echo', description: 'echoes input', inputSchema: z.object({ value: z.string() }), execute: (_ctx, input) => execute(input) };
+  return { name: 'echo', description: 'echoes input', ...READ_DECLARATION, inputSchema: z.object({ value: z.string() }), execute: (_ctx, input) => execute(input) };
 }
 
 async function collect(loop: AsyncGenerator<AgentLoopEvent, unknown>): Promise<{ events: AgentLoopEvent[]; result: unknown }> {

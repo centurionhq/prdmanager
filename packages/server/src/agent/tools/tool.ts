@@ -4,9 +4,23 @@
  * via zod 4's native `z.toJSONSchema`, the schema advertised to the provider (`./index.ts`).
  */
 import type { z } from 'zod';
-import type { AgentToolContext } from './context.js';
+import type { PermissionAction } from '@prdm/contracts';
+import { TOOL_OUTPUT_MAX_BYTES, type AgentToolContext } from './context.js';
 
-export interface AgentTool<TInput = unknown> {
+/** ADR-012 D11: what the dispatcher (`./index.ts`) and the loop enforce for every tool. */
+export interface AgentToolDeclaration {
+  /** Creates or changes something: refused while the context's document is frozen. */
+  writes: boolean;
+  /** Re-read for the caller on every call. */
+  permission: PermissionAction;
+  maxOutputBytes: number;
+  /** A successful call ends the turn with `awaiting_user` (ADR-012 D5). */
+  terminal: boolean;
+}
+
+export const READ_ONLY_DECLARATION: AgentToolDeclaration = { writes: false, permission: 'view', maxOutputBytes: TOOL_OUTPUT_MAX_BYTES, terminal: false };
+
+export interface AgentTool<TInput = unknown> extends AgentToolDeclaration {
   name: string;
   description: string;
   inputSchema: z.ZodType<TInput>;

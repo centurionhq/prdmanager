@@ -8,8 +8,8 @@ import { z } from 'zod';
 import { can } from '@prdm/contracts';
 import { projectDoc } from '@prdm/collab';
 import { reconstructLiveYDoc } from '../../collab/reconstruct-ydoc.js';
-import { AgentToolPermissionError, type AgentToolContext } from './context.js';
-import type { AgentTool } from './tool.js';
+import { AgentToolPermissionError, requireDocument, type AgentToolContext } from './context.js';
+import { READ_ONLY_DECLARATION, type AgentTool } from './tool.js';
 
 const inputSchema = z.object({});
 
@@ -23,13 +23,15 @@ function numberLines(body: string): string {
 
 export const readDocumentTool: AgentTool<z.infer<typeof inputSchema>> = {
   name: 'read_document',
+  ...READ_ONLY_DECLARATION,
   description: "Reads the document's current working copy (frontmatter fields and body), with 1-indexed line numbers on every body line.",
   inputSchema,
   async execute(ctx: AgentToolContext) {
     const subject = await ctx.loadSubject();
     if (!can(subject, 'view')) throw new AgentToolPermissionError();
+    const document = requireDocument(ctx);
 
-    const { ydoc } = await reconstructLiveYDoc(ctx.pool, ctx.orgId, ctx.document.id);
+    const { ydoc } = await reconstructLiveYDoc(ctx.pool, ctx.orgId, document.id);
     const projection = projectDoc(ydoc);
     return { fields: projection.fields, body: numberLines(projection.body) };
   },

@@ -19,7 +19,9 @@ export interface AgentToolContext {
   neo4j: Neo4jGraphDatabase;
   orgId: string;
   project: ProjectRecord;
-  document: DocumentRecord;
+  /** Absent while a conversation has no document yet (ADR-012 D1); tools that need one go through
+   * {@link requireDocument}. */
+  document?: DocumentRecord;
   /** The conversation this tool call belongs to — `propose_edit` (WO-173) stamps every proposal it
    * creates with this. Never sent to the model as a tool argument, same as `orgId`/`project`/`document`. */
   conversationId: string;
@@ -29,8 +31,8 @@ export interface AgentToolContext {
   loadSubject(): Promise<PermissionSubject>;
 }
 
-/** SDD-009 §Herramientas: "salidas acotadas a ~20 KB" — applied uniformly by the dispatcher
- * (`./index.ts`), not by each tool individually, so no tool author can forget it. */
+/** SDD-009 §Herramientas: "salidas acotadas a ~20 KB" — the default cap. Each tool declares its own
+ * (`./tool.ts`) and the dispatcher (`./index.ts`) applies it, so no tool author can forget it. */
 export const TOOL_OUTPUT_MAX_BYTES = 20 * 1024;
 
 export class AgentToolError extends Error {
@@ -49,17 +51,22 @@ export class AgentToolPermissionError extends AgentToolError {
   }
 }
 
-/** Truncates a JSON-serialized tool result to {@link TOOL_OUTPUT_MAX_BYTES} UTF-8 bytes, appending a
+export function requireDocument(ctx: AgentToolContext): DocumentRecord {
+  if (!ctx.document) throw new AgentToolError('no_document', 'this conversation has no document yet');
+  return ctx.document;
+}
+
+/** Truncates a JSON-serialized tool result to `maxBytes` UTF-8 bytes, appending a
  * machine-readable marker rather than cutting mid-token silently — the model (and a human reviewing the
  * transcript) can tell the output was cut, rather than mistaking a truncated JSON string for the whole
  * answer. Operates on the already-serialized string so every tool's differently-shaped output goes
  * through exactly one size policy. */
-export function truncateToolOutput(json: string): string {
+export function truncateToolOutput(json: string, maxBytes: number = TOOL_OUTPUT_MAX_BYTES): string {
   const bytes = Buffer.byteLength(json, 'utf8');
-  if (bytes <= TOOL_OUTPUT_MAX_BYTES) return json;
+  if (bytes <= maxBytes) return json;
   // Buffer byte-truncation can split a multi-byte UTF-8 character; `toString` silently drops the partial
   // trailing bytes of such a character rather than emitting replacement characters, which is exactly the
   // conservative behavior wanted here (a slightly-shorter valid string over a corrupted one).
-  const truncated = Buffer.from(json, 'utf8').subarray(0, TOOL_OUTPUT_MAX_BYTES).toString('utf8');
-  return `${truncated}\n… [truncated: output exceeded ${TOOL_OUTPUT_MAX_BYTES} bytes]`;
+  const truncated = Buffer.from(json, 'utf8').subarray(0, maxBytes).toString('utf8');
+  return `${truncated}\n… [truncated: output exceeded ${maxBytes} bytes]`;
 }
