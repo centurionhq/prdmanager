@@ -34,7 +34,7 @@ export interface Draft {
   sections: readonly string[];
   /** The section the second request rewrites. */
   changed: string;
-  /** What justifies it, when confirming the card does not link it: the person does, in the full editor. */
+  /** The feedback the person picks to justify it, when confirming the card does not link it. */
   justifiedBy?: string;
 }
 
@@ -89,17 +89,32 @@ async function expectNoOverflow(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 }
 
-/** The person fills "Justificado por"; a second tab confirms the server has it before going on. */
-async function link(page: Page, title: string, id: string): Promise<void> {
-  // Typing before the live document has arrived can lose to what it brings.
-  await expect(page.getByLabel('Título')).toHaveValue(title);
-  const field = page.getByLabel('Justificado por');
-  await field.fill(id);
-  await field.blur();
-  const probe = await page.context().newPage();
-  await probe.goto(page.url());
-  await expect(probe.getByLabel('Justificado por')).toHaveValue(id);
-  await probe.close();
+const UNJUSTIFIED = 'Falta la justificación: un feedback o un artefacto que respalde este documento.';
+
+/** The person says what justifies it from the document pane: at 1440 picking a registered feedback, at 375 in
+ * their own words. */
+async function justify(page: Page, prefix: string, feedbackId: string): Promise<void> {
+  const publish = page.getByRole('button', { name: 'Publicar', exact: true });
+  await expect(publish).toBeDisabled();
+  await page.getByRole('button', { name: 'Justificar', exact: true }).click();
+  const picker = page.getByRole('dialog', { name: 'Qué justifica este caso de negocio' });
+  await expect(picker.getByRole('checkbox', { name: new RegExp(feedbackId) })).toBeVisible();
+  await expectNoViolations(page, `${prefix} justification`);
+  await expectNoOverflow(page);
+  await shot(page, `${prefix}-7b-justificar`);
+  if (page.viewportSize()!.width < 768) {
+    await picker.getByRole('textbox', { name: 'Contalo con tus palabras' }).fill('El depósito avisa tarde y los clientes preguntan cada semana.');
+    await picker.getByRole('button', { name: 'Registrar y usar' }).click();
+  } else {
+    await picker.getByRole('checkbox', { name: new RegExp(feedbackId) }).check();
+    await picker.getByRole('button', { name: 'Usar como justificación' }).click();
+  }
+  await expect(picker).toBeHidden();
+  await expect(page.getByText('Listo para publicar')).toBeVisible();
+  await expect(page.getByText('Justificado por')).toBeVisible();
+  await expect(publish).toBeEnabled();
+  await expectNoOverflow(page);
+  await shot(page, `${prefix}-7c-justificado`);
 }
 
 /** From the empty Construir screen to a published document. Returns its docId. */
@@ -137,7 +152,7 @@ export async function buildAndPublish(page: Page, draft: Draft): Promise<string>
   const body = page.getByRole('region', { name: 'Contenido del documento' });
   await expect(body).toContainText(written(draft.changed));
   // The agent may not set what justifies a document, so that one stays pending for the person.
-  await expect(page.getByText(draft.justifiedBy ? /has no justification/ : 'Listo para publicar')).toBeVisible();
+  await expect(page.getByText(draft.justifiedBy ? UNJUSTIFIED : 'Listo para publicar')).toBeVisible();
   await shot(page, `${prefix}-4-borrador`);
 
   // Retomar: the address carries the conversation, so reloading brings thread, changes and draft back.
@@ -172,14 +187,9 @@ export async function buildAndPublish(page: Page, draft: Draft): Promise<string>
   await expectNoOverflow(page);
   await shot(page, `${prefix}-7-documento`);
 
-  if (draft.justifiedBy) {
-    await expect(page.getByRole('button', { name: 'Publicar', exact: true })).toBeDisabled();
-    await page.getByRole('link', { name: 'Abrir editor completo' }).click();
-  } else {
-    await page.getByRole('button', { name: 'Publicar', exact: true }).click();
-  }
+  if (draft.justifiedBy) await justify(page, prefix, draft.justifiedBy);
+  await page.getByRole('button', { name: 'Publicar', exact: true }).click();
   await expect(page).toHaveURL(/\/documents\/(BC|PRD)-\d+$/);
-  if (draft.justifiedBy) await link(page, draft.title, draft.justifiedBy);
   const docId = page.url().split('/').at(-1)!;
   await page.getByRole('tab', { name: 'Validación' }).click();
   await page.getByRole('button', { name: 'Solicitar revisión' }).click();
