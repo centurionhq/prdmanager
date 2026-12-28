@@ -13,7 +13,7 @@
   padding: 0 var(--space-1);
   border: var(--rule);
   border-radius: var(--radius-plate);
-  color: var(--texto-secundario);
+  color: var(--column-filter-color, var(--texto-secundario));
   font: inherit;
 }
 
@@ -23,9 +23,9 @@
 }
 
 .active {
-  background: var(--grafito);
-  border-color: var(--grafito);
-  color: var(--acero);
+  background: var(--column-filter-active-bg, var(--grafito));
+  border-color: var(--column-filter-active-bg, var(--grafito));
+  color: var(--column-filter-active-color, var(--acero));
 }
 
 .badge {
