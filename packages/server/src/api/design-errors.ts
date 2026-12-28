@@ -3,7 +3,7 @@ import { SourcePatchError } from '../design/source-patches.js';
 import { DesignStoreError, type DesignStoreErrorCode } from '../design/store.js';
 import { ConflictError, NotFoundError, ValidationError } from '../errors.js';
 
-const CONFLICTS: readonly DesignStoreErrorCode[] = ['version_conflict', 'nothing_to_undo', 'nothing_to_redo'];
+const CONFLICTS: readonly DesignStoreErrorCode[] = ['version_conflict', 'nothing_to_undo', 'nothing_to_redo', 'element_locked'];
 const MISSING: readonly DesignStoreErrorCode[] = ['not_found', 'file_not_found', 'revision_not_found'];
 
 export function toDesignHttpError(error: unknown): unknown {

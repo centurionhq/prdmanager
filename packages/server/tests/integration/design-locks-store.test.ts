@@ -1,0 +1,147 @@
+/** No write changes or removes a locked element, by any route (SDD-163, WO-1172). */
+import { openTestPg, truncateAll, type PgTestDb } from '@prdm/testkit';
+import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { createDesignLocks } from '../../src/design/locks.js';
+import { SCREEN, setupDesign } from '../helpers/design.js';
+
+const apps: { close(): Promise<void> }[] = [];
+let pg: PgTestDb;
+
+beforeAll(async () => {
+  pg = await openTestPg();
+});
+afterEach(async () => {
+  await Promise.all(apps.splice(0).map((app) => app.close()));
+  await truncateAll(pg.ownerPool);
+});
+afterAll(async () => {
+  await pg.close();
+});
+
+const BOXED = SCREEN.replace('<a data-cn-id="go" href="#fin">Seguir</a>', '<div data-cn-id="box">\n    <a data-cn-id="go" href="#fin">Seguir</a>\n  </div>');
+const path = 'index.html';
+const refused = { code: 'element_locked', message: expect.stringContaining('<h1> "title" in index.html') };
+
+async function setup(lockedId = 'title') {
+  const context = await setupDesign(pg);
+  apps.push(context.app);
+  const { org, design, editor, store, tenant } = context;
+  const author = { createdBy: editor.id, origin: 'agent' as const, summary: 's' };
+  const locks = createDesignLocks(pg.appPool, org.id);
+  const lock = (elementId = lockedId) => locks.lock(design.id, { path, elementId }, editor.id);
+  const unlock = (elementId = lockedId) => locks.unlock(design.id, { path, elementId });
+  const state = async () => ({ revision: (await tenant.designs.findById(design.id))!.revision, files: await tenant.designs.listFiles(design.id), content: (await context.read()).content });
+  const patch = (expectedText: string, replacement: string) => store.patchFile(design.id, { path, expectedText, replacement }, author);
+  const edit = async (...operations: Parameters<typeof store.editFile>[1]['operations']) =>
+    store.editFile(design.id, { path, expectedVersion: (await context.read()).version, operations }, { createdBy: editor.id });
+  return { ...context, author, lock, unlock, state, patch, edit };
+}
+
+describe('locked elements in the design store', () => {
+  test('a hand edit that restyles, rewrites or removes it is refused whole, naming the element', async () => {
+    const { lock, edit, state } = await setup();
+    await lock();
+    const before = await state();
+    const other = { kind: 'set-text', id: 'lead', value: 'Otro' } as const;
+
+    await expect(edit(other, { kind: 'set-text', id: 'title', value: 'x' })).rejects.toMatchObject(refused);
+    await expect(edit({ kind: 'set-style', id: 'title', styles: { color: '#000' } })).rejects.toMatchObject(refused);
+    await expect(edit({ kind: 'set-attributes', id: 'title', attributes: { class: 'a' } })).rejects.toMatchObject(refused);
+    await expect(edit({ kind: 'remove', id: 'title' })).rejects.toMatchObject(refused);
+    expect(await state()).toEqual(before);
+    await edit(other);
+    await edit({ kind: 'move', id: 'title', targetId: 'go', position: 'after' });
+  });
+
+  test('a container protects what it holds, and may not take the locked element with it', async () => {
+    const { store, design, author, lock, unlock, edit, read } = await setup('box');
+    await store.writeFile(design.id, { path, content: BOXED, expectedVersion: (await read()).version }, author);
+    await lock();
+    const box = { code: 'element_locked', message: expect.stringContaining('<div> "box"') };
+
+    await expect(edit({ kind: 'set-text', id: 'go', value: 'x' })).rejects.toMatchObject(box);
+    await unlock();
+    await lock('go');
+    await expect(edit({ kind: 'remove', id: 'box' })).rejects.toMatchObject({ code: 'element_locked', message: expect.stringContaining('<a> "go"') });
+    await edit({ kind: 'set-style', id: 'box', styles: { color: '#000' } });
+  });
+
+  test('every other way of writing is refused too', async () => {
+    const { store, design, author, lock, state, patch, read } = await setup();
+    await lock();
+    const before = await state();
+    const whole = (content: string) => store.writeFile(design.id, { path, content, expectedVersion: before.files[0]!.version }, author);
+
+    await expect(patch('>Alta</h1>', '>Baja</h1>')).rejects.toMatchObject(refused);
+    await expect(whole('<!doctype html><body><p>nada</p></body>')).rejects.toMatchObject(refused);
+    // Hidden where nothing shows it, or with its end eaten, it is not the same element.
+    await expect(whole((await read()).content.replace('<h1', '<!--<h1').replace('</h1>', '</h1>-->'))).rejects.toMatchObject(refused);
+    await expect(patch('</h1>', '')).rejects.toMatchObject(refused);
+    await expect(store.appendFile(design.id, { path, content: '' }, author)).resolves.toBeDefined();
+    await expect(store.deleteFile(design.id, { path }, author)).rejects.toMatchObject(refused);
+    expect((await read()).content).toBe(before.content);
+  });
+
+  test('undo, redo and restore cannot bring back another state of it', async () => {
+    const { store, design, editor, edit, lock, unlock, state } = await setup();
+    const step = { createdBy: editor.id };
+    await edit({ kind: 'set-text', id: 'title', value: 'Dos' });
+    await lock();
+    const locked = await state();
+
+    await expect(store.undo(design.id, { ...step, expectedRevision: locked.revision })).rejects.toMatchObject(refused);
+    await expect(store.restoreRevision(design.id, 1, step)).rejects.toMatchObject(refused);
+    expect(await state()).toEqual(locked);
+
+    await unlock();
+    await store.undo(design.id, { ...step, expectedRevision: locked.revision });
+    await lock();
+    const undone = await state();
+    await expect(store.redo(design.id, { ...step, expectedRevision: undone.revision })).rejects.toMatchObject(refused);
+    expect(await state()).toEqual(undone);
+  });
+
+  test('restoring to before the screen existed cannot delete it', async () => {
+    const { store, org, design, editor, author, tenant } = await setup();
+    const other = await tenant.designs.create({ projectId: design.projectId, title: 'b', kind: 'landing', createdBy: editor.id });
+    await store.writeFile(other.id, { path: 'notes.txt', content: 'x', expectedVersion: null }, author);
+    await store.writeFile(other.id, { path, content: SCREEN, expectedVersion: null }, author);
+    await createDesignLocks(pg.appPool, org.id).lock(other.id, { path, elementId: 'title' }, editor.id);
+
+    await expect(store.restoreRevision(other.id, 1, { createdBy: editor.id })).rejects.toMatchObject(refused);
+    await expect(store.undo(other.id, { createdBy: editor.id, expectedRevision: 2 })).rejects.toMatchObject(refused);
+    expect(await tenant.designs.listFiles(other.id)).toHaveLength(2);
+  });
+
+  test('a lock and a write made at once never leave the locked element changed', async () => {
+    const { lock, edit, read, tenant, design } = await setup();
+    for (let round = 0; round < 5; round += 1) {
+      const [written, locked] = await Promise.allSettled([edit({ kind: 'set-text', id: 'title', value: `v${round}` }), lock()]);
+      const content = (await read()).content;
+      expect(locked.status).toBe('fulfilled');
+      if (written.status === 'rejected') expect(written.reason).toMatchObject({ code: 'element_locked' });
+      else expect(content).toContain(`>v${round}</h1>`);
+      await expect(edit({ kind: 'set-text', id: 'title', value: 'después' })).rejects.toMatchObject(refused);
+      expect((await read()).content).toBe(content);
+      await tenant.designs.withLockedDesign(design.id, (held) => held.removeLock(path, 'title'));
+    }
+  });
+
+  test('the routes answer a conflict that names the element', async () => {
+    const { lock, send, state } = await setup();
+    await send('POST', '/edit', { path, expectedVersion: 1, operations: [{ kind: 'set-text', id: 'title', value: 'Dos' }] });
+    await lock();
+    const before = await state();
+
+    for (const [url, body] of [
+      ['/edit', { path, expectedVersion: 2, operations: [{ kind: 'remove', id: 'title' }] }],
+      ['/undo', { expectedRevision: before.revision }],
+      ['/revisions/1/restore', { expectedRevision: before.revision }],
+    ] as const) {
+      const res = await send('POST', url, body);
+      expect(res.statusCode, url).toBe(409);
+      expect(res.json().error.message).toContain('"title"');
+    }
+    expect(await state()).toEqual(before);
+  });
+});
