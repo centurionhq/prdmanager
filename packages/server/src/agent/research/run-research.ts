@@ -21,8 +21,6 @@ export interface ResearchLimits {
 
 export const DEFAULT_RESEARCH_LIMITS: ResearchLimits = { maxModelCalls: 6, maxToolCalls: 12, maxTokens: 60_000 };
 const MAX_COMPLETION_TOKENS = 4_000;
-/** Past this share of the tokens, what is left goes to writing the record. */
-const WRAP_UP_AT = 0.7;
 const BYTES_PER_TOKEN = 3;
 
 const RESEARCH_RULES = [
@@ -53,11 +51,14 @@ export interface ResearchInput {
 
 const DEFAULT_TOOLS: readonly AgentTool[] = [searchProjectTool, searchEvidenceTool, getNodeTool];
 
-/** Any document of the project, its title and body, scanned once per research. */
-function projectSources(ctx: AgentToolContext): LoadSource {
+/** Any document of the project, its title and body, scanned once per research. A failed scan is retried. */
+export function projectSources(scan: () => ReturnType<typeof scanProject>): LoadSource {
   let docs: ReturnType<typeof scanProject> | undefined;
   return async (id) => {
-    docs ??= scanProject(ctx);
+    docs ??= scan().catch((error: unknown) => {
+      docs = undefined;
+      throw error;
+    });
     const found = (await docs).find((doc) => doc.node.id === id);
     return found ? `${found.node.title}\n${found.node.body}` : null;
   };
@@ -96,7 +97,7 @@ export async function runResearch(input: ResearchInput): Promise<ResearchResult>
   if (readTools.some((tool) => tool.writes)) throw new Error('research tools must be read-only');
 
   let register: EvidenceRegister | undefined;
-  const recordTool = createRecordEvidenceTool(input.loadSource ?? projectSources(toolCtx), (kept) => (register = kept));
+  const recordTool = createRecordEvidenceTool(input.loadSource ?? projectSources(() => scanProject(toolCtx)), (kept) => (register = kept));
   const messages: LlmMessage[] = [
     { role: 'system', content: RESEARCH_RULES },
     { role: 'user', content: question },
@@ -108,7 +109,9 @@ export async function runResearch(input: ResearchInput): Promise<ResearchResult>
 
   while (modelCalls < limits.maxModelCalls && tokens < limits.maxTokens) {
     if (signal?.aborted) return end('failed');
-    const wrapUp = modelCalls === limits.maxModelCalls - 1 || toolCalls >= limits.maxToolCalls || tokens >= limits.maxTokens * WRAP_UP_AT;
+    // Reading once more costs this prompt now and at least as much again to record.
+    const nextPrompt = Math.ceil(JSON.stringify(messages).length / BYTES_PER_TOKEN);
+    const wrapUp = modelCalls === limits.maxModelCalls - 1 || toolCalls >= limits.maxToolCalls || tokens + 2 * nextPrompt >= limits.maxTokens;
     const offered = wrapUp ? [recordTool] : [...readTools, recordTool];
 
     const turn = await askModel(input, messages, offered);

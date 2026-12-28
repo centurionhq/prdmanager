@@ -3,7 +3,7 @@ import { describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
 import { createFakeLlmClient, type FakeLlmScript } from '../../../src/agent/fake-llm-client.js';
 import type { LlmEvent } from '../../../src/agent/llm-client.js';
-import { runResearch, type ResearchInput } from '../../../src/agent/research/run-research.js';
+import { projectSources, runResearch, type ResearchInput } from '../../../src/agent/research/run-research.js';
 import type { AgentTool, AgentToolContext } from '../../../src/agent/tools/index.js';
 
 const SOURCES: Record<string, string> = { 'FB-001': 'Las órdenes se atrasan y nadie\nse entera a tiempo.' };
@@ -67,6 +67,22 @@ describe('runResearch (WO-979, ADR-015 H5)', () => {
     const { run, llmClient } = research([calls(['search_evidence'])], { limits: { maxTokens: 1000 } });
     expect(await run).toMatchObject({ status: 'limit', records: [], tokens: 1000 });
     expect(llmClient.calls).toHaveLength(1);
+  });
+
+  test('wraps up early when one more read would leave no room to record', async () => {
+    const big: AgentTool = { ...readTool, maxOutputBytes: 4096, execute: async () => ({ body: 'x'.repeat(3000) }) };
+    const { run, llmClient } = research([calls(['search_evidence']), record([])], { tools: [big], limits: { maxTokens: 3500 } });
+
+    expect(await run).toMatchObject({ status: 'done' });
+    expect(llmClient.calls[1]!.tools.map((t) => t.name)).toEqual(['record_evidence']);
+  });
+
+  test('a source that could not be loaded once is asked for again', async () => {
+    const scan = vi.fn().mockRejectedValueOnce(new Error('down')).mockResolvedValue([{ node: { id: 'FB-001', title: 't', body: 'b' } }]);
+    const load = projectSources(scan);
+
+    await expect(load('FB-001')).rejects.toThrow('down');
+    await expect(load('FB-001')).resolves.toBe('t\nb');
   });
 
   test.each([
