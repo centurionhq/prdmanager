@@ -197,7 +197,14 @@ describe('2. conversational authoring on A via MCP stdio', () => {
         arguments: {
           kind: 'PRD',
           title: 'Graph Engine Alpha',
-          body: 'Producto alpha-only-marker: motor de grafos con deteccion de desincronizacion.',
+          body: [
+            'Producto alpha-only-marker: motor de grafos con deteccion de desincronizacion.',
+            '## Problema',
+            '## Alcance',
+            '## Personas y trabajos',
+            '## Métrica de éxito',
+            '## Features derivadas',
+          ].join('\n\n'),
           fields: { justified_by: [bcId], status: 'approved' },
         },
       }),
