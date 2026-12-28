@@ -82,3 +82,13 @@ describe('centurion plugin: skill new-initiative', () => {
     for (const term of ['justified_by', 'architects', 'impacts_paths', '## Tareas']) expect(body).toContain(term);
   });
 });
+
+describe('centurion plugin: skill implement-wo', () => {
+  describeSkill('implement-wo', ['list_work_orders', 'claim_work_order', 'get_work_order_context']);
+
+  it('asks for the Refs trailer and hands over to close-wo', () => {
+    const { body } = skill('implement-wo');
+    expect(body).toContain('Refs: WO-');
+    expect(body).toContain('`close-wo`');
+  });
+});
