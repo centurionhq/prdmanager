@@ -31,6 +31,10 @@
     {
       "id": "page-8",
       "name": "PRD-046 · Construir conversando"
+    },
+    {
+      "id": "page-9",
+      "name": "PRD-046 · Diseño (fase 2)"
     }
   ],
   "artboards": [
@@ -589,6 +593,54 @@
       "h": 812,
       "page": "page-8",
       "is_interactive": true
+    },
+    {
+      "file": "Construir-Diseno.dc.html",
+      "title": "Diseño · pestañas, dispositivo, zoom y código",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-9",
+      "is_interactive": true
+    },
+    {
+      "file": "Construir-Diseno-Archivos.dc.html",
+      "title": "Diseño · archivos",
+      "x": 1600,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-9"
+    },
+    {
+      "file": "Construir-Diseno-Trabajos.dc.html",
+      "title": "Diseño · propuesta, progreso, cola, fallos y deshabilitada",
+      "x": 3200,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-9",
+      "is_interactive": true
+    },
+    {
+      "file": "Construir-Diseno-Sistema.dc.html",
+      "title": "Diseño · selector de design system",
+      "x": 0,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-9"
+    },
+    {
+      "file": "Construir-Diseno-Mobile.dc.html",
+      "title": "Diseño · 375",
+      "x": 1600,
+      "y": 1120,
+      "w": 375,
+      "h": 812,
+      "page": "page-9",
+      "is_interactive": true
     }
   ],
   "annotations": [
@@ -695,10 +747,18 @@
       "y": 2000,
       "w": 900,
       "text": "PRD-046 · fase 1, estados (WO-889). Pendiente de aprobación.\n\nLas placas interactivas cambian de estado desde la propiedad «Estado»."
+    },
+    {
+      "page": "page-9",
+      "id": "prd046-fase2-intro",
+      "x": 0,
+      "y": -240,
+      "w": 900,
+      "text": "PRD-046 · fase 2, diseño (WO-890). Pendiente de aprobación.\n\nDatos de ejemplo. Los cupos y tiempos se fijan con la prueba previa (F0-02)."
     }
   ],
   "launch": {
     "view": "canvas",
-    "page": "page-8"
+    "page": "page-9"
   }
 }

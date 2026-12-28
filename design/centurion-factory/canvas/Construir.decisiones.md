@@ -33,3 +33,17 @@ Placas: `Construir-Chat-Preguntas`, `-Plan`, `-Explorar`, `-Errores`, `-SinPermi
 - **E5 · Si el usuario editó a mano, gana su texto**; el del agente queda para comparar.
 - **E6 · Sin cupo** bloquea sólo el chat; el documento se sigue editando. No usa el amarillo andon, reservado a
   drift y parada de línea.
+
+## Fase 2: diseño (WO-890)
+
+Placas: `Construir-Diseno.dc.html`, `-Archivos`, `-Trabajos`, `-Sistema` (1440 x 960) y `-Mobile` (375 x 812).
+
+- **D1 · El lienzo crece a 720 px** cuando hay diseños; la conversación conserva el resto.
+- **D2 · Una pestaña por diseño**, entre «Documento» y «Archivos»; «Design system» al final.
+- **D3 · Visor:** escritorio, tablet o 375 px, zoom de 50 a 150 %, vista previa o código, versión, pantalla y la
+  sección que ilustra. La vista previa es un iframe aislado (R6.1); acá se dibuja.
+- **D4 · Diseñar es opcional y se acepta.** Progreso por pasos, cancelar y cola visible (un trabajo a la vez).
+- **D5 · Fallo, sin cupo y deshabilitado** dicen el motivo y no frenan el documento. Chat y diseño se miden aparte;
+  los números de la placa son de ejemplo.
+- **D6 · El selector de design system** no cambia la interfaz de Centurion (R10.8).
+- **D7 · Fuera de estas placas** (fases posteriores): edición directa, comentarios, variantes, exportar.
