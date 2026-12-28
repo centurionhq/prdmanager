@@ -6,7 +6,7 @@
     {
       "name": "centurion",
       "source": "./centurion",
-      "description": "Conexión al MCP de Centurion y verificación del commit que cierra una Work Order."
+      "description": "Conexión al MCP de Centurion, trailer Refs: obligatorio en cada commit de un repositorio vinculado y verificación del commit que cierra una Work Order."
     }
   ]
 }

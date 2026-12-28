@@ -24,6 +24,10 @@ describe('centurion marketplace', () => {
     expect(existsSync(join(MARKETPLACE_ROOT, entry.source, '.claude-plugin/plugin.json'))).toBe(true);
   });
 
+  it('tells in the listing that commits need the Refs trailer (WO-861)', () => {
+    expect(marketplace().plugins[0].description).toContain('Refs:');
+  });
+
   it('pins no version, so every commit reaches the users', () => {
     expect(marketplace().plugins[0]).not.toHaveProperty('version');
     expect(json(join(PLUGIN, '.claude-plugin/plugin.json'))).not.toHaveProperty('version');
