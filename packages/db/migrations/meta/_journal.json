@@ -225,6 +225,13 @@
       "when": 1798453386520,
       "tag": "0031_agent_conversation_origin",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798465138849,
+      "tag": "0032_design_storage",
+      "breakpoints": true
     }
   ]
 }

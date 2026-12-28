@@ -1,0 +1,160 @@
+/**
+ * Design storage (SDD-141; WO-919), tenant-scoped like every other repository. Writes go through
+ * {@link DesignsRepository.withLockedDesign}: one transaction that holds the design's row, so the limits and
+ * versions a caller checks are still true when it writes. What is allowed to be written is the store's job
+ * (`packages/server/src/design/store.ts`), not this module's.
+ */
+import { and, asc, desc, eq, max, sql } from 'drizzle-orm';
+import type { Pool } from 'pg';
+import type { PgDatabase } from './pool.js';
+import { designFiles, designFileVersions, designProjects, designRevisions } from './schema/design.js';
+import { withTenantTx } from './tenant.js';
+
+export type DesignRecord = typeof designProjects.$inferSelect;
+export type DesignFileRecord = typeof designFiles.$inferSelect;
+export type DesignRevisionRecord = typeof designRevisions.$inferSelect;
+export type DesignFileMeta = Pick<DesignFileRecord, 'path' | 'version' | 'bytes'>;
+
+export interface CreateDesignInput {
+  projectId: string;
+  conversationId?: string | null;
+  documentId?: string | null;
+  sectionAnchor?: string | null;
+  title: string;
+  kind: DesignRecord['kind'];
+  createdBy: string;
+}
+
+export interface NewDesignRevision {
+  origin: DesignRevisionRecord['origin'];
+  summary: string;
+  createdBy: string;
+}
+
+export interface ListDesignsFilter {
+  projectId: string;
+  conversationId?: string;
+  documentId?: string;
+}
+
+export interface LockedDesign {
+  design: DesignRecord;
+  listFiles(): Promise<DesignFileMeta[]>;
+  readFile(path: string): Promise<DesignFileRecord | null>;
+  /** Creates or replaces a file under a version it has never had, even if it was deleted before. */
+  putFile(input: { path: string; content: string; createdBy: string }): Promise<DesignFileMeta>;
+  deleteFile(path: string): Promise<boolean>;
+  /** Records the files as they are now and advances the design to that revision. */
+  addRevision(input: NewDesignRevision): Promise<DesignRevisionRecord>;
+}
+
+export interface DesignsRepository {
+  create(input: CreateDesignInput): Promise<DesignRecord>;
+  findById(id: string): Promise<DesignRecord | null>;
+  list(filter: ListDesignsFilter): Promise<DesignRecord[]>;
+  listFiles(designId: string): Promise<DesignFileMeta[]>;
+  readFile(designId: string, path: string): Promise<DesignFileRecord | null>;
+  /** The content a file had under a version, whether or not the file still exists. */
+  readFileVersion(designId: string, path: string, version: number): Promise<string | null>;
+  listRevisions(designId: string): Promise<DesignRevisionRecord[]>;
+  findRevision(designId: string, number: number): Promise<DesignRevisionRecord | null>;
+  /** `null` when the design does not exist for this organization. */
+  withLockedDesign<T>(designId: string, work: (locked: LockedDesign) => Promise<T>): Promise<T | null>;
+}
+
+const metaColumns = { path: designFiles.path, version: designFiles.version, bytes: designFiles.bytes };
+
+function selectFiles(tx: PgDatabase, designId: string): Promise<DesignFileMeta[]> {
+  return tx.select(metaColumns).from(designFiles).where(eq(designFiles.designId, designId)).orderBy(sql`${designFiles.path} COLLATE "C"`);
+}
+
+async function selectFile(tx: PgDatabase, designId: string, path: string): Promise<DesignFileRecord | null> {
+  const [row] = await tx.select().from(designFiles).where(and(eq(designFiles.designId, designId), eq(designFiles.path, path)));
+  return row ?? null;
+}
+
+async function putFile(tx: PgDatabase, design: DesignRecord, input: { path: string; content: string; createdBy: string }): Promise<DesignFileMeta> {
+  const [last] = await tx
+    .select({ version: max(designFileVersions.version) })
+    .from(designFileVersions)
+    .where(and(eq(designFileVersions.designId, design.id), eq(designFileVersions.path, input.path)));
+  const file = { path: input.path, version: (last?.version ?? 0) + 1, bytes: Buffer.byteLength(input.content, 'utf8') };
+  const row = { orgId: design.orgId, designId: design.id, content: input.content, ...file };
+  await tx.insert(designFileVersions).values({ ...row, createdBy: input.createdBy });
+  await tx
+    .insert(designFiles)
+    .values(row)
+    .onConflictDoUpdate({ target: [designFiles.designId, designFiles.path], set: { content: row.content, version: row.version, bytes: row.bytes, updatedAt: new Date() } });
+  await tx.update(designProjects).set({ updatedAt: new Date() }).where(eq(designProjects.id, design.id));
+  return file;
+}
+
+async function addRevision(tx: PgDatabase, design: DesignRecord, input: NewDesignRevision): Promise<DesignRevisionRecord> {
+  const [advanced] = await tx
+    .update(designProjects)
+    .set({ revision: sql`${designProjects.revision} + 1`, updatedAt: new Date() })
+    .where(eq(designProjects.id, design.id))
+    .returning({ revision: designProjects.revision });
+  const [row] = await tx
+    .insert(designRevisions)
+    .values({ orgId: design.orgId, designId: design.id, number: advanced!.revision, files: await selectFiles(tx, design.id), ...input })
+    .returning();
+  return row!;
+}
+
+function lockedDesign(tx: PgDatabase, design: DesignRecord): LockedDesign {
+  return {
+    design,
+    listFiles: () => selectFiles(tx, design.id),
+    readFile: (path) => selectFile(tx, design.id, path),
+    putFile: (input) => putFile(tx, design, input),
+    deleteFile: async (path) => {
+      const deleted = await tx
+        .delete(designFiles)
+        .where(and(eq(designFiles.designId, design.id), eq(designFiles.path, path)))
+        .returning({ id: designFiles.id });
+      return deleted.length > 0;
+    },
+    addRevision: (input) => addRevision(tx, design, input),
+  };
+}
+
+export function buildDesignsRepository(pool: Pool, orgId: string): DesignsRepository {
+  const inTenant = <T>(work: (tx: PgDatabase) => Promise<T>) => withTenantTx(pool, orgId, work);
+  return {
+    create: (input) => inTenant(async (tx) => (await tx.insert(designProjects).values({ orgId, ...input }).returning())[0]!),
+    findById: (id) => inTenant(async (tx) => (await tx.select().from(designProjects).where(eq(designProjects.id, id)))[0] ?? null),
+    list: ({ projectId, conversationId, documentId }) =>
+      inTenant((tx) =>
+        tx
+          .select()
+          .from(designProjects)
+          .where(
+            and(
+              eq(designProjects.projectId, projectId),
+              conversationId ? eq(designProjects.conversationId, conversationId) : undefined,
+              documentId ? eq(designProjects.documentId, documentId) : undefined,
+            ),
+          )
+          .orderBy(asc(designProjects.createdAt), asc(designProjects.id)),
+      ),
+    listFiles: (designId) => inTenant((tx) => selectFiles(tx, designId)),
+    readFile: (designId, path) => inTenant((tx) => selectFile(tx, designId, path)),
+    readFileVersion: (designId, path, version) =>
+      inTenant(async (tx) => {
+        const [row] = await tx
+          .select({ content: designFileVersions.content })
+          .from(designFileVersions)
+          .where(and(eq(designFileVersions.designId, designId), eq(designFileVersions.path, path), eq(designFileVersions.version, version)));
+        return row?.content ?? null;
+      }),
+    listRevisions: (designId) => inTenant((tx) => tx.select().from(designRevisions).where(eq(designRevisions.designId, designId)).orderBy(desc(designRevisions.number))),
+    findRevision: (designId, number) =>
+      inTenant(async (tx) => (await tx.select().from(designRevisions).where(and(eq(designRevisions.designId, designId), eq(designRevisions.number, number))))[0] ?? null),
+    withLockedDesign: (designId, work) =>
+      inTenant(async (tx) => {
+        const [design] = await tx.select().from(designProjects).where(eq(designProjects.id, designId)).for('update');
+        return design ? work(lockedDesign(tx, design)) : null;
+      }),
+  };
+}

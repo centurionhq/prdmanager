@@ -1,0 +1,122 @@
+/**
+ * Design storage (SDD-141, ADR-012 D8; WO-919): a design, its current files, every content a file has had
+ * and its revisions. Designs live in Postgres, not on disk, under the same tenant isolation as everything
+ * else. File versions and revisions are append-only for the application.
+ */
+import { check, foreignKey, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { sql } from 'drizzle-orm';
+import { agentConversations } from './agent.js';
+import { organization, user } from './auth.js';
+import { documents } from './documents.js';
+import { projects } from './projects.js';
+
+export const designKind = pgEnum('design_kind', ['web_prototype', 'mobile_app', 'wireframe', 'dashboard', 'landing', 'document', 'deck', 'graphic', 'email']);
+export const designRevisionOrigin = pgEnum('design_revision_origin', ['agent', 'manual', 'restore']);
+
+/** The same 1 MB the contracts declare, enforced again by the database. */
+export const DESIGN_FILE_MAX_BYTES = 1024 * 1024;
+
+export const designProjects = pgTable(
+  'design_projects',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: text('org_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id').notNull(),
+    conversationId: uuid('conversation_id'),
+    documentId: uuid('document_id'),
+    /** The section of the document the design illustrates (PRD-046 R4.5). */
+    sectionAnchor: text('section_anchor'),
+    title: text('title').notNull(),
+    kind: designKind('kind').notNull(),
+    /** The number of the last revision; 0 before the first. */
+    revision: integer('revision').notNull().default(0),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique('design_projects_id_org_id_key').on(table.id, table.orgId),
+    foreignKey({ columns: [table.projectId, table.orgId], foreignColumns: [projects.id, projects.orgId], name: 'design_projects_project_org_fk' }),
+    foreignKey({ columns: [table.conversationId, table.orgId], foreignColumns: [agentConversations.id, agentConversations.orgId], name: 'design_projects_conversation_org_fk' }),
+    foreignKey({ columns: [table.documentId, table.orgId], foreignColumns: [documents.id, documents.orgId], name: 'design_projects_document_org_fk' }),
+    index('design_projects_org_id_idx').on(table.orgId),
+    index('design_projects_project_idx').on(table.projectId, table.updatedAt),
+    index('design_projects_conversation_id_idx').on(table.conversationId),
+    index('design_projects_document_id_idx').on(table.documentId),
+  ],
+);
+
+export const designFiles = pgTable(
+  'design_files',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: text('org_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    designId: uuid('design_id').notNull(),
+    path: text('path').notNull(),
+    version: integer('version').notNull(),
+    content: text('content').notNull(),
+    bytes: integer('bytes').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({ columns: [table.designId, table.orgId], foreignColumns: [designProjects.id, designProjects.orgId], name: 'design_files_design_org_fk' }),
+    unique('design_files_design_path_key').on(table.designId, table.path),
+    index('design_files_org_id_idx').on(table.orgId),
+    check('design_files_size', sql`octet_length(${table.content}) <= ${sql.raw(String(DESIGN_FILE_MAX_BYTES))}`),
+  ],
+);
+
+export const designFileVersions = pgTable(
+  'design_file_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: text('org_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    designId: uuid('design_id').notNull(),
+    path: text('path').notNull(),
+    version: integer('version').notNull(),
+    content: text('content').notNull(),
+    bytes: integer('bytes').notNull(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({ columns: [table.designId, table.orgId], foreignColumns: [designProjects.id, designProjects.orgId], name: 'design_file_versions_design_org_fk' }),
+    unique('design_file_versions_design_path_version_key').on(table.designId, table.path, table.version),
+    index('design_file_versions_org_id_idx').on(table.orgId),
+  ],
+);
+
+export const designRevisions = pgTable(
+  'design_revisions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: text('org_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    designId: uuid('design_id').notNull(),
+    number: integer('number').notNull(),
+    origin: designRevisionOrigin('origin').notNull(),
+    summary: text('summary').notNull(),
+    /** `{path, version, bytes}[]`: every file as it was, by the version whose content `design_file_versions` keeps. */
+    files: jsonb('files').$type<{ path: string; version: number; bytes: number }[]>().notNull(),
+    createdBy: text('created_by')
+      .notNull()
+      .references(() => user.id),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({ columns: [table.designId, table.orgId], foreignColumns: [designProjects.id, designProjects.orgId], name: 'design_revisions_design_org_fk' }),
+    unique('design_revisions_design_number_key').on(table.designId, table.number),
+    index('design_revisions_org_id_idx').on(table.orgId),
+  ],
+);
