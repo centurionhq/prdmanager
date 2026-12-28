@@ -119,7 +119,7 @@ async function expectNoOverflow(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 }
 
-/** Nothing in the canvas beside the conversation scrolls sideways (the tab list may, with many designs). */
+/** Nothing in the canvas beside the conversation scrolls sideways, its tab list included. */
 async function expectNoSidewaysScroll(page: Page): Promise<void> {
   const size = page.viewportSize()!;
   await page.setViewportSize({ width: 1304, height: size.height });
@@ -127,7 +127,7 @@ async function expectNoSidewaysScroll(page: Page): Promise<void> {
     .poll(() =>
       page.getByRole('complementary', { name: 'Lienzo' }).evaluate((pane) =>
         [pane, ...pane.querySelectorAll('*')]
-          .filter((node) => node.getAttribute('role') !== 'tablist' && node.scrollWidth > node.clientWidth && ['auto', 'scroll'].includes(getComputedStyle(node).overflowX))
+          .filter((node) => node.scrollWidth > node.clientWidth && ['auto', 'scroll'].includes(getComputedStyle(node).overflowX))
           .map((node) => `${node.tagName} ${node.getAttribute('aria-label') ?? node.className}: ${node.scrollWidth - node.clientWidth}`),
       ),
     )

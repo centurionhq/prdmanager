@@ -18,19 +18,41 @@ function offeredSkill(catalog: SkillCatalog, id: string): Skill {
   return skill;
 }
 
-export function createSkillTools(catalog: () => Promise<SkillCatalog>): [AgentTool<z.infer<typeof loadInput>>, AgentTool<z.infer<typeof readInput>>] {
+/** What `load_skill` may hand over with the skill itself, and its cap once escaped as JSON. */
+const INLINE_MAX_BYTES = 16 * 1024;
+const INLINE_OUTPUT_MAX_BYTES = 48 * 1024;
+
+/**
+ * The required files that fit, counted as read. Each read of its own is another model call that resends the
+ * whole turn, reasoning included.
+ */
+function requiredContents(skills: SkillCatalog, skill: Skill, ledger: AgentToolContext['skillReading']): { path: string; content: string }[] {
+  const contents: { path: string; content: string }[] = [];
+  let bytes = 0;
+  for (const path of skill.required) {
+    const content = skills.read(skill, path);
+    if (content === null || pageOf(content, 1)!.pages > 1 || (bytes += Buffer.byteLength(content, 'utf8')) > INLINE_MAX_BYTES) continue;
+    ledger?.read(skill.id, path, 1, 1);
+    contents.push({ path, content });
+  }
+  return contents;
+}
+
+export function createSkillTools(catalog: () => Promise<SkillCatalog>, { inlineRequired = false } = {}): [AgentTool<z.infer<typeof loadInput>>, AgentTool<z.infer<typeof readInput>>] {
   return [
     {
       name: 'load_skill',
       ...READ_ONLY_DECLARATION,
-      description: 'Loads a design skill: its instructions, its files and which of them must be read before writing. Without arguments, lists the skills and when to use each.',
+      ...(inlineRequired ? { maxOutputBytes: INLINE_OUTPUT_MAX_BYTES } : {}),
+      description: `Loads a design skill: its instructions, its files and which of them must be read before writing.${inlineRequired ? ' The required files that fit come with it, in "contents": do not read those again.' : ''} Without arguments, lists the skills and when to use each.`,
       inputSchema: loadInput,
       async execute(ctx: AgentToolContext, input) {
         const skills = await catalog();
         if (input.skill === undefined) return { skills: skills.index() };
         const skill = offeredSkill(skills, input.skill);
         ctx.skillReading?.load(skill);
-        return { skill: skill.id, instructions: skill.instructions, files: skills.filesOf(skill), readBeforeWriting: skill.required };
+        const loaded = { skill: skill.id, instructions: skill.instructions, files: skills.filesOf(skill), readBeforeWriting: skill.required };
+        return inlineRequired ? { ...loaded, contents: requiredContents(skills, skill, ctx.skillReading) } : loaded;
       },
     },
     {
