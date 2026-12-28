@@ -742,6 +742,10 @@ export function registerBaseIsolationRoutes(): void {
   const approveIt = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...aSystem(f), body: { version: 1 } });
   registerIsolationProbe('POST', `${designSystems}/:systemId/approve`, { mutating: true, crossOrg: crossOrgSession(approveIt), sameOrgOtherProject: sameOrgOutsiderSession(approveIt) });
 
+  registerIsolationProbe('GET', `${designSystems}/:systemId`, { crossOrg: crossOrgSession(aSystem), sameOrgOtherProject: sameOrgOutsiderSession(aSystem) });
+  const sampleIt = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...aSystem(f), body: {} });
+  registerIsolationProbe('POST', `${designSystems}/:systemId/preview`, { mutating: true, crossOrg: crossOrgSession(sampleIt), sameOrgOtherProject: sameOrgOutsiderSession(sampleIt) });
+
   // WO-1091: which media features the project is offered.
   registerIsolationProbe('GET', '/api/app/organizations/:orgSlug/projects/:projectSlug/media', { crossOrg: crossOrgSession(projectPath), sameOrgOtherProject: sameOrgOutsiderSession(projectPath) });
 }

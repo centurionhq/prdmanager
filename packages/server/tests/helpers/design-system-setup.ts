@@ -1,6 +1,7 @@
 /** A project with its people, for the tests of its design systems (SDD-153). */
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, type PgTestDb } from '@prdm/testkit';
 import { buildServer } from '../../src/build-server.js';
+import type { ServerEnv } from '../../src/env.js';
 import { FakeMailer } from '../../src/mailer.js';
 import { mutationHeaders } from './csrf.js';
 import { seedUser } from './seed-auth.js';
@@ -8,8 +9,8 @@ import { buildTestServerEnv } from './test-env.js';
 
 const PASSWORD = 'correct-horse-battery-staple';
 
-export async function designSystemSetup(pg: PgTestDb, apps: ReturnType<typeof buildServer>[]) {
-  const env = buildTestServerEnv();
+export async function designSystemSetup(pg: PgTestDb, apps: ReturnType<typeof buildServer>[], overrides: Partial<ServerEnv> = {}) {
+  const env = buildTestServerEnv(overrides);
   const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false });
   apps.push(app);
   const org = await createOrganizationFixture(pg);

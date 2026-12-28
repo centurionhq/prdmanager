@@ -1,7 +1,8 @@
 /** `read_design_system` (SDD-141; WO-939): the project's active design system, and one component's markup. */
 import { z } from 'zod';
 import { createTenantDb } from '@prdm/db';
-import { activeDesignSystem, type DesignSystemCatalog } from '../../design/system-catalog.js';
+import { projectDesignSystem } from '../../design/project-catalog.js';
+import type { DesignSystemCatalog } from '../../design/system-catalog.js';
 import { AgentToolError, type AgentToolContext } from './context.js';
 import { READ_ONLY_DECLARATION, type AgentTool } from './tool.js';
 
@@ -14,8 +15,7 @@ export function readDesignSystemTool(catalog: DesignSystemCatalog): AgentTool<z.
     description: 'Lee el design system activo del proyecto: sus reglas, tokens y componentes. Con `component`, el marcado de ese componente.',
     inputSchema: input,
     async execute(ctx: AgentToolContext, { component }) {
-      const chosen = await createTenantDb(ctx.pool).forOrg(ctx.orgId).designSystems.activeId(ctx.project.id);
-      const system = await activeDesignSystem(catalog, chosen);
+      const system = await projectDesignSystem(catalog, createTenantDb(ctx.pool).forOrg(ctx.orgId).designSystems, ctx.project.id);
       if (!system) throw new AgentToolError('no_design_system', 'there is no design system to read');
       if (component === undefined) return { id: system.id, name: system.name, guide: system.guide, components: [...system.components.keys()] };
       const markup = system.components.get(component);
