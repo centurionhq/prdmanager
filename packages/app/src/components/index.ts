@@ -123,3 +123,6 @@ export type { ChatComposerProps } from './ChatComposer/ChatComposer';
 
 export { TaskPlan } from './TaskPlan/TaskPlan';
 export type { TaskPlanProps } from './TaskPlan/TaskPlan';
+
+export { QuestionCard } from './QuestionCard/QuestionCard';
+export type { QuestionCardProps } from './QuestionCard/QuestionCard';
