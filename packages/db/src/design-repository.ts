@@ -8,12 +8,19 @@ import { and, asc, desc, eq, max, sql, type SQL } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import type { PgDatabase } from './pool.js';
 import { user } from './schema/auth.js';
-import { designComments, designFiles, designFileVersions, designProjects, designRevisions } from './schema/design.js';
+import { designComments, designElementLocks, designFiles, designFileVersions, designProjects, designRevisions } from './schema/design.js';
 import { withTenantTx } from './tenant.js';
 
 export type DesignRecord = typeof designProjects.$inferSelect;
 export type DesignFileRecord = typeof designFiles.$inferSelect;
 export type DesignRevisionRecord = typeof designRevisions.$inferSelect;
+export type DesignLockRecord = typeof designElementLocks.$inferSelect;
+export type DesignLockWithAuthor = DesignLockRecord & { lockedByName: string };
+export interface NewDesignLock {
+  path: string;
+  elementId: string;
+  lockedBy: string;
+}
 export type DesignFileMeta = Pick<DesignFileRecord, 'path' | 'version' | 'bytes'>;
 
 export interface CreateDesignInput {
@@ -63,6 +70,11 @@ export interface LockedDesign {
   readFileVersion(path: string, version: number): Promise<string | null>;
   /** Records the files as they are now and advances the design to that revision. */
   addRevision(input: NewDesignRevision): Promise<DesignRevisionRecord>;
+  listLocks(): Promise<DesignLockWithAuthor[]>;
+  /** An element already locked keeps its first author. */
+  addLock(input: NewDesignLock): Promise<void>;
+  /** `false` when it was not locked. */
+  removeLock(path: string, elementId: string): Promise<boolean>;
 }
 
 export interface DesignsRepository {
@@ -75,6 +87,7 @@ export interface DesignsRepository {
   readFileVersion(designId: string, path: string, version: number): Promise<string | null>;
   listRevisions(designId: string): Promise<DesignRevisionRecord[]>;
   findRevision(designId: string, number: number): Promise<DesignRevisionRecord | null>;
+  listLocks(designId: string): Promise<DesignLockWithAuthor[]>;
   /** Every design of the project, oldest first. */
   editCounts(projectId: string): Promise<DesignEditCounts[]>;
   /** `null` when the design does not exist for this organization. */
@@ -103,6 +116,16 @@ async function selectFileVersion(tx: PgDatabase, designId: string, path: string,
 async function selectRevision(tx: PgDatabase, designId: string, number: number): Promise<DesignRevisionRecord | null> {
   const [row] = await tx.select().from(designRevisions).where(and(eq(designRevisions.designId, designId), eq(designRevisions.number, number)));
   return row ?? null;
+}
+
+async function selectLocks(tx: PgDatabase, designId: string): Promise<DesignLockWithAuthor[]> {
+  const rows = await tx
+    .select({ lock: designElementLocks, lockedByName: user.name })
+    .from(designElementLocks)
+    .innerJoin(user, eq(user.id, designElementLocks.lockedBy))
+    .where(eq(designElementLocks.designId, designId))
+    .orderBy(asc(designElementLocks.lockedAt), asc(designElementLocks.id));
+  return rows.map(({ lock, lockedByName }) => ({ ...lock, lockedByName }));
 }
 
 async function putFile(tx: PgDatabase, design: DesignRecord, input: { path: string; content: string; createdBy: string }): Promise<DesignFileMeta> {
@@ -158,6 +181,17 @@ function lockedDesign(tx: PgDatabase, design: DesignRecord): LockedDesign {
     findRevision: (number) => selectRevision(tx, design.id, number),
     readFileVersion: (path, version) => selectFileVersion(tx, design.id, path, version),
     addRevision: (input) => addRevision(tx, design, input),
+    listLocks: () => selectLocks(tx, design.id),
+    addLock: async (input) => {
+      await tx.insert(designElementLocks).values({ orgId: design.orgId, designId: design.id, ...input }).onConflictDoNothing();
+    },
+    removeLock: async (path, elementId) => {
+      const deleted = await tx
+        .delete(designElementLocks)
+        .where(and(eq(designElementLocks.designId, design.id), eq(designElementLocks.path, path), eq(designElementLocks.elementId, elementId)))
+        .returning({ id: designElementLocks.id });
+      return deleted.length > 0;
+    },
   };
 }
 
@@ -185,6 +219,7 @@ export function buildDesignsRepository(pool: Pool, orgId: string): DesignsReposi
     readFileVersion: (designId, path, version) => inTenant((tx) => selectFileVersion(tx, designId, path, version)),
     listRevisions: (designId) => inTenant((tx) => tx.select().from(designRevisions).where(eq(designRevisions.designId, designId)).orderBy(desc(designRevisions.number))),
     findRevision: (designId, number) => inTenant((tx) => selectRevision(tx, designId, number)),
+    listLocks: (designId) => inTenant((tx) => selectLocks(tx, designId)),
     editCounts: (projectId) =>
       inTenant((tx) => {
         const counted = (condition: SQL) => sql<number>`count(*) filter (where ${condition})::int`;

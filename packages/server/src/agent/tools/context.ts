@@ -16,6 +16,7 @@ import type { ReadingLedger } from '@prdm/design-content';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Pool } from 'pg';
 import type { ForcedReadOnlyDocumentFields } from '../../collab/authorize-document.js';
+import type { LockedElement } from '../../design/lock-guard.js';
 
 export interface AgentToolContext {
   pool: Pool;
@@ -48,6 +49,8 @@ export interface AgentToolContext {
   /** Design generation only (SDD-144 H-13): what the job read of its skills, which the tools that write a
    * design check before writing. */
   skillReading?: ReadingLedger;
+  /** Design generation only (SDD-163): hears of each write refused because a person locked what it touched. */
+  onLocked?(elements: readonly LockedElement[]): void;
   /** The request's logger, for what fails without failing the tool call. */
   log?: FastifyBaseLogger;
 }

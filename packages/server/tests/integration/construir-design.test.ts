@@ -2,6 +2,8 @@
 import { createTenantDb } from '@prdm/db';
 import { describe, expect, test } from 'vitest';
 import { createFakeLlmClient, type FakeLlmScript } from '../../src/agent/fake-llm-client.js';
+import { createDesignLocks } from '../../src/design/locks.js';
+import { createDesignStore } from '../../src/design/store.js';
 import { calls, says, useConstruirServer, type SseEvent } from '../helpers/construir.js';
 
 const server = useConstruirServer();
@@ -102,6 +104,18 @@ describe('propose_design (WO-940)', () => {
 
     expect(await designs()).toEqual([]);
     expect((await detail(conversationId)).card).toMatchObject({ id: card.id });
+  });
+
+  test('the chat is told which elements of its designs a person locked (WO-1173)', async () => {
+    const { send, conversationId, repos, project, editor, llm, org } = await setup([says('Ya veo.')]);
+    const design = await repos.designs.create({ projectId: project.id, conversationId, title: 'Tablero', kind: 'dashboard', createdBy: editor.id });
+    await createDesignStore(server.pg.appPool, org.id).writeFile(design.id, { path: 'index.html', content: '<body><h1 data-cn-id="title">Alta</h1></body>', expectedVersion: null }, { createdBy: editor.id, origin: 'agent', summary: 's' });
+    await createDesignLocks(server.pg.appPool, org.id).lock(design.id, { path: 'index.html', elementId: 'title' }, editor.id);
+
+    await send(conversationId, 'cambiá el título');
+
+    expect(llm.calls[0]!.messages.map((message) => message.content).join('\n')).toContain('"locked":[{"screen":"index.html","elementId":"title"}]');
+    expect(llm.calls[0]!.tools.map((tool) => tool.name).filter((name) => /lock/i.test(name))).toEqual([]);
   });
 
   test("refuses a design that is not this conversation's", async () => {

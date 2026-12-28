@@ -4,7 +4,7 @@
  */
 import type { ConstruirDocumentKind, ConstruirEvent, ConstruirTarget } from '@prdm/contracts';
 import type { Neo4jGraphDatabase } from '@prdm/core';
-import type { AgentConversationRecord } from '@prdm/db';
+import type { AgentConversationRecord, DesignRecord, DesignsRepository } from '@prdm/db';
 import type { Hocuspocus } from '@hocuspocus/server';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Pool } from 'pg';
@@ -71,6 +71,12 @@ function titleFrom(message: string): string {
   return line.slice(0, TITLE_MAX_LENGTH) || 'Sin título';
 }
 
+/** What the chat is told of a design: with what a person locked, which no change it proposes can touch. */
+async function designContext(designs: DesignsRepository, { id, title, kind, revision }: DesignRecord) {
+  const locked = (await designs.listLocks(id)).map(({ path, elementId }) => ({ screen: path, elementId }));
+  return { id, title, kind, revision, ...(locked.length > 0 ? { locked } : {}) };
+}
+
 /** Context, not a gate: a document that cannot be checked just travels without it. */
 async function currentRequirements(scope: ProjectScope, docId: string) {
   return checkRequirements(scope, docId).catch(() => undefined);
@@ -111,7 +117,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
       document: document ? { docId: document.docId, kind: document.kind, workflowState: document.workflowState, title: document.title } : null,
       requirements: document && (await currentRequirements(toolCtx, document.docId)),
       plan: conversation.plan ?? undefined,
-      designs: designs.length > 0 ? designs.map(({ id, title, kind, revision }) => ({ id, title, kind, revision })) : undefined,
+      designs: designs.length > 0 ? await Promise.all(designs.map((design) => designContext(access.tenantDb.designs, design))) : undefined,
       designScope: scope.kind === 'design' || scope.kind === 'ambiguous' ? scope : undefined,
       answeredCard: input.answeredCard,
       section: document && input.section,

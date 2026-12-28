@@ -722,6 +722,15 @@ export function registerBaseIsolationRoutes(): void {
   const sendThem = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: { commentIds: ['6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11'] } });
   registerIsolationProbe('POST', `${comments}/send`, { mutating: true, crossOrg: crossOrgSession(sendThem), sameOrgOtherProject: sameOrgOutsiderSession(sendThem) });
 
+  // SDD-163 (WO-1171): element locks. Unlocking takes its target in the query.
+  const locks = `${designsRoute}/:designId/locks`;
+  const lockTarget = { path: 'index.html', elementId: 'cn-1' };
+  const lockOne = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: lockTarget });
+  const unlockOne = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), query: lockTarget });
+  registerIsolationProbe('GET', locks, { crossOrg: crossOrgSession(designPath), sameOrgOtherProject: sameOrgOutsiderSession(designPath) });
+  registerIsolationProbe('POST', locks, { mutating: true, crossOrg: crossOrgSession(lockOne), sameOrgOtherProject: sameOrgOutsiderSession(lockOne) });
+  registerIsolationProbe('DELETE', locks, { mutating: true, crossOrg: crossOrgSession(unlockOne), sameOrgOtherProject: sameOrgOutsiderSession(unlockOne) });
+
   // SDD-141 (WO-939): the project's design systems.
   const designSystems = '/api/app/organizations/:orgSlug/projects/:projectSlug/design-systems';
   const projectPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug } });

@@ -5,7 +5,7 @@
  */
 import { z } from 'zod';
 import { createTenantDb, type DesignRecord } from '@prdm/db';
-import { createDesignStore, DesignStoreError, type DesignAuthor, type DesignStore } from '../../design/store.js';
+import { createDesignStore, DesignStoreError, ElementLockedError, type DesignAuthor, type DesignStore } from '../../design/store.js';
 import { AgentToolError, TOOL_OUTPUT_MAX_BYTES, type AgentToolContext } from './context.js';
 import type { AgentTool } from './tool.js';
 
@@ -43,6 +43,10 @@ async function change<T>(ctx: AgentToolContext, work: (writer: Writer) => Promis
   try {
     return await work({ store: createDesignStore(ctx.pool, ctx.orgId), designId: design.id, author });
   } catch (error: unknown) {
+    if (error instanceof ElementLockedError) {
+      ctx.onLocked?.(error.elements);
+      throw new AgentToolError(error.code, `${error.message}. Only a person can unlock it: do not try again. Do the rest and say what you left as it was.`);
+    }
     if (error instanceof DesignStoreError) throw new AgentToolError(error.code, error.message);
     throw error;
   }

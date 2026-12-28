@@ -36,6 +36,7 @@ import { registerDesignPreviewRoutes } from './api/design-preview.js';
 import { registerDesignEditMetricsRoutes } from './api/design-edit-metrics.js';
 import { registerDesignCommentRoutes } from './api/design-comments.js';
 import { registerDesignEditRoutes } from './api/design-edit.js';
+import { registerDesignLockRoutes } from './api/design-locks.js';
 import { registerDesignShareRoutes } from './api/design-share.js';
 import { registerDesignRoutes } from './api/designs.js';
 import { registerDesignSystemRoutes } from './api/design-systems.js';
@@ -314,6 +315,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerDesignJobRoutes(app, { auth, pool, env, streams: deps.designJobStreams });
       registerDesignRoutes(app, { auth, pool, env });
       registerDesignEditRoutes(app, { auth, pool, env });
+      registerDesignLockRoutes(app, { auth, pool, env });
       registerDesignCommentRoutes(app, { auth, pool, env, rateLimiter: buildCommentRateLimiter(app) });
       registerDesignShareRoutes(app, { auth, pool, env });
       registerDesignEditMetricsRoutes(app, { auth, pool, env });

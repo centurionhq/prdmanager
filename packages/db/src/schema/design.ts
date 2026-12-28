@@ -155,3 +155,29 @@ export const designComments = pgTable(
     index('design_comments_design_idx').on(table.designId, table.createdAt),
   ],
 );
+
+/**
+ * An element a person locked (SDD-163, WO-1171). Kept apart from the source, so that no undo or rewrite
+ * removes it; the application adds and removes locks and never rewrites one.
+ */
+export const designElementLocks = pgTable(
+  'design_element_locks',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    orgId: text('org_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    designId: uuid('design_id').notNull(),
+    path: text('path').notNull(),
+    elementId: text('element_id').notNull(),
+    lockedBy: text('locked_by')
+      .notNull()
+      .references(() => user.id),
+    lockedAt: timestamp('locked_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({ columns: [table.designId, table.orgId], foreignColumns: [designProjects.id, designProjects.orgId], name: 'design_element_locks_design_org_fk' }),
+    unique('design_element_locks_design_path_element_key').on(table.designId, table.path, table.elementId),
+    index('design_element_locks_org_id_idx').on(table.orgId),
+  ],
+);

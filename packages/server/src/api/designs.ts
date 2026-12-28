@@ -8,10 +8,11 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { Auth } from '../auth/build-auth.js';
-import { createDesignStore, DesignStoreError } from '../design/store.js';
+import { createDesignStore } from '../design/store.js';
 import type { ServerEnv } from '../env.js';
-import { ConflictError, NotFoundError, ValidationError } from '../errors.js';
+import { NotFoundError, ValidationError } from '../errors.js';
 import { createDesignAccess, DESIGNS_ROUTE } from './design-access.js';
+import { toDesignHttpError } from './design-errors.js';
 
 export { DESIGNS_ROUTE };
 
@@ -82,10 +83,7 @@ export function registerDesignRoutes(app: FastifyInstance, { auth, pool, env }: 
       const made = await createDesignStore(pool, org.id).restoreRevision(design.id, number.data, { createdBy: userId, expectedRevision: body.data.expectedRevision });
       return { revision: toRevision((await repos.designs.findRevision(design.id, made.revision))!) };
     } catch (error: unknown) {
-      if (!(error instanceof DesignStoreError)) throw error;
-      if (error.code === 'version_conflict') throw new ConflictError(error.message);
-      if (error.code === 'revision_not_found' || error.code === 'not_found') throw new NotFoundError();
-      throw error;
+      throw toDesignHttpError(error);
     }
   });
 }

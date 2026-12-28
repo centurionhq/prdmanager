@@ -1,12 +1,14 @@
 /**
  * The design store (SDD-141, WO-920): every change to a design's files goes through here. It validates the
  * path and the content, holds the limits of a design, refuses a write made against a version that is no
- * longer the current one, and records a revision for each change (PRD-046 R6.8, R12.1).
+ * longer the current one, and records a revision for each change (PRD-046 R6.8, R12.1). No change that
+ * would touch a locked element is kept (SDD-163, WO-1172): it is refused whole.
  */
 import { DESIGN_LIMITS, isDesignPath, type DesignEditRequest, type DesignRevisionOrigin } from '@prdm/contracts';
 import { createTenantDb, type DesignFileMeta, type DesignFileRecord, type DesignRevisionRecord, type LockedDesign } from '@prdm/db';
 import type { Pool } from 'pg';
 import { assignElementIds } from './element-ids.js';
+import { holdLocks, repeatedLocks, type LockedElement } from './lock-guard.js';
 import { DesignTooComplexError } from './parse.js';
 import { applySourcePatch } from './source-patches.js';
 import { validateDesign } from './validate.js';
@@ -24,6 +26,7 @@ export type DesignStoreErrorCode =
   | 'text_not_found'
   | 'text_ambiguous'
   | 'revision_not_found'
+  | 'element_locked'
   | 'edit_rejected'
   | 'nothing_to_undo'
   | 'nothing_to_redo';
@@ -35,6 +38,18 @@ export class DesignStoreError extends Error {
   ) {
     super(message);
     this.name = 'DesignStoreError';
+  }
+}
+
+const LOCKED_NAMED = 5;
+
+/** A write that would change or remove what a person locked. Nothing of it is kept. */
+export class ElementLockedError extends DesignStoreError {
+  constructor(public readonly elements: readonly LockedElement[]) {
+    const named = elements.slice(0, LOCKED_NAMED).map(({ tag, elementId, path }) => `<${tag}> "${elementId}" in ${path}`);
+    const rest = elements.length > LOCKED_NAMED ? ` and ${elements.length - LOCKED_NAMED} more` : '';
+    super('element_locked', `locked by a person, so nothing was changed: ${named.join(', ')}${rest}`);
+    this.name = 'ElementLockedError';
   }
 }
 
@@ -143,6 +158,9 @@ async function withElementIds(design: LockedDesign, path: string, content: strin
 
 async function save(design: LockedDesign, path: string, written: string, author: DesignAuthor): Promise<DesignWrite> {
   assertContent(written);
+  // Checked over what was written, before ids are handed out again.
+  const repeated = await repeatedLocks(design, path, written);
+  if (repeated.length > 0) throw new ElementLockedError(repeated);
   const content = await withElementIds(design, path, written);
   await assertFits(design, path, content);
   await assertHistoryFits(design, Buffer.byteLength(content, 'utf8'));
@@ -245,7 +263,15 @@ async function step(design: LockedDesign, direction: 'undo' | 'redo', createdBy:
 export function createDesignStore(pool: Pool, orgId: string): DesignStore {
   const designs = createTenantDb(pool).forOrg(orgId).designs;
   const locked = async <T>(designId: string, work: (design: LockedDesign) => Promise<T>): Promise<T> => {
-    const result = await designs.withLockedDesign(designId, async (design) => ({ value: await work(design) }));
+    // Every write of the store comes through here: what is locked is checked over what the write left, and
+    // throwing undoes the whole transaction.
+    const result = await designs.withLockedDesign(designId, async (design) => {
+      const touched = await holdLocks(design);
+      const value = await work(design);
+      const elements = await touched();
+      if (elements.length > 0) throw new ElementLockedError(elements);
+      return { value };
+    });
     if (!result) throw new DesignStoreError('not_found', 'no such design');
     return result.value;
   };
