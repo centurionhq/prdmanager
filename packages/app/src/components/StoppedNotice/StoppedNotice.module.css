@@ -1,5 +1,5 @@
 /* WO-680 (SDD-084 D1): the notice is now a list, one row per stopped initiative, each a link to that
- * initiative's drift. Right-aligned in the band header on desktop; a full-width andon banner at 375px. */
+ * initiative's drift. The counted summary is an andon plate over a dark list, so it reads on the light page too; right-aligned on desktop; a full-width andon banner at 375px. */
 .andonDetails {
   min-width: 0;
   max-width: 100%;
@@ -8,8 +8,13 @@
 }
 
 .andonSummary {
+  width: fit-content;
+  margin-left: auto;
+  padding: var(--space-1) var(--space-2);
+  background: var(--andon);
+  color: var(--grafito);
+  font-weight: 600;
   cursor: pointer;
-  text-align: right;
 }
 
 .andonSummary:focus-visible {
@@ -24,7 +29,8 @@
   align-items: flex-end;
   gap: var(--space-2);
   margin: var(--space-2) 0 0;
-  padding: 0;
+  padding: var(--space-3);
+  background: var(--grafito);
   list-style: none;
   min-width: 0;
   max-height: min(40vh, 320px);
@@ -87,6 +93,7 @@
     width: 100%;
     gap: 0;
     margin-top: var(--space-2);
+    padding: 0;
     background: var(--andon);
     color: var(--grafito);
   }
@@ -116,5 +123,14 @@
     margin-top: 3px;
     border-radius: 0;
     background: var(--grafito);
+  }
+}
+
+@media (max-width: 767px) {
+  .andonSummary {
+    display: list-item;
+    min-height: var(--hit-target);
+    margin-left: 0;
+    align-content: center;
   }
 }
