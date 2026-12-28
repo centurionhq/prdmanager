@@ -17,6 +17,7 @@
  * signal) stops the loop at the next check point rather than leaking a runaway background completion or
  * continuing to execute already-requested tool calls.
  */
+import { elideOldToolResults } from './context-window.js';
 import type { AgentToolContext } from './tools/context.js';
 import { buildToolDefinitions, executeAgentTool, type AgentTool } from './tools/index.js';
 import { buildFencedToolResultMessage } from './fence.js';
@@ -426,7 +427,7 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
     let iterationUsage: LlmUsage | undefined;
     let reasoningContent = '';
 
-    const resendMessages = boundMessagesForResend(history, maxHistoryMessages);
+    const resendMessages = boundMessagesForResend(elideOldToolResults(history), maxHistoryMessages);
     // WO-486: a fixed generation cap, never the turn's remaining budget. See the constant's own comment.
     for await (const event of meteredStreamChat(llmClient, { messages: resendMessages, tools: toolDefinitions, maxTokens: maxCompletionTokensPerCall, signal, reasoningEffort }, meter)) {
       if (event.type === 'token') {
@@ -543,7 +544,7 @@ async function* finalAnswer(
   // Sent as a message of this turn, never by touching the system prompt: this is a condition of *this*
   // call, and the system prompt is deliberately stable across the whole conversation.
   const resendMessages = [
-    ...boundMessagesForResend(history, maxHistoryMessages),
+    ...boundMessagesForResend(elideOldToolResults(history), maxHistoryMessages),
     { role: 'user' as const, content: FINAL_ANSWER_INSTRUCTION },
   ];
   for await (const event of meteredStreamChat(llmClient, { messages: resendMessages, tools: [], maxTokens: FINAL_ANSWER_MAX_COMPLETION_TOKENS, signal, reasoningEffort }, meter)) {
