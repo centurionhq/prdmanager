@@ -6,6 +6,7 @@ import type { Subgraph } from '@prdm/core';
 import { EMPTY_CAPACITIES } from '@prdm/contracts';
 import type { LineBoardDto, SuccessMetricsDto } from '@prdm/contracts';
 import * as client from '../../src/api/client.js';
+import * as designSystem from '../../src/components/index.js';
 import { clearQueryCache } from '../../src/api/query-cache.js';
 import { Planta } from '../../src/routes/Planta.js';
 import { makeProjectShellContext, makeProjectOverview } from './fixtures.js';
@@ -1299,5 +1300,11 @@ describe('Planta', () => {
 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('22 órdenes · 14 hechas · 3 paradas')).toBeTruthy();
+  });
+});
+
+describe('design system barrel', () => {
+  it('no longer exports the LineBoard the Planta replaced (SDD-143)', () => {
+    expect(designSystem).not.toHaveProperty('LineBoard');
   });
 });
