@@ -13,6 +13,8 @@ export * from './feedback.js';
 export * from './force-close.js';
 export * from './impacts-paths-sync.js';
 export * from './design.js';
+export * from './design-patch.js';
+export * from './design-bridge.js';
 export * from './force-push-overrides.js';
 export * from './governance.js';
 export * from './import.js';
