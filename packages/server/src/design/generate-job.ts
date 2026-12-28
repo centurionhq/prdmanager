@@ -26,11 +26,13 @@ import { createSkillTools } from '../agent/tools/load-skill.js';
 import { readDesignSystemTool } from '../agent/tools/read-design-system.js';
 import { readDocumentTool } from '../agent/tools/read-document.js';
 import type { ServerEnv } from '../env.js';
+import type { ScreenRenderer } from '../render/renderer.js';
 import { createJobRunner, JobError, type JobContext, type JobHandler, type JobRunner, type JobRunnerOptions } from '../jobs/runner.js';
 import { safeErrorFields } from '../agent/safe-error.js';
 import { loadSentComments, type SentComments } from './comment-feedback.js';
 import { critiqueDesign, renderCritiqueForModel, type CritiqueResult } from './critique.js';
 import { colorsIn, lintDesign, MAX_DESIGN_CORRECTIONS, renderFindingsForModel, type DesignLintFinding } from './lint.js';
+import { screenshotsOf } from './screens.js';
 import { createShippedDesignSystems } from './shipped-systems.js';
 import { createDesignStore } from './store.js';
 import { activeDesignSystem, type DesignSystemCatalog } from './system-catalog.js';
@@ -79,6 +81,8 @@ export interface GenerateJobDeps {
   designSystems?: DesignSystemCatalog;
   skills?: () => Promise<SkillCatalog>;
   log?: { error(fields: object, message: string): void };
+  /** Draws the screens the reviewer is shown; without it the source alone is reviewed. */
+  renderer?: ScreenRenderer;
 }
 
 interface Run {
@@ -333,6 +337,7 @@ async function critique(run: Run, tools: Tools, { maxRounds, maxTokens }: NonNul
       toolCtx: run.toolCtx,
       files: await reviewed(),
       about: run.about,
+      see: run.deps.renderer && (async () => screenshotsOf(await designFiles(run), run.design.kind, run.deps.renderer!, run.signal)),
       config: { maxRounds, maxTokens, rules: run.rules },
       signal: run.signal,
       revise: async (round, left) => {
@@ -362,7 +367,7 @@ async function critique(run: Run, tools: Tools, { maxRounds, maxTokens }: NonNul
     await undo();
   }
   if (result && !run.signal.aborted) {
-    await run.emit({ type: 'critique', passed: result.passed, stoppedBy: result.stoppedBy, rounds: result.rounds.length, scores: result.rounds.map((round) => round.scores) });
+    await run.emit({ type: 'critique', passed: result.passed, stoppedBy: result.stoppedBy, rounds: result.rounds.length, screens: result.screens, scores: result.rounds.map((round) => round.scores) });
   }
   return { chargedTokens: reviewer.tokens() + revisionTokens, findings };
 }

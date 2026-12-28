@@ -27,8 +27,19 @@ export interface LlmToolCall {
   argumentsJson: string;
 }
 
+/** A picture that goes with a message, for a model whose capabilities include `vision`. */
+export interface LlmImage {
+  mediaType: 'image/png';
+  base64: string;
+}
+
+/** What a picture costs at most (api-docs.deepseek.com/guides/vision), for the estimates of a budget. */
+export const MAX_IMAGE_TOKENS = 1_024;
+
 export interface LlmMessage {
   role: LlmRole;
+  /** Only ever set on a `role: 'user'` message. */
+  images?: LlmImage[];
   /** Empty string is valid for an assistant turn that is pure tool calls. */
   content: string;
   /** Only ever set on an assistant message that requested one or more tool calls. */
@@ -98,7 +109,7 @@ export interface LlmCapabilities {
   readonly video: boolean;
 }
 
-/** DeepSeek's capabilities, and the only set any client has today. */
+/** A model that reads and writes text and nothing else. */
 export const TEXT_ONLY_CAPABILITIES: LlmCapabilities = Object.freeze({ text: true, vision: false, image: false, audio: false, video: false });
 
 export interface LlmClient {

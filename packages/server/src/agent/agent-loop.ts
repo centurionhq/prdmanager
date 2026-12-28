@@ -23,6 +23,7 @@ import { buildToolDefinitions, executeAgentTool, type AgentTool } from './tools/
 import { buildFencedToolResultMessage } from './fence.js';
 import { trackVerification, type TurnVerification } from './verify-turn.js';
 import type { LlmClient, LlmEvent, LlmMessage, LlmReasoningEffort, LlmToolCall, LlmUsage, StreamChatInput } from './llm-client.js';
+import { MAX_IMAGE_TOKENS } from './llm-client.js';
 import { stackFrames } from './redacting-logger.js';
 import { safeErrorFields } from './safe-error.js';
 import { summarizeWrittenContent } from './written-content.js';
@@ -116,7 +117,8 @@ const ESTIMATED_BYTES_PER_TOKEN = 3;
  * along on an assistant turn. */
 export function estimateTokens(message: LlmMessage): number {
   const toolCallBytes = (message.toolCalls ?? []).reduce((sum, call) => sum + call.name.length + call.argumentsJson.length, 0);
-  return Math.ceil((message.content.length + (message.reasoningContent?.length ?? 0) + toolCallBytes) / ESTIMATED_BYTES_PER_TOKEN);
+  const imageTokens = (message.images?.length ?? 0) * MAX_IMAGE_TOKENS;
+  return Math.ceil((message.content.length + (message.reasoningContent?.length ?? 0) + toolCallBytes) / ESTIMATED_BYTES_PER_TOKEN) + imageTokens;
 }
 
 /**

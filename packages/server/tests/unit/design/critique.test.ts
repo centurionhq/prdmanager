@@ -84,3 +84,46 @@ describe('critique', () => {
     expect(result).toMatchObject({ passed: false, stoppedBy: 'unreadable', rounds: [] });
   });
 });
+
+const VISION = { text: true, vision: true, image: false, audio: false, video: false };
+const shot = { path: 'index.html', width: 1280, height: 900, image: { mediaType: 'image/png', base64: 'UE5H' } } as const;
+
+describe('a reviewer that sees the screen (SDD-165)', () => {
+  test('gets the pictures of the screens with the source', async () => {
+    const llmClient = createFakeLlmClient([verdict(8)], VISION);
+
+    const result = await critiqueDesign({ llmClient, toolCtx: ctx, files: screen('#000'), config, see: async () => [shot] });
+
+    const [system, user] = llmClient.calls[0]!.messages;
+    expect(user!.images).toEqual([shot.image]);
+    expect(user!.content).toContain('index.html at 1280x900');
+    expect(system!.content).toMatch(/screenshots/);
+    expect(system!.content).toMatch(/not asked for/);
+    expect(result.screens).toBe(1);
+  });
+
+  test.each([
+    ['the model reads text only', undefined, async () => [shot]],
+    ['the screen cannot be drawn', VISION, async () => []],
+    ['drawing it fails', VISION, async () => Promise.reject(new Error('no sandbox'))],
+  ])('reviews the source alone when %s', async (_case, capabilities, see) => {
+    const llmClient = createFakeLlmClient([verdict(8)], capabilities);
+
+    const result = await critiqueDesign({ llmClient, toolCtx: ctx, files: screen('#000'), config, see });
+
+    expect(llmClient.calls[0]!.messages[1]!.images).toBeUndefined();
+    expect(llmClient.calls[0]!.messages[0]!.content).toMatch(/cannot see it rendered/);
+    expect(result).toMatchObject({ passed: true, screens: 0 });
+  });
+
+  test('asks again without pictures when the provider refuses them', async () => {
+    const refused = [{ type: 'error', code: 'llm_error', message: 'no' }] as const;
+    const llmClient = createFakeLlmClient([refused, verdict(8)], VISION);
+
+    const result = await critiqueDesign({ llmClient, toolCtx: ctx, files: screen('#000'), config, see: async () => [shot] });
+
+    expect(llmClient.calls[1]!.messages[1]!.images).toBeUndefined();
+    expect(result).toMatchObject({ passed: true, screens: 0 });
+    expect(result.chargedTokens).toBeGreaterThan(1_000);
+  });
+});

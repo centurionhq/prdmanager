@@ -1,4 +1,5 @@
 /** WO-940 — the generation job, run by the real runner with a fake model. */
+import type { ScreenRenderer } from '../../src/render/renderer.js';
 import { createTenantDb } from '@prdm/db';
 import { describe, expect, test } from 'vitest';
 import { createFakeLlmClient, type FakeLlmScript } from '../../src/agent/fake-llm-client.js';
@@ -21,8 +22,8 @@ async function setup(request: Record<string, unknown> = {}) {
   const env = buildTestServerEnv();
   const job = await enqueueDesignJob(server.pg.appPool, env, org.id, { designId: design.id, request: { brief: 'Un tablero de órdenes atrasadas', ...request }, requestedBy: editor.id });
 
-  async function run(llm: LlmClient, options: { quotas?: Partial<typeof env.agentQuotas>; critique?: { maxRounds: number; maxTokens: number } } = {}) {
-    const runner = createDesignJobRunner({ pool: server.pg.appPool, neo4j: server.neo4j, llmClient: llm, env: { ...env, agentQuotas: { ...env.agentQuotas, ...options.quotas }, designCritique: options.critique } });
+  async function run(llm: LlmClient, options: { quotas?: Partial<typeof env.agentQuotas>; critique?: { maxRounds: number; maxTokens: number }; renderer?: ScreenRenderer } = {}) {
+    const runner = createDesignJobRunner({ pool: server.pg.appPool, neo4j: server.neo4j, llmClient: llm, renderer: options.renderer, env: { ...env, agentQuotas: { ...env.agentQuotas, ...options.quotas }, designCritique: options.critique } });
     await runner.tick();
     await runner.idle();
     return (await repos.jobs.findById(job.id))!;
@@ -239,6 +240,25 @@ describe('the critique of a generated design (PRD-046 R4.7)', () => {
     expect(labels.slice(-4)).toEqual(['Revisando el diseño', 'Corrigiendo lo observado', 'Revisando', 'Revisando el diseño']);
     expect((await events()).find((event) => event.type === 'critique')).toMatchObject({ passed: true, rounds: 2 });
     expect((await usage()).design.used).toBeGreaterThan(2_000);
+  });
+
+  test('shows the reviewer the screen as it is rendered', async () => {
+    const { run, events } = await setup();
+    const llm = createFakeLlmClient([...delivers(), scores(9)], { text: true, vision: true, image: false, audio: false, video: false });
+    const drawn: string[] = [];
+    const renderer: ScreenRenderer = {
+      screenshot: async (html) => {
+        drawn.push(html);
+        return Buffer.from('png');
+      },
+    };
+
+    expect(await run(llm, { critique: CRITIQUE, renderer })).toMatchObject({ status: 'succeeded' });
+
+    expect(drawn).toHaveLength(1);
+    expect(drawn[0]).toContain('Órdenes atrasadas');
+    expect(llm.calls.at(-1)!.messages[1]!.images).toHaveLength(1);
+    expect((await events()).find((event) => event.type === 'critique')).toMatchObject({ screens: 1 });
   });
 
   test('delivers after its last round even if the score never reaches the mark', async () => {

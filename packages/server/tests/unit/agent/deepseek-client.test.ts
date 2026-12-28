@@ -66,6 +66,19 @@ describe('DeepSeekClient contract (WO-167)', () => {
     maxTokens: 512,
   };
 
+  test('sends the pictures of a user message as image parts', async () => {
+    respond = (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end('data: [DONE]\n\n');
+    };
+
+    await collect(createDeepSeekClient({ apiKey: FAKE_API_KEY, baseUrl }).streamChat({ ...input, messages: [{ role: 'user', content: 'mirá', images: [{ mediaType: 'image/png', base64: 'QUJD' }] }] }));
+
+    expect(lastRequest?.body.messages).toEqual([
+      { role: 'user', content: [{ type: 'text', text: 'mirá' }, { type: 'image_url', image_url: { url: 'data:image/png;base64,QUJD' } }] },
+    ]);
+  });
+
   test('shapes the request: Authorization bearer, model, stream=true, and tool schema translation', async () => {
     respond = (_req, res) => {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
