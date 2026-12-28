@@ -26,7 +26,7 @@ import type { Hocuspocus } from '@hocuspocus/server';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
-import { boundMessagesForResend, DEFAULT_MAX_HISTORY_MESSAGES, DEFAULT_MAX_TOKENS_PER_TURN, runAgentLoop, toolCallSequenceIssues, type AgentLoopEvent, type AgentLoopFinishReason, type AgentTranscriptMessage } from '../agent/agent-loop.js';
+import { boundMessagesForResend, DEFAULT_MAX_HISTORY_MESSAGES, runAgentLoop, toolCallSequenceIssues, type AgentLoopEvent, type AgentLoopFinishReason, type AgentTranscriptMessage } from '../agent/agent-loop.js';
 import { reconcileAgentTokens, reserveAgentTokens, todayUsageDate } from '../agent/agent-quota.js';
 import { buildAgentSystemPrompt } from '../agent/system-prompt.js';
 import type { LlmClient, LlmMessage, LlmToolCall } from '../agent/llm-client.js';
@@ -231,7 +231,7 @@ export function registerDocumentAgentRoutes(app: FastifyInstance, opts: Register
         // turnos concurrentes no exceden la cuota)") — see agent-quota.ts's own module doc comment for why
         // this is safe under concurrent requests. Reconciled once the turn actually finishes, below.
         const usageDate = todayUsageDate(clock);
-        const reservationTokens = DEFAULT_MAX_TOKENS_PER_TURN;
+        const reservationTokens = env.agentQuotas.reservationTokens.chat;
         const reservation = await reserveAgentTokens(pool, org.id, reservationTokens, env.agentQuotas, usageDate);
         // WO-494 (SDD-040): distinct from the per-user rate limit above. Both used the same bare
         // `RateLimitedError`, so the client rendered "too many attempts, try again in a moment" for a

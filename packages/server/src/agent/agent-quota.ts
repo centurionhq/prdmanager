@@ -27,10 +27,13 @@
  */
 import { sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
-import { withTenantTx } from '@prdm/db';
+import { withTenantTx, type LlmUsageBucket } from '@prdm/db';
 
 export interface AgentQuotaLimits {
+  /** The `chat` bucket's daily limit per organization. */
   dailyTokensPerOrg: number;
+  dailyDesignTokensPerOrg: number;
+  /** One cap across both buckets: it protects the one shared provider key. */
   dailyTokensGlobal: number;
 }
 
@@ -41,25 +44,34 @@ export type ReserveAgentTokensResult = { ok: true } | { ok: false; reason: 'org_
 class GlobalQuotaExceededSignal extends Error {}
 
 /** `usageDate` is the caller's own "today" (SDD-009's daily counters reset once per day) — threaded in
- * rather than computed here so a test can control it precisely without mocking `Date`. */
-export async function reserveAgentTokens(pool: Pool, orgId: string, reservationTokens: number, limits: AgentQuotaLimits, usageDate: string): Promise<ReserveAgentTokensResult> {
+ * rather than computed here so a test can control it precisely without mocking `Date`. `bucket` picks which
+ * per-organization quota the work spends against (ADR-012 D13). */
+export async function reserveAgentTokens(
+  pool: Pool,
+  orgId: string,
+  reservationTokens: number,
+  limits: AgentQuotaLimits,
+  usageDate: string,
+  bucket: LlmUsageBucket = 'chat',
+): Promise<ReserveAgentTokensResult> {
+  const orgLimit = bucket === 'design' ? limits.dailyDesignTokensPerOrg : limits.dailyTokensPerOrg;
   // Guards the one case the ON CONFLICT ... WHERE below can't catch on its own: the very first
   // reservation of the day for a given org/globally always succeeds via the plain INSERT branch (no
   // conflict to apply a WHERE to yet) — if a single reservation alone already exceeds the daily limit,
   // reject it upfront rather than ever letting requestCount's very first row post an over-limit value.
-  if (reservationTokens > limits.dailyTokensPerOrg) return { ok: false, reason: 'org_quota_exceeded' };
+  if (reservationTokens > orgLimit) return { ok: false, reason: 'org_quota_exceeded' };
   if (reservationTokens > limits.dailyTokensGlobal) return { ok: false, reason: 'global_quota_exceeded' };
 
   try {
     return await withTenantTx(pool, orgId, async (tx) => {
       const orgResult = await tx.execute<{ total_tokens: number }>(sql`
-        INSERT INTO llm_usage (org_id, usage_date, total_tokens, request_count)
-        VALUES (${orgId}, ${usageDate}::date, ${reservationTokens}, 1)
-        ON CONFLICT (org_id, usage_date) DO UPDATE SET
+        INSERT INTO llm_usage (org_id, usage_date, bucket, total_tokens, request_count)
+        VALUES (${orgId}, ${usageDate}::date, ${bucket}, ${reservationTokens}, 1)
+        ON CONFLICT (org_id, usage_date, bucket) DO UPDATE SET
           total_tokens = llm_usage.total_tokens + ${reservationTokens},
           request_count = llm_usage.request_count + 1,
           updated_at = now()
-        WHERE llm_usage.total_tokens + ${reservationTokens} <= ${limits.dailyTokensPerOrg}
+        WHERE llm_usage.total_tokens + ${reservationTokens} <= ${orgLimit}
         RETURNING total_tokens
       `);
       if (orgResult.rows.length === 0) return { ok: false as const, reason: 'org_quota_exceeded' as const };
@@ -86,12 +98,19 @@ export async function reserveAgentTokens(pool: Pool, orgId: string, reservationT
 
 /** Adjusts both counters by `actualTokens - reservationTokens` — a plain (possibly negative) increment,
  * never re-checked against the limit (the capacity was already reserved by {@link reserveAgentTokens}). */
-export async function reconcileAgentTokens(pool: Pool, orgId: string, reservationTokens: number, actualTokens: number, usageDate: string): Promise<void> {
+export async function reconcileAgentTokens(
+  pool: Pool,
+  orgId: string,
+  reservationTokens: number,
+  actualTokens: number,
+  usageDate: string,
+  bucket: LlmUsageBucket = 'chat',
+): Promise<void> {
   const delta = actualTokens - reservationTokens;
   if (delta === 0) return;
   await withTenantTx(pool, orgId, async (tx) => {
     await tx.execute(sql`
-      UPDATE llm_usage SET total_tokens = total_tokens + ${delta}, updated_at = now() WHERE org_id = ${orgId} AND usage_date = ${usageDate}::date
+      UPDATE llm_usage SET total_tokens = total_tokens + ${delta}, updated_at = now() WHERE org_id = ${orgId} AND usage_date = ${usageDate}::date AND bucket = ${bucket}
     `);
     await tx.execute(sql`
       UPDATE llm_global_usage SET total_tokens = total_tokens + ${delta}, updated_at = now() WHERE usage_date = ${usageDate}::date

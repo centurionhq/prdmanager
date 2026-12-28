@@ -25,6 +25,8 @@ import { projects } from './projects.js';
 
 export const agentMessageRole = pgEnum('agent_message_role', ['system', 'user', 'assistant', 'tool']);
 export const agentProposalStatus = pgEnum('agent_proposal_status', ['pending', 'accepted', 'rejected', 'stale']);
+/** ADR-012 D13: chat and design spend against separate daily quotas. */
+export const llmUsageBucket = pgEnum('llm_usage_bucket', ['chat', 'design']);
 
 /** SDD-009 §Herramientas: tool outputs are capped ~20 KB; a message's own text content (a user's prompt,
  * or the model's own prose) is capped more generously since it isn't a tool result — comfortably above
@@ -226,8 +228,8 @@ export const agentDocumentEdits = pgTable(
   ],
 );
 
-/** Per-organization, per-day token/request counters (SDD-009 §Seguridad y costo: "tope diario de tokens y
- * requests por organización") — `(org_id, usage_date)` primary key so a reservation is a single upsert. */
+/** Per-organization, per-day, per-bucket token/request counters (SDD-009 §Seguridad y costo: "tope diario de tokens y
+ * requests por organización") — `(org_id, usage_date, bucket)` primary key so a reservation is a single upsert. */
 export const llmUsage = pgTable(
   'llm_usage',
   {
@@ -235,13 +237,19 @@ export const llmUsage = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: 'cascade' }),
     usageDate: date('usage_date', { mode: 'string' }).notNull(),
+    bucket: llmUsageBucket('bucket').notNull().default('chat'),
     promptTokens: integer('prompt_tokens').notNull().default(0),
     completionTokens: integer('completion_tokens').notNull().default(0),
     totalTokens: integer('total_tokens').notNull().default(0),
     requestCount: integer('request_count').notNull().default(0),
+    /** ADR-015: the provider's breakdown of the tokens above (prompt cache hits and misses, and the
+     * reasoning part of the completion); written by WO-971. */
+    cacheHitTokens: integer('cache_hit_tokens').notNull().default(0),
+    cacheMissTokens: integer('cache_miss_tokens').notNull().default(0),
+    reasoningTokens: integer('reasoning_tokens').notNull().default(0),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
   },
-  (table) => [primaryKey({ columns: [table.orgId, table.usageDate], name: 'llm_usage_pkey' }), index('llm_usage_org_id_idx').on(table.orgId)],
+  (table) => [primaryKey({ columns: [table.orgId, table.usageDate, table.bucket], name: 'llm_usage_pkey' }), index('llm_usage_org_id_idx').on(table.orgId)],
 );
 
 /** See the module doc comment: deliberately global, no `org_id`, no RLS — allowlisted in the catalog test

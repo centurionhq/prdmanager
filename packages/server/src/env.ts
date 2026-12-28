@@ -141,7 +141,12 @@ const rawServerEnvSchema = z.object({
   // SDD-009 §Seguridad y costo: per-organization/global daily token quotas and per-user rate limit for
   // the agent (WO-175) — all optional with SDD-documented-shape defaults so existing deployments/tests
   // that never configure the agent keep working unchanged.
-  PRDM_AGENT_DAILY_TOKENS_PER_ORG: positiveIntegerSchema(200_000, 'PRDM_AGENT_DAILY_TOKENS_PER_ORG'),
+  // ADR-012 D13: chat and design have separate daily quotas and per-turn reservations. Provisional values
+  // until the design spike measures real usage.
+  PRDM_AGENT_DAILY_TOKENS_PER_ORG: positiveIntegerSchema(600_000, 'PRDM_AGENT_DAILY_TOKENS_PER_ORG'),
+  PRDM_AGENT_DAILY_DESIGN_TOKENS_PER_ORG: positiveIntegerSchema(1_000_000, 'PRDM_AGENT_DAILY_DESIGN_TOKENS_PER_ORG'),
+  PRDM_AGENT_CHAT_RESERVATION_TOKENS: positiveIntegerSchema(160_000, 'PRDM_AGENT_CHAT_RESERVATION_TOKENS'),
+  PRDM_AGENT_DESIGN_RESERVATION_TOKENS: positiveIntegerSchema(250_000, 'PRDM_AGENT_DESIGN_RESERVATION_TOKENS'),
   PRDM_AGENT_DAILY_TOKENS_GLOBAL: positiveIntegerSchema(2_000_000, 'PRDM_AGENT_DAILY_TOKENS_GLOBAL'),
   PRDM_AGENT_RPM_PER_USER: positiveIntegerSchema(10, 'PRDM_AGENT_RPM_PER_USER'),
   // SDD-007 "PgProjectEngine" (WO-137): the graph store every project's outbox projection writes to.
@@ -172,9 +177,13 @@ export interface DeepSeekEnv {
 /** SDD-009 §Seguridad y costo (WO-175): quotas/rate limit, always present (SDD-documented defaults apply
  * even when the agent itself is disabled — `deepseek` being unset already gates whether it can ever run). */
 export interface AgentQuotaEnv {
+  /** The chat bucket's daily limit per organization. */
   dailyTokensPerOrg: number;
+  dailyDesignTokensPerOrg: number;
   dailyTokensGlobal: number;
   rpmPerUser: number;
+  /** Tokens reserved before a turn of each kind runs; the chat one is also the turn's ceiling. */
+  reservationTokens: { chat: number; design: number };
 }
 
 export interface Neo4jEnv {
@@ -261,6 +270,11 @@ export function resolveServerEnv(env: NodeJS.ProcessEnv): ServerEnv {
       dailyTokensPerOrg: Number.parseInt(data.PRDM_AGENT_DAILY_TOKENS_PER_ORG, 10),
       dailyTokensGlobal: Number.parseInt(data.PRDM_AGENT_DAILY_TOKENS_GLOBAL, 10),
       rpmPerUser: Number.parseInt(data.PRDM_AGENT_RPM_PER_USER, 10),
+      dailyDesignTokensPerOrg: Number.parseInt(data.PRDM_AGENT_DAILY_DESIGN_TOKENS_PER_ORG, 10),
+      reservationTokens: {
+        chat: Number.parseInt(data.PRDM_AGENT_CHAT_RESERVATION_TOKENS, 10),
+        design: Number.parseInt(data.PRDM_AGENT_DESIGN_RESERVATION_TOKENS, 10),
+      },
     },
     neo4j: { uri: data.NEO4J_URI, username: data.NEO4J_USERNAME, password: data.NEO4J_PASSWORD, database: data.NEO4J_DATABASE },
   };

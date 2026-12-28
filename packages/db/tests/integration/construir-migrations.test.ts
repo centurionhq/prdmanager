@@ -79,4 +79,17 @@ describe('Construir migrations over existing data (SDD-140)', () => {
       { relname: 'documents', relforcerowsecurity: true },
     ]);
   });
+
+  test('WO-895: usage already counted stays on the chat bucket, with no cache or reasoning tokens', async () => {
+    const pool = await scratchDatabase();
+    await runMigrations(connect(pool), await migrationsBefore(28));
+    const orgId = `org_${randomUUID()}`;
+    await pool.query(`INSERT INTO "organization" (id, name, slug, "createdAt") VALUES ($1, 'Org', $1, now())`, [orgId]);
+    await pool.query(`INSERT INTO llm_usage (org_id, usage_date, total_tokens, request_count) VALUES ($1, '2026-09-14', 42, 1)`, [orgId]);
+
+    await runMigrations(connect(pool));
+
+    const { rows } = await pool.query(`SELECT bucket, total_tokens, cache_hit_tokens, cache_miss_tokens, reasoning_tokens FROM llm_usage`);
+    expect(rows).toEqual([{ bucket: 'chat', total_tokens: 42, cache_hit_tokens: 0, cache_miss_tokens: 0, reasoning_tokens: 0 }]);
+  });
 });

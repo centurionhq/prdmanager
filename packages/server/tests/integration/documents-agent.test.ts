@@ -270,7 +270,7 @@ describe('.../documents/:docId/agent/messages (WO-172)', () => {
     // Burn the org's whole daily allowance before the turn starts.
     await pg.ownerPool.query(
       `INSERT INTO "llm_usage" (org_id, usage_date, total_tokens) VALUES ($1, CURRENT_DATE, 100000000)
-       ON CONFLICT (org_id, usage_date) DO UPDATE SET total_tokens = 100000000`,
+       ON CONFLICT (org_id, usage_date, bucket) DO UPDATE SET total_tokens = 100000000`,
       [org.id],
     );
 

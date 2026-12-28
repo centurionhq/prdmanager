@@ -33,7 +33,7 @@ async function seedLlmUsage(pool: Pool, orgId: string, usageDate: string, deltaT
   await pool.query(
     `INSERT INTO llm_usage (org_id, usage_date, total_tokens, request_count)
      VALUES ($1, $2::date, $3, $4)
-     ON CONFLICT (org_id, usage_date) DO UPDATE SET total_tokens = llm_usage.total_tokens + $3, request_count = llm_usage.request_count + $4, updated_at = now()`,
+     ON CONFLICT (org_id, usage_date, bucket) DO UPDATE SET total_tokens = llm_usage.total_tokens + $3, request_count = llm_usage.request_count + $4, updated_at = now()`,
     [orgId, usageDate, deltaTokens, deltaRequests],
   );
 }

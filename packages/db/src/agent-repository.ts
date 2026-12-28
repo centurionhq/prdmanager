@@ -18,6 +18,7 @@ export type AgentMessageRecord = typeof agentMessages.$inferSelect;
 export type AgentProposalRecord = typeof agentProposals.$inferSelect;
 export type AgentDocumentEditRecord = typeof agentDocumentEdits.$inferSelect;
 export type LlmUsageRecord = typeof llmUsage.$inferSelect;
+export type LlmUsageBucket = LlmUsageRecord['bucket'];
 export type LlmGlobalUsageRecord = typeof llmGlobalUsage.$inferSelect;
 
 /** SDD-140/ADR-012 D1: either on a document (its project is taken from it) or on a bare project. */
@@ -151,7 +152,7 @@ export interface LlmUsageRepository {
    * route through a tenant-scoped repository at all) — WO-255 removed this repository's own `increment`,
    * which duplicated that exact upsert with no production caller and no compiler-enforced link to the
    * real one if the schema ever changed. */
-  find(usageDate: string): Promise<LlmUsageRecord | null>;
+  find(usageDate: string, bucket?: LlmUsageBucket): Promise<LlmUsageRecord | null>;
 }
 
 export interface AgentRepositories {
@@ -375,7 +376,12 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
     },
 
     llmUsage: {
-      find: (usageDate) => withTenantTx(pool, orgId, async (tx) => (await tx.select().from(llmUsage).where(and(eq(llmUsage.orgId, orgId), eq(llmUsage.usageDate, usageDate))))[0] ?? null),
+      find: (usageDate, bucket = 'chat') =>
+        withTenantTx(
+          pool,
+          orgId,
+          async (tx) => (await tx.select().from(llmUsage).where(and(eq(llmUsage.orgId, orgId), eq(llmUsage.usageDate, usageDate), eq(llmUsage.bucket, bucket))))[0] ?? null,
+        ),
     },
   };
 }
