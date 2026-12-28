@@ -140,9 +140,11 @@ describe.skipIf(!canIsolate)('Chromium inside bubblewrap (SDD-155, WO-1057)', ()
   }, 60_000);
 
   test('cannot reach the network, not even the server on loopback', async () => {
-    const html = `<img src="${origin}/pixel"><iframe src="${origin}/frame"></iframe><script>fetch('${origin}/fetch', { mode: 'no-cors' }).catch(() => {})</script>`;
+    const html = `<p>DRAWN</p><img src="${origin}/pixel"><iframe src="${origin}/frame"></iframe><script>fetch('${origin}/fetch', { mode: 'no-cors' }).catch(() => {})</script>`;
 
-    await render(html);
+    const isolated = await render(html);
+    // It was drawn to the end, so the requests were made and went nowhere.
+    expect(isolated).toMatchObject({ timedOut: false, dom: expect.stringContaining('<p>DRAWN</p>') });
     expect(hits).toEqual([]);
 
     await render(html, { isolated: false });
@@ -151,14 +153,20 @@ describe.skipIf(!canIsolate)('Chromium inside bubblewrap (SDD-155, WO-1057)', ()
 
   test('cannot read a file outside its working directory', async () => {
     // Read by a script, with the browser's own file protection off: only the sandbox is left in the way.
-    const html = `<body><script>
+    // One file under /tmp, which the sandbox replaces, and one outside it, which it must simply not bind.
+    const read = (path: string) => `<body><script>
 const request = new XMLHttpRequest();
-try { request.open('GET', 'file://${join(root, 'secret.txt')}', false); request.send(); document.body.append(request.responseText) }
+try { request.open('GET', 'file://${path}', false); request.send(); document.body.append(request.responseText) }
 catch { document.body.append('READ-REFUSED') }</script></body>`;
     const args = ['--allow-file-access-from-files'];
 
-    expect((await render(html, { args })).dom).toContain('READ-REFUSED</body>');
-    expect((await render(html, { args, isolated: false })).dom).toContain('SECRET-OUTSIDE-THE-SANDBOX</body>');
+    for (const [path, content] of [
+      [join(root, 'secret.txt'), 'SECRET-OUTSIDE-THE-SANDBOX'],
+      ['/etc/passwd', 'root:x:0:0'],
+    ] as const) {
+      expect((await render(read(path), { args })).dom, path).toContain('READ-REFUSED</body>');
+      expect((await render(read(path), { args, isolated: false })).dom, path).toContain(content);
+    }
   }, 90_000);
 
   test('a page that never finishes is cut off at the deadline, leaving no process behind', async () => {
@@ -177,8 +185,12 @@ catch { document.body.append('READ-REFUSED') }</script></body>`;
     const hog = `<body><script>const held = []; for (let i = 0; i < 20; i++) held.push(new Uint8Array(32 * 1024 * 1024).fill(1));
 document.body.append('HELD-' + held.length)</script></body>`;
 
-    expect((await render(hog, { memoryMb: 1024 })).dom).toContain('HELD-20');
-    expect((await render(hog, { memoryMb: 256, timeoutMs: 15_000 })).dom).not.toContain('HELD-20');
+    const timeoutMs = 20_000;
+
+    expect((await render(hog, { memoryMb: 1024, timeoutMs })).dom).toContain('HELD-20');
+    // The smaller cap is still enough to start the browser and draw: what fails below is the memory.
+    expect((await render('<p>small</p>', { memoryMb: 256, timeoutMs })).dom).toContain('<p>small</p>');
+    expect((await render(hog, { memoryMb: 256, timeoutMs })).dom).not.toContain('HELD-20');
     await expect.poll(survivors, { timeout: 5_000 }).toBe('');
   }, 90_000);
 });
