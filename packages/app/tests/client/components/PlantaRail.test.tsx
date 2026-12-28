@@ -30,6 +30,8 @@ function renderRail(extra: Partial<PlantaRailProps> = {}) {
     rows,
     sort: undefined,
     onSortChange: vi.fn(),
+    selectedStations: [],
+    onToggleStation: vi.fn(),
     openOrdersId: null,
     onToggleOrders: vi.fn(),
     stationFilter: <button type="button">filtro-estacion</button>,
@@ -46,6 +48,7 @@ function renderRail(extra: Partial<PlantaRailProps> = {}) {
 }
 
 const rowItems = () => within(screen.getByRole('list', { name: 'Iniciativas' })).getAllByRole('listitem');
+const ordersName = (id: string, title: string, progress: string) => `${id} ${title}: ver órdenes (${progress})`;
 
 describe('PlantaRail', () => {
   it('names the seven stations', () => {
@@ -59,7 +62,7 @@ describe('PlantaRail', () => {
     renderRail();
 
     expect(rowItems()).toHaveLength(2);
-    const link = within(rowItems()[0]!).getByRole('link', { name: 'BC-001 Importador, estación Construcción, línea detenida en Diseño técnico' });
+    const link = within(rowItems()[0]!).getByRole('link', { name: 'BC-001 Importador, estación Construcción, línea detenida en Diseño técnico, incluye PRD-010' });
     expect(link.getAttribute('href')).toBe('/o/acme/p/web/arbol/BC-001');
   });
 
@@ -85,22 +88,42 @@ describe('PlantaRail', () => {
     expect(within(rowItems()[3]!).getByText('sin caso de negocio')).toBeDefined();
   });
 
-  it('opens the orders from the current station, with one button per row', async () => {
+  it('keeps the related ids in the accessible name of each row link', () => {
+    renderRail({
+      rows: [
+        { feature: line('PRD-020', 'Con BC', { kind: 'PRD' }), parentIds: ['BC-001', 'BC-002'] },
+        { feature: line('PRD-021', 'Sin BC', { kind: 'PRD' }), parentIds: [] },
+        { feature: line('BC-009', 'Vacio'), parentIds: [] },
+      ],
+    });
+
+    expect(screen.getByRole('link', { name: 'PRD-020 Con BC, estación Construcción, parte de BC-001, BC-002' })).toBeDefined();
+    expect(screen.getByRole('link', { name: 'PRD-021 Sin BC, estación Construcción, sin caso de negocio' })).toBeDefined();
+    expect(screen.getByRole('link', { name: 'BC-009 Vacio, estación Construcción, sin PRD/FR todavía' })).toBeDefined();
+  });
+
+  it('declares the rows as a list even without markers', () => {
+    renderRail();
+
+    expect(screen.getByRole('list', { name: 'Iniciativas' }).getAttribute('role')).toBe('list');
+  });
+
+  it('opens the orders from the progress column, with one button per row whose name says the progress', async () => {
     const props = renderRail();
-    const button = within(rowItems()[0]!).getByRole('button', { name: 'BC-001 Importador: ver órdenes' });
+    const button = within(rowItems()[0]!).getByRole('button', { name: ordersName('BC-001', 'Importador', '14/22 · 3 paradas') });
 
     expect(button.textContent).toBe('14/22 · 3 paradas');
     expect(button.getAttribute('aria-expanded')).toBe('false');
     await userEvent.click(button);
 
     expect(props.onToggleOrders).toHaveBeenCalledWith(stopped);
-    expect(within(rowItems()[1]!).getByRole('button', { name: 'BC-002 Churn: ver órdenes' }).textContent).toBe('Sin órdenes activas');
+    expect(within(rowItems()[1]!).getByRole('button', { name: ordersName('BC-002', 'Churn', 'Sin órdenes activas') }).textContent).toBe('Sin órdenes activas');
   });
 
   it('marks the open row button', () => {
     renderRail({ openOrdersId: 'BC-001' });
 
-    expect(screen.getByRole('button', { name: 'BC-001 Importador: ver órdenes' }).getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByRole('button', { name: ordersName('BC-001', 'Importador', '14/22 · 3 paradas') }).getAttribute('aria-expanded')).toBe('true');
   });
 
   it.each([
@@ -128,6 +151,25 @@ describe('PlantaRail', () => {
     expect(screen.getByRole('button', { name: 'Ordenar por Id' }).textContent).toBe('Id↕');
   });
 
+  it('goes back to the default order on the third click', async () => {
+    const props = renderRail({ sort: { key: 'avance', direction: 'desc' } });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Ordenar por Avance: descendente' }));
+
+    expect(props.onSortChange).toHaveBeenCalledWith(undefined);
+  });
+
+  it('filters by a station from its column header, saying which are chosen', async () => {
+    const props = renderRail({ selectedStations: ['producto'] });
+    const header = screen.getByRole('group', { name: 'Ordenar y filtrar' });
+
+    expect(within(header).getByRole('button', { name: 'Producto' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(header).getByRole('button', { name: 'Entrada' }).getAttribute('aria-pressed')).toBe('false');
+    await userEvent.click(within(header).getByRole('button', { name: 'Entrada' }));
+
+    expect(props.onToggleStation).toHaveBeenCalledWith('entrada');
+  });
+
   it('shows a descending header', () => {
     renderRail({ sort: { key: 'id', direction: 'desc' } });
 
@@ -148,5 +190,14 @@ describe('PlantaRail', () => {
     expect(screen.getByText('nada')).toBeDefined();
     expect(screen.queryByRole('list', { name: 'Iniciativas' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Ordenar por Id' })).toBeDefined();
+  });
+});
+
+describe('components barrel', () => {
+  it('exports the Planta rail and toolbar', async () => {
+    const barrel = await import('../../../src/components/index.js');
+
+    expect(barrel.PlantaRail).toBeTypeOf('function');
+    expect(barrel.PlantaToolbar).toBeTypeOf('function');
   });
 });

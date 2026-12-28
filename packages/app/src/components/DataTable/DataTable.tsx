@@ -16,9 +16,6 @@ export interface DataTableColumn<T> {
   readonly hideBelow?: 'sm';
   /** Stacks the label above the value under 640px instead of the default label/value grid row. */
   readonly stack?: 'block';
-  /** A filter control for the column (e.g. `ColumnFilter`): inside its header on desktop, in the bar above
-   * the stacked list under 640px. Only one instance is ever rendered. */
-  readonly headerFilter?: ReactNode;
   /** Builds an href for a real, row-covering `<Link>` rendered in this cell. See `primary`. */
   readonly rowLink?: (row: T) => string;
   /** Marks this column's own rendered content (already a link or button) as the row's action,
@@ -168,27 +165,6 @@ function MobileSortBar<T>({ columns, sort, onSortChange }: MobileSortBarProps<T>
   );
 }
 
-function hasHeaderFilter<T>(column: DataTableColumn<T>): boolean {
-  return Boolean(column.headerFilter);
-}
-
-/** The header filters under 640px, each next to its column name, since the header row is visually hidden. */
-function MobileFilterBar<T>({ columns }: { readonly columns: readonly DataTableColumn<T>[] }): ReactElement | null {
-  const filterColumns = columns.filter(hasHeaderFilter);
-  if (filterColumns.length === 0) return null;
-
-  return (
-    <div role="group" aria-label="Filtros" className={styles.mobileFilters}>
-      {filterColumns.map((column) => (
-        <span key={column.key} className={styles.mobileFilter}>
-          <span className={styles.mobileSortLabel}>{column.header}</span>
-          {column.headerFilter}
-        </span>
-      ))}
-    </div>
-  );
-}
-
 /**
  * A real `<table>` with sortable headers (`aria-sort`), keyboard-reachable rows and a
  * CSS-only stacked layout under 640px. See the tables on Ordenes.dc.html / Documentos.dc.html.
@@ -242,11 +218,9 @@ export function DataTable<T>({
     selection.onChange(next);
   }
 
-  // A scrolling wrapper would clip the panel a header filter opens.
   return (
-    <div className={columns.some(hasHeaderFilter) ? styles.wrapperOpen : styles.wrapper}>
+    <div className={styles.wrapper}>
       {onSortChange ? <MobileSortBar columns={columns} sort={sort} onSortChange={onSortChange} /> : null}
-      {isMobile ? <MobileFilterBar columns={columns} /> : null}
       {selection && isMobile ? (
         <div className={styles.selectionBar}>
           <label className={styles.selectionBarLabel}>
@@ -280,17 +254,14 @@ export function DataTable<T>({
                   style={column.width ? { width: column.width } : undefined}
                   className={cellClassName(column.align, column.hideBelow, undefined, styles.headerCell)}
                 >
-                  <div className={column.align === 'end' ? `${styles.headerContent} ${styles.headerContentEnd}` : styles.headerContent}>
-                    {showSortButton ? (
-                      <button type="button" className={styles.sortButton} onClick={() => handleSortClick(column)}>
-                        {column.header}
-                        <SortIcon state={sortState ?? 'none'} />
-                      </button>
-                    ) : (
-                      column.header
-                    )}
-                    {isMobile ? null : column.headerFilter}
-                  </div>
+                  {showSortButton ? (
+                    <button type="button" className={styles.sortButton} onClick={() => handleSortClick(column)}>
+                      {column.header}
+                      <SortIcon state={sortState ?? 'none'} />
+                    </button>
+                  ) : (
+                    column.header
+                  )}
                 </th>
               );
             })}

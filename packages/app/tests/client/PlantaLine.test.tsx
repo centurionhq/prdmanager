@@ -126,6 +126,26 @@ describe('PlantaLine: from the screen to the URL', () => {
     expect(ids()).toEqual(['BC-001', 'BC-002']);
   });
 
+  it('returns to the default order on the third click', async () => {
+    const router = renderLine('?orden=iniciativa:desc');
+
+    await click('Ordenar por Iniciativa: descendente');
+
+    expect(params(router)).toEqual({});
+  });
+
+  it('filters by station from the column header, adding and removing', async () => {
+    const router = renderLine();
+
+    await click('Producto');
+    expect(params(router)).toEqual({ estacion: 'producto' });
+    expect(ids()).toEqual(['BC-002']);
+    await click('Entregado');
+    expect(params(router)).toEqual({ estacion: 'producto,entregado', historial: '1' });
+    await click('Producto');
+    expect(params(router)).toEqual({ estacion: 'entregado', historial: '1' });
+  });
+
   it('filters by station, turning the history on for Entregado', async () => {
     const router = renderLine();
 
@@ -137,19 +157,22 @@ describe('PlantaLine: from the screen to the URL', () => {
     expect(status()).toBe('1 de 3 iniciativas');
   });
 
-  it('filters by stopped, one value at a time', async () => {
+  it('filters by stopped with radios, one value at a time', async () => {
     const router = renderLine();
 
     await click('Filtrar por detenida');
-    await userEvent.click(screen.getByRole('checkbox', { name: 'No detenidas 2' }));
+    expect(screen.getByRole('radiogroup', { name: 'Filtro de detenida' })).toBeDefined();
+    expect(screen.getByRole('radio', { name: 'Todas' })).toHaveProperty('checked', true);
+
+    await userEvent.click(screen.getByRole('radio', { name: 'No detenidas 2' }));
     expect(params(router)).toEqual({ detenida: 'no' });
     expect(screen.getByText('Sin las detenidas')).toBeDefined();
 
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Detenidas 0' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Detenidas 0' }));
     expect(params(router)).toEqual({ detenida: 'si' });
     expect(screen.getByText('Solo detenidas')).toBeDefined();
 
-    await userEvent.click(screen.getByRole('checkbox', { name: 'Detenidas 0' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Todas' }));
     expect(params(router)).toEqual({});
   });
 
@@ -159,6 +182,45 @@ describe('PlantaLine: from the screen to the URL', () => {
     await click('Limpiar búsqueda y filtros');
 
     expect(params(router)).toEqual({ orden: 'id:asc' });
+  });
+});
+
+describe('PlantaLine: focus survives the controls that unmount', () => {
+  const statusElement = () => screen.getByRole('status');
+
+  it('goes to the count after clearing from the toolbar', async () => {
+    renderLine('?q=bus');
+
+    await click('Limpiar búsqueda y filtros');
+
+    expect(document.activeElement).toBe(statusElement());
+  });
+
+  it('goes to the count after clearing from the empty state', async () => {
+    renderLine('?q=zzz');
+    const empty = screen.getByText('Ninguna iniciativa coincide.').parentElement!;
+
+    await userEvent.click(within(empty).getByRole('button', { name: 'Limpiar búsqueda y filtros' }));
+
+    expect(document.activeElement).toBe(statusElement());
+  });
+
+  it('goes to the history toggle after showing it from the empty state', async () => {
+    renderLine('?q=vieja');
+    const empty = screen.getByText('Ninguna iniciativa coincide.').parentElement!;
+
+    await userEvent.click(within(empty).getByRole('button', { name: 'Ver historial' }));
+
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Ocultar historial (1)' }));
+  });
+
+  it('does not scroll the page when it moves the focus', async () => {
+    renderLine('?q=bus');
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+
+    await click('Limpiar búsqueda y filtros');
+
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
   });
 });
 
@@ -190,7 +252,7 @@ describe('PlantaLine: empty and orders', () => {
   it('opens and closes the orders of a row', async () => {
     const branch = vi.spyOn(client, 'getFeatureBranch').mockResolvedValue({ nodes: [], edges: [] });
     renderLine();
-    const button = screen.getByRole('button', { name: 'BC-001 Importador: ver órdenes' });
+    const button = screen.getByRole('button', { name: 'BC-001 Importador: ver órdenes (1/4)' });
 
     await userEvent.click(button);
 

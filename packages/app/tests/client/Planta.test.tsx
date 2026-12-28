@@ -157,7 +157,7 @@ const BRANCH: Subgraph = {
   edges: [],
 };
 
-const BC_001_BUTTON = 'BC-001 Importador incremental de repos: ver órdenes';
+const BC_001_BUTTON = /^BC-001 Importador incremental de repos: ver órdenes \(/;
 
 async function openBc001(): Promise<HTMLElement> {
   const button = (await screen.findAllByRole('button', { name: BC_001_BUTTON }))[0]!;
@@ -1097,10 +1097,10 @@ describe('Planta', () => {
 
     // BC-002 is stopped but is NOT the project-wide andon: it must still be marked.
     const other = await screen.findByRole('link', { name: /BC-002 Reducir el churn de cuentas, estación Caso de negocio, línea detenida en Producto/ });
-    expect(within(other).getByText(/detenida en producto/i)).toBeTruthy();
+    expect(within(other.closest('li')!).getByText(/detenida en producto/i)).toBeTruthy();
 
     const andon = screen.getByRole('link', { name: /BC-001 Importador incremental de repos, estación Construcción, línea detenida en Construcción/ });
-    expect(within(andon).getByText(/detenida en construcción/i)).toBeTruthy();
+    expect(within(andon.closest('li')!).getByText(/detenida en construcción/i)).toBeTruthy();
   });
 
   it('keeps the drift destination only in the notice: the station cell is no longer a link to drift (WO-680, SDD-084 D4)', async () => {

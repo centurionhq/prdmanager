@@ -3,7 +3,7 @@
  * cell. Read from the feature branch (`getFeatureBranch`) -- no dedicated endpoint -- and each row links to
  * the Órdenes screen filtered by that order (`ordenes?q=<id>`, SDD-064 D7).
  */
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
 import type { SubgraphNode } from '@prdm/core';
 import type { FeatureLineDto } from '@prdm/contracts';
@@ -16,6 +16,7 @@ import styles from './StationOrdersDrawer.module.css';
 const WORK_ORDER_STATUSES: ReadonlySet<string> = new Set(['pending', 'in_progress', 'out_of_sync', 'done', 'archived']);
 
 interface OrdersState {
+  readonly featureId: string;
   readonly status: 'cargando' | 'listo' | 'error';
   readonly orders: readonly SubgraphNode[];
   readonly error: string;
@@ -40,13 +41,22 @@ function summary(feature: FeatureLineDto): string {
 }
 
 export function StationOrdersDrawer({ orgSlug, projectSlug, feature, open, panelId, onClose }: StationOrdersDrawerProps): ReactElement {
-  const [state, setState] = useState<OrdersState>({ status: 'cargando', orders: [], error: '' });
+  const loading = (featureId: string): OrdersState => ({ featureId, status: 'cargando', orders: [], error: '' });
+  const [stored, setState] = useState<OrdersState>(loading(feature.id));
+  // Until the effect runs, the stored answer may still be the previous initiative's.
+  const state = stored.featureId === feature.id ? stored : loading(feature.id);
+  const lastRequest = useRef(0);
 
   function load(): void {
-    setState({ status: 'cargando', orders: [], error: '' });
-    getFeatureBranch(orgSlug, projectSlug, feature.id)
-      .then((sub) => setState({ status: 'listo', orders: sub.nodes.filter((n) => n.label === 'WorkOrder'), error: '' }))
-      .catch((err: unknown) => setState({ status: 'error', orders: [], error: errorMessage(err) }));
+    const request = ++lastRequest.current;
+    const featureId = feature.id;
+    const settle = (next: Omit<OrdersState, 'featureId'>): void => {
+      if (request === lastRequest.current) setState({ featureId, ...next });
+    };
+    setState(loading(featureId));
+    getFeatureBranch(orgSlug, projectSlug, featureId)
+      .then((sub) => settle({ status: 'listo', orders: sub.nodes.filter((n) => n.label === 'WorkOrder'), error: '' }))
+      .catch((err: unknown) => settle({ status: 'error', orders: [], error: errorMessage(err) }));
   }
 
   useEffect(() => {
@@ -64,7 +74,7 @@ export function StationOrdersDrawer({ orgSlug, projectSlug, feature, open, panel
           <p className={styles.ordersEmpty}>Todavía no hay órdenes para esta iniciativa.</p>
         ) : null}
         {state.status === 'listo' && state.orders.length > 0 ? (
-          <ul className={styles.orderList}>
+          <ul role="list" className={styles.orderList}>
             {state.orders.map((order) => (
               <li key={order.ref}>
                 <Link

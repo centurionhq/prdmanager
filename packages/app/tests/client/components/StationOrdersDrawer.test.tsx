@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -54,6 +54,30 @@ describe('StationOrdersDrawer', () => {
     expect(screen.getByText('raro')).toBeTruthy();
     expect(screen.getByText('—')).toBeTruthy();
     expect(branch).toHaveBeenCalledWith('acme', 'web', 'PRD-001');
+  });
+
+  it('no muestra las órdenes de otra iniciativa cuando una respuesta vieja llega tarde', async () => {
+    let resolveFirst: (value: Subgraph) => void = () => {};
+    vi.spyOn(client, 'getFeatureBranch')
+      .mockImplementationOnce(() => new Promise((resolve) => (resolveFirst = resolve)))
+      .mockResolvedValue(branchWith([order('WO-002', 'done')]));
+    const props = { orgSlug: 'acme', projectSlug: 'web', open: true, panelId: 'panel-ordenes', onClose: () => {} };
+    const { rerender } = render(
+      <MemoryRouter>
+        <StationOrdersDrawer {...props} feature={FEATURE} />
+      </MemoryRouter>,
+    );
+    rerender(
+      <MemoryRouter>
+        <StationOrdersDrawer {...props} feature={{ ...FEATURE, id: 'PRD-002', title: 'Cobros' }} />
+      </MemoryRouter>,
+    );
+    await screen.findByRole('link', { name: 'WO-002 Orden WO-002' });
+
+    await act(async () => resolveFirst(branchWith([order('WO-001', 'done')])));
+
+    expect(screen.queryByRole('link', { name: 'WO-001 Orden WO-001' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'WO-002 Orden WO-002' })).toBeTruthy();
   });
 
   it('dice que no hay órdenes cuando la rama no trae ninguna', async () => {

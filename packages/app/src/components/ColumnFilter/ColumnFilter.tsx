@@ -15,6 +15,8 @@ export interface ColumnFilterProps {
   readonly options: readonly ColumnFilterOption[];
   readonly selected: readonly string[];
   readonly onChange: (next: readonly string[]) => void;
+  /** Makes it a single choice: radios, with this option first to choose none. */
+  readonly allLabel?: string;
 }
 
 /** A click on one of these moves the focus there itself, so the filter must not take it back. */
@@ -34,10 +36,11 @@ function toggled(options: readonly ColumnFilterOption[], selected: readonly stri
 }
 
 /**
- * Multi-select filter of a table column (SDD-143 D8, canvas `PlantaLegible*.dc.html`): a disclosure button whose name
- * states the active filter, over a panel of checkboxes with a count each. `Escape` and a click outside close it.
+ * Filter of a table column (SDD-143 D8, canvas `PlantaLegible*.dc.html`): a disclosure button whose name states the
+ * active filter, over a panel of checkboxes (or radios, with `allLabel`) with a count each. `Escape` and a click outside
+ * close it.
  */
-export function ColumnFilter({ label, options, selected, onChange }: ColumnFilterProps): ReactElement {
+export function ColumnFilter({ label, options, selected, onChange, allLabel }: ColumnFilterProps): ReactElement {
   const [isOpen, setIsOpen] = useState(false);
   const [isAlignedEnd, setIsAlignedEnd] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -53,14 +56,14 @@ export function ColumnFilter({ label, options, selected, onChange }: ColumnFilte
       if (event.key !== 'Escape') return;
       event.preventDefault();
       setIsOpen(false);
-      triggerRef.current?.focus();
+      triggerRef.current?.focus({ preventScroll: true });
     }
 
     function handleClick(event: MouseEvent): void {
       const target = event.target as Element;
       if (rootRef.current?.contains(target)) return;
       setIsOpen(false);
-      if (!target.closest(FOCUSABLE)) triggerRef.current?.focus();
+      if (!target.closest(FOCUSABLE)) triggerRef.current?.focus({ preventScroll: true });
     }
 
     document.addEventListener('keydown', handleKeyDown);
@@ -103,22 +106,36 @@ export function ColumnFilter({ label, options, selected, onChange }: ColumnFilte
         <div
           ref={panelRef}
           id={panelId}
-          role="group"
+          role={allLabel === undefined ? 'group' : 'radiogroup'}
           aria-label={`Filtro de ${label.toLocaleLowerCase('es')}`}
           className={isAlignedEnd ? `${styles.panel} ${styles.panelEnd}` : styles.panel}
         >
-          {options.map((option) => (
-            <CheckboxField
-              key={option.value}
-              label={
-                <span className={styles.option}>
-                  <span>{option.label}</span> <span className={styles.count}>{option.count}</span>
-                </span>
-              }
-              checked={selected.includes(option.value)}
-              onChange={() => onChange(toggled(options, selected, option.value))}
-            />
-          ))}
+          {allLabel === undefined ? null : (
+            <label className={styles.radioRow}>
+              <input type="radio" name={panelId} checked={selected.length === 0} onChange={() => onChange([])} />
+              <span>{allLabel}</span>
+            </label>
+          )}
+          {options.map((option) => {
+            const content = (
+              <span className={styles.option}>
+                <span>{option.label}</span> <span className={styles.count}>{option.count}</span>
+              </span>
+            );
+            return allLabel === undefined ? (
+              <CheckboxField
+                key={option.value}
+                label={content}
+                checked={selected.includes(option.value)}
+                onChange={() => onChange(toggled(options, selected, option.value))}
+              />
+            ) : (
+              <label key={option.value} className={styles.radioRow}>
+                <input type="radio" name={panelId} checked={selected.includes(option.value)} onChange={() => onChange([option.value])} />
+                {content}
+              </label>
+            );
+          })}
         </div>
       ) : null}
     </div>

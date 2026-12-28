@@ -732,7 +732,8 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     const details = band.locator('details');
     const summary = band.locator('summary');
     const panel = band.getByRole('list', { name: 'Iniciativas detenidas' });
-    const stationRow = band.locator('div[class*="_stations_"]');
+    // The first station name of the rail header, a filter button under «Estación» (hidden at 375 px).
+    const stationRow = band.getByRole('group', { name: 'Ordenar y filtrar' }).locator('button[aria-pressed]').first();
 
     const measure = async () => {
       const bandBox = (await band.boundingBox())!;

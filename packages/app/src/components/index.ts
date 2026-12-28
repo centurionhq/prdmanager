@@ -31,6 +31,12 @@ export type { DataTableColumn, DataTableProps } from './DataTable/DataTable';
 export { ColumnFilter } from './ColumnFilter/ColumnFilter';
 export type { ColumnFilterOption, ColumnFilterProps } from './ColumnFilter/ColumnFilter';
 
+export { PlantaRail, ordersPanelId } from './PlantaRail/PlantaRail';
+export type { PlantaRailProps } from './PlantaRail/PlantaRail';
+
+export { PlantaToolbar } from './PlantaToolbar/PlantaToolbar';
+export type { PlantaToolbarProps } from './PlantaToolbar/PlantaToolbar';
+
 export { FilterChips } from './FilterChips/FilterChips';
 export type { FilterChipOption, FilterChipsProps } from './FilterChips/FilterChips';
 

@@ -40,7 +40,7 @@ export function StoppedNotice({ orgSlug, projectSlug, features }: StoppedNoticeP
       <summary className={styles.andonSummary}>
         {stopped.length} {stopped.length === 1 ? 'iniciativa detenida' : 'iniciativas detenidas'}
       </summary>
-      <ul className={styles.andon} aria-label="Iniciativas detenidas">
+      <ul role="list" className={styles.andon} aria-label="Iniciativas detenidas">
         {stopped.map(({ feature, station }) => (
           <li key={feature.id}>
             <Link

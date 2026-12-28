@@ -71,6 +71,13 @@ describe('applyPlantaView rows', () => {
     expect(ids(`historial=1&orden=${sort}`)).toEqual(expected);
   });
 
+  it('sorts ids by their number, not by their digits', () => {
+    const many = [line('BC-1000', 'a'), line('BC-999', 'b')];
+    const result = applyPlantaView(many, parsePlantaViewState(new URLSearchParams('orden=id:asc')));
+
+    expect(result.rows.map((row) => row.feature.id)).toEqual(['BC-999', 'BC-1000']);
+  });
+
   it('does not mutate its input', () => {
     const before = structuredClone(features);
 

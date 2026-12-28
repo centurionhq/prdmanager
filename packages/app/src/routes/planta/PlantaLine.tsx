@@ -1,5 +1,5 @@
 /** "La línea" (PRD-045): the controls, the seven-station rail and the orders drawer, all driven by the URL. */
-import { useState, type ReactElement } from 'react';
+import { useRef, useState, type ReactElement } from 'react';
 import { STATIONS, type FeatureLineDto, type LineBoardDto, type Station } from '@prdm/contracts';
 import { Button } from '../../components/Button/Button';
 import { ColumnFilter } from '../../components/ColumnFilter/ColumnFilter';
@@ -34,6 +34,22 @@ export function PlantaLine({ orgSlug, projectSlug, lineBoard }: PlantaLineProps)
   const toggleOrders = (feature: FeatureLineDto): void =>
     setOrders((prev) => (prev.open && prev.feature?.id === feature.id ? { ...prev, open: false } : { feature, open: true }));
 
+  const statusRef = useRef<HTMLSpanElement>(null);
+  const historyRef = useRef<HTMLButtonElement>(null);
+  const chooseStations = (stations: readonly Station[]): void =>
+    update({ ...state, stations, history: state.history || stations.includes('entregado') });
+  const toggleStation = (station: Station): void =>
+    chooseStations(STATIONS.filter((candidate) => (candidate === station) !== state.stations.includes(candidate)));
+  // The empty state unmounts with its own button: move the focus to a control that stays.
+  const showHistory = (): void => {
+    historyRef.current?.focus({ preventScroll: true });
+    update(toggleHistory(state));
+  };
+  const clearFromEmpty = (): void => {
+    statusRef.current?.focus({ preventScroll: true });
+    update(clearFilters(state));
+  };
+
   const filters = activeFilters(state);
   const canClear = filters.length > 0 || state.query !== '';
   const canShowHistory = !state.history && result.historyCount > 0;
@@ -43,10 +59,7 @@ export function PlantaLine({ orgSlug, projectSlug, lineBoard }: PlantaLineProps)
       label="Estación"
       options={STATIONS.map((station) => ({ value: station, label: STATION_META[station].label, count: result.stationCounts[station] }))}
       selected={state.stations}
-      onChange={(next) => {
-        const stations = next as readonly Station[];
-        update({ ...state, stations, history: state.history || stations.includes('entregado') });
-      }}
+      onChange={(next) => chooseStations(next as readonly Station[])}
     />
   );
 
@@ -58,16 +71,16 @@ export function PlantaLine({ orgSlug, projectSlug, lineBoard }: PlantaLineProps)
         { value: 'no', label: 'No detenidas', count: result.stoppedCounts.no },
       ]}
       selected={state.stopped ? [state.stopped] : []}
-      // Both values at once would mean "all": picking the other one replaces the choice instead.
-      onChange={(next) => update({ ...state, stopped: (next.find((value) => value !== state.stopped) ?? null) as PlantaStopped | null })}
+      allLabel="Todas"
+      onChange={(next) => update({ ...state, stopped: (next[0] ?? null) as PlantaStopped | null })}
     />
   );
 
   const emptyState = (
     <div className={styles.empty}>
       <p>{canClear || canShowHistory ? 'Ninguna iniciativa coincide.' : 'Todavía no hay iniciativas en esta vista.'}</p>
-      {canShowHistory ? <Button onClick={() => update(toggleHistory(state))}>Ver historial</Button> : null}
-      {canClear ? <Button onClick={() => update(clearFilters(state))}>Limpiar búsqueda y filtros</Button> : null}
+      {canShowHistory ? <Button onClick={showHistory}>Ver historial</Button> : null}
+      {canClear ? <Button onClick={clearFromEmpty}>Limpiar búsqueda y filtros</Button> : null}
     </div>
   );
 
@@ -90,6 +103,8 @@ export function PlantaLine({ orgSlug, projectSlug, lineBoard }: PlantaLineProps)
         total={result.total}
         activeFilters={filters}
         onClear={() => update(clearFilters(state))}
+        statusRef={statusRef}
+        historyRef={historyRef}
       />
 
       <PlantaRail
@@ -98,6 +113,8 @@ export function PlantaLine({ orgSlug, projectSlug, lineBoard }: PlantaLineProps)
         rows={result.rows}
         sort={state.sort}
         onSortChange={(sort) => update({ ...state, sort })}
+        selectedStations={state.stations}
+        onToggleStation={toggleStation}
         openOrdersId={orders.open ? (orders.feature?.id ?? null) : null}
         onToggleOrders={toggleOrders}
         stationFilter={stationFilter}

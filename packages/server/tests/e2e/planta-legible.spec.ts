@@ -121,7 +121,8 @@ async function expectNoHorizontalScroll(page: Page): Promise<void> {
 /** Opens a column filter and checks its panel is whole: inside the viewport sideways, and nothing covers or cuts it. */
 async function expectFilterPanelWhole(page: Page, trigger: string, panelName: string): Promise<void> {
   await button(page, trigger).click();
-  const panel = page.getByRole('group', { name: panelName });
+  // «Detenida» is a single choice (radios); «Estación» is a multiple one (checkboxes).
+  const panel = page.getByRole(panelName === 'Filtro de detenida' ? 'radiogroup' : 'group', { name: panelName });
   // Centered: at 375 px the fixed bottom bar lies over the foot of the viewport, and the page scrolls under it.
   await panel.evaluate((el) => el.scrollIntoView({ block: 'center' }));
   await expect(panel).toBeVisible();
@@ -146,6 +147,34 @@ async function expectFilterPanelWhole(page: Page, trigger: string, panelName: st
   await page.screenshot({ path: `${SHOTS}planta-legible-filtro-${trigger.split(' ').at(-1)}-${page.viewportSize()!.width}.png` });
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();
+}
+
+/** Left edge of each desktop header control's column against the left edge of the row cell it acts on. */
+async function expectHeadersOverColumns(page: Page): Promise<void> {
+  const offsets = await page.evaluate(() => {
+    const section = document.querySelector('section[aria-label="La línea"]')!;
+    const header = section.querySelector('[role="group"][aria-label="Ordenar y filtrar"]')!;
+    const row = section.querySelector('ul[aria-label="Iniciativas"] > li')!;
+    const left = (el: Element): number => el.getBoundingClientRect().left;
+    const head = (name: string): Element => header.querySelector(`[aria-label^="Ordenar por ${name}"]`)!.parentElement!;
+    const link = row.querySelector('a')!;
+    const cells = [...row.children].slice(2);
+    const stations = [...header.querySelectorAll('button[aria-pressed]')];
+    const pairs: [string, Element, Element][] = [
+      ['Id', head('Id'), link.children[0]!],
+      ['Iniciativa', head('Iniciativa'), link.children[1]!],
+      ['Estación', head('Estación'), cells[0]!],
+      ...stations.map((el, i): [string, Element, Element] => [el.textContent ?? '', el.closest('[role="group"] > span')!, cells[i]!]),
+      ['Avance', head('Avance'), cells[7]!],
+      ['Detenida', head('Detenida'), cells[8]!],
+    ];
+    return { stations: stations.length, off: pairs.filter(([, a, b]) => Math.abs(left(a) - left(b)) > 1).map(([name, a, b]) => `${name}: ${left(a)} vs ${left(b)}`) };
+  });
+  expect(offsets).toEqual({ stations: 7, off: [] });
+  const lines = await page.getByRole('list', { name: 'Iniciativas' }).getByRole('button').evaluateAll((buttons) =>
+    buttons.map((el) => Math.round(el.querySelector('span')!.getClientRects().length)),
+  );
+  expect(lines.every((count) => count === 1), 'el avance entra en una línea').toBe(true);
 }
 
 test.beforeAll(async () => {
@@ -198,6 +227,8 @@ test('la Planta se elige, se acota, se ordena y se comparte desde la URL (WO-883
     await expectQuery(page, { vista: 'prd' });
     await expectRowSet(page, ['PRD-001', 'PRD-002']);
     await expect(rows(page).filter({ hasText: 'Buscador' })).toContainText('BC-002');
+    // The PRD view carries the stopped row: its stop sits under «Detenida».
+    await page.screenshot({ path: `${SHOTS}planta-legible-prd-detenida-1440.png` });
 
     await button(page, 'Ver historial (1)').click();
     await expectQuery(page, { vista: 'prd', historial: '1' });
@@ -232,6 +263,23 @@ test('la Planta se elige, se acota, se ordena y se comparte desde la URL (WO-883
     await expectQuery(page, { orden: 'id:desc', historial: '1' });
   });
 
+  await test.step('cada control queda sobre su columna; la estación filtra desde su encabezado y el tercer clic restaura el orden', async () => {
+    await page.goto(plantaUrl);
+    await expect(rows(page)).toHaveCount(3);
+    await expectHeadersOverColumns(page);
+    await button(page, 'Producto').click();
+    await expectQuery(page, { estacion: 'producto' });
+    await expect(button(page, 'Producto')).toHaveAttribute('aria-pressed', 'true');
+    await page.screenshot({ path: `${SHOTS}planta-legible-estacion-activa-1440.png` });
+    await button(page, 'Producto').click();
+    await expectQuery(page, {});
+
+    await button(page, 'Ordenar por Id').click();
+    await button(page, 'Ordenar por Id: ascendente').click();
+    await button(page, 'Ordenar por Id: descendente').click();
+    await expectQuery(page, {});
+  });
+
   await test.step('con teclado: se elige la vista, se filtra, y las órdenes devuelven el foco', async () => {
     await page.goto(plantaUrl);
     await page.getByRole('radio', { name: 'BC' }).focus();
@@ -242,13 +290,13 @@ test('la Planta se elige, se acota, se ordena y se comparte desde la URL (WO-883
     await button(page, 'Filtrar por detenida').focus();
     await page.keyboard.press('Enter');
     await page.keyboard.press('Tab');
-    await page.keyboard.press('Space');
+    await page.keyboard.press('ArrowDown');
     await expectQuery(page, { detenida: 'si' });
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: 'Filtrar por detenida: Detenidas' })).toBeFocused();
 
     await page.goto(plantaUrl);
-    const orders = page.getByRole('button', { name: 'BC-002 Búsqueda de órdenes: ver órdenes' });
+    const orders = page.getByRole('button', { name: /^BC-002 Búsqueda de órdenes: ver órdenes \(/ });
     await orders.focus();
     await page.keyboard.press('Enter');
     const dialog = page.getByRole('dialog');
@@ -286,6 +334,12 @@ test('la Planta se elige, se acota, se ordena y se comparte desde la URL (WO-883
     await expectNoHorizontalScroll(page);
     await page.screenshot({ path: `${SHOTS}planta-legible-375-aviso.png` });
     await notice.click();
+
+    await page.getByRole('radio', { name: 'PRD' }).click();
+    await expect(rows(page)).toHaveCount(2);
+    await expectNoHorizontalScroll(page);
+    await page.screenshot({ path: `${SHOTS}planta-legible-375-prd-detenida.png`, fullPage: true });
+    await page.getByRole('radio', { name: 'BC' }).click();
 
     await button(page, 'Ver historial (1)').click();
     await expect(rows(page)).toHaveCount(4);

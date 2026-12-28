@@ -38,6 +38,11 @@
   color: var(--apagado);
 }
 
+.count:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 .active {
   color: var(--grafito);
   font-weight: 600;
