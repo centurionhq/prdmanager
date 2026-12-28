@@ -38,6 +38,28 @@ function ourConfig(port = 4601) {
   };
 }
 
+const bothConfig = () => ({
+  TCP: { '443': { HTTPS: true }, '8443': { HTTPS: true } },
+  Web: {
+    [`${HOST}:443`]: { Handlers: { '/': { Proxy: 'http://127.0.0.1:4601' } } },
+    [`${HOST}:8443`]: { Handlers: { '/': { Proxy: 'http://127.0.0.1:4602' } } },
+  },
+});
+
+/** `tailscale serve` adds to what is there, port by port. */
+function withPort(config: Record<string, unknown>, httpsPort: string, proxy?: string) {
+  const section = (name: string) => ({ ...(config[name] as Record<string, unknown> | undefined) });
+  const tcp = section('TCP');
+  const web = section('Web');
+  delete tcp[httpsPort];
+  delete web[`${HOST}:${httpsPort}`];
+  if (proxy) {
+    tcp[httpsPort] = { HTTPS: true };
+    web[`${HOST}:${httpsPort}`] = { Handlers: { '/': { Proxy: proxy } } };
+  }
+  return { ...config, TCP: tcp, Web: web };
+}
+
 function fakeHost(options: FakeOptions = {}) {
   const calls: string[] = [];
   let serve: Record<string, unknown> = options.serveConfig ?? {};
@@ -61,12 +83,12 @@ function fakeHost(options: FakeOptions = {}) {
     if (line === 'tailscale serve status --json') return ok(JSON.stringify(serve));
     if (line.startsWith('tailscale serve --bg')) {
       if (options.serveFails) return { status: 1, stdout: '', stderr: options.serveFails };
-      serve = ourConfig();
+      serve = withPort(serve, args[2]!.split('=')[1]!, args[3]!);
       options.onServe?.();
       return ok();
     }
-    if (line === 'tailscale serve --https=443 off') {
-      serve = {};
+    if (/^tailscale serve --https=(443|8443) off$/.test(line)) {
+      serve = withPort(serve, args[1]!.split('=')[1]!);
       return ok();
     }
     if (line === 'systemctl --user restart prdm-server.service') {
@@ -80,7 +102,7 @@ function fakeHost(options: FakeOptions = {}) {
   const urls: string[] = [];
   const fetchImpl = async (url: string) => {
     urls.push(url);
-    const status = url.endsWith('/api/auth/get-session') ? (options.httpsAuthStatus ?? 200) : 200;
+    const status = url.endsWith('/api/auth/get-session') ? (options.httpsAuthStatus ?? 200) : url.includes(':8443/') ? 404 : 200;
     return { ok: status < 300, status };
   };
 
@@ -123,7 +145,7 @@ const readEnv = () => readFileSync(envPath, 'utf8');
 const EXPOSED_ENV = `${ENV.replace('PRDM_PUBLIC_URL=http://127.0.0.1:4601', `PRDM_PUBLIC_URL=${ORIGIN}`).replace(
   '"http://127.0.0.1:4601,http://localhost:5173"',
   `http://127.0.0.1:4601,http://localhost:5173,${ORIGIN}`,
-)}PRDM_TRUST_PROXY=1\n`;
+)}PRDM_TRUST_PROXY=1\nPRDM_PREVIEW_URL=${ORIGIN}:8443\n`;
 
 describe('expose', () => {
   test('serves the local port over https, rewrites only the three keys, restarts and verifies', async () => {
@@ -133,6 +155,7 @@ describe('expose', () => {
 
     expect(host.calls.filter((call) => MUTATING.test(call))).toEqual([
       'tailscale serve --bg --https=443 http://127.0.0.1:4601',
+      'tailscale serve --bg --https=8443 http://127.0.0.1:4602',
       'systemctl --user restart prdm-server.service',
     ]);
     expect(readEnv()).toBe(EXPOSED_ENV);
@@ -141,6 +164,7 @@ describe('expose', () => {
       'http://127.0.0.1:4601/api/health',
       `${ORIGIN}/api/health`,
       `${ORIGIN}/api/auth/get-session`,
+      `${ORIGIN}:8443/d/verificacion/index.html`,
     ]);
     expect(output.join('\n')).toContain(ORIGIN);
     expect(output.join('\n')).not.toContain(SECRET);
@@ -160,7 +184,7 @@ describe('expose', () => {
 
     expect(await expose(host)).toBe(0);
     expect(readEnv()).toBe(EXPOSED_ENV);
-    expect(host.calls.filter((call) => call.startsWith('tailscale serve --bg'))).toHaveLength(1);
+    expect(host.calls.filter((call) => call.startsWith('tailscale serve --bg'))).toHaveLength(2);
 
     expect(await expose(host, ['--revert'])).toBe(0);
     expect(readEnv()).toBe(ENV);
@@ -173,7 +197,7 @@ describe('expose', () => {
     expect(await expose(fakeHost())).toBe(0);
 
     expect(readEnv()).toBe(
-      `export OTHER=1\r\nPRDM_PUBLIC_URL=${ORIGIN}\r\nPRDM_TRUSTED_ORIGINS=http://127.0.0.1:4601,${ORIGIN}\r\nPRDM_TRUST_PROXY=1\r\n`,
+      `export OTHER=1\r\nPRDM_PUBLIC_URL=${ORIGIN}\r\nPRDM_TRUSTED_ORIGINS=http://127.0.0.1:4601,${ORIGIN}\r\nPRDM_TRUST_PROXY=1\r\nPRDM_PREVIEW_URL=${ORIGIN}:8443\r\n`,
     );
   });
 
@@ -201,6 +225,8 @@ describe('expose', () => {
     ['https certificates are disabled', { certDomains: [] }, /HTTPS/],
     ['443 already serves something else', { serveConfig: ourConfig(9999) }, /443/],
     ['funnel is enabled on 443', { serveConfig: { ...ourConfig(), AllowFunnel: { [`${HOST}:443`]: true } } }, /funnel/i],
+    ['8443 already serves something else', { serveConfig: withPort({}, '8443', 'http://127.0.0.1:9999') }, /8443/],
+    ['funnel is enabled on 8443', { serveConfig: { AllowFunnel: { [`${HOST}:8443`]: true } } }, /funnel/i],
     ['443 is a raw TCP forward', { serveConfig: { TCP: { '443': { TCPForward: '127.0.0.1:22' } } } }, /443/],
   ])('aborts without changes when %s', async (_name, options, message) => {
     const host = fakeHost(options);
@@ -234,7 +260,33 @@ describe('expose', () => {
   });
 
   test('ignores a funnel that serves a different local port', async () => {
-    expect(await expose(fakeHost({ serveConfig: funnelOn(8443, 'http://127.0.0.1:9999') }))).toBe(0);
+    expect(await expose(fakeHost({ serveConfig: funnelOn(10000, 'http://127.0.0.1:9999') }))).toBe(0);
+  });
+
+  test('publishes the preview port the .env asks for', async () => {
+    writeFileSync(envPath, `${ENV}PRDM_PREVIEW_PORT=4700\n`);
+    const host = fakeHost();
+
+    expect(await expose(host)).toBe(0);
+
+    expect(host.calls).toContain('tailscale serve --bg --https=8443 http://127.0.0.1:4700');
+  });
+
+  test('adds the preview to a server exposed before it existed, and reverts both', async () => {
+    const before = `${ENV.replace('PRDM_PUBLIC_URL=http://127.0.0.1:4601', `PRDM_PUBLIC_URL=${ORIGIN}`)}PRDM_TRUST_PROXY=1\n`;
+    writeFileSync(envPath, before);
+    mkdirSync(dirname(statePath), { recursive: true });
+    const lines = { PRDM_PUBLIC_URL: ['PRDM_PUBLIC_URL=http://127.0.0.1:4601'], PRDM_TRUSTED_ORIGINS: ['PRDM_TRUSTED_ORIGINS="http://127.0.0.1:4601,http://localhost:5173"'], PRDM_TRUST_PROXY: [] };
+    writeFileSync(statePath, JSON.stringify({ version: 1, serveAdded: true, lines }));
+    const host = fakeHost({ serveConfig: ourConfig() });
+
+    expect(await expose(host)).toBe(0);
+    expect(readEnv()).toContain(`PRDM_PREVIEW_URL=${ORIGIN}:8443`);
+    expect(await expose(host, ['--revert'])).toBe(0);
+
+    expect(readEnv()).toBe(ENV);
+    expect(host.calls).toContain('tailscale serve --https=443 off');
+    expect(host.calls).toContain('tailscale serve --https=8443 off');
   });
 
   test.each(['0.0.0.0', '::', '100.101.102.103', 'dev-box'])('refuses when PRDM_SERVER_HOST is %s', async (value) => {
@@ -298,6 +350,18 @@ describe('expose', () => {
     expect(host.calls.filter((call) => call.includes('restart'))).toHaveLength(2);
   });
 
+  test('turns the first port off again when the second cannot be published', async () => {
+    const host = fakeHost();
+    const run = (command: string, args: string[]) =>
+      args.includes('--https=8443') && args.includes('--bg') ? { status: 1, stdout: '', stderr: 'port unavailable' } : host.run(command, args);
+
+    expect(await expose({ ...host, run })).toBe(1);
+
+    expect(host.calls).toContain('tailscale serve --https=443 off');
+    expect(host.calls.join('\n')).not.toContain('restart');
+    expect(readEnv()).toBe(ENV);
+  });
+
   test('does not publish anything when the saved state is unreadable', async () => {
     mkdirSync(dirname(statePath), { recursive: true });
     writeFileSync(statePath, '{not json');
@@ -328,17 +392,18 @@ describe('--revert', () => {
     expect(existsSync(statePath)).toBe(false);
     expect(host.calls.filter((call) => MUTATING.test(call))).toEqual([
       'tailscale serve --https=443 off',
+      'tailscale serve --https=8443 off',
       'systemctl --user restart prdm-server.service',
     ]);
   });
 
   test('keeps a serve config that existed before the script ran', async () => {
-    const host = fakeHost({ serveConfig: ourConfig() });
+    const host = fakeHost({ serveConfig: bothConfig() });
     await expose(host);
 
     expect(await expose(host, ['--revert'])).toBe(0);
 
-    expect(host.calls).not.toContain('tailscale serve --https=443 off');
+    expect(host.calls.join('\n')).not.toMatch(/ off/);
     expect(readEnv()).toBe(ENV);
   });
 

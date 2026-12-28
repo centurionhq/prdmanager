@@ -429,7 +429,9 @@ node packages/server/scripts/expose-tailnet.mjs             # publica, reinicia 
 node packages/server/scripts/expose-tailnet.mjs --revert    # vuelve a la configuración anterior
 ```
 
-El script cambia tres claves del `.env` de la raíz y deja intacto el resto: `PRDM_PUBLIC_URL` (el origen `https://<máquina>.<tailnet>.ts.net`), `PRDM_TRUSTED_ORIGINS` (le agrega ese origen) y `PRDM_TRUST_PROXY=1` (para que el rate limit cuente por IP del tailnet y no todos como `127.0.0.1`). Si la verificación falla, revierte solo. Las líneas anteriores quedan en `~/.local/state/prdmanager/tailnet-expose.json` para `--revert`.
+Publica además el listener de vistas de diseños (`127.0.0.1:4602`) en el puerto `8443`: es otro origen, sin sesión, desde el que se muestran los diseños generados (ADR-013).
+
+El script cambia cuatro claves del `.env` de la raíz y deja intacto el resto: `PRDM_PUBLIC_URL` (el origen `https://<máquina>.<tailnet>.ts.net`), `PRDM_TRUSTED_ORIGINS` (le agrega ese origen) `PRDM_PREVIEW_URL` (ese origen con `:8443`) y `PRDM_TRUST_PROXY=1` (para que el rate limit cuente por IP del tailnet y no todos como `127.0.0.1`). Si la verificación falla, revierte solo. Las líneas anteriores quedan en `~/.local/state/prdmanager/tailnet-expose.json` para `--revert`.
 
 A tener en cuenta:
 
