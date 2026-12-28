@@ -107,6 +107,22 @@ function parseVerdict(text: string): z.infer<typeof verdictSchema> | null {
 
 const failedDimensions = (scores: CritiqueRound['scores'], passingScore: number): CritiqueDimension[] => CRITIQUE_DIMENSIONS.filter((name) => scores[name] < passingScore);
 
+/**
+ * The index of the best scored round: the highest total less a point for each contrast failure, then the one
+ * whose weakest score is higher, then on craft, and the newest when nothing tells them apart.
+ */
+export function bestRound(rounds: readonly CritiqueRound[]): number {
+  const rank = ({ scores, contrast }: CritiqueRound) => {
+    const values = CRITIQUE_DIMENSIONS.map((name) => scores[name]);
+    return [values.reduce((sum, value) => sum + value, -contrast.issues.length), Math.min(...values), scores.craft];
+  };
+  const beats = (a: number[], b: number[]) => {
+    const differs = a.findIndex((value, index) => value !== b[index]);
+    return differs === -1 || a[differs]! > b[differs]!;
+  };
+  return rounds.reduce((best, round, index) => (beats(rank(round), rank(rounds[best]!)) ? index : best), 0);
+}
+
 /** What the designer is told a round found. The findings come from reading the design, so they are data. */
 export function renderCritiqueForModel({ scores, findings, contrast }: CritiqueRound, passingScore = DEFAULT_PASSING_SCORE): string {
   const lines = [

@@ -261,6 +261,27 @@ describe('the critique of a generated design (PRD-046 R4.7)', () => {
     expect((await events()).find((event) => event.type === 'critique')).toMatchObject({ screens: 1 });
   });
 
+  test('keeps the best scored revision when the correction scores worse', async () => {
+    const { run, events, file } = await setup();
+    const llm = fake(...delivers(), scores(6), rework, says('Rehecho.'), scores(5));
+
+    expect(await run(llm, { critique: CRITIQUE })).toMatchObject({ status: 'succeeded' });
+
+    expect(await file()).toContain('Órdenes atrasadas');
+    expect(await file()).not.toContain('frenan la línea');
+    expect((await events()).find((event) => event.type === 'critique')).toMatchObject({ rounds: 2, kept: 1 });
+  });
+
+  test('can go back over a correction it had already undone', async () => {
+    const { run, file } = await setup();
+    const breaks = calls({ name: 'patch_design_file', args: { path: 'index.html', expectedText: 'frenan la línea</h1>', replacement: '</h1><img src="https://example.com/a.png" alt="a">' } });
+    const llm = fake(...delivers(), scores(6), rework, says('Rehecho.'), scores(5), breaks, says('Listo.'), says('No sé.'), says('Tampoco.'));
+
+    expect(await run(llm, { critique: { maxRounds: 3, maxTokens: 200_000 } })).toMatchObject({ status: 'succeeded' });
+
+    expect(await file()).toContain('Órdenes atrasadas');
+  });
+
   test('delivers after its last round even if the score never reaches the mark', async () => {
     const { run, events } = await setup();
     const llm = fake(...delivers(), scores(3), rework, says('Rehecho.'), scores(4));

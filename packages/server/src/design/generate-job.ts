@@ -4,7 +4,8 @@
  * checked (PRD-046 R4.6) and sent back to be corrected; an invalid design fails the job, and what was written
  * stays. It spends from the design quota.
  * A design that can be delivered is then reviewed (R4.7): a bounded sub-turn scores it, also for generic or
- * low effort work, and what it finds goes back to the designer. The review never takes a good design away.
+ * low effort work, and what it finds goes back to the designer. The review never takes a good design away, and
+ * a correction that scores worse than an earlier version is put back.
  */
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
@@ -30,7 +31,7 @@ import type { ScreenRenderer } from '../render/renderer.js';
 import { createJobRunner, JobError, type JobContext, type JobHandler, type JobRunner, type JobRunnerOptions } from '../jobs/runner.js';
 import { safeErrorFields } from '../agent/safe-error.js';
 import { loadSentComments, type SentComments } from './comment-feedback.js';
-import { critiqueDesign, renderCritiqueForModel, type CritiqueResult } from './critique.js';
+import { bestRound, critiqueDesign, renderCritiqueForModel, type CritiqueResult } from './critique.js';
 import { colorsIn, lintDesign, MAX_DESIGN_CORRECTIONS, renderFindingsForModel, type DesignLintFinding } from './lint.js';
 import { screenshotsOf } from './screens.js';
 import { createShippedDesignSystems } from './shipped-systems.js';
@@ -317,16 +318,24 @@ async function critique(run: Run, tools: Tools, { maxRounds, maxTokens }: NonNul
   let scored = 0;
   let findings = delivered;
   let deliverable = await revisionOf(run);
+  // What each scoring looked at: the delivered design and then each correction that could be delivered.
+  const versions = [{ revision: deliverable, findings }];
+  // The revisions the review itself put back: going back over one of them loses nobody's work.
+  const restored = new Set<number>();
   let result: CritiqueResult | undefined;
-  const undo = async () => {
-    const current = await revisionOf(run);
+  const restore = async (target: number) => {
     const designs = createTenantDb(run.deps.pool).forOrg(run.job.orgId).designs;
+    const later = (await designs.listRevisions(run.design.id)).filter(({ number }) => number > target);
     // Only what the designer wrote is taken back, never an edit a person made meanwhile.
-    if (current === deliverable || (await designs.listRevisions(run.design.id)).find(({ number }) => number === current)?.origin !== 'agent') return;
-    // A restore that is refused (a full history) leaves the design as it is and says so in the log.
-    await createDesignStore(run.deps.pool, run.job.orgId)
-      .restoreRevision(run.design.id, deliverable, { createdBy: run.job.requestedBy })
-      .catch((error: unknown) => run.deps.log?.error(safeErrorFields(error), 'a design could not be put back after its review'));
+    if (later.length === 0 || later.some(({ number, origin }) => origin !== 'agent' && !restored.has(number))) return false;
+    // A restore that is refused (a full history, a change right now) leaves the design as it is and says so in the log.
+    return createDesignStore(run.deps.pool, run.job.orgId)
+      .restoreRevision(run.design.id, target, { createdBy: run.job.requestedBy, expectedRevision: Math.max(...later.map(({ number }) => number)) })
+      .then(({ revision }) => (restored.add(revision), true))
+      .catch((error: unknown) => {
+        run.deps.log?.error(safeErrorFields(error), 'a design could not be put back after its review');
+        return false;
+      });
   };
   const reviewed = async () => (await designFiles(run)).filter((file) => REVIEWED_FILES.test(file.path));
 
@@ -350,7 +359,7 @@ async function critique(run: Run, tools: Tools, { maxRounds, maxTokens }: NonNul
         revisionTokens += outcome.chargedTokens;
         if (run.signal.aborted) return null;
         if (outcome.failure) {
-          await undo();
+          await restore(deliverable);
           return null;
         }
         const revision = await revisionOf(run);
@@ -358,16 +367,24 @@ async function critique(run: Run, tools: Tools, { maxRounds, maxTokens }: NonNul
         if (revision === deliverable) return null;
         deliverable = revision;
         findings = outcome.findings ?? findings;
+        versions.push({ revision, findings });
         await run.emit({ type: 'progress', step: STEPS, total: STEPS, label: 'Revisando el diseño' });
         return { files: await reviewed(), chargedTokens: outcome.chargedTokens };
       },
     });
   } catch (error: unknown) {
     run.deps.log?.error(safeErrorFields(error), 'the design could not be reviewed');
-    await undo();
+    await restore(deliverable);
   }
   if (result && !run.signal.aborted) {
-    await run.emit({ type: 'critique', passed: result.passed, stoppedBy: result.stoppedBy, rounds: result.rounds.length, screens: result.screens, scores: result.rounds.map((round) => round.scores) });
+    // A correction that scored worse than an earlier version does not stay.
+    let kept: number | undefined;
+    const best = bestRound(result.rounds);
+    if (best < result.rounds.length - 1 && (await restore(versions[best]!.revision))) {
+      findings = versions[best]!.findings;
+      kept = best + 1;
+    }
+    await run.emit({ type: 'critique', passed: result.passed, stoppedBy: result.stoppedBy, rounds: result.rounds.length, kept, screens: result.screens, scores: result.rounds.map((round) => round.scores) });
   }
   return { chargedTokens: reviewer.tokens() + revisionTokens, findings };
 }
