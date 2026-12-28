@@ -1,0 +1,68 @@
+/** WO-902/903 — proposals that only a person's click turns into a document or a feedback. */
+import { describe, expect, test } from 'vitest';
+import { createFakeLlmClient } from '../../src/agent/fake-llm-client.js';
+import type { LlmEvent } from '../../src/agent/llm-client.js';
+import { calls, says, sseEvents, toolResults, useConstruirServer } from '../helpers/construir.js';
+
+const propose = (args: Record<string, unknown>) => calls({ name: 'propose_draft', args });
+const BC = { documentKind: 'BC', title: 'Menos tiempo de alta' };
+
+describe('construir confirmations (WO-902, WO-903)', () => {
+  const server = useConstruirServer();
+
+  async function start(script: LlmEvent[][]) {
+    const llmClient = createFakeLlmClient(script);
+    const context = await server.setup(llmClient);
+    const id = await context.createConversation();
+    const events = await context.send(id, 'quiero bajar el tiempo de alta');
+    const card = events.find((event) => event.type === 'card')?.card as { id: string; action: string } | undefined;
+    const confirm = (confirmed: boolean, cardId = card!.id, cookie?: string) => context.post(`${context.base()}/${id}/card`, { cardId, kind: 'confirm', confirmed }, cookie);
+    const documents = async () => (await context.get(`${context.projectUrl()}/documents`)).json().documents as { docId: string; kind: string; title: string }[];
+    return { ...context, llmClient, id, events, card, confirm, documents };
+  }
+
+  test('proposing creates nothing; confirming creates the draft once and ties it to the conversation', async () => {
+    const { events, card, confirm, documents, detail, id, llmClient } = await start([propose(BC), says('Creado.')]);
+
+    expect(events.at(-1)).toEqual({ type: 'done', finishReason: 'awaiting_user' });
+    expect(card).toMatchObject({ kind: 'confirm', action: 'create_draft', documentKind: 'BC', title: BC.title });
+    expect(await documents()).toEqual([]);
+
+    const res = await confirm(true);
+
+    expect(res.statusCode).toBe(200);
+    const [document] = await documents();
+    expect(document).toMatchObject({ kind: 'BC', title: BC.title });
+    expect((await detail(id)).conversation.docId).toBe(document!.docId);
+    expect(llmClient.calls[1]!.messages.at(-1)!.content).toContain(document!.docId);
+    expect((await confirm(true)).statusCode).toBe(409);
+    expect(await documents()).toHaveLength(1);
+  });
+
+  test('refusing creates nothing', async () => {
+    const { confirm, documents } = await start([propose(BC), says('Entendido.')]);
+
+    expect((await confirm(false)).statusCode).toBe(200);
+    expect(await documents()).toEqual([]);
+  });
+
+  test('a PRD is refused without an approved BC, both when proposed and when the BC does not exist', async () => {
+    const { events, documents } = await start([propose({ documentKind: 'PRD', title: 'X' }), calls({ name: 'propose_draft', args: { documentKind: 'PRD', title: 'X', initiativeId: 'BC-001' } }), says('No hay BC aprobado.')]);
+
+    expect(toolResults(events).map((entry) => [entry.ok, entry.result.error.code])).toEqual([
+      [false, 'no_approved_initiative'],
+      [false, 'no_approved_initiative'],
+    ]);
+    expect(events.some((event) => event.type === 'card')).toBe(false);
+    expect(await documents()).toEqual([]);
+  });
+
+  test('a conversation with a document cannot propose another one', async () => {
+    const { confirm, send, id } = await start([propose(BC), says('Creado.'), propose(BC), says('Ya hay uno.')]);
+    await confirm(true);
+
+    const events = await send(id, 'otro');
+
+    expect(toolResults(events)[0]!.result.error.code).toBe('document_exists');
+  });
+});
