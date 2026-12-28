@@ -21,11 +21,13 @@ import { resolveTurnElement } from './element-target.js';
 import { askUserTool } from '../tools/ask-user.js';
 import { checkRequirementsTool } from '../tools/check-requirements.js';
 import { createDesignTokenTools } from '../tools/design-tokens.js';
+import { createEditDesignElementTool } from '../tools/edit-design-element.js';
 import { createEditDraftTool } from '../tools/edit-draft.js';
 import { listApprovedInitiativesTool } from '../tools/list-approved-initiatives.js';
 import { proposeDesignTool } from '../tools/propose-design.js';
 import { proposeDraftTool } from '../tools/propose-draft.js';
 import { proposeFeedbackTool } from '../tools/propose-feedback.js';
+import { readDesignElementTool } from '../tools/read-design-element.js';
 import { searchEvidenceTool } from '../tools/search-evidence.js';
 import { setPlanTool } from '../tools/set-plan.js';
 import { READ_ONLY_AGENT_TOOLS, type AgentTool, type AgentToolContext } from '../tools/index.js';
@@ -94,6 +96,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     conversationId: conversation.id,
     requestedBy: access.userId,
     loadSubject: access.loadSubject,
+    ...(element ? { element } : {}),
     emit: (event) => void queued.push(event),
     log: input.log,
     ...(scope.kind === 'design' ? { design: { id: scope.designId, request: userMessage } } : {}),
@@ -120,7 +123,12 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     turnContext: prompt.turnContext,
     promptSections: prompt.sections,
     userMessage,
-    tools: [...construirTools(deps.hocuspocus), ...(scope.kind === 'design' ? createDesignTokenTools() : [])],
+    tools: [
+      ...construirTools(deps.hocuspocus),
+      ...(scope.kind === 'design' ? createDesignTokenTools() : []),
+      // The person selecting an element is what authorizes changing it without a card (SDD-161 D2).
+      ...(element ? [readDesignElementTool, createEditDesignElementTool()] : []),
+    ],
     toolCtx,
     openingEvents: input.openingEvents,
     drainEvents: () => queued.splice(0),

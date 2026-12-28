@@ -67,3 +67,33 @@ describe('the target of a message (WO-1146)', () => {
     expect(llm.calls).toHaveLength(0);
   });
 });
+
+const ELEMENT_TOOLS = ['read_design_element', 'edit_design_element'];
+const offered = (llm: ReturnType<typeof createFakeLlmClient>) => llm.calls[0]!.tools!.map((tool) => tool.name).filter((name) => ELEMENT_TOOLS.includes(name));
+const RECOLOR = { summary: 'Color de acento', operations: [{ kind: 'set-style', styles: { color: 'var(--accent)' } }] };
+const recolor: FakeLlmScript = [calls({ name: 'read_design_element' }), calls({ name: 'edit_design_element', args: RECOLOR }), says('Lo puse en el color de acento.')];
+
+describe('the turn of a selected element (WO-1149)', () => {
+  test('changes it directly: no card, no job, and the design is written', async () => {
+    const { ask, llm, read, repos, project } = await setup(recolor);
+
+    const events = sseEvents((await ask('ponelo en el color de acento')).payload);
+
+    expect(offered(llm)).toEqual(ELEMENT_TOOLS);
+    expect(llm.calls[0]!.messages[0]!.content).toContain('edit_design_element');
+    expect(toolResults(events).map(({ name, ok }) => [name, ok])).toEqual([['read_design_element', true], ['edit_design_element', true]]);
+    expect(events.filter((event) => event.type === 'card')).toEqual([]);
+    expect(await repos.jobs.list({ projectId: project.id })).toEqual([]);
+    expect((await read()).content).toContain('data-cn-id="go" href="#fin" style="color: var(--accent)"');
+    expect(events.at(-1)).toMatchObject({ type: 'done', finishReason: 'stop' });
+  });
+
+  test('without a selected element there is nothing to edit directly', async () => {
+    const { send, conversationId, llm } = await setup([says('Hola.')]);
+
+    await send(conversationId, 'hola');
+
+    expect(offered(llm)).toEqual([]);
+    expect(llm.calls[0]!.tools!.map((tool) => tool.name)).toContain('propose_design');
+  });
+});
