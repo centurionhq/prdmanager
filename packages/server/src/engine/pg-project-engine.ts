@@ -11,10 +11,8 @@
  * `transaction()` (Postgres transaction + `pg_advisory_xact_lock` keyed on the project uuid + an
  * in-process queue per project id, mirroring `Engine`'s own in-process queue), document writes
  * (`createDocument`/`updateDocument`/`renameFrontmatterField`/`replaceDocument`, all against
- * `documents`/`document_versions` rows, never a filesystem) and `readCommit` (only `trust = 'baseline'`
- * rows — SDD-010 owns actually populating `commits` from a verified CI report; until then this
- * correctly returns `null` for every sha, matching "commit_not_verified_by_ci" for anything not yet
- * baseline-trusted).
+ * `documents`/`document_versions` rows, never a filesystem) and `readCommit` (`baseline` and `preview` rows of the `commits` ledger, with
+ * their `trust`; drift still reads `baseline` rows only).
  *
  * `refresh()`/`inspect()`/`acknowledge()`: `refresh()` (and `acknowledge()`'s own re-refresh) persists its
  * `RefreshReport` verbatim in `project_code_state.last_report` (WO-604), which `lastReport()` reads back;
@@ -114,7 +112,7 @@ import {
 } from '@prdm/core';
 import { formatDocId, readLatestBaselineWindow, readProjectLastReport, schema, seedIdCounterAtLeast, withTenantTx, writeProjectLastReport, type PgDatabase } from '@prdm/db';
 import { assertValidRoot, createDocumentYDoc, decodeUpdateRanges, FRONTMATTER_ROOT, InvalidDocumentRootError, type FrontmatterValue } from '@prdm/collab';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Hocuspocus } from '@hocuspocus/server';
 import type { Pool } from 'pg';
 import * as Y from 'yjs';
@@ -888,21 +886,20 @@ export class PgProjectEngine implements ProjectEngine {
     });
   }
 
-  /** `EngineOps.readCommit` (SDD-007): only commits that arrived through a CI-verified baseline report
-   * (SDD-010, not yet built) are ever visible; anything else — including a sha real in git but never
-   * reported, or reported only as an unverified preview — answers `null` here exactly like an unknown
-   * sha would, since `EngineOps.readCommit`'s contract is "a resolvable commit or nothing", and SDD-010
-   * is what will actually populate `commits` rows with `trust`s other than `'baseline'`. */
+  /** `EngineOps.readCommit` (SDD-007/FR-087): commits from a code report, `baseline` or `preview`, carrying
+   * their `trust` so the caller can tell verified evidence from declared. `import` rows are placeholders
+   * for a `resolved_by` sha with no reported message (so no `Refs:` to check) and answer `null`, exactly
+   * like an unknown sha. Drift keeps reading `loadBaselineCommits` only. */
   private async readCommit(tx: PgDatabase, sha: string): Promise<CommitInfo | null> {
     if (!/^[0-9a-f]{7,40}$/.test(sha)) return null;
     const [row] = await tx
       .select()
       .from(schema.commits)
-      .where(and(eq(schema.commits.projectId, this.projectId), eq(schema.commits.sha, sha), eq(schema.commits.trust, 'baseline')));
+      .where(and(eq(schema.commits.projectId, this.projectId), eq(schema.commits.sha, sha), inArray(schema.commits.trust, ['baseline', 'preview'])));
     if (!row) return null;
     // `parents` (SDD-095 D1) is persisted from the CI report; the WO-231 ancestry check still consults
     // `CodeReportRequest.commits[].parents` directly at report time.
-    return { sha: row.sha, parents: row.parents, author: row.author, date: row.date.toISOString(), subject: row.subject, refs: row.refs, files: row.files };
+    return { sha: row.sha, parents: row.parents, author: row.author, date: row.date.toISOString(), subject: row.subject, refs: row.refs, files: row.files, trust: row.trust };
   }
 
   private async loadBaseline(tx: PgDatabase): Promise<Baseline> {

@@ -9,6 +9,7 @@ export const FORBIDDEN_STATIC_FIELDS: ReadonlySet<string> = new Set([
   'closed_at',
   'closed_by',
   'resolved_by',
+  'commit_evidence',
   'blueprint_hashes',
   'assigned_to',
   'claimed_at',

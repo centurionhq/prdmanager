@@ -39,13 +39,11 @@ export async function claimWorkOrder(engine: ProjectEngine, id: string, assignee
 }
 
 /**
- * Thrown by {@link verifyResolvingCommit} for either failure mode: the sha resolves to nothing at all
- * (SDD-007: `EngineOps.readCommit` only ever answers a commit that arrived through a CI-verified
- * baseline report — an unreported sha or one only ever reported as a preview looks identical to an
- * unknown one), or it resolves but its message carries no `Refs: <id>` trailer for this work order.
- * Named (rather than a bare `Error`) so a caller with a distinct, actionable error code to report — the
- * remote MCP's `complete_work_order` (SDD-010, WO-186) — can `instanceof`-match it instead of parsing
- * an error message string.
+ * Thrown by {@link verifyResolvingCommit} for either failure mode: the sha resolves to nothing and is not
+ * the full 40-character one needed to record it unverified (`not_found`), or it resolves but its message
+ * carries no `Refs: <id>` trailer for this work order (`missing_refs`). Named (rather than a bare `Error`)
+ * so a caller with a distinct, actionable error code to report — the remote MCP's `complete_work_order`
+ * (SDD-010, WO-186) — can `instanceof`-match it instead of parsing an error message string.
  */
 export class CommitNotVerifiedError extends Error {
   constructor(
@@ -55,18 +53,26 @@ export class CommitNotVerifiedError extends Error {
   ) {
     super(
       reason === 'not_found'
-        ? `commit ${sha} was not found in the repository`
+        ? `commit ${sha} was not found; to declare a commit unknown here, send the full 40-character sha`
         : `commit ${sha} does not reference ${workOrderId}; add the trailer "Refs: ${workOrderId}" to its message`,
     );
     this.name = 'CommitNotVerifiedError';
   }
 }
 
-async function verifyResolvingCommit(ops: Pick<EngineOps, 'readCommit'>, id: string, sha: string): Promise<string> {
+/** `verificada`: a CI-verified (baseline) commit backs the closure. `declarada`: the caller's word for it (FR-087). */
+export type CommitEvidence = 'verificada' | 'declarada';
+
+const FULL_SHA_PATTERN = /^[0-9a-f]{40}$/;
+
+async function verifyResolvingCommit(ops: Pick<EngineOps, 'readCommit'>, id: string, sha: string): Promise<{ sha: string; evidence: CommitEvidence }> {
   const commit = await ops.readCommit(sha);
-  if (!commit) throw new CommitNotVerifiedError(sha, id, 'not_found');
+  if (!commit) {
+    if (!FULL_SHA_PATTERN.test(sha)) throw new CommitNotVerifiedError(sha, id, 'not_found');
+    return { sha, evidence: 'declarada' };
+  }
   if (!commit.refs.includes(id)) throw new CommitNotVerifiedError(sha, id, 'missing_refs');
-  return commit.sha;
+  return { sha: commit.sha, evidence: commit.trust === 'baseline' ? 'verificada' : 'declarada' };
 }
 
 export interface CompleteOptions {
@@ -79,13 +85,15 @@ export interface CompleteResult {
   status: 'done';
   completedAt: string;
   resolvedBy: string[];
+  commitEvidence: CommitEvidence;
   drift: DriftIssue[];
 }
 
 /** Completes an in_progress/out_of_sync work order, recording the current content hash of every blueprint it implements. */
 export async function completeWorkOrder(engine: ProjectEngine, id: string, options: CompleteOptions = {}): Promise<CompleteResult> {
   const { commitSha, now = new Date() } = options;
-  if (commitSha !== undefined && !SHA_PATTERN.test(commitSha)) throw new Error(`invalid commit sha: ${commitSha}`);
+  if (commitSha === undefined) throw new Error(`a commit sha is required to complete ${id}`);
+  if (!SHA_PATTERN.test(commitSha)) throw new Error(`invalid commit sha: ${commitSha}`);
 
   return engine.transaction(async (ops) => {
     const { docs } = await ops.scan();
@@ -94,9 +102,9 @@ export async function completeWorkOrder(engine: ProjectEngine, id: string, optio
       throw new Error(`cannot complete ${id}: status is ${doc.frontmatter.status}, expected in_progress or out_of_sync`);
     }
 
-    const resolvingSha = commitSha ? await verifyResolvingCommit(ops, id, commitSha) : null;
+    const resolving = await verifyResolvingCommit(ops, id, commitSha);
     const completedAt = now.toISOString();
-    const resolvedBy = resolvingSha ? [...new Set([...doc.frontmatter.resolved_by, resolvingSha])] : doc.frontmatter.resolved_by;
+    const resolvedBy = [...new Set([...doc.frontmatter.resolved_by, resolving.sha])];
     const blueprintHashes = Object.fromEntries(
       doc.frontmatter.implements.map((bpId) => {
         const blueprint = docs.find((d) => d.node.id === bpId);
@@ -105,12 +113,12 @@ export async function completeWorkOrder(engine: ProjectEngine, id: string, optio
       }),
     );
 
-    await ops.updateDocument(id, { status: 'done', completed_at: completedAt, resolved_by: resolvedBy, blueprint_hashes: blueprintHashes });
+    await ops.updateDocument(id, { status: 'done', completed_at: completedAt, resolved_by: resolvedBy, commit_evidence: resolving.evidence, blueprint_hashes: blueprintHashes });
     const report = await ops.refresh();
 
     const scope = new Set([id, ...doc.frontmatter.implements]);
     const drift = report.issues.filter((issue) => scope.has(issue.nodeId));
-    return { id, status: 'done', completedAt, resolvedBy, drift };
+    return { id, status: 'done', completedAt, resolvedBy, commitEvidence: resolving.evidence, drift };
   });
 }
 

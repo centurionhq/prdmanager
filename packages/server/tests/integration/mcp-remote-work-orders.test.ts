@@ -142,7 +142,7 @@ describe('remote claim_work_order / complete_work_order (WO-186)', () => {
     await app.close();
   });
 
-  test('complete_work_order requires commit_sha and rejects a preview-trust commit with commit_not_verified_by_ci', async () => {
+  test('complete_work_order accepts a preview-trust commit with matching Refs: as declared evidence', async () => {
     const { app, baseUrl } = await startApp();
     const { project, org, secret, handle } = await setupProjectWithWorkOrder(app);
     const sha = 'a'.repeat(40);
@@ -153,9 +153,9 @@ describe('remote claim_work_order / complete_work_order (WO-186)', () => {
     await client.callTool({ name: 'claim_work_order', arguments: { id: 'WO-001', assignee: `dev:${handle}` } });
 
     const result = await client.callTool({ name: 'complete_work_order', arguments: { id: 'WO-001', commit_sha: sha } });
-    expect(result.isError).toBe(true);
-    const body = JSON.parse((result.content as { text: string }[])[0]!.text) as { error: string };
-    expect(body.error).toBe('commit_not_verified_by_ci');
+    expect(result.isError).toBeFalsy();
+    const body = JSON.parse((result.content as { text: string }[])[0]!.text) as { status: string; commitEvidence: string };
+    expect(body).toMatchObject({ status: 'done', commitEvidence: 'declarada' });
 
     await client.close();
     await app.close();

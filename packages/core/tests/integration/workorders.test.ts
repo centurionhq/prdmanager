@@ -102,12 +102,14 @@ describe('Work Order Generator (F-04)', () => {
     const unrelatedSha = git(root, 'rev-parse', 'HEAD').trim();
     await expect(completeWorkOrder(engine, 'WO-002', { commitSha: unrelatedSha })).rejects.toThrow(/does not reference WO-002/);
     await expect(completeWorkOrder(engine, 'WO-002', { commitSha: 'deadbeefdeadbeef' })).rejects.toThrow(/not found/);
+    await expect(completeWorkOrder(engine, 'WO-002')).rejects.toThrow(/commit sha is required/);
 
     writeFiles(root, { 'src/sync/monitor.ts': 'export function detect() {\n  return 3;\n}\n' });
     const headSha = commitAll(root, 'feat: hash code\n\nRefs: WO-002');
     const completed = await completeWorkOrder(engine, 'WO-002', { commitSha: headSha.slice(0, 12) });
     expect(completed.status).toBe('done');
     expect(completed.resolvedBy).toContain(headSha);
+    expect(completed.commitEvidence).toBe('declarada');
     expect(completed.drift.filter((i) => i.kind !== 'deprecated_field')).toEqual([]);
 
     const content = readFileSync(`${root}/docs/work-orders/WO-002-implementar-hashing-de-codigo.md`, 'utf8');
@@ -126,7 +128,7 @@ describe('Work Order Generator (F-04)', () => {
     for (const update of drift.workOrderUpdates) {
       const claimed = await claimWorkOrder(engine, update.id, 'agent:claude');
       expect(claimed.status).toBe('in_progress');
-      const completed = await completeWorkOrder(engine, update.id);
+      const completed = await completeWorkOrder(engine, update.id, { commitSha: 'a'.repeat(40) });
       expect(completed.status).toBe('done');
     }
 
@@ -136,7 +138,7 @@ describe('Work Order Generator (F-04)', () => {
 
   test('rejects invalid state transitions and malformed inputs', async () => {
     await expect(claimWorkOrder(engine, 'WO-001', 'agent:claude')).rejects.toThrow(/status is done/);
-    await expect(completeWorkOrder(engine, 'WO-003')).rejects.toThrow(/status is pending/);
+    await expect(completeWorkOrder(engine, 'WO-003', { commitSha: 'a'.repeat(40) })).rejects.toThrow(/status is pending/);
     await expect(claimWorkOrder(engine, 'WO-404', 'agent:claude')).rejects.toThrow(/not found/i);
     await expect(claimWorkOrder(engine, 'WO-003', 'not-an-actor')).rejects.toThrow(/invalid assignee/);
     await expect(completeWorkOrder(engine, 'WO-002', { commitSha: 'not-a-sha' })).rejects.toThrow(/invalid commit sha/);

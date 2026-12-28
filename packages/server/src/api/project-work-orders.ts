@@ -9,11 +9,10 @@
  * caller's own `dev:<handle>` (SDD-086 D1, see `resolveClaimAssignee`) — any other `dev:<...>` is a 403.
  *
  * `complete`'s `commitSha` is mandatory (`completeWorkOrderInputSchema`); `@prdm/core`'s own
- * `completeWorkOrder` already refuses a sha that doesn't resolve to a `trust: 'baseline'` commit
- * referencing this work order (`PgProjectEngine.readCommit` only ever returns baseline-trusted rows) —
- * caught here as `CommitNotVerifiedError` and reported as `409 commit_not_verified_by_ci`, matching
- * SDD-010's own remote-MCP error code exactly, rather than falling through to the generic `ConflictError`
- * every other domain-thrown `Error` gets.
+ * `completeWorkOrder` refuses a commit known to the server that does not reference this work order, or an
+ * unknown sha that is not the full 40 characters (FR-087). `CommitNotVerifiedError` is reported as
+ * `409 commit_not_verified_by_ci`, matching SDD-010's remote-MCP error code, rather than falling through
+ * to the generic `ConflictError` every other domain-thrown `Error` gets.
  */
 import { archiveWorkOrder, claimWorkOrder, CommitNotVerifiedError, completeWorkOrder, getWorkOrderContext } from '@prdm/core';
 import { archiveWorkOrderInputSchema, batchWorkOrdersInputSchema, can, claimWorkOrderInputSchema, completeWorkOrderInputSchema, type WorkOrderContextDto } from '@prdm/contracts';

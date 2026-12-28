@@ -31,6 +31,7 @@ const VOLATILE_FIELDS = new Set([
   'claimed_at',
   'completed_at',
   'resolved_by',
+  'commit_evidence',
   'blueprint_hashes',
   'closed_at',
   'closed_by',

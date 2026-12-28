@@ -161,6 +161,8 @@ export const workOrderSchema = base.extend({
   claimed_at: optionalTimestamp,
   completed_at: optionalTimestamp,
   resolved_by: z.array(z.string().regex(SHA_PATTERN)).default([]),
+  /** FR-087: what backs `resolved_by`, written by `completeWorkOrder`. No default (hash-neutral). */
+  commit_evidence: z.enum(['verificada', 'declarada']).optional(),
   impacts_paths: z.array(z.string().min(1).max(300)).default([]),
   source_task: z.string().max(64).optional(),
   blueprint_hashes: z.record(docId, z.string().regex(/^[0-9a-f]{64}$/)).default({}),

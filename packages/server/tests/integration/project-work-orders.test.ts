@@ -266,7 +266,7 @@ describe('GET/POST .../work-orders/:woId/{context,claim,complete} (WO-338)', () 
     await app.close();
   });
 
-  test('POST complete rejects a preview-trust commit with 409 commit_not_verified_by_ci', async () => {
+  test('POST complete accepts a preview-trust commit with matching Refs: as declared evidence', async () => {
     const app = buildApp();
     const { owner, handle, org, project } = await setupProjectWithWorkOrder();
     const sha = 'a'.repeat(40);
@@ -287,8 +287,8 @@ describe('GET/POST .../work-orders/:woId/{context,claim,complete} (WO-338)', () 
       headers: await mutationHeaders(app, AUTH_HOST(), env.publicUrl, ownerCookie),
       payload: { commitSha: sha },
     });
-    expect(res.statusCode).toBe(409);
-    expect(res.json()).toMatchObject({ error: 'commit_not_verified_by_ci' });
+    expect(res.statusCode).toBe(200);
+    expect(res.json().result).toMatchObject({ status: 'done', commitEvidence: 'declarada' });
 
     await app.close();
   });

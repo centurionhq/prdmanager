@@ -19,6 +19,8 @@ export interface CommitInfo {
    * through to `CodeReportRequest.commits[].parents` (SDD-010, WO-231) so the server can verify a real
    * ancestry chain instead of trusting flat `sha` membership alone. */
   parents: string[];
+  /** How a server-side ledger learned of this commit; absent for one read from local git. */
+  trust?: 'baseline' | 'preview' | 'import';
 }
 
 async function git(root: string, args: string[]): Promise<string | null> {

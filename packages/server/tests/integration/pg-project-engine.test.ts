@@ -155,19 +155,24 @@ describe('PgProjectEngine (WO-132)', () => {
     await expect(engine.transaction((ops) => ops.replaceDocument('FB-001', FB_TEMPLATE('FB-002', 'Wrong id')))).rejects.toThrow(/must keep id/);
   });
 
-  test('readCommit only resolves a commit reported with trust=baseline', async () => {
+  test('readCommit resolves preview and baseline commits with their trust, never import ones', async () => {
     const { engine, orgId, projectId } = await makeEngine();
     const sha = '0123456789abcdef0123456789abcdef01234567';
     await pg.ownerPool.query(
-      `INSERT INTO "commits" (project_id, sha, org_id, trust, author, date, subject) VALUES ($1, $2, $3, 'preview', 'a', now(), 'preview commit')`,
+      `INSERT INTO "commits" (project_id, sha, org_id, trust, author, date, subject) VALUES ($1, $2, $3, 'import', 'a', now(), 'preview commit')`,
       [projectId, sha, orgId],
     );
-    const previewOnly = await engine.transaction((ops) => ops.readCommit(sha));
-    expect(previewOnly).toBeNull();
+    const importOnly = await engine.transaction((ops) => ops.readCommit(sha));
+    expect(importOnly).toBeNull();
+
+    await pg.ownerPool.query(`UPDATE "commits" SET trust = 'preview' WHERE project_id = $1 AND sha = $2`, [projectId, sha]);
+    const preview = await engine.transaction((ops) => ops.readCommit(sha));
+    expect(preview?.trust).toBe('preview');
 
     await pg.ownerPool.query(`UPDATE "commits" SET trust = 'baseline' WHERE project_id = $1 AND sha = $2`, [projectId, sha]);
     const baselineNow = await engine.transaction((ops) => ops.readCommit(sha));
     expect(baselineNow?.sha).toBe(sha);
+    expect(baselineNow?.trust).toBe('baseline');
     expect(baselineNow?.subject).toBe('preview commit');
   });
 

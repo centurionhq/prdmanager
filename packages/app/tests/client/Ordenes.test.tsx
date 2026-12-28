@@ -330,7 +330,7 @@ describe('Ordenes', () => {
   it('completes an in-progress order with a commit sha', async () => {
     vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
     vi.spyOn(client, 'getWorkOrderContext').mockResolvedValue(fakeContext({ id: 'WO-304', status: 'in_progress', assignedTo: 'agent:claude' }));
-    const complete = vi.spyOn(client, 'completeWorkOrder').mockResolvedValue({ id: 'WO-304', status: 'done', completedAt: '2026-01-01T00:00:00.000Z', resolvedBy: [], drift: [] });
+    const complete = vi.spyOn(client, 'completeWorkOrder').mockResolvedValue({ id: 'WO-304', status: 'done', completedAt: '2026-01-01T00:00:00.000Z', resolvedBy: [], commitEvidence: 'declarada', drift: [] });
     renderPage();
 
     await userEvent.click(await screen.findByText('WO-304'));
