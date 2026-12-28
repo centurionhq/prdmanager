@@ -281,8 +281,14 @@ async function readConstruirMetrics(tx: PgDatabase, projectId: string): Promise<
   const documentRows = await tx.execute<ConstruirDocumentMetricsRow & Record<string, unknown>>(
     sql`WITH c AS (${conversations}), t AS (${tokens}),
         e AS (
-          SELECT c.document_id, count(*) AS changes, count(e.undone_at) AS undone
-          FROM c JOIN agent_document_edits e ON e.conversation_id = c.id GROUP BY c.document_id
+          -- A change is one call of the agent, however many rows it took: those share their transaction.
+          SELECT document_id, count(*) AS changes, count(*) FILTER (WHERE undone) AS undone
+          FROM (
+            SELECT c.document_id, bool_and(e.undone_at IS NOT NULL) AS undone
+            FROM c JOIN agent_document_edits e ON e.conversation_id = c.id
+            GROUP BY c.document_id, c.id, e.created_at, e.summary
+          ) calls
+          GROUP BY document_id
         )
         SELECT d.doc_id AS "docId", d.kind::text AS "kind",
           (SELECT sum(t.tokens)::int FROM t WHERE t.document_id = d.id) AS "totalTokens",
