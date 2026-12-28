@@ -975,6 +975,24 @@
       "w": 375,
       "h": 812,
       "page": "page-11"
+    },
+    {
+      "file": "Construir-Lienzo-Edicion.dc.html",
+      "title": "Editar en vivo paso a paso: clic, a mano y desde el chat",
+      "x": 0,
+      "y": 3100,
+      "w": 1440,
+      "h": 960,
+      "page": "page-11"
+    },
+    {
+      "file": "Construir-Lienzo-Edicion-Mobile.dc.html",
+      "title": "Editar en vivo · 375",
+      "x": 1600,
+      "y": 3100,
+      "w": 375,
+      "h": 812,
+      "page": "page-11"
     }
   ],
   "annotations": [
