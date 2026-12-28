@@ -96,6 +96,7 @@ export function DocumentBody({ markdown, changes, onUseAsContext, onWrite }: Doc
             <AgentMark
               key={edit.id}
               place={section.title}
+              elsewhere={[...bySection.values()].filter((found) => found.includes(edit)).length > 1}
               summary={edit.summary}
               disabled={changes.disabled}
               error={clicked === edit.id ? changes.error : null}

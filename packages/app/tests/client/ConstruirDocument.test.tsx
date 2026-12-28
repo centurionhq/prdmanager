@@ -570,6 +570,13 @@ describe('Construir — the agent’s changes in the document (WO-913)', () => {
     await waitFor(() => expect(screen.queryByRole('group', { name: 'Cambio del agente en Costo estimado' })).toBeNull());
   });
 
+  it('says when undoing from one section undoes the change in others too', async () => {
+    const both = { id: 'e3', docId: 'BC-014', summary: 'Redacta', before: '', after: 'Nadie se entera.\n\nDos iteraciones.', undone: false };
+    renderSaved({ saved: detail({ edits: [both] }) });
+    const mark = await screen.findByRole('group', { name: 'Cambio del agente en Problema' });
+    expect(within(mark).getByRole('button', { name: 'Deshacer todo el cambio, también fuera de Problema: Redacta' }).textContent).toBe('Deshacer todo el cambio');
+  });
+
   it('lists apart, also with undo, what has no section to mark', async () => {
     renderSaved({ saved: detail({ edits: EDITS }) });
     const others = await within(await screen.findByRole('complementary', { name: 'Documento vivo' })).findByRole('region', { name: 'Otros cambios del agente' });
