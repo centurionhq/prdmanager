@@ -27,15 +27,26 @@ sección "Loop de auto-mejora (RSI)" de `CLAUDE.md`. No repitas ciclos dentro de
 7. **Commit**: trailers `Refs: WO-xxx` + `Co-Authored-By`. Los hooks (`pre-commit`/`pre-push`) deben correr
    de verdad — nunca `--no-verify` ni `PRDM_SKIP_HOOKS`.
 8. **Push** a `main`.
-9. **Esperar CI**: `gh run watch` sobre el último run de `prdm-sync.yml` en `main`. Si Actions está
-   caído/rate-limited, reintentá con backoff — no lo cuentes como fallo de ciclo.
-10. **Deploy**: `node packages/server/scripts/deploy.mjs`.
-11. **Smoke-check**: `node packages/server/scripts/smoke-check.mjs`.
-    - Éxito → seguí al paso 12.
+9. **Deploy**: `node packages/server/scripts/deploy.mjs`.
+10. **Smoke-check**: `node packages/server/scripts/smoke-check.mjs`.
+    - Éxito → seguí al paso 11.
     - Fallo → `node packages/server/scripts/rollback.mjs <sha>`, luego smoke-check de nuevo.
       - Si el rollback también falla el smoke-check, marcá `rollbackFailed: true` en el resultado y
         parate ahí — no sigas intentando.
-12. **Complete**: `complete_work_order(id, commit_sha)`.
+11. **Complete**: `complete_work_order(id, commit_sha)`, declarando el sha del último commit del WO. No
+    esperes a GitHub Actions: completar no depende de CI.
+
+## Cancelar un WO
+
+Un WO no se cierra sin commit. Si no corresponde completarlo, cancelalo con `archive_work_order`, con
+categoría y motivo, ambos obligatorios:
+
+- `resuelto_sin_commit`: ya está resuelto y no hay un commit propio que declarar.
+- `descartada`: se decidió no hacerlo.
+- `duplicada`: otro WO cubre el mismo trabajo.
+
+Un commit que no encontrás no es motivo para dejar el WO abierto ni para declarar un sha ajeno. Si la
+cancelación es rechazada (por ejemplo, por permisos), describí el rechazo en tu respuesta.
 
 Si en el paso 2 no hay absolutamente nada que hacer (sin FB/FR/drift, y `rsi-ideation` tampoco encuentra
 una idea justificable), no inventes trabajo: terminá el ciclo como `idle`.
@@ -50,10 +61,10 @@ Terminá tu respuesta con exactamente este bloque (una sola vez, al final), reem
 <<<END>>>
 ```
 
-- `outcome: "implemented"` sólo si llegaste al paso 12 (`complete_work_order`) con éxito.
+- `outcome: "implemented"` sólo si llegaste al paso 11 (`complete_work_order`) con éxito.
 - `outcome: "idle"` sólo si el paso 2 no encontró nada que hacer.
-- `outcome: "failed"` para cualquier otro caso (hook que no pasa, deploy que no levanta, CI que rechaza el
-  commit, etc.) — describí la causa en tu respuesta, antes del bloque.
+- `outcome: "failed"` para cualquier otro caso (hook que no pasa, deploy que no levanta, WO cancelado,
+  etc.) — describí la causa en tu respuesta, antes del bloque.
 - `backlogRemaining: true` si `get_feature_tree`/`list_work_orders` todavía muestra FB/FR/WO pendientes
   después de este ciclo (el próximo ciclo debería arrancar pronto); `false` si no queda nada visible.
-- `rollbackFailed: true` sólo en el caso descripto en el paso 11.
+- `rollbackFailed: true` sólo en el caso descripto en el paso 10.
