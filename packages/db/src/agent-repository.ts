@@ -186,6 +186,16 @@ async function conversationProjectId(tx: PgDatabase, input: CreateConversationIn
   return document.projectId;
 }
 
+/** The foreign keys only tie a document and a conversation to the same organization. */
+async function assertDocumentInConversationProject(tx: PgDatabase, conversationId: string, documentId: string): Promise<void> {
+  const [match] = await tx
+    .select({ id: documents.id })
+    .from(documents)
+    .innerJoin(agentConversations, eq(agentConversations.projectId, documents.projectId))
+    .where(and(eq(documents.id, documentId), eq(agentConversations.id, conversationId)));
+  if (!match) throw new Error(`document ${documentId} is not in the project of conversation ${conversationId}`);
+}
+
 /** Shared by `append` and `appendMany` so the two never drift on which `AppendMessageInput` fields map to
  * which column/default. */
 function toAgentMessageValues(orgId: string, input: AppendMessageInput, seq: number) {
@@ -301,6 +311,7 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
     proposals: {
       create: (input) =>
         withTenantTx(pool, orgId, async (tx) => {
+          await assertDocumentInConversationProject(tx, input.conversationId, input.documentId);
           const [row] = await tx
             .insert(agentProposals)
             .values({
@@ -352,6 +363,7 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
     documentEdits: {
       create: ({ text, fields, ...input }) =>
         withTenantTx(pool, orgId, async (tx) => {
+          await assertDocumentInConversationProject(tx, input.conversationId, input.documentId);
           const [row] = await tx
             .insert(agentDocumentEdits)
             .values({ orgId, ...input, ...text, fields: fields ?? null })

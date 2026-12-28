@@ -383,6 +383,18 @@ describe('agent document edits (SDD-140/ADR-012 D4, WO-894)', () => {
     await expect(withTenantTx(pg.appPool, org.id, (tx) => tx.execute(sql`DELETE FROM agent_document_edits`))).rejects.toThrow();
   });
 
+  test('refuses a change or a proposal for a document outside the conversation’s own project', async () => {
+    const { db, org, owner, conversation, base, text } = await editFixture();
+    const otherProject = await createProjectFixture(pg, { orgId: org.id });
+    const documentId = await insertDocumentFixture(pg.ownerPool, { orgId: org.id, projectId: otherProject.id });
+
+    await expect(db.agent.documentEdits.create({ ...base, documentId, text })).rejects.toThrow(/project/);
+    await expect(db.agent.proposals.create({ conversationId: conversation.id, documentId, summary: 'x', edits: [], requestedBy: owner.id })).rejects.toThrow(/project/);
+
+    expect(await db.agent.documentEdits.listForConversation(conversation.id)).toEqual([]);
+    expect(await db.agent.proposals.listForConversation(conversation.id)).toEqual([]);
+  });
+
   test('a document version can be captured with the reason agent_edit', async () => {
     const { org, documentId } = await editFixture();
 
