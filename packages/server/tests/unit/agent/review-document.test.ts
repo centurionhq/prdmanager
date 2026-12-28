@@ -49,6 +49,10 @@ describe('reviewDocument (WO-977, ADR-015 H4)', () => {
     expect((await review(llm)).findings).toEqual([finding('unverifiable_requirement', 'Debe ser rápido.')]);
   });
 
+  test('a call that reports no usage is still charged an estimate', async () => {
+    expect((await review(createFakeLlmClient([[{ type: 'error', code: 'llm_error', message: 'x' }]]))).tokens).toBeGreaterThan(0);
+  });
+
   test.each([
     ['an answer that is not the format', answers('todo bien')],
     ['a provider error', [{ type: 'error', code: 'llm_error', message: 'x' }] as LlmEvent[]],

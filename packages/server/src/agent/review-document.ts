@@ -8,6 +8,7 @@ import type { LlmClient, LlmMessage } from './llm-client.js';
 
 export const REVIEW_MAX_TOKENS = 4_000;
 const MAX_FINDINGS = 20;
+const BYTES_PER_TOKEN = 3;
 
 export const isDocumentReviewEnabled = (env: Readonly<Record<string, string | undefined>>): boolean => env.PRDM_AGENT_DOCUMENT_REVIEW === '1';
 
@@ -67,14 +68,16 @@ export async function reviewDocument({ llmClient, document, enabled, signal }: R
     { role: 'user', content: fenceUntrustedContent('document', document) },
   ];
   let answer = '';
-  let tokens = 0;
+  let reported: number | undefined;
   let complete = false;
   for await (const event of llmClient.streamChat({ messages, tools: [], maxTokens: REVIEW_MAX_TOKENS, reasoningEffort: 'low', signal })) {
     if (event.type === 'token') answer += event.text;
-    else if (event.type === 'usage') tokens = event.totalTokens;
+    else if (event.type === 'usage') reported = event.totalTokens;
     else if (event.type === 'done') complete = event.finishReason === 'stop';
   }
 
+  // A call that failed before reporting still cost what was sent.
+  const tokens = reported ?? Math.ceil((JSON.stringify(messages).length + answer.length) / BYTES_PER_TOKEN);
   const findings = complete ? parseFindings(answer, document) : null;
   return findings ? { status: 'reviewed', findings, tokens } : { status: 'failed', findings: [], tokens };
 }
