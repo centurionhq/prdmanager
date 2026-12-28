@@ -134,9 +134,12 @@ function confirmCopy(card: ConfirmCard): { heading: string; body: string | null;
 function Confirmation({ card, onAnswer, disabled }: { card: ConfirmCard; onAnswer: QuestionCardProps['onAnswer']; disabled: boolean }): ReactElement {
   const { heading, body, accept } = confirmCopy(card);
 
+  const headingId = useId();
+
   return (
-    <fieldset className={styles.card} disabled={disabled}>
-      <legend className={styles.legend}>{heading}</legend>
+    // Not a <legend>: that is drawn on the card's border.
+    <fieldset aria-labelledby={headingId} className={styles.card} disabled={disabled}>
+      <strong id={headingId}>{heading}</strong>
       <p className={styles.title}>{card.title}</p>
       {body ? <p className={styles.body}>{body}</p> : null}
       <p className={styles.hint}>No se crea nada hasta que confirmes.</p>

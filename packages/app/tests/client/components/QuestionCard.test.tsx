@@ -79,7 +79,8 @@ describe('QuestionCard — confirmations (WO-911)', () => {
     ['PRD', 'Esto es un PRD'],
   ] as const)('asks before creating a %s draft', async (documentKind, heading) => {
     const onAnswer = renderCard({ id: 'c', kind: 'confirm', action: 'create_draft', documentKind, title: 'Avisar atrasos' });
-    expect(screen.getByRole('group', { name: heading })).toBeTruthy();
+    // A <legend> sits on the card's border; the heading belongs inside the card.
+    expect(screen.getByRole('group', { name: heading }).querySelector('legend')).toBeNull();
     expect(screen.getByText('Avisar atrasos')).toBeTruthy();
     await userEvent.click(button('Crear borrador'));
     expect(onAnswer).toHaveBeenCalledWith({ cardId: 'c', kind: 'confirm', confirmed: true });
