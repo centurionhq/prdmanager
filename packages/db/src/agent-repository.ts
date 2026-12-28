@@ -176,12 +176,30 @@ export interface LlmUsageRepository {
   find(usageDate: string, bucket?: LlmUsageBucket): Promise<LlmUsageRecord | null>;
 }
 
+/** WO-916: one row per document a Construir conversation of the project is about. */
+export interface ConstruirDocumentMetricsRow {
+  docId: string;
+  kind: string;
+  totalTokens: number;
+  changes: number;
+  changesUndone: number;
+  secondsToPublish: number | null;
+}
+
+export interface ConstruirMetricsRows {
+  conversations: number;
+  totalTokens: number;
+  documents: ConstruirDocumentMetricsRow[];
+}
+
 export interface AgentRepositories {
   conversations: AgentConversationsRepository;
   messages: AgentMessagesRepository;
   proposals: AgentProposalsRepository;
   documentEdits: AgentDocumentEditsRepository;
   llmUsage: LlmUsageRepository;
+  /** Read-only, over every owner's Construir conversations of the project: counts, never content. */
+  construirMetrics(projectId: string): Promise<ConstruirMetricsRows>;
 }
 
 /** WO-469 (SDD-035): the next free position in a conversation, read inside the caller's own transaction.
@@ -252,8 +270,37 @@ async function insertDocumentEdit(tx: PgDatabase, orgId: string, { text, fields,
   return row;
 }
 
+async function readConstruirMetrics(tx: PgDatabase, projectId: string): Promise<ConstruirMetricsRows> {
+  const conversations = sql`SELECT id, document_id, created_at FROM agent_conversations WHERE project_id = ${projectId} AND origin = 'construir'`;
+  const tokens = sql`SELECT c.id, c.document_id, coalesce(sum(m.total_tokens), 0) AS tokens FROM c LEFT JOIN agent_messages m ON m.conversation_id = c.id GROUP BY c.id, c.document_id`;
+
+  const totals = await tx.execute<{ conversations: number; totalTokens: number }>(
+    sql`WITH c AS (${conversations}), t AS (${tokens})
+        SELECT count(*)::int AS "conversations", coalesce(sum(tokens), 0)::int AS "totalTokens" FROM t`,
+  );
+  const documentRows = await tx.execute<ConstruirDocumentMetricsRow & Record<string, unknown>>(
+    sql`WITH c AS (${conversations}), t AS (${tokens}),
+        e AS (
+          SELECT c.document_id, count(*) AS changes, count(e.undone_at) AS undone
+          FROM c JOIN agent_document_edits e ON e.conversation_id = c.id GROUP BY c.document_id
+        )
+        SELECT d.doc_id AS "docId", d.kind::text AS "kind",
+          (SELECT sum(t.tokens)::int FROM t WHERE t.document_id = d.id) AS "totalTokens",
+          coalesce(e.changes, 0)::int AS "changes",
+          coalesce(e.undone, 0)::int AS "changesUndone",
+          (SELECT greatest(0, extract(epoch FROM min(v.created_at) - (SELECT min(c.created_at) FROM c WHERE c.document_id = d.id)))::int
+             FROM document_versions v WHERE v.document_id = d.id AND v.reason = 'published' HAVING count(*) > 0) AS "secondsToPublish"
+        FROM documents d LEFT JOIN e ON e.document_id = d.id
+        WHERE d.id IN (SELECT document_id FROM c)
+        ORDER BY d.doc_id`,
+  );
+  return { ...totals.rows[0]!, documents: documentRows.rows };
+}
+
 export function buildAgentRepositories(pool: Pool, orgId: string): AgentRepositories {
   return {
+    construirMetrics: (projectId) => withTenantTx(pool, orgId, (tx) => readConstruirMetrics(tx, projectId)),
+
     conversations: {
       create: (input) =>
         withTenantTx(pool, orgId, async (tx) => {

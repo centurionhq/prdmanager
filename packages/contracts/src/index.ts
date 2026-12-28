@@ -6,6 +6,7 @@ export * from './code-reports.js';
 export * from './comments.js';
 export * from './commits.js';
 export * from './construir.js';
+export * from './construir-metrics.js';
 export * from './documents.js';
 export * from './drift.js';
 export * from './error-envelope.js';
