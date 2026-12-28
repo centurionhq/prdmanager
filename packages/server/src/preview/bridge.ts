@@ -87,17 +87,24 @@ export interface BridgeOptions {
   nonce: string;
   /** The only origin whose port is taken. */
   appOrigin: string;
+  /** Where the bridge goes, from {@link bridgeOffset}, when the same page is served again. */
+  at?: number;
 }
 
 const isHttpOrigin = (value: string): boolean => /^https?:\/\//.test(value) && URL.canParse(value) && new URL(value).origin === value;
 
-/** `html`, as the sanitizer wrote it, with the bridge as the first thing in its head. */
-export function withBridge(html: string, { nonce, appOrigin }: BridgeOptions): string {
-  if (!/^[A-Za-z0-9+/_-]{8,128}={0,2}$/.test(nonce)) throw new Error('the nonce must be base64');
-  if (!isHttpOrigin(appOrigin)) throw new Error('the app origin must be an http(s) origin');
+/** Right inside the head of `html`: finding it takes a parse. */
+export function bridgeOffset(html: string): number {
   const root = parseDesignHtml(html, { sourceCodeLocationInfo: true }).childNodes.find((node) => node.nodeName === 'html');
   const head = root && 'childNodes' in root ? root.childNodes.find((node) => node.nodeName === 'head') : undefined;
   const at = head?.sourceCodeLocation && 'startTag' in head.sourceCodeLocation ? head.sourceCodeLocation.startTag?.endOffset : undefined;
   if (at === undefined) throw new Error('the page has no head: sanitize it first');
+  return at;
+}
+
+/** `html`, as the sanitizer wrote it, with the bridge as the first thing in its head. */
+export function withBridge(html: string, { nonce, appOrigin, at = bridgeOffset(html) }: BridgeOptions): string {
+  if (!/^[A-Za-z0-9+/_-]{8,128}={0,2}$/.test(nonce)) throw new Error('the nonce must be base64');
+  if (!isHttpOrigin(appOrigin)) throw new Error('the app origin must be an http(s) origin');
   return `${html.slice(0, at)}<script nonce="${nonce}">${source(appOrigin)}</script>${OUTLINE}${html.slice(at)}`;
 }

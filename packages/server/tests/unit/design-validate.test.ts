@@ -55,3 +55,30 @@ describe('validateDesign (WO-921)', () => {
     expect(codes({ 'index.html': page('<script></script>'.repeat(80)) })).toHaveLength(50);
   });
 });
+
+describe('validateDesign takes linear time on hostile input (SDD-159 C1)', () => {
+  const timed = (content: string) => {
+    const started = performance.now();
+    const found = codes({ 'index.html': content });
+    return { found, elapsed: performance.now() - started };
+  };
+
+  test.each([
+    ['before a document that never starts', `${'<!-- -->'.repeat(26)}<p>`],
+    ['after a document that never ends', `${page('x')}${'<!-- -->'.repeat(26)}<p>`],
+  ])('repeated comments %s', (_name, content) => {
+    const { found, elapsed } = timed(content);
+
+    expect(found).toContain('incomplete_document');
+    expect(elapsed).toBeLessThan(500);
+  });
+
+  test('a megabyte of comments around a whole document is still whole', () => {
+    const comments = '<!-- -->\n'.repeat(60_000);
+
+    const { found, elapsed } = timed(`${comments}${page('x')}${comments}`);
+
+    expect(found).toEqual([]);
+    expect(elapsed).toBeLessThan(1_000);
+  });
+});

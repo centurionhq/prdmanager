@@ -99,6 +99,13 @@ async function currentFile(design: LockedDesign, path: string, expectedVersion: 
   return file;
 }
 
+/** Deleting stays possible: it adds no version. */
+async function assertHistoryFits(design: LockedDesign, added: number): Promise<void> {
+  if ((await design.versionBytes()) + added > DESIGN_LIMITS.maxVersionBytes) {
+    throw new DesignStoreError('design_too_large', `the history of this design is full: its versions hold at most ${DESIGN_LIMITS.maxVersionBytes} bytes; make another design`);
+  }
+}
+
 async function assertFits(design: LockedDesign, path: string, content: string): Promise<void> {
   const bytes = Buffer.byteLength(content, 'utf8');
   if (bytes > DESIGN_LIMITS.maxFileBytes) throw new DesignStoreError('file_too_large', `a file holds at most ${DESIGN_LIMITS.maxFileBytes} bytes`);
@@ -130,6 +137,7 @@ async function save(design: LockedDesign, path: string, written: string, author:
   assertContent(written);
   const content = await withElementIds(design, path, written);
   await assertFits(design, path, content);
+  await assertHistoryFits(design, Buffer.byteLength(content, 'utf8'));
   const file = await design.putFile({ path, content, createdBy: author.createdBy });
   return { file, revision: await revise(design, author) };
 }
@@ -166,11 +174,14 @@ async function assertNothingNewIsWrong(design: LockedDesign, path: string, conte
 /** Leaves the design with the files that revision had. */
 async function putBack(design: LockedDesign, target: DesignRevisionRecord, createdBy: string): Promise<void> {
   const kept = new Set(target.files.map((file) => file.path));
-  for (const file of await design.listFiles()) if (!kept.has(file.path)) await design.deleteFile(file.path);
+  const changed: { path: string; content: string }[] = [];
   for (const { path, version } of target.files) {
     const content = (await design.readFileVersion(path, version))!;
-    if ((await design.readFile(path))?.content !== content) await design.putFile({ path, content, createdBy });
+    if ((await design.readFile(path))?.content !== content) changed.push({ path, content });
   }
+  await assertHistoryFits(design, changed.reduce((sum, { content }) => sum + Buffer.byteLength(content, 'utf8'), 0));
+  for (const file of await design.listFiles()) if (!kept.has(file.path)) await design.deleteFile(file.path);
+  for (const file of changed) await design.putFile({ ...file, createdBy });
 }
 
 function assertRevision(design: LockedDesign, expected: number | undefined): void {

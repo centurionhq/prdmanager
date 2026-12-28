@@ -6,16 +6,27 @@
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { can } from '@prdm/contracts';
-import { createTenantDb } from '@prdm/db';
+import { createTenantDb, type DesignsRepository, type DesignRevisionRecord } from '@prdm/db';
 import type { Pool } from 'pg';
 import { requireMemberOrg } from '../api/require-member-org.js';
 import { resolveVisibleProject } from '../api/projects.js';
-import { sanitizeDesignHtml } from '../design/sanitize.js';
+import { embeddedReferences, sanitizeDesignHtml } from '../design/sanitize.js';
 import { HttpError } from '../errors.js';
-import { withBridge } from './bridge.js';
+import { bridgeOffset, withBridge } from './bridge.js';
+import { createLruCache, createRateWindow } from './limits.js';
 import { verifyPreviewToken, type PreviewClaims } from './token.js';
 
 export const PREVIEW_PATH_PREFIX = '/d/';
+
+export interface PreviewLimits {
+  requestsPerMinutePerUser: number;
+  concurrentRenders: number;
+  /** How much rendered HTML is kept, in characters. */
+  cacheChars: number;
+  maxConnections: number;
+}
+
+export const PREVIEW_LIMITS: PreviewLimits = { requestsPerMinutePerUser: 120, concurrentRenders: 4, cacheChars: 32 * 1024 * 1024, maxConnections: 200 };
 
 export interface PreviewServerOptions {
   pool: Pool;
@@ -24,6 +35,7 @@ export interface PreviewServerOptions {
   appOrigin: string;
   logger?: { error(data: Record<string, unknown>, message: string): void };
   now?: () => number;
+  limits?: Partial<PreviewLimits>;
 }
 
 /** ADR-013 D3. `sandbox` repeats the iframe's, for a preview URL opened on its own. */
@@ -62,9 +74,9 @@ export function previewHeaders(nonce: string, appOrigin: string): Record<string,
 const newNonce = (): string => randomBytes(16).toString('base64');
 
 /** What goes out for a sanitized screen: the bridge in it, under the only nonce its headers allow. */
-export function previewPage(sanitized: string, appOrigin: string): { headers: Record<string, string>; body: string } {
+export function previewPage(sanitized: string, appOrigin: string, at?: number): { headers: Record<string, string>; body: string } {
   const nonce = newNonce();
-  return { headers: { 'Content-Type': 'text/html; charset=utf-8', ...previewHeaders(nonce, appOrigin) }, body: withBridge(sanitized, { nonce, appOrigin }) };
+  return { headers: { 'Content-Type': 'text/html; charset=utf-8', ...previewHeaders(nonce, appOrigin) }, body: withBridge(sanitized, { nonce, appOrigin, at }) };
 }
 
 function send(res: ServerResponse, status: number, { headers, body }: { headers: Record<string, string>; body: string }): void {
@@ -72,8 +84,16 @@ function send(res: ServerResponse, status: number, { headers, body }: { headers:
   res.end(body);
 }
 
+interface Screen {
+  design: string;
+  revision: number;
+  requested: DesignRevisionRecord['files'][number];
+  files: DesignRevisionRecord['files'];
+  designs: DesignsRepository;
+}
+
 /** The design's screen, if the person the link was made for can still see it; `null` otherwise. */
-async function screen(pool: Pool, claims: PreviewClaims, path: string): Promise<string | null> {
+async function findScreen(pool: Pool, claims: PreviewClaims, path: string): Promise<Screen | null> {
   const org = await requireMemberOrg(pool, claims.org, claims.user);
   const { project, subject } = await resolveVisibleProject(pool, org, claims.project, claims.user);
   if (!can(subject, 'view')) return null;
@@ -83,15 +103,51 @@ async function screen(pool: Pool, claims: PreviewClaims, path: string): Promise<
   const revision = await designs.findRevision(design.id, claims.revision);
   const requested = revision?.files.find((file) => file.path === path);
   if (!revision || !requested || !path.endsWith('.html')) return null;
+  return { design: design.id, revision: revision.number, requested, files: revision.files, designs };
+}
 
-  const embedded = revision.files.filter((file) => file !== requested && /\.(css|svg|html)$/.test(file.path));
+/** What a revision's screen is served as. It never changes, so it is worth keeping. */
+interface Rendered {
+  html: string;
+  /** Where the bridge goes. */
+  at: number;
+}
+
+async function render({ design, requested, files, designs }: Screen): Promise<Rendered | null> {
+  const content = await designs.readFileVersion(design, requested.path, requested.version);
+  if (content === null) return null;
+  const referenced = embeddedReferences(content, requested.path);
   const resources = new Map<string, string>();
-  for (const file of embedded) {
+  for (const file of files) {
+    if (file === requested) continue;
     // Another screen only has to exist, so that a link to it is kept; its content is not embedded.
-    resources.set(file.path, file.path.endsWith('.html') ? '' : ((await designs.readFileVersion(design.id, file.path, file.version)) ?? ''));
+    if (file.path.endsWith('.html')) resources.set(file.path, '');
+    else if (referenced.has(file.path)) resources.set(file.path, (await designs.readFileVersion(design, file.path, file.version)) ?? '');
   }
-  const content = await designs.readFileVersion(design.id, requested.path, requested.version);
-  return content === null ? null : sanitizeDesignHtml(content, path, resources);
+  const html = sanitizeDesignHtml(content, requested.path, resources);
+  return { html, at: bridgeOffset(html) };
+}
+
+class BusyError extends Error {}
+
+/** Renders each screen once while it is kept, and never more than `max` at the same time. */
+function createRenderer({ concurrentRenders, cacheChars }: Pick<PreviewLimits, 'concurrentRenders' | 'cacheChars'>) {
+  const cache = createLruCache<Rendered>(cacheChars, (rendered) => rendered.html.length);
+  const pending = new Map<string, Promise<Rendered | null>>();
+  return async (found: Screen): Promise<Rendered | null> => {
+    const key = `${found.design}:${found.revision}:${found.requested.path}`;
+    const known = cache.get(key) ?? pending.get(key);
+    if (known) return known;
+    if (pending.size >= concurrentRenders) throw new BusyError();
+    const work = render(found)
+      .then((rendered) => {
+        if (rendered) cache.set(key, rendered);
+        return rendered;
+      })
+      .finally(() => pending.delete(key));
+    pending.set(key, work);
+    return work;
+  };
 }
 
 /** `/d/<token>/<path in the design>`. */
@@ -103,25 +159,37 @@ function parseUrl(url: string): { token: string; path: string } | null {
   return slash === -1 ? null : { token: rest.slice(0, slash), path: rest.slice(slash + 1) };
 }
 
-export function createPreviewServer({ pool, secret, appOrigin, logger, now = Date.now }: PreviewServerOptions): Server {
-  const reply = (res: ServerResponse, status: number, message: string) =>
-    send(res, status, { headers: { 'Content-Type': 'text/plain; charset=utf-8', ...previewHeaders(newNonce(), appOrigin) }, body: message });
+export function createPreviewServer({ pool, secret, appOrigin, logger, now = Date.now, limits = {} }: PreviewServerOptions): Server {
+  const bounds = { ...PREVIEW_LIMITS, ...limits };
+  const waitFor = createRateWindow({ max: bounds.requestsPerMinutePerUser, windowMs: 60_000, now });
+  const renderScreen = createRenderer(bounds);
+  const reply = (res: ServerResponse, status: number, message: string, headers: Record<string, string> = {}) =>
+    send(res, status, { headers: { 'Content-Type': 'text/plain; charset=utf-8', ...previewHeaders(newNonce(), appOrigin), ...headers }, body: message });
+  const tooMany = (res: ServerResponse, seconds: number) => reply(res, 429, 'too many requests', { 'Retry-After': String(seconds) });
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (req.method !== 'GET') return reply(res, 405, 'method not allowed');
     const request = parseUrl(req.url ?? '/');
     const claims = request && verifyPreviewToken(request.token, secret, now());
-    const html = claims ? await screen(pool, claims, request.path) : null;
-    if (html === null) return reply(res, 404, 'not found');
-    send(res, 200, previewPage(html, appOrigin));
+    if (!claims) return reply(res, 404, 'not found');
+    const wait = waitFor(claims.user);
+    if (wait > 0) return tooMany(res, wait);
+    // Access is checked on every request; only the rendering is kept.
+    const found = await findScreen(pool, claims, request.path);
+    const rendered = found && (await renderScreen(found));
+    if (!rendered) return reply(res, 404, 'not found');
+    send(res, 200, previewPage(rendered.html, appOrigin, rendered.at));
   }
 
-  return createServer((req, res) => {
+  const server = createServer((req, res) => {
     handle(req, res).catch((error: unknown) => {
+      if (error instanceof BusyError) return tooMany(res, 1);
       // Losing access is one more "not found". Nothing of the URL is logged: it carries the token.
       if (error instanceof HttpError) return reply(res, 404, 'not found');
       logger?.error({ error: error instanceof Error ? error.name : 'unknown' }, 'a design preview failed');
       reply(res, 500, 'the preview failed');
     });
   });
+  server.maxConnections = bounds.maxConnections;
+  return server;
 }

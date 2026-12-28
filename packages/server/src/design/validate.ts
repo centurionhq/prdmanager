@@ -6,6 +6,7 @@
 import type { DefaultTreeAdapterTypes } from 'parse5';
 import { DesignTooComplexError, parseDesignHtml } from './parse.js';
 import { HTML_ELEMENTS, resolveDesignReference, SVG_ELEMENTS } from './sanitize.js';
+import { without } from './without.js';
 
 export type DesignIssueCode = 'no_screen' | 'incomplete_document' | 'script' | 'forbidden_element' | 'external_reference' | 'broken_reference' | 'too_complex';
 
@@ -61,32 +62,11 @@ function walk(nodes: readonly DefaultTreeAdapterTypes.ChildNode[], visit: (eleme
   }
 }
 
-/** Where the space and comments that start at `from` end. A loop: as one expression it backtracks without bound. */
-function pastComments(source: string, from: number): number {
-  let at = from;
-  for (;;) {
-    const space = /\s*/y;
-    space.lastIndex = at;
-    space.exec(source);
-    at = space.lastIndex;
-    const end = source.startsWith('<!--', at) ? source.indexOf('-->', at + 4) : -1;
-    if (end === -1) return at;
-    at = end + 3;
-  }
-}
-
-/** Whether nothing but space and comments follows the last `</html>`. */
-function isClosed(source: string): boolean {
-  const lower = source.toLowerCase();
-  const end = lower.lastIndexOf('</html>');
-  if (end === -1 || pastComments(source, end + '</html>'.length) !== source.length) return false;
-  return lower.slice(0, end).trimEnd().endsWith('</body>');
-}
-
 /** A document that was cut short, or never closed, parses without complaint; its source says so. */
 function isWhole(source: string): boolean {
-  const start = pastComments(source, 0);
-  return source.slice(start, start + 15).toLowerCase() === '<!doctype html>' && /<head[\s>]/i.test(source) && /<body[\s>]/i.test(source) && isClosed(source);
+  // Comments are taken out first: a pattern that skips them backtracks exponentially over a run of them.
+  const bare = without(source, '<!--', '-->').trim();
+  return /^<!doctype html>/i.test(bare) && /<head[\s>]/i.test(bare) && /<body[\s>]/i.test(bare) && /<\/body>\s*<\/html>$/i.test(bare);
 }
 
 export function validateDesign(sources: readonly DesignSource[], max = MAX_ISSUES): DesignIssue[] {

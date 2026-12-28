@@ -2,6 +2,7 @@
 import { claimAgentJob, createTenantDb } from '@prdm/db';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, openTestPg, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
+import { DESIGN_JOB_STREAM_LIMITS, type DesignJobStreamLimits } from '../../src/api/design-jobs.js';
 import { buildServer } from '../../src/build-server.js';
 import type { ServerEnv } from '../../src/env.js';
 import { enqueueDesignJob } from '../../src/jobs/design-jobs.js';
@@ -27,9 +28,9 @@ afterAll(async () => {
   await pg.close();
 });
 
-async function setup(overrides: Partial<ServerEnv> = {}) {
+async function setup(overrides: Partial<ServerEnv> = {}, streams?: Partial<DesignJobStreamLimits>) {
   const env = buildTestServerEnv(overrides);
-  const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false });
+  const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, designJobStreams: streams });
   apps.push(app);
   const org = await createOrganizationFixture(pg);
   const project = await createProjectFixture(pg, { orgId: org.id });
@@ -129,6 +130,19 @@ describe('design jobs API (WO-930)', () => {
     expect((await post(`/${job.id}/retry`)).statusCode).toBe(429);
   });
 
+  test('holds how many jobs an organization may have waiting (SDD-159 M2)', async () => {
+    const { enqueue, post, repos, project, editor } = await setup();
+    const first = await enqueue();
+    await post(`/${first.id}/cancel`);
+    // A design takes one job at a time, so each one waiting is for another design.
+    const another = async () => enqueue((await repos.designs.create({ projectId: project.id, title: 'q', kind: 'landing', createdBy: editor.id })).id);
+    for (let i = 0; i < 5; i += 1) await another();
+
+    await expect(another()).rejects.toThrow('jobs waiting');
+    const retry = await post(`/${first.id}/retry`);
+    expect(retry.statusCode).toBe(429);
+  });
+
   test('streams the events of a job, ends when it does and resumes after the last one seen', async () => {
     const { enqueue, get, repos } = await setup();
     const job = await enqueue();
@@ -148,6 +162,28 @@ describe('design jobs API (WO-930)', () => {
     ]);
     expect(frames(all.body).at(-1)!.data).toMatchObject({ status: 'succeeded' });
     expect(frames(resumed.body).map((f) => f.id)).toEqual(['2', undefined]);
+  });
+
+  test('holds how many streams one person follows, and ends each after its lifetime (SDD-159 M3)', async () => {
+    const { enqueue, get } = await setup({}, { perUser: 2, maxLifetimeMs: 1_500, pollMs: 100 });
+    const job = await enqueue();
+    const follow = () => get(`/${job.id}/events`);
+
+    const started = performance.now();
+    const open = [follow(), follow()].map((stream) => stream.then((res) => res));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const refused = await follow();
+    const ended = await Promise.all(open);
+
+    expect(refused.statusCode).toBe(429);
+    expect(ended.map((res) => res.statusCode)).toEqual([200, 200]);
+    expect(ended[0]!.body).not.toContain('event: done');
+    expect(performance.now() - started).toBeLessThan(5_000);
+    expect((await follow()).statusCode).toBe(200);
+  });
+
+  test('reads a followed job every second or two', () => {
+    expect(DESIGN_JOB_STREAM_LIMITS).toMatchObject({ perUser: 4, pollMs: 1_000, maxLifetimeMs: 300_000 });
   });
 
   test('stops the stream of someone who lost access while following it', async () => {

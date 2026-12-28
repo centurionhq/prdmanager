@@ -37,6 +37,8 @@ const MAX_ITERATIONS = 30;
 const MAX_COMPLETION_TOKENS = 16_000;
 const MAX_CONTINUATIONS = 4;
 const STEPS = 3;
+/** Each write keeps a whole version of its file: what one job may make, over all its attempts. */
+const MAX_JOB_WRITES = 100;
 
 /** Rules, turn context and the request itself. */
 const PINNED_MESSAGES = 3;
@@ -115,6 +117,9 @@ async function prepare(deps: GenerateJobDeps, job: AgentJobRecord, context: JobC
   const documents = repos.forProject(project.id).documents;
   const document = design.documentId ? ((await documents.findById(design.documentId)) ?? undefined) : undefined;
   const system = await activeDesignSystem(systems, await repos.designSystems.activeId(project.id));
+  // Each write made a revision: the ones since the job first started are what it has used.
+  const startedAt = job.startedAt ?? job.createdAt;
+  let writes = (await repos.designs.listRevisions(design.id)).filter((revision) => revision.origin === 'agent' && revision.createdAt >= startedAt).length;
   const toolCtx: AgentToolContext = {
     pool,
     neo4j,
@@ -129,7 +134,7 @@ async function prepare(deps: GenerateJobDeps, job: AgentJobRecord, context: JobC
       if (!subject) throw new JobError('forbidden');
       return subject;
     },
-    design: { id: design.id, request: request.brief },
+    design: { id: design.id, request: request.brief, claimWrite: () => ++writes <= MAX_JOB_WRITES },
     skillReading: createReadingLedger(),
   };
   const prompt = composePrompt(

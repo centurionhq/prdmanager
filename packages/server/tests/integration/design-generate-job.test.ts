@@ -126,6 +126,19 @@ describe('design generation job (WO-940)', () => {
     expect(await run(fake(says('Ya está.')))).toMatchObject({ status: 'succeeded' });
   });
 
+  test('stops writing once the job has used its writes, counting earlier attempts (SDD-159 M1)', async () => {
+    const { run, file, repos, design } = await setup();
+    const appends = calls(...Array.from({ length: 120 }, () => ({ name: 'append_design_file', args: { path: 'n.txt', content: 'x' } })));
+    // One screen, one note and 120 additions to it asked for: only as many as a job may write get there.
+    const llm = fake(loadsTheSkill(), writes(SCREEN), writes('x', 'n.txt'), appends, says('Listo.'));
+
+    await run(llm);
+
+    expect(await repos.designs.listRevisions(design.id)).toHaveLength(100);
+    expect(llm.calls[4]!.messages.at(-1)!.content).toContain('write_limit');
+    expect(await file('n.txt')).toHaveLength(99);
+  });
+
   test('spends from the design quota and not from chat', async () => {
     const { run, usage } = await setup();
     const [skill, write, done] = delivers();

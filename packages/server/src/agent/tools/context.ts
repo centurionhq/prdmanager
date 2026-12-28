@@ -37,7 +37,12 @@ export interface AgentToolContext {
   loadSubject(): Promise<PermissionSubject>;
   /** The design this turn works on (SDD-141) and what was asked of it; the design file tools reach no other.
    * Never a tool argument. */
-  design?: { id: string; request: string };
+  design?: {
+    id: string;
+    request: string;
+    /** Asked before each write: `false` once the design job has made all it may (SDD-159 M1). */
+    claimWrite?(): boolean;
+  };
   /** Construir only (SDD-140): puts an event on the turn's stream, after the tool's own result. */
   emit?(event: ConstruirEvent): void;
   /** Design generation only (SDD-144 H-13): what the job read of its skills, which the tools that write a

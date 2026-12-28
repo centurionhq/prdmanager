@@ -8,6 +8,7 @@
  *
  * The input is model output and this runs in the server process, so every scan is linear.
  */
+import { without } from './without.js';
 
 export type DesignLintSeverity = 'P0' | 'P1';
 
@@ -91,19 +92,6 @@ interface Declaration {
 interface Rule {
   selector: string;
   declarations: Declaration[];
-}
-
-/** Removes `open … close` blocks, an unterminated one to the end, as a browser does with comments. */
-function without(text: string, open: string, close: string): string {
-  let kept = '';
-  let from = 0;
-  for (let start = text.indexOf(open); start !== -1; start = text.indexOf(open, from)) {
-    kept += text.slice(from, start);
-    const end = text.indexOf(close, start + open.length);
-    if (end === -1) return kept;
-    from = end + close.length;
-  }
-  return kept + text.slice(from);
 }
 
 const GLOBAL_SELECTOR = /^(?=.)(?::root|html)?(?:\[data-[\w-]{1,40}(?:=[^\]]{0,40})?\])?$/;
@@ -210,8 +198,9 @@ function lintUppercase(rules: readonly Rule[], report: Report): void {
   }
 }
 
-/** A tag, its attributes and the text right after it. */
-const TAG = /<([a-z][a-z0-9-]*)\b([^<>]*)>([^<]*)/gi;
+/** A tag, its attributes and the text right after it. The name is taken whole: ending it at any word boundary
+ * would let a long hyphenated one be retried at every hyphen. */
+const TAG = /<([a-z][a-z0-9-]*)(?![a-z0-9-])([^<>]*)>([^<]*)/gi;
 const EMOJI = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F/u;
 const ICON_TAGS = /^(?:h[1-6]|button|li|a)$/i;
 

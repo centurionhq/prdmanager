@@ -7,7 +7,7 @@
  * The source stored in the design is never touched: this is what is *served*.
  */
 import { serialize, type DefaultTreeAdapterTypes } from 'parse5';
-import { isDesignPath } from '@prdm/contracts';
+import { DESIGN_LIMITS, isDesignPath } from '@prdm/contracts';
 import { DesignTooComplexError, parseDesignHtml } from './parse.js';
 
 type Node = DefaultTreeAdapterTypes.ChildNode;
@@ -103,14 +103,29 @@ export function sanitizeCss(css: string): string {
 interface Context {
   path: string;
   resources: DesignResources;
+  /** What has been taken from other files so far, in this one screen. */
+  embedded: { bytes: number; stylesheets: Set<string>; images: Map<string, string> };
 }
 
-function imageSource(value: string, { path, resources }: Context): string | null {
+/** Counts every copy: a screen can name one file as often as its own size allows. */
+function embed(content: string, { embedded }: Context): string {
+  embedded.bytes += Buffer.byteLength(content, 'utf8');
+  if (embedded.bytes > DESIGN_LIMITS.maxTotalBytes) throw new DesignTooComplexError();
+  return content;
+}
+
+function imageSource(value: string, context: Context): string | null {
   if (SAFE_DATA_URL.test(value.trim())) return value.trim();
-  const target = resolveDesignReference(path, value);
+  const target = resolveDesignReference(context.path, value);
   if (!target?.endsWith('.svg')) return null;
-  const content = resources.get(target);
-  return content === undefined ? null : `data:image/svg+xml;base64,${Buffer.from(content, 'utf8').toString('base64')}`;
+  const content = context.resources.get(target);
+  if (content === undefined) return null;
+  let source = context.embedded.images.get(target);
+  if (source === undefined) {
+    source = `data:image/svg+xml;base64,${Buffer.from(content, 'utf8').toString('base64')}`;
+    context.embedded.images.set(target, source);
+  }
+  return embed(source, context);
 }
 
 /** A link never leads anywhere by itself (D5): a fragment stays, another screen of the design is left for
@@ -170,7 +185,10 @@ function stylesheet(link: Element, context: Context): Element | null {
   if (attribute('rel')?.trim().toLowerCase() !== 'stylesheet') return null;
   const target = resolveDesignReference(context.path, attribute('href') ?? '');
   const css = target?.endsWith('.css') ? context.resources.get(target) : undefined;
-  return css === undefined ? null : styleElement(link, css, []);
+  // Once each: linking a stylesheet again adds nothing to the screen but its weight.
+  if (css === undefined || context.embedded.stylesheets.has(target!)) return null;
+  context.embedded.stylesheets.add(target!);
+  return styleElement(link, embed(css, context), []);
 }
 
 /** The encoding and the viewport; any other `<meta>` may be a redirect or a hint to fetch. */
@@ -202,17 +220,37 @@ function cleanAll(nodes: readonly Node[], context: Context): Node[] {
   return nodes.map((node) => clean(node, context)).filter((node): node is Node => node !== null);
 }
 
+/** The files of the design that serving the screen at `path` may embed (SDD-159 H2): the only ones to read. */
+export function embeddedReferences(html: string, path: string): ReadonlySet<string> {
+  const references = new Set<string>();
+  const visit = (nodes: readonly Node[]): void => {
+    for (const node of nodes) {
+      if (!('tagName' in node)) continue;
+      const attribute = node.tagName === 'link' ? 'href' : node.tagName === 'img' ? 'src' : null;
+      const value = attribute && node.attrs.find(({ name }) => name === attribute)?.value;
+      const target = value ? resolveDesignReference(path, value) : null;
+      if (target) references.add(target);
+      visit(node.childNodes);
+    }
+  };
+  try {
+    visit(parseDesignHtml(html).childNodes);
+  } catch (error: unknown) {
+    if (!(error instanceof DesignTooComplexError)) throw error;
+  }
+  return references;
+}
+
 const TOO_COMPLEX = '<!DOCTYPE html><html><head></head><body><p>Este diseño es demasiado complejo para mostrarlo.</p></body></html>';
 
 /** The HTML to serve for the design file at `path`, standing alone. */
 export function sanitizeDesignHtml(html: string, path: string, resources: DesignResources = new Map()): string {
-  let document: DefaultTreeAdapterTypes.Document;
   try {
-    document = parseDesignHtml(html);
+    const document = parseDesignHtml(html);
+    document.childNodes = cleanAll(document.childNodes, { path, resources, embedded: { bytes: 0, stylesheets: new Set(), images: new Map() } });
+    return serialize(document);
   } catch (error: unknown) {
     if (error instanceof DesignTooComplexError) return TOO_COMPLEX;
     throw error;
   }
-  document.childNodes = cleanAll(document.childNodes, { path, resources });
-  return serialize(document);
 }

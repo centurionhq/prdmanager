@@ -39,11 +39,21 @@ export class DesignBusyError extends Error {
   }
 }
 
+/** The organization already has as many jobs waiting as it may. */
+export class AgentJobQueueFullError extends Error {
+  constructor() {
+    super('the organization has too many jobs waiting');
+    this.name = 'AgentJobQueueFullError';
+  }
+}
+
 export interface AgentJobLimit {
   since: Date;
   max: number;
   /** Refuses, with {@link DesignBusyError}, a second active job for the same design. */
   oneActivePerDesign?: boolean;
+  /** Refuses, with {@link AgentJobQueueFullError}, when that many of the organization's jobs are waiting. */
+  maxQueued?: number;
 }
 
 export interface AgentJobsRepository {
@@ -51,6 +61,8 @@ export interface AgentJobsRepository {
   createWithinLimit(input: CreateAgentJobInput, limit: AgentJobLimit): Promise<AgentJobRecord | null>;
   /** A new design and its first job, both or neither; `null` when the limit is used up. */
   createWithNewDesign(design: CreateDesignInput, job: Omit<CreateAgentJobInput, 'designId'>, limit: AgentJobLimit): Promise<{ design: DesignRecord; job: AgentJobRecord } | null>;
+  /** How many of the organization's jobs are waiting. */
+  countQueued(): Promise<number>;
   /** How many of the organization's jobs were created since `since`. */
   countCreatedSince(since: Date): Promise<number>;
   findById(id: string): Promise<AgentJobRecord | null>;
@@ -95,19 +107,28 @@ export function buildAgentJobsRepository(pool: Pool, orgId: string): AgentJobsRe
   const insertJob = async (tx: PgDatabase, input: CreateAgentJobInput) => (await tx.insert(agentJobs).values({ orgId, ...input }).returning())[0]!;
   const isBusy = async (tx: PgDatabase, designId: string) =>
     (await tx.select({ id: agentJobs.id }).from(agentJobs).where(and(eq(agentJobs.designId, designId), inArray(agentJobs.status, ['queued', 'running']))).limit(1)).length > 0;
+  const queuedCount = async (tx: PgDatabase) =>
+    (await tx.select({ value: sql<number>`count(*)::int` }).from(agentJobs).where(eq(agentJobs.status, 'queued')))[0]!.value;
+  const assertQueueHasRoom = async (tx: PgDatabase, maxQueued: number | undefined) => {
+    if (maxQueued !== undefined && (await queuedCount(tx)) >= maxQueued) throw new AgentJobQueueFullError();
+  };
 
   return {
+    countQueued: () => inTenant(queuedCount),
     countCreatedSince: (since) => inTenant((tx) => countSince(tx, since)),
-    createWithinLimit: (input, { since, max, oneActivePerDesign }) =>
+    createWithinLimit: (input, { since, max, oneActivePerDesign, maxQueued }) =>
       inTenant(async (tx) => {
         await lockCreation(tx);
         if (oneActivePerDesign && (await isBusy(tx, input.designId))) throw new DesignBusyError();
-        return (await countSince(tx, since)) >= max ? null : insertJob(tx, input);
+        if ((await countSince(tx, since)) >= max) return null;
+        await assertQueueHasRoom(tx, maxQueued);
+        return insertJob(tx, input);
       }),
-    createWithNewDesign: (design, job, { since, max }) =>
+    createWithNewDesign: (design, job, { since, max, maxQueued }) =>
       inTenant(async (tx) => {
         await lockCreation(tx);
         if ((await countSince(tx, since)) >= max) return null;
+        await assertQueueHasRoom(tx, maxQueued);
         const created = (await tx.insert(designProjects).values({ orgId, ...design }).returning())[0]!;
         return { design: created, job: await insertJob(tx, { ...job, designId: created.id }) };
       }),
