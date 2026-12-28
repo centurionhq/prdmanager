@@ -10,7 +10,8 @@
  * What comes out is still a source like any other: it is sanitized before it is shown.
  */
 import { parseFragment, serialize, serializeOuter, type DefaultTreeAdapterTypes } from 'parse5';
-import type { DesignPatchOperation } from '@prdm/contracts';
+import type { DesignBlock, DesignPatchOperation } from '@prdm/contracts';
+import { blockContent } from './block.js';
 import { indexElements, type SourceElement } from './element-ids.js';
 import { DesignTooComplexError, parseDesignHtml } from './parse.js';
 import { assertStyleValue, assertText, assertUrl, declarations, refuse, SourcePatchError } from './patch-checks.js';
@@ -217,6 +218,21 @@ function setContent(source: string, target: SourceElement, content: string): Edi
   return { start, end, text: opening(target, start, content) + content };
 }
 
+/** Turns the block into another one: its tags change, and its content only between text and list. */
+function setBlock(source: string, target: SourceElement, block: DesignBlock): Edit {
+  const { element, location } = target;
+  const written = (node: Element): string => {
+    const { startTag: open, endTag } = node.sourceCodeLocation!;
+    return source.slice(open!.endOffset, endTag?.startOffset ?? endOf(node));
+  };
+  const { content, children } = blockContent(target, block, source, contentOf(source, target), written);
+  const attributes = element.attrs.map((attribute) => ` ${attribute.name}="${escapeAttribute(attribute.value)}"`).join('');
+  element.tagName = block;
+  element.nodeName = block;
+  element.childNodes = children;
+  return { start: location.startTag.startOffset, end: extent(source, target).end, text: `<${block}${attributes}>${content}</${block}>` };
+}
+
 /** The edits for one operation; the parsed tree is changed the same way, to check the result against. */
 function plan(source: string, target: SourceElement, find: (id: string) => SourceElement, patch: DesignPatchOperation): Edit[] {
   switch (patch.kind) {
@@ -259,7 +275,7 @@ function plan(source: string, target: SourceElement, find: (id: string) => Sourc
     case 'set-rich-text':
       return [setContent(source, target, richContent(target.element, patch.runs))];
     case 'set-block':
-      return refuse('wrong_element', 'the kind of block cannot be changed yet');
+      return target.tag === patch.block ? [] : [setBlock(source, target, patch.block)];
   }
 }
 

@@ -336,3 +336,44 @@ describe('set-rich-text (SDD-163, WO-1169)', () => {
     expect(no('enlace', page('<a data-cn-id="enlace" href="#">x</a>'), [{ text: 'x', href: '#fin' }])).toBe('invalid_value');
   });
 });
+
+describe('set-block (SDD-163, WO-1170)', () => {
+  const BLOCK = page(`  <p data-cn-id="bloque" class="x">uno <b data-cn-id="n">dos</b><br>tres</p>
+  <p data-cn-id="otro">queda   igual</p>`);
+  const set = (block: 'p' | 'h1' | 'h2' | 'h3' | 'h4' | 'ul' | 'ol', source = BLOCK, id = 'bloque') => apply({ kind: 'set-block', id, block }, source);
+  const element = (result: string) => /<(\w+) data-cn-id="bloque"[\s\S]*?<\/\1>/.exec(result)![0];
+
+  test('changes between paragraph and titles keeping the content byte for byte', () => {
+    expect(element(set('h2'))).toBe('<h2 data-cn-id="bloque" class="x">uno <b data-cn-id="n">dos</b><br>tres</h2>');
+    expect(set('p', set('h2'))).toBe(BLOCK);
+  });
+
+  test('makes a list of its lines, and a block of the list again, losing no text nor format', () => {
+    const list = set('ul');
+
+    expect(element(list)).toBe('<ul data-cn-id="bloque" class="x"><li>uno <b data-cn-id="n">dos</b></li><li>tres</li></ul>');
+    expect(element(set('ol', list))).toBe('<ol data-cn-id="bloque" class="x"><li>uno <b data-cn-id="n">dos</b></li><li>tres</li></ol>');
+    expect(set('p', list)).toBe(BLOCK);
+    expect(list).toContain('<p data-cn-id="otro">queda   igual</p>');
+  });
+
+  test('reads a list written over several lines, with items never closed', () => {
+    const source = page('<ul data-cn-id="bloque">\n    <li data-cn-id="a">uno\n    <li data-cn-id="b">dos\n  </ul>');
+
+    expect(element(set('p', source))).toBe('<p data-cn-id="bloque">uno<br>dos</p>');
+  });
+
+  test.each([
+    ['an item with its own class', '<ul data-cn-id="bloque"><li class="k">a</li></ul>'],
+    ['a list inside an item', '<ul data-cn-id="bloque"><li>a<ul><li>b</li></ul></li></ul>'],
+    ['a list with something between its items', '<ul data-cn-id="bloque"><li>a</li><!-- x --></ul>'],
+  ])('refuses %s, which a paragraph would lose', (_name, html) => {
+    expect(refused({ kind: 'set-block', id: 'bloque', block: 'p' }, page(html))).toBe('nested_markup');
+  });
+
+  test('refuses what is not a block of text, or a place where the new one cannot be', () => {
+    expect(refused({ kind: 'set-block', id: 'bloque', block: 'p' }, page('<div data-cn-id="bloque">x</div>'))).toBe('wrong_element');
+    expect(refused({ kind: 'set-block', id: 'bloque', block: 'ul' }, page('<p data-cn-id="bloque"><button type="button">x</button></p>'))).toBe('nested_markup');
+    expect(refused({ kind: 'set-block', id: 'bloque', block: 'ul' }, page('<button><h2 data-cn-id="bloque"><table></table></h2></button>'))).not.toBe('applied');
+  });
+});
