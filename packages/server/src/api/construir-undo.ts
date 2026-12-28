@@ -6,6 +6,7 @@ import type { ConstruirDocumentEdit } from '@prdm/contracts';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { toDocumentEdit } from '../agent/construir/document-edit.js';
+import { safeErrorFields } from '../agent/safe-error.js';
 import { applyAgentUpdate } from '../collab/apply-agent-update.js';
 import { isDocumentForcedReadOnly } from '../collab/authorize-document.js';
 import { revertAgentEdit } from '../collab/undo-agent-edit.js';
@@ -51,7 +52,10 @@ export function registerConstruirUndoRoutes(app: FastifyInstance, opts: Register
       await edits.clearUndone(edit.id);
       throw new ConflictError('what the agent wrote has since been changed, so it was left as it is');
     }
-    await captureDocumentVersion(pool, access.org.id, { documentId: document.id, reason: 'agent_edit', label: 'undo', createdBy: access.userId });
+    // The undo is already in the document: a version that cannot be captured does not make it a failure.
+    await captureDocumentVersion(pool, access.org.id, { documentId: document.id, reason: 'agent_edit', label: 'undo', createdBy: access.userId }).catch((error: unknown) => {
+      req.log.error({ conversationId: conversation.id, ...safeErrorFields(error) }, 'an undone agent edit was not versioned');
+    });
 
     return { edit: toDocumentEdit(undone, document.docId) };
   });

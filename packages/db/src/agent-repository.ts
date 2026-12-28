@@ -86,6 +86,8 @@ export interface CreateDocumentEditInput {
 
 export interface AgentDocumentEditsRepository {
   create(input: CreateDocumentEditInput): Promise<AgentDocumentEditRecord>;
+  /** All of one write's changes, in one transaction: either all are recorded or none. */
+  createMany(inputs: readonly CreateDocumentEditInput[]): Promise<AgentDocumentEditRecord[]>;
   findById(id: string): Promise<AgentDocumentEditRecord | null>;
   /** Both lists are oldest first. Ownership/visibility of the conversation is the caller's check. */
   listForConversation(conversationId: string): Promise<AgentDocumentEditRecord[]>;
@@ -238,6 +240,16 @@ function toAgentMessageValues(orgId: string, input: AppendMessageInput, seq: num
     cacheMissTokens: input.cacheMissTokens ?? null,
     reasoningTokens: input.reasoningTokens ?? null,
   };
+}
+
+async function insertDocumentEdit(tx: PgDatabase, orgId: string, { text, fields, ...input }: CreateDocumentEditInput): Promise<AgentDocumentEditRecord> {
+  await assertDocumentInConversationProject(tx, input.conversationId, input.documentId);
+  const [row] = await tx
+    .insert(agentDocumentEdits)
+    .values({ orgId, ...input, ...text, fields: fields ?? null })
+    .returning();
+  if (!row) throw new Error(`failed to record an agent edit of document ${input.documentId}`);
+  return row;
 }
 
 export function buildAgentRepositories(pool: Pool, orgId: string): AgentRepositories {
@@ -405,15 +417,12 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
     },
 
     documentEdits: {
-      create: ({ text, fields, ...input }) =>
+      create: (input) => withTenantTx(pool, orgId, (tx) => insertDocumentEdit(tx, orgId, input)),
+      createMany: (inputs) =>
         withTenantTx(pool, orgId, async (tx) => {
-          await assertDocumentInConversationProject(tx, input.conversationId, input.documentId);
-          const [row] = await tx
-            .insert(agentDocumentEdits)
-            .values({ orgId, ...input, ...text, fields: fields ?? null })
-            .returning();
-          if (!row) throw new Error(`failed to record an agent edit of document ${input.documentId}`);
-          return row;
+          const rows: AgentDocumentEditRecord[] = [];
+          for (const input of inputs) rows.push(await insertDocumentEdit(tx, orgId, input));
+          return rows;
         }),
       findById: (id) => withTenantTx(pool, orgId, async (tx) => (await tx.select().from(agentDocumentEdits).where(eq(agentDocumentEdits.id, id)))[0] ?? null),
       listForConversation: (conversationId) =>

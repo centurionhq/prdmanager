@@ -6,6 +6,7 @@ import type { ConstruirCard, ConstruirDocumentKind, ConstruirEvent } from '@prdm
 import type { Neo4jGraphDatabase } from '@prdm/core';
 import type { AgentConversationRecord } from '@prdm/db';
 import type { Hocuspocus } from '@hocuspocus/server';
+import type { FastifyBaseLogger } from 'fastify';
 import type { Pool } from 'pg';
 import type { ConstruirAccess } from '../../api/construir-access.js';
 import { requireNeo4j } from '../../engine/resolve-pg-project-engine.js';
@@ -39,6 +40,7 @@ export interface ConstruirTurnInput {
   openingEvents?: ConstruirEvent[];
   /** The card this turn answers, when it comes from one. */
   answeredCard?: ConstruirCard;
+  log: FastifyBaseLogger;
 }
 
 const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool, checkRequirementsTool];
@@ -81,6 +83,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     requestedBy: access.userId,
     loadSubject: access.loadSubject,
     emit: (event) => void queued.push(event),
+    log: input.log,
   };
 
   const prompt = composePrompt(

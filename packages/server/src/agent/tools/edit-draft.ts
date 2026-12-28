@@ -5,13 +5,14 @@
  */
 import { z } from 'zod';
 import type { ConstruirDocumentEdit } from '@prdm/contracts';
-import { createTenantDb, type AgentDocumentEditRecord } from '@prdm/db';
+import { createTenantDb } from '@prdm/db';
 import type { Hocuspocus } from '@hocuspocus/server';
 import { applyAgentUpdate } from '../../collab/apply-agent-update.js';
 import { isDocumentForcedReadOnly } from '../../collab/authorize-document.js';
 import { captureDocumentVersion } from '../../collab/versions.js';
 import { applyDraftEdit, type AppliedDraftEdit } from '../construir/draft-edit.js';
 import { toDocumentEdit } from '../construir/document-edit.js';
+import { safeErrorFields } from '../safe-error.js';
 import { AgentToolError, requireDocument, TOOL_OUTPUT_MAX_BYTES, type AgentToolContext } from './context.js';
 import type { AgentTool } from './tool.js';
 
@@ -70,16 +71,22 @@ export function createEditDraftTool(hocuspocus: Hocuspocus): AgentTool<z.input<t
       if (refusal) throw refusal;
       if (!applied) throw new AgentToolError('not_written', 'nothing was written');
 
-      const edits = createTenantDb(ctx.pool).forOrg(ctx.orgId).agent.documentEdits;
+      // The document is already written: whatever fails from here on is logged, and the call still succeeds,
+      // or the model would write it a second time.
+      const bestEffort = <T>(step: string, run: Promise<T>) =>
+        run.catch((error: unknown) => {
+          ctx.log?.error({ step, conversationId: ctx.conversationId, ...safeErrorFields(error) }, 'an agent edit was written but not fully recorded');
+          return undefined;
+        });
       const base = { conversationId: ctx.conversationId, documentId: document.id, requestedBy: ctx.requestedBy, summary: input.summary };
-      const records: AgentDocumentEditRecord[] = [];
-      for (const text of applied.texts) records.push(await edits.create({ ...base, text }));
-      if (applied.fields) records.push(await edits.create({ ...base, fields: applied.fields }));
-      await captureDocumentVersion(ctx.pool, ctx.orgId, { documentId: document.id, reason: 'agent_edit', createdBy: ctx.requestedBy });
+      const changes = [...applied.texts.map((text) => ({ ...base, text })), ...(applied.fields ? [{ ...base, fields: applied.fields }] : [])];
+      const records = (await bestEffort('record', createTenantDb(ctx.pool).forOrg(ctx.orgId).agent.documentEdits.createMany(changes))) ?? [];
+      await bestEffort('version', captureDocumentVersion(ctx.pool, ctx.orgId, { documentId: document.id, reason: 'agent_edit', createdBy: ctx.requestedBy }));
 
       const written: ConstruirDocumentEdit[] = records.map((record) => toDocumentEdit(record, document.docId));
       for (const edit of written) ctx.emit?.({ type: 'document_edit', edit });
-      return { written: written.map((edit) => edit.id), summary: input.summary };
+      const note = records.length === 0 ? { note: 'written, but it cannot be undone from here; do not write it again' } : {};
+      return { written: written.map((edit) => edit.id), summary: input.summary, ...note };
     },
   };
 }

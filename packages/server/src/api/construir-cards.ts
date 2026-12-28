@@ -55,7 +55,7 @@ export function registerConstruirCardRoutes(app: FastifyInstance, opts: Register
         });
         const effect = await finish();
         const fresh = await requireOwnConversation(access, conversation.id);
-        return prepareConstruirTurn(opts, { access, conversation: fresh, usageDate, answeredCard: card.data, ...effect });
+        return prepareConstruirTurn(opts, { access, conversation: fresh, log: req.log, usageDate, answeredCard: card.data, ...effect });
       },
     });
   });
