@@ -281,6 +281,13 @@
       "when": 1798480125165,
       "tag": "0045_agent_jobs_fair_claim",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1798490000000,
+      "tag": "0080_design_system_versions",
+      "breakpoints": true
     }
   ]
 }
