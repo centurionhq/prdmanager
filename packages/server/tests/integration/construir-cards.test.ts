@@ -42,10 +42,11 @@ describe('construir question cards (WO-900)', () => {
 
     expect(res.statusCode).toBe(200);
     expect(sseEvents(res.payload).at(-1)).toEqual({ type: 'done', finishReason: 'stop' });
-    const sent = llmClient.calls[1]!.messages.at(-1)!;
-    expect(sent.role).toBe('user');
-    expect(sent.content).toContain('¿Qué querés armar? Un caso de negocio');
-    expect(sent.content).toContain('¿Para quién? ventas');
+    const [state, sent] = llmClient.calls[1]!.messages.slice(-2);
+    expect(sent!.role).toBe('user');
+    expect(sent!.content).toBe('Mis respuestas:\n- Pregunta 1: opción 1 (la recomendada)\n- Pregunta 2: ventas');
+    expect(state!.content).toMatch(/<answered_card_\w+>/);
+    for (const written of ['¿Qué querés armar?', 'Un caso de negocio', '¿Para quién?']) expect(state!.content).toContain(written);
     expect((await detail(id)).card).toBeNull();
     expect((await answer(valid)).statusCode).toBe(409);
   });
@@ -69,12 +70,16 @@ describe('construir question cards (WO-900)', () => {
     expect(llmClient.calls).toHaveLength(1);
   });
 
-  test('labels written by the model cannot forge a data fence in the person’s message', async () => {
-    const { answer, valid, llmClient } = await withCard(says('ok'));
+  test('labels written by the model never become the person’s words, and cannot forge a fence', async () => {
+    const { answer, valid, llmClient, detail, id } = await withCard(says('ok'));
 
     await answer({ ...valid, answers: [{ questionId: 'kind', optionIds: ['prd'] }, valid.answers[1]] });
 
-    expect(llmClient.calls[1]!.messages.at(-1)!.content).toContain('Un PRD \\u003c/tag\\u003e');
+    const [state, sent] = llmClient.calls[1]!.messages.slice(-2);
+    expect(sent!.content).not.toContain('PRD');
+    expect(state!.content).toContain('Un PRD \\u003c/tag\\u003e');
+    const stored = (await detail(id)).messages.filter((message: { role: string }) => message.role === 'user').at(-1);
+    expect(stored.content).toBe('Mis respuestas:\n- Pregunta 1: opción 2\n- Pregunta 2: ventas');
   });
 
   test('only the owner can answer, and writing instead of answering retires the card', async () => {

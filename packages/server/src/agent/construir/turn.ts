@@ -2,7 +2,7 @@
  * What one turn of a Construir conversation is made of (SDD-140): its prompt, its tools and the context
  * those run in. The SSE mechanics are `../run-turn.ts`'s.
  */
-import type { ConstruirCard, ConstruirDocumentKind, ConstruirEvent } from '@prdm/contracts';
+import type { ConstruirDocumentKind, ConstruirEvent } from '@prdm/contracts';
 import type { Neo4jGraphDatabase } from '@prdm/core';
 import type { AgentConversationRecord } from '@prdm/db';
 import type { Hocuspocus } from '@hocuspocus/server';
@@ -38,8 +38,8 @@ export interface ConstruirTurnInput {
   preferredKind?: ConstruirDocumentKind;
   usageDate: string;
   openingEvents?: ConstruirEvent[];
-  /** The card this turn answers, when it comes from one. */
-  answeredCard?: ConstruirCard;
+  /** The card this turn answers, when it comes from one: the model's own words, so fenced as data. */
+  answeredCard?: unknown;
   log: FastifyBaseLogger;
 }
 

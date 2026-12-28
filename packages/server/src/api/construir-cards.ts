@@ -16,8 +16,8 @@ const NOT_PENDING = 'that card is no longer pending';
 /** Checks `answer` against the card; what it returns runs once the card has been claimed. */
 async function resolveAnswer(context: ConfirmContext, card: ConstruirCard, answer: ConstruirCardAnswer): Promise<CardCreation> {
   if (card.kind === 'questions' && answer.kind === 'questions') {
-    const message = `Mis respuestas:\n${describeAnswers(card, answer)}`;
-    return async () => async () => ({ userMessage: message });
+    const { userMessage, answers } = describeAnswers(card, answer);
+    return async () => async () => ({ userMessage, answeredCard: { ...card, answers } });
   }
   if (card.kind === 'confirm' && answer.kind === 'confirm') return resolveConfirmation(context, card, answer.confirmed);
   throw new ValidationError('the answer does not match the card');

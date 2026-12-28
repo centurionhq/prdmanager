@@ -86,4 +86,17 @@ describe('construir card effects (WO-902/WO-903)', () => {
     expect((await detail(id)).card).toBeNull();
     expect(await count('FB')).toBe(1);
   });
+
+  test.each([
+    ['draft', DRAFT, 'Alta rápida', /^Confirmé: se creó el borrador BC-\d+ \(BC\)\.$/],
+    ['feedback', FEEDBACK, 'El alta tarda', /^Confirmé: quedó registrado FB-\d+\.$/],
+  ])('the title the model wrote for a %s is not part of the person’s confirmation', async (_kind, proposal, title, message) => {
+    const { confirm, detail, id } = await withCard(proposal);
+
+    await confirm();
+
+    const stored = (await detail(id)).messages.filter((entry: { role: string }) => entry.role === 'user').at(-1);
+    expect(stored.content).toMatch(message);
+    expect(stored.content).not.toContain(title);
+  });
 });

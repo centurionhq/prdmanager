@@ -1,41 +1,46 @@
 /**
  * An answer is checked against the card the server persisted, never against what the client says it showed
- * (ADR-012 D5), and turned into the message the model reads.
+ * (ADR-012 D5). It becomes two things: the person's message, made only of what they chose or typed, and the
+ * reading of those choices with the model's own prompts and labels, which travels fenced as data.
  */
 import type { ConstruirCard, ConstruirCardAnswer, ConstruirQuestion } from '@prdm/contracts';
-import { ValidationError } from '../../errors.js';
 import { escapeFenceChars } from '@prdm/mcp/lib';
+import { ValidationError } from '../../errors.js';
 
 type QuestionsCard = Extract<ConstruirCard, { kind: 'questions' }>;
 type QuestionsAnswer = Extract<ConstruirCardAnswer, { kind: 'questions' }>;
 type Answer = QuestionsAnswer['answers'][number];
 
-/** The labels are the model's own words: they must not be able to close or open a data fence. */
-function labelOf(question: ConstruirQuestion, optionId: string): string {
-  const option = question.options.find((candidate) => candidate.id === optionId);
-  if (!option) throw new ValidationError(`${question.id} has no option ${optionId}`);
-  return option.label;
+/** The chosen options by their position in the card: the option ids are the model's own words too. */
+function chosenOptions(question: ConstruirQuestion, answer: Answer): number[] {
+  if (answer.useRecommended && !question.recommendedOptionId) throw new ValidationError(`${question.id} has no recommended option`);
+  const optionIds = answer.useRecommended ? [question.recommendedOptionId!] : (answer.optionIds ?? []);
+  if (optionIds.length > 1 && !question.multiple) throw new ValidationError(`${question.id} takes one option`);
+  return optionIds.map((id) => {
+    const index = question.options.findIndex((candidate) => candidate.id === id);
+    if (index < 0) throw new ValidationError(`${question.id} has no option ${id}`);
+    return index;
+  });
 }
 
-function answerText(question: ConstruirQuestion, answer: Answer): string {
-  if (answer.useRecommended) {
-    if (!question.recommendedOptionId) throw new ValidationError(`${question.id} has no recommended option`);
-    return labelOf(question, question.recommendedOptionId);
-  }
-  const optionIds = answer.optionIds ?? [];
-  if (optionIds.length > 1 && !question.multiple) throw new ValidationError(`${question.id} takes one option`);
-  return [...optionIds.map((id) => labelOf(question, id)), ...(answer.text ? [answer.text] : [])].join(', ');
+export interface DescribedAnswers {
+  userMessage: string;
+  answers: { prompt: string; chosen: string[]; text?: string }[];
 }
 
 /** Every question of the card, and no other, answered. */
-export function describeAnswers(card: QuestionsCard, answer: QuestionsAnswer): string {
+export function describeAnswers(card: QuestionsCard, answer: QuestionsAnswer): DescribedAnswers {
   const byQuestion = new Map(answer.answers.map((entry) => [entry.questionId, entry]));
   if (answer.answers.some((entry) => !card.questions.some((question) => question.id === entry.questionId))) throw new ValidationError('the card has no such question');
-  return card.questions
-    .map((question) => {
-      const entry = byQuestion.get(question.id);
-      if (!entry) throw new ValidationError(`${question.id} has no answer`);
-      return escapeFenceChars(`- ${question.prompt} ${answerText(question, entry)}`);
-    })
-    .join('\n');
+  const described = card.questions.map((question, position) => {
+    const entry = byQuestion.get(question.id);
+    if (!entry) throw new ValidationError(`${question.id} has no answer`);
+    const chosen = chosenOptions(question, entry);
+    const options = chosen.map((index) => `opción ${index + 1}${entry.useRecommended ? ' (la recomendada)' : ''}`);
+    return {
+      line: `- Pregunta ${position + 1}: ${[...options, ...(entry.text ? [escapeFenceChars(entry.text)] : [])].join(', ')}`,
+      answer: { prompt: question.prompt, chosen: chosen.map((index) => question.options[index]!.label), ...(entry.text ? { text: entry.text } : {}) },
+    };
+  });
+  return { userMessage: ['Mis respuestas:', ...described.map(({ line }) => line)].join('\n'), answers: described.map(({ answer }) => answer) };
 }

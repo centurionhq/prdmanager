@@ -5,7 +5,6 @@
 import { can, type ConstruirCard, type ConstruirEvent } from '@prdm/contracts';
 import { submitFeedback, type FieldValue, type Neo4jGraphDatabase } from '@prdm/core';
 import type { AgentConversationRecord } from '@prdm/db';
-import { escapeFenceChars } from '@prdm/mcp/lib';
 import type { FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import type { ConstruirAccess } from '../../api/construir-access.js';
@@ -23,6 +22,8 @@ type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm' }>;
 export interface CardEffect {
   userMessage: string;
   openingEvents?: ConstruirEvent[];
+  /** What the answered card said, when the answer adds a reading of it (see `card-answer.ts`). */
+  answeredCard?: unknown;
 }
 
 /** Creates what the card asked for; what it returns does the rest. Only a failure of the creation itself
@@ -63,7 +64,7 @@ async function createDraft(context: ConfirmContext, card: Extract<ConfirmCard, {
     // Tells the client which document the conversation now has, and what it still needs.
     const requirements = await bestEffort(context, 'requirements', () => checkRequirements(scope, document.docId));
     const openingEvents: ConstruirEvent[] = requirements ? [{ type: 'requirements', requirements }] : [];
-    return { openingEvents, userMessage: `Confirmé: se creó el borrador ${document.docId} (${card.documentKind}) «${escapeFenceChars(card.title)}».` };
+    return { openingEvents, userMessage: `Confirmé: se creó el borrador ${document.docId} (${card.documentKind}).` };
   };
 }
 
@@ -73,7 +74,7 @@ async function createFeedback(context: ConfirmContext, card: Extract<ConfirmCard
   const result = await submitFeedback(engine, { text: card.body, title: card.title, source: 'construir' });
   return async () => {
     await bestEffort(context, 'audit', () => audit(context, 'feedback.submitted', result.id, { reason: result.reason, linkedTo: result.linkedTo, via: 'construir' }));
-    return { userMessage: `Confirmé: quedó registrado ${result.id} «${escapeFenceChars(card.title)}».` };
+    return { userMessage: `Confirmé: quedó registrado ${result.id}.` };
   };
 }
 
