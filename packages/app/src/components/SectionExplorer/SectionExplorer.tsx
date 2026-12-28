@@ -28,6 +28,7 @@ export function SectionExplorer({ section, position, total, editable, onClose, o
   function stopEditing(): void {
     setDraft(null);
     setRefused(false);
+    titleRef.current?.focus();
   }
 
   function save({ text, opened }: { text: string; opened: string }): void {
@@ -38,9 +39,12 @@ export function SectionExplorer({ section, position, total, editable, onClose, o
   return (
     <section aria-label={`Sección ${section.title}`} className={styles.explorer}>
       <div className={styles.bar}>
-        <Button variant="ghost" size="sm" onClick={onClose}>
-          Ver todo el documento
-        </Button>
+        {/* While writing, leaving goes through Guardar or Cancelar, so a draft is never dropped by accident. */}
+        {draft === null ? (
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            Ver todo el documento
+          </Button>
+        ) : null}
         <span className="num">
           Sección {position} de {total}
         </span>

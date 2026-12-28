@@ -68,3 +68,26 @@ describe('ChatComposer context chip', () => {
     expect(onRemove).toHaveBeenCalledOnce();
   });
 });
+
+describe('SectionExplorer — focus and drafts', () => {
+  it.each(['Guardar', 'Cancelar'])('keeps the focus in the section after %s', async (name) => {
+    renderExplorer();
+    await userEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    await userEvent.click(screen.getByRole('button', { name }));
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'El problema' }));
+  });
+
+  it('cannot be left by accident while writing', async () => {
+    renderExplorer();
+    await userEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    expect(screen.queryByRole('button', { name: 'Ver todo el documento' })).toBeNull();
+  });
+});
+
+describe('ChatComposer — removing the context', () => {
+  it('leaves the focus in the field', async () => {
+    render(<ChatComposer onSend={() => {}} placeholder="p" context={{ label: 'Sección: A', onRemove: () => {} }} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar del contexto' }));
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
+  });
+});

@@ -46,3 +46,27 @@ describe('replaceSection', () => {
     expect(body.slice(0, edit.from) + edit.insert + body.slice(edit.to)).toBe('## A\n\ntexto\n\n## B\n\nb');
   });
 });
+
+describe('replaceSection — review fixes', () => {
+  it('rewrites only what changed, so anchors around it keep their text', () => {
+    const body = '## A\n\nUna iteración corta.\n';
+    expect(replaceSection(body, splitSections(body)[0]!, 'Una iteración larga.')).toEqual({ from: body.indexOf('corta'), to: body.indexOf('corta') + 4, insert: 'larg' });
+  });
+
+  it('never splits a character in two', () => {
+    const body = '## A\n\nVa 😀 bien\n';
+    const edit = replaceSection(body, splitSections(body)[0]!, 'Va 😃 bien')!;
+    expect(edit.insert).toBe('😃');
+    expect(edit.to - edit.from).toBe(2);
+  });
+
+  it('writes nothing for an empty section left empty', () => {
+    const body = '## A\n\n## B\n\nb';
+    expect(replaceSection(body, splitSections(body)[0]!, '  ')!.insert).toBe('');
+  });
+
+  it('keeps a longer fence open past a shorter one inside it', () => {
+    const body = '## A\n\n````md\n```\n## no\n```\n````\n\n## B\n';
+    expect(splitSections(body).map((section) => section.title)).toEqual(['A', 'B']);
+  });
+});

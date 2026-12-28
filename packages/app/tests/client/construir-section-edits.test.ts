@@ -32,3 +32,19 @@ describe('locateEdits', () => {
     expect(located(edit('undone', 'x', 'Dos iteraciones.', true))).toEqual({ sections: [[], []], rest: [] });
   });
 });
+
+describe('locateEdits — lines that say nothing about their place', () => {
+  const sections = splitSections('## A\n\n- API\n- API de pagos y cobros\n\n## B\n\n- API\n');
+  const at = (after: string) => {
+    const { bySection, rest } = locateEdits(sections, [{ id: 'e', docId: 'BC-014', summary: 's', before: '', after, undone: false }]);
+    return { marked: sections.filter((section) => bySection.has(section)).map((section) => section.title), rest: rest.length };
+  };
+
+  it('does not mark by a line that several sections hold', () => {
+    expect(at('- API')).toEqual({ marked: [], rest: 1 });
+  });
+
+  it('does not take a short line inside a longer one', () => {
+    expect(at('pagos')).toEqual({ marked: [], rest: 1 });
+  });
+});

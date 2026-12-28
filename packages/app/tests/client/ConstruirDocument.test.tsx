@@ -592,3 +592,31 @@ describe('Construir — the agent’s changes in the document (WO-913)', () => {
     await waitFor(() => expect(mark.textContent).toContain('cambió desde entonces'));
   });
 });
+
+describe('Construir — the document view under review fixes (WO-914/913)', () => {
+  const text = () => (collab.doc as Y.Doc).getText('body');
+
+  beforeEach(() => {
+    text().delete(0, text().length);
+    text().insert(0, '## Problema\n\nNadie se entera.\n');
+  });
+
+  it('keeps the draft when the section is renamed meanwhile', async () => {
+    renderSaved();
+    await userEvent.click(await screen.findByRole('button', { name: 'Explorar la sección Problema' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Editar' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Texto de la sección' }), ' Mío.');
+    act(() => text().insert(text().toString().indexOf('Problema'), 'El '));
+    expect((screen.getByRole('textbox', { name: 'Texto de la sección' }) as HTMLTextAreaElement).value).toBe('Nadie se entera. Mío.');
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    expect(screen.getByRole('alert').textContent).toContain('cambió');
+  });
+
+  it('announces in the document why an undo asked there did not happen, also without a section', async () => {
+    vi.spyOn(construir, 'undoConstruirEdit').mockRejectedValue(new ApiClientError(409, 'conflict', 'changed'));
+    renderSaved({ saved: detail({ edits: [{ id: 'e9', docId: 'BC-014', summary: 'Borra', before: 'Sobraba.', after: '', undone: false }] }) });
+    const pane = await screen.findByRole('complementary', { name: 'Documento vivo' });
+    await userEvent.click(await within(pane).findByRole('button', { name: 'Deshacer: Borra' }));
+    expect((await within(pane).findByRole('alert')).textContent).toContain('No se pudo deshacer');
+  });
+});

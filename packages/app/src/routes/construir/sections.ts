@@ -23,7 +23,7 @@ export interface SectionEdit {
 }
 
 const HEADING = /^##[ \t]+(\S.*)$/;
-const FENCE = /^ {0,3}(```|~~~)/;
+const FENCE = /^ {0,3}(`{3,}|~{3,})/;
 
 interface Heading {
   readonly line: string;
@@ -38,7 +38,8 @@ function headings(body: string): Heading[] {
   let start = 0;
   for (const raw of body.split('\n')) {
     const marker = FENCE.exec(raw)?.[1];
-    if (marker) fence = fence === null ? marker : fence === marker ? null : fence;
+    // It closes with the same character, at least as many times as it opened.
+    if (marker) fence = fence === null ? marker : marker.startsWith(fence) ? null : fence;
     const line = raw.trimEnd();
     const title = fence === null ? HEADING.exec(line)?.[1] : undefined;
     if (title !== undefined) found.push({ line, title, start, end: start + raw.length });
@@ -62,12 +63,27 @@ export function splitSections(body: string): Section[] {
   });
 }
 
+const isLowSurrogate = (code: number): boolean => code >= 0xdc00 && code <= 0xdfff;
+
+/** Only the middle that differs: what stays keeps its authorship and the comments anchored to it. */
+function narrowed(current: string, next: string, offset: number): SectionEdit {
+  const limit = Math.min(current.length, next.length);
+  let head = 0;
+  while (head < limit && current[head] === next[head]) head += 1;
+  if (isLowSurrogate(current.charCodeAt(head))) head -= 1;
+  let tail = 0;
+  while (tail < limit - head && current[current.length - 1 - tail] === next[next.length - 1 - tail]) tail += 1;
+  if (tail > 0 && isLowSurrogate(current.charCodeAt(current.length - tail))) tail -= 1;
+  return { from: offset + head, to: offset + current.length - tail, insert: next.slice(head, next.length - tail) };
+}
+
 /** The change that rewrites `opened` with `content`, or `null` if it is no longer as the person saw it. */
 export function replaceSection(body: string, opened: Section, content: string): SectionEdit | null {
   const current = splitSections(body).find((section) => section.heading === opened.heading && section.occurrence === opened.occurrence);
   if (!current || current.content !== opened.content) return null;
   const text = content.replace(/^\s*\n/, '').trimEnd();
-  if (current.content !== '') return { from: current.from, to: current.to, insert: text };
+  if (current.content !== '') return narrowed(current.content, text, current.from);
+  if (text === '') return { from: current.from, to: current.from, insert: '' };
   const after = current.to < body.length ? '\n\n' : '\n';
   return { from: current.from, to: current.to, insert: `\n\n${text}${after}` };
 }

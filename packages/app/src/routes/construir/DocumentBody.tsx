@@ -37,7 +37,10 @@ export function DocumentBody({ markdown, changes, onUseAsContext, onWrite }: Doc
   const returnTo = useRef<string | null>(null);
   const buttons = useRef(new Map<string, HTMLDivElement>());
   const index = sections.findIndex((section) => keyOf(section) === exploring);
-  const open = index < 0 ? null : sections[index]!;
+  // Kept as last seen if its heading goes away meanwhile, so what is being written is not lost with it.
+  const lastSeen = useRef<{ section: Section; position: number } | null>(null);
+  if (index >= 0) lastSeen.current = { section: sections[index]!, position: index + 1 };
+  const open = exploring === null ? null : lastSeen.current?.section;
 
   useEffect(() => {
     if (exploring !== null || returnTo.current === null) return;
@@ -50,8 +53,8 @@ export function DocumentBody({ markdown, changes, onUseAsContext, onWrite }: Doc
       <SectionExplorer
         key={keyOf(open)}
         section={open}
-        position={index + 1}
-        total={sections.length}
+        position={lastSeen.current!.position}
+        total={Math.max(sections.length, lastSeen.current!.position)}
         editable={onWrite !== undefined}
         onClose={() => {
           returnTo.current = keyOf(open);
@@ -67,7 +70,9 @@ export function DocumentBody({ markdown, changes, onUseAsContext, onWrite }: Doc
     setClicked(editId);
     changes.onUndo(editId);
   };
-  const others = <AgentChanges title="Otros cambios del agente" edits={rest} onUndo={changes.onUndo} disabled={changes.disabled} error={null} />;
+  // Only what was asked from here is said here: the conversation reports its own.
+  const restError = rest.some((edit) => edit.id === clicked) ? changes.error : null;
+  const others = <AgentChanges title="Otros cambios del agente" edits={rest} onUndo={undo} disabled={changes.disabled} error={restError} />;
 
   if (sections.length === 0) {
     return (

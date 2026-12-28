@@ -11,7 +11,7 @@ export interface AgentMarkProps {
   /** The same change also wrote elsewhere, so undoing it from here reaches further than this section. */
   readonly elsewhere?: boolean;
   readonly disabled?: boolean;
-  /** Why the undo asked from here did not happen; announced by the conversation. */
+  /** Why the undo asked from here did not happen. */
   readonly error?: string | null;
 }
 
@@ -22,7 +22,11 @@ export function AgentMark({ place, summary, onUndo, disabled = false, error = nu
       <Button variant="ghost" size="sm" className={styles.undo} disabled={disabled} aria-label={elsewhere ? `Deshacer todo el cambio, también fuera de ${place}: ${summary}` : `Deshacer en ${place}: ${summary}`} onClick={onUndo}>
         {elsewhere ? 'Deshacer todo el cambio' : 'Deshacer'}
       </Button>
-      {error ? <p className={styles.error}>{error}</p> : null}
+      {error ? (
+        <p role="alert" className={styles.error}>
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

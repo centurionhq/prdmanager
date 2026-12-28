@@ -50,7 +50,13 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
       {context ? (
         <span className={styles.context}>
           <span className={styles.contextLabel}>{context.label}</span>
-          <button type="button" className={styles.remove} aria-label="Quitar del contexto" onClick={context.onRemove}>
+          <button type="button" className={styles.remove}
+            aria-label="Quitar del contexto"
+            onClick={() => {
+              context.onRemove();
+              field.current?.focus();
+            }}
+          >
             ×
           </button>
         </span>
