@@ -2,7 +2,8 @@
 /**
  * The plugin's MCP server (WO-860): a stdio-to-Streamable-HTTP relay that picks the project from the repository
  * the session runs in (`.prdm.yaml`), so the plugin is configured once per user. The server URL and the token
- * come only from the user's plugin configuration; the repository's `remote.server` is never read. The server's
+ * come only from the user's plugin configuration; the repository's `remote.server` is never read. The token is
+ * only sent over https, or over http to a loopback host. The server's
  * transport is stateless (no session id, no server-initiated messages), so each message is one POST.
  * Dependency-free: the plugin is installed without `npm install`.
  */
@@ -13,6 +14,8 @@ import { findPrdmProject } from './lib/prdm-project.mjs';
 const REQUEST_TIMEOUT_MS = 120_000;
 const METHOD_NOT_FOUND = -32601;
 const SERVER_ERROR = -32000;
+/** The only hosts the token may travel to in clear text (same list as the CLI's `server-url.ts`). */
+const LOOPBACK_HOSTNAMES = new Set(['127.0.0.1', 'localhost', '[::1]']);
 
 /** Where to forward, or why this session has no Centurion project to talk to. */
 function resolveTarget(env) {
@@ -22,6 +25,10 @@ function resolveTarget(env) {
   const base = env.CENTURION_SERVER_URL ?? '';
   if (!URL.canParse(base) || !/^https?:$/.test(new URL(base).protocol)) {
     return { problem: 'La URL del servidor de Centurion no es válida. Corregila en la configuración del plugin (/plugin).' };
+  }
+  const { protocol, hostname } = new URL(base);
+  if (protocol === 'http:' && !LOOPBACK_HOSTNAMES.has(hostname)) {
+    return { problem: 'La URL del servidor de Centurion tiene que usar https: con http el token viajaría sin cifrar (solo se admite http en localhost, 127.0.0.1 o [::1]). Corregila en la configuración del plugin (/plugin).' };
   }
   if (!env.CENTURION_TOKEN) return { problem: 'Falta el token personal de Centurion. Cargalo en la configuración del plugin (/plugin).' };
   return { id: project.id, url: `${base.replace(/\/+$/, '')}/mcp/${project.id}`, token: env.CENTURION_TOKEN };

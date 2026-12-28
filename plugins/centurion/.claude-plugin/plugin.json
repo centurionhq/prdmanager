@@ -6,7 +6,7 @@
     "server_url": {
       "type": "string",
       "title": "URL del servidor de Centurion",
-      "description": "Sin /mcp ni barra final.",
+      "description": "Sin /mcp ni barra final. Tiene que ser https, salvo en localhost, 127.0.0.1 o [::1].",
       "default": "http://127.0.0.1:4601"
     },
     "token": {

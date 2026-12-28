@@ -180,6 +180,13 @@ describe('centurion plugin: MCP proxy in a linked repository', () => {
   });
 });
 
+describe('centurion plugin: MCP proxy transport security', () => {
+  it.each(['http://localhost:1', 'http://127.0.0.1:1', 'http://[::1]:1', 'https://centurion.invalid'])('accepts %s', async (url) => {
+    const { replies } = await run(repo(linked()), [call(2, 'tools/list')], { CENTURION_SERVER_URL: url });
+    expect(byId(replies, 2).error.message).toMatch(/no se pudo conectar/i);
+  });
+});
+
 describe('centurion plugin: MCP proxy without a usable project', () => {
   async function inert(projectDir: string, env?: Record<string, string>) {
     const { status, replies } = await run(projectDir, [INITIALIZE, { jsonrpc: '2.0', method: 'notifications/initialized' }, call(2, 'tools/list'), call(3, 'ping'), call(4, 'resources/list')], env);
@@ -206,6 +213,13 @@ describe('centurion plugin: MCP proxy without a usable project', () => {
   it.each(['prj_../../api', 'prj_0123456789ABCDEF', 'prj_0123456789abcdef0', 'x/../y', '${CENTURION_TOKEN}', ''])('rejects the project id "%s"', async (id) => {
     expect(await inert(repo(linked(id)))).toMatch(/project\.id válido/);
   });
+
+  it.each(['http://centurion.invalid', 'http://100.101.102.103:4601', 'http://127.0.0.1.evil.invalid', 'http://localhost.evil.invalid', 'http://localhost@evil.invalid', 'http://0.0.0.0:4601'])(
+    'refuses to send the token in clear text to %s',
+    async (url) => {
+      expect(await inert(repo(linked()), { CENTURION_SERVER_URL: url })).toMatch(/tiene que usar https/);
+    },
+  );
 
   it.each([
     [{ CENTURION_SERVER_URL: 'file:///etc/passwd' }, /URL del servidor/],
