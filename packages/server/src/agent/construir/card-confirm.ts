@@ -2,8 +2,8 @@
  * The person's click on a confirmation card (ADR-012 D2): the only thing that creates a document or a
  * feedback from a conversation, with their permissions and by the same path as every other surface.
  */
-import { type ConstruirCard, type ConstruirEvent } from '@prdm/contracts';
-import { type FieldValue, type Neo4jGraphDatabase } from '@prdm/core';
+import { can, type ConstruirCard, type ConstruirEvent } from '@prdm/contracts';
+import { submitFeedback, type FieldValue, type Neo4jGraphDatabase } from '@prdm/core';
 import type { AgentConversationRecord } from '@prdm/db';
 import { escapeFenceChars } from '@prdm/mcp/lib';
 import type { FastifyRequest } from 'fastify';
@@ -11,8 +11,8 @@ import type { Pool } from 'pg';
 import type { ConstruirAccess } from '../../api/construir-access.js';
 import { userAgentOf } from '../../api/projects.js';
 import { createAndSubmitDocument } from '../../documents/create-and-submit.js';
-import { requireNeo4j } from '../../engine/resolve-pg-project-engine.js';
-import { ConflictError, ValidationError } from '../../errors.js';
+import { requireNeo4j, resolvePgProjectEngine } from '../../engine/resolve-pg-project-engine.js';
+import { ConflictError, ForbiddenError } from '../../errors.js';
 import { AgentToolError } from '../tools/context.js';
 import { assertDraftAllowed } from './draft-rules.js';
 
@@ -45,10 +45,21 @@ async function createDraft(context: ConfirmContext, card: Extract<ConfirmCard, {
   return { userMessage: `Confirmé: se creó el borrador ${document.docId} (${card.documentKind}) «${escapeFenceChars(card.title)}».` };
 }
 
+async function createFeedback(context: ConfirmContext, card: Extract<ConfirmCard, { action: 'create_feedback' }>): Promise<CardEffect> {
+  const { access } = context;
+  const engine = resolvePgProjectEngine(context.pool, requireNeo4j(context.neo4j), access.org.id, access.project);
+  const result = await submitFeedback(engine, { text: card.body, title: card.title, source: 'construir' });
+  await audit(context, 'feedback.submitted', result.id, { reason: result.reason, linkedTo: result.linkedTo, via: 'construir' });
+  return { userMessage: `Confirmé: quedó registrado ${result.id} «${escapeFenceChars(card.title)}».` };
+}
+
 /** Checks what can be checked before the card is claimed; what it returns does the work afterwards. */
 export async function resolveConfirmation(context: ConfirmContext, card: ConfirmCard, confirmed: boolean): Promise<() => Promise<CardEffect>> {
   if (!confirmed) return async () => ({ userMessage: 'No, no lo crees.' });
-  if (card.action !== 'create_draft') throw new ValidationError('that confirmation is not available');
+  if (card.action === 'create_feedback') {
+    if (!can(context.access.subject, 'submit_feedback')) throw new ForbiddenError();
+    return () => createFeedback(context, card);
+  }
   const scope = { pool: context.pool, neo4j: requireNeo4j(context.neo4j), orgId: context.access.org.id, project: context.access.project };
   try {
     await assertDraftAllowed(scope, card, context.conversation.documentId !== null);

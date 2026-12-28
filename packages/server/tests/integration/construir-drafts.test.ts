@@ -65,4 +65,25 @@ describe('construir confirmations (WO-902, WO-903)', () => {
 
     expect(toolResults(events)[0]!.result.error.code).toBe('document_exists');
   });
+
+  test('evidence search returns only what exists, and feedback is registered only by the click', async () => {
+    const args = { title: 'El alta tarda', body: 'El cliente Acme dice que el alta tarda tres días.' };
+    const { events, confirm, send, id, get, projectUrl, card } = await start([
+      calls({ name: 'search_evidence', args: { query: 'alta' } }, { name: 'list_approved_initiatives' }, { name: 'propose_feedback', args }),
+      says('Registrado.'),
+      calls({ name: 'search_evidence', args: { query: 'alta' } }),
+      says('ok'),
+    ]);
+    const inbox = async () => (await get(`${projectUrl()}/inbox`)).json().items as { id: string; title: string }[];
+
+    expect(toolResults(events).map((entry) => entry.result)).toEqual([{ total: 0, evidence: [] }, { initiatives: [] }, expect.objectContaining({ proposed: 'FB' })]);
+    expect(card).toMatchObject({ action: 'create_feedback', title: args.title });
+    expect(await inbox()).toEqual([]);
+
+    expect(sseEvents((await confirm(true)).payload).at(-1)).toMatchObject({ type: 'done' });
+
+    const [item] = await inbox();
+    expect(item!.title).toBe(args.title);
+    expect(toolResults(await send(id, 'buscá'))[0]!.result.evidence).toEqual([expect.objectContaining({ id: item!.id, title: args.title })]);
+  });
 });
