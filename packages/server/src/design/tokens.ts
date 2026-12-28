@@ -40,6 +40,7 @@ export class DesignVariableError extends Error {
 }
 
 const MAX_VALUES = 10;
+const MAX_LISTED = 100;
 /** Each one is searched for through the whole design. */
 const MAX_LITERALS = 40;
 
@@ -91,9 +92,9 @@ function pastBlank(css: string, from: number): number {
 function pastString(css: string, from: number): number | null {
   const quote = css[from]!;
   for (let at = from + 1; at < css.length; at += 1) {
-    if (css[at] === '\\') at += 1;
+    if (css[at] === '\\') at += css.startsWith('\r\n', at + 1) ? 2 : 1;
     else if (css[at] === quote) return at + 1;
-    else if (css[at] === '\n') return at;
+    else if (css[at] === '\n' || css[at] === '\r' || css[at] === '\f') return at;
   }
   return null;
 }
@@ -118,7 +119,7 @@ function readRun(css: string, from: number, custom: boolean): Run {
   let at = from;
   let open = false;
   /** Where the value would end if what follows the last `!` is `important`. */
-  let bang: { stop: number; words: string[] } | null = null;
+  let bang: { at: number; stop: number; words: string[] } | null = null;
   const token = (to: number, word = '') => {
     if (start === -1) start = at;
     stop = to;
@@ -157,11 +158,17 @@ function readRun(css: string, from: number, custom: boolean): Run {
       if (character === '!' && closers.length === 0) {
         const before = stop;
         token(at + 1);
-        bang = { stop: before, words: [] };
+        bang = { at, stop: before, words: [] };
+        // `token` has already moved past the `!`.
+        bang.at -= 1;
       } else token(at + 1);
     }
   }
-  if (bang && bang.words.length === 1 && bang.words[0]!.toLowerCase() === 'important') stop = bang.stop;
+  if (bang && bang.words.length === 1 && bang.words[0]!.toLowerCase() === 'important') {
+    // With no value before it, a new one goes right before the `!`.
+    if (bang.stop === -1) start = bang.at;
+    stop = bang.stop === -1 ? bang.at : bang.stop;
+  }
   if (start === -1 || stop < start) start = stop = at;
   return { end: at, start, stop, open: open || closers.length > 0 };
 }
@@ -220,23 +227,30 @@ function readScreen(file: DesignSourceFile): ReadFile {
     throw error;
   }
   const pending: DefaultTreeAdapterTypes.ChildNode[] = [...document.childNodes].reverse();
+  const seen = new Set<number>();
+  const links = new Set<string>();
   for (let node = pending.pop(); node; node = pending.pop()) {
     if (!('tagName' in node)) continue;
     for (let index = node.childNodes.length - 1; index >= 0; index -= 1) pending.push(node.childNodes[index]!);
     const attribute = (name: string) => node.attrs.find((candidate) => candidate.name === name)?.value;
-    const style = attribute('style');
-    if (style) read.inline.push(...declarations(style, 1).map((found) => style.slice(found.start, found.end)));
-    for (const { name, value } of node.attrs) if (PAINT_ATTRIBUTES.has(name)) read.inline.push(value);
+    const written = node.sourceCodeLocation?.startTag?.startOffset;
+    if (written !== undefined && !seen.has(written)) {
+      seen.add(written);
+      const style = attribute('style');
+      if (style) for (const found of declarations(style, 1)) read.inline.push(style.slice(found.start, found.end));
+      for (const { name, value } of node.attrs) if (PAINT_ATTRIBUTES.has(name)) read.inline.push(value);
+    }
     if (node.namespaceURI !== HTML_NAMESPACE) continue;
     if (node.tagName === 'link' && attribute('rel')?.trim().toLowerCase() === 'stylesheet') {
       const target = resolveDesignReference(file.path, attribute('href') ?? '');
-      if (target?.endsWith('.css')) read.links.push(target);
+      if (target?.endsWith('.css')) links.add(target);
     }
     const location = node.sourceCodeLocation;
     if (node.tagName !== 'style' || !location?.startTag) continue;
     const from = location.startTag.endOffset;
     read.sheets.push({ offset: from, css: file.content.slice(from, location.endTag?.startOffset ?? location.endOffset) });
   }
+  read.links = [...links];
   return read;
 }
 
@@ -266,14 +280,22 @@ function findAll(read: readonly ReadFile[]): Found[] {
 
 const isVariable = (name: string): boolean => designVariableNameSchema.safeParse(name).success;
 
-/** The screens that show what the files at these positions declare. */
-function screensShowing(read: readonly ReadFile[], declaring: ReadonlySet<number>): string[] {
-  const paths = new Set([...declaring].map((index) => read[index]!.file.path));
-  return read
-    .filter(({ file, links }) => file.path.endsWith('.html') && (paths.has(file.path) || links.some((link) => paths.has(link))))
-    .map(({ file }) => file.path)
-    .sort();
+/** For what the files at some positions declare, the screens that show it. */
+function screensOf(read: readonly ReadFile[]): (declaring: ReadonlySet<number>) => string[] {
+  const showing = new Map<string, string[]>();
+  for (const { file, links } of read) {
+    if (!file.path.endsWith('.html')) continue;
+    for (const path of [file.path, ...links]) {
+      const screens = showing.get(path);
+      if (screens) screens.push(file.path);
+      else showing.set(path, [file.path]);
+    }
+  }
+  return (declaring) => [...new Set([...declaring].flatMap((index) => showing.get(read[index]!.file.path) ?? []))].sort();
 }
+
+/** A stored value can be as long as its file. */
+const shown = (value: string): string => (value.length > DESIGN_VARIABLE_VALUE_MAX_LENGTH ? `${value.slice(0, DESIGN_VARIABLE_VALUE_MAX_LENGTH)}…` : value);
 
 function byName(found: readonly Found[]): Map<string, Found[]> {
   const grouped = new Map<string, Found[]>();
@@ -286,15 +308,17 @@ function byName(found: readonly Found[]): Map<string, Found[]> {
   return grouped;
 }
 
-export function listDesignVariables(files: readonly DesignSourceFile[]): DesignVariable[] {
+/** The first {@link MAX_LISTED} by name, and how many more there are. */
+export function listDesignVariables(files: readonly DesignSourceFile[]): { variables: DesignVariable[]; omitted: number } {
   const read = readFiles(files);
-  return [...byName(findAll(read))]
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([name, found]) => ({
-      name,
-      values: [...new Set(found.map((declaration) => declaration.value))].slice(0, MAX_VALUES),
-      screens: screensShowing(read, new Set(found.map((declaration) => declaration.file))),
-    }));
+  const screens = screensOf(read);
+  const all = [...byName(findAll(read))].sort(([a], [b]) => (a < b ? -1 : 1));
+  const variables = all.slice(0, MAX_LISTED).map(([name, found]) => ({
+    name,
+    values: [...new Set(found.map((declaration) => declaration.value))].slice(0, MAX_VALUES).map(shown),
+    screens: screens(new Set(found.map((declaration) => declaration.file))),
+  }));
+  return { variables, omitted: all.length - variables.length };
 }
 
 const NAMED_COLORS = new Set(
@@ -432,7 +456,9 @@ function occurrences(haystack: string, needle: string): number {
 /** Zero, `none` and single characters are everywhere and would say nothing. */
 function countLiterals(written: readonly string[], previous: readonly string[]): { value: string; count: number }[] {
   const haystack = written.join('\n').toLowerCase();
-  const needles = [...new Set(previous.map((value) => value.toLowerCase()))].filter((value) => value.length > 1 && value !== 'none').slice(0, MAX_LITERALS);
+  // A long one would make each search cost its length times the design's.
+  const searchable = (value: string) => value.length > 1 && value.length <= DESIGN_VARIABLE_VALUE_MAX_LENGTH && value !== 'none';
+  const needles = [...new Set(previous.map((value) => value.toLowerCase()))].filter(searchable).slice(0, MAX_LITERALS);
   return needles.map((value) => ({ value, count: occurrences(haystack, value) })).filter(({ count }) => count > 0);
 }
 
@@ -474,8 +500,8 @@ export function replaceDesignVariables(files: readonly DesignSourceFile[], chang
   const written = [...all.filter((declaration) => !values.has(declaration.name)).map((declaration) => declaration.value), ...read.flatMap((file) => file.inline)];
   return {
     files: [...byFile].sort(([a], [b]) => a - b).map(([index, list]) => ({ path: read[index]!.file.path, content: splice(read[index]!.file.content, list) })),
-    variables,
+    variables: variables.map((variable) => ({ ...variable, previous: variable.previous.map(shown) })),
     literals: countLiterals(written, variables.flatMap((variable) => variable.previous)),
-    screens: screensShowing(read, new Set(byFile.keys())),
+    screens: screensOf(read)(new Set(byFile.keys())),
   };
 }

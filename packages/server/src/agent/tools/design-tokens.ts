@@ -11,8 +11,6 @@ import { DesignVariableError, listDesignVariables, replaceDesignVariables, type 
 import { AgentToolError, TOOL_OUTPUT_MAX_BYTES, type AgentToolContext } from './context.js';
 import type { AgentTool } from './tool.js';
 
-const MAX_LISTED = 100;
-
 async function turnDesign(ctx: AgentToolContext): Promise<DesignRecord> {
   if (!ctx.design) throw new AgentToolError('no_design', 'there is no design to work on in this turn');
   const design = await createTenantDb(ctx.pool).forOrg(ctx.orgId).designs.findById(ctx.design.id);
@@ -77,8 +75,8 @@ const listTool: AgentTool = {
   terminal: false,
   async execute(ctx) {
     const design = await turnDesign(ctx);
-    const variables = listDesignVariables(await styledFiles(ctx, design.id));
-    return { title: design.title, variables: variables.slice(0, MAX_LISTED), ...(variables.length > MAX_LISTED ? { omitted: variables.length - MAX_LISTED } : {}) };
+    const { variables, omitted } = listDesignVariables(await styledFiles(ctx, design.id));
+    return { title: design.title, variables, ...(omitted > 0 ? { omitted } : {}) };
   },
 };
 

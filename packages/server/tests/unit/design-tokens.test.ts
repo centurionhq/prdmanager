@@ -16,7 +16,7 @@ describe('listing the variables of a design', () => {
       file('about.html', screen('p{color:red}')),
     ];
 
-    expect(listDesignVariables(files)).toEqual([
+    expect(listDesignVariables(files).variables).toEqual([
       { name: '--accent', values: ['#0055ff', '#ff0000'], screens: ['index.html', 'pages/login.html'] },
       { name: '--gap', values: ['8px'], screens: ['index.html'] },
     ]);
@@ -31,12 +31,12 @@ describe('listing the variables of a design', () => {
       '--top-level: 7px;',
     ].join('\n');
 
-    expect(listDesignVariables([file('a.css', css)]).map((variable) => variable.name)).toEqual(['--real']);
+    expect(listDesignVariables([file('a.css', css)]).variables.map((variable) => variable.name)).toEqual(['--real']);
   });
 
   test('a <style> inside a comment or an attribute is not one', () => {
     const content = screen(':root{--a:1px}', '<!-- <style>:root{--b:2px}</style> --><div title="<style>:root{--c:3px}</style>">:root{--d:4px}</div>');
-    expect(listDesignVariables([file('index.html', content)]).map((variable) => variable.name)).toEqual(['--a']);
+    expect(listDesignVariables([file('index.html', content)]).variables.map((variable) => variable.name)).toEqual(['--a']);
   });
 });
 
@@ -68,6 +68,15 @@ describe('replacing variables', () => {
       file('index.html', screen('', '<p style="color:#0055ff">#0055ff</p><svg><path fill="#0055ff"/></svg>')),
     ];
     expect(replaceDesignVariables(files, [{ name: '--accent', value: 'red' }]).literals).toEqual([{ value: '#0055ff', count: 5 }]);
+  });
+
+  test('writes a value before an !important that had none', () => {
+    expect(after(':root{--a: !important}', '--a', 'blue')).toBe(':root{--a: blue!important}');
+  });
+
+  test('a string continued over a CRLF is still a string', () => {
+    const css = '.a::after { content: "x\\\r\n;} :root{--hidden: 1px}" }';
+    expect(listDesignVariables([file('a.css', css)]).variables).toEqual([]);
   });
 
   test('never creates a variable', () => {
@@ -158,5 +167,39 @@ describe('a hostile stylesheet is read in linear time', () => {
     const result = replaceDesignVariables([file('a.css', css)], [{ name: '--a', value: 'red' }]);
     expect(performance.now() - started).toBeLessThan(2_000);
     expect(result.variables[0]!.previous.length).toBeLessThanOrEqual(10);
+  });
+});
+
+describe('a hostile design costs no more than its size', () => {
+  const quick = (work: () => void) => {
+    const started = performance.now();
+    work();
+    expect(performance.now() - started).toBeLessThan(3_000);
+  };
+
+  test('attributes the parser copies into every paragraph are read once', () => {
+    const content = `<p><b style="${'a:b;'.repeat(50_000)}" color="${'z'.repeat(100_000)}"></p>${'<p>x</p>'.repeat(3_000)}`;
+    quick(() => void replaceDesignVariables([file('index.html', content), file('a.css', ':root{--a:red}')], [{ name: '--a', value: 'blue' }]));
+  });
+
+  test('many variables and many links', () => {
+    const css = Array.from({ length: 100_000 }, (_, index) => `--v${index}:0;`).join('');
+    const links = '<link rel="stylesheet" href="x.css">'.repeat(15_000);
+    quick(() => {
+      const listed = listDesignVariables([file('x.css', `:root{${css}}`), file('index.html', links)]);
+      expect(listed.variables).toHaveLength(100);
+      expect(listed.omitted).toBe(99_900);
+    });
+  });
+
+  test('a huge old value is not searched for, nor repeated whole', () => {
+    const huge = `${'a'.repeat(100_000)}b${'a'.repeat(100_000)}`;
+    const files = [file('a.css', `:root{--a:${huge}}`), file('b.css', `.x{font-family:${'a'.repeat(800_000)}}`)];
+    quick(() => {
+      const result = replaceDesignVariables(files, [{ name: '--a', value: 'serif' }]);
+      expect(result.literals).toEqual([]);
+      expect(result.variables[0]!.previous[0]!.length).toBeLessThanOrEqual(201);
+      expect(listDesignVariables(files).variables[0]!.values[0]!.length).toBeLessThanOrEqual(201);
+    });
   });
 });
