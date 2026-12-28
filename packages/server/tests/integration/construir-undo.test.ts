@@ -82,4 +82,61 @@ describe('construir undo (WO-906)', () => {
     expect((await undo(textEdit)).statusCode).toBe(200);
     expect(await body()).toBe(original.replace(HEADING, `${HEADING}Mío. `));
   });
+
+  const PROSE = '## Notas\n\nPrimera frase. Frase que sobra. Última frase.\n\nOtro párrafo.\n';
+
+  /** A BC with prose the person typed, from which the agent then deletes. */
+  async function deleted(...expected: string[]) {
+    const context = await server.setup(
+      createFakeLlmClient([
+        calls({ name: 'propose_draft', args: { documentKind: 'BC', title: 'Alta rápida' } }),
+        says('Creado.'),
+        calls({ name: 'edit_draft', args: { summary: 'Quita', edits: expected.map((expectedText) => ({ expectedText, replacement: '' })) } }),
+        says('Listo.'),
+      ]),
+    );
+    const id = await context.createConversation();
+    const card = (await context.send(id, 'quiero un BC')).find((event) => event.type === 'card')!.card as { id: string };
+    sseEvents((await context.post(`${context.base()}/${id}/card`, { cardId: card.id, kind: 'confirm', confirmed: true })).payload);
+    const documentId = (await context.detail(id)).conversation.documentId as string;
+    await typeByHand(server.pg, context.org.id, documentId, (text) => text.insert(0, PROSE));
+    const body = () => liveBody(server.pg, context.org.id, documentId);
+    const original = await body();
+    const editIds = (await context.send(id, 'sacá eso')).filter((event) => event.type === 'document_edit').map((event) => (event.edit as { id: string }).id);
+    const undo = (editId: string) => context.post(`${context.base()}/${id}/edits/${editId}/undo`);
+    const type = (mutate: Parameters<typeof typeByHand>[3]) => typeByHand(server.pg, context.org.id, documentId, mutate);
+    return { ...context, body, original, editIds, undo, type };
+  }
+
+  test('a deletion is undone while what surrounded it is still there, whatever changed elsewhere', async () => {
+    const { undo, editIds, body, original, type } = await deleted('Frase que sobra. ');
+    await type((text) => text.insert(0, 'Al principio.\n\n'));
+
+    expect((await undo(editIds[0]!)).statusCode).toBe(200);
+    expect(await body()).toBe(`Al principio.\n\n${original}`);
+  });
+
+  test.each([
+    ['before', 'Primera frase. ', 'Algo distinto. '],
+    ['after', 'Última frase.', 'Otro final.'],
+  ])('a deletion is not undone once the text %s it was rewritten', async (_side, was, now) => {
+    const { undo, editIds, body, type } = await deleted('Frase que sobra. ');
+    await type((text) => {
+      const at = text.toString().indexOf(was);
+      text.delete(at, was.length);
+      text.insert(at, now);
+    });
+    const before = await body();
+
+    expect((await undo(editIds[0]!)).statusCode).toBe(409);
+    expect(await body()).toBe(before);
+  });
+
+  test('two nearby deletions of one call are each undone, in any order', async () => {
+    const { undo, editIds, body, original } = await deleted('Primera frase. ', 'Última frase.');
+
+    expect((await undo(editIds[1]!)).statusCode).toBe(200);
+    expect((await undo(editIds[0]!)).statusCode).toBe(200);
+    expect(await body()).toBe(original);
+  });
 });

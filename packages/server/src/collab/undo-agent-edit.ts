@@ -12,15 +12,29 @@ function indexOfAnchor(doc: Y.Doc, encoded: string): number | null {
   return Y.createAbsolutePositionFromRelativePosition(Y.decodeRelativePosition(Buffer.from(encoded, 'base64')), doc)?.index ?? null;
 }
 
+/** The lengths of what two strings share at their start and, past that, at their end. */
+function commonEnds(a: string, b: string): [number, number] {
+  const shortest = Math.min(a.length, b.length);
+  let head = 0;
+  while (head < shortest && a[head] === b[head]) head += 1;
+  let tail = 0;
+  while (tail < shortest - head && a[a.length - 1 - tail] === b[b.length - 1 - tail]) tail += 1;
+  return [head, tail];
+}
+
 function revertText(doc: Y.Doc, edit: AgentDocumentEditRecord): boolean {
   if (edit.anchorStart === null || edit.anchorEnd === null || edit.textBefore === null || edit.textAfter === null) return false;
   const from = indexOfAnchor(doc, edit.anchorStart);
   if (from === null) return false;
   const text = doc.getText(BODY_ROOT);
   const to = from + edit.textAfter.length;
-  if (edit.textAfter !== '' && (indexOfAnchor(doc, edit.anchorEnd) !== to || text.toString().slice(from, to) !== edit.textAfter)) return false;
-  text.delete(from, edit.textAfter.length);
-  text.insert(from, edit.textBefore);
+  // With nothing around it to recognise, a deletion can only be undone on a body that is still empty.
+  const isUntouched = edit.textAfter === '' ? text.length === 0 : indexOfAnchor(doc, edit.anchorEnd) === to && text.toString().slice(from, to) === edit.textAfter;
+  if (!isUntouched) return false;
+  // Only what differs is rewritten, so the surroundings keep the anchors of other edits.
+  const [head, tail] = commonEnds(edit.textBefore, edit.textAfter);
+  text.delete(from + head, edit.textAfter.length - head - tail);
+  text.insert(from + head, edit.textBefore.slice(head, edit.textBefore.length - tail));
   return true;
 }
 

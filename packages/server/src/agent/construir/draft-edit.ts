@@ -39,6 +39,8 @@ export interface AppliedDraftEdit {
 const LIFECYCLE_FIELDS = new Set(['id', 'type', 'title', 'status', 'created_at']);
 const LIST_FIELDS = new Set(['tags', 'implements', 'evolves_from', 'justified_by', 'informs', 'architects', 'provides_context_for', 'impacts_paths']);
 const SECTION_MAX_CHARS = 4_000;
+/** How much of each side a deletion keeps, so its undo can tell the place is still the same. */
+const DELETION_CONTEXT_CHARS = 32;
 
 /** What the model needs to retry: the section its quote most likely belongs to, as it reads now. */
 function currentSection(body: string, quoted: string): string {
@@ -97,6 +99,20 @@ function anchorSpan(doc: Y.Doc, from: number, to: number): { anchorStart: string
   return { anchorStart: encode(from, 0), anchorEnd: encode(to, -1) };
 }
 
+/**
+ * What an edit is recorded as. A deletion leaves nothing to find again, so it records its surroundings too,
+ * on both sides of the change; they stop at the neighbouring edits of the same call, so that undoing one
+ * never depends on another.
+ */
+function recordedSpan(body: string, located: readonly (CharRange & { edit: TextEdit })[], index: number) {
+  const { from, to, edit } = located[index]!;
+  const context = edit.replacement === '' ? DELETION_CONTEXT_CHARS : 0;
+  const left = Math.max(from - context, located[index - 1]?.to ?? 0);
+  const right = Math.min(to + context, located[index + 1]?.from ?? body.length);
+  const [prefix, suffix] = [body.slice(left, from), body.slice(to, right)];
+  return { lead: prefix.length, textBefore: prefix + edit.expectedText + suffix, textAfter: prefix + edit.replacement + suffix };
+}
+
 /** Throws before touching `doc` when anything does not hold. */
 export function applyDraftEdit(doc: Y.Doc, edits: readonly TextEdit[], changes: FieldChanges): AppliedDraftEdit {
   const projection = projectDoc(doc);
@@ -114,13 +130,14 @@ export function applyDraftEdit(doc: Y.Doc, edits: readonly TextEdit[], changes: 
   for (const key of changes.unset ?? []) frontmatter.delete(key);
 
   let shift = 0;
-  const texts = located.map(({ from, to, edit }) => {
-    const start = from + shift;
+  const texts = located.map(({ from, to, edit }, index) => {
+    const { lead, textBefore, textAfter } = recordedSpan(projection.body, located, index);
+    const start = from + shift - lead;
     shift += edit.replacement.length - (to - from);
     return {
-      ...anchorSpan(doc, start, start + edit.replacement.length),
-      textBefore: edit.expectedText,
-      textAfter: edit.replacement,
+      ...anchorSpan(doc, start, start + textAfter.length),
+      textBefore,
+      textAfter,
     };
   });
   return { texts, fields };
