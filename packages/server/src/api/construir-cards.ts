@@ -38,7 +38,7 @@ export function registerConstruirCardRoutes(app: FastifyInstance, opts: Register
     const conversation = await requireOwnConversation(access, req.params.conversationId);
     const card = construirCardSchema.safeParse(conversation.card);
     if (!card.success || card.data.id !== answer.data.cardId) throw new ConflictError(NOT_PENDING);
-    const apply = await resolveAnswer({ pool: opts.pool, neo4j: opts.neo4j, access, conversation, req }, card.data, answer.data);
+    const apply = await resolveAnswer({ pool: opts.pool, neo4j: opts.neo4j, env: opts.env, access, conversation, req }, card.data, answer.data);
 
     await turnRunner.run({
       req,

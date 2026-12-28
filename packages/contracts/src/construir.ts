@@ -6,6 +6,7 @@
  */
 import { z } from 'zod';
 import { AGENT_USER_MESSAGE_MAX_LENGTH, sendAgentMessageInputSchema } from './agent.js';
+import { designKindSchema } from './design.js';
 
 export const CONSTRUIR_MAX_QUESTIONS = 5;
 export const CONSTRUIR_MAX_OPTIONS = 6;
@@ -46,6 +47,8 @@ export const construirQuestionSchema = z
   );
 export type ConstruirQuestion = z.infer<typeof construirQuestionSchema>;
 
+export const CONSTRUIR_BRIEF_MAX_LENGTH = 4000;
+
 /** A card ends the turn with `awaiting_user` (ADR-012 D5). Confirmation cards exist because the model
  * never creates anything by itself (D2): the person's click does. */
 export const construirCardSchema = z.union([
@@ -74,6 +77,19 @@ export const construirCardSchema = z.union([
     action: z.literal('create_feedback'),
     title: construirTitleSchema,
     body: freeTextSchema,
+  }),
+  z.object({
+    id: idSchema,
+    kind: z.literal('confirm'),
+    action: z.literal('generate_design'),
+    title: construirTitleSchema,
+    designKind: designKindSchema,
+    /** What will be asked of the generation job: shown on the card, so it is what the person confirms. */
+    brief: z.string().min(1).max(CONSTRUIR_BRIEF_MAX_LENGTH),
+    /** The section of the conversation's document the design illustrates (PRD-046 R4.5). */
+    sectionAnchor: z.string().min(1).max(200).optional(),
+    /** The design to change; without it a new one is made. */
+    designId: z.uuid().optional(),
   }),
 ]);
 export type ConstruirCard = z.infer<typeof construirCardSchema>;

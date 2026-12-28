@@ -11,6 +11,7 @@ import { buildServer } from './build-server.js';
 import { createDeepSeekClient } from './agent/deepseek-client.js';
 import { createRedactingLogger } from './agent/redacting-logger.js';
 import type { LlmClient } from './agent/llm-client.js';
+import { createDesignJobRunner } from './design/generate-job.js';
 import { DEFAULT_SERVER_HOST, resolveServerEnv } from './env.js';
 import { buildLoggerOptions } from './logging.js';
 import { NodemailerMailer } from './nodemailer-mailer.js';
@@ -69,11 +70,16 @@ async function main(): Promise<void> {
   // A busy port costs the previews, not the server.
   preview?.on('error', (error) => app.log.error({ error: error.name }, '[prdm-server] design previews are unavailable'));
 
+  // ADR-012 D7: design generation runs in this process, and only when there is a model to run it.
+  const designJobs = llmClient && createDesignJobRunner({ pool, neo4j, llmClient, env, model: env.deepseek!.model, concurrency: env.designJobs.concurrency, logger: app.log });
+
   let closing = false;
   const shutdown = async (): Promise<void> => {
     if (closing) return;
     closing = true;
     preview?.close();
+    // Before the pool closes: what was running goes back to the queue.
+    await designJobs?.stop();
     await app.close();
     await neo4j.close();
     await pool.end();
@@ -83,6 +89,7 @@ async function main(): Promise<void> {
   process.once('SIGTERM', () => void shutdown());
 
   await app.listen({ host: DEFAULT_SERVER_HOST, port: env.serverPort });
+  designJobs?.start();
   preview?.listen(env.preview!.port, DEFAULT_SERVER_HOST, () => app.log.info({ port: env.preview!.port }, '[prdm-server] design previews listening'));
 }
 

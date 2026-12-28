@@ -28,6 +28,7 @@ export function answerText(card: ConstruirCard, answer: ConstruirCardAnswer): st
   if (card.kind === 'confirm' && answer.kind === 'confirm') {
     if (!answer.confirmed) return declined(card.title);
     if (card.action === 'create_feedback') return `Sí, registrá «${card.title}».`;
+    if (card.action === 'generate_design') return `Sí, generá el diseño «${card.title}».`;
     return `Sí, creá el borrador del ${card.documentKind === 'BC' ? 'caso de negocio' : 'PRD'} «${card.title}».`;
   }
   if (card.kind !== 'questions' || answer.kind !== 'questions') return '';
@@ -76,10 +77,16 @@ function readQuestions(card: QuestionsCard, content: string): string | null {
   return formatReadings(readings);
 }
 
+/** What the server says once it did what each card asked; the group is what the person reads before the title. */
+const CONFIRMED: Readonly<Record<ConfirmCard['action'], RegExp>> = {
+  create_draft: /^(Confirmé: se creó el borrador \S+) \((?:BC|PRD)\)\.$/,
+  create_feedback: /^(Confirmé: quedó registrado \S+)\.$/,
+  generate_design: /^(Confirmé: se encoló el diseño) \S+\.$/,
+};
+
 function readConfirmation(card: ConfirmCard, content: string): string | null {
   if (content === 'No, no lo crees.') return declined(card.title);
-  const created =
-    card.action === 'create_draft' ? /^(Confirmé: se creó el borrador \S+) \((?:BC|PRD)\)\.$/.exec(content) : /^(Confirmé: quedó registrado \S+)\.$/.exec(content);
+  const created = CONFIRMED[card.action].exec(content);
   return created ? `${created[1]} «${card.title}».` : null;
 }
 
@@ -87,6 +94,7 @@ const CARD_TOOLS: Readonly<Record<string, (args: object) => object>> = {
   ask_user: (args) => ({ ...args, kind: 'questions' }),
   propose_draft: (args) => ({ ...args, kind: 'confirm', action: 'create_draft' }),
   propose_feedback: (args) => ({ ...args, kind: 'confirm', action: 'create_feedback' }),
+  propose_design: (args) => ({ ...args, kind: 'confirm', action: 'generate_design' }),
 };
 
 /** The card a tool result left pending, rebuilt from the arguments of the call it answers. */

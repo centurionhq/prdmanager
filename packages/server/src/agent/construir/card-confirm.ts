@@ -11,7 +11,9 @@ import type { ConstruirAccess } from '../../api/construir-access.js';
 import { userAgentOf } from '../../api/projects.js';
 import { createAndSubmitDocument } from '../../documents/create-and-submit.js';
 import { requireNeo4j, resolvePgProjectEngine } from '../../engine/resolve-pg-project-engine.js';
+import type { ServerEnv } from '../../env.js';
 import { ConflictError, ForbiddenError } from '../../errors.js';
+import { assertDesignJobsLeft, enqueueDesignJob } from '../../jobs/design-jobs.js';
 import { safeErrorFields } from '../safe-error.js';
 import { AgentToolError } from '../tools/context.js';
 import { assertDraftAllowed } from './draft-rules.js';
@@ -36,6 +38,7 @@ export interface ConfirmContext {
   access: ConstruirAccess;
   conversation: AgentConversationRecord;
   req: FastifyRequest;
+  env: Pick<ServerEnv, 'designJobs'>;
 }
 
 function audit(context: ConfirmContext, action: string, target: string, metadata: Record<string, unknown>): Promise<unknown> {
@@ -78,6 +81,36 @@ async function createFeedback(context: ConfirmContext, card: Extract<ConfirmCard
   };
 }
 
+/** The design of this conversation, or nothing: a card cannot reach another one's. */
+async function ownDesign({ access, conversation }: ConfirmContext, designId: string) {
+  const design = await access.tenantDb.designs.findById(designId);
+  return design && design.projectId === access.project.id && design.conversationId === conversation.id ? design : null;
+}
+
+async function createDesignJob(context: ConfirmContext, card: Extract<ConfirmCard, { action: 'generate_design' }>): ReturnType<CardCreation> {
+  const { pool, env, access, conversation } = context;
+  // Before the design: a job that cannot be queued must not leave an empty one behind.
+  await assertDesignJobsLeft(pool, env, access.org.id);
+  const existing = card.designId ? await ownDesign(context, card.designId) : null;
+  if (card.designId && !existing) throw new ConflictError('that design is no longer part of this conversation');
+  const design =
+    existing ??
+    (await access.tenantDb.designs.create({
+      projectId: access.project.id,
+      conversationId: conversation.id,
+      documentId: conversation.documentId,
+      sectionAnchor: conversation.documentId ? card.sectionAnchor : null,
+      title: card.title,
+      kind: card.designKind,
+      createdBy: access.userId,
+    }));
+  await enqueueDesignJob(pool, env, access.org.id, { designId: design.id, request: { brief: card.brief, ...(existing ? { change: true } : {}) }, requestedBy: access.userId });
+  return async () => {
+    await bestEffort(context, 'audit', () => audit(context, 'design.requested', design.id, { kind: design.kind, via: 'construir' }));
+    return { userMessage: `Confirmé: se encoló el diseño ${design.id}.` };
+  };
+}
+
 /** Checks what can be checked before the card is claimed; what it returns does the work afterwards. */
 export async function resolveConfirmation(context: ConfirmContext, card: ConfirmCard, confirmed: boolean): Promise<CardCreation> {
   if (!confirmed) return async () => async () => ({ userMessage: 'No, no lo crees.' });
@@ -85,6 +118,7 @@ export async function resolveConfirmation(context: ConfirmContext, card: Confirm
     if (!can(context.access.subject, 'submit_feedback')) throw new ForbiddenError();
     return () => createFeedback(context, card);
   }
+  if (card.action === 'generate_design') return () => createDesignJob(context, card);
   const scope = { pool: context.pool, neo4j: requireNeo4j(context.neo4j), orgId: context.access.org.id, project: context.access.project };
   try {
     await assertDraftAllowed(scope, card, context.conversation.documentId !== null);

@@ -33,6 +33,8 @@ export interface AgentJobFilter {
 export interface AgentJobsRepository {
   /** `null` when the organization has already created `limit` jobs since `since`. */
   createWithinLimit(input: CreateAgentJobInput, limit: { since: Date; max: number }): Promise<AgentJobRecord | null>;
+  /** How many of the organization's jobs were created since `since`. */
+  countCreatedSince(since: Date): Promise<number>;
   findById(id: string): Promise<AgentJobRecord | null>;
   /** Newest first, narrowed by the design each job works on. */
   list(filter: AgentJobFilter): Promise<AgentJobRecord[]>;
@@ -67,16 +69,16 @@ export function buildAgentJobsRepository(pool: Pool, orgId: string): AgentJobsRe
   const held = (id: string, owner: string) => and(eq(agentJobs.id, id), eq(agentJobs.leaseOwner, owner), eq(agentJobs.status, 'running'));
   const leaseUntil = (seconds: number) => sql`now() + make_interval(secs => ${seconds})`;
 
+  const countSince = async (tx: PgDatabase, since: Date) =>
+    (await tx.select({ value: sql<number>`count(*)::int` }).from(agentJobs).where(gte(agentJobs.createdAt, since)))[0]!.value;
+
   return {
+    countCreatedSince: (since) => inTenant((tx) => countSince(tx, since)),
     createWithinLimit: (input, { since, max }) =>
       inTenant(async (tx) => {
         // One creation at a time per organization, so two cannot both count under the limit.
         await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`prdm:agent-jobs:${orgId}`}))`);
-        const [count] = await tx
-          .select({ value: sql<number>`count(*)::int` })
-          .from(agentJobs)
-          .where(gte(agentJobs.createdAt, since));
-        if (count!.value >= max) return null;
+        if ((await countSince(tx, since)) >= max) return null;
         return (await tx.insert(agentJobs).values({ orgId, ...input }).returning())[0]!;
       }),
     findById: (id) => inTenant((tx) => byId(tx, id)),

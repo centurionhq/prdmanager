@@ -11,6 +11,8 @@ const questions: ConstruirCard = { id: 'c1', kind: 'questions', questions: QUEST
 const draft: ConstruirCard = { id: 'c2', kind: 'confirm', action: 'create_draft', documentKind: 'BC', title: 'Avisar atrasos' };
 const feedback: ConstruirCard = { id: 'c3', kind: 'confirm', action: 'create_feedback', title: 'Nadie avisa', body: 'cuerpo' };
 
+const design: ConstruirCard = { id: 'c4', kind: 'confirm', action: 'generate_design', title: 'Tablero', designKind: 'dashboard', brief: 'Las atrasadas.' };
+
 const base = { toolCalls: null, toolCallId: null, toolName: null, toolOk: null, finishReason: null, createdAt: '2026-12-28T00:00:00Z' };
 
 /** The turn that left a card: the model's call, its result, then the person's next message. */
@@ -39,6 +41,7 @@ describe('answerText: what the person sees right after answering a card', () => 
     [draft, true, 'Sí, creá el borrador del caso de negocio «Avisar atrasos».'],
     [draft, false, 'No, no lo crees: «Avisar atrasos».'],
     [feedback, true, 'Sí, registrá «Nadie avisa».'],
+    [design, true, 'Sí, generá el diseño «Tablero».'],
   ])('names what a confirmation was about', (card, confirmed, expected) => {
     expect(answerText(card, { cardId: card.id, kind: 'confirm', confirmed })).toBe(expected);
   });
@@ -55,6 +58,11 @@ describe('readableMessages: a restored conversation reads the same', () => {
     expect(shown(transcript('propose_draft', args, 'Confirmé: se creó el borrador BC-014 (BC).'))).toBe('Confirmé: se creó el borrador BC-014 «Avisar atrasos».');
     expect(shown(transcript('propose_draft', args, 'No, no lo crees.'))).toBe('No, no lo crees: «Avisar atrasos».');
     expect(shown(transcript('propose_feedback', { title: 'Nadie avisa', body: 'cuerpo' }, 'Confirmé: quedó registrado FB-7.'))).toBe('Confirmé: quedó registrado FB-7 «Nadie avisa».');
+  });
+
+  it('names the design that was queued', () => {
+    const args = { title: 'Tablero', designKind: 'dashboard', brief: 'Las atrasadas.' };
+    expect(shown(transcript('propose_design', args, 'Confirmé: se encoló el diseño 0b0e5c1e-4a3b-4c55-9d5e-2f6a1d3c9b11.'))).toBe('Confirmé: se encoló el diseño «Tablero».');
   });
 
   it('leaves a typed message as it was written', () => {

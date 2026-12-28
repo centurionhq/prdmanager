@@ -32,6 +32,7 @@ const TOOL_COPY: Readonly<Record<string, ToolCopy>> = {
   list_approved_initiatives: { running: 'Revisando los casos aprobados', done: 'Revisó los casos de negocio aprobados', infinitive: 'revisar los casos aprobados' },
   search_evidence: { running: 'Buscando evidencia', done: 'Buscó evidencia', infinitive: 'buscar evidencia' },
   propose_feedback: { running: 'Preparando un comentario', done: 'Propuso registrar un comentario', infinitive: 'proponer el comentario' },
+  propose_design: { running: 'Preparando un diseño', done: 'Propuso generar un diseño', infinitive: 'proponer el diseño' },
   check_requirements: { running: 'Revisando qué falta para publicar', done: 'Revisó qué falta para publicar', infinitive: 'revisar qué falta' },
 };
 
