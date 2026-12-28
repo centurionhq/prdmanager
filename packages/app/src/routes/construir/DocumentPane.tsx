@@ -160,8 +160,8 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
         <div className={styles.actions}>
           <Link to={editorPath}>Abrir editor completo</Link>
           {/* Publishing stays in the editor, where the person reviews what goes out. */}
-          <Button variant="primary" disabled={!publishable || !can(subject, 'publish')} onClick={() => void navigate(editorPath)}>
-            Publicar
+          <Button variant="primary" disabled={!publishable || !can(subject, 'publish')} onClick={() => void navigate(`${editorPath}?panel=validacion`)}>
+            Revisar y publicar
           </Button>
         </div>
       </footer>

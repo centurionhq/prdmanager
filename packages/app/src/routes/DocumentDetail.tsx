@@ -5,7 +5,7 @@
  * `publish` actually lands — the `PublishReviewModal` review screen (WO-357, `DocumentoRevision.dc.html`).
  */
 import { useEffect, useState, type ReactElement } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { can, type DocumentDetail as DocumentDetailDto } from '@prdm/contracts';
 import { archiveDocument, generateWorkOrders, getDocument, publishDocument, requestDocumentReview } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
@@ -52,6 +52,7 @@ function readingLinks(frontmatter: Record<string, unknown> | undefined): Frontma
 export function DocumentDetail(): ReactElement {
   const { orgSlug, projectSlug: project, project: projectOverview, subject } = useProjectShellContext();
   const { docId } = useParams<{ docId: string }>();
+  const [searchParams] = useSearchParams();
   const [doc, setDoc] = useState<DocumentDetailDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -242,6 +243,7 @@ export function DocumentDetail(): ReactElement {
             <CollabEditor subject={subject} archived={doc.workflowState === 'archived'} />
             <DocumentPanelTabs
               subject={subject}
+              initialTab={searchParams.get('panel')}
               lastValidation={doc.lastValidation}
               canRequestReview={canRequestReview}
               canPublish={canPublish}

@@ -94,7 +94,7 @@ const UNJUSTIFIED = 'Falta la justificación: un feedback o un artefacto que res
 /** The person says what justifies it from the document pane: at 1440 picking a registered feedback, at 375 in
  * their own words. */
 async function justify(page: Page, prefix: string, feedbackId: string): Promise<void> {
-  const publish = page.getByRole('button', { name: 'Publicar', exact: true });
+  const publish = page.getByRole('button', { name: 'Revisar y publicar' });
   await expect(publish).toBeDisabled();
   await page.getByRole('button', { name: 'Justificar', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Qué justifica este caso de negocio' });
@@ -165,7 +165,8 @@ export async function buildAndPublish(page: Page, draft: Draft): Promise<string>
   await expect(thread).not.toContainText('opción 1');
   await thread.evaluate((log) => (log.scrollTop = 0));
   await shot(page, `${prefix}-4b-respuestas-al-retomar`);
-  await expect(changes.getByRole('button', { name: /^Deshacer: Escribe el borrador/ }).first()).toBeVisible();
+  // One call, one row, one undo, whatever the number of sections it wrote.
+  await expect(changes.getByRole('button', { name: /^Deshacer: Escribe el borrador/ })).toHaveCount(1);
 
   await message.fill('Cambiá esa parte');
   await message.press('Enter');
@@ -188,10 +189,10 @@ export async function buildAndPublish(page: Page, draft: Draft): Promise<string>
   await shot(page, `${prefix}-7-documento`);
 
   if (draft.justifiedBy) await justify(page, prefix, draft.justifiedBy);
-  await page.getByRole('button', { name: 'Publicar', exact: true }).click();
-  await expect(page).toHaveURL(/\/documents\/(BC|PRD)-\d+$/);
-  const docId = page.url().split('/').at(-1)!;
-  await page.getByRole('tab', { name: 'Validación' }).click();
+  await page.getByRole('button', { name: 'Revisar y publicar' }).click();
+  await expect(page).toHaveURL(/\/documents\/(BC|PRD)-\d+\?panel=validacion$/);
+  const docId = new URL(page.url()).pathname.split('/').at(-1)!;
+  await expect(page.getByRole('tab', { name: 'Validación' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Solicitar revisión' }).click();
   await expect(page.locator('p', { hasText: /in_review/ })).toBeVisible();
   await page.getByRole('button', { name: 'Publicar' }).click();
