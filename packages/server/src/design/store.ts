@@ -6,6 +6,8 @@
 import { DESIGN_LIMITS, isDesignPath, type DesignRevisionOrigin } from '@prdm/contracts';
 import { createTenantDb, type DesignFileMeta, type DesignFileRecord, type LockedDesign } from '@prdm/db';
 import type { Pool } from 'pg';
+import { assignElementIds } from './element-ids.js';
+import { DesignTooComplexError } from './parse.js';
 
 export type DesignStoreErrorCode =
   | 'not_found'
@@ -97,8 +99,21 @@ async function revise(design: LockedDesign, author: DesignAuthor): Promise<numbe
   return revision.number;
 }
 
-async function save(design: LockedDesign, path: string, content: string, author: DesignAuthor): Promise<DesignWrite> {
-  assertContent(content);
+/** A screen gets the ids that editing and comments point at (R9.6), keeping the ones it had. */
+async function withElementIds(design: LockedDesign, path: string, content: string): Promise<string> {
+  // Refused before it is parsed: the limit is also what bounds the parse.
+  if (!path.endsWith('.html') || Buffer.byteLength(content, 'utf8') > DESIGN_LIMITS.maxFileBytes) return content;
+  try {
+    return assignElementIds(content, { previous: (await design.readFile(path))?.content }).html;
+  } catch (error: unknown) {
+    if (error instanceof DesignTooComplexError) throw new DesignStoreError('invalid_content', `${path} is nested or repeated too much to be shown`);
+    throw error;
+  }
+}
+
+async function save(design: LockedDesign, path: string, written: string, author: DesignAuthor): Promise<DesignWrite> {
+  assertContent(written);
+  const content = await withElementIds(design, path, written);
   await assertFits(design, path, content);
   const file = await design.putFile({ path, content, createdBy: author.createdBy });
   return { file, revision: await revise(design, author) };

@@ -34,6 +34,9 @@ interface Writer {
 
 /** Runs a change on the turn's design, handing the store's refusals to the model as they are. */
 async function change<T>(ctx: AgentToolContext, work: (writer: Writer) => Promise<T>): Promise<T> {
+  // SDD-144 H-13: nothing is written before the skill's required files were read.
+  const blocker = ctx.skillReading?.blocker();
+  if (blocker) throw new AgentToolError('skill_not_read', blocker);
   const design = await turnDesign(ctx);
   const author: DesignAuthor = { createdBy: ctx.requestedBy, origin: 'agent', summary: ctx.design!.request };
   try {
@@ -116,7 +119,7 @@ const appendTool = designTool(
 const patchTool = designTool(
   {
     name: 'patch_design_file',
-    description: 'Replaces one exact piece of text of a design file; read it first and quote it exactly. Say which "occurrence" (from 0) when it appears more than once. Prefer this to rewriting a file.',
+    description: 'Replaces one exact piece of text of a design file; read it first and quote it exactly. Say which "occurrence" (from 0) when it appears more than once. Prefer this to rewriting a file. Al guardar un .html se le agregan atributos data-cn-id: leé el archivo antes de citar texto de él.',
     inputSchema: z.object({ path: pathSchema, expectedText: z.string().min(1).max(DESIGN_WRITE_MAX_CHARS), replacement: contentSchema, occurrence: z.number().int().nonnegative().optional(), expectedVersion: versionSchema.optional() }),
     execute: (ctx, input) => change(ctx, async ({ store, designId, author }) => written(await store.patchFile(designId, input, author))),
   },
