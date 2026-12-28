@@ -3,7 +3,7 @@
  * ones still being generated in their place. Which screen is chosen, and which element of it, belongs to the
  * page: it is what the next message is about.
  */
-import { useRef, useState, type ReactElement } from 'react';
+import { useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { isDesignJobFinished, type DesignProject } from '@prdm/contracts';
 import type { DesignJobView } from '../../api/design.js';
 import { Button, DesignBoard, type SelectedElement } from '../../components/index.js';
@@ -13,6 +13,7 @@ import { DesignPanel, type PanelKind } from './DesignPanel.js';
 import panelStyles from './DesignPanel.module.css';
 import { ScreenToolbar } from './ScreenToolbar.js';
 import { useBoardFrames, type ViewedRevision } from './use-board-frames.js';
+import { useDesignSteps, type StepDirection } from './use-design-steps.js';
 
 export interface BoardSelection {
   readonly designId: string;
@@ -55,6 +56,20 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
   const chosen = designOf(selection?.designId);
   const panelled = designOf(last.current?.designId);
   const viewed = designOf(viewing?.designId);
+  const steps = useDesignSteps(orgSlug, projectSlug, onChanged);
+  const canStep = chosen !== undefined && viewing?.designId !== chosen.id;
+  const step = (direction: StepDirection): void => {
+    if (canStep) steps.step(chosen, direction);
+  };
+
+  /** Ctrl or Cmd with Z or Y, on the board only and for the chosen design only. */
+  function shortcut(event: KeyboardEvent): void {
+    const key = event.key.toLowerCase();
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || (key !== 'z' && key !== 'y')) return;
+    if (event.target instanceof HTMLElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target.tagName)) return;
+    event.preventDefault();
+    step(key === 'y' || event.shiftKey ? 'redo' : 'undo');
+  }
 
   return (
     <>
@@ -79,7 +94,12 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
           </Button>
         </p>
       ) : null}
-      <div className={panelStyles.area}>
+      {steps.notice && (!selection || selection.designId === steps.notice.designId) ? (
+        <p role="alert" className={styles.note}>
+          {steps.notice.text}
+        </p>
+      ) : null}
+      <div className={panelStyles.area} onKeyDown={shortcut}>
       <div className={panelStyles.main}>
       <DesignBoard
         designs={frames.designs.map((design) => ({ ...design, generating: jobs.some((job) => job.designId === design.id && !isDesignJobFinished(job.status)) }))}
@@ -109,6 +129,8 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
               revision={viewing?.designId === chosen.id ? viewing.revision : chosen.revision}
               panel={panel}
               onPanel={setPanel}
+              onStep={step}
+              canStep={canStep && !steps.pending}
             />
           ) : null
         }

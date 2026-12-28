@@ -9,6 +9,7 @@ import { Button } from '../../components/Button/Button.js';
 import { projectBasePath } from '../../components/shell/project-nav.js';
 import type { PanelKind } from './DesignPanel.js';
 import styles from './DesignPanel.module.css';
+import type { StepDirection } from './use-design-steps.js';
 
 export interface ScreenToolbarProps {
   readonly orgSlug: string;
@@ -19,9 +20,11 @@ export interface ScreenToolbarProps {
   readonly revision: number;
   readonly panel: PanelKind | null;
   readonly onPanel: (panel: PanelKind | null) => void;
+  readonly onStep: (direction: StepDirection) => void;
+  readonly canStep: boolean;
 }
 
-export function ScreenToolbar({ orgSlug, projectSlug, design, path, revision, panel, onPanel }: ScreenToolbarProps): ReactElement {
+export function ScreenToolbar({ orgSlug, projectSlug, design, path, revision, panel, onPanel, onStep, canStep }: ScreenToolbarProps): ReactElement {
   const toggle = (kind: PanelKind) => (
     <Button size="sm" variant="ghost" aria-expanded={panel === kind} onClick={() => onPanel(panel === kind ? null : kind)}>
       {kind === 'versions' ? 'Versiones' : 'Código'}
@@ -38,6 +41,12 @@ export function ScreenToolbar({ orgSlug, projectSlug, design, path, revision, pa
         </span>
       ) : null}
       <span className={styles.version}>v{revision}</span>
+      <Button size="sm" variant="ghost" aria-label={`Deshacer en ${design.title} · ${path}`} title="Deshacer (Ctrl+Z)" disabled={!canStep} onClick={() => onStep('undo')}>
+        ↶
+      </Button>
+      <Button size="sm" variant="ghost" aria-label={`Rehacer en ${design.title} · ${path}`} title="Rehacer (Ctrl+Shift+Z)" disabled={!canStep} onClick={() => onStep('redo')}>
+        ↷
+      </Button>
       {toggle('versions')}
       {toggle('code')}
     </div>

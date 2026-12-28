@@ -99,3 +99,9 @@ export async function listDesignSystems(orgSlug: string, projectSlug: string): P
 export async function setActiveDesignSystem(orgSlug: string, projectSlug: string, id: string): Promise<void> {
   await request<unknown>(`${projectApiPath(orgSlug, projectSlug)}/design-systems/active`, { method: 'PUT', body: { id } });
 }
+
+/** Back and forth over the revisions (WO-949). `expectedRevision` refuses it (409) if the design moved on. */
+export async function stepDesign(orgSlug: string, projectSlug: string, designId: string, direction: 'undo' | 'redo', expectedRevision: number): Promise<{ revision: number }> {
+  const body = await request<unknown>(`${designApiPath(orgSlug, projectSlug, designId)}/${direction}`, { method: 'POST', body: { expectedRevision } });
+  return parseResponse(z.object({ revision: count }), body);
+}

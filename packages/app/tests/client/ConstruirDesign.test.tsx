@@ -63,6 +63,7 @@ function renderConstruir({ designs = [PANEL], jobs = [JOBS], missing = false }: 
       { number: 2, origin: 'agent', summary: 'Segunda', createdBy: 'u1', createdAt: AT, files: FILES },
     ]),
     restore: vi.spyOn(revisions, 'restoreDesignRevision').mockResolvedValue({ number: 3, origin: 'restore', summary: 'Vuelve a la 1', createdBy: 'u1', createdAt: AT, files: [] }),
+    step: vi.spyOn(design, 'stepDesign').mockResolvedValue({ revision: 3 }),
     cancel: vi.spyOn(design, 'cancelDesignJob').mockResolvedValue(),
     systems: vi.spyOn(design, 'listDesignSystems').mockResolvedValue({ systems: [{ id: 'plano', name: 'Plano', category: 'Tableros', theme: 'claro', swatches: [] }], activeId: null }),
     use: vi.spyOn(design, 'setActiveDesignSystem').mockResolvedValue(),
@@ -296,5 +297,89 @@ describe('Construir — panel of the chosen design (WO-1135)', () => {
     await press('Versiones');
     await press('Restaurar versión 1');
     expect(await screen.findByText('El diseño cambió desde entonces. Mirá las versiones de nuevo.')).toBeTruthy();
+  });
+});
+
+describe('Construir — undo and redo of the chosen design (WO-1136)', () => {
+  const AVISO = { ...PANEL, id: 'd2', title: 'Aviso', revision: 5, createdAt: '2026-12-28T11:00:00Z' };
+  const two = () => {
+    const api = renderConstruir({ designs: [PANEL, AVISO] });
+    api.detail.mockImplementation(async (_o, _p, id) => ({ design: id === 'd1' ? PANEL : AVISO, files: id === 'd1' ? FILES : [{ path: 'index.html', version: 1, bytes: 10 }] }));
+    return api;
+  };
+  const chooseAviso = () => press('Elegir la pantalla index.html de «Aviso»');
+
+  it('names the design it acts on and sends the revision it was looking at', async () => {
+    const api = two();
+    await frame();
+    await chooseAviso();
+    const reads = api.designs.mock.calls.length;
+    await press('Deshacer en Aviso · index.html');
+    expect(api.step).toHaveBeenCalledWith('acme', 'web', 'd2', 'undo', 5);
+    await waitFor(() => expect(api.designs.mock.calls.length).toBeGreaterThan(reads));
+    await press('Rehacer en Aviso · index.html');
+    expect(api.step).toHaveBeenLastCalledWith('acme', 'web', 'd2', 'redo', 5);
+  });
+
+  it('takes the shortcut only on the board and only for the chosen design', async () => {
+    const api = two();
+    await frame();
+    screen.getByRole('application').focus();
+    await userEvent.keyboard('{Control>}z{/Control}');
+    expect(api.step).not.toHaveBeenCalled();
+
+    await chooseAviso();
+    message().focus();
+    await userEvent.keyboard('{Control>}z{/Control}');
+    expect(api.step).not.toHaveBeenCalled();
+
+    screen.getByRole('application').focus();
+    await userEvent.keyboard('{Control>}z{/Control}');
+    expect(api.step).toHaveBeenCalledWith('acme', 'web', 'd2', 'undo', 5);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Deshacer en Aviso · index.html' })).not.toHaveProperty('disabled', true));
+    screen.getByRole('application').focus();
+    await userEvent.keyboard('{Control>}{Shift>}z{/Shift}{/Control}');
+    expect(api.step).toHaveBeenLastCalledWith('acme', 'web', 'd2', 'redo', 5);
+  });
+
+  it('explains a conflict naming the design, and reads it again', async () => {
+    const api = renderConstruir();
+    api.step.mockRejectedValue(new ApiClientError(409, 'conflict', 'the design changed'));
+    await openDesign();
+    api.detail.mockResolvedValue({ design: { ...PANEL, revision: 3 }, files: FILES });
+    const reads = api.designs.mock.calls.length;
+    await press('Deshacer en Panel de atrasos · panel.html');
+    expect(await screen.findByText('«Panel de atrasos» cambió mientras tanto y no se deshizo nada. Ya lo volvimos a leer.')).toBeTruthy();
+    expect(api.designs.mock.calls.length).toBeGreaterThan(reads);
+  });
+
+  it('says when there is nothing left to redo', async () => {
+    const api = renderConstruir();
+    api.step.mockRejectedValue(new ApiClientError(409, 'conflict', 'there is nothing to redo'));
+    await openDesign();
+    await press('Rehacer en Panel de atrasos · panel.html');
+    expect(await screen.findByText('No hay nada para rehacer en «Panel de atrasos».')).toBeTruthy();
+  });
+
+  it('says any other failure, and drops it on choosing another design', async () => {
+    const api = two();
+    api.step.mockRejectedValue(NOT_FOUND);
+    await frame();
+    await choose();
+    await press('Deshacer en Panel de atrasos · panel.html');
+    expect(await screen.findByText('No encontramos lo que buscabas.')).toBeTruthy();
+    await chooseAviso();
+    expect(screen.queryByText('No encontramos lo que buscabas.')).toBeNull();
+  });
+
+  it('does not undo while an earlier version is on the board', async () => {
+    const api = renderConstruir();
+    await openDesign();
+    await press('Versiones');
+    await press('Ver versión 1');
+    expect(screen.getByRole('button', { name: 'Deshacer en Panel de atrasos · panel.html' })).toHaveProperty('disabled', true);
+    screen.getByRole('application').focus();
+    await userEvent.keyboard('{Control>}z{/Control}');
+    expect(api.step).not.toHaveBeenCalled();
   });
 });
