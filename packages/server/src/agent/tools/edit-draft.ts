@@ -43,7 +43,7 @@ export function createEditDraftTool(hocuspocus: Hocuspocus): AgentTool<z.input<t
     maxOutputBytes: TOOL_OUTPUT_MAX_BYTES,
     terminal: false,
     description:
-      'Writes into this conversation’s document right away (the person sees it and can undo it). "edits" replaces BODY text: quote expectedText exactly as read_document shows it, without the line numbers. "fields" changes frontmatter. All or nothing. Never invent metrics, evidence or costs.',
+      'Writes into this conversation’s document right away (the person sees it and can undo it). "edits" replaces BODY text: quote expectedText exactly as read_document shows it, without the line numbers. "fields" changes frontmatter lists: only tags (and evolves_from in a PRD); links such as justified_by or implements are set by the person. All or nothing. Never invent metrics, evidence or costs.',
     inputSchema: inputSchema as z.ZodType<z.input<typeof inputSchema>>,
     async execute(ctx, raw) {
       const input = inputSchema.parse(raw);
@@ -60,7 +60,7 @@ export function createEditDraftTool(hocuspocus: Hocuspocus): AgentTool<z.input<t
           await assertWritable(ctx);
           return (doc) => {
             try {
-              applied = applyDraftEdit(doc, input.edits, input.fields ?? {});
+              applied = applyDraftEdit(doc, input.edits, input.fields ?? {}, document.kind);
             } catch (error: unknown) {
               refusal = error;
               return false;
