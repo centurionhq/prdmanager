@@ -6,7 +6,8 @@
  */
 import { z } from 'zod';
 import { AGENT_USER_MESSAGE_MAX_LENGTH, sendAgentMessageInputSchema } from './agent.js';
-import { designKindSchema } from './design.js';
+import { designElementIdSchema, designPatchKindSchema } from './design-patch.js';
+import { designKindSchema, designPathSchema } from './design.js';
 
 export const CONSTRUIR_MAX_QUESTIONS = 5;
 export const CONSTRUIR_MAX_OPTIONS = 6;
@@ -214,13 +215,37 @@ export type ConstruirConversationDetail = z.infer<typeof construirConversationDe
 export const createConstruirConversationInputSchema = z.strictObject({ title: construirTitleSchema.optional() });
 export type CreateConstruirConversationInput = z.infer<typeof createConstruirConversationInputSchema>;
 
+/** The element of a screen a message is about (SDD-161 D1): chosen by the person, never by the model. */
+export const construirTargetSchema = z.strictObject({
+  designId: z.uuid(),
+  path: designPathSchema.refine((path) => path.endsWith('.html'), 'a screen'),
+  elementId: designElementIdSchema,
+});
+export type ConstruirTarget = z.infer<typeof construirTargetSchema>;
+
 export const sendConstruirMessageInputSchema = sendAgentMessageInputSchema.extend({
   preferredKind: construirDocumentKindSchema.optional(),
+  target: construirTargetSchema.optional(),
 });
 export type SendConstruirMessageInput = z.infer<typeof sendConstruirMessageInputSchema>;
 
-/** The editor panel's loop events plus the four Construir adds (SDD-140): `plan`, `card`,
- * `requirements` and `document_edit`. */
+/** One change the agent made to the selected element: one revision of its design (SDD-161 D3). */
+export const construirDesignEditSchema = z.object({
+  id: idSchema,
+  ...construirTargetSchema.shape,
+  revision: z.number().int().positive(),
+  /** The version the screen is at after it. */
+  version: z.number().int().positive(),
+  summary: z.string().max(500),
+  changes: z.array(designPatchKindSchema).min(1),
+});
+export type ConstruirDesignEdit = z.infer<typeof construirDesignEditSchema>;
+
+export const construirDesignProgressSchema = z.enum(['working', 'done', 'stopped', 'failed']);
+export type ConstruirDesignProgress = z.infer<typeof construirDesignProgressSchema>;
+
+/** The editor panel's loop events plus the ones Construir adds (SDD-140, SDD-161): `plan`, `card`,
+ * `requirements`, `document_edit`, `design_progress` and `design_edit`. */
 export const construirEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('message_start') }),
   z.object({ type: z.literal('token'), text: z.string() }),
@@ -235,5 +260,7 @@ export const construirEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('card'), card: construirCardSchema }),
   z.object({ type: z.literal('requirements'), requirements: construirRequirementsSchema }),
   z.object({ type: z.literal('document_edit'), edit: construirDocumentEditSchema }),
+  z.object({ type: z.literal('design_progress'), target: construirTargetSchema, status: construirDesignProgressSchema }),
+  z.object({ type: z.literal('design_edit'), edit: construirDesignEditSchema }),
 ]);
 export type ConstruirEvent = z.infer<typeof construirEventSchema>;

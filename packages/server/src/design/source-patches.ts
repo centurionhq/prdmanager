@@ -306,6 +306,8 @@ function plan(source: string, target: SourceElement, find: (id: string) => Sourc
     case 'move':
       if (patch.targetId === patch.id) refuse('invalid_target', 'an element cannot go next to itself');
       return move(source, target, find(patch.targetId), patch.position);
+    case 'replace-element':
+      return refuse('wrong_element', 'an element cannot be replaced yet');
   }
 }
 

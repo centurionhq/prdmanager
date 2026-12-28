@@ -155,3 +155,45 @@ describe('construirEventSchema', () => {
     expect(construirEventSchema.safeParse({ type: 'nope' }).success).toBe(false);
   });
 });
+
+const TARGET = { designId: '11111111-1111-4111-8111-111111111111', path: 'screens/alta.html', elementId: 'cn-abc_1' };
+
+describe('the selected element of a message (SDD-161, WO-1142)', () => {
+  test('travels with the message, and a message without one stays as it was', () => {
+    expect(sendConstruirMessageInputSchema.parse({ message: 'más grande', target: TARGET })).toEqual({ message: 'más grande', target: TARGET });
+    expect(sendConstruirMessageInputSchema.parse({ message: 'hola' })).toEqual({ message: 'hola' });
+  });
+
+  test.each([
+    { ...TARGET, designId: 'x' },
+    { ...TARGET, path: '../alta.html' },
+    { ...TARGET, path: 'site.css' },
+    { ...TARGET, elementId: 'a b' },
+    { ...TARGET, elementId: '' },
+    { ...TARGET, extra: 1 },
+    { designId: TARGET.designId, path: TARGET.path },
+    null,
+  ])('refuses the message instead of dropping the target %j', (target) => {
+    expect(sendConstruirMessageInputSchema.safeParse({ message: 'x', target }).success).toBe(false);
+  });
+
+  const edit = { id: 'call_1', ...TARGET, revision: 3, version: 2, summary: 'Color de acento', changes: ['set-style'] };
+
+  test.each([
+    { type: 'design_progress', target: TARGET, status: 'working' },
+    { type: 'design_progress', target: TARGET, status: 'stopped' },
+    { type: 'design_progress', target: TARGET, status: 'failed' },
+    { type: 'design_edit', edit },
+  ])('has the event $type $status', (event) => {
+    expect(construirEventSchema.parse(event)).toEqual(event);
+  });
+
+  test.each([
+    { type: 'design_progress', target: TARGET, status: 'thinking' },
+    { type: 'design_progress', target: { ...TARGET, elementId: '<b>' }, status: 'working' },
+    { type: 'design_edit', edit: { ...edit, revision: 0 } },
+    { type: 'design_edit', edit: { ...edit, changes: ['run-script'] } },
+  ])('refuses %j', (event) => {
+    expect(construirEventSchema.safeParse(event).success).toBe(false);
+  });
+});
