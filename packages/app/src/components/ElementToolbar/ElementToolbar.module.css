@@ -130,3 +130,8 @@
 .compact .option {
   min-height: var(--hit-target);
 }
+
+/* Room for the six controls kept behind «Más» without scrolling. */
+.compact .popover {
+  max-height: calc(6 * var(--hit-target) + var(--space-4));
+}

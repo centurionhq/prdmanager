@@ -103,7 +103,9 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
 
   /** Writes the screen: shown first, and taken back if it is not kept. */
   function write(operations: DesignPatchOperation[], preview?: { styles?: Record<string, string>; runs?: DesignTextRun[] }, then?: () => void): void {
-    if (!target || !current || !fresh || writing.current) return;
+    if (!target || !current) return;
+    // Nothing is written over a version that is being read, and it is said rather than swallowed.
+    if (!fresh || writing.current) return say('Todavía estamos guardando y leyendo la pantalla. Probá de nuevo en un momento.');
     writing.current = true;
     setSaving(true);
     setNotice(null);

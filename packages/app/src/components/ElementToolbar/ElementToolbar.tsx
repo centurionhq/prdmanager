@@ -157,11 +157,13 @@ export function ElementToolbar({ name, items, anchor, bounds, compact = false, o
   }
 
   function content(item: ToolbarItem): ReactNode {
+    // One option is in the tab order, so a menu long enough to scroll can be reached and scrolled by keyboard.
+    const entry = Math.max(0, item.menu?.findIndex((option) => option.checked) ?? 0);
     if (item.id === MORE) {
       return (
         <div role="menu" aria-label={item.label} className={styles.menu}>
-          {rest.map((other) => (
-            <button key={other.id} type="button" role="menuitem" tabIndex={-1} className={styles.option} aria-disabled={other.unavailable !== undefined || undefined} title={other.unavailable} onClick={() => pick(other)}>
+          {rest.map((other, at) => (
+            <button key={other.id} type="button" role="menuitem" tabIndex={at === 0 ? 0 : -1} className={styles.option} aria-disabled={other.unavailable !== undefined || undefined} title={other.unavailable} onClick={() => pick(other)}>
               {other.label}
               {other.pressed ? <span aria-hidden="true">✓</span> : null}
             </button>
@@ -183,7 +185,7 @@ export function ElementToolbar({ name, items, anchor, bounds, compact = false, o
               type="button"
               role="menuitemradio"
               aria-checked={option.checked ?? false}
-              tabIndex={-1}
+              tabIndex={at === entry ? 0 : -1}
               className={styles.option}
               onClick={() => {
                 close();

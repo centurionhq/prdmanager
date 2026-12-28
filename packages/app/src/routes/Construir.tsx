@@ -137,7 +137,8 @@ function Chat({ conversation, designs, context, onRemoveContext, section, onSect
         placeholder={placeholder}
         context={
           context
-            ? { label: contextLabel(context), onRemove: onRemoveContext }
+            // A picked element has its own bar by the element: the keyboard stays with it (SDD-163, E-9).
+            ? { label: contextLabel(context), onRemove: onRemoveContext, keepFocus: context.element !== null }
             : section === null
               ? null
               : { label: `Sección: ${section}`, onRemove: () => onSection(null) }
