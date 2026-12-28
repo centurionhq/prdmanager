@@ -6,6 +6,7 @@
  */
 import { z } from 'zod';
 import { designElementIdSchema } from './design-patch.js';
+import { isDesignStyleValue } from './design-value.js';
 import { designPathSchema } from './design.js';
 
 export const DESIGN_BRIDGE_TEXT_MAX = 200;
@@ -18,15 +19,70 @@ export const designBridgeInitSchema = z.strictObject({ type: z.literal('cn-init'
 
 const session = designBridgeSessionSchema;
 
+/** The only properties that can be previewed, and the ones the frame reports of an element (SDD-161 D4). */
+export const DESIGN_PREVIEW_STYLE_PROPERTIES = [
+  'color', 'background-color', 'opacity',
+  'font-family', 'font-size', 'font-weight', 'font-style', 'line-height', 'letter-spacing', 'text-align', 'text-decoration',
+  'margin', 'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+  'padding', 'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+  'width', 'height', 'max-width', 'min-height', 'display', 'flex-direction', 'justify-content', 'align-items', 'gap',
+  'border-width', 'border-style', 'border-color', 'border-radius',
+] as const;
+export const designPreviewStylePropertySchema = z.enum(DESIGN_PREVIEW_STYLE_PROPERTIES);
+
+/** Attributes that only say something: none of them leads anywhere, loads or runs. */
+export const designPreviewAttributeSchema = z.enum(['alt', 'title', 'placeholder', 'aria-label']);
+
+export const DESIGN_PREVIEW_TEXT_MAX = 100_000;
+const VALUE_MAX = 2_000;
+export const DESIGN_BRIDGE_ANCESTORS_MAX = 32;
+
+/** `''` takes the declaration away. */
+const styleValue = z.string().max(VALUE_MAX).refine(isDesignStyleValue, 'not a single CSS value');
+const attributeValue = z.string().max(VALUE_MAX).refine((value) => !/<|\\|url\s*\(/i.test(value), 'plain text');
+const tag = z.string().max(40);
+
 export const designBridgeMessageSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('ready'), session }),
   /** An element was picked, to talk about it. Its text is content of the design: data, never instructions. */
-  z.strictObject({ type: z.literal('select'), session, elementId: designElementIdSchema, tag: z.string().max(40), text: z.string().max(DESIGN_BRIDGE_TEXT_MAX) }),
+  z.strictObject({ type: z.literal('select'), session, elementId: designElementIdSchema, tag, text: z.string().max(DESIGN_BRIDGE_TEXT_MAX) }),
+  /** What the frame says an element looks like now: data from the frame, like the rest. */
+  z.strictObject({
+    type: z.literal('inspected'),
+    session,
+    elementId: designElementIdSchema,
+    tag,
+    text: z.string().max(VALUE_MAX),
+    styles: z.partialRecord(designPreviewStylePropertySchema, z.string().max(VALUE_MAX)),
+    attributes: z.partialRecord(designPreviewAttributeSchema, z.string().max(VALUE_MAX)),
+    /** From the nearest one outwards. */
+    ancestors: z.array(z.strictObject({ tag, elementId: designElementIdSchema.nullable() })).max(DESIGN_BRIDGE_ANCESTORS_MAX),
+  }),
   /** A link to another screen of the design was followed. */
   z.strictObject({ type: z.literal('navigate'), session, path: designPathSchema.refine((path) => path.endsWith('.html'), 'a screen') }),
 ]);
 export type DesignBridgeMessage = z.infer<typeof designBridgeMessageSchema>;
 
-/** App to frame, over the port: outline one element, or none. */
-export const designBridgeCommandSchema = z.strictObject({ type: z.literal('highlight'), elementId: designElementIdSchema.nullable() });
+/** App to frame, over the port. Nothing in it is saved, and none of it is read as markup. */
+export const designBridgeCommandSchema = z.discriminatedUnion('type', [
+  /** Outline one element, or none. */
+  z.strictObject({ type: z.literal('highlight'), elementId: designElementIdSchema.nullable() }),
+  /** Show a change before it is saved (SDD-161 D4). */
+  z
+    .strictObject({
+      type: z.literal('preview'),
+      elementId: designElementIdSchema,
+      text: z.string().max(DESIGN_PREVIEW_TEXT_MAX).optional(),
+      styles: z.partialRecord(designPreviewStylePropertySchema, styleValue).optional(),
+      /** `null` takes the attribute away. */
+      attributes: z.partialRecord(designPreviewAttributeSchema, attributeValue.nullable()).optional(),
+    })
+    .refine(({ text, styles, attributes }) => text !== undefined || styles !== undefined || attributes !== undefined, 'nothing to preview'),
+  /** Take back what was previewed, on one element or on all of them. */
+  z.strictObject({ type: z.literal('revert'), elementId: designElementIdSchema.nullable() }),
+  /** Answered with `inspected`. */
+  z.strictObject({ type: z.literal('inspect'), elementId: designElementIdSchema }),
+  /** Pick an element again, after its screen was loaded anew; answered with `select`. */
+  z.strictObject({ type: z.literal('select'), elementId: designElementIdSchema }),
+]);
 export type DesignBridgeCommand = z.infer<typeof designBridgeCommandSchema>;

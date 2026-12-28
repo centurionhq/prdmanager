@@ -10,7 +10,7 @@
  * What comes out is still a source like any other: it is sanitized before it is shown.
  */
 import { serialize, type DefaultTreeAdapterTypes } from 'parse5';
-import type { DesignPatchOperation } from '@prdm/contracts';
+import { isDesignStyleValue, type DesignPatchOperation } from '@prdm/contracts';
 import { indexElements, type SourceElement } from './element-ids.js';
 import { DesignTooComplexError, parseDesignHtml } from './parse.js';
 
@@ -76,21 +76,8 @@ function assertUrl(url: string, { image }: { image: boolean }): void {
   if (!inside && !(image && IMAGE_DATA.test(url) && !/[\u0000-\u001f]/.test(url))) refuse('invalid_value', 'it can only point inside the design');
 }
 
-/** A value that stays one declaration: nothing that ends it, opens another, or fetches. */
 function assertStyleValue(value: string): void {
-  let depth = 0;
-  let quote = '';
-  for (const character of value) {
-    if (quote) {
-      if (character === quote) quote = '';
-    } else if (character === '"' || character === "'") quote = character;
-    else if (character === '(') depth += 1;
-    else if (character === ')') depth -= 1;
-    if (depth < 0) break;
-  }
-  if (quote || depth !== 0 || /[;{}<>\\@\u0000-\u001f]|\/\*|(url|expression|image|image-set|src)\s*\(/i.test(value)) {
-    refuse('invalid_value', 'not a single CSS value');
-  }
+  if (!isDesignStyleValue(value)) refuse('invalid_value', 'not a single CSS value');
 }
 
 function declarations(style: string): string[] {
