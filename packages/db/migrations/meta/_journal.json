@@ -183,6 +183,13 @@
       "when": 1795323569303,
       "tag": "0025_commits_parents_and_commits_window",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798438222170,
+      "tag": "0026_construir_conversations",
+      "breakpoints": true
     }
   ]
 }

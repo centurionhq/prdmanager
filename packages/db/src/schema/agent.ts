@@ -1,6 +1,6 @@
 /**
- * Agent conversation persistence (SDD-009 §Diseño/§Persistencia, WO-168): `agent_conversations` (one per
- * document, private to whoever started it), `agent_messages` (the full transcript, tool calls included),
+ * Agent conversation persistence (SDD-009 §Diseño/§Persistencia, WO-168): `agent_conversations` (scoped to
+ * a project, optionally about one document, private to whoever started it), `agent_messages` (the full transcript, tool calls included),
  * `agent_proposals` (`propose_edit` outputs — pending until a human accepts/rejects, WO-173/174) and the
  * two token-usage counters the quota system (WO-175) reserves against.
  *
@@ -21,6 +21,7 @@ import { boolean, check, foreignKey, index, integer, jsonb, pgEnum, pgTable, pri
 import { sql } from 'drizzle-orm';
 import { organization, user } from './auth.js';
 import { documents } from './documents.js';
+import { projects } from './projects.js';
 
 export const agentMessageRole = pgEnum('agent_message_role', ['system', 'user', 'assistant', 'tool']);
 export const agentProposalStatus = pgEnum('agent_proposal_status', ['pending', 'accepted', 'rejected', 'stale']);
@@ -37,9 +38,16 @@ export const agentConversations = pgTable(
     orgId: text('org_id')
       .notNull()
       .references(() => organization.id, { onDelete: 'cascade' }),
-    documentId: uuid('document_id').notNull(),
-    /** SDD-009 §Diseño: "cada conversación es por documento y visible solo para su dueño" — the user who
-     * started it; never derived from `agent_messages.role = 'user'` rows, since visibility must hold even
+    /** SDD-140/ADR-012 D1: a conversation belongs to a project and its owner; the document is optional and
+     * may be associated later. */
+    projectId: uuid('project_id').notNull(),
+    documentId: uuid('document_id'),
+    title: text('title'),
+    /** ADR-012 D6: the task plan shown to the owner; opaque here. */
+    plan: jsonb('plan'),
+    /** ADR-012 D5: the pending question/confirmation card a turn ended on; opaque here. */
+    card: jsonb('card'),
+    /** SDD-009 §Diseño: "visible solo para su dueño" — the user who started it; never derived from `agent_messages.role = 'user'` rows, since visibility must hold even
      * before the first message is sent. */
     ownerId: text('owner_id')
       .notNull()
@@ -55,6 +63,12 @@ export const agentConversations = pgTable(
       foreignColumns: [documents.id, documents.orgId],
       name: 'agent_conversations_document_org_fk',
     }),
+    foreignKey({
+      columns: [table.projectId, table.orgId],
+      foreignColumns: [projects.id, projects.orgId],
+      name: 'agent_conversations_project_org_fk',
+    }),
+    index('agent_conversations_project_owner_idx').on(table.projectId, table.ownerId, table.updatedAt),
     index('agent_conversations_org_id_idx').on(table.orgId),
     index('agent_conversations_document_id_idx').on(table.documentId),
     index('agent_conversations_owner_id_idx').on(table.ownerId),

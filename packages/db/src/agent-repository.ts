@@ -6,9 +6,10 @@
  * all). Later WOs in this phase (169 tools, 171 loop, 172 endpoint, 173 propose_edit, 174 accept/reject,
  * 175 quotas) build their own logic on top of this thin CRUD layer rather than duplicating query shapes.
  */
-import { and, desc, eq, max } from 'drizzle-orm';
+import { and, asc, desc, eq, exists, isNull, max } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import { agentConversations, agentMessages, agentProposals, llmGlobalUsage, llmUsage } from './schema/agent.js';
+import { documents } from './schema/documents.js';
 import { connect, type PgDatabase } from './pool.js';
 import { withTenantTx } from './tenant.js';
 
@@ -18,10 +19,13 @@ export type AgentProposalRecord = typeof agentProposals.$inferSelect;
 export type LlmUsageRecord = typeof llmUsage.$inferSelect;
 export type LlmGlobalUsageRecord = typeof llmGlobalUsage.$inferSelect;
 
-export interface CreateConversationInput {
-  documentId: string;
-  ownerId: string;
-}
+/** SDD-140/ADR-012 D1: either on a document (its project is taken from it) or on a bare project. */
+export type CreateConversationInput = { ownerId: string; title?: string | null } & (
+  | { documentId: string; projectId?: string }
+  | { documentId?: null; projectId: string }
+);
+
+export const DEFAULT_CONVERSATION_LIST_LIMIT = 50;
 
 export interface AppendMessageInput {
   conversationId: string;
@@ -56,9 +60,15 @@ export interface CreateProposalInput {
 export interface AgentConversationsRepository {
   create(input: CreateConversationInput): Promise<AgentConversationRecord>;
   findById(id: string): Promise<AgentConversationRecord | null>;
-  /** SDD-009 §Diseño: "cada conversación es por documento y visible solo para su dueño" — the lookup a
-   * route uses to find (or decide it must create) *this* caller's own conversation for a document. */
+  /** SDD-009 §Diseño: "visible solo para su dueño" — the lookup a route uses to find (or decide it must
+   * create) *this* caller's own conversation for a document; the oldest one if there are several. */
   findForDocumentAndOwner(documentId: string, ownerId: string): Promise<AgentConversationRecord | null>;
+  /** WO-893: this owner's conversations in a project, most recently touched first. */
+  listForProjectAndOwner(projectId: string, ownerId: string, limit?: number): Promise<AgentConversationRecord[]>;
+  /** WO-893: associates a document with a conversation that has none yet. `null` when the conversation
+   * already has one, or the document is not in the conversation's own project. Ownership is the caller's
+   * check. */
+  attachDocument(id: string, documentId: string): Promise<AgentConversationRecord | null>;
   /** Bumps `updated_at` to now — called whenever a new message/proposal is recorded, so a conversation
    * list can sort by recency without a join. */
   touch(id: string): Promise<void>;
@@ -134,6 +144,18 @@ async function nextSeq(tx: PgDatabase, conversationId: string): Promise<number> 
   return (row?.max ?? 0) + 1;
 }
 
+/** The conversation's project: the document's own when there is one, so the two can never disagree. */
+async function conversationProjectId(tx: PgDatabase, input: CreateConversationInput): Promise<string> {
+  if (!input.documentId) {
+    if (!input.projectId) throw new Error('a conversation without a document needs a project');
+    return input.projectId;
+  }
+  const [document] = await tx.select({ projectId: documents.projectId }).from(documents).where(eq(documents.id, input.documentId));
+  if (!document) throw new Error(`document ${input.documentId} not found`);
+  if (input.projectId && input.projectId !== document.projectId) throw new Error(`document ${input.documentId} belongs to another project`);
+  return document.projectId;
+}
+
 /** Shared by `append` and `appendMany` so the two never drift on which `AppendMessageInput` fields map to
  * which column/default. */
 function toAgentMessageValues(orgId: string, input: AppendMessageInput, seq: number) {
@@ -160,8 +182,12 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
     conversations: {
       create: (input) =>
         withTenantTx(pool, orgId, async (tx) => {
-          const [row] = await tx.insert(agentConversations).values({ orgId, documentId: input.documentId, ownerId: input.ownerId }).returning();
-          if (!row) throw new Error(`failed to create agent conversation for document ${input.documentId}`);
+          const projectId = await conversationProjectId(tx, input);
+          const [row] = await tx
+            .insert(agentConversations)
+            .values({ orgId, projectId, documentId: input.documentId ?? null, ownerId: input.ownerId, title: input.title ?? null })
+            .returning();
+          if (!row) throw new Error(`failed to create agent conversation in project ${projectId}`);
           return row;
         }),
       findById: (id) => withTenantTx(pool, orgId, async (tx) => (await tx.select().from(agentConversations).where(eq(agentConversations.id, id)))[0] ?? null),
@@ -170,8 +196,37 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
           pool,
           orgId,
           async (tx) =>
-            (await tx.select().from(agentConversations).where(and(eq(agentConversations.documentId, documentId), eq(agentConversations.ownerId, ownerId))))[0] ?? null,
+            (
+              await tx
+                .select()
+                .from(agentConversations)
+                .where(and(eq(agentConversations.documentId, documentId), eq(agentConversations.ownerId, ownerId)))
+                .orderBy(asc(agentConversations.createdAt))
+                .limit(1)
+            )[0] ?? null,
         ),
+      listForProjectAndOwner: (projectId, ownerId, limit = DEFAULT_CONVERSATION_LIST_LIMIT) =>
+        withTenantTx(pool, orgId, (tx) =>
+          tx
+            .select()
+            .from(agentConversations)
+            .where(and(eq(agentConversations.projectId, projectId), eq(agentConversations.ownerId, ownerId)))
+            .orderBy(desc(agentConversations.updatedAt))
+            .limit(limit),
+        ),
+      attachDocument: (id, documentId) =>
+        withTenantTx(pool, orgId, async (tx) => {
+          const sameProject = tx
+            .select({ id: documents.id })
+            .from(documents)
+            .where(and(eq(documents.id, documentId), eq(documents.projectId, agentConversations.projectId)));
+          const [row] = await tx
+            .update(agentConversations)
+            .set({ documentId, updatedAt: new Date() })
+            .where(and(eq(agentConversations.id, id), isNull(agentConversations.documentId), exists(sameProject)))
+            .returning();
+          return row ?? null;
+        }),
       touch: (id) =>
         withTenantTx(pool, orgId, async (tx) => {
           await tx.update(agentConversations).set({ updatedAt: new Date() }).where(eq(agentConversations.id, id));

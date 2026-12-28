@@ -45,7 +45,8 @@ export function withoutGitLocationEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv
 }
 
 export function git(root: string, ...args: string[]): string {
-  const env = withoutGitLocationEnv(process.env);
+  // A hook also inherits GIT_AUTHOR_*/GIT_COMMITTER_*, which would override the fixture identity above.
+  const env = Object.fromEntries(Object.entries(withoutGitLocationEnv(process.env)).filter(([name]) => !/^GIT_(AUTHOR|COMMITTER)_/.test(name)));
   return execFileSync('git', [...GIT_IDENTITY, ...args], { cwd: root, env, encoding: 'utf8' });
 }
 
