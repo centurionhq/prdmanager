@@ -24,5 +24,15 @@
   "design-templates/simple-deck/references/checklist.md",
   "design-templates/simple-deck/references/layouts.md",
   "design-templates/magazine-poster/SKILL.md",
-  "design-templates/email-marketing/SKILL.md"
+  "design-templates/email-marketing/SKILL.md",
+  "design-systems/corporate/DESIGN.md",
+  "design-systems/corporate/tokens.css",
+  "design-systems/default/DESIGN.md",
+  "design-systems/default/tokens.css",
+  "design-systems/editorial/DESIGN.md",
+  "design-systems/editorial/tokens.css",
+  "design-systems/minimal/DESIGN.md",
+  "design-systems/minimal/tokens.css",
+  "design-systems/mono/DESIGN.md",
+  "design-systems/mono/tokens.css"
 ]

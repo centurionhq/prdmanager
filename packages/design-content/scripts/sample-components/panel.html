@@ -1,0 +1,12 @@
+<!-- Surfaces: a panel with a heading, a line of context and its content -->
+<style>
+.panel { display: grid; gap: var(--space-3); padding: var(--space-6); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--fg); font: var(--text-md) var(--font-body); }
+.panel h2 { margin: 0; font: 600 var(--text-lg) var(--font-display); }
+.panel p { margin: 0; }
+.panel .context { color: var(--muted); font-size: var(--text-sm); }
+</style>
+<section class="panel">
+  <h2>Pedidos de hoy</h2>
+  <p class="context">Actualizado hace 5 minutos</p>
+  <p>Tres pedidos esperan tu revisión.</p>
+</section>

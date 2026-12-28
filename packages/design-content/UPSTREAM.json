@@ -109,6 +109,46 @@
     {
       "path": "design-templates/email-marketing/SKILL.md",
       "sha256": "197f084a1b73858c14f9bea683000209a880b13956c00d54eb5323b52d36c695"
+    },
+    {
+      "path": "design-systems/corporate/DESIGN.md",
+      "sha256": "3c8c80294a48d3295738d8575e93f0cd5d85f092eae3fc9e192cb39864f0453b"
+    },
+    {
+      "path": "design-systems/corporate/tokens.css",
+      "sha256": "4f9e32beb95f1e701146b6023fb96300df51254e50c7a558bd38c161199e0f12"
+    },
+    {
+      "path": "design-systems/default/DESIGN.md",
+      "sha256": "aeba1b5aa9db00f7e08616c0ffb2ee3408ff96edaa2fc26709743eecf13045d7"
+    },
+    {
+      "path": "design-systems/default/tokens.css",
+      "sha256": "af18264f698dd2ee30f1227108fd7dee9eb94d08aaa2570d83a5a5bb85d0b321"
+    },
+    {
+      "path": "design-systems/editorial/DESIGN.md",
+      "sha256": "fc2b9e3dddf4911796911cd0d11b8a02f039d74a96a361e67fea4fc2b1775e31"
+    },
+    {
+      "path": "design-systems/editorial/tokens.css",
+      "sha256": "47f3dea08a51dac4781b790b9bf4096ef7965d597358fe956aed23f0577308e9"
+    },
+    {
+      "path": "design-systems/minimal/DESIGN.md",
+      "sha256": "70f28c2c184ed4634d1d1ab03a88fd940aca526f4c04603209caf03561d6d6bb"
+    },
+    {
+      "path": "design-systems/minimal/tokens.css",
+      "sha256": "e1f186e689c7ad65618347e654de7601622481c8c0b2ff357d5b12f26857eb33"
+    },
+    {
+      "path": "design-systems/mono/DESIGN.md",
+      "sha256": "e9f9b45362e23e70c7147003ade1214a83f524b623f5c29ab7174d8eb45ffdd9"
+    },
+    {
+      "path": "design-systems/mono/tokens.css",
+      "sha256": "993b109da29bd8f6a286e4305b9700c3cc59121816010732ec462a2692d93474"
     }
   ]
 }
