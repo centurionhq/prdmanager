@@ -1,5 +1,6 @@
 export * from './agent.js';
 export * from './app-route-map.js';
+export * from './attachment.js';
 export * from './audit.js';
 export * from './code-refs.js';
 export * from './code-reports.js';
@@ -9,6 +10,7 @@ export * from './construir.js';
 export * from './documents.js';
 export * from './drift.js';
 export * from './error-envelope.js';
+export * from './export.js';
 export * from './feedback.js';
 export * from './force-close.js';
 export * from './impacts-paths-sync.js';
