@@ -42,7 +42,23 @@
     },
     {
       "id": "page-11",
-      "name": "PRD-046 · Editar y colaborar (fase 3)"
+      "name": "PRD-046 · Lienzo (SDD-160)"
+    },
+    {
+      "id": "page-12",
+      "name": "PRD-046 · Design system (fase 4)"
+    },
+    {
+      "id": "page-13",
+      "name": "PRD-046 · Catálogo y decks (fase 5)"
+    },
+    {
+      "id": "page-14",
+      "name": "PRD-046 · Exportar e importar (fase 6)"
+    },
+    {
+      "id": "page-15",
+      "name": "PRD-046 · Vivo y medios (fase 7)"
     }
   ],
   "artboards": [
@@ -691,8 +707,233 @@
       "is_interactive": true
     },
     {
-      "file": "Construir-Editar.dc.html",
-      "title": "Editar · inspector y capas",
+      "file": "Construir-Sistema.dc.html",
+      "title": "Catálogo de design systems",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-12"
+    },
+    {
+      "file": "Construir-Sistema-Editar.dc.html",
+      "title": "Vista editable por categoría",
+      "x": 1600,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-12"
+    },
+    {
+      "file": "Construir-Sistema-Historial.dc.html",
+      "title": "Historial, deshacer y aprobar",
+      "x": 3200,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-12"
+    },
+    {
+      "file": "Construir-Sistema-Crear.dc.html",
+      "title": "Crear: conversación o archivos",
+      "x": 0,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-12"
+    },
+    {
+      "file": "Construir-Sistema-Transferir.dc.html",
+      "title": "Exportar, importar y errores",
+      "x": 1600,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-12"
+    },
+    {
+      "file": "Construir-Sistema-Mobile.dc.html",
+      "title": "Design system · 375",
+      "x": 3200,
+      "y": 1120,
+      "w": 375,
+      "h": 812,
+      "page": "page-12"
+    },
+    {
+      "file": "Construir-Catalogo.dc.html",
+      "title": "Catálogo con estados",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-13"
+    },
+    {
+      "file": "Construir-Catalogo-Galeria.dc.html",
+      "title": "Galería y «hacer uno igual»",
+      "x": 1600,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-13"
+    },
+    {
+      "file": "Construir-Catalogo-Propio.dc.html",
+      "title": "Contenido propio: carga y aprobación",
+      "x": 3200,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-13"
+    },
+    {
+      "file": "Construir-Catalogo-Memoria.dc.html",
+      "title": "Memoria y bifurcar",
+      "x": 0,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-13"
+    },
+    {
+      "file": "Construir-Deck.dc.html",
+      "title": "Deck: diapositivas en el lienzo, notas y edición",
+      "x": 1600,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-13"
+    },
+    {
+      "file": "Construir-Deck-Presentar.dc.html",
+      "title": "Presentar: vista del orador",
+      "x": 3200,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-13"
+    },
+    {
+      "file": "Construir-Catalogo-Mobile.dc.html",
+      "title": "Catálogo · 375",
+      "x": 0,
+      "y": 2240,
+      "w": 375,
+      "h": 812,
+      "page": "page-13"
+    },
+    {
+      "file": "Construir-Deck-Mobile.dc.html",
+      "title": "Deck · 375",
+      "x": 460,
+      "y": 2240,
+      "w": 375,
+      "h": 812,
+      "page": "page-13"
+    },
+    {
+      "file": "Construir-Exportar.dc.html",
+      "title": "Exportar: menú, progreso, descargas y errores",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-14"
+    },
+    {
+      "file": "Construir-Importar-Adjuntos.dc.html",
+      "title": "Adjuntos",
+      "x": 1600,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-14"
+    },
+    {
+      "file": "Construir-Importar.dc.html",
+      "title": "Importar: web, repositorio, captura y Figma",
+      "x": 3200,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-14"
+    },
+    {
+      "file": "Construir-Exportar-Mobile.dc.html",
+      "title": "Exportar · 375",
+      "x": 0,
+      "y": 1120,
+      "w": 375,
+      "h": 812,
+      "page": "page-14"
+    },
+    {
+      "file": "Construir-Importar-Mobile.dc.html",
+      "title": "Adjuntar e importar · 375",
+      "x": 460,
+      "y": 1120,
+      "w": 375,
+      "h": 812,
+      "page": "page-14"
+    },
+    {
+      "file": "Construir-Vivo-Medios.dc.html",
+      "title": "Medios deshabilitados",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-15"
+    },
+    {
+      "file": "Construir-Vivo-Animacion.dc.html",
+      "title": "Animación y video",
+      "x": 1600,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-15"
+    },
+    {
+      "file": "Construir-Vivo-Conectores.dc.html",
+      "title": "Conectores",
+      "x": 3200,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-15"
+    },
+    {
+      "file": "Construir-Vivo-Tablero.dc.html",
+      "title": "Tablero vivo: actualizado, viejo y caído",
+      "x": 0,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-15"
+    },
+    {
+      "file": "Construir-Vivo-Boceto.dc.html",
+      "title": "Boceto a mano alzada",
+      "x": 1600,
+      "y": 1120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-15"
+    },
+    {
+      "file": "Construir-Vivo-Mobile.dc.html",
+      "title": "Vivo · 375",
+      "x": 3200,
+      "y": 1120,
+      "w": 375,
+      "h": 812,
+      "page": "page-15"
+    },
+    {
+      "file": "Construir-Lienzo-Chat.dc.html",
+      "title": "Diseñar empieza en el chat centrado",
       "x": 0,
       "y": 0,
       "w": 1440,
@@ -700,8 +941,8 @@
       "page": "page-11"
     },
     {
-      "file": "Construir-Editar-Comentarios.dc.html",
-      "title": "Comentarios",
+      "file": "Construir-Lienzo.dc.html",
+      "title": "Lienzo: todas las pantallas, activa, ir a, dispositivo y estados",
       "x": 1600,
       "y": 0,
       "w": 1440,
@@ -709,8 +950,8 @@
       "page": "page-11"
     },
     {
-      "file": "Construir-Editar-Anotar.dc.html",
-      "title": "Anotar",
+      "file": "Construir-Lienzo-Editar.dc.html",
+      "title": "Editar, conflicto, versiones, comparar y variantes",
       "x": 0,
       "y": 1060,
       "w": 1440,
@@ -718,8 +959,8 @@
       "page": "page-11"
     },
     {
-      "file": "Construir-Editar-Versiones.dc.html",
-      "title": "Versiones y comparar",
+      "file": "Construir-Lienzo-Comentar.dc.html",
+      "title": "Comentarios como pines y anotaciones",
       "x": 1600,
       "y": 1060,
       "w": 1440,
@@ -727,64 +968,28 @@
       "page": "page-11"
     },
     {
-      "file": "Construir-Editar-Variantes.dc.html",
-      "title": "Variantes",
+      "file": "Construir-Lienzo-Mobile.dc.html",
+      "title": "Lienzo · 375",
       "x": 0,
       "y": 2120,
+      "w": 375,
+      "h": 812,
+      "page": "page-11"
+    },
+    {
+      "file": "Construir-Lienzo-Edicion.dc.html",
+      "title": "Editar en vivo paso a paso: clic, a mano y desde el chat",
+      "x": 0,
+      "y": 3100,
       "w": 1440,
       "h": 960,
       "page": "page-11"
     },
     {
-      "file": "Construir-Editar-Mobile.dc.html",
-      "title": "Editar · 375",
-      "x": 0,
-      "y": 3200,
-      "w": 375,
-      "h": 812,
-      "page": "page-11"
-    },
-    {
-      "file": "Construir-Editar-MobileCapas.dc.html",
-      "title": "Capas · 375",
-      "x": 460,
-      "y": 3200,
-      "w": 375,
-      "h": 812,
-      "page": "page-11"
-    },
-    {
-      "file": "Construir-Editar-MobileComentarios.dc.html",
-      "title": "Comentarios · 375",
-      "x": 920,
-      "y": 3200,
-      "w": 375,
-      "h": 812,
-      "page": "page-11"
-    },
-    {
-      "file": "Construir-Editar-MobileAnotar.dc.html",
-      "title": "Anotar · 375",
-      "x": 1380,
-      "y": 3200,
-      "w": 375,
-      "h": 812,
-      "page": "page-11"
-    },
-    {
-      "file": "Construir-Editar-MobileVersiones.dc.html",
-      "title": "Versiones · 375",
-      "x": 1840,
-      "y": 3200,
-      "w": 375,
-      "h": 812,
-      "page": "page-11"
-    },
-    {
-      "file": "Construir-Editar-MobileVariantes.dc.html",
-      "title": "Variantes · 375",
-      "x": 2300,
-      "y": 3200,
+      "file": "Construir-Lienzo-Edicion-Mobile.dc.html",
+      "title": "Editar en vivo · 375",
+      "x": 1600,
+      "y": 3100,
       "w": 375,
       "h": 812,
       "page": "page-11"
@@ -902,10 +1107,50 @@
       "y": -240,
       "w": 900,
       "text": "PRD-046 · fase 2, diseño (WO-890). Pendiente de aprobación.\n\nDatos de ejemplo. Los cupos y tiempos se fijan con la prueba previa (F0-02)."
+    },
+    {
+      "page": "page-12",
+      "id": "prd046-fase4-intro",
+      "x": 0,
+      "y": -240,
+      "w": 900,
+      "text": "PRD-046 · fase 4, design system completo (WO-999). Aprobado el 2026-12-28.\n\nDatos de ejemplo. Cada placa cambia de estado desde la propiedad «Estado»."
+    },
+    {
+      "page": "page-13",
+      "id": "prd046-fase5-intro",
+      "x": 0,
+      "y": -240,
+      "w": 900,
+      "text": "PRD-046 · fase 5, catálogo, contenido propio, decks, memoria y bifurcar (WO-1022). Aprobado el 2026-12-28.\n\nDatos de ejemplo. Cada placa cambia de estado desde la propiedad «Estado»."
+    },
+    {
+      "page": "page-14",
+      "id": "prd046-fase6-intro",
+      "x": 0,
+      "y": -240,
+      "w": 900,
+      "text": "PRD-046 · fase 6, exportar, adjuntar e importar (WO-1056). Aprobado el 2026-12-28.\n\nDatos de ejemplo. Cada placa cambia de estado desde la propiedad «Estado»."
+    },
+    {
+      "page": "page-15",
+      "id": "prd046-fase7-intro",
+      "x": 0,
+      "y": -240,
+      "w": 900,
+      "text": "PRD-046 · fase 7, medios, animación, datos vivos y boceto (WO-1090). Aprobado el 2026-12-28.\n\nDatos de ejemplo. Las placas con varios estados usan la propiedad «Estado»."
+    },
+    {
+      "page": "page-11",
+      "id": "prd046-lienzo-intro",
+      "x": 0,
+      "y": -240,
+      "w": 900,
+      "text": "PRD-046 · Lienzo (WO-1122, SDD-160). Aprobado el 2026-12-28.\n\nChat centrado; con un diseño, el chat a un lado y todas las pantallas a la derecha. Reemplaza las láminas de una pantalla por vez (Construir-Editar*, WO-947) y la vista de fase 2. Estados en las propiedades «Estado» y «Vista»."
     }
   ],
   "launch": {
     "view": "canvas",
-    "page": "page-9"
+    "page": "page-15"
   }
 }
