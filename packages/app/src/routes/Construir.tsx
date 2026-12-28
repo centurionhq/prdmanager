@@ -164,7 +164,7 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
   const [contextRemoved, setContextRemoved] = useState(false);
   const [section, setSection] = useState<string | null>(null);
   const chosen = activeTab === DESIGN_TAB ? designs.designs.find((design) => design.id === selection?.designId) : undefined;
-  const context: DesignContext | null = chosen && !contextRemoved ? { title: chosen.title, element: selection!.element } : null;
+  const context: DesignContext | null = chosen && !contextRemoved ? { title: chosen.title, path: selection!.path, element: selection!.element } : null;
   const designsSeen = useRef(false);
 
   // The first design to appear is shown: the person asked for it and is waiting to see it.

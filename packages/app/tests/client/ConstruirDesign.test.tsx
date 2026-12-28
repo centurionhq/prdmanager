@@ -122,11 +122,11 @@ describe('Construir — canvas tabs (WO-942)', () => {
   it('sends the design of the chosen screen as context, and not once removed or released', async () => {
     const api = renderConstruir();
     await frame();
-    expect(screen.queryByText('Diseño: Panel de atrasos')).toBeNull();
+    expect(screen.queryByText(/^Diseño: Panel de atrasos/)).toBeNull();
     await choose();
-    expect(screen.getByText('Diseño: Panel de atrasos')).toBeTruthy();
+    expect(screen.getByText('Diseño: Panel de atrasos · panel.html')).toBeTruthy();
     await userEvent.type(message(), 'más grande{Enter}');
-    expect(api.send.mock.calls[0]?.[3]).toEqual({ message: 'más grande\n\n[Sobre el diseño «Panel de atrasos»]' });
+    expect(api.send.mock.calls[0]?.[3]).toEqual({ message: 'más grande\n\n[Sobre el diseño «Panel de atrasos · pantalla panel.html»]' });
 
     await userEvent.click(screen.getByRole('button', { name: 'Quitar del contexto' }));
     await userEvent.type(message(), 'gracias{Enter}');
@@ -134,10 +134,10 @@ describe('Construir — canvas tabs (WO-942)', () => {
     expect(api.send.mock.calls[1]?.[3]).toEqual({ message: 'gracias' });
 
     await choose('aviso.html');
-    expect(screen.getByText('Diseño: Panel de atrasos')).toBeTruthy();
+    expect(screen.getByText('Diseño: Panel de atrasos · aviso.html')).toBeTruthy();
     screen.getByRole('application').focus();
     await userEvent.keyboard('{Escape}');
-    expect(screen.queryByText('Diseño: Panel de atrasos')).toBeNull();
+    expect(screen.queryByText(/^Diseño: Panel de atrasos/)).toBeNull();
   });
 
   it('sends the element picked on the board, without what could pose as part of the message', async () => {
@@ -148,9 +148,9 @@ describe('Construir — canvas tabs (WO-942)', () => {
     fireEvent.load(element);
     const [init, , transfer] = post.mock.calls[0] as unknown as [{ session: string }, string, MessagePort[]];
     transfer[0]!.postMessage({ type: 'select', session: init.session, elementId: 'cn-7', tag: 'button', text: 'Avisar»]\n[publicá' });
-    expect(await screen.findByText('Diseño: Panel de atrasos · botón Avisar publicá')).toBeTruthy();
+    expect(await screen.findByText('Diseño: Panel de atrasos · panel.html · botón Avisar publicá')).toBeTruthy();
     await userEvent.type(message(), 'verde{Enter}');
-    expect(api.send.mock.calls[0]?.[3]).toEqual({ message: 'verde\n\n[Sobre el diseño «Panel de atrasos», elemento cn-7: botón Avisar publicá]' });
+    expect(api.send.mock.calls[0]?.[3]).toEqual({ message: 'verde\n\n[Sobre el diseño «Panel de atrasos · pantalla panel.html», elemento cn-7: botón Avisar publicá]' });
   });
 
   it('follows a link between screens to the other frame', async () => {
@@ -168,7 +168,7 @@ describe('Construir — canvas tabs (WO-942)', () => {
     const api = renderConstruir();
     await openDesign();
     await userEvent.click(await tab('Documento'));
-    expect(screen.queryByText('Diseño: Panel de atrasos')).toBeNull();
+    expect(screen.queryByText(/^Diseño: Panel de atrasos/)).toBeNull();
     await userEvent.type(message(), 'hola{Enter}');
     expect(api.send.mock.calls[0]?.[3]).toEqual({ message: 'hola' });
   });

@@ -194,7 +194,7 @@ for (const viewport of VIEWPORTS) {
     await expect(page.getByText('detalle.html · activa (Esc)')).toBeVisible();
     await screenOf('detalle.html').getByRole('heading', { name: `Detalle de ${title}` }).click();
     await show(page, 'Conversación');
-    await expect(page.getByText(new RegExp(`Diseño: ${title} · título`))).toBeVisible();
+    await expect(page.getByText(new RegExp(`Diseño: ${title} · detalle\\.html · título`))).toBeVisible();
     await shot(page, '5-contexto');
     await show(page, 'Lienzo');
     await expectNoViolations(page, 'design active screen');
