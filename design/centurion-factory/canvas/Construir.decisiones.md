@@ -48,88 +48,88 @@ Placas: `Construir-Diseno.dc.html`, `-Archivos`, `-Trabajos`, `-Sistema` (1440 x
 - **D6 · El selector de design system** no cambia la interfaz de Centurion (R10.8).
 - **D7 · Fuera de estas placas** (fases posteriores): edición directa, comentarios, variantes, exportar.
 
-## Fase 3: editar y colaborar (WO-947)
+Desde SDD-160 la vista de una pantalla por vez queda reemplazada por el lienzo (sección siguiente); el resto de
+esta fase (archivos, design system, trabajos) sigue vigente.
 
-**Pendiente de aprobación del usuario.** Placas `Construir-Editar*.dc.html`, página «PRD-046 · Editar y colaborar
-(fase 3)»: a 1440 x 960, Editar, Comentarios, Anotar, Versiones y Variantes; a 375 x 812, además, Capas. Son
-placas quietas: el estado de cada una es el de su nombre.
+## Lienzo: diseñar desde el chat (WO-1122, SDD-160; reemplaza las placas de WO-947)
 
-Propuestas a mirar:
+**Pendiente de aprobación del usuario.** Placas `Construir-Lienzo*.dc.html`, página «PRD-046 · Lienzo (SDD-160)»:
+-Chat (inicio y pedido), el lienzo, -Editar y -Comentar a 1440 x 960; -Mobile a 375 x 812 («Estado» y «Vista»).
+Las `Construir-Editar*` se quitaron: suponían una pantalla por vez.
 
-- **F1 · Editar toma toda la pantalla.** La conversación se guarda detrás de «← Conversación»: capas a la
-  izquierda, diseño al centro e inspector a la derecha no entran junto al chat.
-- **F2 · Cuatro modos excluyentes:** Ver, Editar, Comentar y Anotar.
-- **F3 · El inspector ofrece tokens primero** y marca con texto lo que queda fuera de token (no sólo con color).
-- **F4 · Mover y redimensionar tienen alternativa de teclado** y botones «Subir» y «Bajar».
-- **F5 · Cada comentario dice su estado** (vigente, movido, desactualizado, perdido); ninguno se borra solo.
-- **F6 · Anotar muestra el texto que se va a enviar** antes de adjuntarlo: el agente no ve imágenes.
-- **F7 · Comparar es lado a lado** a 1440 y alternando versión a 375 px. Restaurar crea una versión nueva.
-- **F8 · Variantes:** tres columnas a 1440 y una por vez a 375 px; las no elegidas quedan en el historial.
-- **F9 · A 375 px inspector, capas, comentarios, marcas y versiones son una hoja inferior** que se cierra.
+- **L1 · Se empieza en el chat centrado**, con o sin documento. El lienzo aparece a la derecha con el primer diseño.
+- **L2 · Pestañas fijas:** Documento, Diseño, Archivos y Design system. No hay pestañas por diseño.
+- **L3 · Acomodo automático:** una fila por diseño y un marco por archivo `.html`; dispositivo común (1280, 768, 375).
+  No hay arrastre para reordenar ni posiciones guardadas.
+- **L4 · Una sola pantalla activa** (contorno y «activa (Esc)»). Elegir, editar, comentar y anotar actúan sobre ella.
+- **L5 · Navegar:** rueda o arrastre, pellizco, flechas, +, −, «Ajustar todo», «100 %» e «Ir a pantalla». A 375 px
+  «✥» muestra flechas: todo lo que se hace arrastrando tiene botón.
+- **L6 · Lo elegido viaja al chat** como chip: diseño, pantalla y elemento.
+- **L7 · Deshacer y rehacer son del diseño activo** y el botón lo nombra. Ante un conflicto se relee y se conserva
+  lo escrito.
+- **L8 · Ver una versión anterior** dibuja su fila en sólo lectura. Comparar son dos marcos lado a lado; las
+  variantes son filas. Elegir y restaurar se confirman en el chat.
+- **L9 · Comentarios como pines**; el panel junta los de todas las pantallas y lleva a cada una.
+- **L10 · Fuera de vista quedan marcadores con nombre**; una pantalla que no carga lo dice y reintenta.
+- **L11 · A 375 px** se alterna «Conversación / Lienzo»; inspector, capas, comentarios y versiones son un cajón.
 
 ## Fase 4: design system completo (WO-999)
 
-**Pendiente de aprobación del usuario.** Placas `Construir-Sistema*.dc.html`, página «PRD-046 · Design system
-(fase 4)»: Sistema (catálogo), -Editar, -Historial, -Crear y -Transferir a 1440 x 960; -Mobile a 375 x 812. Los
-estados se eligen con la propiedad «Estado».
+**Pendiente de aprobación del usuario.** Placas `Construir-Sistema*.dc.html`, página «PRD-046 · Design system (fase 4)»: a 1440 x 960 y 375 x 812. El chat
+queda al centro y el resultado sale a la derecha; a 375 px se alterna «Conversación / Lienzo».
 
-- **S1 · El catálogo es pantalla completa**, no la pestaña angosta del lienzo (ésa sigue siendo el selector, D6).
-- **S2 · Una pestaña por categoría**; color muestra claro y oscuro juntos con el contraste escrito, no sólo en color.
-  El contraste insuficiente avisa y ofrece un valor, pero no impide guardar.
-- **S3 · El error del servidor aparece junto al campo** y el valor escrito no se pierde.
-- **S4 · Componentes sólo en un marco aislado** (borde punteado); nunca entran en la interfaz.
+- **S1 · El catálogo y el editor viven en la pestaña «Design system»**, sin pantalla aparte.
+- **S2 · Una categoría por vista**; el contraste va escrito, no sólo en color. Avisa y ofrece un valor, sin impedir guardar.
+- **S3 · El error del servidor aparece junto al campo** y lo escrito no se pierde.
+- **S4 · Componentes sólo en un marco aislado**; nunca entran en la interfaz.
 - **S5 · Deshacer y restaurar crean versión nueva.** Un aprobado se duplica a borrador para cambiarlo.
-- **S6 · Aprobar pide confirmación y rol admin**; el diálogo repite los avisos de contraste. El agente no aprueba.
-- **S7 · Crear desde conversación usa la tarjeta de confirmación** ya aprobada (E1); desde archivos informa qué se
-  reconoció y qué no antes de crear. Sitio y repositorio quedan para la fase 6.
-- **S8 · Importar entra siempre como borrador**; ante un archivo hostil no se importa nada y se lista el motivo.
-- **S9 · A 375 px** las escalas se agrupan en «Escalas» y voz e imágenes comparten pestaña; diálogos como hoja inferior.
-- **S10 · Componentes nuevos:** tokens de color (claro, oscuro, contraste) y hoja inferior si no la cubre `Drawer`.
+- **S6 · Crear, fijar, aprobar, exportar e importar se piden en el chat** y se confirman con una tarjeta. Aprobar
+  pide rol admin y repite los avisos; el agente no aprueba.
+- **S7 · Desde archivos se informa qué se reconoció** antes de crear. Importar entra como borrador; ante un archivo
+  hostil no se importa nada y se lista el motivo.
+- **S8 · Componente nuevo:** tokens de color (claro, oscuro, contraste).
 
 ## Fase 5: catálogo, contenido propio, decks, memoria y bifurcar (WO-1022)
 
-**Pendiente de aprobación del usuario.** Placas `Construir-Catalogo*.dc.html` y `Construir-Deck*.dc.html`,
-página «PRD-046 · Catálogo y decks (fase 5)»: a 1440 x 960 y, en las `-Mobile`, a 375 x 812.
+**Pendiente de aprobación del usuario.** Placas `Construir-Catalogo*.dc.html` y `Construir-Deck*.dc.html`, página «PRD-046 · Catálogo y decks (fase 5)»: a 1440 x 960 y 375 x 812. El chat
+queda al centro y el resultado sale a la derecha; a 375 px se alterna «Conversación / Lienzo».
 
-- **C1 · Catálogo en tabla** con el estado y, si no está «Lista», el motivo en la misma fila. Lo no disponible se
-  ve, pero no se ofrece al agente.
-- **C2 · Catálogo, Galería, Propios y Preferencias** son pestañas de una misma pantalla.
-- **C3 · Lo propio se revisa como texto plano**, nunca renderizado; la placa marca las declaraciones de permisos que
-  se ignoran. Un cambio vuelve a «Pendiente». Editor sin rol: carga y mira, no aprueba.
-- **C4 · Carga rechazada entera**, con el motivo de cada archivo.
-- **C5 · Deck:** miniaturas a la izquierda, diapositiva en marco aislado, notas debajo y comentarios a la derecha.
-  Reordenar tiene botones y teclado además de arrastrar. Borrar no descarta comentarios.
-- **C6 · Presentar:** proyección sin notas y, aparte, vista del orador con la siguiente.
-- **C7 · Recordar pide clic** (tarjeta como E1) y el texto se puede ajustar antes; borrar pide confirmación.
-- **C8 · «Bifurcar desde acá»** está bajo el mensaje; la lista dice de dónde salió cada conversación.
-- **C9 · Componente nuevo:** navegador de diapositivas (R5.2).
+- **C1 · Catálogo, Galería, Propios y Preferencias** son secciones de la pestaña «Catálogo»; lo no disponible dice
+  el motivo y no se ofrece al agente.
+- **C2 · Lo propio se revisa como texto plano**, nunca renderizado. Un cambio vuelve a «Pendiente».
+- **C3 · Carga rechazada entera**, con el motivo de cada archivo.
+- **C4 · Las diapositivas son marcos del lienzo**; notas y acciones al costado. Reordenar tiene botones y teclado.
+  Borrar no descarta comentarios y ofrece deshacer en el chat.
+- **C5 · Presentar:** vista del orador en el panel y proyección sin notas en otra ventana.
+- **C6 · Recordar, borrar, cargar y aprobar** son tarjetas en el chat.
+- **C7 · «Bifurcar desde acá»** está bajo el mensaje; la lista dice de dónde salió cada conversación.
 
 ## Fase 6: exportar, adjuntos e importar (WO-1056)
 
-**Pendiente de aprobación del usuario.** Placas `Construir-Exportar*.dc.html` y `Construir-Importar*.dc.html`,
-página «PRD-046 · Exportar e importar (fase 6)»: a 1440 x 960 y, en las `-Mobile`, a 375 x 812.
+**Pendiente de aprobación del usuario.** Placas `Construir-Exportar*.dc.html` y `Construir-Importar*.dc.html`, página «PRD-046 · Exportar e importar (fase 6)»: a 1440 x 960 y 375 x 812. El chat
+queda al centro y el resultado sale a la derecha; a 375 px se alterna «Conversación / Lienzo».
 
-- **X1 · Exportar es una columna junto al diseño**, no un menú flotante: caben el motivo, el progreso y las descargas.
+- **X1 · Exportar se pide en el chat;** formatos y descargas van al costado del lienzo.
 - **X2 · Deshabilitado se ve y dice por qué** (sin aislamiento no hay PNG, PDF ni PPTX).
-- **X3 · Exportar es un trabajo en cola** con progreso y cancelar; no frena el chat. Las descargas vencen.
+- **X3 · Exportar es un trabajo en cola** con progreso y cancelar en el chat; las descargas vencen.
 - **X4 · La entrega a desarrollo da un enlace** que agrega la persona; nada se escribe en el repositorio.
-- **X5 · Adjuntos como chips** dentro del campo de chat, con aviso de que el modelo no ve imágenes.
-- **X6 · Importar es un diálogo con cuatro orígenes** y vista previa antes de crear, que dice qué se quitó.
-- **X7 · La red apagada, sin token de Figma o un destino interno** se explican y no dejan continuar.
-- **X8 · La captura con anotaciones** (R11.4) es para personas; muestra aparte el texto que recibe el agente.
+- **X5 · Adjuntos como chips** en el campo de chat, con aviso de que el modelo no ve imágenes.
+- **X6 · Importar se pide en el chat**; la vista previa aparece en el lienzo y la tarjeta dice qué se quitó.
+- **X7 · Red apagada, sin token de Figma o destino interno** se explican en el chat y no dejan continuar.
+- **X8 · Las marcas sobre una pantalla** muestran el texto que recibe el agente.
 
 ## Fase 7: medios, animación y video, datos vivos y boceto (WO-1090)
 
-**Pendiente de aprobación del usuario.** Placas `Construir-Vivo*.dc.html`, página «PRD-046 · Vivo y medios
-(fase 7)»: a 1440 x 960 y, en `-Mobile`, a 375 x 812.
+**Pendiente de aprobación del usuario.** Placas `Construir-Vivo*.dc.html`, página «PRD-046 · Vivo y medios (fase 7)»: a 1440 x 960 y 375 x 812. El chat
+queda al centro y el resultado sale a la derecha; a 375 px se alterna «Conversación / Lienzo».
 
-- **V1 · Medios a la vista y deshabilitados**, cada uno con su motivo. No hay costo ni tope diario porque no se
-  genera (R16.1 queda sin construir).
-- **V2 · Animación con reproducir, pausar y reiniciar**; con movimiento reducido empieza en pausa.
+- **V1 · Medios a la vista y deshabilitados**, cada uno con su motivo (R16.1 queda sin construir).
+- **V2 · Animación, tablero y boceto son marcos del lienzo**, con sus controles al costado. Con movimiento reducido
+  la animación empieza en pausa.
 - **V3 · Video WebM** con máximos escritos; sin aislamiento, deshabilitado con el motivo.
-- **V4 · Fuentes de datos** sólo para administradores; la credencial no se vuelve a mostrar.
-- **V5 · El tablero dice la frescura** (actualizado, viejo, caído) arriba; una fuente caída deja «Sin dato», no un cero.
+- **V4 · Fuentes de datos en la pestaña «Datos»**, sólo para administradores. La credencial se carga en el
+  formulario, nunca en el chat, y no se vuelve a mostrar.
+- **V5 · El tablero dice la frescura**; una fuente caída deja «Sin dato», no un cero.
 - **V6 · El aviso de quién ve los datos** está en la lista, al agregar y junto al tablero.
 - **V7 · Boceto con descripción obligatoria**, que además es la alternativa de teclado.
 - **V8 · No hay publicar ni enlace público** en ninguna placa (R13.5).
-- **V9 · Componente nuevo:** lienzo de boceto.

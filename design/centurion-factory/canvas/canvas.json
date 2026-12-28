@@ -42,7 +42,7 @@
     },
     {
       "id": "page-11",
-      "name": "PRD-046 · Editar y colaborar (fase 3)"
+      "name": "PRD-046 · Lienzo (SDD-160)"
     },
     {
       "id": "page-12",
@@ -707,105 +707,6 @@
       "is_interactive": true
     },
     {
-      "file": "Construir-Editar.dc.html",
-      "title": "Editar · inspector y capas",
-      "x": 0,
-      "y": 0,
-      "w": 1440,
-      "h": 960,
-      "page": "page-11"
-    },
-    {
-      "file": "Construir-Editar-Comentarios.dc.html",
-      "title": "Comentarios",
-      "x": 1600,
-      "y": 0,
-      "w": 1440,
-      "h": 960,
-      "page": "page-11"
-    },
-    {
-      "file": "Construir-Editar-Anotar.dc.html",
-      "title": "Anotar",
-      "x": 0,
-      "y": 1060,
-      "w": 1440,
-      "h": 960,
-      "page": "page-11"
-    },
-    {
-      "file": "Construir-Editar-Versiones.dc.html",
-      "title": "Versiones y comparar",
-      "x": 1600,
-      "y": 1060,
-      "w": 1440,
-      "h": 960,
-      "page": "page-11"
-    },
-    {
-      "file": "Construir-Editar-Variantes.dc.html",
-      "title": "Variantes",
-      "x": 0,
-      "y": 2120,
-      "w": 1440,
-      "h": 960,
-      "page": "page-11"
-    },
-    {
-      "file": "Construir-Editar-Mobile.dc.html",
-      "title": "Editar · 375",
-      "x": 0,
-      "y": 3200,
-      "w": 375,
-      "h": 812,
-      "page": "page-11"
-    },
-    {
-      "file": "Construir-Editar-MobileCapas.dc.html",
-      "title": "Capas · 375",
-      "x": 460,
-      "y": 3200,
-      "w": 375,
-      "h": 812,
-      "page": "page-11"
-    },
-    {
-      "file": "Construir-Editar-MobileComentarios.dc.html",
-      "title": "Comentarios · 375",
-      "x": 920,
-      "y": 3200,
-      "w": 375,
-      "h": 812,
-      "page": "page-11"
-    },
-    {
-      "file": "Construir-Editar-MobileAnotar.dc.html",
-      "title": "Anotar · 375",
-      "x": 1380,
-      "y": 3200,
-      "w": 375,
-      "h": 812,
-      "page": "page-11"
-    },
-    {
-      "file": "Construir-Editar-MobileVersiones.dc.html",
-      "title": "Versiones · 375",
-      "x": 1840,
-      "y": 3200,
-      "w": 375,
-      "h": 812,
-      "page": "page-11"
-    },
-    {
-      "file": "Construir-Editar-MobileVariantes.dc.html",
-      "title": "Variantes · 375",
-      "x": 2300,
-      "y": 3200,
-      "w": 375,
-      "h": 812,
-      "page": "page-11"
-    },
-    {
       "file": "Construir-Sistema.dc.html",
       "title": "Catálogo de design systems",
       "x": 0,
@@ -897,7 +798,7 @@
     },
     {
       "file": "Construir-Deck.dc.html",
-      "title": "Deck: miniaturas, notas y edición",
+      "title": "Deck: diapositivas en el lienzo, notas y edición",
       "x": 1600,
       "y": 1120,
       "w": 1440,
@@ -906,7 +807,7 @@
     },
     {
       "file": "Construir-Deck-Presentar.dc.html",
-      "title": "Presentador de decks",
+      "title": "Presentar: vista del orador",
       "x": 3200,
       "y": 1120,
       "w": 1440,
@@ -1029,6 +930,51 @@
       "w": 375,
       "h": 812,
       "page": "page-15"
+    },
+    {
+      "file": "Construir-Lienzo-Chat.dc.html",
+      "title": "Diseñar empieza en el chat centrado",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-11"
+    },
+    {
+      "file": "Construir-Lienzo.dc.html",
+      "title": "Lienzo: todas las pantallas, activa, ir a, dispositivo y estados",
+      "x": 1600,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-11"
+    },
+    {
+      "file": "Construir-Lienzo-Editar.dc.html",
+      "title": "Editar, conflicto, versiones, comparar y variantes",
+      "x": 0,
+      "y": 1060,
+      "w": 1440,
+      "h": 960,
+      "page": "page-11"
+    },
+    {
+      "file": "Construir-Lienzo-Comentar.dc.html",
+      "title": "Comentarios como pines y anotaciones",
+      "x": 1600,
+      "y": 1060,
+      "w": 1440,
+      "h": 960,
+      "page": "page-11"
+    },
+    {
+      "file": "Construir-Lienzo-Mobile.dc.html",
+      "title": "Lienzo · 375",
+      "x": 0,
+      "y": 2120,
+      "w": 375,
+      "h": 812,
+      "page": "page-11"
     }
   ],
   "annotations": [
@@ -1175,6 +1121,14 @@
       "y": -240,
       "w": 900,
       "text": "PRD-046 · fase 7, medios, animación, datos vivos y boceto (WO-1090). Pendiente de aprobación.\n\nDatos de ejemplo. Las placas con varios estados usan la propiedad «Estado»."
+    },
+    {
+      "page": "page-11",
+      "id": "prd046-lienzo-intro",
+      "x": 0,
+      "y": -240,
+      "w": 900,
+      "text": "PRD-046 · Lienzo (WO-1122, SDD-160). Pendiente de aprobación.\n\nChat centrado; con un diseño, el chat a un lado y todas las pantallas a la derecha. Reemplaza las láminas de una pantalla por vez (Construir-Editar*, WO-947) y la vista de fase 2. Estados en las propiedades «Estado» y «Vista»."
     }
   ],
   "launch": {
