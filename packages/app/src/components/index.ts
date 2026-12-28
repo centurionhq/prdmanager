@@ -28,6 +28,9 @@ export type { ErrorStateProps } from './ErrorState/ErrorState';
 export { DataTable } from './DataTable/DataTable';
 export type { DataTableColumn, DataTableProps } from './DataTable/DataTable';
 
+export { ColumnFilter } from './ColumnFilter/ColumnFilter';
+export type { ColumnFilterOption, ColumnFilterProps } from './ColumnFilter/ColumnFilter';
+
 export { FilterChips } from './FilterChips/FilterChips';
 export type { FilterChipOption, FilterChipsProps } from './FilterChips/FilterChips';
 
