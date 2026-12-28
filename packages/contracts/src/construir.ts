@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import { AGENT_USER_MESSAGE_MAX_LENGTH, sendAgentMessageInputSchema } from './agent.js';
 import { designKindSchema } from './design.js';
+import { construirDesignEditSchema, construirDesignProgressSchema, construirTargetSchema } from './design-target.js';
 
 export const CONSTRUIR_MAX_QUESTIONS = 5;
 export const CONSTRUIR_MAX_OPTIONS = 6;
@@ -245,11 +246,12 @@ export const sendConstruirMessageInputSchema = sendAgentMessageInputSchema.exten
   preferredKind: construirDocumentKindSchema.optional(),
   /** The title of the document section the person took as context for this message (WO-914). */
   section: construirTitleSchema.optional(),
+  target: construirTargetSchema.optional(),
 });
 export type SendConstruirMessageInput = z.infer<typeof sendConstruirMessageInputSchema>;
 
 /** The editor panel's loop events plus the four Construir adds (SDD-140): `plan`, `card`,
- * `requirements` and `document_edit`. */
+ * `requirements` and `document_edit`, and the two of a design changed in the turn (SDD-162). */
 export const construirEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('message_start') }),
   z.object({ type: z.literal('token'), text: z.string() }),
@@ -264,5 +266,7 @@ export const construirEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('card'), card: construirCardSchema }),
   z.object({ type: z.literal('requirements'), requirements: construirRequirementsSchema }),
   z.object({ type: z.literal('document_edit'), edit: construirDocumentEditSchema }),
+  z.object({ type: z.literal('design_progress'), ...construirDesignProgressSchema.shape }),
+  z.object({ type: z.literal('design_edit'), edit: construirDesignEditSchema }),
 ]);
 export type ConstruirEvent = z.infer<typeof construirEventSchema>;

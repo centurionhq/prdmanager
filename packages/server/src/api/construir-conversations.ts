@@ -134,7 +134,7 @@ export function registerConstruirConversationRoutes(app: FastifyInstance, opts: 
       reply,
       orgId: access.org.id,
       userId: access.userId,
-      prepare: (usageDate) => prepareConstruirTurn(opts, { access, conversation, log: req.log, userMessage: parsed.data.message, preferredKind: parsed.data.preferredKind, section: parsed.data.section, usageDate }),
+      prepare: (usageDate) => prepareConstruirTurn(opts, { access, conversation, log: req.log, userMessage: parsed.data.message, preferredKind: parsed.data.preferredKind, section: parsed.data.section, target: parsed.data.target, usageDate }),
     });
   });
 }
