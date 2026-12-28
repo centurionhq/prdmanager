@@ -3,12 +3,24 @@
  * person reads it, rewrites it or takes it as the context of their next message.
  */
 import { useEffect, useRef, useState, type ReactElement } from 'react';
+import type { ConstruirDocumentEdit } from '@prdm/contracts';
 import { MarkdownPreview } from '../../components/MarkdownPreview.js';
-import { Button, SectionExplorer } from '../../components/index.js';
+import { AgentChanges, AgentMark, Button, SectionExplorer } from '../../components/index.js';
 import styles from './DocumentPane.module.css';
+import { locateEdits } from './section-edits.js';
 import { splitSections, type Section } from './sections.js';
 
+/** The agent's changes in this document and how to undo one of them. */
+export interface DocumentChanges {
+  readonly edits: readonly ConstruirDocumentEdit[];
+  readonly onUndo: (editId: string) => void;
+  /** Why the last undo did not happen. */
+  readonly error: string | null;
+  readonly disabled: boolean;
+}
+
 export interface DocumentBodyProps {
+  readonly changes: DocumentChanges;
   readonly markdown: string;
   readonly onUseAsContext: (sectionTitle: string) => void;
   /** Absent while the document cannot be edited from here. `false` when the section changed meanwhile. */
@@ -17,8 +29,10 @@ export interface DocumentBodyProps {
 
 const keyOf = (section: Section): string => `${section.heading}#${section.occurrence}`;
 
-export function DocumentBody({ markdown, onUseAsContext, onWrite }: DocumentBodyProps): ReactElement {
+export function DocumentBody({ markdown, changes, onUseAsContext, onWrite }: DocumentBodyProps): ReactElement {
   const sections = splitSections(markdown);
+  const { bySection, rest } = locateEdits(sections, changes.edits);
+  const [clicked, setClicked] = useState<string | null>(null);
   const [exploring, setExploring] = useState<string | null>(null);
   const returnTo = useRef<string | null>(null);
   const buttons = useRef(new Map<string, HTMLDivElement>());
@@ -49,12 +63,25 @@ export function DocumentBody({ markdown, onUseAsContext, onWrite }: DocumentBody
     );
   }
 
-  if (markdown.trim() === '') return <p className={styles.muted}>Todavía no tiene contenido.</p>;
-  if (sections.length === 0) return <MarkdownPreview body={markdown} />;
+  const undo = (editId: string): void => {
+    setClicked(editId);
+    changes.onUndo(editId);
+  };
+  const others = <AgentChanges title="Otros cambios del agente" edits={rest} onUndo={changes.onUndo} disabled={changes.disabled} error={null} />;
+
+  if (sections.length === 0) {
+    return (
+      <>
+        {others}
+        {markdown.trim() === '' ? <p className={styles.muted}>Todavía no tiene contenido.</p> : <MarkdownPreview body={markdown} />}
+      </>
+    );
+  }
   const preamble = markdown.slice(0, sections[0]!.start);
 
   return (
     <>
+      {others}
       {preamble.trim() === '' ? null : <MarkdownPreview body={preamble} />}
       {sections.map((section, position) => (
         <div
@@ -65,6 +92,16 @@ export function DocumentBody({ markdown, onUseAsContext, onWrite }: DocumentBody
           }}
         >
           <MarkdownPreview body={markdown.slice(section.start, sections[position + 1]?.start)} />
+          {bySection.get(section)?.map((edit) => (
+            <AgentMark
+              key={edit.id}
+              place={section.title}
+              summary={edit.summary}
+              disabled={changes.disabled}
+              error={clicked === edit.id ? changes.error : null}
+              onUndo={() => undo(edit.id)}
+            />
+          ))}
           <Button variant="ghost" size="sm" className={styles.explore} aria-label={`Explorar la sección ${section.title}`} onClick={() => setExploring(keyOf(section))}>
             Explorar
           </Button>

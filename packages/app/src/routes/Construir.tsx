@@ -119,7 +119,7 @@ function Chat({ conversation, section, onSection }: ChatProps): ReactElement {
 
 function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
   const { orgSlug, projectSlug, project, subject } = useProjectShellContext();
-  const { state, revision } = conversation;
+  const { state, revision, undo, undoing, undoError } = conversation;
   const isMobile = useMediaQuery(MOBILE_QUERY);
   const [view, setView] = useState('chat');
   // What a restored conversation already had written is not news.
@@ -151,6 +151,7 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
       conversationId={conversation.conversationId}
       onJustify={conversation.justify}
       onUseAsContext={useAsContext}
+      changes={{ edits: state.edits, onUndo: undo, error: undoError, disabled: state.busy || undoing }}
     />
   );
 

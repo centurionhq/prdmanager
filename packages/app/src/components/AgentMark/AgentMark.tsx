@@ -1,0 +1,26 @@
+/** A change of the agent marked where it landed in the document: who, what and its undo (WO-913). */
+import type { ReactElement } from 'react';
+import { Button } from '../Button/Button';
+import styles from './AgentMark.module.css';
+
+export interface AgentMarkProps {
+  /** The section it is shown in. */
+  readonly place: string;
+  readonly summary: string;
+  readonly onUndo: () => void;
+  readonly disabled?: boolean;
+  /** Why the undo asked from here did not happen; announced by the conversation. */
+  readonly error?: string | null;
+}
+
+export function AgentMark({ place, summary, onUndo, disabled = false, error = null }: AgentMarkProps): ReactElement {
+  return (
+    <div role="group" aria-label={`Cambio del agente en ${place}`} className={styles.mark}>
+      <span className={styles.who}>Agente · {summary}</span>
+      <Button variant="ghost" size="sm" className={styles.undo} disabled={disabled} aria-label={`Deshacer en ${place}: ${summary}`} onClick={onUndo}>
+        Deshacer
+      </Button>
+      {error ? <p className={styles.error}>{error}</p> : null}
+    </div>
+  );
+}

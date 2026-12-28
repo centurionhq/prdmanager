@@ -2,7 +2,7 @@
  * WO-912 (SDD-140): conversation and living document side by side, through the real route table; the API and the
  * collaboration provider are faked.
  */
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -366,7 +366,7 @@ describe('Construir — engine contract (WO-912)', () => {
 
 describe('Construir — undoing what the agent wrote (WO-913)', () => {
   const EDIT = { id: 'e1', docId: 'BC-014', summary: 'Completa el problema', before: '', after: 'x', undone: false };
-  const undoButton = () => screen.findByRole('button', { name: 'Deshacer: Completa el problema' });
+  const undoButton = async () => within(await screen.findByRole('region', { name: 'Conversación con el agente' })).findByRole('button', { name: 'Deshacer: Completa el problema' });
 
   it('lists the changes of a restored conversation and undoes one', async () => {
     const undo = vi.spyOn(construir, 'undoConstruirEdit').mockResolvedValue({ ...EDIT, undone: true });
@@ -374,7 +374,7 @@ describe('Construir — undoing what the agent wrote (WO-913)', () => {
     await userEvent.click(await undoButton());
     expect(await screen.findByText('Deshecho')).toBeTruthy();
     expect(undo).toHaveBeenCalledWith('acme', 'web', 'conv-1', 'e1');
-    expect(screen.queryByRole('button', { name: 'Deshacer: Completa el problema' })).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Conversación con el agente' })).queryByRole('button', { name: 'Deshacer: Completa el problema' })).toBeNull();
     await waitFor(() => expect(getDocument.mock.calls.length).toBeGreaterThan(1));
   });
 
@@ -423,7 +423,7 @@ describe('Construir — requirements stay current (WO-988)', () => {
     await screen.findByText('Listo para publicar');
     read.mockResolvedValue({ docId: 'BC-014', publishable: false, issues: [ISSUE] });
 
-    await userEvent.click(screen.getByRole('button', { name: /^Deshacer/ }));
+    await userEvent.click(within(screen.getByRole('region', { name: 'Conversación con el agente' })).getByRole('button', { name: /^Deshacer/ }));
 
     expect(await screen.findByText('Faltan secciones: Métrica de éxito.')).toBeTruthy();
     expect(publish().disabled).toBe(true);
@@ -542,5 +542,46 @@ describe('Construir — exploring a section (WO-914)', () => {
     await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce());
     expect(sendMessage.mock.calls[0]![3]).toEqual({ message: 'Acortalo', section: 'Problema' });
     expect(screen.queryByText('Sección: Problema')).toBeNull();
+  });
+});
+
+describe('Construir — the agent’s changes in the document (WO-913)', () => {
+  const BODY = '## Problema\n\nNadie se entera.\n\n## Costo estimado\n\nDos iteraciones.\n';
+  const EDITS = [
+    { id: 'e1', docId: 'BC-014', summary: 'Estima el costo', before: 'Una.', after: 'Dos iteraciones.', undone: false },
+    { id: 'e2', docId: 'BC-014', summary: 'Etiqueta', before: 'tags: []', after: 'tags: ["alta"]', changedFields: ['tags'], undone: false },
+  ];
+
+  beforeEach(() => {
+    const text = (collab.doc as Y.Doc).getText('body');
+    text.delete(0, text.length);
+    text.insert(0, BODY);
+  });
+
+  it('marks the section it wrote, says who did it and undoes it from there', async () => {
+    const undo = vi.spyOn(construir, 'undoConstruirEdit').mockResolvedValue({ ...EDITS[0]!, undone: true });
+    renderSaved({ saved: detail({ edits: EDITS }) });
+    const mark = await within(await screen.findByRole('group', { name: 'Cambio del agente en Costo estimado' }));
+    expect(mark.getByText('Agente · Estima el costo')).toBeTruthy();
+    expect(screen.queryByRole('group', { name: 'Cambio del agente en Problema' })).toBeNull();
+
+    await userEvent.click(mark.getByRole('button', { name: 'Deshacer en Costo estimado: Estima el costo' }));
+    expect(undo).toHaveBeenCalledWith('acme', 'web', 'conv-1', 'e1');
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Cambio del agente en Costo estimado' })).toBeNull());
+  });
+
+  it('lists apart, also with undo, what has no section to mark', async () => {
+    renderSaved({ saved: detail({ edits: EDITS }) });
+    const others = await within(await screen.findByRole('complementary', { name: 'Documento vivo' })).findByRole('region', { name: 'Otros cambios del agente' });
+    expect(within(others).getByRole('button', { name: 'Deshacer: Etiqueta (tags)' })).toBeTruthy();
+    expect(within(others).queryByRole('button', { name: /Estima el costo/ })).toBeNull();
+  });
+
+  it('says in the document too why an undo did not happen', async () => {
+    vi.spyOn(construir, 'undoConstruirEdit').mockRejectedValue(new ApiClientError(409, 'conflict', 'changed'));
+    renderSaved({ saved: detail({ edits: EDITS }) });
+    await userEvent.click(await screen.findByRole('button', { name: 'Deshacer en Costo estimado: Estima el costo' }));
+    const mark = screen.getByRole('group', { name: 'Cambio del agente en Costo estimado' });
+    await waitFor(() => expect(mark.textContent).toContain('cambió desde entonces'));
   });
 });

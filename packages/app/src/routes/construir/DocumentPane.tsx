@@ -15,7 +15,7 @@ import { Button, ErrorState, IdTag, Skeleton, StatusBadge } from '../../componen
 import { projectBasePath } from '../../components/shell/project-nav.js';
 import { documentBody } from '../../lib/document-body.js';
 import styles from './DocumentPane.module.css';
-import { DocumentBody, type DocumentBodyProps } from './DocumentBody.js';
+import { DocumentBody, type DocumentBodyProps, type DocumentChanges } from './DocumentBody.js';
 import { Justification } from './Justification.js';
 import { requirementText } from './requirement-text.js';
 import { replaceSection, type Section } from './sections.js';
@@ -34,6 +34,8 @@ export interface DocumentPaneProps {
   readonly onJustify: (input: ConstruirJustifyInput) => Promise<void>;
   /** The person took a section as context for their next message. */
   readonly onUseAsContext: (sectionTitle: string) => void;
+  /** Every change of this conversation, with its undo. */
+  readonly changes: DocumentChanges;
 }
 
 function emptyNotice(empty: readonly string[], publishable: boolean): string {
@@ -42,10 +44,10 @@ function emptyNotice(empty: readonly string[], publishable: boolean): string {
   return publishable ? `Se puede publicar, pero ${which}: ${names}.` : `También ${which}: ${names}.`;
 }
 
-type BodyProps = Pick<DocumentBodyProps, 'onUseAsContext'>;
+type BodyProps = Pick<DocumentBodyProps, 'onUseAsContext' | 'changes'>;
 
 /** The stored body until the live one has synced; only the live one can be written. */
-function LiveBody({ stored, editable, onShown, onUseAsContext }: BodyProps & { readonly stored: string; readonly editable: boolean; readonly onShown: (markdown: string) => void }): ReactElement {
+function LiveBody({ stored, editable, onShown, onUseAsContext, changes }: BodyProps & { readonly stored: string; readonly editable: boolean; readonly onShown: (markdown: string) => void }): ReactElement {
   const { provider, state } = useCollabDocumentContext();
   const [live, setLive] = useState<string | null>(null);
 
@@ -79,7 +81,7 @@ function LiveBody({ stored, editable, onShown, onUseAsContext }: BodyProps & { r
       <p role="status" className={styles.muted}>
         {connected ? 'En vivo' : 'Conectando…'}
       </p>
-      <DocumentBody markdown={shown} onUseAsContext={onUseAsContext} onWrite={editable && connected && state.scope === 'read-write' ? write : undefined} />
+      <DocumentBody markdown={shown} changes={changes} onUseAsContext={onUseAsContext} onWrite={editable && connected && state.scope === 'read-write' ? write : undefined} />
     </>
   );
 }
@@ -88,7 +90,7 @@ function blockers(issues: ConstruirRequirements['issues']): ConstruirRequirement
   return issues.filter((issue) => issue.severity === 'error');
 }
 
-export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documentRef, requirements, revision, conversationId, onJustify, onUseAsContext }: DocumentPaneProps): ReactElement {
+export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documentRef, requirements, revision, conversationId, onJustify, onUseAsContext, changes }: DocumentPaneProps): ReactElement {
   const navigate = useNavigate();
   const [loaded, setLoaded] = useState<DocumentDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -132,6 +134,7 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
   const missing = issues ? blockers(issues) : [];
   const empty = emptySections(current.kind, current.origin === 'collab' ? shown : stored);
   const editable = can(subject, 'edit_document') && (current.workflowState === 'draft' || current.workflowState === 'in_review');
+  const ownChanges = { ...changes, edits: changes.edits.filter((edit) => edit.docId === current.docId), disabled: changes.disabled || !editable };
   const editorPath = `${projectBasePath(orgSlug, projectSlug)}/documents/${current.docId}`;
 
   return (
@@ -147,10 +150,10 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
       <div className={styles.body} tabIndex={0} role="region" aria-label="Contenido del documento">
         {current.origin === 'collab' ? (
           <CollabDocumentProvider documentName={formatCollabDocumentName(projectId, current.id)} orgSlug={orgSlug} projectSlug={projectSlug} docId={current.docId}>
-            <LiveBody stored={stored} editable={editable} onShown={setShown} onUseAsContext={onUseAsContext} />
+            <LiveBody stored={stored} editable={editable} onShown={setShown} onUseAsContext={onUseAsContext} changes={ownChanges} />
           </CollabDocumentProvider>
         ) : (
-          <DocumentBody markdown={stored} onUseAsContext={onUseAsContext} />
+          <DocumentBody markdown={stored} changes={ownChanges} onUseAsContext={onUseAsContext} />
         )}
       </div>
 
