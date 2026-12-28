@@ -17,6 +17,7 @@ import type { PreparedTurn } from '../run-turn.js';
 import type { ProjectScope } from './initiatives.js';
 import { checkRequirements } from './requirements.js';
 import { resolveDesignScope } from './design-scope.js';
+import { resolveTurnElement } from './element-target.js';
 import { askUserTool } from '../tools/ask-user.js';
 import { checkRequirementsTool } from '../tools/check-requirements.js';
 import { createDesignTokenTools } from '../tools/design-tokens.js';
@@ -74,6 +75,8 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
   const designs = await access.tenantDb.designs.list({ projectId: access.project.id, conversationId: conversation.id });
   const scope = resolveDesignScope(designs, target);
   if (scope.kind === 'unknown') throw new NotFoundError('no such design in this conversation');
+  // A file the design does not hold is a 404 here, before the model is called (WO-1146).
+  const element = target && 'elementId' in target ? await resolveTurnElement(access, conversation.id, target, userMessage) : undefined;
   // A new message, typed or from the card, leaves no question pending.
   if (conversation.card) await access.tenantDb.agent.conversations.setCard(conversation.id, null);
   if (!conversation.title) await access.tenantDb.agent.conversations.setTitle(conversation.id, titleFrom(userMessage));
@@ -106,6 +109,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
       plan: conversation.plan ?? undefined,
       designs: designs.length > 0 ? designs.map(({ id, title, kind, revision }) => ({ id, title, kind, revision })) : undefined,
       designScope: scope.kind === 'design' || scope.kind === 'ambiguous' ? scope : undefined,
+      selectedElement: element && { designId: element.designId, path: element.path, elementId: element.elementId, tag: element.tag, text: element.text },
       answeredCard: input.answeredCard,
     },
   );
