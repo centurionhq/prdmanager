@@ -39,6 +39,10 @@
     {
       "id": "page-10",
       "name": "PRD-045 · Planta legible"
+    },
+    {
+      "id": "page-11",
+      "name": "PRD-046 · Editar y colaborar (fase 3)"
     }
   ],
   "artboards": [
@@ -685,6 +689,105 @@
       "h": 812,
       "page": "page-10",
       "is_interactive": true
+    },
+    {
+      "file": "Construir-Editar.dc.html",
+      "title": "Editar · inspector y capas",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-11"
+    },
+    {
+      "file": "Construir-Editar-Comentarios.dc.html",
+      "title": "Comentarios",
+      "x": 1600,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-11"
+    },
+    {
+      "file": "Construir-Editar-Anotar.dc.html",
+      "title": "Anotar",
+      "x": 0,
+      "y": 1060,
+      "w": 1440,
+      "h": 960,
+      "page": "page-11"
+    },
+    {
+      "file": "Construir-Editar-Versiones.dc.html",
+      "title": "Versiones y comparar",
+      "x": 1600,
+      "y": 1060,
+      "w": 1440,
+      "h": 960,
+      "page": "page-11"
+    },
+    {
+      "file": "Construir-Editar-Variantes.dc.html",
+      "title": "Variantes",
+      "x": 0,
+      "y": 2120,
+      "w": 1440,
+      "h": 960,
+      "page": "page-11"
+    },
+    {
+      "file": "Construir-Editar-Mobile.dc.html",
+      "title": "Editar · 375",
+      "x": 0,
+      "y": 3200,
+      "w": 375,
+      "h": 812,
+      "page": "page-11"
+    },
+    {
+      "file": "Construir-Editar-MobileCapas.dc.html",
+      "title": "Capas · 375",
+      "x": 460,
+      "y": 3200,
+      "w": 375,
+      "h": 812,
+      "page": "page-11"
+    },
+    {
+      "file": "Construir-Editar-MobileComentarios.dc.html",
+      "title": "Comentarios · 375",
+      "x": 920,
+      "y": 3200,
+      "w": 375,
+      "h": 812,
+      "page": "page-11"
+    },
+    {
+      "file": "Construir-Editar-MobileAnotar.dc.html",
+      "title": "Anotar · 375",
+      "x": 1380,
+      "y": 3200,
+      "w": 375,
+      "h": 812,
+      "page": "page-11"
+    },
+    {
+      "file": "Construir-Editar-MobileVersiones.dc.html",
+      "title": "Versiones · 375",
+      "x": 1840,
+      "y": 3200,
+      "w": 375,
+      "h": 812,
+      "page": "page-11"
+    },
+    {
+      "file": "Construir-Editar-MobileVariantes.dc.html",
+      "title": "Variantes · 375",
+      "x": 2300,
+      "y": 3200,
+      "w": 375,
+      "h": 812,
+      "page": "page-11"
     }
   ],
   "annotations": [
