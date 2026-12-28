@@ -198,7 +198,7 @@ async function cspViolations(page: Page): Promise<string[]> {
 }
 
 /**
- * SDD-106 (WO-753): every initiative the Planta notice counts, nested rows included — `LineBoard.tsx`'s
+ * SDD-106 (WO-753): every initiative the Planta notice counts, nested rows included — `StoppedNotice.tsx`'s
  * own `collectStopped` walks `children` too, so a count computed any other way would disagree with the
  * `<summary>` this spec measures against.
  */
@@ -310,7 +310,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await expect(page.locator('p', { hasText: /published/ })).toBeVisible();
 
     // WO-443 (SDD-024 §4.4): a PRD whose `justified_by` resolves to a present BC no longer gets its own
-    // top-level row -- it collapses into `FeatureLine.children` of that BC's row (`LineBoard.tsx`'s
+    // top-level row -- it collapses into `FeatureLine.children` of that BC's row (`PlantaRail.tsx`'s
     // `secondaryLine`), so the station shown on the board from here on is the *BC*'s own row (whose
     // `deriveBcRowStation`, `station.ts`, reuses the same architecting-blueprint/work-order graph a
     // legacy top-level PRD's `deriveStation` would -- but unlike that one, it splits "producto" (PRD
@@ -727,13 +727,13 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     });
 
     const band = page.locator('section[aria-label="La línea"]');
-    // The band's own header row — `class*=` because the app's CSS module hashes it (`_header_<hash>`). The
-    // case is exact: `_stationHeaderRow_`/`_iniciativaHeader_` carry a capital H and never match.
+    // The band's own header row — `class*=` because the app's CSS module hashes it (`_header_<hash>`).
     const bandHeader = band.locator('div[class*="_header_"]');
     const details = band.locator('details');
     const summary = band.locator('summary');
     const panel = band.getByRole('list', { name: 'Iniciativas detenidas' });
-    const stationRow = band.locator('div[class*="_stationHeaderRow_"]');
+    // The first station name of the rail header, a filter button under «Estación» (hidden at 375 px).
+    const stationRow = band.getByRole('group', { name: 'Ordenar y filtrar' }).locator('button[aria-pressed]').first();
 
     const measure = async () => {
       const bandBox = (await band.boundingBox())!;
@@ -751,7 +751,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     };
 
     /** The panel's own scroll, read from the live element: the cap only means something if the 35 rows
-     * really overflow it. Removing `max-height`/`overflow-y` from `LineBoard.module.css` turns this red. */
+     * really overflow it. Removing `max-height`/`overflow-y` from `StoppedNotice.module.css` turns this red. */
     const panelScroll = async () =>
       panel.evaluate((el) => ({ client: el.clientHeight, scroll: el.scrollHeight, overflowY: getComputedStyle(el).overflowY }));
 
@@ -759,8 +759,8 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
      * The cap itself (D2): the open panel never exceeds `max-height: min(40vh, 320px)`, and the band grows
      * by that panel plus at most the chrome that moving it costs. On desktop that chrome is the panel's own
      * `margin-top` (`--space-2`, 8px) -- the SDD's own measurement saw the same delta (panel 137px, band
-     * +143px). At 375px the summary also steps off the title's line onto its own row (`LineBoard.module.css`'s
-     * `@media (max-width: 767px)`), which costs the title line plus the header's row gap: 53px measured.
+     * +143px). At 375px the summary also steps off the title's line onto its own row (`PlantaLine.module.css`'s
+     * wrapping header), which costs the title line plus the header's row gap: 53px measured.
      */
     const expectCapped = (open: Awaited<ReturnType<typeof measure>>, closed: Awaited<ReturnType<typeof measure>>, width: number): void => {
       const allowance = width > 767 ? 8 : 60;
@@ -791,8 +791,8 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     expect(scroll1440.overflowY, 'el panel abierto tiene scroll propio').toBe('auto');
     expect(scroll1440.scroll, 'las 35 filas no entran: el panel scrollea').toBeGreaterThan(scroll1440.client);
 
-    // 375 px: same notice, same cap. `stationHeaderRow` is `display: none` in the mobile layout
-    // (`LineBoard.module.css`'s `@media (max-width: 767px)`), so this width measures the panel instead of
+    // 375 px: same notice, same cap. the station header row is `display: none` in the mobile layout
+    // (`PlantaRail.module.css`'s `@media (max-width: 767px)`), so this width measures the panel instead of
     // the rail, which is what actually pushes the rows down on a phone.
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}`);

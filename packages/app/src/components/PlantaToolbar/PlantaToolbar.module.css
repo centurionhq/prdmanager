@@ -1,0 +1,76 @@
+.toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.history {
+  white-space: nowrap;
+}
+
+/* Three classes deep so it also wins over `Button`'s own hover, which a tapped button keeps. */
+.controls .historyOn.history,
+.controls .historyOn.history:hover:not(:disabled) {
+  background: var(--grafito);
+  border-color: var(--grafito);
+  color: var(--acero);
+}
+
+.search {
+  width: 280px;
+  margin-left: auto;
+}
+
+.summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--space-6);
+  font-size: var(--text-sm);
+  color: var(--apagado);
+}
+
+.count:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.active {
+  color: var(--grafito);
+  font-weight: 600;
+}
+
+.clear {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--cianotipo);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.clear:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+@media (max-width: 767px) {
+  .search {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .history,
+  .clear {
+    min-height: var(--hit-target);
+  }
+}
