@@ -62,6 +62,27 @@ describe('manual edit', () => {
     expect((await read()).content).toBe(before);
   });
 
+  test('refuses an outside address in a drawing’s paint', async () => {
+    const { edit, send, read, store, design, editor } = await setup();
+    const file = await read();
+    await store.writeFile(design.id, { path: 'index.html', content: file.content.replace('</body>', '<svg data-cn-id="art"></svg></body>'), expectedVersion: file.version }, { createdBy: editor.id, origin: 'agent', summary: 'x' });
+
+    for (const fill of ['url(https://evil.example/x)', 'u\\72l(//evil.example/x)', 'url( "//evil.example/x")']) {
+      expect((await edit([{ kind: 'set-attributes', id: 'art', attributes: { fill } }], 2)).statusCode, fill).toBe(400);
+    }
+    expect((await edit([{ kind: 'set-attributes', id: 'art', attributes: { fill: 'url(#grad)' } }], 2)).statusCode).toBe(200);
+  });
+
+  test('bounds the work of one request by the size of the screen times its operations', async () => {
+    const { edit, store, design, editor, read } = await setup();
+    const file = await read();
+    const content = file.content.replace('</body>', `<p>${'x '.repeat(100_000)}</p></body>`);
+    await store.writeFile(design.id, { path: 'index.html', content, expectedVersion: file.version }, { createdBy: editor.id, origin: 'agent', summary: 'x' });
+
+    expect((await edit(Array.from({ length: 30 }, () => retitle('x')), 2)).statusCode).toBe(400);
+    expect((await edit([retitle('x')], 2)).statusCode).toBe(200);
+  });
+
   test('is for whoever may edit documents, on a design of this project', async () => {
     const { edit, step, user, send } = await setup();
     const viewer = await user('viewer');

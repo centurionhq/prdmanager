@@ -147,13 +147,16 @@ function patched(content: string, { path, expectedText, replacement, occurrence 
   return content.slice(0, start) + replacement + content.slice(start + expectedText.length);
 }
 
+/** Each operation parses the whole screen again, so their product is what one request costs. */
+const MAX_EDIT_WORK = 4_000_000;
+
 /** An edit by hand may not bring in what delivering a design refuses, such as an address outside it. */
 async function assertNothingNewIsWrong(design: LockedDesign, path: string, content: string): Promise<void> {
-  const sources: { path: string; content: string }[] = [];
-  for (const file of await design.listFiles()) sources.push({ path: file.path, content: (await design.readFile(file.path))!.content });
-  const issuesOf = (of: typeof sources) => validateDesign(of, Infinity).filter((issue) => issue.path === path);
-  const known = issuesOf(sources).map((issue) => `${issue.code} ${issue.message}`);
-  for (const issue of issuesOf(sources.map((source) => (source.path === path ? { path, content } : source)))) {
+  // The other files are only names a reference may point at; their own content is not read nor parsed.
+  const others = (await design.listFiles()).filter((file) => file.path !== path).map((file) => ({ path: file.path, content: '' }));
+  const issuesOf = (edited: string) => validateDesign([{ path, content: edited }, ...others], Infinity).filter((issue) => issue.path === path);
+  const known = issuesOf((await design.readFile(path))!.content).map((issue) => `${issue.code} ${issue.message}`);
+  for (const issue of issuesOf(content)) {
     const at = known.indexOf(`${issue.code} ${issue.message}`);
     if (at === -1) throw new DesignStoreError('edit_rejected', issue.message);
     known.splice(at, 1);
@@ -245,7 +248,9 @@ export function createDesignStore(pool: Pool, orgId: string): DesignStore {
     editFile: async (designId, { path, expectedVersion, operations }, { createdBy }) => {
       assertPath(path);
       return locked(designId, async (design) => {
-        const content = operations.reduce(applySourcePatch, (await currentFile(design, path, expectedVersion)).content);
+        const current = (await currentFile(design, path, expectedVersion)).content;
+        if (current.length * operations.length > MAX_EDIT_WORK) throw new DesignStoreError('edit_rejected', 'too many operations at once for a screen of this size');
+        const content = operations.reduce(applySourcePatch, current);
         await assertNothingNewIsWrong(design, path, content);
         const summary = `manual edit: ${[...new Set(operations.map((operation) => operation.kind))].join(', ')}`;
         return save(design, path, content, { createdBy, origin: 'manual', summary });
