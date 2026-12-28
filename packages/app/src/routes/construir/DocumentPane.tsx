@@ -5,7 +5,7 @@
  */
 import { useEffect, useState, type ReactElement } from 'react';
 import { Link, useNavigate } from 'react-router';
-import { can, type ConstruirRequirements, type DocumentDetail, type PermissionSubject } from '@prdm/contracts';
+import { can, type ConstruirJustifyInput, type ConstruirRequirements, type DocumentDetail, type PermissionSubject } from '@prdm/contracts';
 import { getDocument } from '../../api/client.js';
 import { errorMessage } from '../../api/error-message.js';
 import { CollabDocumentProvider, useCollabDocumentContext } from '../../collab/collab-document-context.js';
@@ -15,6 +15,8 @@ import { Button, ErrorState, IdTag, Skeleton, StatusBadge } from '../../componen
 import { projectBasePath } from '../../components/shell/project-nav.js';
 import { documentBody } from '../../lib/document-body.js';
 import styles from './DocumentPane.module.css';
+import { Justification } from './Justification.js';
+import { requirementText } from './requirement-text.js';
 
 export interface DocumentPaneProps {
   readonly orgSlug: string;
@@ -26,6 +28,8 @@ export interface DocumentPaneProps {
   readonly requirements: ConstruirRequirements | null;
   /** Changes after every turn, so status and requirements are read again. */
   readonly revision: number;
+  readonly conversationId: string | null;
+  readonly onJustify: (input: ConstruirJustifyInput) => Promise<void>;
 }
 
 function Body({ markdown }: { readonly markdown: string }): ReactElement {
@@ -61,7 +65,7 @@ function blockers(issues: ConstruirRequirements['issues']): ConstruirRequirement
   return issues.filter((issue) => issue.severity === 'error');
 }
 
-export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documentRef, requirements, revision }: DocumentPaneProps): ReactElement {
+export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documentRef, requirements, revision, conversationId, onJustify }: DocumentPaneProps): ReactElement {
   const navigate = useNavigate();
   const [loaded, setLoaded] = useState<DocumentDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -130,13 +134,16 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
             <summary>{missing.length === 1 ? 'Para publicar falta 1 cosa' : `Para publicar faltan ${missing.length} cosas`}</summary>
             <ul>
               {missing.map((issue, index) => (
-                <li key={`${issue.code}-${index}`}>{issue.message}</li>
+                <li key={`${issue.code}-${index}`}>{requirementText(issue)}</li>
               ))}
             </ul>
           </details>
         ) : (
           <p className={styles.muted}>{publishable ? 'Listo para publicar' : 'Todavía no se revisó qué falta para publicar'}</p>
         )}
+        {current.kind === 'BC' && conversationId !== null && (current.workflowState === 'draft' || current.workflowState === 'in_review') ? (
+          <Justification orgSlug={orgSlug} projectSlug={projectSlug} conversationId={conversationId} revision={revision} onJustify={onJustify} />
+        ) : null}
         <div className={styles.actions}>
           <Link to={editorPath}>Abrir editor completo</Link>
           {/* Publishing stays in the editor, where the person reviews what goes out. */}

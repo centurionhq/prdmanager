@@ -36,6 +36,8 @@ import { registerDocumentAgentRoutes } from './api/documents-agent.js';
 import { createAgentTurnRunner } from './agent/run-turn.js';
 import { registerConstruirCardRoutes } from './api/construir-cards.js';
 import { registerConstruirConversationRoutes } from './api/construir-conversations.js';
+import { registerConstruirJustificationRoutes } from './api/construir-justification.js';
+import { registerConstruirRequirementsRoutes } from './api/construir-requirements.js';
 import { registerConstruirUndoRoutes } from './api/construir-undo.js';
 import { createAgentStreamRevocationHub, type AgentStreamRevocationHub } from './agent/agent-stream-revocation.js';
 import { buildCommentRateLimiter } from './rate-limit/comment-rate-limits.js';
@@ -302,6 +304,8 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
         registerConstruirConversationRoutes(app, construir);
         registerConstruirCardRoutes(app, construir);
         registerConstruirUndoRoutes(app, construir);
+        registerConstruirRequirementsRoutes(app, construir);
+        registerConstruirJustificationRoutes(app, construir);
       }
       registerDriftRoutes(app, { auth, pool, env, neo4j });
       registerForcePushOverrideRoutes(app, { auth, pool, env });

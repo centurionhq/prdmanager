@@ -108,5 +108,15 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     toolCtx,
     openingEvents: input.openingEvents,
     drainEvents: () => queued.splice(0),
+    verification: {
+      checkTool: checkRequirementsTool.name,
+      run: async () => {
+        const current = toolCtx.document;
+        if (!current) return null;
+        const requirements = await checkRequirements(toolCtx, current.docId);
+        toolCtx.emit?.({ type: 'requirements', requirements });
+        return requirements;
+      },
+    },
   };
 }

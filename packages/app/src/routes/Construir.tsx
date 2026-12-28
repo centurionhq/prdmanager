@@ -119,6 +119,8 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
       documentRef={conversation.conversation?.docId ?? state.requirements?.docId ?? state.edits.at(-1)?.docId ?? null}
       requirements={state.requirements}
       revision={revision}
+      conversationId={conversation.conversationId}
+      onJustify={conversation.justify}
     />
   );
 

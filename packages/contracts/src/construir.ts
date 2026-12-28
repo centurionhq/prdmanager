@@ -122,6 +122,26 @@ export const construirRequirementsSchema = z.object({
 });
 export type ConstruirRequirements = z.infer<typeof construirRequirementsSchema>;
 
+/** What can justify the conversation's business case (WO-987): the feedback and artifacts publishing sees. */
+export const construirJustificationOptionsSchema = z.object({
+  docId: idSchema,
+  justifiedBy: z.array(z.string()),
+  candidates: z.array(z.object({ id: idSchema, kind: z.enum(['FB', 'ART']), title: z.string() })),
+  canRegister: z.boolean(),
+});
+export type ConstruirJustificationOptions = z.infer<typeof construirJustificationOptionsSchema>;
+
+/** The person picks existing documents, or says it in their own words and it is registered as feedback. */
+export const construirJustifyInputSchema = z.union([
+  z.strictObject({ ids: z.array(idSchema).min(1).max(20) }),
+  z.strictObject({ text: z.string().trim().min(1).max(AGENT_USER_MESSAGE_MAX_LENGTH) }),
+]);
+export type ConstruirJustifyInput = z.infer<typeof construirJustifyInputSchema>;
+
+/** What is left to publish is not repeated here: it is read from the requirements route. */
+export const construirJustifiedSchema = z.object({ justifiedBy: z.array(z.string()) });
+export type ConstruirJustified = z.infer<typeof construirJustifiedSchema>;
+
 export const construirDocumentEditSchema = z.object({
   id: idSchema,
   docId: idSchema,

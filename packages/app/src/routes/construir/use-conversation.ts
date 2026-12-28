@@ -4,8 +4,8 @@
  * writes.
  */
 import { useEffect, useReducer, useRef, useState } from 'react';
-import type { ConstruirCardAnswer, ConstruirDocumentKind, ConstruirEvent } from '@prdm/contracts';
-import { answerConstruirCard, createConstruirConversation, getConstruirConversation, sendConstruirMessage, undoConstruirEdit, type ConstruirConversation } from '../../api/construir.js';
+import type { ConstruirCardAnswer, ConstruirDocumentKind, ConstruirEvent, ConstruirJustifyInput } from '@prdm/contracts';
+import { answerConstruirCard, createConstruirConversation, getConstruirConversation, getConstruirRequirements, justifyConstruirDocument, sendConstruirMessage, undoConstruirEdit, type ConstruirConversation } from '../../api/construir.js';
 import { ApiClientError } from '../../api/api-client-error.js';
 import { errorMessage } from '../../api/error-message.js';
 import { answerText } from './card-reading.js';
@@ -27,6 +27,8 @@ export interface UseConversation {
   readonly undo: (editId: string) => void;
   readonly undoing: boolean;
   readonly undoError: string | null;
+  /** Writes what justifies the document, the person's own choice, and reads everything again. */
+  readonly justify: (input: ConstruirJustifyInput) => Promise<void>;
   readonly reset: () => void;
 }
 
@@ -48,6 +50,8 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
   const [undoError, setUndoError] = useState<string | null>(null);
   const idRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  /** Moves on with every turn and every read, so a slow answer never overwrites newer requirements. */
+  const requirementsAge = useRef(0);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -63,6 +67,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
         setConversation(detail.conversation);
         dispatch({ type: 'hydrate', detail });
         setRestoring(false);
+        void readRequirements(detail.conversation);
       },
       (err: unknown) => {
         if (idRef.current !== savedId) return;
@@ -77,11 +82,25 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     setAttempt((n) => n + 1);
   }
 
+  /** What blocks publishing is read again after anything that may have changed the document, so the list is
+   * never the one from before an edit or an undo. */
+  async function readRequirements({ id, docId }: ConstruirConversation): Promise<void> {
+    if (docId === null) return;
+    const age = ++requirementsAge.current;
+    try {
+      const requirements = await getConstruirRequirements(orgSlug, projectSlug, id);
+      if (idRef.current === id && requirementsAge.current === age) dispatch({ type: 'event', event: { type: 'requirements', requirements } });
+    } catch {
+      // What was last known stays on screen.
+    }
+  }
+
   /** What a turn may have changed besides what it streamed: the title and the attached document. */
   async function refresh(id: string): Promise<void> {
     try {
       const detail = await getConstruirConversation(orgSlug, projectSlug, id);
       if (idRef.current === id) setConversation(detail.conversation);
+      await readRequirements(detail.conversation);
     } catch {
       // The turn itself already happened; the next one reads it again.
     }
@@ -91,6 +110,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
   async function run(turn: (signal: AbortSignal) => Promise<void>, onFailure?: () => void): Promise<void> {
     const controller = new AbortController();
     abortRef.current = controller;
+    requirementsAge.current += 1;
     try {
       await turn(controller.signal);
       if (!controller.signal.aborted) dispatch({ type: 'stream_closed' });
@@ -171,6 +191,13 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
       .finally(() => setUndoing(false));
   }
 
+  async function justify(input: ConstruirJustifyInput): Promise<void> {
+    const id = idRef.current;
+    if (id === null) return;
+    await justifyConstruirDocument(orgSlug, projectSlug, id, input);
+    if (idRef.current === id) await refresh(id);
+  }
+
   function reset(): void {
     setUndoError(null);
     abortRef.current?.abort();
@@ -182,5 +209,5 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     dispatch({ type: 'reset' });
   }
 
-  return { state, conversationId, conversation, revision, restoring, restoreError, retryRestore, send, answer, stop, undo, undoing, undoError, reset };
+  return { state, conversationId, conversation, revision, restoring, restoreError, retryRestore, send, answer, stop, undo, undoing, undoError, justify, reset };
 }
