@@ -20,7 +20,7 @@ import {
 } from '../../../src/agent/agent-loop.js';
 import { createFakeLlmClient, type FakeLlmScript } from '../../../src/agent/fake-llm-client.js';
 import type { AgentTool, AgentToolContext } from '../../../src/agent/tools/index.js';
-import type { LlmMessage } from '../../../src/agent/llm-client.js';
+import type { LlmClient, LlmMessage } from '../../../src/agent/llm-client.js';
 import { z } from 'zod';
 
 const READ_DECLARATION = { writes: false, permission: 'view', maxOutputBytes: 20 * 1024, terminal: false } as const;
@@ -183,6 +183,26 @@ describe('WO-470 (SDD-035/PRD-016): a turn that ends badly still returns what it
     const { newMessages } = result as { newMessages: { role: string; content: string }[] };
     expect(newMessages.length).toBeGreaterThan(0);
     expect(newMessages[0]?.role).toBe('assistant');
+  });
+
+  test('what the client reads of a thrown failure is generic, and the cause is logged without its message', async () => {
+    const logged: unknown[] = [];
+    const llmClient: LlmClient = {
+      capabilities: createFakeLlmClient([]).capabilities,
+      // eslint-disable-next-line require-yield
+      async *streamChat() {
+        throw new TypeError("Cannot read properties of undefined (reading 'Symbol(pino.msgPrefix)') PRIVATE-WORDS");
+      },
+    };
+    const log = { error: (...args: unknown[]) => void logged.push(args) };
+    const { events } = await collect(runAgentLoop({ llmClient, tools: [], toolCtx: FAKE_CTX, messages: baseMessages, log }));
+
+    expect(events).toContainEqual({ type: 'error', code: 'loop_failed', message: 'El agente tuvo un problema inesperado. Probá de nuevo.' });
+    const output = JSON.stringify(logged);
+    expect(output).toContain('TypeError');
+    expect(output).toContain('agent loop failed');
+    expect(output).toContain('    at ');
+    expect(output).not.toContain('PRIVATE-WORDS');
   });
 
   test('an abort partway through an assistant turn\u2019s tool calls still leaves every tool_call answered', async () => {

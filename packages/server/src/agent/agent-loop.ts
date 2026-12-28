@@ -21,6 +21,8 @@ import type { AgentToolContext } from './tools/context.js';
 import { buildToolDefinitions, executeAgentTool, type AgentTool } from './tools/index.js';
 import { buildFencedToolResultMessage } from './fence.js';
 import type { LlmClient, LlmEvent, LlmMessage, LlmReasoningEffort, LlmToolCall, LlmUsage, StreamChatInput } from './llm-client.js';
+import { stackFrames } from './redacting-logger.js';
+import { safeErrorFields } from './safe-error.js';
 
 export const DEFAULT_MAX_ITERATIONS = 8;
 
@@ -169,6 +171,8 @@ export interface AgentTranscriptMessage extends LlmMessage {
 }
 
 export interface RunAgentLoopInput {
+  /** Where a turn that falls over is recorded: the client only reads a generic message. */
+  log?: { error: (fields: object, message: string) => void };
   llmClient: LlmClient;
   tools: readonly AgentTool[];
   toolCtx: AgentToolContext;
@@ -369,7 +373,9 @@ export async function* runAgentLoop(input: RunAgentLoopInput): AsyncGenerator<Ag
   } catch (error: unknown) {
     // Never rethrown: the caller can only persist what this generator *returns*, so throwing here is the
     // same as discarding the turn. It becomes a `done` with `finishReason: 'error'` like any other ending.
-    yield { type: 'error', code: 'loop_failed', message: error instanceof Error ? error.message : 'the agent loop failed unexpectedly' };
+    // The exception stays server-side, and without its message: that can carry what was being written.
+    input.log?.error({ ...safeErrorFields(error), stack: stackFrames((error as Error | null)?.stack) }, 'agent loop failed');
+    yield { type: 'error', code: 'loop_failed', message: 'El agente tuvo un problema inesperado. Probá de nuevo.' };
     finishReason = 'error';
   }
 

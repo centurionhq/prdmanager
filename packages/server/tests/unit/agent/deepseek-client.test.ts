@@ -7,8 +7,11 @@
  * script required by ADR-006, never this suite.
  */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import pino from 'pino';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
-import { createDeepSeekClient, createRedactingLogger, DEFAULT_DEEPSEEK_MODEL } from '../../../src/agent/deepseek-client.js';
+import { buildLoggerOptions } from '../../../src/logging.js';
+import { createDeepSeekClient, DEFAULT_DEEPSEEK_MODEL } from '../../../src/agent/deepseek-client.js';
+import { createRedactingLogger } from '../../../src/agent/redacting-logger.js';
 import type { LlmEvent, LlmToolDefinition, StreamChatInput } from '../../../src/agent/llm-client.js';
 
 async function collect(events: AsyncIterable<LlmEvent>): Promise<LlmEvent[]> {
@@ -214,7 +217,39 @@ describe('DeepSeekClient contract (WO-167)', () => {
       expect(events[0].code).toBe('llm_error');
       expect(events[0].message).not.toContain('upstream exploded');
       expect(events[0].message).not.toContain('req_super_secret_123');
+      expect(events[0].message).toBe('El modelo de lenguaje no está disponible en este momento. Probá de nuevo en unos minutos.');
     }
+  });
+
+  test('a provider failure reaches a real pino logger with its error, and the stream still ends cleanly', async () => {
+    respond = (_req, res) => {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: `upstream exploded for ${FAKE_API_KEY}` } }));
+    };
+    const { base, lines } = realPino();
+    const client = createDeepSeekClient({ apiKey: FAKE_API_KEY, baseUrl, logger: createRedactingLogger(base, FAKE_API_KEY) });
+    const events = await collect(client.streamChat(input));
+
+    expect(events.map((e) => e.type)).toEqual(['error']);
+    const output = lines.join('');
+    expect(output).toContain('deepseek streamChat failed');
+    expect(output).toContain('upstream exploded');
+    expect(output).not.toContain(FAKE_API_KEY);
+    expect(output).not.toContain('edit the doc');
+  });
+
+  test('a malformed stream chunk never puts the model output in the log', async () => {
+    respond = (_req, res) => {
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.write('data: {"choices":[{"delta":{"content":"PRIVATE-WORDS"\n\n');
+      res.end();
+    };
+    const { base, lines } = realPino();
+    const client = createDeepSeekClient({ apiKey: FAKE_API_KEY, baseUrl, logger: createRedactingLogger(base, FAKE_API_KEY) });
+    await collect(client.streamChat(input));
+
+    expect(lines.join('')).toContain('SyntaxError');
+    expect(lines.join('')).not.toContain('PRIVATE-WORDS');
   });
 
   test('the API key never appears in any emitted event, even on error', async () => {
@@ -300,19 +335,58 @@ describe('DeepSeekClient contract (WO-167)', () => {
 });
 
 describe('createRedactingLogger (WO-167 / WO-175 secret-in-logs guard)', () => {
-  test('replaces every occurrence of the secret in logged messages and args', () => {
-    const lines: string[] = [];
-    const base = {
-      error: (msg: string, ...rest: unknown[]) => lines.push(JSON.stringify([msg, ...rest])),
-      warn: (msg: string, ...rest: unknown[]) => lines.push(JSON.stringify([msg, ...rest])),
-      info: (msg: string, ...rest: unknown[]) => lines.push(JSON.stringify([msg, ...rest])),
-      debug: (msg: string, ...rest: unknown[]) => lines.push(JSON.stringify([msg, ...rest])),
-    };
+  test('calls pino bound, at every level', () => {
+    const { base, lines } = realPino();
     const logger = createRedactingLogger(base, FAKE_API_KEY);
-    logger.warn(`request failed using ${FAKE_API_KEY}`, { detail: `also has ${FAKE_API_KEY} inside` });
+    logger.error('e');
+    logger.warn('w');
+    logger.info('i');
+    logger.debug('d');
+    expect(lines.map((line) => JSON.parse(line).msg)).toEqual(['e', 'w', 'i', 'd']);
+  });
 
-    const output = lines.join('\n');
+  test('replaces every occurrence of the secret in logged messages and args', () => {
+    const { base, lines } = realPino();
+    createRedactingLogger(base, FAKE_API_KEY).warn(`request failed using ${FAKE_API_KEY}`, { detail: `also has ${FAKE_API_KEY} inside` });
+
+    const [line] = lines.map((entry) => JSON.parse(entry));
+    expect(line.msg).toBe('request failed using [redacted]');
+    expect(line.details).toEqual([{ detail: 'also has [redacted] inside' }]);
+  });
+
+  test('logs an Error through pino, redacting its message, stack, cause and own properties', () => {
+    const { base, lines } = realPino();
+    const cause = new Error(`socket closed for ${FAKE_API_KEY}`);
+    const error = Object.assign(new TypeError(`fetch failed with ${FAKE_API_KEY}`, { cause }), { status: 401, headers: { authorization: 'Bearer other' } });
+    createRedactingLogger(base, FAKE_API_KEY).error('call failed', error);
+
+    const output = lines.join('');
+    const line = JSON.parse(output);
+    expect(line.msg).toBe('call failed');
+    expect(line.err.type).toBe('TypeError');
+    expect(line.err.message).toContain('fetch failed with [redacted]');
+    expect(line.err.message).toContain('socket closed for [redacted]');
+    expect(line.err.stack).toContain('caused by');
+    expect(line.err.status).toBe(401);
     expect(output).not.toContain(FAKE_API_KEY);
-    expect(output).toContain('[redacted]');
+    expect(output).not.toContain('Bearer other');
+  });
+
+  test('never logs message content or reasoning, nested or as a raw string argument', () => {
+    const { base, lines } = realPino();
+    const error = Object.assign(new Error('rejected'), { error: { messages: [{ content: 'SECRET-A' }], reasoning_content: 'SECRET-B' } });
+    const logger = createRedactingLogger(base, FAKE_API_KEY);
+    logger.error('failed', error, { body: { prompt: 'SECRET-C' }, content: 'SECRET-D', reasoningContent: 'SECRET-E', status: 400 });
+    logger.error('From chunk:', 'SECRET-F', ['data: SECRET-G']);
+
+    const output = lines.join('');
+    expect(output).not.toMatch(/SECRET-[A-G]/);
+    expect(output).toContain('400');
   });
 });
+
+function realPino(): { base: pino.Logger; lines: string[] } {
+  const lines: string[] = [];
+  const base = pino(buildLoggerOptions({ level: 'debug' }), { write: (line: string) => void lines.push(line) });
+  return { base, lines };
+}
