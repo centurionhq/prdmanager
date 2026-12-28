@@ -29,6 +29,7 @@ describe('resolveServerEnv', () => {
       databaseMaxConnections: 20,
       trustedOrigins: ['https://app.example.test'],
       designJobs: { perDay: 20, concurrency: 1 },
+      designCritique: { maxRounds: 2, maxTokens: 200_000 },
       trustProxy: false,
       collabMaxPayloadBytes: 1_048_576,
       collabLimits: {
@@ -165,5 +166,18 @@ describe('resolveServerEnv', () => {
       expect(message).toMatch(/PRDM_TRUSTED_ORIGINS/);
       expect(message).toMatch(/SMTP_HOST/);
     }
+  });
+});
+
+describe('the critique of a generated design (PRD-046 R4.7)', () => {
+  test('is on unless it is switched off', () => {
+    expect(resolveServerEnv(VALID_RAW_ENV).designCritique).toEqual({ maxRounds: 2, maxTokens: 200_000 });
+    expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_DESIGN_CRITIQUE: 'off' }).designCritique).toBeUndefined();
+  });
+
+  test('takes its own rounds and tokens, within bounds', () => {
+    expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_DESIGN_CRITIQUE_ROUNDS: '3', PRDM_DESIGN_CRITIQUE_TOKENS: '90000' }).designCritique).toEqual({ maxRounds: 3, maxTokens: 90_000 });
+    expect(() => resolveServerEnv({ ...VALID_RAW_ENV, PRDM_DESIGN_CRITIQUE_ROUNDS: '50' })).toThrow('PRDM_DESIGN_CRITIQUE_ROUNDS');
+    expect(() => resolveServerEnv({ ...VALID_RAW_ENV, PRDM_DESIGN_CRITIQUE: 'maybe' })).toThrow('PRDM_DESIGN_CRITIQUE');
   });
 });

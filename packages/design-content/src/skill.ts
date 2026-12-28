@@ -1,6 +1,7 @@
 /**
  * The format of a skill (SDD-144 H-13, ADR-014 D5): `SKILL.md`, and for a ready one a seed, its layouts and
- * a P0/P1/P2 checklist, all three read before anything is written.
+ * a P0/P1/P2 checklist. Those three and the shared
+ * craft rules against generic design are read before anything is written.
  */
 import { designKindSchema, type DesignKind } from '@prdm/contracts';
 import { parseFrontmatter } from './frontmatter.js';
@@ -9,6 +10,9 @@ export const SKILL_STATUSES = ['ready', 'needs_provider', 'needs_code', 'no_cont
 export type SkillStatus = (typeof SKILL_STATUSES)[number];
 
 export const REQUIRED_SKILL_FILES = ['seed.html', 'references/layouts.md', 'references/checklist.md'];
+
+/** Shared by every skill, so it is not one of its files: what none of its designs may look like. */
+export const ANTI_GENERIC_PATH = 'craft/anti-generic.md';
 
 export interface Skill {
   id: string;
@@ -46,7 +50,7 @@ export function parseSkill(id: string, files: Record<string, string>): Skill {
   for (const path of REQUIRED_SKILL_FILES) if (!rest[path]) fail(`missing ${path}`);
   const checklist = rest['references/checklist.md']!;
   for (const level of ['P0', 'P1', 'P2']) if (!new RegExp(`^## ${level}\\b`, 'm').test(checklist)) fail(`the checklist has no ${level} section`);
-  return { ...skill, required: [...REQUIRED_SKILL_FILES] };
+  return { ...skill, required: [...REQUIRED_SKILL_FILES, ANTI_GENERIC_PATH] };
 }
 
 /** What one job has read, so that writing can be refused until the required files were. */

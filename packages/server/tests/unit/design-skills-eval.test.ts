@@ -40,7 +40,7 @@ const snippets = (skill: Skill) => [...skill.files.get('references/layouts.md')!
 
 /** A model that loads the skill, reads every page it must, and answers. */
 function reader(skill: Skill): FakeLlmScript {
-  const reads = skill.required.flatMap((path) => Array.from({ length: pageOf(skill.files.get(path)!, 1)!.pages }, (_, i) => ({ skill: skill.id, path, page: i + 1 })));
+  const reads = skill.required.flatMap((path) => Array.from({ length: pageOf(catalog.read(skill, path)!, 1)!.pages }, (_, i) => ({ skill: skill.id, path, page: i + 1 })));
   const calls = [{ name: 'load_skill', input: { skill: skill.id } as object }, ...reads.map((input) => ({ name: 'read_skill_file', input }))];
   return [
     [...calls.map((call, i) => ({ type: 'tool_call' as const, toolCall: { id: String(i), name: call.name, argumentsJson: JSON.stringify(call.input) } })), { type: 'done', finishReason: 'tool_calls' }],

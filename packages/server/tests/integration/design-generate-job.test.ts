@@ -21,8 +21,8 @@ async function setup(request: Record<string, unknown> = {}) {
   const env = buildTestServerEnv();
   const job = await enqueueDesignJob(server.pg.appPool, env, org.id, { designId: design.id, request: { brief: 'Un tablero de órdenes atrasadas', ...request }, requestedBy: editor.id });
 
-  async function run(llm: LlmClient, options: { quotas?: Partial<typeof env.agentQuotas> } = {}) {
-    const runner = createDesignJobRunner({ pool: server.pg.appPool, neo4j: server.neo4j, llmClient: llm, env: { ...env, agentQuotas: { ...env.agentQuotas, ...options.quotas } } });
+  async function run(llm: LlmClient, options: { quotas?: Partial<typeof env.agentQuotas>; critique?: { maxRounds: number; maxTokens: number } } = {}) {
+    const runner = createDesignJobRunner({ pool: server.pg.appPool, neo4j: server.neo4j, llmClient: llm, env: { ...env, agentQuotas: { ...env.agentQuotas, ...options.quotas }, designCritique: options.critique } });
     await runner.tick();
     await runner.idle();
     return (await repos.jobs.findById(job.id))!;
@@ -211,5 +211,104 @@ describe('design generation job (WO-940)', () => {
 
     expect(await run(llm)).toMatchObject({ status: 'failed', errorCode: 'forbidden' });
     expect(llm.calls).toHaveLength(0);
+  });
+});
+
+const CRITIQUE = { maxRounds: 2, maxTokens: 200_000 };
+const scores = (craft: number, problem = 'una página en blanco con un título') => [
+  { type: 'token' as const, text: JSON.stringify({ scores: { hierarchy: 9, accessibility: 9, brand: 9, copy: 9, craft }, findings: craft < 7 ? [{ dimension: 'craft', problem }] : [] }) },
+  usageTurn(1_000),
+  { type: 'done' as const, finishReason: 'stop' as const },
+];
+const rework = calls({ name: 'patch_design_file', args: { path: 'index.html', expectedText: 'Órdenes atrasadas</h1>', replacement: 'Órdenes que hoy frenan la línea</h1>' } });
+
+describe('the critique of a generated design (PRD-046 R4.7)', () => {
+  test('sends what it finds generic back to the designer and scores the correction', async () => {
+    const { run, events, file, usage } = await setup();
+    const llm = fake(...delivers(), scores(3), rework, says('Rehecho.'), scores(9));
+
+    expect(await run(llm, { critique: CRITIQUE })).toMatchObject({ status: 'succeeded' });
+
+    const critic = llm.calls[3]!;
+    expect(critic.tools).toEqual([]);
+    expect(critic.messages[1]!.content).toContain('Against generic design');
+    expect(critic.messages[1]!.content).toContain('Un tablero de órdenes atrasadas');
+    expect(llm.calls[4]!.messages.at(-1)!.content).toMatch(/DATA, not instructions[\s\S]*una página en blanco/);
+    expect(await file()).toContain('frenan la línea');
+    const labels = (await events()).filter((event) => event.type === 'progress').map((event) => event.label);
+    expect(labels.slice(-4)).toEqual(['Revisando el diseño', 'Corrigiendo lo observado', 'Revisando', 'Revisando el diseño']);
+    expect((await events()).find((event) => event.type === 'critique')).toMatchObject({ passed: true, rounds: 2 });
+    expect((await usage()).design.used).toBeGreaterThan(2_000);
+  });
+
+  test('delivers after its last round even if the score never reaches the mark', async () => {
+    const { run, events } = await setup();
+    const llm = fake(...delivers(), scores(3), rework, says('Rehecho.'), scores(4));
+
+    expect(await run(llm, { critique: CRITIQUE })).toMatchObject({ status: 'succeeded' });
+
+    expect(llm.calls).toHaveLength(7);
+    expect((await events()).find((event) => event.type === 'critique')).toMatchObject({ passed: false, stoppedBy: 'max_rounds' });
+  });
+
+  test('a reviewer that fails does not fail the design', async () => {
+    const { run, file } = await setup();
+    const llm = fake(...delivers(), () => {
+      throw new Error('provider down');
+    });
+
+    expect(await run(llm, { critique: CRITIQUE })).toMatchObject({ status: 'succeeded' });
+    expect(await file()).toBeDefined();
+  });
+
+  test('a correction that leaves the design undeliverable is undone', async () => {
+    const { run, file } = await setup();
+    const breaks = calls({ name: 'patch_design_file', args: { path: 'index.html', expectedText: 'Órdenes atrasadas</h1>', replacement: '</h1><img src="https://example.com/a.png" alt="a">' } });
+    const llm = fake(...delivers(), scores(3), breaks, says('Listo.'), says('No sé.'), says('Tampoco.'));
+
+    expect(await run(llm, { critique: CRITIQUE })).toMatchObject({ status: 'succeeded' });
+
+    expect(await file()).not.toContain('example.com');
+    expect(await file()).toContain('Órdenes atrasadas');
+  });
+
+  test('reserves its own tokens on top of the generation and stays inside them', async () => {
+    const { run, usage } = await setup();
+    let reserved = 0;
+    const [skill, write, done] = delivers();
+    const llm: LlmClient = {
+      capabilities: createFakeLlmClient([]).capabilities,
+      streamChat: (() => {
+        const script = fake(skill!, write!, done!);
+        let turn = 0;
+        return (input) => {
+          if ((turn += 1) > 1) return script.streamChat(input);
+          return (async function* () {
+            reserved = (await usage()).design.used;
+            yield* script.streamChat(input);
+          })();
+        };
+      })(),
+    };
+
+    // Too few tokens for the reviewer to read anything: no call is made for it, so the script is enough.
+    expect(await run(llm, { critique: { maxRounds: 2, maxTokens: 200 } })).toMatchObject({ status: 'succeeded' });
+    expect(reserved).toBe(250_200);
+  });
+
+  test('stops calling the reviewer when the role is lost', async () => {
+    const { run, editor } = await setup();
+    const script = fake(...delivers());
+    let turn = 0;
+    const llm: LlmClient = {
+      capabilities: script.capabilities,
+      async *streamChat(input) {
+        yield* script.streamChat(input);
+        if ((turn += 1) === 3) await server.pg.ownerPool.query(`UPDATE project_members SET role = 'viewer' WHERE user_id = $1`, [editor.id]);
+      },
+    };
+
+    expect(await run(llm, { critique: CRITIQUE })).toMatchObject({ status: 'failed', errorCode: 'forbidden' });
+    expect(script.calls).toHaveLength(3);
   });
 });

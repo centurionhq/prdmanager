@@ -11,7 +11,7 @@ One self-contained screen of a web product, composed from the seed and its layou
 
 ## Before writing
 
-Read every page of `seed.html`, `references/layouts.md` and `references/checklist.md` with `read_skill_file`. Writing is refused until you have. Read the craft references that apply (`craft/anti-generic.md` always).
+Read every page of `seed.html`, `references/layouts.md`, `references/checklist.md` and `craft/anti-generic.md` with `read_skill_file`. Writing is refused until you have. Read the other craft references that apply.
 
 ## How to work
 
