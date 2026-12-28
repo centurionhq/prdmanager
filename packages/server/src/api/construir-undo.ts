@@ -1,0 +1,58 @@
+/**
+ * `POST .../construir/conversations/:id/edits/:editId/undo` (SDD-140, ADR-012 D4): undoes one edit of the
+ * agent as the person's own inverse edit, or answers 409 without touching anything.
+ */
+import type { ConstruirDocumentEdit } from '@prdm/contracts';
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { toDocumentEdit } from '../agent/construir/document-edit.js';
+import { applyAgentUpdate } from '../collab/apply-agent-update.js';
+import { isDocumentForcedReadOnly } from '../collab/authorize-document.js';
+import { revertAgentEdit } from '../collab/undo-agent-edit.js';
+import { captureDocumentVersion } from '../collab/versions.js';
+import { ConflictError, NotFoundError } from '../errors.js';
+import { CONSTRUIR_ROUTE_PREFIX, requireConstruirAccess, requireOwnConversation, type ConversationRouteParams } from './construir-access.js';
+import type { RegisterConstruirConversationRoutesOptions } from './construir-conversations.js';
+
+interface EditRouteParams extends ConversationRouteParams {
+  editId: string;
+}
+
+const WRITABLE_STATES = new Set(['draft', 'in_review']);
+
+export function registerConstruirUndoRoutes(app: FastifyInstance, opts: RegisterConstruirConversationRoutesOptions): void {
+  const { pool, hocuspocus } = opts;
+
+  app.post<{ Params: EditRouteParams }>(`${CONSTRUIR_ROUTE_PREFIX}/:conversationId/edits/:editId/undo`, { config: { access: { kind: 'session' } } }, async (req): Promise<{ edit: ConstruirDocumentEdit }> => {
+    const access = await requireConstruirAccess(opts, req, req.params);
+    const conversation = await requireOwnConversation(access, req.params.conversationId);
+    const edits = access.tenantDb.agent.documentEdits;
+    const edit = z.uuid().safeParse(req.params.editId).success ? await edits.findById(req.params.editId) : null;
+    if (!edit || edit.conversationId !== conversation.id) throw new NotFoundError();
+    const document = await access.documents.findById(edit.documentId);
+    if (!document) throw new NotFoundError();
+    if (isDocumentForcedReadOnly(document) || !WRITABLE_STATES.has(document.workflowState)) throw new ConflictError('this document can no longer be edited');
+
+    // Claimed first, so two clicks cannot both invert the same edit.
+    const undone = await edits.markUndone(edit.id, access.userId);
+    if (!undone) throw new ConflictError('this edit was already undone');
+    const reverted = await applyAgentUpdate(pool, hocuspocus, {
+      orgId: access.org.id,
+      projectId: access.project.id,
+      documentId: document.id,
+      onBehalfOf: access.userId,
+      actor: 'user',
+      prepare: async () => (doc) => revertAgentEdit(doc, edit),
+    }).catch(async (error: unknown) => {
+      await edits.clearUndone(edit.id);
+      throw error;
+    });
+    if (!reverted) {
+      await edits.clearUndone(edit.id);
+      throw new ConflictError('what the agent wrote has since been changed, so it was left as it is');
+    }
+    await captureDocumentVersion(pool, access.org.id, { documentId: document.id, reason: 'agent_edit', label: 'undo', createdBy: access.userId });
+
+    return { edit: toDocumentEdit(undone, document.docId) };
+  });
+}

@@ -88,6 +88,8 @@ export interface AgentDocumentEditsRepository {
   /** Both lists are oldest first. Ownership/visibility of the conversation is the caller's check. */
   listForConversation(conversationId: string): Promise<AgentDocumentEditRecord[]>;
   listForDocument(documentId: string): Promise<AgentDocumentEditRecord[]>;
+  /** Gives the claim back when the undo could not be applied. */
+  clearUndone(id: string): Promise<void>;
   /** Claims the undo: `null` when the edit doesn't exist or is already undone. */
   markUndone(id: string, undoneBy: string): Promise<AgentDocumentEditRecord | null>;
 }
@@ -415,6 +417,10 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
         withTenantTx(pool, orgId, (tx) => tx.select().from(agentDocumentEdits).where(eq(agentDocumentEdits.conversationId, conversationId)).orderBy(asc(agentDocumentEdits.createdAt))),
       listForDocument: (documentId) =>
         withTenantTx(pool, orgId, (tx) => tx.select().from(agentDocumentEdits).where(eq(agentDocumentEdits.documentId, documentId)).orderBy(asc(agentDocumentEdits.createdAt))),
+      clearUndone: (id) =>
+        withTenantTx(pool, orgId, async (tx) => {
+          await tx.update(agentDocumentEdits).set({ undoneAt: null, undoneBy: null }).where(eq(agentDocumentEdits.id, id));
+        }),
       markUndone: (id, undoneBy) =>
         withTenantTx(pool, orgId, async (tx) => {
           const [row] = await tx

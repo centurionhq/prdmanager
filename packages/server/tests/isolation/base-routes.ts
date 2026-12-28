@@ -181,6 +181,7 @@ export function registerBaseIsolationRoutes(): void {
     ['POST', construir, conversationPath, undefined],
     ['GET', `${construir}/:conversationId`, conversationPath, undefined],
     ['POST', `${construir}/:conversationId/messages`, conversationPath, { message: 'hi' }],
+    ['POST', `${construir}/:conversationId/edits/:editId/undo`, conversationPath, {}],
     ['POST', `${construir}/:conversationId/card`, conversationPath, { cardId: 'c', kind: 'confirm', confirmed: true }],
   ] as const) {
     const params = (f: IsolationFixtures) => ({ path: pathFor(f), ...(body ? { body } : {}) });
