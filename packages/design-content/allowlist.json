@@ -1,1 +1,10 @@
-[]
+[
+  "craft/accessibility-baseline.md",
+  "craft/animation-discipline.md",
+  "craft/anti-ai-slop.md",
+  "craft/color.md",
+  "craft/form-validation.md",
+  "craft/state-coverage.md",
+  "craft/typography.md",
+  "craft/typography-hierarchy.md"
+]

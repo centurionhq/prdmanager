@@ -5,5 +5,38 @@
     "path": "LICENSE",
     "sha256": "9d95806a26532623360eb84bb17d298f394b55ef73fb4c0796d99b4319b2b0da"
   },
-  "files": []
+  "files": [
+    {
+      "path": "craft/accessibility-baseline.md",
+      "sha256": "ef6c5f670d114ceb4c347681bcf3be8637e5d1186165a9c79ca265f316c72d11"
+    },
+    {
+      "path": "craft/animation-discipline.md",
+      "sha256": "075273e8404f7931adfe196d508461efdd303b54e0d9a9ef3f642a682c12a760"
+    },
+    {
+      "path": "craft/anti-ai-slop.md",
+      "sha256": "d0f57d3064451663f9dca81af170fc754acc4b1e77280fd5cfb3a04afeef9a5c"
+    },
+    {
+      "path": "craft/color.md",
+      "sha256": "fb45b59fa3055f13d6549f45ae52e88cd09d3facd0e5aaab63600e7fb024db6d"
+    },
+    {
+      "path": "craft/form-validation.md",
+      "sha256": "a31410ce6ba8b7a762c2975386f2e93ae97b59a8bc85169aa58457927b0a88e6"
+    },
+    {
+      "path": "craft/state-coverage.md",
+      "sha256": "79bda732b55b0f0e4a366ba934f4a01518d3576091422047690e269222f2b682"
+    },
+    {
+      "path": "craft/typography.md",
+      "sha256": "5f8e634b35c6b27a5e86f748825da17efe6a0d2e96f68dc35f57f406420049a6"
+    },
+    {
+      "path": "craft/typography-hierarchy.md",
+      "sha256": "e247ca0358dcbdc3921f2148cc44c6ddcc325429b8082f6ad033792b79e39e06"
+    }
+  ]
 }
