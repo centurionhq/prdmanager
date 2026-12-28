@@ -12,6 +12,7 @@ import { projects } from './projects.js';
 
 export const designKind = pgEnum('design_kind', ['web_prototype', 'mobile_app', 'wireframe', 'dashboard', 'landing', 'document', 'deck', 'graphic', 'email']);
 export const designRevisionOrigin = pgEnum('design_revision_origin', ['agent', 'manual', 'restore']);
+export const designHistoryStep = pgEnum('design_history_step', ['undo', 'redo']);
 
 /** The same 1 MB the contracts declare, enforced again by the database. */
 export const DESIGN_FILE_MAX_BYTES = 1024 * 1024;
@@ -109,6 +110,10 @@ export const designRevisions = pgTable(
     summary: text('summary').notNull(),
     /** `{path, version, bytes}[]`: every file as it was, by the version whose content `design_file_versions` keeps. */
     files: jsonb('files').$type<{ path: string; version: number; bytes: number }[]>().notNull(),
+    /** Set by undo and redo alone: the revision whose files these are, where redo goes next, and which it was. */
+    restoredFrom: integer('restored_from'),
+    redoTo: integer('redo_to'),
+    historyStep: designHistoryStep('history_step'),
     createdBy: text('created_by')
       .notNull()
       .references(() => user.id),

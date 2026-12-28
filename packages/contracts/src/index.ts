@@ -15,6 +15,7 @@ export * from './impacts-paths-sync.js';
 export * from './design.js';
 export * from './design-patch.js';
 export * from './design-bridge.js';
+export * from './design-edit.js';
 export * from './force-push-overrides.js';
 export * from './governance.js';
 export * from './import.js';

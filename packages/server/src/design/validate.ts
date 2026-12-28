@@ -66,7 +66,7 @@ function isWhole(source: string): boolean {
   return /^\s*(?:<!--[\s\S]*?-->\s*)*<!doctype html>/i.test(source) && /<head[\s>]/i.test(source) && /<body[\s>]/i.test(source) && /<\/body>\s*<\/html>\s*(?:<!--[\s\S]*?-->\s*)*$/i.test(source);
 }
 
-export function validateDesign(sources: readonly DesignSource[]): DesignIssue[] {
+export function validateDesign(sources: readonly DesignSource[], max = MAX_ISSUES): DesignIssue[] {
   const files = new Set(sources.map((source) => source.path));
   const screens = sources.filter((source) => source.path.endsWith('.html'));
   const issues: DesignIssue[] = screens.length === 0 ? [{ path: 'index.html', code: 'no_screen', message: 'the design has no HTML screen' }] : [];
@@ -84,5 +84,5 @@ export function validateDesign(sources: readonly DesignSource[]): DesignIssue[] 
       report('too_complex', error.message);
     }
   }
-  return issues.slice(0, MAX_ISSUES);
+  return issues.slice(0, max);
 }

@@ -29,6 +29,9 @@ export interface NewDesignRevision {
   origin: DesignRevisionRecord['origin'];
   summary: string;
   createdBy: string;
+  restoredFrom?: number | null;
+  redoTo?: number | null;
+  historyStep?: DesignRevisionRecord['historyStep'];
 }
 
 export interface ListDesignsFilter {
@@ -44,6 +47,8 @@ export interface LockedDesign {
   /** Creates or replaces a file under a version it has never had, even if it was deleted before. */
   putFile(input: { path: string; content: string; createdBy: string }): Promise<DesignFileMeta>;
   deleteFile(path: string): Promise<boolean>;
+  findRevision(number: number): Promise<DesignRevisionRecord | null>;
+  readFileVersion(path: string, version: number): Promise<string | null>;
   /** Records the files as they are now and advances the design to that revision. */
   addRevision(input: NewDesignRevision): Promise<DesignRevisionRecord>;
 }
@@ -70,6 +75,19 @@ function selectFiles(tx: PgDatabase, designId: string): Promise<DesignFileMeta[]
 
 async function selectFile(tx: PgDatabase, designId: string, path: string): Promise<DesignFileRecord | null> {
   const [row] = await tx.select().from(designFiles).where(and(eq(designFiles.designId, designId), eq(designFiles.path, path)));
+  return row ?? null;
+}
+
+async function selectFileVersion(tx: PgDatabase, designId: string, path: string, version: number): Promise<string | null> {
+  const [row] = await tx
+    .select({ content: designFileVersions.content })
+    .from(designFileVersions)
+    .where(and(eq(designFileVersions.designId, designId), eq(designFileVersions.path, path), eq(designFileVersions.version, version)));
+  return row?.content ?? null;
+}
+
+async function selectRevision(tx: PgDatabase, designId: string, number: number): Promise<DesignRevisionRecord | null> {
+  const [row] = await tx.select().from(designRevisions).where(and(eq(designRevisions.designId, designId), eq(designRevisions.number, number)));
   return row ?? null;
 }
 
@@ -115,6 +133,8 @@ function lockedDesign(tx: PgDatabase, design: DesignRecord): LockedDesign {
         .returning({ id: designFiles.id });
       return deleted.length > 0;
     },
+    findRevision: (number) => selectRevision(tx, design.id, number),
+    readFileVersion: (path, version) => selectFileVersion(tx, design.id, path, version),
     addRevision: (input) => addRevision(tx, design, input),
   };
 }
@@ -140,17 +160,9 @@ export function buildDesignsRepository(pool: Pool, orgId: string): DesignsReposi
       ),
     listFiles: (designId) => inTenant((tx) => selectFiles(tx, designId)),
     readFile: (designId, path) => inTenant((tx) => selectFile(tx, designId, path)),
-    readFileVersion: (designId, path, version) =>
-      inTenant(async (tx) => {
-        const [row] = await tx
-          .select({ content: designFileVersions.content })
-          .from(designFileVersions)
-          .where(and(eq(designFileVersions.designId, designId), eq(designFileVersions.path, path), eq(designFileVersions.version, version)));
-        return row?.content ?? null;
-      }),
+    readFileVersion: (designId, path, version) => inTenant((tx) => selectFileVersion(tx, designId, path, version)),
     listRevisions: (designId) => inTenant((tx) => tx.select().from(designRevisions).where(eq(designRevisions.designId, designId)).orderBy(desc(designRevisions.number))),
-    findRevision: (designId, number) =>
-      inTenant(async (tx) => (await tx.select().from(designRevisions).where(and(eq(designRevisions.designId, designId), eq(designRevisions.number, number))))[0] ?? null),
+    findRevision: (designId, number) => inTenant((tx) => selectRevision(tx, designId, number)),
     withLockedDesign: (designId, work) =>
       inTenant(async (tx) => {
         const [design] = await tx.select().from(designProjects).where(eq(designProjects.id, designId)).for('update');

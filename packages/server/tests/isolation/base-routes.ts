@@ -699,6 +699,12 @@ export function registerBaseIsolationRoutes(): void {
   const restoreRevision = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: { expectedRevision: 1 } });
   registerIsolationProbe('POST', `${designsRoute}/:designId/revisions/:number/restore`, { mutating: true, crossOrg: crossOrgSession(restoreRevision), sameOrgOtherProject: sameOrgOutsiderSession(restoreRevision) });
 
+  // SDD-142 (WO-949): editing by hand, undo and redo.
+  const editDesign = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: { path: 'index.html', expectedVersion: 1, operations: [{ kind: 'remove', id: 'cn-1' }] } });
+  for (const [suffix, request] of [['edit', editDesign], ['undo', restoreRevision], ['redo', restoreRevision]] as const) {
+    registerIsolationProbe('POST', `${designsRoute}/:designId/${suffix}`, { mutating: true, crossOrg: crossOrgSession(request), sameOrgOtherProject: sameOrgOutsiderSession(request) });
+  }
+
   // SDD-141 (WO-939): the project's design systems.
   const designSystems = '/api/app/organizations/:orgSlug/projects/:projectSlug/design-systems';
   const projectPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug } });
