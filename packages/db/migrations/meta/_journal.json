@@ -253,6 +253,13 @@
       "when": 1798477986013,
       "tag": "0040_project_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798479937414,
+      "tag": "0041_agent_conversation_fork",
+      "breakpoints": true
     }
   ]
 }
