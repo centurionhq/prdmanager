@@ -320,7 +320,7 @@ Ejecutar: `npm run prdm -- <cmd>` o tras build: `node packages/cli/dist/index.js
 
 **Drift:** `sync [--check] [--json]`, `sync ack <ID|all>`, `watch [--debounce <ms>]`
 
-**Work Orders:** `wo generate <SDD-ID>`, `wo list [--status ...] [--blueprint ID]`, `wo context <WO-ID>`, `wo claim <WO-ID> --as <actor>`, `wo complete <WO-ID> --commit <sha>`
+**Work Orders:** `wo generate <SDD-ID>`, `wo list [--status ...] [--blueprint ID]`, `wo context <WO-ID>`, `wo claim <WO-ID> --as <actor>`, `wo complete <WO-ID> --commit <sha>`, `wo archive <WO-ID> --category <resuelto_sin_commit|descartada|duplicada> --reason <motivo> [--as <actor>]`
 
 **Feedback:** `feedback add --text ... --source <fuente>` (`--file` alt), `feedback triage --text ...`, `fr create --title ... --parent <ID> [--from-feedback <FB-ID>]`
 
