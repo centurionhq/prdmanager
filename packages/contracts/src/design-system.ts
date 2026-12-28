@@ -3,23 +3,24 @@
  * voice and image rules. Every change is a new version; a version is a draft until a person approves it.
  */
 import { z } from 'zod';
+import { isTokenValue, type TokenKind } from './design-token-grammar.js';
 
 export const DESIGN_SYSTEM_LIMITS = { tokensPerGroup: 100, valueChars: 200, textChars: 20_000, notesChars: 5_000, components: 40, markupChars: 20_000 } as const;
 
 export const designTokenNameSchema = z.string().regex(/^--[a-z][a-z0-9-]{0,63}$/);
-const tokenValueSchema = z.string().min(1).max(DESIGN_SYSTEM_LIMITS.valueChars);
+const tokenValue = (kind: TokenKind) => z.string().refine((value) => isTokenValue(kind, value), `not a ${kind} value`);
 
-const tokenGroup = (value: z.ZodType<string>) =>
+const tokenGroup = (kind: TokenKind) =>
   z
-    .record(designTokenNameSchema, value)
+    .record(designTokenNameSchema, tokenValue(kind))
     .refine((group) => Object.keys(group).length <= DESIGN_SYSTEM_LIMITS.tokensPerGroup, `at most ${DESIGN_SYSTEM_LIMITS.tokensPerGroup} tokens`);
 
 export const designTokensSchema = z.strictObject({
-  color: z.strictObject({ light: tokenGroup(tokenValueSchema), dark: tokenGroup(tokenValueSchema) }),
-  typography: tokenGroup(tokenValueSchema),
-  spacing: tokenGroup(tokenValueSchema),
-  radius: tokenGroup(tokenValueSchema),
-  shadow: tokenGroup(tokenValueSchema),
+  color: z.strictObject({ light: tokenGroup('color'), dark: tokenGroup('color') }),
+  typography: tokenGroup('typography'),
+  spacing: tokenGroup('spacing'),
+  radius: tokenGroup('radius'),
+  shadow: tokenGroup('shadow'),
 });
 export type DesignTokens = z.infer<typeof designTokensSchema>;
 
