@@ -84,6 +84,21 @@ describe('useBoardFrames', () => {
     expect(api.paths()).toEqual(['a:index.html', 'a:b.html', 'a:b.html']);
   });
 
+  it('keeps one address of a screen that left and came back while it was being asked for', async () => {
+    const api = server(THREE);
+    const waiting: (() => void)[] = [];
+    let asked = 0;
+    api.preview.mockImplementation(() => new Promise((resolve) => { const n = (asked += 1); waiting.push(() => resolve({ url: `https://preview.example.test/${n}` })); }));
+    const view = start([project('a', 1)], ['a:index.html']);
+    await waitFor(() => expect(waiting).toHaveLength(1));
+    view.rerender({ designs: [project('a', 1)], live: [] });
+    view.rerender({ designs: [project('a', 1)], live: ['a:index.html'] });
+    await waitFor(() => expect(waiting).toHaveLength(2));
+    await act(async () => waiting[1]!());
+    await act(async () => waiting[0]!());
+    expect(srcs(view.result)['index.html']).toBe('https://preview.example.test/2');
+  });
+
   it('asks few addresses at once', async () => {
     const api = server({ a: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`p${i}.html`, 1])) });
     const waiting: (() => void)[] = [];

@@ -73,7 +73,7 @@ export function useBoardFrames(orgSlug: string, projectSlug: string, designs: re
   const [attempt, setAttempt] = useState(0);
   /** What was last asked for, so that an answer that arrives late is ignored. */
   const askedDetails = useRef(new Map<string, string>());
-  const askedAddresses = useRef(new Map<string, string>());
+  const askedAddresses = useRef(new Map<string, { readonly stamp: string }>());
   const queue = useRef<ReturnType<typeof limiter> | null>(null);
   queue.current ??= limiter(AT_ONCE);
   const versions = designs.map((design) => `${design.id}:${design.revision}`).join();
@@ -111,9 +111,11 @@ export function useBoardFrames(orgSlug: string, projectSlug: string, designs: re
 
     for (const key of live) {
       const screen = wanted.get(key);
-      if (!screen || askedAddresses.current.get(key) === screen.stamp) continue;
-      askedAddresses.current.set(key, screen.stamp);
-      const current = (): boolean => askedAddresses.current.get(key) === screen.stamp;
+      if (!screen || askedAddresses.current.get(key)?.stamp === screen.stamp) continue;
+      // Compared by identity: a screen that left and came back is asked for anew, with the same stamp.
+      const asked = { stamp: screen.stamp };
+      askedAddresses.current.set(key, asked);
+      const current = (): boolean => askedAddresses.current.get(key) === asked;
       queue.current!(async () => {
         if (!current()) return;
         await requestDesignPreview(orgSlug, projectSlug, screen.id, { path: screen.path }).then(
@@ -134,7 +136,7 @@ export function useBoardFrames(orgSlug: string, projectSlug: string, designs: re
       title,
       screens: (details[id]?.files ?? []).filter(isScreen).map((file) => {
         const address = addresses[frameKey(id, file.path)];
-        return { path: file.path, src: address?.src ?? null, error: address?.error ?? null };
+        return { path: file.path, src: address?.src ?? null, error: address?.error ?? null, stamp: stampOf(details[id]!.files, file) };
       }),
     })),
     error: designs.map((design) => failed[design.id]).find(Boolean) ?? null,
