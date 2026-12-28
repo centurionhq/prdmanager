@@ -48,7 +48,24 @@ export function toolResults(events: readonly SseEvent[]): { name: string; ok: bo
     .map((event) => ({ name: (event.toolCall as { name: string }).name, ok: event.ok as boolean, result: JSON.parse(event.resultJson as string) }));
 }
 
-export function useConstruirServer() {
+/** A published, approved BC (and the FB that justifies it): what a PRD can hang from. */
+export async function seedApprovedBusinessCase(pg: PgTestDb, scope: { orgId: string; projectId: string }): Promise<void> {
+  const insert = (docId: string, kind: string, title: string, raw: string) =>
+    pg.ownerPool.query(
+      `INSERT INTO "documents" (org_id, project_id, doc_id, kind, title, source_path, origin, workflow_state, published_raw)
+       VALUES ($1, $2, $3, $4, $5, $6, 'collab', 'published', $7)`,
+      [scope.orgId, scope.projectId, docId, kind, title, `docs/${kind.toLowerCase()}/${docId}.md`, raw],
+    );
+  await insert('FB-901', 'FB', 'Se atrasan las órdenes', '---\nid: FB-901\ntype: FB\ntitle: "Se atrasan las órdenes"\nstatus: new\nroot: true\n---\n\nNadie se entera.\n');
+  await insert(
+    'BC-901',
+    'BC',
+    'Avisar atrasos',
+    '---\nid: BC-901\ntype: BC\ntitle: "Avisar atrasos"\nstatus: approved\njustified_by: ["FB-901"]\ntags: []\n---\n\n## Problema\n\nNadie se entera.\n\n## Impacto esperado\n\nSe destraba antes.\n\n## Métrica de éxito\n\nDías hasta el aviso.\n\n## Costo estimado\n\nUna iteración.\n',
+  );
+}
+
+export function useConstruirServer(options: { rpmPerUser?: number } = {}) {
   let pg: PgTestDb;
   let neo4j: Neo4jGraphDatabase;
   let tmpRoot: string;
@@ -63,7 +80,7 @@ export function useConstruirServer() {
     await neo4j.verify();
     await neo4j.migrate();
     env = buildTestServerEnv({ neo4j: config.neo4j });
-    env = { ...env, agentQuotas: { ...env.agentQuotas, dailyTokensPerOrg: 2_000_000, rpmPerUser: 1_000 } };
+    env = { ...env, agentQuotas: { ...env.agentQuotas, dailyTokensPerOrg: 2_000_000, rpmPerUser: options.rpmPerUser ?? 1_000 } };
   });
 
   afterEach(async () => {

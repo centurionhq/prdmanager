@@ -2,7 +2,7 @@
 import { describe, expect, test } from 'vitest';
 import { createFakeLlmClient } from '../../src/agent/fake-llm-client.js';
 import type { LlmEvent } from '../../src/agent/llm-client.js';
-import { calls, says, sseEvents, toolResults, useConstruirServer } from '../helpers/construir.js';
+import { calls, says, seedApprovedBusinessCase, sseEvents, toolResults, useConstruirServer } from '../helpers/construir.js';
 
 const propose = (args: Record<string, unknown>) => calls({ name: 'propose_draft', args });
 const BC = { documentKind: 'BC', title: 'Menos tiempo de alta' };
@@ -55,6 +55,29 @@ describe('construir confirmations (WO-902, WO-903)', () => {
     ]);
     expect(events.some((event) => event.type === 'card')).toBe(false);
     expect(await documents()).toEqual([]);
+  });
+
+  test('a PRD hangs from an approved BC: the card names it and the draft is born justified by it', async () => {
+    const llmClient = createFakeLlmClient([
+      calls({ name: 'list_approved_initiatives' }, { name: 'propose_draft', args: { documentKind: 'PRD', title: 'Aviso de atrasos', initiativeId: 'BC-901' } }),
+      says('Creado.'),
+    ]);
+    const context = await server.setup(llmClient);
+    await seedApprovedBusinessCase(server.pg, { orgId: context.org.id, projectId: context.project.id });
+    const id = await context.createConversation();
+
+    const events = await context.send(id, 'quiero el PRD del aviso');
+    const card = events.find((event) => event.type === 'card')!.card as { id: string };
+    expect(card).toMatchObject({ action: 'create_draft', documentKind: 'PRD', initiativeId: 'BC-901' });
+    const confirmed = sseEvents((await context.post(`${context.base()}/${id}/card`, { cardId: card.id, kind: 'confirm', confirmed: true })).payload);
+
+    const { docId } = (await context.detail(id)).conversation as { docId: string };
+    expect(docId).toMatch(/^PRD-/);
+    const { document } = (await context.get(`${context.projectUrl()}/documents/${docId}`)).json();
+    expect(document.latestVersion.renderedMarkdown).toContain('justified_by: ["BC-901"]');
+    const requirements = confirmed[0] as unknown as { type: string; requirements: { docId: string; issues: { message: string }[] } };
+    expect(requirements).toMatchObject({ type: 'requirements', requirements: { docId } });
+    expect(requirements.requirements.issues.map((issue) => issue.message).join(' ')).not.toMatch(/no justification/);
   });
 
   test('a conversation with a document cannot propose another one', async () => {

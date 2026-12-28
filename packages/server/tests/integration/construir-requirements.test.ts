@@ -1,7 +1,7 @@
 /** WO-904 — `check_requirements` says what publishing would refuse, with the very same rules. */
 import { describe, expect, test } from 'vitest';
 import { createFakeLlmClient } from '../../src/agent/fake-llm-client.js';
-import { calls, says, sseEvents, toolResults, useConstruirServer } from '../helpers/construir.js';
+import { calls, says, seedApprovedBusinessCase, sseEvents, toolResults, useConstruirServer } from '../helpers/construir.js';
 
 describe('construir requirements (WO-904)', () => {
   const server = useConstruirServer();
@@ -29,5 +29,42 @@ describe('construir requirements (WO-904)', () => {
 
     expect(published.statusCode).toBe(409);
     for (const issue of requirements.issues.filter((entry) => entry.severity === 'error')) expect(published.json().error.message).toContain(issue.message);
+  });
+
+  test('once the tool says a BC is publishable, publishing it succeeds', async () => {
+    const sections = ['Problema', 'Impacto esperado', 'Métrica de éxito', 'Costo estimado'];
+    const context = await server.setup(
+      createFakeLlmClient([
+        calls({ name: 'propose_draft', args: { documentKind: 'BC', title: 'Avisar a tiempo' } }),
+        says('Creado.'),
+        calls(
+          {
+            name: 'edit_draft',
+            args: {
+              summary: 'Completa el caso',
+              edits: sections.map((section) => ({ expectedText: `## ${section}`, occurrence: 0, replacement: `## ${section}\n\nDicho por la persona sobre ${section}.` })),
+              fields: { set: { justified_by: ['FB-901'] } },
+            },
+          },
+          { name: 'check_requirements' },
+        ),
+        says('Listo.'),
+      ]),
+    );
+    await seedApprovedBusinessCase(server.pg, { orgId: context.org.id, projectId: context.project.id });
+    const id = await context.createConversation();
+    const card = (await context.send(id, 'quiero un BC')).find((event) => event.type === 'card')!.card as { id: string };
+    await context.post(`${context.base()}/${id}/card`, { cardId: card.id, kind: 'confirm', confirmed: true });
+
+    const events = await context.send(id, 'completalo');
+
+    const requirements = events.find((event) => event.type === 'requirements')!.requirements as { docId: string; publishable: boolean; issues: unknown[] };
+    expect(requirements).toMatchObject({ publishable: true });
+    const url = `${context.projectUrl()}/documents/${requirements.docId}`;
+    expect((await context.post(`${url}/request-review`)).statusCode).toBe(200);
+    const { latestVersion } = (await context.get(url)).json().document;
+    const approver = await context.user({ project: 'admin' });
+    const published = await context.post(`${url}/publish`, { versionId: latestVersion.id, contentHash: latestVersion.contentHash }, approver.cookie);
+    expect(published.statusCode, published.payload).toBe(200);
   });
 });

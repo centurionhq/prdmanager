@@ -75,3 +75,29 @@ describe('construir undo (WO-906)', () => {
     expect(await body()).toBe(before);
   });
 });
+
+describe('construir undo rate limit', () => {
+  const server = useConstruirServer({ rpmPerUser: 4 });
+
+  test('undo counts against the same per-user limit as the rest of Construir', async () => {
+    const context = await server.setup(
+      createFakeLlmClient([
+        calls({ name: 'propose_draft', args: { documentKind: 'BC', title: 'Alta rápida' } }),
+        says('Creado.'),
+        calls({ name: 'edit_draft', args: { summary: 'Marca el título', edits: [{ expectedText: HEADING, occurrence: 0, replacement: '## Del agente: ' }] } }),
+        says('Listo.'),
+      ]),
+    );
+    const id = await context.createConversation();
+    const card = (await context.send(id, 'quiero un BC')).find((event) => event.type === 'card')!.card as { id: string };
+    await context.post(`${context.base()}/${id}/card`, { cardId: card.id, kind: 'confirm', confirmed: true });
+    const edit = (await context.send(id, 'editá')).find((event) => event.type === 'document_edit')!.edit as { id: string };
+    const undo = () => context.post(`${context.base()}/${id}/edits/${edit.id}/undo`, {});
+
+    expect((await undo()).statusCode).toBe(200);
+    const limited = await undo();
+
+    expect(limited.statusCode).toBe(429);
+    expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
+  });
+});
