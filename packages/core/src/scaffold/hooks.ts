@@ -90,6 +90,20 @@ function postCommitBody(relProject: string, detected: string): string {
   ].join('\n');
 }
 
+/**
+ * Fails the commit only when the CLI actually ran and rejected it (WO-855): on a failure, `--help` tells a
+ * rejection apart from a machine where `prdm` cannot run at all (not installed, no `node_modules`), which
+ * only warns. Probing after the failure keeps an accepted commit at a single CLI launch.
+ */
+const CHECK_COMMIT_MSG = [
+  'prdm_check() {',
+  '  prdm_run check commit-msg "$prdm_msgfile" && return 0',
+  '  prdm_status=$?',
+  '  prdm_run --help >/dev/null 2>&1 && return "$prdm_status"',
+  "  echo 'prdm: CLI not available; commit message not checked' >&2",
+  '}',
+].join('\n');
+
 /** `$1` (the commit message file) is absolutized before `cd`, since it is normally relative to the pre-hook cwd. */
 function commitMsgBody(relProject: string, detected: string): string {
   return [
@@ -100,7 +114,8 @@ function commitMsgBody(relProject: string, detected: string): string {
     '  /*) : ;;',
     '  *) prdm_msgfile="$PWD/$prdm_msgfile" ;;',
     'esac',
-    `[ "$PRDM_SKIP_HOOKS" = 1 ] || (${cdToProjectRoot(relProject)} && prdm_run check commit-msg "$prdm_msgfile")`,
+    CHECK_COMMIT_MSG,
+    `[ "$PRDM_SKIP_HOOKS" = 1 ] || (${cdToProjectRoot(relProject)} && prdm_check)`,
   ].join('\n');
 }
 

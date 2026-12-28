@@ -534,7 +534,7 @@ Los developers habilitan el hook `commit-msg` igual que en modo local:
 prdm hooks install
 ```
 
-El hook valida el trailer `Refs: WO-xxx` en los commits que tocan código gobernado, usando la caché de política del servidor. Si la caché tiene más de 10 minutos, intenta un refetch corto antes de evaluar; sin red, cae al `offline_policy` de `.prdm.yaml`:
+El hook valida el trailer `Refs: WO-xxx` en los commits que tocan código gobernado, usando la caché de política del servidor. En una máquina donde la CLI `prdm` no puede ejecutarse (no instalada, sin `node_modules`), el hook solo avisa (`prdm: CLI not available`) y deja pasar el commit; los hooks instalados con una versión anterior se actualizan volviendo a correr `prdm hooks install`. Si la caché tiene más de 10 minutos, intenta un refetch corto antes de evaluar; sin red, cae al `offline_policy` de `.prdm.yaml`:
 
 ```yaml
 remote:

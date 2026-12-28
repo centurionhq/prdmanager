@@ -1,18 +1,19 @@
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Command } from 'commander';
-import { installHooks, isGitRepo, parseProjectFile } from '@prdm/core';
+import { detectProjectFileMode, installHooks, isGitRepo, parseProjectFile } from '@prdm/core';
 import { CliError, messageOf } from '../errors.js';
 import type { CliDeps } from '../program.js';
 
-/** Reads and parses `.prdm.yaml` directly, without opening a database context: `hooks install` needs no Neo4j. */
+/** Reads `.prdm.yaml` (local or remote-linked) without opening a database context: `hooks install` needs no Neo4j. */
 function currentProjectId(root: string): string {
-  const path = join(root, '.prdm.yaml');
-  if (!existsSync(path)) throw new CliError('no .prdm.yaml found; run `prdm init` first');
   try {
-    return parseProjectFile(readFileSync(path, 'utf8')).project.id;
+    const mode = detectProjectFileMode(root);
+    if (mode.kind === 'none') throw new CliError('no .prdm.yaml found; run `prdm init` or `prdm link` first');
+    if (mode.kind === 'remote') return mode.file.project.id;
+    return parseProjectFile(readFileSync(join(root, '.prdm.yaml'), 'utf8')).project.id;
   } catch (err) {
-    throw new CliError(messageOf(err));
+    throw err instanceof CliError ? err : new CliError(messageOf(err));
   }
 }
 
