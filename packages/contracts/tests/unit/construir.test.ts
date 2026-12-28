@@ -177,22 +177,20 @@ describe('the selected element of a message (SDD-161, WO-1142)', () => {
     expect(sendConstruirMessageInputSchema.safeParse({ message: 'x', target }).success).toBe(false);
   });
 
-  const edit = { id: 'call_1', ...TARGET, revision: 3, version: 2, summary: 'Color de acento', changes: ['set-style'] };
+  const element = { path: TARGET.path, elementId: TARGET.elementId, version: 2, summary: 'Color de acento', changes: ['set-style'] };
+  const edit = { designId: TARGET.designId, revision: 3, screens: [TARGET.path], variables: [], literals: [], element };
+  const progress = { type: 'design_progress', designId: TARGET.designId, screens: [TARGET.path], elementId: TARGET.elementId };
 
-  test.each([
-    { type: 'design_progress', target: TARGET, status: 'working' },
-    { type: 'design_progress', target: TARGET, status: 'stopped' },
-    { type: 'design_progress', target: TARGET, status: 'failed' },
-    { type: 'design_edit', edit },
-  ])('has the event $type $status', (event) => {
+  test.each([{ ...progress, status: 'working' }, { ...progress, status: 'stopped' }, { ...progress, status: 'failed' }, { type: 'design_edit', edit }])('has the event $type $status', (event) => {
     expect(construirEventSchema.parse(event)).toEqual(event);
   });
 
   test.each([
-    { type: 'design_progress', target: TARGET, status: 'thinking' },
-    { type: 'design_progress', target: { ...TARGET, elementId: '<b>' }, status: 'working' },
+    { ...progress, status: 'thinking' },
+    { ...progress, status: 'working', elementId: '<b>' },
     { type: 'design_edit', edit: { ...edit, revision: 0 } },
-    { type: 'design_edit', edit: { ...edit, changes: ['run-script'] } },
+    { type: 'design_edit', edit: { ...edit, element: { ...element, changes: ['run-script'] } } },
+    { type: 'design_edit', edit: { ...edit, element: { ...element, extra: 1 } } },
   ])('refuses %j', (event) => {
     expect(construirEventSchema.safeParse(event).success).toBe(false);
   });

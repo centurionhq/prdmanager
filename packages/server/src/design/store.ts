@@ -64,6 +64,12 @@ export interface DesignStep {
   expectedRevision: number;
 }
 
+/** New contents for files the design already has. */
+export interface DesignFilesEdit {
+  expectedRevision: number;
+  files: readonly { path: string; content: string }[];
+}
+
 export interface DesignStore {
   /** `expectedVersion: null` creates the file; a number replaces exactly that version. */
   writeFile(designId: string, input: { path: string; content: string; expectedVersion: number | null }, author: DesignAuthor): Promise<DesignWrite>;
@@ -74,6 +80,8 @@ export interface DesignStore {
   restoreRevision(designId: string, number: number, author: { createdBy: string; expectedRevision?: number }): Promise<{ revision: number }>;
   /** A person's operations over one screen, all of them or none, as one `manual` revision (R9.5). */
   editFile(designId: string, input: DesignEditRequest, author: { createdBy: string }): Promise<DesignWrite>;
+  /** Changes several files as one revision, all of them or none. */
+  editFiles(designId: string, input: DesignFilesEdit, author: DesignAuthor): Promise<{ revision: number; files: DesignFileMeta[] }>;
   /** Puts back the files as they were before the last change that has not been undone, as a new revision. */
   undo(designId: string, step: DesignStep): Promise<{ revision: number }>;
   redo(designId: string, step: DesignStep): Promise<{ revision: number }>;
@@ -132,6 +140,28 @@ async function save(design: LockedDesign, path: string, written: string, author:
   await assertFits(design, path, content);
   const file = await design.putFile({ path, content, createdBy: author.createdBy });
   return { file, revision: await revise(design, author) };
+}
+
+/** The limits hold over how the design ends up, not over each file on the way. */
+async function saveAll(design: LockedDesign, files: DesignFilesEdit['files'], author: DesignAuthor): Promise<{ revision: number; files: DesignFileMeta[] }> {
+  const present = await design.listFiles();
+  const total = new Map(present.map((file) => [file.path, file.bytes]));
+  const contents: { path: string; content: string }[] = [];
+  for (const { path, content: written } of files) {
+    if (!total.has(path)) throw new DesignStoreError('file_not_found', `no file at ${path}`);
+    assertContent(written);
+    const content = await withElementIds(design, path, written);
+    const bytes = Buffer.byteLength(content, 'utf8');
+    if (bytes > DESIGN_LIMITS.maxFileBytes) throw new DesignStoreError('file_too_large', `a file holds at most ${DESIGN_LIMITS.maxFileBytes} bytes`);
+    total.set(path, bytes);
+    contents.push({ path, content });
+  }
+  if ([...total.values()].reduce((sum, bytes) => sum + bytes, 0) > DESIGN_LIMITS.maxTotalBytes) {
+    throw new DesignStoreError('design_too_large', `a design holds at most ${DESIGN_LIMITS.maxTotalBytes} bytes in all`);
+  }
+  const saved: DesignFileMeta[] = [];
+  for (const file of contents) saved.push(await design.putFile({ ...file, createdBy: author.createdBy }));
+  return { revision: await revise(design, author), files: saved };
 }
 
 function patched(content: string, { path, expectedText, replacement, occurrence }: DesignPatch): string {
@@ -254,6 +284,14 @@ export function createDesignStore(pool: Pool, orgId: string): DesignStore {
         await assertNothingNewIsWrong(design, path, content);
         const summary = `manual edit: ${[...new Set(operations.map((operation) => operation.kind))].join(', ')}`;
         return save(design, path, content, { createdBy, origin: 'manual', summary });
+      });
+    },
+    editFiles: async (designId, { expectedRevision, files }, author) => {
+      for (const { path } of files) assertPath(path);
+      if (files.length === 0 || new Set(files.map((file) => file.path)).size !== files.length) throw new DesignStoreError('invalid_content', 'name each file to change once');
+      return locked(designId, async (design) => {
+        assertRevision(design, expectedRevision);
+        return saveAll(design, files, author);
       });
     },
     undo: async (designId, { createdBy, expectedRevision }) =>

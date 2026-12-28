@@ -135,7 +135,7 @@ function applyEvent(state: ConstruirState, event: ConstruirEvent): ConstruirStat
       return { ...state, requirements: event.requirements };
     case 'document_edit':
       return { ...state, edits: upsert(state.edits, event.edit) };
-    // What the board does with these is not built yet (SDD-161 E-15, E-16).
+    // The canvas shows these (WO-1165); the thread does not change.
     case 'design_progress':
     case 'design_edit':
       return state;
