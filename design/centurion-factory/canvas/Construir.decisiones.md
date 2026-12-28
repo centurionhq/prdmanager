@@ -74,8 +74,8 @@ Las `Construir-Editar*` se quitaron: suponían una pantalla por vez.
 - **L11 · A 375 px** se alterna «Conversación / Lienzo»; inspector, capas, comentarios y versiones son un cajón.
 
 Edición en vivo, paso a paso (`Construir-Lienzo-Edicion*.dc.html`, «Estado» 01 a 20; WO-1158, SDD-161 y SDD-162).
-El comportamiento está **aprobado por el usuario (2026-12-28)**. La barra flotante (E-7 a E-10) se dibujó después, a
-partir de una referencia suya, y queda **pendiente de aprobación**.
+El comportamiento y la barra flotante (E-7 a E-10, dibujada a partir de una referencia suya) están **aprobados por el
+usuario (2026-12-28)**.
 
 - **E-1 · Un clic elige el elemento:** contorno, rótulo, barra flotante y chip en el campo del chat.
 - **E-2 · A mano,** texto, estilos y atributos se ven al instante y se guardan al confirmar el campo, sin gastar
@@ -96,7 +96,11 @@ partir de una referencia suya, y queda **pendiente de aprobación**.
 - **E-9 · Teclado:** es un `toolbar` con un solo punto de tabulación; Alt+F10 lleva a la barra, las flechas recorren,
   Esc vuelve al elemento y cada control tiene nombre.
 - **E-10 · Candado:** un elemento bloqueado no lo cambia el agente ni la edición a mano hasta que una persona lo
-  desbloquee. Es nuevo: ni SDD-161 ni SDD-162 lo cubren todavía.
+  desbloquee. Lo especifica SDD-163: protege el
+  marcado del elemento, no los estilos ni variables compartidos.
+
+Sin dibujar respecto de SDD-163 (B-01, WO-1167): la selección de un rango de texto. Y a 375 px las placas anclan la
+barra al elemento, mientras SDD-163 la describe fija abajo.
 
 ## Fase 4: design system completo (WO-999)
 
