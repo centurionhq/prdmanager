@@ -1,0 +1,10 @@
+<!-- Actions: primary, secondary and destructive buttons -->
+<style>
+.button { display: inline-flex; align-items: center; justify-content: center; gap: var(--space-2); min-height: var(--control-height); padding: 0 var(--space-4); border: 1px solid var(--border); border-radius: var(--radius-plate); background: var(--surface); color: var(--fg); font: 600 var(--text-sm) var(--font-sans); }
+.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+.button.destructive { border-color: var(--danger); color: var(--danger); }
+.button:disabled { background: var(--regla-fila); color: var(--muted); }
+</style>
+<button class="button primary" type="button">Publicar</button>
+<button class="button" type="button">Guardar borrador</button>
+<button class="button destructive" type="button">Archivar</button>

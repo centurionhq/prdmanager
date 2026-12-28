@@ -5,5 +5,110 @@
     "path": "LICENSE",
     "sha256": "9d95806a26532623360eb84bb17d298f394b55ef73fb4c0796d99b4319b2b0da"
   },
-  "files": []
+  "files": [
+    {
+      "path": "craft/accessibility-baseline.md",
+      "sha256": "ef6c5f670d114ceb4c347681bcf3be8637e5d1186165a9c79ca265f316c72d11"
+    },
+    {
+      "path": "craft/animation-discipline.md",
+      "sha256": "075273e8404f7931adfe196d508461efdd303b54e0d9a9ef3f642a682c12a760"
+    },
+    {
+      "path": "craft/anti-ai-slop.md",
+      "sha256": "d0f57d3064451663f9dca81af170fc754acc4b1e77280fd5cfb3a04afeef9a5c"
+    },
+    {
+      "path": "craft/color.md",
+      "sha256": "fb45b59fa3055f13d6549f45ae52e88cd09d3facd0e5aaab63600e7fb024db6d"
+    },
+    {
+      "path": "craft/form-validation.md",
+      "sha256": "a31410ce6ba8b7a762c2975386f2e93ae97b59a8bc85169aa58457927b0a88e6"
+    },
+    {
+      "path": "craft/state-coverage.md",
+      "sha256": "79bda732b55b0f0e4a366ba934f4a01518d3576091422047690e269222f2b682"
+    },
+    {
+      "path": "craft/typography.md",
+      "sha256": "5f8e634b35c6b27a5e86f748825da17efe6a0d2e96f68dc35f57f406420049a6"
+    },
+    {
+      "path": "craft/typography-hierarchy.md",
+      "sha256": "e247ca0358dcbdc3921f2148cc44c6ddcc325429b8082f6ad033792b79e39e06"
+    },
+    {
+      "path": "design-templates/web-prototype/SKILL.md",
+      "sha256": "8f36016a362c056b57ab7ded3ff3ab6048f9ce49980708aec468c351a0652855"
+    },
+    {
+      "path": "design-templates/web-prototype/assets/template.html",
+      "sha256": "2927248194e18bb57ad0d30ad822b1c8e6e3162d27543c0e6934ed3403b55031"
+    },
+    {
+      "path": "design-templates/web-prototype/references/checklist.md",
+      "sha256": "f89c6aa124b34dad999a8d350833d577e2d958e9f529c208c2130eee0369b636"
+    },
+    {
+      "path": "design-templates/web-prototype/references/layouts.md",
+      "sha256": "d2bf617ee2d82048e7d2d6e9874be0f740fe5ebaed9402e4e699b24929d1d7d2"
+    },
+    {
+      "path": "design-templates/mobile-app/SKILL.md",
+      "sha256": "8a59f65e089d1f1a69e6f34eba42c23ffcdf93a26d9efa56e5de518103254db1"
+    },
+    {
+      "path": "design-templates/mobile-app/assets/template.html",
+      "sha256": "fa19a145a62c33b1776ece2c10dd0b9440a8c5633912df933c1bd0c924743ecc"
+    },
+    {
+      "path": "design-templates/mobile-app/references/checklist.md",
+      "sha256": "78877c18b5b8e03cbf730af6cd28b6062ed3569bf9e2a1af8d1149a3dd41adfa"
+    },
+    {
+      "path": "design-templates/mobile-app/references/layouts.md",
+      "sha256": "5386013acda778971496d3eafe54c8e2e197924c07d1eafefc431851986d2a2f"
+    },
+    {
+      "path": "design-templates/wireframe-greybox/SKILL.md",
+      "sha256": "5f1f2499625dc74022b758190fe03dfe2361b0b74760fa661c19540c3a8a6ff9"
+    },
+    {
+      "path": "design-templates/dashboard/SKILL.md",
+      "sha256": "a05a2cb84f7cb3457003859a08dfe9ae278f3cde32a75977e4a8048c11037a5d"
+    },
+    {
+      "path": "design-templates/saas-landing/SKILL.md",
+      "sha256": "38b3ab78e02c44710912ce63683d0bf4c2319dad78a3d225ac046a07ef3ef0e3"
+    },
+    {
+      "path": "design-templates/digital-eguide/SKILL.md",
+      "sha256": "79c861215b7db5ab08c1e6bd5fc826af251853b84d94c43a13875783f4ccc6cc"
+    },
+    {
+      "path": "design-templates/simple-deck/SKILL.md",
+      "sha256": "db2be4b432619e4a61badbc509c3718d454bd742484bf580d58e14fdac6e3310"
+    },
+    {
+      "path": "design-templates/simple-deck/assets/template.html",
+      "sha256": "bf5a24108fc32591eaa7ed1d488a78a0f1954a2c96cc98c3f5e8a5dfdabfe2cb"
+    },
+    {
+      "path": "design-templates/simple-deck/references/checklist.md",
+      "sha256": "87fc845a4fad0ca615a1a0730d33188f24501613c97768ff8d65cf6f8674ea0b"
+    },
+    {
+      "path": "design-templates/simple-deck/references/layouts.md",
+      "sha256": "807d9b3fdb4827012a7c4f638639f007bfdfa72524774aba4c995acfc727a24d"
+    },
+    {
+      "path": "design-templates/magazine-poster/SKILL.md",
+      "sha256": "3aec85e228ca828d4cda8b2a9b39ff7a32a84dd4614396eb5d88ca57401c79eb"
+    },
+    {
+      "path": "design-templates/email-marketing/SKILL.md",
+      "sha256": "197f084a1b73858c14f9bea683000209a880b13956c00d54eb5323b52d36c695"
+    }
+  ]
 }

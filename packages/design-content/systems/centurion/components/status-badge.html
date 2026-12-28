@@ -1,0 +1,11 @@
+<!-- A state as a square mark and a word -->
+<style>
+.badge { display: inline-flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); min-height: 1.5rem; background: var(--surface); border: var(--rule); border-radius: var(--radius-plate); font: 600 var(--text-xs) var(--font-sans); }
+.badge i { width: 0.5rem; height: 0.5rem; background: var(--muted); }
+.badge.done i { background: var(--senal); }
+.badge.stopped i { background: var(--andon); }
+.badge.failed i { background: var(--danger); }
+</style>
+<span class="badge done"><i aria-hidden="true"></i>Entregada</span>
+<span class="badge stopped"><i aria-hidden="true"></i>Detenida</span>
+<span class="badge failed"><i aria-hidden="true"></i>Falló</span>

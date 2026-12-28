@@ -12,6 +12,7 @@
 import type { ConstruirEvent, PermissionSubject } from '@prdm/contracts';
 import type { DocumentRecord, ProjectRecord } from '@prdm/db';
 import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { ReadingLedger } from '@prdm/design-content';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Pool } from 'pg';
 import type { ForcedReadOnlyDocumentFields } from '../../collab/authorize-document.js';
@@ -39,6 +40,9 @@ export interface AgentToolContext {
   design?: { id: string; request: string };
   /** Construir only (SDD-140): puts an event on the turn's stream, after the tool's own result. */
   emit?(event: ConstruirEvent): void;
+  /** Design generation only (SDD-144 H-13): what the job read of its skills, which the tools that write a
+   * design check before writing. */
+  skillReading?: ReadingLedger;
   /** The request's logger, for what fails without failing the tool call. */
   log?: FastifyBaseLogger;
 }
