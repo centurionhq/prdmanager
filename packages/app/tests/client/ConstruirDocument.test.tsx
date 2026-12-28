@@ -414,3 +414,33 @@ describe('Construir — requirements stay current (WO-988)', () => {
     expect(publish().disabled).toBe(true);
   });
 });
+
+describe('Construir — justifying a business case (WO-987)', () => {
+  const OPTIONS = { docId: 'BC-014', justifiedBy: [], candidates: [{ id: 'FB-001', kind: 'FB' as const, title: 'Se atrasan' }], canRegister: true };
+
+  it('lets the person choose from the document pane, then reads what is left to publish', async () => {
+    const options = vi.spyOn(construir, 'getConstruirJustification').mockResolvedValue(OPTIONS);
+    const requirements = vi.spyOn(construir, 'getConstruirRequirements').mockResolvedValue({ docId: 'BC-014', publishable: false, issues: [ISSUE] });
+    const justify = vi.spyOn(construir, 'justifyConstruirDocument').mockResolvedValue();
+    renderSaved();
+    await userEvent.click(await screen.findByRole('button', { name: 'Justificar' }));
+    requirements.mockResolvedValue({ docId: 'BC-014', publishable: true, issues: [] });
+    options.mockResolvedValue({ ...OPTIONS, justifiedBy: ['FB-001'] });
+
+    await userEvent.click(screen.getByRole('checkbox', { name: /Se atrasan/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Usar como justificación' }));
+
+    expect(justify).toHaveBeenCalledWith('acme', 'web', 'conv-1', { ids: ['FB-001'] });
+    expect(await screen.findByText('Listo para publicar')).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Agregar justificación' })).toBeTruthy();
+    expect(screen.getByText('FB-001')).toBeTruthy();
+  });
+
+  it('is not offered for a PRD, which is born justified', async () => {
+    const options = vi.spyOn(construir, 'getConstruirJustification');
+    renderSaved({ document: { ...DOCUMENT, kind: 'PRD' } });
+    await screen.findByText('Texto en vivo');
+    expect(options).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Justificar' })).toBeNull();
+  });
+});

@@ -129,5 +129,8 @@ export type { TaskPlanProps } from './TaskPlan/TaskPlan';
 export { QuestionCard } from './QuestionCard/QuestionCard';
 export type { QuestionCardProps } from './QuestionCard/QuestionCard';
 
+export { JustificationPicker } from './JustificationPicker/JustificationPicker';
+export type { JustificationCandidate, JustificationPickerProps } from './JustificationPicker/JustificationPicker';
+
 export { ToggleChips } from './ToggleChips/ToggleChips';
 export type { ToggleChipsProps } from './ToggleChips/ToggleChips';

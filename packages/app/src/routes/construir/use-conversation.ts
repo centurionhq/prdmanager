@@ -4,8 +4,8 @@
  * writes.
  */
 import { useEffect, useReducer, useRef, useState } from 'react';
-import type { ConstruirCardAnswer, ConstruirDocumentKind, ConstruirEvent } from '@prdm/contracts';
-import { answerConstruirCard, createConstruirConversation, getConstruirConversation, getConstruirRequirements, sendConstruirMessage, undoConstruirEdit, type ConstruirConversation } from '../../api/construir.js';
+import type { ConstruirCardAnswer, ConstruirDocumentKind, ConstruirEvent, ConstruirJustifyInput } from '@prdm/contracts';
+import { answerConstruirCard, createConstruirConversation, getConstruirConversation, getConstruirRequirements, justifyConstruirDocument, sendConstruirMessage, undoConstruirEdit, type ConstruirConversation } from '../../api/construir.js';
 import { ApiClientError } from '../../api/api-client-error.js';
 import { errorMessage } from '../../api/error-message.js';
 import { answerText } from './card-reading.js';
@@ -27,6 +27,8 @@ export interface UseConversation {
   readonly undo: (editId: string) => void;
   readonly undoing: boolean;
   readonly undoError: string | null;
+  /** Writes what justifies the document, the person's own choice, and reads everything again. */
+  readonly justify: (input: ConstruirJustifyInput) => Promise<void>;
   readonly reset: () => void;
 }
 
@@ -185,6 +187,13 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
       .finally(() => setUndoing(false));
   }
 
+  async function justify(input: ConstruirJustifyInput): Promise<void> {
+    const id = idRef.current;
+    if (id === null) return;
+    await justifyConstruirDocument(orgSlug, projectSlug, id, input);
+    if (idRef.current === id) await refresh(id);
+  }
+
   function reset(): void {
     setUndoError(null);
     abortRef.current?.abort();
@@ -196,5 +205,5 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     dispatch({ type: 'reset' });
   }
 
-  return { state, conversationId, conversation, revision, restoring, restoreError, retryRestore, send, answer, stop, undo, undoing, undoError, reset };
+  return { state, conversationId, conversation, revision, restoring, restoreError, retryRestore, send, answer, stop, undo, undoing, undoError, justify, reset };
 }

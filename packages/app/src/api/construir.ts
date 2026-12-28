@@ -8,6 +8,7 @@ import {
   construirConversationSchema,
   construirDocumentEditSchema,
   construirEventSchema,
+  construirJustificationOptionsSchema,
   construirRequirementsSchema,
   type ConstruirCardAnswer,
   type ConstruirConversation,
@@ -15,6 +16,8 @@ import {
   type ConstruirConversationList,
   type ConstruirDocumentEdit,
   type ConstruirEvent,
+  type ConstruirJustificationOptions,
+  type ConstruirJustifyInput,
   type ConstruirRequirements,
   type SendConstruirMessageInput,
 } from '@prdm/contracts';
@@ -62,6 +65,15 @@ export async function getConstruirConversation(orgSlug: string, projectSlug: str
 export async function getConstruirRequirements(orgSlug: string, projectSlug: string, conversationId: string): Promise<ConstruirRequirements> {
   const body = await request<{ requirements?: unknown }>(`${conversationPath(orgSlug, projectSlug, conversationId)}/requirements`);
   return parsed(construirRequirementsSchema, body.requirements);
+}
+
+export async function getConstruirJustification(orgSlug: string, projectSlug: string, conversationId: string): Promise<ConstruirJustificationOptions> {
+  return parsed(construirJustificationOptionsSchema, await request<unknown>(`${conversationPath(orgSlug, projectSlug, conversationId)}/justification`));
+}
+
+/** What is left to publish is read again by the caller, like after any other change. */
+export async function justifyConstruirDocument(orgSlug: string, projectSlug: string, conversationId: string, input: ConstruirJustifyInput): Promise<void> {
+  await request<unknown>(`${conversationPath(orgSlug, projectSlug, conversationId)}/justification`, { method: 'POST', body: input });
 }
 
 async function post(path: string, body: unknown, signal: AbortSignal | undefined): Promise<Response> {
