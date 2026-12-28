@@ -13,6 +13,7 @@ import { userAgentOf } from '../../api/projects.js';
 import { createAndSubmitDocument } from '../../documents/create-and-submit.js';
 import { requireNeo4j, resolvePgProjectEngine } from '../../engine/resolve-pg-project-engine.js';
 import { ConflictError, ForbiddenError } from '../../errors.js';
+import { safeErrorFields } from '../safe-error.js';
 import { AgentToolError } from '../tools/context.js';
 import { assertDraftAllowed } from './draft-rules.js';
 import { checkRequirements } from './requirements.js';
@@ -23,6 +24,10 @@ export interface CardEffect {
   userMessage: string;
   openingEvents?: ConstruirEvent[];
 }
+
+/** Creates what the card asked for; what it returns does the rest. Only a failure of the creation itself
+ * may give the card back. */
+export type CardCreation = () => Promise<() => Promise<CardEffect>>;
 
 export interface ConfirmContext {
   pool: Pool;
@@ -37,29 +42,44 @@ function audit(context: ConfirmContext, action: string, target: string, metadata
   return access.tenantDb.auditLog.record({ projectId: access.project.id, actorType: 'user', actorId: access.userId, action, target, metadata, ip: req.ip, userAgent: userAgentOf(req) });
 }
 
-async function createDraft(context: ConfirmContext, card: Extract<ConfirmCard, { action: 'create_draft' }>): Promise<CardEffect> {
+/** For what follows a creation that already happened: it is logged, never fatal. */
+async function bestEffort<T>(context: ConfirmContext, step: string, run: () => Promise<T>): Promise<T | undefined> {
+  return run().catch((error: unknown) => {
+    context.req.log.warn({ step, ...safeErrorFields(error) }, 'a step after confirming a card failed');
+    return undefined;
+  });
+}
+
+async function createDraft(context: ConfirmContext, card: Extract<ConfirmCard, { action: 'create_draft' }>): ReturnType<CardCreation> {
   const { access, conversation } = context;
   const fields: Record<string, FieldValue> | undefined = card.initiativeId ? { justified_by: [card.initiativeId] } : undefined;
   const { document } = await createAndSubmitDocument({ documents: access.documents }, { kind: card.documentKind, title: card.title, createdBy: access.userId, submitForReview: false, fields });
-  await audit(context, 'document.created', document.docId, { kind: document.kind, via: 'construir' });
-  await access.tenantDb.agent.conversations.attachDocument(conversation.id, document.id);
-  const scope = { pool: context.pool, neo4j: requireNeo4j(context.neo4j), orgId: access.org.id, project: access.project };
-  // Tells the client which document the conversation now has, and what it still needs.
-  const openingEvents: ConstruirEvent[] = [{ type: 'requirements', requirements: await checkRequirements(scope, document.docId) }];
-  return { openingEvents, userMessage: `Confirmé: se creó el borrador ${document.docId} (${card.documentKind}) «${escapeFenceChars(card.title)}».` };
+  return async () => {
+    await bestEffort(context, 'audit', () => audit(context, 'document.created', document.docId, { kind: document.kind, via: 'construir' }));
+    if (!(await access.tenantDb.agent.conversations.attachDocument(conversation.id, document.id))) {
+      throw new ConflictError(`${document.docId} was created but could not be attached to this conversation`);
+    }
+    const scope = { pool: context.pool, neo4j: requireNeo4j(context.neo4j), orgId: access.org.id, project: access.project };
+    // Tells the client which document the conversation now has, and what it still needs.
+    const requirements = await bestEffort(context, 'requirements', () => checkRequirements(scope, document.docId));
+    const openingEvents: ConstruirEvent[] = requirements ? [{ type: 'requirements', requirements }] : [];
+    return { openingEvents, userMessage: `Confirmé: se creó el borrador ${document.docId} (${card.documentKind}) «${escapeFenceChars(card.title)}».` };
+  };
 }
 
-async function createFeedback(context: ConfirmContext, card: Extract<ConfirmCard, { action: 'create_feedback' }>): Promise<CardEffect> {
+async function createFeedback(context: ConfirmContext, card: Extract<ConfirmCard, { action: 'create_feedback' }>): ReturnType<CardCreation> {
   const { access } = context;
   const engine = resolvePgProjectEngine(context.pool, requireNeo4j(context.neo4j), access.org.id, access.project);
   const result = await submitFeedback(engine, { text: card.body, title: card.title, source: 'construir' });
-  await audit(context, 'feedback.submitted', result.id, { reason: result.reason, linkedTo: result.linkedTo, via: 'construir' });
-  return { userMessage: `Confirmé: quedó registrado ${result.id} «${escapeFenceChars(card.title)}».` };
+  return async () => {
+    await bestEffort(context, 'audit', () => audit(context, 'feedback.submitted', result.id, { reason: result.reason, linkedTo: result.linkedTo, via: 'construir' }));
+    return { userMessage: `Confirmé: quedó registrado ${result.id} «${escapeFenceChars(card.title)}».` };
+  };
 }
 
 /** Checks what can be checked before the card is claimed; what it returns does the work afterwards. */
-export async function resolveConfirmation(context: ConfirmContext, card: ConfirmCard, confirmed: boolean): Promise<() => Promise<CardEffect>> {
-  if (!confirmed) return async () => ({ userMessage: 'No, no lo crees.' });
+export async function resolveConfirmation(context: ConfirmContext, card: ConfirmCard, confirmed: boolean): Promise<CardCreation> {
+  if (!confirmed) return async () => async () => ({ userMessage: 'No, no lo crees.' });
   if (card.action === 'create_feedback') {
     if (!can(context.access.subject, 'submit_feedback')) throw new ForbiddenError();
     return () => createFeedback(context, card);
