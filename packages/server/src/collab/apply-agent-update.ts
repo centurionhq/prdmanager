@@ -2,8 +2,7 @@
  * The server transaction attributed to the agent (SDD-009, WO-174; extracted by WO-897 so Construir's
  * direct writes share it, ADR-012 D3).
  *
- * Same "direct connection + scratch doc with a fresh client id, diffed against the live document's state
- * vector, written durably *before* the live document ever changes" pattern as `./restore.ts` (its module
+ * Same "direct connection + scratch doc with a fresh client id, whose own transaction update is captured, written durably *before* the live document ever changes" pattern as `./restore.ts` (its module
  * doc comment explains why a direct connection has to do this itself). The logged update carries actor
  * `agent:deepseek` on behalf of a person, never a user's own authorship.
  *
@@ -16,6 +15,7 @@ import type { Hocuspocus } from '@hocuspocus/server';
 import type { Pool } from 'pg';
 import { createDocumentYDoc, decodeUpdateRanges } from '@prdm/collab';
 import { schema, withTenantTx } from '@prdm/db';
+import { captureUpdate } from './capture-update.js';
 import { formatDocumentName } from './document-name.js';
 
 export const AGENT_ACTOR_ID = 'agent:deepseek';
@@ -71,7 +71,6 @@ export async function applyAgentUpdate(pool: Pool, hocuspocus: Hocuspocus, input
     const liveDocument = direct.document;
     if (!liveDocument) throw new Error(`direct connection to ${documentName} has no document`);
 
-    const before = Y.encodeStateVector(liveDocument);
     const scratch = createDocumentYDoc();
     Y.applyUpdate(scratch, Y.encodeStateAsUpdate(liveDocument));
     scratch.clientID = freshClientId();
@@ -81,12 +80,10 @@ export async function applyAgentUpdate(pool: Pool, hocuspocus: Hocuspocus, input
       scratch.destroy();
       return false;
     }
-    scratch.transact(() => change(scratch), AGENT_ACTOR_ID);
-
-    const update = Y.encodeStateAsUpdate(scratch, before);
+    const update = captureUpdate(scratch, () => scratch.transact(() => change(scratch), AGENT_ACTOR_ID));
     scratch.destroy();
 
-    if (update.length > 0) {
+    if (update) {
       await logAgentUpdate(pool, input, update);
       await direct.transact((doc) => Y.applyUpdate(doc, update, AGENT_ACTOR_ID));
     }

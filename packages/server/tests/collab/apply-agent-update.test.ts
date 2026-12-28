@@ -4,6 +4,7 @@
  */
 import { BODY_ROOT } from '@prdm/collab';
 import { Hocuspocus, type Extension } from '@hocuspocus/server';
+import type * as Y from 'yjs';
 import { createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { AGENT_ACTOR_ID, applyAgentUpdate } from '../../src/collab/apply-agent-update.js';
@@ -67,6 +68,24 @@ describe('applyAgentUpdate', () => {
     expect(ydoc.getText(BODY_ROOT).toString()).toBe('written by the agent');
     await direct.disconnect();
   });
+
+  test('attributes to a write only its own deletions, never the ones already in the document', async () => {
+    const { hocuspocus, target } = await setup();
+    const direct = await hocuspocus.openDirectConnection(formatDocumentName(target.projectId, target.documentId), {});
+    const write = (change: (body: Y.Text) => void) => applyAgentUpdate(pg.appPool, hocuspocus, { ...target, prepare: async () => (doc) => change(doc.getText(BODY_ROOT)) });
+
+    await write((body) => body.insert(0, 'hello world'));
+    await write((body) => body.delete(0, 6));
+    await write((body) => body.insert(0, 'again '));
+
+    expect((await deletedLengths(target.documentId))).toEqual([0, 6, 0]);
+    await direct.disconnect();
+  });
+
+  async function deletedLengths(documentId: string): Promise<number[]> {
+    const { rows } = await pg.ownerPool.query<{ delete_ranges: { len: number }[] }>('SELECT delete_ranges FROM doc_updates WHERE document_id = $1 ORDER BY seq', [documentId]);
+    return rows.map((row) => row.delete_ranges.reduce((sum, range) => sum + range.len, 0));
+  }
 
   test('writes nothing when the caller’s last check refuses', async () => {
     const { hocuspocus, target } = await setup();

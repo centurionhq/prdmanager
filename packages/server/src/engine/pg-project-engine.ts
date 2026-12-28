@@ -116,6 +116,7 @@ import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Hocuspocus } from '@hocuspocus/server';
 import type { Pool } from 'pg';
 import * as Y from 'yjs';
+import { captureUpdate } from '../collab/capture-update.js';
 import { formatDocumentName } from '../collab/document-name.js';
 import { saasProjectRoot } from './pg-project-settings.js';
 import { computeImpactsPathsDrift } from './impacts-paths-drift.js';
@@ -629,8 +630,8 @@ export class PgProjectEngine implements ProjectEngine {
 
   /**
    * WO-250: applies `fields` to document `documentId`'s live `Y.Doc` as a real, `system:engine`-attributed
-   * transaction — same "open a direct connection, diff a scratch clone (carrying a fresh client id)
-   * against the live document's current state vector, durably write the `doc_updates` row *before* the
+   * transaction — same "open a direct connection, capture the update of a transaction on a scratch clone
+   * (carrying a fresh client id), durably write the `doc_updates` row *before* the
    * diff ever reaches the live document and gets broadcast, only then `applyUpdate` the live document"
    * pattern as `../collab/restore.ts`/`../collab/accept-agent-proposal.ts` (their own module doc comments
    * explain why a direct connection has to do this itself: it never goes through the normal `beforeSync`
@@ -649,11 +650,10 @@ export class PgProjectEngine implements ProjectEngine {
       if (!liveDocument) throw new Error(`direct connection to ${documentName} has no document`);
 
       const clientId = freshClientId();
-      const before = Y.encodeStateVector(liveDocument);
       const scratch = createDocumentYDoc();
       Y.applyUpdate(scratch, Y.encodeStateAsUpdate(liveDocument));
       scratch.clientID = clientId;
-      scratch.transact(() => {
+      const update = captureUpdate(scratch, () => scratch.transact(() => {
         const fm = scratch.getMap<FrontmatterValue>(FRONTMATTER_ROOT);
         for (const [key, value] of Object.entries(fields)) {
           try {
@@ -667,11 +667,10 @@ export class PgProjectEngine implements ProjectEngine {
           }
           fm.set(key, value as FrontmatterValue);
         }
-      }, ENGINE_WRITE_ORIGIN);
-      const update = Y.encodeStateAsUpdate(scratch, before);
+      }, ENGINE_WRITE_ORIGIN));
       scratch.destroy();
 
-      if (update.length === 0) return;
+      if (!update) return;
 
       const { structRanges, deleteRanges } = decodeUpdateRanges(update);
       await withTenantTx(this.pool, this.orgId, async (writeTx) => {
