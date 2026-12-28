@@ -129,7 +129,7 @@ export function registerRemoteWriteTools(server: McpServer, deps: PrdmDeps, auth
 
       try {
         const result = await completeWorkOrder(deps.engine, id, { commitSha: commit_sha });
-        await auth.audit('mcp.complete_work_order', id, { commitSha: commit_sha });
+        await auth.audit('mcp.complete_work_order', id, { commitSha: commit_sha, commitEvidence: result.commitEvidence });
         return jsonResult({ ...result });
       } catch (err) {
         if (err instanceof CommitNotVerifiedError) return toolErrorResult('commit_rejected', err.message);
@@ -143,7 +143,7 @@ export function registerRemoteWriteTools(server: McpServer, deps: PrdmDeps, auth
     {
       title: 'Archive work order',
       description:
-        `Cancels a pending/in_progress/out_of_sync Work Order (never done) by archiving it, recording who did it, when, and why: a category and a reason are both required. Categories: ${ARCHIVE_CATEGORIES.map((c) => `${c}: ${ARCHIVE_CATEGORY_HELP[c]}`).join('; ')}. Never use it when a commit exists for the work: call complete_work_order with that sha, and if you do not know which commit it is, find it or ask the user. An archived work order counts as resolved for closeFeature's work_orders_done check, but never satisfies a commit's "Refs:" coverage requirement. Requires an admin project role.`,
+        `Cancels a pending/in_progress/out_of_sync Work Order (never done) by archiving it, recording who did it, when, and why: a category and a reason are both required. Categories: ${ARCHIVE_CATEGORIES.map((c) => `${c}: ${ARCHIVE_CATEGORY_HELP[c]}`).join('; ')}. Never use it when a commit exists for the work: call complete_work_order with that sha, and if you do not know which commit it is, find it or ask the user. An archived work order counts as resolved for closeFeature's work_orders_done check, but never satisfies a commit's "Refs:" coverage requirement. Requires an admin, editor or developer project role, the same as complete_work_order.`,
       inputSchema: { id: docId, category: z.enum(ARCHIVE_CATEGORIES), reason: z.string().trim().min(1, 'reason must not be empty').max(ARCHIVE_REASON_MAX_LENGTH) },
       annotations: { title: 'Archive work order', ...WRITE_ONCE },
     },

@@ -25,11 +25,15 @@ const auth: RemoteWriteAuth = {
   audit: async () => undefined,
 };
 
-/** A commit that resolves but carries no `Refs:` trailer, so completion is rejected. */
-function fakeDeps(): PrdmDeps {
+const blueprint = doc('id: SDD-001\ntype: SDD\ntitle: Design\nstatus: approved\narchitects: ["PRD-001"]');
+
+/** By default the commit resolves but carries no `Refs:` trailer, so completion is rejected. */
+function fakeDeps(commit: { refs: string[]; trust?: 'baseline' | 'preview' } = { refs: [] }): PrdmDeps {
   const ops = {
-    scan: async () => ({ docs: [wo], errors: [], ids: ['WO-001'] }),
-    readCommit: async () => ({ sha: FULL_SHA, parents: [], author: 'a', date: '', subject: 's', refs: [], files: [] }),
+    scan: async () => ({ docs: [wo, blueprint], errors: [], ids: ['WO-001', 'SDD-001'] }),
+    updateDocument: async () => wo,
+    refresh: async () => ({ issues: [] }),
+    readCommit: async () => ({ sha: FULL_SHA, parents: [], author: 'a', date: '', subject: 's', files: [], ...commit }),
   };
   const engine = { recover: async () => undefined, transaction: <T>(fn: (o: unknown) => Promise<T>) => fn(ops) };
   const store = {
@@ -106,6 +110,32 @@ describe('remote complete_work_order rejection (WO-839)', () => {
     const result = await (await connect(remote)).callTool({ name: 'complete_work_order', arguments: { id: 'WO-001', commit_sha: FULL_SHA } });
     expect(result.isError).toBe(true);
     expect(result.structuredContent).toMatchObject({ error: 'commit_rejected' });
+  });
+});
+
+describe('remote archive_work_order role (WO-840)', () => {
+  test('does not claim it needs an admin: whoever may complete a work order may cancel it', async () => {
+    const { description } = await toolNamed(remote, 'archive_work_order');
+    expect(description).not.toMatch(/requires an admin project role/i);
+    expect(description).toMatch(/admin, editor or developer/i);
+  });
+});
+
+describe('remote complete_work_order audit (WO-840)', () => {
+  test.each([
+    ['baseline', 'verificada'],
+    ['preview', 'declarada'],
+  ] as const)('records a %s commit as %s', async (trust, commitEvidence) => {
+    const entries: unknown[][] = [];
+    const audit: RemoteWriteAuth['audit'] = async (...entry) => {
+      entries.push(entry);
+    };
+    const connected = await connect((s) => registerRemoteWriteTools(s, fakeDeps({ refs: ['WO-001'], trust }), { ...auth, audit }));
+
+    const result = await connected.callTool({ name: 'complete_work_order', arguments: { id: 'WO-001', commit_sha: FULL_SHA } });
+
+    expect(result.isError).toBeFalsy();
+    expect(entries).toEqual([['mcp.complete_work_order', 'WO-001', { commitSha: FULL_SHA, commitEvidence }]]);
   });
 });
 
