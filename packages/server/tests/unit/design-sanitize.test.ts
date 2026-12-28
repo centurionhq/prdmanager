@@ -89,3 +89,49 @@ describe('sanitizeDesignHtml against hostile designs (WO-921)', () => {
     expect(resolveDesignReference(from, reference)).toBe(expected);
   });
 });
+
+describe('what the sanitizer embeds is bounded (SDD-159 C2)', () => {
+  const MAX_OUTPUT = 6 * 1024 * 1024;
+  const page = (body: string) => `<!doctype html><html><head></head><body>${body}</body></html>`;
+  const run = (body: string, files: Record<string, string>) => {
+    const started = performance.now();
+    const out = sanitizeDesignHtml(page(body), 'index.html', new Map(Object.entries(files)));
+    return { out, elapsed: performance.now() - started };
+  };
+
+  test('a stylesheet linked many times is embedded once', () => {
+    const css = `b{color:red}${'/*x*/'.repeat(20_000)}`;
+
+    const { out, elapsed } = run('<link rel="stylesheet" href="a.css">'.repeat(200), { 'a.css': css });
+
+    expect(out.length).toBeLessThan(MAX_OUTPUT);
+    expect(out.split('<style>')).toHaveLength(2);
+    expect(elapsed).toBeLessThan(2_000);
+  });
+
+  test('an image repeated past the total cap makes the screen too complex', () => {
+    const svg = `<svg><!--${'x'.repeat(200_000)}--></svg>`;
+
+    const { out, elapsed } = run('<img src="a.svg">'.repeat(100), { 'a.svg': svg });
+
+    expect(out.length).toBeLessThan(MAX_OUTPUT);
+    expect(out).toContain('demasiado complejo');
+    expect(elapsed).toBeLessThan(2_000);
+  });
+
+  test('many stylesheets that together pass the cap make it too complex, at any depth', () => {
+    const files = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`${i}.css`, `b{}${' '.repeat(900_000)}`]));
+    const links = Object.keys(files).map((path) => `<link rel="stylesheet" href="${path}">`).join('');
+
+    const { out } = run(`<div><section>${links}</section></div>`, files);
+
+    expect(out.length).toBeLessThan(MAX_OUTPUT);
+    expect(out).toContain('demasiado complejo');
+  });
+
+  test('a repeated image under the cap is still embedded every time', () => {
+    const { out } = run('<img src="a.svg"><img src="a.svg">', { 'a.svg': '<svg/>' });
+
+    expect(out.match(/data:image\/svg\+xml;base64,/g)).toHaveLength(2);
+  });
+});
