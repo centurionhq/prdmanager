@@ -37,6 +37,38 @@
     {
       "path": "craft/typography-hierarchy.md",
       "sha256": "e247ca0358dcbdc3921f2148cc44c6ddcc325429b8082f6ad033792b79e39e06"
+    },
+    {
+      "path": "design-templates/web-prototype/SKILL.md",
+      "sha256": "8f36016a362c056b57ab7ded3ff3ab6048f9ce49980708aec468c351a0652855"
+    },
+    {
+      "path": "design-templates/web-prototype/assets/template.html",
+      "sha256": "2927248194e18bb57ad0d30ad822b1c8e6e3162d27543c0e6934ed3403b55031"
+    },
+    {
+      "path": "design-templates/web-prototype/references/checklist.md",
+      "sha256": "f89c6aa124b34dad999a8d350833d577e2d958e9f529c208c2130eee0369b636"
+    },
+    {
+      "path": "design-templates/web-prototype/references/layouts.md",
+      "sha256": "d2bf617ee2d82048e7d2d6e9874be0f740fe5ebaed9402e4e699b24929d1d7d2"
+    },
+    {
+      "path": "design-templates/mobile-app/SKILL.md",
+      "sha256": "8a59f65e089d1f1a69e6f34eba42c23ffcdf93a26d9efa56e5de518103254db1"
+    },
+    {
+      "path": "design-templates/mobile-app/assets/template.html",
+      "sha256": "fa19a145a62c33b1776ece2c10dd0b9440a8c5633912df933c1bd0c924743ecc"
+    },
+    {
+      "path": "design-templates/mobile-app/references/checklist.md",
+      "sha256": "78877c18b5b8e03cbf730af6cd28b6062ed3569bf9e2a1af8d1149a3dd41adfa"
+    },
+    {
+      "path": "design-templates/mobile-app/references/layouts.md",
+      "sha256": "5386013acda778971496d3eafe54c8e2e197924c07d1eafefc431851986d2a2f"
     }
   ]
 }
