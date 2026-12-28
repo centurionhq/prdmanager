@@ -16,6 +16,7 @@ import type { ReadingLedger } from '@prdm/design-content';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Pool } from 'pg';
 import type { ForcedReadOnlyDocumentFields } from '../../collab/authorize-document.js';
+import type { TurnElement } from '../construir/element-target.js';
 
 export interface AgentToolContext {
   pool: Pool;
@@ -38,6 +39,8 @@ export interface AgentToolContext {
   /** The design this turn works on (SDD-141) and what was asked of it; the design file tools reach no other.
    * Never a tool argument. */
   design?: { id: string; request: string };
+  /** Construir only (SDD-161): the element the person selected. The element tools reach no other. */
+  element?: TurnElement;
   /** Construir only (SDD-140): puts an event on the turn's stream, after the tool's own result. */
   emit?(event: ConstruirEvent): void;
   /** Design generation only (SDD-144 H-13): what the job read of its skills, which the tools that write a

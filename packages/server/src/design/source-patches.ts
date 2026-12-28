@@ -257,6 +257,20 @@ function documentOf(element: Element): DefaultTreeAdapterTypes.Document {
   return node as DefaultTreeAdapterTypes.Document;
 }
 
+/** The one element `id` names, and the stretch of the source that writes it. */
+export function locateElement(source: string, id: string): { node: Element; html: string } {
+  try {
+    const found = indexElements(source).filter((element) => element.id === id);
+    if (found.length > 1) refuse('ambiguous_id', `more than one element is "${id}"`);
+    const target = found[0] ?? refuse('element_not_found', `no element "${id}"`);
+    const { start, end } = extent(source, target);
+    return { node: target.element, html: source.slice(start, end) };
+  } catch (error: unknown) {
+    if (error instanceof DesignTooComplexError) return refuse('too_complex', error.message);
+    throw error;
+  }
+}
+
 /** The source with `patch` applied. Throws `SourcePatchError` and changes nothing when it cannot be done cleanly. */
 export function applySourcePatch(source: string, patch: DesignPatchOperation): string {
   try {
