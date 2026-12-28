@@ -360,6 +360,8 @@ describe('remote claim_work_order / complete_work_order (WO-186)', () => {
     const org = await createOrganizationFixture(pg);
     await createMemberFixture(pg, { organizationId: org.id, userId: owner.id, role: 'owner' });
     await createMemberFixture(pg, { organizationId: org.id, userId: devUser.id, role: 'member' });
+    // Cancelling records who did it as `dev:<handle>`, so the caller needs a profile.
+    await pg.ownerPool.query(`INSERT INTO "user_profile" (user_id, handle) VALUES ($1, $2)`, [devUser.id, `dev-${randomUUID().slice(0, 8)}`]);
     const project = await createProjectFixture(pg, { orgId: org.id });
     await pg.ownerPool.query(`INSERT INTO "project_members" (project_id, user_id, org_id, role) VALUES ($1, $2, $3, $4)`, [project.id, devUser.id, org.id, role]);
     const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
