@@ -15,6 +15,7 @@ import { DEFAULT_SERVER_HOST, resolveServerEnv } from './env.js';
 import { buildLoggerOptions } from './logging.js';
 import { NodemailerMailer } from './nodemailer-mailer.js';
 import { preparePluginRepo } from './plugins/build-plugin-repo.js';
+import { createPreviewServer } from './preview/listener.js';
 
 // `dist/main.js` and `../../app/dist` are resolved relative to this compiled file's own location — never
 // `process.cwd()` — so `npm run server` works from any directory (mirrors `packages/web/src/server.ts`).
@@ -63,10 +64,16 @@ async function main(): Promise<void> {
   const reconciled = await reconcileSuperadminMemberships(pool);
   if (reconciled > 0) app.log.warn({ reconciled }, '[prdm-server] removed stray superadmin organization memberships at startup');
 
+  // ADR-013 D1: designs are served by a listener of their own, on another port and so another origin.
+  const preview = env.preview && createPreviewServer({ pool, secret: env.betterAuthSecret, appOrigin: new URL(env.publicUrl).origin, logger: app.log });
+  // A busy port costs the previews, not the server.
+  preview?.on('error', (error) => app.log.error({ error: error.name }, '[prdm-server] design previews are unavailable'));
+
   let closing = false;
   const shutdown = async (): Promise<void> => {
     if (closing) return;
     closing = true;
+    preview?.close();
     await app.close();
     await neo4j.close();
     await pool.end();
@@ -76,6 +83,7 @@ async function main(): Promise<void> {
   process.once('SIGTERM', () => void shutdown());
 
   await app.listen({ host: DEFAULT_SERVER_HOST, port: env.serverPort });
+  preview?.listen(env.preview!.port, DEFAULT_SERVER_HOST, () => app.log.info({ port: env.preview!.port }, '[prdm-server] design previews listening'));
 }
 
 main().catch((err: unknown) => {

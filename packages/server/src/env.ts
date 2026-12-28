@@ -10,6 +10,8 @@ export type NodeEnv = 'development' | 'test' | 'production';
 
 export const DEFAULT_SERVER_HOST = '127.0.0.1';
 export const DEFAULT_SERVER_PORT = 4601;
+/** ADR-013 D1: the preview listener, another origin than the app's. */
+export const DEFAULT_PREVIEW_PORT = 4602;
 
 /** Thrown by `resolveServerEnv` with every failing field's path and message, never the offending value. */
 export class ServerEnvError extends Error {
@@ -55,6 +57,16 @@ const trustedOriginsSchema = z
     }
     return origins;
   });
+
+/** An http(s) origin and nothing else: it goes into the app's CSP as it is. */
+const previewOriginSchema = z.string().transform((value, ctx) => {
+  const url = URL.canParse(value) ? new URL(value) : null;
+  if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.href !== `${url.origin}/`) {
+    ctx.addIssue({ code: 'custom', message: 'PRDM_PREVIEW_URL must be an http(s) origin, without a path' });
+    return z.NEVER;
+  }
+  return url.origin;
+});
 
 function isPositiveInteger(value: string): boolean {
   return /^\d+$/.test(value.trim()) && Number.parseInt(value, 10) > 0;
@@ -121,6 +133,9 @@ const rawServerEnvSchema = z.object({
   DATABASE_URL: databaseUrlSchema,
   PRDM_DATABASE_MAX_CONNECTIONS: databaseMaxConnectionsSchema,
   PRDM_TRUSTED_ORIGINS: trustedOriginsSchema,
+  // ADR-013: the public origin designs are previewed from. Unset, previews are off.
+  PRDM_PREVIEW_URL: previewOriginSchema.optional(),
+  PRDM_PREVIEW_PORT: z.string().default(String(DEFAULT_PREVIEW_PORT)).refine(isValidPort, { message: 'PRDM_PREVIEW_PORT must be an integer between 1 and 65535' }),
   PRDM_TRUST_PROXY: trustProxySchema,
   PRDM_COLLAB_MAX_PAYLOAD_BYTES: collabMaxPayloadBytesSchema,
   PRDM_COLLAB_MAX_RENDERED_BYTES: collabMaxRenderedBytesSchema,
@@ -158,6 +173,12 @@ const rawServerEnvSchema = z.object({
   NEO4J_PASSWORD: z.string().min(1, 'NEO4J_PASSWORD is required'),
   NEO4J_DATABASE: z.string().min(1).optional().default('neo4j'),
 }).superRefine((data, ctx) => {
+  // A preview on the app's own origin would put a design next to the session (ADR-013 D2).
+  if (data.PRDM_PREVIEW_URL) {
+    const taken = [data.PRDM_PUBLIC_URL, ...data.PRDM_TRUSTED_ORIGINS].map((url) => new URL(url).origin);
+    if (taken.includes(data.PRDM_PREVIEW_URL)) ctx.addIssue({ code: 'custom', path: ['PRDM_PREVIEW_URL'], message: 'PRDM_PREVIEW_URL must be an origin of its own' });
+    if (Number(data.PRDM_PREVIEW_PORT) === Number(data.PRDM_SERVER_PORT)) ctx.addIssue({ code: 'custom', path: ['PRDM_PREVIEW_PORT'], message: 'PRDM_PREVIEW_PORT must differ from PRDM_SERVER_PORT' });
+  }
   // A reservation above a daily limit would make every turn of that kind be refused.
   for (const [reservation, limits] of [
     ['PRDM_AGENT_CHAT_RESERVATION_TOKENS', ['PRDM_AGENT_DAILY_TOKENS_PER_ORG', 'PRDM_AGENT_DAILY_TOKENS_GLOBAL']],
@@ -222,6 +243,8 @@ export interface ServerEnv {
   databaseUrl: string;
   databaseMaxConnections: number;
   trustedOrigins: string[];
+  /** Absent while designs cannot be previewed. */
+  preview?: { url: string; port: number };
   trustProxy: boolean;
   collabMaxPayloadBytes: number;
   collabLimits: CollabLimitsEnv;
@@ -257,6 +280,7 @@ export function resolveServerEnv(env: NodeJS.ProcessEnv): ServerEnv {
     databaseUrl: data.DATABASE_URL,
     databaseMaxConnections: Number.parseInt(data.PRDM_DATABASE_MAX_CONNECTIONS, 10),
     trustedOrigins: data.PRDM_TRUSTED_ORIGINS,
+    preview: data.PRDM_PREVIEW_URL ? { url: data.PRDM_PREVIEW_URL, port: Number.parseInt(data.PRDM_PREVIEW_PORT, 10) } : undefined,
     trustProxy: data.PRDM_TRUST_PROXY,
     collabMaxPayloadBytes: Number.parseInt(data.PRDM_COLLAB_MAX_PAYLOAD_BYTES, 10),
     collabLimits: {

@@ -86,7 +86,8 @@ function errSerializer(err: unknown): unknown {
 
 /** Path prefixes whose entire pathname is replaced (SDD-006 §Cabeceras): the segment after the
  * prefix can itself be a one-time secret (reset token, invitation id) that must never reach a log. */
-const MASKED_PATH_PREFIXES = ['/api/auth/reset-password/', '/reset-password/', '/invite/'];
+// `/d/` is a preview link (ADR-013 D7): the segment after it is its signed token.
+const MASKED_PATH_PREFIXES = ['/api/auth/reset-password/', '/reset-password/', '/invite/', '/d/'];
 
 /** Strips the query string unconditionally and masks known-sensitive path prefixes. */
 export function maskRequestUrl(rawUrl: string): string {
