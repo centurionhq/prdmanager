@@ -1,6 +1,6 @@
 {
   "name": "centurion",
-  "description": "Conecta Claude Code con el proyecto de Centurion del repositorio (el de su .prdm.yaml) y verifica en el repositorio local el commit que cierra una Work Order (trailer Refs:) antes de llamar a complete_work_order.",
+  "description": "Conecta Claude Code con el proyecto de Centurion del repositorio (el de su .prdm.yaml), exige el trailer Refs: en cada commit y verifica el que cierra una Work Order antes de llamar a complete_work_order.",
   "author": { "name": "Centurion" },
   "userConfig": {
     "server_url": {

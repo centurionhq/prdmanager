@@ -9,6 +9,7 @@ import { existsSync } from 'node:fs';
 import process from 'node:process';
 import { text } from 'node:stream/consumers';
 import { promisify } from 'node:util';
+import { parseRefs } from './lib/refs.mjs';
 
 const run = promisify(execFile);
 const SHA_PATTERN = /^[0-9a-f]{7,40}$/;
@@ -23,18 +24,6 @@ async function git(cwd, args) {
   const { GIT_DIR, GIT_WORK_TREE, ...env } = process.env;
   const { stdout } = await run('git', ['--no-replace-objects', ...args], { cwd, env, timeout: GIT_TIMEOUT_MS, maxBuffer: 10 * 1024 * 1024 });
   return stdout;
-}
-
-/** Same rule as the server's `parseRefs` (packages/core/src/sync/git.ts), so both accept the same commits. */
-function references(message, id) {
-  return message.split('\n').some((line) => {
-    const trimmed = line.trimStart();
-    if (trimmed.slice(0, 5).toLowerCase() !== 'refs:') return false;
-    return trimmed
-      .slice(5)
-      .split(/[\s,;]+/)
-      .some((token) => token.replace(/[.,;:)]+$/, '') === id);
-  });
 }
 
 async function assertRepository(cwd) {
@@ -71,7 +60,7 @@ async function verify(input) {
   await assertRepository(input.cwd);
   const full = await resolveCommit(input.cwd, sha);
   const message = await git(input.cwd, ['log', '-1', '--no-show-signature', '--format=%B', full, '--']);
-  if (!references(message, id)) {
+  if (!parseRefs(message).includes(id)) {
     throw new Denial(`el commit ${sha} no referencia ${id}. Agregale al mensaje el trailer "Refs: ${id}" (o pasá el sha del commit que ya lo tiene).`);
   }
 }

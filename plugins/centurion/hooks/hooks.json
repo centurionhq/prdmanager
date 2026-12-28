@@ -1,5 +1,5 @@
 {
-  "description": "Exige un commit local con trailer Refs: antes de cerrar una Work Order",
+  "description": "Exige el trailer Refs: en cada commit de un repositorio vinculado y un commit que lo tenga antes de cerrar una Work Order",
   "hooks": {
     "PreToolUse": [
       {
@@ -11,6 +11,17 @@
             "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/verify-closing-commit.mjs"],
             "timeout": 30,
             "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "^Bash$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": ["${CLAUDE_PLUGIN_ROOT}/scripts/require-refs.mjs"],
+            "timeout": 10
           }
         ]
       }
