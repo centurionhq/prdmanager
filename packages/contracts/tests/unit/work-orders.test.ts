@@ -40,6 +40,37 @@ describe('workOrderContextDtoSchema', () => {
   });
 });
 
+describe('workOrderContextDtoSchema closure fields (WO-840)', () => {
+  const workOrder = {
+    id: 'WO-001',
+    title: 't',
+    status: 'done',
+    assignedTo: null,
+    sourcePath: 'docs/work-orders/WO-001.md',
+    mirrorPath: '.prdm/remote/docs/WO-001.md',
+    body: '',
+    acceptanceCriteria: [],
+  };
+  const shape = workOrderContextDtoSchema.shape.workOrder;
+
+  test.each(['verificada', 'declarada'])('keeps commitEvidence %s', (commitEvidence) => {
+    expect(shape.parse({ ...workOrder, commitEvidence })).toEqual({ ...workOrder, commitEvidence });
+  });
+
+  test('keeps archiveCategory', () => {
+    expect(shape.parse({ ...workOrder, archiveCategory: 'duplicada' })).toEqual({ ...workOrder, archiveCategory: 'duplicada' });
+  });
+
+  test('keeps archiveReason', () => {
+    expect(shape.parse({ ...workOrder, archiveReason: 'repetida' })).toEqual({ ...workOrder, archiveReason: 'repetida' });
+  });
+
+  test('rejects unknown values', () => {
+    expect(() => shape.parse({ ...workOrder, commitEvidence: 'otra' })).toThrow();
+    expect(() => shape.parse({ ...workOrder, archiveCategory: 'otra' })).toThrow();
+  });
+});
+
 describe('claimWorkOrderInputSchema', () => {
   test('accepts an empty object', () => {
     expect(claimWorkOrderInputSchema.parse({})).toEqual({});

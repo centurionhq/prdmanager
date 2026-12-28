@@ -204,6 +204,16 @@ Objetivo
     expect(result.doc.node.props).toMatchObject({ archived_at: '2026-09-17T00:00:00.000Z', archived_by: 'dev:tester', archive_category: 'descartada', archive_reason: 'superseded' });
   });
 
+  test('commit_evidence reaches the graph node props and stays out of the content hash (WO-840)', () => {
+    const wo = (extra: string) => `---\nid: WO-006\ntype: WO\ntitle: Done\nstatus: done\nimplements: [SDD-001]\n${extra}---\nObjetivo\n`;
+    const declared = parseDocument(wo('commit_evidence: declarada\n'), 'docs/work-orders/WO-006.md');
+    const bare = parseDocument(wo(''), 'docs/work-orders/WO-006.md');
+    if (!declared?.ok || !bare?.ok) throw new Error('expected ok');
+    expect(declared.doc.node.props).toMatchObject({ commit_evidence: 'declarada' });
+    expect(bare.doc.node.props).toMatchObject({ commit_evidence: null });
+    expect(declared.doc.node.contentHash).toBe(bare.doc.node.contentHash);
+  });
+
   test('close_reason/closed_forced reach the graph node props (WO-418/SDD-018)', () => {
     const content = `---\nid: PRD-005\ntype: PRD\ntitle: Force closed\nstatus: closed\nclose_reason: known issue\nclosed_forced: true\n---\nResumen\n`;
     const result = parseDocument(content, 'docs/prd/PRD-005.md');

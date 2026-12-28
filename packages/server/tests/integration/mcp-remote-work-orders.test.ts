@@ -174,7 +174,7 @@ describe('remote claim_work_order / complete_work_order (WO-186)', () => {
     const result = await client.callTool({ name: 'complete_work_order', arguments: { id: 'WO-001', commit_sha: sha } });
     expect(result.isError).toBe(true);
     const body = JSON.parse((result.content as { text: string }[])[0]!.text) as { error: string };
-    expect(body.error).toBe('commit_not_verified_by_ci');
+    expect(body.error).toBe('commit_rejected');
 
     await client.close();
     await app.close();
@@ -317,6 +317,8 @@ describe('remote claim_work_order / complete_work_order (WO-186)', () => {
     expect(result.isError).toBeFalsy();
     const body = JSON.parse((result.content as { text: string }[])[0]!.text) as { id: string; status: string };
     expect(body).toMatchObject({ id: 'WO-001', status: 'archived' });
+    const { rows } = await pg.ownerPool.query(`SELECT metadata FROM audit_log WHERE project_id = $1 AND action = 'mcp.archive_work_order'`, [project.id]);
+    expect(rows).toEqual([{ metadata: { category: 'descartada', reason: 'no longer needed' } }]);
 
     await client.close();
     await app.close();
@@ -347,7 +349,11 @@ describe('remote claim_work_order / complete_work_order (WO-186)', () => {
     await app.close();
   });
 
-  test('archive_work_order requires an admin project role: a developer-role token is denied with insufficient_role', async () => {
+  test.each([
+    ['developer', undefined],
+    ['editor', undefined],
+    ['viewer', 'insufficient_role'],
+  ])('archive_work_order with a %s token follows the complete_work_order grant (WO-840)', async (role, denial) => {
     const { app, baseUrl } = await startApp();
     const owner = await seedUser(env, pg.appPool, PASSWORD);
     const devUser = await seedUser(env, pg.appPool, PASSWORD);
@@ -355,7 +361,7 @@ describe('remote claim_work_order / complete_work_order (WO-186)', () => {
     await createMemberFixture(pg, { organizationId: org.id, userId: owner.id, role: 'owner' });
     await createMemberFixture(pg, { organizationId: org.id, userId: devUser.id, role: 'member' });
     const project = await createProjectFixture(pg, { orgId: org.id });
-    await pg.ownerPool.query(`INSERT INTO "project_members" (project_id, user_id, org_id, role) VALUES ($1, $2, $3, 'developer')`, [project.id, devUser.id, org.id]);
+    await pg.ownerPool.query(`INSERT INTO "project_members" (project_id, user_id, org_id, role) VALUES ($1, $2, $3, $4)`, [project.id, devUser.id, org.id, role]);
     const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
     await store.clear();
     await pg.ownerPool.query(
@@ -380,9 +386,9 @@ describe('remote claim_work_order / complete_work_order (WO-186)', () => {
     const client = new Client({ name: 'test-client', version: '0.0.0' });
     await client.connect(buildClient(`${baseUrl}/mcp/${project.graphProjectId}`, secret));
     const result = await client.callTool({ name: 'archive_work_order', arguments: { id: 'WO-001', category: 'descartada', reason: 'x' } });
-    expect(result.isError).toBe(true);
-    const body = JSON.parse((result.content as { text: string }[])[0]!.text) as { error: string };
-    expect(body.error).toBe('insufficient_role');
+    const body = JSON.parse((result.content as { text: string }[])[0]!.text) as { error?: string; status?: string };
+    expect(body.error).toBe(denial);
+    expect(body.status).toBe(denial ? undefined : 'archived');
 
     await client.close();
     await app.close();

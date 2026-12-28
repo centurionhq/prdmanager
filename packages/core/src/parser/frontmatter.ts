@@ -201,6 +201,7 @@ function extraProps(fm: Frontmatter): Record<string, PropValue> {
         claimed_at: fm.claimed_at ?? null,
         completed_at: fm.completed_at ?? null,
         resolved_by: fm.resolved_by,
+        commit_evidence: fm.commit_evidence ?? null,
         impacts_paths: fm.impacts_paths,
         source_task: fm.source_task ?? null,
         // SDD-018 "Archivado de Work Orders": same audit-visibility treatment as the fields above.

@@ -251,15 +251,15 @@ describe('GET/POST .../work-orders/:woId/{context,claim,complete} (WO-338)', () 
     await app.close();
   });
 
-  test('POST batch archive is 403 for a project editor and archives nothing', async () => {
+  test('POST batch archive is 403 for a project viewer and archives nothing', async () => {
     const app = buildApp();
     const { org, project } = await setupProjectWithWorkOrder();
-    const editor = await seedUser(env, pg.appPool, PASSWORD);
-    await createMemberFixture(pg, { organizationId: org.id, userId: editor.id, role: 'member' });
-    await pg.ownerPool.query(`INSERT INTO "project_members" (project_id, user_id, org_id, role) VALUES ($1, $2, $3, 'editor')`, [project.id, editor.id, org.id]);
-    const editorCookie = await signIn(app, editor.email);
+    const viewer = await seedUser(env, pg.appPool, PASSWORD);
+    await createMemberFixture(pg, { organizationId: org.id, userId: viewer.id, role: 'member' });
+    await pg.ownerPool.query(`INSERT INTO "project_members" (project_id, user_id, org_id, role) VALUES ($1, $2, $3, 'viewer')`, [project.id, viewer.id, org.id]);
+    const viewerCookie = await signIn(app, viewer.email);
 
-    const res = await postBatch(app, org, project, editorCookie, { action: 'archive', ids: ['WO-001'], category: 'descartada', reason: 'cleanup' });
+    const res = await postBatch(app, org, project, viewerCookie, { action: 'archive', ids: ['WO-001'], category: 'descartada', reason: 'cleanup' });
     expect(res.statusCode).toBe(403);
     expect(await publishedStatus(project.id, 'WO-001')).toBe('pending');
 
@@ -289,6 +289,14 @@ describe('GET/POST .../work-orders/:woId/{context,claim,complete} (WO-338)', () 
     });
     expect(res.statusCode).toBe(200);
     expect(res.json().result).toMatchObject({ status: 'done', commitEvidence: 'declarada' });
+    const { rows } = await pg.ownerPool.query(`SELECT actor_id, metadata FROM audit_log WHERE project_id = $1 AND action = 'work_order.completed'`, [project.id]);
+    expect(rows).toEqual([{ actor_id: owner.id, metadata: { commitSha: sha, commitEvidence: 'declarada' } }]);
+    const context = await app.inject({
+      method: 'GET',
+      url: `/api/app/organizations/${org.slug}/projects/${project.slug}/work-orders/WO-001/context`,
+      headers: { ...AUTH_HOST(), cookie: ownerCookie },
+    });
+    expect(context.json().context.workOrder).toMatchObject({ commitEvidence: 'declarada' });
 
     await app.close();
   });
@@ -319,19 +327,19 @@ describe('GET/POST .../work-orders/:woId/{context,claim,complete} (WO-338)', () 
     await app.close();
   });
 
-  test('POST archive requires admin (an editor is forbidden); an admin archives with a reason and it is audit-logged', async () => {
+  test('POST archive is forbidden to a viewer; who can complete archives with a reason and it is audit-logged', async () => {
     const app = buildApp();
     const { owner, org, project } = await setupProjectWithWorkOrder();
-    const editor = await seedUser(env, pg.appPool, PASSWORD);
-    await createMemberFixture(pg, { organizationId: org.id, userId: editor.id, role: 'member' });
-    await pg.ownerPool.query(`INSERT INTO "project_members" (project_id, user_id, org_id, role) VALUES ($1, $2, $3, 'editor')`, [project.id, editor.id, org.id]);
-    const editorCookie = await signIn(app, editor.email);
+    const viewer = await seedUser(env, pg.appPool, PASSWORD);
+    await createMemberFixture(pg, { organizationId: org.id, userId: viewer.id, role: 'member' });
+    await pg.ownerPool.query(`INSERT INTO "project_members" (project_id, user_id, org_id, role) VALUES ($1, $2, $3, 'viewer')`, [project.id, viewer.id, org.id]);
+    const viewerCookie = await signIn(app, viewer.email);
     const ownerCookie = await signIn(app, owner.email);
 
     const forbidden = await app.inject({
       method: 'POST',
       url: `/api/app/organizations/${org.slug}/projects/${project.slug}/work-orders/WO-001/archive`,
-      headers: await mutationHeaders(app, AUTH_HOST(), env.publicUrl, editorCookie),
+      headers: await mutationHeaders(app, AUTH_HOST(), env.publicUrl, viewerCookie),
       payload: { category: 'descartada', reason: 'superseded' },
     });
     expect(forbidden.statusCode).toBe(403);
@@ -349,6 +357,28 @@ describe('GET/POST .../work-orders/:woId/{context,claim,complete} (WO-338)', () 
     expect(rows).toHaveLength(1);
     expect(rows[0].target).toBe('WO-001');
     expect(rows[0].metadata).toMatchObject({ category: 'descartada', reason: 'superseded' });
+
+    await app.close();
+  });
+
+  test.each(['editor', 'developer'])('POST archive is allowed to a project %s, and the context carries the category (WO-840)', async (role) => {
+    const app = buildApp();
+    const { org, project } = await setupProjectWithWorkOrder();
+    const member = await seedUser(env, pg.appPool, PASSWORD);
+    await createMemberFixture(pg, { organizationId: org.id, userId: member.id, role: 'member' });
+    await pg.ownerPool.query(`INSERT INTO "project_members" (project_id, user_id, org_id, role) VALUES ($1, $2, $3, $4)`, [project.id, member.id, org.id, role]);
+    const cookie = await signIn(app, member.email);
+    const base = `/api/app/organizations/${org.slug}/projects/${project.slug}/work-orders/WO-001`;
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `${base}/archive`,
+      headers: await mutationHeaders(app, AUTH_HOST(), env.publicUrl, cookie),
+      payload: { category: 'duplicada', reason: 'repetida' },
+    });
+    expect(res.statusCode).toBe(200);
+    const context = await app.inject({ method: 'GET', url: `${base}/context`, headers: { ...AUTH_HOST(), cookie } });
+    expect(context.json().context.workOrder).toMatchObject({ status: 'archived', archiveCategory: 'duplicada', archiveReason: 'repetida' });
 
     await app.close();
   });

@@ -9,6 +9,10 @@ import { z } from 'zod';
 const NODE_LABELS = ['Feature', 'Blueprint', 'WorkOrder', 'Artifact', 'Feedback'] as const;
 const SHA_PATTERN = /^[0-9a-f]{7,40}$/;
 
+/** Hand-synced with `@prdm/core`'s `ARCHIVE_CATEGORIES` (`packages/core/src/domain/schema.ts`). */
+export const ARCHIVE_CATEGORIES = ['resuelto_sin_commit', 'descartada', 'duplicada'] as const;
+export type ArchiveCategory = (typeof ARCHIVE_CATEGORIES)[number];
+
 const contextNodeSchema = z.object({
   id: z.string(),
   label: z.enum(NODE_LABELS),
@@ -42,6 +46,11 @@ export const workOrderContextDtoSchema = z.object({
     mirrorPath: z.string(),
     body: z.string(),
     acceptanceCriteria: z.array(z.string()),
+    /** What backs the declared commit of a `done` order (WO-840); absent on older documents. */
+    commitEvidence: z.enum(['verificada', 'declarada']).optional(),
+    /** Why an `archived` order was cancelled (WO-840); absent on documents archived before WO-838. */
+    archiveCategory: z.enum(ARCHIVE_CATEGORIES).optional(),
+    archiveReason: z.string().optional(),
   }),
   blueprints: z.array(z.object({ id: z.string(), title: z.string(), status: z.string(), impactsPaths: z.array(z.string()), body: z.string() })),
   featureLineage: z.array(z.object({ id: z.string(), kind: z.string(), title: z.string(), status: z.string(), body: z.string() })),
@@ -65,19 +74,21 @@ export const claimWorkOrderInputSchema = z.object({
 export type ClaimWorkOrderInput = z.infer<typeof claimWorkOrderInputSchema>;
 
 export const completeWorkOrderInputSchema = z.object({
-  commitSha: z.string().regex(SHA_PATTERN),
+  commitSha: z
+    .string({ error: 'commitSha is required: the sha of the commit that resolves the work order' })
+    .regex(SHA_PATTERN, 'commitSha must be a commit sha of 7 to 40 lowercase hex characters'),
 });
 export type CompleteWorkOrderInput = z.infer<typeof completeWorkOrderInputSchema>;
 
-/** Hand-synced with `@prdm/core`'s `ARCHIVE_CATEGORIES` (`packages/core/src/domain/schema.ts`). */
-export const ARCHIVE_CATEGORIES = ['resuelto_sin_commit', 'descartada', 'duplicada'] as const;
-export type ArchiveCategory = (typeof ARCHIVE_CATEGORIES)[number];
-
-const archiveReasonSchema = z.string().trim().min(1, 'reason must not be empty').max(2000);
+const archiveReasonSchema = z
+  .string({ error: 'reason is required' })
+  .trim()
+  .min(1, 'reason must not be empty')
+  .max(2000, 'reason must be at most 2000 characters');
 
 /** `POST .../work-orders/:id/archive` (SDD-018, WO-415/WO-838): cancelling demands both fields. */
 export const archiveWorkOrderInputSchema = z.object({
-  category: z.enum(ARCHIVE_CATEGORIES),
+  category: z.enum(ARCHIVE_CATEGORIES, { error: `category is required, one of: ${ARCHIVE_CATEGORIES.join(', ')}` }),
   reason: archiveReasonSchema,
 });
 export type ArchiveWorkOrderInput = z.infer<typeof archiveWorkOrderInputSchema>;

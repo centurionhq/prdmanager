@@ -1,4 +1,4 @@
-import type { NodeLabel } from '../domain/schema.js';
+import { ARCHIVE_CATEGORIES, type ArchiveCategory, type NodeLabel } from '../domain/schema.js';
 import type { GraphStore, NodeView, WorkOrderContextRaw } from '../graph/types.js';
 import { mirrorPathFor } from '../graph/paths.js';
 import { extractChecklistItems } from './generator.js';
@@ -15,6 +15,20 @@ function stringProp(node: NodeView, key: string): string | null {
   return typeof value === 'string' ? value : null;
 }
 
+type ClosureFields = Pick<WorkOrderContext['workOrder'], 'commitEvidence' | 'archiveCategory' | 'archiveReason'>;
+
+/** How the work order was closed (WO-840); an absent or unrecognised node value is simply omitted. */
+function closureFields(node: NodeView): ClosureFields {
+  const evidence = (['verificada', 'declarada'] as const).find((value) => value === node.commit_evidence);
+  const category = ARCHIVE_CATEGORIES.find((value) => value === node.archive_category);
+  const reason = stringProp(node, 'archive_reason');
+  return {
+    ...(evidence ? { commitEvidence: evidence } : {}),
+    ...(category ? { archiveCategory: category } : {}),
+    ...(reason ? { archiveReason: reason } : {}),
+  };
+}
+
 export interface WorkOrderContext {
   workOrder: {
     id: string;
@@ -25,6 +39,9 @@ export interface WorkOrderContext {
     mirrorPath: string;
     body: string;
     acceptanceCriteria: string[];
+    commitEvidence?: 'verificada' | 'declarada';
+    archiveCategory?: ArchiveCategory;
+    archiveReason?: string;
   };
   blueprints: { id: string; title: string; status: string; impactsPaths: string[]; body: string }[];
   featureLineage: { id: string; kind: string; title: string; status: string; body: string }[];
@@ -75,6 +92,7 @@ export async function getWorkOrderContext(store: GraphStore, id: string): Promis
       mirrorPath: mirrorPathFor(raw.workOrder.id),
       body,
       acceptanceCriteria: extractChecklistItems(raw.workOrder.body).map((item) => item.text),
+      ...closureFields(raw.workOrder),
     },
     blueprints,
     featureLineage,

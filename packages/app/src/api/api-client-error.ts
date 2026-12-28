@@ -8,14 +8,14 @@ import type { ErrorCode } from '@prdm/contracts';
 export type ApiErrorCode = ErrorCode;
 
 /**
- * A handful of routes (`project-work-orders.ts`'s `commit_not_verified_by_ci`,
+ * A handful of routes (`project-work-orders.ts`'s `commit_rejected`,
  * `project-feedback.ts`'s `pending_republish` — the same pattern `code-reports.ts` already uses for
  * `docs_outdated`/`idempotency_mismatch`) reply `{error: '<flat_code>', message}` instead of the shared
  * `{error: {code, message}}` envelope: they're ad-hoc, route-specific outcomes, not part of SDD-006's
  * general error taxonomy. `FlatApiErrorCode` keeps known ones autocompletable while `(string & {})` still
  * accepts any future flat code without a contracts change.
  */
-export type FlatApiErrorCode = 'commit_not_verified_by_ci' | 'pending_republish' | (string & {});
+export type FlatApiErrorCode = 'commit_rejected' | 'pending_republish' | (string & {});
 
 /**
  * Thrown by every function in `./client.ts` on a non-2xx response or a body that isn't valid,

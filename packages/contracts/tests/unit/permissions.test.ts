@@ -24,7 +24,8 @@ const EXPECTED_ROLES_BY_ACTION: Record<PermissionAction, readonly ProjectRole[]>
   force_close_feature: ['admin'],
   claim_work_order: ['admin', 'editor', 'developer'],
   complete_work_order: ['admin', 'editor', 'developer'],
-  archive_work_order: ['admin'],
+  // WO-840: cancelling a work order is open to exactly who can complete it.
+  archive_work_order: ['admin', 'editor', 'developer'],
   generate_work_orders: ['admin', 'editor'],
   report_code_preview: ['admin', 'editor', 'developer'],
   manage_members: ['admin'],
@@ -49,6 +50,14 @@ describe('can (WO-106) — exhaustive project-role x action matrix', () => {
 
     test(`no project role at all cannot ${action} (default deny)`, () => {
       expect(can({}, action)).toBe(false);
+    });
+  }
+});
+
+describe('can (WO-840) — cancelling a work order is exactly as open as completing it', () => {
+  for (const role of PROJECT_ROLES) {
+    test(`${role}: archive_work_order equals complete_work_order`, () => {
+      expect(can({ orgRole: 'member', projectRole: role }, 'archive_work_order')).toBe(can({ orgRole: 'member', projectRole: role }, 'complete_work_order'));
     });
   }
 });
