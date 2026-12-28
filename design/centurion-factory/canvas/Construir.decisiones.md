@@ -53,7 +53,7 @@ esta fase (archivos, design system, trabajos) sigue vigente.
 
 ## Lienzo: diseñar desde el chat (WO-1122, SDD-160; reemplaza las placas de WO-947)
 
-**Pendiente de aprobación del usuario.** Placas `Construir-Lienzo*.dc.html`, página «PRD-046 · Lienzo (SDD-160)»:
+**Aprobado por el usuario (2026-12-28).** Placas `Construir-Lienzo*.dc.html`, página «PRD-046 · Lienzo (SDD-160)»:
 -Chat (inicio y pedido), el lienzo, -Editar y -Comentar a 1440 x 960; -Mobile a 375 x 812 («Estado» y «Vista»).
 Las `Construir-Editar*` se quitaron: suponían una pantalla por vez.
 
@@ -73,8 +73,8 @@ Las `Construir-Editar*` se quitaron: suponían una pantalla por vez.
 - **L10 · Fuera de vista quedan marcadores con nombre**; una pantalla que no carga lo dice y reintenta.
 - **L11 · A 375 px** se alterna «Conversación / Lienzo»; inspector, capas, comentarios y versiones son un cajón.
 
-Edición en vivo, paso a paso (`Construir-Lienzo-Edicion*.dc.html`, «Estado» 01 a 12; WO-1158, SDD-161). El resto
-del lienzo ya está aprobado; esto queda **pendiente de aprobación del usuario**.
+Edición en vivo, paso a paso (`Construir-Lienzo-Edicion*.dc.html`, «Estado» 01 a 13; WO-1158, SDD-161 y SDD-162).
+**Aprobada por el usuario (2026-12-28)**; el estado 13 se dibujó después, sobre el comportamiento aprobado.
 
 - **E-1 · Un clic elige el elemento:** contorno, rótulo, barra (Texto, Color, Tamaño, Pedir en el chat) y chip en
   el campo del chat.
@@ -86,8 +86,10 @@ del lienzo ya está aprobado; esto queda **pendiente de aprobación del usuario*
   lleva a Versiones.
 - **E-5 · Conflicto:** a mano se relee y se conserva lo escrito; el agente relee y reintenta una vez, y si vuelve a
   chocar no guarda y lo dice.
-- **E-6 · Un ajuste compartido** (el acento en `estilos.css`, a mano, WO-956) se ve en todas las pantallas de ese
-  diseño y en ninguna de otro, y un solo «Deshacer» las revierte. Pedirlo por chat no está en SDD-161.
+- **E-6 · Un estilo compartido** (una variable como el color de acento) cambia todas las pantallas de un diseño y
+  ninguna de otro, a mano (WO-956) o pidiéndolo en el chat (SDD-162). Por chat se aplica directo, con el diseño
+  activo como alcance; el agente dice cuántas pantallas cambió y qué valores escritos sin variable quedaron igual.
+  Un solo «Deshacer» revierte todo, con la regla de E-4.
 
 ## Fase 4: design system completo (WO-999)
 
