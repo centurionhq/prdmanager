@@ -45,6 +45,8 @@ const idSchema = z.string().min(1).max(100);
 
 export const attachmentTypeSchema = z.enum(Object.keys(ATTACHMENT_TYPES) as [AttachmentType, ...AttachmentType[]]);
 
+const isDotSegment = (segment: string) => segment === '.' || segment === '..';
+
 export const attachmentSchema = z
   .object({
     id: idSchema,
@@ -52,7 +54,8 @@ export const attachmentSchema = z
       .string()
       .min(1)
       .max(ATTACHMENT_LIMITS.maxNameLength)
-      .regex(/^[^/\\\p{Cc}]+$/u),
+      .regex(/^[^/\\\p{Cc}]+$/u)
+      .refine((name) => !isDotSegment(name), 'a file name'),
     type: attachmentTypeSchema,
     bytes: z.number().int().positive(),
     /** Only of an image; it is all the model is told about one. */
@@ -90,7 +93,8 @@ function hasCredentials(value: string): boolean {
 const repositoryPathSchema = z
   .string()
   .max(300)
-  .refine((path) => path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..'), 'a path inside the repository');
+  // The importer puts it in an address, where `%2e`, `\`, `?` and `#` would take it elsewhere.
+  .refine((path) => !/[\\%?#\p{Cc}]/u.test(path) && path.split('/').every((segment) => segment !== '' && !isDotSegment(segment)), 'a path inside the repository');
 
 const isFigmaUrl = (value: string) => URL.canParse(value) && ['figma.com', 'www.figma.com'].includes(new URL(value).hostname);
 
@@ -101,7 +105,8 @@ export const designImportRequestSchema = z.discriminatedUnion('source', [
     repository: z
       .string()
       .max(140)
-      .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
+      .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)
+      .refine((name) => !name.split('/').some(isDotSegment), 'owner/name'),
     paths: z.array(repositoryPathSchema).min(1).max(30),
   }),
   z.strictObject({ source: z.literal('capture'), attachmentId: idSchema }),

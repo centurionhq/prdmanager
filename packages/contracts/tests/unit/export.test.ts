@@ -87,6 +87,7 @@ describe('attachment contracts', () => {
     expect(attachmentSchema.safeParse({ ...file, bytes: 0 }).success).toBe(false);
     expect(attachmentSchema.safeParse({ ...file, type: 'application/msword' }).success).toBe(false);
     expect(attachmentSchema.safeParse({ ...file, name: 'a/b.md' }).success).toBe(false);
+    for (const name of ['.', '..']) expect(attachmentSchema.safeParse({ ...file, name }).success, name).toBe(false);
   });
 });
 
@@ -103,6 +104,14 @@ describe('design import contracts', () => {
       { source: 'repository', repository: 'acme/web', paths: ['../secret'] },
       { source: 'repository', repository: 'https://github.com/acme/web', paths: ['a.css'] },
       { source: 'repository', repository: 'acme/web', paths: [] },
+      { source: 'repository', repository: '../..', paths: ['a.css'] },
+      { source: 'repository', repository: 'acme/..', paths: ['a.css'] },
+      { source: 'repository', repository: './web', paths: ['a.css'] },
+      { source: 'repository', repository: 'acme/web', paths: ['%2e%2e/x'] },
+      { source: 'repository', repository: 'acme/web', paths: ['a\\..\\b'] },
+      { source: 'repository', repository: 'acme/web', paths: ['a.css?ref=other'] },
+      { source: 'repository', repository: 'acme/web', paths: ['a.css#x'] },
+      { source: 'repository', repository: 'acme/web', paths: ['a\nb'] },
       { source: 'figma', fileUrl: 'https://evil.test/design/abc' },
       { source: 'ftp', url: 'https://example.test' },
       { source: 'capture', attachmentId: 'a1', url: 'https://example.test' },
