@@ -5,6 +5,7 @@
  * package reads `process.env` directly.
  */
 import { z } from 'zod';
+import { isDocumentReviewEnabled } from './agent/review-document.js';
 
 export type NodeEnv = 'development' | 'test' | 'production';
 
@@ -167,6 +168,8 @@ const rawServerEnvSchema = z.object({
   PRDM_DESIGN_JOB_CONCURRENCY: positiveIntegerSchema(1, 'PRDM_DESIGN_JOB_CONCURRENCY'),
   PRDM_AGENT_DAILY_TOKENS_GLOBAL: positiveIntegerSchema(2_000_000, 'PRDM_AGENT_DAILY_TOKENS_GLOBAL'),
   PRDM_AGENT_RPM_PER_USER: positiveIntegerSchema(10, 'PRDM_AGENT_RPM_PER_USER'),
+  // WO-1111 (ADR-015 H4): `1` adds a reviewer to Construir's writing turns. Off by default.
+  PRDM_AGENT_DOCUMENT_REVIEW: z.string().optional(),
   // SDD-007 "PgProjectEngine" (WO-137): the graph store every project's outbox projection writes to.
   // Unlike the CLI's `loadConfig` (`assertLocalNeo4j`), the server has no "accidentally overwrote my
   // local dev graph" risk to guard against — it is always expected to reach a real, possibly remote,
@@ -255,6 +258,7 @@ export interface ServerEnv {
   smtp: SmtpEnv;
   deepseek?: DeepSeekEnv;
   agentQuotas: AgentQuotaEnv;
+  documentReview?: boolean;
   neo4j: Neo4jEnv;
 }
 
@@ -305,6 +309,7 @@ export function resolveServerEnv(env: NodeJS.ProcessEnv): ServerEnv {
       from: data.SMTP_FROM,
     },
     deepseek,
+    documentReview: isDocumentReviewEnabled(env),
     agentQuotas: {
       dailyTokensPerOrg: Number.parseInt(data.PRDM_AGENT_DAILY_TOKENS_PER_ORG, 10),
       dailyTokensGlobal: Number.parseInt(data.PRDM_AGENT_DAILY_TOKENS_GLOBAL, 10),

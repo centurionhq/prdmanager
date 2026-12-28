@@ -50,6 +50,8 @@ export function scriptFor(draft: Draft): FakeLlmScript {
       ...(draft.initiativeId ? [{ name: 'list_approved_initiatives' }] : []),
       { name: 'propose_draft', args: { documentKind: draft.kind, title: draft.title, ...(draft.initiativeId ? { initiativeId: draft.initiativeId } : {}) } },
     ),
+    // The research the server launches when the draft is created: both journeys seed evidence.
+    calls({ name: 'record_evidence', args: { records: [] } }),
     calls(
       { name: 'set_plan', args: { tasks: [{ id: 't1', title: 'Escribir el borrador', status: 'done' }] } },
       {

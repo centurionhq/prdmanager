@@ -201,6 +201,8 @@ export interface RunAgentLoopInput {
   /** WO-932: how many times an answer cut by the output limit is asked to go on. 0: it ends `truncated`. */
   maxContinuations?: number;
   signal?: AbortSignal;
+  /** WO-1111: what this turn's sub-turns have spent so far; it comes out of the turn's budget and is charged. */
+  spentElsewhere?: () => number;
   /** ADR-015 H1: applied to every model call of the turn. */
   reasoningEffort?: LlmReasoningEffort;
   /** WO-975: run after a write the model did not check itself. */
@@ -251,6 +253,32 @@ export async function* meteredStreamChat(llmClient: LlmClient, input: StreamChat
       meter.total += promptTokens + Math.ceil((JSON.stringify(input.tools).length + outputBytes) / ESTIMATED_BYTES_PER_TOKEN);
     }
   }
+}
+
+export interface MeteredLlmClient {
+  llmClient: LlmClient;
+  /** Every call so far, ended well or not. */
+  tokens(): number;
+  usages(): readonly LlmUsage[];
+}
+
+/** WO-1111: a client for sub-turns, whose calls are charged like the loop's own. */
+export function meteredLlmClient(llmClient: LlmClient): MeteredLlmClient {
+  const meter: TokenMeter = { total: 0 };
+  const usages: LlmUsage[] = [];
+  return {
+    llmClient: {
+      capabilities: llmClient.capabilities,
+      async *streamChat(input) {
+        for await (const event of meteredStreamChat(llmClient, input, meter)) {
+          if (event.type === 'usage') usages.push(event);
+          yield event;
+        }
+      },
+    },
+    tokens: () => meter.total,
+    usages: () => usages,
+  };
 }
 
 /**
@@ -402,7 +430,7 @@ export async function* runAgentLoop(input: RunAgentLoopInput): AsyncGenerator<Ag
 
   const sealed = sealUnansweredToolCalls(newMessages);
   yield { type: 'done', finishReason };
-  return { newMessages: sealed, finishReason, chargedTokens: meter.total };
+  return { newMessages: sealed, finishReason, chargedTokens: meter.total + (input.spentElsewhere?.() ?? 0) };
 }
 
 /** The loop proper. Returns the reason it stopped; `runAgentLoop` owns emitting `done` and sealing, so
@@ -434,7 +462,7 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
     // WO-488: when what is left can no longer fund another tool-using iteration, spend it on one final
     // tool-free answer instead of stopping mid-work. Cutting out here is what produced a turn of three
     // empty assistant bubbles and no reply.
-    if (maxTokensPerTurn - tokensUsedThisTurn < FINAL_ANSWER_HEADROOM_TOKENS) {
+    if (maxTokensPerTurn - tokensUsedThisTurn - (input.spentElsewhere?.() ?? 0) < FINAL_ANSWER_HEADROOM_TOKENS) {
       return yield* finalAnswer(input, history, newMessages, meter);
     }
 
@@ -532,6 +560,8 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
     // Told to the model before its next call, and never persisted: the person did not say it.
     const note = await tracker.verify();
     if (note) history.push(note);
+    const findings = await tracker.review(signal);
+    if (findings) history.push(findings);
   }
 
   return 'max_iterations';
