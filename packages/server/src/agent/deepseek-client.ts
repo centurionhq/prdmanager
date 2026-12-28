@@ -29,6 +29,8 @@ export const DEFAULT_DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
 
 const FIXED_ERROR_MESSAGE = 'El modelo de lenguaje no está disponible en este momento. Probá de nuevo en unos minutos.';
+/** 402: retrying cannot help until someone tops up the account. */
+const NO_BALANCE_MESSAGE = 'La cuenta del modelo no tiene saldo. Avisale a quien administra la plataforma para que la recargue.';
 
 export interface DeepSeekClientOptions {
   apiKey: string;
@@ -219,7 +221,8 @@ export function createDeepSeekClient(options: DeepSeekClientOptions): LlmClient 
         // replaying the request from outside the process, because nothing anywhere recorded why the
         // call failed. `logger` is the redacting wrapper built in `main.ts`.
         logger?.error?.('deepseek streamChat failed', error);
-        yield { type: 'error', code: 'llm_error', message: FIXED_ERROR_MESSAGE };
+        const noBalance = error instanceof OpenAI.APIError && error.status === 402;
+        yield { type: 'error', code: 'llm_error', message: noBalance ? NO_BALANCE_MESSAGE : FIXED_ERROR_MESSAGE };
       }
     },
   };

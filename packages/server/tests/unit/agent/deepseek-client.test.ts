@@ -221,6 +221,18 @@ describe('DeepSeekClient contract (WO-167)', () => {
     }
   });
 
+  test('says the model account has no balance when the provider answers 402, without its detail', async () => {
+    respond = (_req, res) => {
+      res.writeHead(402, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'Insufficient Balance', request_id: 'req_super_secret_123' } }));
+    };
+
+    const client = createDeepSeekClient({ apiKey: FAKE_API_KEY, baseUrl });
+    const events = await collect(client.streamChat(input));
+
+    expect(events).toEqual([{ type: 'error', code: 'llm_error', message: 'La cuenta del modelo no tiene saldo. Avisale a quien administra la plataforma para que la recargue.' }]);
+  });
+
   test('a provider failure reaches a real pino logger with its error, and the stream still ends cleanly', async () => {
     respond = (_req, res) => {
       res.writeHead(400, { 'content-type': 'application/json' });
