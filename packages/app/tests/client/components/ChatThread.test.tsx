@@ -1,5 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { ChatComposer } from '../../../src/components/ChatComposer/ChatComposer.js';
 import { ChatThread, type ChatThreadProps } from '../../../src/components/ChatThread/ChatThread.js';
@@ -134,5 +135,60 @@ describe('ChatComposer (WO-910)', () => {
     render(<ChatComposer onSend={vi.fn()} disabled placeholder="Sin cupo hasta mañana" />);
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(true);
     expect((screen.getByRole('button', { name: 'Enviar' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('ChatComposer — stopping (WO-910)', () => {
+  // A browser applies a click's default action to the button as it is by then: reused, "Detener" would submit.
+  it('does not turn the Detener button into the submit one', () => {
+    const { rerender } = render(<ChatComposer onSend={vi.fn()} busy onStop={vi.fn()} placeholder="x" />);
+    const stop = screen.getByRole('button', { name: 'Detener' });
+    rerender(<ChatComposer onSend={vi.fn()} onStop={vi.fn()} placeholder="x" />);
+    expect(screen.getByRole('button', { name: 'Enviar' })).not.toBe(stop);
+  });
+
+  it('does not send what was being written when the person presses Detener', async () => {
+    const onSend = vi.fn();
+    function Harness() {
+      const [busy, setBusy] = useState(true);
+      return <ChatComposer onSend={onSend} busy={busy} onStop={() => setBusy(false)} placeholder="x" />;
+    }
+    render(<Harness />);
+    await userEvent.type(screen.getByRole('textbox'), 'a medio escribir');
+    await userEvent.click(screen.getByRole('button', { name: 'Detener' }));
+    expect(onSend).not.toHaveBeenCalled();
+    expect((screen.getByRole('textbox') as HTMLTextAreaElement).value).toBe('a medio escribir');
+  });
+});
+
+describe('ChatThread — following the conversation (WO-910)', () => {
+  const message = (id: string, kind: 'user' | 'agent' = 'agent') => ({ kind, id, text: id });
+
+  function renderLog() {
+    const view = render(<ChatThread {...PROPS} busy items={[message('uno')]} />);
+    const log = screen.getByRole('log');
+    Object.defineProperty(log, 'scrollHeight', { value: 1000, configurable: true });
+    Object.defineProperty(log, 'clientHeight', { value: 200, configurable: true });
+    return { ...view, log };
+  }
+
+  it('leaves the person where they scrolled back to while the agent goes on', () => {
+    const { rerender, log } = renderLog();
+    log.scrollTop = 100;
+    fireEvent.scroll(log);
+    rerender(<ChatThread {...PROPS} busy elapsedMs={1000} items={[message('uno'), message('dos')]} />);
+    expect(log.scrollTop).toBe(100);
+  });
+
+  it('follows again at the bottom, and always after the person writes', () => {
+    const { rerender, log } = renderLog();
+    log.scrollTop = 800;
+    fireEvent.scroll(log);
+    rerender(<ChatThread {...PROPS} busy items={[message('uno'), message('dos')]} />);
+    expect(log.scrollTop).toBe(1000);
+    log.scrollTop = 100;
+    fireEvent.scroll(log);
+    rerender(<ChatThread {...PROPS} busy items={[message('uno'), message('dos'), message('tres', 'user')]} />);
+    expect(log.scrollTop).toBe(1000);
   });
 });

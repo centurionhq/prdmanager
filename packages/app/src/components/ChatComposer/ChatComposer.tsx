@@ -11,10 +11,11 @@ export interface ChatComposerProps {
   readonly onStop?: () => void;
   readonly disabled?: boolean;
   readonly rows?: number;
+  readonly autoFocus?: boolean;
 }
 
 /** The chat field. Enter sends; Shift+Enter breaks the line. */
-export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabled = false, rows = 2 }: ChatComposerProps): ReactElement {
+export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabled = false, rows = 2, autoFocus = false }: ChatComposerProps): ReactElement {
   const [text, setText] = useState('');
   const canSend = !busy && !disabled && text.trim() !== '';
 
@@ -41,6 +42,7 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
         className={styles.field}
         aria-label="Mensaje"
         rows={rows}
+        autoFocus={autoFocus}
         maxLength={AGENT_USER_MESSAGE_MAX_LENGTH}
         placeholder={placeholder}
         value={text}
@@ -50,9 +52,12 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
       />
       <div className={styles.actions}>
         {busy && onStop ? (
-          <Button onClick={onStop}>Detener</Button>
+          // Distinct keys: reusing the node would let the click on "Detener" submit what is being written.
+          <Button key="stop" onClick={onStop}>
+            Detener
+          </Button>
         ) : (
-          <Button type="submit" variant="primary" disabled={!canSend}>
+          <Button key="send" type="submit" variant="primary" disabled={!canSend}>
             Enviar
           </Button>
         )}

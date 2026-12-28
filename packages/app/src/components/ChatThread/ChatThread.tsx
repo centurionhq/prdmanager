@@ -109,19 +109,34 @@ function Item({ item }: { readonly item: ThreadItem }): ReactElement {
   );
 }
 
+/** How close to the end still counts as following the conversation. */
+const FOLLOW_MARGIN_PX = 48;
+
 /** A conversation with the agent: messages, what it is doing, and how the turn ended. */
 export function ChatThread(props: ChatThreadProps): ReactElement {
   const { items, busy, elapsedMs, finishReason, error, onContinue, children } = props;
   const logRef = useRef<HTMLDivElement | null>(null);
   const ending = busy ? undefined : error ? errorEnding(error) : finishReason ? ENDINGS[finishReason] : undefined;
 
+  const followRef = useRef(true);
+  const lastUserId = [...items].reverse().find((item) => item.kind === 'user')?.id;
+
+  useEffect(() => {
+    followRef.current = true;
+  }, [lastUserId]);
+
   useEffect(() => {
     const log = logRef.current;
-    if (log) log.scrollTop = log.scrollHeight;
+    if (log && followRef.current) log.scrollTop = log.scrollHeight;
   }, [items, busy, children]);
 
+  function handleScroll(): void {
+    const log = logRef.current;
+    if (log) followRef.current = log.scrollHeight - log.scrollTop - log.clientHeight < FOLLOW_MARGIN_PX;
+  }
+
   return (
-    <div ref={logRef} role="log" aria-live="polite" aria-label="Conversación" tabIndex={0} className={styles.log}>
+    <div ref={logRef} onScroll={handleScroll} role="log" aria-live="polite" aria-label="Conversación" tabIndex={0} className={styles.log}>
       {items.map((item) => (
         <Item key={item.id} item={item} />
       ))}
