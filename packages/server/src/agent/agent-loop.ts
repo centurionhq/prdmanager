@@ -24,6 +24,7 @@ import { trackVerification, type TurnVerification } from './verify-turn.js';
 import type { LlmClient, LlmEvent, LlmMessage, LlmReasoningEffort, LlmToolCall, LlmUsage, StreamChatInput } from './llm-client.js';
 import { stackFrames } from './redacting-logger.js';
 import { safeErrorFields } from './safe-error.js';
+import { summarizeWrittenContent } from './written-content.js';
 
 export const DEFAULT_MAX_ITERATIONS = 8;
 
@@ -91,6 +92,10 @@ export const FINAL_ANSWER_INSTRUCTION =
   'No quedan herramientas disponibles en este turno: no intentes llamar ninguna, en ninguna forma. Respondé ahora, con lo que ya averiguaste, y decí explícitamente qué quedó sin verificar.';
 
 export const DEFAULT_MAX_HISTORY_MESSAGES = 40;
+
+/** WO-932: what a turn that may continue is told after the output limit cut it. */
+export const CONTINUE_INSTRUCTION =
+  'Tu respuesta anterior se cortó por el límite de salida. Seguí donde quedaste, sin repetir lo ya hecho, y escribí los archivos en partes más chicas.';
 
 /**
  * WO-521 (SDD-046/FB-025): the resend window, measured in tokens rather than messages.
@@ -190,6 +195,8 @@ export interface RunAgentLoopInput {
    * of how large the history has grown. See {@link DEFAULT_MAX_COMPLETION_TOKENS_PER_CALL}. */
   maxCompletionTokensPerCall?: number;
   maxHistoryMessages?: number;
+  /** WO-932: how many times an answer cut by the output limit is asked to go on. 0: it ends `truncated`. */
+  maxContinuations?: number;
   signal?: AbortSignal;
   /** ADR-015 H1: applied to every model call of the turn. */
   reasoningEffort?: LlmReasoningEffort;
@@ -406,6 +413,7 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
 
   const history: LlmMessage[] = [...initialMessages];
   let tokensUsedThisTurn = 0;
+  let continuations = 0;
   const toolDefinitions = buildToolDefinitions(tools);
   const tracker = trackVerification(input.verification);
 
@@ -426,7 +434,7 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
     let iterationUsage: LlmUsage | undefined;
     let reasoningContent = '';
 
-    const resendMessages = boundMessagesForResend(history, maxHistoryMessages);
+    const resendMessages = boundMessagesForResend(summarizeWrittenContent(history), maxHistoryMessages);
     // WO-486: a fixed generation cap, never the turn's remaining budget. See the constant's own comment.
     for await (const event of meteredStreamChat(llmClient, { messages: resendMessages, tools: toolDefinitions, maxTokens: maxCompletionTokensPerCall, signal, reasoningEffort }, meter)) {
       if (event.type === 'token') {
@@ -462,8 +470,27 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
       ...(model ? { model } : {}),
       ...(iterationUsage ? { usage: iterationUsage } : {}),
     };
-    history.push(assistantMessage);
-    newMessages.push(assistantMessage);
+    const cut = modelFinishReason === 'length';
+    const goesOn = cut && continuations < (input.maxContinuations ?? 0);
+    // An answer that was all reasoning leaves nothing to keep or to resend.
+    if (!goesOn || assistantText || toolCalls.length > 0) {
+      // A cut argument is not JSON, and a provider refuses to be sent it back.
+      history.push(goesOn ? { ...assistantMessage, toolCalls: toolCalls.length > 0 ? toolCalls.map(withValidArguments) : undefined } : assistantMessage);
+      newMessages.push(assistantMessage);
+    }
+
+    if (goesOn) {
+      continuations += 1;
+      for (const toolCall of toolCalls) {
+        const resultJson = JSON.stringify({ error: 'output_cut', message: 'the answer was cut by the output limit; this call was not run' });
+        yield { type: 'tool_result', toolCall, resultJson, ok: false };
+        const message = { ...buildFencedToolResultMessage(toolCall, resultJson), toolOk: false };
+        history.push(message);
+        newMessages.push(message);
+      }
+      history.push({ role: 'user', content: CONTINUE_INSTRUCTION });
+      continue;
+    }
 
     // WO-489: `'length'` means the provider cut the model off mid-sentence (or mid-tool-argument).
     // Collapsing it into `'stop'` reported a truncated answer as a complete one, and gave the panel no
@@ -480,7 +507,7 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
       yield { type: 'tool_result', toolCall, resultJson: result.resultJson, ok: result.ok };
 
       const toolResultMessage = buildFencedToolResultMessage(toolCall, result.resultJson);
-      history.push(toolResultMessage);
+      history.push(result.ok ? toolResultMessage : { ...toolResultMessage, toolOk: false } as LlmMessage);
       newMessages.push({ ...toolResultMessage, toolOk: result.ok });
       tracker.record({ name: toolCall.name, writes: tools.some((tool) => tool.name === toolCall.name && tool.writes === true), ok: result.ok });
 
@@ -497,6 +524,15 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
   }
 
   return 'max_iterations';
+}
+
+function withValidArguments(call: LlmToolCall): LlmToolCall {
+  try {
+    JSON.parse(call.argumentsJson);
+    return call;
+  } catch {
+    return { ...call, argumentsJson: '{}' };
+  }
 }
 
 /** Answers the calls left behind a terminal tool, which the protocol requires, without running them.
@@ -543,7 +579,7 @@ async function* finalAnswer(
   // Sent as a message of this turn, never by touching the system prompt: this is a condition of *this*
   // call, and the system prompt is deliberately stable across the whole conversation.
   const resendMessages = [
-    ...boundMessagesForResend(history, maxHistoryMessages),
+    ...boundMessagesForResend(summarizeWrittenContent(history), maxHistoryMessages),
     { role: 'user' as const, content: FINAL_ANSWER_INSTRUCTION },
   ];
   for await (const event of meteredStreamChat(llmClient, { messages: resendMessages, tools: [], maxTokens: FINAL_ANSWER_MAX_COMPLETION_TOKENS, signal, reasoningEffort }, meter)) {
