@@ -31,7 +31,7 @@ async function styledFiles(ctx: AgentToolContext, designId: string): Promise<Des
 }
 
 /** A generation job writes the whole design: a change made meanwhile would be lost under it. */
-async function assertNoActiveJob(ctx: AgentToolContext, designId: string): Promise<void> {
+export async function assertNoActiveJob(ctx: AgentToolContext, designId: string): Promise<void> {
   const jobs = await createTenantDb(ctx.pool).forOrg(ctx.orgId).jobs.list({ designId });
   if (jobs.some((job) => job.status === 'queued' || job.status === 'running')) {
     throw new AgentToolError('design_busy', 'this design is being generated; try again when it has finished');

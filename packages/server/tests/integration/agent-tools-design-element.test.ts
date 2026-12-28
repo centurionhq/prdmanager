@@ -5,6 +5,7 @@ import { createOrganizationFixture, createProjectFixture, createUserFixture, ope
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import type { TurnElement } from '../../src/agent/construir/element-target.js';
 import { executeAgentTool, type AgentTool, type AgentToolContext } from '../../src/agent/tools/index.js';
+import { createEditDesignElementTool } from '../../src/agent/tools/edit-design-element.js';
 import { readDesignElementTool } from '../../src/agent/tools/read-design-element.js';
 import { createDesignStore } from '../../src/design/store.js';
 
@@ -122,5 +123,118 @@ describe('read_design_element (WO-1147)', () => {
     expect((await run('read_design_element', {}, context({ element: { ...element, elementId: 'nobody' } }))).result.error.code).toBe('element_not_found');
     expect((await run('read_design_element', {}, context({ element: undefined }))).result.error.code).toBe('no_element');
     expect((await run('read_design_element', {}, context({ project: { ...project, id: 'otro' } as AgentToolContext['project'] }))).result.error.code).toBe('no_design');
+  });
+});
+
+const COLOR = { summary: 'Color de acento', operations: [{ kind: 'set-style', styles: { color: 'var(--accent)' } }] };
+const editing = () => [readDesignElementTool, createEditDesignElementTool()];
+
+describe('edit_design_element (WO-1148)', () => {
+  test('changes the element of the turn at once, as one agent revision with what was asked', async () => {
+    const { run, context, read, revision, tenant, design, user } = await fixture(editing);
+    const before = (await read()).content;
+    const ctx = context();
+
+    const { ok, result } = await run('edit_design_element', { summary: 'Más grande y de acento', operations: [{ kind: 'set-style', styles: { color: 'var(--accent)', 'font-size': '2rem' } }, { kind: 'set-attributes', attributes: { title: 'Seguir' } }] }, ctx);
+
+    expect(ok).toBe(true);
+    expect(result).toMatchObject({ designId: design.id, path: 'index.html', elementId: 'go', revision: 3, version: 2, summary: 'Más grande y de acento', changes: ['set-style', 'set-attributes'] });
+    expect((await read()).content).toBe(before.replace('href="#fin"', 'href="#fin" style="color: var(--accent); font-size: 2rem" title="Seguir"'));
+    expect((await tenant.designs.findRevision(design.id, 3))!).toMatchObject({ origin: 'agent', createdBy: user.id, summary: 'ponelo en el color de acento' });
+    expect(await revision()).toBe(3);
+  });
+
+  test('can rewrite what the element holds, and nothing outside it', async () => {
+    const { run, read } = await fixture(editing);
+    const before = (await read()).content;
+
+    const { ok } = await run('edit_design_element', { summary: 'Sin negrita', operations: [{ kind: 'replace-element', html: '<a class="cta" href="#fin">Seguir ya</a>' }] });
+
+    expect(ok).toBe(true);
+    expect((await read()).content).toBe(before.replace('<a class="cta" data-cn-id="go" href="#fin"><b data-cn-id="fuerte">Seguir</b></a>', '<a data-cn-id="go" class="cta" href="#fin">Seguir ya</a>'));
+  });
+
+  test.each([
+    ['another element by id', [{ kind: 'set-text', id: 'title', value: 'x' }]],
+    ['a move next to another element', [{ kind: 'move', targetId: 'title', position: 'before' }]],
+    ['no operation', []],
+  ])('has no way to name %s', async (_name, operations) => {
+    const { run, revision } = await fixture(editing);
+
+    expect((await run('edit_design_element', { summary: 'x', operations })).result.error.code).toBe('invalid_arguments');
+    expect(await revision()).toBe(2);
+  });
+
+  test.each([
+    [[{ kind: 'replace-element', html: '<a onclick="alert(1)">x</a>' }], 'invalid_attribute'],
+    [[{ kind: 'replace-element', html: '<a href="https://evil.example">x</a>' }], 'invalid_value'],
+    [[{ kind: 'set-style', styles: { background: 'url(//evil.example/a)' } }], 'invalid_value'],
+    [[{ kind: 'set-style', styles: { color: 'red' } }, { kind: 'set-image', src: 'a.svg', alt: '' }], 'wrong_element'],
+  ])('refuses %j whole, and the turn can try again', async (operations, code) => {
+    const { run, context, revision } = await fixture(editing);
+    const ctx = context();
+
+    expect((await run('edit_design_element', { summary: 'x', operations }, ctx)).result.error.code).toBe(code);
+    expect(await revision()).toBe(2);
+    expect((await run('edit_design_element', COLOR, ctx)).ok).toBe(true);
+  });
+
+  test('writes once in a turn', async () => {
+    const { run, context, revision } = await fixture(editing);
+    const ctx = context();
+
+    await run('edit_design_element', COLOR, ctx);
+
+    expect((await run('edit_design_element', COLOR, ctx)).result.error.code).toBe('already_changed');
+    expect(await revision()).toBe(3);
+  });
+
+  test("never writes over the person's own edit: it has to read again, once", async () => {
+    const { run, context, store, design, user, read } = await fixture(editing);
+    const ctx = context();
+    const byHand = (expectedVersion: number, value: string) => store.editFile(design.id, { path: 'index.html', expectedVersion, operations: [{ kind: 'set-text', id: 'lead', value }] }, { createdBy: user.id });
+
+    await byHand(1, 'A mano');
+    expect((await run('edit_design_element', COLOR, ctx)).result.error.code).toBe('version_conflict');
+    expect((await read()).content).not.toContain('var(--accent)" href');
+
+    await run('read_design_element', {}, ctx);
+    expect((await run('edit_design_element', COLOR, ctx)).ok).toBe(true);
+    expect((await read()).content).toContain('A mano');
+  });
+
+  test('gives up after the second conflict, and says so', async () => {
+    const { run, context, store, design, user, revision } = await fixture(editing);
+    const ctx = context();
+    const byHand = (expectedVersion: number) => store.editFile(design.id, { path: 'index.html', expectedVersion, operations: [{ kind: 'set-text', id: 'lead', value: `v${expectedVersion}` }] }, { createdBy: user.id });
+
+    await byHand(1);
+    await run('edit_design_element', COLOR, ctx);
+    await run('read_design_element', {}, ctx);
+    await byHand(2);
+    expect((await run('edit_design_element', COLOR, ctx)).result.error.code).toBe('version_conflict');
+    await run('read_design_element', {}, ctx);
+
+    expect((await run('edit_design_element', COLOR, ctx)).result.error).toMatchObject({ code: 'version_conflict', message: expect.stringContaining('tell the person') });
+    expect(await revision()).toBe(4);
+  });
+
+  test('refuses while the design is being generated, without permission, and in another project', async () => {
+    const { run, context, tenant, design, user, revision, project } = await fixture(editing);
+
+    expect((await run('edit_design_element', COLOR, context({ loadSubject: async () => ({ orgRole: 'member', projectRole: 'viewer' }) }))).result.error.code).toBe('forbidden');
+    expect((await run('edit_design_element', COLOR, context({ project: { ...project, id: 'otro' } as AgentToolContext['project'] }))).result.error.code).toBe('no_design');
+    await tenant.jobs.createWithinLimit({ designId: design.id, request: {}, requestedBy: user.id }, { since: new Date(0), max: 5 });
+    expect((await run('edit_design_element', COLOR)).result.error.code).toBe('design_busy');
+    expect(await revision()).toBe(2);
+  });
+
+  test('says which quality problems the change brought in', async () => {
+    const { run } = await fixture(editing);
+
+    const { ok, result } = await run('edit_design_element', { summary: 'x', operations: [{ kind: 'set-text', value: 'Lorem ipsum dolor sit amet' }] });
+
+    expect(ok).toBe(true);
+    expect(result.warnings).toMatchObject([{ id: 'filler-copy' }]);
   });
 });
