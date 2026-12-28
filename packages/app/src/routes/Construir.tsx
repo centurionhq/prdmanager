@@ -50,9 +50,9 @@ interface EntryProps {
 function Entry({ kind, onKind, onSend, earlier }: EntryProps): ReactElement {
   return (
     <div className={styles.entry}>
-      <h1 className={styles.entryTitle}>¿Qué querés construir?</h1>
-      <p className={styles.lead}>Contalo con tus palabras. El agente propone si es un caso de negocio o un PRD, pregunta lo que falta y escribe el borrador a la vista.</p>
-      <ChatComposer onSend={onSend} rows={4} placeholder="Contá qué problema querés resolver" />
+      <h1 className={styles.entryTitle}>¿Qué querés construir o diseñar?</h1>
+      <p className={styles.lead}>Con o sin documento, contalo como lo dirías. El agente propone si es un caso de negocio, un PRD o un diseño, pregunta lo que falta y lo escribe a la vista.</p>
+      <ChatComposer onSend={onSend} rows={4} placeholder="Contá qué problema querés resolver o qué querés diseñar" />
       <ToggleChips label="Qué querés armar (opcional)" options={KINDS} value={kind} onChange={onKind} />
       {earlier}
     </div>
@@ -85,6 +85,7 @@ interface ChatProps {
   /** The document section the next message is about. */
   readonly section: string | null;
   readonly onSection: (section: string | null) => void;
+  readonly focusRequest: number;
 }
 
 /** The design jobs, in the thread where they were asked for. */
@@ -100,7 +101,7 @@ function DesignJobs({ designs }: { readonly designs: UseDesigns }): ReactElement
   );
 }
 
-function Chat({ conversation, designs, context, onRemoveContext, section, onSection }: ChatProps): ReactElement {
+function Chat({ conversation, designs, context, onRemoveContext, section, onSection, focusRequest }: ChatProps): ReactElement {
   const { state, send, answer, stop, undo, undoing, undoError } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
   const placeholder = quotaSpent ? 'Sin cupo hasta mañana' : state.busy ? 'Esperá a que termine, o detenelo' : 'Contá qué cambiar o preguntá algo';
@@ -124,6 +125,7 @@ function Chat({ conversation, designs, context, onRemoveContext, section, onSect
       {/* Mounting mid-turn means the person just sent from the empty screen: the focus follows them here. */}
       <ChatComposer
         autoFocus={state.busy}
+        focusRequest={focusRequest}
         onSend={(text) => {
           send(context ? `${text}${contextSuffix(context)}` : text, null, section);
           onSection(null);
@@ -166,14 +168,21 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
   const chosen = activeTab === DESIGN_TAB ? designs.designs.find((design) => design.id === selection?.designId) : undefined;
   const context: DesignContext | null = chosen && !contextRemoved ? { title: chosen.title, path: selection!.path, element: selection!.element } : null;
   const designsSeen = useRef(false);
+  /** Set while the conversation is known to have no design: the first one then arrives in front of the person. */
+  const hadNone = useRef(false);
+  const [focusRequest, setFocusRequest] = useState(0);
+  const [expanded, setExpanded] = useState(false);
 
   // The first design to appear is shown: the person asked for it and is waiting to see it.
   useEffect(() => {
+    if (designs.available && designs.designs.length === 0) hadNone.current = true;
     if (designsSeen.current || designs.designs.length === 0) return;
     designsSeen.current = true;
+    // It was asked for in the chat, and the card that asked has just gone: the keyboard stays there.
+    if (hadNone.current && !isMobile) setFocusRequest((n) => n + 1);
     setActiveTab(DESIGN_TAB);
     setSection(null);
-  }, [designs.designs.length]);
+  }, [designs.available, designs.designs.length]);
 
   function changeTab(tab: string): void {
     setActiveTab(tab);
@@ -201,6 +210,7 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
       onRemoveContext={() => setContextRemoved(true)}
       section={section}
       onSection={setSection}
+      focusRequest={focusRequest}
     />
   );
   const pane = (
@@ -219,7 +229,7 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
     />
   );
   const canvas = designs.available ? (
-    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} />
+    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} />
   ) : (
     <>
       {designs.error !== null ? (
@@ -239,11 +249,11 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
   if (!isMobile) {
     return (
       <div className={styles.workspace}>
-        <div className={styles.column}>
+        <div className={styles.column} hidden={expanded}>
           {header}
           {chat}
         </div>
-        <aside aria-label={hasDesigns ? 'Lienzo' : 'Documento vivo'} className={hasDesigns ? `${styles.document} ${styles.wide}` : styles.document}>
+        <aside aria-label={hasDesigns ? 'Lienzo' : 'Documento vivo'} className={[styles.document, hasDesigns ? styles.wide : null, expanded ? styles.expanded : null].filter(Boolean).join(' ')}>
           {canvas}
         </aside>
       </div>

@@ -383,3 +383,45 @@ describe('Construir — undo and redo of the chosen design (WO-1136)', () => {
     expect(api.step).not.toHaveBeenCalled();
   });
 });
+
+describe('Construir — from the centred chat to the board (WO-1138)', () => {
+  const running: DesignJobs = { ...JOBS, jobs: [JOB] };
+
+  it('leaves the focus in the chat when the first design appears, with no document at all', async () => {
+    const api = renderConstruir({ jobs: [running] });
+    api.designs.mockResolvedValueOnce([]).mockResolvedValue([{ ...PANEL, docId: null, sectionAnchor: null }]);
+    await waitFor(() => expect(api.designs).toHaveBeenCalled());
+    (document.activeElement as HTMLElement | null)?.blur();
+    await waitFor(async () => expect(await selected('Diseño')).toBe('true'), { timeout: 5000 });
+    await waitFor(() => expect(document.activeElement).toBe(message()));
+  }, 10_000);
+
+  it('does not take the focus when a conversation is opened with its designs', async () => {
+    renderConstruir();
+    await frame();
+    expect(document.activeElement).not.toBe(message());
+  });
+
+  it('fills in the screens as they are generated, keeping a place for the next one', async () => {
+    const api = renderConstruir({ jobs: [running] });
+    api.detail
+      .mockResolvedValueOnce({ design: PANEL, files: [FILES[0]!] })
+      .mockResolvedValue({ design: PANEL, files: FILES });
+    api.designs.mockResolvedValueOnce([{ ...PANEL, revision: 1 }]).mockResolvedValue([PANEL]);
+    expect(await frame()).toBeTruthy();
+    expect(screen.queryByTitle('Vista previa aislada de «Panel de atrasos» · aviso.html')).toBeNull();
+    expect(screen.getByText('Generando…')).toBeTruthy();
+    expect(await screen.findByTitle('Vista previa aislada de «Panel de atrasos» · aviso.html', {}, { timeout: 5000 })).toBeTruthy();
+    expect(screen.getByText('Generando…')).toBeTruthy();
+  }, 10_000);
+
+  it('widens the panel by hiding the chat, keeping what was being written', async () => {
+    renderConstruir();
+    await frame();
+    await userEvent.type(message(), 'a medio escribir');
+    await press('Ampliar');
+    expect(screen.queryByRole('textbox', { name: 'Mensaje' })).toBeNull();
+    await press('Mostrar el chat');
+    expect((message() as HTMLTextAreaElement).value).toBe('a medio escribir');
+  });
+});

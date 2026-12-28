@@ -12,6 +12,22 @@
   display: none;
 }
 
+.canvas {
+  position: relative;
+}
+
+/* «Ampliar» sits at the end of the tab list, which leaves it room. */
+.expandable .tablist {
+  padding-right: 9rem;
+}
+
+.canvas .expand {
+  position: absolute;
+  top: 0;
+  right: var(--space-2);
+  min-height: var(--hit-target);
+}
+
 /* Many designs scroll sideways instead of wrapping or shrinking. */
 .tablist {
   display: flex;

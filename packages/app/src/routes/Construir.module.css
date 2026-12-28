@@ -54,6 +54,10 @@
   min-height: 0;
 }
 
+.column[hidden] {
+  display: none;
+}
+
 .chat {
   display: flex;
   flex: 1;
@@ -103,6 +107,11 @@
 /* The canvas grows once there are designs (canvas `Construir-Diseno`, D1). */
 .wide {
   width: min(45rem, 55%);
+}
+
+.expanded {
+  width: auto;
+  flex: 1;
 }
 
 .designError {

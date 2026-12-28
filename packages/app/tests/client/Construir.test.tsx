@@ -38,13 +38,20 @@ function renderAt(path: string, { myRole = 'editor', send = streams({ type: 'tok
   return { router, create, sendMessage };
 }
 
-const heading = () => screen.findByRole('heading', { level: 1, name: '¿Qué querés construir?' });
+const heading = () => screen.findByRole('heading', { level: 1, name: '¿Qué querés construir o diseñar?' });
 const chip = (name: string) => screen.getByRole('button', { name });
 
 beforeEach(() => clearQueryCache());
 afterEach(() => vi.restoreAllMocks());
 
 describe('Construir — empty screen (WO-908)', () => {
+  it('asks in text for a design too, with or without a document, without a form (WO-1138)', async () => {
+    renderAt('/o/acme/p/web/construir');
+    await heading();
+    expect(screen.getByText(/Con o sin documento/)).toBeTruthy();
+    expect(screen.getByRole('textbox', { name: 'Mensaje' }).getAttribute('placeholder')).toContain('qué querés diseñar');
+  });
+
   it('offers one field and the two kinds, none chosen, and creates nothing by itself', async () => {
     const { create } = renderAt(`${PROJECT}/construir`);
     expect(await heading()).toBeTruthy();

@@ -134,6 +134,18 @@ for (const viewport of VIEWPORTS) {
     await first.page.getByRole('button', { name: 'Generar diseño' }).click();
     await expect(first.page.getByText(`Diseñando «${title}»`)).toBeVisible();
     await expect(first.page.getByRole('progressbar', { name: 'Paso 2 de 3' })).toBeVisible();
+    // With no document the board takes its place on the right, and the keyboard stays in the chat (WO-1138).
+    if (!isMobile(first.page)) {
+      const board = first.page.getByRole('complementary', { name: 'Lienzo' });
+      await expect(board).toBeVisible();
+      expect((await board.boundingBox())!.x).toBeGreaterThan((await first.page.getByRole('textbox', { name: 'Mensaje' }).boundingBox())!.x);
+      await expect(first.page.getByRole('textbox', { name: 'Mensaje' })).toBeFocused();
+      await first.page.getByRole('button', { name: 'Ampliar' }).click();
+      await expect(first.page.getByRole('textbox', { name: 'Mensaje' })).toBeHidden();
+      await expectNoOverflow(first.page);
+      await shot(first.page, '2-ampliado');
+      await first.page.getByRole('button', { name: 'Mostrar el chat' }).click();
+    }
     // The job does not hold the server or the conversation.
     await ask(first.page, '¿Seguís ahí?');
     await expect(first.page.getByText('Acá estoy.')).toBeVisible();

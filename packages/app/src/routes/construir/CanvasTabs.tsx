@@ -6,7 +6,7 @@ import { useState, type ReactElement, type ReactNode } from 'react';
 import { listDesignSystems, setActiveDesignSystem } from '../../api/design.js';
 import { errorMessage } from '../../api/error-message.js';
 import { frameKey } from '../../components/DesignBoard/board-layout.js';
-import { DesignSystemPicker, QuotaMeters, Skeleton, Tabs, type TabDef } from '../../components/index.js';
+import { Button, DesignSystemPicker, QuotaMeters, Skeleton, Tabs, type TabDef } from '../../components/index.js';
 import styles from './CanvasTabs.module.css';
 import { DesignFiles } from './DesignFiles.js';
 import { DesignTab, type BoardSelection } from './DesignTab.js';
@@ -25,6 +25,9 @@ export interface CanvasTabsProps {
   readonly onTab: (tab: string) => void;
   readonly selection: BoardSelection | null;
   readonly onSelection: (selection: BoardSelection | null) => void;
+  /** Whether the panel takes the chat's place too; without `onExpanded` there is nothing to widen. */
+  readonly expanded?: boolean;
+  readonly onExpanded?: (expanded: boolean) => void;
 }
 
 function Systems({ orgSlug, projectSlug }: { readonly orgSlug: string; readonly projectSlug: string }): ReactElement {
@@ -53,7 +56,7 @@ function Systems({ orgSlug, projectSlug }: { readonly orgSlug: string; readonly 
   );
 }
 
-export function CanvasTabs({ orgSlug, projectSlug, document, designs, activeTab, onTab, selection, onSelection }: CanvasTabsProps): ReactElement {
+export function CanvasTabs({ orgSlug, projectSlug, document, designs, activeTab, onTab, selection, onSelection, expanded = false, onExpanded }: CanvasTabsProps): ReactElement {
   const [goTo, setGoTo] = useState<{ key: string; at: number } | null>(null);
   const reach = (key: string): void => setGoTo((last) => ({ key, at: (last?.at ?? 0) + 1 }));
 
@@ -90,7 +93,12 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, activeTab,
   ];
 
   return (
-    <div className={styles.canvas}>
+    <div className={onExpanded ? `${styles.canvas} ${styles.expandable}` : styles.canvas}>
+      {onExpanded ? (
+        <Button variant="ghost" size="sm" className={styles.expand} onClick={() => onExpanded(!expanded)}>
+          {expanded ? 'Mostrar el chat' : 'Ampliar'}
+        </Button>
+      ) : null}
       <Tabs
         ariaLabel="Lienzo"
         idPrefix="lienzo"
