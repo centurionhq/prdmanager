@@ -16,6 +16,7 @@ import { AgentToolError, requireDocument, TOOL_OUTPUT_MAX_BYTES, type AgentToolC
 import type { AgentTool } from './tool.js';
 
 const WRITABLE_STATES = new Set(['draft', 'in_review']);
+const WRITABLE_KINDS = new Set(['BC', 'PRD']);
 
 const fieldValue = z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]);
 const inputSchema = z
@@ -46,6 +47,7 @@ export function createEditDraftTool(hocuspocus: Hocuspocus): AgentTool<z.input<t
     async execute(ctx, raw) {
       const input = inputSchema.parse(raw);
       const document = requireDocument(ctx);
+      if (!WRITABLE_KINDS.has(document.kind)) throw new AgentToolError('unsupported_kind', 'only a BC or a PRD can be written here');
       let applied: AppliedDraftEdit | undefined;
       let refusal: unknown;
       await applyAgentUpdate(ctx.pool, hocuspocus, {

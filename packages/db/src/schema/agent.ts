@@ -24,6 +24,9 @@ import { documents } from './documents.js';
 import { projects } from './projects.js';
 
 export const agentMessageRole = pgEnum('agent_message_role', ['system', 'user', 'assistant', 'tool']);
+/** Where a conversation was started: the editor panel (writes only through accepted proposals) or Construir
+ * (writes drafts directly). Neither surface may see the other's. */
+export const agentConversationOrigin = pgEnum('agent_conversation_origin', ['panel', 'construir']);
 export const agentProposalStatus = pgEnum('agent_proposal_status', ['pending', 'accepted', 'rejected', 'stale']);
 /** ADR-012 D13: chat and design spend against separate daily quotas. */
 export const llmUsageBucket = pgEnum('llm_usage_bucket', ['chat', 'design']);
@@ -45,6 +48,7 @@ export const agentConversations = pgTable(
     projectId: uuid('project_id').notNull(),
     documentId: uuid('document_id'),
     title: text('title'),
+    origin: agentConversationOrigin('origin').notNull().default('panel'),
     /** ADR-012 D6: the task plan shown to the owner; opaque here. */
     plan: jsonb('plan'),
     /** ADR-012 D5: the pending question/confirmation card a turn ended on; opaque here. */

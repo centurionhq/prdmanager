@@ -1,7 +1,7 @@
 /**
  * Who may do what on Construir's routes (SDD-140): every one of them needs both `use_agent` and
  * `edit_document` on the project, and a conversation is only ever found by its owner, under its own project.
- * "Not yours", "another project's" and "does not exist" are the same 404.
+ * "Not yours", "another project's", "the editor panel's" and "does not exist" are the same 404.
  */
 import { can } from '@prdm/contracts';
 import { createTenantDb, type AgentConversationRecord } from '@prdm/db';
@@ -50,6 +50,6 @@ export type ConstruirAccess = Awaited<ReturnType<typeof requireConstruirAccess>>
 export async function requireOwnConversation(access: ConstruirAccess, conversationId: string): Promise<AgentConversationRecord> {
   if (!z.uuid().safeParse(conversationId).success) throw new NotFoundError();
   const conversation = await access.tenantDb.agent.conversations.findById(conversationId);
-  if (!conversation || conversation.ownerId !== access.userId || conversation.projectId !== access.project.id) throw new NotFoundError();
+  if (!conversation || conversation.ownerId !== access.userId || conversation.projectId !== access.project.id || conversation.origin !== 'construir') throw new NotFoundError();
   return conversation;
 }
