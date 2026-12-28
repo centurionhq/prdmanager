@@ -9,6 +9,7 @@ import type { Hocuspocus } from '@hocuspocus/server';
 import type { Pool } from 'pg';
 import type { ConstruirAccess } from '../../api/construir-access.js';
 import { requireNeo4j } from '../../engine/resolve-pg-project-engine.js';
+import { CONSTRUIR_RULES } from '../construir-prompt.js';
 import { composePrompt } from '../prompt/compose.js';
 import type { PreparedTurn } from '../run-turn.js';
 import type { ProjectScope } from './initiatives.js';
@@ -47,8 +48,6 @@ function construirTools(hocuspocus: Hocuspocus): readonly AgentTool[] {
   return [...CONSTRUIR_TOOLS, createEditDraftTool(hocuspocus)];
 }
 
-const RULES = 'You guide the person to a BC or PRD draft. Reply in the language they write to you in.';
-
 const TITLE_MAX_LENGTH = 80;
 
 /** The list of conversations needs a name for each: the first thing the person said. */
@@ -85,7 +84,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
   };
 
   const prompt = composePrompt(
-    { rules: RULES, project: { name: access.project.name, slug: access.project.slug, orgSlug: access.org.slug } },
+    { rules: CONSTRUIR_RULES, project: { name: access.project.name, slug: access.project.slug, orgSlug: access.org.slug } },
     {
       today: usageDate,
       preferredKind,
