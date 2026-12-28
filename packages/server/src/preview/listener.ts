@@ -11,6 +11,7 @@ import type { Pool } from 'pg';
 import { requireMemberOrg } from '../api/require-member-org.js';
 import { resolveVisibleProject } from '../api/projects.js';
 import { samplePage, projectEntry } from '../design/project-catalog.js';
+import { withDesignTokens } from './design-tokens.js';
 import { embeddedReferences, sanitizeDesignHtml } from '../design/sanitize.js';
 import { createShippedDesignSystems } from '../design/shipped-systems.js';
 import type { DesignSystemCatalog } from '../design/system-catalog.js';
@@ -171,6 +172,16 @@ function createRenderer({ concurrentRenders, cacheChars }: Pick<PreviewLimits, '
   };
 }
 
+/** The CSS of the project's own design system, at its approved version; `null` when it designs with a shipped one. */
+async function currentTokens(pool: Pool, catalog: DesignSystemCatalog, claims: PreviewClaims): Promise<string | null> {
+  const org = await requireMemberOrg(pool, claims.org, claims.user);
+  const { project } = await resolveVisibleProject(pool, org, claims.project, claims.user);
+  const systems = createTenantDb(pool).forOrg(org.id).designSystems;
+  const chosen = await systems.activeId(project.id);
+  if (chosen === null || (await catalog.list()).some((entry) => entry.id === chosen)) return null;
+  return (await projectEntry(systems, project.id, chosen))?.tokensCss ?? null;
+}
+
 /** `/d/<token>/<path in the design>`. */
 function parseUrl(url: string): { token: string; path: string } | null {
   const pathname = url.split('?')[0]!;
@@ -207,7 +218,9 @@ export function createPreviewServer({ pool, secret, appOrigin, logger, now = Dat
     const found = await findScreen(pool, claims, request.path);
     const rendered = found && (await renderScreen(found));
     if (!rendered) return reply(res, 404, 'not found');
-    send(res, 200, previewPage(rendered.html, appOrigin, rendered.at));
+    // Read on every request, unlike the rendering: a token changes without the design changing (R10.4).
+    const themed = withDesignTokens(rendered, await currentTokens(pool, designSystems, claims));
+    send(res, 200, previewPage(themed.html, appOrigin, themed.at));
   }
 
   const server = createServer((req, res) => {
