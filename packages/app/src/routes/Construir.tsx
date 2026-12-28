@@ -1,0 +1,197 @@
+/**
+ * `/o/:orgSlug/p/:projectSlug/construir` (PRD-046 phase 1, SDD-140, canvas `Construir-Chat*.dc.html`): one
+ * chat field to start from, then the conversation in the centre and the living document on the right (two
+ * switchable views at 375 px). `construir/negocio` and `construir/producto` redirect here with `?tipo=`.
+ * The kind is a hint for the agent and nothing is created until the person confirms it.
+ */
+import { useEffect, useState, type ReactElement } from 'react';
+import { useNavigate, useSearchParams } from 'react-router';
+import { can, construirDocumentKindSchema, type ConstruirDocumentKind } from '@prdm/contracts';
+import { Button, ChatComposer, ChatThread, ErrorState, QuestionCard, Skeleton, Tabs, TaskPlan, ToggleChips, isQuotaExhausted } from '../components/index.js';
+import { projectBasePath } from '../components/shell/project-nav.js';
+import { useDocumentTitle } from '../hooks/use-document-title.js';
+import { useMediaQuery } from '../lib/use-media-query.js';
+import styles from './Construir.module.css';
+import { DocumentPane } from './construir/DocumentPane.js';
+import { useConversation, type UseConversation } from './construir/use-conversation.js';
+import { useProjectShellContext } from './ProjectShell.js';
+
+const KINDS: readonly { value: ConstruirDocumentKind; label: string }[] = [
+  { value: 'BC', label: 'Caso de negocio' },
+  { value: 'PRD', label: 'PRD' },
+];
+
+function NoPermission({ documentsPath }: { readonly documentsPath: string }): ReactElement {
+  const navigate = useNavigate();
+  return (
+    <div className={styles.blocked}>
+      <h1 className={styles.blockedTitle}>No podés construir en este proyecto</h1>
+      <p className={styles.lead}>Para construir conversando necesitás permiso de edición y de uso del agente. Pedíselos a un admin del proyecto. No se creó nada.</p>
+      <Button variant="primary" onClick={() => void navigate(documentsPath)}>
+        Ver documentos
+      </Button>
+    </div>
+  );
+}
+
+interface EntryProps {
+  readonly kind: ConstruirDocumentKind | null;
+  readonly onKind: (kind: ConstruirDocumentKind | null) => void;
+  readonly onSend: (text: string) => void;
+}
+
+function Entry({ kind, onKind, onSend }: EntryProps): ReactElement {
+  return (
+    <div className={styles.entry}>
+      <h1 className={styles.entryTitle}>¿Qué querés construir?</h1>
+      <p className={styles.lead}>Contalo con tus palabras. El agente propone si es un caso de negocio o un PRD, pregunta lo que falta y escribe el borrador a la vista.</p>
+      <ChatComposer onSend={onSend} rows={4} placeholder="Contá qué problema querés resolver" />
+      <ToggleChips label="Qué querés armar (opcional)" options={KINDS} value={kind} onChange={onKind} />
+    </div>
+  );
+}
+
+const MOBILE_QUERY = '(max-width: 767px)';
+
+interface WorkspaceProps {
+  readonly conversation: UseConversation;
+  readonly onNew: () => void;
+}
+
+function ConversationHeader({ conversation, onNew }: WorkspaceProps): ReactElement {
+  return (
+    <header className={styles.header}>
+      <h1 className={styles.title}>{conversation.conversation?.title ?? 'Conversación'}</h1>
+      <Button variant="ghost" onClick={onNew}>
+        Nueva conversación
+      </Button>
+    </header>
+  );
+}
+
+function Chat({ conversation }: { readonly conversation: UseConversation }): ReactElement {
+  const { state, send, answer, stop } = conversation;
+  const quotaSpent = isQuotaExhausted(state.error);
+  const placeholder = quotaSpent ? 'Sin cupo hasta mañana' : state.busy ? 'Esperá a que termine, o detenelo' : 'Contá qué cambiar o preguntá algo';
+
+  return (
+    <section aria-label="Conversación con el agente" className={styles.chat}>
+      <ChatThread
+        items={state.items}
+        busy={state.busy}
+        elapsedMs={state.elapsedMs}
+        reasoningChars={state.reasoningChars}
+        finishReason={state.finishReason}
+        error={state.error}
+        onContinue={() => send('Seguí desde donde quedaste.', null)}
+      >
+        {state.plan ? <TaskPlan plan={state.plan} stopped={state.finishReason === 'aborted'} /> : null}
+        {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
+      </ChatThread>
+      {/* Mounting mid-turn means the person just sent from the empty screen: the focus follows them here. */}
+      <ChatComposer autoFocus={state.busy} onSend={(text) => send(text, null)} busy={state.busy} onStop={stop} disabled={quotaSpent} placeholder={placeholder} />
+    </section>
+  );
+}
+
+function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
+  const { orgSlug, projectSlug, project, subject } = useProjectShellContext();
+  const { state, revision } = conversation;
+  const isMobile = useMediaQuery(MOBILE_QUERY);
+  const [view, setView] = useState('chat');
+  const [seenEdits, setSeenEdits] = useState(0);
+  const unseen = view === 'document' ? 0 : state.edits.length - seenEdits;
+
+  useEffect(() => {
+    if (view === 'document') setSeenEdits(state.edits.length);
+  }, [view, state.edits.length]);
+
+  const header = <ConversationHeader conversation={conversation} onNew={onNew} />;
+  const chat = <Chat conversation={conversation} />;
+  const document = (
+    <DocumentPane
+      orgSlug={orgSlug}
+      projectSlug={projectSlug}
+      projectId={project.id}
+      subject={subject}
+      documentRef={conversation.conversation?.docId ?? state.requirements?.docId ?? state.edits.at(-1)?.docId ?? null}
+      requirements={state.requirements}
+      revision={revision}
+    />
+  );
+
+  if (!isMobile) {
+    return (
+      <div className={styles.workspace}>
+        <div className={styles.column}>
+          {header}
+          {chat}
+        </div>
+        <aside aria-label="Documento vivo" className={styles.document}>
+          {document}
+        </aside>
+      </div>
+    );
+  }
+
+  return (
+    <div className={`${styles.workspace} ${styles.stacked}`}>
+      {header}
+      <Tabs
+        ariaLabel="Vista"
+        idPrefix="construir"
+        activeId={view}
+        onChange={setView}
+        classNames={{ wrapper: styles.views, tablist: styles.tablist, tab: (selected) => (selected ? styles.tabSelected! : styles.tab!), panel: styles.panel }}
+        tabs={[
+          // Both stay mounted: switching views must not drop the turn or the live document.
+          { id: 'chat', label: 'Conversación', panel: chat, keepMounted: true },
+          {
+            id: 'document',
+            label: unseen > 0 ? `Documento (${unseen} ${unseen === 1 ? 'cambio' : 'cambios'})` : 'Documento',
+            panel: document,
+            keepMounted: true,
+          },
+        ]}
+      />
+    </div>
+  );
+}
+
+export function Construir(): ReactElement {
+  const { orgSlug, projectSlug, subject } = useProjectShellContext();
+  useDocumentTitle('Construir');
+  const [params, setParams] = useSearchParams();
+  const preselected = construirDocumentKindSchema.safeParse(params.get('tipo'));
+  const [kind, setKind] = useState<ConstruirDocumentKind | null>(preselected.success ? preselected.data : null);
+  const allowed = can(subject, 'use_agent') && can(subject, 'edit_document');
+  const conversation = useConversation(orgSlug, projectSlug, allowed ? params.get('conversacion') : null);
+  const { conversationId, state, restoring } = conversation;
+
+  useEffect(() => {
+    if (conversationId) setParams({ conversacion: conversationId }, { replace: true });
+  }, [conversationId, setParams]);
+
+  if (!allowed) {
+    return <NoPermission documentsPath={`${projectBasePath(orgSlug, projectSlug)}/documents`} />;
+  }
+
+  function startOver(): void {
+    conversation.reset();
+    setKind(null);
+    setParams({}, { replace: true });
+  }
+
+  if (restoring) return <Skeleton rows={6} />;
+  if (conversation.restoreError) {
+    return (
+      <div className={styles.entry}>
+        <ErrorState title="No pudimos abrir la conversación" body={conversation.restoreError} onRetry={conversation.retryRestore} />
+        <Button onClick={startOver}>Nueva conversación</Button>
+      </div>
+    );
+  }
+  if (state.items.length === 0 && state.card === null && !conversation.conversation?.documentId) return <Entry kind={kind} onKind={setKind} onSend={(text) => conversation.send(text, kind)} />;
+
+  return <Workspace conversation={conversation} onNew={startOver} />;
+}

@@ -28,6 +28,15 @@ export type { ErrorStateProps } from './ErrorState/ErrorState';
 export { DataTable } from './DataTable/DataTable';
 export type { DataTableColumn, DataTableProps } from './DataTable/DataTable';
 
+export { ColumnFilter } from './ColumnFilter/ColumnFilter';
+export type { ColumnFilterOption, ColumnFilterProps } from './ColumnFilter/ColumnFilter';
+
+export { PlantaRail, ordersPanelId } from './PlantaRail/PlantaRail';
+export type { PlantaRailProps } from './PlantaRail/PlantaRail';
+
+export { PlantaToolbar } from './PlantaToolbar/PlantaToolbar';
+export type { PlantaToolbarProps } from './PlantaToolbar/PlantaToolbar';
+
 export { FilterChips } from './FilterChips/FilterChips';
 export type { FilterChipOption, FilterChipsProps } from './FilterChips/FilterChips';
 
@@ -94,9 +103,6 @@ export type { PublishReviewModalProps } from './PublishReviewModal/PublishReview
 export { DocumentStateBanner } from './DocumentStateBanner/DocumentStateBanner';
 export type { DocumentBannerVariant, DocumentStateBannerProps } from './DocumentStateBanner/DocumentStateBanner';
 
-export { LineBoard } from './LineBoard/LineBoard';
-export type { LineBoardProps } from './LineBoard/LineBoard';
-
 export { Tooltip } from './Tooltip/Tooltip';
 export type { TooltipProps } from './Tooltip/Tooltip';
 
@@ -108,3 +114,18 @@ export type { MarkdownInlineProps } from './MarkdownInline';
 
 export { NotFoundPanel } from './NotFoundPanel/NotFoundPanel';
 export type { NotFoundPanelAction, NotFoundPanelDestination, NotFoundPanelProps } from './NotFoundPanel/NotFoundPanel';
+
+export { ChatThread, isQuotaExhausted } from './ChatThread/ChatThread';
+export type { ChatThreadProps } from './ChatThread/ChatThread';
+
+export { ChatComposer } from './ChatComposer/ChatComposer';
+export type { ChatComposerProps } from './ChatComposer/ChatComposer';
+
+export { TaskPlan } from './TaskPlan/TaskPlan';
+export type { TaskPlanProps } from './TaskPlan/TaskPlan';
+
+export { QuestionCard } from './QuestionCard/QuestionCard';
+export type { QuestionCardProps } from './QuestionCard/QuestionCard';
+
+export { ToggleChips } from './ToggleChips/ToggleChips';
+export type { ToggleChipsProps } from './ToggleChips/ToggleChips';

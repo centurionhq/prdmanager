@@ -20,9 +20,8 @@ import { AjustesLayout } from './routes/AjustesLayout.js';
 import { AjustesMiembros } from './routes/AjustesMiembros.js';
 import { AjustesPerfil } from './routes/AjustesPerfil.js';
 import { AjustesTokens } from './routes/AjustesTokens.js';
+import { Construir } from './routes/Construir.js';
 import { ConstruirDeveloper } from './routes/ConstruirDeveloper.js';
-import { ConstruirNegocio } from './routes/ConstruirNegocio.js';
-import { ConstruirProducto } from './routes/ConstruirProducto.js';
 import { DocumentDetail } from './routes/DocumentDetail.js';
 import { DocumentsList } from './routes/DocumentsList.js';
 import { DriftDashboard } from './routes/DriftDashboard.js';
@@ -84,9 +83,10 @@ export const routes: RouteObject[] = [
             errorElement: <ProjectScreenError />,
             children: [
               { index: true, element: <Planta /> },
-              { path: 'construir/negocio', element: <ConstruirNegocio /> },
+              { path: 'construir', element: <Construir /> },
+              { path: 'construir/negocio', element: <Navigate to="../construir?tipo=BC" replace /> },
               { path: 'construir/developer', element: <ConstruirDeveloper /> },
-              { path: 'construir/producto', element: <ConstruirProducto /> },
+              { path: 'construir/producto', element: <Navigate to="../construir?tipo=PRD" replace /> },
               { path: 'arbol/:id?', element: <ProjectGraph /> },
               { path: 'documents', element: <DocumentsList /> },
               { path: 'documents/:docId', element: <DocumentDetail /> },

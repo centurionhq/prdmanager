@@ -1,0 +1,158 @@
+/**
+ * One Construir conversation: restores it from its id or creates it on the first message, streams each turn
+ * into `turnReducer`, answers the pending card and stops a turn on request. Nothing is created until the person
+ * writes.
+ */
+import { useEffect, useReducer, useRef, useState } from 'react';
+import type { ConstruirCardAnswer, ConstruirDocumentKind, ConstruirEvent } from '@prdm/contracts';
+import { answerConstruirCard, createConstruirConversation, getConstruirConversation, sendConstruirMessage, type ConstruirConversation } from '../../api/construir.js';
+import { ApiClientError } from '../../api/api-client-error.js';
+import { errorMessage } from '../../api/error-message.js';
+import { INITIAL_STATE, turnReducer, type ConstruirState } from './turn-reducer.js';
+
+export interface UseConversation {
+  readonly state: ConstruirState;
+  readonly conversationId: string | null;
+  readonly conversation: ConstruirConversation | null;
+  /** How many turns have ended: whatever depends on the server reads again when it changes. */
+  readonly revision: number;
+  readonly restoring: boolean;
+  /** The saved conversation could not be read. */
+  readonly restoreError: string | null;
+  readonly retryRestore: () => void;
+  readonly send: (text: string, preferredKind: ConstruirDocumentKind | null) => void;
+  readonly answer: (answer: ConstruirCardAnswer) => void;
+  readonly stop: () => void;
+  readonly reset: () => void;
+}
+
+/** The API's own message is kept for a rate limit: it is what tells a spent quota from a burst. */
+function failureOf(err: unknown): { code: string; message: string } {
+  const code = err instanceof ApiClientError ? err.code : 'unknown';
+  return { code, message: code === 'rate_limited' && err instanceof Error ? err.message : errorMessage(err) };
+}
+
+export function useConversation(orgSlug: string, projectSlug: string, savedId: string | null): UseConversation {
+  const [state, dispatch] = useReducer(turnReducer, INITIAL_STATE);
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [conversation, setConversation] = useState<ConstruirConversation | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [restoring, setRestoring] = useState(savedId !== null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const idRef = useRef<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => () => abortRef.current?.abort(), []);
+
+  useEffect(() => {
+    if (savedId === null || savedId === idRef.current) return;
+    idRef.current = savedId;
+    setConversationId(savedId);
+    setRestoring(true);
+    setRestoreError(null);
+    getConstruirConversation(orgSlug, projectSlug, savedId).then(
+      (detail) => {
+        if (idRef.current !== savedId) return;
+        setConversation(detail.conversation);
+        dispatch({ type: 'hydrate', detail });
+        setRestoring(false);
+      },
+      (err: unknown) => {
+        if (idRef.current !== savedId) return;
+        setRestoreError(errorMessage(err));
+        setRestoring(false);
+      },
+    );
+  }, [orgSlug, projectSlug, savedId, attempt]);
+
+  function retryRestore(): void {
+    idRef.current = null;
+    setAttempt((n) => n + 1);
+  }
+
+  /** What a turn may have changed besides what it streamed: the title and the attached document. */
+  async function refresh(id: string): Promise<void> {
+    try {
+      const detail = await getConstruirConversation(orgSlug, projectSlug, id);
+      if (idRef.current === id) setConversation(detail.conversation);
+    } catch {
+      // The turn itself already happened; the next one reads it again.
+    }
+    setRevision((n) => n + 1);
+  }
+
+  async function run(turn: (signal: AbortSignal) => Promise<void>, onFailure?: () => void): Promise<void> {
+    const controller = new AbortController();
+    abortRef.current = controller;
+    try {
+      await turn(controller.signal);
+      if (!controller.signal.aborted) dispatch({ type: 'stream_closed' });
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        dispatch({ type: 'failed', ...failureOf(err) });
+        onFailure?.();
+      }
+    }
+    if (idRef.current !== null) await refresh(idRef.current);
+  }
+
+  function send(text: string, preferredKind: ConstruirDocumentKind | null): void {
+    dispatch({ type: 'send', text });
+    void run(async (signal) => {
+      if (idRef.current === null) {
+        const created = await createConstruirConversation(orgSlug, projectSlug);
+        if (signal.aborted) return;
+        idRef.current = created.id;
+        setConversationId(created.id);
+      }
+      const input = preferredKind ? { message: text, preferredKind } : { message: text };
+      await sendConstruirMessage(orgSlug, projectSlug, idRef.current, input, (event) => dispatch({ type: 'event', event }), signal);
+    });
+  }
+
+  function answer(cardAnswer: ConstruirCardAnswer): void {
+    const id = idRef.current;
+    const card = state.card;
+    if (id === null || card === null || state.busy) return;
+    dispatch({ type: 'resume' });
+    let consumed = false;
+    const reread = async (): Promise<void> => dispatch({ type: 'hydrate', detail: await getConstruirConversation(orgSlug, projectSlug, id) });
+    void run(
+      async (signal) => {
+        const onEvent = (event: ConstruirEvent): void => {
+          consumed = true;
+          dispatch({ type: 'event', event });
+        };
+        try {
+          if ((await answerConstruirCard(orgSlug, projectSlug, id, cardAnswer, onEvent, signal)) === 'accepted') await reread();
+        } catch (err) {
+          if (!(err instanceof ApiClientError && err.status === 409)) throw err;
+          await reread();
+          dispatch({ type: 'failed', code: err.code, message: 'Esa tarjeta ya no estaba pendiente. Así quedó la conversación.' });
+        }
+      },
+      // Refused before streaming anything, so the card was not consumed: put it back to answer it again.
+      () => {
+        if (!consumed) dispatch({ type: 'event', event: { type: 'card', card } });
+      },
+    );
+  }
+
+  function stop(): void {
+    abortRef.current?.abort();
+    dispatch({ type: 'stopped' });
+  }
+
+  function reset(): void {
+    abortRef.current?.abort();
+    idRef.current = null;
+    setConversationId(null);
+    setConversation(null);
+    setRestoring(false);
+    setRestoreError(null);
+    dispatch({ type: 'reset' });
+  }
+
+  return { state, conversationId, conversation, revision, restoring, restoreError, retryRestore, send, answer, stop, reset };
+}

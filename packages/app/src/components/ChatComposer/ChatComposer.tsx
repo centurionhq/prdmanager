@@ -1,0 +1,67 @@
+import { useState, type FormEvent, type KeyboardEvent, type ReactElement } from 'react';
+import { AGENT_USER_MESSAGE_MAX_LENGTH } from '@prdm/contracts';
+import { Button } from '../Button/Button';
+import styles from './ChatComposer.module.css';
+
+export interface ChatComposerProps {
+  readonly onSend: (text: string) => void;
+  readonly placeholder: string;
+  readonly busy?: boolean;
+  /** Only meaningful while `busy`: the button that replaces "Enviar". */
+  readonly onStop?: () => void;
+  readonly disabled?: boolean;
+  readonly rows?: number;
+  readonly autoFocus?: boolean;
+}
+
+/** The chat field. Enter sends; Shift+Enter breaks the line. */
+export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabled = false, rows = 2, autoFocus = false }: ChatComposerProps): ReactElement {
+  const [text, setText] = useState('');
+  const canSend = !busy && !disabled && text.trim() !== '';
+
+  function send(): void {
+    if (!canSend) return;
+    onSend(text.trim());
+    setText('');
+  }
+
+  function handleSubmit(event: FormEvent): void {
+    event.preventDefault();
+    send();
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLTextAreaElement>): void {
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+    event.preventDefault();
+    send();
+  }
+
+  return (
+    <form className={styles.composer} onSubmit={handleSubmit}>
+      <textarea
+        className={styles.field}
+        aria-label="Mensaje"
+        rows={rows}
+        autoFocus={autoFocus}
+        maxLength={AGENT_USER_MESSAGE_MAX_LENGTH}
+        placeholder={placeholder}
+        value={text}
+        disabled={disabled}
+        onChange={(event) => setText(event.target.value)}
+        onKeyDown={handleKeyDown}
+      />
+      <div className={styles.actions}>
+        {busy && onStop ? (
+          // Distinct keys: reusing the node would let the click on "Detener" submit what is being written.
+          <Button key="stop" onClick={onStop}>
+            Detener
+          </Button>
+        ) : (
+          <Button key="send" type="submit" variant="primary" disabled={!canSend}>
+            Enviar
+          </Button>
+        )}
+      </div>
+    </form>
+  );
+}

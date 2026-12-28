@@ -91,7 +91,7 @@ test('el FR aprobado sin diseño detiene la línea en Diseño técnico a 1440 y 
       await page.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}`);
 
       // The line's own notice: it names every stopped initiative and the station it is stuck at instead of
-      // only tinting a cell — `LineBoard`'s `stopped` list (WO-680). A BC-linked PRD/FR gets no row of its
+      // only tinting a cell — `StoppedNotice` (WO-680). A BC-linked PRD/FR gets no row of its
       // own (WO-443's row collapsing), so this notice is the only surface a nested child has; the summary is
       // what a person sees closed, and the list (hidden while the `<details>` is closed) is one click away.
       await expect(page.getByRole('heading', { name: 'La línea' })).toBeVisible();

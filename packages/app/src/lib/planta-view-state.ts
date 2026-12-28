@@ -1,0 +1,76 @@
+/** View state of the Planta table as it lives in the URL (SDD-143 D4/D5). Pure: never mutates. */
+import { STATIONS, type Station } from '@prdm/contracts';
+import type { SortState } from './filter-sort.js';
+import type { PlantaView } from './planta-rows.js';
+
+const SORT_KEYS = ['id', 'iniciativa', 'estacion', 'avance', 'detenida'] as const;
+export type PlantaSortKey = (typeof SORT_KEYS)[number];
+export type PlantaStopped = 'si' | 'no';
+
+export interface PlantaViewState {
+  readonly view: PlantaView;
+  readonly history: boolean;
+  readonly query: string;
+  readonly stations: readonly Station[];
+  readonly stopped: PlantaStopped | null;
+  readonly sort: SortState<PlantaSortKey> | undefined;
+}
+
+const DELIVERED: Station = 'entregado';
+
+function parseStations(value: string | null): Station[] {
+  const requested = (value ?? '').split(',');
+  return [...new Set(requested)].filter((entry): entry is Station => (STATIONS as readonly string[]).includes(entry));
+}
+
+function parseStopped(value: string | null): PlantaStopped | null {
+  return value === 'si' || value === 'no' ? value : null;
+}
+
+function parseSort(value: string | null): SortState<PlantaSortKey> | undefined {
+  const [rawKey, direction, ...rest] = (value ?? '').split(':');
+  const key = SORT_KEYS.find((candidate) => candidate === rawKey);
+  if (key === undefined || rest.length > 0 || (direction !== 'asc' && direction !== 'desc')) return undefined;
+  return { key, direction };
+}
+
+export function parsePlantaViewState(params: URLSearchParams): PlantaViewState {
+  const stations = parseStations(params.get('estacion'));
+  return {
+    view: params.get('vista') === 'prd' ? 'prd' : 'bc',
+    history: params.get('historial') === '1' || stations.includes(DELIVERED),
+    query: params.get('q') ?? '',
+    stations,
+    stopped: parseStopped(params.get('detenida')),
+    sort: parseSort(params.get('orden')),
+  };
+}
+
+/** Returns `base` with this state written over it: defaults are omitted, foreign parameters are kept. */
+export function serializePlantaViewState(state: PlantaViewState, base: URLSearchParams): URLSearchParams {
+  const entries: readonly (readonly [string, string])[] = [
+    ['vista', state.view === 'prd' ? 'prd' : ''],
+    ['historial', state.history || state.stations.includes(DELIVERED) ? '1' : ''],
+    ['q', state.query],
+    ['estacion', state.stations.join(',')],
+    ['detenida', state.stopped ?? ''],
+    ['orden', state.sort ? `${state.sort.key}:${state.sort.direction}` : ''],
+  ];
+  const result = new URLSearchParams(base);
+  for (const [name, value] of entries) {
+    if (value === '') result.delete(name);
+    else result.set(name, value);
+  }
+  return result;
+}
+
+/** Drops search and column filters; view, history and order stay. */
+export function clearFilters(state: PlantaViewState): PlantaViewState {
+  return { ...state, query: '', stations: [], stopped: null };
+}
+
+/** Turning the history off also removes the Entregado filter, which needs it (D5). */
+export function toggleHistory(state: PlantaViewState): PlantaViewState {
+  if (!state.history) return { ...state, history: true };
+  return { ...state, history: false, stations: state.stations.filter((station) => station !== DELIVERED) };
+}
