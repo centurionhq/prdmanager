@@ -359,15 +359,18 @@ describe('agent document edits (SDD-140/ADR-012 D4, WO-894)', () => {
     await expect(db.agent.documentEdits.create(base)).rejects.toThrow();
   });
 
-  test('markUndone claims an edit once, recording who undid it', async () => {
+  test('markUndone claims edits once, together, recording who undid them', async () => {
     const { db, base, text, owner } = await editFixture();
-    const edit = await db.agent.documentEdits.create({ ...base, text });
+    const [first, second] = await db.agent.documentEdits.createMany([{ ...base, text }, { ...base, fields: { title: { before: 'A' } } }]);
+    const ids = [first!.id, second!.id];
 
-    const undone = await db.agent.documentEdits.markUndone(edit.id, owner.id);
+    const undone = await db.agent.documentEdits.markUndone(ids, owner.id);
 
-    expect(undone?.undoneBy).toBe(owner.id);
-    expect(undone?.undoneAt).toBeInstanceOf(Date);
-    expect(await db.agent.documentEdits.markUndone(edit.id, owner.id)).toBeNull();
+    expect(undone.map((edit) => edit.id).sort()).toEqual([...ids].sort());
+    expect(undone.every((edit) => edit.undoneBy === owner.id && edit.undoneAt instanceof Date)).toBe(true);
+    expect(await db.agent.documentEdits.markUndone(ids, owner.id)).toEqual([]);
+    await db.agent.documentEdits.clearUndone(ids);
+    expect((await db.agent.documentEdits.findById(first!.id))?.undoneAt).toBeNull();
   });
 
   test('is invisible to another organization, and prdm_app can only ever change the undo marks', async () => {
@@ -377,7 +380,7 @@ describe('agent document edits (SDD-140/ADR-012 D4, WO-894)', () => {
 
     expect(await intruder.agent.documentEdits.findById(edit.id)).toBeNull();
     expect(await intruder.agent.documentEdits.listForConversation(conversation.id)).toEqual([]);
-    expect(await intruder.agent.documentEdits.markUndone(edit.id, owner.id)).toBeNull();
+    expect(await intruder.agent.documentEdits.markUndone([edit.id], owner.id)).toEqual([]);
     await expect(intruder.agent.documentEdits.create({ ...base, text })).rejects.toThrow();
     await expect(withTenantTx(pg.appPool, org.id, (tx) => tx.execute(sql`UPDATE agent_document_edits SET text_before = 'x'`))).rejects.toThrow();
     await expect(withTenantTx(pg.appPool, org.id, (tx) => tx.execute(sql`DELETE FROM agent_document_edits`))).rejects.toThrow();

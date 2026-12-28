@@ -12,7 +12,7 @@ export interface AgentChangesProps {
   readonly disabled?: boolean;
 }
 
-/** One `edit_draft` call can leave several changes under the same summary: they are told apart. */
+/** Two calls can carry the same summary: they are told apart. */
 function labelled(edits: readonly ConstruirDocumentEdit[]): { edit: ConstruirDocumentEdit; label: string }[] {
   const seen = new Map<string, number>();
   return edits.map((edit) => {

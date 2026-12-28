@@ -10,13 +10,16 @@ const HEADING = '## ';
 describe('construir undo (WO-906)', () => {
   const server = useConstruirServer();
 
-  /** A BC the agent has just written into twice: its first heading, and a tag. */
+  /** A BC the agent has just written into in two calls: its first heading, and a tag. */
   async function written() {
     const context = await server.setup(
       createFakeLlmClient([
         calls({ name: 'propose_draft', args: { documentKind: 'BC', title: 'Alta rápida' } }),
         says('Creado.'),
-        calls({ name: 'edit_draft', args: { summary: 'Marca el título', edits: [{ expectedText: HEADING, occurrence: 0, replacement: '## Del agente: ' }], fields: { set: { tags: ['alta'] } } } }),
+        calls(
+          { name: 'edit_draft', args: { summary: 'Marca el título', edits: [{ expectedText: HEADING, occurrence: 0, replacement: '## Del agente: ' }] } },
+          { name: 'edit_draft', args: { summary: 'Etiqueta', fields: { set: { tags: ['alta'] } } } },
+        ),
         says('Listo.'),
       ]),
     );
@@ -106,7 +109,7 @@ describe('construir undo (WO-906)', () => {
     const editIds = (await context.send(id, 'sacá eso')).filter((event) => event.type === 'document_edit').map((event) => (event.edit as { id: string }).id);
     const undo = (editId: string) => context.post(`${context.base()}/${id}/edits/${editId}/undo`);
     const type = (mutate: Parameters<typeof typeByHand>[3]) => typeByHand(server.pg, context.org.id, documentId, mutate);
-    return { ...context, body, original, editIds, undo, type };
+    return { ...context, id, body, original, editIds, undo, type };
   }
 
   test('a deletion is undone while what surrounded it is still there, whatever changed elsewhere', async () => {
@@ -133,12 +136,31 @@ describe('construir undo (WO-906)', () => {
     expect(await body()).toBe(before);
   });
 
-  test('two nearby deletions of one call are each undone, in any order', async () => {
-    const { undo, editIds, body, original } = await deleted('Primera frase. ', 'Última frase.');
+  test('the changes of one call are one edit, and one undo takes them all back', async () => {
+    const { undo, editIds, body, original, detail, id } = await deleted('Primera frase. ', 'Última frase.');
 
-    expect((await undo(editIds[1]!)).statusCode).toBe(200);
-    expect((await undo(editIds[0]!)).statusCode).toBe(200);
+    expect(editIds).toHaveLength(1);
+    expect((await detail(id)).edits).toMatchObject([{ id: editIds[0], summary: 'Quita', undone: false }]);
+    const res = await undo(editIds[0]!);
+
+    expect(res.json().edit).toMatchObject({ id: editIds[0], undone: true });
     expect(await body()).toBe(original);
+    expect((await detail(id)).edits).toMatchObject([{ id: editIds[0], undone: true }]);
+    expect((await undo(editIds[0]!)).statusCode).toBe(409);
+  });
+
+  test('if one change of a call was rewritten, none of the call is undone', async () => {
+    const { undo, editIds, body, type, detail, id } = await deleted('Primera frase. ', 'Última frase.');
+    await type((text) => {
+      const at = text.toString().indexOf('Otro párrafo');
+      const left = text.toString().lastIndexOf('Frase que sobra. ', at) + 'Frase que sobra. '.length;
+      text.insert(left, 'Final a mano.');
+    });
+    const before = await body();
+
+    expect((await undo(editIds[0]!)).statusCode).toBe(409);
+    expect(await body()).toBe(before);
+    expect((await detail(id)).edits).toMatchObject([{ undone: false }]);
   });
 
   test('a document that stops being editable while the undo is on its way is not written', async () => {
