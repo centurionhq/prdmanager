@@ -1,7 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { construirCardAnswerSchema, type ConstruirCard } from '@prdm/contracts';
+import { AGENT_USER_MESSAGE_MAX_LENGTH, construirCardAnswerSchema, type ConstruirCard } from '@prdm/contracts';
 import { QuestionCard } from '../../../src/components/QuestionCard/QuestionCard.js';
 
 const QUESTIONS: ConstruirCard = {
@@ -91,5 +91,49 @@ describe('QuestionCard — confirmations (WO-911)', () => {
     expect(screen.getByText('Nadie se entera')).toBeTruthy();
     await userEvent.click(button('Ahora no'));
     expect(onAnswer).toHaveBeenCalledWith({ cardId: 'c', kind: 'confirm', confirmed: false });
+  });
+});
+
+describe('QuestionCard — what counts as an answer (WO-911)', () => {
+  const written = 'Otra respuesta: ¿A quién le duele primero?';
+  const free: ConstruirCard = { id: 'f', kind: 'questions', questions: [{ id: 'days', prompt: '¿Cuántos días?', options: [] }] };
+
+  it('shows the description of an option and caps what can be written', () => {
+    renderCard(QUESTIONS);
+    expect(button(/Quien tomó/).textContent).toContain('La persona asignada');
+    expect((screen.getByRole('textbox', { name: written }) as HTMLInputElement).maxLength).toBe(AGENT_USER_MESSAGE_MAX_LENGTH);
+  });
+
+  it('lets writing and picking replace each other', async () => {
+    renderCard(QUESTIONS);
+    const input = screen.getByRole('textbox', { name: written }) as HTMLInputElement;
+    await userEvent.click(button(/Quien tomó/));
+    await userEvent.type(input, 'El PM');
+    expect(button(/Quien tomó/).getAttribute('aria-pressed')).toBe('false');
+    await userEvent.click(button('El equipo'));
+    expect(input.value).toBe('');
+  });
+
+  it('does not count or send blank text, and names a single question in singular', async () => {
+    const onAnswer = renderCard(free);
+    expect(screen.getByText('Una pregunta antes de escribir')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Usar lo recomendado' })).toBeNull();
+    await userEvent.type(screen.getByRole('textbox'), '   {Enter}');
+    expect(screen.getByText('0 de 1')).toBeTruthy();
+    fireEvent.submit(screen.getByRole('form'));
+    expect(onAnswer).not.toHaveBeenCalled();
+  });
+
+  it('starts over when a new card arrives', async () => {
+    const { rerender } = render(<QuestionCard card={free} onAnswer={vi.fn()} />);
+    await userEvent.type(screen.getByRole('textbox'), 'Seis');
+    rerender(<QuestionCard card={{ ...free, id: 'g' }} onAnswer={vi.fn()} />);
+    expect((screen.getByRole('textbox') as HTMLInputElement).value).toBe('');
+  });
+
+  it('cannot confirm while the answer is on its way', () => {
+    renderCard({ id: 'c', kind: 'confirm', action: 'create_draft', documentKind: 'BC', title: 'x' }, true);
+    expect(button('Crear borrador').matches(':disabled')).toBe(true);
+    expect(button('Ahora no').matches(':disabled')).toBe(true);
   });
 });
