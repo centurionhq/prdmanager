@@ -1,0 +1,95 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap">
+  <style>
+    /* Copia de packages/app/src/styles/tokens.css: los colores de la placa salen sólo de acá. */
+    :root {
+      --grafito: #17191C;
+      --acero: #E9ECEB;
+      --cianotipo: #1F4FA0;
+      --andon: #F5C400;
+      --senal: #1E7F4F;
+      --paro: #B8322A;
+      --senal-texto: #19703F;
+      --superficie: #FBFCFB;
+      --regla: #C9CFCD;
+      --regla-fila: #DDE1DF;
+      --relleno: #F1F3F2;
+      --texto-secundario: #33383D;
+      --apagado: #565D63;
+      --cianotipo-hover: #173C7A;
+      --andon-texto: #7A5A00;
+      --seleccion: #D5E0F1;
+      --diff-quitado: #F6E3E1;
+      --diff-agregado: #E1F0E8;
+      --blanco: #FFFFFF;
+      --linea-regla: #2E3338;
+      --linea-apagado: #8E979F;
+      --linea-texto: #C4CAD0;
+      --linea-hecho: #6FCF9A;
+      --linea-pendiente: #3A4046;
+      --linea-tinte-andon: rgba(245, 196, 0, 0.14);
+      --sombra-overlay: 0 12px 32px rgba(23, 25, 28, 0.18);
+      --scrim: rgba(23, 25, 28, 0.45);
+      --font-sans: 'Archivo Variable', 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+      --font-mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+      --text-xs: 0.75rem;   
+      --text-sm: 0.875rem;  
+      --text-md: 1rem;      
+      --text-lg: 1.25rem;   
+      --text-xl: 1.75rem;   
+      --text-2xl: 2.75rem;  
+      --stretch-wide: 112%;
+      --stretch-display: 125%;
+      --space-1: 0.25rem;  
+      --space-2: 0.5rem;   
+      --space-3: 0.75rem;  
+      --space-4: 1rem;     
+      --space-6: 1.5rem;   
+      --space-8: 2rem;     
+      --space-12: 3rem;    
+      --radius-plate: 2px;
+      --radius-input: 4px;
+      --rule: 1px solid var(--regla);
+      --rule-row: 1px solid var(--regla-fila);
+      --sidebar-width: 224px;
+      --bottom-bar-height: 64px;
+      --control-height: 40px;
+      --hit-target: 44px;
+      --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+      --duration-fast: 160ms;
+      --duration-reveal: 420ms;
+      --focus-ring: 0 0 0 2px var(--superficie), 0 0 0 4px var(--cianotipo);
+    }
+    body { margin: 0; background: var(--acero); font-family: var(--font-sans); color: var(--grafito); }
+    a { color: var(--cianotipo); } a:hover { color: var(--cianotipo-hover); }
+    * { box-sizing: border-box; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+    h1, h2, h3, p { margin: 0; }
+    .id { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0; }
+    .num { font-variant-numeric: tabular-nums; }
+    @keyframes cf-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .cf-pulse { animation: cf-pulse 1400ms ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) { .cf-pulse { animation: none; } }
+  </style>
+</helmet>
+<div style="width: 375px; height: 812px; overflow: hidden; position: relative; display: flex; flex-direction: column; background: var(--superficie);"><header style="height: 56px; flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px 0 16px; border-bottom: var(--rule); background: var(--acero);"><h1 style="font-size: 16px; font-weight: 700;">Panel de atrasos</h1><button type="button"  style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 8px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: transparent; color: var(--cianotipo); border: 1px solid transparent; ">Volver al chat</button></header><div style="flex: none; display: flex; justify-content: center; padding: 8px; border-bottom: var(--rule-row);"><div role="group" aria-label="Modo" style="display: flex; gap: 4px;"><button type="button" aria-pressed="false" style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 10px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--superficie); color: var(--grafito); border: 1px solid var(--regla); ">Ver</button><button type="button" aria-pressed="false" style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 10px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--superficie); color: var(--grafito); border: 1px solid var(--regla); ">Editar</button><button type="button" aria-pressed="true" style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 10px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--grafito); color: var(--blanco); border: 1px solid var(--grafito); ">Comentar</button><button type="button" aria-pressed="false" style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 10px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--superficie); color: var(--grafito); border: 1px solid var(--regla); ">Anotar</button></div></div><div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px; background: var(--relleno);"><div role="img" aria-label="Vista previa aislada del diseño" style="position: relative; width: 320px; height: 270px; flex: none; border: var(--rule); background: var(--superficie); overflow: hidden;"><div style="position: relative; display: flex; flex-direction: column; gap: 14px; padding: 14px; background: var(--acero); height: 100%;"><div style="position: relative; font-size: 20px; font-weight: 800;">Órdenes atrasadas<button type="button" aria-label="Comentario 1" style="position: absolute; right: 0; top: -2px; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--blanco); background: var(--grafito); color: var(--blanco); font: 600 12px var(--font-mono); padding: 0;">1</button></div><div style="display: flex; gap: 8px;"><div style="flex: 1; min-width: 0; padding: 10px; background: var(--superficie); border: var(--rule);"><div class="num" style="font-size: 22px; font-weight: 800;">3</div><div style="font-size: 11px; color: var(--apagado);">atrasadas hoy</div></div><div style="flex: 1; min-width: 0; padding: 10px; background: var(--superficie); border: var(--rule);"><div class="num" style="font-size: 22px; font-weight: 800;">6 días</div><div style="font-size: 11px; color: var(--apagado);">sin atención</div></div><div style="flex: 1; min-width: 0; padding: 10px; background: var(--superficie); border: var(--rule);"><div class="num" style="font-size: 22px; font-weight: 800;">1</div><div style="font-size: 11px; color: var(--apagado);">sin asignar</div></div></div><div style="background: var(--superficie); border: var(--rule);"><div style="display: flex; justify-content: space-between; gap: 8px; padding: 9px 12px; border-bottom: var(--rule-row); font-size: 13px;"><span>Escaneo incremental</span><span class="num" style="color: var(--paro); white-space: nowrap;">4 días</span></div><div style="display: flex; justify-content: space-between; gap: 8px; padding: 9px 12px; border-bottom: var(--rule-row); font-size: 13px;"><span>Reintento de subida</span><span class="num" style="color: var(--paro); white-space: nowrap;">2 días</span></div><div style="display: flex; justify-content: space-between; gap: 8px; padding: 9px 12px; border-bottom: var(--rule-row); font-size: 13px;"><span>Resumen del importador</span><span class="num" style="color: var(--paro); white-space: nowrap;">1 día</span></div></div><div style="position: relative; align-self: flex-start; "><div style="padding: 10px 16px; background: var(--cianotipo); color: var(--blanco); font-size: 13px; font-weight: 600; text-align: center;">Avisar al responsable</div><button type="button" aria-label="Comentario 2" style="position: absolute; right: -38px; top: 4px; width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--blanco); background: var(--grafito); color: var(--blanco); font: 600 12px var(--font-mono); padding: 0;">2</button></div></div></div></div><section aria-label="Comentarios · 3" style="height: 400px; flex: none; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px; overflow: hidden; border-top: var(--rule); box-shadow: var(--sombra-overlay); background: var(--superficie);"><div style="display: flex; align-items: center; justify-content: space-between;"><h2 style="font-size: 14px; font-weight: 800; font-stretch: 112%;">Comentarios · 3</h2><button type="button"  style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 8px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: transparent; color: var(--cianotipo); border: 1px solid transparent; ">Cerrar</button></div><article aria-label="Comentario 1" style="display: flex; flex-direction: column; gap: 6px; padding: 10px; border: var(--rule); border-radius: var(--radius-input);"><div style="display: flex; justify-content: space-between; gap: 8px; font-size: 12px;"><strong><span class="id">1</span> · Ana Ríos</strong><span style="color: var(--senal-texto); font-weight: 600;">Vigente</span></div><p style="font-size: 13px; line-height: 19px;">El título tiene que decir de qué equipo son.</p><div style="display: flex; gap: 8px;"><button type="button"  style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 10px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--superficie); color: var(--grafito); border: 1px solid var(--regla); ">Resolver</button><button type="button"  style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 10px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: transparent; color: var(--cianotipo); border: 1px solid transparent; ">Responder</button></div></article><article aria-label="Comentario 2" style="display: flex; flex-direction: column; gap: 6px; padding: 10px; border: var(--rule); border-radius: var(--radius-input);"><div style="display: flex; justify-content: space-between; gap: 8px; font-size: 12px;"><strong><span class="id">2</span> · Juan Paz</strong><span style="color: var(--andon-texto); font-weight: 600;">Movido</span></div><p style="font-size: 13px; line-height: 19px;">El botón se pierde; subirlo.</p><div style="display: flex; gap: 8px;"><button type="button"  style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 10px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--superficie); color: var(--grafito); border: 1px solid var(--regla); ">Resolver</button><button type="button"  style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 10px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: transparent; color: var(--cianotipo); border: 1px solid transparent; ">Responder</button></div></article><article aria-label="Comentario 3" style="display: flex; flex-direction: column; gap: 6px; padding: 10px; border: var(--rule); border-radius: var(--radius-input);"><div style="display: flex; justify-content: space-between; gap: 8px; font-size: 12px;"><strong><span class="id">3</span> · Ana Ríos</strong><span style="color: var(--paro); font-weight: 600;">Perdido: ya no está el elemento</span></div><p style="font-size: 13px; line-height: 19px;">Falta la fecha de cada orden.</p><div style="display: flex; gap: 8px;"><button type="button"  style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 10px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--superficie); color: var(--grafito); border: 1px solid var(--regla); ">Resolver</button><button type="button"  style="height: 44px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 10px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: transparent; color: var(--cianotipo); border: 1px solid transparent; ">Responder</button></div></article><label style="display: flex; align-items: center; gap: 8px; font-size: 13px; min-height: 44px;"><input type="checkbox" checked> Enviar 3 comentarios al agente</label><button type="button"  style="height: 52px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 10px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--cianotipo); color: var(--blanco); border: 1px solid var(--cianotipo); ">Enviar al agente</button></section></div>
+</x-dc>
+<script data-dc-script data-props='{}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

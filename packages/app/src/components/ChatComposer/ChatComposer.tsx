@@ -12,10 +12,14 @@ export interface ChatComposerProps {
   readonly disabled?: boolean;
   readonly rows?: number;
   readonly autoFocus?: boolean;
+  /** What the next message is about, shown as a chip the person can remove. */
+  readonly context?: { readonly label: string; readonly onRemove: () => void } | null;
+  /** Room for what the screen appends to the message. */
+  readonly reserved?: number;
 }
 
 /** The chat field. Enter sends; Shift+Enter breaks the line. */
-export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabled = false, rows = 2, autoFocus = false }: ChatComposerProps): ReactElement {
+export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabled = false, rows = 2, autoFocus = false, context = null, reserved = 0 }: ChatComposerProps): ReactElement {
   const [text, setText] = useState('');
   const canSend = !busy && !disabled && text.trim() !== '';
 
@@ -38,12 +42,20 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
 
   return (
     <form className={styles.composer} onSubmit={handleSubmit}>
+      {context ? (
+        <span className={styles.context}>
+          <span className={styles.contextLabel}>{context.label}</span>
+          <button type="button" className={styles.remove} aria-label="Quitar del contexto" onClick={context.onRemove}>
+            ×
+          </button>
+        </span>
+      ) : null}
       <textarea
         className={styles.field}
         aria-label="Mensaje"
         rows={rows}
         autoFocus={autoFocus}
-        maxLength={AGENT_USER_MESSAGE_MAX_LENGTH}
+        maxLength={AGENT_USER_MESSAGE_MAX_LENGTH - reserved}
         placeholder={placeholder}
         value={text}
         disabled={disabled}
