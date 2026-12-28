@@ -49,7 +49,7 @@ describe('construir justification (WO-987)', () => {
     const res = await context.justify({ ids: ['FB-901'] });
 
     expect(res.statusCode, res.payload).toBe(200);
-    expect(res.json()).toMatchObject({ justifiedBy: ['FB-901'], requirements: { publishable: true } });
+    expect(res.json()).toEqual({ justifiedBy: ['FB-901'] });
     expect((await context.options()).json().justifiedBy).toEqual(['FB-901']);
     const published = await publish(context);
     expect(published.statusCode, published.payload).toBe(200);
@@ -63,7 +63,8 @@ describe('construir justification (WO-987)', () => {
     expect(res.statusCode, res.payload).toBe(200);
     const [feedbackId] = res.json().justifiedBy as string[];
     expect(feedbackId).toMatch(/^FB-\d+$/);
-    expect(res.json().requirements.publishable).toBe(true);
+    const submitted = await server.pg.ownerPool.query(`SELECT actor_id, target FROM audit_log WHERE action = 'feedback.submitted'`);
+    expect(submitted.rows).toEqual([{ actor_id: context.editor.id, target: feedbackId }]);
     const audit = await server.pg.ownerPool.query(`SELECT actor_type, actor_id FROM audit_log WHERE action = 'document.justified'`);
     expect(audit.rows).toEqual([{ actor_type: 'user', actor_id: context.editor.id }]);
     const update = await server.pg.ownerPool.query(`SELECT u.actor_kind, u.user_id, u.agent_id FROM doc_updates u JOIN documents d ON d.id = u.document_id WHERE d.doc_id = $1 ORDER BY u.seq DESC LIMIT 1`, [context.docId]);

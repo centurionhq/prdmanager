@@ -7,7 +7,6 @@ import { can, construirJustifyInputSchema, type ConstruirJustificationOptions, t
 import { projectDoc } from '@prdm/collab';
 import { submitFeedback, type ParsedDoc } from '@prdm/core';
 import type { FastifyInstance } from 'fastify';
-import { checkRequirements } from '../agent/construir/requirements.js';
 import { scanProject, type ProjectScope } from '../agent/construir/initiatives.js';
 import { safeErrorFields } from '../agent/safe-error.js';
 import { applyAgentUpdate } from '../collab/apply-agent-update.js';
@@ -85,12 +84,25 @@ export function registerConstruirJustificationRoutes(app: FastifyInstance, opts:
     // Checked before a feedback is registered for a document that could not take it.
     await requireEditable();
 
+    // What follows a write that already happened is logged if it fails, never reported as a failure: a retry
+    // would register the same feedback twice.
+    const bestEffort = <T>(step: string, run: Promise<T>) =>
+      run.catch((error: unknown) => {
+        req.log.error({ step, ...safeErrorFields(error) }, 'a justification was written but not fully recorded');
+        return undefined;
+      });
+    const record = (action: string, target: string, metadata: Record<string, unknown>) =>
+      bestEffort('audit', access.tenantDb.auditLog.record({ projectId: access.project.id, actorType: 'user', actorId: access.userId, action, target, metadata, ip: req.ip, userAgent: userAgentOf(req) }));
+
     const scope = scopeOf(access);
     let chosen: string[];
     if ('text' in parsed.data) {
       if (!can(access.subject, 'submit_feedback')) throw new ForbiddenError();
       const engine = resolvePgProjectEngine(pool, scope.neo4j, access.org.id, access.project);
-      chosen = [(await submitFeedback(engine, { text: parsed.data.text, source: 'construir' })).id];
+      const submitted = await submitFeedback(engine, { text: parsed.data.text, source: 'construir' });
+      // Recorded right away: the feedback exists whether or not linking it works.
+      await record('feedback.submitted', submitted.id, { reason: submitted.reason, linkedTo: submitted.linkedTo, via: 'construir' });
+      chosen = [submitted.id];
     } else {
       const offered = new Set(toCandidates(await scanProject(scope)).map((candidate) => candidate.id));
       if (parsed.data.ids.some((id) => !offered.has(id))) throw new ValidationError('only a feedback or an artifact of this project can justify a business case');
@@ -114,17 +126,8 @@ export function registerConstruirJustificationRoutes(app: FastifyInstance, opts:
       },
     });
 
-    // The link is already in the document: what follows is logged if it fails, not reported as a failure.
-    const bestEffort = <T>(step: string, run: Promise<T>) =>
-      run.catch((error: unknown) => {
-        req.log.error({ step, ...safeErrorFields(error) }, 'a justification was written but not fully recorded');
-        return undefined;
-      });
     await bestEffort('version', captureDocumentVersion(pool, access.org.id, { documentId: document.id, reason: 'manual', label: 'justification', createdBy: access.userId }));
-    await bestEffort(
-      'audit',
-      access.tenantDb.auditLog.record({ projectId: access.project.id, actorType: 'user', actorId: access.userId, action: 'document.justified', target: document.docId, metadata: { justifiedBy: chosen, via: 'construir' }, ip: req.ip, userAgent: userAgentOf(req) }),
-    );
-    return { justifiedBy, requirements: await checkRequirements(scope, document.docId) };
+    await record('document.justified', document.docId, { justifiedBy: chosen, via: 'construir' });
+    return { justifiedBy };
   });
 }

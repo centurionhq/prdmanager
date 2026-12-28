@@ -50,6 +50,8 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
   const [undoError, setUndoError] = useState<string | null>(null);
   const idRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  /** Moves on with every turn and every read, so a slow answer never overwrites newer requirements. */
+  const requirementsAge = useRef(0);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
@@ -84,9 +86,10 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
    * never the one from before an edit or an undo. */
   async function readRequirements({ id, docId }: ConstruirConversation): Promise<void> {
     if (docId === null) return;
+    const age = ++requirementsAge.current;
     try {
       const requirements = await getConstruirRequirements(orgSlug, projectSlug, id);
-      if (idRef.current === id) dispatch({ type: 'event', event: { type: 'requirements', requirements } });
+      if (idRef.current === id && requirementsAge.current === age) dispatch({ type: 'event', event: { type: 'requirements', requirements } });
     } catch {
       // What was last known stays on screen.
     }
@@ -107,6 +110,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
   async function run(turn: (signal: AbortSignal) => Promise<void>, onFailure?: () => void): Promise<void> {
     const controller = new AbortController();
     abortRef.current = controller;
+    requirementsAge.current += 1;
     try {
       await turn(controller.signal);
       if (!controller.signal.aborted) dispatch({ type: 'stream_closed' });

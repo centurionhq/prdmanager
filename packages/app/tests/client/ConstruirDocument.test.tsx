@@ -444,3 +444,20 @@ describe('Construir — justifying a business case (WO-987)', () => {
     expect(screen.queryByRole('button', { name: 'Justificar' })).toBeNull();
   });
 });
+
+describe('Construir — a slow read of the requirements (WO-988)', () => {
+  it('never overwrites what a later turn reported', async () => {
+    let finish: (value: { docId: string; publishable: boolean; issues: typeof ISSUE[] }) => void = () => {};
+    const read = vi.spyOn(construir, 'getConstruirRequirements').mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    read.mockRejectedValue(new Error('down'));
+    turn({ type: 'requirements', requirements: { docId: 'BC-014', publishable: true, issues: [] } });
+    renderSaved();
+    await screen.findByText('Texto en vivo');
+    await write();
+    await screen.findByText('Listo para publicar');
+
+    await act(async () => finish({ docId: 'BC-014', publishable: false, issues: [ISSUE] }));
+
+    expect(screen.getByText('Listo para publicar')).toBeTruthy();
+  });
+});

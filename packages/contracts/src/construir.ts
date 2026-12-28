@@ -138,7 +138,8 @@ export const construirJustifyInputSchema = z.union([
 ]);
 export type ConstruirJustifyInput = z.infer<typeof construirJustifyInputSchema>;
 
-export const construirJustifiedSchema = z.object({ justifiedBy: z.array(z.string()), requirements: construirRequirementsSchema });
+/** What is left to publish is not repeated here: it is read from the requirements route. */
+export const construirJustifiedSchema = z.object({ justifiedBy: z.array(z.string()) });
 export type ConstruirJustified = z.infer<typeof construirJustifiedSchema>;
 
 export const construirDocumentEditSchema = z.object({
