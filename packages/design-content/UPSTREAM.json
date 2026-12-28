@@ -69,6 +69,18 @@
     {
       "path": "design-templates/mobile-app/references/layouts.md",
       "sha256": "5386013acda778971496d3eafe54c8e2e197924c07d1eafefc431851986d2a2f"
+    },
+    {
+      "path": "design-templates/wireframe-greybox/SKILL.md",
+      "sha256": "5f1f2499625dc74022b758190fe03dfe2361b0b74760fa661c19540c3a8a6ff9"
+    },
+    {
+      "path": "design-templates/dashboard/SKILL.md",
+      "sha256": "a05a2cb84f7cb3457003859a08dfe9ae278f3cde32a75977e4a8048c11037a5d"
+    },
+    {
+      "path": "design-templates/saas-landing/SKILL.md",
+      "sha256": "38b3ab78e02c44710912ce63683d0bf4c2319dad78a3d225ac046a07ef3ef0e3"
     }
   ]
 }

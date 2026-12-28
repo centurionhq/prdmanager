@@ -17,6 +17,9 @@ import { colorsIn, lintDesign } from '../../src/design/lint.js';
 const SKILLS: [string, DesignKind, string[]][] = [
   ['web-prototype', 'web_prototype', ['design-templates/web-prototype/SKILL.md', 'design-templates/web-prototype/assets/template.html', 'design-templates/web-prototype/references/checklist.md', 'design-templates/web-prototype/references/layouts.md']],
   ['mobile-app', 'mobile_app', ['design-templates/mobile-app/SKILL.md', 'design-templates/mobile-app/assets/template.html', 'design-templates/mobile-app/references/checklist.md', 'design-templates/mobile-app/references/layouts.md']],
+  ['wireframe', 'wireframe', ['design-templates/wireframe-greybox/SKILL.md']],
+  ['dashboard', 'dashboard', ['design-templates/dashboard/SKILL.md']],
+  ['landing', 'landing', ['design-templates/saas-landing/SKILL.md']],
 ];
 
 const catalog = await loadSkillCatalog();
