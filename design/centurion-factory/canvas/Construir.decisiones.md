@@ -1,0 +1,21 @@
+# Construir conversando (PRD-046, fase 0)
+
+Canvas previo a escribir React (R5.1). **Pendiente de aprobación del usuario.** La página del lienzo es
+«PRD-046 · Construir conversando». Colores, tipografía y radios salen de `packages/app/src/styles/tokens.css`
+(cada placa lleva la copia del bloque `:root`).
+
+## Fase 1: entrada y conversación con documento vivo (WO-888)
+
+Placas: `Construir-Chat-DireccionA.dc.html` y `-DireccionB.dc.html` (baja fidelidad), `Construir-Chat-Entrada.dc.html`
+y `Construir-Chat.dc.html` (1440 x 960), `-EntradaMobile.dc.html` y `-Mobile.dc.html` (375 x 812).
+
+- **P1 · Dirección A.** Barra del proyecto, conversación al centro y documento fijo de 600 px a la derecha. La B
+  (conversación a todo el ancho, documento en un cajón) se descarta: esconde lo que el agente escribe y contradice
+  la decisión 3 del PRD.
+- **P2 · La entrada no crea nada.** Un campo de chat al centro; tipo, design system y plantilla son opcionales. Debajo,
+  «Seguir donde dejaste» (R1.3).
+- **P3 · El cambio del agente se marca en la sección** (fondo de agregado, regla verde, autor, hora y «Deshacer»).
+- **P4 · Publicar es humano y queda deshabilitado** mientras falte un requisito; al lado dice cuánto falta.
+- **P5 · A 375 px son dos vistas alternables** («Conversación» y «Documento»), con el recuento de cambios sin ver.
+- **P6 · Componentes nuevos para el design system** (R5.2): hilo de conversación, campo de chat, lienzo con pestañas,
+  bloque de sección del documento. Botones, insignias y pestañas son los que ya existen.

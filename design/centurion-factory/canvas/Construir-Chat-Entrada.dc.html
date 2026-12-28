@@ -1,0 +1,148 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&amp;family=IBM+Plex+Mono:wght@400;500&amp;display=swap">
+  <style>
+    /* Copia de packages/app/src/styles/tokens.css: los colores de la placa salen sólo de acá. */
+    :root {
+      --grafito: #17191C;
+      --acero: #E9ECEB;
+      --cianotipo: #1F4FA0;
+      --andon: #F5C400;
+      --senal: #1E7F4F;
+      --paro: #B8322A;
+      --senal-texto: #19703F;
+      --superficie: #FBFCFB;
+      --regla: #C9CFCD;
+      --regla-fila: #DDE1DF;
+      --relleno: #F1F3F2;
+      --texto-secundario: #33383D;
+      --apagado: #565D63;
+      --cianotipo-hover: #173C7A;
+      --andon-texto: #7A5A00;
+      --seleccion: #D5E0F1;
+      --diff-quitado: #F6E3E1;
+      --diff-agregado: #E1F0E8;
+      --blanco: #FFFFFF;
+      --linea-regla: #2E3338;
+      --linea-apagado: #8E979F;
+      --linea-texto: #C4CAD0;
+      --linea-hecho: #6FCF9A;
+      --linea-pendiente: #3A4046;
+      --linea-tinte-andon: rgba(245, 196, 0, 0.14);
+      --sombra-overlay: 0 12px 32px rgba(23, 25, 28, 0.18);
+      --scrim: rgba(23, 25, 28, 0.45);
+      --font-sans: 'Archivo Variable', 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+      --font-mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
+      --text-xs: 0.75rem;   
+      --text-sm: 0.875rem;  
+      --text-md: 1rem;      
+      --text-lg: 1.25rem;   
+      --text-xl: 1.75rem;   
+      --text-2xl: 2.75rem;  
+      --stretch-wide: 112%;
+      --stretch-display: 125%;
+      --space-1: 0.25rem;  
+      --space-2: 0.5rem;   
+      --space-3: 0.75rem;  
+      --space-4: 1rem;     
+      --space-6: 1.5rem;   
+      --space-8: 2rem;     
+      --space-12: 3rem;    
+      --radius-plate: 2px;
+      --radius-input: 4px;
+      --rule: 1px solid var(--regla);
+      --rule-row: 1px solid var(--regla-fila);
+      --sidebar-width: 224px;
+      --bottom-bar-height: 64px;
+      --control-height: 40px;
+      --hit-target: 44px;
+      --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+      --duration-fast: 160ms;
+      --duration-reveal: 420ms;
+      --focus-ring: 0 0 0 2px var(--superficie), 0 0 0 4px var(--cianotipo);
+    }
+    body { margin: 0; background: var(--acero); font-family: var(--font-sans); color: var(--grafito); }
+    a { color: var(--cianotipo); } a:hover { color: var(--cianotipo-hover); }
+    * { box-sizing: border-box; }
+    button { font: inherit; color: inherit; cursor: pointer; }
+    button:focus-visible, a:focus-visible, [tabindex]:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+    h1, h2, h3, p { margin: 0; }
+    .id { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0; }
+    .num { font-variant-numeric: tabular-nums; }
+    @keyframes cf-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
+    .cf-pulse { animation: cf-pulse 1400ms ease-in-out infinite; }
+    @media (prefers-reduced-motion: reduce) { .cf-pulse { animation: none; } }
+  </style>
+</helmet>
+<div style="width: 1440px; height: 960px; overflow: hidden; position: relative; background: var(--acero);">
+
+<div style="height: 100%; display: grid; grid-template-columns: 224px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr);">
+  <nav aria-label="Proyecto" style="display: flex; flex-direction: column; gap: 24px; padding: 24px 16px; border-right: var(--rule); min-height: 0;">
+    <div style="font-size: 18px; font-weight: 800; font-stretch: 125%; letter-spacing: -0.01em; padding: 0 8px;">Centurion Factory</div>
+    <div style="display: flex; flex-direction: column; justify-content: center; height: 52px; margin-top: -8px; padding: 0 12px; border: var(--rule); border-radius: var(--radius-plate);"><span style="font-size: 12px; color: var(--apagado);">Centurion HQ</span><span style="font-size: 15px; font-weight: 600;">prdmanager</span></div>
+    <div style="display: flex; flex-direction: column; gap: 2px;">
+      <div style="display: flex; align-items: center; height: 40px; padding: 0 12px; font-size: 15px; background: var(--superficie); border: var(--rule); border-radius: var(--radius-plate); font-weight: 600;">Planta</div><div style="display: flex; align-items: center; height: 40px; padding: 0 12px; font-size: 15px; color: var(--texto-secundario);">Árbol de features</div><div style="display: flex; align-items: center; height: 40px; padding: 0 12px; font-size: 15px; color: var(--texto-secundario);">Documentos</div><div style="display: flex; align-items: center; height: 40px; padding: 0 12px; font-size: 15px; color: var(--texto-secundario);">Órdenes de trabajo</div><div style="display: flex; align-items: center; height: 40px; padding: 0 12px; font-size: 15px; color: var(--texto-secundario);">Drift</div><div style="display: flex; align-items: center; height: 40px; padding: 0 12px; font-size: 15px; color: var(--texto-secundario);">Bandeja de entrada</div>
+    </div>
+    <div style="margin-top: auto; display: flex; align-items: center; gap: 10px; padding: 12px 8px 0; border-top: var(--rule);">
+      <div style="width: 32px; height: 32px; border-radius: 16px; background: var(--grafito); color: var(--acero); display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700;">AR</div>
+      <div style="display: flex; flex-direction: column;"><span style="font-size: 14px; font-weight: 600;">Ana Ríos</span><span style="font-size: 12px; color: var(--apagado);">Admin de proyecto</span></div>
+    </div>
+  </nav>
+  <main style="display: flex; flex-direction: column; align-items: center; padding: 120px 32px 32px; min-width: 0;">
+    <div style="width: 720px; display: flex; flex-direction: column; gap: 20px;">
+      <h1 style="font-size: 44px; line-height: 48px; font-weight: 800; font-stretch: 112%; letter-spacing: -0.02em; text-align: center;">¿Qué querés construir?</h1>
+      <p style="font-size: 16px; line-height: 24px; color: var(--texto-secundario); text-align: center;">Contalo con tus palabras. El agente propone si es un caso de negocio o un PRD, pregunta lo que falta y escribe el borrador a la vista.</p>
+      <div style="display: flex; flex-direction: column; gap: 8px; padding: 12px; background: var(--superficie); border: var(--rule); border-radius: var(--radius-input); ">
+    
+    <div tabindex="0" role="textbox" aria-label="Mensaje" style="min-height: 88px; font-size: 15px; line-height: 22px; color: var(--apagado); border-radius: var(--radius-plate);">Contá qué problema querés resolver o qué querés diseñar</div>
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+      <button type="button"  style="height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 8px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: transparent; color: var(--cianotipo); border: 1px solid transparent; ">Adjuntar</button>
+      <button type="button"  style="height: 40px; flex: none; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; border-radius: var(--radius-plate); font-size: 14px; font-weight: 600; white-space: nowrap; background: var(--cianotipo); color: var(--blanco); border: 1px solid var(--cianotipo); ">Enviar</button>
+    </div>
+  </div>
+      <div role="group" aria-label="Qué querés armar (opcional)" style="display: flex; flex-wrap: wrap; gap: 8px;"><sc-for list="{{ tipos }}" as="c" hint-placeholder-count="7"><button type="button" aria-pressed="{{ c.on }}" onClick="{{ c.pick }}" style="{{ c.style }}">{{ c.label }}</button></sc-for></div>
+      <div style="display: flex; gap: 12px;"><div style="display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0;"><span style="font-size: 13px; color: var(--apagado);">Design system</span><button type="button" aria-haspopup="listbox" style="height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; background: var(--superficie); border: var(--rule); border-radius: var(--radius-input); font-size: 14px;"><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Centurion</span><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"></path></svg></button></div><div style="display: flex; flex-direction: column; gap: 4px; flex: 1; min-width: 0;"><span style="font-size: 13px; color: var(--apagado);">Plantilla</span><button type="button" aria-haspopup="listbox" style="height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; background: var(--superficie); border: var(--rule); border-radius: var(--radius-input); font-size: 14px;"><span style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Sin plantilla</span><svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"></path></svg></button></div></div>
+      <section aria-label="Seguir donde dejaste" style="margin-top: 24px; display: flex; flex-direction: column;">
+        <h2 style="font-size: 16px; font-weight: 700; padding-bottom: 8px; border-bottom: var(--rule);">Seguir donde dejaste</h2>
+        <a href="#" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; border-bottom: var(--rule-row); color: var(--grafito); text-decoration: none;"><span style="font-size: 15px; font-weight: 600;">Avisar cuando una orden se atrasa</span><span style="font-size: 13px; color: var(--apagado); white-space: nowrap;">Borrador · hace 2 h</span></a>
+        <a href="#" style="display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; border-bottom: var(--rule-row); color: var(--grafito); text-decoration: none;"><span style="font-size: 15px; font-weight: 600;">Importar repositorios de a partes</span><span style="font-size: 13px; color: var(--apagado); white-space: nowrap;">Borrador · ayer</span></a>
+      </section>
+    </div>
+  </main>
+</div>
+</div>
+</x-dc>
+<script data-dc-script data-props='{}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { tipo: null };
+  }
+
+  renderVals() {
+    const base = 'height: 36px; padding: 0 14px; border-radius: var(--radius-plate); font-size: 14px; ';
+    const nombres = ['Caso de negocio', 'PRD', 'Mockup', 'Wireframe', 'Flujo móvil', 'Deck', 'Otro'];
+    return {
+      tipos: nombres.map((label) => {
+        const on = this.state.tipo === label;
+        return {
+          label,
+          on,
+          pick: () => this.setState({ tipo: on ? null : label }),
+          style: base + (on ? 'background: var(--grafito); color: var(--blanco); border: 1px solid var(--grafito); font-weight: 600;' : 'background: var(--superficie); border: var(--rule);'),
+        };
+      }),
+    };
+  }
+}
+</script>
+</body>
+</html>
