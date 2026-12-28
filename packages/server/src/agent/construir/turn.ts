@@ -2,21 +2,24 @@
  * What one turn of a Construir conversation is made of (SDD-140): its prompt, its tools and the context
  * those run in. The SSE mechanics are `../run-turn.ts`'s.
  */
-import type { ConstruirDocumentKind, ConstruirEvent } from '@prdm/contracts';
+import type { ConstruirDocumentKind, ConstruirEvent, ConstruirTarget } from '@prdm/contracts';
 import type { Neo4jGraphDatabase } from '@prdm/core';
 import type { AgentConversationRecord } from '@prdm/db';
 import type { Hocuspocus } from '@hocuspocus/server';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Pool } from 'pg';
 import type { ConstruirAccess } from '../../api/construir-access.js';
+import { NotFoundError } from '../../errors.js';
 import { requireNeo4j } from '../../engine/resolve-pg-project-engine.js';
 import { CONSTRUIR_RULES } from '../construir-prompt.js';
 import { composePrompt } from '../prompt/compose.js';
 import type { PreparedTurn } from '../run-turn.js';
 import type { ProjectScope } from './initiatives.js';
 import { checkRequirements } from './requirements.js';
+import { resolveDesignScope } from './design-scope.js';
 import { askUserTool } from '../tools/ask-user.js';
 import { checkRequirementsTool } from '../tools/check-requirements.js';
+import { createDesignTokenTools } from '../tools/design-tokens.js';
 import { createEditDraftTool } from '../tools/edit-draft.js';
 import { listApprovedInitiativesTool } from '../tools/list-approved-initiatives.js';
 import { proposeDesignTool } from '../tools/propose-design.js';
@@ -37,6 +40,8 @@ export interface ConstruirTurnInput {
   conversation: AgentConversationRecord;
   userMessage: string;
   preferredKind?: ConstruirDocumentKind;
+  /** What the person had selected on the canvas; checked against the conversation before anything else. */
+  target?: ConstruirTarget;
   usageDate: string;
   openingEvents?: ConstruirEvent[];
   /** The card this turn answers, when it comes from one: the model's own words, so fenced as data. */
@@ -65,7 +70,10 @@ async function currentRequirements(scope: ProjectScope, docId: string) {
 }
 
 export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: ConstruirTurnInput): Promise<PreparedTurn> {
-  const { access, conversation, userMessage, preferredKind, usageDate } = input;
+  const { access, conversation, userMessage, preferredKind, usageDate, target } = input;
+  const designs = await access.tenantDb.designs.list({ projectId: access.project.id, conversationId: conversation.id });
+  const scope = resolveDesignScope(designs, target);
+  if (scope.kind === 'unknown') throw new NotFoundError('no such design in this conversation');
   // A new message, typed or from the card, leaves no question pending.
   if (conversation.card) await access.tenantDb.agent.conversations.setCard(conversation.id, null);
   if (!conversation.title) await access.tenantDb.agent.conversations.setTitle(conversation.id, titleFrom(userMessage));
@@ -85,9 +93,9 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     loadSubject: access.loadSubject,
     emit: (event) => void queued.push(event),
     log: input.log,
+    ...(scope.kind === 'design' ? { design: { id: scope.designId, request: userMessage } } : {}),
   };
 
-  const designs = await access.tenantDb.designs.list({ projectId: access.project.id, conversationId: conversation.id });
   const prompt = composePrompt(
     { rules: CONSTRUIR_RULES, project: { name: access.project.name, slug: access.project.slug, orgSlug: access.org.slug } },
     {
@@ -97,6 +105,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
       requirements: document && (await currentRequirements(toolCtx, document.docId)),
       plan: conversation.plan ?? undefined,
       designs: designs.length > 0 ? designs.map(({ id, title, kind, revision }) => ({ id, title, kind, revision })) : undefined,
+      designScope: scope.kind === 'design' || scope.kind === 'ambiguous' ? scope : undefined,
       answeredCard: input.answeredCard,
     },
   );
@@ -107,7 +116,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     turnContext: prompt.turnContext,
     promptSections: prompt.sections,
     userMessage,
-    tools: construirTools(deps.hocuspocus),
+    tools: [...construirTools(deps.hocuspocus), ...(scope.kind === 'design' ? createDesignTokenTools() : [])],
     toolCtx,
     openingEvents: input.openingEvents,
     drainEvents: () => queued.splice(0),

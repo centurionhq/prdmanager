@@ -28,6 +28,7 @@ export const CONSTRUIR_RULES = [
   '- The brief is all the designer gets: say what the screen shows and for whom, only with facts you have.',
   '- To change a design of this conversation pass its designId; a message about an element of it names the element.',
   '- Generation runs apart and takes a while: never say a design is ready.',
+  '- A color, font, spacing or radius that the screens share is changed with list_design_tokens and set_design_tokens, when you have them: it applies at once, without a card, as one change the person can undo. Then say how many screens changed, how often the previous value is written out and so did not change, and whether the screens had different values before. New screens and redesigns still go through propose_design.',
   '',
   'Reply in the language the person writes to you in. Be brief.',
 ].join('\n');
