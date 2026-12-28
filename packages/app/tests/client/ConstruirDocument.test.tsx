@@ -23,7 +23,7 @@ vi.mock('../../src/collab/use-collab-provider.js', () => ({
 
 const PATH = '/o/acme/p/web/construir';
 const AT = '2026-12-28T00:00:00Z';
-const ISSUE = { severity: 'error' as const, code: 'missing_section', message: 'Falta la métrica' };
+const ISSUE = { severity: 'error' as const, code: 'missing_section', message: 'BC-014 is missing required section(s): ## Métrica de éxito' };
 
 const SUMMARY: DocumentSummary = { id: 'uuid-bc', docId: 'BC-014', kind: 'BC', title: 'Avisar atrasos', origin: 'collab', workflowState: 'draft', sourcePath: 'docs/bc/BC-014.md', updatedAt: AT };
 const DOCUMENT = {
@@ -92,7 +92,7 @@ describe('Construir — conversation and living document (WO-912)', () => {
   it('says what blocks publishing, keeps Publicar disabled and links the full editor', async () => {
     renderSaved();
     expect(await screen.findByText('Para publicar falta 1 cosa')).toBeTruthy();
-    expect(screen.getByText('Falta la métrica')).toBeTruthy();
+    expect(screen.getByText('Faltan secciones: Métrica de éxito.')).toBeTruthy();
     expect(publish().disabled).toBe(true);
     expect(screen.getByRole('link', { name: 'Abrir editor completo' }).getAttribute('href')).toBe('/o/acme/p/web/documents/BC-014');
   });
@@ -139,7 +139,7 @@ describe('Construir — conversation and living document (WO-912)', () => {
       onEvent({ type: 'done', finishReason: 'stop' });
     });
     renderSaved();
-    await screen.findByText('Falta la métrica');
+    await screen.findByText('Faltan secciones: Métrica de éxito.');
     await userEvent.type(screen.getByRole('textbox', { name: 'Mensaje' }), 'seguí{Enter}');
     expect(await screen.findByText('Listo para publicar')).toBeTruthy();
     expect(publish().disabled).toBe(false);
@@ -226,16 +226,16 @@ describe('Construir — what the document pane shows (WO-912)', () => {
   it('ignores the requirements of another document', async () => {
     turn({ type: 'requirements', requirements: { docId: 'BC-999', publishable: true, issues: [] } });
     renderSaved();
-    await screen.findByText('Falta la métrica');
+    await screen.findByText('Faltan secciones: Métrica de éxito.');
     await write();
     await screen.findByRole('button', { name: 'Enviar' });
-    expect(screen.getByText('Falta la métrica')).toBeTruthy();
+    expect(screen.getByText('Faltan secciones: Métrica de éxito.')).toBeTruthy();
   });
 
   it('reads the document again after each turn', async () => {
     turn();
     const { getDocument } = renderSaved();
-    await screen.findByText('Falta la métrica');
+    await screen.findByText('Faltan secciones: Métrica de éxito.');
     getDocument.mockResolvedValue({ ...DOCUMENT, title: 'Título nuevo' });
     await write();
     expect(await screen.findByRole('heading', { name: 'Título nuevo' })).toBeTruthy();
@@ -375,11 +375,42 @@ describe('Construir — undoing what the agent wrote (WO-913)', () => {
     vi.spyOn(construir, 'undoConstruirEdit').mockResolvedValue({ ...EDIT, undone: true });
     turn({ type: 'document_edit', edit: EDIT }, { type: 'requirements', requirements: { docId: 'BC-014', publishable: true, issues: [] } });
     renderSaved();
-    await screen.findByText('Falta la métrica');
+    await screen.findByText('Faltan secciones: Métrica de éxito.');
     await write();
     await screen.findByText('Listo para publicar');
     await userEvent.click(await undoButton());
-    expect(await screen.findByText('Falta la métrica')).toBeTruthy();
+    expect(await screen.findByText('Faltan secciones: Métrica de éxito.')).toBeTruthy();
+    expect(publish().disabled).toBe(true);
+  });
+});
+
+describe('Construir — requirements stay current (WO-988)', () => {
+  const READY = { docId: 'BC-014', publishable: true, issues: [] };
+
+  it('says what is missing in Spanish', async () => {
+    renderSaved();
+    expect(await screen.findByText('Faltan secciones: Métrica de éxito.')).toBeTruthy();
+    expect(screen.queryByText(/missing required/)).toBeNull();
+  });
+
+  it('reads them when the conversation is restored', async () => {
+    const read = vi.spyOn(construir, 'getConstruirRequirements').mockResolvedValue(READY);
+    renderSaved();
+    expect(await screen.findByText('Listo para publicar')).toBeTruthy();
+    expect(read).toHaveBeenCalledWith('acme', 'web', 'conv-1');
+  });
+
+  it('reads them again after an undo', async () => {
+    const read = vi.spyOn(construir, 'getConstruirRequirements').mockResolvedValue(READY);
+    const edit = { id: 'e1', docId: 'BC-014', summary: 'Escribe', before: '', after: 'x', undone: false };
+    vi.spyOn(construir, 'undoConstruirEdit').mockResolvedValue({ ...edit, undone: true });
+    renderSaved({ saved: detail({ edits: [edit] }) });
+    await screen.findByText('Listo para publicar');
+    read.mockResolvedValue({ docId: 'BC-014', publishable: false, issues: [ISSUE] });
+
+    await userEvent.click(screen.getByRole('button', { name: /^Deshacer/ }));
+
+    expect(await screen.findByText('Faltan secciones: Métrica de éxito.')).toBeTruthy();
     expect(publish().disabled).toBe(true);
   });
 });

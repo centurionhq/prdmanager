@@ -8,12 +8,14 @@ import {
   construirConversationSchema,
   construirDocumentEditSchema,
   construirEventSchema,
+  construirRequirementsSchema,
   type ConstruirCardAnswer,
   type ConstruirConversation,
   type ConstruirConversationDetail,
   type ConstruirConversationList,
   type ConstruirDocumentEdit,
   type ConstruirEvent,
+  type ConstruirRequirements,
   type SendConstruirMessageInput,
 } from '@prdm/contracts';
 import { ApiClientError } from './api-client-error.js';
@@ -55,6 +57,11 @@ export async function createConstruirConversation(orgSlug: string, projectSlug: 
 
 export async function getConstruirConversation(orgSlug: string, projectSlug: string, conversationId: string): Promise<ConstruirConversationDetail> {
   return parsed(construirConversationDetailSchema, await request<unknown>(conversationPath(orgSlug, projectSlug, conversationId)));
+}
+
+export async function getConstruirRequirements(orgSlug: string, projectSlug: string, conversationId: string): Promise<ConstruirRequirements> {
+  const body = await request<{ requirements?: unknown }>(`${conversationPath(orgSlug, projectSlug, conversationId)}/requirements`);
+  return parsed(construirRequirementsSchema, body.requirements);
 }
 
 async function post(path: string, body: unknown, signal: AbortSignal | undefined): Promise<Response> {

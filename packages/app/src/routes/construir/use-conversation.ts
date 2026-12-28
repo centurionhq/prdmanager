@@ -5,7 +5,7 @@
  */
 import { useEffect, useReducer, useRef, useState } from 'react';
 import type { ConstruirCardAnswer, ConstruirDocumentKind, ConstruirEvent } from '@prdm/contracts';
-import { answerConstruirCard, createConstruirConversation, getConstruirConversation, sendConstruirMessage, undoConstruirEdit, type ConstruirConversation } from '../../api/construir.js';
+import { answerConstruirCard, createConstruirConversation, getConstruirConversation, getConstruirRequirements, sendConstruirMessage, undoConstruirEdit, type ConstruirConversation } from '../../api/construir.js';
 import { ApiClientError } from '../../api/api-client-error.js';
 import { errorMessage } from '../../api/error-message.js';
 import { answerText } from './card-reading.js';
@@ -63,6 +63,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
         setConversation(detail.conversation);
         dispatch({ type: 'hydrate', detail });
         setRestoring(false);
+        void readRequirements(detail.conversation);
       },
       (err: unknown) => {
         if (idRef.current !== savedId) return;
@@ -77,11 +78,24 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     setAttempt((n) => n + 1);
   }
 
+  /** What blocks publishing is read again after anything that may have changed the document, so the list is
+   * never the one from before an edit or an undo. */
+  async function readRequirements({ id, docId }: ConstruirConversation): Promise<void> {
+    if (docId === null) return;
+    try {
+      const requirements = await getConstruirRequirements(orgSlug, projectSlug, id);
+      if (idRef.current === id) dispatch({ type: 'event', event: { type: 'requirements', requirements } });
+    } catch {
+      // What was last known stays on screen.
+    }
+  }
+
   /** What a turn may have changed besides what it streamed: the title and the attached document. */
   async function refresh(id: string): Promise<void> {
     try {
       const detail = await getConstruirConversation(orgSlug, projectSlug, id);
       if (idRef.current === id) setConversation(detail.conversation);
+      await readRequirements(detail.conversation);
     } catch {
       // The turn itself already happened; the next one reads it again.
     }

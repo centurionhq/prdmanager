@@ -15,6 +15,7 @@ import { Button, ErrorState, IdTag, Skeleton, StatusBadge } from '../../componen
 import { projectBasePath } from '../../components/shell/project-nav.js';
 import { documentBody } from '../../lib/document-body.js';
 import styles from './DocumentPane.module.css';
+import { requirementText } from './requirement-text.js';
 
 export interface DocumentPaneProps {
   readonly orgSlug: string;
@@ -130,7 +131,7 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
             <summary>{missing.length === 1 ? 'Para publicar falta 1 cosa' : `Para publicar faltan ${missing.length} cosas`}</summary>
             <ul>
               {missing.map((issue, index) => (
-                <li key={`${issue.code}-${index}`}>{issue.message}</li>
+                <li key={`${issue.code}-${index}`}>{requirementText(issue)}</li>
               ))}
             </ul>
           </details>

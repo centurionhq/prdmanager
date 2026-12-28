@@ -180,6 +180,7 @@ export function registerBaseIsolationRoutes(): void {
     ['GET', construir, conversationPath, undefined],
     ['POST', construir, conversationPath, undefined],
     ['GET', `${construir}/:conversationId`, conversationPath, undefined],
+    ['GET', `${construir}/:conversationId/requirements`, conversationPath, undefined],
     ['POST', `${construir}/:conversationId/messages`, conversationPath, { message: 'hi' }],
     ['POST', `${construir}/:conversationId/edits/:editId/undo`, conversationPath, {}],
     ['POST', `${construir}/:conversationId/card`, conversationPath, { cardId: 'c', kind: 'confirm', confirmed: true }],
