@@ -72,7 +72,10 @@ describe('the target of a message (WO-1146)', () => {
 const ELEMENT_TOOLS = ['read_design_element', 'edit_design_element'];
 const offered = (llm: ReturnType<typeof createFakeLlmClient>) => llm.calls[0]!.tools!.map((tool) => tool.name).filter((name) => ELEMENT_TOOLS.includes(name));
 const RECOLOR = { summary: 'Color de acento', operations: [{ kind: 'set-style', styles: { color: 'var(--accent)' } }] };
-const recolor: FakeLlmScript = [calls({ name: 'read_design_element' }), calls({ name: 'edit_design_element', args: RECOLOR }), says('Lo puse en el color de acento.')];
+/** The edit quotes the read, as a model does from the result it was sent. */
+const editAfterReading = (args: object) => (input: { messages: readonly { content: string }[] }) =>
+  calls({ name: 'edit_design_element', args: { readId: /"readId":"([^"]+)"/.exec(input.messages.map((message) => message.content).join('\n'))![1], ...args } });
+const recolor: FakeLlmScript = [calls({ name: 'read_design_element' }), editAfterReading(RECOLOR), says('Lo puse en el color de acento.')];
 
 describe('the turn of a selected element (WO-1149)', () => {
   test('changes it directly: no card, no job, and the design is written', async () => {
@@ -125,7 +128,7 @@ describe('what the turn says about the element (WO-1150)', () => {
 
   test.each([
     ['the model fails', [[{ type: 'error' as const, message: 'x', code: 'llm_error' }, { type: 'done' as const, finishReason: 'error' as const }]]],
-    ['the change is refused', [calls({ name: 'edit_design_element', args: { summary: 'x', operations: [{ kind: 'set-image', src: 'a.svg', alt: '' }] } }), says('No pude.')]],
+    ['the change is refused', [calls({ name: 'read_design_element' }), editAfterReading({ summary: 'x', operations: [{ kind: 'set-image', src: 'a.svg', alt: '' }] }), says('No pude.')]],
   ])('closes the progress as failed when %s, with nothing written', async (_name, script) => {
     const { ask, read, detail, conversationId } = await setup(script as FakeLlmScript);
 

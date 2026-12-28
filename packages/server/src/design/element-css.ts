@@ -67,7 +67,7 @@ function blocks(css: string): { prelude: string; body: string }[] {
 function reaches(selector: string, { tags, classes, ids }: CssSubjects): boolean {
   const compound = selector.trim().split(/[\s>+~]+/).at(-1) ?? '';
   if (ALWAYS.test(compound)) return true;
-  const bare = compound.replace(/\[[^\]]*\]|::?[\w-]+(\([^)]*\))?/g, '');
+  const bare = compound.replace(/\[[^\][]*\]|::?[\w-]+(\([^()]*\))?/g, '');
   const tag = /^[a-z][a-z0-9-]*/i.exec(bare)?.[0]?.toLowerCase();
   if (tag && !tags.has(tag)) return false;
   return [...bare.matchAll(/([.#])([\w-]+)/g)].every(([, kind, name]) => (kind === '.' ? classes : ids).has(name!));

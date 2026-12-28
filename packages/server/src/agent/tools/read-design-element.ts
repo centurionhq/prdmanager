@@ -3,6 +3,7 @@
  * reaches it, bounded. It takes no argument: the element is the one the person selected. Like every tool result
  * it reaches the model fenced as data.
  */
+import { randomUUID } from 'node:crypto';
 import type { DefaultTreeAdapterTypes } from 'parse5';
 import { createTenantDb, type DesignFileRecord } from '@prdm/db';
 import { z } from 'zod';
@@ -18,6 +19,9 @@ type Element = DefaultTreeAdapterTypes.Element;
 
 const HTML_MAX = 12_000;
 const CSS_MAX = 6_000;
+/** Stylesheets looked at, and how much of them in all: each is up to 1 MB of the design's. */
+const SHEETS_MAX = 20;
+const SHEETS_MAX_LENGTH = 2 * 1024 * 1024;
 const ANCESTORS_MAX = 20;
 const ATTRIBUTE_MAX = 200;
 
@@ -59,12 +63,20 @@ function subjectsOf(elements: readonly Element[]): CssSubjects {
 async function stylesheetsOf(ctx: AgentToolContext, element: TurnElement, root: Element): Promise<string[]> {
   const designs = createTenantDb(ctx.pool).forOrg(ctx.orgId).designs;
   const sheets: string[] = [];
+  const linked = new Set<string>();
+  let length = 0;
+  const add = (sheet: string) => {
+    length += sheet.length;
+    if (sheets.length < SHEETS_MAX && length <= SHEETS_MAX_LENGTH) sheets.push(sheet);
+  };
   for (const node of [root, ...descendants(root)]) {
-    if (node.tagName === 'style') sheets.push(textOf(node));
+    if (node.tagName === 'style') add(textOf(node));
     if (node.tagName !== 'link' || attribute(node, 'rel')?.trim().toLowerCase() !== 'stylesheet') continue;
     const target = resolveDesignReference(element.path, attribute(node, 'href') ?? '');
-    const file = target?.endsWith('.css') ? await designs.readFile(element.designId, target) : null;
-    if (file) sheets.push(file.content);
+    if (!target?.endsWith('.css') || linked.has(target) || linked.size >= SHEETS_MAX) continue;
+    linked.add(target);
+    const file = await designs.readFile(element.designId, target);
+    if (file) add(file.content);
   }
   return sheets;
 }
@@ -98,10 +110,11 @@ export const readDesignElementTool: AgentTool = {
     const ancestors = ancestorsOf(node);
     const root = ancestors.at(-1) ?? node;
     const css = cssReaching(await stylesheetsOf(ctx, element, root), subjectsOf([node, ...ancestors, ...descendants(node)]));
-    // What the model is about to change is what it just read.
-    element.version = file.version;
     const truncated = [...(html.length > HTML_MAX ? ['html'] : []), ...(css.length > CSS_MAX ? ['css'] : [])];
+    // Only what was read can be changed. The model learns the id from this result, so it cannot write before seeing it.
+    element.read = { id: randomUUID(), version: file.version, truncated: html.length > HTML_MAX };
     return {
+      readId: element.read.id,
       path: element.path,
       version: file.version,
       elementId: element.elementId,

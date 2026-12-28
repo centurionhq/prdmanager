@@ -38,7 +38,7 @@ export function isInlineFormat(node: ChildNode): boolean {
   if (attrs.length !== 1) return false;
   const [{ name, value }] = attrs as [Element['attrs'][number]];
   if (node.tagName === 'a') return name === 'href' && isLinkInside(value);
-  return node.tagName === 'span' && name === 'style' && /^\s*color\s*:[^;]*;?\s*$/i.test(value) && declarations(value).length === 1;
+  return node.tagName === 'span' && name === 'style' && /^color\s*:[^;]*;?$/i.test(value.trim()) && declarations(value).length === 1;
 }
 
 /** One stretch, without its link. A `\n` is a line break. */

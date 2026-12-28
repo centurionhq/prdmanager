@@ -14,7 +14,7 @@ import type { DesignBlock, DesignPatchOperation } from '@prdm/contracts';
 import { blockContent } from './block.js';
 import { indexElements, type SourceElement } from './element-ids.js';
 import { DesignTooComplexError, parseDesignHtml } from './parse.js';
-import { assertStyleValue, assertText, assertUrl, declarations, refuse, SourcePatchError } from './patch-checks.js';
+import { assertStyleValue, assertText, assertUrl, declarations, OUTSIDE_PAINT, refuse, SourcePatchError } from './patch-checks.js';
 import { replacementFor } from './replace-element.js';
 import { escapeAttribute, escapeText, richContent } from './rich-text.js';
 
@@ -107,7 +107,7 @@ function writeText(source: string, target: SourceElement, value: string): Edit {
   const { startOffset: start, endOffset: end } = node.sourceCodeLocation!;
   const written = source.slice(start, end);
   const before = nodes.length > 0 ? /^\s*/.exec(written)![0] : '';
-  const after = nodes.length > 0 ? /\s*$/.exec(written)![0] : '';
+  const after = nodes.length > 0 ? written.slice(written.trimEnd().length) : '';
   node.value = before + value + after;
   return { start, end, text: opening(target, start, before + value) + before + escapeText(value) + after };
 }
@@ -233,6 +233,9 @@ function setBlock(source: string, target: SourceElement, block: DesignBlock): Ed
   return { start: location.startTag.startOffset, end: extent(source, target).end, text: `<${block}${attributes}>${content}</${block}>` };
 }
 
+/** Elsewhere an attribute is text, where a backslash is fine unless it could spell a `url(`. */
+const ESCAPED_PAINT = /url\s*\((?!\s*["']?#)|\\[0-9a-f]/i;
+
 /** The edits for one operation; the parsed tree is changed the same way, to check the result against. */
 function plan(source: string, target: SourceElement, find: (id: string) => SourceElement, patch: DesignPatchOperation): Edit[] {
   switch (patch.kind) {
@@ -260,7 +263,8 @@ function plan(source: string, target: SourceElement, find: (id: string) => Sourc
         if (!ATTRIBUTE_NAME.test(name) || FORBIDDEN_ATTRIBUTE.test(name.toLowerCase())) refuse('invalid_attribute', `"${name}" cannot be set here`);
         if (value !== null) assertText(value);
         // Paint and filters take `url()` too, in drawings and in `style`; escapes could spell it.
-        if (value !== null && /url\s*\((?!\s*["']?#)|\\[0-9a-f]/i.test(value)) refuse('invalid_value', 'it can only point inside this screen');
+        const drawing = target.element.namespaceURI === 'http://www.w3.org/2000/svg';
+        if (value !== null && (drawing ? OUTSIDE_PAINT : ESCAPED_PAINT).test(value)) refuse('invalid_value', 'it can only point inside this screen');
         attrs = withAttribute(attrs, name, value);
       }
       return [startTag(source, target, attrs)];

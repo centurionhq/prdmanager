@@ -7,7 +7,7 @@ import { randomBytes } from 'node:crypto';
 import { parseFragment, type DefaultTreeAdapterTypes } from 'parse5';
 import { ELEMENT_ID_ATTRIBUTE, type SourceElement } from './element-ids.js';
 import { parseDesignHtml } from './parse.js';
-import { assertStyleValue, assertText, assertUrl, declarations, refuse } from './patch-checks.js';
+import { assertStyleValue, assertText, assertUrl, declarations, OUTSIDE_PAINT, refuse } from './patch-checks.js';
 import { HTML_ELEMENTS, SVG_ELEMENTS } from './sanitize.js';
 
 type Element = DefaultTreeAdapterTypes.Element;
@@ -19,7 +19,6 @@ const SVG_NAMESPACE = 'http://www.w3.org/2000/svg';
 const WHOLE_SCREEN = new Set(['html', 'head', 'body', 'title', 'style']);
 /** Run code, send or fetch something, or are Centurion's own. */
 const FORBIDDEN_ATTRIBUTE = /^(on|data-cn-href$)|^(srcset|srcdoc|action|formaction|nonce|http-equiv|is|ping|poster|background|data|xml:base)$/;
-const OUTSIDE_PAINT = /url\s*\((?!\s*["']?#)|\\[0-9a-f]/i;
 /** The elements that carry no id (see `element-ids.ts`). */
 const UNMARKED = new Set(['br', 'wbr']);
 

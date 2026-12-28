@@ -377,3 +377,21 @@ describe('set-block (SDD-163, WO-1170)', () => {
     expect(refused({ kind: 'set-block', id: 'bloque', block: 'ul' }, page('<button><h2 data-cn-id="bloque"><table></table></h2></button>'))).not.toBe('applied');
   });
 });
+
+describe('paint that could leave the design (SDD-161, WO-1144)', () => {
+  const ART = page('  <div data-cn-id="caja"><svg data-cn-id="art" viewBox="0 0 1 1"></svg></div>');
+
+  test.each([
+    'fill="ur\\l(https://evil.example/x.svg#a)"',
+    'mask="image-set(\'https://evil.example/x.png\' 1x)"',
+    'filter="src(//evil.example/x)"',
+  ])('refuses %s in a drawing', (attribute) => {
+    expect(refused({ kind: 'replace-element', id: 'caja', html: `<div><svg><rect ${attribute}></rect></svg></div>` }, ART)).toBe('invalid_value');
+    const [name, value] = [attribute.slice(0, attribute.indexOf('=')), attribute.slice(attribute.indexOf('"') + 1, -1)];
+    expect(refused({ kind: 'set-attributes', id: 'art', attributes: { [name]: value } }, ART)).toBe('invalid_value');
+  });
+
+  test('keeps a backslash in what is only text', () => {
+    expect(refused({ kind: 'set-attributes', id: 'caja', attributes: { title: 'C:\\usuarios' } }, ART)).toBe('applied');
+  });
+});

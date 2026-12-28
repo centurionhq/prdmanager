@@ -41,6 +41,9 @@ export function assertUrl(url: string, { image }: { image: boolean }): void {
   if (!inside && !(image && IMAGE_DATA.test(url) && !/[\u0000-\u001f]/.test(url))) refuse('invalid_value', 'it can only point inside the design');
 }
 
+/** A drawing's attribute that paints from elsewhere, or could once CSS has read its escapes. */
+export const OUTSIDE_PAINT = /url\s*\((?!\s*["']?#)|\\|\/\*|(?:image|image-set|src)\s*\(/i;
+
 export function assertStyleValue(value: string): void {
   if (!isDesignStyleValue(value)) refuse('invalid_value', 'not a single CSS value');
 }
@@ -64,6 +67,7 @@ export function declarations(style: string): string[] {
     current += character;
   }
   // Whatever is added after an open string, function or comment would be swallowed by it.
-  if (quote || depth !== 0 || /\/\*(?![\s\S]*\*\/)/.test(style)) refuse('unsafe_source', 'the style it has is left open; edit the source instead');
+  const comment = style.lastIndexOf('/*');
+  if (quote || depth !== 0 || (comment !== -1 && style.indexOf('*/', comment + 2) === -1)) refuse('unsafe_source', 'the style it has is left open; edit the source instead');
   return [...found, current].map((declaration) => declaration.trim()).filter(Boolean);
 }

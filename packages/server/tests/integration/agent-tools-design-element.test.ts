@@ -55,7 +55,7 @@ async function fixture(tools: () => readonly AgentTool[] = () => [readDesignElem
   const design = await tenant.designs.create({ projectId: project.id, title: 'Alta', kind: 'landing', createdBy: user.id });
   await store.writeFile(design.id, { path: 'css/site.css', content: '#alta { margin: 0 }\nfooter { color: green }\n', expectedVersion: null }, author);
   await store.writeFile(design.id, { path: 'index.html', content: SCREEN, expectedVersion: null }, author);
-  const element: TurnElement = { designId: design.id, path: 'index.html', elementId: 'go', version: 1, tag: 'a', text: 'Seguir', request: 'ponelo en el color de acento' };
+  const element: TurnElement = { designId: design.id, path: 'index.html', elementId: 'go', tag: 'a', text: 'Seguir', request: 'ponelo en el color de acento' };
   const events: ConstruirEvent[] = [];
   const context = (overrides: Partial<AgentToolContext> = {}) =>
     ({
@@ -71,13 +71,24 @@ async function fixture(tools: () => readonly AgentTool[] = () => [readDesignElem
       ...overrides,
     }) as unknown as AgentToolContext;
   const available = tools();
-  const run = async (name: string, args: unknown, ctx = context()) => {
+  const call = async (name: string, args: unknown, ctx: AgentToolContext) => {
     const outcome = await executeAgentTool(ctx, available, name, JSON.stringify(args));
     return { ok: outcome.ok, result: JSON.parse(outcome.resultJson) };
   };
+  /** What the last read of this turn answered: a model quotes it, so it cannot be guessed. */
+  const readIds = new WeakMap<AgentToolContext, string>();
+  const run = async (name: string, args: unknown, ctx = context()) => {
+    if (name === 'edit_design_element' && !readIds.has(ctx) && available.some((tool) => tool.name === 'read_design_element')) {
+      const { result } = await call('read_design_element', {}, ctx);
+      if (result.readId) readIds.set(ctx, result.readId);
+    }
+    const outcome = await call(name, name === 'edit_design_element' ? { readId: readIds.get(ctx) ?? 'none', ...(args as object) } : args, ctx);
+    if (name === 'read_design_element' && outcome.result.readId) readIds.set(ctx, outcome.result.readId);
+    return outcome;
+  };
   const read = async () => (await tenant.designs.readFile(design.id, 'index.html'))!;
   const revision = async () => (await tenant.designs.findById(design.id))!.revision;
-  return { org, tenant, store, project, user, design, element, events, context, run, read, revision };
+  return { org, tenant, store, project, user, design, element, events, context, call, run, read, revision };
 }
 
 describe('read_design_element (WO-1147)', () => {
@@ -114,11 +125,22 @@ describe('read_design_element (WO-1147)', () => {
     expect(result.css.length).toBeLessThanOrEqual(6_000);
   });
 
+  test('reads each stylesheet once, however many times it is linked', async () => {
+    const { run, store, design, user, read, context, element } = await fixture();
+    const file = await read();
+    const content = file.content.replace('</head>', `${'<link rel="stylesheet" href="css/site.css">'.repeat(3_000)}</head>`);
+    await store.writeFile(design.id, { path: 'index.html', content, expectedVersion: 1 }, { createdBy: user.id, origin: 'agent', summary: 'x' });
+
+    const { result } = await run('read_design_element', {}, context({ element: { ...element } }));
+
+    expect(result.css.match(/#alta \{ margin: 0 \}/g)).toHaveLength(1);
+  });
+
   test('remembers the version it read, and says when the element or the design are not there', async () => {
     const { run, context, element, project } = await fixture();
-    const ctx = context({ element: { ...element, version: 0 } });
-    await run('read_design_element', {}, ctx);
-    expect(ctx.element!.version).toBe(1);
+    const ctx = context({ element: { ...element } });
+    const { result } = await run('read_design_element', {}, ctx);
+    expect(ctx.element!.read).toEqual({ id: result.readId, version: 1, truncated: false });
 
     expect((await run('read_design_element', {}, context({ element: { ...element, elementId: 'nobody' } }))).result.error.code).toBe('element_not_found');
     expect((await run('read_design_element', {}, context({ element: undefined }))).result.error.code).toBe('no_element');
@@ -130,6 +152,29 @@ const COLOR = { summary: 'Color de acento', operations: [{ kind: 'set-style', st
 const editing = () => [readDesignElementTool, createEditDesignElementTool()];
 
 describe('edit_design_element (WO-1148)', () => {
+  test('writes nothing that was not read: not before reading, nor with a made-up read', async () => {
+    const { call, context, revision } = await fixture(editing);
+    const ctx = context();
+
+    expect((await call('edit_design_element', { readId: 'x', ...COLOR }, ctx)).result.error.code).toBe('not_read');
+    await call('read_design_element', {}, ctx);
+    expect((await call('edit_design_element', { readId: 'x', ...COLOR }, ctx)).result.error.code).toBe('not_read');
+    expect(await revision()).toBe(2);
+  });
+
+  test('does not rewrite an element it could not read whole', async () => {
+    const { run, context, store, design, user, read } = await fixture(editing);
+    const file = await read();
+    await store.writeFile(design.id, { path: 'index.html', content: file.content.replace('Seguir', 'x'.repeat(20_000)), expectedVersion: 1 }, { createdBy: user.id, origin: 'agent', summary: 'x' });
+    const ctx = context();
+    await run('read_design_element', {}, ctx);
+
+    for (const operation of [{ kind: 'replace-element', html: '<a>x</a>' }, { kind: 'set-rich-text', runs: [{ text: 'x' }] }, { kind: 'set-text', value: 'x' }]) {
+      expect((await run('edit_design_element', { summary: 'x', operations: [operation] }, ctx)).result.error.code).toBe('too_large_to_rewrite');
+    }
+    expect((await run('edit_design_element', COLOR, ctx)).ok).toBe(true);
+  });
+
   test('changes the element of the turn at once, as one agent revision with what was asked', async () => {
     const { run, context, read, revision, tenant, design, user } = await fixture(editing);
     const before = (await read()).content;
@@ -194,6 +239,7 @@ describe('edit_design_element (WO-1148)', () => {
     const ctx = context();
     const byHand = (expectedVersion: number, value: string) => store.editFile(design.id, { path: 'index.html', expectedVersion, operations: [{ kind: 'set-text', id: 'lead', value }] }, { createdBy: user.id });
 
+    await run('read_design_element', {}, ctx);
     await byHand(1, 'A mano');
     expect((await run('edit_design_element', COLOR, ctx)).result.error.code).toBe('version_conflict');
     expect((await read()).content).not.toContain('var(--accent)" href');
@@ -208,6 +254,7 @@ describe('edit_design_element (WO-1148)', () => {
     const ctx = context();
     const byHand = (expectedVersion: number) => store.editFile(design.id, { path: 'index.html', expectedVersion, operations: [{ kind: 'set-text', id: 'lead', value: `v${expectedVersion}` }] }, { createdBy: user.id });
 
+    await run('read_design_element', {}, ctx);
     await byHand(1);
     await run('edit_design_element', COLOR, ctx);
     await run('read_design_element', {}, ctx);
