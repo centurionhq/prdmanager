@@ -245,6 +245,9 @@ function plan(source: string, target: SourceElement, find: (id: string) => Sourc
       return move(source, target, find(patch.targetId), patch.position);
     case 'replace-element':
       return [replace(source, target, patch.html)];
+    case 'set-rich-text':
+    case 'set-block':
+      return refuse('wrong_element', 'the format cannot be changed yet');
   }
 }
 
