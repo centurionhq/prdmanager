@@ -27,7 +27,7 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
 import { boundMessagesForResend, DEFAULT_MAX_HISTORY_MESSAGES, runAgentLoop, toolCallSequenceIssues, type AgentLoopEvent, type AgentLoopFinishReason, type AgentTranscriptMessage } from '../agent/agent-loop.js';
-import { reconcileAgentTokens, reserveAgentTokens, todayUsageDate } from '../agent/agent-quota.js';
+import { reconcileAgentTokens, reserveAgentTokens, sumTokenBreakdown, todayUsageDate } from '../agent/agent-quota.js';
 import { buildAgentSystemPrompt } from '../agent/system-prompt.js';
 import type { LlmClient, LlmMessage, LlmToolCall } from '../agent/llm-client.js';
 import { ALL_AGENT_TOOLS, type AgentToolContext } from '../agent/tools/index.js';
@@ -117,6 +117,7 @@ function toLlmMessage(row: AgentMessageRecord): LlmMessage {
     ...(row.toolCalls ? { toolCalls: row.toolCalls as LlmToolCall[] } : {}),
     ...(row.toolCallId ? { toolCallId: row.toolCallId } : {}),
     ...(row.toolName ? { name: row.toolName } : {}),
+    ...(row.reasoningContent ? { reasoningContent: row.reasoningContent } : {}),
   };
 }
 
@@ -344,7 +345,7 @@ export function registerDocumentAgentRoutes(app: FastifyInstance, opts: Register
           sendSseEvent(reply.raw, { type: 'error', code: 'llm_error', message: 'the agent failed unexpectedly' });
         }
 
-        await reconcileAgentTokens(pool, org.id, reservationTokens, actualTokens, usageDate);
+        await reconcileAgentTokens(pool, org.id, reservationTokens, actualTokens, usageDate, 'chat', sumTokenBreakdown(newMessages.map((message) => message.usage)));
 
         // WO-256: one batched insert instead of one `append` per message.
         await tenantDb.agent.messages.appendMany(
@@ -358,6 +359,10 @@ export function registerDocumentAgentRoutes(app: FastifyInstance, opts: Register
             promptTokens: message.usage?.promptTokens ?? null,
             completionTokens: message.usage?.completionTokens ?? null,
             totalTokens: message.usage?.totalTokens ?? null,
+            reasoningContent: message.reasoningContent ?? null,
+            cacheHitTokens: message.usage?.cacheHitTokens ?? null,
+            cacheMissTokens: message.usage?.cacheMissTokens ?? null,
+            reasoningTokens: message.usage?.reasoningTokens ?? null,
             model: message.model ?? null,
             // WO-492/WO-493 (SDD-040): both written here, in the turn's own INSERT, because
             // `agent_messages` is append-only for the app -- there is no later moment to mark them.

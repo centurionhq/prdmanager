@@ -44,6 +44,11 @@ export interface AppendMessageInput {
   toolOk?: boolean | null;
   /** WO-493 (SDD-040): only set on the last message of a turn — how that turn ended. */
   finishReason?: string | null;
+  /** ADR-015 (WO-971): see the schema's own doc comments. */
+  reasoningContent?: string | null;
+  cacheHitTokens?: number | null;
+  cacheMissTokens?: number | null;
+  reasoningTokens?: number | null;
 }
 
 export interface CreateProposalInput {
@@ -214,6 +219,10 @@ function toAgentMessageValues(orgId: string, input: AppendMessageInput, seq: num
     model: input.model ?? null,
     toolOk: input.toolOk ?? null,
     finishReason: input.finishReason ?? null,
+    reasoningContent: input.reasoningContent ?? null,
+    cacheHitTokens: input.cacheHitTokens ?? null,
+    cacheMissTokens: input.cacheMissTokens ?? null,
+    reasoningTokens: input.reasoningTokens ?? null,
   };
 }
 

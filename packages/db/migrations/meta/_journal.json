@@ -204,6 +204,13 @@
       "when": 1798439938895,
       "tag": "0028_llm_usage_buckets",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798444468052,
+      "tag": "0029_agent_message_reasoning",
+      "breakpoints": true
     }
   ]
 }

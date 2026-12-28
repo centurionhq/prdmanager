@@ -406,3 +406,24 @@ describe('agent document edits (SDD-140/ADR-012 D4, WO-894)', () => {
     expect(rows).toEqual([{ reason: 'agent_edit' }]);
   });
 });
+
+describe('the provider reasoning and token breakdown of a message (WO-971, ADR-015)', () => {
+  test('are stored with the message, and another organization reads neither', async () => {
+    const org = await createOrganizationFixture(pg);
+    const other = await createOrganizationFixture(pg);
+    const project = await createProjectFixture(pg, { orgId: org.id });
+    const owner = await createUserFixture(pg);
+    const db = createTenantDb(pg.appPool).forOrg(org.id);
+    const conversation = await db.agent.conversations.create({ projectId: project.id, ownerId: owner.id });
+
+    await db.agent.messages.appendMany([
+      { conversationId: conversation.id, role: 'assistant', content: '', reasoningContent: 'thinking', cacheHitTokens: 60, cacheMissTokens: 40, reasoningTokens: 12 },
+      { conversationId: conversation.id, role: 'user', content: 'hi' },
+    ]);
+
+    const [assistant, user] = await db.agent.messages.listForConversation(conversation.id);
+    expect(assistant).toMatchObject({ reasoningContent: 'thinking', cacheHitTokens: 60, cacheMissTokens: 40, reasoningTokens: 12 });
+    expect(user).toMatchObject({ reasoningContent: null, cacheHitTokens: null, cacheMissTokens: null, reasoningTokens: null });
+    expect(await createTenantDb(pg.appPool).forOrg(other.id).agent.messages.listForConversation(conversation.id)).toEqual([]);
+  });
+});
