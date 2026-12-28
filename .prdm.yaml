@@ -3,7 +3,7 @@ project:
   id: prj_2d8057a6d35ad63c
   name: prdmanager
 remote:
-  server: https://centurion.ngrok.app
+  server: http://127.0.0.1:4601
   org: centurionhq
   project: prdmanager
   offline_policy: warn
