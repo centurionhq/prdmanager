@@ -26,6 +26,16 @@ describe('PreferenceCard (WO-1049)', () => {
     expect(onAnswer).toHaveBeenCalledWith({ cardId: 'c1', kind: 'confirm', confirmed: true, text: 'Tablas densas en paneles.' });
   });
 
+  it('shows the whole text before it is accepted, and sends it as one line', async () => {
+    const onAnswer = vi.fn();
+    render(<PreferenceCard card={SAVE} onAnswer={onAnswer} disabled={false} />);
+    const field = screen.getByRole('textbox', { name: 'Texto' });
+    expect(field.tagName).toBe('TEXTAREA');
+    await userEvent.type(field, '{Enter}Sin scroll.');
+    await userEvent.click(screen.getByRole('button', { name: 'Recordar' }));
+    expect(onAnswer).toHaveBeenCalledWith({ cardId: 'c1', kind: 'confirm', confirmed: true, text: 'Usar tablas densas. Sin scroll.' });
+  });
+
   it('can be turned down', async () => {
     const onAnswer = vi.fn();
     render(<PreferenceCard card={SAVE} onAnswer={onAnswer} disabled={false} />);

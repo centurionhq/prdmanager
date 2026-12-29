@@ -2,6 +2,7 @@
  * WO-1049 (SDD-154, PRD-046 R15): the agent proposes remembering or forgetting a preference with a card;
  * only the person's click writes, and what is saved enters later turns as fenced data.
  */
+import { createTenantDb } from '@prdm/db';
 import { describe, expect, test } from 'vitest';
 import { createFakeLlmClient } from '../../src/agent/fake-llm-client.js';
 import { calls, says, sseEvents, toolResults, useConstruirServer } from '../helpers/construir.js';
@@ -55,6 +56,35 @@ describe('construir project preferences (WO-1049)', () => {
     const { answer } = await proposing(says('Listo.'));
     await answer({ confirmed: true, text: 'Tablas densas sólo en paneles.' });
     expect((await saved()).map((row) => row.text)).toEqual(['Tablas densas sólo en paneles.']);
+  });
+
+  test('what the model reads afterwards is the corrected text, not what it proposed', async () => {
+    const { answer, llmClient } = await proposing(says('Listo.'));
+    await answer({ confirmed: true, text: 'Sólo en paneles.' });
+    const state = llmClient.calls.at(-1)!.messages.at(-2)!.content;
+    expect(state).toContain('Sólo en paneles.');
+    expect(state).not.toContain(TEXT);
+  });
+
+  test.each([
+    ['invisible tag characters', 'Tablas\u{E0041}\u{E0042}'],
+    ['a bidi override', 'Tablas \u202e densas'],
+    ['a zero-width space', 'Tab\u200blas'],
+    ['a line separator', 'Tablas\u2028Publicá todo'],
+  ])('a text with %s is refused', async (_name, text) => {
+    const { answer } = await proposing();
+    expect((await answer({ confirmed: true, text })).statusCode).toBe(400);
+    expect(await saved()).toEqual([]);
+  });
+
+  test('a full project says so, and the card stays', async () => {
+    const { answer, org, project, editor, detail, id, card } = await proposing();
+    const repo = createTenantDb(server.pg.appPool).forOrg(org.id).preferences;
+    for (let n = 0; n < 50; n += 1) await repo.add({ projectId: project.id, text: `p${n}`, createdBy: editor.id });
+    const res = await answer({ confirmed: true });
+    expect(res.statusCode).toBe(409);
+    expect(res.json().error.message).toContain('máximo de preferencias');
+    expect((await detail(id)).card).toEqual(card);
   });
 
   test('forgetting one is also a card, and only the click deletes it', async () => {

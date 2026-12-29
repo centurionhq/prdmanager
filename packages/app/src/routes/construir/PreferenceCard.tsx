@@ -24,7 +24,8 @@ export function PreferenceCard({ card, onAnswer, disabled }: PreferenceCardProps
       </ActionCard>
     );
   }
-  const written = text.trim();
+  // Typed or pasted over several lines, it is still one preference.
+  const written = text.replace(/\s+/g, ' ').trim();
   return (
     <ActionCard
       title="Recordar preferencia"
@@ -34,7 +35,7 @@ export function PreferenceCard({ card, onAnswer, disabled }: PreferenceCardProps
       onDismiss={() => answer(false)}
       disabled={disabled || written === '' || written.length > CONSTRUIR_PREFERENCE_MAX_LENGTH}
     >
-      <TextField label="Texto" value={text} onChange={setText} />
+      <TextField label="Texto" value={text} onChange={setText} multiline rows={4} />
       <p>La ve todo el proyecto. No cambia permisos.</p>
     </ActionCard>
   );

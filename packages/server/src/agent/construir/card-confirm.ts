@@ -137,16 +137,17 @@ async function sendComments(context: ConfirmContext, card: Extract<ConfirmCard, 
   };
 }
 
-async function savePreference(context: ConfirmContext, text: string): ReturnType<CardCreation> {
+async function savePreference(context: ConfirmContext, card: Extract<ConfirmCard, { action: 'save_preference' }>, text: string): ReturnType<CardCreation> {
   const { access } = context;
   const preference = await access.tenantDb.preferences.add({ projectId: access.project.id, text, createdBy: access.userId }).catch((error: unknown) => {
     // The one refusal a person can act on: the project keeps only so many.
-    if (error instanceof Error && error.message.startsWith('a project keeps at most')) throw new ConflictError(error.message);
+    if (error instanceof Error && error.message.startsWith('a project keeps at most')) throw new ConflictError('El proyecto ya guarda el máximo de preferencias: borrá alguna primero.');
     throw error;
   });
   return async () => {
     await bestEffort(context, 'audit', () => audit(context, 'preference.saved', preference.id, { via: 'construir' }));
-    return { userMessage: 'Confirmé: se guardó la preferencia.' };
+    // The model is told what was saved, not what it had proposed.
+    return { userMessage: 'Confirmé: se guardó la preferencia.', answeredCard: { ...card, text } };
   };
 }
 
@@ -167,7 +168,7 @@ export async function resolveConfirmation(context: ConfirmContext, card: Confirm
     return () => createFeedback(context, card);
   }
   if (card.action === 'generate_design') return () => createDesignJob(context, card);
-  if (card.action === 'save_preference') return () => savePreference(context, text ?? card.text);
+  if (card.action === 'save_preference') return () => savePreference(context, card, text ?? card.text);
   if (card.action === 'forget_preference') return () => forgetPreference(context, card.preferenceId);
   if (card.action === 'send_comments') {
     if (!can(context.access.subject, 'use_agent') || !can(context.access.subject, 'edit_document')) throw new ForbiddenError();

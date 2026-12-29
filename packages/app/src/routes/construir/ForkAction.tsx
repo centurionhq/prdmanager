@@ -2,7 +2,7 @@
  * Forking a conversation (WO-1052, PRD-046 R17, canvas `Construir-Catalogo-Memoria.dc.html`): the button
  * under an agent message, and what the copy says about where it came from.
  */
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { forkConstruirConversation, listConstruirConversations } from '../../api/construir.js';
 import { ApiClientError } from '../../api/api-client-error.js';
 import { errorMessage } from '../../api/error-message.js';
@@ -27,12 +27,22 @@ function reason(error: unknown): string {
 export function ForkAction({ orgSlug, projectSlug, conversationId, messageId, onForked }: ForkActionProps): ReactElement {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** A copy that arrives after the person went elsewhere stays in their list, without moving them. */
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
 
   function fork(): void {
     setBusy(true);
     setError(null);
     forkConstruirConversation(orgSlug, projectSlug, conversationId, messageId).then(
-      (copy) => onForked(copy.id),
+      (copy) => {
+        if (here.current) onForked(copy.id);
+      },
       (refusal: unknown) => {
         setError(`No se pudo bifurcar: ${reason(refusal)}`);
         setBusy(false);

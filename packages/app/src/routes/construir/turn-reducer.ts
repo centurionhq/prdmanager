@@ -195,7 +195,8 @@ function applyEvent(state: ConstruirState, event: ConstruirEvent): ConstruirStat
 /** Gives the messages streamed in this session the ids they were saved with. They are matched from the end
  * by their text, which nothing else in the thread shares with them. */
 function named(items: readonly ThreadItem[], messages: readonly ConstruirMessage[]): ThreadItem[] {
-  const saved = messages.filter((message) => message.role === 'assistant' && message.content !== '');
+  const shown = new Set(items.map((item) => item.id));
+  const saved = messages.filter((message) => message.role === 'assistant' && message.content !== '' && !shown.has(message.id));
   const result = [...items];
   for (let at = result.length - 1; at >= 0; at -= 1) {
     const item = result[at]!;

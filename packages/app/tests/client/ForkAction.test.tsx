@@ -2,11 +2,11 @@
  * WO-1052 (SDD-154, PRD-046 R17, canvas `Construir-Catalogo-Memoria.dc.html`): «Bifurcar desde acá» under
  * the agent's messages, and where each forked conversation came from. Through the real routes.
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ConstruirConversation, ConstruirConversationDetail, ConstruirMessage } from '@prdm/contracts';
+import type { ConstruirConversation, ConstruirConversationDetail, ConstruirEvent, ConstruirMessage } from '@prdm/contracts';
 import * as client from '../../src/api/client.js';
 import * as construir from '../../src/api/construir.js';
 import { ApiClientError } from '../../src/api/api-client-error.js';
@@ -65,6 +65,39 @@ describe('Construir — forking a conversation (WO-1052)', () => {
     await waitFor(() => expect(screen.queryByText('Bifurcada de «Panel en tarjetas»')).toBeNull());
   });
 
+  it('leaving for the original mid-turn drops the turn: nothing of it shows up there', async () => {
+    const { router } = renderAt(`${PATH}?conversacion=conv-2`);
+    let emit: ((event: ConstruirEvent) => void) | undefined;
+    let aborted: AbortSignal | undefined;
+    vi.spyOn(construir, 'sendConstruirMessage').mockImplementation((_o, _p, _id, _input, onEvent, signal) => {
+      emit = onEvent;
+      aborted = signal;
+      return new Promise(() => undefined);
+    });
+    await within(await log()).findByText('Listo.');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Mensaje' }), 'Seguí{Enter}');
+    await waitFor(() => expect(emit).toBeDefined());
+
+    await userEvent.click(screen.getByRole('button', { name: 'Ir a la original' }));
+    await waitFor(() => expect(router.state.location.search).toBe('?conversacion=conv-1'));
+    await within(await log()).findByText('Listo.');
+    act(() => emit!({ type: 'token', text: 'Respuesta de la otra.' }));
+
+    expect(aborted!.aborted).toBe(true);
+    expect(screen.queryByText('Respuesta de la otra.')).toBeNull();
+    expect(screen.queryByText('Seguí')).toBeNull();
+  });
+
+  it('a fork that answers after the person left does not pull them back', async () => {
+    const { router, fork } = renderAt(`${PATH}?conversacion=conv-1`);
+    let finish: ((copy: ConstruirConversation) => void) | undefined;
+    fork.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    await userEvent.click(await within(await log()).findByRole('button', { name: 'Bifurcar desde acá' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Nueva conversación' }));
+    await act(async () => finish!(FORKED));
+    expect(router.state.location.search).toBe('');
+  });
+
   it('says why it could not fork, and stays where it was', async () => {
     const { router, fork } = renderAt(`${PATH}?conversacion=conv-1`);
     fork.mockRejectedValueOnce(new ApiClientError(429, 'rate_limited', 'the daily number of forks is used up'));
@@ -91,6 +124,11 @@ describe('turnReducer — messages streamed in this session (WO-1052)', () => {
     const state = live.reduce(turnReducer, INITIAL_STATE);
     const named = turnReducer(state, { type: 'persisted', messages: [...MESSAGES] });
     expect(named.items.map((item) => item.id)).toEqual(['local-1', 'm2']);
+    // An identical earlier reply already on screen does not lend its id to one that was not saved.
+    const twice = turnReducer(named, { type: 'send', text: 'Otra vez.' });
+    const stopped = turnReducer(turnReducer(twice, { type: 'event', event: { type: 'token', text: 'Listo.' } }), { type: 'stopped' });
+    const after = turnReducer(stopped, { type: 'persisted', messages: [...MESSAGES] });
+    expect(after.items.filter((item) => item.id === 'm2')).toHaveLength(1);
     // What was never saved keeps its local id, and offers no fork.
     expect(turnReducer(state, { type: 'persisted', messages: [] }).items.map((item) => item.id)).toEqual(['local-1', 'local-2']);
   });

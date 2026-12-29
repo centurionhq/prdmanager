@@ -81,8 +81,16 @@ export type ConstruirDraftLinks = z.infer<typeof construirDraftLinksSchema>;
 /** Hand-synced with the column's own limit (`PREFERENCE_MAX_LENGTH` in `@prdm/db`). */
 export const CONSTRUIR_PREFERENCE_MAX_LENGTH = 500;
 
-/** What the project asks the agent to remember: one line. */
-export const construirPreferenceTextSchema = z.string().trim().min(1).max(CONSTRUIR_PREFERENCE_MAX_LENGTH).regex(TITLE_PATTERN, 'a preference is one line, without control characters');
+/** Controls, format characters (zero-width, bidi, tags) and line separators: what is not seen when approving. */
+const UNSEEN_CHARACTERS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+/** What the project asks the agent to remember: one line, all of it visible to whoever approves it. */
+export const construirPreferenceTextSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(CONSTRUIR_PREFERENCE_MAX_LENGTH)
+  .refine((text) => !UNSEEN_CHARACTERS.test(text), 'a preference is one line, without control or invisible characters');
 
 /** A card ends the turn with `awaiting_user` (ADR-012 D5). Confirmation cards exist because the model
  * never creates anything by itself (D2): the person's click does. */
