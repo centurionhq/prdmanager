@@ -236,15 +236,52 @@ describe('Construir — canvas tabs (WO-942)', () => {
     expect(await screen.findByText('No hay proveedor de modelo configurado.')).toBeTruthy();
   });
 
-  it('changes the design system of the project', async () => {
+  it('opens the system the conversation asked for, says which one is open and sends it with the next message', async () => {
     const api = renderConstruir();
+    vi.spyOn(designSystem, 'getSystem').mockResolvedValue({ id: 'plano', name: 'Plano', source: 'shipped', status: 'approved', version: 1, approvedVersion: 1, document: null });
+    api.send.mockImplementationOnce(async (_o, _p, _c, _i, onEvent) => {
+      onEvent({ type: 'design_system', view: { view: 'system', id: 'plano', name: 'Plano' } });
+      onEvent({ type: 'done', finishReason: 'stop' });
+    });
+    await frame();
+    await userEvent.type(message(), 'abrí Plano{Enter}');
+    await waitFor(async () => expect(await selected('Design system')).toBe('true'));
+    expect(await screen.findByText('Sistema: Plano')).toBeTruthy();
+    await userEvent.type(message(), 'más contraste{Enter}');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+    expect(api.send.mock.calls[1]?.[3]).toEqual({ message: 'más contraste', designSystemId: 'plano' });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar del contexto' }));
+    await userEvent.type(message(), 'gracias{Enter}');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(3));
+    expect(api.send.mock.calls[2]?.[3]).toEqual({ message: 'gracias' });
+  });
+
+  it('changes the default only from the card the agent leaves in the conversation', async () => {
+    const api = renderConstruir();
+    const answer = vi.spyOn(construir, 'answerConstruirCard').mockImplementation(async (_o, _p, _c, _a, onEvent) => {
+      onEvent({ type: 'done', finishReason: 'stop' });
+      return 'streamed';
+    });
+    api.send.mockImplementationOnce(async (_o, _p, _c, _i, onEvent) => {
+      onEvent({ type: 'card', card: { id: 'c1', kind: 'confirm', action: 'design_system', title: 'Plano', change: { operation: 'activate', systemId: 'plano', adminOnly: false } } });
+      onEvent({ type: 'done', finishReason: 'stop' });
+    });
     await userEvent.click(await tab('Design system'));
-    await press('Fijar por defecto');
-    // Asked in the canvas, confirmed in the conversation.
-    expect(api.use).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Fijar por defecto' })).toBeNull();
+    await userEvent.type(message(), 'dejá Plano por defecto{Enter}');
     await userEvent.click(within(await screen.findByRole('form', { name: 'Fijar «Plano» por defecto' })).getByRole('button', { name: 'Fijar por defecto' }));
-    expect(api.use).toHaveBeenCalledWith('acme', 'web', 'plano');
-    expect(await screen.findByText('«Plano» es el sistema por defecto')).toBeTruthy();
+    expect(api.use).not.toHaveBeenCalled();
+    expect(answer.mock.calls[0]?.[3]).toEqual({ cardId: 'c1', kind: 'confirm', confirmed: true });
+  });
+
+  it('attaches files and sends only their names with the message', async () => {
+    const api = renderConstruir();
+    await frame();
+    await userEvent.upload(screen.getByTestId('composer-files'), new File([':root{}'], 'mis tokens (v2).css'));
+    await userEvent.type(message(), 'creá uno{Enter}');
+    await waitFor(() => expect(api.send).toHaveBeenCalled());
+    expect(api.send.mock.calls[0]?.[3]).toEqual({ message: 'creá uno', files: ['mis tokens _v2_.css'] });
   });
 });
 

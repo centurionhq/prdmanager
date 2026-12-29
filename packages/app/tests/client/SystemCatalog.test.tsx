@@ -3,7 +3,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiClientError } from '../../src/api/api-client-error.js';
-import { EDITOR, fakeApi, renderSystems, VIEWER } from './system-harness.js';
+import { fakeApi, renderSystems } from './system-harness.js';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -20,7 +20,6 @@ describe('SystemCatalog', () => {
     expect(row(/Centurion/).textContent).toContain('por defecto');
     expect(row(/Centurion/).textContent).toContain('Aprobado');
     expect(row(/Portal/).textContent).toContain('Borrador');
-    expect(screen.queryByRole('button', { name: 'Fijar por defecto' })).toBeNull();
   });
 
   it('filters by name and category, and says when nothing matches', async () => {
@@ -45,18 +44,12 @@ describe('SystemCatalog', () => {
     expect(await screen.findByRole('list', { name: 'Design systems' })).toBeTruthy();
   });
 
-  it("keeps a project system's default to the admin, and nothing is added without edit permission", async () => {
+  it('has no button that acts on a system: that is asked in the conversation', async () => {
     fakeApi();
-    renderSystems(EDITOR);
+    renderSystems();
     await userEvent.click(within(await screen.findByRole('list', { name: 'Design systems' })).getByRole('button', { name: /Portal/ }));
-    expect((screen.getByRole('button', { name: 'Fijar por defecto' }) as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByText('Fijar un sistema del proyecto pide rol de administrador.')).toBeTruthy();
-  });
-
-  it('only shows to whoever cannot edit', async () => {
-    fakeApi();
-    renderSystems(VIEWER);
-    await screen.findByRole('list', { name: 'Design systems' });
-    expect(screen.queryByRole('group', { name: 'Sumar un sistema' })).toBeNull();
+    for (const name of ['Abrir', 'Fijar por defecto', 'Exportar', 'Crear borrador', 'Desde archivos', 'Importar .zip']) {
+      expect(screen.queryByRole('button', { name })).toBeNull();
+    }
   });
 });

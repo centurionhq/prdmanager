@@ -1,9 +1,9 @@
 /**
- * `.../design-systems` (SDD-153, WO-1015): the catalog, a system and its versions, its approval, and taking
- * one out or bringing one in. Every document is checked against the contract before the screen reads it.
+ * `.../design-systems` (SDD-153, WO-1015): the catalog, a system and its versions, taking one out, and
+ * what a file would bring in. What writes a system goes through a card of the conversation. Every document is checked against the contract before the screen reads it.
  */
 import { z } from 'zod';
-import { designSystemDocumentSchema, designSystemStatusSchema, type DesignSystemDocument } from '@prdm/contracts';
+import { designSystemDocumentSchema, designSystemStatusSchema, type DesignSystemDocument, type DesignSystemFile } from '@prdm/contracts';
 import { ApiClientError } from './api-client-error.js';
 import { projectApiPath } from './design.js';
 import { parseResponse } from './parse-response.js';
@@ -70,10 +70,6 @@ export async function activateSystem(orgSlug: string, projectSlug: string, id: s
   await request<unknown>(`${base(orgSlug, projectSlug)}/active`, { method: 'PUT', body: { id } });
 }
 
-export async function createSystem(orgSlug: string, projectSlug: string, input: { name: string; from?: string }): Promise<SystemDetail> {
-  return system(await request<unknown>(base(orgSlug, projectSlug), { method: 'POST', body: input }));
-}
-
 export async function changeSystem(orgSlug: string, projectSlug: string, id: string, expectedVersion: number, changes: Partial<DesignSystemDocument>): Promise<SystemDetail> {
   return system(await request<unknown>(one(orgSlug, projectSlug, id), { method: 'PATCH', body: { expectedVersion, ...changes } }));
 }
@@ -87,10 +83,6 @@ export async function undoSystem(orgSlug: string, projectSlug: string, id: strin
   return system(await request<unknown>(`${one(orgSlug, projectSlug, id)}/undo`, { method: 'POST', body: { expectedVersion, ...(to !== undefined && { version: to }) } }));
 }
 
-export async function approveSystem(orgSlug: string, projectSlug: string, id: string, approved: number): Promise<SystemDetail> {
-  return system(await request<unknown>(`${one(orgSlug, projectSlug, id)}/approve`, { method: 'POST', body: { version: approved } }));
-}
-
 /** Not JSON: the server answers with the file itself. */
 export async function exportSystem(orgSlug: string, projectSlug: string, id: string, format: ExportFormat): Promise<ExportedFile> {
   const response = await fetch(`${one(orgSlug, projectSlug, id)}/export?format=${format}`, { credentials: 'include' });
@@ -99,11 +91,28 @@ export async function exportSystem(orgSlug: string, projectSlug: string, id: str
   return { filename: filename ?? `design-system.${format}`, blob: await response.blob() };
 }
 
-export async function importSystem(orgSlug: string, projectSlug: string, archive: string): Promise<SystemDetail> {
-  return system(await request<unknown>(`${base(orgSlug, projectSlug)}/import`, { method: 'POST', body: { archive } }));
+const fileReadingSchema = z.object({
+  name: z.string().max(100),
+  recognized: z.boolean(),
+  colors: z.number().int().nonnegative(),
+  typography: z.number().int().nonnegative(),
+  spacing: z.number().int().nonnegative(),
+  radius: z.number().int().nonnegative(),
+  shadow: z.number().int().nonnegative(),
+  prose: z.boolean(),
+  ignored: z.array(z.string().max(500)),
+});
+export type FileReading = z.infer<typeof fileReadingSchema>;
+
+/** What a `.zip` would bring in, without creating anything. */
+export async function analyzeArchive(orgSlug: string, projectSlug: string, archive: string): Promise<DesignSystemDocument> {
+  const body = await request<unknown>(`${base(orgSlug, projectSlug)}/import`, { method: 'POST', body: { archive, dryRun: true } });
+  return parseResponse(z.object({ document: designSystemDocumentSchema }), body).document;
 }
 
-export async function createSystemFromFiles(orgSlug: string, projectSlug: string, input: { name: string; files: { name: string; content: string }[] }): Promise<{ system: SystemDetail; unrecognized: string[] }> {
-  const body = await request<unknown>(`${base(orgSlug, projectSlug)}/from-files`, { method: 'POST', body: input });
-  return parseResponse(z.object({ system: systemSchema, unrecognized: z.array(z.string().max(500)) }), body);
+/** What each attached file gives, without creating anything. */
+export async function analyzeFiles(orgSlug: string, projectSlug: string, name: string, files: DesignSystemFile[]): Promise<{ readings: FileReading[]; document: DesignSystemDocument }> {
+  const body = await request<unknown>(`${base(orgSlug, projectSlug)}/from-files`, { method: 'POST', body: { name, files, dryRun: true } });
+  const read = parseResponse(z.object({ files: z.array(fileReadingSchema), document: designSystemDocumentSchema }), body);
+  return { readings: read.files, document: read.document };
 }

@@ -11,6 +11,12 @@ import { errorMessage } from '../../api/error-message.js';
 import { answerText } from './card-reading.js';
 import { INITIAL_STATE, turnReducer, type ConstruirState } from './turn-reducer.js';
 
+/** The design system that is open and the names of the attached files. */
+export interface MessageExtra {
+  readonly designSystemId?: string;
+  readonly files?: string[];
+}
+
 export interface UseConversation {
   readonly state: ConstruirState;
   readonly conversationId: string | null;
@@ -22,7 +28,7 @@ export interface UseConversation {
   readonly restoreError: string | null;
   readonly retryRestore: () => void;
   /** `section` is the title of the document section the message is about; `target`, what is chosen on the canvas. */
-  readonly send: (text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null, target?: ConstruirTarget) => void;
+  readonly send: (text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null, target?: ConstruirTarget, extra?: MessageExtra) => void;
   readonly answer: (answer: ConstruirCardAnswer) => void;
   readonly stop: () => void;
   readonly undo: (editId: string) => void;
@@ -124,7 +130,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     if (idRef.current !== null) await refresh(idRef.current);
   }
 
-  function send(text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null, target?: ConstruirTarget): void {
+  function send(text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null, target?: ConstruirTarget, extra: MessageExtra = {}): void {
     dispatch({ type: 'send', text });
     void run(async (signal) => {
       if (idRef.current === null) {
@@ -133,7 +139,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
         idRef.current = created.id;
         setConversationId(created.id);
       }
-      const input = { message: text, ...(preferredKind ? { preferredKind } : {}), ...(section ? { section: section.slice(0, 200) } : {}), ...(target ? { target } : {}) };
+      const input = { message: text, ...(preferredKind ? { preferredKind } : {}), ...(section ? { section: section.slice(0, 200) } : {}), ...(target ? { target } : {}), ...extra };
       await sendConstruirMessage(orgSlug, projectSlug, idRef.current, input, (event) => dispatch({ type: 'event', event }), signal);
     });
   }

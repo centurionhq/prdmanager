@@ -9,7 +9,7 @@ afterEach(() => vi.restoreAllMocks());
 const HOSTILE = '<img src="x" onerror="window.pwned=1"><script>window.pwned=1</script><a href="javascript:1" id="hostile">x</a>';
 
 const open = async (category: string) => {
-  renderSystems(undefined, { kind: 'editor', id: 'own' });
+  renderSystems(undefined, { kind: 'editor', id: 'own', name: 'Portal' });
   await userEvent.click(await screen.findByRole('button', { name: category }));
 };
 
@@ -48,15 +48,12 @@ describe('ContentSection', () => {
     expect(screen.getByText('Sin fotos.')).toBeTruthy();
   });
 
-  it('only reads an approved system, and offers to duplicate it', async () => {
+  it('only reads an approved system; duplicating it is asked in the conversation', async () => {
     const api = fakeApi();
     api.get.mockResolvedValue(detail({ status: 'approved', approvedVersion: 2 }));
-    renderSystems(undefined, { kind: 'editor', id: 'own' });
+    renderSystems(undefined, { kind: 'editor', id: 'own', name: 'Portal' });
     expect(await screen.findByText('Aprobado: sólo lectura.')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /^Editar/ })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Duplicar como borrador' }));
-    expect(screen.getByRole('form', { name: 'Portal está aprobado' })).toBeTruthy();
-    await userEvent.click(screen.getAllByRole('button', { name: 'Duplicar como borrador' })[0]!);
-    expect(api.create).toHaveBeenCalledWith('acme', 'web', { name: 'Portal (copia)', from: 'own' });
+    expect(screen.queryByRole('button', { name: 'Duplicar como borrador' })).toBeNull();
   });
 });

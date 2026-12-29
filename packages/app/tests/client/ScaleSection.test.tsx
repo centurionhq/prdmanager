@@ -8,7 +8,7 @@ import { DOCUMENT, fakeApi, renderSystems } from './system-harness.js';
 afterEach(() => vi.restoreAllMocks());
 
 const open = async (category: string) => {
-  renderSystems(undefined, { kind: 'editor', id: 'own' });
+  renderSystems(undefined, { kind: 'editor', id: 'own', name: 'Portal' });
   await userEvent.click(await screen.findByRole('button', { name: category }));
 };
 

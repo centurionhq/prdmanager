@@ -76,28 +76,19 @@ export function SystemEditor({ studio, id }: { readonly studio: SystemStudio; re
   const { system, error, retry } = useSystem(studio, id);
   const narrow = useMediaQuery('(max-width: 767px)');
   const [category, setCategory] = useState<Category>('color');
-  const back = (
-    <Button variant="ghost" size="sm" className={styles.start} onClick={() => studio.show({ kind: 'catalog' })}>
-      ‹ Catálogo
-    </Button>
-  );
-
   if (!system) {
     return (
       <div className={styles.stack}>
-        {back}
         {error ? <ErrorState title="No se pudo abrir el sistema" body={systemError(error)} onRetry={retry} /> : <Skeleton rows={4} />}
       </div>
     );
   }
-  const named = { id: system.id, name: system.name };
   const own = system.source === 'project';
   const categories = narrow ? NARROW : WIDE;
   const shown = categories.some((entry) => entry.value === category) ? category : 'color';
 
   return (
     <div className={styles.stack}>
-      {back}
       <div className={styles.head}>
         <div className={styles.name}>
           <h2 className={styles.title}>{system.name}</h2>
@@ -109,21 +100,10 @@ export function SystemEditor({ studio, id }: { readonly studio: SystemStudio; re
             Historial
           </Button>
         ) : null}
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => {
-            studio.show({ kind: 'export', id, format: 'css' });
-            studio.ask({ kind: 'exported', ...named, version: system.version });
-          }}
-        >
-          Exportar
-        </Button>
       </div>
       {!own || system.status === 'approved' ? (
         <div className={styles.callout}>
           <p>Aprobado: sólo lectura.</p>
-          {studio.canEdit ? <Button onClick={() => studio.ask({ kind: 'duplicate', ...named })}>Duplicar como borrador</Button> : null}
         </div>
       ) : null}
       {system.document ? (

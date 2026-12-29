@@ -1,7 +1,6 @@
 /** A system as a file, seen before it is taken (SDD-153, WO-1020, canvas `Construir-Sistema-Transferir.dc.html`). */
 import type { ReactElement } from 'react';
 import { exportSystem, type ExportFormat } from '../../../api/design-system.js';
-import { Button } from '../../../components/Button/Button.js';
 import { Skeleton } from '../../../components/Skeleton/Skeleton.js';
 import { ToggleChips } from '../../../components/ToggleChips/ToggleChips.js';
 import { useLoad } from '../use-load.js';
@@ -23,9 +22,6 @@ export function SystemExport({ studio, id, format }: { readonly studio: SystemSt
   const text = useLoad(format === 'zip' ? null : key, async () => (await exportSystem(studio.orgSlug, studio.projectSlug, id, format)).blob.text());
   return (
     <div className={styles.stack}>
-      <Button variant="ghost" size="sm" className={styles.start} onClick={() => studio.show({ kind: 'catalog' })}>
-        ‹ Catálogo
-      </Button>
       <h2 className={styles.title}>{system ? `Exportar ${system.name} v${system.version}` : 'Exportar'}</h2>
       <ToggleChips label="Formato" options={FORMATS} value={format} onChange={(next) => next && studio.show({ kind: 'export', id, format: next })} />
       {format === 'zip' ? null : text.dataKey === key ? (

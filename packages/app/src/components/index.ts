@@ -148,8 +148,6 @@ export type { ColorTokensProps } from './ColorTokens/ColorTokens';
 export { ActionCard } from './ActionCard/ActionCard';
 export type { ActionCardProps } from './ActionCard/ActionCard';
 
-export { FileField } from './FileField/FileField';
-export type { FileFieldProps } from './FileField/FileField';
 export { ConversationList } from './ConversationList/ConversationList';
 export type { ConversationListProps } from './ConversationList/ConversationList';
 

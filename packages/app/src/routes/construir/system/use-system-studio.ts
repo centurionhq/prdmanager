@@ -1,33 +1,29 @@
 /**
- * What the «Design system» tab shows and what the conversation asks to confirm about it (SDD-153, canvas
- * `Construir-Sistema*.dc.html`). The tab and the chat are two places of one screen, so this lives above both.
+ * What the «Design system» tab shows (SDD-153, canvas `Construir-Sistema*.dc.html`). The conversation says what
+ * to put there; its own cards (`SystemCard`, `SystemActions`) are in the thread. It lives above both.
  */
 import { useState } from 'react';
-import { can, type PermissionSubject } from '@prdm/contracts';
-import type { ExportFormat } from '../../../api/design-system.js';
+import { can, type DesignSystemDocument, type PermissionSubject } from '@prdm/contracts';
+import type { ExportFormat, FileReading } from '../../../api/design-system.js';
 
 export type SystemScreen =
-  | { readonly kind: 'catalog' }
-  | { readonly kind: 'editor'; readonly id: string }
+  | { readonly kind: 'catalog'; readonly query?: string }
+  | { readonly kind: 'editor'; readonly id: string; readonly name: string }
   | { readonly kind: 'history'; readonly id: string; readonly newer?: number }
   | { readonly kind: 'export'; readonly id: string; readonly format: ExportFormat }
-  | { readonly kind: 'refused'; readonly reasons: readonly string[] }
-  | { readonly kind: 'recognized'; readonly id: string; readonly files: readonly string[]; readonly unrecognized: readonly string[] };
+  /** A card to create is waiting: there is nothing to show of it yet. */
+  | { readonly kind: 'creating' }
+  | { readonly kind: 'recognized'; readonly files: readonly FileReading[] }
+  | { readonly kind: 'preview'; readonly document: DesignSystemDocument }
+  | { readonly kind: 'refused'; readonly reasons: readonly string[] };
 
 interface Named {
   readonly id: string;
   readonly name: string;
 }
 
-export type SystemRequest =
-  | ({ readonly kind: 'activate' } & Named)
-  | ({ readonly kind: 'offer-default' } & Named)
-  | ({ readonly kind: 'duplicate' } & Named)
-  | ({ readonly kind: 'approve'; readonly version: number; readonly warnings: readonly string[] } & Named)
-  | ({ readonly kind: 'exported'; readonly version: number } & Named)
-  | { readonly kind: 'create'; readonly from: Named }
-  | { readonly kind: 'files' }
-  | { readonly kind: 'import' };
+/** What the screen itself offers in the thread, after something was done. */
+export type SystemRequest = ({ readonly kind: 'offer-default' } & Named) | ({ readonly kind: 'exported'; readonly version: number } & Named);
 
 export interface SystemNote {
   readonly tone: 'ok' | 'error';
@@ -51,9 +47,6 @@ export interface SystemStudio {
   /** Grows with every write: what was read before it is read again. */
   readonly revision: number;
   readonly changed: () => void;
-  /** Grows when a confirmed card left something to look at in the canvas. */
-  readonly canvasRequest: number;
-  readonly reveal: () => void;
 }
 
 export function useSystemStudio(orgSlug: string, projectSlug: string, subject: PermissionSubject): SystemStudio {
@@ -61,7 +54,6 @@ export function useSystemStudio(orgSlug: string, projectSlug: string, subject: P
   const [asked, setAsked] = useState<{ request: SystemRequest | null; id: number }>({ request: null, id: 0 });
   const [note, say] = useState<SystemNote | null>(null);
   const [revision, setRevision] = useState(0);
-  const [canvasRequest, setCanvasRequest] = useState(0);
 
   return {
     orgSlug,
@@ -80,7 +72,5 @@ export function useSystemStudio(orgSlug: string, projectSlug: string, subject: P
     say,
     revision,
     changed: () => setRevision((n) => n + 1),
-    canvasRequest,
-    reveal: () => setCanvasRequest((n) => n + 1),
   };
 }

@@ -7,7 +7,7 @@ import * as client from '../../src/api/client.js';
 import * as api from '../../src/api/design-system.js';
 import { SystemActions } from '../../src/routes/construir/system/SystemActions.js';
 import { SystemPane } from '../../src/routes/construir/system/SystemPane.js';
-import { useSystemStudio, type SystemScreen } from '../../src/routes/construir/system/use-system-studio.js';
+import { useSystemStudio, type SystemRequest, type SystemScreen } from '../../src/routes/construir/system/use-system-studio.js';
 
 export const ADMIN: PermissionSubject = { orgRole: 'member', projectRole: 'admin' };
 export const EDITOR: PermissionSubject = { orgRole: 'member', projectRole: 'editor' };
@@ -59,25 +59,22 @@ export function fakeApi() {
     get: vi.spyOn(api, 'getSystem').mockResolvedValue(detail()),
     preview: vi.spyOn(api, 'previewSystem').mockResolvedValue({ url: 'https://preview.example.test/s/token' }),
     activate: vi.spyOn(api, 'activateSystem').mockResolvedValue(),
-    create: vi.spyOn(api, 'createSystem').mockResolvedValue(detail({ id: 'new', name: 'Nuevo', version: 1 })),
     change: vi.spyOn(api, 'changeSystem').mockResolvedValue(detail({ version: 3 })),
     versions: vi.spyOn(api, 'listSystemVersions').mockResolvedValue([
       { version: 2, createdBy: 'u1', createdAt: '2026-12-28T10:00:00Z', approvedBy: null, approvedAt: null },
       { version: 1, createdBy: 'u2', createdAt: '2026-12-27T10:00:00Z', approvedBy: null, approvedAt: null },
     ]),
     undo: vi.spyOn(api, 'undoSystem').mockResolvedValue(detail({ version: 3 })),
-    approve: vi.spyOn(api, 'approveSystem').mockResolvedValue(detail({ status: 'approved', approvedVersion: 2 })),
     export: vi.spyOn(api, 'exportSystem').mockResolvedValue({ filename: 'portal.tokens.css', blob: new Blob([':root {}']) }),
-    import: vi.spyOn(api, 'importSystem').mockResolvedValue(detail({ id: 'new', name: 'Traído', version: 1 })),
-    files: vi.spyOn(api, 'createSystemFromFiles').mockResolvedValue({ system: detail({ id: 'new', version: 1 }), unrecognized: ['tokens.css: --hero'] }),
     session: vi.spyOn(client, 'getSession').mockResolvedValue({ user: { id: 'u1', email: 'me@example.test', name: 'Ana' } }),
   };
 }
 
-function Screen({ subject, start }: { readonly subject: PermissionSubject; readonly start?: SystemScreen }): ReactElement {
+function Screen({ subject, start, request }: { readonly subject: PermissionSubject; readonly start?: SystemScreen; readonly request?: SystemRequest }): ReactElement {
   const studio = useSystemStudio('acme', 'web', subject);
   useEffect(() => {
     if (start) studio.show(start);
+    if (request) studio.ask(request);
   }, []);
   return (
     <>
@@ -87,4 +84,4 @@ function Screen({ subject, start }: { readonly subject: PermissionSubject; reado
   );
 }
 
-export const renderSystems = (subject: PermissionSubject = ADMIN, start?: SystemScreen) => render(<Screen subject={subject} start={start} />);
+export const renderSystems = (subject: PermissionSubject = ADMIN, start?: SystemScreen, request?: SystemRequest) => render(<Screen subject={subject} start={start} request={request} />);

@@ -1,10 +1,9 @@
 /**
  * The catalog of design systems (SDD-153, WO-1015, canvas `Construir-Sistema.dc.html`): search, categories,
- * the isolated sample of the chosen one, and what can be asked about it. Every action is confirmed in the chat.
+ * and the isolated sample of the chosen one. What to do with it is asked in the chat.
  */
 import { useState, type ReactElement } from 'react';
 import { listSystems, type SystemSummary } from '../../../api/design-system.js';
-import { Button } from '../../../components/Button/Button.js';
 import { EmptyState } from '../../../components/EmptyState/EmptyState.js';
 import { ErrorState } from '../../../components/ErrorState/ErrorState.js';
 import { SearchField } from '../../../components/SearchField/SearchField.js';
@@ -40,43 +39,8 @@ function Row({ system, chosen, isDefault, onChoose }: { readonly system: SystemS
   );
 }
 
-function Chosen({ studio, system, isDefault }: { readonly studio: SystemStudio; readonly system: SystemSummary; readonly isDefault: boolean }): ReactElement {
-  const own = system.source === 'project';
-  const named = { id: system.id, name: system.name };
-  const refusal = !studio.canEdit
-    ? 'Elegir el sistema pide permiso de edición.'
-    : own && !studio.canApprove
-      ? 'Fijar un sistema del proyecto pide rol de administrador.'
-      : own && system.status !== 'approved'
-        ? 'Para fijarlo por defecto, primero hay que aprobarlo.'
-        : null;
-  return (
-    <section className={styles.chosen} aria-label={`Sistema elegido: ${system.name}`}>
-      <SystemFrame studio={studio} id={system.id} version={system.version} name={system.name} />
-      <div className={styles.actions}>
-        <Button onClick={() => studio.show({ kind: 'editor', id: system.id })}>Abrir</Button>
-        {isDefault ? null : (
-          <Button disabled={refusal !== null} onClick={() => studio.ask({ kind: 'activate', ...named })}>
-            Fijar por defecto
-          </Button>
-        )}
-        <Button
-          variant="ghost"
-          onClick={() => {
-            studio.show({ kind: 'export', id: system.id, format: 'css' });
-            studio.ask({ kind: 'exported', ...named, version: system.version });
-          }}
-        >
-          Exportar
-        </Button>
-      </div>
-      {!isDefault && refusal ? <p className={styles.note}>{refusal}</p> : null}
-    </section>
-  );
-}
-
-export function SystemCatalog({ studio }: { readonly studio: SystemStudio }): ReactElement {
-  const [query, setQuery] = useState('');
+export function SystemCatalog({ studio, query: asked = '' }: { readonly studio: SystemStudio; readonly query?: string }): ReactElement {
+  const [query, setQuery] = useState(asked);
   const [category, setCategory] = useState(ALL);
   const [chosenId, setChosenId] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -117,19 +81,10 @@ export function SystemCatalog({ studio }: { readonly studio: SystemStudio }): Re
           ))}
         </ul>
       )}
-      {chosen ? <Chosen studio={studio} system={chosen} isDefault={chosen.id === activeId} /> : null}
-      {studio.canEdit ? (
-        <div className={styles.actions} role="group" aria-label="Sumar un sistema">
-          <Button variant="ghost" onClick={() => studio.ask({ kind: 'create', from: chosen ? { id: chosen.id, name: chosen.name } : { id: '', name: '' } })}>
-            Crear borrador
-          </Button>
-          <Button variant="ghost" onClick={() => studio.ask({ kind: 'files' })}>
-            Desde archivos
-          </Button>
-          <Button variant="ghost" onClick={() => studio.ask({ kind: 'import' })}>
-            Importar .zip
-          </Button>
-        </div>
+      {chosen ? (
+        <section className={styles.chosen} aria-label={`Sistema elegido: ${chosen.name}`}>
+          <SystemFrame studio={studio} id={chosen.id} version={chosen.version} name={chosen.name} />
+        </section>
       ) : null}
       <p className={styles.note}>Con qué estilo se generan los diseños. No cambia la interfaz de Centurion.</p>
     </div>
