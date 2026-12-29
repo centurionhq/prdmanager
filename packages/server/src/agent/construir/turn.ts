@@ -45,6 +45,7 @@ import { proposeDraftTool } from '../tools/propose-draft.js';
 import { proposeDuplicateTool } from '../tools/propose-duplicate.js';
 import { DESIGN_COMMENT_TOOLS } from '../tools/design-comments.js';
 import { showDesignVersionTool } from '../tools/design-versions.js';
+import { openSketchTool } from '../tools/open-sketch.js';
 import { proposeExportTool } from '../tools/propose-export.js';
 import { proposeImportTool } from '../tools/propose-import.js';
 import { proposeOwnContentTool } from '../tools/propose-own-content.js';
@@ -101,6 +102,7 @@ export function construirTools(hocuspocus: Hocuspocus, catalog: DesignSystemCata
   return [
     ...CONSTRUIR_TOOLS,
     ...(dataSources ? [listDataSourcesTool(dataSources)] : []),
+    openSketchTool,
     proposeOwnContentTool,
     proposeDuplicateTool,
     ...(exchange ? [proposeExportTool(exchange.exporter), proposeImportTool(exchange.importer, orgSlug)] : []),

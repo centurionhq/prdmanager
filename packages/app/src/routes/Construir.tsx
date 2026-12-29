@@ -7,8 +7,9 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { can, construirDocumentKindSchema, type ConstruirDocumentKind } from '@prdm/contracts';
-import { AgentChanges, Button, ChatComposer, ChatThread, ErrorState, JobStatus, QuestionCard, Skeleton, Tabs, TaskPlan, ToggleChips, isQuotaExhausted } from '../components/index.js';
+import { AgentChanges, Button, ChatComposer, ChatThread, ErrorState, JobStatus, QuestionCard, SketchPad, Skeleton, Tabs, TaskPlan, ToggleChips, isQuotaExhausted } from '../components/index.js';
 import type { Attachments } from '../components/ChatComposer/ChatComposer.js';
+import { SKETCH_FILE_NAME } from '../components/SketchPad/SketchPad.js';
 import { projectBasePath } from '../components/shell/project-nav.js';
 import { exportDownloadUrl, handoffUrl } from '../api/export.js';
 import { errorMessage } from '../api/error-message.js';
@@ -34,7 +35,6 @@ import { ContentCard, isContentCard } from './construir/catalog/ContentCard.js';
 import { UserContent } from './construir/catalog/UserContent.js';
 import { PreferenceCard } from './construir/PreferenceCard.js';
 import { ForkAction, ForkNotice } from './construir/ForkAction.js';
-import { SketchAttachment } from './construir/SketchAttachment.js';
 import { AttachedFiles, AttachmentNotice } from './construir/Attachments.js';
 import { SendCommentsCard } from './construir/SendCommentsCard.js';
 import { Variants, variantsReady } from './construir/Variants.js';
@@ -216,7 +216,6 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
         <SystemActions studio={studio} />
       </ChatThread>
       {/* Mounting mid-turn means the person just sent from the empty screen: the focus follows them here. */}
-      {quotaSpent ? null : <SketchAttachment onAttach={(file) => attachments.onAdd([file])} />}
       <ChatComposer
         autoFocus={state.busy}
         focusRequest={focusRequest}
@@ -292,6 +291,8 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
   /** A template the person picked in the gallery: the chat asks before anything is created. */
   const [copying, setCopying] = useState<{ id: string; name: string } | null>(null);
   const [marks, setMarks] = useState<readonly Mark[]>([]);
+  /** The drawing surface the chat asked for, over the canvas. */
+  const [sketching, setSketching] = useState(false);
   const [viewing, setViewing] = useState<ViewedRevision | null>(null);
   const [comparing, setComparing] = useState<Comparison | null>(null);
 
@@ -369,6 +370,13 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
     setExpanded(false);
     if (!isMobile) setView('document');
   }, [state.version?.at]);
+
+  useEffect(() => {
+    if (!state.sketch) return;
+    setSketching(true);
+    setView('document');
+    setExpanded(false);
+  }, [state.sketch?.at]);
 
   const viewed = designs.designs.find((design) => design.id === viewing?.designId);
 
@@ -564,7 +572,20 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
   const canvas = (
     <>
       {imported ? <ImportPreview orgSlug={orgSlug} projectSlug={projectSlug} conversationId={conversation.conversationId!} card={imported} /> : null}
-      <div className={imported ? styles.behind : styles.front}>{board}</div>
+      {sketching ? (
+        <SketchPad
+          onClose={() => {
+            setSketching(false);
+            askInChat();
+          }}
+          onAttach={(svg) => {
+            attachments.field.onAdd([new File([svg], SKETCH_FILE_NAME, { type: 'image/svg+xml' })]);
+            setSketching(false);
+            askInChat();
+          }}
+        />
+      ) : null}
+      <div className={imported || sketching ? styles.behind : styles.front}>{board}</div>
     </>
   );
   const hasDesigns = designs.designs.length > 0;

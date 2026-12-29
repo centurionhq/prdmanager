@@ -305,6 +305,7 @@ export const CONSTRUIR_TOOL_NAMES = [
   'show_design_system',
   'propose_design_system',
   'edit_design_system',
+  'open_sketch',
   'propose_export',
   'propose_import',
   'propose_preference',
@@ -418,6 +419,8 @@ export const construirEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('design_copy'), designId: z.uuid(), title: construirTitleSchema, sourceTitle: construirTitleSchema, version: z.number().int().positive() }),
   z.object({ type: z.literal('design_system'), view: designSystemViewSchema }),
   /** The agent opens the layers of a screen on the canvas, with an element picked (WO-954). */
+  /** The agent opens the drawing surface on the canvas (WO-1107). */
+  z.object({ type: z.literal('design_sketch') }),
   /** The agent shows an earlier version of a screen, alone or beside the current one (WO-963). */
   z.object({ type: z.literal('design_version'), designId: z.string(), path: designPathSchema, revision: z.number().int().positive(), compare: z.boolean() }),
   /** The agent opens the speaker's view of a deck (SDD-154 F5-23). */

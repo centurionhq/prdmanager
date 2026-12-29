@@ -30,6 +30,7 @@ const model: LlmClient = {
     const last = messages.at(-1)!;
     const asked = messages.findLast((message) => message.role === 'user')!.content;
     if (last.role === 'tool') yield* says('Listo.');
+    else if (asked.startsWith('Te lo dibujo')) yield* calls('open_sketch', {});
     else if (asked.startsWith('Pasalo a video')) yield* calls('propose_export', { format: 'webm' });
     else yield* says('Acá estoy.');
   },
@@ -145,7 +146,9 @@ for (const viewport of VIEWPORTS) {
 
     await test.step('a sketch is attached with its description', async () => {
       await show(page, 'Conversación');
-      await page.getByRole('button', { name: 'Boceto', exact: true }).click();
+      // There is no button for it: the chat opens the surface on the canvas.
+      await expect(page.getByRole('button', { name: 'Boceto', exact: true })).toHaveCount(0);
+      await ask(page, 'Te lo dibujo');
       const surface = page.getByRole('img', { name: 'Boceto' });
       const box = (await surface.boundingBox())!;
       await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.2);

@@ -50,6 +50,7 @@ export const CONSTRUIR_RULES = [
   '',
   'Files, export and import:',
   '- Attached files are listed and read with read_attachment. You cannot see images: only their name and size.',
+  '- To draw or sketch what they mean, use open_sketch: the surface opens on their canvas. You do not see the drawing, so ask them to describe it in the message they attach it to.',
   '- A skill or template of the person\'s own, keeping a design as a template, and approving what waits are asked for with propose_own_content; it only leaves a card.',
   '- To take a design away use propose_export; to bring one from an address, a repository, Figma or an attached capture use propose_import. Both only leave a card. When they refuse, tell the person why in their words.',
   '- After an import card the person first sees a preview and confirms again: never say a design was created unless a message confirms it.',
