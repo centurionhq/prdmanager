@@ -336,8 +336,9 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
   );
   const front = designs.designs.find((design) => design.id === selection?.designId) ?? designs.designs[0];
   const frontExports = front ? exporting.byDesign[front.id] : undefined;
+  // On a phone the board has no height to spare while a screen is in hand: its bar and the element's need it.
   const exportMenu =
-    front && frontExports ? (
+    front && frontExports && !(isMobile && selection) ? (
       <ExportMenu
         key={front.id}
         design={front}
