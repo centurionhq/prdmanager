@@ -4,8 +4,17 @@ import { filterItems, searchItems, sortItems, type SortState } from './filter-so
 import { isDelivered, isHiddenWithoutHistory, isStopped, lineStation, toPlantaRows, type PlantaRow } from './planta-rows.js';
 import type { PlantaSortKey, PlantaStopped, PlantaViewState } from './planta-view-state.js';
 
+export const PLANTA_PAGE_SIZE = 25;
+
 export interface PlantaQueryResult {
+  /** Every row that passes search and filters, in order. */
   readonly rows: readonly PlantaRow[];
+  /** `rows.length`: the total a paginator reports. */
+  readonly filteredTotal: number;
+  /** The asked page, brought back to the last one when it points past it. */
+  readonly page: number;
+  /** The slice of `rows` on that page. A BC row carries its PRDs, so a page never splits them. */
+  readonly pageRows: readonly PlantaRow[];
   /** Initiatives of the view plus the history, before search and filters ("N de M"). */
   readonly total: number;
   /** Delivered rows of the view that only the history adds (the ones already on screen are not counted). */
@@ -52,6 +61,11 @@ function countByStation(rows: readonly PlantaRow[]): Record<Station, number> {
   ) as Record<Station, number>;
 }
 
+function paginate(rows: readonly PlantaRow[], asked: number): Pick<PlantaQueryResult, 'page' | 'pageRows'> {
+  const page = Math.min(asked, Math.max(1, Math.ceil(rows.length / PLANTA_PAGE_SIZE)));
+  return { page, pageRows: rows.slice((page - 1) * PLANTA_PAGE_SIZE, page * PLANTA_PAGE_SIZE) };
+}
+
 export function applyPlantaView(features: readonly FeatureLineDto[], state: PlantaViewState): PlantaQueryResult {
   const viewRows = toPlantaRows(features, state.view);
   const history = state.history || state.stations.includes('entregado');
@@ -65,9 +79,12 @@ export function applyPlantaView(features: readonly FeatureLineDto[], state: Plan
   const forStationCounts = found.filter(inStopped);
   const forStoppedCounts = filterItems(found, [inUniverse, inStations]);
   const stopped = forStoppedCounts.filter(isStopped).length;
+  const rows = sortRows(filterItems(found, [inUniverse, inStations, inStopped]), state.sort);
 
   return {
-    rows: sortRows(filterItems(found, [inUniverse, inStations, inStopped]), state.sort),
+    rows,
+    filteredTotal: rows.length,
+    ...paginate(rows, state.page),
     total: universe.length,
     historyCount: viewRows.filter((row) => isHiddenWithoutHistory(row, state.view)).length,
     stationCounts: countByStation(forStationCounts),
