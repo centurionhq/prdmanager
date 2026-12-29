@@ -64,3 +64,14 @@ export async function designsOfDocuments({ pool, orgId, projectId }: DesignSourc
 export async function designIndexFor(scope: DesignSourceScope, docIds: readonly string[], orderText: string): Promise<string | null> {
   return renderDesignIndex(await designsOfDocuments(scope, docIds), orderText);
 }
+
+const FOR_A_BLUEPRINT = [
+  '## Approved screens of what this document architects',
+  'In each task that builds interface, cite the screen it builds as `Pantalla: <design>/<path>`, with the title of the design (or its id) and the path listed below. Cite only screens listed here.',
+].join('\n');
+
+/** For a turn that writes an SDD or ADR (SDD-168 D10): the approved screens of what it architects; `null` when there is none. */
+export async function approvedScreensFor(scope: DesignSourceScope, docIds: readonly string[], documentText: string): Promise<string | null> {
+  const approved = (await designsOfDocuments(scope, docIds)).filter((design) => design.approvedRevision !== null);
+  return renderDesignIndex(approved, documentText, FOR_A_BLUEPRINT);
+}
