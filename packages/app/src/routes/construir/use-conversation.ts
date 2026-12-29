@@ -61,11 +61,14 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
   const abortRef = useRef<AbortController | null>(null);
   /** Moves on with every turn and every read, so a slow answer never overwrites newer requirements. */
   const requirementsAge = useRef(0);
+  /** Counts `reset`: an effect of a screen drawn before the last one must not bring its conversation back. */
+  const resets = useRef(0);
+  const drawnAfter = resets.current;
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
   useEffect(() => {
-    if (savedId === null || savedId === idRef.current) return;
+    if (savedId === null || savedId === idRef.current || drawnAfter !== resets.current) return;
     idRef.current = savedId;
     setConversationId(savedId);
     setRestoring(true);
@@ -213,6 +216,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     setUndoError(null);
     abortRef.current?.abort();
     idRef.current = null;
+    resets.current += 1;
     setConversationId(null);
     setConversation(null);
     setRestoring(false);
