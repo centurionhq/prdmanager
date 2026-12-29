@@ -186,11 +186,15 @@ catch { document.body.append('READ-REFUSED') }</script></body>`;
 document.body.append('HELD-' + held.length)</script></body>`;
 
     const timeoutMs = 20_000;
+    const started = Date.now();
 
     expect((await render(hog, { memoryMb: 1024, timeoutMs })).dom).toContain('HELD-20');
+    // Over the cap the page may hang until its deadline: four times what drawing it took is enough to tell,
+    // and on a loaded machine the deadline grows with it.
+    const hungMs = Math.min(timeoutMs, Math.max(8_000, 4 * (Date.now() - started)));
     // The smaller cap is still enough to start the browser and draw: what fails below is the memory.
     expect((await render('<p>small</p>', { memoryMb: 256, timeoutMs })).dom).toContain('<p>small</p>');
-    expect((await render(hog, { memoryMb: 256, timeoutMs })).dom).not.toContain('HELD-20');
+    expect((await render(hog, { memoryMb: 256, timeoutMs: hungMs })).dom).not.toContain('HELD-20');
     await expect.poll(survivors, { timeout: 5_000 }).toBe('');
   }, 90_000);
 });

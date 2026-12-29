@@ -3,7 +3,7 @@
  * document, the board with every screen of every design, files and design system -- and the screen or element
  * chosen on the board as context of the next message. Real route table; the API is faked.
  */
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -80,7 +80,39 @@ const openDesign = async () => (await frame(), choose());
 const selected = async (name: string) => (await tab(name)).getAttribute('aria-selected');
 const message = () => screen.getByRole('textbox', { name: 'Mensaje' });
 
-beforeEach(() => clearQueryCache());
+/** `POLL_MS` of `use-designs.ts`: what the canvas waits between reads of a running job. */
+const POLL_MS = 2000;
+/** The reads of a running job that are waiting for their time. */
+const polls = new Map<ReturnType<typeof setTimeout>, () => void>();
+/** The next read, once the canvas has asked for one: fired by hand, so no test waits for the clock. */
+const poll = async () => {
+  await waitFor(() => expect(polls.size).toBeGreaterThan(0));
+  const due = [...polls];
+  polls.clear();
+  await act(async () => {
+    for (const [timer, read] of due) {
+      clearTimeout(timer);
+      read();
+    }
+  });
+};
+
+beforeEach(() => {
+  clearQueryCache();
+  polls.clear();
+  const { setTimeout: later, clearTimeout: forget } = globalThis;
+  vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number, ...args: unknown[]) => {
+    if (ms !== POLL_MS) return later(run, ms, ...args);
+    // Never due by itself; `poll` runs it.
+    const timer = later(() => {}, 2 ** 30);
+    polls.set(timer, run);
+    return timer;
+  }) as typeof setTimeout);
+  vi.spyOn(globalThis, 'clearTimeout').mockImplementation((timer) => {
+    polls.delete(timer as ReturnType<typeof setTimeout>);
+    forget(timer);
+  });
+});
 afterEach(() => vi.restoreAllMocks());
 
 describe('Construir — canvas tabs (WO-942)', () => {
@@ -195,7 +227,8 @@ describe('Construir — canvas tabs (WO-942)', () => {
     const api = renderConstruir({ jobs: [{ ...JOBS, jobs: [JOB] }, { ...JOBS, jobs: [JOB] }, { ...JOBS, jobs: [{ ...JOB, status: 'succeeded' }] }] });
     await userEvent.click(await screen.findByRole('button', { name: 'Cancelar diseño' }));
     expect(api.cancel).toHaveBeenCalledWith('acme', 'web', 'j1');
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancelar diseño' })).toBeNull(), { timeout: 5000 });
+    await poll();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancelar diseño' })).toBeNull());
   });
 
   it('keeps reading a running job after reads fail', async () => {
@@ -203,8 +236,15 @@ describe('Construir — canvas tabs (WO-942)', () => {
     await screen.findByRole('button', { name: 'Cancelar diseño' });
     const down = new ApiClientError(500, 'internal_error', 'internal error');
     api.jobs.mockRejectedValueOnce(down).mockRejectedValueOnce(down).mockResolvedValue({ ...JOBS, jobs: [{ ...JOB, status: 'succeeded' }] });
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancelar diseño' })).toBeNull(), { timeout: 9000 });
-  }, 15_000);
+    const reads = api.jobs.mock.calls.length;
+    // Two reads that fail, and the one that says it finished.
+    await poll();
+    await poll();
+    expect(screen.getByRole('button', { name: 'Cancelar diseño' })).toBeTruthy();
+    await poll();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancelar diseño' })).toBeNull());
+    expect(api.jobs.mock.calls.length).toBe(reads + 3);
+  });
 
   it('keeps a finished job in the conversation and opens its design from there', async () => {
     const done = { ...JOB, status: 'succeeded' as const, finishedAt: AT };
@@ -411,9 +451,10 @@ describe('Construir — from the centred chat to the board (WO-1138)', () => {
     api.designs.mockResolvedValueOnce([]).mockResolvedValue([{ ...PANEL, docId: null, sectionAnchor: null }]);
     await waitFor(() => expect(api.designs).toHaveBeenCalled());
     (document.activeElement as HTMLElement | null)?.blur();
-    await waitFor(async () => expect(await selected('Diseño')).toBe('true'), { timeout: 5000 });
+    await poll();
+    await waitFor(async () => expect(await selected('Diseño')).toBe('true'));
     await waitFor(() => expect(document.activeElement).toBe(message()));
-  }, 10_000);
+  });
 
   it('does not take the focus when a conversation is opened with its designs', async () => {
     renderConstruir();
@@ -430,9 +471,10 @@ describe('Construir — from the centred chat to the board (WO-1138)', () => {
     expect(await frame()).toBeTruthy();
     expect(screen.queryByTitle('Vista previa aislada de «Panel de atrasos» · aviso.html')).toBeNull();
     expect(screen.getByText('Generando…')).toBeTruthy();
-    expect(await screen.findByTitle('Vista previa aislada de «Panel de atrasos» · aviso.html', {}, { timeout: 5000 })).toBeTruthy();
+    await poll();
+    expect(await screen.findByTitle('Vista previa aislada de «Panel de atrasos» · aviso.html')).toBeTruthy();
     expect(screen.getByText('Generando…')).toBeTruthy();
-  }, 10_000);
+  });
 
   it('widens the panel by hiding the chat, keeping what was being written', async () => {
     renderConstruir();
