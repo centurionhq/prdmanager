@@ -5,8 +5,13 @@
  */
 import type { FrameBox, Size, View } from './board-layout';
 
-/** Provisional until L-22 measures it (WO-1120 saw 30 simple screens cost under 250 MB). */
-export const LIVE_FRAMES_MAX = 24;
+/**
+ * Measured on this project's development PC (L-22, WO-1141: `design-board-measure.spec.ts`, headless Chromium
+ * at 1440 x 900, screens of a hundred table rows, machine under load). With 10, 30 and 50 live frames the
+ * browser held 714, 842 and 856 MB (about 560 with none), kept 60 frames a second while the board moved, and
+ * drew what was in view in 0.9 to 2.1 s. Fifty is the most that was measured, not a limit that was found.
+ */
+export const LIVE_FRAMES_MAX = 50;
 
 export interface LiveFramesInput {
   readonly frames: readonly FrameBox[];
