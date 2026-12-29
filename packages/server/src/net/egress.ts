@@ -66,6 +66,9 @@ for (const [address, prefix] of [
   blocked.addSubnet(address, prefix, 'ipv6');
 }
 
+/** A url's host without the brackets an IPv6 literal comes in. */
+const unbracketed = (host: string): string => (host.startsWith('[') && host.endsWith(']') ? host.slice(1, -1) : host);
+
 export function isPublicAddress(address: string): boolean {
   if (isIPv4(address)) return !blocked.check(address, 'ipv4');
   if (isIP(address) !== 6 || address.includes('%')) return false;
@@ -99,7 +102,8 @@ export const httpsTransport: Transport = ({ url, address, headers, signal }) =>
         signal,
         // No pool: a kept connection would skip the check of the next request.
         agent: false,
-        servername: url.hostname,
+        // An address is not a server name (RFC 6066); the certificate is then checked against the address.
+        servername: isIP(unbracketed(url.hostname)) ? '' : url.hostname,
         lookup: (_host, options, callback) =>
           options.all ? (callback as (error: null, addresses: { address: string; family: number }[]) => void)(null, [{ address, family }]) : callback(null, address, family),
       },
@@ -120,6 +124,11 @@ export interface EgressLogEntry {
 export interface EgressOptions {
   /** Exact host names. Empty, the default, means nothing goes out. */
   allowedHosts?: readonly string[];
+  /**
+   * Whether `*` among the hosts stands for any public one; every other check stays. Off, the default, it names
+   * nothing: only imports turn it on, never a way out that carries whatever credential a person saved.
+   */
+  wildcard?: boolean;
   maxBytes?: number;
   timeoutMs?: number;
   maxRedirects?: number;
@@ -155,6 +164,7 @@ const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
 export function createEgress({
   allowedHosts = [],
+  wildcard = false,
   maxBytes = 2 * 1024 * 1024,
   timeoutMs = 15_000,
   maxRedirects = 3,
@@ -163,18 +173,21 @@ export function createEgress({
   transport = httpsTransport,
 }: EgressOptions = {}): Egress {
   const hosts = new Set(allowedHosts.map((host) => host.toLowerCase()));
+  const anyHost = wildcard && hosts.has('*');
 
   function check(target: string): URL {
     if (!URL.canParse(target)) throw new EgressError('invalid_url');
     const url = new URL(target);
     if (url.protocol !== 'https:') throw new EgressError('not_https');
     if (url.username || url.password || (url.port && url.port !== '443')) throw new EgressError('invalid_url');
-    if (!hosts.has(url.hostname)) throw new EgressError('host_not_allowed');
+    if (!anyHost && !hosts.has(url.hostname)) throw new EgressError('host_not_allowed');
     return url;
   }
 
   async function address(url: URL): Promise<string> {
-    const addresses = await resolve(url.hostname);
+    // With any host, an address written in the url is judged as it is: there is no name to resolve.
+    const literal = unbracketed(url.hostname);
+    const addresses = anyHost && isIP(literal) ? [literal] : await resolve(url.hostname);
     // One inward answer condemns the name: which one a connection would use is not ours to choose.
     if (addresses.length === 0 || !addresses.every(isPublicAddress)) throw new EgressError('address_not_allowed');
     return addresses[0]!;
@@ -222,7 +235,12 @@ export function createEgress({
 
   return {
     enabled: hosts.size > 0,
-    allows: (host) => hosts.has(host.toLowerCase()),
+    // An inward address is not offered by the wildcard: it would only be refused when asked for.
+    allows: (host) => {
+      const name = host.toLowerCase();
+      const literal = unbracketed(name);
+      return hosts.has(name) || (anyHost && (!isIP(literal) || isPublicAddress(literal)));
+    },
     async get(target, options = {}) {
       const asked = URL.canParse(target) ? new URL(target) : null;
       const where = { host: asked?.hostname ?? '', path: asked?.pathname.slice(0, 200) ?? '' };
