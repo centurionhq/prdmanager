@@ -16,11 +16,8 @@ import pg from 'pg';
 const ROOT = resolve(import.meta.dirname, '..');
 const ENV_FILE = resolve(ROOT, '.env');
 
-// Load .env whenever any of the three variables this script actually requires (none of which has a
-// fallback -- NEO4J_TEST_URI does, see checkNeo4j() below) isn't already in the environment.
-if ((!process.env.NEO4J_PASSWORD || !process.env.DATABASE_TEST_URL || !process.env.DATABASE_TEST_MIGRATION_URL) && existsSync(ENV_FILE)) {
-  process.loadEnvFile(ENV_FILE);
-}
+// Never overrides the real environment. NEO4J_TEST_URI has a default, but the one in .env comes first.
+if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 
 async function checkNeo4j() {
   const uri = process.env.NEO4J_TEST_URI ?? 'neo4j://127.0.0.1:7688';

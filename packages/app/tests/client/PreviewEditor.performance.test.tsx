@@ -141,17 +141,20 @@ describe('PreviewEditor performance budget (WO-384, SDD-014)', () => {
     const ytext = docWithBody(source);
     render(<PreviewEditor ytext={ytext} />);
 
-    const target = lastSubsectionHeading();
-    const before = target.textContent;
-    placeCaretAtEnd(target.firstChild!);
-
-    const start = performance.now();
-    act(() => {
-      dispatchBeforeInput(target.firstChild!, 'insertText', '!');
+    const before = lastSubsectionHeading().textContent;
+    // The fastest of five keystrokes: what an edit costs, not what else the machine was doing during one (other
+    // test workers share it). A full re-parse per call site would slow every one of them.
+    const durations = Array.from({ length: 5 }, () => {
+      const target = lastSubsectionHeading();
+      placeCaretAtEnd(target.firstChild!);
+      const start = performance.now();
+      act(() => {
+        dispatchBeforeInput(target.firstChild!, 'insertText', '!');
+      });
+      return performance.now() - start;
     });
-    const duration = performance.now() - start;
 
-    expect(target.textContent).toBe(`${before}!`);
+    expect(lastSubsectionHeading().textContent).toBe(`${before}!!!!!`);
     // SDD-014's production target is "well under 16ms" on a real browser keystroke. This jsdom + React
     // + act() test carries overhead a browser frame doesn't, and CI hardware is markedly slower than a dev
     // machine — a 100ms ceiling measured 105ms on the project's actual shared-runner CI (a real, observed
@@ -159,6 +162,6 @@ describe('PreviewEditor performance budget (WO-384, SDD-014)', () => {
     // enough to fail hard if the fix regressed back to a full ~20-25ms-plus document re-parse happening two
     // or three times per keystroke (60ms+ alone, before any CI slowdown). The call-count spy in the
     // previous test is still the real, zero-flakiness regression guard; this one is a secondary backstop.
-    expect(duration).toBeLessThan(250);
+    expect(Math.min(...durations)).toBeLessThan(250);
   });
 });

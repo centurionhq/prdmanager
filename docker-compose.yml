@@ -2,7 +2,7 @@ name: prdmanager
 
 x-neo4j-common: &neo4j-common
   image: neo4j:2026.08.1-community
-  environment:
+  environment: &neo4j-environment
     NEO4J_AUTH: neo4j/${NEO4J_PASSWORD:?NEO4J_PASSWORD must be set in .env}
     NEO4J_PLUGINS: '["apoc"]'
     # Only the APOC procedures the engine and neo4j-mcp use; drops apoc.load.*/apoc.import.* (URL/file access).
@@ -11,7 +11,7 @@ x-neo4j-common: &neo4j-common
     NEO4J_server_memory_heap_initial__size: 512m
     NEO4J_server_memory_heap_max__size: 1G
     NEO4J_server_memory_pagecache_size: 512m
-  healthcheck:
+  healthcheck: &neo4j-healthcheck
     test: ["CMD-SHELL", "cypher-shell -u neo4j -p \"$${NEO4J_AUTH#neo4j/}\" 'RETURN 1' >/dev/null 2>&1 || exit 1"]
     interval: 5s
     timeout: 10s
@@ -63,13 +63,66 @@ services:
 
   neo4j-test:
     <<: *neo4j-common
-    container_name: prdmanager-neo4j-test
+    container_name: ${PRDM_TEST_CONTAINER_PREFIX:-prdmanager}-neo4j-test
     profiles: ["test"]
     restart: "no"
     ports:
-      - "127.0.0.1:7688:7687"
+      - "127.0.0.1:${PRDM_NEO4J_TEST_PORT:-7688}:7687"
     tmpfs:
       - /data
+
+  # One per extra parallel test worker (worker 1 is neo4j-test): `npm run test:services` starts as many as the
+  # memory allows, up to ~1.6 GB each, and `npm run test:services:stop` removes them.
+  neo4j-test-2: &neo4j-test-worker
+    <<: *neo4j-common
+    container_name: ${PRDM_TEST_CONTAINER_PREFIX:-prdmanager}-neo4j-test-2
+    profiles: ["test-workers"]
+    restart: "no"
+    ports: ["127.0.0.1:${PRDM_NEO4J_WORKER_PORT_PREFIX:-770}2:7687"]
+    # A worker holds one test file's few nodes at a time, and there are up to seven of them.
+    environment:
+      <<: *neo4j-environment
+      NEO4J_server_memory_heap_initial__size: 256m
+      NEO4J_server_memory_heap_max__size: 512m
+      NEO4J_server_memory_pagecache_size: 128m
+    # Each probe starts a JVM (cypher-shell): every 5s, times seven instances, is CPU the tests want.
+    healthcheck:
+      <<: *neo4j-healthcheck
+      interval: 60s
+      start_interval: 2s
+      start_period: 120s
+    tmpfs:
+      - /data
+
+  neo4j-test-3:
+    <<: *neo4j-test-worker
+    container_name: ${PRDM_TEST_CONTAINER_PREFIX:-prdmanager}-neo4j-test-3
+    ports: ["127.0.0.1:${PRDM_NEO4J_WORKER_PORT_PREFIX:-770}3:7687"]
+
+  neo4j-test-4:
+    <<: *neo4j-test-worker
+    container_name: ${PRDM_TEST_CONTAINER_PREFIX:-prdmanager}-neo4j-test-4
+    ports: ["127.0.0.1:${PRDM_NEO4J_WORKER_PORT_PREFIX:-770}4:7687"]
+
+  neo4j-test-5:
+    <<: *neo4j-test-worker
+    container_name: ${PRDM_TEST_CONTAINER_PREFIX:-prdmanager}-neo4j-test-5
+    ports: ["127.0.0.1:${PRDM_NEO4J_WORKER_PORT_PREFIX:-770}5:7687"]
+
+  neo4j-test-6:
+    <<: *neo4j-test-worker
+    container_name: ${PRDM_TEST_CONTAINER_PREFIX:-prdmanager}-neo4j-test-6
+    ports: ["127.0.0.1:${PRDM_NEO4J_WORKER_PORT_PREFIX:-770}6:7687"]
+
+  neo4j-test-7:
+    <<: *neo4j-test-worker
+    container_name: ${PRDM_TEST_CONTAINER_PREFIX:-prdmanager}-neo4j-test-7
+    ports: ["127.0.0.1:${PRDM_NEO4J_WORKER_PORT_PREFIX:-770}7:7687"]
+
+  neo4j-test-8:
+    <<: *neo4j-test-worker
+    container_name: ${PRDM_TEST_CONTAINER_PREFIX:-prdmanager}-neo4j-test-8
+    ports: ["127.0.0.1:${PRDM_NEO4J_WORKER_PORT_PREFIX:-770}8:7687"]
 
   postgres:
     <<: *postgres-common
@@ -84,7 +137,7 @@ services:
 
   postgres-test:
     <<: *postgres-common
-    container_name: prdmanager-postgres-test
+    container_name: ${PRDM_TEST_CONTAINER_PREFIX:-prdmanager}-postgres-test
     profiles: ["test"]
     restart: "no"
     ports:

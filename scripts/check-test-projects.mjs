@@ -30,7 +30,7 @@ function listProjectFiles(project) {
   const dir = mkdtempSync(join(tmpdir(), 'prdm-check-test-projects-'));
   const outFile = join(dir, 'list.json');
   try {
-    execFileSync('npx', ['vitest', 'list', '--project', project, `--json=${outFile}`], {
+    execFileSync('npx', ['vitest', 'list', '--filesOnly', '--project', project, `--json=${outFile}`], {
       cwd: ROOT,
       stdio: ['ignore', 'ignore', 'ignore'],
     });

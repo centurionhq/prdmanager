@@ -68,6 +68,14 @@ async function mtimeOf(root: string, relPath: string): Promise<number | null> {
   }
 }
 
+async function isSymlink(path: string): Promise<boolean> {
+  try {
+    return (await fs.lstat(path)).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
 /**
  * A lock is stale once its last known activity is older than `staleAfterMs`. "Last known activity" is the
  * owner's `heartbeatAt`/`createdAt` when that timestamp is well-formed and not in the future (a healthy clock
@@ -78,14 +86,18 @@ async function mtimeOf(root: string, relPath: string): Promise<number | null> {
 async function isStale(root: string, owner: LockOwner | null, staleAfterMs: number): Promise<boolean> {
   if (owner) {
     const sameHost = !owner.host || owner.host === hostname();
-    if (sameHost && !processAlive(owner.pid)) return true;
+    // A dead pid only condemns the lock while it is still that owner's: one that released and exited after we
+    // read it has a successor in its place.
+    if (sameHost && !processAlive(owner.pid)) return (await readOwnerAt(root, LOCK_PATH))?.token === owner.token;
     const lastSeen = Date.parse(owner.heartbeatAt ?? owner.createdAt);
     if (Number.isFinite(lastSeen) && lastSeen <= Date.now() + CLOCK_SKEW_TOLERANCE_MS) {
       return Date.now() - lastSeen > staleAfterMs;
     }
   }
   const mtime = await mtimeOf(root, LOCK_PATH);
-  if (mtime === null) return true;
+  // No file: released between our attempt and this look. There is nothing to break, and breaking it anyway would
+  // move aside whoever takes it next, letting a third process in alongside them. A dangling link is not a release.
+  if (mtime === null) return isSymlink(join(root, LOCK_PATH));
   return Date.now() - mtime > staleAfterMs;
 }
 

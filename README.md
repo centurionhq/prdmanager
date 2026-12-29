@@ -631,7 +631,7 @@ Plugin **`neo4j-skills@neo4j-skills-marketplace`** v1.0.1 (declarado en `.claude
 ## Tests
 
 ```bash
-# BD de test efímeras (neo4j-test 127.0.0.1:7688, postgres-test 127.0.0.1:5433)
+# BD de test efímeras (neo4j-test 127.0.0.1:7688, postgres-test 127.0.0.1:5433) y las de las corridas en paralelo
 npm run test:services
 
 # Todo: sin BD (unit-node/unit-jsdom) + con BD (db) -- ver "Tests y CI" más abajo
@@ -641,6 +641,29 @@ npm test
 # Cobertura (umbral 80%), corre contra las tres suites -- requiere test:services arriba
 npm run coverage
 ```
+
+### Corridas en paralelo
+
+Los tests con BD vacían las bases que usan, así que solo corren en paralelo con un Neo4j y una base Postgres por worker. `npm run test:services` los deja listos (es idempotente): `neo4j-test` para el primero, `neo4j-test-2`… en `127.0.0.1:7702`…`7708` para el resto, y las bases `<nombre>_w<n>` en `postgres-test`. `npm run test:db`, `npm run test:e2e` y los hooks los usan solos; si no están, corren en serie, siempre todos los tests.
+
+| Variable | Efecto | Por defecto |
+|---|---|---|
+| `PRDM_TEST_DB_WORKERS` | Instancias a levantar y tope de workers (`1` = serie, máx. 8) | según la memoria libre: deja 6 GB y cuenta 1,6 GB por instancia extra, máx. 6 |
+| `PRDM_TEST_UNIT_WORKERS` | Workers de `unit-node`/`unit-jsdom` | núcleos − 2, máx. 6; `1` en CI |
+| `PRDM_NEO4J_WORKER_PORT_PREFIX` | Puertos de las instancias extra (`<prefijo><n>`) | `770` |
+
+`PRDM_TEST_DB_WORKERS` y `PRDM_NEO4J_WORKER_PORT_PREFIX` pueden ir en `.env`; `PRDM_TEST_UNIT_WORKERS` solo en el entorno.
+
+El e2e usa como mucho 4 workers. `npm run coverage` (y cualquier `vitest` que no sea solo `--project db`) corre los tests con BD en serie, porque los workers sin BD y con BD compartirían bases.
+
+**Memoria:** cada instancia extra (heap 512 MB, page cache 128 MB) ocupa entre 1,1 y 1,6 GB aunque esté ociosa; `neo4j-test`, ~1,8 GB. Para liberarla:
+
+```bash
+npm run test:services:stop            # quita las instancias extra (los tests vuelven a correr en serie)
+npm run test:services:stop -- --all   # también neo4j-test y postgres-test
+```
+
+No se reinician con la máquina. `test:services` nunca recrea un contenedor en marcha (puede estar usándolo otra corrida): tras cambiar un servicio de test en `docker-compose.yml`, usá `stop -- --all` antes. Las instancias se comparten entre checkouts: dos corridas con BD a la vez se pisan, igual que antes con `neo4j-test`.
 
 Los tests de integración nunca usan BD de desarrollo (helper lo rechaza si la URI coincide).
 
@@ -653,7 +676,7 @@ PRD-008 separa la suite en tests sin BD y tests con BD, y mueve casi toda la val
 | Etapa | Qué corre | BD |
 |---|---|---|
 | **pre-commit** | `npm run typecheck` + `vitest related --run` sobre los archivos staged (proyectos `unit-node`/`unit-jsdom`; si algún test relacionado es del proyecto `db`, primero corre `test:services:check`) | Solo si hace falta, y solo contra las BD de test locales |
-| **pre-push** | `npm run build` → `npm run test:unit` → `npm run check:test-projects` → chequeo de servicios → `npm run test:db` → e2e de Playwright (`packages/server/tests/e2e/playwright.config.ts`) | Sí, completa |
+| **pre-push** | `npm run build` → `npm run test:unit` → `npm run check:test-projects` → chequeo de servicios → `npm run test:db` → e2e de Playwright (`npm run test:e2e`) | Sí, completa |
 | **CI (GitHub Actions)** | `build`, build de `@prdm/web`, `typecheck`, `test:unit`, `npm audit` | **No** |
 
 Comandos:
@@ -665,7 +688,7 @@ npm run test:unit
 # Tests con BD (Neo4j + Postgres de test)
 npm run test:db
 
-# Levanta neo4j-test (7688) y postgres-test (5433) y aplica el bootstrap de roles
+# Levanta neo4j-test (7688), postgres-test (5433) y las instancias para correr en paralelo
 npm run test:services
 
 # Verifica que ambas BD de test están arriba y responden (usado por los hooks)
@@ -691,7 +714,7 @@ Cómo evitar los hooks: `PRDM_SKIP_HOOKS=1` (la misma variable que respeta `comm
 - Con BD (`test:db`, proyecto `db`): `packages/*/tests/{integration,e2e,collab,isolation,learning}/**/*.test.ts` (excepto `packages/app/tests/collab`, que va sin BD).
 - Playwright (`*.spec.ts`) no matchea ningún proyecto de Vitest; corre aparte, solo en el pre-push.
 
-Si un test que abre Neo4j o Postgres queda mal ubicado en `tests/unit`, el guardarraíl de `packages/testkit` (`openTestDb` en `db.ts`, `openTestPg` en `pg.ts`) lo detecta: con `PRDM_TEST_NO_DB=1` (la variable que el proyecto `unit-node`/`unit-jsdom` setea automáticamente) esos helpers lanzan un error explícito en lugar de intentar conectar, indicando que el test usa BD y debe moverse a un directorio de integración. `npm run check:test-projects` complementa esto verificando que cada archivo de test pertenece a exactamente un proyecto de Vitest (ni cero ni dos) -- corre solo dentro del pre-push (`vitest list` enumera cada test individual, no archivo por archivo, así que tarda minutos sobre el repo completo: ni el presupuesto de CI ni el de pre-commit lo bancan).
+Si un test que abre Neo4j o Postgres queda mal ubicado en `tests/unit`, el guardarraíl de `packages/testkit` (`openTestDb` en `db.ts`, `openTestPg` en `pg.ts`) lo detecta: con `PRDM_TEST_NO_DB=1` (la variable que el proyecto `unit-node`/`unit-jsdom` setea automáticamente) esos helpers lanzan un error explícito en lugar de intentar conectar, indicando que el test usa BD y debe moverse a un directorio de integración. `npm run check:test-projects` complementa esto verificando que cada archivo de test pertenece a exactamente un proyecto de Vitest (ni cero ni dos) -- corre dentro del pre-push.
 
 ## Seguridad
 
