@@ -60,7 +60,8 @@ const RECOVERY_POLL_MS = 3_000;
 const RECOVERY_ATTEMPTS = 200;
 
 /** Cards whose refusal carries its own reason, worded for the person. */
-const saysWhy = (card: ConstruirCard): boolean => isExchangeCard(card) || (card.kind === 'confirm' && card.action === 'save_preference');
+const saysWhy = (card: ConstruirCard): boolean =>
+  isExchangeCard(card) || (card.kind === 'confirm' && (card.action === 'save_preference' || (card.action === 'design_system' && card.change.operation === 'from_source')));
 
 /** `documentRef` is the document the person opened: a conversation started here is about it. */
 export function useConversation(orgSlug: string, projectSlug: string, savedId: string | null, documentRef: string | null = null): UseConversation {

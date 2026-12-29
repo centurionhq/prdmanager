@@ -333,6 +333,15 @@ describe('Construir — engine contract (WO-912)', () => {
     expect(await screen.findByText('Texto en vivo')).toBeTruthy();
   });
 
+  it('says why a source could not be read into a design system, and keeps the card', async () => {
+    const card = { id: 'c2', kind: 'confirm' as const, action: 'design_system' as const, title: 'Portal', change: { operation: 'from_source' as const, request: { source: 'url' as const, url: 'https://acme.test/' } } };
+    vi.spyOn(construir, 'answerConstruirCard').mockRejectedValue(new ApiClientError(409, 'conflict', 'Ahí no encontré tokens.'));
+    renderSaved({ saved: detail({ card }, null) });
+    await userEvent.click(await accept());
+    expect((await screen.findByRole('alert')).textContent).toContain('Ahí no encontré tokens.');
+    expect(await accept()).toBeTruthy();
+  });
+
   it('drops a card that was no longer pending (409) and shows the conversation as it is', async () => {
     vi.spyOn(construir, 'answerConstruirCard').mockRejectedValue(new ApiClientError(409, 'conflict', 'card not pending'));
     const { get } = renderSaved({ saved: detail({ card: CARD }, null) });

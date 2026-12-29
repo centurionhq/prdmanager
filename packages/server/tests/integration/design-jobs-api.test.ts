@@ -164,6 +164,23 @@ describe('design jobs API (WO-930)', () => {
     expect(frames(resumed.body).map((f) => f.id)).toEqual(['2', undefined]);
   });
 
+  test('never streams the transcript a job keeps to go on from (WO-984)', async () => {
+    const { enqueue, get, repos } = await setup();
+    const job = await enqueue();
+    await claim();
+    await repos.jobs.appendEvent(job.id, { type: 'checkpoint', messages: [{ role: 'tool', content: 'kept on the server' }] });
+    await repos.jobs.appendEvent(job.id, { type: 'progress', step: 1 });
+    await repos.jobs.finish(job.id, 'test', { status: 'succeeded' });
+
+    const all = await get(`/${job.id}/events`);
+
+    expect(all.body).not.toContain('kept on the server');
+    expect(frames(all.body).map((f) => [f.event, f.id])).toEqual([
+      ['job', '2'],
+      ['done', undefined],
+    ]);
+  });
+
   test('holds how many streams one person follows, and ends each after its lifetime (SDD-159 M3)', async () => {
     const { enqueue, get } = await setup({}, { perUser: 2, maxLifetimeMs: 1_500, pollMs: 100 });
     const job = await enqueue();

@@ -14,6 +14,8 @@ import { calls, says, useConstruirServer } from '../helpers/construir.js';
 import { BROKEN_SCREEN, delivers, loadsTheSkill, SCREEN, writes } from '../helpers/design-job.js';
 
 const server = useConstruirServer();
+const RETRY_DELAY_MS = 40;
+const DOWN: LlmEvent[] = [{ type: 'error', code: 'llm_error', message: 'no' }];
 
 async function setup(request: Record<string, unknown> = {}) {
   const context = await server.setup(createFakeLlmClient([]));
@@ -24,7 +26,7 @@ async function setup(request: Record<string, unknown> = {}) {
   const job = await enqueueDesignJob(server.pg.appPool, env, org.id, { designId: design.id, request: { brief: 'Un tablero de órdenes atrasadas', ...request }, requestedBy: editor.id });
 
   async function run(llm: LlmClient, options: { heartbeatMs?: number; quotas?: Partial<typeof env.agentQuotas>; critique?: { maxRounds: number; maxTokens: number }; renderer?: ScreenRenderer } = {}) {
-    const runner = createDesignJobRunner({ pool: server.pg.appPool, neo4j: server.neo4j, llmClient: llm, renderer: options.renderer, heartbeatMs: options.heartbeatMs, env: { ...env, agentQuotas: { ...env.agentQuotas, ...options.quotas }, designCritique: options.critique } });
+    const runner = createDesignJobRunner({ pool: server.pg.appPool, neo4j: server.neo4j, llmClient: llm, renderer: options.renderer, heartbeatMs: options.heartbeatMs, retryDelayMs: RETRY_DELAY_MS, env: { ...env, agentQuotas: { ...env.agentQuotas, ...options.quotas }, designCritique: options.critique } });
     await runner.tick();
     await runner.idle();
     return (await repos.jobs.findById(job.id))!;
@@ -178,7 +180,37 @@ describe('design generation job (WO-940)', () => {
   test('a model error puts the job back in line while it has attempts', async () => {
     const { run } = await setup();
 
-    expect(await run(fake([{ type: 'error', code: 'llm_error', message: 'no' }]))).toMatchObject({ status: 'queued', attempt: 1 });
+    expect(await run(fake(DOWN, DOWN))).toMatchObject({ status: 'queued', attempt: 1 });
+  });
+
+  test('a transient model error is retried once, after a wait, over what was already written (WO-984)', async () => {
+    const { run, repos, design } = await setup();
+    const at: number[] = [];
+    const timed = (events: LlmEvent[]) => () => (at.push(Date.now()), events);
+    const llm = fake(loadsTheSkill(), writes(SCREEN), timed(DOWN), timed([...says('Listo.')]));
+
+    expect(await run(llm)).toMatchObject({ status: 'succeeded', attempt: 1 });
+
+    expect(at[1]! - at[0]!).toBeGreaterThanOrEqual(RETRY_DELAY_MS - 5);
+    expect(llm.calls[3]!.messages.some((message) => message.role === 'tool' && message.content.includes('index.html'))).toBe(true);
+    expect(await repos.designs.listRevisions(design.id)).toHaveLength(1);
+  });
+
+  test('a retried job goes on from its confirmed tool results, without repeating a write or reading the skill again (WO-984)', async () => {
+    const { run, repos, design, file } = await setup();
+    expect(await run(fake(loadsTheSkill(), writes(SCREEN), DOWN, DOWN))).toMatchObject({ status: 'queued', attempt: 1 });
+    const llm = fake(writes('nota', 'n.txt'), says('Listo.'));
+
+    expect(await run(llm)).toMatchObject({ status: 'succeeded', attempt: 2 });
+
+    const sent = llm.calls[0]!.messages;
+    const asked = sent.flatMap((message) => message.toolCalls?.map((call) => call.name) ?? []);
+    expect(asked).toEqual(['load_skill', 'read_skill_file', 'read_skill_file', 'read_skill_file', 'read_skill_file', 'create_design_file']);
+    expect(sent.filter((message) => message.role === 'tool')).toHaveLength(6);
+    expect(sent.at(-1)!.content).toMatch(/interrupted/i);
+    // The write of the new attempt is taken: the skill counts as read.
+    expect(await file('n.txt')).toBe('nota');
+    expect(await repos.designs.listRevisions(design.id)).toHaveLength(2);
   });
 
   test('cancelling stops the model and keeps what was written', async () => {

@@ -110,7 +110,7 @@ export function construirTools(hocuspocus: Hocuspocus, catalog: DesignSystemCata
     createEditDraftTool(hocuspocus),
     findDesignSystemsTool(catalog),
     showDesignSystemTool(catalog),
-    proposeDesignSystemTool(catalog),
+    proposeDesignSystemTool(catalog, exchange && { importer: exchange.importer, orgSlug }),
     editDesignSystemTool(catalog),
   ];
 }
