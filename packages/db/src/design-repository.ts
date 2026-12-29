@@ -136,6 +136,8 @@ export interface DesignsRepository {
   readRevisionFile(designId: string, number: number, path: string): Promise<DesignRevisionFile | null>;
   /** What rules now: the newest pin per document and design within each document's published version. */
   currentPins(filter: CurrentPinsFilter): Promise<DesignPinRecord[]>;
+  /** Pins them again over the version of the document that is published now (WO-1202). */
+  approveDocumentDesigns(input: Omit<PinDocumentDesignsInput, 'orgId' | 'documentVersionId'>): Promise<PinnedDesign[] | 'not_published'>;
   /** Every design of the project, oldest first. */
   editCounts(projectId: string): Promise<DesignEditCounts[]>;
   /** `null` when the design does not exist for this organization. */
@@ -355,6 +357,17 @@ export function buildDesignsRepository(pool: Pool, orgId: string): DesignsReposi
     listLocks: (designId) => inTenant((tx) => selectLocks(tx, designId)),
     readRevisionFile: (designId, number, path) => inTenant((tx) => selectRevisionFile(tx, designId, number, path)),
     currentPins: (filter) => inTenant((tx) => selectCurrentPins(tx, filter)),
+    approveDocumentDesigns: (input) =>
+      inTenant(async (tx) => {
+        // Locked: a publication of the same document waits for this, and this for it.
+        const [document] = await tx
+          .select({ state: documents.workflowState, versionId: documents.publishedVersionId })
+          .from(documents)
+          .where(and(eq(documents.id, input.documentId), eq(documents.projectId, input.projectId)))
+          .for('update');
+        if (document?.state !== 'published' || !document.versionId) return 'not_published';
+        return pinDocumentDesigns(tx, { ...input, orgId, documentVersionId: document.versionId });
+      }),
     editCounts: (projectId) =>
       inTenant((tx) => {
         const counted = (condition: SQL) => sql<number>`count(*) filter (where ${condition})::int`;

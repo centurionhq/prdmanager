@@ -48,6 +48,9 @@ export const designDocumentLinkSchema = z.strictObject({
 });
 export type DesignDocumentLink = z.infer<typeof designDocumentLinkSchema>;
 
+/** Approving what a document's designs look like now (SDD-168 D6): one of them, or all. */
+export const designPinRequestSchema = z.strictObject({ designId: z.uuid().optional() });
+
 export const designProjectSchema = z.object({
   id: idSchema,
   title: designTitleSchema,

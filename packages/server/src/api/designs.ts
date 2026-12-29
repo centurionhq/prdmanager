@@ -2,15 +2,17 @@
  * `.../designs` (SDD-141; PRD-046 R6.8, R12.2): a project's designs, their files and revisions, and putting a
  * revision back. File content is handed as data for the code view; it is only ever rendered by the preview origin.
  */
-import { designDocumentLinkSchema, type DesignProject } from '@prdm/contracts';
+import { designDocumentLinkSchema, designPinRequestSchema, type DesignProject } from '@prdm/contracts';
 import { createTenantDb, type DesignRecord, type DesignRevisionRecord } from '@prdm/db';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { Auth } from '../auth/build-auth.js';
+import { pinnedDesignSystem, pinsDesigns } from '../design/pins.js';
 import { createDesignStore } from '../design/store.js';
+import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import type { ServerEnv } from '../env.js';
-import { NotFoundError, ValidationError } from '../errors.js';
+import { ConflictError, NotFoundError, ValidationError } from '../errors.js';
 import { createDesignAccess, DESIGNS_ROUTE } from './design-access.js';
 import { toDesignHttpError } from './design-errors.js';
 import { userAgentOf } from './projects.js';
@@ -27,7 +29,7 @@ const toRevision = ({ number, origin, summary, createdBy, createdAt, files }: De
 /** The designer's summary is what was asked of it, which belongs to the conversation: only its owner reads it. */
 const withoutBrief = (revision: DesignRevisionRecord): DesignRevisionRecord => (revision.origin === 'agent' ? { ...revision, summary: 'Cambio del diseñador' } : revision);
 
-export function registerDesignRoutes(app: FastifyInstance, { auth, pool, env }: { auth: Auth; pool: Pool; env: ServerEnv }): void {
+export function registerDesignRoutes(app: FastifyInstance, { auth, pool, env, catalog }: { auth: Auth; pool: Pool; env: ServerEnv; catalog: DesignSystemCatalog }): void {
   const config = { access: { kind: 'session' as const } };
   const { access, findDesign } = createDesignAccess({ auth, pool, env });
 
@@ -80,6 +82,28 @@ export function registerDesignRoutes(app: FastifyInstance, { auth, pool, env }: 
       userAgent: userAgentOf(req),
     });
     return { design: await toDesign(repos, updated) };
+  });
+
+  app.post(`${DESIGNS_ROUTE.replace(/designs$/, 'documents')}/:docId/design-pins`, { config }, async (req) => {
+    const { project, userId, repos } = await access(req, 'publish');
+    const body = designPinRequestSchema.safeParse(req.body ?? {});
+    if (!body.success) throw new ValidationError('invalid request');
+    const { docId } = req.params as { docId: string };
+    const found = await repos.forProject(project.id).documents.findByDocId(docId);
+    if (!found) throw new NotFoundError();
+    const { document } = found;
+    if (!pinsDesigns(document.kind)) throw new ConflictError(`the designs of a ${document.kind} are not approved with it`);
+    const { designId } = body.data;
+    if (designId && !(await repos.designs.list({ projectId: project.id, documentId: document.id })).some((design) => design.id === designId)) throw new NotFoundError();
+    const designSystem = await pinnedDesignSystem(catalog, repos.designSystems, project.id);
+    const designs = await repos.designs.approveDocumentDesigns({ projectId: project.id, documentId: document.id, designSystem, pinnedBy: userId, ...(designId && { designId }) });
+    if (designs === 'not_published') throw new ConflictError(`${docId} is not published: publishing it approves its designs`);
+    const approved = designs.filter((design) => design.revision !== null);
+    if (approved.length === 0) throw new ConflictError(`${docId} has no design with something finished to approve`);
+    for (const design of approved) {
+      await repos.auditLog.record({ projectId: project.id, actorType: 'user', actorId: userId, action: 'design.version_approved', target: design.designId, metadata: { docId, revision: design.revision }, ip: req.ip, userAgent: userAgentOf(req) });
+    }
+    return { designs };
   });
 
   app.get(`${DESIGNS_ROUTE}/:designId/file`, { config }, async (req) => {

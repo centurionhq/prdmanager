@@ -341,7 +341,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerCatalogUserRoutes(app, { auth, pool, env });
       registerCatalogApprovalRoutes(app, { auth, pool, env });
       registerDesignJobRoutes(app, { auth, pool, env, streams: deps.designJobStreams });
-      registerDesignRoutes(app, { auth, pool, env });
+      registerDesignRoutes(app, { auth, pool, env, catalog: designSystems });
       registerDesignEditRoutes(app, { auth, pool, env });
       registerDesignLockRoutes(app, { auth, pool, env });
       registerDesignCommentRoutes(app, { auth, pool, env, rateLimiter: buildCommentRateLimiter(app) });

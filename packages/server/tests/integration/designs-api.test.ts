@@ -58,7 +58,9 @@ async function setup() {
   const send = async (method: 'PUT' | 'POST', path: string, body: object, cookie = admin.cookie) =>
     app.inject({ method, url: `${base}${path}`, headers: await mutationHeaders(app, { host }, env.publicUrl, cookie), payload: body });
   const link = (body: object, cookie?: string) => send('PUT', `/${design.id}/document`, body, cookie);
-  return { org, project, design, user, get, restore, admin, store, link };
+  const approve = async (docId: string, body: object = {}, cookie = admin.cookie) =>
+    app.inject({ method: 'POST', url: `${base.replace(/designs$/, 'documents')}/${docId}/design-pins`, headers: await mutationHeaders(app, { host }, env.publicUrl, cookie), payload: body });
+  return { org, project, design, user, get, restore, admin, store, link, approve };
 }
 
 describe('designs API', () => {
@@ -164,5 +166,53 @@ describe('associating a design with a document (WO-1200)', () => {
     expect((await link({ docId: document.docId, extra: 1 })).statusCode).toBe(400);
     expect((await get(`/${design.id}`)).json().design.documentId).toBeNull();
     expect(await audited()).toEqual([]);
+  });
+});
+
+describe('approving the current version of a design (WO-1202)', () => {
+  /** A published document with the design on it. */
+  async function published(context: Awaited<ReturnType<typeof setup>>) {
+    const { org, project, admin, link } = context;
+    const document = await draft(org.id, project.id, admin.id);
+    await pg.ownerPool.query(`UPDATE documents SET workflow_state = 'published', published_version_id = (SELECT id FROM document_versions WHERE document_id = $1) WHERE id = $1`, [document.id]);
+    await link({ docId: document.docId });
+    return document;
+  }
+  const rules = () => createTenantDb(pg.appPool);
+  const current = async (orgId: string, projectId: string) => (await rules().forOrg(orgId).designs.currentPins({ projectId })).map(({ revision, pinnedBy }) => ({ revision, pinnedBy }));
+
+  test('whoever publishes adds rows that take over, and it is audited', async () => {
+    const context = await setup();
+    const { org, project, design, admin, approve, store } = context;
+    const document = await published(context);
+
+    expect((await approve(document.docId)).json()).toEqual({ designs: [{ designId: design.id, title: 'Alta', revision: 2, generating: false }] });
+    await store.writeFile(design.id, { path: 'a.css', content: 'b{}', expectedVersion: 2 }, { createdBy: admin.id, origin: 'manual', summary: 's' });
+    expect((await approve(document.docId, { designId: design.id })).statusCode).toBe(200);
+
+    expect(await current(org.id, project.id)).toEqual([{ revision: 3, pinnedBy: admin.id }]);
+    const audit = await pg.ownerPool.query(`SELECT target, metadata FROM audit_log WHERE action = 'design.version_approved' ORDER BY created_at`);
+    expect(audit.rows).toEqual([
+      { target: design.id, metadata: { docId: document.docId, revision: 2 } },
+      { target: design.id, metadata: { docId: document.docId, revision: 3 } },
+    ]);
+  });
+
+  test('an editor may not, and there is nothing to approve on a draft, another project or a design of no document', async () => {
+    const context = await setup();
+    const { org, project, design, admin, user, approve, link } = context;
+    const editor = await user('editor');
+    const unpublished = await draft(org.id, project.id, admin.id);
+    await link({ docId: unpublished.docId });
+
+    expect((await approve(unpublished.docId)).statusCode).toBe(409);
+    const document = await published(context);
+    expect((await approve(document.docId, {}, editor.cookie)).statusCode).toBe(403);
+    expect((await approve('PRD-999')).statusCode).toBe(404);
+    expect((await approve(document.docId, { designId: 'x' })).statusCode).toBe(400);
+    expect((await approve(unpublished.docId, { designId: design.id })).statusCode).toBe(404);
+    await link({ docId: null });
+    expect((await approve(document.docId)).statusCode).toBe(409);
+    expect(await current(org.id, project.id)).toEqual([]);
   });
 });
