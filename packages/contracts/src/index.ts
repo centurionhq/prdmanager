@@ -18,6 +18,7 @@ export * from './impacts-paths-sync.js';
 export * from './design.js';
 export * from './design-system.js';
 export * from './design-token-grammar.js';
+export * from './contrast.js';
 export * from './design-patch.js';
 export * from './design-value.js';
 export * from './design-target.js';

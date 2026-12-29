@@ -3,12 +3,12 @@
  * rules of one simple selector and custom properties of the root are followed, and only solid colors. Text
  * whose colors depend on anything else is counted as unresolved, never judged.
  */
+import { contrastRatio, parseCssColor, type Rgb } from '@prdm/contracts';
 import type { DefaultTreeAdapterTypes } from 'parse5';
 import { DesignTooComplexError, parseDesignHtml } from './parse.js';
 import { resolveDesignReference } from './sanitize.js';
 
 type Element = DefaultTreeAdapterTypes.Element;
-type Rgb = [number, number, number];
 
 export interface ContrastIssue {
   path: string;
@@ -30,26 +30,12 @@ const MAX_RULES = 500;
 const MAX_SELECTOR_CHARS = 200;
 const MAX_VALUE_CHARS = 1_000;
 const MAX_VARIABLES = 200;
-const NAMED: Record<string, Rgb> = {
-  black: [0, 0, 0], white: [255, 255, 255], gray: [128, 128, 128], grey: [128, 128, 128], silver: [192, 192, 192], red: [255, 0, 0],
-  green: [0, 128, 0], blue: [0, 0, 255], yellow: [255, 255, 0], orange: [255, 165, 0], navy: [0, 0, 128], purple: [128, 0, 128], teal: [0, 128, 128], maroon: [128, 0, 0],
-};
 const SKIPPED = new Set(['head', 'script', 'style', 'template', 'title', 'svg', 'noscript']);
 const PROPERTIES = new Set(['color', 'background', 'background-color', 'background-image', 'font-size', 'font-weight']);
 const HEADING_SIZES: Record<string, number> = { h1: 32, h2: 24, h3: 18.72, h4: 16, h5: 13.28, h6: 10.72 };
 const SIMPLE_SELECTOR = /^(?:[a-z][a-z0-9-]*|\.[\w-]+|#[\w-]+|:root)$/i;
 
-export function contrastRatio(a: Rgb, b: Rgb): number {
-  const luminance = (rgb: Rgb) => {
-    const [r, g, bl] = rgb.map((channel) => {
-      const c = channel / 255;
-      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-    }) as Rgb;
-    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
-  };
-  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x) as [number, number];
-  return (light + 0.05) / (dark + 0.05);
-}
+export { contrastRatio };
 
 interface Rule {
   selector: string;
@@ -158,15 +144,10 @@ function inheritVariables(values: Declared, inherited: Declared): Declared {
   return own.length === 0 ? inherited : new Map([...inherited, ...own].slice(0, MAX_VARIABLES));
 }
 
+/** Only a solid color is judged: what shows through depends on what is behind it. */
 function parseColor(value: string): Rgb | null {
-  const text = value.trim().toLowerCase();
-  if (NAMED[text]) return NAMED[text];
-  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(text);
-  if (short) return short.slice(1).map((c) => Number.parseInt(c + c, 16)) as Rgb;
-  const long = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/.exec(text);
-  if (long) return long.slice(1).map((c) => Number.parseInt(c, 16)) as Rgb;
-  const rgb = /^rgb\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})\s*\)$/.exec(text);
-  return rgb ? (rgb.slice(1).map(Number) as Rgb) : null;
+  const color = parseCssColor(value);
+  return color && color[3] === 1 ? [color[0], color[1], color[2]] : null;
 }
 
 interface Style {
