@@ -4,6 +4,7 @@
  * person's); the screen puts those words back, from the card being answered or from the tool call that opened it.
  */
 import { construirCardSchema, type ConstruirCard, type ConstruirCardAnswer, type ConstruirMessage } from '@prdm/contracts';
+import { CONSTRUIR_KINDS } from '../../lib/construir-kinds.js';
 
 type QuestionsCard = Extract<ConstruirCard, { kind: 'questions' }>;
 type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm' }>;
@@ -29,7 +30,7 @@ export function answerText(card: ConstruirCard, answer: ConstruirCardAnswer): st
     if (!answer.confirmed) return declined(card.title);
     if (card.action === 'create_feedback') return `Sí, registrá «${card.title}».`;
     if (card.action === 'generate_design') return card.designId ? `Sí, cambiá el diseño «${card.title}».` : `Sí, generá el diseño «${card.title}».`;
-    return `Sí, creá el borrador del ${card.documentKind === 'BC' ? 'caso de negocio' : 'PRD'} «${card.title}».`;
+    return `Sí, creá el borrador ${CONSTRUIR_KINDS[card.documentKind].draftOf} «${card.title}».`;
   }
   if (card.kind !== 'questions' || answer.kind !== 'questions') return '';
   return formatReadings(
@@ -79,7 +80,7 @@ function readQuestions(card: QuestionsCard, content: string): string | null {
 
 /** What the server says once it did what each card asked; the group is what the person reads before the title. */
 const CONFIRMED: Readonly<Record<ConfirmCard['action'], RegExp>> = {
-  create_draft: /^(Confirmé: se creó el borrador \S+) \((?:BC|PRD)\)\.$/,
+  create_draft: /^(Confirmé: se creó el borrador \S+) \((?:BC|PRD|MRD|FR|SDD|ADR|ART)\)\.$/,
   create_feedback: /^(Confirmé: quedó registrado \S+)\.$/,
   generate_design: /^(Confirmé: se encoló el diseño) \S+\.$/,
 };

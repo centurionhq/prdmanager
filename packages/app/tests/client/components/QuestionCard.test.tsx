@@ -77,6 +77,11 @@ describe('QuestionCard — confirmations (WO-911)', () => {
   it.each([
     ['BC', 'Esto es un caso de negocio'],
     ['PRD', 'Esto es un PRD'],
+    ['MRD', 'Esto es un análisis de mercado'],
+    ['FR', 'Esto es un feature request'],
+    ['SDD', 'Esto es un diseño técnico'],
+    ['ADR', 'Esto es una decisión de arquitectura'],
+    ['ART', 'Esto es un artefacto'],
   ] as const)('asks before creating a %s draft', async (documentKind, heading) => {
     const onAnswer = renderCard({ id: 'c', kind: 'confirm', action: 'create_draft', documentKind, title: 'Avisar atrasos' });
     // A <legend> sits on the card's border; the heading belongs inside the card.
@@ -84,6 +89,18 @@ describe('QuestionCard — confirmations (WO-911)', () => {
     expect(screen.getByText('Avisar atrasos')).toBeTruthy();
     await userEvent.click(button('Crear borrador'));
     expect(onAnswer).toHaveBeenCalledWith({ cardId: 'c', kind: 'confirm', confirmed: true });
+  });
+
+  it.each([
+    [{ initiativeId: 'BC-001', prdId: 'PRD-002' }, ['Cuelga de BC-001 y PRD-002']],
+    [{ initiativeId: 'BC-001', passageException: 'Un solo texto.' }, ['Cuelga de BC-001', 'Sin PRD: Un solo texto.']],
+    [{ architects: ['PRD-002', 'FR-003'], impactsPaths: ['packages/app/**', 'docs/**'] }, ['Diseña PRD-002, FR-003', 'Rutas que gobierna: packages/app/**, docs/**']],
+    [{ justifiedBy: ['FB-001'] }, ['Justificado por FB-001']],
+    [{ providesContextFor: ['BC-001'] }, ['Da contexto a BC-001']],
+  ])('shows what the draft will be linked to: %j (WO-1195)', (links, lines) => {
+    renderCard({ id: 'c', kind: 'confirm', action: 'create_draft', documentKind: 'FR', title: 'x', ...links });
+
+    for (const line of lines) expect(screen.getByRole('group').textContent).toContain(line);
   });
 
   it('asks before registering a feedback, and accepts a no', async () => {

@@ -72,6 +72,18 @@ describe('Construir — empty screen (WO-908)', () => {
     expect(chip(name).getAttribute('aria-pressed')).toBe('true');
   });
 
+  it.each([
+    ['MRD', 'Mercado'],
+    ['FR', 'Feature request'],
+    ['SDD', 'Diseño técnico'],
+    ['ADR', 'Decisión'],
+    ['ART', 'Artefacto'],
+  ])('preselects ?tipo=%s on its own chip (WO-1195)', async (kind, name) => {
+    renderAt(`${PROJECT}/construir?tipo=${kind}`);
+    await heading();
+    expect(chip(name).getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('starts the conversation with the message and the chosen kind, and shows the reply', async () => {
     const { create, sendMessage, router } = renderAt(`${PROJECT}/construir`);
     await heading();

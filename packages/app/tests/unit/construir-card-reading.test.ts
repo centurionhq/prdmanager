@@ -61,6 +61,19 @@ describe('readableMessages: a restored conversation reads the same', () => {
     expect(shown(transcript('propose_feedback', { title: 'Nadie avisa', body: 'cuerpo' }, 'Confirmé: quedó registrado FB-7.'))).toBe('Confirmé: quedó registrado FB-7 «Nadie avisa».');
   });
 
+  it.each([
+    ['MRD', 'del análisis de mercado'],
+    ['FR', 'del feature request'],
+    ['SDD', 'del diseño técnico'],
+    ['ADR', 'de la decisión de arquitectura'],
+    ['ART', 'del artefacto'],
+  ] as const)('words the confirmation of a %s, live and restored (WO-1195)', (documentKind, words) => {
+    const card: ConstruirCard = { id: 'c', kind: 'confirm', action: 'create_draft', documentKind, title: 'Uno' };
+    expect(answerText(card, { cardId: 'c', kind: 'confirm', confirmed: true })).toBe(`Sí, creá el borrador ${words} «Uno».`);
+    const restored = shown(transcript('propose_draft', { documentKind, title: 'Uno' }, `Confirmé: se creó el borrador ${documentKind}-001 (${documentKind}).`));
+    expect(restored).toBe(`Confirmé: se creó el borrador ${documentKind}-001 «Uno».`);
+  });
+
   it('names the design that was queued', () => {
     const args = { title: 'Tablero', designKind: 'dashboard', brief: 'Las atrasadas.' };
     expect(shown(transcript('propose_design', args, 'Confirmé: se encoló el diseño 0b0e5c1e-4a3b-4c55-9d5e-2f6a1d3c9b11.'))).toBe('Confirmé: se encoló el diseño «Tablero».');

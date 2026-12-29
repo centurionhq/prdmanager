@@ -10,6 +10,7 @@ import { can, construirDocumentKindSchema, type ConstruirDocumentKind } from '@p
 import { AgentChanges, Button, ChatComposer, ChatThread, ErrorState, JobStatus, QuestionCard, Skeleton, Tabs, TaskPlan, ToggleChips, isQuotaExhausted } from '../components/index.js';
 import { projectBasePath } from '../components/shell/project-nav.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
+import { CONSTRUIR_KINDS } from '../lib/construir-kinds.js';
 import { useMediaQuery } from '../lib/use-media-query.js';
 import styles from './Construir.module.css';
 import { CanvasTabs, DESIGN_TAB, DOCUMENT_TAB } from './construir/CanvasTabs.js';
@@ -21,10 +22,7 @@ import { useConversation, type UseConversation } from './construir/use-conversat
 import { useDesigns, type UseDesigns } from './construir/use-designs.js';
 import { useProjectShellContext } from './ProjectShell.js';
 
-const KINDS: readonly { value: ConstruirDocumentKind; label: string }[] = [
-  { value: 'BC', label: 'Caso de negocio' },
-  { value: 'PRD', label: 'PRD' },
-];
+const KINDS: readonly { value: ConstruirDocumentKind; label: string }[] = construirDocumentKindSchema.options.map((value) => ({ value, label: CONSTRUIR_KINDS[value].chip }));
 
 function NoPermission({ documentsPath }: { readonly documentsPath: string }): ReactElement {
   const navigate = useNavigate();
@@ -51,7 +49,7 @@ function Entry({ kind, onKind, onSend, earlier }: EntryProps): ReactElement {
   return (
     <div className={styles.entry}>
       <h1 className={styles.entryTitle}>¿Qué querés construir o diseñar?</h1>
-      <p className={styles.lead}>Con o sin documento, contalo como lo dirías. El agente propone si es un caso de negocio, un PRD o un diseño, pregunta lo que falta y lo escribe a la vista.</p>
+      <p className={styles.lead}>Con o sin documento, contalo como lo dirías. El agente propone qué documento o diseño es, pregunta lo que falta y lo escribe a la vista.</p>
       <ChatComposer onSend={onSend} rows={4} placeholder="Contá qué problema querés resolver o qué querés diseñar" />
       <ToggleChips label="Qué querés armar (opcional)" options={KINDS} value={kind} onChange={onKind} />
       {earlier}

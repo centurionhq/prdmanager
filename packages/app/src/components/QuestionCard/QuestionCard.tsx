@@ -6,6 +6,7 @@ import { useId, useState, type FormEvent, type ReactElement } from 'react';
 import { AGENT_USER_MESSAGE_MAX_LENGTH, type ConstruirCard, type ConstruirCardAnswer, type ConstruirQuestion } from '@prdm/contracts';
 import { Button } from '../Button/Button';
 import styles from './QuestionCard.module.css';
+import { CONSTRUIR_KINDS } from '../../lib/construir-kinds.js';
 
 export interface QuestionCardProps {
   readonly card: ConstruirCard;
@@ -138,6 +139,20 @@ const DESIGN_KINDS: Readonly<Record<Extract<ConfirmCard, { action: 'generate_des
   email: 'correo',
 };
 
+/** What the draft will be born linked to, one line each: it is part of what the person confirms. */
+function linksText(card: Extract<ConfirmCard, { action: 'create_draft' }>): string | null {
+  const parents = [card.initiativeId, card.prdId].filter(Boolean).join(' y ');
+  const lines = [
+    parents && `Cuelga de ${parents}`,
+    card.passageException && `Sin PRD: ${card.passageException}`,
+    card.architects && `Diseña ${card.architects.join(', ')}`,
+    card.impactsPaths && `Rutas que gobierna: ${card.impactsPaths.join(', ')}`,
+    card.justifiedBy && `Justificado por ${card.justifiedBy.join(', ')}`,
+    card.providesContextFor && `Da contexto a ${card.providesContextFor.join(', ')}`,
+  ].filter(Boolean);
+  return lines.length > 0 ? lines.join('\n') : null;
+}
+
 function confirmCopy(card: ConfirmCard): { heading: string; body: string | null; accept: string } {
   if (card.action === 'generate_design') {
     return card.designId
@@ -145,7 +160,7 @@ function confirmCopy(card: ConfirmCard): { heading: string; body: string | null;
       : { heading: `Generar un diseño: ${DESIGN_KINDS[card.designKind]}`, body: card.brief, accept: 'Generar diseño' };
   }
   if (card.action === 'create_feedback') return { heading: 'Registrar en la bandeja de entrada', body: card.body, accept: 'Registrar' };
-  return { heading: card.documentKind === 'BC' ? 'Esto es un caso de negocio' : 'Esto es un PRD', body: null, accept: 'Crear borrador' };
+  return { heading: CONSTRUIR_KINDS[card.documentKind].heading, body: linksText(card), accept: 'Crear borrador' };
 }
 
 function Confirmation({ card, onAnswer, disabled }: { card: ConfirmCard; onAnswer: QuestionCardProps['onAnswer']; disabled: boolean }): ReactElement {
