@@ -8,12 +8,13 @@ import type { ConstruirDesignEdit, DesignProject } from '@prdm/contracts';
 import { ApiClientError } from '../../api/api-client-error.js';
 import { listDesignLocks, unlockDesignElement } from '../../api/design-edit.js';
 import { getDesignFile, stepDesign } from '../../api/design.js';
+import { discardDesignCopy } from '../../api/construir.js';
 import { errorMessage } from '../../api/error-message.js';
 import { DesignCard } from '../../components/AgentChanges/DesignCard.js';
 import { readElement } from './element/element-source.js';
 import { elementName, type ElementName } from './design-work.js';
 import type { HandMove } from './element/use-element-toolbar.js';
-import type { ConstruirState } from './turn-reducer.js';
+import type { ConstruirState, DesignCopy } from './turn-reducer.js';
 
 export interface DesignChangesProps {
   readonly orgSlug: string;
@@ -29,6 +30,8 @@ export interface DesignChangesProps {
   readonly onUnlocked: () => void;
   /** The last element the person reordered on the canvas (WO-951). */
   readonly moved?: HandMove | null;
+  /** Whose board a copy is taken off (WO-963). */
+  readonly conversationId?: string | null;
 }
 
 /** Where a change stands after what the person has done with it here. */
@@ -197,6 +200,36 @@ function Locked({ orgSlug, projectSlug, designId, path, elementId, onUnlocked, o
   );
 }
 
+interface CopiedProps extends Pick<DesignChangesProps, 'orgSlug' | 'projectSlug' | 'onChanged'> {
+  readonly conversationId: string;
+  readonly copy: DesignCopy;
+}
+
+function Copied({ orgSlug, projectSlug, conversationId, copy, onChanged }: CopiedProps): ReactElement {
+  const [state, setState] = useState<{ pending?: boolean; done?: boolean; error?: string }>({});
+
+  function discard(): void {
+    setState({ pending: true });
+    discardDesignCopy(orgSlug, projectSlug, conversationId, copy.designId)
+      .then(
+        () => setState({ done: true }),
+        (error: unknown) => setState({ error: error instanceof ApiClientError && error.status === 409 ? 'La copia ya cambió: no se puede deshacer desde acá.' : errorMessage(error) }),
+      )
+      .finally(onChanged);
+  }
+
+  if (state.done) return <DesignCard title="Copia deshecha" lines={[`«${copy.title}» salió del lienzo.`]} />;
+  return (
+    <DesignCard
+      title="Listo"
+      meta={`Creó «${copy.title}»`}
+      lines={[`Copiado de «${copy.sourceTitle}», versión ${copy.version}. Queda sin documento y sin versión aprobada.`]}
+      action={{ label: 'Deshacer', icon: '↶', disabled: state.pending, onClick: discard }}
+      error={state.error}
+    />
+  );
+}
+
 /** What the tool that tried the change said. */
 function refusalCode(items: ConstruirState['items']): string | undefined {
   // Only what was tried for this message: an earlier turn's refusal is not this one's.
@@ -217,7 +250,7 @@ function refusal(code: string | undefined, name: ElementName | null): string {
   return `No pude cambiar ${what}.`;
 }
 
-export function DesignChanges({ orgSlug, projectSlug, designs, state, label, onChanged, onVersions, onRetry, onUnlocked, moved = null }: DesignChangesProps): ReactElement {
+export function DesignChanges({ orgSlug, projectSlug, designs, state, label, onChanged, onVersions, onRetry, onUnlocked, moved = null, conversationId = null }: DesignChangesProps): ReactElement {
   const work = state.designWork;
   const name = work?.elementId ? elementName(label(work.designId, work.elementId)) : null;
   // Only the last change of each design: an earlier one is not what an undo would take back.
@@ -247,6 +280,9 @@ export function DesignChanges({ orgSlug, projectSlug, designs, state, label, onC
           />
         ) : null;
       })}
+      {state.copy && conversationId ? (
+        <Copied key={state.copy.designId} orgSlug={orgSlug} projectSlug={projectSlug} conversationId={conversationId} copy={state.copy} onChanged={onChanged} />
+      ) : null}
       {movedDesign ? (
         <Change
           key={`moved:${moved.designId}:${moved.revision}`}

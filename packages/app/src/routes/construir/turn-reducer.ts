@@ -38,6 +38,8 @@ export interface NoteItem {
 
 export type ThreadItem = { readonly kind: 'user' | 'agent'; readonly id: string; readonly text: string } | ActivityItem | NoteItem;
 
+export type DesignCopy = Omit<Extract<ConstruirEvent, { type: 'design_copy' }>, 'type'>;
+
 export interface ConstruirState {
   readonly items: readonly ThreadItem[];
   readonly busy: boolean;
@@ -47,6 +49,8 @@ export interface ConstruirState {
   readonly edits: readonly ConstruirDocumentEdit[];
   /** The changes the agent has made to the designs, oldest first. */
   readonly designEdits: readonly ConstruirDesignEdit[];
+  /** The last copy of a design confirmed here (WO-963). */
+  readonly copy?: DesignCopy;
   readonly designWork: DesignWork | null;
   readonly finishReason: ConstruirFinishReason | null;
   readonly error: { readonly code: string; readonly message: string } | null;
@@ -193,6 +197,8 @@ function applyEvent(state: ConstruirState, event: ConstruirEvent): ConstruirStat
       return { ...state, edits: upsert(state.edits, event.edit) };
     case 'design_progress':
       return { ...state, designWork: progressed(state.designWork, event) };
+    case 'design_copy':
+      return { ...state, copy: { designId: event.designId, title: event.title, sourceTitle: event.sourceTitle, version: event.version } };
     case 'design_edit':
       return { ...state, designEdits: withEdits(state.designEdits, [event.edit]), designWork: edited(event.edit) };
     case 'design_version':

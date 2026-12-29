@@ -2,8 +2,9 @@
  * `POST .../construir/conversations/:id/card` (SDD-140, WO-900): answers the pending card and streams the
  * turn that follows. The answer is checked against the persisted card, and the card is used once.
  */
-import { construirCardAnswerSchema, construirCardSchema, DESIGN_SYSTEM_UPLOAD, type ConstruirCard, type ConstruirCardAnswer } from '@prdm/contracts';
+import { can, construirCardAnswerSchema, construirCardSchema, DESIGN_SYSTEM_UPLOAD, type ConstruirCard, type ConstruirCardAnswer } from '@prdm/contracts';
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import { describeAnswers } from '../agent/construir/card-answer.js';
 import { resolveConfirmation, type CardCreation, type ConfirmContext } from '../agent/construir/card-confirm.js';
 import { resolveDesignSystemCard } from '../agent/construir/design-system-card.js';
@@ -11,7 +12,8 @@ import { isContentCard, resolveContentCard } from '../agent/construir/content-ca
 import { isExchangeCard, resolveExchangeCard, type Exchange } from '../agent/construir/exchange-card.js';
 import { prepareConstruirTurn } from '../agent/construir/turn.js';
 import type { DesignSystemCatalog } from '../design/system-catalog.js';
-import { ConflictError, NotFoundError, RateLimitedError, ValidationError } from '../errors.js';
+import { ConflictError, ForbiddenError, NotFoundError, RateLimitedError, ValidationError } from '../errors.js';
+import { discardCopy } from '../design/copy.js';
 import { signImportPreviewToken } from '../preview/import-token.js';
 import { IMPORT_PREVIEW_PATH_PREFIX } from '../preview/listener.js';
 import { CONSTRUIR_ROUTE_PREFIX, requireConstruirAccess, requireOwnConversation, turnIdOf, type ConversationRouteParams } from './construir-access.js';
@@ -31,7 +33,7 @@ async function resolveAnswer(context: ConfirmContext, catalog: DesignSystemCatal
       if (!exchange) throw new ConflictError('this server does not export or import');
       return resolveExchangeCard(context, exchange, card, answer);
     }
-    return card.action === 'design_system' ? resolveDesignSystemCard(context, catalog, card, answer) : resolveConfirmation(context, card, answer.confirmed, answer.text, answer.variant);
+    return card.action === 'design_system' ? resolveDesignSystemCard(context, catalog, card, answer) : resolveConfirmation(context, card, answer.confirmed, answer.text, answer.variant, answer.name);
   }
   throw new ValidationError('the answer does not match the card');
 }
@@ -48,6 +50,17 @@ export function registerConstruirCardRoutes(app: FastifyInstance, opts: Register
     if (!opts.env.preview) throw new ConflictError('design previews are not configured on this server (PRDM_PREVIEW_URL)');
     const claims = { org: access.org.slug, project: access.project.slug, conversation: conversation.id, card: card.data.id, user: access.userId };
     return { url: `${opts.env.preview.url}${IMPORT_PREVIEW_PATH_PREFIX}${signImportPreviewToken(claims, opts.env.betterAuthSecret).token}` };
+  });
+
+  /** «Deshacer» of a copy (WO-963): off the board, while it is still as it was made. */
+  app.post<{ Params: ConversationRouteParams & { designId: string } }>(`${CONSTRUIR_ROUTE_PREFIX}/:conversationId/designs/:designId/discard-copy`, { config: { access: { kind: 'session' } } }, async (req) => {
+    const access = await requireConstruirAccess(opts, req, req.params);
+    const conversation = await requireOwnConversation(access, req.params.conversationId);
+    if (!can(access.subject, 'edit_document')) throw new ForbiddenError();
+    const design = z.uuid().safeParse(req.params.designId).success ? await access.tenantDb.designs.findById(req.params.designId) : null;
+    if (!design || design.projectId !== access.project.id || design.conversationId !== conversation.id) throw new NotFoundError();
+    await discardCopy(access, design);
+    return { designId: design.id };
   });
 
   app.post<{ Params: ConversationRouteParams; Body: unknown }>(`${CONSTRUIR_ROUTE_PREFIX}/:conversationId/card`, // A confirmed design system card may carry an attached .zip or text files.

@@ -1,6 +1,6 @@
 /**
- * Phase 3, approved on 2026-12-29, at 1440 and at 375 px: scale, density and theme changed from the chat
- * (WO-956). The model is scripted. Set
+ * The other two states of phase 3 approved on 2026-12-29, at 1440 and at 375 px: scale, density and theme changed
+ * from the chat (WO-956) and a design duplicated with a card (WO-963). The model is scripted. Set
  * `E2E_SHOTS_DIR` for screenshots.
  */
 import { expect, test } from '@playwright/test';
@@ -36,7 +36,9 @@ const model: LlmClient = {
       yield* messages.at(-1)!.role === 'tool'
         ? says('Quedó compacto y en tema oscuro.')
         : calls({ name: 'set_design_tokens', args: { changes: [{ name: '--escala', value: '15px' }, { name: '--densidad', value: '12px' }, { name: '--fondo', value: '#111111' }, { name: '--texto', value: '#eeeeee' }] } });
-    } else yield* proposal(asked);
+    } else if (asked.startsWith('Duplicá')) yield* calls({ name: 'propose_duplicate', args: {} });
+    else if (asked.startsWith('Confirmé: se creó la copia')) yield* says('Hecho.');
+    else yield* proposal(asked);
   },
 };
 
@@ -72,6 +74,35 @@ for (const viewport of VIEWPORTS) {
     await expect(chat.getByText('Cambio deshecho')).toBeVisible();
     await show(page, 'Lienzo');
     await expect(body).toHaveCSS('background-color', 'rgb(255, 255, 255)');
+
+    expect(alerts).toEqual([]);
+    await context.close();
+  });
+
+  test(`a design is duplicated with a card and the copy taken back, at ${viewport.width} px`, async ({ browser }) => {
+    const title = `Panel ${viewport.width}`;
+    const { context, page, alerts } = await signedIn(journey, browser, viewport);
+    await page.goto(`${journey.baseUrl}/o/${journey.org.slug}/p/${journey.project.slug}/construir`);
+    await askForDesign(page, title);
+    const chat = page.getByRole('log', { name: 'Conversación' });
+    const copy = `${title} compacto`;
+
+    await ask(page, 'Duplicá el panel');
+    await page.getByRole('textbox', { name: 'Nombre de la copia' }).fill(copy);
+    await expectNoViolations(page, 'duplicate card');
+    await expectNoOverflow(page);
+    await shot(page, 'duplicar-1-tarjeta');
+    await page.getByRole('button', { name: 'Duplicar', exact: true }).click();
+    await expect(chat.getByText(`Creó «${copy}»`)).toBeVisible();
+    await expect(chat.getByText(`Copiado de «${title}», versión 2. Queda sin documento y sin versión aprobada.`)).toBeVisible();
+    await shot(page, 'duplicar-2-hecho');
+    await show(page, 'Lienzo');
+    await expect(page.locator(`iframe[title="Vista previa aislada de «${copy}» · index.html"]`)).toHaveCount(1);
+    await show(page, 'Conversación');
+    await chat.getByRole('button', { name: 'Deshacer' }).click();
+    await expect(chat.getByText(`«${copy}» salió del lienzo.`)).toBeVisible();
+    await show(page, 'Lienzo');
+    await expect(page.locator(`iframe[title="Vista previa aislada de «${copy}» · index.html"]`)).toHaveCount(0);
 
     expect(alerts).toEqual([]);
     await context.close();

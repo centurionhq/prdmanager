@@ -20,6 +20,7 @@ import { CanvasTabs, CATALOG_TAB, DESIGN_TAB, DOCUMENT_TAB, SYSTEM_TAB } from '.
 import { annotationLabel, annotationSuffix, annotationTarget, captureShots, type Mark } from './construir/annotations.js';
 import { contextLabel, contextSuffix, contextTarget, type DesignContext } from './construir/design-context.js';
 import { DesignChanges } from './construir/DesignChanges.js';
+import { DuplicateCard } from './construir/DuplicateCard.js';
 import { elementName } from './construir/design-work.js';
 import type { HandMove } from './construir/element/use-element-toolbar.js';
 import type { BoardSelection } from './construir/DesignTab.js';
@@ -200,6 +201,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
         {state.card?.kind === 'confirm' && (state.card.action === 'save_preference' || state.card.action === 'forget_preference') ? (
           <PreferenceCard key={state.card.id} card={state.card} onAnswer={answer} disabled={state.busy} />
         ) : null}
+        {state.card?.kind === 'confirm' && state.card.action === 'duplicate_design' ? <DuplicateCard key={state.card.id} card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         {state.card?.kind === 'confirm' && state.card.action === 'send_comments' ? <SendCommentsCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         <DesignJobs designs={designs} onOpen={onOpenDesign} />
         {choice && variantsReady(choice, designs.designs, designs.jobs) ? (
@@ -336,6 +338,10 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
 
   // A change the turn just made is read at once: the board updates those screens and no others.
   useEffect(() => {
+    if (state.copy) designs.reload();
+  }, [state.copy?.designId]);
+
+  useEffect(() => {
     if (state.designWork?.revision != null) designs.reload();
   }, [state.designWork?.designId, state.designWork?.revision]);
 
@@ -463,6 +469,7 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
       designChanges={
         <DesignChanges
           moved={moved}
+          conversationId={conversation.conversationId}
           orgSlug={orgSlug}
           projectSlug={projectSlug}
           designs={designs.designs}

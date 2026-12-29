@@ -199,6 +199,10 @@ export function registerBaseIsolationRoutes(): void {
     registerIsolationProbe(method, path, { mutating: method !== 'GET', crossOrg: crossOrgSession(params), sameOrgOtherProject: sameOrgOutsiderSession(params) });
   }
 
+  // SDD-142 (WO-963): taking a copy of a design off the board.
+  const copyPath = (f: IsolationFixtures) => ({ path: { ...conversationPath(f), designId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' }, body: {} });
+  registerIsolationProbe('POST', `${construir}/:conversationId/designs/:designId/discard-copy`, { mutating: true, crossOrg: crossOrgSession(copyPath), sameOrgOtherProject: sameOrgOutsiderSession(copyPath) });
+
   registerIsolationProbe('POST', '/api/app/organizations/:orgSlug/projects/:projectSlug/documents/:docId/request-review', {
     mutating: true,
     crossOrg: crossOrgSession((f) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, docId: 'PRD-001' } })),

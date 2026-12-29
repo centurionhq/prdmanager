@@ -61,7 +61,7 @@ function accepted(card: SystemCard, name: string): string {
 type ContentCard = Extract<ConfirmCard, { action: 'save_user_content' | 'review_user_content' }>;
 
 /** What the person said yes to when exporting or importing. */
-function exchanged(card: Exclude<ConfirmCard, CreationCard | VariantCard | SystemCard | { action: PreferenceAction } | ContentCard>): string {
+function exchanged(card: Exclude<ConfirmCard, CreationCard | VariantCard | SystemCard | { action: PreferenceAction | 'duplicate_design' } | ContentCard>): string {
   if (card.action === 'send_comments') return `Sí, enviá los comentarios de «${card.title}».`;
   if (card.action === 'export_design') return `Sí, exportá «${card.title}» a ${shortLabel(card.format)}.`;
   if (card.action === 'create_imported_design') return `Sí, creá el diseño «${card.title}».`;
@@ -76,6 +76,7 @@ export function answerText(card: ConstruirCard, answer: ConstruirCardAnswer): st
       const at = card.variants.findIndex((variant) => variant.designId === answer.variant);
       return answer.confirmed ? `Elegí la variante ${VARIANT_LETTERS[at] ?? ''}.` : 'Descartá las variantes.';
     }
+    if (card.action === 'duplicate_design') return answer.confirmed ? `Sí, duplicá «${card.sourceTitle}».` : `No, no dupliques «${card.sourceTitle}».`;
     if (card.action === 'review_user_content') return answer.confirmed ? `Sí, aprobá «${card.title}».` : `Rechazo «${card.title}».`;
     if (!answer.confirmed) return declined(card.title);
     if (card.action === 'generate_variants') return `Sí, generá las variantes de «${card.title}».`;
@@ -143,6 +144,7 @@ const CONFIRMED: Readonly<Record<Exclude<ConfirmCard['action'], 'design_system'>
   create_imported_design: /^(Confirmé: se creó el diseño) \S+\.$/,
   save_user_content: /^(Confirmé: quedó pendiente de aprobación) [\w-]+\.$/,
   review_user_content: /^(Confirmé: quedó (?:aprobada|rechazada))\.$/,
+  duplicate_design: /^(Confirmé: se creó la copia) \S+\.$/,
   create_draft: /^(Confirmé: se creó el borrador \S+) \((?:BC|PRD|MRD|FR|SDD|ADR|ART)\)\.$/,
   create_feedback: /^(Confirmé: quedó registrado \S+)\.$/,
   generate_design: /^(Confirmé: se encoló el diseño) \S+\.$/,
@@ -164,6 +166,11 @@ function readSystemConfirmation(card: SystemCard, content: string): string | nul
 
 function readConfirmation(card: ConfirmCard, content: string): string | null {
   if (isPreference(card)) return content === 'No, no lo crees.' ? PREFERENCE_ANSWERS[card.action].no : content;
+  if (card.action === 'duplicate_design') {
+    if (content === 'No, no lo crees.') return `No, no dupliques «${card.sourceTitle}».`;
+    // The name may have been changed in the card, which the saved call does not keep.
+    return /^Confirmé: se creó la copia \S+\.$/.test(content) ? `Confirmé: se creó la copia de «${card.sourceTitle}».` : null;
+  }
   if (content === 'No, no lo crees.') return declined(card.title);
   if (card.action === 'design_system') return readSystemConfirmation(card, content);
   const created = CONFIRMED[card.action].exec(content);
@@ -206,9 +213,17 @@ function sendCard(_args: object, result: string): object {
   return { kind: 'confirm', action: 'send_comments', title, designId: restored, commentIds: [restored] };
 }
 
+/** The copy's source and version, as the tool said them; its id was never in the call. */
+function duplicateCard(_args: object, result: string): object {
+  const json = result.split('\n').find((line) => line.startsWith('{')) ?? result;
+  const { title, sourceTitle, version } = JSON.parse(json) as { title?: string; sourceTitle?: string; version?: number };
+  return { kind: 'confirm', action: 'duplicate_design', title, sourceTitle, version, designId: '00000000-0000-4000-8000-000000000000' };
+}
+
 const CARD_TOOLS: Readonly<Record<string, (args: object, result: string) => object>> = {
   propose_design_system: systemCard,
   propose_send_comments: sendCard,
+  propose_duplicate: duplicateCard,
   propose_preference: (args) => ({ ...args, kind: 'confirm', action: 'save_preference', title: 'Recordar preferencia' }),
   propose_forget_preference: forgetCard,
   // The design's name was never in the call.

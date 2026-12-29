@@ -81,6 +81,11 @@ export async function forkConstruirConversation(orgSlug: string, projectSlug: st
   return parseResponse(construirConversationSchema, body.conversation);
 }
 
+/** «Deshacer» of a copy of a design (WO-963): it leaves the board. */
+export async function discardDesignCopy(orgSlug: string, projectSlug: string, conversationId: string, designId: string): Promise<void> {
+  await request<unknown>(`${conversationPath(orgSlug, projectSlug, conversationId)}/designs/${encodeURIComponent(designId)}/discard-copy`, { method: 'POST', body: {} });
+}
+
 export async function listConstruirPreferences(orgSlug: string, projectSlug: string): Promise<ConstruirPreferenceList> {
   return parseResponse(construirPreferenceListSchema, await request<unknown>(preferencesPath(orgSlug, projectSlug)));
 }

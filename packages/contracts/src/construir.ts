@@ -171,6 +171,16 @@ export const construirCardSchema = z.union([
     commentIds: z.array(z.uuid()).min(1).max(DESIGN_COMMENTS_SEND_MAX),
   }),
   /** Remembering and forgetting a preference of the project (PRD-046 R15). */
+  /** A copy of a design (R12.4, WO-963): `title` is the proposed name of the copy, `version` what is copied. */
+  z.object({
+    id: idSchema,
+    kind: z.literal('confirm'),
+    action: z.literal('duplicate_design'),
+    title: construirTitleSchema,
+    designId: z.uuid(),
+    sourceTitle: construirTitleSchema,
+    version: z.number().int().positive(),
+  }),
   saveContentCardSchema,
   reviewContentCardSchema,
   z.object({ id: idSchema, kind: z.literal('confirm'), action: z.literal('save_preference'), title: construirTitleSchema, text: construirPreferenceTextSchema }),
@@ -287,6 +297,7 @@ export const CONSTRUIR_TOOL_NAMES = [
   'propose_design',
   'propose_variants',
   'propose_variant_choice',
+  'propose_duplicate',
   'read_attachment',
   'check_requirements',
   'edit_draft',
@@ -403,6 +414,8 @@ export const construirEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('document_edit'), edit: construirDocumentEditSchema }),
   z.object({ type: z.literal('design_progress'), ...construirDesignProgressSchema.shape }),
   z.object({ type: z.literal('design_edit'), edit: construirDesignEditSchema }),
+  /** A copy the person confirmed was made (WO-963). */
+  z.object({ type: z.literal('design_copy'), designId: z.uuid(), title: construirTitleSchema, sourceTitle: construirTitleSchema, version: z.number().int().positive() }),
   z.object({ type: z.literal('design_system'), view: designSystemViewSchema }),
   /** The agent opens the layers of a screen on the canvas, with an element picked (WO-954). */
   /** The agent shows an earlier version of a screen, alone or beside the current one (WO-963). */

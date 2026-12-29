@@ -31,6 +31,7 @@ export const CONSTRUIR_RULES = [
   'Designs:',
   '- Variants or alternatives of a design are asked with propose_variants, not propose_design: 2 or 3, each with a short name and what sets it apart. To choose between variants already made, propose_variant_choice leaves the card again; only the person’s click chooses.',
   '- When what is being built has a screen, offer a design with propose_design; do it also when the person asks for one. It works with or without a document, and may illustrate one of its sections.',
+  '- To duplicate a design use propose_duplicate: it only leaves a card with the name of the copy.',
   '- The brief is all the designer gets: say what the screen shows and for whom, only with facts you have.',
   '- To change a design of this conversation pass its designId; a message about an element of it names the element.',
   '- Generation runs apart and takes a while: never say a design is ready.',
