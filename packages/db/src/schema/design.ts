@@ -3,11 +3,11 @@
  * and its revisions. Designs live in Postgres, not on disk, under the same tenant isolation as everything
  * else. File versions and revisions are append-only for the application.
  */
-import { check, foreignKey, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { bigint, check, foreignKey, index, integer, jsonb, pgEnum, pgTable, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { agentConversations } from './agent.js';
 import { organization, user } from './auth.js';
-import { documents } from './documents.js';
+import { documents, documentVersions } from './documents.js';
 import { projects } from './projects.js';
 
 export const designKind = pgEnum('design_kind', ['web_prototype', 'mobile_app', 'wireframe', 'dashboard', 'landing', 'document', 'deck', 'graphic', 'email']);
@@ -179,5 +179,50 @@ export const designElementLocks = pgTable(
     foreignKey({ columns: [table.designId, table.orgId], foreignColumns: [designProjects.id, designProjects.orgId], name: 'design_element_locks_design_org_fk' }),
     unique('design_element_locks_design_path_element_key').on(table.designId, table.path, table.elementId),
     index('design_element_locks_org_id_idx').on(table.orgId),
+  ],
+);
+
+/** What the database holds of a design system's CSS at most. */
+export const DESIGN_PIN_TOKENS_MAX_BYTES = 512 * 1024;
+
+/**
+ * The revision of a design that was approved with a published version of its document (SDD-168 D1, WO-1197),
+ * with the tokens it was seen with. Append-only: the newest row per document and design rules, within the
+ * published version. No file is copied, `design_file_versions` already keeps them.
+ */
+export const designPins = pgTable(
+  'design_pins',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    /** The order rows were added in: two of one transaction share their time. */
+    seq: bigint('seq', { mode: 'number' }).generatedAlwaysAsIdentity(),
+    orgId: text('org_id')
+      .notNull()
+      .references(() => organization.id, { onDelete: 'cascade' }),
+    projectId: uuid('project_id').notNull(),
+    documentId: uuid('document_id').notNull(),
+    documentVersionId: uuid('document_version_id').notNull(),
+    designId: uuid('design_id').notNull(),
+    revision: integer('revision').notNull(),
+    sectionAnchor: text('section_anchor'),
+    /** A design system the server ships has no versions, and both are `null` when there was none. */
+    designSystemId: text('design_system_id'),
+    designSystemVersion: integer('design_system_version'),
+    tokensCss: text('tokens_css').notNull(),
+    pinnedBy: text('pinned_by')
+      .notNull()
+      .references(() => user.id),
+    pinnedAt: timestamp('pinned_at', { withTimezone: true, mode: 'date' }).notNull().defaultNow(),
+  },
+  (table) => [
+    foreignKey({ columns: [table.projectId, table.orgId], foreignColumns: [projects.id, projects.orgId], name: 'design_pins_project_org_fk' }),
+    foreignKey({ columns: [table.documentId, table.orgId], foreignColumns: [documents.id, documents.orgId], name: 'design_pins_document_org_fk' }),
+    foreignKey({ columns: [table.documentVersionId], foreignColumns: [documentVersions.id], name: 'design_pins_document_version_fk' }),
+    foreignKey({ columns: [table.designId, table.orgId], foreignColumns: [designProjects.id, designProjects.orgId], name: 'design_pins_design_org_fk' }),
+    index('design_pins_org_id_idx').on(table.orgId),
+    index('design_pins_document_idx').on(table.documentId, table.designId, table.seq),
+    index('design_pins_design_idx').on(table.designId),
+    check('design_pins_revision', sql`${table.revision} > 0`),
+    check('design_pins_tokens_size', sql`octet_length(${table.tokensCss}) <= ${sql.raw(String(DESIGN_PIN_TOKENS_MAX_BYTES))}`),
   ],
 );
