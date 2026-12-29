@@ -125,7 +125,8 @@ describe('Construir — empty screen (WO-908)', () => {
     await userEvent.type(screen.getByRole('textbox'), 'uno{Enter}');
     await userEvent.click(await screen.findByRole('button', { name: 'Nueva conversación' }));
     await heading();
-    expect(router.state.location.search).toBe('');
+    // The navigation lands after the click resolves: on a busy machine, later than the heading.
+    await waitFor(() => expect(router.state.location.search).toBe(''));
   });
 
   it('tells someone without permission why, creates nothing and offers the documents', async () => {

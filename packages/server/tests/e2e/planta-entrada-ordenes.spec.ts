@@ -865,8 +865,10 @@ test('Entrada: la bandeja operable de punta a punta contra el backend real (WO-6
   const GAMMA = 'Pedido E2E-GAMMA modo oscuro';
   const DELTA = 'Pedido E2E-DELTA duplicado del importador';
   const entradaUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/entrada`;
+  // The column shows the date of the ISO timestamp, which is UTC: the local one is a day behind every evening
+  // west of Greenwich.
   const hoy = new Date();
-  const fecha = `${String(hoy.getDate()).padStart(2, '0')}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${hoy.getFullYear()}`;
+  const fecha = `${String(hoy.getUTCDate()).padStart(2, '0')}/${String(hoy.getUTCMonth() + 1).padStart(2, '0')}/${hoy.getUTCFullYear()}`;
   const shotsDir = fileURLToPath(new URL('../../test-results/', import.meta.url));
 
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });

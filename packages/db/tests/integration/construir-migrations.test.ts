@@ -39,6 +39,9 @@ async function scratchDatabase(): Promise<Pool> {
   const url = new URL(migrationUrl);
   url.pathname = `/${name}`;
   const pool = createPool({ connectionString: url.toString() });
+  // `end()` can resolve while a backend is still closing; the forced drop then kills it, and the FATAL it sends
+  // back would surface as an uncaught error.
+  pool.on('error', () => undefined);
   cleanups.push(() => pool.end());
   return pool;
 }
