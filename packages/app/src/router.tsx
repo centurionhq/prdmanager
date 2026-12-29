@@ -22,6 +22,7 @@ import { AjustesPerfil } from './routes/AjustesPerfil.js';
 import { AjustesTokens } from './routes/AjustesTokens.js';
 import { Construir } from './routes/Construir.js';
 import { ConstruirDeveloper } from './routes/ConstruirDeveloper.js';
+import { DeckProjection } from './routes/construir/deck/DeckProjection.js';
 import { DocumentDetail } from './routes/DocumentDetail.js';
 import { DocumentsList } from './routes/DocumentsList.js';
 import { DriftDashboard } from './routes/DriftDashboard.js';
@@ -86,6 +87,7 @@ export const routes: RouteObject[] = [
               { path: 'construir', element: <Construir /> },
               { path: 'construir/negocio', element: <Navigate to="../construir?tipo=BC" replace /> },
               { path: 'construir/developer', element: <ConstruirDeveloper /> },
+              { path: 'construir/proyeccion/:designId', element: <DeckProjection /> },
               { path: 'construir/producto', element: <Navigate to="../construir?tipo=PRD" replace /> },
               { path: 'arbol/:id?', element: <ProjectGraph /> },
               { path: 'documents', element: <DocumentsList /> },

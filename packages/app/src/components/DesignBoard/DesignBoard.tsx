@@ -23,6 +23,8 @@ import { liveFrames } from './frame-policy';
 
 export interface BoardScreen {
   readonly path: string;
+  /** A slide of a deck has its own place on the board, served from the same file (SDD-154 F5-21). */
+  readonly slide?: { readonly id: string; readonly number: number; readonly title: string };
   /** Signed address on the preview origin; `null` while there is none. */
   readonly src: string | null;
   readonly error: string | null;
@@ -55,8 +57,10 @@ export interface DesignBoardProps {
   /** The screens that hold a live frame, and so need an address. */
   readonly onLive: (keys: readonly string[]) => void;
   readonly onRetry: (key: string) => void;
-  readonly onSelectElement: (designId: string, path: string, element: SelectedElement) => void;
+  readonly onSelectElement: (designId: string, path: string, element: SelectedElement, slideId?: string) => void;
   readonly onNavigate: (designId: string, path: string) => void;
+  /** With it, a slide can be dragged by its name to the place of another of its deck. */
+  readonly onMoveSlide?: (designId: string, slideId: string, to: number) => void;
   /** What is said and done about the chosen screen: over the top of the surface, or under it at 375 px. */
   readonly overlay?: ReactNode;
   /** The controls on the other side of the devices (the modes). */
@@ -108,8 +112,13 @@ interface Reported {
 }
 const COMPACT_QUERY = '(max-width: 767px)';
 const DEVICE_OPTIONS = (Object.keys(DEVICES) as Device[]).map((value) => ({ value, label: DEVICES[value].label }));
+type SlideStep = Extract<BridgeMessage, { type: 'slide-key' }>['to'];
+const SLIDE_STEPS: Readonly<Record<string, SlideStep>> = { ArrowRight: 'next', ArrowLeft: 'previous', PageDown: 'next', PageUp: 'previous', Home: 'first', End: 'last' };
 const ARROWS: Readonly<Record<string, readonly [number, number]>> = { ArrowLeft: [PAN_STEP, 0], ArrowRight: [-PAN_STEP, 0], ArrowUp: [0, PAN_STEP], ArrowDown: [0, -PAN_STEP] };
 const PAN_BUTTONS = [['Mover a la izquierda', '←', 'ArrowLeft'], ['Mover arriba', '↑', 'ArrowUp'], ['Mover abajo', '↓', 'ArrowDown'], ['Mover a la derecha', '→', 'ArrowRight']] as const;
+
+/** What a screen is called on the board: a slide shares its file with the rest of the deck. */
+export const boardPath = ({ path, slide }: Pick<BoardScreen, 'path' | 'slide'>): string => (slide ? `${path}#${slide.id}` : path);
 
 const sameKeys = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((key, i) => key === b[i]);
 const isField = (target: EventTarget): boolean => target instanceof HTMLElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName);
@@ -129,7 +138,7 @@ function usePaneSize(element: HTMLElement | null): Size | null {
   return size;
 }
 
-export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive, onRetry, onSelectElement, onNavigate, overlay = null, tools = null, actions = null, layer }: DesignBoardProps): ReactElement {
+export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive, onRetry, onSelectElement, onNavigate, onMoveSlide, overlay = null, tools = null, actions = null, layer }: DesignBoardProps): ReactElement {
   const [device, setDevice] = useState<Device>('desktop');
   const [heights, setHeights] = useState<Readonly<Record<string, Reported>>>({});
   const [pane, setPaneElement] = useState<HTMLDivElement | null>(null);
@@ -137,6 +146,8 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
   const [percent, setPercent] = useState(100);
   const [live, setLive] = useState<readonly string[]>([]);
   const [dragging, setDragging] = useState(false);
+  /** A slide is being dragged: every frame is covered, or the one under the pointer would take the drop. */
+  const [moving, setMoving] = useState(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [arrows, setArrows] = useState(false);
   const api = useRef<ReactZoomPanPinchContentRef>(null);
@@ -160,12 +171,12 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
   const [moves, setMoves] = useState(0);
 
   const layout = boardLayout(
-    designs.map(({ id, title, screens, generating }) => ({ id, title, screens: [...screens.map((screen) => screen.path), ...(generating ? [GENERATING] : [])] })),
+    designs.map(({ id, title, screens, generating }) => ({ id, title, screens: [...screens.map(boardPath), ...(generating ? [GENERATING] : [])], slides: screens.some((screen) => screen.slide) })),
     device,
     Object.fromEntries(
       designs.flatMap(({ id, screens }) =>
-        screens.flatMap(({ path }) => {
-          const key = frameKey(id, path);
+        screens.flatMap((screen) => {
+          const key = frameKey(id, boardPath(screen));
           const reported = heights[key];
           // Kept while a new version loads behind it, so the board does not jump; its swap forgets it.
           return reported ? [[key, reported.height] as const] : [];
@@ -349,7 +360,22 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
     apply({ scale, x: size.width / 2 - (area.x + area.width / 2) * scale, y: size.height / 2 - (area.y + area.height / 2) * scale }, duration);
   }
 
-  const screenOf = (box: FrameBox): BoardScreen | undefined => designs.find((design) => design.id === box.designId)?.screens.find((screen) => screen.path === box.path);
+  const screenOf = (box: FrameBox): BoardScreen | undefined => designs.find((design) => design.id === box.designId)?.screens.find((screen) => boardPath(screen) === box.path);
+
+  const isSlide = (key: string | null): boolean => layout.frames.some((frame) => frame.key === key && screenOf(frame)?.slide !== undefined);
+
+  /** The arrows of a deck: to the slide beside the chosen one, within its design. */
+  function turn(to: SlideStep): void {
+    const slides = latest.current.layout.frames.filter((frame) => screenOf(frame)?.slide);
+    const now = slides.find((frame) => frame.key === latest.current.active);
+    if (!now) return;
+    const deck = slides.filter((frame) => frame.designId === now.designId);
+    const at = deck.indexOf(now);
+    const next = deck[to === 'first' ? 0 : to === 'last' ? deck.length - 1 : Math.min(deck.length - 1, Math.max(0, at + (to === 'next' ? 1 : -1)))]!;
+    if (next === now) return;
+    activate(next.key);
+    show(next);
+  }
 
   /** What a screen is asked the place of: what the layer draws over, on the active one, and its pins. */
   function measured(box: FrameBox): readonly string[] | undefined {
@@ -363,7 +389,9 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
     // A screen is untrusted: a format it asks for is only heard while the person's keyboard is in it.
     if (message.type === 'shortcut' && message.shortcut !== 'toolbar' && document.activeElement !== place.querySelector('iframe')) return;
     if (message.type === 'height') {
-      const stamp = designs.find((design) => design.id === box.designId)?.screens.find((screen) => screen.path === box.path)?.stamp;
+      // A slide keeps its 16:9.
+      if (screenOf(box)?.slide) return;
+      const stamp = screenOf(box)?.stamp;
       const height = Math.min(message.height, HEIGHT_MAX);
       setHeights((all) => {
         const last = all[box.key]?.stamp === stamp ? all[box.key] : undefined;
@@ -372,7 +400,10 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
       });
     } else if (message.type === 'select') {
       onActive(box.key);
-      onSelectElement(box.designId, box.path, selectedElement(message));
+      const screen = screenOf(box);
+      const picked = selectedElement(message);
+      if (screen?.slide) onSelectElement(box.designId, screen.path, picked, screen.slide.id);
+      else onSelectElement(box.designId, box.path, picked);
     } else if (message.type === 'editing' || message.type === 'edited') {
       // What was written arrives after the person has moved on, when moving on is what ended it.
       layer?.onMessage(message);
@@ -394,12 +425,20 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
       setSpaceHeld(message.down);
     } else if (box.key === active && message.type === 'escape') {
       release();
+    } else if (box.key === active && message.type === 'slide-key') {
+      turn(message.to);
     }
   }
 
   function keyDown(event: KeyboardEvent): void {
     if (event.key === 'Escape' && active !== null) return release();
     if (isField(event.target) || event.ctrlKey || event.metaKey || event.altKey) return;
+    // With a slide in hand, the sideways arrows go through the deck.
+    const to = isSlide(active) ? SLIDE_STEPS[event.key] : undefined;
+    if (to) {
+      event.preventDefault();
+      return turn(to);
+    }
     const arrow = ARROWS[event.key];
     if (arrow) panBy(...arrow);
     else if (event.key === '+' || event.key === '=') zoomCentred(view.current.scale * ZOOM_STEP);
@@ -420,7 +459,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
 
   function stateOf(box: FrameBox): FrameState {
     if (box.path === GENERATING) return { kind: 'generating' };
-    const screen = designs.find((design) => design.id === box.designId)!.screens.find((candidate) => candidate.path === box.path)!;
+    const screen = screenOf(box)!;
     if (screen.error !== null) return { kind: 'error', message: screen.error };
     if (!live.includes(box.key)) return { kind: 'placeholder' };
     return screen.src === null ? { kind: 'loading' } : { kind: 'live', src: screen.src };
@@ -430,6 +469,10 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
 
   const screens = layout.frames.filter((frame) => frame.path !== GENERATING);
   const titleOf = (designId: string): string => designs.find((design) => design.id === designId)?.title ?? '';
+  const nameOf = (box: FrameBox): string => {
+    const slide = screenOf(box)?.slide;
+    return slide ? `${slide.number} · ${slide.title}` : box.path;
+  };
   const jump = (key: string): void => {
     const box = screens.find((frame) => frame.key === key);
     if (!box) return;
@@ -476,7 +519,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
             limitToBounds={false}
             wheel={{ disabled: true }}
             doubleClick={{ disabled: true }}
-            panning={{ velocityDisabled: true }}
+            panning={{ velocityDisabled: true, excluded: [styles.handle ?? ''] }}
             autoAlignment={{ disabled: true }}
             onPanningStart={() => {
               shown.current = null;
@@ -508,12 +551,15 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
                   <BoardFrame
                     key={box.key}
                     box={box}
+                    slide={screenOf(box)?.slide}
+                    onDropSlide={onMoveSlide && ((slideId) => onMoveSlide(box.designId, slideId, screenOf(box)!.slide!.number))}
+                    onSlideDrag={onMoveSlide && setMoving}
                     designTitle={titleOf(box.designId)}
                     state={stateOf(box)}
-                    mark={designs.find((design) => design.id === box.designId)?.screens.find((screen) => screen.path === box.path)?.mark}
-                    changed={designs.find((design) => design.id === box.designId)?.screens.find((screen) => screen.path === box.path)?.changed}
+                    mark={screenOf(box)?.mark}
+                    changed={screenOf(box)?.changed}
                     active={box.key === active}
-                    covered={box.key !== active || dragging || spaceHeld}
+                    covered={box.key !== active || dragging || moving || spaceHeld}
                     highlight={box.key === active ? highlight : null}
                     measure={measured(box)}
                     pins={screenOf(box)?.pins}
@@ -559,7 +605,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
             label="Ir a pantalla"
             hideLabel
             value=""
-            options={[{ value: '', label: `Ir a pantalla (${screens.length})` }, ...screens.map((box) => ({ value: box.key, label: `${titleOf(box.designId)} · ${box.path}` }))]}
+            options={[{ value: '', label: `Ir a pantalla (${screens.length})` }, ...screens.map((box) => ({ value: box.key, label: `${titleOf(box.designId)} · ${nameOf(box)}` }))]}
             onChange={jump}
           />
           <Button size="sm" className={styles.arrowsToggle} aria-label="Botones para mover" aria-expanded={arrows} onClick={() => setArrows(!arrows)}>

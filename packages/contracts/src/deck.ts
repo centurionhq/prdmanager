@@ -12,3 +12,15 @@ export const deckSlideIdSchema = z.string().regex(/^[A-Za-z][A-Za-z0-9_-]{0,63}$
 
 export const deckSlideSchema = z.object({ id: deckSlideIdSchema, title: z.string(), notes: z.string() });
 export type DeckSlide = z.infer<typeof deckSlideSchema>;
+
+/** The changes made to a deck's slides (SDD-154 F5-22): a closed set, none of which takes markup. */
+export const deckOperationSchema = z.discriminatedUnion('kind', [
+  /** `to` is the place it ends up in, from 1. */
+  z.strictObject({ kind: z.literal('move'), slideId: deckSlideIdSchema, to: z.number().int().min(1).max(DECK_MAX_SLIDES) }),
+  z.strictObject({ kind: z.literal('duplicate'), slideId: deckSlideIdSchema }),
+  z.strictObject({ kind: z.literal('delete'), slideId: deckSlideIdSchema }),
+]);
+export type DeckOperation = z.infer<typeof deckOperationSchema>;
+
+export const deckEditRequestSchema = z.strictObject({ expectedRevision: z.number().int().positive(), operation: deckOperationSchema });
+export type DeckEditRequest = z.infer<typeof deckEditRequestSchema>;

@@ -1,8 +1,8 @@
 /**
- * `.../designs/:designId/{edit,tweaks,undo,redo}` (SDD-142; PRD-046 R9.5): changes a person makes by hand, applied
+ * `.../designs/:designId/{edit,slides,tweaks,undo,redo}` (SDD-142; PRD-046 R9.5): changes a person makes by hand, applied
  * to the source by the store, and going back and forth over the revisions. No model is involved.
  */
-import { designEditRequestSchema, designStepRequestSchema, designTweakRequestSchema } from '@prdm/contracts';
+import { deckEditRequestSchema, designEditRequestSchema, designStepRequestSchema, designTweakRequestSchema } from '@prdm/contracts';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
@@ -24,6 +24,18 @@ export function registerDesignEditRoutes(app: FastifyInstance, deps: { auth: Aut
     if (!body.success) throw new ValidationError('invalid request');
     try {
       return await createDesignStore(deps.pool, org.id).editFile(design.id, body.data, { createdBy: userId });
+    } catch (error: unknown) {
+      throw toDesignHttpError(error);
+    }
+  });
+
+  app.post(`${DESIGNS_ROUTE}/:designId/slides`, { config }, async (req) => {
+    const { org, design, userId } = await findDesign(req, 'edit_document');
+    const body = deckEditRequestSchema.safeParse(req.body);
+    if (!body.success) throw new ValidationError('invalid request');
+    try {
+      const { revision, slide } = await createDesignStore(deps.pool, org.id).editSlides(design.id, body.data, { createdBy: userId });
+      return { revision, slide: { id: slide.id, number: slide.number, title: slide.title } };
     } catch (error: unknown) {
       throw toDesignHttpError(error);
     }

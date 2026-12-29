@@ -17,7 +17,7 @@ import { toDesignJobView } from '../jobs/design-jobs.js';
 import type { CommentRateLimiter } from '../rate-limit/comment-rate-limits.js';
 import { createDesignAccess, DESIGNS_ROUTE } from './design-access.js';
 
-async function toComments(designs: DesignsRepository, designId: string, rows: readonly DesignCommentWithAuthor[]): Promise<DesignComment[]> {
+export async function toComments(designs: DesignsRepository, designId: string, rows: readonly DesignCommentWithAuthor[]): Promise<DesignComment[]> {
   const readers = new Map<string, AnchorReader>();
   for (const { path } of rows) {
     if (!readers.has(path)) readers.set(path, createAnchorReader((await designs.readFile(designId, path))?.content ?? null));

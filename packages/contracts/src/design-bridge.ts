@@ -4,6 +4,7 @@
  * app checks it arrived on the port it handed over, carries the session of that load, matches this schema,
  * and, for a navigation, names a screen of the design.
  */
+import { deckSlideIdSchema } from './deck.js';
 import { z } from 'zod';
 import { DESIGN_RICH_TEXT_MAX_LENGTH, designElementIdSchema, designTextRunsSchema } from './design-patch.js';
 import { isDesignStyleValue } from './design-value.js';
@@ -98,6 +99,8 @@ export const designBridgeMessageSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('wheel'), session, dx: delta, dy: delta, x: coordinate, y: coordinate, ctrl: z.boolean(), meta: z.boolean(), shift: z.boolean() }),
   z.strictObject({ type: z.literal('space'), session, down: z.boolean() }),
   z.strictObject({ type: z.literal('escape'), session }),
+  /** A key asked to move through the deck (SDD-154 F5-20). Which slide that is, the app decides. */
+  z.strictObject({ type: z.literal('slide-key'), session, to: z.enum(['next', 'previous', 'first', 'last']) }),
   /** How tall the screen's content is. */
   z.strictObject({ type: z.literal('height'), session, height: z.number().int().min(1).max(DESIGN_BRIDGE_HEIGHT_MAX) }),
   /** Where the elements that were asked for are, in the frame's own viewport. Unknown ids are left out. */
@@ -109,6 +112,8 @@ export type DesignBridgeMessage = z.infer<typeof designBridgeMessageSchema>;
 export const designBridgeCommandSchema = z.discriminatedUnion('type', [
   /** Outline one element, or none. */
   z.strictObject({ type: z.literal('highlight'), elementId: designElementIdSchema.nullable() }),
+  /** Show one slide of a deck and no other; `presenting` hands the frame the keys of a presentation. */
+  z.strictObject({ type: z.literal('slide'), slideId: deckSlideIdSchema, presenting: z.boolean() }),
   /** Show a change before it is saved (SDD-161 D4). */
   z
     .strictObject({

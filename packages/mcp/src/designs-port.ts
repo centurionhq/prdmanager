@@ -1,0 +1,75 @@
+/**
+ * What the remote design tools need of a server that keeps designs (SDD-154 F5-24). This package has no
+ * database: the server gives an implementation already bound to one organization, one project and the person
+ * the token belongs to, so no call can name any other.
+ */
+import type { DesignKind } from '@prdm/contracts';
+
+/** A change the server refused, with a code the caller can act on. */
+export class RemoteDesignRefusal extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'RemoteDesignRefusal';
+  }
+}
+
+export interface RemoteDesignWrite {
+  path: string;
+  version: number;
+  revision: number;
+  bytes: number;
+}
+
+export interface RemoteDesignSummary {
+  designId: string;
+  title: string;
+  kind: DesignKind;
+  revision: number;
+  documentId: string | null;
+  updatedAt: string;
+}
+
+export interface RemoteDesignDetail extends RemoteDesignSummary {
+  files: { path: string; version: number; bytes: number }[];
+}
+
+export interface RemoteDesignFile {
+  path: string;
+  version: number;
+  revision: number;
+  content: string;
+}
+
+export type RemoteDesignSystem = { id: string; name: string; guide: string; components: string[] } | { component: string; markup: string } | { unknownComponent: string[] };
+
+export interface RemoteDesignComment {
+  number: number;
+  path: string;
+  author: string;
+  status: string;
+  anchorState: string;
+  body: string;
+  elementId?: string;
+}
+
+export interface RemoteDesignsPort {
+  list(): Promise<RemoteDesignSummary[]>;
+  /** `null` for anything that is not a design of this project. */
+  get(designId: string): Promise<RemoteDesignDetail | null>;
+  readFile(designId: string, path: string): Promise<RemoteDesignFile | null>;
+  /** The design system the project designs with; `null` when there is none. */
+  designSystem(component?: string): Promise<RemoteDesignSystem | null>;
+  comments(designId: string): Promise<RemoteDesignComment[] | null>;
+  create(input: { title: string; kind: DesignKind }): Promise<RemoteDesignSummary>;
+  /** `expectedVersion: null` creates the file. `null` back: not a design of this project. Refusals are thrown. */
+  write(designId: string, input: { path: string; content: string; expectedVersion: number | null }): Promise<RemoteDesignWrite | null>;
+  patch(designId: string, input: { path: string; expectedVersion: number; expectedText: string; replacement: string; occurrence?: number }): Promise<RemoteDesignWrite | null>;
+  /** The design skills as the app's agent loads them: without a name, their index. Refusals are thrown. */
+  loadSkill(skill?: string): Promise<Record<string, unknown>>;
+  readSkillFile(input: { skill: string; path: string; page?: number }): Promise<Record<string, unknown>>;
+  /** What would stop it from being delivered; empty when nothing would. */
+  validate(designId: string): Promise<{ path: string; code: string; message: string }[] | null>;
+}

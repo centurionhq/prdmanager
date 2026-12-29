@@ -26,6 +26,7 @@ const APP_ROUTE_PATTERNS = [
   '/o/:orgSlug/p/:projectSlug/construir',
   '/o/:orgSlug/p/:projectSlug/construir/negocio',
   '/o/:orgSlug/p/:projectSlug/construir/developer',
+  '/o/:orgSlug/p/:projectSlug/construir/proyeccion/:designId',
   '/o/:orgSlug/p/:projectSlug/construir/producto',
   '/o/:orgSlug/p/:projectSlug/arbol',
   '/o/:orgSlug/p/:projectSlug/arbol/:id',

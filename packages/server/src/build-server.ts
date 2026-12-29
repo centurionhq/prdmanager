@@ -383,7 +383,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerGovernanceRoutes(app, { pool });
       registerCodeReportRoutes(app, { pool, neo4j, rateLimiter: buildCodeReportRateLimiter(app), scannedDocsCache });
       registerPolicyDocsRoutes(app, { pool });
-      registerMcpRemoteRoutes(app, { pool, neo4j, rateLimiter: buildMcpToolRateLimiter(app, DEFAULT_MCP_TOOL_RATE_LIMIT_PER_MINUTE) });
+      registerMcpRemoteRoutes(app, { pool, neo4j, designSystems, rateLimiter: buildMcpToolRateLimiter(app, DEFAULT_MCP_TOOL_RATE_LIMIT_PER_MINUTE) });
       registerImportRoutes(app, { pool, rateLimiter: buildImportRateLimiter(app) });
       if (pluginRepoDir) registerPluginGitRoutes(app, { repoDir: pluginRepoDir, rateLimiter: buildPluginGitRateLimiter(app) });
     });

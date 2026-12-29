@@ -10,6 +10,7 @@ import { createTenantDb, type DesignsRepository, type DesignRevisionRecord } fro
 import type { Pool } from 'pg';
 import { requireMemberOrg } from '../api/require-member-org.js';
 import { resolveVisibleProject } from '../api/projects.js';
+import { withoutNotes } from '../design/deck.js';
 import { samplePage, projectEntry, projectTokensCss } from '../design/project-catalog.js';
 import { withDesignTokens } from './design-tokens.js';
 import { loadDesignImages } from '../design/assets.js';
@@ -132,6 +133,8 @@ function send(res: ServerResponse, status: number, { headers, body }: { headers:
 
 interface Screen {
   design: string;
+  /** A deck's speaker notes are not part of what is shown. */
+  deck: boolean;
   revision: number;
   requested: DesignRevisionRecord['files'][number];
   files: DesignRevisionRecord['files'];
@@ -151,7 +154,7 @@ async function findScreen(pool: Pool, claims: PreviewClaims, path: string): Prom
   const revision = await designs.findRevision(design.id, claims.revision);
   const requested = revision?.files.find((file) => file.path === path);
   if (!revision || !requested || !path.endsWith('.html')) return null;
-  return { design: design.id, revision: revision.number, requested, files: revision.files, designs, images: (references) => loadDesignImages(repos, design, references) };
+  return { design: design.id, deck: design.kind === 'deck', revision: revision.number, requested, files: revision.files, designs, images: (references) => loadDesignImages(repos, design, references) };
 }
 
 /** What a revision's screen is served as. It never changes, so it is worth keeping. */
@@ -165,7 +168,7 @@ interface Rendered {
   keep: boolean;
 }
 
-async function render({ design, requested, files, designs, images }: Screen): Promise<Rendered | null> {
+async function render({ design, deck, requested, files, designs, images }: Screen): Promise<Rendered | null> {
   const content = await designs.readFileVersion(design, requested.path, requested.version);
   if (content === null) return null;
   const referenced = embeddedReferences(content, requested.path);
@@ -177,7 +180,8 @@ async function render({ design, requested, files, designs, images }: Screen): Pr
     else if (referenced.has(file.path)) resources.set(file.path, (await designs.readFileVersion(design, file.path, file.version)) ?? '');
   }
   const keep = ![...referenced].some((reference) => reference.startsWith('assets/'));
-  const html = sanitizeDesignHtml(content, requested.path, resources, keep ? undefined : await images(referenced));
+  const sanitized = sanitizeDesignHtml(content, requested.path, resources, keep ? undefined : await images(referenced));
+  const html = deck ? withoutNotes(sanitized) : sanitized;
   return { html, ...pageOffsets(html), keep };
 }
 

@@ -3,6 +3,7 @@
  * and a status. Where the anchor stands against the screen as it is now is worked out, never stored.
  */
 import { z } from 'zod';
+import { deckSlideIdSchema } from './deck.js';
 import { designElementIdSchema } from './design-patch.js';
 import { designPathSchema } from './design.js';
 
@@ -14,8 +15,8 @@ const fraction = z.number().min(0).max(1);
 
 export const designCommentAnchorSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('element'), elementId: designElementIdSchema }),
-  z.strictObject({ type: z.literal('point'), x: fraction, y: fraction, elementId: designElementIdSchema.optional() }),
-  z.strictObject({ type: z.literal('area'), x: fraction, y: fraction, width: fraction, height: fraction, elementId: designElementIdSchema.optional() }),
+  z.strictObject({ type: z.literal('point'), x: fraction, y: fraction, elementId: designElementIdSchema.optional(), slideId: deckSlideIdSchema.optional() }),
+  z.strictObject({ type: z.literal('area'), x: fraction, y: fraction, width: fraction, height: fraction, elementId: designElementIdSchema.optional(), slideId: deckSlideIdSchema.optional() }),
 ]);
 export type DesignCommentAnchor = z.infer<typeof designCommentAnchorSchema>;
 

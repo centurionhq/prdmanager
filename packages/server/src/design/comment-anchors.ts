@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto';
 import type { DesignAnchorState, DesignCommentAnchor } from '@prdm/contracts';
 import { serialize, type DefaultTreeAdapterTypes } from 'parse5';
+import { readDeck, type SourceSlide } from './deck.js';
 import { ELEMENT_ID_ATTRIBUTE, indexElements } from './element-ids.js';
 import { DesignTooComplexError } from './parse.js';
 
@@ -14,6 +15,8 @@ type Element = DefaultTreeAdapterTypes.Element;
 export type AnchorSnapshot =
   /** The element commented on: what it says and where it is. */
   | { tag: string; content: string; position: string }
+  /** A point or area of a slide: what the slide says and its place in the deck (SDD-154 F5-22). */
+  | { slide: string; number: number }
   /** A point or area of no element: the whole screen. */
   | { file: string };
 
@@ -50,6 +53,18 @@ function elementsById(source: string): Map<string, Found> {
   return byId;
 }
 
+/** What each slide says, whatever its element ids, and its place. */
+function slidesById(source: string): Map<string, { slide: string; number: number }> {
+  let slides: SourceSlide[] = [];
+  try {
+    slides = readDeck(source);
+  } catch (error: unknown) {
+    if (!(error instanceof DesignTooComplexError)) throw error;
+  }
+  const ids = new RegExp(` ${ELEMENT_ID_ATTRIBUTE}="[^"]*"`, 'g');
+  return new Map(slides.map(({ id, start, end }, index) => [id, { slide: digest(source.slice(start, end).replace(ids, '').replace(/\s+/g, ' ')), number: index + 1 }]));
+}
+
 export interface AnchorReader {
   /** `null` when the anchor names an element the screen does not have. */
   snapshot(anchor: DesignCommentAnchor): AnchorSnapshot | null;
@@ -62,8 +77,11 @@ export function createAnchorReader(source: string | null): AnchorReader {
   let file: string | undefined;
   const taken = new Map<string, AnchorSnapshot | null>();
 
-  const snapshot = ({ elementId }: DesignCommentAnchor): AnchorSnapshot | null => {
+  let slides: Map<string, { slide: string; number: number }> | undefined;
+  const snapshot = (anchor: DesignCommentAnchor): AnchorSnapshot | null => {
+    const { elementId } = anchor;
     if (source === null) return null;
+    if (elementId === undefined && 'slideId' in anchor && anchor.slideId !== undefined) return (slides ??= slidesById(source)).get(anchor.slideId) ?? null;
     if (elementId === undefined) return { file: (file ??= digest(source)) };
     let found = taken.get(elementId);
     if (found === undefined) {
@@ -80,7 +98,11 @@ export function createAnchorReader(source: string | null): AnchorReader {
       const now = snapshot(anchor);
       if (!now) return 'lost';
       if ('file' in now) return 'file' in before && now.file === before.file ? 'current' : 'outdated';
-      if ('file' in before || now.tag !== before.tag || now.content !== before.content) return 'outdated';
+      if ('slide' in now) {
+        if (!('slide' in before) || now.slide !== before.slide) return 'outdated';
+        return now.number === before.number ? 'current' : 'moved';
+      }
+      if ('file' in before || 'slide' in before || now.tag !== before.tag || now.content !== before.content) return 'outdated';
       return now.position === before.position ? 'current' : 'moved';
     },
   };

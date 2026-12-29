@@ -26,6 +26,7 @@ import type { Exchange } from './exchange-card.js';
 import { resolveTurnElement } from './element-target.js';
 import { askUserTool } from '../tools/ask-user.js';
 import { checkRequirementsTool } from '../tools/check-requirements.js';
+import { createDeckTools } from '../tools/deck-slides.js';
 import { createShowLayersTool } from '../tools/design-layers.js';
 import { createDesignTokenTools } from '../tools/design-tokens.js';
 import { createEditDesignElementTool } from '../tools/edit-design-element.js';
@@ -174,6 +175,11 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     },
   );
 
+  // The deck the turn is about: the one selected, or the only one there is.
+  const decks = designs.filter((design) => design.kind === 'deck' && design.revision > 0);
+  const pointed = scope.kind === 'design' ? scope.designId : element?.designId;
+  const deck = pointed ? decks.find((design) => design.id === pointed) : decks.length === 1 ? decks[0] : undefined;
+
   return {
     conversationId: conversation.id,
     systemPrompt: prompt.systemPrompt,
@@ -186,6 +192,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
       ...(scope.kind === 'design' ? createDesignTokenTools() : []),
       // Looking for something on the canvas: of the one design the turn is about.
       ...(scope.kind === 'design' ? [createShowLayersTool(scope.designId)] : element ? [createShowLayersTool(element.designId, element.path)] : []),
+      ...(deck ? createDeckTools(deck.id) : []),
       // The person selecting an element is what authorizes changing it without a card (SDD-161 D2).
       ...(element && !input.card ? [readDesignElementTool, createEditDesignElementTool()] : []),
     ],

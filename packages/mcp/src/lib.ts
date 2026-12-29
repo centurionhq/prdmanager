@@ -12,3 +12,6 @@ export { REMOTE_AUTHORING_TOOL_NAMES, registerRemoteAuthoringTools } from './too
 export { escapeFenceChars, fenceTag } from './prompts.js';
 export { requireAuthoring, requireDocumentsPort, type PrdmDeps } from './deps.js';
 export type { RemoteDocumentDetail, RemoteDocumentDetailVersion, RemoteDocumentListFilter, RemoteDocumentSummary, RemoteDocumentVersionSummary, RemoteDocumentWithVersion, RemoteDocumentWorkflowState, RemoteDocumentsPort, RemoteImpactsPathsDrift, RemoteImpactsPathsSyncInput, RemoteImpactsPathsSyncResult } from './documents-port.js';
+export { REMOTE_DESIGN_WRITE_TOOL_NAMES, registerRemoteDesignTools } from './tools-remote-design.js';
+export { RemoteDesignRefusal } from './designs-port.js';
+export type { RemoteDesignWrite, RemoteDesignComment, RemoteDesignDetail, RemoteDesignFile, RemoteDesignsPort, RemoteDesignSummary, RemoteDesignSystem } from './designs-port.js';

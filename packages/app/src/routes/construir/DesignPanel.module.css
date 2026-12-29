@@ -157,3 +157,12 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* The board, kept while a deck is presented over its place. */
+.front {
+  display: contents;
+}
+
+.behind {
+  display: none;
+}

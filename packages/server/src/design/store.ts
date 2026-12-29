@@ -4,13 +4,14 @@
  * longer the current one, and records a revision for each change (PRD-046 R6.8, R12.1). No change that
  * would touch a locked element is kept (SDD-163, WO-1172): it is refused whole.
  */
-import { DESIGN_LIMITS, isDesignPath, type DesignEditRequest, type DesignRevisionOrigin } from '@prdm/contracts';
+import { DESIGN_LIMITS, isDesignPath, type DeckEditRequest, type DesignEditRequest, type DesignRevisionOrigin } from '@prdm/contracts';
 import { createTenantDb, type DesignFileMeta, type DesignFileRecord, type DesignRevisionRecord, type LockedDesign } from '@prdm/db';
 import type { Pool } from 'pg';
 import { assignElementIds } from './element-ids.js';
 import { holdLocks, repeatedLocks, type LockedElement } from './lock-guard.js';
 import { embeddedReferences } from './sanitize.js';
 import { DesignTooComplexError } from './parse.js';
+import { applyDeckOperation, type DeckChange } from './slide-operations.js';
 import { applySourcePatch } from './source-patches.js';
 import { validateDesign } from './validate.js';
 
@@ -96,6 +97,8 @@ export interface DesignStore {
   restoreRevision(designId: string, number: number, author: { createdBy: string; expectedRevision?: number }): Promise<{ revision: number }>;
   /** Operations over one screen, all of them or none, as one revision: `manual` for a person (R9.5), unless an author with an origin is given (SDD-161). */
   editFile(designId: string, input: DesignEditRequest, author: DesignAuthor | { createdBy: string }): Promise<DesignWrite>;
+  /** Moves, duplicates or deletes one slide of a deck, as one revision (SDD-154 F5-22). */
+  editSlides(designId: string, input: DeckEditRequest, author: DesignAuthor | { createdBy: string }): Promise<{ revision: number; slide: DeckChange['slide'] }>;
   /** Changes several files as one revision, all of them or none. */
   editFiles(designId: string, input: DesignFilesEdit, author: DesignAuthor): Promise<{ revision: number; files: DesignFileMeta[] }>;
   /** Puts back the files as they were before the last change that has not been undone, as a new revision. */
@@ -365,6 +368,18 @@ export function createDesignStore(pool: Pool, orgId: string): DesignStore {
         return save(design, path, content, 'origin' in author ? author : { createdBy: author.createdBy, origin: 'manual', summary });
       });
     },
+    editSlides: async (designId, { expectedRevision, operation }, author) =>
+      locked(designId, async (design) => {
+        assertRevision(design, expectedRevision);
+        if (design.design.kind !== 'deck') throw new DesignStoreError('edit_rejected', 'only a deck has slides');
+        const current = (await design.readFile('index.html'))?.content;
+        if (current === undefined) throw new DesignStoreError('file_not_found', 'no file at index.html');
+        const { source, slide } = applyDeckOperation(current, operation);
+        if (source === current) return { revision: design.design.revision, slide };
+        const summary = `manual edit: slide ${operation.kind}`;
+        const { revision } = await save(design, 'index.html', source, 'origin' in author ? author : { createdBy: author.createdBy, origin: 'manual', summary });
+        return { revision, slide };
+      }),
     editFiles: async (designId, { expectedRevision, files }, author) => {
       for (const { path } of files) assertPath(path);
       if (files.length === 0 || new Set(files.map((file) => file.path)).size !== files.length) throw new DesignStoreError('invalid_content', 'name each file to change once');

@@ -1,0 +1,111 @@
+.presenter {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-3);
+}
+
+/* It scrolls rather than squeeze the slide, as on a phone. */
+.presenter > * {
+  flex: none;
+}
+
+.presenterHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.title {
+  margin: 0;
+  flex: 1;
+  font-size: var(--text-sm);
+}
+
+.time {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
+
+.below {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+
+.below > * {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.next {
+  max-width: 20rem;
+}
+
+.label {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xs);
+  text-transform: uppercase;
+  color: var(--apagado);
+}
+
+.notes {
+  font-size: var(--text-sm);
+}
+
+.text {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.hint {
+  margin: var(--space-2) 0 0;
+  font-size: var(--text-xs);
+  color: var(--apagado);
+}
+
+/* The column beside the board (canvas `Construir-Deck`); under it on a phone. */
+.side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 17rem;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-3);
+  border-left: var(--rule);
+  background: var(--superficie);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+@media (max-width: 767px) {
+  .side {
+    width: auto;
+    max-height: 7.5rem;
+    border-left: 0;
+    border-top: var(--rule);
+  }
+}
+
+.projection {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--grafito);
+  color: var(--superficie);
+}

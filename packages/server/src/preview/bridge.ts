@@ -32,6 +32,7 @@ const source = (appOrigin: string): string => `(() => {
   const unlisten = bound(EventTarget.prototype.removeEventListener);
   const post = bound(MessagePort.prototype.postMessage);
   const find = bound(Document.prototype.querySelector);
+  const findAll = bound(Document.prototype.querySelectorAll);
   const closest = bound(Element.prototype.closest);
   const getAttribute = bound(Element.prototype.getAttribute);
   const setAttribute = bound(Element.prototype.setAttribute);
@@ -68,6 +69,8 @@ const source = (appOrigin: string): string => `(() => {
   const styleOf = get(HTMLElement.prototype, 'style');
   const getValue = bound(CSSStyleDeclaration.prototype.getPropertyValue);
   const setValue = bound(CSSStyleDeclaration.prototype.setProperty);
+  const priorityOf = bound(CSSStyleDeclaration.prototype.getPropertyPriority);
+  const removeValue = bound(CSSStyleDeclaration.prototype.removeProperty);
   const attributeNames = bound(Element.prototype.getAttributeNames);
   const parentOf = get(Node.prototype, 'parentNode');
   const childrenOf = get(Node.prototype, 'childNodes');
@@ -425,8 +428,51 @@ const source = (appOrigin: string): string => `(() => {
     for (const element of marked) setAttribute(element, '${CHANGED}', '');
   };
 
+  // --- One slide of a deck (SDD-154 F5-20) ---
+  let slideShown = null;
+  let presenting = false;
+  let stilled = false;
+  /** What each hidden slide said about its own display, to give it back. */
+  const hidden = new Map();
+  const still = () => {
+    const head = find(page, ':root > head');
+    if (stilled || !head) return;
+    stilled = true;
+    const style = createElement(page, 'style');
+    append(style, createText(page, '@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:0.001ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-duration:0.001ms!important;transition-delay:0s!important;scroll-behavior:auto!important}}'));
+    append(head, style);
+  };
+  const showSlide = (slideId, full) => {
+    const slides = findAll(page, ':root > body > section.slide');
+    let wantedSlide = null;
+    for (let i = 0; i < slides.length; i += 1) if (getAttribute(slides[i], 'id') === slideId) wantedSlide = slides[i];
+    if (!wantedSlide) return;
+    slideShown = wantedSlide;
+    presenting = full === true;
+    still();
+    if (presenting) highlight(null);
+    for (let i = 0; i < slides.length; i += 1) {
+      const at = slides[i];
+      const style = styleOf(at);
+      if (at === wantedSlide) {
+        const was = hidden.get(at);
+        if (!was) continue;
+        hidden.delete(at);
+        if (was[0]) setValue(style, 'display', was[0], was[1]);
+        else removeValue(style, 'display');
+      } else {
+        if (!hidden.has(at)) hidden.set(at, [getValue(style, 'display'), priorityOf(style, 'display')]);
+        // Written on the element: nothing a stylesheet or an animation says is stronger.
+        setValue(style, 'display', 'none', 'important');
+      }
+    }
+    changed();
+  };
+  const SLIDE_KEYS = { ArrowRight: 'next', ArrowLeft: 'previous', PageDown: 'next', PageUp: 'previous', Home: 'first', End: 'last' };
+
   const command = (event) => {
     const message = data(event);
+    if (message?.type === 'slide' && typeof message.slideId === 'string' && ID.test(message.slideId)) return showSlide(message.slideId, message.presenting);
     if (message?.type === 'highlight') return highlight(named(message.elementId));
     if (message?.type === 'select') {
       const target = named(message.elementId);
@@ -502,6 +548,14 @@ const source = (appOrigin: string): string => `(() => {
       return;
     }
     if (key === 'Escape') return send({ type: 'escape' });
+    if (slideShown && !typing(event) && !altKey(event) && !keyCtrl(event) && !keyMeta(event)) {
+      // The space bar turns the page only while presenting: on the board it moves the view.
+      const to = presenting && key === ' ' ? 'next' : Object.hasOwn(SLIDE_KEYS, key) ? SLIDE_KEYS[key] : undefined;
+      if (to) {
+        cancel(event);
+        return send({ type: 'slide-key', to });
+      }
+    }
     const id = idOf(selected);
     const shortcut = key === 'F10' && altKey(event) ? 'toolbar' : (keyCtrl(event) || keyMeta(event)) && !altKey(event) ? SHORTCUTS[String(key).toLowerCase()] : undefined;
     if (id && shortcut) {
@@ -552,7 +606,8 @@ const source = (appOrigin: string): string => `(() => {
     const screen = link && getAttribute(link, 'data-cn-href');
     // A link goes nowhere by itself: a fragment may scroll, anything else is for the app to open.
     if (link && (screen || getAttribute(link, 'href') === '#')) event.preventDefault();
-    if (!port) return;
+    // A presentation is only looked at.
+    if (!port || presenting) return;
     if (screen) return send({ type: 'navigate', path: screen });
     const picked = pickedBy(event.target);
     if (!picked) return;
@@ -562,7 +617,7 @@ const source = (appOrigin: string): string => `(() => {
   }, true);
 
   listen(window, 'dblclick', (event) => {
-    if (!port || !(event.target instanceof Element)) return;
+    if (!port || presenting || !(event.target instanceof Element)) return;
     const picked = pickedBy(event.target);
     if (picked && picked === selected) start(picked);
   }, true);
