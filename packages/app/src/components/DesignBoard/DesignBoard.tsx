@@ -71,6 +71,10 @@ export interface LayerView {
   readonly bounds: Bounds;
   /** Canvas pixels per pixel of the screen. */
   readonly scale: number;
+  /** Where the active screen is, in the pixels of the canvas. */
+  readonly frame: Box;
+  /** Moves the board as the wheel over it does, for what is drawn on top of a screen. */
+  readonly wheel: (event: WheelEvent) => void;
 }
 
 export interface ElementLayer {
@@ -253,15 +257,17 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
   const wheelRef = useRef(wheel);
   wheelRef.current = wheel;
 
+  const wheeled = useCallback((event: WheelEvent): void => {
+    event.preventDefault();
+    const unit = event.deltaMode === 1 ? 16 : 1;
+    const sideways = event.shiftKey && event.deltaX === 0;
+    wheelRef.current((sideways ? event.deltaY : event.deltaX) * unit, (sideways ? 0 : event.deltaY) * unit, event.ctrlKey || event.metaKey, event.clientX, event.clientY);
+  }, []);
+
   // Not React's `onWheel`: that one is passive, and the browser would scroll and zoom the page.
   useEffect(() => {
     if (!pane) return undefined;
-    const listener = (event: WheelEvent): void => {
-      event.preventDefault();
-      const unit = event.deltaMode === 1 ? 16 : 1;
-      const sideways = event.shiftKey && event.deltaX === 0;
-      wheelRef.current((sideways ? event.deltaY : event.deltaX) * unit, (sideways ? 0 : event.deltaY) * unit, event.ctrlKey || event.metaKey, event.clientX, event.clientY);
-    };
+    const listener = wheeled;
     pane.addEventListener('wheel', listener, { passive: false });
     return () => pane.removeEventListener('wheel', listener);
   }, [pane]);
@@ -291,6 +297,8 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
       rects: new Map(reported!.rects.map((rect) => [rect.elementId, { x: box.left - stage.left + rect.x * scale, y: box.top - stage.top + rect.y * scale, width: rect.width * scale, height: rect.height * scale }])),
       bounds: { top: covered(), width: stage.width, height: stage.height - (controls.current?.offsetHeight ?? 0) - CONTROLS_GAP },
       scale,
+      frame: { x: box.left - stage.left, y: box.top - stage.top, width: box.width, height: box.height },
+      wheel: wheeled,
     });
   }, [layer !== undefined, reported, active, moves, size?.width, size?.height, layout.width, layout.height, floating]);
 

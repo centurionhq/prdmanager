@@ -16,6 +16,7 @@ import { CONSTRUIR_KINDS } from '../lib/construir-kinds.js';
 import { useMediaQuery } from '../lib/use-media-query.js';
 import styles from './Construir.module.css';
 import { CanvasTabs, DESIGN_TAB, DOCUMENT_TAB, SYSTEM_TAB } from './construir/CanvasTabs.js';
+import { annotationLabel, annotationSuffix, annotationTarget, type Mark } from './construir/annotations.js';
 import { contextLabel, contextSuffix, contextTarget, type DesignContext } from './construir/design-context.js';
 import { DesignChanges } from './construir/DesignChanges.js';
 import { elementName } from './construir/design-work.js';
@@ -118,6 +119,9 @@ interface ChatProps {
   readonly designChanges: ReactElement;
   /** The exports being made or finished. */
   readonly exportJobs: ReactElement;
+  /** What was marked on the screens, which goes with the next message as text. */
+  readonly marks: readonly Mark[];
+  readonly onClearMarks: () => void;
   /** Uploads the attached files, when there are any, before a message goes. */
   readonly upload: (conversationId: string) => Promise<void>;
   /** What could not be attached. */
@@ -137,7 +141,7 @@ function DesignJobs({ designs, onOpen }: { readonly designs: UseDesigns; readonl
   );
 }
 
-function Chat({ conversation, designs, studio, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest, attachments, openSystem, onRemoveSystem, designChanges, exportJobs, upload, notice }: ChatProps): ReactElement {
+function Chat({ conversation, designs, studio, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest, attachments, openSystem, onRemoveSystem, designChanges, exportJobs, upload, notice, marks, onClearMarks }: ChatProps): ReactElement {
   const { state, send, answer, stop, undo, undoing, undoError } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
   const proposal = state.card?.kind === 'confirm' && state.card.action === 'design_system' ? state.card : null;
@@ -147,7 +151,8 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
     answer(given);
   };
   const about = !context ? 'Contá qué cambiar o preguntá algo' : `Pedí un cambio a ${context.element ? elementName(context.element.label).this : 'este diseño'}`;
-  const placeholder = quotaSpent ? 'Sin cupo hasta mañana' : state.busy ? 'Esperá a que termine, o detenelo' : about;
+  const marked = marks.length > 0;
+  const placeholder = quotaSpent ? 'Sin cupo hasta mañana' : state.busy ? 'Esperá a que termine, o detenelo' : marked ? 'Pedí un cambio a lo marcado' : about;
 
   return (
     <section aria-label="Conversación con el agente" className={styles.chat}>
@@ -178,7 +183,10 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
         focusRequest={focusRequest}
         onSend={(text) => {
           studio.ask(null);
-          send(context ? `${text}${contextSuffix(context)}` : text, null, section, context ? contextTarget(context) : undefined, messageExtra(context ? undefined : openSystem?.id, attachments.files), upload);
+          // What was marked says more than what is merely picked, and takes its place.
+          const about = marked ? { suffix: annotationSuffix(marks), target: annotationTarget(marks) } : context ? { suffix: contextSuffix(context), target: contextTarget(context) } : null;
+          send(`${text}${about?.suffix ?? ''}`, null, section, about?.target, messageExtra(about ? undefined : openSystem?.id, attachments.files), upload);
+          onClearMarks();
           onSection(null);
         }}
         busy={state.busy}
@@ -187,7 +195,9 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
         placeholder={placeholder}
         attachments={attachments}
         context={
-          context
+          marked
+            ? { label: annotationLabel(marks), onRemove: onClearMarks }
+            : context
             // A picked element has its own bar by the element: the keyboard stays with it (SDD-163, E-9).
             ? { label: contextLabel(context), onRemove: onRemoveContext, keepFocus: context.element !== null }
             : openSystem
@@ -196,7 +206,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
                 ? null
                 : { label: `Sección: ${section}`, onRemove: () => onSection(null) }
         }
-        reserved={context ? contextSuffix(context).length : 0}
+        reserved={marked ? annotationSuffix(marks).length : context ? contextSuffix(context).length : 0}
       />
     </section>
   );
@@ -232,6 +242,7 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
   const [focusRequest, setFocusRequest] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [unlocks, setUnlocks] = useState(0);
+  const [marks, setMarks] = useState<readonly Mark[]>([]);
 
   // The first design to appear is shown: the person asked for it and is waiting to see it.
   useEffect(() => {
@@ -305,6 +316,8 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
       designs={designs}
       studio={studio}
       context={context}
+      marks={marks}
+      onClearMarks={() => setMarks([])}
       onRemoveContext={() => setContextRemoved(true)}
       section={section}
       onSection={setSection}
@@ -366,7 +379,7 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
     ) : null;
   const imported = state.card?.kind === 'confirm' && state.card.action === 'create_imported_design' && conversation.conversationId ? state.card : null;
   const board = designs.available ? (
-    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} />
+    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} marks={marks} onMarks={setMarks} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} />
   ) : (
     <>
       {designs.error !== null ? (

@@ -6,13 +6,19 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { isDesignJobFinished, type DesignProject } from '@prdm/contracts';
 import type { DesignJobView } from '../../api/design.js';
+import { AnnotationLayer } from '../../components/AnnotationLayer/AnnotationLayer.js';
 import { Button, DesignBoard, ToggleChips, type SelectedElement } from '../../components/index.js';
 import { Inspector } from '../../components/Inspector/Inspector.js';
 import { frameKey } from '../../components/DesignBoard/board-layout.js';
+import { DESIGN_BRIDGE_RECTS_MAX, type DesignBridgeCommand } from '@prdm/contracts';
+import type { ElementLayer } from '../../components/DesignBoard/DesignBoard.js';
+import type { Box } from '../../components/ElementToolbar/place-toolbar.js';
 import type { BoardScreen } from '../../components/DesignBoard/DesignBoard.js';
 import { useMediaQuery } from '../../lib/use-media-query.js';
 import styles from './CanvasTabs.module.css';
 import { useElementToolbar, type ElementMark } from './element/use-element-toolbar.js';
+import { Annotate } from './Annotate.js';
+import { drawn, noted, numbered, NOTE_MAX, type Mark, type MarkTool } from './annotations.js';
 import { DesignComments } from './DesignComments.js';
 import { DesignPanel, type PanelKind } from './DesignPanel.js';
 import { useDesignComments, type NumberedComment } from './use-design-comments.js';
@@ -71,6 +77,9 @@ export interface DesignTabProps {
   readonly work?: DesignWork | null;
   /** Says in the chat what the person changed here by hand. */
   readonly onHand?: (text: string) => void;
+  /** What has been marked on the screens and not sent yet. */
+  readonly marks?: readonly Mark[];
+  readonly onMarks?: (marks: readonly Mark[]) => void;
   /** Grows with each lock taken off from the chat. */
   readonly unlocks?: number;
   /** The layers the agent asked to see. */
@@ -101,7 +110,7 @@ function marked(screens: readonly BoardScreen[], { screens: paths, status, revis
   return mark ? screens.map((screen) => (paths.includes(screen.path) && screen.path !== skip ? { ...screen, mark } : screen)) : screens;
 }
 
-export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null, onHand, layers = null, unlocks = 0 }: DesignTabProps): ReactElement {
+export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null, onHand, layers = null, unlocks = 0, marks = [], onMarks = () => {} }: DesignTabProps): ReactElement {
   const [live, setLive] = useState<readonly string[]>([]);
   const isMobile = useMediaQuery('(max-width: 767px)');
   const [viewing, setViewing] = useState<ViewedRevision | null>(null);
@@ -129,8 +138,9 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
   function changeMode(next: BoardMode | null): void {
     if (next !== null) setMode(next);
     const chosenMode = next ?? mode;
-    const open = next !== null || !modePanel;
-    if (chosenMode === 'comment') {
+    // On a phone the sheet would cover what is about to be marked.
+    const open = next !== null ? !(isMobile && next === 'annotate') : !modePanel;
+    if (chosenMode === 'comment' || chosenMode === 'annotate') {
       setModePanel(open);
       if (open) {
         setPanel(null);
@@ -210,6 +220,43 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
   useEffect(() => {
     if (mode === 'edit' && elementId !== undefined) inspect(true);
   }, [elementId, mode]);
+
+  const [tool, setTool] = useState<MarkTool>('rect');
+  const bridgeless = useRef<((command: DesignBridgeCommand) => void) | null>(null);
+  /** «Anotar» takes the place of the element's bar on the chosen screen: it asks where everything is. */
+  const marking = mode === 'annotate' && chosen !== undefined && viewing?.designId !== chosen.id;
+  const sourceKey = marking ? `${chosen.id}:${chosen.revision}:${selection!.path}` : null;
+  const markedSource = useLoad(sourceKey, async () => layersOf((await getDesignFile(orgSlug, projectSlug, chosen!.id, selection!.path)).content));
+  const markable: readonly Layer[] = sourceKey !== null && markedSource.dataKey === sourceKey ? (markedSource.data ?? []) : [];
+  const annotation: ElementLayer | undefined = marking
+    ? {
+        measure: markable.slice(0, DESIGN_BRIDGE_RECTS_MAX).map((layer) => layer.id),
+        locked: [],
+        link: bridgeless,
+        onMessage: () => {},
+        render: (view) => {
+          const inScreen = ([elementId, box]: [string, Box]) => ({ elementId, x: (box.x - view.frame.x) / view.scale, y: (box.y - view.frame.y) / view.scale, width: box.width / view.scale, height: box.height / view.scale });
+          const target = { designId: chosen.id, title: chosen.title, path: selection!.path, layers: markable, rects: [...view.rects].map(inScreen) };
+          return (
+            <AnnotationLayer
+              key={active}
+              label={`Marcas sobre ${target.path}`}
+              frame={view.frame}
+              scale={view.scale}
+              tool={tool}
+              shapes={numbered(marks).filter((mark) => mark.designId === chosen.id && mark.path === target.path)}
+              noteMax={NOTE_MAX}
+              onWheel={view.wheel}
+              onDraw={(from, to) => {
+                const mark = tool === 'text' ? null : drawn(marks, target, tool, from, to);
+                if (mark) onMarks([...marks, mark]);
+              }}
+              onNote={(at, text) => onMarks(noted(marks, target, at, text))}
+            />
+          );
+        },
+      }
+    : undefined;
 
   /** Open comments, each on the screen it is about. */
   function pinned(designId: string, screens: readonly BoardScreen[]): readonly BoardScreen[] {
@@ -316,7 +363,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
       ) : null}
       <div className={panelStyles.main}>
       <DesignBoard
-        layer={bar.layer}
+        layer={annotation ?? bar.layer}
         tools={<ToggleChips label="Modo" options={MODES} value={mode} onChange={changeMode} />}
         designs={frames.designs.map((design) => ({
           ...design,
@@ -363,6 +410,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
         </Inspector>
       ) : null}
       {mode === 'comment' && modePanel && !panel ? <DesignComments state={comments} designs={ordered} onGoTo={goToComment} onClose={() => setModePanel(false)} /> : null}
+      {mode === 'annotate' && modePanel && !panel ? <Annotate marks={marks} tool={tool} onTool={setTool} onClear={() => onMarks([])} onClose={() => setModePanel(false)} ready={marking} /> : null}
       {inspecting && !panel && chosen && (elementId === undefined || bar.wholeScreen) && viewing?.designId !== chosen.id ? (
         <Inspector title={`Ajustes · ${chosen.title}`} onClose={() => setInspecting(false)}>
           <Tweaks

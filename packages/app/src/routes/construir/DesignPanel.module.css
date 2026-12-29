@@ -144,3 +144,16 @@
     flex-basis: 100%;
   }
 }
+
+/* The text that travels with the next message, as it will. */
+.sent {
+  margin: 0;
+  padding: var(--space-2);
+  border: var(--rule);
+  border-radius: var(--radius-plate);
+  background: var(--relleno);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
