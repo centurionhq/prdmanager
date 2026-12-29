@@ -29,9 +29,20 @@ export const HTML_ELEMENTS: ReadonlySet<string> = words(
     'details summary dialog search',
 );
 
-/** Shapes, text and paint. No `foreignObject`, `style`, `a`, `image`, `use` of another file, nor animation. */
+/** SMIL, kept only when it changes paint or geometry (WO-1094): never a link, a handler, a style or a name. */
+const ANIMATION_ELEMENTS = words('animate animateMotion animateTransform set mpath');
+
+const ANIMATABLE = words(
+  'color cx cy d dx dy fill fill-opacity flood-color flood-opacity fx fy height offset opacity points r rx ry stdDeviation stop-color stop-opacity stroke stroke-dasharray stroke-dashoffset stroke-miterlimit stroke-opacity stroke-width transform viewBox width x x1 x2 y y1 y2',
+);
+
+const ANIMATION_ATTRIBUTES = words(
+  'accumulate additive attributeName attributeType begin by calcMode dur end fill from id keyPoints keySplines keyTimes max min path repeatCount repeatDur restart rotate to type values',
+);
+
+/** Shapes, text and paint. No `foreignObject`, `style`, `a`, `image`, nor `use` of another file. */
 export const SVG_ELEMENTS: ReadonlySet<string> = words(
-  'svg g defs symbol use path rect circle ellipse line polyline polygon text tspan textPath linearGradient radialGradient stop pattern clipPath mask marker title desc filter feGaussianBlur feOffset feMerge feMergeNode feFlood feComposite feColorMatrix feDropShadow feBlend',
+  'animate animateMotion animateTransform set mpath svg g defs symbol use path rect circle ellipse line polyline polygon text tspan textPath linearGradient radialGradient stop pattern clipPath mask marker title desc filter feGaussianBlur feOffset feMerge feMergeNode feFlood feComposite feColorMatrix feDropShadow feBlend',
 );
 
 const HTML_ATTRIBUTES = words(
@@ -171,7 +182,7 @@ function htmlAttributes(element: Element, context: Context): Attribute[] {
     }
     if (name === 'style') return [{ name, value: sanitizeCss(value) }];
     // `data-cn-href` is this module's own: the design cannot bring one.
-    if (name === 'data-cn-href') return [];
+    if (name === 'data-cn-href' || name === 'data-cn-motion') return [];
     return HTML_ATTRIBUTES.has(name) || /^(data|aria)-[a-z0-9_.-]+$/.test(name) ? [attribute] : [];
   });
 }
@@ -183,7 +194,8 @@ function svgAttributes(element: Element): Attribute[] {
     if (name === 'href') return FRAGMENT.test(value.trim()) ? [attribute] : [];
     if (prefix === 'xmlns') return [attribute];
     if (prefix) return [];
-    const known = SVG_ATTRIBUTES.has(name) || /^data-(?!cn-href)[a-z0-9_.-]+$/.test(name);
+    const allowed = ANIMATION_ELEMENTS.has(element.tagName) ? ANIMATION_ATTRIBUTES : SVG_ATTRIBUTES;
+    const known = allowed.has(name) || /^data-(?!cn-(href|motion))[a-z0-9_.-]+$/.test(name);
     if (!known) return [];
     // Presentation attributes take `url()` too.
     return [{ name, value: sanitizeCss(value) }];
@@ -220,6 +232,18 @@ function isHarmlessMeta({ attrs }: Element): boolean {
   return attrs.every(({ name }) => (viewport ? name === 'name' || name === 'content' : name === 'charset'));
 }
 
+/** An animation that could rewrite anything but paint or geometry is removed whole, not attribute by
+ * attribute: without its `attributeName` it might still mean something. */
+function isUnsafeAnimation(element: Element): boolean {
+  if (!ANIMATION_ELEMENTS.has(element.tagName) || element.tagName === 'mpath') return false;
+  const target = element.attrs.find(({ name }) => name === 'attributeName')?.value;
+  if (target !== undefined) {
+    if (element.tagName === 'animateTransform' ? target !== 'transform' : !ANIMATABLE.has(target)) return true;
+  } else if (element.tagName !== 'animateMotion') return true;
+  // Control characters and spaces are what a URL parser ignores.
+  return element.attrs.some(({ name, value }) => /^(from|to|by|values)$/.test(name) && /(javascript|vbscript|data):/i.test(value.replace(/[\u0000-\u0020]/g, '')));
+}
+
 /** Whether the element itself would be in what is served; a `<link>` or a `<meta>` is nothing to see. */
 export function survivesSanitizing({ tagName, namespaceURI }: Element): boolean {
   return namespaceURI === SVG_NAMESPACE ? SVG_ELEMENTS.has(tagName) : namespaceURI === HTML_NAMESPACE && HTML_ELEMENTS.has(tagName);
@@ -232,7 +256,7 @@ function clean(node: Node, context: Context): Node | null {
   if (!('tagName' in node)) return null;
   const element = node;
   if (element.namespaceURI === SVG_NAMESPACE) {
-    if (!SVG_ELEMENTS.has(element.tagName)) return null;
+    if (!SVG_ELEMENTS.has(element.tagName) || isUnsafeAnimation(element)) return null;
     return { ...element, attrs: svgAttributes(element), childNodes: cleanAll(element.childNodes, context) as Node[] };
   }
   if (element.namespaceURI !== HTML_NAMESPACE) return null;
