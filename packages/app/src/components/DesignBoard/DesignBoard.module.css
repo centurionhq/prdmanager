@@ -212,3 +212,19 @@
 .topBar .tools {
   margin-right: auto;
 }
+
+/* The modes as drawn: small and close together, so they leave the board its height. */
+.tools [role='group'] {
+  gap: var(--space-1);
+}
+
+.tools button {
+  padding: 0 var(--space-2);
+}
+
+@media (max-width: 767px) {
+  .topBar {
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+  }
+}

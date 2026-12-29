@@ -121,6 +121,12 @@ async function journeyAt(browser: Browser, viewport: (typeof VIEWPORTS)[number],
   await expect(page.getByText(/ editó el elemento a mano · versión \d+|editó el texto a mano · versión \d+/)).toBeVisible();
   await show(page, 'Lienzo');
 
+  // On a phone the board is short and the text's bar lies over what is under it: the screen is let go first.
+  if (touch) {
+    await page.getByRole('button', { name: 'Soltar la pantalla' }).click();
+    await goTo(page, title);
+  }
+
   // The inspector: a measure is seen while it is typed and saved on Enter.
   await press(button);
   await expect(page.getByRole('toolbar', { name: 'Editar: Botón' })).toBeVisible();
