@@ -182,7 +182,7 @@ function htmlAttributes(element: Element, context: Context): Attribute[] {
     }
     if (name === 'style') return [{ name, value: sanitizeCss(value) }];
     // `data-cn-href` is this module's own: the design cannot bring one.
-    if (name === 'data-cn-href' || name === 'data-cn-motion') return [];
+    if (name === 'data-cn-href') return [];
     return HTML_ATTRIBUTES.has(name) || /^(data|aria)-[a-z0-9_.-]+$/.test(name) ? [attribute] : [];
   });
 }
@@ -195,7 +195,7 @@ function svgAttributes(element: Element): Attribute[] {
     if (prefix === 'xmlns') return [attribute];
     if (prefix) return [];
     const allowed = ANIMATION_ELEMENTS.has(element.tagName) ? ANIMATION_ATTRIBUTES : SVG_ATTRIBUTES;
-    const known = allowed.has(name) || /^data-(?!cn-(href|motion))[a-z0-9_.-]+$/.test(name);
+    const known = allowed.has(name) || /^data-(?!cn-href)[a-z0-9_.-]+$/.test(name);
     if (!known) return [];
     // Presentation attributes take `url()` too.
     return [{ name, value: sanitizeCss(value) }];

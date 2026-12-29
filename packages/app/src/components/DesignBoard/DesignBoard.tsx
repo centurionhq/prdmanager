@@ -4,6 +4,7 @@
  * The wheel is handled here, so the one over the board and the one the active screen forwards move it alike,
  * with a zoom step proportional to the scale.
  */
+import { AnimationControls, type AnimationAction, type AnimationState } from '../DesignPreview/AnimationControls';
 import 'react-zoom-pan-pinch/dist/styles.css';
 import { DESIGN_BRIDGE_RECTS_MAX, type DesignBridgeRect } from '@prdm/contracts';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
@@ -385,10 +386,18 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
     return [...new Set([...(layered ?? []), ...pins])].slice(0, DESIGN_BRIDGE_RECTS_MAX);
   }
 
+  /** What each screen with animations last said of them, and what was last asked of the active one. */
+  const [motions, setMotions] = useState<Readonly<Record<string, AnimationState>>>({});
+  const [animate, setAnimate] = useState<{ action: AnimationAction; at: number }>();
+  const motion = active === null ? undefined : motions[active];
+
   function receive(box: FrameBox, message: BridgeMessage, place: HTMLElement): void {
     // A screen is untrusted: a format it asks for is only heard while the person's keyboard is in it.
     if (message.type === 'shortcut' && message.shortcut !== 'toolbar' && document.activeElement !== place.querySelector('iframe')) return;
-    if (message.type === 'height') {
+    if (message.type === 'animation') {
+      const { playing, time, duration, reduced } = message;
+      setMotions((all) => ({ ...all, [box.key]: { playing, time, duration, reduced } }));
+    } else if (message.type === 'height') {
       // A slide keeps its 16:9.
       if (screenOf(box)?.slide) return;
       const stamp = screenOf(box)?.stamp;
@@ -567,6 +576,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
                     scale={percent / 100}
                     locked={box.key === active ? layer?.locked : undefined}
                     link={box.key === active ? layer?.link : undefined}
+                    animate={box.key === active ? animate : undefined}
                     onActivate={() => activate(box.key)}
                     onFocus={() => reveal(box, coverOf(box.key))}
                     onRetry={() => onRetry(box.key)}
@@ -620,6 +630,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
             : null}
         </div>
       </div>
+      {motion ? <AnimationControls {...motion} onAction={(action) => setAnimate((last) => ({ action, at: (last?.at ?? 0) + 1 }))} /> : null}
       {overlay && compact ? <div className={styles.sheet}>{overlay}</div> : null}
     </div>
   );

@@ -62,10 +62,6 @@ describe('sanitizeDesignHtml with animations (WO-1094)', () => {
     expect(clean('<p>x</p>', `<style>${css}</style>`)).toContain(css);
   });
 
-  test('a design cannot bring the mark that lifts the pause', () => {
-    expect(clean('<html data-cn-motion="on"><p>x</p>')).not.toContain('data-cn-motion="');
-  });
-
   test('an uploaded SVG keeps its safe animation and loses the rest', () => {
     const served = sanitizeSvg('<svg><circle r="1"><animate attributeName="r" values="1;2" dur="1s"/><set attributeName="href" to="x"/></circle></svg>')!;
 

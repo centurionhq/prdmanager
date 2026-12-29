@@ -23,6 +23,8 @@ export interface DesignFrameProps {
   readonly changed?: readonly string[];
   /** The one slide of a deck this frame shows (SDD-154 F5-21). */
   readonly slide?: { readonly id: string; readonly presenting: boolean };
+  /** Play, pause or start over its animations; `at` tells one request from the next. */
+  readonly animate?: { readonly action: 'play' | 'pause' | 'restart'; readonly at: number };
   /** Takes the way to say something to this frame while it is the one in use. */
   readonly link?: BridgeLink;
 }
@@ -40,7 +42,7 @@ export type BridgeLink = MutableRefObject<BridgeSend | null>;
  * A screen the preview origin is too busy to give is loaded again in a new frame after the wait it says; only
  * when that stops working is `busy` passed on.
  */
-export function DesignFrame({ src, title, style, active = true, highlight = null, onMessage, measure, locked, link, changed, slide }: DesignFrameProps): ReactElement {
+export function DesignFrame({ src, title, style, active = true, highlight = null, onMessage, measure, locked, link, changed, slide, animate }: DesignFrameProps): ReactElement {
   const port = useRef<MessagePort | null>(null);
   const handler = useRef(onMessage);
   handler.current = onMessage;
@@ -65,6 +67,14 @@ export function DesignFrame({ src, title, style, active = true, highlight = null
   useEffect(() => {
     if (ready && slide) port.current?.postMessage({ type: 'slide', slideId: slide.id, presenting: slide.presenting });
   }, [ready, slide?.id, slide?.presenting]);
+
+  // A request made before this frame was the one in use is not for it.
+  const asking = useRef(animate?.at);
+  useEffect(() => {
+    if (!ready || !animate || asking.current === animate.at) return;
+    asking.current = animate.at;
+    port.current?.postMessage({ type: 'animation', action: animate.action });
+  }, [ready, animate?.at]);
 
   const outlined = changed?.join() ?? '';
   const wasOutlined = useRef('');

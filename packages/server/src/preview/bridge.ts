@@ -65,6 +65,10 @@ const source = (appOrigin: string): string => `(() => {
   const Observer = ResizeObserver;
   const observe = bound(ResizeObserver.prototype.observe);
   const nextFrame = window.requestAnimationFrame.bind(window);
+  const every = window.setInterval.bind(window);
+  const stopEvery = window.clearInterval.bind(window);
+  const clockNow = window.performance.now.bind(window.performance);
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const computed = window.getComputedStyle.bind(window);
   const selection = window.getSelection.bind(window);
   const styleOf = get(HTMLElement.prototype, 'style');
@@ -386,6 +390,91 @@ const source = (appOrigin: string): string => `(() => {
     send({ type: 'rects', rects });
   };
 
+  // --- Animations (SDD-156): CSS ones and SMIL, played, paused and started over as one ---
+  const CssAnimation = window.CSSAnimation;
+  const hasAnimations = typeof CssAnimation === 'function' && typeof Document.prototype.getAnimations === 'function';
+  let motion = null;
+  let playing = false;
+  let elapsed = 0;
+  let since = 0;
+  let ticking;
+  const seconds = (value) => {
+    const found = /^\s*(\d+(?:\.\d+)?)(ms|s|min)?\s*$/.exec(value || '');
+    return found ? Number(found[1]) * (found[2] === 'ms' ? 0.001 : found[2] === 'min' ? 60 : 1) : 0;
+  };
+  const scanMotion = () => {
+    if (!hasAnimations) return null;
+    const css = Array.from(bound(Document.prototype.getAnimations)(page)).filter((one) => one instanceof CssAnimation);
+    const smil = findAll(page, 'animate, animateTransform, animateMotion, set');
+    if (!css.length && !smil.length) return null;
+    const timing = bound(AnimationEffect.prototype.getComputedTiming);
+    const effectOf = get(Animation.prototype, 'effect');
+    let length = 0;
+    let loops = false;
+    for (const one of css) {
+      const { delay, duration, iterations } = timing(effectOf(one));
+      if (iterations === Infinity) loops = true;
+      length = max(length, (delay || 0) + (Number(duration) || 0) * (iterations === Infinity ? 1 : iterations));
+    }
+    for (let i = 0; i < smil.length; i += 1) {
+      const at = smil[i];
+      if (getAttribute(at, 'repeatCount') === 'indefinite' || getAttribute(at, 'repeatDur') === 'indefinite') loops = true;
+      const times = max(1, Number(getAttribute(at, 'repeatCount')) || 1);
+      length = max(length, (seconds(getAttribute(at, 'begin')) + seconds(getAttribute(at, 'dur')) * times) * 1000);
+    }
+    return { css, svgs: smil.length ? findAll(page, 'svg') : [], duration: min(3600000, max(1, length)), loops };
+  };
+  const position = () => {
+    const at = elapsed + (playing ? clockNow() - since : 0);
+    return motion.loops ? at % motion.duration : min(at, motion.duration);
+  };
+  const sayMotion = () => send({ type: 'animation', playing, time: round(position() / 10) / 100, duration: round(motion.duration / 10) / 100, reduced: reducedMotion });
+  const each = (cssRun, svgRun) => {
+    for (const one of motion.css) cssRun(one);
+    for (let i = 0; i < motion.svgs.length; i += 1) svgRun(motion.svgs[i]);
+  };
+  const halt = () => {
+    each(bound(Animation.prototype.pause), bound(SVGSVGElement.prototype.pauseAnimations));
+    elapsed = position();
+    playing = false;
+    stopEvery(ticking);
+  };
+  const run = () => {
+    each(bound(Animation.prototype.play), bound(SVGSVGElement.prototype.unpauseAnimations));
+    since = clockNow();
+    playing = true;
+    stopEvery(ticking);
+    ticking = every(() => {
+      if (!motion.loops && position() >= motion.duration) halt();
+      sayMotion();
+    }, 250);
+  };
+  const rewind = () => {
+    const seek = bound(Object.getOwnPropertyDescriptor(Animation.prototype, 'currentTime').set);
+    const svgSeek = bound(SVGSVGElement.prototype.setCurrentTime);
+    each((one) => seek(one, 0), (svg) => svgSeek(svg, 0));
+    elapsed = 0;
+    since = clockNow();
+  };
+  const animate = (action) => {
+    if (!motion) return;
+    if (action === 'pause') halt();
+    else {
+      if (action === 'restart' || (!motion.loops && position() >= motion.duration)) rewind();
+      run();
+    }
+    sayMotion();
+  };
+  /** Found once the screen is laid out. With reduced motion it starts paused, until the person plays it. */
+  const startMotion = () => {
+    motion = scanMotion();
+    if (!motion) return;
+    rewind();
+    if (reducedMotion) halt();
+    else run();
+    sayMotion();
+  };
+
   let reported = 0;
   let viewport = 0;
   let width = 0;
@@ -475,6 +564,7 @@ const source = (appOrigin: string): string => `(() => {
     const message = data(event);
     if (message?.type === 'slide' && typeof message.slideId === 'string' && ID.test(message.slideId)) return showSlide(message.slideId, message.presenting);
     if (message?.type === 'highlight') return highlight(named(message.elementId));
+    if (message?.type === 'animation' && ['play', 'pause', 'restart'].includes(message.action)) return animate(message.action);
     if (message?.type === 'select') {
       const target = named(message.elementId);
       return target ? pick(target) : undefined;
@@ -586,6 +676,7 @@ const source = (appOrigin: string): string => `(() => {
     MessagePort.prototype.start.call(port);
     send({ type: 'ready' });
     watch();
+    nextFrame(() => nextFrame(startMotion));
   };
   listen(window, 'message', init);
 
