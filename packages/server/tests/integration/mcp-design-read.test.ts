@@ -326,3 +326,43 @@ describe('the approved version over the remote MCP (WO-1203)', () => {
     }
   });
 });
+
+describe('designs by document over the remote MCP (WO-1204)', () => {
+  test('lists the ones of a document, with its id and the approved revision', async () => {
+    const { tenant, connect } = await start();
+    const mine = await tenant();
+    const { document, repos } = await approve(mine);
+    await edit(mine);
+    await repos.designs.create({ projectId: mine.project.id, title: 'Suelto', kind: 'deck', createdBy: mine.user.id });
+    const call = await connect(mine.project.graphProjectId, mine.secret);
+
+    expect((await call('list_designs', { document_id: document.docId })).data).toMatchObject({
+      total: 1,
+      designs: [{ designId: mine.design.id, documentId: document.docId, sectionAnchor: 'alcance', revision: 3, approvedRevision: 1 }],
+    });
+    expect((await call('list_designs')).data.designs).toMatchObject([{ documentId: document.docId }, { documentId: null, approvedRevision: null }]);
+    expect((await call('get_design', { design_id: mine.design.id })).data.documentId).toBe(document.docId);
+    expect((await call('list_designs', { document_id: 'PRD-999' })).data).toMatchObject({ error: 'not_found' });
+  });
+
+  test('creates a design for a document, never for one of another project, and not with a read token', async () => {
+    const { tenant, connect } = await start();
+    const mine = await tenant();
+    const theirs = await tenant();
+    const { document } = await approve(mine);
+    const call = await connect(mine.project.graphProjectId, mine.secret);
+    const other = await connect(theirs.project.graphProjectId, theirs.secret);
+
+    const made = await call('create_design', { title: 'Nuevo', kind: 'deck', document_id: document.docId });
+    expect(made.data).toMatchObject({ documentId: document.docId, approvedRevision: null });
+    expect((await call('list_designs', { document_id: document.docId })).data.total).toBe(2);
+    // The same number in the other project names no document there.
+    expect((await other('create_design', { title: 'Nuevo', kind: 'deck', document_id: document.docId })).data).toMatchObject({ error: 'not_found' });
+
+    const reader = await tenant(['mcp:read']);
+    const read = await connect(reader.project.graphProjectId, reader.secret);
+    const refused = await read('create_design', { title: 'Nuevo', kind: 'deck' });
+    expect(refused.isError).toBe(true);
+    expect((await read('list_designs')).data.total).toBe(1);
+  });
+});

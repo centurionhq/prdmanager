@@ -12,8 +12,8 @@ const CONTENT = `<!doctype html><p>${'a'.repeat(30)}\u{1F600}<script>x</script> 
 
 function port(): RemoteDesignsPort {
   return {
-    list: vi.fn(async () => [{ designId: ID, title: 'Propuesta', kind: 'deck' as const, revision: 2, documentId: null, updatedAt: '2026-01-01T00:00:00.000Z' }]),
-    get: vi.fn(async (designId) => (designId === ID ? { designId, title: 'Propuesta', kind: 'deck' as const, revision: 2, documentId: null, updatedAt: '2026-01-01T00:00:00.000Z', currentRevision: 2, approvedRevision: null, files: [{ path: 'index.html', version: 1, bytes: CONTENT.length }] } : null)),
+    list: vi.fn(async () => [{ designId: ID, title: 'Propuesta', kind: 'deck' as const, revision: 2, documentId: null, sectionAnchor: null, approvedRevision: null, updatedAt: '2026-01-01T00:00:00.000Z' }]),
+    get: vi.fn(async (designId) => (designId === ID ? { designId, title: 'Propuesta', kind: 'deck' as const, revision: 2, documentId: null, updatedAt: '2026-01-01T00:00:00.000Z', sectionAnchor: null, currentRevision: 2, approvedRevision: null, files: [{ path: 'index.html', version: 1, bytes: CONTENT.length }] } : null)),
     approvedTokens: vi.fn(async () => null),
     readFile: vi.fn(async (designId, path) => (designId === ID && path === 'index.html' ? { path, version: 1, revision: 2, content: CONTENT } : null)),
     designSystem: vi.fn(async () => null),

@@ -22,6 +22,7 @@ const READS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true
 export const REMOTE_DESIGN_WRITE_TOOL_NAMES = ['create_design', 'write_design_file', 'patch_design_file'] as const;
 
 export const designIdSchema = z.uuid();
+const documentIdSchema = z.string().regex(/^[A-Z]{2,3}-\d{3,9}$/, 'a document id like PRD-001');
 const revisionSchema = z.number().int().positive().max(2_147_483_647);
 
 /**
@@ -66,15 +67,16 @@ function registerWrites(server: McpServer, designs: RemoteDesignsPort, auth: Rem
     'create_design',
     {
       title: 'Create design',
-      description: 'Creates an empty design in this project. Then write its screens with write_design_file (a deck is one index.html with one <section class="slide" id="..."> per slide) and check it with validate_design. Requires an admin/editor project role.',
-      inputSchema: { title: z.string().trim().min(1).max(200), kind: designKindSchema },
+      description: 'Creates an empty design in this project. Then write its screens with write_design_file (a deck is one index.html with one <section class="slide" id="..."> per slide) and check it with validate_design. With `document_id` it illustrates that document. Requires an admin/editor project role.',
+      inputSchema: { title: z.string().trim().min(1).max(200), kind: designKindSchema, document_id: documentIdSchema.optional() },
       annotations: { title: 'Create design', ...WRITE_ONCE },
     },
-    safeTool(async ({ title, kind }: { title: string; kind: DesignKind }) => {
+    safeTool(async ({ title, kind, document_id }: { title: string; kind: DesignKind; document_id?: string }) => {
       const refusal = denyRemoteWrite(auth, 'edit_document');
       if (refusal) return refusal;
-      const design = await designs.create({ title, kind });
-      await auth.audit('mcp.create_design', design.designId, { kind });
+      const design = await designs.create({ title, kind, documentId: document_id });
+      if (!design) return notFound('document');
+      await auth.audit('mcp.create_design', design.designId, { kind, ...(document_id && { docId: document_id }) });
       return untrustedResult({ ...design });
     }),
   );
@@ -163,11 +165,17 @@ function registerSkills(server: McpServer, designs: RemoteDesignsPort, auth: Rem
 export function registerRemoteDesignTools(server: McpServer, designs: RemoteDesignsPort, auth: RemoteWriteAuth): void {
   server.registerTool(
     'list_designs',
-    { title: 'List designs', description: "Lists this project's designs (screens, prototypes, decks): id, title, kind and revision.", inputSchema: {}, annotations: { title: 'List designs', ...READS } },
-    safeTool(async () => {
+    {
+      title: 'List designs',
+      description: "Lists this project's designs (screens, prototypes, decks): id, title, kind, the document and section each illustrates, current revision and approvedRevision (the one to build from). With `document_id` (PRD-001), only that document's.",
+      inputSchema: { document_id: documentIdSchema.optional() },
+      annotations: { title: 'List designs', ...READS },
+    },
+    safeTool(async ({ document_id }: { document_id?: string }) => {
       const refusal = denied(auth, 'view');
       if (refusal) return refusal;
-      const all = await designs.list();
+      const all = await designs.list(document_id);
+      if (!all) return notFound('document');
       return untrustedResult({ designs: all.slice(0, LISTED_MAX), total: all.length });
     }),
   );

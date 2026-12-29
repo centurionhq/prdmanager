@@ -28,15 +28,17 @@ export interface RemoteDesignSummary {
   title: string;
   kind: DesignKind;
   revision: number;
+  /** The document it illustrates, as `PRD-001`. */
   documentId: string | null;
+  sectionAnchor: string | null;
+  /** The revision approved with its document; `null` when none was. */
+  approvedRevision: number | null;
   updatedAt: string;
 }
 
 export interface RemoteDesignDetail extends RemoteDesignSummary {
   /** `revision` is the one these files are of: the current one unless another was asked for. */
   currentRevision: number;
-  /** The revision approved with its document; `null` when none was. */
-  approvedRevision: number | null;
   files: { path: string; version: number; bytes: number }[];
 }
 
@@ -70,7 +72,8 @@ export interface RemoteDesignComment {
 }
 
 export interface RemoteDesignsPort {
-  list(): Promise<RemoteDesignSummary[]>;
+  /** With a `documentId` (`PRD-001`), only its designs; `null` when the project has no such document. */
+  list(documentId?: string): Promise<RemoteDesignSummary[] | null>;
   /** `null` for anything that is not a design of this project. */
   get(designId: string, revision?: number): Promise<RemoteDesignDetail | null>;
   /** Without a revision, the file as it is now. */
@@ -80,7 +83,8 @@ export interface RemoteDesignsPort {
   /** The design system the project designs with; `null` when there is none. */
   designSystem(component?: string): Promise<RemoteDesignSystem | null>;
   comments(designId: string): Promise<RemoteDesignComment[] | null>;
-  create(input: { title: string; kind: DesignKind }): Promise<RemoteDesignSummary>;
+  /** `null` when `documentId` (`PRD-001`) is not a document of this project. */
+  create(input: { title: string; kind: DesignKind; documentId?: string }): Promise<RemoteDesignSummary | null>;
   /** `expectedVersion: null` creates the file. `null` back: not a design of this project. Refusals are thrown. */
   write(designId: string, input: { path: string; content: string; expectedVersion: number | null }): Promise<RemoteDesignWrite | null>;
   patch(designId: string, input: { path: string; expectedVersion: number; expectedText: string; replacement: string; occurrence?: number }): Promise<RemoteDesignWrite | null>;

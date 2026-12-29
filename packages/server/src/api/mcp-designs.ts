@@ -3,7 +3,7 @@
  * and the same store its own writes go through, so limits, element ids, locks and versions hold alike.
  */
 import { RemoteDesignRefusal, type RemoteDesignsPort, type RemoteDesignSummary, type RemoteDesignWrite } from '@prdm/mcp/lib';
-import { createTenantDb, type DesignRecord } from '@prdm/db';
+import { createTenantDb, type DesignPinRecord, type DesignRecord } from '@prdm/db';
 import type { Pool } from 'pg';
 import { AgentToolError, type AgentToolContext } from '../agent/tools/context.js';
 import { loadSkillCatalog } from '@prdm/design-content';
@@ -17,17 +17,35 @@ import { toComments } from './design-comments.js';
 
 let shipped: ReturnType<typeof loadSkillCatalog> | undefined;
 
-const summary = (design: DesignRecord): RemoteDesignSummary => ({
-  designId: design.id,
-  title: design.title,
-  kind: design.kind,
-  revision: design.revision,
-  documentId: design.documentId,
-  updatedAt: design.updatedAt.toISOString(),
-});
-
 export function createMcpDesigns({ pool, orgId, projectId, catalog, userId }: { pool: Pool; orgId: string; projectId: string; catalog: DesignSystemCatalog; userId: string }): RemoteDesignsPort {
   const repos = createTenantDb(pool).forOrg(orgId);
+
+  const documents = repos.forProject(projectId).documents;
+
+  /** What rules for a design among the current pins: the one of its own document, or of one it was approved with before moving. */
+  const ruling = (design: DesignRecord, pins: DesignPinRecord[]): DesignPinRecord | null => {
+    const own = pins.filter((pin) => pin.designId === design.id);
+    return own.find((pin) => pin.documentId === design.documentId) ?? own.sort((a, b) => b.seq! - a.seq!)[0] ?? null;
+  };
+
+  async function summaries(designs: DesignRecord[], pins: DesignPinRecord[]): Promise<RemoteDesignSummary[]> {
+    const docIds = new Map<string, string | null>();
+    for (const { documentId } of designs) {
+      if (documentId && !docIds.has(documentId)) docIds.set(documentId, (await documents.findById(documentId))?.docId ?? null);
+    }
+    return designs.map((design) => ({
+      designId: design.id,
+      title: design.title,
+      kind: design.kind,
+      revision: design.revision,
+      documentId: (design.documentId && docIds.get(design.documentId)) || null,
+      sectionAnchor: design.sectionAnchor,
+      approvedRevision: ruling(design, pins)?.revision ?? null,
+      updatedAt: design.updatedAt.toISOString(),
+    }));
+  }
+
+  const summaryOf = async (design: DesignRecord) => (await summaries([design], await repos.designs.currentPins({ projectId, designId: design.id })))[0]!;
 
   /** A design of this project, or nothing. */
   async function find(designId: string): Promise<DesignRecord | null> {
@@ -37,11 +55,7 @@ export function createMcpDesigns({ pool, orgId, projectId, catalog, userId }: { 
 
   const store = createDesignStore(pool, orgId);
 
-  /** What rules for it now: the pin of its own document, or of one it was approved with before moving. */
-  async function approvedPin(design: DesignRecord) {
-    const pins = await repos.designs.currentPins({ projectId, designId: design.id });
-    return pins.find((pin) => pin.documentId === design.documentId) ?? pins.sort((a, b) => b.seq! - a.seq!)[0] ?? null;
-  }
+  const approvedPin = async (design: DesignRecord) => ruling(design, await repos.designs.currentPins({ projectId, designId: design.id }));
 
   async function filesAt(design: DesignRecord, revision: number | undefined) {
     if (revision === undefined) return repos.designs.listFiles(design.id);
@@ -78,7 +92,11 @@ export function createMcpDesigns({ pool, orgId, projectId, catalog, userId }: { 
   return {
     loadSkill: (id) => skill(([load], context) => load.execute(context, { skill: id })),
     readSkillFile: (input) => skill(([, read], context) => read.execute(context, input)),
-    create: async ({ title, kind }) => summary(await repos.designs.create({ projectId, title, kind, createdBy: userId })),
+    create: async ({ title, kind, documentId }) => {
+      const found = documentId === undefined ? undefined : await documents.findByDocId(documentId);
+      if (found === null) return null;
+      return summaryOf(await repos.designs.create({ projectId, documentId: found?.document.id, title, kind, createdBy: userId }));
+    },
     write: (designId, input) => change(designId, input.path, 'wrote', (writer, author) => writer.writeFile(designId, input, author)),
     patch: (designId, input) => change(designId, input.path, 'patched', (writer, author) => writer.patchFile(designId, input, author)),
     validate: async (designId) => {
@@ -88,16 +106,20 @@ export function createMcpDesigns({ pool, orgId, projectId, catalog, userId }: { 
       for (const { path } of await repos.designs.listFiles(design.id)) files.push({ path, content: (await repos.designs.readFile(design.id, path))!.content });
       return validateDesign(files, { kind: design.kind });
     },
-    list: async () => (await repos.designs.list({ projectId })).map(summary),
+    list: async (docId) => {
+      const found = docId === undefined ? undefined : await documents.findByDocId(docId);
+      if (found === null) return null;
+      const designs = await repos.designs.list({ projectId, documentId: found?.document.id });
+      return summaries(designs, await repos.designs.currentPins({ projectId }));
+    },
     get: async (designId, revision) => {
       const design = await find(designId);
       const files = design && (await filesAt(design, revision));
       if (!design || !files) return null;
       return {
-        ...summary(design),
+        ...(await summaryOf(design)),
         revision: revision ?? design.revision,
         currentRevision: design.revision,
-        approvedRevision: (await approvedPin(design))?.revision ?? null,
         files: files.map(({ path, version, bytes }) => ({ path, version, bytes })),
       };
     },
