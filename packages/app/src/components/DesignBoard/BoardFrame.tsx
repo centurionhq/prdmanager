@@ -28,6 +28,7 @@ export interface BoardFrameProps {
   readonly highlight: string | null;
   readonly measure?: readonly string[];
   readonly locked?: readonly string[];
+  readonly changed?: readonly string[];
   readonly link?: BridgeLink;
   readonly onActivate: () => void;
   readonly onFocus: () => void;
@@ -89,7 +90,7 @@ function useSwap(src: string | null, place: RefObject<HTMLDivElement | null>, de
   return { shown, pending, hear };
 }
 
-export function BoardFrame({ box, designTitle, state, active, covered, highlight, measure, locked, link, onActivate, onFocus, onRetry, onMessage, freshHeight = box.height, onSwap, mark }: BoardFrameProps): ReactElement {
+export function BoardFrame({ box, designTitle, state, active, covered, highlight, measure, locked, link, onActivate, onFocus, onRetry, onMessage, freshHeight = box.height, onSwap, mark, changed }: BoardFrameProps): ReactElement {
   const place = useRef<HTMLDivElement>(null);
   const generating = state.kind === 'generating';
   const name = generating ? 'Pantalla nueva' : box.path;
@@ -123,6 +124,7 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
             measure={measure}
             locked={locked}
             link={link}
+            changed={changed}
             onMessage={deliver}
           />
         ) : (

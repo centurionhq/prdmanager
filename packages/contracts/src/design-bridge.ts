@@ -123,6 +123,8 @@ export const designBridgeCommandSchema = z.discriminatedUnion('type', [
     })
     .refine(({ text, runs, styles, attributes }) => text !== undefined || runs !== undefined || styles !== undefined || attributes !== undefined, 'nothing to preview')
     .refine(({ text, runs }) => text === undefined || runs === undefined, 'the text is given once'),
+  /** Outline the elements a change of a shared style reached (SDD-162, state 13). */
+  z.strictObject({ type: z.literal('mark'), elementIds: z.array(designElementIdSchema).max(DESIGN_BRIDGE_RECTS_MAX) }),
   /** Take back what was previewed, on one element or on all of them. */
   z.strictObject({ type: z.literal('revert'), elementId: designElementIdSchema.nullable() }),
   /** The locked elements of the screen: they are not edited in place (SDD-163). */

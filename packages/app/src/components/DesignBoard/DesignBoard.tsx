@@ -30,6 +30,8 @@ export interface BoardScreen {
   readonly stamp?: string;
   /** The agent is changing it, or just did. */
   readonly mark?: 'working' | 'done';
+  /** Elements of the screen a change of a shared style reached. */
+  readonly changed?: readonly string[];
 }
 
 export interface BoardDesign {
@@ -480,6 +482,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
                     designTitle={titleOf(box.designId)}
                     state={stateOf(box)}
                     mark={designs.find((design) => design.id === box.designId)?.screens.find((screen) => screen.path === box.path)?.mark}
+                    changed={designs.find((design) => design.id === box.designId)?.screens.find((screen) => screen.path === box.path)?.changed}
                     active={box.key === active}
                     covered={box.key !== active || dragging || spaceHeld}
                     highlight={box.key === active ? highlight : null}

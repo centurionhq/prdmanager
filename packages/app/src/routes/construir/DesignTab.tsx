@@ -14,6 +14,8 @@ import { useMediaQuery } from '../../lib/use-media-query.js';
 import styles from './CanvasTabs.module.css';
 import { useElementToolbar, type ElementMark } from './element/use-element-toolbar.js';
 import { DesignPanel, type PanelKind } from './DesignPanel.js';
+import { useChangedElements, type StyleChange } from './element/use-changed-elements.js';
+import { Tweaks } from './Tweaks.js';
 import type { DesignWork } from './design-work.js';
 import panelStyles from './DesignPanel.module.css';
 import { ScreenToolbar } from './ScreenToolbar.js';
@@ -63,6 +65,11 @@ function elementMark({ status, revision }: DesignWork): ElementMark | undefined 
   if (status === 'working') return { tone: 'working', text: 'El agente lo está cambiando…' };
   if (status === 'done') return revision === null ? undefined : { tone: 'done', text: `Cambiado por el agente · v${revision}` };
   return status === 'failed' ? { tone: 'unchanged', text: 'Sin cambios del agente' } : undefined;
+}
+
+/** Each screen with the elements a change of a shared style reached. */
+function outlined(screens: readonly BoardScreen[], changed: Readonly<Record<string, readonly string[]>>): readonly BoardScreen[] {
+  return screens.map((screen) => (changed[screen.path]?.length ? { ...screen, changed: changed[screen.path], mark: 'done' as const } : screen));
 }
 
 /** The screens a change is about say so by their name; the one with the element mark already does. */
@@ -117,11 +124,18 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     if (canStep) steps.step(chosen, direction);
   };
 
+  /** The shared style changed from the panel, until the design moves past it. */
+  const [tweaked, setTweaked] = useState<StyleChange | null>(null);
+  const current = (change: StyleChange | null): StyleChange | null => (change && (designOf(change.designId)?.revision ?? 0) <= change.revision ? change : null);
+
   // The floating bar of the picked element; an earlier version is only looked at.
   const elementId = selection?.element?.elementId;
   // What the turn did stops being news once the design moves past it.
   const workedOn = designOf(work?.designId);
   const news = work && workedOn && !(work.revision !== null && workedOn.revision > work.revision) ? work : null;
+  const byAgent = news && news.elementId === null && news.status === 'done' && news.revision !== null ? { designId: news.designId, revision: news.revision, screens: news.screens, variables: news.variables ?? [] } : null;
+  const styled = current(tweaked) ?? current(byAgent);
+  const changed = useChangedElements(orgSlug, projectSlug, styled);
   const onElement = news !== null && news.elementId !== null && news.elementId === elementId && news.designId === selection?.designId && news.screens.includes(selection.path);
   const bar = useElementToolbar({
     orgSlug,
@@ -189,7 +203,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
         layer={bar.layer}
         designs={frames.designs.map((design) => ({
           ...design,
-          screens: news?.designId === design.id ? marked(design.screens, news, onElement ? selection!.path : null) : design.screens,
+          screens: outlined(news?.designId === design.id ? marked(design.screens, news, onElement ? selection!.path : null) : design.screens, styled?.designId === design.id ? changed : {}),
           generating: jobs.some((job) => job.designId === design.id && !isDesignJobFinished(job.status)),
         }))}
         active={active}
@@ -229,6 +243,27 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
       {bar.inspector ? (
         <Inspector title={isMobile ? `${bar.inspector.title} · propiedades` : bar.inspector.title} onClose={() => setInspecting(false)}>
           {bar.inspector.body}
+        </Inspector>
+      ) : null}
+      {inspecting && !panel && chosen && elementId === undefined && viewing?.designId !== chosen.id ? (
+        <Inspector title={`Ajustes · ${chosen.title}`} onClose={() => setInspecting(false)}>
+          <Tweaks
+            key={chosen.id}
+            orgSlug={orgSlug}
+            projectSlug={projectSlug}
+            design={chosen}
+            made={tweaked?.designId === chosen.id ? current(tweaked) : null}
+            onTweaked={(change) => {
+              steps.note(change.designId, change.revision);
+              setTweaked(change);
+            }}
+            onChanged={onChanged}
+            onUndo={() => {
+              setTweaked(null);
+              step('undo');
+            }}
+            busy={steps.pending}
+          />
         </Inspector>
       ) : null}
       {panel && panelled ? (

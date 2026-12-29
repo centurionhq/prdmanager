@@ -266,3 +266,13 @@ test('an element is picked again when the app asks for it by id', async ({ page 
   await expect.poll(async () => (await last(page, 'select'))?.elementId).toBe('largo');
   await expect(id(frame, 'largo')).toHaveAttribute('data-cn-selected', '');
 });
+
+test('outlines the elements a shared style changed, and only those', async ({ page }) => {
+  const frame = await open(page);
+
+  await send(page, { type: 'mark', elementIds: ['largo', 'accion', 'nadie'] });
+  await expect(frame.locator('[data-cn-changed]')).toHaveCount(2);
+
+  await send(page, { type: 'mark', elementIds: [] });
+  await expect(frame.locator('[data-cn-changed]')).toHaveCount(0);
+});

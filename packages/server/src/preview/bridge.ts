@@ -22,7 +22,8 @@ import {
 import { parseDesignHtml } from '../design/parse.js';
 
 const SELECTED = 'data-cn-selected';
-const OUTLINE = `<style>[${SELECTED}]{outline:2px solid #2563eb!important;outline-offset:2px}[contenteditable]{outline:none;cursor:text;user-select:text!important}</style>`;
+const CHANGED = 'data-cn-changed';
+const OUTLINE = `<style>[${SELECTED}]{outline:2px solid #2563eb!important;outline-offset:2px}[${CHANGED}]{outline:2px solid #1e7f4f!important;outline-offset:2px}[contenteditable]{outline:none;cursor:text;user-select:text!important}</style>`;
 
 const source = (appOrigin: string): string => `(() => {
   const bound = (method) => Function.prototype.call.bind(method);
@@ -137,7 +138,7 @@ const source = (appOrigin: string): string => `(() => {
   /** Whether writing the text again would keep all this element says (as \`rich-text.ts\` decides over the source). */
   const isFormat = (element) => {
     const tag = tagName(element);
-    const names = attributeNames(element).filter((name) => name !== 'data-cn-id' && name !== '${SELECTED}');
+    const names = attributeNames(element).filter((name) => name !== 'data-cn-id' && name !== '${SELECTED}' && name !== '${CHANGED}');
     if (PLAIN_FORMAT.has(tag)) return names.length === 0 && onlyFormat(element);
     if (tag === 'a') return names.every((name) => name === 'href' || name === 'data-cn-href') && onlyFormat(element);
     if (tag !== 'span' || names.length !== 1 || names[0] !== 'style') return false;
@@ -417,6 +418,13 @@ const source = (appOrigin: string): string => `(() => {
   };
 
   const named = (id) => (typeof id === 'string' && ID.test(id) ? element(id) : null);
+  let marked = [];
+  const mark = (ids) => {
+    for (const element of marked) removeAttribute(element, '${CHANGED}');
+    marked = ids.map(named).filter(Boolean);
+    for (const element of marked) setAttribute(element, '${CHANGED}', '');
+  };
+
   const command = (event) => {
     const message = data(event);
     if (message?.type === 'highlight') return highlight(named(message.elementId));
@@ -429,6 +437,7 @@ const source = (appOrigin: string): string => `(() => {
       if (editor && isLocked(editor.target)) finish(false);
       return selectionChanged();
     }
+    if (message?.type === 'mark' && Array.isArray(message.elementIds)) return mark(message.elementIds.slice(0, ${DESIGN_BRIDGE_RECTS_MAX}));
     if (message?.type === 'revert') {
       if (message.elementId === null) return Array.from(before.keys()).forEach(revert);
       const target = named(message.elementId);
