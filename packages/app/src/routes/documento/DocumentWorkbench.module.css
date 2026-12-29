@@ -3,6 +3,7 @@
 
 /* It lives in Construir's right pane, so its columns follow the room the pane has, not the window's. */
 .page {
+  position: relative;
   display: flex;
   flex: 1;
   flex-direction: column;
