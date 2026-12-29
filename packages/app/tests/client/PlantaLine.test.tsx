@@ -276,3 +276,45 @@ describe('PlantaLine: empty and orders', () => {
     expect(document.activeElement).toBe(button);
   });
 });
+
+describe('PlantaLine: exploring the stopped initiatives of a station (FR-090)', () => {
+  const count = /^1 detenida en Diseño técnico: filtrar la línea de detenidas$/;
+
+  it('sets Estación and Detenida, keeping the search, and goes back to page 1', async () => {
+    const router = renderLine('?q=b&page=3&orden=id:asc');
+
+    await click(count);
+
+    expect(params(router)).toEqual({ q: 'b', orden: 'id:asc', estacion: 'diseno_tecnico', detenida: 'si' });
+    expect(ids()).toEqual(['BC-002']);
+    expect(screen.getByRole('button', { name: count }).getAttribute('aria-current')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Filtrar por estación: Diseño técnico' })).toBeDefined();
+    expect(screen.getByRole('button', { name: /^Filtrar por detenida: Detenidas/i })).toBeDefined();
+  });
+
+  it('replaces the stations already chosen', async () => {
+    const router = renderLine('?estacion=construccion,producto&detenida=no');
+
+    await click(count);
+
+    expect(params(router)).toEqual({ estacion: 'diseno_tecnico', detenida: 'si' });
+  });
+
+  it('turns the history on for a stopped initiative counted under Entregado', async () => {
+    const board: LineBoardDto = {
+      features: [line('BC-009', 'Cerrada a medias', { station: 'entregado', andonStation: 'entregado' })],
+      andon: null,
+    };
+    const router = renderLine('', board);
+
+    await click('1 detenida en Entregado: filtrar la línea de detenidas');
+
+    expect(params(router)).toEqual({ estacion: 'entregado', detenida: 'si', historial: '1' });
+  });
+
+  it('draws no count where nothing is stopped', () => {
+    renderLine('', { features: [line('BC-001', 'Importador')], andon: null });
+
+    expect(screen.queryByRole('button', { name: /filtrar la línea de detenidas/ })).toBeNull();
+  });
+});

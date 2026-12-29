@@ -36,6 +36,9 @@ function renderRail(extra: Partial<PlantaRailProps> = {}) {
     onToggleOrders: vi.fn(),
     stationFilter: <button type="button">filtro-estacion</button>,
     stoppedFilter: <button type="button">filtro-detenida</button>,
+    stoppedByStation: { entrada: 0, caso_negocio: 1, producto: 0, diseno_tecnico: 100, planificacion: 0, construccion: 0, entregado: 0 },
+    exploredStation: null,
+    onExploreStopped: vi.fn(),
     emptyState: <p>nada</p>,
     ...extra,
   };
@@ -234,5 +237,32 @@ describe('components barrel', () => {
 
     expect(barrel.PlantaRail).toBeTypeOf('function');
     expect(barrel.PlantaToolbar).toBeTypeOf('function');
+  });
+});
+
+describe('PlantaRail stopped counts (FR-090)', () => {
+  const countName = (label: string, station: string) => `${label} en ${station}: filtrar la línea de detenidas`;
+
+  it('counts the stopped initiatives of a station, in singular or plural', () => {
+    renderRail();
+
+    expect(screen.getByRole('button', { name: countName('1 detenida', 'Caso de negocio') }).textContent).toContain('1 detenida');
+    expect(screen.getByRole('button', { name: countName('100 detenidas', 'Diseño técnico') })).toBeDefined();
+    expect(screen.getAllByRole('button', { name: /filtrar la línea de detenidas/ })).toHaveLength(2);
+  });
+
+  it('explores the station of the clicked count', async () => {
+    const props = renderRail();
+
+    await userEvent.click(screen.getByRole('button', { name: countName('100 detenidas', 'Diseño técnico') }));
+
+    expect(props.onExploreStopped).toHaveBeenCalledExactlyOnceWith('diseno_tecnico');
+  });
+
+  it('marks the count of the station being explored', () => {
+    renderRail({ exploredStation: 'diseno_tecnico' });
+
+    expect(screen.getByRole('button', { name: countName('100 detenidas', 'Diseño técnico') }).getAttribute('aria-current')).toBe('true');
+    expect(screen.getByRole('button', { name: countName('1 detenida', 'Caso de negocio') }).getAttribute('aria-current')).toBeNull();
   });
 });

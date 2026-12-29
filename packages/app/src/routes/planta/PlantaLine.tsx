@@ -40,6 +40,9 @@ export function PlantaLine({ orgSlug, projectSlug, lineBoard }: PlantaLineProps)
     update({ ...state, stations, history: state.history || stations.includes('entregado') });
   const toggleStation = (station: Station): void =>
     chooseStations(STATIONS.filter((candidate) => (candidate === station) !== state.stations.includes(candidate)));
+  const exploreStopped = (station: Station): void =>
+    update({ ...state, stations: [station], stopped: 'si', history: state.history || station === 'entregado' });
+  const exploredStation = state.stopped === 'si' && state.stations.length === 1 ? state.stations[0]! : null;
   // The empty state unmounts with its own button: move the focus to a control that stays.
   const showHistory = (): void => {
     historyRef.current?.focus({ preventScroll: true });
@@ -119,6 +122,9 @@ export function PlantaLine({ orgSlug, projectSlug, lineBoard }: PlantaLineProps)
         onToggleOrders={toggleOrders}
         stationFilter={stationFilter}
         stoppedFilter={stoppedFilter}
+        stoppedByStation={result.stoppedByStation}
+        exploredStation={exploredStation}
+        onExploreStopped={exploreStopped}
         emptyState={emptyState}
       />
 

@@ -28,6 +28,10 @@ export interface PlantaRailProps {
   readonly onToggleOrders: (feature: FeatureLineDto) => void;
   readonly stationFilter: ReactNode;
   readonly stoppedFilter: ReactNode;
+  readonly stoppedByStation: Readonly<Record<Station, number>>;
+  /** The station whose stopped initiatives the line is showing, if the filters say so. */
+  readonly exploredStation: Station | null;
+  readonly onExploreStopped: (station: Station) => void;
   /** What to show instead of the rows when there are none. */
   readonly emptyState: ReactNode;
 }
@@ -90,6 +94,40 @@ function rowName(row: PlantaRow): string {
 function markerTone(feature: FeatureLineDto): string {
   if (feature.andonStation !== undefined) return styles.toneAndon!;
   return feature.station === 'entregado' ? styles.toneDone! : styles.toneCurrent!;
+}
+
+interface StationHeadProps {
+  readonly station: Station;
+  readonly stopped: number;
+  readonly explored: boolean;
+  readonly selected: boolean;
+  readonly onToggle: (station: Station) => void;
+  readonly onExplore: (station: Station) => void;
+}
+
+/** The station name filters by station; its count of stopped initiatives narrows to them (FR-090). */
+function StationHead({ station, stopped, explored, selected, onToggle, onExplore }: StationHeadProps): ReactElement {
+  const { label, help } = STATION_META[station];
+  const counted = `${stopped} ${stopped === 1 ? 'detenida' : 'detenidas'}`;
+  return (
+    <span className={stopped > 0 ? `${styles.station} ${styles.stationStopped}` : styles.station}>
+      <Tooltip text={help} tone="onDark" pressed={selected} onClick={() => onToggle(station)}>
+        {label}
+      </Tooltip>
+      {stopped > 0 ? (
+        <button
+          type="button"
+          className={styles.count}
+          aria-current={explored ? 'true' : undefined}
+          aria-label={`${counted} en ${label}: filtrar la línea de detenidas`}
+          onClick={() => onExplore(station)}
+        >
+          <span aria-hidden="true" className={styles.countDot} />
+          <span>{counted}</span>
+        </button>
+      ) : null}
+    </span>
+  );
 }
 
 interface RailRowProps extends Pick<PlantaRailProps, 'orgSlug' | 'projectSlug' | 'openOrdersId' | 'onToggleOrders'> {
@@ -172,16 +210,15 @@ export function PlantaRail(props: PlantaRailProps): ReactElement {
           {stationFilter}
         </span>
         {STATIONS.map((station) => (
-          <span key={station} className={styles.station}>
-            <Tooltip
-              text={STATION_META[station].help}
-              tone="onDark"
-              pressed={selectedStations.includes(station)}
-              onClick={() => onToggleStation(station)}
-            >
-              {STATION_META[station].label}
-            </Tooltip>
-          </span>
+          <StationHead
+            key={station}
+            station={station}
+            stopped={props.stoppedByStation[station]}
+            explored={props.exploredStation === station}
+            selected={selectedStations.includes(station)}
+            onToggle={onToggleStation}
+            onExplore={props.onExploreStopped}
+          />
         ))}
         <span className={`${styles.column} ${styles.headProgress}`}>
           <SortHeader label="Avance" sortKey="avance" {...sorting} />
