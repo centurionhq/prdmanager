@@ -1,0 +1,76 @@
+/** The exports being made, or that failed, in the thread where they were asked for (WO-1073). */
+import type { ReactElement } from 'react';
+import type { ExportJob } from '@prdm/contracts';
+import { Button } from '../../../components/Button/Button.js';
+import { shortLabel } from './formats.js';
+import styles from './Export.module.css';
+
+export interface TitledJob {
+  readonly job: ExportJob;
+  readonly title: string;
+}
+
+export interface ExportJobsProps {
+  readonly jobs: readonly TitledJob[];
+  /** Those that finished while the person was looking. */
+  readonly finished: readonly TitledJob[];
+  readonly onCancel: (job: ExportJob) => void;
+  readonly onRetry: (job: ExportJob) => void;
+}
+
+const FAILURES: Readonly<Record<string, string>> = {
+  render_timeout: 'La exportación superó el tiempo máximo.',
+  isolation_unavailable: 'Este servidor no puede dibujar el diseño de forma aislada.',
+  design_too_complex: 'El diseño es demasiado complejo para exportarlo.',
+  export_quota: 'La organización ya ocupa todo el espacio para exportaciones.',
+  access_lost: 'Ya no tenés acceso a este proyecto.',
+};
+
+function Job({ job, title, onCancel, onRetry }: TitledJob & Pick<ExportJobsProps, 'onCancel' | 'onRetry'>): ReactElement {
+  const name = `${shortLabel(job.format)} · ${title}`;
+  if (job.status === 'queued' || job.status === 'running') {
+    return (
+      <div role="status" className={styles.job}>
+        <strong>{name}</strong>
+        <p>{job.status === 'queued' ? 'En cola' : 'Generando'} · podés seguir escribiendo</p>
+        <div>
+          <Button size="sm" aria-label="Cancelar exportación" onClick={() => onCancel(job)}>
+            Cancelar
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  const cancelled = job.status === 'cancelled';
+  return (
+    <div role={cancelled ? 'status' : 'alert'} className={styles.job}>
+      <strong>{cancelled ? `Cancelaste la exportación a ${shortLabel(job.format)}` : `No se generó el ${shortLabel(job.format)}`}</strong>
+      {cancelled ? null : <p>{FAILURES[job.errorCode ?? ''] ?? 'Algo falló al generarlo.'}</p>}
+      <p>El diseño y la conversación no se vieron afectados.</p>
+      <div>
+        <Button size="sm" onClick={() => onRetry(job)}>
+          Reintentar
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export function ExportJobs({ jobs, finished, onCancel, onRetry }: ExportJobsProps): ReactElement {
+  return (
+    <>
+      {jobs.map(({ job, title }) => (
+        <Job key={job.id} job={job} title={title} onCancel={onCancel} onRetry={onRetry} />
+      ))}
+      {finished.map(({ job }) => (
+        <div key={job.id} role="status" className={styles.job}>
+          <strong>{job.fileName} está listo</strong>
+          <p>Está a la derecha, en Descargas. Pide sesión y permiso, y vence.</p>
+          {job.notes.map((note) => (
+            <p key={note}>{note}</p>
+          ))}
+        </div>
+      ))}
+    </>
+  );
+}

@@ -2,40 +2,22 @@
  * `.../designs/:designId/exports` (SDD-155; WO-1072): what a design can be exported to, asking for it, its
  * progress, and the file, which only downloads and expires. Whoever can see the project can export from it.
  */
-import { can, exportNeedsRenderer, exportRequestSchema, type ExportCapability, type ExportFormat, type ExportJob, type ExportRequest } from '@prdm/contracts';
-import type { AgentJobRecord, DesignRecord, ExportFileMeta, OrgRepositories } from '@prdm/db';
+import { can, exportRequestSchema, type ExportJob, type ExportRequest } from '@prdm/contracts';
+import type { AgentJobRecord, ExportFileMeta, OrgRepositories } from '@prdm/db';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { Auth } from '../auth/build-auth.js';
 import type { ServerEnv } from '../env.js';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
-import { enqueueExport } from '../export/export-job.js';
-import type { RenderService } from '../render/service.js';
+import type { Exporter } from '../export/exporter.js';
 import { createDesignAccess, DESIGNS_ROUTE } from './design-access.js';
 
 export const EXPORTS_ROUTE = `${DESIGNS_ROUTE}/:designId/exports`;
 
-/** The formats this server makes; the others of the contract are not built yet. */
-const OFFERED: readonly ExportFormat[] = ['html', 'react', 'markdown', 'png'];
-
-const REASONS = {
-  isolation_unavailable: 'Este servidor no puede dibujar el diseño de forma aislada, así que no lo dibuja.',
-  no_document: 'El diseño no está asociado a ningún documento.',
-  not_a_deck: 'Solo una presentación se exporta a este formato.',
-} as const;
-
-async function capabilities(design: DesignRecord, renderer: RenderService): Promise<ExportCapability[]> {
-  const canRender = await renderer.available();
-  return OFFERED.map((format) => {
-    const reason = format === 'markdown' && !design.documentId ? 'no_document' : exportNeedsRenderer(format) && !canRender ? 'isolation_unavailable' : null;
-    return reason ? { format, available: false, reason, message: REASONS[reason] } : { format, available: true };
-  });
-}
-
 const requestOf = (job: AgentJobRecord): ExportRequest => exportRequestSchema.parse(job.request);
 
-function toExportJob(job: AgentJobRecord, file: ExportFileMeta | undefined): ExportJob {
+export function toExportJob(job: AgentJobRecord, file: ExportFileMeta | undefined): ExportJob {
   // A finished job without a file had one that expired.
   const status = job.status === 'succeeded' && !file ? 'expired' : job.status;
   return {
@@ -55,7 +37,7 @@ function toExportJob(job: AgentJobRecord, file: ExportFileMeta | undefined): Exp
 
 const view = async (repos: OrgRepositories, job: AgentJobRecord): Promise<ExportJob> => toExportJob(job, (await repos.exports.findByJobs([job.id]))[0]);
 
-export function registerExportRoutes(app: FastifyInstance, { auth, pool, env, renderer }: { auth: Auth; pool: Pool; env: ServerEnv; renderer: RenderService }): void {
+export function registerExportRoutes(app: FastifyInstance, { auth, pool, env, exporter }: { auth: Auth; pool: Pool; env: ServerEnv; exporter: Exporter }): void {
   const config = { access: { kind: 'session' as const } };
   const { findDesign } = createDesignAccess({ auth, pool, env });
 
@@ -68,18 +50,13 @@ export function registerExportRoutes(app: FastifyInstance, { auth, pool, env, re
     return { ...context, job };
   }
 
-  async function ask(context: Awaited<ReturnType<typeof findDesign>>, request: ExportRequest) {
-    const offered = (await capabilities(context.design, renderer)).find((entry) => entry.format === request.format);
-    if (!offered) throw new ConflictError('this server does not make that format yet');
-    if (!offered.available) throw new ConflictError(offered.message);
-    return enqueueExport(pool, context.org.id, { designId: context.design.id, request, requestedBy: context.userId });
-  }
+  const ask = (context: Awaited<ReturnType<typeof findDesign>>, request: ExportRequest) => exporter.ask(context.org.id, context.design, request, context.userId);
 
   app.get(EXPORTS_ROUTE, { config }, async (req) => {
     const { design, repos } = await findDesign(req, 'view');
     const jobs = await repos.jobs.list({ designId: design.id, kind: 'export' });
     const files = new Map((await repos.exports.findByJobs(jobs.map((job) => job.id))).map((file) => [file.jobId, file]));
-    return { capabilities: await capabilities(design, renderer), exports: jobs.map((job) => toExportJob(job, files.get(job.id))) };
+    return { capabilities: await exporter.capabilities(design), exports: jobs.map((job) => toExportJob(job, files.get(job.id))) };
   });
 
   app.post(EXPORTS_ROUTE, { config }, async (req, reply) => {

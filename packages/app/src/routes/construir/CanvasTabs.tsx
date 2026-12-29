@@ -37,9 +37,13 @@ export interface CanvasTabsProps {
   readonly onAsk?: () => void;
   /** What the turn is doing, or just did, to a design. */
   readonly work?: DesignWork | null;
+  /** What goes under the board for the design in front (SDD-155). */
+  readonly exporting?: ReactNode;
+  /** The files attached to the conversation. */
+  readonly attached?: ReactNode;
 }
 
-export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded, onAsk, work = null }: CanvasTabsProps): ReactElement {
+export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded, onAsk, work = null, exporting = null, attached = null }: CanvasTabsProps): ReactElement {
   const [goTo, setGoTo] = useState<{ key: string; at: number } | null>(null);
   const narrow = useMediaQuery('(max-width: 767px)');
   const reach = (key: string): void => setGoTo((last) => ({ key, at: (last?.at ?? 0) + 1 }));
@@ -59,6 +63,8 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, ac
       id: 'files',
       label: 'Archivos',
       panel: (
+        <>
+        {attached}
         <DesignFiles
           orgSlug={orgSlug}
           projectSlug={projectSlug}
@@ -71,6 +77,7 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, ac
             reach(frameKey(designId, path));
           }}
         />
+        </>
       ),
     },
     { id: SYSTEM_TAB, label: narrow ? 'Sistema' : 'Design system', panel: <SystemPane studio={studio} /> },
@@ -91,6 +98,7 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, ac
         classNames={{ wrapper: styles.tabs, tablist: styles.tablist, tab: (selected) => (selected ? styles.tabSelected! : styles.tab!), panel: styles.panel }}
         tabs={tabs}
       />
+      {activeTab === DESIGN_TAB ? exporting : null}
       {designs.quota ? <QuotaMeters quota={designs.quota} /> : null}
     </div>
   );

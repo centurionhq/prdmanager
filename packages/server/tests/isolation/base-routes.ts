@@ -188,6 +188,7 @@ export function registerBaseIsolationRoutes(): void {
     ['POST', `${construir}/:conversationId/messages`, conversationPath, { message: 'hi' }],
     ['POST', `${construir}/:conversationId/edits/:editId/undo`, conversationPath, {}],
     ['POST', `${construir}/:conversationId/card`, conversationPath, { cardId: 'c', kind: 'confirm', confirmed: true }],
+    ['POST', `${construir}/:conversationId/import-preview`, conversationPath, {}],
   ] as const) {
     const params = (f: IsolationFixtures) => ({ path: pathFor(f), ...(body ? { body } : {}) });
     registerIsolationProbe(method, path, { mutating: method === 'POST', crossOrg: crossOrgSession(params), sameOrgOtherProject: sameOrgOutsiderSession(params) });

@@ -19,8 +19,8 @@ import { AgentToolError } from '../tools/context.js';
 import { assertDraftAllowed, draftContent } from './draft-rules.js';
 import { checkRequirements } from './requirements.js';
 
-// Design system cards have their own module (`design-system-card.ts`).
-type ConfirmCard = Exclude<Extract<ConstruirCard, { kind: 'confirm' }>, { action: 'design_system' }>;
+// Design system cards, and those that export and import, have their own modules.
+type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm'; action: 'create_draft' | 'create_feedback' | 'generate_design' }>;
 
 export interface CardEffect {
   userMessage: string;
@@ -29,6 +29,8 @@ export interface CardEffect {
   answeredCard?: unknown;
   /** WO-1111: a question for the server to research before the turn. */
   research?: string;
+  /** SDD-155: the next card of the same errand, which the turn only has to talk about. */
+  card?: ConstruirCard;
 }
 
 /** Creates what the card asked for; what it returns does the rest. Only a failure of the creation itself

@@ -5,9 +5,11 @@
  */
 import { construirCardSchema, type ConstruirCard, type ConstruirCardAnswer, type ConstruirMessage } from '@prdm/contracts';
 import { CONSTRUIR_KINDS } from '../../lib/construir-kinds.js';
+import { shortLabel } from './export/formats.js';
 
 type QuestionsCard = Extract<ConstruirCard, { kind: 'questions' }>;
 type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm' }>;
+type CreationCard = Extract<ConfirmCard, { action: 'create_draft' | 'create_feedback' | 'generate_design' }>;
 
 const RECOMMENDED = ' (la recomendada)';
 
@@ -39,11 +41,19 @@ function accepted(card: SystemCard, name: string): string {
   return said[card.change.operation];
 }
 
+/** What the person said yes to when exporting or importing. */
+function exchanged(card: Exclude<ConfirmCard, CreationCard | SystemCard>): string {
+  if (card.action === 'export_design') return `Sí, exportá «${card.title}» a ${shortLabel(card.format)}.`;
+  if (card.action === 'create_imported_design') return `Sí, creá el diseño «${card.title}».`;
+  return card.request.source === 'capture' ? `Sí, poné «${card.title}» de referencia.` : `Sí, traé la vista previa de «${card.title}».`;
+}
+
 /** The bubble shown as soon as the person answers, before the server has created anything. */
 export function answerText(card: ConstruirCard, answer: ConstruirCardAnswer): string {
   if (card.kind === 'confirm' && answer.kind === 'confirm') {
     if (!answer.confirmed) return declined(card.title);
     if (card.action === 'design_system') return accepted(card, answer.name ?? card.title);
+    if (card.action === 'export_design' || card.action === 'import_design' || card.action === 'create_imported_design') return exchanged(card);
     if (card.action === 'create_feedback') return `Sí, registrá «${card.title}».`;
     if (card.action === 'generate_design') return card.designId ? `Sí, cambiá el diseño «${card.title}».` : `Sí, generá el diseño «${card.title}».`;
     return `Sí, creá el borrador ${CONSTRUIR_KINDS[card.documentKind].draftOf} «${card.title}».`;
@@ -96,6 +106,9 @@ function readQuestions(card: QuestionsCard, content: string): string | null {
 
 /** What the server says once it did what each card asked; the group is what the person reads before the title. */
 const CONFIRMED: Readonly<Record<Exclude<ConfirmCard['action'], 'design_system'>, RegExp>> = {
+  export_design: /^(Confirmé: se encoló la exportación) \S+\.$/,
+  import_design: /^(Confirmé: (?:se creó el diseño|traje la vista previa))(?: \S+|\. Todavía no se creó nada)\.$/,
+  create_imported_design: /^(Confirmé: se creó el diseño) \S+\.$/,
   create_draft: /^(Confirmé: se creó el borrador \S+) \((?:BC|PRD|MRD|FR|SDD|ADR|ART)\)\.$/,
   create_feedback: /^(Confirmé: quedó registrado \S+)\.$/,
   generate_design: /^(Confirmé: se encoló el diseño) \S+\.$/,
@@ -133,6 +146,13 @@ function systemCard(_args: object, result: string): object {
 
 const CARD_TOOLS: Readonly<Record<string, (args: object, result: string) => object>> = {
   propose_design_system: systemCard,
+  // The design's name was never in the call.
+  propose_export: (args) => ({ designId: '00000000-0000-4000-8000-000000000000', title: 'el diseño', ...args, kind: 'confirm', action: 'export_design' }),
+  propose_import: (args) => {
+    const { source, url, repository, paths, fileUrl, attachmentId } = args as Record<string, unknown>;
+    const request = { url: { source, url }, repository: { source, repository, paths }, figma: { source, fileUrl }, capture: { source, attachmentId } }[source as 'url'];
+    return { kind: 'confirm', action: 'import_design', request, title: url ?? repository ?? fileUrl ?? 'la captura' };
+  },
   edit_design_system: systemCard,
   ask_user: (args) => ({ ...args, kind: 'questions' }),
   propose_draft: (args) => ({ ...args, kind: 'confirm', action: 'create_draft' }),
@@ -168,6 +188,8 @@ export function readableMessages(messages: readonly ConstruirMessage[]): Constru
     if (message.role !== 'user') return message;
     const card = pending;
     pending = null;
-    return card ? { ...message, content: readReply(card, message.content) } : message;
+    if (card) return { ...message, content: readReply(card, message.content) };
+    // The second click of an import follows no call of the model: the id alone says nothing to a person.
+    return { ...message, content: message.content.replace(/^(Confirmé: se creó el diseño) [0-9a-f-]{36}\.$/, '$1.') };
   });
 }

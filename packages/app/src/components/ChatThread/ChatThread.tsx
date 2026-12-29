@@ -46,6 +46,8 @@ const TOOL_COPY: Readonly<Record<ConstruirToolName, ToolCopy>> = {
   propose_design_system: { running: 'Preparando una propuesta', done: 'Propuso un cambio de design system', infinitive: 'proponer el cambio de design system' },
   edit_design_system: { running: 'Preparando los cambios', done: 'Propuso cambios al design system', infinitive: 'proponer los cambios' },
   read_attachment: { running: 'Leyendo un adjunto', done: 'Leyó un adjunto', infinitive: 'leer el adjunto' },
+  propose_export: { running: 'Preparando la exportación', done: 'Propuso exportar el diseño', infinitive: 'proponer la exportación' },
+  propose_import: { running: 'Preparando la importación', done: 'Propuso importar un diseño', infinitive: 'proponer la importación' },
   check_requirements: { running: 'Revisando qué falta para publicar', done: 'Revisó qué falta para publicar', infinitive: 'revisar qué falta' },
 };
 

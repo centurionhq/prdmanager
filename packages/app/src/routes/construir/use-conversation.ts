@@ -9,6 +9,7 @@ import { answerConstruirCard, createConstruirConversation, getConstruirConversat
 import { ApiClientError } from '../../api/api-client-error.js';
 import { errorMessage } from '../../api/error-message.js';
 import { answerText } from './card-reading.js';
+import { isExchangeCard } from './import/ExchangeCard.js';
 import { INITIAL_STATE, turnReducer, type ConstruirState } from './turn-reducer.js';
 
 /** The design system that is open and the names of the attached files. */
@@ -30,7 +31,7 @@ export interface UseConversation {
   readonly restoreError: string | null;
   readonly retryRestore: () => void;
   /** `section` is the title of the document section the message is about; `target`, what is chosen on the canvas. */
-  readonly send: (text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null, target?: ConstruirTarget, extra?: MessageExtra) => void;
+  readonly send: (text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null, target?: ConstruirTarget, extra?: MessageExtra, before?: (conversationId: string) => Promise<void>) => void;
   readonly answer: (answer: ConstruirCardAnswer) => void;
   readonly stop: () => void;
   /** Sends the last message again, with what went with it. */
@@ -142,8 +143,8 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     if (idRef.current !== null) await refresh(idRef.current);
   }
 
-  function send(text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null, target?: ConstruirTarget, extra: MessageExtra = {}): void {
-    lastSent.current = [text, preferredKind, section, target, extra];
+  function send(text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null, target?: ConstruirTarget, extra: MessageExtra = {}, before?: (conversationId: string) => Promise<void>): void {
+    lastSent.current = [text, preferredKind, section, target, extra, before];
     dispatch({ type: 'send', text });
     void run(async (signal) => {
       if (idRef.current === null) {
@@ -152,6 +153,8 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
         idRef.current = created.id;
         setConversationId(created.id);
       }
+      // The files of the message are there before the model is told their names.
+      await before?.(idRef.current);
       const input = { message: text, ...(preferredKind ? { preferredKind } : {}), ...(section ? { section: section.slice(0, 200) } : {}), ...(target ? { target } : {}), ...extra };
       await sendConstruirMessage(orgSlug, projectSlug, idRef.current, input, (event) => dispatch({ type: 'event', event }), signal);
     });
@@ -175,7 +178,8 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
         } catch (err) {
           if (!(err instanceof ApiClientError && err.status === 409)) throw err;
           await reread();
-          dispatch({ type: 'failed', code: err.code, message: 'Esa tarjeta ya no estaba pendiente. Así quedó la conversación.' });
+          // A card can also be refused while still pending (an export already queued): then the reason is the news.
+          dispatch({ type: 'failed', code: err.code, message: err.message === 'that card is no longer pending' || !isExchangeCard(card) ? 'Esa tarjeta ya no estaba pendiente. Así quedó la conversación.' : err.message });
         }
       },
       // Refused before streaming anything, so the card was not consumed: put it back to answer it again.

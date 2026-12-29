@@ -6,10 +6,11 @@
  */
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { can, construirDocumentKindSchema, DESIGN_SYSTEM_UPLOAD, type ConstruirDocumentKind } from '@prdm/contracts';
+import { can, construirDocumentKindSchema, type ConstruirDocumentKind } from '@prdm/contracts';
 import { AgentChanges, Button, ChatComposer, ChatThread, ErrorState, JobStatus, QuestionCard, Skeleton, Tabs, TaskPlan, ToggleChips, isQuotaExhausted } from '../components/index.js';
 import type { Attachments } from '../components/ChatComposer/ChatComposer.js';
 import { projectBasePath } from '../components/shell/project-nav.js';
+import { exportDownloadUrl } from '../api/export.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { CONSTRUIR_KINDS } from '../lib/construir-kinds.js';
 import { useMediaQuery } from '../lib/use-media-query.js';
@@ -20,6 +21,13 @@ import { DesignChanges } from './construir/DesignChanges.js';
 import { elementName } from './construir/design-work.js';
 import type { BoardSelection } from './construir/DesignTab.js';
 import { DocumentPane } from './construir/DocumentPane.js';
+import { AttachedFiles, AttachmentNotice } from './construir/Attachments.js';
+import { ExportJobs } from './construir/export/ExportJobs.js';
+import { ExportMenu } from './construir/export/ExportMenu.js';
+import { useExports } from './construir/export/use-exports.js';
+import { ExchangeCard, isExchangeCard } from './construir/import/ExchangeCard.js';
+import { ImportPreview } from './construir/import/ImportPreview.js';
+import { useAttachments, type UseAttachments } from './construir/use-attachments.js';
 import { RecentConversations } from './construir/RecentConversations.js';
 import { SystemActions } from './construir/system/SystemActions.js';
 import { SystemCard } from './construir/system/SystemCard.js';
@@ -71,7 +79,7 @@ const MOBILE_QUERY = '(max-width: 767px)';
 interface WorkspaceProps {
   readonly conversation: UseConversation;
   readonly onNew: () => void;
-  readonly attachments: Attachments;
+  readonly attachments: UseAttachments;
 }
 
 /** What goes with a message about design systems: the one that is open and the names of the attached files. */
@@ -107,6 +115,12 @@ interface ChatProps {
   readonly onRemoveSystem: () => void;
   /** What the agent did to the designs, with its undo. */
   readonly designChanges: ReactElement;
+  /** The exports being made or finished. */
+  readonly exportJobs: ReactElement;
+  /** Uploads the attached files, when there are any, before a message goes. */
+  readonly upload: (conversationId: string) => Promise<void>;
+  /** What could not be attached. */
+  readonly notice: ReactElement;
 }
 
 /** The design jobs, in the thread where they were asked for. */
@@ -122,7 +136,7 @@ function DesignJobs({ designs, onOpen }: { readonly designs: UseDesigns; readonl
   );
 }
 
-function Chat({ conversation, designs, studio, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest, attachments, openSystem, onRemoveSystem, designChanges }: ChatProps): ReactElement {
+function Chat({ conversation, designs, studio, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest, attachments, openSystem, onRemoveSystem, designChanges, exportJobs, upload, notice }: ChatProps): ReactElement {
   const { state, send, answer, stop, undo, undoing, undoError } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
   const proposal = state.card?.kind === 'confirm' && state.card.action === 'design_system' ? state.card : null;
@@ -148,8 +162,11 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
         {state.plan ? <TaskPlan plan={state.plan} stopped={state.finishReason === 'aborted'} /> : null}
         <AgentChanges edits={state.edits} onUndo={undo} error={undoError} disabled={state.busy || undoing} />
         {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
+        {state.card && isExchangeCard(state.card) ? <ExchangeCard key={state.card.id} card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         {proposal ? <SystemCard card={proposal} studio={studio} files={attachments.files} onAnswer={reply} disabled={state.busy} /> : null}
         <DesignJobs designs={designs} onOpen={onOpenDesign} />
+        {exportJobs}
+        {notice}
         {designChanges}
         <SystemActions studio={studio} />
       </ChatThread>
@@ -159,7 +176,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
         focusRequest={focusRequest}
         onSend={(text) => {
           studio.ask(null);
-          send(context ? `${text}${contextSuffix(context)}` : text, null, section, context ? contextTarget(context) : undefined, messageExtra(context ? undefined : openSystem?.id, attachments.files));
+          send(context ? `${text}${contextSuffix(context)}` : text, null, section, context ? contextTarget(context) : undefined, messageExtra(context ? undefined : openSystem?.id, attachments.files), upload);
           onSection(null);
         }}
         busy={state.busy}
@@ -198,6 +215,7 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
 
   const designs = useDesigns(orgSlug, projectSlug, conversation.conversationId, revision);
   const studio = useSystemStudio(orgSlug, projectSlug, subject);
+  const exporting = useExports(orgSlug, projectSlug, designs.designs, revision);
   const [activeTab, setActiveTab] = useState(DOCUMENT_TAB);
   const [selection, setSelection] = useState<BoardSelection | null>(null);
   const [contextRemoved, setContextRemoved] = useState(false);
@@ -281,7 +299,10 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
       onSection={setSection}
       onOpenDesign={openDesign}
       focusRequest={focusRequest}
-      attachments={attachments}
+      attachments={attachments.field}
+      upload={attachments.upload}
+      notice={<AttachmentNotice refused={attachments.refused} unreadable={attachments.unreadable} />}
+      exportJobs={<ExportJobs jobs={exporting.jobs} finished={exporting.finished} onCancel={exporting.cancel} onRetry={exporting.retry} />}
       openSystem={openSystem}
       onRemoveSystem={() => setRemovedSystem(openSystem?.id ?? null)}
       designChanges={
@@ -313,8 +334,27 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
       changes={{ edits: state.edits, onUndo: undo, error: undoError, disabled: state.busy || undoing }}
     />
   );
-  const canvas = designs.available ? (
-    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} />
+  const front = designs.designs.find((design) => design.id === selection?.designId) ?? designs.designs[0];
+  const frontExports = front ? exporting.byDesign[front.id] : undefined;
+  // On a phone the board has no height to spare while a screen is in hand: its bar and the element's need it.
+  const exportMenu =
+    front && frontExports && !(isMobile && selection) ? (
+      <ExportMenu
+        key={front.id}
+        design={front}
+        state={frontExports}
+        error={exporting.error}
+        downloadUrl={(job) => exportDownloadUrl(orgSlug, projectSlug, job)}
+        onExport={(request) => {
+          // The screen in front is the one exported, where a format takes one.
+          const screen = selection?.designId === front.id && ['html', 'png', 'react'].includes(request.format) ? selection.path : undefined;
+          exporting.ask(front.id, screen ? { ...request, screen } : request);
+        }}
+      />
+    ) : null;
+  const imported = state.card?.kind === 'confirm' && state.card.action === 'create_imported_design' && conversation.conversationId ? state.card : null;
+  const board = designs.available ? (
+    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} />
   ) : (
     <>
       {designs.error !== null ? (
@@ -326,6 +366,13 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
         </p>
       ) : null}
       {pane}
+    </>
+  );
+  // What an import brought is looked at before it exists; the canvas stays mounted behind it.
+  const canvas = (
+    <>
+      {imported ? <ImportPreview orgSlug={orgSlug} projectSlug={projectSlug} conversationId={conversation.conversationId!} card={imported} /> : null}
+      <div className={imported ? styles.behind : styles.front}>{board}</div>
     </>
   );
   const hasDesigns = designs.designs.length > 0;
@@ -376,12 +423,7 @@ export function Construir(): ReactElement {
   const preselected = construirDocumentKindSchema.safeParse(params.get('tipo'));
   const [kind, setKind] = useState<ConstruirDocumentKind | null>(preselected.success ? preselected.data : null);
   const allowed = can(subject, 'use_agent') && can(subject, 'edit_document');
-  const [files, setFiles] = useState<readonly File[]>([]);
-  const attachments: Attachments = {
-    files,
-    onAdd: (added) => setFiles((current) => [...current.filter((file) => !added.some((other) => other.name === file.name)), ...added].slice(-DESIGN_SYSTEM_UPLOAD.maxFiles)),
-    onRemove: (removed) => setFiles((current) => current.filter((file) => file !== removed)),
-  };
+  const attachments = useAttachments(orgSlug, projectSlug);
   const conversation = useConversation(orgSlug, projectSlug, allowed ? params.get('conversacion') : null);
   const { conversationId, isCurrent, state, restoring } = conversation;
 
@@ -390,6 +432,10 @@ export function Construir(): ReactElement {
     if (conversationId && isCurrent(conversationId)) setParams({ conversacion: conversationId }, { replace: true });
   }, [conversationId, isCurrent, setParams]);
 
+  useEffect(() => {
+    if (conversationId) attachments.load(conversationId);
+  }, [conversationId]);
+
   if (!allowed) {
     return <NoPermission documentsPath={`${projectBasePath(orgSlug, projectSlug)}/documents`} />;
   }
@@ -397,7 +443,7 @@ export function Construir(): ReactElement {
   function startOver(): void {
     conversation.reset();
     setKind(null);
-    setFiles([]);
+    attachments.reset();
     setParams({}, { replace: true });
   }
 
@@ -412,7 +458,7 @@ export function Construir(): ReactElement {
   }
   if (state.items.length === 0 && state.card === null && !conversation.conversation?.documentId) {
     const earlier = <RecentConversations orgSlug={orgSlug} projectSlug={projectSlug} onOpen={(id) => setParams({ conversacion: id })} />;
-    return <Entry kind={kind} onKind={setKind} onSend={(text) => conversation.send(text, kind, null, undefined, messageExtra(undefined, files))} attachments={attachments} earlier={earlier} />;
+    return <Entry kind={kind} onKind={setKind} onSend={(text) => conversation.send(text, kind, null, undefined, messageExtra(undefined, attachments.field.files), attachments.upload)} attachments={attachments.field} earlier={earlier} />;
   }
 
   return <Workspace conversation={conversation} onNew={startOver} attachments={attachments} />;

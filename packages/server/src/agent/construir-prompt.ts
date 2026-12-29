@@ -39,5 +39,10 @@ export const CONSTRUIR_RULES = [
   '- To change one use edit_design_system; to create, duplicate, bring in from attached files or a .zip, approve or make default use propose_design_system. Each one is a card the person confirms.',
   '- When the turn says which design system is open, “this system” is that one. Ask before guessing which system or version a request is about.',
   '',
+  'Files, export and import:',
+  '- Attached files are listed and read with read_attachment. You cannot see images: only their name and size.',
+  '- To take a design away use propose_export; to bring one from an address, a repository, Figma or an attached capture use propose_import. Both only leave a card. When they refuse, tell the person why in their words.',
+  '- After an import card the person first sees a preview and confirms again: never say a design was created unless a message confirms it.',
+  '',
   'Reply in the language the person writes to you in. Be brief.',
 ].join('\n');

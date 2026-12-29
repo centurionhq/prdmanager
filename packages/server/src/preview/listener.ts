@@ -5,7 +5,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { can } from '@prdm/contracts';
+import { can, construirCardSchema } from '@prdm/contracts';
 import { createTenantDb, type DesignsRepository, type DesignRevisionRecord } from '@prdm/db';
 import type { Pool } from 'pg';
 import { requireMemberOrg } from '../api/require-member-org.js';
@@ -18,13 +18,16 @@ import { createShippedDesignSystems } from '../design/shipped-systems.js';
 import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import { HttpError } from '../errors.js';
 import { pageOffsets, withBridge } from './bridge.js';
-import { createLruCache, createRateWindow } from './limits.js';
+import { verifyImportPreviewToken, type ImportPreviewClaims } from './import-token.js';
+import { createLruCache, type LruCache, createRateWindow } from './limits.js';
 import { verifySystemPreviewToken, type SystemPreviewClaims } from './system-token.js';
 import { verifyPreviewToken, type PreviewClaims } from './token.js';
 
 export const PREVIEW_PATH_PREFIX = '/d/';
 /** A design system's sample: `/s/<token>`. */
 export const SYSTEM_PREVIEW_PATH_PREFIX = '/s/';
+/** What a pending import card holds, before there is a design: `/i/<token>`. */
+export const IMPORT_PREVIEW_PATH_PREFIX = '/i/';
 
 export interface PreviewLimits {
   requestsPerMinutePerUser: number;
@@ -59,6 +62,26 @@ async function systemSample(pool: Pool, catalog: DesignSystemCatalog, claims: Sy
   const entry = shipped ?? (own ? await projectEntry(systems, project.id, claims.system, own.version) : null);
   if (!entry) return null;
   return sanitizeDesignHtml(samplePage(entry.name, entry.tokensCss ?? '', entry.components.values()), 'index.html');
+}
+
+/** The entry screen of the pending card, sanitized again, if it is still the person's and still pending. */
+async function importSample(pool: Pool, claims: ImportPreviewClaims, kept: LruCache<string>): Promise<string | null> {
+  const org = await requireMemberOrg(pool, claims.org, claims.user);
+  const { project, subject } = await resolveVisibleProject(pool, org, claims.project, claims.user);
+  if (!can(subject, 'view')) return null;
+  const conversation = await createTenantDb(pool).forOrg(org.id).agent.conversations.findById(claims.conversation);
+  if (!conversation || conversation.ownerId !== claims.user || conversation.projectId !== project.id) return null;
+  const card = construirCardSchema.safeParse(conversation.card);
+  if (!card.success || card.data.kind !== 'confirm' || card.data.action !== 'create_imported_design' || card.data.id !== claims.card) return null;
+  // A card never changes under its id: it is cleaned once, however often it is asked for.
+  const known = kept.get(card.data.id);
+  if (known !== undefined) return known;
+  const files = new Map(card.data.files.map((file) => [file.path, file.content]));
+  const entry = files.has('index.html') ? 'index.html' : [...files.keys()].filter((path) => path.endsWith('.html')).sort()[0];
+  if (entry === undefined) return null;
+  const html = sanitizeDesignHtml(files.get(entry)!, entry, new Map([...files].filter(([path]) => path !== entry)));
+  kept.set(card.data.id, html);
+  return html;
 }
 
 /** ADR-013 D3. `sandbox` repeats the iframe's, for a preview URL opened on its own. */
@@ -200,6 +223,7 @@ export function createPreviewServer({ pool, secret, appOrigin, logger, now = Dat
   const bounds = { ...PREVIEW_LIMITS, ...limits };
   const waitFor = createRateWindow({ max: bounds.requestsPerMinutePerUser, windowMs: 60_000, now });
   const renderScreen = createRenderer(bounds);
+  const importScreens = createLruCache<string>(bounds.cacheChars, (html) => html.length);
   const reply = (res: ServerResponse, status: number, message: string, headers: Record<string, string> = {}) =>
     send(res, status, { headers: { 'Content-Type': 'text/plain; charset=utf-8', ...previewHeaders(newNonce(), appOrigin), ...headers }, body: message });
   const tooMany = (res: ServerResponse, seconds: number) => reply(res, 429, 'too many requests', { 'Retry-After': String(seconds) });
@@ -212,6 +236,14 @@ export function createPreviewServer({ pool, secret, appOrigin, logger, now = Dat
       const wait = waitFor(claims.user);
       if (wait > 0) return tooMany(res, wait);
       const html = await systemSample(pool, designSystems, claims);
+      return html === null ? reply(res, 404, 'not found') : send(res, 200, previewPage(html, appOrigin));
+    }
+    if (req.url?.startsWith(IMPORT_PREVIEW_PATH_PREFIX)) {
+      const claims = verifyImportPreviewToken(req.url.slice(IMPORT_PREVIEW_PATH_PREFIX.length).split('?')[0]!, secret, now());
+      if (!claims) return reply(res, 404, 'not found');
+      const wait = waitFor(claims.user);
+      if (wait > 0) return tooMany(res, wait);
+      const html = await importSample(pool, claims, importScreens);
       return html === null ? reply(res, 404, 'not found') : send(res, 200, previewPage(html, appOrigin));
     }
     const request = parseUrl(req.url ?? '/');
