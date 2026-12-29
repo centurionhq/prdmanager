@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import type { SuccessMetricsDto } from '@prdm/contracts';
 import { COUNT_FORMATTER, formatInstant } from './format.js';
 import styles from './KpiStrip.module.css';
+import { documentHref } from '../../lib/document-href.js';
 
 type Efficiency = SuccessMetricsDto['agentHumanEfficiency'];
 type UnmeasuredOrder = Efficiency['unmeasured']['workOrders'][number];
@@ -42,7 +43,7 @@ export function UnmeasuredNote({ efficiency, orgSlug, projectSlug }: UnmeasuredN
           <ul className={styles.unmeasuredList} aria-label="Órdenes sin medición">
             {orders.map((order) => (
               <li key={order.id} className={styles.unmeasuredRow}>
-                <Link className={`id ${styles.unmeasuredId}`} to={`/o/${orgSlug}/p/${projectSlug}/documents/${encodeURIComponent(order.id)}`}>
+                <Link className={`id ${styles.unmeasuredId}`} to={documentHref(orgSlug, projectSlug, order.id)}>
                   {order.id}
                 </Link>
                 <span>{UNMEASURED_REASON_COPY[order.reason] ?? order.reason}</span>

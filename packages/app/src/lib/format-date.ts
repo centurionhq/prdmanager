@@ -32,3 +32,10 @@ export function formatDate(iso: string): string {
 export function formatDateTime(iso: string): string {
   return DATE_TIME_FORMAT.format(new Date(iso));
 }
+
+const SHORT_DATE_FORMAT = new Intl.DateTimeFormat('es-AR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+
+/** `29 dic`: where the year is understood, in the same UTC as {@link formatDate}. */
+export function formatShortDate(iso: string): string {
+  return SHORT_DATE_FORMAT.format(new Date(iso)).replace(' de ', ' ').replace('.', '');
+}

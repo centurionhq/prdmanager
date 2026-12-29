@@ -6,8 +6,8 @@
  * to call yet, WO-136/137 never exposed one) gated by `can(subject, action)`, disabled with a tooltip
  * explaining why when blocked by a pending error-severity issue.
  *
- * These are the *same* actions `DocumentDetail`'s own top-level action bar exposes for non-collab-origin
- * documents — for a `collab`-origin document, `DocumentDetail` hides that bar and renders this panel
+ * These are the *same* actions `DocumentWorkbench`'s own top-level action bar exposes for non-collab-origin
+ * documents — for a `collab`-origin document, `DocumentWorkbench` hides that bar and renders this panel
  * instead, so the buttons only ever appear once per page.
  */
 import { useEffect, useState, type ReactElement } from 'react';

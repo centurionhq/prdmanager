@@ -27,11 +27,11 @@ import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
 import { resolvePgProjectEngine, requireNeo4j } from '../engine/resolve-pg-project-engine.js';
-import { buildProjectSettings } from '../engine/pg-project-settings.js';
 import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import type { ServerEnv } from '../env.js';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
-import { generateWorkOrdersFor, isBlueprintKind, publishDocumentVersion } from '../documents/publish.js';
+import { generateWorkOrdersFor, isBlueprintKind } from '../documents/publish.js';
+import { publishForPerson } from '../documents/publish-request.js';
 import { requireAppSession } from './app-session.js';
 import { requireMemberOrg } from './require-member-org.js';
 import { resolveVisibleProject, userAgentOf } from './projects.js';
@@ -92,34 +92,20 @@ export function registerDocumentPublishRoute(app: FastifyInstance, opts: Registe
       const latest = existing.latestVersion;
       if (!latest) throw new ConflictError(`${req.params.docId} has no version to publish`);
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project, undefined, opts.designSystems);
-      const scan = await engine.scan();
-      const settings = buildProjectSettings(project);
-
-      const { document: updated, workOrders, designs, contentHash } = await publishDocumentVersion(engine, scan, {
-        docId: req.params.docId,
-        sourcePath: existing.document.sourcePath,
-        kind: existing.document.kind as DraftKind,
+      const { document: updated, workOrders, designs } = await publishForPerson({
+        pool,
+        neo4j: opts.neo4j,
+        designSystems: opts.designSystems,
+        orgId: org.id,
+        project,
+        document: existing.document,
         latestVersion: latest,
         expectedVersionId: parsedBody.data.versionId,
         expectedContentHash: parsedBody.data.contentHash,
-        publishedBy: session.user.id,
-        grandfathered: settings.lifecycle.grandfathered,
+        userId: session.user.id,
+        ip: req.ip,
+        userAgent: userAgentOf(req),
       });
-
-      await createTenantDb(pool)
-        .forOrg(org.id)
-        .auditLog.record({
-          projectId: project.id,
-          actorType: 'user',
-          actorId: session.user.id,
-          action: 'document.published',
-          target: req.params.docId,
-          metadata: { versionId: latest.id, contentHash },
-          ip: req.ip,
-          userAgent: userAgentOf(req),
-        });
 
       return { document: toDocumentSummaryPayload(updated), workOrders, designs };
     },

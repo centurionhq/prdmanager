@@ -259,8 +259,9 @@ export async function buildAndPublish(page: Page, draft: Draft): Promise<string>
 
   if (draft.justifiedBy) await justify(page, prefix, draft.justifiedBy);
   await page.getByRole('button', { name: 'Revisar y publicar' }).click();
-  await expect(page).toHaveURL(/\/documents\/(BC|PRD)-\d+\?panel=validacion$/);
-  const docId = new URL(page.url()).pathname.split('/').at(-1)!;
+  // The full editor opens inside the pane, on the same address and conversation (WO-1227).
+  await expect(page).toHaveURL(/\/construir\?conversacion=[^&]+&panel=validacion$/);
+  const docId = (await page.locator('p', { hasText: /^(BC|PRD)-\d+ · / }).textContent())!.split(' ')[0]!;
   await expect(page.getByRole('tab', { name: 'Validación' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Solicitar revisión' }).click();
   await expect(page.locator('p', { hasText: /in_review/ })).toBeVisible();

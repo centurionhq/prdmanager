@@ -22,7 +22,8 @@ export interface DocumentChanges {
 export interface DocumentBodyProps {
   readonly changes: DocumentChanges;
   readonly markdown: string;
-  readonly onUseAsContext: (sectionTitle: string) => void;
+  /** Absent where there is no conversation to take a section to. */
+  readonly onUseAsContext?: (sectionTitle: string) => void;
   /** Absent while the document cannot be edited from here. `false` when the section changed meanwhile. */
   readonly onWrite?: (opened: Section, content: string) => boolean;
 }
@@ -60,7 +61,7 @@ export function DocumentBody({ markdown, changes, onUseAsContext, onWrite }: Doc
           returnTo.current = keyOf(open);
           setExploring(null);
         }}
-        onUseAsContext={() => onUseAsContext(open.title)}
+        onUseAsContext={onUseAsContext && (() => onUseAsContext(open.title))}
         onSave={(content, opened) => onWrite?.({ ...open, content: opened }, content) ?? false}
       />
     );

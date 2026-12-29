@@ -71,6 +71,16 @@ describe('design preview URL (WO-925)', () => {
     expect(verifyPreviewToken(match![1]!, env.betterAuthSecret)).toMatchObject({ org: org.slug, project: project.slug, design: design.id, revision: 1, user: viewer.id });
   });
 
+  test('signs a link to the approved version only for a revision asked for by number', async () => {
+    const { env, url, ask } = await setup();
+
+    const res = await ask(url(), { revision: 1, approved: true });
+
+    const token = /\/d\/([^/]+)\//.exec((res.json() as { url: string }).url)![1]!;
+    expect(verifyPreviewToken(token, env.betterAuthSecret)).toMatchObject({ revision: 1, pinned: true });
+    expect((await ask(url(), { approved: true })).statusCode).toBe(400);
+  });
+
   test('refuses without a session, without access to the project, and for what is not there', async () => {
     const { url, ask, user } = await setup();
     const outsider = await user();

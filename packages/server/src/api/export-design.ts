@@ -1,6 +1,7 @@
 /**
  * `.../designs/:designId/exports` (SDD-155; WO-1072): what a design can be exported to, asking for it, its
- * progress, and the file, which only downloads and expires. Whoever can see the project can export from it.
+ * progress, and the file, which only downloads and expires. Whoever can see the project can export from it;
+ * a video, only who may edit it.
  */
 import { can, exportRequestSchema, type ExportJob, type ExportRequest } from '@prdm/contracts';
 import type { AgentJobRecord, ExportFileMeta, OrgRepositories } from '@prdm/db';
@@ -75,13 +76,13 @@ export function registerExportRoutes(app: FastifyInstance, { auth, pool, env, ex
     return { ...context, job };
   }
 
-  const ask = (context: Awaited<ReturnType<typeof findDesign>>, request: ExportRequest) => exporter.ask(context.org.id, context.design, request, context.userId);
+  const ask = (context: Awaited<ReturnType<typeof findDesign>>, request: ExportRequest) => exporter.ask(context.org.id, context.design, request, context.userId, context.subject);
 
   app.get(EXPORTS_ROUTE, { config }, async (req) => {
-    const { design, repos } = await findDesign(req, 'view');
+    const { design, repos, subject } = await findDesign(req, 'view');
     const jobs = await repos.jobs.list({ designId: design.id, kind: 'export' });
     const files = new Map((await repos.exports.findByJobs(jobs.map((job) => job.id))).map((file) => [file.jobId, file]));
-    return { capabilities: await exporter.capabilities(design), exports: jobs.map((job) => toExportJob(job, files.get(job.id))) };
+    return { capabilities: await exporter.capabilities(design, subject), exports: jobs.map((job) => toExportJob(job, files.get(job.id))) };
   });
 
   app.post(EXPORTS_ROUTE, { config }, async (req, reply) => {

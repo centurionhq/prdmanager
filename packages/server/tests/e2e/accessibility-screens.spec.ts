@@ -5,7 +5,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { startJourney, stopJourney, type Journey } from './harness.js';
-import { createDocument, expectNoViolations, login, switchToMarkdownTab } from './accessibility-helpers.js';
+import { createDocument, expectNoViolations, login, switchToMarkdownTab, openEditor } from './accessibility-helpers.js';
 
 let journey: Journey;
 
@@ -128,6 +128,7 @@ test.describe('Accessibility gate: ported frontend screens (WO-369)', () => {
     const link = page.getByRole('row', { name: 'A11y Review PRD' }).getByRole('link', { name: /^PRD-\d+$/ });
     await expect(link).toBeVisible();
     await link.click();
+    await openEditor(page);
     await expect(page.getByRole('heading', { name: 'A11y Review PRD' })).toBeVisible();
 
     // A body with headings/lists/tasks/a link, so the block editor actually renders every construct

@@ -13,7 +13,7 @@ export interface SectionExplorerProps {
   readonly total: number;
   readonly editable: boolean;
   readonly onClose: () => void;
-  readonly onUseAsContext: () => void;
+  readonly onUseAsContext?: () => void;
   /** `opened` is the text the person started from; `false` when it changed meanwhile and nothing was written. */
   readonly onSave: (content: string, opened: string) => boolean;
 }
@@ -56,9 +56,11 @@ export function SectionExplorer({ section, position, total, editable, onClose, o
         <>
           {section.content === '' ? <p className={styles.muted}>Todavía no tiene contenido.</p> : <MarkdownPreview body={section.content} />}
           <div className={styles.actions}>
-            <Button size="sm" onClick={onUseAsContext}>
+            {onUseAsContext ? (
+              <Button size="sm" onClick={onUseAsContext}>
               Usar como contexto
             </Button>
+            ) : null}
             {editable ? (
               <Button size="sm" onClick={() => setDraft({ opened: section.content, text: section.content })}>
                 Editar

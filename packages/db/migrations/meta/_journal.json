@@ -344,6 +344,13 @@
       "when": 1798493001000,
       "tag": "0111_connectors",
       "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1798493002000,
+      "tag": "0112_agent_jobs_video_lane",
+      "breakpoints": true
     }
   ]
 }

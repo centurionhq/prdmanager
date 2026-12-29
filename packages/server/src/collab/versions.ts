@@ -53,6 +53,18 @@ export function renderWorkingCopy(document: { docId: string; kind: string; title
 }
 
 /**
+ * Sha256 of what the working copy says, if someone typed into it after `since`; `null` otherwise. A version
+ * can be saved without the working copy (the remote MCP does), and then the version is the newer text: only
+ * typing makes the working copy win over it.
+ */
+export async function typedSince(pool: Pool, orgId: string, document: { id: string; docId: string; kind: string; title: string }, since: Date): Promise<string | null> {
+  const { ydoc, updates } = await reconstructLiveYDoc(pool, orgId, document.id);
+  // `system` is the working copy being seeded from a version: nobody typed that.
+  if (!updates.some((update) => update.actorKind !== 'system' && update.receivedAt > since)) return null;
+  return sha256(renderWorkingCopy(document, projectDoc(ydoc)).renderedMarkdown);
+}
+
+/**
  * `null` when the document's live collab document has never actually been opened/edited yet (see
  * `reconstructLiveYDoc`'s `hasLiveHistory` doc comment) — capturing it would silently overwrite the
  * document's real initial content (its `document_versions` version 1) with an empty body. Manual

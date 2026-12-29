@@ -4,7 +4,7 @@ import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentDetail as DocumentDetailDto } from '@prdm/contracts';
 import * as client from '../../src/api/client.js';
-import { DocumentDetail } from '../../src/routes/DocumentDetail.js';
+import { DocumentWorkbench } from '../../src/routes/documento/DocumentWorkbench.js';
 import { makeProjectShellContext } from './fixtures.js';
 
 function baseDoc(overrides: Partial<DocumentDetailDto> = {}): DocumentDetailDto {
@@ -33,13 +33,13 @@ function renderPage(doc: DocumentDetailDto, projectRole: 'admin' | 'editor' | 'v
   vi.spyOn(client, 'getDocument').mockResolvedValue(doc);
 
   const router = createMemoryRouter(
-    [{ path: '/ctx/:docId', element: <Outlet context={makeProjectShellContext('member', projectRole)} />, children: [{ index: true, element: <DocumentDetail /> }] }],
+    [{ path: '/ctx/:docId', element: <Outlet context={makeProjectShellContext('member', projectRole)} />, children: [{ index: true, element: <DocumentWorkbench docId="PRD-001" initialTab={new URLSearchParams(search).get('panel')} /> }] }],
     { initialEntries: [`/ctx/PRD-001${search}`] },
   );
   render(<RouterProvider router={router} />);
 }
 
-describe('DocumentDetail', () => {
+describe('DocumentWorkbench', () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });

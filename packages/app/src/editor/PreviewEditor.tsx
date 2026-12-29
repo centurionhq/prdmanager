@@ -189,7 +189,7 @@ function blockPropsEqual(prev: BlockRenderProps, next: BlockRenderProps): boolea
   return highlightsEqual(relevantHighlights(prevBlock, prev.highlights), relevantHighlights(nextBlock, next.highlights));
 }
 
-// WO-387 (accessibility gate): the page's own `<h1>` is always the document's title (`DocumentDetail.tsx`,
+// WO-387 (accessibility gate): the page's own `<h1>` is always the document's title (`DocumentWorkbench.tsx`,
 // rendered outside this component entirely) — a document body's own top-level `# heading` rendering as a
 // *second* literal `<h1>` here would break the one-`<h1>`-per-page outline every screen reader's heading
 // navigation relies on. Every body heading level is shifted down by one DOM tag (`heading1` -> `<h2>`, and

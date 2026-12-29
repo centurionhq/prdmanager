@@ -22,8 +22,9 @@ export const DESIGN_PREVIEW_ROUTE = '/api/app/organizations/:orgSlug/projects/:p
 
 const path = z.string().max(200);
 const bodySchema = z
-  .strictObject({ path: path.optional(), paths: z.array(path).min(1).max(DESIGN_PREVIEW_PATHS_MAX).optional(), revision: z.number().int().positive().optional() })
-  .refine((body) => body.path === undefined || body.paths === undefined, 'either `path` or `paths`');
+  .strictObject({ path: path.optional(), paths: z.array(path).min(1).max(DESIGN_PREVIEW_PATHS_MAX).optional(), revision: z.number().int().positive().optional(), approved: z.literal(true).optional() })
+  .refine((body) => body.path === undefined || body.paths === undefined, 'either `path` or `paths`')
+  .refine((body) => body.approved === undefined || body.revision !== undefined, '`approved` goes with the revision that was approved');
 
 interface Params {
   orgSlug: string;
@@ -54,7 +55,7 @@ export function registerDesignPreviewRoutes(app: FastifyInstance, { auth, pool, 
 
     const { url: origin } = env.preview;
     const signed = asked.map((screen) => {
-      const { token, expiresAt } = signPreviewToken({ org: org.slug, project: project.slug, design: design.id, revision: number, user: userId }, env.betterAuthSecret);
+      const { token, expiresAt } = signPreviewToken({ org: org.slug, project: project.slug, design: design.id, revision: number, user: userId, ...(body.data.approved && { pinned: true as const }) }, env.betterAuthSecret);
       return { path: screen, url: `${origin}${PREVIEW_PATH_PREFIX}${token}/${screen}`, expiresAt };
     });
     const expiresAt = new Date(signed[0]!.expiresAt).toISOString();

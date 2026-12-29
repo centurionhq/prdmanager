@@ -45,7 +45,7 @@ async function exportDesign(context: ConfirmContext, exporter: Exporter, card: E
   const design = await access.tenantDb.designs.findById(card.designId);
   if (!design || design.projectId !== access.project.id || design.conversationId !== conversation.id) throw new ConflictError('that design is no longer part of this conversation');
   const request = { format: card.format, ...(card.viewport ? { viewport: card.viewport } : {}) };
-  const job = await exporter.ask(access.org.id, design, request, access.userId);
+  const job = await exporter.ask(access.org.id, design, request, access.userId, access.subject);
   return async () => effect(card, `Confirmé: se encoló la exportación ${job.id}.`);
 }
 

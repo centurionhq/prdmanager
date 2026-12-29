@@ -13,6 +13,8 @@ const claimsSchema = z.strictObject({
   design: z.uuid(),
   revision: z.number().int().positive(),
   user: z.string().min(1),
+  /** The approved version of that revision (SDD-168): worn with the tokens kept when it was approved. */
+  pinned: z.literal(true).optional(),
   expiresAt: z.number().int(),
 });
 export type PreviewClaims = z.infer<typeof claimsSchema>;
