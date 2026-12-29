@@ -2,7 +2,7 @@
  * `.../designs` (SDD-141; PRD-046 R6.8, R12.2): a project's designs, their files and revisions, and putting a
  * revision back. File content is handed as data for the code view; it is only ever rendered by the preview origin.
  */
-import type { DesignProject } from '@prdm/contracts';
+import { designDocumentLinkSchema, type DesignProject } from '@prdm/contracts';
 import { createTenantDb, type DesignRecord, type DesignRevisionRecord } from '@prdm/db';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
@@ -13,6 +13,7 @@ import type { ServerEnv } from '../env.js';
 import { NotFoundError, ValidationError } from '../errors.js';
 import { createDesignAccess, DESIGNS_ROUTE } from './design-access.js';
 import { toDesignHttpError } from './design-errors.js';
+import { userAgentOf } from './projects.js';
 
 export { DESIGNS_ROUTE };
 
@@ -56,6 +57,29 @@ export function registerDesignRoutes(app: FastifyInstance, { auth, pool, env }: 
   app.get(`${DESIGNS_ROUTE}/:designId`, { config }, async (req) => {
     const { design, repos } = await findDesign(req, 'view');
     return { design: await toDesign(repos, design), files: await repos.designs.listFiles(design.id) };
+  });
+
+  app.put(`${DESIGNS_ROUTE}/:designId/document`, { config }, async (req) => {
+    const { project, design, userId, repos } = await findDesign(req, 'edit_document');
+    const body = designDocumentLinkSchema.safeParse(req.body);
+    if (!body.success) throw new ValidationError('invalid request');
+    const { documents } = repos.forProject(project.id);
+    const found = body.data.docId === null ? null : await documents.findByDocId(body.data.docId);
+    if (body.data.docId !== null && !found) throw new NotFoundError();
+    const previous = design.documentId ? await documents.findById(design.documentId) : null;
+    const updated = await repos.designs.setDocument(design.id, found?.document.id ?? null, found ? (body.data.sectionAnchor ?? null) : null);
+    if (!updated) throw new NotFoundError();
+    await repos.auditLog.record({
+      projectId: project.id,
+      actorType: 'user',
+      actorId: userId,
+      action: found ? 'design.document_linked' : 'design.document_unlinked',
+      target: design.id,
+      metadata: { docId: found?.document.docId ?? previous?.docId ?? null },
+      ip: req.ip,
+      userAgent: userAgentOf(req),
+    });
+    return { design: await toDesign(repos, updated) };
   });
 
   app.get(`${DESIGNS_ROUTE}/:designId/file`, { config }, async (req) => {

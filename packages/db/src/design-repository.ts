@@ -122,6 +122,8 @@ export interface DesignsRepository {
   /** Gives the document to the designs of a conversation that have none yet (WO-1199). */
   adoptConversationDesigns(input: { projectId: string; conversationId: string; documentId: string }): Promise<void>;
   rename(id: string, title: string): Promise<void>;
+  /** Which document and section it illustrates; `null` for none. The caller checked the document is of its project. */
+  setDocument(id: string, documentId: string | null, sectionAnchor: string | null): Promise<DesignRecord | null>;
   list(filter: ListDesignsFilter): Promise<DesignRecord[]>;
   listFiles(designId: string): Promise<DesignFileMeta[]>;
   readFile(designId: string, path: string): Promise<DesignFileRecord | null>;
@@ -329,6 +331,8 @@ export function buildDesignsRepository(pool: Pool, orgId: string): DesignsReposi
             .where(and(eq(designProjects.projectId, projectId), eq(designProjects.conversationId, conversationId), isNull(designProjects.documentId)))),
       ),
     rename: (id, title) => inTenant(async (tx) => void (await tx.update(designProjects).set({ title, updatedAt: new Date() }).where(eq(designProjects.id, id)))),
+    setDocument: (id, documentId, sectionAnchor) =>
+      inTenant(async (tx) => (await tx.update(designProjects).set({ documentId, sectionAnchor, updatedAt: new Date() }).where(eq(designProjects.id, id)).returning())[0] ?? null),
     list: ({ projectId, conversationId, documentId }) =>
       inTenant((tx) =>
         tx
