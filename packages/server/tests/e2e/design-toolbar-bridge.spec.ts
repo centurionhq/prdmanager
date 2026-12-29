@@ -18,6 +18,7 @@ const SOURCE = `<!doctype html><html lang="es"><head><meta charset="utf-8"><titl
 <p data-cn-id="texto">Uno <b data-cn-id="negrita">dos</b>   tres<br><span style="color: red" data-cn-id="rojo">cuatro</span></p>
 <p data-cn-id="raro">Con <span class="chip" data-cn-id="chip">clase</span> adentro</p>
 <p data-cn-id="largo">Párrafo libre</p>
+<button type="button" data-cn-id="accion">Avisar</button>
 </body></html>`;
 
 let app: Server;
@@ -180,4 +181,88 @@ test('does not offer to format, nor preview over, a locked element', async ({ pa
   await page.waitForTimeout(200);
   expect(await last(page, 'range')).toBeUndefined();
   await expect(id(frame, 'largo')).not.toHaveCSS('color', 'rgb(0, 128, 0)');
+});
+
+// In-place text editing (WO-950, canvas `Construir-Lienzo-Edicion`, state 02).
+
+const editing = async (page: Page) => (await received(page)).filter((message) => message.type === 'editing');
+const edited = async (page: Page) => (await received(page)).filter((message) => message.type === 'edited');
+
+/** A click picks the element; a double click on it starts writing over it. */
+async function write(page: Page, frame: FrameLocator, elementId: string): Promise<void> {
+  await id(frame, elementId).dblclick();
+  await expect.poll(async () => (await editing(page)).at(-1)).toMatchObject({ elementId, on: true });
+}
+
+test('a double click writes over the text, and Enter hands over what was there and what is now', async ({ page }) => {
+  const frame = await open(page);
+  await write(page, frame, 'largo');
+
+  await page.keyboard.press('End');
+  await page.keyboard.type(' y corto ');
+  await page.keyboard.press('Enter');
+
+  await expect.poll(async () => edited(page)).toHaveLength(1);
+  expect((await edited(page))[0]).toMatchObject({ elementId: 'largo', before: 'Párrafo libre', text: 'Párrafo libre y corto ' });
+  await expect.poll(async () => (await editing(page)).at(-1)).toMatchObject({ on: false });
+  await expect(frame.locator('[contenteditable]')).toHaveCount(0);
+});
+
+test('Escape gives the text back and does not let go of the screen', async ({ page }) => {
+  const frame = await open(page);
+  await write(page, frame, 'texto');
+  await page.keyboard.press('End');
+  await page.keyboard.type('XYZ');
+
+  await page.keyboard.press('Escape');
+
+  await expect(id(frame, 'texto')).not.toContainText('XYZ');
+  await expect(id(frame, 'negrita')).toHaveText('dos');
+  expect(await edited(page)).toHaveLength(0);
+  expect((await received(page)).map((message) => message.type)).not.toContain('escape');
+  await expect(frame.locator('[contenteditable]')).toHaveCount(0);
+});
+
+test('a button is written over too: space types, and nothing is pressed', async ({ page }) => {
+  const frame = await open(page);
+  await write(page, frame, 'accion');
+  await page.keyboard.press('End');
+  await page.keyboard.type(' ya mismo');
+  await page.keyboard.press('Enter');
+
+  await expect.poll(async () => (await edited(page))[0]).toMatchObject({ elementId: 'accion', text: 'Avisar ya mismo' });
+});
+
+test('picking another element keeps what was written, and the shortcuts wait while writing', async ({ page }) => {
+  const frame = await open(page);
+  await write(page, frame, 'largo');
+  await page.keyboard.press('End');
+  await page.keyboard.type('!');
+  await page.keyboard.press('Control+b');
+
+  await id(frame, 'accion').click();
+
+  await expect.poll(async () => (await edited(page))[0]).toMatchObject({ elementId: 'largo', text: 'Párrafo libre!' });
+  expect((await received(page)).map((message) => message.type)).not.toContain('shortcut');
+});
+
+test('what is locked, or holds structure, is not written over', async ({ page }) => {
+  const frame = await open(page);
+  await send(page, { type: 'locked', elementIds: ['largo'] });
+
+  await id(frame, 'largo').dblclick();
+  await id(frame, 'raro').dblclick({ position: { x: 4, y: 4 } });
+  await id(frame, 'accion').click();
+
+  await expect.poll(async () => (await last(page, 'select'))?.elementId).toBe('accion');
+  expect(await editing(page)).toHaveLength(0);
+});
+
+test('an element is picked again when the app asks for it by id', async ({ page }) => {
+  const frame = await open(page);
+
+  await send(page, { type: 'select', elementId: 'largo' });
+
+  await expect.poll(async () => (await last(page, 'select'))?.elementId).toBe('largo');
+  await expect(id(frame, 'largo')).toHaveAttribute('data-cn-selected', '');
 });

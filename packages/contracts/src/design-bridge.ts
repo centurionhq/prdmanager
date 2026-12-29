@@ -54,6 +54,7 @@ export const DESIGN_BRIDGE_LOCKED_MAX = 200;
 const styleValue = z.string().max(VALUE_MAX).refine(isDesignStyleValue, 'not a single CSS value');
 const attributeValue = z.string().max(VALUE_MAX).refine((value) => !/<|\\|url\s*\(/i.test(value), 'plain text');
 const tag = z.string().max(40);
+const editedText = z.string().max(DESIGN_RICH_TEXT_MAX_LENGTH);
 const offset = z.number().int().min(0).max(DESIGN_RICH_TEXT_MAX_LENGTH);
 
 export const designBridgeMessageSchema = z.discriminatedUnion('type', [
@@ -85,6 +86,10 @@ export const designBridgeMessageSchema = z.discriminatedUnion('type', [
       rich: z.boolean(),
     })
     .refine(({ start, end }) => start <= end, 'a range ends after it starts'),
+  /** Writing over the picked element started or ended (SDD-142, WO-950). */
+  z.strictObject({ type: z.literal('editing'), session, elementId: designElementIdSchema, on: z.boolean() }),
+  /** What the element said and what was written over it: data typed in the frame, checked again against the source. */
+  z.strictObject({ type: z.literal('edited'), session, elementId: designElementIdSchema, before: editedText, text: editedText }),
   /** A key of the floating bar was pressed inside the frame, where the app cannot hear it. */
   z.strictObject({ type: z.literal('shortcut'), session, elementId: designElementIdSchema, shortcut: z.enum(['bold', 'italic', 'underline', 'toolbar']) }),
   /** A link to another screen of the design was followed. */
