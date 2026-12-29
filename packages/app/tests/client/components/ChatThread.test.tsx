@@ -200,6 +200,16 @@ describe('ChatThread — following the conversation (WO-910)', () => {
     rerender(<ChatThread {...PROPS} busy items={[message('uno'), message('dos'), message('tres', 'user')]} />);
     expect(log.scrollTop).toBe(1000);
   });
+
+  it('keeps following when the event of its own scroll arrives after the conversation has grown', () => {
+    const { rerender, log } = renderLog();
+    rerender(<ChatThread {...PROPS} busy items={[message('uno'), message('dos')]} />);
+    // The card is drawn before the browser delivers the scroll event: nobody moved.
+    Object.defineProperty(log, 'scrollHeight', { value: 1300, configurable: true });
+    fireEvent.scroll(log);
+    rerender(<ChatThread {...PROPS} items={[message('uno'), message('dos')]} />);
+    expect(log.scrollTop).toBe(1300);
+  });
 });
 
 describe('ChatThread — a turn that could not be saved', () => {

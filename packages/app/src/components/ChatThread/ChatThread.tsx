@@ -225,6 +225,8 @@ export function ChatThread(props: ChatThreadProps): ReactElement {
   const ending = busy ? undefined : error ? errorEnding(error) : finishReason ? ENDINGS[finishReason] : undefined;
 
   const followRef = useRef(true);
+  /** Where the thread last scrolled itself to. */
+  const ownTopRef = useRef(0);
   const lastUserId = [...items].reverse().find((item) => item.kind === 'user')?.id;
 
   useEffect(() => {
@@ -233,12 +235,15 @@ export function ChatThread(props: ChatThreadProps): ReactElement {
 
   useEffect(() => {
     const log = logRef.current;
-    if (log && followRef.current) log.scrollTop = log.scrollHeight;
+    if (!log || !followRef.current) return;
+    log.scrollTop = log.scrollHeight;
+    ownTopRef.current = log.scrollTop;
   }, [items, busy, children]);
 
   function handleScroll(): void {
     const log = logRef.current;
-    if (log) followRef.current = log.scrollHeight - log.scrollTop - log.clientHeight < FOLLOW_MARGIN_PX;
+    // The event of its own scroll comes late, maybe after a card grew the thread: that is not the person leaving.
+    if (log && log.scrollTop !== ownTopRef.current) followRef.current = log.scrollHeight - log.scrollTop - log.clientHeight < FOLLOW_MARGIN_PX;
   }
 
   const refused = conflicts(items);
