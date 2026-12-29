@@ -78,6 +78,20 @@ export const construirDraftLinksSchema = z.object({
 });
 export type ConstruirDraftLinks = z.infer<typeof construirDraftLinksSchema>;
 
+/** Hand-synced with the column's own limit (`PREFERENCE_MAX_LENGTH` in `@prdm/db`). */
+export const CONSTRUIR_PREFERENCE_MAX_LENGTH = 500;
+
+/** Controls, format characters (zero-width, bidi, tags) and line separators: what is not seen when approving. */
+const UNSEEN_CHARACTERS = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u;
+
+/** What the project asks the agent to remember: one line, all of it visible to whoever approves it. */
+export const construirPreferenceTextSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .max(CONSTRUIR_PREFERENCE_MAX_LENGTH)
+  .refine((text) => !UNSEEN_CHARACTERS.test(text), 'a preference is one line, without control or invisible characters');
+
 /** A card ends the turn with `awaiting_user` (ADR-012 D5). Confirmation cards exist because the model
  * never creates anything by itself (D2): the person's click does. */
 export const construirCardSchema = z.union([
@@ -128,6 +142,9 @@ export const construirCardSchema = z.union([
     designId: z.uuid(),
     commentIds: z.array(z.uuid()).min(1).max(DESIGN_COMMENTS_SEND_MAX),
   }),
+  /** Remembering and forgetting a preference of the project (PRD-046 R15). */
+  z.object({ id: idSchema, kind: z.literal('confirm'), action: z.literal('save_preference'), title: construirTitleSchema, text: construirPreferenceTextSchema }),
+  z.object({ id: idSchema, kind: z.literal('confirm'), action: z.literal('forget_preference'), title: construirTitleSchema, preferenceId: z.uuid(), text: z.string().min(1).max(CONSTRUIR_PREFERENCE_MAX_LENGTH) }),
   designSystemCardSchema,
   exportCardSchema,
   importCardSchema,
@@ -165,11 +182,19 @@ export const construirCardAnswerSchema = z.discriminatedUnion('kind', [
     kind: z.literal('confirm'),
     confirmed: z.boolean(),
     ...designSystemAnswerShape,
+    /** Only read by the card that saves a preference: its text as the person left it. */
+    text: construirPreferenceTextSchema.optional(),
     /** Only read by the card that imports from a repository: the files the person left ticked. */
     paths: z.array(z.string().max(300)).min(1).max(30).optional(),
   }),
 ]);
 export type ConstruirCardAnswer = z.infer<typeof construirCardAnswerSchema>;
+
+/** `GET .../construir/preferences` (WO-1050), oldest first. */
+export const construirPreferenceListSchema = z.object({
+  preferences: z.array(z.object({ id: z.uuid(), text: z.string(), createdByName: z.string(), createdAt: z.string() })),
+});
+export type ConstruirPreferenceList = z.infer<typeof construirPreferenceListSchema>;
 
 export const construirPlanSchema = z.object({
   tasks: z
@@ -233,6 +258,8 @@ export const CONSTRUIR_TOOL_NAMES = [
   'edit_design_system',
   'propose_export',
   'propose_import',
+  'propose_preference',
+  'propose_forget_preference',
 ] as const;
 export type ConstruirToolName = (typeof CONSTRUIR_TOOL_NAMES)[number];
 

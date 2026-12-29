@@ -7,7 +7,7 @@ status: ready
 
 # Slide deck
 
-Each slide is a 16:9 section with one idea. Write the list of slide titles first: read in order they should tell the whole story.
+Each slide is a 16:9 section with one idea: a `<section class="slide">` directly in `<body>`, with its own `id` (`s1`, `s2`…). What the speaker says goes in an `<aside class="notes">` inside that slide; it is never shown on it. Write the list of slide titles first: read in order they should tell the whole story.
 
 ## Before writing
 

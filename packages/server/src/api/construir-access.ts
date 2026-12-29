@@ -17,6 +17,7 @@ import { requireMemberOrg } from './require-member-org.js';
 
 const CONSTRUIR_PROJECT_PREFIX = '/api/app/organizations/:orgSlug/projects/:projectSlug/construir';
 export const CONSTRUIR_ROUTE_PREFIX = `${CONSTRUIR_PROJECT_PREFIX}/conversations`;
+export const CONSTRUIR_PREFERENCES_ROUTE = `${CONSTRUIR_PROJECT_PREFIX}/preferences`;
 export const CONSTRUIR_METRICS_ROUTE = `${CONSTRUIR_PROJECT_PREFIX}/metrics`;
 
 export interface ConstruirRouteParams {

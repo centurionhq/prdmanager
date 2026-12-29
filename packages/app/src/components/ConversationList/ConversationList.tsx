@@ -11,6 +11,12 @@ export interface ConversationListProps {
   readonly onOpen: (conversationId: string) => void;
 }
 
+/** Where a fork came from, named by the original when it is still in the list. */
+export function forkedFrom(conversations: readonly ConstruirConversation[], forkedFromId: string): string {
+  const original = conversations.find((candidate) => candidate.id === forkedFromId);
+  return original?.title ? `Bifurcada de «${original.title}»` : 'Bifurcada de otra conversación';
+}
+
 /** The server answers most recent first; the rest stay one click away. */
 const SHOWN = 5;
 
@@ -28,7 +34,10 @@ export function ConversationList({ conversations, onOpen }: ConversationListProp
         {shown.map((conversation) => (
           <li key={conversation.id}>
             <button type="button" className={styles.row} onClick={() => onOpen(conversation.id)}>
-              <span className={styles.title}>{conversation.title ?? 'Sin título'}</span>
+              <span className={styles.title}>
+                {conversation.title ?? 'Sin título'}
+                {conversation.forkedFromId ? <span className={styles.origin}>{forkedFrom(conversations, conversation.forkedFromId)}</span> : null}
+              </span>
               <span className={styles.meta}>
                 {conversation.docId ? <IdTag id={conversation.docId} /> : null}
                 <time dateTime={conversation.updatedAt}>{formatRelative(conversation.updatedAt)}</time>

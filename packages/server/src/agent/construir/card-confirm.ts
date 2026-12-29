@@ -21,7 +21,7 @@ import { assertDraftAllowed, draftContent } from './draft-rules.js';
 import { checkRequirements } from './requirements.js';
 
 // Design system cards, and those that export and import, have their own modules.
-type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm'; action: 'create_draft' | 'create_feedback' | 'generate_design' | 'send_comments' }>;
+type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm'; action: 'create_draft' | 'create_feedback' | 'generate_design' | 'send_comments' | 'save_preference' | 'forget_preference' }>;
 
 export interface CardEffect {
   userMessage: string;
@@ -137,14 +137,39 @@ async function sendComments(context: ConfirmContext, card: Extract<ConfirmCard, 
   };
 }
 
+async function savePreference(context: ConfirmContext, card: Extract<ConfirmCard, { action: 'save_preference' }>, text: string): ReturnType<CardCreation> {
+  const { access } = context;
+  const preference = await access.tenantDb.preferences.add({ projectId: access.project.id, text, createdBy: access.userId }).catch((error: unknown) => {
+    // The one refusal a person can act on: the project keeps only so many.
+    if (error instanceof Error && error.message.startsWith('a project keeps at most')) throw new ConflictError('El proyecto ya guarda el máximo de preferencias: borrá alguna primero.');
+    throw error;
+  });
+  return async () => {
+    await bestEffort(context, 'audit', () => audit(context, 'preference.saved', preference.id, { via: 'construir' }));
+    // The model is told what was saved, not what it had proposed.
+    return { userMessage: 'Confirmé: se guardó la preferencia.', answeredCard: { ...card, text } };
+  };
+}
+
+async function forgetPreference(context: ConfirmContext, preferenceId: string): ReturnType<CardCreation> {
+  const { access } = context;
+  if (!(await access.tenantDb.preferences.remove(access.project.id, preferenceId))) throw new ConflictError('that preference is no longer saved');
+  return async () => {
+    await bestEffort(context, 'audit', () => audit(context, 'preference.deleted', preferenceId, { via: 'construir' }));
+    return { userMessage: 'Confirmé: se borró la preferencia.' };
+  };
+}
+
 /** Checks what can be checked before the card is claimed; what it returns does the work afterwards. */
-export async function resolveConfirmation(context: ConfirmContext, card: ConfirmCard, confirmed: boolean): Promise<CardCreation> {
+export async function resolveConfirmation(context: ConfirmContext, card: ConfirmCard, confirmed: boolean, text?: string): Promise<CardCreation> {
   if (!confirmed) return async () => async () => ({ userMessage: 'No, no lo crees.' });
   if (card.action === 'create_feedback') {
     if (!can(context.access.subject, 'submit_feedback')) throw new ForbiddenError();
     return () => createFeedback(context, card);
   }
   if (card.action === 'generate_design') return () => createDesignJob(context, card);
+  if (card.action === 'save_preference') return () => savePreference(context, card, text ?? card.text);
+  if (card.action === 'forget_preference') return () => forgetPreference(context, card.preferenceId);
   if (card.action === 'send_comments') {
     if (!can(context.access.subject, 'use_agent') || !can(context.access.subject, 'edit_document')) throw new ForbiddenError();
     return () => sendComments(context, card);

@@ -52,6 +52,12 @@
   overflow-wrap: anywhere;
 }
 
+.origin {
+  display: block;
+  color: var(--apagado);
+  font-size: var(--text-xs);
+}
+
 .meta {
   display: flex;
   flex: none;

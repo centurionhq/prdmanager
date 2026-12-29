@@ -285,7 +285,7 @@ const revisionOf = async (run: Run): Promise<number> => (await createTenantDb(ru
 async function review(run: Run, change: boolean, since: number): Promise<Review> {
   const files = await designFiles(run);
   return {
-    issues: validateDesign(files),
+    issues: validateDesign(files, { kind: run.design.kind }),
     findings: lintDesign(files, { allowedColors: run.allowedColors }).filter((finding) => finding.severity === 'P0'),
     unchanged: change && (await revisionOf(run)) === since,
   };
@@ -442,7 +442,7 @@ async function salvage(run: Run, deliver: boolean): Promise<Salvage> {
   if (deliver) {
     for (const revision of written) {
       const files = await Promise.all(revision.files.map(async ({ path, version }) => ({ path, content: (await designs.readFileVersion(run.design.id, path, version))! })));
-      if (validateDesign(files).length > 0) continue;
+      if (validateDesign(files, { kind: run.design.kind }).length > 0) continue;
       if (revision.number !== latest) await restore(revision.number);
       return 'delivered';
     }

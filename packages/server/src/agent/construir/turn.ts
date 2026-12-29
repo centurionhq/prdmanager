@@ -42,6 +42,7 @@ import { showDesignVersionTool } from '../tools/design-versions.js';
 import { proposeExportTool } from '../tools/propose-export.js';
 import { proposeImportTool } from '../tools/propose-import.js';
 import { proposeFeedbackTool } from '../tools/propose-feedback.js';
+import { proposeForgetPreferenceTool, proposePreferenceTool } from '../tools/propose-preference.js';
 import { readDesignElementTool } from '../tools/read-design-element.js';
 import { readAttachmentTool } from '../tools/read-attachment.js';
 import { searchEvidenceTool } from '../tools/search-evidence.js';
@@ -81,7 +82,7 @@ export interface ConstruirTurnInput {
   log: FastifyBaseLogger;
 }
 
-const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool, proposeDesignTool, checkRequirementsTool, readAttachmentTool];
+const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool, proposeDesignTool, checkRequirementsTool, readAttachmentTool, proposePreferenceTool, proposeForgetPreferenceTool];
 
 /** `edit_draft` writes through the live collaboration server, and the design system tools read what the server
  * ships: both are built with them. */
@@ -133,6 +134,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
   if (input.card) await access.tenantDb.agent.conversations.setCard(conversation.id, input.card);
   if (!conversation.title) await access.tenantDb.agent.conversations.setTitle(conversation.id, titleFrom(userMessage));
 
+  const preferences = await access.tenantDb.preferences.list(access.project.id);
   const documentId = conversation.documentId;
   const document = documentId ? ((await access.documents.findById(documentId)) ?? undefined) : undefined;
   const queued: ConstruirEvent[] = [];
@@ -167,6 +169,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
       answeredCard: input.answeredCard,
       openDesignSystem: open && { id: open.id, name: open.name, source: open.source, status: open.status, version: open.version },
       attachedFiles: input.files,
+      preferences: preferences.map(({ id, text }) => ({ id, text })),
       section: document && input.section,
     },
   );

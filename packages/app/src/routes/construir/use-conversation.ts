@@ -4,7 +4,7 @@
  * writes.
  */
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
-import type { ConstruirCardAnswer, ConstruirDocumentKind, ConstruirEvent, ConstruirJustifyInput, ConstruirTarget } from '@prdm/contracts';
+import type { ConstruirCard, ConstruirCardAnswer, ConstruirDocumentKind, ConstruirEvent, ConstruirJustifyInput, ConstruirTarget } from '@prdm/contracts';
 import { answerConstruirCard, createConstruirConversation, getConstruirConversation, getConstruirRequirements, justifyConstruirDocument, sendConstruirMessage, undoConstruirEdit, type ConstruirConversation } from '../../api/construir.js';
 import { ApiClientError } from '../../api/api-client-error.js';
 import { errorMessage } from '../../api/error-message.js';
@@ -52,6 +52,9 @@ function failureOf(err: unknown): { code: string; message: string } {
   return { code, message: code === 'rate_limited' && err instanceof Error ? err.message : errorMessage(err) };
 }
 
+/** Cards whose refusal carries its own reason, worded for the person. */
+const saysWhy = (card: ConstruirCard): boolean => isExchangeCard(card) || (card.kind === 'confirm' && card.action === 'save_preference');
+
 export function useConversation(orgSlug: string, projectSlug: string, savedId: string | null): UseConversation {
   const [state, dispatch] = useReducer(turnReducer, INITIAL_STATE);
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -75,6 +78,14 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
 
   useEffect(() => {
     if (savedId === null || savedId === idRef.current || drawnAfter !== resets.current) return;
+    // Leaving one conversation for another: the turn still running belongs to the one that was left.
+    if (idRef.current !== null) {
+      abortRef.current?.abort();
+      lastSent.current = null;
+      setConversation(null);
+      setUndoError(null);
+      dispatch({ type: 'reset' });
+    }
     idRef.current = savedId;
     setConversationId(savedId);
     setRestoring(true);
@@ -119,6 +130,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
       const detail = await getConstruirConversation(orgSlug, projectSlug, id);
       if (idRef.current === id) {
         setConversation(detail.conversation);
+        dispatch({ type: 'persisted', messages: detail.messages });
         // A turn stopped after writing never streamed what it wrote.
         dispatch({ type: 'design_edits', edits: detail.designEdits ?? [] });
       }
@@ -158,7 +170,10 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
       // The files of the message are there before the model is told their names.
       await before?.(idRef.current);
       const input = { message: text, ...(preferredKind ? { preferredKind } : {}), ...(section ? { section: section.slice(0, 200) } : {}), ...(target ? { target } : {}), ...extra };
-      await sendConstruirMessage(orgSlug, projectSlug, idRef.current, input, (event) => dispatch({ type: 'event', event }), signal);
+      await sendConstruirMessage(orgSlug, projectSlug, idRef.current, input, (event) => {
+        // What was already on the way when the turn was dropped is not shown.
+        if (!signal.aborted) dispatch({ type: 'event', event });
+      }, signal);
     });
   }
 
@@ -172,6 +187,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     void run(
       async (signal) => {
         const onEvent = (event: ConstruirEvent): void => {
+          if (signal.aborted) return;
           consumed = true;
           dispatch({ type: 'event', event });
         };
@@ -181,7 +197,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
           if (!(err instanceof ApiClientError && err.status === 409)) throw err;
           await reread();
           // A card can also be refused while still pending (an export already queued): then the reason is the news.
-          dispatch({ type: 'failed', code: err.code, message: err.message === 'that card is no longer pending' || !isExchangeCard(card) ? 'Esa tarjeta ya no estaba pendiente. Así quedó la conversación.' : err.message });
+          dispatch({ type: 'failed', code: err.code, message: err.message === 'that card is no longer pending' || !saysWhy(card) ? 'Esa tarjeta ya no estaba pendiente. Así quedó la conversación.' : err.message });
         }
       },
       // Refused before streaming anything, so the card was not consumed: put it back to answer it again.

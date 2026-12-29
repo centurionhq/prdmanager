@@ -170,6 +170,7 @@ export function registerBaseIsolationRoutes(): void {
   // model configured, which is why `isolation.test.ts` passes a fake one.
   const documentPath = (f: IsolationFixtures) => ({ orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, docId: 'PRD-001', proposalId: 'x' });
   const conversationPath = (f: IsolationFixtures) => ({ orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, conversationId: f.conversationA1.id, editId: f.conversationA1.id });
+  const preferencePath = (f: IsolationFixtures) => ({ orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, preferenceId: '00000000-0000-4000-8000-000000000000' });
   const agent = '/api/app/organizations/:orgSlug/projects/:projectSlug/documents/:docId/agent';
   const construir = '/api/app/organizations/:orgSlug/projects/:projectSlug/construir/conversations';
   for (const [method, path, pathFor, body] of [
@@ -179,6 +180,8 @@ export function registerBaseIsolationRoutes(): void {
     ['POST', `${agent}/proposals/:proposalId/reject`, documentPath, undefined],
     ['GET', construir, conversationPath, undefined],
     ['GET', construir.replace('/conversations', '/metrics'), conversationPath, undefined],
+    ['GET', construir.replace('/conversations', '/preferences'), conversationPath, undefined],
+    ['DELETE', construir.replace('/conversations', '/preferences/:preferenceId'), preferencePath, undefined],
     ['POST', `${construir}/:conversationId/fork`, conversationPath, { messageId: '00000000-0000-4000-8000-000000000000' }],
     ['POST', construir, conversationPath, undefined],
     ['GET', `${construir}/:conversationId`, conversationPath, undefined],
@@ -191,7 +194,7 @@ export function registerBaseIsolationRoutes(): void {
     ['POST', `${construir}/:conversationId/import-preview`, conversationPath, {}],
   ] as const) {
     const params = (f: IsolationFixtures) => ({ path: pathFor(f), ...(body ? { body } : {}) });
-    registerIsolationProbe(method, path, { mutating: method === 'POST', crossOrg: crossOrgSession(params), sameOrgOtherProject: sameOrgOutsiderSession(params) });
+    registerIsolationProbe(method, path, { mutating: method !== 'GET', crossOrg: crossOrgSession(params), sameOrgOtherProject: sameOrgOutsiderSession(params) });
   }
 
   registerIsolationProbe('POST', '/api/app/organizations/:orgSlug/projects/:projectSlug/documents/:docId/request-review', {

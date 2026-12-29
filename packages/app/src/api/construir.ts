@@ -9,6 +9,7 @@ import {
   construirDocumentEditSchema,
   construirEventSchema,
   construirJustificationOptionsSchema,
+  construirPreferenceListSchema,
   construirRequirementsSchema,
   type ConstruirCardAnswer,
   type ConstruirConversation,
@@ -18,6 +19,7 @@ import {
   type ConstruirEvent,
   type ConstruirJustificationOptions,
   type ConstruirJustifyInput,
+  type ConstruirPreferenceList,
   type ConstruirRequirements,
   type SendConstruirMessageInput,
 } from '@prdm/contracts';
@@ -32,6 +34,10 @@ export type ConstruirEventHandler = (event: ConstruirEvent) => void;
 
 function base(orgSlug: string, projectSlug: string): string {
   return `/api/app/organizations/${encodeURIComponent(orgSlug)}/projects/${encodeURIComponent(projectSlug)}/construir/conversations`;
+}
+
+function preferencesPath(orgSlug: string, projectSlug: string): string {
+  return base(orgSlug, projectSlug).replace(/conversations$/, 'preferences');
 }
 
 function conversationPath(orgSlug: string, projectSlug: string, conversationId: string): string {
@@ -65,6 +71,20 @@ export async function getConstruirJustification(orgSlug: string, projectSlug: st
 /** What is left to publish is read again by the caller, like after any other change. */
 export async function justifyConstruirDocument(orgSlug: string, projectSlug: string, conversationId: string, input: ConstruirJustifyInput): Promise<void> {
   await request<unknown>(`${conversationPath(orgSlug, projectSlug, conversationId)}/justification`, { method: 'POST', body: input });
+}
+
+/** A copy of the conversation up to one of its messages (PRD-046 R17). */
+export async function forkConstruirConversation(orgSlug: string, projectSlug: string, conversationId: string, messageId: string): Promise<ConstruirConversation> {
+  const body = await request<{ conversation?: unknown }>(`${conversationPath(orgSlug, projectSlug, conversationId)}/fork`, { method: 'POST', body: { messageId } });
+  return parseResponse(construirConversationSchema, body.conversation);
+}
+
+export async function listConstruirPreferences(orgSlug: string, projectSlug: string): Promise<ConstruirPreferenceList> {
+  return parseResponse(construirPreferenceListSchema, await request<unknown>(preferencesPath(orgSlug, projectSlug)));
+}
+
+export async function deleteConstruirPreference(orgSlug: string, projectSlug: string, preferenceId: string): Promise<void> {
+  await request<unknown>(`${preferencesPath(orgSlug, projectSlug)}/${encodeURIComponent(preferenceId)}`, { method: 'DELETE' });
 }
 
 async function post(path: string, body: unknown, signal: AbortSignal | undefined): Promise<Response> {

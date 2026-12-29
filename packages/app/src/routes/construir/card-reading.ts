@@ -28,6 +28,17 @@ function declined(title: string): string {
 
 type SystemCard = Extract<ConfirmCard, { action: 'design_system' }>;
 
+type PreferenceAction = Extract<ConfirmCard, { action: 'save_preference' | 'forget_preference' }>['action'];
+
+const PREFERENCE_ANSWERS: Readonly<Record<PreferenceAction, { yes: string; no: string }>> = {
+  save_preference: { yes: 'Sí, recordalo.', no: 'No, no lo recuerdes.' },
+  forget_preference: { yes: 'Sí, borrala.', no: 'No, no la borres.' },
+};
+
+function isPreference(card: ConfirmCard): card is Extract<ConfirmCard, { action: PreferenceAction }> {
+  return card.action === 'save_preference' || card.action === 'forget_preference';
+}
+
 function accepted(card: SystemCard, name: string): string {
   const said: Readonly<Record<SystemCard['change']['operation'], string>> = {
     create: `Sí, creá el borrador «${name}».`,
@@ -42,7 +53,7 @@ function accepted(card: SystemCard, name: string): string {
 }
 
 /** What the person said yes to when exporting or importing. */
-function exchanged(card: Exclude<ConfirmCard, CreationCard | SystemCard>): string {
+function exchanged(card: Exclude<ConfirmCard, CreationCard | SystemCard | { action: PreferenceAction }>): string {
   if (card.action === 'send_comments') return `Sí, enviá los comentarios de «${card.title}».`;
   if (card.action === 'export_design') return `Sí, exportá «${card.title}» a ${shortLabel(card.format)}.`;
   if (card.action === 'create_imported_design') return `Sí, creá el diseño «${card.title}».`;
@@ -52,6 +63,7 @@ function exchanged(card: Exclude<ConfirmCard, CreationCard | SystemCard>): strin
 /** The bubble shown as soon as the person answers, before the server has created anything. */
 export function answerText(card: ConstruirCard, answer: ConstruirCardAnswer): string {
   if (card.kind === 'confirm' && answer.kind === 'confirm') {
+    if (isPreference(card)) return PREFERENCE_ANSWERS[card.action][answer.confirmed ? 'yes' : 'no'];
     if (!answer.confirmed) return declined(card.title);
     if (card.action === 'design_system') return accepted(card, answer.name ?? card.title);
     if (card.action === 'send_comments' || card.action === 'export_design' || card.action === 'import_design' || card.action === 'create_imported_design') return exchanged(card);
@@ -107,6 +119,9 @@ function readQuestions(card: QuestionsCard, content: string): string | null {
 
 /** What the server says once it did what each card asked; the group is what the person reads before the title. */
 const CONFIRMED: Readonly<Record<Exclude<ConfirmCard['action'], 'design_system'>, RegExp>> = {
+  // Said as is: the text may have been corrected in the card, which the saved call does not keep.
+  save_preference: /^(Confirmé: se guardó la preferencia)\.$/,
+  forget_preference: /^(Confirmé: se borró la preferencia)\.$/,
   send_comments: /^(Confirmé: se encoló el envío de los comentarios) \S+\.$/,
   export_design: /^(Confirmé: se encoló la exportación) \S+\.$/,
   import_design: /^(Confirmé: (?:se creó el diseño|traje la vista previa))(?: \S+|\. Todavía no se creó nada)\.$/,
@@ -129,6 +144,7 @@ function readSystemConfirmation(card: SystemCard, content: string): string | nul
 }
 
 function readConfirmation(card: ConfirmCard, content: string): string | null {
+  if (isPreference(card)) return content === 'No, no lo crees.' ? PREFERENCE_ANSWERS[card.action].no : content;
   if (content === 'No, no lo crees.') return declined(card.title);
   if (card.action === 'design_system') return readSystemConfirmation(card, content);
   const created = CONFIRMED[card.action].exec(content);
@@ -146,6 +162,13 @@ function systemCard(_args: object, result: string): object {
   return { kind: 'confirm', action: 'design_system', title, change };
 }
 
+/** The text of the one to forget was never in the call: the tool said it. */
+function forgetCard(args: object, result: string): object {
+  const json = result.split('\n').find((line) => line.startsWith('{')) ?? result;
+  const { text } = JSON.parse(json) as { text?: string };
+  return { ...args, kind: 'confirm', action: 'forget_preference', title: 'Borrar preferencia', text };
+}
+
 /** How many and whose, as the tool said them; the ids were never in the call. */
 function sendCard(_args: object, result: string): object {
   const json = result.split('\n').find((line) => line.startsWith('{')) ?? result;
@@ -157,6 +180,8 @@ function sendCard(_args: object, result: string): object {
 const CARD_TOOLS: Readonly<Record<string, (args: object, result: string) => object>> = {
   propose_design_system: systemCard,
   propose_send_comments: sendCard,
+  propose_preference: (args) => ({ ...args, kind: 'confirm', action: 'save_preference', title: 'Recordar preferencia' }),
+  propose_forget_preference: forgetCard,
   // The design's name was never in the call.
   propose_export: (args) => ({ designId: '00000000-0000-4000-8000-000000000000', title: 'el diseño', ...args, kind: 'confirm', action: 'export_design' }),
   propose_import: (args) => {

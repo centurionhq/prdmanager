@@ -57,13 +57,14 @@ body { display: grid; gap: var(--space-6); padding: var(--space-4); justify-item
 .slide h2 { font-size: clamp(1.25rem, 3vw, 1.75rem); }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-6); }
 ul { padding-left: var(--space-6); }
+.notes { display: none; }
 .figure { font-family: var(--font-mono); font-size: clamp(2rem, 6vw, 2.75rem); }
 @page { size: 16in 9in; margin: 0; }
 @media print { body { display: block; padding: 0; } .slide { width: 100%; border: 0; break-after: page; } }
 </style>
 </head>
 <body>
-<section class="slide" id="s1"><p class="label">[Ocasión]</p><h1>[Título de la presentación]</h1><p class="muted">[Quién y cuándo]</p></section>
+<section class="slide" id="s1"><p class="label">[Ocasión]</p><h1>[Título de la presentación]</h1><p class="muted">[Quién y cuándo]</p><aside class="notes">[Qué decir en esta diapositiva]</aside></section>
 <section class="slide" id="s2"><h2>[Una afirmación completa]</h2><p>[Su apoyo]</p></section>
 </body>
 </html>

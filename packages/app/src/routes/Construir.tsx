@@ -11,6 +11,7 @@ import { AgentChanges, Button, ChatComposer, ChatThread, ErrorState, JobStatus, 
 import type { Attachments } from '../components/ChatComposer/ChatComposer.js';
 import { projectBasePath } from '../components/shell/project-nav.js';
 import { exportDownloadUrl } from '../api/export.js';
+import { errorMessage } from '../api/error-message.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { CONSTRUIR_KINDS } from '../lib/construir-kinds.js';
 import { useMediaQuery } from '../lib/use-media-query.js';
@@ -22,6 +23,11 @@ import { DesignChanges } from './construir/DesignChanges.js';
 import { elementName } from './construir/design-work.js';
 import type { BoardSelection } from './construir/DesignTab.js';
 import { DocumentPane } from './construir/DocumentPane.js';
+import { ActionCard } from '../components/ActionCard/ActionCard.js';
+import { deleteConstruirPreference } from '../api/construir.js';
+import { Preferences, type ProjectPreference } from './construir/Preferences.js';
+import { PreferenceCard } from './construir/PreferenceCard.js';
+import { ForkAction, ForkNotice } from './construir/ForkAction.js';
 import { AttachedFiles, AttachmentNotice } from './construir/Attachments.js';
 import { SendCommentsCard } from './construir/SendCommentsCard.js';
 import { VersionCard } from './construir/VersionCard.js';
@@ -84,6 +90,8 @@ const MOBILE_QUERY = '(max-width: 767px)';
 interface WorkspaceProps {
   readonly conversation: UseConversation;
   readonly onNew: () => void;
+  /** Takes the screen to another conversation. */
+  readonly onOpen: (conversationId: string) => void;
   readonly attachments: UseAttachments;
 }
 
@@ -131,6 +139,10 @@ interface ChatProps {
   readonly upload: (conversationId: string) => Promise<void>;
   /** What could not be attached. */
   readonly notice: ReactElement;
+  /** What the canvas asked for that is confirmed here. */
+  readonly asked: ReactElement | null;
+  /** What goes under each saved message of the agent. */
+  readonly afterMessage: (messageId: string) => ReactElement | null;
 }
 
 /** The design jobs, in the thread where they were asked for. */
@@ -146,7 +158,7 @@ function DesignJobs({ designs, onOpen }: { readonly designs: UseDesigns; readonl
   );
 }
 
-function Chat({ conversation, designs, studio, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest, attachments, openSystem, onRemoveSystem, designChanges, exportJobs, upload, notice, marks, onClearMarks, versionCard }: ChatProps): ReactElement {
+function Chat({ conversation, designs, studio, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest, attachments, openSystem, onRemoveSystem, designChanges, exportJobs, upload, notice, marks, onClearMarks, versionCard, afterMessage, asked }: ChatProps): ReactElement {
   const { state, send, answer, stop, undo, undoing, undoError } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
   const proposal = state.card?.kind === 'confirm' && state.card.action === 'design_system' ? state.card : null;
@@ -168,6 +180,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
         reasoningChars={state.reasoningChars}
         finishReason={state.finishReason}
         error={state.error}
+        afterMessage={afterMessage}
         onContinue={() => send('Seguí desde donde quedaste.', null)}
       >
         {state.plan ? <TaskPlan plan={state.plan} stopped={state.finishReason === 'aborted'} /> : null}
@@ -175,12 +188,16 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
         {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         {state.card && isExchangeCard(state.card) ? <ExchangeCard key={state.card.id} card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         {proposal ? <SystemCard card={proposal} studio={studio} files={attachments.files} onAnswer={reply} disabled={state.busy} /> : null}
+        {state.card?.kind === 'confirm' && (state.card.action === 'save_preference' || state.card.action === 'forget_preference') ? (
+          <PreferenceCard key={state.card.id} card={state.card} onAnswer={answer} disabled={state.busy} />
+        ) : null}
         {state.card?.kind === 'confirm' && state.card.action === 'send_comments' ? <SendCommentsCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         <DesignJobs designs={designs} onOpen={onOpenDesign} />
         {exportJobs}
         {notice}
         {designChanges}
         {versionCard}
+        {asked}
         <SystemActions studio={studio} />
       </ChatThread>
       {/* Mounting mid-turn means the person just sent from the empty screen: the focus follows them here. */}
@@ -218,7 +235,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
   );
 }
 
-function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactElement {
+function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps): ReactElement {
   const { orgSlug, projectSlug, project, subject, personName } = useProjectShellContext();
   const { state, revision, undo, undoing, undoError } = conversation;
   const isMobile = useMediaQuery(MOBILE_QUERY);
@@ -248,6 +265,8 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
   const [focusRequest, setFocusRequest] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [unlocks, setUnlocks] = useState(0);
+  const [forgetting, setForgetting] = useState<ProjectPreference | null>(null);
+  const [forgotten, setForgotten] = useState(0);
   const [marks, setMarks] = useState<readonly Mark[]>([]);
   const [viewing, setViewing] = useState<ViewedRevision | null>(null);
   const [comparing, setComparing] = useState<Comparison | null>(null);
@@ -327,13 +346,43 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
     setFocusRequest((n) => n + 1);
   }
 
-  const header = <ConversationHeader conversation={conversation} onNew={onNew} />;
+  const forkedFromId = conversation.conversation?.forkedFromId;
+  const header = (
+    <>
+      <ConversationHeader conversation={conversation} onNew={onNew} />
+      {forkedFromId ? <ForkNotice key={forkedFromId} orgSlug={orgSlug} projectSlug={projectSlug} forkedFromId={forkedFromId} onOpen={onOpen} /> : null}
+    </>
+  );
   const chat = (
     <Chat
       conversation={conversation}
       designs={designs}
       studio={studio}
       context={context}
+      afterMessage={(messageId) =>
+        conversation.conversationId ? <ForkAction orgSlug={orgSlug} projectSlug={projectSlug} conversationId={conversation.conversationId} messageId={messageId} onForked={onOpen} /> : null
+      }
+      asked={
+        forgetting ? (
+          <ActionCard
+            key={forgetting.id}
+            title="Borrar preferencia"
+            accept="Borrar"
+            dismiss="Cancelar"
+            onDismiss={() => setForgetting(null)}
+            onAccept={async () => {
+              await deleteConstruirPreference(orgSlug, projectSlug, forgetting.id).catch((error: unknown) => {
+                throw new Error(errorMessage(error));
+              });
+              setForgetting(null);
+              setForgotten((n) => n + 1);
+              conversation.note(`${personName} borró una preferencia`, 'done');
+            }}
+          >
+            <p>«{forgetting.text}» Deja de contar desde el próximo turno.</p>
+          </ActionCard>
+        ) : null
+      }
       versionCard={
         viewed ? (
           <VersionCard key={`${viewed.id}:${viewing!.revision}`} orgSlug={orgSlug} projectSlug={projectSlug} designId={viewed.id} current={viewed.revision} revision={viewing!.revision} onLeave={() => setViewing(null)} onChanged={designs.reload} />
@@ -402,7 +451,18 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
     ) : null;
   const imported = state.card?.kind === 'confirm' && state.card.action === 'create_imported_design' && conversation.conversationId ? state.card : null;
   const board = designs.available ? (
-    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} marks={marks} onMarks={setMarks} viewing={viewing} onViewing={setViewing} comparing={comparing} onComparing={setComparing} version={state.version} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} />
+    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} marks={marks} onMarks={setMarks} viewing={viewing} onViewing={setViewing} comparing={comparing} onComparing={setComparing} version={state.version} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} catalog={
+      <Preferences
+        orgSlug={orgSlug}
+        projectSlug={projectSlug}
+        version={revision + forgotten}
+        onForget={(preference) => {
+          setForgetting(preference);
+          setView('chat');
+          setExpanded(false);
+        }}
+      />
+    } />
   ) : (
     <>
       {designs.error !== null ? (
@@ -471,6 +531,7 @@ export function Construir(): ReactElement {
   const preselected = construirDocumentKindSchema.safeParse(params.get('tipo'));
   const [kind, setKind] = useState<ConstruirDocumentKind | null>(preselected.success ? preselected.data : null);
   const allowed = can(subject, 'use_agent') && can(subject, 'edit_document');
+  const [opened, setOpened] = useState(0);
   const attachments = useAttachments(orgSlug, projectSlug);
   const conversation = useConversation(orgSlug, projectSlug, allowed ? params.get('conversacion') : null);
   const { conversationId, isCurrent, state, restoring } = conversation;
@@ -509,5 +570,11 @@ export function Construir(): ReactElement {
     return <Entry kind={kind} onKind={setKind} onSend={(text) => conversation.send(text, kind, null, undefined, messageExtra(undefined, attachments.field.files), attachments.upload)} attachments={attachments.field} earlier={earlier} />;
   }
 
-  return <Workspace conversation={conversation} onNew={startOver} attachments={attachments} />;
+  // Going to another conversation starts the workspace over: what is selected belongs to the one that was left.
+  const openOther = (id: string): void => {
+    setOpened((n) => n + 1);
+    attachments.reset();
+    setParams({ conversacion: id });
+  };
+  return <Workspace key={opened} conversation={conversation} onNew={startOver} onOpen={openOther} attachments={attachments} />;
 }
