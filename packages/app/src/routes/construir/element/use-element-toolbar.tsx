@@ -13,6 +13,7 @@ import type { ElementLayer, LayerView } from '../../../components/DesignBoard/De
 import type { BridgeSend } from '../../../components/DesignPreview/DesignFrame.js';
 import type { BridgeMessage } from '../../../components/DesignPreview/preview-protocol.js';
 import { ElementToolbar } from '../../../components/ElementToolbar/ElementToolbar.js';
+import { ResizeHandles, type Size } from '../../../components/ResizeHandles/ResizeHandles.js';
 import { useLoad } from '../use-load.js';
 import styles from './ElementLayer.module.css';
 import { anchorsOf, colorTokens, formatRuns, isAll, readElement, relativeTo, spliceRuns, type Format, type Range, type SourceElement } from './element-source.js';
@@ -382,7 +383,9 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
     actions.mark(mark);
   }
 
-  function render({ rects, bounds }: LayerView): ReactElement {
+  const cssSize = ({ width, height }: Size): Record<string, string> => ({ width: `${width}px`, height: `${height}px` });
+
+  function render({ rects, bounds, scale }: LayerView): ReactElement {
     const box = rects.get(target!.elementId);
     const kind = element ? KIND_NAMES[element.kind] : null;
     const words = element?.runs?.map((run) => run.text).join('').trim() ?? '';
@@ -406,6 +409,15 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
           <span role={mark ? 'status' : undefined} className={mark ? `${styles.tag} ${styles[`${mark.tone}Tag`]}` : styles.tag} style={{ left: Math.max(8, box.x), top: Math.min(box.y + box.height + 4, bounds.height - 20) }}>
             {writing ?? mark?.text ?? name}
           </span>
+        ) : null}
+        {visible && element && lockedBy === null && !writing && mark?.tone !== 'working' ? (
+          <ResizeHandles
+            key={elementKey}
+            box={box}
+            scale={scale}
+            onPreview={(size) => inspectorActions.previewStyle(size && cssSize(size))}
+            onResize={(size) => style(cssSize(size))}
+          />
         ) : null}
         {/* While the agent works on it, its bar is out of the way. */}
         {visible && items && mark?.tone !== 'working' ? (

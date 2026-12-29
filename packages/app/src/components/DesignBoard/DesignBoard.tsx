@@ -64,6 +64,8 @@ export interface LayerView {
   /** Where the asked elements are, in the pixels of the canvas. */
   readonly rects: ReadonlyMap<string, Box>;
   readonly bounds: Bounds;
+  /** Canvas pixels per pixel of the screen. */
+  readonly scale: number;
 }
 
 export interface ElementLayer {
@@ -281,6 +283,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
     setPlaced({
       rects: new Map(reported!.rects.map((rect) => [rect.elementId, { x: box.left - stage.left + rect.x * scale, y: box.top - stage.top + rect.y * scale, width: rect.width * scale, height: rect.height * scale }])),
       bounds: { top: covered(), width: stage.width, height: stage.height - (controls.current?.offsetHeight ?? 0) - CONTROLS_GAP },
+      scale,
     });
   }, [layer !== undefined, reported, active, moves, size?.width, size?.height, layout.width, layout.height, floating]);
 

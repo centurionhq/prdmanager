@@ -1,0 +1,39 @@
+.handle {
+  position: absolute;
+  z-index: 3;
+  width: 9px;
+  height: 9px;
+  margin: -5px;
+  padding: 0;
+  background: var(--superficie);
+  border: 2px solid var(--cianotipo);
+  touch-action: none;
+}
+
+/* A finger needs more than what is drawn. */
+.handle::before {
+  content: '';
+  position: absolute;
+  inset: -8px;
+}
+
+@media (pointer: coarse) {
+  .handle::before {
+    inset: -18px;
+  }
+}
+
+.handle:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.nw,
+.se {
+  cursor: nwse-resize;
+}
+
+.ne,
+.sw {
+  cursor: nesw-resize;
+}
