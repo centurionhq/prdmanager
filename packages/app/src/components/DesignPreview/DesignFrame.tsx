@@ -21,6 +21,8 @@ export interface DesignFrameProps {
   readonly locked?: readonly string[];
   /** Elements a change of a shared style reached, to outline. */
   readonly changed?: readonly string[];
+  /** The one slide of a deck this frame shows (SDD-154 F5-21). */
+  readonly slide?: { readonly id: string; readonly presenting: boolean };
   /** Takes the way to say something to this frame while it is the one in use. */
   readonly link?: BridgeLink;
 }
@@ -29,7 +31,7 @@ export type BridgeSend = (command: DesignBridgeCommand) => void;
 export type BridgeLink = MutableRefObject<BridgeSend | null>;
 
 /** Mount with `key={src}`: the channel is handed to the first document only, never to one it navigated to. */
-export function DesignFrame({ src, title, style, active = true, highlight = null, onMessage, measure, locked, link, changed }: DesignFrameProps): ReactElement {
+export function DesignFrame({ src, title, style, active = true, highlight = null, onMessage, measure, locked, link, changed, slide }: DesignFrameProps): ReactElement {
   const port = useRef<MessagePort | null>(null);
   const handler = useRef(onMessage);
   handler.current = onMessage;
@@ -40,6 +42,10 @@ export function DesignFrame({ src, title, style, active = true, highlight = null
   useEffect(() => {
     if (ready) port.current?.postMessage({ type: 'highlight', elementId: highlight });
   }, [ready, highlight]);
+
+  useEffect(() => {
+    if (ready && slide) port.current?.postMessage({ type: 'slide', slideId: slide.id, presenting: slide.presenting });
+  }, [ready, slide?.id, slide?.presenting]);
 
   const outlined = changed?.join() ?? '';
   const wasOutlined = useRef('');

@@ -27,6 +27,8 @@ export interface LayoutDesign {
   readonly id: string;
   readonly title: string;
   readonly screens: readonly string[];
+  /** A deck: its slides go in two columns, at 16:9 whatever they report. */
+  readonly slides?: boolean;
 }
 
 export interface FrameBox {
@@ -53,6 +55,8 @@ export function frameHeight(device: Device, content: number | undefined): number
   return Math.min(HEIGHT_MAX, Math.max(DEVICES[device].height, content ?? 0));
 }
 
+const SLIDE_COLUMNS = 2;
+
 const indexFirst = (screens: readonly string[]): string[] => [...screens].sort((a, b) => Number(b === 'index.html') - Number(a === 'index.html'));
 
 export function boardLayout(designs: readonly LayoutDesign[], device: Device, heights: Readonly<Record<string, number>>): BoardLayout {
@@ -62,13 +66,16 @@ export function boardLayout(designs: readonly LayoutDesign[], device: Device, he
   let top = 0;
   for (const design of designs) {
     const y = top + TITLE_HEIGHT + NAME_HEIGHT;
-    const row = indexFirst(design.screens).map((path, column): FrameBox => {
+    const slideHeight = Math.round((width * 9) / 16);
+    const row = indexFirst(design.screens).map((path, at): FrameBox => {
       const key = frameKey(design.id, path);
-      return { key, designId: design.id, path, x: column * (width + GAP), y, width, height: frameHeight(device, heights[key]) };
+      if (!design.slides) return { key, designId: design.id, path, x: at * (width + GAP), y, width, height: frameHeight(device, heights[key]) };
+      return { key, designId: design.id, path, x: (at % SLIDE_COLUMNS) * (width + GAP), y: y + Math.floor(at / SLIDE_COLUMNS) * (slideHeight + NAME_HEIGHT + GAP), width, height: slideHeight };
     });
     rows.push({ designId: design.id, title: design.title, y: top });
     frames.push(...row);
-    top = y + Math.max(DEVICES[device].height, ...row.map((frame) => frame.height)) + ROW_GAP;
+    const bottom = design.slides ? Math.max(y, ...row.map((frame) => frame.y + frame.height)) : y + Math.max(DEVICES[device].height, ...row.map((frame) => frame.height));
+    top = bottom + ROW_GAP;
   }
   return {
     rows,

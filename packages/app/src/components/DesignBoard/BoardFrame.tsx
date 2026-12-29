@@ -32,6 +32,8 @@ export interface BoardFrameProps {
   /** The board's zoom, which pins do not shrink with. */
   readonly scale?: number;
   readonly box: FrameBox;
+  /** The slide of a deck this frame shows, and what it is called. */
+  readonly slide?: { readonly id: string; readonly number: number; readonly title: string };
   readonly designTitle: string;
   readonly state: FrameState;
   readonly mark?: 'working' | 'done';
@@ -122,10 +124,11 @@ function useSwap(src: string | null, place: RefObject<HTMLDivElement | null>, de
   return { shown, pending, hear, writingOver };
 }
 
-export function BoardFrame({ box, designTitle, state, active, covered, highlight, measure, locked, link, onActivate, onFocus, onRetry, onMessage, freshHeight = box.height, onSwap, mark, changed, pins = [], pinRects = [], scale = 1 }: BoardFrameProps): ReactElement {
+export function BoardFrame({ box, designTitle, state, active, covered, highlight, measure, locked, link, onActivate, onFocus, onRetry, onMessage, freshHeight = box.height, onSwap, mark, changed, pins = [], pinRects = [], scale = 1, slide }: BoardFrameProps): ReactElement {
   const place = useRef<HTMLDivElement>(null);
   const generating = state.kind === 'generating';
-  const name = generating ? 'Pantalla nueva' : box.path;
+  const name = generating ? 'Pantalla nueva' : slide ? `${slide.number} · ${slide.title}` : box.path;
+  const shownSlide = slide && { id: slide.id, presenting: false };
   const isolated = state.kind !== 'live' || isIsolatedPreviewUrl(state.src, window.location.origin);
   const problem = state.kind === 'error' ? state.message : isolated ? null : 'No se muestra esta pantalla: su dirección de vista previa no está aislada de Centurion.';
   const deliver = (message: BridgeMessage): void => {
@@ -149,7 +152,8 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
           <DesignFrame
             key={src}
             src={src}
-            title={`Vista previa aislada de «${designTitle}» · ${box.path}`}
+            title={`Vista previa aislada de «${designTitle}» · ${name}`}
+            slide={shownSlide}
             style={{ width: box.width, height: box.height }}
             active={active}
             highlight={highlight}
@@ -166,7 +170,8 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
           <DesignFrame
             key={src}
             src={src}
-            title={`Cargando la versión nueva de «${designTitle}» (${box.path})`}
+            title={`Cargando la versión nueva de «${designTitle}» (${name})`}
+            slide={shownSlide}
             style={{ width: box.width, height: freshHeight, visibility: 'hidden', position: 'absolute', top: 0, left: 0 }}
             active={false}
             onMessage={hear}
@@ -176,7 +181,7 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
     }
     if (generating) return <p className={styles.marker}>Generando…</p>;
     if (state.kind === 'loading') return <Skeleton rows={8} />;
-    return <p className={styles.marker}>{box.path}</p>;
+    return <p className={styles.marker}>{name}</p>;
   }
 
   /** `null` while the screen has not said where the element is: a lost one is never said. */
@@ -196,7 +201,7 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
       <div ref={place} className={[styles.box, active ? styles.active : null, generating ? styles.generating : null, mark ? styles[`${mark}Box`] : null].filter(Boolean).join(' ')} style={{ width: box.width, height: box.height }}>
         {content()}
         {covered && !generating && problem === null ? (
-          <button type="button" data-cover="" className={styles.cover} aria-label={`Elegir la pantalla ${box.path} de «${designTitle}»`} onClick={onActivate} onFocus={onFocus} />
+          <button type="button" data-cover="" className={styles.cover} aria-label={slide ? `Elegir la diapositiva ${name} de «${designTitle}»` : `Elegir la pantalla ${box.path} de «${designTitle}»`} onClick={onActivate} onFocus={onFocus} />
         ) : null}
       </div>
       {pins.map((pin) => {

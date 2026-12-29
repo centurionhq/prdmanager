@@ -3,7 +3,7 @@
  * ones still being generated in their place. Which screen is chosen, and which element of it, belongs to the
  * page: it is what the next message is about.
  */
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { isDesignJobFinished, type DesignProject } from '@prdm/contracts';
 import type { DesignJobView } from '../../api/design.js';
 import { AnnotationLayer } from '../../components/AnnotationLayer/AnnotationLayer.js';
@@ -18,6 +18,10 @@ import { useMediaQuery } from '../../lib/use-media-query.js';
 import styles from './CanvasTabs.module.css';
 import { useElementToolbar, type ElementMark } from './element/use-element-toolbar.js';
 import { Annotate } from './Annotate.js';
+import { DeckSide } from './deck/DeckSide.js';
+import { fileKeyOf, slidePath, splitScreen } from './deck/deck-source.js';
+import { DeckView } from './deck/DeckView.js';
+import { slideScreens, useDecks } from './deck/use-decks.js';
 import { drawn, noted, numbered, NOTE_MAX, type Mark, type MarkTool } from './annotations.js';
 import { useCompare, type Comparison } from './use-compare.js';
 import { listDesignRevisions } from '../../api/design-revisions.js';
@@ -41,6 +45,8 @@ export interface BoardSelection {
   readonly designId: string;
   readonly path: string;
   readonly element: SelectedElement | null;
+  /** The slide of a deck that is chosen (SDD-154 F5-21). */
+  readonly slide?: { readonly id: string; readonly number: number };
 }
 
 /** What a click and a drag on the board do (canvas `Construir-Lienzo*.dc.html`). */
@@ -96,9 +102,9 @@ export interface DesignTabProps {
 }
 
 /** A path has no `:`, so the first one ends the design's id. */
-function selectionOf(key: string): BoardSelection {
+function partsOf(key: string): { designId: string; path: string; slide?: string } {
   const colon = key.indexOf(':');
-  return { designId: key.slice(0, colon), path: key.slice(colon + 1), element: null };
+  return { designId: key.slice(0, colon), ...splitScreen(key.slice(colon + 1)) };
 }
 
 /** Said over the element itself (SDD-161, states 06, 07 and 11 of the drawing). */
@@ -166,8 +172,50 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
   // Oldest first: a design that changes must not move the others, which would reload their frames.
   const ordered = [...designs].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
   const frames = useBoardFrames(orgSlug, projectSlug, ordered, live, viewing);
-  const active = selection ? frameKey(selection.designId, selection.path) : null;
+  const { decks, failed: decksFailed } = useDecks(orgSlug, projectSlug, ordered);
+  const boardDesigns = slideScreens(frames.designs, ordered, decks, decksFailed, viewing?.designId);
   const designOf = (id: string | undefined): DesignProject | undefined => designs.find((design) => design.id === id);
+
+  /** The slide a screen of a deck is about: the one named, or the first. */
+  const slideOf = (designId: string, path: string, slideId?: string) => {
+    if (path !== 'index.html' || viewing?.designId === designId) return undefined;
+    const slides = decks[designId];
+    return slides?.find((slide) => slide.id === slideId) ?? slides?.[0];
+  };
+  const keyOf = (designId: string, path: string, slideId?: string): string => {
+    const slide = slideOf(designId, path, slideId);
+    return frameKey(designId, slide ? slidePath(path, slide.id) : path);
+  };
+  const selectionAt = (designId: string, path: string, slideId?: string, element: SelectedElement | null = null): BoardSelection => {
+    const slide = slideOf(designId, path, slideId);
+    return { designId, path, element, ...(slide ? { slide: { id: slide.id, number: slide.number } } : {}) };
+  };
+  const chosenSlide = selection ? slideOf(selection.designId, selection.path, selection.slide?.id) : undefined;
+  const active = selection ? keyOf(selection.designId, selection.path, selection.slide?.id) : null;
+  // A deck chosen by its file, or whose slides moved, ends up with a slide and its current number.
+  useEffect(() => {
+    if (!selection || !chosenSlide || (selection.slide?.id === chosenSlide.id && selection.slide.number === chosenSlide.number)) return;
+    onSelection(selectionAt(selection.designId, selection.path, chosenSlide.id, selection.element));
+  }, [selection, chosenSlide?.id, chosenSlide?.number]);
+
+  const wantedKey = goTo ? (({ designId, path, slide }) => keyOf(designId, path, slide))(partsOf(goTo.key)) : null;
+  // A new object only when the place asked for changes: the board moves at each one.
+  const boardGoTo = useMemo(() => (goTo ? { key: wantedKey!, at: goTo.at } : null), [goTo?.at, wantedKey]);
+  const onLive = useCallback((keys: readonly string[]) => {
+    const files = [...new Set(keys.map(fileKeyOf))];
+    setLive((now) => (now.length === files.length && files.every((key, at) => key === now[at]) ? now : files));
+  }, []);
+
+  /** The deck being presented. */
+  const [presenting, setPresenting] = useState<string | null>(null);
+  const deckIds = ordered.filter((design) => (decks[design.id]?.length ?? 0) > 0).map((design) => design.id);
+  const deckId = selection && deckIds.includes(selection.designId) ? selection.designId : deckIds[0];
+  const presented = presenting !== null && deckIds.includes(presenting) ? designOf(presenting) : undefined;
+  const presentButton = deckId ? (
+    <Button size="sm" onClick={() => setPresenting(deckId)}>
+      Presentar
+    </Button>
+  ) : null;
   const chosen = designOf(selection?.designId);
   const panelled = designOf(last.current?.designId);
   const viewed = designOf(viewing?.designId);
@@ -183,7 +231,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     opened.current = openRequest.at;
     setViewing(null);
     if (openRequest.panel) openPanel(openRequest.panel);
-    onSelection({ designId: openRequest.designId, path: screen.path, element: null });
+    onSelection(selectionAt(openRequest.designId, screen.path));
     onGoTo(frameKey(openRequest.designId, screen.path));
   }, [openRequest, frames.designs]);
   const canStep = chosen !== undefined && viewing?.designId !== chosen.id;
@@ -267,6 +315,9 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
       }
     : undefined;
 
+  /** The slide an element is on; what hangs from none is the first one's. */
+  const slideHolding = (designId: string, id: string | undefined) => decks[designId]?.find((slide) => id !== undefined && slide.elementIds.has(id)) ?? decks[designId]?.[0];
+
   /** Open comments, each on the screen it is about. */
   function pinned(designId: string, screens: readonly BoardScreen[]): readonly BoardScreen[] {
     if (mode !== 'comment' || viewing?.designId === designId) return screens;
@@ -274,13 +325,15 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
       ...screen,
       pins: (comments.comments ?? [])
         .filter((comment) => comment.designId === designId && comment.path === screen.path && comment.status === 'open' && comment.anchorState !== 'lost')
+        .filter((comment) => !screen.slide || slideHolding(designId, comment.anchor.elementId)?.id === screen.slide.id)
         .map(({ number, anchor }) => ({ number, ...anchor })),
     }));
   }
 
-  function goToComment({ designId, path }: NumberedComment): void {
-    onSelection({ designId, path, element: null });
-    onGoTo(frameKey(designId, path));
+  function goToComment({ designId, path, anchor }: NumberedComment): void {
+    const slide = slideHolding(designId, anchor.elementId)?.id;
+    onSelection(selectionAt(designId, path, slide));
+    onGoTo(keyOf(designId, path, slide));
     // On a phone the sheet covers what was just asked to be seen.
     if (isMobile) setModePanel(false);
   }
@@ -321,7 +374,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
   const source = useLoad(layersOpen ? `${chosen.id}:${chosen.revision}:${selection!.path}` : null, async () => layersOf((await getDesignFile(orgSlug, projectSlug, chosen!.id, selection!.path)).content));
   // What is shown is kept while the same screen is read again.
   const rows: readonly Layer[] = layersOpen && source.dataKey?.startsWith(`${chosen.id}:`) && source.dataKey.endsWith(`:${selection!.path}`) ? (source.data ?? []) : [];
-  const pickLayer = (path: string, designId: string, row: Layer | undefined): void => onSelection({ designId, path, element: row ? { elementId: row.id, label: row.label } : null });
+  const pickLayer = (path: string, designId: string, row: Layer | undefined): void => onSelection(selectionAt(designId, path, slideHolding(designId, row?.id)?.id, row ? { elementId: row.id, label: row.label } : null));
 
   const asked = useRef(0);
   useEffect(() => {
@@ -401,6 +454,21 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
         </Inspector>
       ) : null}
       <div className={panelStyles.main}>
+      {presented ? (
+        <DeckView
+          key={presented.id}
+          orgSlug={orgSlug}
+          projectSlug={projectSlug}
+          designId={presented.id}
+          revision={presented.revision}
+          slides={decks[presented.id]!}
+          start={selection?.designId === presented.id ? selection.slide?.id : undefined}
+          onSlide={(slideId) => onSelection(selectionAt(presented.id, 'index.html', slideId))}
+          onExit={() => setPresenting(null)}
+        />
+      ) : null}
+      {/* Behind the presentation and not gone: coming back must not reload every screen. */}
+      <div className={presented ? panelStyles.behind : panelStyles.front}>
       {compared ? (
         <DesignBoard
           key="compare"
@@ -424,26 +492,28 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
       <DesignBoard
         layer={annotation ?? bar.layer}
         tools={<ToggleChips label="Modo" options={MODES} value={mode} onChange={changeMode} />}
-        designs={frames.designs.map((design) => ({
+        designs={boardDesigns.map((design) => ({
           ...design,
           screens: pinned(design.id, outlined(news?.designId === design.id ? marked(design.screens, news, onElement ? selection!.path : null) : design.screens, styled?.designId === design.id ? changed : {})),
           generating: jobs.some((job) => job.designId === design.id && !isDesignJobFinished(job.status)),
         }))}
         active={active}
         onActive={(key) => {
-          if (key === null) onSelection(null);
-          else if (key !== active) onSelection(selectionOf(key));
+          if (key === null) return onSelection(null);
+          if (key === active) return;
+          const { designId, path, slide } = partsOf(key);
+          onSelection(selectionAt(designId, path, slide));
         }}
         highlight={selection?.element?.elementId ?? null}
-        goTo={goTo}
-        onLive={setLive}
-        onRetry={frames.retry}
+        goTo={boardGoTo}
+        onLive={onLive}
+        onRetry={(key) => frames.retry(fileKeyOf(key))}
+        actions={isMobile ? undefined : presentButton}
         // An element of an earlier version is not something to ask a change about.
-        onSelectElement={(designId, path, element) => onSelection({ designId, path, element: viewing?.designId === designId ? null : element })}
+        onSelectElement={(designId, path, element, slideId) => onSelection(selectionAt(designId, path, slideId, viewing?.designId === designId ? null : element))}
         onNavigate={(designId, path) => {
-          const key = frameKey(designId, path);
-          onSelection(selectionOf(key));
-          onGoTo(key);
+          onSelection(selectionAt(designId, path));
+          onGoTo(keyOf(designId, path));
         }}
         overlay={
           chosen ? (
@@ -451,7 +521,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
               orgSlug={orgSlug}
               projectSlug={projectSlug}
               design={chosen}
-              path={selection!.path}
+              path={chosenSlide ? `diapositiva ${chosenSlide.number}` : selection!.path}
               revision={viewing?.designId === chosen.id ? viewing.revision : chosen.revision}
               panel={panel}
               onPanel={openPanel}
@@ -464,6 +534,9 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
       />
       )}
       </div>
+      {isMobile && !presented && deckId && !bar.inspector && !modePanel && !panel ? <DeckSide slide={chosenSlide ?? null}>{presentButton}</DeckSide> : null}
+      </div>
+      {!isMobile && !presented && chosenSlide && !compared && !bar.inspector && !modePanel && !panel && !inspecting && !layersOpen ? <DeckSide slide={chosenSlide} /> : null}
       {bar.inspector ? (
         <Inspector title={isMobile ? `${bar.inspector.title} · propiedades` : bar.inspector.title} onClose={() => setInspecting(false)}>
           {bar.inspector.body}

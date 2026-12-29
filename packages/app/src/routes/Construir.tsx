@@ -256,7 +256,7 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
   const [contextRemoved, setContextRemoved] = useState(false);
   const [section, setSection] = useState<string | null>(null);
   const chosen = activeTab === DESIGN_TAB ? designs.designs.find((design) => design.id === selection?.designId) : undefined;
-  const context: DesignContext | null = chosen && !contextRemoved ? { designId: chosen.id, title: chosen.title, path: selection!.path, element: selection!.element } : null;
+  const context: DesignContext | null = chosen && !contextRemoved ? { designId: chosen.id, title: chosen.title, path: selection!.path, element: selection!.element, slide: selection!.slide?.number } : null;
   /** The design the person asked to see from its finished job; `at` tells one request from the next. */
   const [openRequest, setOpenRequest] = useState<{ designId: string; panel?: 'versions'; at: number } | null>(null);
   const designsSeen = useRef(false);

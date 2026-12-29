@@ -1,0 +1,31 @@
+.slide {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.fill {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+}
+
+.scaled {
+  overflow: hidden;
+  margin-inline: auto;
+  border: var(--rule);
+  background: var(--superficie);
+}
+
+.navigator {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-3);
+}
+
+.position {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}
