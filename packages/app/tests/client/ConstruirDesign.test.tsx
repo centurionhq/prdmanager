@@ -354,7 +354,7 @@ describe('Construir — panel of the chosen design (WO-1135)', () => {
     const bar = await toolbar();
     expect(within(bar).getByText('Panel de atrasos · panel.html')).toBeTruthy();
     expect(within(bar).getByText('v2')).toBeTruthy();
-    expect(within(bar).getByRole('link', { name: 'como-sabremos' }).getAttribute('href')).toBe('/o/acme/p/web/documents/BC-014#como-sabremos');
+    expect(within(bar).getByRole('link', { name: 'como-sabremos' }).getAttribute('href')).toBe('/o/acme/p/web/construir?documento=BC-014#como-sabremos');
   });
 
   it('shows the source of the chosen screen, follows the choice, and says why it cannot', async () => {

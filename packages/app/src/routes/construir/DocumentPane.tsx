@@ -4,7 +4,7 @@
  * editor binds to, so the agent's changes arrive without reloading.
  */
 import { useEffect, useState, type ReactElement } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { emptySections } from '@prdm/core/domain';
 import { can, type ConstruirJustifyInput, type ConstruirRequirements, type DocumentDetail, type PermissionSubject } from '@prdm/contracts';
 import { getDocument } from '../../api/client.js';
@@ -12,8 +12,8 @@ import { errorMessage } from '../../api/error-message.js';
 import { CollabDocumentProvider, useCollabDocumentContext } from '../../collab/collab-document-context.js';
 import { formatCollabDocumentName } from '../../collab/document-name.js';
 import { Button, ErrorState, IdTag, Skeleton, StatusBadge } from '../../components/index.js';
-import { projectBasePath } from '../../components/shell/project-nav.js';
 import { documentBody } from '../../lib/document-body.js';
+import { DocumentWorkbench } from '../documento/DocumentWorkbench.js';
 import styles from './DocumentPane.module.css';
 import { DocumentBody, type DocumentBodyProps, type DocumentChanges } from './DocumentBody.js';
 import { Justification } from './Justification.js';
@@ -32,10 +32,12 @@ export interface DocumentPaneProps {
   readonly revision: number;
   readonly conversationId: string | null;
   readonly onJustify: (input: ConstruirJustifyInput) => Promise<void>;
-  /** The person took a section as context for their next message. */
-  readonly onUseAsContext: (sectionTitle: string) => void;
+  /** The person took a section as context for their next message; absent without a conversation. */
+  readonly onUseAsContext?: (sectionTitle: string) => void;
   /** Every change of this conversation, with its undo. */
   readonly changes: DocumentChanges;
+  /** The heading of the full editor: `h1` when the chat, and its title, are out of sight. */
+  readonly editorTitle?: 'h1' | 'h2';
 }
 
 function emptyNotice(empty: readonly string[], publishable: boolean): string {
@@ -90,15 +92,24 @@ function blockers(issues: ConstruirRequirements['issues']): ConstruirRequirement
   return issues.filter((issue) => issue.severity === 'error');
 }
 
-export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documentRef, requirements, revision, conversationId, onJustify, onUseAsContext, changes }: DocumentPaneProps): ReactElement {
-  const navigate = useNavigate();
+export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documentRef, requirements, revision, conversationId, onJustify, onUseAsContext, changes, editorTitle = 'h2' }: DocumentPaneProps): ReactElement {
+  const [params, setParams] = useSearchParams();
+  // The full editor takes the pane's place; which one is in front is in the address, with its panel.
+  const panel = params.get('panel');
+  const editing = panel !== null || params.has('editor');
+  const address = (change: (next: URLSearchParams) => void): string => {
+    const next = new URLSearchParams(params);
+    change(next);
+    return `?${next.toString()}`;
+  };
   const [loaded, setLoaded] = useState<DocumentDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [shown, setShown] = useState('');
 
   useEffect(() => {
-    if (documentRef === null) return undefined;
+    // Read again on the way back from the editor: what was done there shows here.
+    if (documentRef === null || editing) return undefined;
     let cancelled = false;
     setError(null);
     getDocument(orgSlug, projectSlug, documentRef).then(
@@ -112,7 +123,7 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
     return () => {
       cancelled = true;
     };
-  }, [orgSlug, projectSlug, documentRef, revision, retry]);
+  }, [orgSlug, projectSlug, documentRef, revision, retry, editing]);
 
   if (documentRef === null) {
     return (
@@ -120,6 +131,30 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
         <h2 className={styles.title}>Todavía no hay documento</h2>
         <p className={styles.muted}>Se crea cuando confirmes el tipo y el título. Desde ese momento ves acá cada cambio.</p>
       </div>
+    );
+  }
+
+  if (editing) {
+    return (
+      <DocumentWorkbench
+        key={documentRef}
+        docId={documentRef}
+        titleAs={editorTitle}
+        initialTab={panel}
+        back={
+          <Link
+            className={styles.back}
+            to={{
+              search: address((next) => {
+                next.delete('editor');
+                next.delete('panel');
+              }),
+            }}
+          >
+            Volver al documento
+          </Link>
+        }
+      />
     );
   }
 
@@ -135,7 +170,6 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
   const empty = emptySections(current.kind, current.origin === 'collab' ? shown : stored);
   const editable = can(subject, 'edit_document') && (current.workflowState === 'draft' || current.workflowState === 'in_review');
   const ownChanges = { ...changes, edits: changes.edits.filter((edit) => edit.docId === current.docId), disabled: changes.disabled || !editable };
-  const editorPath = `${projectBasePath(orgSlug, projectSlug)}/documents/${current.docId}`;
 
   return (
     <div className={styles.pane}>
@@ -175,9 +209,10 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
           <Justification orgSlug={orgSlug} projectSlug={projectSlug} conversationId={conversationId} kind={current.kind} revision={revision} onJustify={onJustify} />
         ) : null}
         <div className={styles.actions}>
-          <Link to={editorPath}>Abrir editor completo</Link>
-          {/* Publishing stays in the editor, where the person reviews what goes out. */}
-          <Button variant="primary" disabled={!publishable || !can(subject, 'publish')} onClick={() => void navigate(`${editorPath}?panel=validacion`)}>
+          <Link to={{ search: address((next) => next.set('editor', '1')) }}>Abrir editor completo</Link>
+          {/* Publishing stays in the editor, where the person reviews what goes out. Without a conversation
+              nothing has checked the document yet: its Validación tab does. */}
+          <Button variant="primary" disabled={(conversationId === null ? missing.length > 0 : !publishable) || !can(subject, 'publish')} onClick={() => setParams((next) => { next.set('panel', 'validacion'); return next; })}>
             Revisar y publicar
           </Button>
         </div>

@@ -113,8 +113,9 @@ export interface AgentConversationsRepository {
    * create) *this* caller's own conversation for a document; the oldest one if there are several. Only the
    * editor panel's: it never finds one of Construir's. */
   findForDocumentAndOwner(documentId: string, ownerId: string): Promise<AgentConversationRecord | null>;
-  /** WO-893: this owner's conversations in a project, most recently touched first. */
-  listForProjectAndOwner(projectId: string, ownerId: string, limit?: number, origin?: AgentConversationOrigin): Promise<AgentConversationRecord[]>;
+  /** WO-893: this owner's conversations in a project, most recently touched first; with `documentId`, only
+   * those about that document (WO-1227). */
+  listForProjectAndOwner(projectId: string, ownerId: string, limit?: number, origin?: AgentConversationOrigin, documentId?: string): Promise<AgentConversationRecord[]>;
   /** WO-893: associates a document with a conversation that has none yet. `null` when the conversation
    * already has one, or the document is not in the conversation's own project. Ownership is the caller's
    * check. */
@@ -417,12 +418,12 @@ export function buildAgentRepositories(pool: Pool, orgId: string): AgentReposito
                 .limit(1)
             )[0] ?? null,
         ),
-      listForProjectAndOwner: (projectId, ownerId, limit = DEFAULT_CONVERSATION_LIST_LIMIT, origin) =>
+      listForProjectAndOwner: (projectId, ownerId, limit = DEFAULT_CONVERSATION_LIST_LIMIT, origin, documentId) =>
         withTenantTx(pool, orgId, (tx) =>
           tx
             .select()
             .from(agentConversations)
-            .where(and(eq(agentConversations.projectId, projectId), eq(agentConversations.ownerId, ownerId), origin && eq(agentConversations.origin, origin)))
+            .where(and(eq(agentConversations.projectId, projectId), eq(agentConversations.ownerId, ownerId), origin && eq(agentConversations.origin, origin), documentId ? eq(agentConversations.documentId, documentId) : undefined))
             .orderBy(desc(agentConversations.updatedAt))
             .limit(limit),
         ),

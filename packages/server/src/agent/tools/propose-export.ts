@@ -34,7 +34,7 @@ export function proposeExportTool(exporter: Exporter): AgentTool<Input> {
     inputSchema,
     async execute(ctx, { designId, format, viewport }) {
       const design = await designOf(ctx, designId);
-      const refused = await exporter.refusal(design, format);
+      const refused = await exporter.refusal(design, format, await ctx.loadSubject());
       if (refused) throw new AgentToolError('export_unavailable', refused);
       await openCard(ctx, { id: randomUUID(), kind: 'confirm', action: 'export_design', title: design.title, designId: design.id, format, ...(viewport && format === 'png' ? { viewport } : {}) });
       return { proposed: format, status: 'waiting for the person to confirm' };

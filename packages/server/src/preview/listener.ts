@@ -158,6 +158,8 @@ interface Screen {
   requested: DesignRevisionRecord['files'][number];
   files: DesignRevisionRecord['files'];
   designs: DesignsRepository;
+  /** The tokens of the approval, for a link to the approved version; otherwise the project's own apply. */
+  pinnedCss?: string;
   images: (references: ReadonlySet<string>) => Promise<Map<string, string>>;
 }
 
@@ -173,7 +175,9 @@ async function findScreen(pool: Pool, claims: PreviewClaims, path: string): Prom
   const revision = await designs.findRevision(design.id, claims.revision);
   const requested = revision?.files.find((file) => file.path === path);
   if (!revision || !requested || !path.endsWith('.html')) return null;
-  return { access: { orgSlug: claims.org, projectSlug: claims.project, userId: claims.user }, design: design.id, deck: design.kind === 'deck', revision: revision.number, requested, files: revision.files, designs, images: (references) => loadDesignImages(repos, design, references) };
+  const pin = claims.pinned ? await designs.pinOfRevision(design.id, revision.number) : null;
+  if (claims.pinned && !pin) return null;
+  return { access: { orgSlug: claims.org, projectSlug: claims.project, userId: claims.user }, ...(pin && { pinnedCss: pin.tokensCss }), design: design.id, deck: design.kind === 'deck', revision: revision.number, requested, files: revision.files, designs, images: (references) => loadDesignImages(repos, design, references) };
 }
 
 /** What a revision's screen is served as. It never changes, so it is worth keeping. */
@@ -305,8 +309,8 @@ export function createPreviewServer({ pool, secret, appOrigin, logger, now = Dat
     const rendered = found && (await renderScreen(found));
     if (!rendered) return reply(res, 404, 'not found');
     // Read on every request, unlike the rendering: a token changes without the design changing (R10.4).
-    const filled = await withData(rendered, found.access, data, logger);
-    const themed = withDesignTokens(filled, await currentTokens(pool, designSystems, claims));
+    const filled = await withData(rendered, found!.access, data, logger);
+    const themed = withDesignTokens(filled, found!.pinnedCss ?? (await currentTokens(pool, designSystems, claims)));
     send(res, 200, previewPage(themed.html, appOrigin, themed.at));
   }
 

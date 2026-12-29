@@ -1,29 +1,28 @@
 /**
- * `/o/:orgSlug/p/:projectSlug/documents/:docId` (SDD-013 §"Documentos", ports SDD-007/WO-141's screen):
- * the document's real header (id/título/estado), workflow actions gated by `can(subject, action)` against
- * the caller's *real* project role (`useProjectShellContext`, never a simulated selector), and — before a
- * `publish` actually lands — the `PublishReviewModal` review screen (WO-357, `DocumentoRevision.dc.html`).
+ * The full editor of one document (SDD-013 §"Documentos", ports SDD-007/WO-141's screen), inside Construir's
+ * right pane (WO-1227): workflow actions gated by `can(subject, action)` against the caller's *real* project
+ * role, the collaborative editor with its frontmatter and panels, and the `PublishReviewModal` review screen
+ * before a `publish` lands (WO-357, `DocumentoRevision.dc.html`).
  */
-import { useEffect, useState, type ReactElement } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { can, type DocumentDetail as DocumentDetailDto } from '@prdm/contracts';
-import { archiveDocument, generateWorkOrders, getDocument, publishDocument, requestDocumentReview } from '../api/client.js';
-import { errorMessage } from '../api/error-message.js';
-import { CloseFeatureAction } from './CloseFeatureAction.js';
-import { CollabEditor } from '../components/CollabEditor.js';
-import { DocumentPanelTabs } from './DocumentPanelTabs.js';
-import { FrontmatterForm } from '../components/FrontmatterForm.js';
-import { BusinessCaseGuide } from './documento/BusinessCaseGuide.js';
-import { MarkdownPreview } from '../components/MarkdownPreview.js';
-import { Button, DocumentStateBanner, EmptyState, ErrorState, IdTag, PublishReviewModal, Skeleton, StatusBadge } from '../components/index.js';
-import { CollabDocumentProvider } from '../collab/collab-document-context.js';
-import { formatCollabDocumentName } from '../collab/document-name.js';
-import { FormError } from '../components/FormError.js';
-import { useDocumentTitle } from '../hooks/use-document-title.js';
-import { documentBody } from '../lib/document-body.js';
-import { useProjectShellContext } from './ProjectShell.js';
-import formStyles from '../styles/forms.module.css';
-import styles from './DocumentDetail.module.css';
+import { archiveDocument, generateWorkOrders, getDocument, publishDocument, requestDocumentReview } from '../../api/client.js';
+import { errorMessage } from '../../api/error-message.js';
+import { CloseFeatureAction } from '../CloseFeatureAction.js';
+import { CollabEditor } from '../../components/CollabEditor.js';
+import { DocumentPanelTabs } from '../DocumentPanelTabs.js';
+import { FrontmatterForm } from '../../components/FrontmatterForm.js';
+import { BusinessCaseGuide } from './BusinessCaseGuide.js';
+import { MarkdownPreview } from '../../components/MarkdownPreview.js';
+import { Button, DocumentStateBanner, EmptyState, ErrorState, IdTag, PublishReviewModal, Skeleton, StatusBadge } from '../../components/index.js';
+import { CollabDocumentProvider } from '../../collab/collab-document-context.js';
+import { formatCollabDocumentName } from '../../collab/document-name.js';
+import { FormError } from '../../components/FormError.js';
+import { useDocumentTitle } from '../../hooks/use-document-title.js';
+import { documentBody } from '../../lib/document-body.js';
+import { useProjectShellContext } from '../ProjectShell.js';
+import formStyles from '../../styles/forms.module.css';
+import styles from './DocumentWorkbench.module.css';
 
 const FEATURE_KINDS = new Set(['MRD', 'PRD', 'FR']);
 
@@ -49,10 +48,18 @@ function readingLinks(frontmatter: Record<string, unknown> | undefined): Frontma
   });
 }
 
-export function DocumentDetail(): ReactElement {
+export interface DocumentWorkbenchProps {
+  readonly docId: string;
+  /** The side panel to open on. */
+  readonly initialTab?: string | null;
+  /** The way back to the living document. */
+  readonly back?: ReactNode;
+  /** `h1` when it is the only thing on screen. */
+  readonly titleAs?: 'h1' | 'h2';
+}
+
+export function DocumentWorkbench({ docId, initialTab = null, back = null, titleAs: Title = 'h2' }: DocumentWorkbenchProps): ReactElement {
   const { orgSlug, projectSlug: project, project: projectOverview, subject } = useProjectShellContext();
-  const { docId } = useParams<{ docId: string }>();
-  const [searchParams] = useSearchParams();
   const [doc, setDoc] = useState<DocumentDetailDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -62,7 +69,6 @@ export function DocumentDetail(): ReactElement {
   useDocumentTitle(doc ? doc.docId : 'Documento');
 
   async function reload(): Promise<void> {
-    if (!docId) return;
     try {
       setDoc(await getDocument(orgSlug, project, docId));
     } catch (err) {
@@ -81,7 +87,7 @@ export function DocumentDetail(): ReactElement {
   // they necessarily cover the collab branch too. `ErrorState` is what makes the failure recoverable
   // (`FormError` had no retry at all) and `Skeleton` replaces `@prdm/ui`'s Stark-HUD `LoadingState`.
   if (error) return <ErrorState title="No pudimos cargar el documento" body={error} onRetry={() => void reload()} />;
-  if (!doc || !docId) return <Skeleton rows={8} />;
+  if (!doc) return <Skeleton rows={8} />;
 
   const id = docId;
   const latestVersion = doc.latestVersion;
@@ -158,15 +164,9 @@ export function DocumentDetail(): ReactElement {
 
   return (
     <div className={styles.page}>
-      <nav aria-label="Breadcrumb" className={styles.breadcrumb}>
-        <Link className={formStyles.link} to={`/o/${orgSlug}/p/${project}/documents`}>
-          Documentos
-        </Link>
-        <span aria-hidden="true">/</span>
-        <IdTag id={doc.docId} />
-      </nav>
+      {back}
       <div className={styles.headerRow}>
-        <h1 className={formStyles.title}>{doc.title}</h1>
+        <Title className={formStyles.title}>{doc.title}</Title>
         <StatusBadge kind="workflow" status={doc.workflowState} />
       </div>
       <p className={formStyles.subtitle}>
@@ -243,7 +243,7 @@ export function DocumentDetail(): ReactElement {
             <CollabEditor subject={subject} archived={doc.workflowState === 'archived'} />
             <DocumentPanelTabs
               subject={subject}
-              initialTab={searchParams.get('panel')}
+              initialTab={initialTab ?? 'comentarios'}
               lastValidation={doc.lastValidation}
               canRequestReview={canRequestReview}
               canPublish={canPublish}

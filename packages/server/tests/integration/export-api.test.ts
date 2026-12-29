@@ -2,7 +2,7 @@
 import { openTestPg, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { createExportJobRunner } from '../../src/export/export-job.js';
-import { createRenderService } from '../../src/render/service.js';
+import { createRenderService, type RenderService } from '../../src/render/service.js';
 import { setupDesign } from '../helpers/design.js';
 
 let pg: PgTestDb;
@@ -17,8 +17,7 @@ afterAll(async () => {
   await pg.close();
 });
 
-async function setup() {
-  const renderer = createRenderService({ enabled: false });
+async function setup(renderer: RenderService = createRenderService({ enabled: false })) {
   const fixture = await setupDesign(pg, { renderer });
   const runner = createExportJobRunner({ pool: pg.appPool, renderer });
   const run = async () => {
@@ -94,6 +93,26 @@ describe('export API (WO-1072)', () => {
     for (const path of ['/exports', `/exports/${id}`, `/exports/${id}/download`]) expect((await get(path, outsider.cookie)).statusCode).toBe(404);
     expect((await send('POST', '/exports', { format: 'html' }, outsider.cookie)).statusCode).toBe(404);
     expect((await get(`/exports/${id}/download`, 'x=1')).statusCode).toBe(401);
+  });
+
+  test('a video is for who may edit: not offered to anyone else, nor queued, nor retried', async () => {
+    const records = { available: async () => true, canRecord: async () => true } as unknown as RenderService;
+    const { get, send, user } = await setup(records);
+    const webm = async (cookie?: string) => (await get('/exports', cookie)).json().capabilities.find((entry: { format: string }) => entry.format === 'webm');
+    for (const role of ['viewer', 'commenter'] as const) {
+      const { cookie } = await user(role);
+      expect(await webm(cookie)).toEqual({ format: 'webm', available: false, reason: 'needs_edit', message: expect.any(String) });
+      expect((await send('POST', '/exports', { format: 'webm' }, cookie)).statusCode).toBe(403);
+    }
+    expect(await webm()).toEqual({ format: 'webm', available: true });
+    const asked = await send('POST', '/exports', { format: 'webm' });
+    expect(asked.statusCode).toBe(202);
+    const { id } = asked.json().export;
+    await send('POST', `/exports/${id}/cancel`, {});
+
+    const viewer = await user('viewer');
+    expect((await send('POST', `/exports/${id}/retry`, {}, viewer.cookie)).statusCode).toBe(403);
+    expect((await get('/exports')).json().exports).toHaveLength(1);
   });
 
   test('another organization’s session reaches nothing', async () => {

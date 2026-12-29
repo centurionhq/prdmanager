@@ -51,6 +51,41 @@ export type DesignDocumentLink = z.infer<typeof designDocumentLinkSchema>;
 /** Approving what a document's designs look like now (SDD-168 D6): one of them, or all. */
 export const designPinRequestSchema = z.strictObject({ designId: z.uuid().optional() });
 
+/** What whoever builds reads of a design: the revision its published document holds approved (SDD-168). */
+export const designApprovalSchema = z.object({
+  revision: z.number().int().positive(),
+  approvedAt: z.string(),
+  approvedByName: z.string(),
+  /** The published version of the document it was approved with. */
+  documentVersion: z.number().int().positive(),
+  designSystem: z.string().nullable(),
+});
+export type DesignApproval = z.infer<typeof designApprovalSchema>;
+
+/** One design as a publication or an approval would leave it pinned. */
+export const designPinCandidateSchema = z.object({
+  designId: z.uuid(),
+  title: designTitleSchema,
+  /** The last finished revision. */
+  revision: z.number().int().positive(),
+  /** A generation is writing the next one, which is left out. */
+  generating: z.boolean(),
+  screens: z.number().int().nonnegative(),
+  sectionAnchor: z.string().max(200).nullable(),
+  designSystem: z.string().nullable(),
+});
+export type DesignPinCandidate = z.infer<typeof designPinCandidateSchema>;
+
+/** `GET .../documents/:docId/design-pins`: what publishing now would pin, and what has nothing to pin yet. */
+export const designPinPreviewSchema = z.object({
+  designs: z.array(designPinCandidateSchema),
+  skipped: z.array(designTitleSchema),
+});
+export type DesignPinPreview = z.infer<typeof designPinPreviewSchema>;
+
+/** The kinds whose publication approves their designs; an SDD or ADR pins nothing. */
+export const DESIGN_PINNING_KINDS = ['MRD', 'BC', 'PRD', 'FR'] as const;
+
 export const designProjectSchema = z.object({
   id: idSchema,
   title: designTitleSchema,
@@ -61,6 +96,8 @@ export const designProjectSchema = z.object({
   sectionAnchor: z.string().max(200).nullable(),
   /** The number of the last revision; 0 before the first. */
   revision: countSchema,
+  /** `null` when its document holds no approved version of it. */
+  approval: designApprovalSchema.nullable().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });

@@ -6,7 +6,7 @@ import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 import type { DesignProject } from '@prdm/contracts';
 import { Button } from '../../components/Button/Button.js';
-import { projectBasePath } from '../../components/shell/project-nav.js';
+import { documentHref } from '../../lib/document-href.js';
 import type { PanelKind } from './DesignPanel.js';
 import styles from './DesignPanel.module.css';
 import type { StepDirection } from './use-design-steps.js';
@@ -20,7 +20,8 @@ export interface ScreenToolbarProps {
   readonly revision: number;
   readonly panel: PanelKind | null;
   readonly onPanel: (panel: PanelKind | null) => void;
-  readonly onStep: (direction: StepDirection) => void;
+  /** Absent for someone who only looks. */
+  readonly onStep?: (direction: StepDirection) => void;
   readonly canStep: boolean;
   /** Where there is no Escape key to let go of the screen with. */
   readonly onRelease?: () => void;
@@ -39,16 +40,20 @@ export function ScreenToolbar({ orgSlug, projectSlug, design, path, revision, pa
       </b>
       {design.docId !== null && design.sectionAnchor ? (
         <span className={styles.illustrates}>
-          Ilustra: <Link to={`${projectBasePath(orgSlug, projectSlug)}/documents/${design.docId}#${design.sectionAnchor}`}>{design.sectionAnchor}</Link>
+          Ilustra: <Link to={documentHref(orgSlug, projectSlug, design.docId, `#${design.sectionAnchor}`)}>{design.sectionAnchor}</Link>
         </span>
       ) : null}
       <span className={styles.version}>v{revision}</span>
+      {onStep ? (
+        <>
       <Button size="sm" variant="ghost" aria-label={`Deshacer en ${design.title} · ${path}`} title="Deshacer (Ctrl+Z)" disabled={!canStep} onClick={() => onStep('undo')}>
         ↶
       </Button>
       <Button size="sm" variant="ghost" aria-label={`Rehacer en ${design.title} · ${path}`} title="Rehacer (Ctrl+Shift+Z)" disabled={!canStep} onClick={() => onStep('redo')}>
         ↷
       </Button>
+        </>
+      ) : null}
       {toggle('versions')}
       {toggle('code')}
       {onRelease ? (

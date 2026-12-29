@@ -52,7 +52,7 @@ import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import type { FeatureLineDto, LineBoardDto } from '@prdm/contracts';
-import { createDocument } from './accessibility-helpers.js';
+import { createDocument, openEditor } from './accessibility-helpers.js';
 import { PASSWORD, startJourney, stopJourney, type Journey } from './harness.js';
 import { mutationHeaders } from '../helpers/csrf.js';
 
@@ -219,6 +219,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await expect(prdLink).toBeVisible();
     prdDocId = (await prdLink.textContent())!.trim();
     await prdLink.click();
+    await openEditor(page);
     await expect(page.getByRole('heading', { level: 1, name: 'Line Board Journey' })).toBeVisible();
     await fillTitle(page, 'Line Board Journey');
 
@@ -228,6 +229,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await expect(fbLink).toBeVisible();
     const fbDocId = (await fbLink.textContent())!.trim();
     await fbLink.click();
+    await openEditor(page);
     await expect(page.getByRole('heading', { level: 1, name: 'Customers need the line board' })).toBeVisible();
     await fillTitle(page, 'Customers need the line board');
 
@@ -238,7 +240,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await page.getByLabel('Raíz (excepción de ciclo de vida)').check();
     await typeIntoEmptyBody(page, 'Several customers asked when the line board ships.');
 
-    const fbUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${fbDocId}`;
+    const fbUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${fbDocId}&editor=1`;
     await waitForBodyOnServer(context, fbUrl, 'Several customers asked when the line board ships.');
 
     await switchToValidationTab(page);
@@ -260,17 +262,18 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await expect(bcLink).toBeVisible();
     bcDocId = (await bcLink.textContent())!.trim();
     await bcLink.click();
+    await openEditor(page);
     await expect(page.getByRole('heading', { level: 1, name: 'Caso de negocio: Line Board Journey' })).toBeVisible();
     await fillTitle(page, 'Caso de negocio: Line Board Journey');
     await page.getByLabel('Justificado por').fill(fbDocId);
     await page.getByLabel('Justificado por').blur();
-    await waitForFieldOnServer(context, `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${bcDocId}`, 'Justificado por', fbDocId);
+    await waitForFieldOnServer(context, `${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${bcDocId}&editor=1`, 'Justificado por', fbDocId);
 
     await typeIntoEmptyBody(
       page,
       '## Problema\n\nLos clientes no pueden ver el estado real de la linea.\n\n## Impacto esperado\n\nMenos consultas de soporte sobre el estado.\n\n## Métrica de éxito\n\nConsultas de soporte bajan 30%.\n\n## Costo estimado\n\nUn sprint de un developer.',
     );
-    const bcUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${bcDocId}`;
+    const bcUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${bcDocId}&editor=1`;
     await waitForBodyOnServer(context, bcUrl, 'Un sprint de un developer.');
 
     await switchToValidationTab(page);
@@ -287,11 +290,11 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await publishFromReview(page);
     await expect(page.locator('p', { hasText: /published/ })).toBeVisible();
 
-    await page.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${prdDocId}`);
+    await page.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${prdDocId}&editor=1`);
     await page.getByLabel('Justificado por').fill(bcDocId);
     await page.getByLabel('Justificado por').blur();
     await expect(page.getByText(/has no justification/)).toBeHidden();
-    await waitForFieldOnServer(context, `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${prdDocId}`, 'Justificado por', bcDocId);
+    await waitForFieldOnServer(context, `${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${prdDocId}&editor=1`, 'Justificado por', bcDocId);
   });
 
   await test.step('Planta: publishing the now-justified PRD shows it at the real Producto station', async () => {
@@ -364,6 +367,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await expect(sddLink).toBeVisible();
     const sddDocId = (await sddLink.textContent())!.trim();
     await sddLink.click();
+    await openEditor(page);
     await expect(page.getByRole('heading', { level: 1, name: 'Line Board System Design' })).toBeVisible();
     await fillTitle(page, 'Line Board System Design');
 
@@ -376,7 +380,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await page.getByLabel('Rutas impactadas').blur();
     await typeIntoEmptyBody(page, tasksBody);
 
-    const sddUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${sddDocId}`;
+    const sddUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${sddDocId}&editor=1`;
     await waitForFieldOnServer(context, sddUrl, 'Arquitecta a', prdDocId);
     await waitForFieldOnServer(context, sddUrl, 'Rutas impactadas', impactedPath);
     // WO-614: the checklist is long enough that waiting only for its first item can still resolve while

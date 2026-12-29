@@ -3,7 +3,7 @@
  * on each while its handler runs, and stops the handler when the job is cancelled or the lease is lost. A job
  * whose process died is taken over once its lease expires, and starts again from the beginning.
  */
-import { claimAgentJob, createTenantDb, type AgentJobRecord } from '@prdm/db';
+import { claimAgentJob, createTenantDb, type AgentJobLane, type AgentJobRecord } from '@prdm/db';
 import type { Pool } from 'pg';
 import { safeErrorFields } from '../agent/safe-error.js';
 
@@ -34,7 +34,7 @@ export interface JobRunnerOptions {
   owner: string;
   concurrency?: number;
   /** Which jobs it takes; design generation unless said otherwise. */
-  kind?: AgentJobRecord['kind'];
+  kind?: AgentJobLane;
   leaseSeconds?: number;
   heartbeatMs?: number;
   pollMs?: number;

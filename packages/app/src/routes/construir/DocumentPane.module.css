@@ -123,3 +123,16 @@
     min-height: var(--hit-target);
   }
 }
+
+.back {
+  align-self: flex-start;
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 767px) {
+  .back {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--hit-target);
+  }
+}

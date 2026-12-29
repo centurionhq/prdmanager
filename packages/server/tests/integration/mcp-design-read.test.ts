@@ -3,6 +3,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { Neo4jGraphDatabase } from '@prdm/core';
 import { createTenantDb } from '@prdm/db';
+import { designsOfDocuments } from '../../src/design/context-source.js';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { buildServer } from '../../src/build-server.js';
@@ -333,6 +334,32 @@ describe('the approved version over the remote MCP (WO-1203)', () => {
 });
 
 describe('designs by document over the remote MCP (WO-1204)', () => {
+  test('one taken off its document stops being seen by whoever builds, though the approval stays recorded', async () => {
+    const { tenant } = await start();
+    const mine = await tenant();
+    const { document, repos } = await approve(mine);
+    const scope = { pool: pg.appPool, orgId: mine.org.id, projectId: mine.project.id };
+    expect(await designsOfDocuments(scope, [document.docId])).toMatchObject([{ designId: mine.design.id, approvedRevision: 1 }]);
+
+    await repos.designs.setDocument(mine.design.id, null, null);
+
+    expect(await designsOfDocuments(scope, [document.docId])).toEqual([]);
+    expect(await repos.designs.currentPins({ projectId: mine.project.id, designId: mine.design.id })).toMatchObject([{ revision: 1 }]);
+  });
+
+  test('one taken off its document is not offered as approved over the remote MCP either', async () => {
+    const { tenant, connect } = await start();
+    const mine = await tenant();
+    const { repos } = await approve(mine);
+    await repos.designs.setDocument(mine.design.id, null, null);
+    const call = await connect(mine.project.graphProjectId, mine.secret);
+
+    expect((await call('list_designs')).data.designs).toMatchObject([{ documentId: null, approvedRevision: null }]);
+    expect((await call('get_design', { design_id: mine.design.id })).data.approvedRevision).toBeNull();
+    expect((await call('read_design_system', { design_id: mine.design.id })).data).toMatchObject({ error: 'not_found' });
+    expect((await call('read_design_system', { design_id: mine.design.id, revision: 1 })).data).toMatchObject({ error: 'not_found' });
+  });
+
   test('lists the ones of a document, with its id and the approved revision', async () => {
     const { tenant, connect } = await start();
     const mine = await tenant();
