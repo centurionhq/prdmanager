@@ -6,9 +6,8 @@
 import { designKindSchema } from '@prdm/contracts';
 import { createTenantDb, type DesignPinRecord, type DesignRecord } from '@prdm/db';
 import type { Pool } from 'pg';
+import { SCREEN_PATH } from './approval.js';
 import { renderDesignIndex, type IndexedDesign } from './context-index.js';
-
-const SCREEN = /\.(html|svg)$/;
 
 export interface DesignSourceScope {
   pool: Pool;
@@ -56,7 +55,7 @@ export async function designsOfDocuments({ pool, orgId, projectId }: DesignSourc
       currentRevision: design.revision,
       approvedRevision: pin?.revision ?? null,
       designSystem: pin?.designSystemId ? { id: pin.designSystemId, version: pin.designSystemVersion } : null,
-      screens: files.filter((file) => SCREEN.test(file.path)).map(({ path, bytes }) => ({ path, bytes })),
+      screens: files.filter((file) => SCREEN_PATH.test(file.path)).map(({ path, bytes }) => ({ path, bytes })),
     });
   }
   return indexed;

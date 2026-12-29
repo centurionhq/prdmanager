@@ -812,6 +812,7 @@ export function registerBaseIsolationRoutes(): void {
   registerIsolationProbe('PUT', `${designsRoute}/:designId/document`, { mutating: true, crossOrg: crossOrgSession(associate), sameOrgOtherProject: sameOrgOutsiderSession(associate) });
   const approve = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, docId: 'PRD-001' }, body: {} });
   registerIsolationProbe('POST', '/api/app/organizations/:orgSlug/projects/:projectSlug/documents/:docId/design-pins', { mutating: true, crossOrg: crossOrgSession(approve), sameOrgOtherProject: sameOrgOutsiderSession(approve) });
+  registerIsolationProbe('GET', '/api/app/organizations/:orgSlug/projects/:projectSlug/documents/:docId/design-pins', { mutating: false, crossOrg: crossOrgSession(approve), sameOrgOtherProject: sameOrgOutsiderSession(approve) });
 
   // SDD-163 (WO-1171): element locks. Unlocking takes its target in the query.
   const locks = `${designsRoute}/:designId/locks`;

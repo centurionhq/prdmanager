@@ -27,6 +27,7 @@ import { resolveTurnElement } from './element-target.js';
 import { askUserTool } from '../tools/ask-user.js';
 import { checkRequirementsTool } from '../tools/check-requirements.js';
 import { createDeckTools } from '../tools/deck-slides.js';
+import { createDesignDeliveryTools } from '../tools/design-delivery.js';
 import { createShowLayersTool } from '../tools/design-layers.js';
 import { createDesignTokenTools } from '../tools/design-tokens.js';
 import { createEditDesignElementTool } from '../tools/edit-design-element.js';
@@ -205,7 +206,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     userMessage,
     tools: input.card ? [] : [
       ...construirTools(deps.hocuspocus, deps.catalog, deps.exchange, access.org.slug),
-      ...(designs.length > 0 ? [...DESIGN_COMMENT_TOOLS, showDesignVersionTool] : []),
+      ...(designs.length > 0 ? [...DESIGN_COMMENT_TOOLS, showDesignVersionTool, ...createDesignDeliveryTools(deps.catalog)] : []),
       ...(scope.kind === 'design' ? createDesignTokenTools() : []),
       // Looking for something on the canvas: of the one design the turn is about.
       ...(scope.kind === 'design' ? [createShowLayersTool(scope.designId)] : element ? [createShowLayersTool(element.designId, element.path)] : []),

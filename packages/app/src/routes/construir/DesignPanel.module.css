@@ -166,3 +166,8 @@
 .behind {
   display: none;
 }
+
+/* Told apart from the words around it by more than its color. */
+.illustrates a {
+  text-decoration: underline;
+}

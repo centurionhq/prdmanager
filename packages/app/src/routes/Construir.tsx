@@ -33,7 +33,10 @@ import { UserContent } from './construir/catalog/UserContent.js';
 import { PreferenceCard } from './construir/PreferenceCard.js';
 import { ForkAction, ForkNotice } from './construir/ForkAction.js';
 import { AttachedFiles, AttachmentNotice } from './construir/Attachments.js';
+import type { ConstruirCardAnswer } from '@prdm/contracts';
 import { SendCommentsCard } from './construir/SendCommentsCard.js';
+import { DeliveryCard, isDeliveryCard } from './construir/delivery/DeliveryCard.js';
+import { LinkedNote, type Linked } from './construir/delivery/LinkedNote.js';
 import { Variants, variantsReady } from './construir/Variants.js';
 import { VersionCard } from './construir/VersionCard.js';
 import type { Comparison } from './construir/use-compare.js';
@@ -147,6 +150,8 @@ interface ChatProps {
   readonly notice: ReactElement;
   /** What the canvas asked for that is confirmed here. */
   readonly asked: ReactElement | null;
+  /** What associating a design did, with its way back. */
+  readonly linkedNote: ReactElement | null;
   /** What goes under each saved message of the agent. */
   readonly afterMessage: (messageId: string) => ReactElement | null;
 }
@@ -164,7 +169,7 @@ function DesignJobs({ designs, onOpen }: { readonly designs: UseDesigns; readonl
   );
 }
 
-function Chat({ conversation, designs, studio, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest, attachments, openSystem, onRemoveSystem, designChanges, exportJobs, upload, capture, notice, marks, onClearMarks, versionCard, afterMessage, asked }: ChatProps): ReactElement {
+function Chat({ conversation, designs, studio, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest, attachments, openSystem, onRemoveSystem, designChanges, exportJobs, upload, capture, notice, marks, onClearMarks, versionCard, linkedNote, afterMessage, asked }: ChatProps): ReactElement {
   const { state, send, answer, stop, undo, undoing, undoError } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
   const proposal = state.card?.kind === 'confirm' && state.card.action === 'design_system' ? state.card : null;
@@ -192,7 +197,9 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
       >
         {state.plan ? <TaskPlan plan={state.plan} stopped={state.finishReason === 'aborted' || state.finishReason === 'interrupted'} /> : null}
         <AgentChanges edits={state.edits} onUndo={undo} error={undoError} disabled={state.busy || undoing} />
+        {linkedNote}
         {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
+        {state.card && isDeliveryCard(state.card) ? <DeliveryCard key={state.card.id} card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         {state.card && isContentCard(state.card) ? <ContentCard key={state.card.id} card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         {state.card && isExchangeCard(state.card) ? <ExchangeCard key={state.card.id} card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         {proposal ? <SystemCard card={proposal} studio={studio} files={attachments.files} onAnswer={reply} disabled={state.busy} /> : null}
@@ -288,6 +295,21 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
   const [marks, setMarks] = useState<readonly Mark[]>([]);
   const [viewing, setViewing] = useState<ViewedRevision | null>(null);
   const [comparing, setComparing] = useState<Comparison | null>(null);
+  /** The association the person last confirmed, while the design stays there. */
+  const [linked, setLinked] = useState<Linked | null>(null);
+  const linkedNow = !state.busy && linked && designs.designs.find((design) => design.id === linked.designId)?.docId === linked.docId ? linked : null;
+
+  function answered(card: typeof state.card, given: ConstruirCardAnswer): void {
+    if (card?.kind !== 'confirm' || card.action !== 'link_design' || given.kind !== 'confirm' || !given.confirmed) return;
+    const before = designs.designs.find((design) => design.id === card.designId);
+    setLinked({
+      designId: card.designId,
+      title: card.title,
+      docId: card.docId,
+      sectionAnchor: card.sectionAnchor ?? null,
+      previous: { docId: before?.docId ?? null, sectionAnchor: before?.sectionAnchor ?? null },
+    });
+  }
 
   // The first design to appear is shown: the person asked for it and is waiting to see it.
   useEffect(() => {
@@ -353,6 +375,13 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
   }, [state.present?.at]);
 
   useEffect(() => {
+    if (!state.approval) return;
+    changeTab(DESIGN_TAB);
+    setView('document');
+    setExpanded(false);
+  }, [state.approval?.at]);
+
+  useEffect(() => {
     if (!state.version) return;
     changeTab(DESIGN_TAB);
     // On a phone the card to restore is in the chat: the person opens the canvas from there.
@@ -385,7 +414,27 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
   );
   const chat = (
     <Chat
-      conversation={conversation}
+      conversation={{
+        ...conversation,
+        answer: (given) => {
+          answered(state.card, given);
+          conversation.answer(given);
+        },
+      }}
+      linkedNote={
+        linkedNow ? (
+          <LinkedNote
+            key={`${linkedNow.designId}:${linkedNow.docId}`}
+            orgSlug={orgSlug}
+            projectSlug={projectSlug}
+            linked={linkedNow}
+            onUndone={() => {
+              setLinked(null);
+              designs.reload();
+            }}
+          />
+        ) : null
+      }
       designs={designs}
       studio={studio}
       context={context}
@@ -433,7 +482,7 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
         ) : null
       }
       versionCard={
-        viewed ? (
+        viewed && !viewing!.approved ? (
           <VersionCard key={`${viewed.id}:${viewing!.revision}`} orgSlug={orgSlug} projectSlug={projectSlug} designId={viewed.id} current={viewed.revision} revision={viewing!.revision} onLeave={() => setViewing(null)} onChanged={designs.reload} />
         ) : null
       }
@@ -509,7 +558,7 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
     ) : null;
   const imported = state.card?.kind === 'confirm' && state.card.action === 'create_imported_design' && conversation.conversationId ? state.card : null;
   const board = designs.available ? (
-    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} present={state.present} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} marks={marks} onMarks={setMarks} viewing={viewing} onViewing={setViewing} comparing={comparing} onComparing={setComparing} version={state.version} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} catalog={
+    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} present={state.present} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} marks={marks} onMarks={setMarks} viewing={viewing} onViewing={setViewing} comparing={comparing} onComparing={setComparing} version={state.version} approval={state.approval} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} catalog={
       <CatalogPane
         orgSlug={orgSlug}
         projectSlug={projectSlug}

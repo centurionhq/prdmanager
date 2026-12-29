@@ -47,7 +47,7 @@ async function setup(options: Partial<PreviewServerOptions> = {}) {
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
   const claims = { org: org.slug, project: project.slug, design: design.id, revision: 3, user: user.id };
-  const url = (path = 'index.html', overrides: Partial<typeof claims> = {}) => `/d/${signPreviewToken({ ...claims, ...overrides }, SECRET).token}/${path}`;
+  const url = (path = 'index.html', overrides: Partial<typeof claims> & { pinned?: true } = {}) => `/d/${signPreviewToken({ ...claims, ...overrides }, SECRET).token}/${path}`;
 
   const fetchRaw = (path: string, method = 'GET') =>
     new Promise<{ status: number; headers: Record<string, unknown>; body: string }>((resolve, reject) => {
@@ -90,6 +90,20 @@ describe('preview listener (WO-924)', () => {
 
     expect((await fetch(url())).body).toContain('color:red');
     expect((await fetch(url('index.html', { revision: 4 }))).body).toContain('color:blue');
+  });
+
+  test('a link to the approved version wears the tokens it was approved with, not today’s', async () => {
+    const { org, project, user, design, url, fetch } = await setup();
+    const repos = createTenantDb(pg.appPool).forOrg(org.id);
+    const { document } = await repos.forProject(project.id).documents.createDraft({ kind: 'PRD', title: 'Alta', createdBy: user.id, buildContent: (docId) => ({ sourcePath: `docs/${docId}.md`, renderedMarkdown: '# Alta', contentHash: 'h' }) });
+    await pg.ownerPool.query(`UPDATE documents SET workflow_state = 'published', published_version_id = (SELECT id FROM document_versions WHERE document_id = $1) WHERE id = $1`, [document.id]);
+    await repos.designs.setDocument(design.id, document.id, null);
+    await repos.designs.approveDocumentDesigns({ projectId: project.id, documentId: document.id, designSystem: { id: 'x', version: null, tokensCss: ':root{--approved:#123456}' }, pinnedBy: user.id });
+
+    expect((await fetch(url('index.html', { pinned: true }))).body).toContain('<style data-cn-tokens="">:root{--approved:#123456}</style>');
+    expect((await fetch(url())).body).not.toContain('--approved');
+    // A revision nobody approved has no version to show as approved.
+    expect((await fetch(url('index.html', { revision: 2, pinned: true }))).status).toBe(404);
   });
 
   test.each(['POST', 'PUT', 'DELETE', 'OPTIONS', 'HEAD'])('refuses %s', async (method) => {

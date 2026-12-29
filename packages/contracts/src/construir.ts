@@ -8,6 +8,7 @@ import { reviewContentCardSchema, saveContentCardSchema } from './construir-cata
 import { z } from 'zod';
 import { AGENT_USER_MESSAGE_MAX_LENGTH, sendAgentMessageInputSchema } from './agent.js';
 import { designKindSchema, designPathSchema } from './design.js';
+import { designApprovalCompareEventSchema, designDeliveryCardSchemas } from './construir-delivery.js';
 import { designElementIdSchema } from './design-patch.js';
 import { DESIGN_COMMENTS_SEND_MAX } from './design-comments.js';
 import { repairRecommendation } from './construir-recommendation.js';
@@ -179,6 +180,7 @@ export const construirCardSchema = z.union([
   exportCardSchema,
   importCardSchema,
   importedCardSchema,
+  ...designDeliveryCardSchemas,
 ]);
 export type ConstruirCard = z.infer<typeof construirCardSchema>;
 
@@ -220,6 +222,8 @@ export const construirCardAnswerSchema = z.discriminatedUnion('kind', [
     reason: z.string().max(500).optional(),
     /** Only read by the card that saves one: when to use it, as the person left it. */
     when: z.string().max(300).optional(),
+    /** Only read by the card that associates a design: no, with another section. */
+    otherSection: z.literal(true).optional(),
     /** Only read by the card that imports from a repository: the files the person left ticked. */
     paths: z.array(z.string().max(300)).min(1).max(30).optional(),
   }),
@@ -406,7 +410,8 @@ export const construirEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('design_system'), view: designSystemViewSchema }),
   /** The agent opens the layers of a screen on the canvas, with an element picked (WO-954). */
   /** The agent shows an earlier version of a screen, alone or beside the current one (WO-963). */
-  z.object({ type: z.literal('design_version'), designId: z.string(), path: designPathSchema, revision: z.number().int().positive(), compare: z.boolean() }),
+  z.object({ type: z.literal('design_version'), designId: z.string(), path: designPathSchema, revision: z.number().int().positive(), compare: z.boolean(), approved: z.literal(true).optional() }),
+  designApprovalCompareEventSchema,
   /** The agent opens the speaker's view of a deck (SDD-154 F5-23). */
   z.object({ type: z.literal('design_present'), designId: z.string() }),
   z.object({ type: z.literal('design_layers'), designId: z.string(), path: designPathSchema, elementId: designElementIdSchema.nullable() }),

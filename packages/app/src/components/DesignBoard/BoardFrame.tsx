@@ -15,6 +15,7 @@ import styles from './DesignBoard.module.css';
 export type FrameState =
   | { readonly kind: 'placeholder' | 'loading' | 'generating' }
   | { readonly kind: 'error'; readonly message: string }
+  | { readonly kind: 'missing'; readonly message: string }
   | { readonly kind: 'live'; readonly src: string };
 
 /** A comment's place on a screen: beside its element, or at a fraction of the element or of the screen. */
@@ -206,6 +207,7 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
       );
     }
     if (generating) return <p className={styles.marker}>Generando…</p>;
+    if (state.kind === 'missing') return <p className={styles.marker}>{state.message}</p>;
     if (state.kind === 'loading') return <Skeleton rows={8} />;
     return <p className={styles.marker}>{name}</p>;
   }
