@@ -377,7 +377,8 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
       // What was written arrives after the person has moved on, when moving on is what ended it.
       layer?.onMessage(message);
     } else if (message.type === 'rects') {
-      if (screenOf(box)?.pins?.length) setPinned((all) => ({ ...all, [box.key]: message.rects }));
+      // Kept for every screen: a pin on an element already asked about brings no new measure.
+      setPinned((all) => ({ ...all, [box.key]: message.rects }));
       if (box.key === active) setReported({ key: box.key, rects: message.rects });
     } else if (box.key === active && (message.type === 'ready' || message.type === 'inspected' || message.type === 'range' || message.type === 'shortcut')) {
       layer?.onMessage(message);

@@ -144,6 +144,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
   };
   /** Pressing the mode already in use closes its column, or brings it back. */
   function changeMode(next: BoardMode | null): void {
+    onComparing(null);
     if (next !== null) setMode(next);
     const chosenMode = next ?? mode;
     // On a phone the sheet would cover what is about to be marked.

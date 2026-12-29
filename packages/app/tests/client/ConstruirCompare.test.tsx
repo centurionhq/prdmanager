@@ -8,7 +8,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ConstruirEvent } from '@prdm/contracts';
 import { clearQueryCache } from '../../src/api/query-cache.js';
-import { choose, frame, message, renderConstruir } from './construir-design-helpers.js';
+import { choose, frame, message, mode, renderConstruir } from './construir-design-helpers.js';
 
 beforeEach(() => clearQueryCache());
 afterEach(() => {
@@ -46,6 +46,14 @@ describe('comparing two versions', () => {
     expect(api.restore).not.toHaveBeenCalled();
 
     await userEvent.click(screen.getByRole('button', { name: 'Salir de comparar' }));
+    expect(await frame('aviso.html')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Salir de comparar' })).toBeNull();
+  });
+
+  it('is left by choosing a mode, which is about the screens of the board', async () => {
+    await asked({ type: 'design_version', designId: 'd1', path: 'panel.html', revision: 1, compare: true });
+    await compared(1);
+    await mode('Comentar');
     expect(await frame('aviso.html')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Salir de comparar' })).toBeNull();
   });

@@ -11,7 +11,7 @@ import * as construir from '../../src/api/construir.js';
 import * as comments from '../../src/api/design-comments.js';
 import { clearQueryCache } from '../../src/api/query-cache.js';
 import { readableMessages } from '../../src/routes/construir/card-reading.js';
-import { AT, bridge, frame, message, mode, renderConstruir } from './construir-design-helpers.js';
+import { AT, bridge, choose, frame, message, mode, renderConstruir } from './construir-design-helpers.js';
 
 const comment = (id: string, over: Partial<DesignComment> = {}): DesignComment => ({
   id,
@@ -111,6 +111,17 @@ describe('Comentar', () => {
     await mode('Seleccionar');
     expect(screen.queryByRole('img', { name: 'Comentario 1' })).toBeNull();
     expect(screen.queryByRole('complementary', { name: 'Comentarios' })).toBeNull();
+  });
+
+  it('pins an element whose place the screen had already said for another reason', async () => {
+    withComments();
+    renderConstruir();
+    const channel = await bridge(await frame());
+    await choose();
+    // As the bar of the chosen element gets it: before there is anything to pin.
+    await channel.say({ type: 'rects', rects: [{ elementId: 'cn-2', x: 40, y: 30, width: 200, height: 20 }] });
+    await mode('Comentar');
+    expect(await screen.findByRole('img', { name: 'Comentario 1' })).toBeTruthy();
   });
 
   it('resolves a comment, which stays listed as resolved and loses its pin and its count', async () => {
