@@ -54,7 +54,7 @@ async function switchToPreviewTab(page: Page): Promise<void> {
   await page.getByRole('tab', { name: 'Vista previa' }).click();
 }
 
-/** A freshly created PRD's live `Y.Doc` is NOT empty -- "Nuevo documento" seeds it from the PRD template
+/** A freshly created PRD's live `Y.Doc` is NOT empty -- «Crear a mano» seeds it from the PRD template
  * (`packages/core/src/templates/index.ts`: "## Resumen/## Requisitos/## Fuera de alcance" already in the
  * body). `Control+a` selects that seeded content before typing, so `text` replaces it outright -- see
  * WO-594's commit message for how the stale "starts genuinely empty" assumption here was found. */
@@ -143,8 +143,8 @@ test('a Vista previa edit stays lossless, syncs live, is blamed correctly, and f
 
   await test.step('Alice creates a PRD with a multi-paragraph body', async () => {
     await pageAlice.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/documents`);
-    await pageAlice.getByRole('button', { name: 'Nuevo documento' }).click();
-    // Scoped to the "Nuevo documento" dialog: the documents list page also has its own "Buscar por id o
+    await pageAlice.getByRole('button', { name: 'Crear a mano' }).click();
+    // Scoped to the «Crear a mano» dialog: the documents list page also has its own "Buscar por id o
     // título" search input, whose accessible name contains "título" too, so an unscoped `getByLabel('Título')`
     // matches both.
     const newDocumentDialog = pageAlice.getByRole('dialog');

@@ -116,16 +116,16 @@ async function typeIntoEmptyBody(page: Page, text: string): Promise<void> {
   }
 }
 
-/** Scoped to the "Nuevo documento" dialog: the documents list also has its own search input. */
+/** Scoped to the «Crear a mano» dialog: the documents list also has its own search input. */
 async function createDocument(page: Page, kind: string, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Nuevo documento' }).click();
+  await page.getByRole('button', { name: 'Crear a mano' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Tipo de documento').selectOption(kind);
   await dialog.getByLabel('Título').fill(title);
   await dialog.getByRole('button', { name: 'Crear' }).click();
 }
 
-/** "Nuevo documento"'s title only seeds the first snapshot, never the live `Y.Doc` this form edits. */
+/** «Crear a mano»'s title only seeds the first snapshot, never the live `Y.Doc` this form edits. */
 async function fillTitle(page: Page, title: string): Promise<void> {
   await page.getByLabel('Título').fill(title);
   await page.getByLabel('Título').blur();

@@ -41,10 +41,10 @@ export async function switchToMarkdownTab(page: Page): Promise<void> {
   await page.getByRole('tab', { name: 'Markdown' }).click();
 }
 
-/** Creates a PRD via the "Nuevo documento" modal and navigates to it. `Título` is scoped to the dialog:
+/** Creates a PRD via the «Crear a mano» modal and navigates to it. `Título` is scoped to the dialog:
  * `DocumentsList.tsx`'s own search box shares the same accessible name at the page level. */
 export async function createPrdDocument(page: Page, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Nuevo documento' }).click();
+  await page.getByRole('button', { name: 'Crear a mano' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Tipo de documento').selectOption('PRD');
   await dialog.getByLabel('Título').fill(title);

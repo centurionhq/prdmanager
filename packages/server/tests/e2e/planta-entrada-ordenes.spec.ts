@@ -137,7 +137,7 @@ async function waitForBodyOnServer(context: BrowserContext, url: string, expecte
   }
 }
 
-/** A freshly created document's live `Y.Doc` is NOT empty -- "Nuevo documento" seeds it from that kind's
+/** A freshly created document's live `Y.Doc` is NOT empty -- «Crear a mano» seeds it from that kind's
  * template (`packages/core/src/templates/index.ts`). `Control+a` selects that seeded content before
  * typing, so `text` replaces it outright -- see WO-594's commit message for how this was found. */
 async function typeIntoEmptyBody(page: Page, text: string): Promise<void> {
@@ -147,11 +147,11 @@ async function typeIntoEmptyBody(page: Page, text: string): Promise<void> {
   await typeLines(page, text);
 }
 
-/** Scoped to the "Nuevo documento" dialog: the documents list page also has its own "Buscar por id o
+/** Scoped to the «Crear a mano» dialog: the documents list page also has its own "Buscar por id o
  * título" search input, whose accessible name contains "título" too, so an unscoped `getByLabel('Título')`
  * matches both. */
 async function createDocument(page: Page, kind: string, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Nuevo documento' }).click();
+  await page.getByRole('button', { name: 'Crear a mano' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Tipo de documento').selectOption(kind);
   await dialog.getByLabel('Título').fill(title);
@@ -159,7 +159,7 @@ async function createDocument(page: Page, kind: string, title: string): Promise<
 }
 
 /** The live collab document's frontmatter starts genuinely empty (same reasoning as the body — see
- * `full-journey.spec.ts`'s own `typeIntoEmptyBody` comment): "Nuevo documento"'s title only ever seeds the
+ * `full-journey.spec.ts`'s own `typeIntoEmptyBody` comment): «Crear a mano»'s title only ever seeds the
  * very first `document_versions` snapshot, never the live `Y.Doc` this form actually edits — every field,
  * "Título" included, has to be filled for real once inside the document. */
 async function fillTitle(page: Page, title: string): Promise<void> {
@@ -257,7 +257,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
 
     // SDD-023's `checkFeatureBusinessCase` requires a PRD's justification to resolve to an *approved BC*,
     // not just any Feedback -- so the FB above only justifies the BC, and the PRD is justified by the BC
-    // itself. "Nuevo documento" only ever seeds the *editor's local display* from the BC template
+    // itself. «Crear a mano» only ever seeds the *editor's local display* from the BC template
     // (`packages/core/src/templates/index.ts`) -- the server-side body stays genuinely empty until a real
     // edit syncs it (same root cause `typeIntoEmptyBody`'s own doc comment now explains), so the four
     // sections `checkBusinessCase` requires have to be typed for real, not left as the visual-only

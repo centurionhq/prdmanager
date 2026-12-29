@@ -67,7 +67,7 @@ async function switchToValidationTab(page: Page): Promise<void> {
   await page.getByRole('tab', { name: 'Validación' }).click();
 }
 
-/** A freshly created PRD/BC's live `Y.Doc` is NOT empty -- "Nuevo documento" seeds it from that kind's
+/** A freshly created PRD/BC's live `Y.Doc` is NOT empty -- «Crear a mano» seeds it from that kind's
  * template (`packages/core/src/templates/index.ts`), e.g. a PRD starts with "## Resumen/## Requisitos/##
  * Fuera de alcance" already in the body. `Control+a` selects that seeded content before typing, so `text`
  * replaces it outright instead of landing wherever a bare click happens to place the caret (which used to
@@ -135,12 +135,12 @@ async function publishFromReview(page: Page): Promise<void> {
   await page.getByRole('button', { name: /^Publicar versión \d+$/ }).click();
 }
 
-/** Opens the "Nuevo documento" dialog and creates a document of `kind` titled `title`. Every field lookup
+/** Opens the «Crear a mano» dialog and creates a document of `kind` titled `title`. Every field lookup
  * is scoped to the dialog itself: the documents list page behind it also has its own "Buscar por id o
  * título" search input, whose accessible name contains "título" too, so an unscoped `page.getByLabel('Título')`
  * would match both and fail Playwright's strict-locator check. */
 async function createDocument(page: Page, kind: string, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Nuevo documento' }).click();
+  await page.getByRole('button', { name: 'Crear a mano' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Tipo de documento').selectOption(kind);
   await dialog.getByLabel('Título').fill(title);
@@ -303,7 +303,7 @@ test('full product journey', async ({ browser }) => {
     const bcUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${bcDocId}`;
     await waitForFieldOnServer(contextAlice, bcUrl, 'Justificado por', fbDocIdRef);
 
-    // "Nuevo documento" only ever seeds the *editor's local display* from the BC template -- the
+    // «Crear a mano» only ever seeds the *editor's local display* from the BC template -- the
     // server-side body stays empty until a real edit syncs it (same root cause `typeIntoEmptyBody`'s own
     // doc comment explains), so the four sections `checkBusinessCase` requires have to be typed for real.
     await typeIntoEmptyBody(
