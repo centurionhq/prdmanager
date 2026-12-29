@@ -78,6 +78,12 @@ export const construirDraftLinksSchema = z.object({
 });
 export type ConstruirDraftLinks = z.infer<typeof construirDraftLinksSchema>;
 
+/** Hand-synced with the column's own limit (`PREFERENCE_MAX_LENGTH` in `@prdm/db`). */
+export const CONSTRUIR_PREFERENCE_MAX_LENGTH = 500;
+
+/** What the project asks the agent to remember: one line. */
+export const construirPreferenceTextSchema = z.string().trim().min(1).max(CONSTRUIR_PREFERENCE_MAX_LENGTH).regex(TITLE_PATTERN, 'a preference is one line, without control characters');
+
 /** A card ends the turn with `awaiting_user` (ADR-012 D5). Confirmation cards exist because the model
  * never creates anything by itself (D2): the person's click does. */
 export const construirCardSchema = z.union([
@@ -128,6 +134,9 @@ export const construirCardSchema = z.union([
     designId: z.uuid(),
     commentIds: z.array(z.uuid()).min(1).max(DESIGN_COMMENTS_SEND_MAX),
   }),
+  /** Remembering and forgetting a preference of the project (PRD-046 R15). */
+  z.object({ id: idSchema, kind: z.literal('confirm'), action: z.literal('save_preference'), title: construirTitleSchema, text: construirPreferenceTextSchema }),
+  z.object({ id: idSchema, kind: z.literal('confirm'), action: z.literal('forget_preference'), title: construirTitleSchema, preferenceId: z.uuid(), text: z.string().min(1).max(CONSTRUIR_PREFERENCE_MAX_LENGTH) }),
   designSystemCardSchema,
   exportCardSchema,
   importCardSchema,
@@ -165,6 +174,8 @@ export const construirCardAnswerSchema = z.discriminatedUnion('kind', [
     kind: z.literal('confirm'),
     confirmed: z.boolean(),
     ...designSystemAnswerShape,
+    /** Only read by the card that saves a preference: its text as the person left it. */
+    text: construirPreferenceTextSchema.optional(),
     /** Only read by the card that imports from a repository: the files the person left ticked. */
     paths: z.array(z.string().max(300)).min(1).max(30).optional(),
   }),
@@ -233,6 +244,8 @@ export const CONSTRUIR_TOOL_NAMES = [
   'edit_design_system',
   'propose_export',
   'propose_import',
+  'propose_preference',
+  'propose_forget_preference',
 ] as const;
 export type ConstruirToolName = (typeof CONSTRUIR_TOOL_NAMES)[number];
 

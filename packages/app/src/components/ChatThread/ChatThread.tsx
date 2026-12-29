@@ -50,6 +50,8 @@ const TOOL_COPY: Readonly<Record<ConstruirToolName, ToolCopy>> = {
   read_attachment: { running: 'Leyendo un adjunto', done: 'Leyó un adjunto', infinitive: 'leer el adjunto' },
   propose_export: { running: 'Preparando la exportación', done: 'Propuso exportar el diseño', infinitive: 'proponer la exportación' },
   propose_import: { running: 'Preparando la importación', done: 'Propuso importar un diseño', infinitive: 'proponer la importación' },
+  propose_preference: { running: 'Preparando una preferencia', done: 'Propuso recordar una preferencia', infinitive: 'proponer la preferencia' },
+  propose_forget_preference: { running: 'Buscando la preferencia', done: 'Propuso borrar una preferencia', infinitive: 'proponer el borrado' },
   check_requirements: { running: 'Revisando qué falta para publicar', done: 'Revisó qué falta para publicar', infinitive: 'revisar qué falta' },
 };
 
