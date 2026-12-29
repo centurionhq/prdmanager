@@ -34,6 +34,8 @@ export interface PlantaRailProps {
   readonly onExploreStopped: (station: Station) => void;
   /** What to show instead of the rows when there are none. */
   readonly emptyState: ReactNode;
+  /** Under the rows, on the same band (the paginator). */
+  readonly footer?: ReactNode;
 }
 
 interface SortHeaderProps {
@@ -239,6 +241,7 @@ export function PlantaRail(props: PlantaRailProps): ReactElement {
           ))}
         </ul>
       )}
+      {props.footer}
     </div>
   );
 }

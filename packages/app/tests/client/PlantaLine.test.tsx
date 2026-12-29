@@ -312,3 +312,42 @@ describe('PlantaLine: exploring the stopped initiatives of a station (FR-090)', 
     expect(screen.queryByRole('button', { name: /filtrar la línea de detenidas/ })).toBeNull();
   });
 });
+
+describe('PlantaLine: the line in pages of 25 (FR-092)', () => {
+  const many: LineBoardDto = {
+    features: Array.from({ length: 47 }, (_, index) => line(`BC-${String(index + 1).padStart(3, '0')}`, `Iniciativa ${index + 1}`)),
+    andon: null,
+  };
+  const pager = () => screen.getByRole('navigation', { name: 'Páginas de la línea' });
+
+  it('draws one page and keeps the toolbar counting the whole filtered total', async () => {
+    const router = renderLine('', many);
+
+    expect(ids()).toHaveLength(25);
+    expect(status()).toBe('47 de 47 iniciativas');
+    expect(pager().textContent).toContain('1–25 de 47 iniciativas');
+
+    await click('Siguiente');
+
+    expect(params(router)).toEqual({ page: '2' });
+    expect(ids()).toHaveLength(22);
+    expect(ids()[0]).toBe('BC-026');
+    expect(pager().textContent).toContain('26–47 de 47 iniciativas');
+  });
+
+  it('shows the last page for a page past the end, and Anterior goes back from it', async () => {
+    const router = renderLine('?page=9', many);
+
+    expect(ids()).toHaveLength(22);
+    await click('Anterior');
+
+    expect(params(router)).toEqual({});
+    expect(ids()[0]).toBe('BC-001');
+  });
+
+  it('draws no paginator when everything fits in one page', () => {
+    renderLine();
+
+    expect(screen.queryByRole('navigation', { name: 'Páginas de la línea' })).toBeNull();
+  });
+});

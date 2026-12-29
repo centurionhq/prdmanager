@@ -3,10 +3,11 @@ import { useRef, useState, type ReactElement } from 'react';
 import { STATIONS, type FeatureLineDto, type LineBoardDto, type Station } from '@prdm/contracts';
 import { Button } from '../../components/Button/Button';
 import { ColumnFilter } from '../../components/ColumnFilter/ColumnFilter';
+import { PlantaPagination } from '../../components/PlantaPagination/PlantaPagination';
 import { ordersPanelId, PlantaRail } from '../../components/PlantaRail/PlantaRail';
 import { PlantaToolbar } from '../../components/PlantaToolbar/PlantaToolbar';
 import { StationOrdersDrawer } from '../../components/StationOrdersDrawer/StationOrdersDrawer';
-import { applyPlantaView } from '../../lib/planta-query.js';
+import { applyPlantaView, PLANTA_PAGE_SIZE } from '../../lib/planta-query.js';
 import { clearFilters, toggleHistory, type PlantaStopped, type PlantaViewState } from '../../lib/planta-view-state.js';
 import { STATION_META } from '../../lib/station-meta.js';
 import styles from './PlantaLine.module.css';
@@ -98,7 +99,7 @@ export function PlantaLine({ orgSlug, projectSlug, lineBoard }: PlantaLineProps)
         onToggleHistory={() => update(toggleHistory(state))}
         query={state.query}
         onQueryChange={(query) => update({ ...state, query })}
-        count={result.rows.length}
+        count={result.filteredTotal}
         total={result.total}
         activeFilters={filters}
         onClear={() => update(clearFilters(state))}
@@ -109,7 +110,7 @@ export function PlantaLine({ orgSlug, projectSlug, lineBoard }: PlantaLineProps)
       <PlantaRail
         orgSlug={orgSlug}
         projectSlug={projectSlug}
-        rows={result.rows}
+        rows={result.pageRows}
         sort={state.sort}
         onSortChange={(sort) => update({ ...state, sort })}
         selectedStations={state.stations}
@@ -122,6 +123,9 @@ export function PlantaLine({ orgSlug, projectSlug, lineBoard }: PlantaLineProps)
         exploredStation={exploredStation}
         onExploreStopped={exploreStopped}
         emptyState={emptyState}
+        footer={
+          <PlantaPagination page={result.page} pageSize={PLANTA_PAGE_SIZE} total={result.filteredTotal} onPageChange={(page) => update({ ...state, page })} />
+        }
       />
 
       {orders.feature ? (
