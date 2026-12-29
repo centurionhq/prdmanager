@@ -10,7 +10,7 @@
  * which repository the caller is using.
  */
 import { generateWorkOrders, parseDocument, sha256, type DraftKind, type GrandfatheredDoc, type ProjectEngine, type ScanResult } from '@prdm/core';
-import type { DocumentRecord, DocumentVersionRecord } from '@prdm/db';
+import type { DocumentRecord, DocumentVersionRecord, PinnedDesign } from '@prdm/db';
 import { ConflictError } from '../errors.js';
 import { validateForPublish } from './publish-validation.js';
 
@@ -54,6 +54,8 @@ export interface PublishDocumentVersionInput {
 export interface PublishDocumentVersionResult {
   document: DocumentRecord;
   workOrders?: WorkOrderGenerationResult;
+  /** The designs the publication approved (SDD-168 D2); absent when the document has none. */
+  designs?: PinnedDesign[];
   /** Sha256 of the final rendered/published content — callers use this for audit logging instead of
    * re-hashing `document.publishedRaw` themselves (which is typed nullable at the DB-record level even
    * though it is always set immediately after a successful publish). */
@@ -91,7 +93,7 @@ export async function publishDocumentVersion(engine: PgProjectEngine, scan: Scan
   const finalParsed = parseDocument(outcome.rendered, input.sourcePath);
   if (!finalParsed?.ok) throw new ConflictError(`cannot publish ${input.docId}: rendered content is invalid (${finalParsed ? finalParsed.error : 'no frontmatter'})`);
 
-  const updated = await engine.publishDocument(input.docId, {
+  const { designPins, ...updated } = await engine.publishDocument(input.docId, {
     expectedVersionId: input.latestVersion.id,
     renderedMarkdown: outcome.rendered,
     frontmatter: finalParsed.doc.frontmatter as unknown as Record<string, unknown>,
@@ -100,5 +102,5 @@ export async function publishDocumentVersion(engine: PgProjectEngine, scan: Scan
 
   const workOrders = isBlueprintKind(updated.kind) ? await generateWorkOrdersFor(engine, input.docId) : undefined;
 
-  return { document: updated, workOrders, contentHash: sha256(outcome.rendered) };
+  return { document: updated, workOrders, ...(designPins.length > 0 && { designs: designPins }), contentHash: sha256(outcome.rendered) };
 }

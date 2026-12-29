@@ -335,7 +335,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
         clock,
         neo4j,
       });
-      registerDocumentPublishRoute(app, { auth, pool, env, neo4j });
+      registerDocumentPublishRoute(app, { auth, pool, env, neo4j, designSystems });
       registerDesignPreviewRoutes(app, { auth, pool, env });
       registerCatalogRoutes(app, { auth, pool, env, catalog: createShippedCatalog() });
       registerCatalogUserRoutes(app, { auth, pool, env });

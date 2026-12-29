@@ -59,6 +59,8 @@ export interface RemoteWorkOrderGenerationResult {
 export interface RemotePublishResult {
   document: RemoteDocumentSummary;
   workOrders?: RemoteWorkOrderGenerationResult;
+  /** The designs the publication approved (SDD-168 D2). Ids and numbers only: a title is data a person wrote. */
+  designs?: { designId: string; revision: number | null; generating: boolean }[];
 }
 
 export interface RemoteSaveDraftVersionInput {

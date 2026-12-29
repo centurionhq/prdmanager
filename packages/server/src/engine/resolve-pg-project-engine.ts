@@ -8,6 +8,7 @@ import type { Neo4jGraphDatabase } from '@prdm/core';
 import type { ProjectRecord } from '@prdm/db';
 import type { Hocuspocus } from '@hocuspocus/server';
 import type { Pool } from 'pg';
+import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import { createPgProjectEngine, type PgProjectEngine } from './pg-project-engine.js';
 import { buildProjectSettings, projectHashAlgoVersion, saasProjectRoot } from './pg-project-settings.js';
 
@@ -28,7 +29,7 @@ export function requireNeo4j(neo4j: Neo4jGraphDatabase | undefined): Neo4jGraphD
  * immediately, rather than only `published_raw` — see `PgProjectEngineOptions.hocuspocus`'s own doc
  * comment for why every other call site is unaffected by leaving it `undefined`.
  */
-export function resolvePgProjectEngine(pool: Pool, neo4j: Neo4jGraphDatabase, orgId: string, project: ProjectRecord, hocuspocus?: Hocuspocus): PgProjectEngine {
+export function resolvePgProjectEngine(pool: Pool, neo4j: Neo4jGraphDatabase, orgId: string, project: ProjectRecord, hocuspocus?: Hocuspocus, designSystems?: DesignSystemCatalog): PgProjectEngine {
   const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: saasProjectRoot(project.id) });
-  return createPgProjectEngine({ pool, orgId, projectId: project.id, settings: buildProjectSettings(project), hashAlgoVersion: projectHashAlgoVersion(project), store, hocuspocus });
+  return createPgProjectEngine({ pool, orgId, projectId: project.id, settings: buildProjectSettings(project), hashAlgoVersion: projectHashAlgoVersion(project), store, hocuspocus, designSystems });
 }
