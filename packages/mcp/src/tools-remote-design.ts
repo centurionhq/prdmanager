@@ -5,18 +5,21 @@
  */
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { can, designPathSchema, type PermissionAction } from '@prdm/contracts';
+import { can, DESIGN_LIMITS, designKindSchema, designPathSchema, type DesignKind, type PermissionAction } from '@prdm/contracts';
 import { z } from 'zod';
-import type { RemoteDesignsPort } from './designs-port.js';
+import { RemoteDesignRefusal, type RemoteDesignsPort, type RemoteDesignWrite } from './designs-port.js';
 import { escapeFenceChars, fenceTag } from './prompts.js';
-import { safeTool } from './shared.js';
-import { toolErrorResult, type RemoteWriteAuth } from './tools-remote.js';
+import { safeTool, WRITE_ONCE } from './shared.js';
+import { denyRemoteWrite, toolErrorResult, type RemoteWriteAuth } from './tools-remote.js';
 
 const PAGE_DEFAULT_CHARS = 20_000;
 const PAGE_MAX_CHARS = 50_000;
 const LISTED_MAX = 100;
 
 const READS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true } as const;
+
+/** The tools here that change something, for the server's `mcp:write` gate. */
+export const REMOTE_DESIGN_WRITE_TOOL_NAMES = ['create_design', 'write_design_file', 'patch_design_file'] as const;
 
 export const designIdSchema = z.uuid();
 
@@ -37,6 +40,84 @@ export function pageOfText(content: string, offset: number, limit: number): { of
   const last = content.charCodeAt(end - 1);
   if (end < content.length && end - 1 > offset && last >= 0xd800 && last <= 0xdbff) end -= 1;
   return { offset, content: content.slice(offset, end), totalChars: content.length, ...(end < content.length ? { nextOffset: end } : {}) };
+}
+
+/** One write: who may make it, the change, its audit entry, and the store's refusals as they are. */
+async function written(auth: RemoteWriteAuth, tool: string, target: string, change: () => Promise<RemoteDesignWrite | null>): Promise<CallToolResult> {
+  const refusal = denyRemoteWrite(auth, 'edit_document');
+  if (refusal) return refusal;
+  try {
+    const result = await change();
+    if (!result) return notFound('design');
+    await auth.audit(`mcp.${tool}`, target, { path: result.path, revision: result.revision });
+    return untrustedResult({ ...result });
+  } catch (error: unknown) {
+    if (error instanceof RemoteDesignRefusal) return toolErrorResult(error.code, error.message);
+    throw error;
+  }
+}
+
+function registerWrites(server: McpServer, designs: RemoteDesignsPort, auth: RemoteWriteAuth): void {
+  server.registerTool(
+    'create_design',
+    {
+      title: 'Create design',
+      description: 'Creates an empty design in this project. Then write its screens with write_design_file (a deck is one index.html with one <section class="slide" id="..."> per slide) and check it with validate_design. Requires an admin/editor project role.',
+      inputSchema: { title: z.string().trim().min(1).max(200), kind: designKindSchema },
+      annotations: { title: 'Create design', ...WRITE_ONCE },
+    },
+    safeTool(async ({ title, kind }: { title: string; kind: DesignKind }) => {
+      const refusal = denyRemoteWrite(auth, 'edit_document');
+      if (refusal) return refusal;
+      const design = await designs.create({ title, kind });
+      await auth.audit('mcp.create_design', design.designId, { kind });
+      return untrustedResult({ ...design });
+    }),
+  );
+
+  server.registerTool(
+    'write_design_file',
+    {
+      title: 'Write design file',
+      description: 'Writes a whole file of a design, as one change people can undo. expected_version is null for a new file, or the version you read: if it moved on you get version_conflict, read it again. Scripts never run and outside addresses are not loaded.',
+      inputSchema: { design_id: designIdSchema, path: designPathSchema, content: z.string().max(DESIGN_LIMITS.maxFileBytes), expected_version: z.number().int().positive().nullable() },
+      annotations: { title: 'Write design file', ...WRITE_ONCE },
+    },
+    safeTool(async ({ design_id, path, content, expected_version }: { design_id: string; path: string; content: string; expected_version: number | null }) =>
+      written(auth, 'write_design_file', design_id, () => designs.write(design_id, { path, content, expectedVersion: expected_version })),
+    ),
+  );
+
+  server.registerTool(
+    'patch_design_file',
+    {
+      title: 'Patch design file',
+      description: 'Replaces one piece of text in a file of a design, over the version you read. expected_text must be in the file exactly; occurrence (from 0) picks one when it repeats.',
+      inputSchema: {
+        design_id: designIdSchema,
+        path: designPathSchema,
+        expected_version: z.number().int().positive(),
+        expected_text: z.string().min(1).max(100_000),
+        replacement: z.string().max(100_000),
+        occurrence: z.number().int().min(0).optional(),
+      },
+      annotations: { title: 'Patch design file', ...WRITE_ONCE },
+    },
+    safeTool(async ({ design_id, path, expected_version, expected_text, replacement, occurrence }: { design_id: string; path: string; expected_version: number; expected_text: string; replacement: string; occurrence?: number }) =>
+      written(auth, 'patch_design_file', design_id, () => designs.patch(design_id, { path, expectedVersion: expected_version, expectedText: expected_text, replacement, occurrence })),
+    ),
+  );
+
+  server.registerTool(
+    'validate_design',
+    { title: 'Validate design', description: 'What would stop a design from being delivered: incomplete documents, scripts, outside or broken references, and for a deck its slides. Changes nothing.', inputSchema: { design_id: designIdSchema }, annotations: { title: 'Validate design', ...READS } },
+    safeTool(async ({ design_id }: { design_id: string }) => {
+      const refusal = denied(auth, 'view');
+      if (refusal) return refusal;
+      const issues = await designs.validate(design_id);
+      return issues ? untrustedResult({ issues }) : notFound('design');
+    }),
+  );
 }
 
 export function registerRemoteDesignTools(server: McpServer, designs: RemoteDesignsPort, auth: RemoteWriteAuth): void {
@@ -107,4 +188,6 @@ export function registerRemoteDesignTools(server: McpServer, designs: RemoteDesi
       return comments ? untrustedResult({ comments }) : notFound('design');
     }),
   );
+
+  registerWrites(server, designs, auth);
 }

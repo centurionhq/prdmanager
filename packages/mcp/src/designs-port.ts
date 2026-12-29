@@ -5,6 +5,24 @@
  */
 import type { DesignKind } from '@prdm/contracts';
 
+/** A change the server refused, with a code the caller can act on. */
+export class RemoteDesignRefusal extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'RemoteDesignRefusal';
+  }
+}
+
+export interface RemoteDesignWrite {
+  path: string;
+  version: number;
+  revision: number;
+  bytes: number;
+}
+
 export interface RemoteDesignSummary {
   designId: string;
   title: string;
@@ -45,4 +63,10 @@ export interface RemoteDesignsPort {
   /** The design system the project designs with; `null` when there is none. */
   designSystem(component?: string): Promise<RemoteDesignSystem | null>;
   comments(designId: string): Promise<RemoteDesignComment[] | null>;
+  create(input: { title: string; kind: DesignKind }): Promise<RemoteDesignSummary>;
+  /** `expectedVersion: null` creates the file. `null` back: not a design of this project. Refusals are thrown. */
+  write(designId: string, input: { path: string; content: string; expectedVersion: number | null }): Promise<RemoteDesignWrite | null>;
+  patch(designId: string, input: { path: string; expectedVersion: number; expectedText: string; replacement: string; occurrence?: number }): Promise<RemoteDesignWrite | null>;
+  /** What would stop it from being delivered; empty when nothing would. */
+  validate(designId: string): Promise<{ path: string; code: string; message: string }[] | null>;
 }

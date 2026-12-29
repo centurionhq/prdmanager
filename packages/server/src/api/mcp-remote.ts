@@ -44,6 +44,7 @@ import {
   registerRemoteWriteTools,
   PRDM_INSTRUCTIONS,
   REMOTE_AUTHORING_TOOL_NAMES,
+  REMOTE_DESIGN_WRITE_TOOL_NAMES,
   REMOTE_WRITE_TOOL_NAMES,
   type PrdmDeps,
   type RemoteWriteAuth,
@@ -182,7 +183,7 @@ function rateLimitedResult(): CallToolResult {
  * `REMOTE_WRITE_TOOL_NAMES`/`REMOTE_AUTHORING_TOOL_NAMES` (each file's single source of truth) instead
  * of a separately hand-maintained set, which had gone stale here once already (missing
  * `generate_work_orders`/`add_blueprint_task`). */
-const REMOTE_WRITE_TOOL_NAME_SET = new Set<string>([...REMOTE_WRITE_TOOL_NAMES, ...REMOTE_AUTHORING_TOOL_NAMES]);
+const REMOTE_WRITE_TOOL_NAME_SET = new Set<string>([...REMOTE_WRITE_TOOL_NAMES, ...REMOTE_AUTHORING_TOOL_NAMES, ...REMOTE_DESIGN_WRITE_TOOL_NAMES]);
 
 function missingScopeResult(scope: string): CallToolResult {
   const data = { error: 'missing_scope', message: `this token does not carry the ${scope} scope` };
@@ -313,7 +314,7 @@ async function handleProjectMcpPost(req: FastifyRequest<{ Params: McpRouteParams
   registerPrdmTools(server, deps, { profile: 'remote' });
   registerRemoteWriteTools(server, deps, remoteAuth);
   registerRemoteAuthoringTools(server, deps, remoteAuth);
-  registerRemoteDesignTools(server, createMcpDesigns({ pool, orgId: resolved.orgId, projectId: resolved.projectId, catalog: opts.designSystems }), remoteAuth);
+  registerRemoteDesignTools(server, createMcpDesigns({ pool, orgId: resolved.orgId, projectId: resolved.projectId, catalog: opts.designSystems, userId: auth.userId }), remoteAuth);
 
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   reply.hijack();

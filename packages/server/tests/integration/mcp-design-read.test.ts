@@ -1,4 +1,4 @@
-/** WO-1045 (SDD-154 F5-24): the designs over the real remote MCP, with what the token and its person may see. */
+/** WO-1045 and WO-1046 (SDD-154 F5-24, F5-25): the designs over the real remote MCP, with what the token and its person may see and do. */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { Neo4jGraphDatabase } from '@prdm/core';
@@ -48,7 +48,7 @@ async function start() {
   const host = new URL(env.publicUrl).host;
 
   /** A person with their own organization, project, design and token. */
-  async function tenant(scopes: string[] = ['mcp:read', 'mcp:write'], role: 'owner' | 'member' = 'owner', projectRole?: 'viewer') {
+  async function tenant(scopes: string[] = ['mcp:read', 'mcp:write'], role: 'owner' | 'member' = 'owner', projectRole?: 'viewer' | 'commenter') {
     const user = await seedUser(env, pg.appPool, PASSWORD);
     const org = await createOrganizationFixture(pg);
     await createMemberFixture(pg, { organizationId: org.id, userId: user.id, role });
@@ -124,5 +124,82 @@ describe('designs over the remote MCP', () => {
       expect(await call(name, { design_id: theirs.design.id, ...args }), name).toMatchObject({ isError: true, data: { error: 'not_found' } });
     }
     await expect(connect(theirs.project.graphProjectId, mine.secret)).rejects.toThrow();
+  });
+});
+
+const HOSTILE = '<!doctype html><html><head><meta http-equiv="refresh" content="0;url=https://evil.example"></head><body><script>parent.postMessage(1,"*")</script><img src="https://evil.example/p.png" onerror="x()"></body></html>';
+
+describe('writing designs over the remote MCP', () => {
+  test('creates, writes and patches through the same store as the app, with expected versions and authorship', async () => {
+    const { tenant, connect } = await start();
+    const mine = await tenant();
+    const call = await connect(mine.project.graphProjectId, mine.secret);
+    const repos = createTenantDb(pg.appPool).forOrg(mine.org.id);
+
+    const created = (await call('create_design', { title: 'Desde el MCP', kind: 'landing' })).data;
+    const at = { design_id: created.designId, path: 'index.html' };
+    expect((await call('write_design_file', { ...at, content: SCREEN, expected_version: null })).data).toMatchObject({ version: 1, revision: 1 });
+    expect((await call('patch_design_file', { ...at, expected_version: 1, expected_text: '>Alta<', replacement: '>Baja<' })).data).toMatchObject({ version: 2, revision: 2 });
+
+    expect(await call('write_design_file', { ...at, content: SCREEN, expected_version: 1 })).toMatchObject({ isError: true, data: { error: 'version_conflict' } });
+    expect(await call('write_design_file', { ...at, content: SCREEN, expected_version: null })).toMatchObject({ isError: true, data: { error: 'file_exists' } });
+    expect((await repos.designs.readFile(created.designId, 'index.html'))!.content).toContain('>Baja<');
+    // The same element ids the app's own writes get, and who did it.
+    expect((await repos.designs.readFile(created.designId, 'index.html'))!.content).toContain('data-cn-id="title"');
+    expect(await repos.designs.findRevision(created.designId, 2)).toMatchObject({ origin: 'agent', createdBy: mine.user.id, summary: 'mcp: patched index.html' });
+    expect((await pg.ownerPool.query(`SELECT 1 FROM audit_log WHERE action = 'mcp.patch_design_file'`)).rowCount).toBe(1);
+  });
+
+  test('says what is wrong with a hostile design before it is delivered, and refuses what the store refuses', async () => {
+    const { tenant, connect } = await start();
+    const mine = await tenant();
+    const call = await connect(mine.project.graphProjectId, mine.secret);
+    const { designId } = (await call('create_design', { title: 'Hostil', kind: 'landing' })).data;
+
+    await call('write_design_file', { design_id: designId, path: 'index.html', content: HOSTILE, expected_version: null });
+    const { issues } = (await call('validate_design', { design_id: designId })).data;
+    expect(issues.map((issue: { code: string }) => issue.code)).toEqual(expect.arrayContaining(['script', 'external_reference', 'forbidden_element']));
+    for (const path of ['../escape.html', 'a.js', '/etc/passwd']) {
+      expect(await call('write_design_file', { design_id: designId, path, content: 'x', expected_version: null }), path).toMatchObject({ isError: true });
+    }
+    expect((await call('validate_design', { design_id: mine.design.id })).data.issues).toEqual([]);
+  });
+
+  test('keeps what a person locked, and what is being generated', async () => {
+    const { tenant, connect } = await start();
+    const mine = await tenant();
+    const call = await connect(mine.project.graphProjectId, mine.secret);
+    const repos = createTenantDb(pg.appPool).forOrg(mine.org.id);
+    await repos.designs.withLockedDesign(mine.design.id, (design) => design.addLock({ path: 'index.html', elementId: 'title', lockedBy: mine.user.id }));
+
+    expect(await call('patch_design_file', { design_id: mine.design.id, path: 'index.html', expected_version: 1, expected_text: '>Alta<', replacement: '>Baja<' })).toMatchObject({ isError: true, data: { error: 'element_locked' } });
+  });
+
+  test('a role that cannot edit, or a token without the write scope, changes nothing', async () => {
+    const { tenant, connect } = await start();
+    for (const [who, error] of [
+      [await tenant(['mcp:read', 'mcp:write'], 'member', 'commenter'), 'insufficient_role'],
+      [await tenant(['mcp:read']), 'missing_scope'],
+    ] as const) {
+      const call = await connect(who.project.graphProjectId, who.secret);
+      const at = { design_id: who.design.id, path: 'index.html' };
+
+      expect(await call('create_design', { title: 'x', kind: 'landing' })).toMatchObject({ isError: true, data: { error } });
+      expect(await call('write_design_file', { ...at, content: 'x', expected_version: 1 })).toMatchObject({ isError: true, data: { error } });
+      expect(await call('patch_design_file', { ...at, expected_version: 1, expected_text: 'Alta', replacement: 'x' })).toMatchObject({ isError: true, data: { error } });
+      expect((await createTenantDb(pg.appPool).forOrg(who.org.id).designs.list({ projectId: who.project.id }))).toHaveLength(1);
+    }
+  });
+
+  test('never writes into a design of another organization', async () => {
+    const { tenant, connect } = await start();
+    const mine = await tenant();
+    const theirs = await tenant();
+    const call = await connect(mine.project.graphProjectId, mine.secret);
+    const at = { design_id: theirs.design.id, path: 'index.html' };
+
+    expect(await call('write_design_file', { ...at, content: 'x', expected_version: 1 })).toMatchObject({ isError: true, data: { error: 'not_found' } });
+    expect(await call('patch_design_file', { ...at, expected_version: 1, expected_text: 'Alta', replacement: 'x' })).toMatchObject({ isError: true, data: { error: 'not_found' } });
+    expect(await call('validate_design', { design_id: theirs.design.id })).toMatchObject({ isError: true, data: { error: 'not_found' } });
   });
 });

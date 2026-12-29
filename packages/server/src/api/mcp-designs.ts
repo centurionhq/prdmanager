@@ -1,7 +1,12 @@
-/** The designs of one project for the remote MCP (SDD-154 F5-24): the same repositories the app reads. */
-import type { RemoteDesignsPort, RemoteDesignSummary } from '@prdm/mcp/lib';
+/**
+ * The designs of one project for the remote MCP (SDD-154 F5-24, F5-25): the same repositories the app reads,
+ * and the same store its own writes go through, so limits, element ids, locks and versions hold alike.
+ */
+import { RemoteDesignRefusal, type RemoteDesignsPort, type RemoteDesignSummary, type RemoteDesignWrite } from '@prdm/mcp/lib';
 import { createTenantDb, type DesignRecord } from '@prdm/db';
 import type { Pool } from 'pg';
+import { createDesignStore, DesignStoreError, type DesignAuthor, type DesignStore, type DesignWrite } from '../design/store.js';
+import { validateDesign } from '../design/validate.js';
 import { projectDesignSystem } from '../design/project-catalog.js';
 import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import { toComments } from './design-comments.js';
@@ -15,7 +20,7 @@ const summary = (design: DesignRecord): RemoteDesignSummary => ({
   updatedAt: design.updatedAt.toISOString(),
 });
 
-export function createMcpDesigns({ pool, orgId, projectId, catalog }: { pool: Pool; orgId: string; projectId: string; catalog: DesignSystemCatalog }): RemoteDesignsPort {
+export function createMcpDesigns({ pool, orgId, projectId, catalog, userId }: { pool: Pool; orgId: string; projectId: string; catalog: DesignSystemCatalog; userId: string }): RemoteDesignsPort {
   const repos = createTenantDb(pool).forOrg(orgId);
 
   /** A design of this project, or nothing. */
@@ -24,7 +29,34 @@ export function createMcpDesigns({ pool, orgId, projectId, catalog }: { pool: Po
     return design && design.projectId === projectId ? design : null;
   }
 
+  const store = createDesignStore(pool, orgId);
+
+  async function change(designId: string, path: string, verb: string, work: (store: DesignStore, author: DesignAuthor) => Promise<DesignWrite>): Promise<RemoteDesignWrite | null> {
+    if (!(await find(designId))) return null;
+    // A generation writes the whole design: what is written meanwhile would be lost under it.
+    const jobs = await repos.jobs.list({ designId });
+    if (jobs.some((job) => job.status === 'queued' || job.status === 'running')) throw new RemoteDesignRefusal('design_busy', 'this design is being generated; try again when it has finished');
+    try {
+      const { file, revision } = await work(store, { createdBy: userId, origin: 'agent', summary: `mcp: ${verb} ${path}` });
+      return { path: file.path, version: file.version, bytes: file.bytes, revision };
+    } catch (error: unknown) {
+      // A locked element is one of these, with its own code.
+      if (error instanceof DesignStoreError) throw new RemoteDesignRefusal(error.code, error.message);
+      throw error;
+    }
+  }
+
   return {
+    create: async ({ title, kind }) => summary(await repos.designs.create({ projectId, title, kind, createdBy: userId })),
+    write: (designId, input) => change(designId, input.path, 'wrote', (writer, author) => writer.writeFile(designId, input, author)),
+    patch: (designId, input) => change(designId, input.path, 'patched', (writer, author) => writer.patchFile(designId, input, author)),
+    validate: async (designId) => {
+      const design = await find(designId);
+      if (!design) return null;
+      const files = [];
+      for (const { path } of await repos.designs.listFiles(design.id)) files.push({ path, content: (await repos.designs.readFile(design.id, path))!.content });
+      return validateDesign(files, { kind: design.kind });
+    },
     list: async () => (await repos.designs.list({ projectId })).map(summary),
     get: async (designId) => {
       const design = await find(designId);

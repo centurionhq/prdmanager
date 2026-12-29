@@ -17,6 +17,10 @@ function port(): RemoteDesignsPort {
     readFile: vi.fn(async (designId, path) => (designId === ID && path === 'index.html' ? { path, version: 1, revision: 2, content: CONTENT } : null)),
     designSystem: vi.fn(async () => null),
     comments: vi.fn(async (designId) => (designId === ID ? [{ number: 1, path: 'index.html', author: 'Bruno', status: 'open', anchorState: 'current', body: 'Falta la fuente' }] : null)),
+    create: vi.fn(),
+    write: vi.fn(),
+    patch: vi.fn(),
+    validate: vi.fn(),
   };
 }
 
@@ -34,13 +38,12 @@ async function open(subject: PermissionSubject = { orgRole: 'member', projectRol
 }
 
 describe('the read tools of the designs', () => {
-  test('are five, and say they only read', async () => {
+  test('only read, but for the three writes, and say they only read', async () => {
     const { client } = await open();
 
     const { tools } = await client.listTools();
 
-    expect(tools.map((tool) => tool.name)).toEqual(['list_designs', 'get_design', 'read_design_file', 'read_design_system', 'list_design_comments']);
-    expect(tools.every((tool) => tool.annotations?.readOnlyHint)).toBe(true);
+    expect(tools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name)).toEqual(['list_designs', 'get_design', 'read_design_file', 'read_design_system', 'list_design_comments', 'validate_design']);
   });
 
   test('refuse a role that cannot see, without reaching the port', async () => {
