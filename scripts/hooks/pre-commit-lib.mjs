@@ -38,15 +38,20 @@ export function parseStagedFiles(rawOutput) {
 }
 
 /**
- * Parses `lib-detect-db-related.mjs`'s stdout (expected to be a single non-negative integer) into a
- * count, or `null` if it printed something else -- the caller must treat `null` as a detection failure
- * (abort), never as "0 related tests" (see that script's own header comment for why).
+ * Starts every check at once and writes each one's output whole, as it finishes, so two tools never
+ * interleave their lines. Waits for all of them: a commit that fails both ways says so in one run.
  *
- * @param {string} rawOutput
- * @returns {number | null}
+ * @param {Array<() => Promise<{ code: number, output: string }>>} checks
+ * @param {(output: string) => void} write
+ * @returns {Promise<number>} 0 if all passed, else the exit code of the first failing one, in list order
  */
-export function parseDbRelatedCount(rawOutput) {
-  const trimmed = rawOutput.trim();
-  if (!/^\d+$/.test(trimmed)) return null;
-  return Number.parseInt(trimmed, 10);
+export async function runConcurrently(checks, write) {
+  const results = await Promise.all(
+    checks.map(async (check) => {
+      const result = await check();
+      write(result.output);
+      return result;
+    }),
+  );
+  return results.find((result) => result.code !== 0)?.code ?? 0;
 }

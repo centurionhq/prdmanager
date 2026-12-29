@@ -4,7 +4,6 @@
  * serially otherwise. Every test runs either way.
  *
  * Usage: node scripts/run-db-tests.mjs [vitest args]          the `db` Vitest project (npm run test:db)
- *        node scripts/run-db-tests.mjs related <file...>      only what depends on those files (pre-commit)
  *        node scripts/run-db-tests.mjs e2e [playwright args]  the Playwright journey (npm run test:e2e)
  */
 import { spawnSync } from 'node:child_process';
@@ -21,8 +20,6 @@ if (mode === 'e2e') {
   workers = e2eWorkerCount(uris);
   args = ['playwright', 'test', '-c', 'packages/server/tests/e2e/playwright.config.ts', `--workers=${workers}`, ...rest];
   env.NODE_OPTIONS = '--conditions=@prdm/source';
-} else if (mode === 'related') {
-  args = ['vitest', 'related', '--run', '--project', 'db', ...rest];
 } else {
   args = ['vitest', 'run', '--project', 'db', ...process.argv.slice(2)];
 }

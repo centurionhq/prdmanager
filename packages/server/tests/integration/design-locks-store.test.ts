@@ -185,12 +185,15 @@ describe('locked elements in the design store', () => {
   });
 
   test('many nested locks over a large screen stay cheap to check', async () => {
-    const { store, design, editor, author, read, edit, org } = await setup();
+    const { store, design, editor, author, read, edit, tenant } = await setup();
     const ids = Array.from({ length: 200 }, (_, index) => `l${index}`);
     const nested = `${ids.map((id) => `<div data-cn-id="${id}">`).join('')}${'<i></i>'.repeat(15_000)}${'</div>'.repeat(ids.length)}`;
     await store.writeFile(design.id, { path, content: `<body>${nested}<p data-cn-id="lead">x</p></body>`, expectedVersion: (await read()).version }, author);
-    const locks = createDesignLocks(pg.appPool, org.id);
-    for (const elementId of ids) await locks.lock(design.id, { path, elementId }, editor.id);
+    // Written in one go: taking them one by one reads the whole screen 200 times, and is not what is measured.
+    await tenant.designs.withLockedDesign(design.id, async (held) => {
+      for (const elementId of ids) await held.addLock({ path, elementId, lockedBy: editor.id });
+    });
+    expect(await tenant.designs.listLocks(design.id)).toHaveLength(ids.length);
 
     const started = Date.now();
     await edit({ kind: 'set-text', id: 'lead', value: 'y' });

@@ -3,7 +3,7 @@
  * PRD-008 §4.2 (WO-401): `npm run test:services:check`. Exits 0 only if both the Neo4j and Postgres test
  * instances are reachable with the credentials in `.env` (`NEO4J_TEST_URI`, `DATABASE_TEST_URL`,
  * `DATABASE_TEST_MIGRATION_URL`) — the same three variables `packages/testkit/src/db.ts` and `pg.ts`
- * already read. Used by the pre-commit/pre-push hooks (SDD-017 §4.3/4.4) to fail fast with an actionable
+ * already read. Used by the pre-push hook (SDD-017 §4.4) to fail fast with an actionable
  * message instead of letting a test file hang or error obscurely.
  *
  * Usage: node scripts/check-test-services.mjs
