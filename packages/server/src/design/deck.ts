@@ -39,7 +39,8 @@ interface Found {
 
 function find(source: string): Found {
   const found: Found = { slides: [], notes: new Map(), titles: new Map(), misplaced: new Set() };
-  const visit = (nodes: readonly Node[], parent: string, slide: Element | undefined): void => {
+  // Notes are read whole, once: read again at each level, nested ones would copy their text hundreds of times.
+  const visit = (nodes: readonly Node[], parent: string, slide: Element | undefined, inNotes: boolean): void => {
     for (const node of nodes) {
       if (!('tagName' in node)) continue;
       let inside = slide;
@@ -49,16 +50,20 @@ function find(source: string): Found {
           found.slides.push(node);
           inside = node;
         }
-      } else if (isNotes(node)) {
+      } else if (isNotes(node) && !inNotes) {
         if (!slide) found.misplaced.add('misplaced_notes');
-        else found.notes.set(slide, [...(found.notes.get(slide) ?? []), spaced(textOf(node))]);
+        else {
+          const notes = found.notes.get(slide);
+          if (notes) notes.push(spaced(textOf(node)));
+          else found.notes.set(slide, [spaced(textOf(node))]);
+        }
       } else if (slide && /^h[1-6]$/.test(node.tagName) && !found.titles.has(slide)) {
         found.titles.set(slide, spaced(textOf(node)));
       }
-      visit(node.childNodes, node.tagName, inside);
+      visit(node.childNodes, node.tagName, inside, inNotes || isNotes(node));
     }
   };
-  visit(parseDesignHtml(source, { sourceCodeLocationInfo: true }).childNodes, '', undefined);
+  visit(parseDesignHtml(source, { sourceCodeLocationInfo: true }).childNodes, '', undefined, false);
   return found;
 }
 

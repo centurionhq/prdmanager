@@ -17,6 +17,12 @@ describe('readDeck (WO-1040)', () => {
     ]);
   });
 
+  // Read once per level, notes nested hundreds deep would hold hundreds of copies of their text.
+  test('notes nested in notes are part of them, not notes of their own', () => {
+    const source = page(slide('s1', '<aside class="notes">uno <aside class="notes">dos</aside></aside><aside class="notes">tres</aside>'));
+    expect(readDeck(source)[0]!.notes).toBe('uno dos\ntres');
+  });
+
   test('each slide says where it is written, so the rest can be left byte for byte', () => {
     const source = page(`${slide('s1')}\n${slide('s2')}`);
     expect(readDeck(source).map(({ start, end }) => source.slice(start, end))).toEqual([slide('s1'), slide('s2')]);
