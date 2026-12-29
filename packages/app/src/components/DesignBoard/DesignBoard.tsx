@@ -191,8 +191,10 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
   /** Counts moves of the view: what is drawn over a screen is placed again after each one. */
   const [moves, setMoves] = useState(0);
 
+  /** On a phone the line goes beside the title: a row of its own leaves the screens under the zoom buttons. */
+  const narrow = useMediaQuery('(max-width: 767px)');
   const layout = boardLayout(
-    designs.map(({ id, title, screens, generating, status }) => ({ id, title, captioned: status !== undefined, screens: [...screens.map(boardPath), ...(generating ? [GENERATING] : [])], slides: screens.some((screen) => screen.slide) })),
+    designs.map(({ id, title, screens, generating, status }) => ({ id, title, captioned: status !== undefined && !narrow, screens: [...screens.map(boardPath), ...(generating ? [GENERATING] : [])], slides: screens.some((screen) => screen.slide) })),
     device,
     Object.fromEntries(
       designs.flatMap(({ id, screens }) =>
