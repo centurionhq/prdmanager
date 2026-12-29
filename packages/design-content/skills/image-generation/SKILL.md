@@ -1,6 +1,7 @@
 ---
-name: Image generation
-when: A photograph or illustration made by a model
+name: Generación de imágenes
+when: Imágenes hechas por un modelo
 status: needs_provider
-reason: No image provider is configured.
+tools: generar imagen
+reason: No hay un proveedor de imágenes autorizado.
 ---

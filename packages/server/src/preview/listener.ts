@@ -11,6 +11,8 @@ import type { Pool } from 'pg';
 import { requireMemberOrg } from '../api/require-member-org.js';
 import { resolveVisibleProject } from '../api/projects.js';
 import { withoutNotes } from '../design/deck.js';
+import { createShippedCatalog, type ShippedCatalog } from '../catalog/shipped.js';
+import { findTemplate } from '../catalog/templates.js';
 import { samplePage, projectEntry, projectTokensCss } from '../design/project-catalog.js';
 import { withDesignTokens } from './design-tokens.js';
 import { loadDesignImages } from '../design/assets.js';
@@ -22,11 +24,14 @@ import { busyPage, pageOffsets, withBridge } from './bridge.js';
 import { verifyImportPreviewToken, type ImportPreviewClaims } from './import-token.js';
 import { createLruCache, type LruCache, createRateWindow } from './limits.js';
 import { verifySystemPreviewToken, type SystemPreviewClaims } from './system-token.js';
+import { verifyTemplatePreviewToken, type TemplatePreviewClaims } from './template-token.js';
 import { verifyPreviewToken, type PreviewClaims } from './token.js';
 
 export const PREVIEW_PATH_PREFIX = '/d/';
 /** A design system's sample: `/s/<token>`. */
 export const SYSTEM_PREVIEW_PATH_PREFIX = '/s/';
+/** A template's example: `/t/<token>`. */
+export const TEMPLATE_PREVIEW_PATH_PREFIX = '/t/';
 /** What a pending import card holds, before there is a design: `/i/<token>`. */
 export const IMPORT_PREVIEW_PATH_PREFIX = '/i/';
 
@@ -49,6 +54,7 @@ export interface PreviewServerOptions {
   now?: () => number;
   limits?: Partial<PreviewLimits>;
   designSystems?: DesignSystemCatalog;
+  templates?: ShippedCatalog;
 }
 
 /** The sample page of the system, if the person the link was made for can still see the project. */
@@ -63,6 +69,14 @@ async function systemSample(pool: Pool, catalog: DesignSystemCatalog, claims: Sy
   const entry = shipped ?? (own ? await projectEntry(systems, project.id, claims.system, own.version) : null);
   if (!entry) return null;
   return sanitizeDesignHtml(samplePage(entry.name, entry.tokensCss ?? '', entry.components.values()), 'index.html');
+}
+
+/** The template's screen, if the person the link was made for can still see the project. */
+async function templateSample(pool: Pool, catalog: ShippedCatalog, claims: TemplatePreviewClaims): Promise<string | null> {
+  const org = await requireMemberOrg(pool, claims.org, claims.user);
+  const { project, subject } = await resolveVisibleProject(pool, org, claims.project, claims.user);
+  const template = can(subject, 'view') ? await findTemplate(catalog, createTenantDb(pool).forOrg(org.id), project.id, claims.template) : null;
+  return template && sanitizeDesignHtml(template.html, 'index.html');
 }
 
 /** The entry screen of the pending card, sanitized again, if it is still the person's and still pending. */
@@ -223,7 +237,7 @@ function parseUrl(url: string): { token: string; path: string } | null {
   return slash === -1 ? null : { token: rest.slice(0, slash), path: rest.slice(slash + 1) };
 }
 
-export function createPreviewServer({ pool, secret, appOrigin, logger, now = Date.now, limits = {}, designSystems = createShippedDesignSystems() }: PreviewServerOptions): Server {
+export function createPreviewServer({ pool, secret, appOrigin, logger, now = Date.now, limits = {}, designSystems = createShippedDesignSystems(), templates = createShippedCatalog() }: PreviewServerOptions): Server {
   const bounds = { ...PREVIEW_LIMITS, ...limits };
   const waitFor = createRateWindow({ max: bounds.requestsPerMinutePerUser, windowMs: 60_000, now });
   const renderScreen = createRenderer(bounds);
@@ -244,6 +258,14 @@ export function createPreviewServer({ pool, secret, appOrigin, logger, now = Dat
       const wait = waitFor(claims.user);
       if (wait > 0) return tooMany(res, wait);
       const html = await systemSample(pool, designSystems, claims);
+      return html === null ? reply(res, 404, 'not found') : send(res, 200, previewPage(html, appOrigin));
+    }
+    if (req.url?.startsWith(TEMPLATE_PREVIEW_PATH_PREFIX)) {
+      const claims = verifyTemplatePreviewToken(req.url.slice(TEMPLATE_PREVIEW_PATH_PREFIX.length).split('?')[0]!, secret, now());
+      if (!claims) return reply(res, 404, 'not found');
+      const wait = waitFor(claims.user);
+      if (wait > 0) return tooMany(res, wait);
+      const html = await templateSample(pool, templates, claims);
       return html === null ? reply(res, 404, 'not found') : send(res, 200, previewPage(html, appOrigin));
     }
     if (req.url?.startsWith(IMPORT_PREVIEW_PATH_PREFIX)) {

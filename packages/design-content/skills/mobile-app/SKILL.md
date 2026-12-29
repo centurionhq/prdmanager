@@ -1,6 +1,6 @@
 ---
-name: Mobile app
-when: A phone screen of an app, iOS or Android
+name: App móvil
+when: Pantallas de una app de teléfono
 kinds: mobile_app
 status: ready
 ---

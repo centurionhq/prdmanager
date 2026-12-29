@@ -1,6 +1,6 @@
 ---
-name: Wireframe
-when: A low fidelity sketch to agree on structure before look
+name: Boceto en grises
+when: Probar una estructura antes del estilo
 kinds: wireframe
 status: ready
 ---

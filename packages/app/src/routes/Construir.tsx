@@ -16,7 +16,7 @@ import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { CONSTRUIR_KINDS } from '../lib/construir-kinds.js';
 import { useMediaQuery } from '../lib/use-media-query.js';
 import styles from './Construir.module.css';
-import { CanvasTabs, DESIGN_TAB, DOCUMENT_TAB, SYSTEM_TAB } from './construir/CanvasTabs.js';
+import { CanvasTabs, CATALOG_TAB, DESIGN_TAB, DOCUMENT_TAB, SYSTEM_TAB } from './construir/CanvasTabs.js';
 import { annotationLabel, annotationSuffix, annotationTarget, captureShots, type Mark } from './construir/annotations.js';
 import { contextLabel, contextSuffix, contextTarget, type DesignContext } from './construir/design-context.js';
 import { DesignChanges } from './construir/DesignChanges.js';
@@ -26,6 +26,10 @@ import { DocumentPane } from './construir/DocumentPane.js';
 import { ActionCard } from '../components/ActionCard/ActionCard.js';
 import { deleteConstruirPreference } from '../api/construir.js';
 import { Preferences, type ProjectPreference } from './construir/Preferences.js';
+import { createFromTemplate } from '../api/catalog.js';
+import { CatalogPane } from './construir/catalog/CatalogPane.js';
+import { ContentCard, isContentCard } from './construir/catalog/ContentCard.js';
+import { UserContent } from './construir/catalog/UserContent.js';
 import { PreferenceCard } from './construir/PreferenceCard.js';
 import { ForkAction, ForkNotice } from './construir/ForkAction.js';
 import { AttachedFiles, AttachmentNotice } from './construir/Attachments.js';
@@ -189,6 +193,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
         {state.plan ? <TaskPlan plan={state.plan} stopped={state.finishReason === 'aborted' || state.finishReason === 'interrupted'} /> : null}
         <AgentChanges edits={state.edits} onUndo={undo} error={undoError} disabled={state.busy || undoing} />
         {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
+        {state.card && isContentCard(state.card) ? <ContentCard key={state.card.id} card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         {state.card && isExchangeCard(state.card) ? <ExchangeCard key={state.card.id} card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         {proposal ? <SystemCard card={proposal} studio={studio} files={attachments.files} onAnswer={reply} disabled={state.busy} /> : null}
         {state.card?.kind === 'confirm' && (state.card.action === 'save_preference' || state.card.action === 'forget_preference') ? (
@@ -278,6 +283,8 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
   const [unlocks, setUnlocks] = useState(0);
   const [forgetting, setForgetting] = useState<ProjectPreference | null>(null);
   const [forgotten, setForgotten] = useState(0);
+  /** A template the person picked in the gallery: the chat asks before anything is created. */
+  const [copying, setCopying] = useState<{ id: string; name: string } | null>(null);
   const [marks, setMarks] = useState<readonly Mark[]>([]);
   const [viewing, setViewing] = useState<ViewedRevision | null>(null);
   const [comparing, setComparing] = useState<Comparison | null>(null);
@@ -300,6 +307,11 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
     setExpanded(false);
   });
   const [removedSystem, setRemovedSystem] = useState<string | null>(null);
+  const reviewing = state.card?.kind === 'confirm' && state.card.action === 'review_user_content' ? state.card.contentId : null;
+  // What is to be approved is read at the right.
+  useEffect(() => {
+    if (reviewing) setActiveTab(CATALOG_TAB);
+  }, [reviewing]);
   const openSystem = activeTab === SYSTEM_TAB && studio.screen.kind === 'editor' && studio.screen.id !== removedSystem ? studio.screen : null;
 
   function changeTab(tab: string): void {
@@ -381,7 +393,26 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
         conversation.conversationId ? <ForkAction orgSlug={orgSlug} projectSlug={projectSlug} conversationId={conversation.conversationId} messageId={messageId} onForked={onOpen} /> : null
       }
       asked={
-        forgetting ? (
+        copying ? (
+          <ActionCard
+            key={copying.id}
+            title="Crear diseño desde el ejemplo"
+            accept="Crear diseño"
+            dismiss="No"
+            onDismiss={() => setCopying(null)}
+            onAccept={async () => {
+              await createFromTemplate(orgSlug, projectSlug, copying.id, conversation.conversationId ?? null).catch((error: unknown) => {
+                throw new Error(errorMessage(error));
+              });
+              setCopying(null);
+              designs.reload();
+              setActiveTab(DESIGN_TAB);
+              conversation.note(`${personName} creó un diseño desde «${copying.name}»`, 'done');
+            }}
+          >
+            <p>Se copia «{copying.name}» a este proyecto. Después lo ajustamos.</p>
+          </ActionCard>
+        ) : forgetting ? (
           <ActionCard
             key={forgetting.id}
             title="Borrar preferencia"
@@ -479,15 +510,29 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
   const imported = state.card?.kind === 'confirm' && state.card.action === 'create_imported_design' && conversation.conversationId ? state.card : null;
   const board = designs.available ? (
     <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} present={state.present} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} marks={marks} onMarks={setMarks} viewing={viewing} onViewing={setViewing} comparing={comparing} onComparing={setComparing} version={state.version} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} catalog={
-      <Preferences
+      <CatalogPane
         orgSlug={orgSlug}
         projectSlug={projectSlug}
-        version={revision + forgotten}
-        onForget={(preference) => {
-          setForgetting(preference);
+        version={revision}
+        showOwn={reviewing !== null}
+        own={<UserContent orgSlug={orgSlug} projectSlug={projectSlug} version={revision} reviewing={reviewing} />}
+        onUse={(template) => {
+          setCopying(template);
           setView('chat');
           setExpanded(false);
         }}
+        preferences={
+          <Preferences
+            orgSlug={orgSlug}
+            projectSlug={projectSlug}
+            version={revision + forgotten}
+            onForget={(preference) => {
+              setForgetting(preference);
+              setView('chat');
+              setExpanded(false);
+            }}
+          />
+        }
       />
     } />
   ) : (

@@ -6,12 +6,16 @@ import { RemoteDesignRefusal, type RemoteDesignsPort, type RemoteDesignSummary, 
 import { createTenantDb, type DesignRecord } from '@prdm/db';
 import type { Pool } from 'pg';
 import { AgentToolError, type AgentToolContext } from '../agent/tools/context.js';
-import { loadSkillTool, readSkillFileTool } from '../agent/tools/load-skill.js';
+import { loadSkillCatalog } from '@prdm/design-content';
+import { createSkillTools } from '../agent/tools/load-skill.js';
+import { withProjectSkills } from '../catalog/user-skills.js';
 import { createDesignStore, DesignStoreError, type DesignAuthor, type DesignStore, type DesignWrite } from '../design/store.js';
 import { validateDesign } from '../design/validate.js';
 import { projectDesignSystem } from '../design/project-catalog.js';
 import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import { toComments } from './design-comments.js';
+
+let shipped: ReturnType<typeof loadSkillCatalog> | undefined;
 
 const summary = (design: DesignRecord): RemoteDesignSummary => ({
   designId: design.id,
@@ -48,10 +52,12 @@ export function createMcpDesigns({ pool, orgId, projectId, catalog, userId }: { 
     }
   }
 
-  /** The agent's own skill tools: the same states, pages and refusals. They read nothing of the context. */
-  async function skill(load: (context: AgentToolContext) => Promise<unknown>): Promise<Record<string, unknown>> {
+  /** The agent's own skill tools: the same states, pages, fences and refusals. They read nothing of the context. */
+  async function skill(load: (tools: ReturnType<typeof createSkillTools>, context: AgentToolContext) => Promise<unknown>): Promise<Record<string, unknown>> {
+    // What the project approved is read on each call: an approval or a change counts at once.
+    const tools = createSkillTools(async () => withProjectSkills(await (shipped ??= loadSkillCatalog()), await repos.userContent.list(projectId)));
     try {
-      return (await load({} as AgentToolContext)) as Record<string, unknown>;
+      return (await load(tools, {} as AgentToolContext)) as Record<string, unknown>;
     } catch (error: unknown) {
       if (error instanceof AgentToolError) throw new RemoteDesignRefusal(error.code, error.message);
       throw error;
@@ -59,8 +65,8 @@ export function createMcpDesigns({ pool, orgId, projectId, catalog, userId }: { 
   }
 
   return {
-    loadSkill: (id) => skill((context) => loadSkillTool.execute(context, { skill: id })),
-    readSkillFile: (input) => skill((context) => readSkillFileTool.execute(context, input)),
+    loadSkill: (id) => skill(([load], context) => load.execute(context, { skill: id })),
+    readSkillFile: (input) => skill(([, read], context) => read.execute(context, input)),
     create: async ({ title, kind }) => summary(await repos.designs.create({ projectId, title, kind, createdBy: userId })),
     write: (designId, input) => change(designId, input.path, 'wrote', (writer, author) => writer.writeFile(designId, input, author)),
     patch: (designId, input) => change(designId, input.path, 'patched', (writer, author) => writer.patchFile(designId, input, author)),

@@ -26,8 +26,9 @@ export async function login(page: Page, baseUrl: string, email: string): Promise
 
 /** Fails with the full list of violations (rule id, impact, every affected selector) rather than
  * Playwright's own truncated object diff — this is the detail an actual fix needs. */
-export async function expectNoViolations(page: Page, label: string): Promise<void> {
-  const results: AxeResults = await new AxeBuilder({ page }).withTags(WCAG_TAGS).analyze();
+export async function expectNoViolations(page: Page, label: string, { exclude }: { exclude?: string } = {}): Promise<void> {
+  const builder = new AxeBuilder({ page }).withTags(WCAG_TAGS);
+  const results: AxeResults = await (exclude ? builder.exclude(exclude) : builder).analyze();
   const summary = results.violations.map((violation) => ({
     id: violation.id,
     impact: violation.impact,

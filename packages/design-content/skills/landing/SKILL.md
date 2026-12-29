@@ -1,6 +1,6 @@
 ---
-name: Landing page
-when: A single page that presents a product and asks for one action
+name: Portada de producto
+when: Presentar un producto y pedir una acción
 kinds: landing
 status: ready
 ---

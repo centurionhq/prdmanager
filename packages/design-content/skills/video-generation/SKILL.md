@@ -1,6 +1,7 @@
 ---
-name: Video generation
-when: A clip made by a model
+name: Generación de video
+when: Videos hechos por un modelo
 status: needs_provider
-reason: No video provider is configured.
+tools: generar video
+reason: No hay un proveedor de video autorizado.
 ---

@@ -26,15 +26,33 @@ export async function readContent(dir: string): Promise<Record<string, string>> 
 }
 
 /** The files of each first-level directory of `dir`. */
-async function readFolders(dir: string): Promise<[string, Record<string, string>][]> {
+export async function readFolders(dir: string): Promise<[string, Record<string, string>][]> {
+  return inFolders(await readContent(dir));
+}
+
+/** Files by relative path, split by their first directory; those in none are left out. */
+function inFolders(files: Record<string, string>): [string, Record<string, string>][] {
   const folders = new Map<string, Record<string, string>>();
-  for (const [path, content] of Object.entries(await readContent(dir))) {
+  for (const [path, content] of Object.entries(files)) {
     const slash = path.indexOf('/');
     if (slash < 0) continue;
     const id = path.slice(0, slash);
     folders.set(id, { ...folders.get(id), [path.slice(slash + 1)]: content });
   }
   return [...folders];
+}
+
+/** A folder of `skills/` with no `SKILL.md` groups the skills inside it; a skill keeps its own folder's name. */
+async function readSkills(dir: string): Promise<Skill[]> {
+  const skills = new Map<string, Skill>();
+  for (const [folder, files] of await readFolders(dir)) {
+    const grouped = files['SKILL.md'] === undefined;
+    for (const [id, own] of grouped ? inFolders(files) : [[folder, files] as const]) {
+      if (skills.has(id)) throw new Error(`skill ${id}: two folders of this name`);
+      skills.set(id, parseSkill(id, own));
+    }
+  }
+  return [...skills.values()].sort((a, b) => a.id.localeCompare(b.id));
 }
 
 export interface SkillCatalog {
@@ -50,7 +68,7 @@ export interface SkillCatalog {
 }
 
 export async function loadSkillCatalog(root: string = CONTENT_ROOT): Promise<SkillCatalog> {
-  const skills = (await readFolders(join(root, 'skills'))).map(([id, files]) => parseSkill(id, files));
+  const skills = await readSkills(join(root, 'skills'));
   const craft = new Map(Object.entries(await readContent(join(root, 'craft'))).map(([path, content]) => [`craft/${path}`, content]));
   const offered = skills.filter((skill) => skill.status === 'ready');
   return {

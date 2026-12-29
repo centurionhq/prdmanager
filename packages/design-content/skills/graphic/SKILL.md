@@ -1,6 +1,6 @@
 ---
-name: Graphic piece
-when: A poster, a social image or a banner of a fixed size
+name: Pieza gráfica
+when: Un afiche o una pieza de un solo vistazo
 kinds: graphic
 status: ready
 ---

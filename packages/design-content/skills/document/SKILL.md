@@ -1,6 +1,6 @@
 ---
-name: Laid out document
-when: A document meant to be read or printed: report, guide, one-pager
+name: Documento
+when: Un texto largo para leer o imprimir
 kinds: document
 status: ready
 ---

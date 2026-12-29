@@ -15,6 +15,7 @@ import { z } from 'zod';
 import { can, CONSTRUIR_BRIEF_MAX_LENGTH, DESIGN_COMMENTS_SEND_MAX, type PermissionSubject } from '@prdm/contracts';
 import type { Neo4jGraphDatabase } from '@prdm/core';
 import { createTenantDb, findMembership, type AgentJobRecord, type DesignRecord, type ProjectRecord } from '@prdm/db';
+import { withProjectSkills } from '../catalog/user-skills.js';
 import { ANTI_GENERIC_PATH, createReadingLedger, loadSkillCatalog, type SkillCatalog } from '@prdm/design-content';
 import type { Pool } from 'pg';
 import { FINAL_ANSWER_HEADROOM_TOKENS, FINAL_ANSWER_MAX_COMPLETION_TOKENS, meteredLlmClient, runAgentLoop, withValidArguments, type RunAgentLoopResult } from '../agent/agent-loop.js';
@@ -582,14 +583,16 @@ export function createGenerateJobHandler(deps: GenerateJobDeps): JobHandler {
   const systems = deps.designSystems ?? createShippedDesignSystems();
   let catalog: Promise<SkillCatalog> | undefined;
   const skills = deps.skills ?? (() => (catalog ??= loadSkillCatalog()));
-  const designTools = [...createSkillTools(skills, { inlineRequired: true }), readDesignSystemTool(systems), ...DESIGN_FILE_TOOLS];
 
   return async (job, context) => {
     const scope = await jobScope(deps.pool, job);
     const { commentIds } = scope.request;
     const comments = commentIds && (await loadSentComments(deps.pool, job.orgId, scope.design.id, commentIds));
-    const run = await prepare(deps, job, context, scope, await skills(), systems, comments);
-    const tools = [...designTools, ...(run.toolCtx.document ? [readDocumentTool] : []), ...(comments ? [comments.tool] : [])];
+    // What the project's people wrote and an admin approved, read for this job alone.
+    const approved = await createTenantDb(deps.pool).forOrg(job.orgId).userContent.list(scope.project.id);
+    const offered = withProjectSkills(await skills(), approved);
+    const run = await prepare(deps, job, context, scope, offered, systems, comments);
+    const tools = [...createSkillTools(async () => offered, { inlineRequired: true }), readDesignSystemTool(systems), ...DESIGN_FILE_TOOLS, ...(run.toolCtx.document ? [readDocumentTool] : []), ...(comments ? [comments.tool] : [])];
     const gate = gateByRole(deps.llmClient, async () => mayDesign(await requesterSubject(deps.pool, job.orgId, scope.project.id, job.requestedBy)));
     const metered = meteredLlmClient(recordCalls(gate.llmClient, context.emit));
     const gated: Run = { ...run, deps: { ...deps, llmClient: metered.llmClient } };

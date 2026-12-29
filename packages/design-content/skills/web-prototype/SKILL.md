@@ -1,6 +1,6 @@
 ---
-name: Web prototype
-when: A desktop web screen of a product, to try a flow or a layout
+name: Prototipo web
+when: Una pantalla de escritorio de un producto, para probar un flujo o una disposición
 kinds: web_prototype
 status: ready
 ---

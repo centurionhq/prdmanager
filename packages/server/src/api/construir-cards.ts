@@ -7,6 +7,7 @@ import type { FastifyInstance } from 'fastify';
 import { describeAnswers } from '../agent/construir/card-answer.js';
 import { resolveConfirmation, type CardCreation, type ConfirmContext } from '../agent/construir/card-confirm.js';
 import { resolveDesignSystemCard } from '../agent/construir/design-system-card.js';
+import { isContentCard, resolveContentCard } from '../agent/construir/content-card.js';
 import { isExchangeCard, resolveExchangeCard, type Exchange } from '../agent/construir/exchange-card.js';
 import { prepareConstruirTurn } from '../agent/construir/turn.js';
 import type { DesignSystemCatalog } from '../design/system-catalog.js';
@@ -25,6 +26,7 @@ async function resolveAnswer(context: ConfirmContext, catalog: DesignSystemCatal
     return async () => async () => ({ userMessage, answeredCard: { ...card, answers } });
   }
   if (card.kind === 'confirm' && answer.kind === 'confirm') {
+    if (isContentCard(card)) return resolveContentCard(context, card, answer);
     if (isExchangeCard(card)) {
       if (!exchange) throw new ConflictError('this server does not export or import');
       return resolveExchangeCard(context, exchange, card, answer);

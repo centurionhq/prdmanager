@@ -1,0 +1,8 @@
+{
+  "name": "Tablero de sprint",
+  "when": "Columnas por estado con responsables",
+  "kinds": [
+    "dashboard"
+  ],
+  "upstream": "design-templates/kanban-board"
+}

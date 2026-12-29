@@ -44,3 +44,5 @@ export * from './work-orders.js';
 export * from './design-comments.js';
 export * from './design-locks.js';
 export * from './deck.js';
+export * from './catalog.js';
+export * from './construir-catalog.js';

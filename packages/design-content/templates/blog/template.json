@@ -1,0 +1,8 @@
+{
+  "name": "Nota de blog",
+  "when": "Una entrada larga con encabezado y figuras",
+  "kinds": [
+    "document"
+  ],
+  "upstream": "design-templates/blog-post"
+}

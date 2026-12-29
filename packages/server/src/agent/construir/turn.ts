@@ -43,6 +43,7 @@ import { DESIGN_COMMENT_TOOLS } from '../tools/design-comments.js';
 import { showDesignVersionTool } from '../tools/design-versions.js';
 import { proposeExportTool } from '../tools/propose-export.js';
 import { proposeImportTool } from '../tools/propose-import.js';
+import { proposeOwnContentTool } from '../tools/propose-own-content.js';
 import { proposeFeedbackTool } from '../tools/propose-feedback.js';
 import { proposeForgetPreferenceTool, proposePreferenceTool } from '../tools/propose-preference.js';
 import { readDesignElementTool } from '../tools/read-design-element.js';
@@ -91,6 +92,7 @@ const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlan
 export function construirTools(hocuspocus: Hocuspocus, catalog: DesignSystemCatalog, exchange?: Exchange, orgSlug = ''): readonly AgentTool[] {
   return [
     ...CONSTRUIR_TOOLS,
+    proposeOwnContentTool,
     ...(exchange ? [proposeExportTool(exchange.exporter), proposeImportTool(exchange.importer, orgSlug)] : []),
     createEditDraftTool(hocuspocus),
     findDesignSystemsTool(catalog),

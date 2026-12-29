@@ -1,0 +1,8 @@
+{
+  "name": "Deck de propuesta",
+  "when": "Presentar un caso y pedir una decisión",
+  "kinds": [
+    "deck"
+  ],
+  "upstream": "design-templates/html-ppt-pitch-deck"
+}

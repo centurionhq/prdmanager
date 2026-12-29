@@ -4,6 +4,7 @@
  * stream emits. A conversation belongs to a project and its owner; its document is optional and gets
  * attached later (ADR-012 D1).
  */
+import { reviewContentCardSchema, saveContentCardSchema } from './construir-catalog.js';
 import { z } from 'zod';
 import { AGENT_USER_MESSAGE_MAX_LENGTH, sendAgentMessageInputSchema } from './agent.js';
 import { designKindSchema, designPathSchema } from './design.js';
@@ -170,6 +171,8 @@ export const construirCardSchema = z.union([
     commentIds: z.array(z.uuid()).min(1).max(DESIGN_COMMENTS_SEND_MAX),
   }),
   /** Remembering and forgetting a preference of the project (PRD-046 R15). */
+  saveContentCardSchema,
+  reviewContentCardSchema,
   z.object({ id: idSchema, kind: z.literal('confirm'), action: z.literal('save_preference'), title: construirTitleSchema, text: construirPreferenceTextSchema }),
   z.object({ id: idSchema, kind: z.literal('confirm'), action: z.literal('forget_preference'), title: construirTitleSchema, preferenceId: z.uuid(), text: z.string().min(1).max(CONSTRUIR_PREFERENCE_MAX_LENGTH) }),
   designSystemCardSchema,
@@ -213,6 +216,10 @@ export const construirCardAnswerSchema = z.discriminatedUnion('kind', [
     text: construirPreferenceTextSchema.optional(),
     /** Only read by the card that chooses a variant: the design of the one kept. */
     variant: z.uuid().optional(),
+    /** Only read by the card that reviews a skill or template of the project's own. */
+    reason: z.string().max(500).optional(),
+    /** Only read by the card that saves one: when to use it, as the person left it. */
+    when: z.string().max(300).optional(),
     /** Only read by the card that imports from a repository: the files the person left ticked. */
     paths: z.array(z.string().max(300)).min(1).max(30).optional(),
   }),
@@ -291,6 +298,7 @@ export const CONSTRUIR_TOOL_NAMES = [
   'propose_import',
   'propose_preference',
   'propose_forget_preference',
+  'propose_own_content',
 ] as const;
 export type ConstruirToolName = (typeof CONSTRUIR_TOOL_NAMES)[number];
 

@@ -58,8 +58,10 @@ function accepted(card: SystemCard, name: string): string {
   return said[card.change.operation];
 }
 
+type ContentCard = Extract<ConfirmCard, { action: 'save_user_content' | 'review_user_content' }>;
+
 /** What the person said yes to when exporting or importing. */
-function exchanged(card: Exclude<ConfirmCard, CreationCard | VariantCard | SystemCard | { action: PreferenceAction }>): string {
+function exchanged(card: Exclude<ConfirmCard, CreationCard | VariantCard | SystemCard | { action: PreferenceAction } | ContentCard>): string {
   if (card.action === 'send_comments') return `Sí, enviá los comentarios de «${card.title}».`;
   if (card.action === 'export_design') return `Sí, exportá «${card.title}» a ${shortLabel(card.format)}.`;
   if (card.action === 'create_imported_design') return `Sí, creá el diseño «${card.title}».`;
@@ -74,8 +76,10 @@ export function answerText(card: ConstruirCard, answer: ConstruirCardAnswer): st
       const at = card.variants.findIndex((variant) => variant.designId === answer.variant);
       return answer.confirmed ? `Elegí la variante ${VARIANT_LETTERS[at] ?? ''}.` : 'Descartá las variantes.';
     }
+    if (card.action === 'review_user_content') return answer.confirmed ? `Sí, aprobá «${card.title}».` : `Rechazo «${card.title}».`;
     if (!answer.confirmed) return declined(card.title);
     if (card.action === 'generate_variants') return `Sí, generá las variantes de «${card.title}».`;
+    if (card.action === 'save_user_content') return `Sí, enviá «${card.title}» a revisión.`;
     if (card.action === 'design_system') return accepted(card, answer.name ?? card.title);
     if (card.action === 'send_comments' || card.action === 'export_design' || card.action === 'import_design' || card.action === 'create_imported_design') return exchanged(card);
     if (card.action === 'create_feedback') return `Sí, registrá «${card.title}».`;
@@ -137,6 +141,8 @@ const CONFIRMED: Readonly<Record<Exclude<ConfirmCard['action'], 'design_system'>
   export_design: /^(Confirmé: se encoló la exportación) \S+\.$/,
   import_design: /^(Confirmé: (?:se creó el diseño|traje la vista previa))(?: \S+|\. Todavía no se creó nada)\.$/,
   create_imported_design: /^(Confirmé: se creó el diseño) \S+\.$/,
+  save_user_content: /^(Confirmé: quedó pendiente de aprobación) [\w-]+\.$/,
+  review_user_content: /^(Confirmé: quedó (?:aprobada|rechazada))\.$/,
   create_draft: /^(Confirmé: se creó el borrador \S+) \((?:BC|PRD|MRD|FR|SDD|ADR|ART)\)\.$/,
   create_feedback: /^(Confirmé: quedó registrado \S+)\.$/,
   generate_design: /^(Confirmé: se encoló el diseño) \S+\.$/,
@@ -182,6 +188,16 @@ function forgetCard(args: object, result: string): object {
   return { ...args, kind: 'confirm', action: 'forget_preference', title: 'Borrar preferencia', text };
 }
 
+/** Which of the two cards it left and its name, as the tool said them; the rest is not read back. */
+function ownContentCard(_args: object, result: string): object {
+  const json = result.split('\n').find((line) => line.startsWith('{')) ?? result;
+  const { proposed, title } = JSON.parse(json) as { proposed?: string; title?: string };
+  const restored = '00000000-0000-4000-8000-000000000000';
+  return proposed === 'review'
+    ? { kind: 'confirm', action: 'review_user_content', title, contentId: restored, contentType: 'skill', version: 1 }
+    : { kind: 'confirm', action: 'save_user_content', title, contentType: 'skill', when: 'restored', kinds: [], files: [], attachmentIds: [] };
+}
+
 /** How many and whose, as the tool said them; the ids were never in the call. */
 function sendCard(_args: object, result: string): object {
   const json = result.split('\n').find((line) => line.startsWith('{')) ?? result;
@@ -196,6 +212,7 @@ const CARD_TOOLS: Readonly<Record<string, (args: object, result: string) => obje
   propose_preference: (args) => ({ ...args, kind: 'confirm', action: 'save_preference', title: 'Recordar preferencia' }),
   propose_forget_preference: forgetCard,
   // The design's name was never in the call.
+  propose_own_content: ownContentCard,
   propose_export: (args) => ({ designId: '00000000-0000-4000-8000-000000000000', title: 'el diseño', ...args, kind: 'confirm', action: 'export_design' }),
   propose_import: (args) => {
     const { source, url, repository, paths, fileUrl, attachmentId } = args as Record<string, unknown>;

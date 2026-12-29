@@ -1,0 +1,8 @@
+{
+  "name": "Precios por plan",
+  "when": "Planes, comparativa y preguntas",
+  "kinds": [
+    "landing"
+  ],
+  "upstream": "design-templates/pricing-page"
+}

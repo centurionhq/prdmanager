@@ -1,6 +1,6 @@
 ---
-name: Slide deck
-when: A presentation of slides, one idea each
+name: Presentación
+when: Diapositivas con una idea cada una
 kinds: deck
 status: ready
 ---

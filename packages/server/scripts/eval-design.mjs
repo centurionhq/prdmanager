@@ -28,6 +28,39 @@ export const CASES = [
   design('correo', 'email', 'un correo que avise a un cliente que su orden se atrasa.'),
 ];
 
+/** One request per skill that the kinds above do not already exercise (SDD-154 F5-32). */
+const skillCase = (skill, kind, request) => ({ id: skill, skill, kind, message: `Generá un diseño sin documento con la skill ${skill}: ${request}` });
+
+export const SKILL_CASES = [
+  skillCase('article', 'document', 'un artículo sobre cómo se redujeron los atrasos.'),
+  skillCase('brutalist-style', 'landing', 'una portada con aire de ficha técnica para el sistema de órdenes.'),
+  skillCase('course-deck', 'deck', 'una clase corta para enseñar a cargar una orden.'),
+  skillCase('design-review', 'dashboard', 'un tablero de estaciones, revisado antes de entregarlo.'),
+  skillCase('docs-page', 'document', 'una página de documentación sobre el cierre de turno.'),
+  skillCase('faq-page', 'web_prototype', 'las preguntas frecuentes sobre los avisos de atraso.'),
+  skillCase('gamified-app', 'mobile_app', 'una app donde un operario junta logros por órdenes a tiempo.'),
+  skillCase('invoice', 'document', 'un presupuesto de tres renglones para un cliente.'),
+  skillCase('kanban-board', 'dashboard', 'un tablero de trabajo con las órdenes por estado.'),
+  skillCase('launch-deck', 'deck', 'la presentación de lanzamiento del aviso de atrasos.'),
+  skillCase('login-flow', 'web_prototype', 'el ingreso y el alta de una cuenta.'),
+  skillCase('minimal-style', 'landing', 'una portada editorial y sobria para el depósito.'),
+  skillCase('motion-polish', 'mobile_app', 'la pantalla de orden terminada, con movimiento medido.'),
+  skillCase('onboarding', 'mobile_app', 'los primeros pasos de un operario nuevo.'),
+  skillCase('pitch-deck', 'deck', 'una presentación para aprobar el presupuesto del proyecto.'),
+  skillCase('pricing-page', 'landing', 'una página con tres planes.'),
+  skillCase('release-notes', 'document', 'las novedades de la versión de este mes.'),
+  skillCase('report', 'document', 'un informe de entregas del trimestre.'),
+  skillCase('social-cards', 'graphic', 'una tarjeta para anunciar el nuevo horario.'),
+  skillCase('soft-style', 'landing', 'una portada suave y con profundidad.'),
+  skillCase('team-doc', 'document', 'un documento del equipo con el acuerdo de guardias.'),
+  skillCase('tech-talk', 'deck', 'una charla técnica sobre la cola de trabajos.'),
+  skillCase('waitlist', 'landing', 'una lista de espera para el aviso automático.'),
+  skillCase('weekly-update', 'deck', 'el reporte de la semana en cuatro láminas.'),
+];
+
+/** What the one-line index of the shipped skills may weigh: it goes in every design prompt. */
+export const SKILL_INDEX_BUDGET_BYTES = 4 * 1024;
+
 const POLL_MS = 2_000;
 const JOB_TIMEOUT_MS = 10 * 60_000;
 const FINISHED = new Set(['succeeded', 'failed', 'cancelled']);
@@ -107,7 +140,11 @@ async function main() {
   }
   const [baseUrl, email, password, orgSlug, projectSlug] = names.map((name) => process.env[name]);
   const wanted = process.argv.slice(2);
-  const cases = wanted.length > 0 ? CASES.filter((evalCase) => wanted.includes(evalCase.id)) : CASES;
+  const all = [...CASES, ...SKILL_CASES];
+  const cases = wanted.length > 0 ? all.filter((evalCase) => wanted.includes(evalCase.id)) : all;
+  const { loadSkillCatalog } = await import('@prdm/design-content');
+  const index = Buffer.byteLength((await loadSkillCatalog()).index());
+  console.log(`Índice de skills en el prompt: ${index} bytes de ${SKILL_INDEX_BUDGET_BYTES}.`);
   console.log(formatReport(await runEvaluation(createDesignDriver({ baseUrl, email, password, orgSlug, projectSlug }), cases)));
 }
 

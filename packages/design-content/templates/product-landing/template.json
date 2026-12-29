@@ -1,0 +1,8 @@
+{
+  "name": "Portada de producto",
+  "when": "Propuesta, prueba y llamada a la acción",
+  "kinds": [
+    "landing"
+  ],
+  "upstream": "design-templates/saas-landing"
+}

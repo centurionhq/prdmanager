@@ -1,6 +1,6 @@
 ---
-name: Email
-when: An email to announce, confirm or follow up
+name: Correo
+when: Un correo que se lee en cualquier cliente
 kinds: email
 status: ready
 ---

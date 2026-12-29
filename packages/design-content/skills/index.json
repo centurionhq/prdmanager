@@ -1,0 +1,1979 @@
+{
+ "commit": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+ "skills": [
+  {
+   "upstream": "skills/8-bit-orbit-video-template",
+   "sha256": "4493e5c363e447e05210d0a715c8db8b9a742f42eb21a2c2be63b63da3ede80a",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/ad-creative",
+   "sha256": "4239ff9ebedc97868ce2b2e1aed133dcbc243cc53d5cf9a57f90d22cf5d81bf7",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/after-hours-editorial-template",
+   "sha256": "d32adf3724add543c148e41debc8c958c8c90227d27e3831101949b27a153829",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/agent-browser",
+   "sha256": "08138f1ba2ba949ff3fc30d40ae88ddefaca49e514cae56c4c0e673d211453f6",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/ai-music-album",
+   "sha256": "442f8a2890e1c39a10e5ec2236ae10072c0c9154ca08aa1041e38370afe3a7e7",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/algorithmic-art",
+   "sha256": "c9d2eb5c8bd08b791889b24ed368c11b4fb6901b97809279d1d2907439a1eb4b",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/animate",
+   "sha256": "0e0786fe996fa78083facfa45d501c3914ce4eaea37c8e7ce15e398095ba2d90",
+   "status": "ready",
+   "reason": null,
+   "skill": "motion-polish"
+  },
+  {
+   "upstream": "skills/apple-hig",
+   "sha256": "a78b3d95c0af4e3646c9925ad4f0e37c1a7ab0f09a7e0855ac1cfc75fb2db8f8",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/article-magazine",
+   "sha256": "3ce6fd02a18d001e18e7233ca4e9de51c64947e24599b872d26711526816a223",
+   "status": "ready",
+   "reason": null,
+   "skill": "document"
+  },
+  {
+   "upstream": "skills/artifacts-builder",
+   "sha256": "e5bf3bb34fb29391cf05dbc5d47d897cf1025547ac050dd31a4cfcf6b4c2799c",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/brainstorming",
+   "sha256": "8e9f6e35e3fd31fb1bf5fb417330c4ed61bfb9120ef50cbc161befe8e77e2fa5",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/brand-extract",
+   "sha256": "8763d9941856b578302cc32990d0eee0b0b8f9a2afbe4b4bf0ec6307c38ebe85",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/brand-guidelines",
+   "sha256": "e66610c659013ac6c4de649793f2d8c7d47c1c730f8c2ed598243ce1e8804b42",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/brandkit",
+   "sha256": "22dd701e88695e8559527461f6b0f56f272fc583fb2133845d3307d7c5785b2a",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/brutalist-skill",
+   "sha256": "a41ee4f0260070566cc97caed66df72cd334051e4da4b2c091eb9b6f9aad39de",
+   "status": "ready",
+   "reason": null,
+   "skill": "brutalist-style"
+  },
+  {
+   "upstream": "skills/canvas-design",
+   "sha256": "01866407bf0fc74a7cfac48bd2b4579ea2b1238f4d80bb7a24e698c848168a34",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/card-twitter",
+   "sha256": "e5643bc2bd48d722ad09fd91ca238ffb770c7e6b616d4fa347f05a6f66e04c70",
+   "status": "ready",
+   "reason": null,
+   "skill": "social-cards"
+  },
+  {
+   "upstream": "skills/card-xiaohongshu",
+   "sha256": "4c6812e70c7d8d62dc5ca1b061aca7dff70c331c55848fa7ce133748e52a7079",
+   "status": "ready",
+   "reason": null,
+   "skill": "social-cards"
+  },
+  {
+   "upstream": "skills/chat-motion-overlay",
+   "sha256": "13fdb2ef4a93a1ecbd0ab8bc7515cb5d4c08801184ab3e5ca8bd5b0dbe5de645",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/color-expert",
+   "sha256": "b49392ab158a027835a952266f9e72625e9792184df74f3049e901c8f57fe37f",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/competitive-ads-extractor",
+   "sha256": "b8383c19c7ad2297081ac6de496c09026ad2ce1223bba2de3179143df90d2d7e",
+   "status": "no_content",
+   "reason": "No describe cómo hacer un diseño.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/copywriting",
+   "sha256": "2fbf0fbffb1b8dbcb016d341775193e9cee7656b47be9870c11bf1942e91a8d1",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/creative-director",
+   "sha256": "7109e64b8f9e7154d4c688ec38058567d78df53025ada0adbf3b2e1f40e87384",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/d3-visualization",
+   "sha256": "c44fed0fab8c0ee507309b5e5de64621ff4b1a1aae254bc023faef9649af553e",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/data-report",
+   "sha256": "ad1ce62d6b3a39eed9f13663de29440676f5e85040261747d47491cbc2ad5a04",
+   "status": "ready",
+   "reason": null,
+   "skill": "dashboard"
+  },
+  {
+   "upstream": "skills/deck-open-slide-canvas",
+   "sha256": "f53bed57ed9460d9a2666b66727927fdba46ec7c4510e563ab91c401fa6bd5d9",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/design-brief",
+   "sha256": "de27756b79d8f91349a6c0e9d7f8808993c2bcd7fa9c133c91dd18e0a04d6294",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/design-consultation",
+   "sha256": "633e524dd9f7b05bb63cee9d6d9aff45406c9197dd39905fc4ded310f417a333",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/design-md",
+   "sha256": "972cf7ae6091014224afcf61a8ce7989a3b71c18af7a25cbce1de77752376d2b",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/design-review",
+   "sha256": "53abfb13efdc895b2aac9d38d5f23ec6392c3b342b8df23feb56df08b0a53ad1",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/digits-fintech-swiss-template",
+   "sha256": "5602e8a2354fc204ff1f09efff294eb75f8b07765ed37a9d25fe7600b2abc6eb",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/doc",
+   "sha256": "372ba731339220f03c604f40ea1b421c4415f13980d63007cca2119041afb2e6",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/doc-kami-parchment",
+   "sha256": "393052794b3829c7128107cee70679160d2d12144691ebeb50f05ef99b6bda32",
+   "status": "ready",
+   "reason": null,
+   "skill": "document"
+  },
+  {
+   "upstream": "skills/docx",
+   "sha256": "74a1e2f84b83e036215230d4d7f505a605e24b76a7c03f8ad4e7356b0a29dadc",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/domain-name-brainstormer",
+   "sha256": "ab5821914187013068857053b68402b0d480dd8992ade83e6e6332974a13ff0e",
+   "status": "no_content",
+   "reason": "No describe cómo hacer un diseño.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/ecommerce-image-workflow",
+   "sha256": "7b7d93ae062ee284ec2327ab21e246b1811cb17a8c29c7b37f49fcabcb5cbb5e",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/editorial-burgundy-principles-template",
+   "sha256": "8eb1a2cddf472cfd8f40980947023df1f166487f931b3a62a51886208f27c359",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/emil-design-eng",
+   "sha256": "4800b653846be97f3ca6d5586aea07753c5601f0569ab6162e46e0c53f8ae14a",
+   "status": "ready",
+   "reason": null,
+   "skill": "motion-polish"
+  },
+  {
+   "upstream": "skills/emilkowalski-motion",
+   "sha256": "1478b70162dfe62a2088c2a98d7bf8fd071439c6decf044b9b69a02a3b14753f",
+   "status": "ready",
+   "reason": null,
+   "skill": "motion-polish"
+  },
+  {
+   "upstream": "skills/enhance-prompt",
+   "sha256": "75469ab7a89c4d401436beec2a533d696cf55d39e47d2a49fc71dce9228dd8bf",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/export-download-debugging",
+   "sha256": "ab8c72be5a940e17bda272bbf126b43d72f16b0a8adab25f9f654fb72010d55f",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/fal-3d",
+   "sha256": "38edbbe6675a6c5369c3960ade56146aa5854b7b110e28613c483cadcdf213a9",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/fal-generate",
+   "sha256": "ae6ae95ce6235a4f7c45816095c79792fcf0a1eb2d789299c699f3b4a87d352a",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/fal-image-edit",
+   "sha256": "983a3f20bcefa1cb888b45b16fdddf56865d32ee8373cc2ea95dafbad701f480",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/fal-kling-o3",
+   "sha256": "96422b02d0e54e5e8f80e52d1b0d084fc9b9c3ce66968906005ea3573df5c041",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/fal-lip-sync",
+   "sha256": "f074077bfeb3c841a8bd5533ffd0073614142e5e3f59c58f67ea001e9d6e2fb7",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/fal-realtime",
+   "sha256": "22e8552daf1605b06629e081f4a078a721822be58cc596b45dbb6a3bcf6f438b",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/fal-restore",
+   "sha256": "b82886c1916ae60cb0c66b01af16c3b5e6176f42360da27f040a4c8d8ebb16d0",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/fal-train",
+   "sha256": "583bf98d12e45d9969863e76ac3bb19a3e8aab3095919ac83788f575a0762f9e",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/fal-tryon",
+   "sha256": "d81237b58a1e628c45d6eaee790a982c11e9da1445a6f477d4c6f22f362a482b",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/fal-upscale",
+   "sha256": "c891b4d6f7151c89cef80177ae4d094cbb5c362be20cc75e74f55aaad3a97e38",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/fal-video-edit",
+   "sha256": "04922e71d26966e9bb96e528e921c06792113ca974d300dc74ac8b9f513b2ec7",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/fal-vision",
+   "sha256": "aed5e78828d7df1c1e4269f6503dbf30b0c37f614504a43f7427f5e11d878942",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/faq-page",
+   "sha256": "2538f077fce82ad655954916b8d9d20b6e9b647d115430580993b65ab86fd38a",
+   "status": "ready",
+   "reason": null,
+   "skill": "faq-page"
+  },
+  {
+   "upstream": "skills/field-notes-editorial-template",
+   "sha256": "d6adbb24dc20b889ca060bb4605c0c9380238fa8a545ed014a4af28c9488040e",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/figma-code-connect-components",
+   "sha256": "18c04646e6d0873b54987d3e19f0625504235f9b11030171c9a31f22f08b7230",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/figma-create-design-system-rules",
+   "sha256": "267b2e3aed662ef643436a282e1856897df5f4fc4d338b51efd5ccb9e06d92c6",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/figma-create-new-file",
+   "sha256": "1ed470ab6347d42fee09ed228111004cd9908094fbccdc534b3e545fa956ba96",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/figma-generate-design",
+   "sha256": "f9d31b5e280a8a82c2fa6b479975222336cb2cfdde25190bcb04539397739ab2",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/figma-generate-library",
+   "sha256": "0bd99dcd3501958f75e06ba262280d5c5c99bb01ebed9604f95167ad885f1a37",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/figma-implement-design",
+   "sha256": "508f571a04828ea09fae68fe0b21228d6cc1c9d18ed2b76b28e1904c0562dc9e",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/figma-use",
+   "sha256": "46443d36bd95b15d0d09bc2fb2e62e30674cb80261a2efefb3e6d3b91294b981",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/flutter-animating-apps",
+   "sha256": "d47ae76fc31a4e7a18e6f898ed39975e7f2a8207a1b3894b98f7ab1217f59a9f",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/frame-data-chart-nyt",
+   "sha256": "3acbe9da168f69c337077c245fe3a09e954aee6c38718be3d9da0183e6c89171",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/frame-flowchart-sticky",
+   "sha256": "787a3286bad43a2986359a2952f7bc325e107b1ba04da3f7dfb0e85d160755c9",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/frame-glitch-title",
+   "sha256": "9c94db2e1db15d2a7c3ef1ad6fb6b39283be5885acaba2cd1e91c762016cf588",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/frame-light-leak-cinema",
+   "sha256": "a03ea00b7fc48046332736fdb53bde62f765d91df8fe86ddca6421fb914a166c",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/frame-liquid-bg-hero",
+   "sha256": "2c0abcd5b579111d593844942ca3daa992f78a4afe74a618e6ca5270ab07ab49",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/frame-logo-outro",
+   "sha256": "c5b03280d2cc8f2747cd868bc5745a1763cf84fc42807070f008eedb15fdda9d",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/frame-macos-notification",
+   "sha256": "5082d85630198c3289dade33248e9fc9ab833dd07facc8f6a24a01b169dab085",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/frontend-design",
+   "sha256": "6963d8b4ae3d285b021342db2d797ec7aeaabbfd82ffefe9c90607e8a416b116",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/frontend-dev",
+   "sha256": "ab88bf36c016c3a0e591ba77e735c09c3e4cb209c6d2ab8a6ff98f4415657094",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/frontend-skill",
+   "sha256": "f1c1d8796e398af0a035a7aa991e0827f65e5ac32bbbe7d85c7fe82479a58e6c",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/frontend-slides",
+   "sha256": "47ccc7a266a36fdfbfd7dbfbf210c4adddc96d299b170c74104ec533c01b3b15",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/full-page-screenshot",
+   "sha256": "7e9a5867fb55ae8cba744b00124ec4fd47c746502e2dd9862b72cc645bcd6fbf",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/gif-sticker-maker",
+   "sha256": "4e1c21bc92a0a3363ae197b70a4c5b8e40db6613ec29d87cbb086cee18245061",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/gpt-tasteskill",
+   "sha256": "b2c381afe4563d8610cf21ebff7343cfaf64b57c4461c6f65bb036d9b4bb5608",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/gsap-core",
+   "sha256": "aa24d1fee674123cb352550ab1be612ad5e02170b4960ebc7fd7d354512f86e4",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/gsap-frameworks",
+   "sha256": "90c711153e572bd22d494298293fd934f004fee5a07c547f3c823626842bf305",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/gsap-performance",
+   "sha256": "e6df805e5faec1b635bb2472242d545f05f9820613bccc99244c7cc12ea54e5c",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/gsap-plugins",
+   "sha256": "76c1c696d5ad6996c743936f72141e55ff485c3c19bbfe30ce4a5fb54474e45b",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/gsap-react",
+   "sha256": "4d8ed2a4d12692327208863bfdefceb29316b3445c5430ff47ac4ad7b3438de4",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/gsap-scrolltrigger",
+   "sha256": "b1e35ae09f79a865e25421a05ab9821074b05a5fd96b971c069940a2e3e0bbd9",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/gsap-timeline",
+   "sha256": "98bea1ad5ebadadccc547998bb00148db8da8948a64515799f20d718aed5f37c",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/gsap-utils",
+   "sha256": "58ec19119d25da2fc3059eafd432446b1ac658f2441402199eca225318964cd2",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/hand-drawn-diagrams",
+   "sha256": "42b46bf0b85507cd8277c7760fd6248e31a066f2616f7c7a4521cb5c706713cc",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/hatch-pet",
+   "sha256": "39e5439fedbd7cf7161957f7e1d33c61218c35d9a055460c5fb41d1ae0d6ccaf",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/html-ppt-retro-quarterly-review",
+   "sha256": "b247a581aa52ea9c9ca5686ab79179abe0a82f7caa521775a7e981c2ea168b29",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/huashu-art-motion",
+   "sha256": "6454dfa4da186e8bb3528c1f3e1dd6cc0f905f1ed3cfdc199cbbae17a9d260a2",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/image-enhancer",
+   "sha256": "d1fbd528c607969c9974eba05dc04699daf19df7b4ab6f56935e8b003575ec5f",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/image-to-code-skill",
+   "sha256": "f7fc991227b01f962cc74ad3a6bab25613e7121b9ba60403f4025d7bc20c84d5",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/imagegen",
+   "sha256": "19976769e3dd98f32928c9b8dad30c74f7dd096207104cd9a3e6abb0ea8de17b",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/imagegen-frontend-mobile",
+   "sha256": "cb267951c613999cb4567d57c9ad8020ab764781e6ec35a557e8d8d265e2d822",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/imagegen-frontend-web",
+   "sha256": "13170e07af0bf0aecf888ff33851d699199adf53195ecef3bf96cd708afc93ee",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/imagen",
+   "sha256": "f87335e1db2541c7ae0b705ba6f79095d42261e8837c1e4ebaf5ac9d886c019a",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/impeccable-design-polish",
+   "sha256": "e3ff45f1d4ed285ccc440ef94082a169fda4251da002f869119a23946ba18e79",
+   "status": "ready",
+   "reason": null,
+   "skill": "design-review"
+  },
+  {
+   "upstream": "skills/library-curator",
+   "sha256": "d3547ac496f6f4cd6694d14219f7c77e1090cc0195c0ec551564ef8df00160fd",
+   "status": "no_content",
+   "reason": "No describe cómo hacer un diseño.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/login-flow",
+   "sha256": "e8a05879a495106374ccae4a686ed7e47dcabc61aa99db3e8f2984cc0ca9e069",
+   "status": "ready",
+   "reason": null,
+   "skill": "login-flow"
+  },
+  {
+   "upstream": "skills/marketing-psychology",
+   "sha256": "5f3bccdea9806a02bbab4be84440c26f486a2014bc87f26c55c5974e82350e44",
+   "status": "no_content",
+   "reason": "No describe cómo hacer un diseño.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/minimalist-skill",
+   "sha256": "3306126f0f15d8c9813e860d0e11793cc1c46b2e84275b1be95cabcc3e5a524e",
+   "status": "ready",
+   "reason": null,
+   "skill": "minimal-style"
+  },
+  {
+   "upstream": "skills/minimax-docx",
+   "sha256": "44b40a64e376451ffd71905640e1c3fde4d43a1d67e241364f5b32ab96901764",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/minimax-pdf",
+   "sha256": "4c3ef89c49380208ba2a6a9b7516701f4fe6d4fe567996a1e8cb7179a08e5b2e",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/mockup-device-3d",
+   "sha256": "76437e765e69ce4574605eccce8503cb189d2a71643b9b2161af55984a144389",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/motion-design",
+   "sha256": "5fdc15676abc9206ab9ca28655da2282fb6be3b99e60e5cac0c60a8c288aec45",
+   "status": "ready",
+   "reason": null,
+   "skill": "motion-polish"
+  },
+  {
+   "upstream": "skills/motion-lab",
+   "sha256": "5328c1679ef4e61066faf955a8fa76ace3f4bc18f2ba7e56d986505623d4bd59",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/nanobanana-ppt",
+   "sha256": "fb1ae997d1a49566f309dfd6842bb2457f0959fa6e7bd8176563ffb3d543063d",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/od-next-media-inputs",
+   "sha256": "36d4925f5e92103a5adb855257ded19785789a2f22700977436edae07fa3d516",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/oil-motion",
+   "sha256": "a9d63dba4d383c05549e71db954de09ec13c21e6b4f6953c2c80c13a980ef0e4",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/output-skill",
+   "sha256": "6d1bb1bdc3a3ed44489304853374424900f034bf635f6a68fad6d699859c68e1",
+   "status": "no_content",
+   "reason": "No describe cómo hacer un diseño.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/paywall-upgrade-cro",
+   "sha256": "a4ced116973fc559c2163088ab2fe215783c1287ebcb9f4bf506327bc51249e7",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/pdf",
+   "sha256": "845322b7db70f69d0bac7995d516eb031c5c278e72f55f1ea0a16eb2f97aa570",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/pixelbin-media",
+   "sha256": "374dc1a8866d8853afda6b249f008c4c052944e5faf135650bb9906b1e763871",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/plan-design-review",
+   "sha256": "25f756c3ad02c2eeed31c50d93d879821c7267a54c40f5e9f46f3689d69f9948",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/platform-design",
+   "sha256": "98026e743fe780dff344dfcd2f2f8029026470b7fa3915f5558bb277857b43cc",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/poster-hero",
+   "sha256": "77a1839c78352c42ecb6a9dab916aff6efcf40e69ebe74836c4ca4c370b2a206",
+   "status": "ready",
+   "reason": null,
+   "skill": "graphic"
+  },
+  {
+   "upstream": "skills/ppt-keynote",
+   "sha256": "27dc0705b70dbd3fff49f66293ad9b0935e4d9107b78abfbd6aaf456fd237935",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/pptx",
+   "sha256": "98bd6e27c4d64705cae7f6f619ad1eaa743c6f982a5020fbf3ff64985864650f",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/pptx-generator",
+   "sha256": "d90bbc8f6e728756b5f63c7ae6cf545adb54133082073539a6cb0cb3a75c82cf",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/pptx-html-fidelity-audit",
+   "sha256": "4d1fe39410f0169830aa1f1ad5342e14541f89060d8bb9f695484f21d57e23a1",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/pr-feedback-quality-gate",
+   "sha256": "c48696513ecc35d254576c1363a6058eb37340225e946b4687c9b01e333abba0",
+   "status": "no_content",
+   "reason": "No describe cómo hacer un diseño.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/redesign-skill",
+   "sha256": "32e1120e93201150be7aa52243954e5dc6fa5f6c3ddc4ac0f75491178ef2f0fc",
+   "status": "ready",
+   "reason": null,
+   "skill": "design-review"
+  },
+  {
+   "upstream": "skills/reference-design-contract",
+   "sha256": "56d5e0c077263cd30f586ffa763fec5caebdee2821fa9653e86c3376b937e222",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/release-notes-one-pager",
+   "sha256": "737fe25f57a7199a6beb80b072f8335ca25a38470844669e3ccf96319d1c41ea",
+   "status": "ready",
+   "reason": null,
+   "skill": "release-notes"
+  },
+  {
+   "upstream": "skills/remotion",
+   "sha256": "cf85a76d128ba0e191dc1c1822d658a952a2a13f20a1590597297b5bedc2c283",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/replicate",
+   "sha256": "a52d198c18001bcec878cde159295cfc990ae1c4d400e47b79617bfe8c10dbef",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/research-decision-room",
+   "sha256": "592b414c257c4b4bf85f8c21f2c682cb056fa9441f77c5f9b46fe56ca8587a33",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/resume-modern",
+   "sha256": "87f27f712a52817e64b8404d41425df68118f1fba6b95a326a201e04a27b6dd8",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/review-animations",
+   "sha256": "192cfd6b8a7152930853437778f35ff0b8fadc3c0ab62eeed04c17bd3b976762",
+   "status": "ready",
+   "reason": null,
+   "skill": "motion-polish"
+  },
+  {
+   "upstream": "skills/screenshot",
+   "sha256": "8fe9efde4e1b089fba8ecb80d0771e07627ee4dd8e099868eef413df2d53ad4d",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/screenshots-marketing",
+   "sha256": "848eb17ffa47187e500444c07db81e63c2c85e32dee8021dc13871eab4d2b54e",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/shadcn-ui",
+   "sha256": "369d3a806ba2bac0cf6d670802d70055485a8cda821f382b83a3b950ef37254b",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/shader-dev",
+   "sha256": "8b3fd493ad12ef0bb79f60e9e3b33ee707c4dccd45bd8c43d15c8c64f9359c69",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/slack-gif-creator",
+   "sha256": "6fee227a7498db3478bc2f562dddacafe8fd14d6473ee0d27208d53296c8fa58",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/slides",
+   "sha256": "125c86cbbe7c012887bf4aec563844fdbaeebb39c16bb773a22d1c1dfa6d570c",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/social-reddit-card",
+   "sha256": "86286586e533f584c18a73642c43c29cb96cb1bb0e06ca25ac84967288dc79e8",
+   "status": "ready",
+   "reason": null,
+   "skill": "social-cards"
+  },
+  {
+   "upstream": "skills/social-spotify-card",
+   "sha256": "c498ee445a38c3e77c9e62e76172800c357e7370251755363a2ecc01174d44f5",
+   "status": "ready",
+   "reason": null,
+   "skill": "social-cards"
+  },
+  {
+   "upstream": "skills/social-x-post-card",
+   "sha256": "696a2455cc390e66306bf93bdd628210037a63fa07a3e23948310f4772ec871c",
+   "status": "ready",
+   "reason": null,
+   "skill": "social-cards"
+  },
+  {
+   "upstream": "skills/soft-skill",
+   "sha256": "773422c5a48c372059c4b92ae84ad3abb5fa64202f2dbf757357896c66d76210",
+   "status": "ready",
+   "reason": null,
+   "skill": "soft-style"
+  },
+  {
+   "upstream": "skills/sora",
+   "sha256": "784a1eac1ccc406dff2a129147ca2b290c7a90f9c4b769de83919b8c05e3cb0d",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/speech",
+   "sha256": "484d7a95d813bfec3ed86323ca26dde648a0952f8f8aacdada1a4e8eca9a751b",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/stitch-loop",
+   "sha256": "6330268bc3ddabb6fd35250153c81fafb4e5f6f32d9ef8b5ef073b669f875b37",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/stitch-skill",
+   "sha256": "f49bde29e6753980c4d819f2e4259671e15bf3ee91402b17e3d5ce6e61cf5a10",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/swiftui-design",
+   "sha256": "ec57910722838ee5dafc31f7d630ceee2ae2e12e7a48c313efb4ab790a7a77f9",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/swiss-creative-mode-template",
+   "sha256": "24fe4255035316bfd85e4f460d651e98666b52fd66d50e945bbec3489975b791",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/swiss-user-research-video-template",
+   "sha256": "843390c5018f6dd5fbd8e011b0cff51b33cdeaae5cc97f5d26e40e76e854e9f5",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/taste-skill",
+   "sha256": "10bfcad7c488585c9dbe332c082f0ef7896e0516ae8768b6ec2194f70e97a656",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/taste-skill-v1",
+   "sha256": "714647997e9163b1a8f6a28a824286f68ef384650a901e5ecddd58b24e6f77ea",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/theme-factory",
+   "sha256": "1ae44366827ac5368c78e136e4e8d503a03bd31fa23f1f9e3e5a5768ba3b50be",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/threejs",
+   "sha256": "00ff10e743aab0ffbf6f520ba3eab247b00b704059bbf8e1e854210d95974903",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/ui-animation",
+   "sha256": "a661ffcf1833a508668e87a2eceb9c1893c3b5b189a81c4f532be1fbfd5ac6f0",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/ui-skills",
+   "sha256": "a4b8a27ea845c1d03056c12333bd9622ea264be0993a03c02adefde21cef8526",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/ui-ux-pro-max",
+   "sha256": "bb41439e84c827b51293a6683db384e41b1d87d294c5ef236bdc80ba43c2e338",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/venice-audio-music",
+   "sha256": "6f3d244685643f045af001f3fafca598f6216c3872ddf06ca77b2e505221d962",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/venice-audio-speech",
+   "sha256": "cce09144e2b59b763add24f6781c2ffb322df341eb7bf9f635ca069fd4403712",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/venice-image-edit",
+   "sha256": "a87b6a0a10ce53d76b00d98a8dbe9a28dd505e6f594d889720d22b3e7c1cc8e0",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/venice-image-generate",
+   "sha256": "3314a6dea8e3221b652d552a4cdcc3b4f1954d714d832017b89e5b541b87c105",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/venice-video",
+   "sha256": "771eae21b15958d248a90a6d665bb8bf0c3d84c05a2e1a8f96389a33ccd20d23",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/vfx-text-cursor",
+   "sha256": "62ff80a083bf7b5c1004b79361db3e1c12b04f3fca3e82b28a41676c6ee8b124",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/video-downloader",
+   "sha256": "5440be187592609abf8d3805ccc988ad7af7d140fb24b4f2e85ac5aaca5809da",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/video-hyperframes",
+   "sha256": "6f5f6e9278d3ca5de3601f5e650e73857727fdec0b3e9f4f0281e9277fbd0889",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/web-artifacts-builder",
+   "sha256": "5cc7d0e781553bce3d083a10668fc8e65d974420c978b97ea84bd7fa8511a989",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/web-clone",
+   "sha256": "19f3f7cabbd49af45115c4ff6e356a123ee137c7a7824ce7b884bf0b9055ab14",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/web-design-guidelines",
+   "sha256": "3f7209777447330ea36e15c66b423c1fb9051fd1bb5fa30dcd25398780a1db6d",
+   "status": "ready",
+   "reason": null,
+   "skill": "design-review"
+  },
+  {
+   "upstream": "skills/weread-year-in-review-video-template",
+   "sha256": "d9616b58ae49a1fe9ab459f327463240594437b0a3057b18959caa8cb8ccfc0d",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/wpds",
+   "sha256": "84a9f589342b9ecf5283998a892a31c7bec7ff7ac51e0d030e6e3ea5e350fcec",
+   "status": "no_content",
+   "reason": "La ficha del origen remite a otro repositorio: no trae un flujo que adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/writing-guidelines",
+   "sha256": "ed4de40366117e59315a620dba921668eb0a55455bf3cd820f4a91bb3b37e810",
+   "status": "no_content",
+   "reason": "No describe cómo hacer un diseño.",
+   "skill": null
+  },
+  {
+   "upstream": "skills/youtube-clipper",
+   "sha256": "c494328fdf79cfe7c57c3ac162697e6110a42f98261577da7bd1b41055f2bb9d",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/aster-atelier",
+   "sha256": "f040d9ddd7ab5bdcd753305d82c89ff6e255a2f5f5e7005f7757d5eac718da23",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/audio-jingle",
+   "sha256": "87b872cf5b5d8df6182e0b89c292ce0b5606039bb364fb6b736ad3e3add33977",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/blog-post",
+   "sha256": "1c44d0284e77554b0b63e4204c245e4e9c0a5420c7092637817ab6348f78a910",
+   "status": "ready",
+   "reason": null,
+   "skill": "article"
+  },
+  {
+   "upstream": "design-templates/clinical-case-report",
+   "sha256": "997d0745f61c4a5f33e22b964c1d09d24522a7729323cf7dd86a021619a2ab77",
+   "status": "ready",
+   "reason": null,
+   "skill": "report"
+  },
+  {
+   "upstream": "design-templates/contact-widget",
+   "sha256": "dfa37f9b220327a96eab02634e1fef7c739d83f47dfcef3e181b675dd2e6a67b",
+   "status": "ready",
+   "reason": null,
+   "skill": "waitlist"
+  },
+  {
+   "upstream": "design-templates/critique",
+   "sha256": "8727e6489d802edc50746c01a23c0169a2ae517913cb88c9280341ce0c711b71",
+   "status": "ready",
+   "reason": null,
+   "skill": "design-review"
+  },
+  {
+   "upstream": "design-templates/dashboard",
+   "sha256": "a05a2cb84f7cb3457003859a08dfe9ae278f3cde32a75977e4a8048c11037a5d",
+   "status": "ready",
+   "reason": null,
+   "skill": "dashboard"
+  },
+  {
+   "upstream": "design-templates/dating-web",
+   "sha256": "ecf42ba6b4dbbab25d21c5094de7052d358f3ab55a62a8fbbbdb380ba3ad6267",
+   "status": "ready",
+   "reason": null,
+   "skill": "mobile-app"
+  },
+  {
+   "upstream": "design-templates/dcf-valuation",
+   "sha256": "cc7af021a7036c8fbc5203165746964bb2325097098ad2250c251aada7e3292e",
+   "status": "ready",
+   "reason": null,
+   "skill": "report"
+  },
+  {
+   "upstream": "design-templates/digital-eguide",
+   "sha256": "79c861215b7db5ab08c1e6bd5fc826af251853b84d94c43a13875783f4ccc6cc",
+   "status": "ready",
+   "reason": null,
+   "skill": "document"
+  },
+  {
+   "upstream": "design-templates/docs-page",
+   "sha256": "2446a71d3513e764800d5bca07c7d718021413a412ed87dd5939ae36a9a2ee9b",
+   "status": "ready",
+   "reason": null,
+   "skill": "docs-page"
+  },
+  {
+   "upstream": "design-templates/email-marketing",
+   "sha256": "197f084a1b73858c14f9bea683000209a880b13956c00d54eb5323b52d36c695",
+   "status": "ready",
+   "reason": null,
+   "skill": "email"
+  },
+  {
+   "upstream": "design-templates/eng-runbook",
+   "sha256": "ace1c36dfa92f153c1c7ec89b0f086877094e9b5973d2c4c9e474286c6f95f8b",
+   "status": "ready",
+   "reason": null,
+   "skill": "team-doc"
+  },
+  {
+   "upstream": "design-templates/finance-report",
+   "sha256": "bfbf6f3e6a1fdd43dfb894f5a978243b2b38e8c6bc22ea637bbae830fe9cea63",
+   "status": "ready",
+   "reason": null,
+   "skill": "report"
+  },
+  {
+   "upstream": "design-templates/flowai-live-dashboard-template",
+   "sha256": "d63fbb97ee558961a127ed4638111eb7ee61952de1ce4ad64cf8842db54acf52",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/gamified-app",
+   "sha256": "0fbc09046b5b94bdc20cb67d09489e13d6ad4bbc234bc7018099843f063eae12",
+   "status": "ready",
+   "reason": null,
+   "skill": "gamified-app"
+  },
+  {
+   "upstream": "design-templates/github-dashboard",
+   "sha256": "f69eda62ae8a77e4f2c2a09b55fd8952ca3d1255579262080fb12433a2445a3e",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/guizang-ppt",
+   "sha256": "0361396557b457647dab53341226bd78ce67351964caaeb5616ba945f44c2eba",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/hr-onboarding",
+   "sha256": "2c7cd7a48ab583d792a8fb182bb2313479332b40d454b9f0311429f3ba86b132",
+   "status": "ready",
+   "reason": null,
+   "skill": "onboarding"
+  },
+  {
+   "upstream": "design-templates/html-ppt",
+   "sha256": "b5795fce89e2291afc829691a6a842a1a0b79a4be93e642e1251da4eea4f1b35",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-course-module",
+   "sha256": "ee4d35bef08ff2787f42616cb8dfd951c9232749e8d1ae1aa66b16ef80fddaa5",
+   "status": "ready",
+   "reason": null,
+   "skill": "course-deck"
+  },
+  {
+   "upstream": "design-templates/html-ppt-graphify-dark-graph",
+   "sha256": "13de42dc49f587d524edfe5f0e39687b77262ab2f1ab58c18e7ff6067afd9a8d",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-hermes-cyber-terminal",
+   "sha256": "7253f0e61843bb3c5f4e2d5d7bc8f713cde49157ec49cedc03bda02aaefde27b",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-knowledge-arch-blueprint",
+   "sha256": "c7e6c5a59731606a140bfede3cf5959de5fce06810ac865f144c69573a84bff7",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-obsidian-claude-gradient",
+   "sha256": "eee60b74170064cbaa325f290da4625f9522d286fd6c5f7c481101b7777cc880",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-pitch-deck",
+   "sha256": "23cc899c125a0ed8f241230c7fba6c3469079776c3e9f3371143b265f844d437",
+   "status": "ready",
+   "reason": null,
+   "skill": "pitch-deck"
+  },
+  {
+   "upstream": "design-templates/html-ppt-presenter-mode-reveal",
+   "sha256": "a5e500646f7b83378ea2bcc34984c74c929817532f77b9aaef5b777132dc0945",
+   "status": "ready",
+   "reason": null,
+   "skill": "tech-talk"
+  },
+  {
+   "upstream": "design-templates/html-ppt-product-launch",
+   "sha256": "b67c60b626f295b3ccd62639f24ebbbd99684e618f57daa10233e186c8bbe37b",
+   "status": "ready",
+   "reason": null,
+   "skill": "launch-deck"
+  },
+  {
+   "upstream": "design-templates/html-ppt-taste-brutalist",
+   "sha256": "e3b7e42464ef8cb9dcf8fadd3a3fc7432cee22768375757385bd3bc241abe12e",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-taste-editorial",
+   "sha256": "97b12bbf04d50f58a91a59f241a1497fcc74faf5768565680e30b7ec0da62e87",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-tech-sharing",
+   "sha256": "15341f4df540a71cee63bf9efc3ea5cd4f0108f1cb99d743d233fa4346b0f557",
+   "status": "ready",
+   "reason": null,
+   "skill": "tech-talk"
+  },
+  {
+   "upstream": "design-templates/html-ppt-testing-safety-alert",
+   "sha256": "6d7a7f09fea9fcc379d7f9a2fdae7c2a0139abc60dba3964059728fe23a254f1",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-weekly-report",
+   "sha256": "11c5810544014d5b40ce74b01fcdcae3831f6137a9f03312080f20159dc50bc2",
+   "status": "ready",
+   "reason": null,
+   "skill": "weekly-update"
+  },
+  {
+   "upstream": "design-templates/html-ppt-xhs-pastel-card",
+   "sha256": "771e279c102672ede2edae27f9562dc6231279042b827d23de26ee2cfa332088",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-xhs-white-editorial",
+   "sha256": "3dd5433e30b6dcb0890bec3c3551014574930b50dcbf12dbcf3528ebf189d206",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-8-bit-orbit",
+   "sha256": "e4a19487ef41f4eab6d536befe62fca771d6d2c8d6e6fed7d17d19b076125f4c",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-biennale-yellow",
+   "sha256": "56341d6021ee63b4a6cf71d186ac6389e45638ea46da060d6b9fd48a0dfc394c",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-block-frame",
+   "sha256": "df21e93abba019be104fa80cd115ff1c0e0ae8023e77869b97157bb05e498b99",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-blue-professional",
+   "sha256": "8c68dcbb860ee165556e51bf9b39a65a13642c44682c494cf28c7ea08bf485a5",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-bold-poster",
+   "sha256": "aaf63967926164c1255b4f20f80a93e85149dea4e3dff43d1ce15d694abcb054",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-broadside",
+   "sha256": "f79b05c53b608b8595168fa097be564699adb54838399befe568619c0db58e28",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-capsule",
+   "sha256": "f85012cb34ebc2385e014af549edd693b0e397e09a907e905679c8caefb044a1",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-cartesian",
+   "sha256": "0fd882c998c657614e5679652c17fd2a9ff798e84a6ee3ad87c20356a5e444d0",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-cobalt-grid",
+   "sha256": "49984c8f83a739c2a77f66ca6d91e4b68187a236b3e048448a40d3d9510a7a54",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-coral",
+   "sha256": "082b7e080e24758e7e601b7cd962a1c652f9b5b846de4823f767187a0eba4d6d",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-creative-mode",
+   "sha256": "126d767c50e1c671967dff11dff6f5cc60ce5c113edbf4b7e50fbe680702703f",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-daisy-days",
+   "sha256": "052fce345d8fe8cf398b8780f80eb1b172adce3086fc201625752411df768320",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-editorial-tri-tone",
+   "sha256": "9114a44e359125f1afda35b57fe93c2b28bdaaf0929b7c407ec169b010a8b44d",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-grove",
+   "sha256": "f95ff9ffaa54c2b4c0fc386a5a1ae016e72e02d275a6463c639de26a858b3b89",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-long-table",
+   "sha256": "2889f2a79c81e4fd99a1e030e0dd655b41d8f730c41934bfe7a04814a38000cc",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-mat",
+   "sha256": "16c7bfa96e74e0dd31bd8e643701de088a94a2a196a775d9a00242ab2fccda1a",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-monochrome",
+   "sha256": "08105d20b19374f40610aec2d81833e9d79c1733129ee8db2d26b00a73bb8d22",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-neo-grid-bold",
+   "sha256": "7b98208fb0ca6dadfad84028093447219cc218840153ed2518614a950bf224c1",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-peoples-platform",
+   "sha256": "689e4fd28696c68a3f9410270d216defefcd794f962a719c84df40279d8893f4",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-pin-and-paper",
+   "sha256": "6be64054a0cb651f079da71a84ad2a528509ee8b7194606f9b579028d153b539",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-pink-script",
+   "sha256": "165ea300d566a2deb9a1703c0fa25c9c91b960cabb5c978e56d37cbb12d031e3",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-playful",
+   "sha256": "e1add4b1ab7a580d022ad678f27af8abe0f62801d52bbbec1c42a049169a544e",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-raw-grid",
+   "sha256": "cfdc1506a8286221b38235335002748b8011be7e8f3dfeedcace13f0756feec6",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-retro-windows",
+   "sha256": "7eaafebcea11739853ea5c43779c6a6243d454f6430de561288f837528935d74",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-retro-zine",
+   "sha256": "10fd95e3288ff10784071150cb7702ecdb2778674f4d850c6ad473b83b5dd54f",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-sakura-chroma",
+   "sha256": "3b91b468fb3772c9a1933a3001aeef4196855ef76df006e3c5d4cf16adedd8c5",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-scatterbrain",
+   "sha256": "fc82e464642a92063375c3eb61f850444fc78bbb577430fcb4dbaddf5754dd06",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-signal",
+   "sha256": "b723faaa84c37f78795d932d41665a3397faa7d1223549c13e86cd24487e4ca2",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-soft-editorial",
+   "sha256": "ab1b57c8069564b8faf1fe7c095b04bbfaf33adfd0d878ee63f28edde3044491",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-stencil-tablet",
+   "sha256": "00e8840d64aeed2286647f5fb1a7da5f1d10ceb1961a43d4e1ffa47a7b631c30",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-studio",
+   "sha256": "9b008425a5391511c24ef4c64948e2594028c0cc8696a258779a67eff9f6892d",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/html-ppt-zhangzara-vellum",
+   "sha256": "591be06f0e8c376ee6455a6de0cb24830cd7716c2f411c349fdcf4f29449e416",
+   "status": "no_content",
+   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/hyperframes",
+   "sha256": "0421d8b0cb1651c0368b8a863751abfcf8acb087373116aa976c3fc4a93748b2",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/ib-pitch-book",
+   "sha256": "33ad35928475ccd7585f1164912aa7d2ffbd979fad1fa5571648ae4a9af9f96f",
+   "status": "ready",
+   "reason": null,
+   "skill": "pitch-deck"
+  },
+  {
+   "upstream": "design-templates/image-poster",
+   "sha256": "20769996ade6c165d0865f086e441a91a3f88db14118cc06daed7a8ff24be366",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/invoice",
+   "sha256": "6c12ddb7b2b971d62f2bae0051bd98a1f75625af6f7bff5a0169dae0d734c1ee",
+   "status": "ready",
+   "reason": null,
+   "skill": "invoice"
+  },
+  {
+   "upstream": "design-templates/kami-deck",
+   "sha256": "e37d56114a6d750e8d7a8ac11264f6c629323694cb7e5b4daae0bbaaff5c8bc6",
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
+  },
+  {
+   "upstream": "design-templates/kami-landing",
+   "sha256": "47957b511807f195b635297b0273fb159a607d8f72a1ec441ff2c41a7c40378e",
+   "status": "ready",
+   "reason": null,
+   "skill": "landing"
+  },
+  {
+   "upstream": "design-templates/kanban-board",
+   "sha256": "e16c5a931c651d4ea1371dfba9c88dc13ffe7fb1d746402ba7a890705ff505e5",
+   "status": "ready",
+   "reason": null,
+   "skill": "kanban-board"
+  },
+  {
+   "upstream": "design-templates/last30days",
+   "sha256": "440670e9f17f95bb929657d0c4fe638332466e3d865647fc21b631f2a1405f5b",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/live-artifact",
+   "sha256": "2f445ea893709f0b0d054547ebd61cbdf370f3d3c2c8e6665e063ea19203a0e6",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/live-dashboard",
+   "sha256": "e6220cd3fd28c097fffa56d1f9f8bc16a9f3523cc991c3e2ac389b97886ab3a7",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/magazine-poster",
+   "sha256": "3aec85e228ca828d4cda8b2a9b39ff7a32a84dd4614396eb5d88ca57401c79eb",
+   "status": "ready",
+   "reason": null,
+   "skill": "graphic"
+  },
+  {
+   "upstream": "design-templates/meeting-notes",
+   "sha256": "544e1caccfea768e47bdaea1c88647b857ad75767d73832d5b6a4c5148c6d8a3",
+   "status": "ready",
+   "reason": null,
+   "skill": "team-doc"
+  },
+  {
+   "upstream": "design-templates/mobile-app",
+   "sha256": "8a59f65e089d1f1a69e6f34eba42c23ffcdf93a26d9efa56e5de518103254db1",
+   "status": "ready",
+   "reason": null,
+   "skill": "mobile-app"
+  },
+  {
+   "upstream": "design-templates/mobile-onboarding",
+   "sha256": "18af747eb2ceb500c115ba7baade2fbd7a6f23f2bf036a6a0f0db69d125e983b",
+   "status": "ready",
+   "reason": null,
+   "skill": "onboarding"
+  },
+  {
+   "upstream": "design-templates/motion-frames",
+   "sha256": "c6ca317d618a67b55e4431552cca9b030df8229d22507ef51db51c6a00c82014",
+   "status": "ready",
+   "reason": null,
+   "skill": "motion-polish"
+  },
+  {
+   "upstream": "design-templates/open-design-landing",
+   "sha256": "8f34df9064105683305768fa64aac5fcf1eded195edf6813f908049e204dfbac",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/open-design-landing-deck",
+   "sha256": "fd82e93ee2c5bbc4b61994d9cba50a9d43220c36e9e8bb08708bf619469ced29",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/orbit-general",
+   "sha256": "4132c6b984c9a0cb19461c06242d9b8892528495c9abe60b3f147019a17b0055",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/orbit-github",
+   "sha256": "c36d87e40e6b54df72078aac86de1a5a82acf27c848ce72ecfb3104abe28c1fb",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/orbit-gmail",
+   "sha256": "b21841b7f680e6e526c5af482f8915acdd791605855aea0b32286252e8572280",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/orbit-linear",
+   "sha256": "83397eafb280801c7b122e7723d049ebcff554a17a34d6d9c0bf84c5b6745878",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/orbit-notion",
+   "sha256": "7c3ac23b47b70a96000f6d43f0bf7670a7f021280c6ab937ce2e04c6650d4683",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/pm-spec",
+   "sha256": "ababc9812085557898ff4195e0f8d5f468d3d713fdb5aa10d2233109f563b962",
+   "status": "ready",
+   "reason": null,
+   "skill": "team-doc"
+  },
+  {
+   "upstream": "design-templates/pricing-page",
+   "sha256": "468327c0815f477d0ac636a4a0ca3cd40bbb53262100ed9cd0eca08994ecd2d1",
+   "status": "ready",
+   "reason": null,
+   "skill": "pricing-page"
+  },
+  {
+   "upstream": "design-templates/replit-deck",
+   "sha256": "3f8ed24a3024aa8c106b3a654ace6127b2c6593326482a5b0662227077d70666",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/saas-landing",
+   "sha256": "38b3ab78e02c44710912ce63683d0bf4c2319dad78a3d225ac046a07ef3ef0e3",
+   "status": "ready",
+   "reason": null,
+   "skill": "landing"
+  },
+  {
+   "upstream": "design-templates/simple-deck",
+   "sha256": "db2be4b432619e4a61badbc509c3718d454bd742484bf580d58e14fdac6e3310",
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
+  },
+  {
+   "upstream": "design-templates/social-carousel",
+   "sha256": "b2a0b27c1dbf1dfba5d80db3c08a14da482eac664342b8177d679b37ba633845",
+   "status": "ready",
+   "reason": null,
+   "skill": "social-cards"
+  },
+  {
+   "upstream": "design-templates/social-media-dashboard",
+   "sha256": "8755632fff868dc44e6ecedfaa2fcb41c68568b65b52ff5de5755174ea8bda56",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/social-media-matrix-tracker-template",
+   "sha256": "c8d319c0166074079e61f6afa1e790f721732db0f9183bb6410930ec0016028a",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/sprite-animation",
+   "sha256": "d0ac82e6d616ec62fad60dea8d61ac120563509140a9a95cf0688bfba15f94b1",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/team-okrs",
+   "sha256": "6734db5dcac51923f7c89b3f768d72de2a73a91967d24440858c8d36a9ad5da4",
+   "status": "ready",
+   "reason": null,
+   "skill": "kanban-board"
+  },
+  {
+   "upstream": "design-templates/trading-analysis-dashboard-template",
+   "sha256": "c8aa0da35bd6d860226d74d7dd8c43fd2d46c62427fc7018de3992e9ad19d4d2",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/tweaks",
+   "sha256": "20bf24da801d27d50ffb5e1c6c304aaaa16aebf4795fa392c91d37730edd12a4",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/video-shortform",
+   "sha256": "b1f8d998c755dee3c08253585d65e1db4325e39d09ea3c3e187ca2a4301afce3",
+   "status": "needs_provider",
+   "reason": "Genera imagen, audio o video: necesita un proveedor externo y no hay ninguno autorizado.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/waitlist-page",
+   "sha256": "16c6f7e1f65353491e9a114c939ec94b25ca67071a3455f4123843ba02d90e58",
+   "status": "ready",
+   "reason": null,
+   "skill": "waitlist"
+  },
+  {
+   "upstream": "design-templates/web-prototype",
+   "sha256": "8f36016a362c056b57ab7ded3ff3ab6048f9ce49980708aec468c351a0652855",
+   "status": "ready",
+   "reason": null,
+   "skill": "web-prototype"
+  },
+  {
+   "upstream": "design-templates/web-prototype-taste-brutalist",
+   "sha256": "4b62f31102fd32c7c6915569df066cdbe3b25be4fa16147c5a5df857a8d37ad0",
+   "status": "ready",
+   "reason": null,
+   "skill": "brutalist-style"
+  },
+  {
+   "upstream": "design-templates/web-prototype-taste-editorial",
+   "sha256": "02a9ffad31dd2e2a25ffbe635a4538cba99aacfe60925323c4ba546d7f0fea2d",
+   "status": "ready",
+   "reason": null,
+   "skill": "minimal-style"
+  },
+  {
+   "upstream": "design-templates/web-prototype-taste-soft",
+   "sha256": "95441b8bbec9a66fe1385d3d6c1769e4a1e64f87bb25f2144fe370eb6817e5d5",
+   "status": "ready",
+   "reason": null,
+   "skill": "soft-style"
+  },
+  {
+   "upstream": "design-templates/webgl-experience",
+   "sha256": "afc943af0c7e497bf5231208636275cbd39da5fa4586da363a05e95371ebb37a",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/weekly-update",
+   "sha256": "90eb501176278d2d06f31424bde45dc60d43e5ee14f829712ccbc94a50d5346b",
+   "status": "ready",
+   "reason": null,
+   "skill": "weekly-update"
+  },
+  {
+   "upstream": "design-templates/wireframe-annotated",
+   "sha256": "8f0b78d71c4d4ad9038167a1b011b962fafe5bf98020a3ca4263d087f656c53a",
+   "status": "ready",
+   "reason": null,
+   "skill": "wireframe"
+  },
+  {
+   "upstream": "design-templates/wireframe-greybox",
+   "sha256": "5f1f2499625dc74022b758190fe03dfe2361b0b74760fa661c19540c3a8a6ff9",
+   "status": "ready",
+   "reason": null,
+   "skill": "wireframe"
+  },
+  {
+   "upstream": "design-templates/wireframe-mobile-flow",
+   "sha256": "ff02eacc2c7525b78f47235c12f0d5fabd0ff749bcbac8f354eff5145474dc4c",
+   "status": "ready",
+   "reason": null,
+   "skill": "wireframe"
+  },
+  {
+   "upstream": "design-templates/wireframe-sketch",
+   "sha256": "fd4e93e2cfea8ba71792490528a00f9c4ea4ff228c83bfea4ebe4fe2493f404a",
+   "status": "ready",
+   "reason": null,
+   "skill": "wireframe"
+  },
+  {
+   "upstream": "design-templates/worker-visualizer",
+   "sha256": "5a36b7ca3d07b245d4ccf3cbe250b7f977e26803d618dbffba3b4ddbd600fd47",
+   "status": "needs_code",
+   "reason": "Necesita ejecutar código, una terminal o scripts, y un diseño no los corre.",
+   "skill": null
+  },
+  {
+   "upstream": "design-templates/x-research",
+   "sha256": "1760f715628ef769ca2418b8241815382c0931d8b8a7e46dd2f84958d24da9e6",
+   "status": "needs_provider",
+   "reason": "Lee o escribe en un servicio externo o en la web: no hay conector ni proveedor autorizado.",
+   "skill": null
+  }
+ ]
+}

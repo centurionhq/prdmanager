@@ -59,7 +59,26 @@ describe('the catalog', () => {
   });
 });
 
+describe('skills grouped in folders', () => {
+  const put = async (base: string, path: string, content: string) => {
+    await mkdir(dirname(join(base, path)), { recursive: true });
+    await writeFile(join(base, path), content);
+  };
+
+  test('are listed by their own id, and two of one id are refused', async () => {
+    const base = await mkdtemp(join(tmpdir(), 'prdm-catalog-'));
+    const manifest = md('name: A\nwhen: B\nstatus: no_content\nreason: C');
+    await put(base, 'skills/deck/pitch/SKILL.md', manifest);
+    expect((await loadSkillCatalog(base)).skills.map((skill) => skill.id)).toEqual(['pitch']);
+
+    await put(base, 'skills/pitch/SKILL.md', manifest);
+    await expect(loadSkillCatalog(base)).rejects.toThrow(/pitch/);
+    await rm(base, { recursive: true, force: true });
+  });
+});
+
 describe('adapted content', () => {
+  // `skills/index.json` is left out: it names the upstream’s folders, and no agent reads it.
   const PACKAGE = resolve(import.meta.dirname, '../..');
   const FORBIDDEN: [string, RegExp][] = [
     ['an external URL', /\b(?:https?|wss?):\/\/(?!www\.w3\.org\/)/i],
@@ -74,7 +93,7 @@ describe('adapted content', () => {
   test.each(FORBIDDEN)('carries no %s', async (_name, pattern) => {
     const files = await Promise.all(['skills', 'systems', 'craft'].map(async (dir) => Object.entries(await readContent(join(PACKAGE, dir))).map(([path, content]) => ({ path: `${dir}/${path}`, content }))));
 
-    expect(files.flat().filter((file) => pattern.test(file.content)).map((file) => file.path)).toEqual([]);
+    expect(files.flat().filter((file) => file.path !== 'skills/index.json' && pattern.test(file.content)).map((file) => file.path)).toEqual([]);
   });
 
   test('each pattern does catch what it names', () => {

@@ -51,7 +51,7 @@ async function check(page: Page, label: string): Promise<void> {
 }
 
 for (const viewport of VIEWPORTS) {
-  test(`remember, forget and fork at ${viewport.width} px`, async ({ browser }) => {
+  test(`paridad «Memoria y bifurcar conversación»: recordar, borrar y bifurcar, a ${viewport.width} px`, async ({ browser }) => {
     const text = `Siempre usá tablas densas a ${viewport.width}.`;
     const page = await (await browser.newContext({ viewport })).newPage();
     await login(page, journey.baseUrl, journey.alice.email);
@@ -71,6 +71,7 @@ for (const viewport of VIEWPORTS) {
     const tabs = page.getByRole('tablist', { name: 'Lienzo' });
     // The canvas with its tabs is there once the project has designs enabled.
     await tabs.getByRole('tab', { name: 'Catálogo' }).click();
+    await page.getByRole('tablist', { name: 'Secciones del catálogo' }).getByRole('tab', { name: 'Preferencias' }).click();
     const preferences = page.getByRole('region', { name: 'Preferencias' });
     await expect(preferences.getByRole('listitem').filter({ hasText: text })).toBeVisible();
     await check(page, 'preferences');

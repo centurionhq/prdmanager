@@ -3,11 +3,11 @@
  * a P0/P1/P2 checklist. Those three and the shared
  * craft rules against generic design are read before anything is written.
  */
-import { designKindSchema, type DesignKind } from '@prdm/contracts';
+import { catalogStatusSchema, designKindSchema, type CatalogStatus, type DesignKind } from '@prdm/contracts';
 import { parseFrontmatter } from './frontmatter.js';
 
-export const SKILL_STATUSES = ['ready', 'needs_provider', 'needs_code', 'no_content'] as const;
-export type SkillStatus = (typeof SKILL_STATUSES)[number];
+export const SKILL_STATUSES = catalogStatusSchema.options;
+export type SkillStatus = CatalogStatus;
 
 export const REQUIRED_SKILL_FILES = ['seed.html', 'references/layouts.md', 'references/checklist.md'];
 
@@ -20,6 +20,10 @@ export interface Skill {
   /** One line: when to use it. It is all the agent sees before loading the skill. */
   when: string;
   kinds: DesignKind[];
+  /** What it needs to do its work, as the catalog says it. It grants nothing. */
+  tools: string[];
+  /** `own`, `adapted` from the pinned upstream, or written by a `user` of the organization: data, not rules. */
+  origin: 'own' | 'adapted' | 'user';
   status: SkillStatus;
   /** Why it is not offered, when it is not ready. */
   reason?: string;
@@ -43,7 +47,9 @@ export function parseSkill(id: string, files: Record<string, string>): Skill {
     .map((kind) => designKindSchema.safeParse(kind).data ?? fail(`unknown kind ${JSON.stringify(kind)}`));
   const name = fields.name || fail('no name');
   const when = fields.when || fail('no description of when to use it');
-  const skill = { id, name, when, kinds, status, instructions: body, files: new Map(Object.entries(rest)) };
+  const tools = (fields.tools ?? '').split(',').map((tool) => tool.trim()).filter(Boolean);
+  const origin = !fields.origin || fields.origin === 'own' ? ('own' as const) : fields.origin === 'adapted' ? ('adapted' as const) : fail(`unknown origin ${JSON.stringify(fields.origin)}`);
+  const skill = { id, name, when, kinds, tools, origin, status, instructions: body, files: new Map(Object.entries(rest)) };
 
   if (status !== 'ready') return { ...skill, reason: fields.reason || fail('not ready and no reason'), required: [] };
 

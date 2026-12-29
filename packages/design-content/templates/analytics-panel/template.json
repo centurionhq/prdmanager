@@ -1,0 +1,8 @@
+{
+  "name": "Panel de métricas",
+  "when": "Cifras, un gráfico y una tabla reciente",
+  "kinds": [
+    "dashboard"
+  ],
+  "upstream": "design-templates/dashboard"
+}

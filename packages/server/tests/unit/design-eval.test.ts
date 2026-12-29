@@ -2,7 +2,7 @@
 import { designKindSchema } from '@prdm/contracts';
 import { loadDesignSystems, loadSkillCatalog } from '@prdm/design-content';
 import { describe, expect, test } from 'vitest';
-import { CASES, formatReport, runEvaluation, type DesignEvalDriver } from '../../scripts/eval-design.mjs';
+import { CASES, SKILL_CASES, SKILL_INDEX_BUDGET_BYTES, formatReport, runEvaluation, type DesignEvalDriver } from '../../scripts/eval-design.mjs';
 import { colorsIn, lintDesign } from '../../src/design/lint.js';
 import { validateDesign } from '../../src/design/validate.js';
 
@@ -25,6 +25,24 @@ describe('the fixed set of design requests (WO-945)', () => {
       expect(validateDesign(files)).toEqual([]);
       expect(lintDesign(files, { allowedColors: colorsIn(system.tokens) }).filter((finding) => finding.severity === 'P0')).toEqual([]);
     }
+  });
+});
+
+describe('the skills of the catalog (WO-1053)', () => {
+  /** The skills the request of each kind already exercises. */
+  const BASE = ['web-prototype', 'mobile-app', 'wireframe', 'dashboard', 'landing', 'document', 'deck', 'graphic', 'email'];
+
+  test('every offered skill has a request, of a kind it covers', async () => {
+    const offered = (await loadSkillCatalog()).offered;
+
+    expect([...BASE, ...SKILL_CASES.map((evalCase) => evalCase.skill)].sort()).toEqual(offered.map((skill) => skill.id).sort());
+    for (const { skill, kind } of SKILL_CASES) expect(offered.find((candidate) => candidate.id === skill)!.kinds, skill).toContain(kind);
+  });
+
+  test('the index that goes in every prompt stays within its budget', async () => {
+    const index = (await loadSkillCatalog()).index();
+
+    expect(Buffer.byteLength(index)).toBeLessThanOrEqual(SKILL_INDEX_BUDGET_BYTES);
   });
 });
 

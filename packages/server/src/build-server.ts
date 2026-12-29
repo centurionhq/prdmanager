@@ -63,6 +63,10 @@ import { registerConstruirJustificationRoutes } from './api/construir-justificat
 import { registerConstruirMetricsRoutes } from './api/construir-metrics.js';
 import { registerConstruirRequirementsRoutes } from './api/construir-requirements.js';
 import { registerPreferenceRoutes } from './api/preferences.js';
+import { registerCatalogRoutes } from './api/catalog.js';
+import { registerCatalogUserRoutes } from './api/catalog-user.js';
+import { registerCatalogApprovalRoutes } from './api/catalog-approval.js';
+import { createShippedCatalog } from './catalog/shipped.js';
 import { registerConstruirUndoRoutes } from './api/construir-undo.js';
 import { createAgentStreamRevocationHub, type AgentStreamRevocationHub } from './agent/agent-stream-revocation.js';
 import { buildCommentRateLimiter } from './rate-limit/comment-rate-limits.js';
@@ -333,6 +337,9 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       });
       registerDocumentPublishRoute(app, { auth, pool, env, neo4j });
       registerDesignPreviewRoutes(app, { auth, pool, env });
+      registerCatalogRoutes(app, { auth, pool, env, catalog: createShippedCatalog() });
+      registerCatalogUserRoutes(app, { auth, pool, env });
+      registerCatalogApprovalRoutes(app, { auth, pool, env });
       registerDesignJobRoutes(app, { auth, pool, env, streams: deps.designJobStreams });
       registerDesignRoutes(app, { auth, pool, env });
       registerDesignEditRoutes(app, { auth, pool, env });

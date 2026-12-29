@@ -24,6 +24,8 @@ export interface DesignEvalReport {
   totals: { cases: number; passed: number; tokens: number; seconds: number };
 }
 export const CASES: DesignEvalCase[];
+export const SKILL_CASES: (DesignEvalCase & { skill: string })[];
+export const SKILL_INDEX_BUDGET_BYTES: number;
 export function runCase(driver: DesignEvalDriver, evalCase: DesignEvalCase, timing?: { pollMs: number; timeoutMs: number }): Promise<DesignEvalResult>;
 export function runEvaluation(driver: DesignEvalDriver, cases?: DesignEvalCase[], timing?: { pollMs: number; timeoutMs: number }): Promise<DesignEvalReport>;
 export function formatReport(report: DesignEvalReport): string;

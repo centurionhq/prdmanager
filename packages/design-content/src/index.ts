@@ -5,3 +5,6 @@ export * from './skill.js';
 export { UPSTREAM_COMMIT, UPSTREAM_REPOSITORY } from './upstream.js';
 export * from './catalog.js';
 export * from './convert.js';
+export * from './templates.js';
+export * from './prompts.js';
+export * from './inventory.js';

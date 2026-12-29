@@ -1,0 +1,1279 @@
+{
+ "commit": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+ "prompts": [
+  {
+   "id": "image-3d-stone-staircase-evolution-infographic",
+   "surface": "image",
+   "name": "3D Stone Staircase Evolution Infographic",
+   "author": "知识猫图解",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/GeekCatX/status/2045792240044511277#reversed-1"
+  },
+  {
+   "id": "image-anime-martial-arts-battle-illustration",
+   "surface": "image",
+   "name": "Anime Martial Arts Battle Illustration",
+   "author": "たねもみ 2.0 / Tanemomi Ver2.0",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/Tanemomi_Ver2/status/2046063806846214265#reversed-0"
+  },
+  {
+   "id": "image-e-commerce-live-stream-ui-mockup",
+   "surface": "image",
+   "name": "E-commerce Live Stream UI Mockup",
+   "author": "神经病不想好转",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/sjbbxhz/status/2045684734714380687#reversed-0"
+  },
+  {
+   "id": "image-game-screenshot-anime-fighting-game-captain-ryuuga-vs-kaze-renshin",
+   "surface": "image",
+   "name": "Game Screenshot - Anime Fighting Game: Captain Ryuuga vs Kaze Renshin",
+   "author": "open-design contributors",
+   "license": "Apache-2.0",
+   "source": "https://github.com/nexu-io/open-design"
+  },
+  {
+   "id": "image-game-screenshot-three-kingdoms-guanyu-slaying-yanliang",
+   "surface": "image",
+   "name": "Game Screenshot - Three Kingdoms ARPG: Guan Yu Slaying Yan Liang",
+   "author": "open-design contributors",
+   "license": "Apache-2.0",
+   "source": "https://github.com/nexu-io/open-design"
+  },
+  {
+   "id": "image-game-screenshot-three-kingdoms-lyubu-yuanmen-archery",
+   "surface": "image",
+   "name": "Game Screenshot - Three Kingdoms ARPG: Lü Bu's Yuanmen Archery",
+   "author": "open-design contributors",
+   "license": "Apache-2.0",
+   "source": "https://github.com/nexu-io/open-design"
+  },
+  {
+   "id": "image-game-screenshot-three-kingdoms-zhaoyun-cradle-escape",
+   "surface": "image",
+   "name": "Game Screenshot - Three Kingdoms ARPG: Zhao Yun's Cradle Escape at Changbanpo",
+   "author": "open-design contributors",
+   "license": "Apache-2.0",
+   "source": "https://github.com/nexu-io/open-design"
+  },
+  {
+   "id": "image-game-ui-ancient-china-open-world-mmo-hud",
+   "surface": "image",
+   "name": "Game UI - Ancient China Open-World MMO HUD",
+   "author": "open-design contributors",
+   "license": "Apache-2.0",
+   "source": "https://github.com/nexu-io/open-design"
+  },
+  {
+   "id": "image-illustrated-city-food-map",
+   "surface": "image",
+   "name": "Illustrated City Food Map",
+   "author": "皮皮特",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/mm_zzm44854/status/2045861258520568230#reversed-1"
+  },
+  {
+   "id": "image-illustration-crayon-kid-drawing-rework",
+   "surface": "image",
+   "name": "Illustration - Crayon Kid-Drawing Rework",
+   "author": "open-design contributors",
+   "license": "Apache-2.0",
+   "source": "https://github.com/nexu-io/open-design"
+  },
+  {
+   "id": "image-infographic-otaku-dance-choreography-breakdown-gokurakujodo-16-panels",
+   "surface": "image",
+   "name": "Infographic - Otaku Dance Choreography Breakdown (Gokuraku Jodo, 16 Panels)",
+   "author": "open-design contributors",
+   "license": "Apache-2.0",
+   "source": "https://github.com/nexu-io/open-design"
+  },
+  {
+   "id": "image-momotaro-explainer-slide-in-hybrid-style",
+   "surface": "image",
+   "name": "Momotaro Explainer Slide in Hybrid Style",
+   "author": "やまもん",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/yammamon/status/2045778624092254603"
+  },
+  {
+   "id": "image-notion-team-dashboard-live-artifact",
+   "surface": "image",
+   "name": "Notion-style Team Dashboard (Live Artifact)",
+   "author": "joeylee12629-star",
+   "license": "Apache-2.0",
+   "source": "https://github.com/joeylee12629-star/open-design"
+  },
+  {
+   "id": "image-profile-avatar-anime-girl-to-cinematic-photo",
+   "surface": "image",
+   "name": "Profile / Avatar - Anime Girl to Cinematic Photo",
+   "author": "maku",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/maku67879787/status/2049040029612486845#reversed-0"
+  },
+  {
+   "id": "image-profile-avatar-casual-fashion-grid-photoshoot",
+   "surface": "image",
+   "name": "Profile / Avatar - Casual Fashion Grid Photoshoot",
+   "author": "Keskin",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/craftian_keskin/status/2048848908999135645"
+  },
+  {
+   "id": "image-profile-avatar-cinematic-south-asian-male-portrait-with-vultures",
+   "surface": "image",
+   "name": "Profile / Avatar - Cinematic South Asian Male Portrait with Vultures",
+   "author": "Jahan Zaib",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/jzaib4269/status/2048949396222489081"
+  },
+  {
+   "id": "image-profile-avatar-cyberpunk-anime-portrait-with-neon-face-text",
+   "surface": "image",
+   "name": "Profile / Avatar - Cyberpunk Anime Portrait with Neon Face Text",
+   "author": "Anifun AI",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/Anifun_AI/status/2049393871642345834#reversed-0"
+  },
+  {
+   "id": "image-profile-avatar-elegant-fantasy-girl-in-violet-garden",
+   "surface": "image",
+   "name": "Profile / Avatar - Elegant Fantasy Girl in Violet Garden",
+   "author": "美和",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/tokikageyomikag/status/2049200427842064715#reversed-1"
+  },
+  {
+   "id": "image-profile-avatar-ethereal-blue-haired-fantasy-portrait",
+   "surface": "image",
+   "name": "Profile / Avatar - Ethereal Blue-Haired Fantasy Portrait",
+   "author": "𝑳𝒊𝒊𝒈𝒋𝒎",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/lchngjin91/status/2048836910676926484#reversed-0"
+  },
+  {
+   "id": "image-profile-avatar-glamorous-woman-in-black-portrait",
+   "surface": "image",
+   "name": "Profile / Avatar - Glamorous Woman in Black Portrait",
+   "author": "LJ",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/XLOOP37/status/2048976490575155202#reversed-1"
+  },
+  {
+   "id": "image-profile-avatar-hyper-realistic-selfie-texture-prompts",
+   "surface": "image",
+   "name": "Profile / Avatar - Hyper-Realistic Selfie Texture Prompts",
+   "author": "Adrian Solarz",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/adriansolarzz/status/2048950419204751574"
+  },
+  {
+   "id": "image-profile-avatar-lavender-fantasy-mage-portrait",
+   "surface": "image",
+   "name": "Profile / Avatar - Lavender Fantasy Mage Portrait",
+   "author": "美和",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/tokikageyomikag/status/2049200427842064715#reversed-0"
+  },
+  {
+   "id": "image-profile-avatar-monochrome-studio-portrait",
+   "surface": "image",
+   "name": "Profile / Avatar - Monochrome Studio Portrait",
+   "author": "K",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/ChillaiKalan__/status/2048828505497198838"
+  },
+  {
+   "id": "image-profile-avatar-old-photo-restoration-to-dslr-portrait",
+   "surface": "image",
+   "name": "Profile / Avatar - Old Photo Restoration to DSLR Portrait",
+   "author": "摆烂程序媛",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/wanerfu/status/2049006709692359015#reversed-1"
+  },
+  {
+   "id": "image-profile-avatar-poetic-woman-in-garden-portrait",
+   "surface": "image",
+   "name": "Profile / Avatar - Poetic Woman in Garden Portrait",
+   "author": "LJ",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/XLOOP37/status/2048976490575155202#reversed-0"
+  },
+  {
+   "id": "image-profile-avatar-professional-identity-portrait-wallpaper",
+   "surface": "image",
+   "name": "Profile / Avatar - Professional Identity Portrait Wallpaper",
+   "author": "𝗦𝗮𝗻𝗶𝗮",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/saniaspeaks_/status/2048990448882942051"
+  },
+  {
+   "id": "image-profile-avatar-realistically-imperfect-ai-selfie",
+   "surface": "image",
+   "name": "Profile / Avatar - Realistically Imperfect AI Selfie",
+   "author": "Tz",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/Tz_2022/status/2049178230762934731"
+  },
+  {
+   "id": "image-profile-avatar-seedream-high-fashion-dreamy-portrait",
+   "surface": "image",
+   "name": "Profile / Avatar - Seedream High-Fashion Dreamy Portrait",
+   "author": "BubbleBrain",
+   "license": "Original X post",
+   "source": "https://x.com/BubbleBrain/status/2074856963591290979"
+  },
+  {
+   "id": "image-profile-avatar-signed-marker-portrait-on-shikishi",
+   "surface": "image",
+   "name": "Profile / Avatar - Signed Marker Portrait on Shikishi",
+   "author": "ダルトワ★TV",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/MireilleDartois/status/2048894364479565869#reversed-0"
+  },
+  {
+   "id": "image-profile-avatar-snow-rabbit-empress-portrait",
+   "surface": "image",
+   "name": "Profile / Avatar - Snow Rabbit Empress Portrait",
+   "author": "전자넹_특이점",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/zeonzwane_spud/status/2049099351310692544#reversed-2"
+  },
+  {
+   "id": "image-profile-avatar-snow-rabbit-mask-hanfu-portrait",
+   "surface": "image",
+   "name": "Profile / Avatar - Snow Rabbit Mask Hanfu Portrait",
+   "author": "전자넹_특이점",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/zeonzwane_spud/status/2049099351310692544#reversed-1"
+  },
+  {
+   "id": "image-profile-avatar-snowy-rabbit-hanfu-portrait",
+   "surface": "image",
+   "name": "Profile / Avatar - Snowy Rabbit Hanfu Portrait",
+   "author": "전자넹_특이점",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/zeonzwane_spud/status/2049099351310692544#reversed-3"
+  },
+  {
+   "id": "image-profile-avatar-snowy-rabbit-spirit-portrait",
+   "surface": "image",
+   "name": "Profile / Avatar - Snowy Rabbit Spirit Portrait",
+   "author": "전자넹_특이점",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/zeonzwane_spud/status/2049099351310692544#reversed-0"
+  },
+  {
+   "id": "image-profile-avatar-song-dynasty-hanfu-portrait",
+   "surface": "image",
+   "name": "Profile / Avatar - Song Dynasty Hanfu Portrait",
+   "author": "Shinning",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/Shinning1010/status/2049013833021145235"
+  },
+  {
+   "id": "image-social-media-post-anime-pokemon-shop-outfit-teaser-poster",
+   "surface": "image",
+   "name": "Social Media Post - Anime Pokémon Shop Outfit Teaser Poster",
+   "author": "ねずみ男(AIイラスト専用)",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/ratman_aiillust/status/2049107740686204942#reversed-0"
+  },
+  {
+   "id": "image-social-media-post-cinematic-elevator-scene",
+   "surface": "image",
+   "name": "Social Media Post - Cinematic Elevator Scene",
+   "author": "Leo AIPhi",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/xiaochou1945/status/2049299191550407147"
+  },
+  {
+   "id": "image-social-media-post-confused-elf-girl-at-pastel-desk",
+   "surface": "image",
+   "name": "Social Media Post - Confused Elf Girl at Pastel Desk",
+   "author": "える",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/el_el_san/status/2049164203542679602#reversed-0"
+  },
+  {
+   "id": "image-social-media-post-editorial-fashion-photography",
+   "surface": "image",
+   "name": "Social Media Post - Editorial Fashion Photography",
+   "author": "Miz",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/mizq06/status/2049189070732157408"
+  },
+  {
+   "id": "image-social-media-post-fashion-editorial-collage",
+   "surface": "image",
+   "name": "Social Media Post - Fashion Editorial Collage",
+   "author": "Sydney",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/XSydneyFan/status/2049178971653484720"
+  },
+  {
+   "id": "image-social-media-post-psg-transfer-announcement-poster",
+   "surface": "image",
+   "name": "Social Media Post - PSG Transfer Announcement Poster",
+   "author": "UxUi Tega (Design & Ai)",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/Tegadesigns/status/2049400556578382190#reversed-0"
+  },
+  {
+   "id": "image-social-media-post-seedream-squishcraft-kids-clay-ad",
+   "surface": "image",
+   "name": "Social Media Post - Seedream Squishcraft Kids Clay Ad",
+   "author": "M",
+   "license": "Original X post",
+   "source": "https://x.com/Strength04_X/status/2075063250656621054"
+  },
+  {
+   "id": "image-social-media-post-sensational-girl-dance-storyboard-8-shots",
+   "surface": "image",
+   "name": "Social Media Post - Sensational Girl Dance Storyboard (8 Shots)",
+   "author": "open-design contributors",
+   "license": "Apache-2.0",
+   "source": "https://github.com/nexu-io/open-design"
+  },
+  {
+   "id": "image-social-media-post-showa-day-retro-culture-magazine-cover",
+   "surface": "image",
+   "name": "Social Media Post - Showa Day Retro Culture Magazine Cover",
+   "author": "Kazuch2ND@AI ART",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/Kazuch75240438/status/2049292582606496252#reversed-0"
+  },
+  {
+   "id": "image-social-media-post-social-media-fashion-outfit-generation",
+   "surface": "image",
+   "name": "Social Media Post - Social Media Fashion Outfit Generation",
+   "author": "Rion Wu",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/rionaifantasy/status/2049122261249204626"
+  },
+  {
+   "id": "image-social-media-post-travel-snapshot-collage-prompt",
+   "surface": "image",
+   "name": "Social Media Post - Travel Snapshot Collage Prompt",
+   "author": "麻酱AI实验室",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/zhongying14/status/2049128619134300200"
+  },
+  {
+   "id": "image-social-media-post-vintage-sign-painter-sketch",
+   "surface": "image",
+   "name": "Social Media Post - Vintage Sign-Painter Sketch",
+   "author": "Ashish Sheth",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/commanderdgr8/status/2049347770725912874"
+  },
+  {
+   "id": "image-vr-headset-exploded-view-poster",
+   "surface": "image",
+   "name": "VR Headset Exploded View Poster",
+   "author": "wory＠ホッピング中",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/wory37303852/status/2045925660401795478#reversed-0"
+  },
+  {
+   "id": "image-zelda-style-forbidden-city-game-screenshot",
+   "surface": "image",
+   "name": "Zelda-Style Forbidden City Game Screenshot",
+   "author": "xiaoTN",
+   "license": "MIT",
+   "source": "https://github.com/xiaoTN/zelda-style-image-prompt"
+  },
+  {
+   "id": "video-3d-animated-boy-building-lego",
+   "surface": "video",
+   "name": "3D Animated Boy Building Lego",
+   "author": "Alex Zhang",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/jojogh_007/status/2049123558102810714"
+  },
+  {
+   "id": "video-a-decade-of-refinement-glow-up",
+   "surface": "video",
+   "name": "A Decade of Refinement Glow-Up",
+   "author": "Maverick | AI",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/RizwanAly07/status/2048948726623056366"
+  },
+  {
+   "id": "video-ancient-guardian-dragon-rescue",
+   "surface": "video",
+   "name": "Ancient Guardian Dragon Rescue",
+   "author": "Jasmine Ai",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/jasminekhan90_/status/2049038597333090769"
+  },
+  {
+   "id": "video-ancient-indian-kingdom-fpv-video",
+   "surface": "video",
+   "name": "Ancient Indian Kingdom FPV Video",
+   "author": "Shushant Lakhyani",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/shushant_l/status/2049141805233672529"
+  },
+  {
+   "id": "video-animation-transfer-and-camera-tracking-prompt",
+   "surface": "video",
+   "name": "Animation transfer and camera tracking prompt",
+   "author": "Olivio Sarikas",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/OlivioSarikas/status/2049093762077630628"
+  },
+  {
+   "id": "video-beat-synced-outfit-transformation-dance",
+   "surface": "video",
+   "name": "Beat-Synced Outfit Transformation Dance",
+   "author": "Kashberg",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/Kashberg_0/status/2049074008730247669"
+  },
+  {
+   "id": "video-character-intro-motion-graphics-sequence",
+   "surface": "video",
+   "name": "Character Intro Motion Graphics Sequence",
+   "author": "KANA",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/KanaWorks_AI/status/2049281443956974029"
+  },
+  {
+   "id": "video-cinematic-birthday-celebration-sequence",
+   "surface": "video",
+   "name": "Cinematic Birthday Celebration Sequence",
+   "author": "Soulful Ai",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/soulful__ai/status/2048908956178001993"
+  },
+  {
+   "id": "video-cinematic-dragon-interaction-flight",
+   "surface": "video",
+   "name": "Cinematic Dragon Interaction & Flight",
+   "author": "simply",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/kingofdairyque/status/2049052738924023976"
+  },
+  {
+   "id": "video-cinematic-east-asian-woman-hand-dance",
+   "surface": "video",
+   "name": "Cinematic East Asian Woman Hand Dance",
+   "author": "阿绎 AYi",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/AYi_AInotes/status/2049047545435889883"
+  },
+  {
+   "id": "video-cinematic-emotional-face-close-up",
+   "surface": "video",
+   "name": "Cinematic Emotional Face Close-up",
+   "author": "Ai Doctor",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/DoctorAmna11/status/2049119918755283014"
+  },
+  {
+   "id": "video-cinematic-marine-biologist-exploration",
+   "surface": "video",
+   "name": "Cinematic Marine Biologist Exploration",
+   "author": "LudovicCreator",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/LudovicCreator/status/2049190693550055726"
+  },
+  {
+   "id": "video-cinematic-music-podcast-and-guitar-technique",
+   "surface": "video",
+   "name": "Cinematic Music Podcast and Guitar Technique",
+   "author": "TheYudayVerse",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/yuday9909/status/2048949262109880363"
+  },
+  {
+   "id": "video-cinematic-route-navigation-guide",
+   "surface": "video",
+   "name": "Cinematic Route Navigation Guide",
+   "author": "Michael Guo",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/Michaelzsguo/status/2048966649982669053"
+  },
+  {
+   "id": "video-cinematic-street-racing-sequence-for-seedance-2",
+   "surface": "video",
+   "name": "Cinematic Street Racing Sequence for Seedance 2",
+   "author": "Pierrick Chevallier | IA",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/CharaspowerAI/status/2039651574297792688"
+  },
+  {
+   "id": "video-cinematic-vampire-alley-fight-sequence",
+   "surface": "video",
+   "name": "Cinematic vampire alley fight sequence",
+   "author": "Cortex Visual ・ AI Movies",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/Cortex__Visual/status/2049070872426688714"
+  },
+  {
+   "id": "video-crimson-horizon-sci-fi-cinematic-sequence",
+   "surface": "video",
+   "name": "Crimson Horizon Sci-Fi Cinematic Sequence",
+   "author": "wonder",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/WonderBoy023/status/2049086862858367347"
+  },
+  {
+   "id": "video-cyberpunk-game-trailer-script",
+   "surface": "video",
+   "name": "Cyberpunk Game Trailer Script",
+   "author": "Larus Canus",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/MrLarus/status/2049004278908330226"
+  },
+  {
+   "id": "video-forbidden-city-cat-satire",
+   "surface": "video",
+   "name": "Forbidden City Cat Satire",
+   "author": "The Anxious Mind",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/drjoetw/status/2048996625654354333"
+  },
+  {
+   "id": "video-hollywood-haute-couture-fantasy-video-prompt",
+   "surface": "video",
+   "name": "Hollywood Haute Couture Fantasy Video Prompt",
+   "author": "John",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/johnAGI168/status/2025849650654122348"
+  },
+  {
+   "id": "video-hunched-character-animation",
+   "surface": "video",
+   "name": "Hunched Character Animation",
+   "author": "Olivio Sarikas",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/OlivioSarikas/status/2049093747011670042"
+  },
+  {
+   "id": "video-hyperframes-app-showcase-three-phones",
+   "surface": "video",
+   "name": "HyperFrames: 12-Second App Showcase — Three Floating Phones",
+   "author": "HeyGen",
+   "license": "Apache-2.0",
+   "source": "https://hyperframes.heygen.com/catalog/app-showcase"
+  },
+  {
+   "id": "video-hyperframes-brand-sizzle-reel",
+   "surface": "video",
+   "name": "HyperFrames: 30-Second Brand Sizzle Reel",
+   "author": "HeyGen",
+   "license": "Apache-2.0",
+   "source": "https://x.com/HeyGen/status/2044827454460871072"
+  },
+  {
+   "id": "video-hyperframes-data-bar-chart-race",
+   "surface": "video",
+   "name": "HyperFrames: Animated Bar-Chart Race (NYT-style)",
+   "author": "HeyGen",
+   "license": "Apache-2.0",
+   "source": "https://hyperframes.heygen.com/catalog/data-chart"
+  },
+  {
+   "id": "video-hyperframes-flight-map-route",
+   "surface": "video",
+   "name": "HyperFrames: Apple-Style Flight Map (Origin → Destination)",
+   "author": "HeyGen",
+   "license": "Apache-2.0",
+   "source": "https://hyperframes.heygen.com/catalog/nyc-paris-flight"
+  },
+  {
+   "id": "video-hyperframes-html-in-canvas-iphone-device",
+   "surface": "video",
+   "name": "HyperFrames HTML-in-Canvas: 3D iPhone + MacBook Product Demo",
+   "author": "HeyGen",
+   "license": "Apache-2.0",
+   "source": "https://hyperframes.heygen.com/catalog/blocks/vfx-iphone-device"
+  },
+  {
+   "id": "video-hyperframes-html-in-canvas-liquid-background",
+   "surface": "video",
+   "name": "HyperFrames HTML-in-Canvas: Liquid Background Hero",
+   "author": "HeyGen",
+   "license": "Apache-2.0",
+   "source": "https://hyperframes.heygen.com/catalog/blocks/vfx-liquid-background"
+  },
+  {
+   "id": "video-hyperframes-html-in-canvas-liquid-glass",
+   "surface": "video",
+   "name": "HyperFrames HTML-in-Canvas: Liquid Glass Landing Reveal",
+   "author": "HeyGen",
+   "license": "Apache-2.0",
+   "source": "https://hyperframes.heygen.com/catalog/blocks/vfx-liquid-glass"
+  },
+  {
+   "id": "video-hyperframes-html-in-canvas-magnetic",
+   "surface": "video",
+   "name": "HyperFrames HTML-in-Canvas: Magnetic Field Visualisation",
+   "author": "HeyGen",
+   "license": "Apache-2.0",
+   "source": "https://hyperframes.heygen.com/catalog/blocks/vfx-magnetic"
+  },
+  {
+   "id": "video-hyperframes-html-in-canvas-portal-reveal",
+   "surface": "video",
+   "name": "HyperFrames HTML-in-Canvas: Portal Reveal Dashboard",
+   "author": "HeyGen",
+   "license": "Apache-2.0",
+   "source": "https://hyperframes.heygen.com/catalog/blocks/vfx-portal"
+  },
+  {
+   "id": "video-hyperframes-html-in-canvas-shatter",
+   "surface": "video",
+   "name": "HyperFrames HTML-in-Canvas: Glass Shatter Outro",
+   "author": "HeyGen",
+   "license": "Apache-2.0",
+   "source": "https://hyperframes.heygen.com/catalog/blocks/vfx-shatter"
+  },
+  {
+   "id": "video-hyperframes-html-in-canvas-text-cursor",
+   "surface": "video",
+   "name": "HyperFrames HTML-in-Canvas: Cinematic Text Cursor Reveal",
+   "author": "HeyGen",
+   "license": "Apache-2.0",
+   "source": "https://hyperframes.heygen.com/catalog/blocks/vfx-text-cursor"
+  },
+  {
+   "id": "video-hyperframes-logo-outro-cinematic",
+   "surface": "video",
+   "name": "HyperFrames: 4-Second Cinematic Logo Outro",
+   "author": "HeyGen",
+   "license": "Apache-2.0",
+   "source": "https://hyperframes.heygen.com/catalog/logo-outro"
+  },
+  {
+   "id": "video-hyperframes-money-counter-hype",
+   "surface": "video",
+   "name": "HyperFrames: $0 → $10K Money Counter Hype (9:16)",
+   "author": "HeyGen",
+   "license": "Apache-2.0",
+   "source": "https://hyperframes.heygen.com/catalog/apple-money-count"
+  },
+  {
+   "id": "video-hyperframes-product-reveal-minimal",
+   "surface": "video",
+   "name": "HyperFrames: 5-Second Minimal Product Reveal",
+   "author": "HeyGen",
+   "license": "Apache-2.0",
+   "source": "https://x.com/HeyGen/status/2044827454460871072"
+  },
+  {
+   "id": "video-hyperframes-saas-product-promo-30s",
+   "surface": "video",
+   "name": "HyperFrames: 30-Second SaaS Product Promo (Linear-style)",
+   "author": "HeyGen",
+   "license": "Apache-2.0",
+   "source": "https://x.com/HeyGen/status/2048882211022311614"
+  },
+  {
+   "id": "video-hyperframes-social-overlay-stack",
+   "surface": "video",
+   "name": "HyperFrames: 9:16 Social Overlay Stack (X · Reddit · Spotify · Instagram)",
+   "author": "HeyGen",
+   "license": "Apache-2.0",
+   "source": "https://hyperframes.heygen.com/catalog/instagram-follow"
+  },
+  {
+   "id": "video-hyperframes-tiktok-karaoke-talking-head",
+   "surface": "video",
+   "name": "HyperFrames: 9:16 TikTok Talking-Head with Karaoke Captions",
+   "author": "HeyGen",
+   "license": "Apache-2.0",
+   "source": "https://x.com/HeyGen/status/2047333014024396873"
+  },
+  {
+   "id": "video-hyperframes-website-to-video-promo",
+   "surface": "video",
+   "name": "HyperFrames: Website-to-Video Pipeline (15-Second Marketing Cut)",
+   "author": "HeyGen",
+   "license": "Apache-2.0",
+   "source": "https://x.com/HeyGen/status/2048155061751288197"
+  },
+  {
+   "id": "video-live-action-anime-adaptation-water-vs-thunder-breathing-duel",
+   "surface": "video",
+   "name": "Live-Action Anime Adaptation: Water vs. Thunder Breathing Duel",
+   "author": "John",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/johnAGI168/status/2021610292979876208"
+  },
+  {
+   "id": "video-luxury-supercar-cinematic-narrative",
+   "surface": "video",
+   "name": "Luxury Supercar Cinematic Narrative",
+   "author": "Ivanna | AI Art & Prompts",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/ivanka_humeniuk/status/2048962364083691774"
+  },
+  {
+   "id": "video-magical-academy-storyboard-sequence",
+   "surface": "video",
+   "name": "Magical Academy Storyboard Sequence",
+   "author": "Soulful Ai",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/soulful__ai/status/2049186700199620777"
+  },
+  {
+   "id": "video-modern-rural-aesthetics-healing-short-film-video-prompt",
+   "surface": "video",
+   "name": "Modern Rural Aesthetics Healing Short Film Video Prompt",
+   "author": "John",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/johnAGI168/status/2021818021354848258"
+  },
+  {
+   "id": "video-nightclub-flyer-atmospheric-animation",
+   "surface": "video",
+   "name": "Nightclub Flyer Atmospheric Animation",
+   "author": "Nash Deen",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/DeenNash_Fu/status/2048912067361452121"
+  },
+  {
+   "id": "video-retro-hk-wuxia-film-aesthetic",
+   "surface": "video",
+   "name": "Retro HK Wuxia Film Aesthetic",
+   "author": "Alex Zhang",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/jojogh_007/status/2048969153202307329"
+  },
+  {
+   "id": "video-seedance-2-0-15-second-cinematic-japanese-romance-short-film",
+   "surface": "video",
+   "name": "Seedance 2.0: 15-Second Cinematic Japanese Romance Short Film",
+   "author": "AIGC｜阳家豪",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/JiahaoYang_art/status/2033119940216344616"
+  },
+  {
+   "id": "video-seedance-2-0-80-year-old-rapper-mv",
+   "surface": "video",
+   "name": "Seedance 2.0: 80-Year-Old Rapper MV",
+   "author": "松果先森",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/songguoxiansen/status/2033175478765289598"
+  },
+  {
+   "id": "video-sequence-and-movement-instruction-for-martial-arts-video",
+   "surface": "video",
+   "name": "Sequence and Movement Instruction for Martial Arts Video",
+   "author": "Aijaz",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/iamsofiaijaz/status/2049045776001564680"
+  },
+  {
+   "id": "video-soul-switching-mirror-magic-sequence",
+   "surface": "video",
+   "name": "Soul-Switching Mirror Magic Sequence",
+   "author": "Soulful Ai",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/soulful__ai/status/2049094162134532477"
+  },
+  {
+   "id": "video-toaster-rocket-jumpscare",
+   "surface": "video",
+   "name": "Toaster Rocket Jumpscare",
+   "author": "Marin",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/MarinMethod/status/2049140113343394003"
+  },
+  {
+   "id": "video-traditional-dance-performance",
+   "surface": "video",
+   "name": "Traditional Dance Performance",
+   "author": "Sydney",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/XSydneyFan/status/2049170241247449316"
+  },
+  {
+   "id": "video-video-seedance-desk-hologram-ar-realdesk",
+   "surface": "video",
+   "name": "Video - Desk Hologram AR on Real Workspace (Seedance 2.0)",
+   "author": "open-design contributors",
+   "license": "Apache-2.0",
+   "source": "https://x.com/VincentLogic/status/2063611686653981013"
+  },
+  {
+   "id": "video-video-seedance-three-kingdoms-guanyu-slaying-yanliang",
+   "surface": "video",
+   "name": "Video - Three Kingdoms ARPG - Guan Yu Slays Yan Liang (Seedance 2.0)",
+   "author": "open-design contributors",
+   "license": "Apache-2.0",
+   "source": "https://github.com/nexu-io/open-design"
+  },
+  {
+   "id": "video-video-seedance-three-kingdoms-lyubu-yuanmen-archery",
+   "surface": "video",
+   "name": "Video - Three Kingdoms ARPG - Lyu Bu Yuanmen Archery (Seedance 2.0)",
+   "author": "open-design contributors",
+   "license": "Apache-2.0",
+   "source": "https://github.com/nexu-io/open-design"
+  },
+  {
+   "id": "video-video-seedance-three-kingdoms-zhaoyun-cradle-escape",
+   "surface": "video",
+   "name": "Video - Three Kingdoms ARPG - Zhao Yun Cradle Escape (Seedance 2.0)",
+   "author": "open-design contributors",
+   "license": "Apache-2.0",
+   "source": "https://github.com/nexu-io/open-design"
+  },
+  {
+   "id": "video-vintage-disney-style-pirate-crocodile-animation",
+   "surface": "video",
+   "name": "Vintage Disney Style Pirate Crocodile Animation",
+   "author": "migrok",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/migrok293703/status/2049073744346239415"
+  },
+  {
+   "id": "video-viral-k-pop-dance-choreography",
+   "surface": "video",
+   "name": "Viral K-pop Dance Choreography",
+   "author": "MetaBynny",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/MetaBynny/status/2049008203854184461"
+  },
+  {
+   "id": "video-wasteland-factory-chase",
+   "surface": "video",
+   "name": "Wasteland Factory Chase",
+   "author": "Alexandra Aisling",
+   "license": "CC-BY-4.0",
+   "source": "https://x.com/AllaAisling/status/2049132779288322134"
+  }
+ ],
+ "files": [
+  {
+   "path": "prompt-templates/image/3d-stone-staircase-evolution-infographic.json",
+   "sha256": "3c2b2c85de2fc60ee47d5741302be2a705fb6d65bb0564034f39b88a8f20da85"
+  },
+  {
+   "path": "prompt-templates/image/anime-martial-arts-battle-illustration.json",
+   "sha256": "318e4f23e8d82b3934eefef1e4b4747723446702eb2bbfb9353ad07136b1ea5c"
+  },
+  {
+   "path": "prompt-templates/image/e-commerce-live-stream-ui-mockup.json",
+   "sha256": "bd73de9eb9a305c766ad17dbe6ef8b6876c72f6425b1a706ba0598b06eac20fd"
+  },
+  {
+   "path": "prompt-templates/image/game-screenshot-anime-fighting-game-captain-ryuuga-vs-kaze-renshin.json",
+   "sha256": "48351b6c98292022a4f12e59c64c1b9a8d75bd5c22853cc37b054fa73c137c5e"
+  },
+  {
+   "path": "prompt-templates/image/game-screenshot-three-kingdoms-guanyu-slaying-yanliang.json",
+   "sha256": "667488a154b585c529810c041059d720ffe0c6edae9d7898c83e7f3adcbe8ec5"
+  },
+  {
+   "path": "prompt-templates/image/game-screenshot-three-kingdoms-lyubu-yuanmen-archery.json",
+   "sha256": "cb18cb5d4aa932fdb6ee89319811bafe93ffa7c6455647f3e290a5b971ed6cf5"
+  },
+  {
+   "path": "prompt-templates/image/game-screenshot-three-kingdoms-zhaoyun-cradle-escape.json",
+   "sha256": "992e720bf53d9ff7e14f1658df25f7f20642ffe669def91a455bc4af9932f578"
+  },
+  {
+   "path": "prompt-templates/image/game-ui-ancient-china-open-world-mmo-hud.json",
+   "sha256": "0dd232e4e48dee7f54532b7f7831aa68234ebd171b223169dbe86d9122ff31b1"
+  },
+  {
+   "path": "prompt-templates/image/illustrated-city-food-map.json",
+   "sha256": "025f6ae242d8e1742b0796b3e991462c3462406611ab7c7f0afae119cb339ad9"
+  },
+  {
+   "path": "prompt-templates/image/illustration-crayon-kid-drawing-rework.json",
+   "sha256": "395a804a5d862eb9fed85af7627664517b0405aa2f58107a854060c08a930777"
+  },
+  {
+   "path": "prompt-templates/image/infographic-otaku-dance-choreography-breakdown-gokurakujodo-16-panels.json",
+   "sha256": "adbea3cb1ea6cb41cf289bc5d3e7682ed64d6694794cea6f2a91cdaa608be95a"
+  },
+  {
+   "path": "prompt-templates/image/momotaro-explainer-slide-in-hybrid-style.json",
+   "sha256": "18f457c331d16a4ff20c25a5b8cf9919b9cfc438b09aefeec8337666eb76c27f"
+  },
+  {
+   "path": "prompt-templates/image/notion-team-dashboard-live-artifact.json",
+   "sha256": "d84aac82ffd7c233c4edfc2ac2ec16ba77b005c6b7fb61c41551f951c0170794"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-anime-girl-to-cinematic-photo.json",
+   "sha256": "f01b681ee3ecedbb0e70f74cbd649e1b44283722e486cd820d4cd020942ee264"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-casual-fashion-grid-photoshoot.json",
+   "sha256": "80cf416954702eaa711b4a2b71f049ba0e1a68d3ad7955985eec213207d6256e"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-cinematic-south-asian-male-portrait-with-vultures.json",
+   "sha256": "728d2450673c39ad3bf6021a774e2c18da18810a178f871293b9dda2700d59ff"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-cyberpunk-anime-portrait-with-neon-face-text.json",
+   "sha256": "445be35a9cf78a12c882024dfc15eb0b55daa6754d213b5ac38955ee39effee9"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-elegant-fantasy-girl-in-violet-garden.json",
+   "sha256": "931b7fe4dc8d0f0417881815ebca4f60cd4dbacedb1850b0cf5bbc3d535204da"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-ethereal-blue-haired-fantasy-portrait.json",
+   "sha256": "0d55172b4e45a6aa942a12176d5a333854b270d7eaef97543d1cf35f70fe5663"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-glamorous-woman-in-black-portrait.json",
+   "sha256": "2ef0c71daf227347be3a981531aa4829c36145419d92a95c420bbf0dc909ace7"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-hyper-realistic-selfie-texture-prompts.json",
+   "sha256": "13b4011892d6e2b844945d343a5486b62bc39548909bb08780cdc46bb9b68cbe"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-lavender-fantasy-mage-portrait.json",
+   "sha256": "d41c02c85da874ea3503a99bec66617a058e5bd3e4cf18290dcb769bb2c2d609"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-monochrome-studio-portrait.json",
+   "sha256": "698f977e1d1507a7ac5b5d0b776691500235a7fa6e318667b04a8f924f8a4757"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-old-photo-restoration-to-dslr-portrait.json",
+   "sha256": "8807dd13ca67bd67936142af2449c218dfe43f16080116b610bfa3c4eadb982e"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-poetic-woman-in-garden-portrait.json",
+   "sha256": "a71751a0d98abc2f2db37ac1e7fac69cec72cf101854f8e23a500b3dae221797"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-professional-identity-portrait-wallpaper.json",
+   "sha256": "4eb9ea96580d67bac8a7a17f7d4920ea03463eb9d0e8ab3db587186a85f7c946"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-realistically-imperfect-ai-selfie.json",
+   "sha256": "8e5cee8d2492e673f6d94f788573a99cdff4a1deb4e409859f48e7da20e6c181"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-seedream-high-fashion-dreamy-portrait.json",
+   "sha256": "67b3d8604a5ac33f8b77e9d9519254bf33c23f292fe832de482835b6859dfb22"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-signed-marker-portrait-on-shikishi.json",
+   "sha256": "deb505427161b4c53e587cb5d1129a87518eb843d1f72e6c0558a7660f9dad6e"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-snow-rabbit-empress-portrait.json",
+   "sha256": "a98aa584ad2912fd83af5e76864249aab9a18409278a57358c2680c9c8be37a0"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-snow-rabbit-mask-hanfu-portrait.json",
+   "sha256": "31aececbb84ec8a5c73e26153d6b96f02387abe90ec6c3199178f4afc3bbd8bf"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-snowy-rabbit-hanfu-portrait.json",
+   "sha256": "021ec6c85dc3911f7bd17650ddd56e380cb0924fdbecbbd5697cfb641faff653"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-snowy-rabbit-spirit-portrait.json",
+   "sha256": "d2e17c35f6f8c0280701b56eb4517a1aedf4cfcbfe832653781882198dedba22"
+  },
+  {
+   "path": "prompt-templates/image/profile-avatar-song-dynasty-hanfu-portrait.json",
+   "sha256": "166e35021aa4c1c9df4ce4858fd7964b368bd7944ce1da717d0758820814c75a"
+  },
+  {
+   "path": "prompt-templates/image/social-media-post-anime-pokemon-shop-outfit-teaser-poster.json",
+   "sha256": "d34adef5fc175c44ee6ad40dfc7653eb8d3867fd1183ac8d6db0c42e0cc19645"
+  },
+  {
+   "path": "prompt-templates/image/social-media-post-cinematic-elevator-scene.json",
+   "sha256": "03e6354a2f2b7362138ba5725b00c77681b0512d21317f580ffecc0d5529a649"
+  },
+  {
+   "path": "prompt-templates/image/social-media-post-confused-elf-girl-at-pastel-desk.json",
+   "sha256": "0aaba8479738b8f4c41efd7cb6788fbb10c67ae36839c4590d7abb6346a5ec5b"
+  },
+  {
+   "path": "prompt-templates/image/social-media-post-editorial-fashion-photography.json",
+   "sha256": "20b5b0e4f535d928d9f902d3f89bb88461873f94ed0ae564f47f48760280c2c6"
+  },
+  {
+   "path": "prompt-templates/image/social-media-post-fashion-editorial-collage.json",
+   "sha256": "a0586bafa875944925f4cc09807d860f192cba92949a09f3ce53933e52d4dad6"
+  },
+  {
+   "path": "prompt-templates/image/social-media-post-psg-transfer-announcement-poster.json",
+   "sha256": "5d61c562664c043c6a760fa8620cc6b3ae5a7345e1485d84d5c29d7ebffb58a7"
+  },
+  {
+   "path": "prompt-templates/image/social-media-post-seedream-squishcraft-kids-clay-ad.json",
+   "sha256": "2dadc1833b0c04a2bd22b6f29114c6561a2f7d81ede2d578d961dbfa7d309294"
+  },
+  {
+   "path": "prompt-templates/image/social-media-post-sensational-girl-dance-storyboard-8-shots.json",
+   "sha256": "bc154414abf38fbbb2d000e9496b4f3d4e6559c899b014a9602ae99f27a5f350"
+  },
+  {
+   "path": "prompt-templates/image/social-media-post-showa-day-retro-culture-magazine-cover.json",
+   "sha256": "09f370c9899fa3620c60161bafeec6b01728648042d9555450e66200fab7cfa4"
+  },
+  {
+   "path": "prompt-templates/image/social-media-post-social-media-fashion-outfit-generation.json",
+   "sha256": "85308fa03822e0f866b28358bd7fc01fac9f4513b38d3f876f5095bbd54da618"
+  },
+  {
+   "path": "prompt-templates/image/social-media-post-travel-snapshot-collage-prompt.json",
+   "sha256": "843a1ebc7bd4abe7e77026dbd6c74eff874948c2f61fc0672ec8a05e6896a0c6"
+  },
+  {
+   "path": "prompt-templates/image/social-media-post-vintage-sign-painter-sketch.json",
+   "sha256": "a403c7f3c8fcd041c3b2b9d7f37cce06c361f1de324090423219ebb2ad560454"
+  },
+  {
+   "path": "prompt-templates/image/vr-headset-exploded-view-poster.json",
+   "sha256": "10db20d259b4036a189a4df5a686068c394a25abbd719fd100f0802a84ef2dd4"
+  },
+  {
+   "path": "prompt-templates/image/zelda-style-forbidden-city-game-screenshot.json",
+   "sha256": "6c5625dcce94146eb3748241db7a4a0a4e1852f1c8b44464da2131e0118b7b64"
+  },
+  {
+   "path": "prompt-templates/video/3d-animated-boy-building-lego.json",
+   "sha256": "c2dee98513ecc84841ea1cf34ba2d34fb643517cc98facdc3c750897171d9cfc"
+  },
+  {
+   "path": "prompt-templates/video/a-decade-of-refinement-glow-up.json",
+   "sha256": "132c70d24f354baae2d40634cff47c47d6cd157214450334df5ffcf79b09e43b"
+  },
+  {
+   "path": "prompt-templates/video/ancient-guardian-dragon-rescue.json",
+   "sha256": "907b5050f411a42fe493a11d84e7618d2a8bfd4d79683d75b639342c8e671f97"
+  },
+  {
+   "path": "prompt-templates/video/ancient-indian-kingdom-fpv-video.json",
+   "sha256": "4bec29a9e0dd8f587e927a04e07b01737c30b9fca01b7f0c5efe60af1f0c7304"
+  },
+  {
+   "path": "prompt-templates/video/animation-transfer-and-camera-tracking-prompt.json",
+   "sha256": "f789d7dba4dc1d839414e25b4f62f39ec378ff3a0c33e61a18dc7ee06404ab20"
+  },
+  {
+   "path": "prompt-templates/video/beat-synced-outfit-transformation-dance.json",
+   "sha256": "e9a303911c62c25a91652151e7949959af6af036536a664c0bf6f776e382f1d6"
+  },
+  {
+   "path": "prompt-templates/video/character-intro-motion-graphics-sequence.json",
+   "sha256": "dc363d6bd7c8c2745f8343f5539fe15b7eaabcfa45ba33251baf155494b2e585"
+  },
+  {
+   "path": "prompt-templates/video/cinematic-birthday-celebration-sequence.json",
+   "sha256": "5a731b66e9a573835560b9903562de4a66cd8cabecd59f83aae0047c05d6ad39"
+  },
+  {
+   "path": "prompt-templates/video/cinematic-dragon-interaction-flight.json",
+   "sha256": "0796c08e82deeb212dbdb59a21cc945bbf956d668de060bc563b5d87f74a07a7"
+  },
+  {
+   "path": "prompt-templates/video/cinematic-east-asian-woman-hand-dance.json",
+   "sha256": "20da9f83ebd59cb3b04776462dd94c713be89cb14420a733428d625e0890edda"
+  },
+  {
+   "path": "prompt-templates/video/cinematic-emotional-face-close-up.json",
+   "sha256": "5bb139e47e4abd174e127402daba3d49c497c838b95f7c4d3917432bd6b58644"
+  },
+  {
+   "path": "prompt-templates/video/cinematic-marine-biologist-exploration.json",
+   "sha256": "d447bb2f84e39453e39f1d9d2b75fd973b7a33c82bc6773da809af65fc2a8096"
+  },
+  {
+   "path": "prompt-templates/video/cinematic-music-podcast-and-guitar-technique.json",
+   "sha256": "b4bf5da1a2a3d2dcfbe06c981f447ef2bd5d325f539363ccf801192690142289"
+  },
+  {
+   "path": "prompt-templates/video/cinematic-route-navigation-guide.json",
+   "sha256": "4f2391bf5b32f535d2ff350164ab4935ea8811567d1d2113912ffc40c067a769"
+  },
+  {
+   "path": "prompt-templates/video/cinematic-street-racing-sequence-for-seedance-2.json",
+   "sha256": "3b28b1ef22b86c9d562d70622a204057d1213141cb7b57e4be80a0e6542c0574"
+  },
+  {
+   "path": "prompt-templates/video/cinematic-vampire-alley-fight-sequence.json",
+   "sha256": "f2e6abf8e629fa67bda12001655c1bdd7a0396402a61812243a67aab5c5aeade"
+  },
+  {
+   "path": "prompt-templates/video/crimson-horizon-sci-fi-cinematic-sequence.json",
+   "sha256": "3d845c0b609515d80541ec4267aa5c0db9ffaa41d3af1b1ab42fdde9edacf0cc"
+  },
+  {
+   "path": "prompt-templates/video/cyberpunk-game-trailer-script.json",
+   "sha256": "f94b85738e3f23d04713efe07f19f6ef476a7a8cb8b4dcfeef8035925b043727"
+  },
+  {
+   "path": "prompt-templates/video/forbidden-city-cat-satire.json",
+   "sha256": "b222afe2c619633423c539cb58d571172acdd15ea2f21c775fa079c762f9e1c6"
+  },
+  {
+   "path": "prompt-templates/video/hollywood-haute-couture-fantasy-video-prompt.json",
+   "sha256": "0f5d38222f89daf83d32f1eb9514f3151e4b6e0dcb0b642982aee22bed8243c4"
+  },
+  {
+   "path": "prompt-templates/video/hunched-character-animation.json",
+   "sha256": "feda02d53027bae4da8a1388a34b66f7e261fc4867b45cb1588d3ce811b685e8"
+  },
+  {
+   "path": "prompt-templates/video/hyperframes-app-showcase-three-phones.json",
+   "sha256": "c7dba5cc3b532e00c9299f4f8df63d9373a11fea862d3329e911cb00a649a632"
+  },
+  {
+   "path": "prompt-templates/video/hyperframes-brand-sizzle-reel.json",
+   "sha256": "2b46d464ee6fdb573c1216763b7aa9726dfd5e43ca9acd564ca9f3e1273a2fda"
+  },
+  {
+   "path": "prompt-templates/video/hyperframes-data-bar-chart-race.json",
+   "sha256": "69b0fc1546d43aa32cc9814230358d4e4cfad6f15d2c39e248356eb83a812f97"
+  },
+  {
+   "path": "prompt-templates/video/hyperframes-flight-map-route.json",
+   "sha256": "69c3b58d86ca19466f1674d42e91b1a36c53480c823011d4021369e8b91c8cc4"
+  },
+  {
+   "path": "prompt-templates/video/hyperframes-html-in-canvas-iphone-device.json",
+   "sha256": "1eadadcb68c1fb5a1d63b4740bb758a259454ea4e59bd0ffe03edb204505048a"
+  },
+  {
+   "path": "prompt-templates/video/hyperframes-html-in-canvas-liquid-background.json",
+   "sha256": "beeb1d21ee16b8aaa89a5e6b5b6427067019b66b22ff81fd4b748f7a8fff3985"
+  },
+  {
+   "path": "prompt-templates/video/hyperframes-html-in-canvas-liquid-glass.json",
+   "sha256": "f2d24b595283129249cf8d534016b7e6237089d8e2cc128baf92a0808f9893e4"
+  },
+  {
+   "path": "prompt-templates/video/hyperframes-html-in-canvas-magnetic.json",
+   "sha256": "7d42782d1b522587302723d0a89dac47b637d6a4aaa7ea789c6a84ffdef97929"
+  },
+  {
+   "path": "prompt-templates/video/hyperframes-html-in-canvas-portal-reveal.json",
+   "sha256": "6581b1b700c878842d13a8d665ae3cd7f72fc07d9e797be2d5292543cc60a6c2"
+  },
+  {
+   "path": "prompt-templates/video/hyperframes-html-in-canvas-shatter.json",
+   "sha256": "f92c225aebcdfc11f38d5ed18d5a5d55191932959730dabf8fd996bde33e870a"
+  },
+  {
+   "path": "prompt-templates/video/hyperframes-html-in-canvas-text-cursor.json",
+   "sha256": "519e5cfe1310dc6f659a9713e99badd840f6f7fc047fb5cfef18525bcedcdb95"
+  },
+  {
+   "path": "prompt-templates/video/hyperframes-logo-outro-cinematic.json",
+   "sha256": "d329286e4ad3b878c2e15a169a959b6ede7cc4e4baa8ba4aace68c6fbb5bf3fd"
+  },
+  {
+   "path": "prompt-templates/video/hyperframes-money-counter-hype.json",
+   "sha256": "9fc6b624f436d32c4c063ade26d21e36fa0429595e870e7b942e356f179abab3"
+  },
+  {
+   "path": "prompt-templates/video/hyperframes-product-reveal-minimal.json",
+   "sha256": "fb84a623868265f6d1978f08e5f2713009e6c33b761af38b06ad857f5e4ecda7"
+  },
+  {
+   "path": "prompt-templates/video/hyperframes-saas-product-promo-30s.json",
+   "sha256": "1ee9600fc5e104b84b27f0fda0ef05d161686b50980efe34ffaff3bb5e0a15a3"
+  },
+  {
+   "path": "prompt-templates/video/hyperframes-social-overlay-stack.json",
+   "sha256": "948f334b87e563c883d1618e1815a79d71d5b17684dc04587c2e8a598b13a26c"
+  },
+  {
+   "path": "prompt-templates/video/hyperframes-tiktok-karaoke-talking-head.json",
+   "sha256": "4c1fe0eb9f77e8333692c38ffa76469960c515d5a6a63b65832fb1c7095f3117"
+  },
+  {
+   "path": "prompt-templates/video/hyperframes-website-to-video-promo.json",
+   "sha256": "79b7a17caf5e72945086dd2daff49cdf72165731fd4cb283a70381076e26d0c4"
+  },
+  {
+   "path": "prompt-templates/video/live-action-anime-adaptation-water-vs-thunder-breathing-duel.json",
+   "sha256": "360d220577d69f9e28d880cbd411ed73288123aa67fef145904d204258c7a22a"
+  },
+  {
+   "path": "prompt-templates/video/luxury-supercar-cinematic-narrative.json",
+   "sha256": "9048d1630ce4d1543a6b59a47ae399c8bb99fbb04de31da3a5545be2aa92990d"
+  },
+  {
+   "path": "prompt-templates/video/magical-academy-storyboard-sequence.json",
+   "sha256": "b26deedc0257532da6657427d398087e6cd51d0f26967d5910ba4505ad795372"
+  },
+  {
+   "path": "prompt-templates/video/modern-rural-aesthetics-healing-short-film-video-prompt.json",
+   "sha256": "1ebf5d08aba29534074071fa5741359444208f8b5675cc703e4241889b528bb4"
+  },
+  {
+   "path": "prompt-templates/video/nightclub-flyer-atmospheric-animation.json",
+   "sha256": "0e7bed89b4bd303f83e82494ab92fc239e530912df411382bf481572bf5c245f"
+  },
+  {
+   "path": "prompt-templates/video/retro-hk-wuxia-film-aesthetic.json",
+   "sha256": "6613c1e84301d8fe7140ef047b69a9174caa282de05d570cbacab254f1d54750"
+  },
+  {
+   "path": "prompt-templates/video/seedance-2-0-15-second-cinematic-japanese-romance-short-film.json",
+   "sha256": "5efec010d66e9c98d3399e2ff3b6193ca5a2169ca63152a84daeb7b7dced9bb2"
+  },
+  {
+   "path": "prompt-templates/video/seedance-2-0-80-year-old-rapper-mv.json",
+   "sha256": "d4f4881dacf94b43a1e3bfea8916aaac9594b9c931284c7a03c765e4b81c9557"
+  },
+  {
+   "path": "prompt-templates/video/sequence-and-movement-instruction-for-martial-arts-video.json",
+   "sha256": "6556479f4afe2c464a3dc747cbd2870f3d8e25884407791f3509722955e0c253"
+  },
+  {
+   "path": "prompt-templates/video/soul-switching-mirror-magic-sequence.json",
+   "sha256": "9f8b7ef3ad9743e275c27567e970d8a478bfedb745d6947ddc645cb13219d840"
+  },
+  {
+   "path": "prompt-templates/video/toaster-rocket-jumpscare.json",
+   "sha256": "db64b43dfee5eef86ec8a2ff107a93ed2ae23573086e5694f65b5d4af5526f7a"
+  },
+  {
+   "path": "prompt-templates/video/traditional-dance-performance.json",
+   "sha256": "e7dc7e9210513099d0e767111ea1bfdac7bed4c6a7ac49e804ad5316f5f7f771"
+  },
+  {
+   "path": "prompt-templates/video/video-seedance-desk-hologram-ar-realdesk.json",
+   "sha256": "068fd7218e7a65b6e4621962d44311b796d827960398d88a0ccab8eac478e47d"
+  },
+  {
+   "path": "prompt-templates/video/video-seedance-three-kingdoms-guanyu-slaying-yanliang.json",
+   "sha256": "3e2305013161ddc9727e7fee5d91bbceaa803fe9f2c404b6fd13e657fddfcb43"
+  },
+  {
+   "path": "prompt-templates/video/video-seedance-three-kingdoms-lyubu-yuanmen-archery.json",
+   "sha256": "ba7188804a86410ea802e4a2a4f9dc6db3387cf687027ccf867d55012a5e137b"
+  },
+  {
+   "path": "prompt-templates/video/video-seedance-three-kingdoms-zhaoyun-cradle-escape.json",
+   "sha256": "119f8c6be51231d8e535b16955d036325241f24810cc44ef3e7a4763f9a1fe34"
+  },
+  {
+   "path": "prompt-templates/video/vintage-disney-style-pirate-crocodile-animation.json",
+   "sha256": "6409573ac7f511cbf20507e9084ad04542a32f9ef0165e338263397fb932f76e"
+  },
+  {
+   "path": "prompt-templates/video/viral-k-pop-dance-choreography.json",
+   "sha256": "137510edad5405c184f10e77ef52b111108f16013c9bc1afdd6ef169bddf15ba"
+  },
+  {
+   "path": "prompt-templates/video/wasteland-factory-chase.json",
+   "sha256": "40bd2b42cbdab1d7e7eb26afea3155a74ca75a1bc36703d6815266136104f9cb"
+  }
+ ]
+}

@@ -1,6 +1,6 @@
 ---
-name: Dashboard
-when: A panel of figures and records to follow a process
+name: Panel
+when: Cifras y una lista para seguir un estado
 kinds: dashboard
 status: ready
 ---
