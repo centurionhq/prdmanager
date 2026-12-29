@@ -72,10 +72,18 @@ const DESIGN_TOOL_COPY: Readonly<Record<string, ToolCopy>> = {
 /** For a name the model made up: it is never shown as it came. */
 const UNKNOWN_TOOL: ToolCopy = { running: 'Usando una herramienta', done: 'Usó una herramienta', infinitive: 'usar una herramienta' };
 
-function activityText({ toolName, status }: ActivityItem): string {
+/** Calls that never ran: the whole of what there is to say, with no code next to it. */
+const NOT_RUN: Readonly<Record<string, (infinitive: string) => string>> = {
+  output_cut: (infinitive) => `Era muy largo y se cortó antes de ${infinitive}. Ese cambio no se aplicó`,
+  interrupted: (infinitive) => `El turno se cortó antes de ${infinitive}. Ese cambio no se aplicó`,
+};
+
+const notRunWords = (errorCode: string | undefined) => (errorCode !== undefined && Object.hasOwn(NOT_RUN, errorCode) ? NOT_RUN[errorCode] : undefined);
+
+function activityText({ toolName, status, errorCode }: ActivityItem): string {
   const copy = (TOOL_COPY as Readonly<Partial<Record<string, ToolCopy>>>)[toolName] ?? (Object.hasOwn(DESIGN_TOOL_COPY, toolName) ? DESIGN_TOOL_COPY[toolName]! : UNKNOWN_TOOL);
   if (status === 'running') return copy.running;
-  if (status === 'failed') return `No se pudo: ${copy.infinitive}`;
+  if (status === 'failed') return notRunWords(errorCode)?.(copy.infinitive) ?? `No se pudo: ${copy.infinitive}`;
   if (status === 'skipped') return `${copy.done} (no se ejecutó)`;
   return copy.done;
 }
@@ -174,7 +182,7 @@ function Item({ item, conflict }: { readonly item: ThreadItem; readonly conflict
       <p className={styles.activity} data-status={item.status}>
         <span className={styles.mark} aria-hidden="true" />
         <span>{activityText(item)}</span>
-        {item.errorCode ? failureReason(item.errorCode) : null}
+        {item.errorCode && !notRunWords(item.errorCode) ? failureReason(item.errorCode) : null}
       </p>
     );
   }

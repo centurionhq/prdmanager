@@ -75,3 +75,60 @@ describe('applyDraftEdit', () => {
     expect(applyDraftEdit(doc(BODY), [], { set: { [field]: ['PRD-001'] } }, kind).fields).toEqual({ [field]: { after: ['PRD-001'] } });
   });
 });
+
+describe('applyDraftEdit, a whole section', () => {
+  const LONG = '## Problema\n\nAlgo lento.\n\n## Alcance\n\nIntro.\n\n### R1\n\n- [ ] uno\n\n## Métrica\n\nNada.\n';
+
+  test('replaces a section, its subsections included, without quoting it, and records what it replaced', () => {
+    const ydoc = doc(LONG);
+
+    const { texts } = applyDraftEdit(ydoc, [{ section: '## Alcance', replacement: '## Alcance\n\nOtro.' }], {}, 'PRD');
+
+    expect(body(ydoc)).toBe('## Problema\n\nAlgo lento.\n\n## Alcance\n\nOtro.\n\n## Métrica\n\nNada.\n');
+    expect(texts.map((text) => [text.textBefore, text.textAfter])).toEqual([['## Alcance\n\nIntro.\n\n### R1\n\n- [ ] uno', '## Alcance\n\nOtro.']]);
+  });
+
+  test('an empty replacement deletes the section and its heading', () => {
+    const ydoc = doc(LONG);
+
+    applyDraftEdit(ydoc, [{ section: '## Alcance', replacement: '' }], {}, 'PRD');
+
+    expect(body(ydoc)).toBe('## Problema\n\nAlgo lento.\n\n## Métrica\n\nNada.\n');
+  });
+
+  test('refuses a heading that is not there, or is there twice without saying which', () => {
+    const ydoc = doc('## A\n\nuno\n\n## A\n\ndos\n');
+
+    expect(() => applyDraftEdit(ydoc, [{ section: '## B', replacement: '' }], {}, 'PRD')).toThrow(/## A/);
+    expect(() => applyDraftEdit(ydoc, [{ section: '## A', replacement: '' }], {}, 'PRD')).toThrow(/more than once/);
+    applyDraftEdit(ydoc, [{ section: '## A', occurrence: 1, replacement: '' }], {}, 'PRD');
+    expect(body(ydoc)).toBe('## A\n\nuno\n\n');
+  });
+
+  test('a quoted heading cannot slip a second version on top of a section that already has content', () => {
+    const ydoc = doc(LONG);
+
+    for (const heading of ['## Problema', '## Alcance']) {
+      expect(() => applyDraftEdit(ydoc, [{ expectedText: heading, replacement: `${heading}\n\nOtra redacción.` }], {}, 'PRD')).toThrow(/already has content[\s\S]*section/);
+    }
+    expect(body(ydoc)).toBe(LONG);
+  });
+
+  test.each(['- [ ]', '-', '1.', '<!-- escribí acá -->'])('a section holding only the template’s placeholder %j counts as empty', (placeholder) => {
+    const ydoc = doc(`## Tareas\n\n${placeholder}\n`);
+
+    applyDraftEdit(ydoc, [{ expectedText: '## Tareas', replacement: '## Tareas\n\n- [ ] Avisar' }], {}, 'SDD');
+
+    expect(body(ydoc)).toContain('- [ ] Avisar');
+  });
+
+  test('a heading may still be filled when empty, renamed, or preceded by new content', () => {
+    const ydoc = doc('## Problema\n\n## Alcance\n\nIntro.\n');
+
+    applyDraftEdit(ydoc, [{ expectedText: '## Problema', replacement: '## Problema\n\nLento.' }], {}, 'PRD');
+    applyDraftEdit(ydoc, [{ expectedText: '## Alcance', replacement: '## Nueva\n\nx\n\n## Alcance' }], {}, 'PRD');
+    applyDraftEdit(ydoc, [{ expectedText: '## Alcance', replacement: '## Qué entra' }], {}, 'PRD');
+
+    expect(body(ydoc)).toBe('## Problema\n\nLento.\n\n## Nueva\n\nx\n\n## Qué entra\n\nIntro.\n');
+  });
+});

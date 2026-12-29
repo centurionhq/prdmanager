@@ -119,7 +119,16 @@ export const INITIAL_STATE: ConstruirState = {
 
 const NEW_TURN = { busy: true, finishReason: null, error: null, elapsedMs: 0, reasoningChars: 0, openMessageId: null, card: null, designWork: null } as const;
 
+/** The loop's own word for a call that never ran. A saved result comes fenced as data: its JSON is the line that
+ * opens an object. */
+function neverRan(result: string): string | undefined {
+  const json = result.split('\n').find((line) => line.startsWith('{')) ?? '';
+  return /^\{"error":"(output_cut|interrupted)"/.exec(json)?.[1];
+}
+
 function errorCodeOf(resultJson: string): string | undefined {
+  const notRun = neverRan(resultJson);
+  if (notRun) return notRun;
   try {
     const code = (JSON.parse(resultJson) as { error?: { code?: unknown } } | null)?.error?.code;
     return typeof code === 'string' ? code : undefined;

@@ -9,11 +9,16 @@ import { AgentToolError } from '../tools/context.js';
 import { indexSections } from '../tools/sections.js';
 import { findOccurrenceRange, rangesOverlap, type CharRange } from '../tools/text-ranges.js';
 
+/** Either quotes text, or names a whole section by its heading line. */
 export interface TextEdit {
-  expectedText: string;
+  expectedText?: string;
+  section?: string;
   occurrence?: number;
   replacement: string;
 }
+
+/** An edit once found: `expectedText` is what is there, quoted or not. */
+type LocatedEdit = CharRange & { edit: { expectedText: string; replacement: string } };
 
 export interface FieldChanges {
   set?: Record<string, FrontmatterValue>;
@@ -39,6 +44,8 @@ export interface AppliedDraftEdit {
  * server's or a link a person decides (`justified_by`, `implements`, `architects`, `impacts_paths`). */
 const AGENT_FIELDS: Readonly<Record<string, readonly string[]>> = { BC: ['tags'], PRD: ['tags', 'evolves_from'] };
 const SECTION_MAX_CHARS = 4_000;
+/** What a template leaves under a heading: comments and empty list items or checkboxes. */
+const TEMPLATE_PLACEHOLDERS = /<!--[\s\S]*?-->|^[ \t]*(?:[-*+]|\d+\.)(?:[ \t]+\[[ xX]?\])?[ \t]*$/gm;
 /** How much of each side a deletion keeps, so its undo can tell the place is still the same. */
 const DELETION_CONTEXT_CHARS = 32;
 
@@ -53,16 +60,65 @@ function currentSection(body: string, quoted: string): string {
   return `The section reads now:\n${textOf(found).slice(0, SECTION_MAX_CHARS)}`;
 }
 
-function locate(body: string, edits: readonly TextEdit[]): (CharRange & { edit: TextEdit })[] {
-  const located: (CharRange & { edit: TextEdit })[] = [];
+interface BodySection {
+  heading: string;
+  level: number;
+  from: number;
+  /** Where the next heading of the same or a higher level starts: subsections are part of the section. */
+  to: number;
+}
+
+function bodySections(body: string): BodySection[] {
+  const lines = body.split('\n');
+  const offsets = lines.reduce<number[]>((all, line) => [...all, all.at(-1)! + line.length + 1], [0]);
+  const headings = indexSections(lines)
+    .filter((section) => section.heading.startsWith('#'))
+    .map((section) => ({ heading: lines[section.fromLine - 1]!.trim(), level: section.heading.indexOf(' '), from: offsets[section.fromLine - 1]! }));
+  return headings.map((section, index) => ({ ...section, to: headings.slice(index + 1).find((next) => next.level <= section.level)?.from ?? body.length }));
+}
+
+function sectionRange(body: string, edit: TextEdit): CharRange {
+  const sections = bodySections(body);
+  const named = sections.filter((section) => section.heading === edit.section!.trim());
+  const found = named[edit.occurrence ?? 0];
+  if (!found) throw new AgentToolError('no_such_section', `there is no section ${JSON.stringify(edit.section)}; nothing was written. The body’s sections are: ${sections.map((section) => section.heading).join(' | ')}`);
+  if (edit.occurrence === undefined && named.length > 1) throw new AgentToolError('ambiguous_section', `${JSON.stringify(edit.section)} appears more than once; say which occurrence`);
+  // What separates it from the next section stays, unless the section goes.
+  return { from: found.from, to: edit.replacement === '' ? found.to : found.from + body.slice(found.from, found.to).trimEnd().length };
+}
+
+/**
+ * Replacing a heading with itself plus content, over a section that has some, leaves two versions of it: what
+ * a model does when it takes the document to be still empty.
+ */
+function assertNoSecondVersion(body: string, range: CharRange, quoted: string, replacement: string): void {
+  const heading = quoted.trim();
+  const written = replacement.trim();
+  if (!written.startsWith(`${heading}\n`) || written.endsWith(heading)) return;
+  const section = bodySections(body).find((candidate) => candidate.heading === heading && candidate.from <= range.from && range.from < candidate.from + heading.length + 1);
+  if (!section) return;
+  const text = body.slice(section.from, section.to).trimEnd();
+  if (text.slice(heading.length).replace(TEMPLATE_PLACEHOLDERS, '').trim() === '') return;
+  throw new AgentToolError('section_has_content', `${JSON.stringify(heading)} already has content and this would add a second version of it; nothing was written. To rewrite it use {"section": ${JSON.stringify(heading)}, "replacement": "the whole new section"}. It reads now:\n${text.slice(0, SECTION_MAX_CHARS)}`);
+}
+
+function quotedRange(body: string, edit: TextEdit): CharRange {
+  const quoted = edit.expectedText ?? '';
+  if (quoted.trim() === '') throw new AgentToolError('blank_expected_text', 'expectedText must quote visible text of the body');
+  const occurrence = edit.occurrence ?? 0;
+  const range = findOccurrenceRange(body, quoted, occurrence);
+  if (!range) throw new AgentToolError('text_changed', `expectedText ${JSON.stringify(quoted)} (occurrence ${occurrence}) is not in the body; nothing was written. ${currentSection(body, quoted)}`);
+  if (edit.occurrence === undefined && findOccurrenceRange(body, quoted, 1)) throw new AgentToolError('ambiguous_text', `expectedText ${JSON.stringify(quoted)} appears more than once; quote more of it or say which occurrence`);
+  assertNoSecondVersion(body, range, quoted, edit.replacement);
+  return range;
+}
+
+function locate(body: string, edits: readonly TextEdit[]): LocatedEdit[] {
+  const located: LocatedEdit[] = [];
   for (const edit of edits) {
-    if (edit.expectedText.trim() === '') throw new AgentToolError('blank_expected_text', 'expectedText must quote visible text of the body');
-    const occurrence = edit.occurrence ?? 0;
-    const range = findOccurrenceRange(body, edit.expectedText, occurrence);
-    if (!range) throw new AgentToolError('text_changed', `expectedText ${JSON.stringify(edit.expectedText)} (occurrence ${occurrence}) is not in the body; nothing was written. ${currentSection(body, edit.expectedText)}`);
-    if (edit.occurrence === undefined && findOccurrenceRange(body, edit.expectedText, 1)) throw new AgentToolError('ambiguous_text', `expectedText ${JSON.stringify(edit.expectedText)} appears more than once; quote more of it or say which occurrence`);
+    const range = edit.section === undefined ? quotedRange(body, edit) : sectionRange(body, edit);
     if (located.some((other) => rangesOverlap(other, range))) throw new AgentToolError('overlapping_edits', 'two edits target overlapping text');
-    located.push({ ...range, edit });
+    located.push({ ...range, edit: { expectedText: body.slice(range.from, range.to), replacement: edit.replacement } });
   }
   return located.sort((a, b) => a.from - b.from);
 }
@@ -100,7 +156,7 @@ function anchorSpan(doc: Y.Doc, from: number, to: number): { anchorStart: string
  * on both sides of the change; they stop at the neighbouring edits of the same call, so that undoing one
  * never depends on another.
  */
-function recordedSpan(body: string, located: readonly (CharRange & { edit: TextEdit })[], index: number) {
+function recordedSpan(body: string, located: readonly LocatedEdit[], index: number) {
   const { from, to, edit } = located[index]!;
   const context = edit.replacement === '' ? DELETION_CONTEXT_CHARS : 0;
   const left = Math.max(from - context, located[index - 1]?.to ?? 0);

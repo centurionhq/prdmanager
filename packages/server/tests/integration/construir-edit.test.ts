@@ -2,6 +2,7 @@
  * WO-905 — `edit_draft`: writes only a draft, attributed to the agent on behalf of the person, versioned and
  * recorded; a text that has since changed is not overwritten.
  */
+import { createTenantDb } from '@prdm/db';
 import { describe, expect, test } from 'vitest';
 import { createFakeLlmClient } from '../../src/agent/fake-llm-client.js';
 import type { LlmEvent } from '../../src/agent/llm-client.js';
@@ -102,5 +103,40 @@ describe('construir edit_draft (WO-905)', () => {
     } finally {
       await remove();
     }
+  });
+
+  const cutCall: LlmEvent[] = [{ type: 'tool_call', toolCall: { id: 'cut_1', name: 'edit_draft', argumentsJson: '{"summary":"Consolido","edits":[{"expectedText":"La Planta' } }, { type: 'done', finishReason: 'length' }];
+
+  test('a call cut by the output limit is asked for again in smaller edits, and the turn goes on', async () => {
+    const context = await withDraft(cutCall, edit({ edits: [{ expectedText: HEADING, occurrence: 0, replacement: '## Hecho: ' }] }), says('Listo.'));
+
+    const events = await context.send(context.id, 'consolidá');
+
+    expect(toolResults(events).map((result) => [result.ok, result.result.error])).toEqual([[false, 'output_cut'], [true, undefined]]);
+    expect(await context.body()).toContain('## Hecho: ');
+    const [first, retry] = context.llmClient.calls.slice(2);
+    expect(first!.maxTokens).toBeGreaterThan(100_000);
+    expect(retry!.messages.at(-1)).toMatchObject({ role: 'user', content: expect.stringContaining('edit_draft') });
+    expect(events.at(-1)).toMatchObject({ type: 'done', finishReason: 'stop' });
+  });
+
+  test('a cut call saved by an earlier version does not reach the provider as broken JSON', async () => {
+    const context = await withDraft(says('Sigo.'));
+    await createTenantDb(server.pg.appPool).forOrg(context.org.id).agent.messages.appendMany([
+      { conversationId: context.id, role: 'assistant', content: '', toolCalls: [{ id: 'old_1', name: 'edit_draft', argumentsJson: '{"summary":"x' }] },
+      { conversationId: context.id, role: 'tool', content: '{}', toolCallId: 'old_1', toolName: 'edit_draft', toolOk: false },
+    ]);
+
+    await context.send(context.id, 'seguí');
+
+    const replayed = context.llmClient.calls.at(-1)!.messages.flatMap((message) => message.toolCalls ?? []).find((call) => call.id === 'old_1');
+    expect(replayed!.argumentsJson).toBe('{}');
+  });
+
+  test('a whole section is rewritten without quoting it', async () => {
+    const context = await withDraft(edit({ edits: [{ section: '## Problema', replacement: '## Problema\n\nUna sola redacción.' }] }), says('Listo.'));
+
+    expect(toolResults(await context.send(context.id, 'consolidá'))[0]).toMatchObject({ ok: true });
+    expect(await context.body()).toContain('## Problema\n\nUna sola redacción.');
   });
 });
