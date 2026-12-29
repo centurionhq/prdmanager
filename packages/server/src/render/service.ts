@@ -23,9 +23,12 @@ export class RenderError extends Error {
   }
 }
 
-export interface PngRequest {
+export interface PageRequest {
   /** A page that stands alone: it has nothing else to load from. */
   html: string;
+}
+
+export interface PngRequest extends PageRequest {
   width: number;
   height: number;
 }
@@ -34,6 +37,8 @@ export interface RenderService {
   /** Whether this machine can draw in isolation. */
   available(): Promise<boolean>;
   png(request: PngRequest, signal?: AbortSignal): Promise<Buffer>;
+  /** The page printed, on the paper its own `@page` asks for. */
+  pdf(request: PageRequest, signal?: AbortSignal): Promise<Buffer>;
   /** Whether this machine can take the text out of a PDF in isolation. */
   canReadPdf(): Promise<boolean>;
   pdfText(pdf: Buffer, signal?: AbortSignal): Promise<PdfText>;
@@ -211,29 +216,29 @@ export function createRenderService({
     }
   }
 
-  async function screenshot({ html, width, height }: PngRequest, signal?: AbortSignal): Promise<Buffer> {
-    const image = await inSandbox(
+  /** The browser over one page: `flags` say what comes out, in `/out/<outputName>`. */
+  const browse = (html: string, outputName: string, flags: string[], signal?: AbortSignal): Promise<Buffer> =>
+    inSandbox(
       {
         inputName: 'page.html',
         input: html,
-        outputName: 'screen.png',
-        command: (browser) => [
-          browser,
-          '--headless',
-          '--disable-gpu',
-          '--disable-dev-shm-usage',
-          '--hide-scrollbars',
-          '--force-device-scale-factor=1',
-          `--window-size=${width},${height}`,
-          '--user-data-dir=/tmp/profile',
-          '--screenshot=/out/screen.png',
-          'file:///in/page.html',
-        ],
+        outputName,
+        command: (browser) => [browser, '--headless', '--disable-gpu', '--disable-dev-shm-usage', '--user-data-dir=/tmp/profile', ...flags, 'file:///in/page.html'],
       },
       signal,
     );
+
+  async function screenshot({ html, width, height }: PngRequest, signal?: AbortSignal): Promise<Buffer> {
+    const flags = ['--hide-scrollbars', '--force-device-scale-factor=1', `--window-size=${width},${height}`, '--screenshot=/out/screen.png'];
+    const image = await browse(html, 'screen.png', flags, signal);
     if (!image.subarray(0, PNG_MAGIC.length).equals(PNG_MAGIC)) throw new RenderError('failed');
     return image;
+  }
+
+  async function print({ html }: PageRequest, signal?: AbortSignal): Promise<Buffer> {
+    const file = await browse(html, 'page.pdf', ['--no-pdf-header-footer', '--print-to-pdf=/out/page.pdf'], signal);
+    if (!file.subarray(0, 5).equals(Buffer.from('%PDF-'))) throw new RenderError('failed');
+    return file;
   }
 
   // One browser at a time: it shares the machine with everything else (R7.4).
@@ -292,6 +297,15 @@ export function createRenderService({
     return pdfProbe;
   }
 
+  /** One drawing at a time, if the machine can isolate one. */
+  async function drawing<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (!(await available())) throw new RenderError('isolation_unavailable');
+    return inTurn(async () => {
+      if (signal?.aborted) throw new RenderError('cancelled');
+      return work();
+    });
+  }
+
   const isSide = (side: number) => Number.isInteger(side) && side > 0 && side <= MAX_SIDE;
 
   return {
@@ -306,11 +320,8 @@ export function createRenderService({
     },
     async png(request, signal) {
       if (!isSide(request.width) || !isSide(request.height)) throw new RenderError('invalid_request');
-      if (!(await available())) throw new RenderError('isolation_unavailable');
-      return inTurn(async () => {
-        if (signal?.aborted) throw new RenderError('cancelled');
-        return screenshot(request, signal);
-      });
+      return drawing(() => screenshot(request, signal), signal);
     },
+    pdf: (request, signal) => drawing(() => print(request, signal), signal),
   };
 }

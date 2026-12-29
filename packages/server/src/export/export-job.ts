@@ -18,6 +18,7 @@ import { createJobRunner, JobError, type JobHandler, type JobRunner, type JobRun
 import { RenderError, type RenderService } from '../render/service.js';
 import { entryScreen, exportDesignHtml, ExportError, screensOf, standaloneScreen, type DesignFiles, type DesignImages } from './html.js';
 import { exportDesignMarkdown } from './markdown.js';
+import { exportDesignPdf } from './pdf.js';
 import { exportDesignReact } from './react.js';
 import { exportDesignZip } from './zip.js';
 
@@ -122,6 +123,10 @@ async function produce(renderer: RenderService, repos: OrgRepositories, request:
     case 'zip': {
       const { content, notes } = await exportDesignZip(source.files, source.images, source.tokensCss);
       return { fileName: exportFileName(title, 'zip'), mediaType: 'application/zip', content, notes };
+    }
+    case 'pdf': {
+      const { content, notes } = await exportDesignPdf(renderer, { ...source, kind: source.design.kind }, signal);
+      return { fileName: exportFileName(title, 'pdf'), mediaType: 'application/pdf', content, notes };
     }
     case 'markdown':
       return markdown(repos, source);

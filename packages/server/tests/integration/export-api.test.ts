@@ -42,6 +42,7 @@ describe('export API (WO-1072)', () => {
       { format: 'react', available: true },
       { format: 'markdown', available: false, reason: 'no_document', message: expect.any(String) },
       { format: 'png', available: false, reason: 'isolation_unavailable', message: expect.any(String) },
+      { format: 'pdf', available: false, reason: 'isolation_unavailable', message: expect.any(String) },
     ]);
   });
 

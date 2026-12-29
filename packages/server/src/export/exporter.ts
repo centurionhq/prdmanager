@@ -10,7 +10,7 @@ import type { RenderService } from '../render/service.js';
 import { enqueueExport } from './export-job.js';
 
 /** The formats this server makes; the others of the contract are not built yet. */
-export const OFFERED_EXPORTS: readonly ExportFormat[] = ['html', 'zip', 'react', 'markdown', 'png'];
+export const OFFERED_EXPORTS: readonly ExportFormat[] = ['html', 'zip', 'react', 'markdown', 'png', 'pdf'];
 
 const REASONS = {
   isolation_unavailable: 'Este servidor no puede dibujar el diseño de forma aislada, así que no lo dibuja.',
@@ -30,7 +30,7 @@ export function createExporter({ pool, renderer }: { pool: Pool; renderer: Rende
   /** Why this format cannot be had of this design, in the person's words; `null` if it can. */
   async function refusal(design: DesignRecord, format: ExportFormat): Promise<string | null> {
     const offered = (await capabilities(design)).find((entry) => entry.format === format);
-    if (!offered) return 'Este servidor todavía no genera ese formato. Genera HTML, ZIP, componente React, Markdown e imagen PNG.';
+    if (!offered) return 'Este servidor todavía no genera ese formato. Genera HTML, ZIP, componente React, Markdown, imagen PNG y PDF.';
     return offered.available ? null : offered.message;
   }
 

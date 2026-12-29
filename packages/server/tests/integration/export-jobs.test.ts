@@ -103,6 +103,7 @@ describe('export jobs (WO-1062)', () => {
 
   test.each([
     [{ format: 'png' }, 'isolation_unavailable'],
+    [{ format: 'pdf' }, 'isolation_unavailable'],
     [{ format: 'markdown' }, 'no_document'],
     [{ format: 'html', screen: 'no.html' }, 'no_screen'],
     [{ format: 'pptx' }, 'unsupported_format'],
@@ -125,6 +126,7 @@ describe('export jobs (WO-1062)', () => {
         calls += 1;
         throw new RenderError('timeout');
       },
+      pdf: async () => Buffer.from('%PDF-'),
     };
     const { enqueue, run, tenant } = await setup(flaky);
     const job = await enqueue({ format: 'png' });
