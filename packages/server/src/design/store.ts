@@ -101,6 +101,8 @@ export interface DesignStore {
   editSlides(designId: string, input: DeckEditRequest, author: DesignAuthor | { createdBy: string }): Promise<{ revision: number; slide: DeckChange['slide'] }>;
   /** Changes several files as one revision, all of them or none. */
   editFiles(designId: string, input: DesignFilesEdit, author: DesignAuthor): Promise<{ revision: number; files: DesignFileMeta[] }>;
+  /** Leaves the design with exactly these files, as one revision: what another design holds is brought in (WO-966). */
+  replaceFiles(designId: string, files: readonly { path: string; content: string }[], author: DesignAuthor): Promise<{ revision: number }>;
   /** Puts back the files as they were before the last change that has not been undone, as a new revision. */
   undo(designId: string, step: DesignStep): Promise<{ revision: number }>;
   redo(designId: string, step: DesignStep): Promise<{ revision: number }>;
@@ -386,6 +388,18 @@ export function createDesignStore(pool: Pool, orgId: string): DesignStore {
       return locked(designId, async (design) => {
         assertRevision(design, expectedRevision);
         return saveAll(design, files, author);
+      });
+    },
+    replaceFiles: async (designId, files, author) => {
+      assertStorable(files);
+      return locked(designId, async (design) => {
+        const changed: { path: string; content: string }[] = [];
+        for (const file of files) if ((await design.readFile(file.path))?.content !== file.content) changed.push(file);
+        await assertHistoryFits(design, changed.reduce((sum, { content }) => sum + Buffer.byteLength(content, 'utf8'), 0));
+        const kept = new Set(files.map((file) => file.path));
+        for (const file of await design.listFiles()) if (!kept.has(file.path)) await design.deleteFile(file.path);
+        for (const file of changed) await design.putFile({ ...file, createdBy: author.createdBy });
+        return { revision: await revise(design, author) };
       });
     },
     undo: async (designId, { createdBy, expectedRevision }) =>

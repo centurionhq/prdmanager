@@ -93,6 +93,9 @@ export const construirPreferenceTextSchema = z
   .max(CONSTRUIR_PREFERENCE_MAX_LENGTH)
   .refine((text) => !UNSEEN_CHARACTERS.test(text), 'a preference is one line, without control or invisible characters');
 
+export const CONSTRUIR_VARIANTS_MAX = 3;
+export const construirVariantSchema = z.object({ name: construirTitleSchema.pipe(z.string().max(40)), brief: z.string().min(1).max(1000) });
+
 /** A card ends the turn with `awaiting_user` (ADR-012 D5). Confirmation cards exist because the model
  * never creates anything by itself (D2): the person's click does. */
 export const construirCardSchema = z.union([
@@ -133,6 +136,29 @@ export const construirCardSchema = z.union([
     sectionAnchor: z.string().min(1).max(200).optional(),
     /** The design to change; without it a new one is made. */
     designId: z.uuid().optional(),
+  }),
+  /** Two or three variants of a design, or of a new one (PRD-046 R4.8): nothing is made until the click. */
+  z.object({
+    id: idSchema,
+    kind: z.literal('confirm'),
+    action: z.literal('generate_variants'),
+    title: construirTitleSchema,
+    designKind: designKindSchema,
+    /** What every variant is asked for. */
+    brief: z.string().min(1).max(CONSTRUIR_BRIEF_MAX_LENGTH),
+    variants: z.array(construirVariantSchema).min(2).max(CONSTRUIR_VARIANTS_MAX),
+    /** The design the variants start from; without it they are new. */
+    designId: z.uuid().optional(),
+    sectionAnchor: z.string().min(1).max(200).optional(),
+  }),
+  /** Keeping one of the variants on the board, or none (R4.8). */
+  z.object({
+    id: idSchema,
+    kind: z.literal('confirm'),
+    action: z.literal('choose_variant'),
+    title: construirTitleSchema,
+    variants: z.array(z.object({ designId: z.uuid(), name: construirVariantSchema.shape.name })).min(2).max(CONSTRUIR_VARIANTS_MAX),
+    baseDesignId: z.uuid().optional(),
   }),
   /** Sends comments on a design to the designer (PRD-046 R11.2): the person's click does it. */
   z.object({
@@ -185,6 +211,8 @@ export const construirCardAnswerSchema = z.discriminatedUnion('kind', [
     ...designSystemAnswerShape,
     /** Only read by the card that saves a preference: its text as the person left it. */
     text: construirPreferenceTextSchema.optional(),
+    /** Only read by the card that chooses a variant: the design of the one kept. */
+    variant: z.uuid().optional(),
     /** Only read by the card that imports from a repository: the files the person left ticked. */
     paths: z.array(z.string().max(300)).min(1).max(30).optional(),
   }),
@@ -250,6 +278,8 @@ export const CONSTRUIR_TOOL_NAMES = [
   'search_evidence',
   'propose_feedback',
   'propose_design',
+  'propose_variants',
+  'propose_variant_choice',
   'read_attachment',
   'check_requirements',
   'edit_draft',

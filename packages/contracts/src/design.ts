@@ -5,6 +5,9 @@
 import { z } from 'zod';
 
 /** PRD-046 R4.2. */
+/** How many screens one preview request may ask the addresses of (WO-1127). */
+export const DESIGN_PREVIEW_PATHS_MAX = 50;
+
 export const designKindSchema = z.enum(['web_prototype', 'mobile_app', 'wireframe', 'dashboard', 'landing', 'document', 'deck', 'graphic', 'email']);
 export type DesignKind = z.infer<typeof designKindSchema>;
 

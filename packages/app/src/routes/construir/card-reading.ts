@@ -10,6 +10,9 @@ import { shortLabel } from './export/formats.js';
 type QuestionsCard = Extract<ConstruirCard, { kind: 'questions' }>;
 type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm' }>;
 type CreationCard = Extract<ConfirmCard, { action: 'create_draft' | 'create_feedback' | 'generate_design' }>;
+type VariantCard = Extract<ConfirmCard, { action: 'generate_variants' | 'choose_variant' }>;
+
+const VARIANT_LETTERS = ['A', 'B', 'C'];
 
 const RECOMMENDED = ' (la recomendada)';
 /** A question left unanswered, as the server's message says it and as the person reads it. */
@@ -56,7 +59,7 @@ function accepted(card: SystemCard, name: string): string {
 }
 
 /** What the person said yes to when exporting or importing. */
-function exchanged(card: Exclude<ConfirmCard, CreationCard | SystemCard | { action: PreferenceAction }>): string {
+function exchanged(card: Exclude<ConfirmCard, CreationCard | VariantCard | SystemCard | { action: PreferenceAction }>): string {
   if (card.action === 'send_comments') return `Sí, enviá los comentarios de «${card.title}».`;
   if (card.action === 'export_design') return `Sí, exportá «${card.title}» a ${shortLabel(card.format)}.`;
   if (card.action === 'create_imported_design') return `Sí, creá el diseño «${card.title}».`;
@@ -67,7 +70,12 @@ function exchanged(card: Exclude<ConfirmCard, CreationCard | SystemCard | { acti
 export function answerText(card: ConstruirCard, answer: ConstruirCardAnswer): string {
   if (card.kind === 'confirm' && answer.kind === 'confirm') {
     if (isPreference(card)) return PREFERENCE_ANSWERS[card.action][answer.confirmed ? 'yes' : 'no'];
+    if (card.action === 'choose_variant') {
+      const at = card.variants.findIndex((variant) => variant.designId === answer.variant);
+      return answer.confirmed ? `Elegí la variante ${VARIANT_LETTERS[at] ?? ''}.` : 'Descartá las variantes.';
+    }
     if (!answer.confirmed) return declined(card.title);
+    if (card.action === 'generate_variants') return `Sí, generá las variantes de «${card.title}».`;
     if (card.action === 'design_system') return accepted(card, answer.name ?? card.title);
     if (card.action === 'send_comments' || card.action === 'export_design' || card.action === 'import_design' || card.action === 'create_imported_design') return exchanged(card);
     if (card.action === 'create_feedback') return `Sí, registrá «${card.title}».`;
@@ -132,6 +140,8 @@ const CONFIRMED: Readonly<Record<Exclude<ConfirmCard['action'], 'design_system'>
   create_draft: /^(Confirmé: se creó el borrador \S+) \((?:BC|PRD|MRD|FR|SDD|ADR|ART)\)\.$/,
   create_feedback: /^(Confirmé: quedó registrado \S+)\.$/,
   generate_design: /^(Confirmé: se encoló el diseño) \S+\.$/,
+  generate_variants: /^(Confirmé: se encolaron las variantes) [0-9a-f, -]+\.$/,
+  choose_variant: /^(Confirmé: quedó la variante [ABC]) en el diseño \S+\.$/,
 };
 
 /** Where a design system card left the id of what it wrote. */
@@ -153,7 +163,7 @@ function readConfirmation(card: ConfirmCard, content: string): string | null {
   const created = CONFIRMED[card.action].exec(content);
   if (!created) return null;
   const done = card.action === 'generate_design' && card.designId ? 'Confirmé: se encoló el cambio del diseño' : created[1];
-  return card.action === 'send_comments' ? `${done} de «${card.title}».` : `${done} «${card.title}».`;
+  return card.action === 'send_comments' || card.action === 'generate_variants' || card.action === 'choose_variant' ? `${done} de «${card.title}».` : `${done} «${card.title}».`;
 }
 
 /** The card only keeps what reading it needs: its title and which operation it was, as the tool said them. */
@@ -197,6 +207,7 @@ const CARD_TOOLS: Readonly<Record<string, (args: object, result: string) => obje
   propose_draft: (args) => ({ ...args, kind: 'confirm', action: 'create_draft' }),
   propose_feedback: (args) => ({ ...args, kind: 'confirm', action: 'create_feedback' }),
   propose_design: (args) => ({ ...args, kind: 'confirm', action: 'generate_design' }),
+  propose_variants: (args) => ({ ...args, kind: 'confirm', action: 'generate_variants' }),
 };
 
 /** The card a tool result left pending, rebuilt from the arguments of the call it answers. */
@@ -229,6 +240,6 @@ export function readableMessages(messages: readonly ConstruirMessage[]): Constru
     pending = null;
     if (card) return { ...message, content: readReply(card, message.content) };
     // The second click of an import follows no call of the model: the id alone says nothing to a person.
-    return { ...message, content: message.content.replace(/^(Confirmé: se creó el diseño) [0-9a-f-]{36}\.$/, '$1.') };
+    return { ...message, content: message.content.replace(/^(Confirmé: se creó el diseño) [0-9a-f-]{36}\.$/, '$1.').replace(/^(Confirmé: quedó la variante [ABC]) en el diseño [0-9a-f-]{36}\.$/, '$1.') };
   });
 }

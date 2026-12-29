@@ -16,7 +16,7 @@ export interface QuestionCardProps {
 }
 
 type QuestionsCard = Extract<ConstruirCard, { kind: 'questions' }>;
-type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm'; action: 'create_draft' | 'create_feedback' | 'generate_design' }>;
+type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm'; action: 'create_draft' | 'create_feedback' | 'generate_design' | 'generate_variants' }>;
 
 interface Draft {
   readonly optionIds: readonly string[];
@@ -161,6 +161,10 @@ function confirmCopy(card: ConfirmCard): { heading: string; body: string | null;
       ? { heading: 'Cambiar el diseño', body: card.brief, accept: 'Cambiar diseño' }
       : { heading: `Generar un diseño: ${DESIGN_KINDS[card.designKind]}`, body: card.brief, accept: 'Generar diseño' };
   }
+  if (card.action === 'generate_variants') {
+    const each = card.variants.map((variant, at) => `Variante ${'ABC'[at]}, ${variant.name}: ${variant.brief}`);
+    return { heading: `${card.variants.length} variantes de un diseño: ${DESIGN_KINDS[card.designKind]}`, body: [card.brief, ...each].join('\n'), accept: 'Generar variantes' };
+  }
   if (card.action === 'create_feedback') return { heading: 'Registrar en la bandeja de entrada', body: card.body, accept: 'Registrar' };
   return { heading: CONSTRUIR_KINDS[card.documentKind].heading, body: linksText(card), accept: 'Crear borrador' };
 }
@@ -189,6 +193,6 @@ function Confirmation({ card, onAnswer, disabled }: { card: ConfirmCard; onAnswe
 
 export function QuestionCard({ card, onAnswer, disabled = false }: QuestionCardProps): ReactElement | null {
   if (card.kind === 'questions') return <Questions key={card.id} card={card} onAnswer={onAnswer} disabled={disabled} />;
-  if (card.action !== 'create_draft' && card.action !== 'create_feedback' && card.action !== 'generate_design') return null;
+  if (card.action !== 'create_draft' && card.action !== 'create_feedback' && card.action !== 'generate_design' && card.action !== 'generate_variants') return null;
   return <Confirmation key={card.id} card={card} onAnswer={onAnswer} disabled={disabled} />;
 }

@@ -2,6 +2,7 @@
  * The person's click on a confirmation card (ADR-012 D2): the only thing that creates a document or a
  * feedback from a conversation, with their permissions and by the same path as every other surface.
  */
+import { randomUUID } from 'node:crypto';
 import { can, type ConstruirCard, type ConstruirEvent } from '@prdm/contracts';
 import { submitFeedback, type Neo4jGraphDatabase } from '@prdm/core';
 import type { AgentConversationRecord } from '@prdm/db';
@@ -15,13 +16,14 @@ import type { ServerEnv } from '../../env.js';
 import { ConflictError, ForbiddenError } from '../../errors.js';
 import { enqueueDesignJob, enqueueNewDesignJob } from '../../jobs/design-jobs.js';
 import { sendCommentsToDesigner } from '../../design/send-comments.js';
+import { chooseVariant, createVariants, discardVariants } from '../../design/variants.js';
 import { safeErrorFields } from '../safe-error.js';
 import { AgentToolError } from '../tools/context.js';
 import { assertDraftAllowed, draftContent } from './draft-rules.js';
 import { checkRequirements } from './requirements.js';
 
 // Design system cards, and those that export and import, have their own modules.
-type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm'; action: 'create_draft' | 'create_feedback' | 'generate_design' | 'send_comments' | 'save_preference' | 'forget_preference' }>;
+type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm'; action: 'create_draft' | 'create_feedback' | 'generate_design' | 'generate_variants' | 'choose_variant' | 'send_comments' | 'save_preference' | 'forget_preference' }>;
 
 export interface CardEffect {
   userMessage: string;
@@ -160,14 +162,45 @@ async function forgetPreference(context: ConfirmContext, preferenceId: string): 
   };
 }
 
+const variantScope = ({ pool, env, access, conversation }: ConfirmContext) => ({ pool, env, access, conversation });
+
+async function generateVariants(context: ConfirmContext, card: Extract<ConfirmCard, { action: 'generate_variants' }>): ReturnType<CardCreation> {
+  const made = await createVariants(variantScope(context), card);
+  return async () => {
+    for (const { designId } of made) await bestEffort(context, 'audit', () => audit(context, 'design.requested', designId, { kind: card.designKind, via: 'construir' }));
+    const next: ConstruirCard = { id: randomUUID(), kind: 'confirm', action: 'choose_variant', title: made.title, variants: [...made], ...(card.designId ? { baseDesignId: card.designId } : {}) };
+    return { userMessage: `Confirmé: se encolaron las variantes ${made.map((variant) => variant.designId).join(', ')}.`, card: next };
+  };
+}
+
+async function keepVariant(context: ConfirmContext, card: Extract<ConfirmCard, { action: 'choose_variant' }>, variant: string | undefined): ReturnType<CardCreation> {
+  const kept = await chooseVariant(variantScope(context), card, variant);
+  return async () => {
+    await bestEffort(context, 'audit', () => audit(context, 'design.variant_chosen', kept.designId, { variant: kept.letter, via: 'construir' }));
+    return { userMessage: `Confirmé: quedó la variante ${kept.letter} en el diseño ${kept.designId}.` };
+  };
+}
+
 /** Checks what can be checked before the card is claimed; what it returns does the work afterwards. */
-export async function resolveConfirmation(context: ConfirmContext, card: ConfirmCard, confirmed: boolean, text?: string): Promise<CardCreation> {
+export async function resolveConfirmation(context: ConfirmContext, card: ConfirmCard, confirmed: boolean, text?: string, variant?: string): Promise<CardCreation> {
+  if (card.action === 'choose_variant') {
+    if (!can(context.access.subject, 'edit_document')) throw new ForbiddenError();
+    if (confirmed) return () => keepVariant(context, card, variant);
+    return async () => {
+      await discardVariants(variantScope(context), card);
+      return async () => ({ userMessage: 'Descarté las variantes.' });
+    };
+  }
   if (!confirmed) return async () => async () => ({ userMessage: 'No, no lo crees.' });
   if (card.action === 'create_feedback') {
     if (!can(context.access.subject, 'submit_feedback')) throw new ForbiddenError();
     return () => createFeedback(context, card);
   }
   if (card.action === 'generate_design') return () => createDesignJob(context, card);
+  if (card.action === 'generate_variants') {
+    if (!can(context.access.subject, 'edit_document')) throw new ForbiddenError();
+    return () => generateVariants(context, card);
+  }
   if (card.action === 'save_preference') return () => savePreference(context, card, text ?? card.text);
   if (card.action === 'forget_preference') return () => forgetPreference(context, card.preferenceId);
   if (card.action === 'send_comments') {

@@ -15,6 +15,7 @@ import {
   DESIGN_BRIDGE_HEIGHT_MAX,
   DESIGN_BRIDGE_LOCKED_MAX,
   DESIGN_BRIDGE_RECTS_MAX,
+  DESIGN_BRIDGE_RETRY_AFTER_MAX,
   DESIGN_BRIDGE_TEXT_MAX,
   DESIGN_PREVIEW_STYLE_PROPERTIES,
   DESIGN_RICH_TEXT_MAX_RUNS,
@@ -634,6 +635,23 @@ export interface BridgeOptions {
 
 const isHttpOrigin = (value: string): boolean => /^https?:\/\//.test(value) && URL.canParse(value) && new URL(value).origin === value;
 
+/**
+ * What a refused request is answered with (WO-1128). The app cannot read the status of a frame of another
+ * origin, so the page says it, on the channel the frame is handed, and asks to be loaded again later.
+ */
+export function busyPage({ nonce, appOrigin, retryAfter }: { nonce: string; appOrigin: string; retryAfter: number }): string {
+  checkBridge(nonce, appOrigin);
+  const seconds = Math.min(Math.max(Math.trunc(retryAfter), 1), DESIGN_BRIDGE_RETRY_AFTER_MAX);
+  const app = JSON.stringify(appOrigin).replaceAll('<', '\\u003c');
+  const script = `addEventListener('message',function init(e){var m=e.data,p=e.ports[0];if(e.source!==parent||e.origin!==${app}||!p||!m||m.type!=='cn-init')return;removeEventListener('message',init);p.postMessage({type:'busy',session:m.session,retryAfter:${seconds}})})`;
+  return `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Vista previa ocupada</title><script nonce="${nonce}">${script}</script></head><body>too many requests</body></html>`;
+}
+
+function checkBridge(nonce: string, appOrigin: string): void {
+  if (!/^[A-Za-z0-9+/_-]{8,128}={0,2}$/.test(nonce)) throw new Error('the nonce must be base64');
+  if (!isHttpOrigin(appOrigin)) throw new Error('the app origin must be an http(s) origin');
+}
+
 /** Right inside the head of `html`, and where the head closes. Only a parse tells: an attribute value may spell `</head>`. */
 export function pageOffsets(html: string): { at: number; headEnd: number } {
   const root = parseDesignHtml(html, { sourceCodeLocationInfo: true }).childNodes.find((node) => node.nodeName === 'html');
@@ -649,7 +667,6 @@ export const bridgeOffset = (html: string): number => pageOffsets(html).at;
 
 /** `html`, as the sanitizer wrote it, with the bridge as the first thing in its head. */
 export function withBridge(html: string, { nonce, appOrigin, at = bridgeOffset(html) }: BridgeOptions): string {
-  if (!/^[A-Za-z0-9+/_-]{8,128}={0,2}$/.test(nonce)) throw new Error('the nonce must be base64');
-  if (!isHttpOrigin(appOrigin)) throw new Error('the app origin must be an http(s) origin');
+  checkBridge(nonce, appOrigin);
   return `${html.slice(0, at)}<script nonce="${nonce}">${source(appOrigin)}</script>${OUTLINE}${html.slice(at)}`;
 }

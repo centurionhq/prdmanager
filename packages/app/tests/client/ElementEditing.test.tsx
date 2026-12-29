@@ -13,7 +13,7 @@ import * as editApi from '../../src/api/design-edit.js';
 import * as designApi from '../../src/api/design.js';
 import { DesignTab, type BoardSelection } from '../../src/routes/construir/DesignTab.js';
 
-vi.mock('../../src/api/design.js', async (original) => ({ ...(await original<object>()), getDesign: vi.fn(), getDesignFile: vi.fn(), requestDesignPreview: vi.fn(), stepDesign: vi.fn() }));
+vi.mock('../../src/api/design.js', async (original) => ({ ...(await original<object>()), getDesign: vi.fn(), getDesignFile: vi.fn(), requestDesignPreview: vi.fn(), requestDesignPreviews: vi.fn(), stepDesign: vi.fn() }));
 vi.mock('../../src/api/design-edit.js', () => ({ editDesign: vi.fn(), listDesignLocks: vi.fn(), lockDesignElement: vi.fn(), unlockDesignElement: vi.fn(), commentOnElement: vi.fn() }));
 
 const DESIGN = { id: 'd1', title: 'Panel', revision: 3, createdAt: '2026-01-01T00:00:00.000Z', docId: null, sectionAnchor: null } as unknown as DesignProject;
@@ -27,6 +27,7 @@ beforeEach(() => {
   vi.mocked(designApi.getDesign).mockResolvedValue({ design: DESIGN, files: [{ path: 'index.html', version: 7 }, { path: 'detalle.html', version: 1 }] as never });
   vi.mocked(designApi.getDesignFile).mockImplementation(async (_o, _p, _d, path) => ({ path, version: 7, content: SOURCE }));
   vi.mocked(designApi.requestDesignPreview).mockResolvedValue({ url: 'https://preview.example.test/p/x' });
+  vi.mocked(designApi.requestDesignPreviews).mockImplementation(async (_o, _p, _d, { paths }) => paths.map((path) => ({ path, url: 'https://preview.example.test/p/x' })));
   api.edit.mockResolvedValue({ file: { version: 8 }, revision: 4 });
   api.locks.mockResolvedValue([]);
 });

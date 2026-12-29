@@ -40,6 +40,14 @@ describe('design API (WO-943)', () => {
     await expect(api.listDesignJobs('acme', 'web', 'c')).resolves.toEqual(body);
   });
 
+  it('asks for the addresses of several screens in one request (WO-1127)', async () => {
+    const urls = [{ path: 'a.html', url: 'https://p.example.test/a' }, { path: 'b.html', url: 'https://p.example.test/b' }];
+    const call = answers({ urls, revision: 2, expiresAt: '2026-12-28T00:00:00Z' });
+    await expect(api.requestDesignPreviews('acme', 'web', 'd1', { paths: ['a.html', 'b.html'], revision: 2 })).resolves.toEqual(urls);
+    expect(call()[0]).toBe(`${BASE}/designs/d1/preview`);
+    expect(JSON.parse(String(call()[1]!.body))).toEqual({ paths: ['a.html', 'b.html'], revision: 2 });
+  });
+
   it('asks for the preview address of one screen and revision', async () => {
     const call = answers({ url: 'https://p.example.test/x' });
     await expect(api.requestDesignPreview('acme', 'web', 'd1', { path: 'panel.html', revision: 2 })).resolves.toEqual({ url: 'https://p.example.test/x' });

@@ -1,9 +1,10 @@
 /**
  * `POST .../projects/:project/designs/:design/preview` `{path, revision?}` (SDD-141, WO-925): the signed, short
  * lived URL of one screen on the preview origin (ADR-013 D7). Whoever can see the project can ask; the
- * listener checks that again on every load.
+ * listener checks that again on every load. With `paths` it answers the address of each of those screens of
+ * one revision (WO-1127); one that is not there refuses the whole request.
  */
-import { can } from '@prdm/contracts';
+import { can, DESIGN_PREVIEW_PATHS_MAX } from '@prdm/contracts';
 import { createTenantDb } from '@prdm/db';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
@@ -19,7 +20,10 @@ import { requireMemberOrg } from './require-member-org.js';
 
 export const DESIGN_PREVIEW_ROUTE = '/api/app/organizations/:orgSlug/projects/:projectSlug/designs/:designId/preview';
 
-const bodySchema = z.strictObject({ path: z.string().max(200).default('index.html'), revision: z.number().int().positive().optional() });
+const path = z.string().max(200);
+const bodySchema = z
+  .strictObject({ path: path.optional(), paths: z.array(path).min(1).max(DESIGN_PREVIEW_PATHS_MAX).optional(), revision: z.number().int().positive().optional() })
+  .refine((body) => body.path === undefined || body.paths === undefined, 'either `path` or `paths`');
 
 interface Params {
   orgSlug: string;
@@ -44,10 +48,17 @@ export function registerDesignPreviewRoutes(app: FastifyInstance, { auth, pool, 
 
     const number = body.data.revision ?? design.revision;
     const revision = number > 0 ? await designs.findRevision(design.id, number) : null;
-    const { path } = body.data;
-    if (!revision || !path.endsWith('.html') || !revision.files.some((file) => file.path === path)) throw new NotFoundError();
+    const asked = body.data.paths ?? [body.data.path ?? 'index.html'];
+    const screens = new Set(revision?.files.filter((file) => file.path.endsWith('.html')).map((file) => file.path));
+    if (!asked.every((screen) => screens.has(screen))) throw new NotFoundError();
 
-    const { token, expiresAt } = signPreviewToken({ org: org.slug, project: project.slug, design: design.id, revision: number, user: userId }, env.betterAuthSecret);
-    return { url: `${env.preview.url}${PREVIEW_PATH_PREFIX}${token}/${path}`, revision: number, expiresAt: new Date(expiresAt).toISOString() };
+    const { url: origin } = env.preview;
+    const signed = asked.map((screen) => {
+      const { token, expiresAt } = signPreviewToken({ org: org.slug, project: project.slug, design: design.id, revision: number, user: userId }, env.betterAuthSecret);
+      return { path: screen, url: `${origin}${PREVIEW_PATH_PREFIX}${token}/${screen}`, expiresAt };
+    });
+    const expiresAt = new Date(signed[0]!.expiresAt).toISOString();
+    if (!body.data.paths) return { url: signed[0]!.url, revision: number, expiresAt };
+    return { urls: signed.map(({ path: screen, url }) => ({ path: screen, url })), revision: number, expiresAt };
   });
 }

@@ -132,11 +132,21 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
   const carried = `application/x-cn-slide-${box.designId.toLowerCase()}`;
   const draggable = slide !== undefined && onDropSlide !== undefined;
   const place = useRef<HTMLDivElement>(null);
+  /** The address that was refused until its frame stopped trying. */
+  const [busy, setBusy] = useState<string | null>(null);
+  const refused = state.kind === 'live' && state.src === busy;
   const generating = state.kind === 'generating';
   const name = generating ? 'Pantalla nueva' : slide ? `${slide.number} · ${slide.title}` : box.path;
   const shownSlide = slide && { id: slide.id, presenting: false };
   const isolated = state.kind !== 'live' || isIsolatedPreviewUrl(state.src, window.location.origin);
-  const problem = state.kind === 'error' ? state.message : isolated ? null : 'No se muestra esta pantalla: su dirección de vista previa no está aislada de Centurion.';
+  const problem =
+    state.kind === 'error'
+      ? state.message
+      : !isolated
+        ? 'No se muestra esta pantalla: su dirección de vista previa no está aislada de Centurion.'
+        : refused
+          ? 'La vista previa está ocupada. Probá de nuevo en un momento.'
+          : null;
   const deliver = (message: BridgeMessage): void => {
     if (place.current) onMessage(message, place.current);
   };
@@ -147,7 +157,16 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
       return (
         <div role="alert" className={styles.problem}>
           <p>{problem}</p>
-          {state.kind === 'error' ? <Button onClick={onRetry}>Reintentar</Button> : null}
+          {state.kind === 'error' || refused ? (
+            <Button
+              onClick={() => {
+                setBusy(null);
+                onRetry();
+              }}
+            >
+              Reintentar
+            </Button>
+          ) : null}
         </div>
       );
     }
@@ -168,6 +187,7 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
             link={link}
             changed={changed}
             onMessage={(message) => {
+              if (message.type === 'busy') return setBusy(src);
               if (message.type === 'editing') writingOver(message.on);
               deliver(message);
             }}

@@ -2,6 +2,7 @@
  * WO-1131 and WO-1132 (SDD-160, ADR-016): the board of screens -- moving and zooming by button, key and wheel,
  * one active screen at a time over isolated frames, and the states a frame can be in.
  */
+import { LIVE_FRAMES_MAX } from '../../src/components/DesignBoard/frame-policy';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
@@ -302,15 +303,15 @@ describe('DesignBoard — moving and zooming', () => {
 
   it('keeps every place in the DOM and mounts only what the policy says', async () => {
     const onLive = vi.fn();
-    const many: BoardDesign[] = [{ id: 'd1', title: 'Muchas', generating: false, screens: Array.from({ length: 30 }, (_, i) => ready(`p${i}.html`)) }];
+    const many: BoardDesign[] = [{ id: 'd1', title: 'Muchas', generating: false, screens: Array.from({ length: LIVE_FRAMES_MAX + 10 }, (_, i) => ready(`p${i}.html`)) }];
     setup({ designs: many, onLive });
-    expect(document.querySelectorAll('[data-board-frame]')).toHaveLength(30);
-    expect(document.querySelectorAll('iframe')).toHaveLength(24);
-    expect(onLive.mock.lastCall![0]).toHaveLength(24);
+    expect(document.querySelectorAll('[data-board-frame]')).toHaveLength(LIVE_FRAMES_MAX + 10);
+    expect(document.querySelectorAll('iframe')).toHaveLength(LIVE_FRAMES_MAX);
+    expect(onLive.mock.lastCall![0]).toHaveLength(LIVE_FRAMES_MAX);
     // A screen chosen from outside the cap comes alive, and the DOM keeps its order.
     const order = [...document.querySelectorAll('[data-board-frame]')].map((node) => node.getAttribute('data-board-frame'));
-    await userEvent.click(pick('p29.html', 'Muchas')!);
-    expect(frame('p29.html', 'Muchas')).toBeTruthy();
+    await userEvent.click(pick('p59.html', 'Muchas')!);
+    expect(frame('p59.html', 'Muchas')).toBeTruthy();
     expect([...document.querySelectorAll('[data-board-frame]')].map((node) => node.getAttribute('data-board-frame'))).toEqual(order);
   });
 });

@@ -18,7 +18,7 @@ import { embeddedReferences, sanitizeDesignHtml } from '../design/sanitize.js';
 import { createShippedDesignSystems } from '../design/shipped-systems.js';
 import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import { HttpError } from '../errors.js';
-import { pageOffsets, withBridge } from './bridge.js';
+import { busyPage, pageOffsets, withBridge } from './bridge.js';
 import { verifyImportPreviewToken, type ImportPreviewClaims } from './import-token.js';
 import { createLruCache, type LruCache, createRateWindow } from './limits.js';
 import { verifySystemPreviewToken, type SystemPreviewClaims } from './system-token.js';
@@ -230,7 +230,11 @@ export function createPreviewServer({ pool, secret, appOrigin, logger, now = Dat
   const importScreens = createLruCache<string>(bounds.cacheChars, (html) => html.length);
   const reply = (res: ServerResponse, status: number, message: string, headers: Record<string, string> = {}) =>
     send(res, status, { headers: { 'Content-Type': 'text/plain; charset=utf-8', ...previewHeaders(newNonce(), appOrigin), ...headers }, body: message });
-  const tooMany = (res: ServerResponse, seconds: number) => reply(res, 429, 'too many requests', { 'Retry-After': String(seconds) });
+  const tooMany = (res: ServerResponse, seconds: number) => {
+    const nonce = newNonce();
+    const headers = { 'Content-Type': 'text/html; charset=utf-8', ...previewHeaders(nonce, appOrigin), 'Retry-After': String(seconds) };
+    send(res, 429, { headers, body: busyPage({ nonce, appOrigin, retryAfter: seconds }) });
+  };
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     if (req.method !== 'GET') return reply(res, 405, 'method not allowed');

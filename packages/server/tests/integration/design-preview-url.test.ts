@@ -93,6 +93,39 @@ describe('design preview URL (WO-925)', () => {
     expect((await ask(url())).statusCode).toBe(404);
   });
 
+  test('signs the address of several screens of one revision in one request (WO-1127)', async () => {
+    const { env, org, project, design, viewer, url, ask } = await setup();
+    const store = createDesignStore(pg.appPool, org.id);
+    await store.writeFile(design.id, { path: 'detalle.html', content: '<p>2</p>', expectedVersion: null }, { createdBy: viewer.id, origin: 'agent', summary: 's' });
+
+    const res = await ask(url(), { paths: ['index.html', 'detalle.html'] });
+
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as { urls: { path: string; url: string }[]; revision: number; expiresAt: string };
+    expect(body.revision).toBe(2);
+    expect(body.urls.map((entry) => entry.path)).toEqual(['index.html', 'detalle.html']);
+    for (const { path, url: address } of body.urls) {
+      const match = /^https:\/\/app\.example\.test:8443\/d\/([^/]+)\/(.+)$/.exec(address);
+      expect(match![2]).toBe(path);
+      expect(verifyPreviewToken(match![1]!, env.betterAuthSecret)).toMatchObject({ org: org.slug, project: project.slug, design: design.id, revision: 2, user: viewer.id });
+    }
+  });
+
+  test('a batch is refused whole for a screen that is not there, for more than 50 and for whoever cannot see it', async () => {
+    const { url, ask, user } = await setup();
+    const outsider = await user();
+
+    for (const paths of [['index.html', 'no.html'], ['../x.html'], ['index.html', 'base.css']]) {
+      expect((await ask(url(), { paths })).statusCode, JSON.stringify(paths)).toBe(404);
+    }
+    for (const body of [{ paths: [] }, { paths: Array.from({ length: 51 }, () => 'index.html') }, { paths: ['index.html'], path: 'index.html' }, { paths: 'index.html' }]) {
+      expect((await ask(url(), body)).statusCode, JSON.stringify(body).slice(0, 60)).toBe(400);
+    }
+    expect((await ask(url(), { paths: ['index.html'] }, outsider.cookie)).statusCode).toBe(404);
+    expect((await ask(url(), { paths: ['index.html'] }, '')).statusCode).toBe(401);
+    expect((await ask(url(), { paths: Array.from({ length: 50 }, () => 'index.html') })).statusCode).toBe(200);
+  });
+
   test('says so when previews are not configured', async () => {
     const { url, ask } = await setup({});
 

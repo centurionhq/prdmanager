@@ -57,6 +57,9 @@ export function renderConstruir({ designs = [PANEL], jobs = [JOBS], missing = fa
     }),
     detail: vi.spyOn(design, 'getDesign').mockResolvedValue({ design: PANEL, files: FILES }),
     preview: vi.spyOn(design, 'requestDesignPreview').mockImplementation(async (_o, _p, _d, input) => ({ url: `https://preview.example.test/${input.path}?r=${input.revision ?? 'now'}` })),
+    previews: vi.spyOn(design, 'requestDesignPreviews').mockImplementation(async (o, p, id, { paths, revision }) =>
+      Promise.all(paths.map(async (path) => ({ path, url: (await design.requestDesignPreview(o, p, id, revision === undefined ? { path } : { path, revision })).url }))),
+    ),
     file: vi.spyOn(design, 'getDesignFile').mockImplementation(async (_o, _p, _d, path) => ({ path, version: 1, content: `<h1>${path}</h1>` })),
     revisions: vi.spyOn(revisions, 'listDesignRevisions').mockResolvedValue([
       { number: 1, origin: 'agent', summary: 'Primera', createdBy: 'u1', createdAt: AT, files: [{ path: 'panel.html', version: 1, bytes: 10 }] },

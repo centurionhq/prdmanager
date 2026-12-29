@@ -19,8 +19,12 @@ function server(initial: Record<string, Record<string, number>>) {
     files: Object.entries(files[id]!).map(([path, version]): DesignFile => ({ path, version, bytes: 10 })),
   }));
   const preview = vi.spyOn(design, 'requestDesignPreview').mockImplementation(async (_o, _p, id, { path }) => ({ url: `https://preview.example.test/${id}/${path}?n=${(asked += 1)}` }));
+  // Several screens of a design travel in one request: answered, and counted, as each of them.
+  const batch = vi.spyOn(design, 'requestDesignPreviews').mockImplementation(async (o, p, id, { paths: screens, revision }) =>
+    Promise.all(screens.map(async (path) => ({ path, url: (await design.requestDesignPreview(o, p, id, revision === undefined ? { path } : { path, revision })).url }))),
+  );
   const paths = () => preview.mock.calls.map(([, , id, input]) => `${id}:${input.path}`);
-  return { files, detail, preview, paths };
+  return { files, detail, preview, batch, paths };
 }
 
 const screensOf = (result: { current: ReturnType<typeof useBoardFrames> }, id: string) => result.current.designs.find((entry) => entry.id === id)!.screens;
@@ -99,18 +103,27 @@ describe('useBoardFrames', () => {
     expect(srcs(view.result)['index.html']).toBe('https://preview.example.test/2');
   });
 
+  it('asks the addresses of the screens of a design in one request, 50 at most in each', async () => {
+    const api = server({ a: Object.fromEntries(Array.from({ length: 60 }, (_, i) => [`p${i}.html`, 1])), z: { 'index.html': 1 } });
+    const { result } = start([project('a', 1), project('z', 1)], [...Array.from({ length: 60 }, (_, i) => `a:p${i}.html`), 'z:index.html']);
+    await waitFor(() => expect(Object.values(srcs(result)).every(Boolean)).toBe(true));
+    await waitFor(() => expect(srcs(result, 'z')['index.html']).toBeTruthy());
+    expect(api.batch.mock.calls.map(([, , id, input]) => [id, input.paths.length])).toEqual([['a', 50], ['a', 10]]);
+  });
+
   it('asks few addresses at once', async () => {
-    const api = server({ a: Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`p${i}.html`, 1])) });
+    const ids = Array.from({ length: 10 }, (_, i) => `d${i}`);
+    const api = server(Object.fromEntries(ids.map((id) => [id, { 'index.html': 1 }])));
     const waiting: (() => void)[] = [];
-    api.preview.mockImplementation((_o, _p, _d, { path }) => new Promise((resolve) => waiting.push(() => resolve({ url: `https://preview.example.test/${path}` }))));
-    const { result } = start([project('a', 1)], Array.from({ length: 10 }, (_, i) => `a:p${i}.html`));
+    api.preview.mockImplementation((_o, _p, id) => new Promise((resolve) => waiting.push(() => resolve({ url: `https://preview.example.test/${id}` }))));
+    const { result } = start(ids.map((id) => project(id, 1)), ids.map((id) => `${id}:index.html`));
     await waitFor(() => expect(waiting).toHaveLength(4));
     await act(async () => waiting.splice(0).forEach((answer) => answer()));
     await waitFor(() => expect(waiting).toHaveLength(4));
     await act(async () => waiting.splice(0).forEach((answer) => answer()));
     await waitFor(() => expect(waiting).toHaveLength(2));
     await act(async () => waiting.splice(0).forEach((answer) => answer()));
-    expect(Object.values(srcs(result)).every(Boolean)).toBe(true);
+    await waitFor(() => expect(ids.every((id) => srcs(result, id)['index.html'])).toBe(true));
   });
 
   it('says why a screen could not be loaded, and tries again when asked', async () => {

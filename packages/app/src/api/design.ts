@@ -4,7 +4,7 @@
  * `@prdm/contracts` yet and are fixed here for the server (WO-927..937) to answer.
  */
 import { z } from 'zod';
-import { type DeckEditRequest, designFileSchema, designJobSchema, designPathSchema, designProjectSchema, type DesignProject } from '@prdm/contracts';
+import { DESIGN_PREVIEW_PATHS_MAX, type DeckEditRequest, designFileSchema, designJobSchema, designPathSchema, designProjectSchema, type DesignProject } from '@prdm/contracts';
 import { parseResponse } from './parse-response.js';
 import { request } from './request.js';
 
@@ -62,6 +62,13 @@ export async function getDesignFile(orgSlug: string, projectSlug: string, design
 /** A short-lived signed address on the preview origin (ADR-013 D7). Without `revision`, the current one. */
 export async function requestDesignPreview(orgSlug: string, projectSlug: string, designId: string, input: { path: string; revision?: number }): Promise<{ url: string }> {
   return parseResponse(previewSchema, await request<unknown>(`${designApiPath(orgSlug, projectSlug, designId)}/preview`, { method: 'POST', body: input }));
+}
+
+const previewsSchema = z.object({ urls: z.array(z.object({ path: z.string().max(200), url: z.string().max(2000) })).max(DESIGN_PREVIEW_PATHS_MAX) });
+
+/** The addresses of several screens of one revision, in one request (WO-1127). */
+export async function requestDesignPreviews(orgSlug: string, projectSlug: string, designId: string, input: { paths: readonly string[]; revision?: number }): Promise<{ path: string; url: string }[]> {
+  return parseResponse(previewsSchema, await request<unknown>(`${designApiPath(orgSlug, projectSlug, designId)}/preview`, { method: 'POST', body: input })).urls;
 }
 
 export async function listDesignJobs(orgSlug: string, projectSlug: string, conversationId: string): Promise<DesignJobs> {

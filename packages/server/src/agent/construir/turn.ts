@@ -37,6 +37,7 @@ import { proposeDesignSystemTool } from '../tools/propose-design-system.js';
 import { showDesignSystemTool } from '../tools/show-design-system.js';
 import { listApprovedInitiativesTool } from '../tools/list-approved-initiatives.js';
 import { proposeDesignTool } from '../tools/propose-design.js';
+import { proposeVariantChoiceTool, proposeVariantsTool } from '../tools/propose-variants.js';
 import { proposeDraftTool } from '../tools/propose-draft.js';
 import { DESIGN_COMMENT_TOOLS } from '../tools/design-comments.js';
 import { showDesignVersionTool } from '../tools/design-versions.js';
@@ -83,7 +84,7 @@ export interface ConstruirTurnInput {
   log: FastifyBaseLogger;
 }
 
-const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool, proposeDesignTool, checkRequirementsTool, readAttachmentTool, proposePreferenceTool, proposeForgetPreferenceTool];
+const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool, proposeDesignTool, proposeVariantsTool, proposeVariantChoiceTool, checkRequirementsTool, readAttachmentTool, proposePreferenceTool, proposeForgetPreferenceTool];
 
 /** `edit_draft` writes through the live collaboration server, and the design system tools read what the server
  * ships: both are built with them. */
