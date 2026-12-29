@@ -175,7 +175,8 @@ const rawServerEnvSchema = z.object({
   PRDM_DESIGN_RENDERER_BROWSER: z.string().min(1).optional(),
   // SDD-155 (R6.11): `off` never draws designs; on, only where the machine can isolate the browser.
   PRDM_RENDERER: z.enum(['on', 'off']).optional().default('on'),
-  // SDD-155 (R18.5): the hosts imports may connect to. Empty, the default, means nothing goes out.
+  // SDD-155 (R18.5): the hosts imports may connect to; `*` is any public one. Empty, the default, means nothing
+  // goes out. Inbound connections are not affected.
   PRDM_IMPORT_ALLOWED_HOSTS: z.string().optional().default(''),
   PRDM_IMPORT_GITHUB_TOKEN: z.string().min(1).optional(),
   PRDM_IMPORT_FIGMA_TOKEN: z.string().min(1).optional(),

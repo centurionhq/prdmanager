@@ -27,7 +27,7 @@ import type { HandMove } from './construir/element/use-element-toolbar.js';
 import type { BoardSelection } from './construir/DesignTab.js';
 import { DocumentPane } from './construir/DocumentPane.js';
 import { ActionCard } from '../components/ActionCard/ActionCard.js';
-import { deleteConstruirPreference } from '../api/construir.js';
+import { deleteConstruirPreference, listConstruirConversations } from '../api/construir.js';
 import { Preferences, type ProjectPreference } from './construir/Preferences.js';
 import { createFromTemplate } from '../api/catalog.js';
 import { CatalogPane } from './construir/catalog/CatalogPane.js';
@@ -75,6 +75,64 @@ function NoPermission({ documentsPath }: { readonly documentsPath: string }): Re
   );
 }
 
+const NO_CHANGES = { edits: [], onUndo: () => {}, error: null, disabled: true } as const;
+const nothing = (): void => {};
+
+/** An opened document for someone who cannot use the agent (WO-1227): the same two columns, with the notice
+ * where the conversation would be, and the document and its designs to look at. */
+function ReadOnlyDocument({ documentRef }: { readonly documentRef: string }): ReactElement {
+  const { orgSlug, projectSlug, project, subject } = useProjectShellContext();
+  const isMobile = useMediaQuery(MOBILE_QUERY);
+  const [view, setView] = useState('document');
+  const [activeTab, setActiveTab] = useState(DOCUMENT_TAB);
+  const [selection, setSelection] = useState<BoardSelection | null>(null);
+  const [viewing, setViewing] = useState<ViewedRevision | null>(null);
+  const [comparing, setComparing] = useState<Comparison | null>(null);
+  const designs = useDesigns(orgSlug, projectSlug, null, 0, documentRef);
+  const studio = useSystemStudio(orgSlug, projectSlug, subject);
+
+  const notice = (
+    <div className={styles.blocked}>
+      <h1 className={styles.blockedTitle}>No podés construir en este proyecto</h1>
+      <p className={styles.lead}>Podés leer el documento y ver sus diseños. Para cambiarlos conversando necesitás permiso de edición y de uso del agente: pedíselos a un admin del proyecto.</p>
+    </div>
+  );
+  const pane = (
+    <DocumentPane orgSlug={orgSlug} projectSlug={projectSlug} projectId={project.id} subject={subject} documentRef={documentRef} requirements={null} revision={0} conversationId={null} onJustify={async () => {}} changes={NO_CHANGES} />
+  );
+  const canvas = designs.available ? (
+    <CanvasTabs readOnly orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={setActiveTab} selection={selection} onSelection={setSelection} viewing={viewing} onViewing={setViewing} comparing={comparing} onComparing={setComparing} onHand={nothing} />
+  ) : (
+    pane
+  );
+
+  if (!isMobile) {
+    return (
+      <div className={styles.workspace}>
+        <div className={styles.column}>{notice}</div>
+        <aside aria-label="Documento" className={`${styles.document} ${styles.wide}`}>
+          {canvas}
+        </aside>
+      </div>
+    );
+  }
+  return (
+    <div className={`${styles.workspace} ${styles.stacked}`}>
+      <Tabs
+        ariaLabel="Vista"
+        idPrefix="construir"
+        activeId={view}
+        onChange={setView}
+        classNames={{ wrapper: styles.views, tablist: styles.tablist, tab: (selected) => (selected ? styles.tabSelected! : styles.tab!), panel: styles.panel }}
+        tabs={[
+          { id: 'chat', label: 'Conversación', panel: notice },
+          { id: 'document', label: 'Documento', panel: canvas, keepMounted: true },
+        ]}
+      />
+    </div>
+  );
+}
+
 interface EntryProps {
   readonly kind: ConstruirDocumentKind | null;
   readonly onKind: (kind: ConstruirDocumentKind | null) => void;
@@ -104,6 +162,8 @@ interface WorkspaceProps {
   /** Takes the screen to another conversation. */
   readonly onOpen: (conversationId: string) => void;
   readonly attachments: UseAttachments;
+  /** The document the person opened, whether or not its conversation has started. */
+  readonly documentRef: string | null;
 }
 
 /** What goes with a message about design systems: the one that is open and the names of the attached files. */
@@ -262,11 +322,14 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
   );
 }
 
-function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps): ReactElement {
+function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: WorkspaceProps): ReactElement {
   const { orgSlug, projectSlug, project, subject, personName } = useProjectShellContext();
   const { state, revision, undo, undoing, undoError } = conversation;
   const isMobile = useMediaQuery(MOBILE_QUERY);
-  const [view, setView] = useState('chat');
+  const [params] = useSearchParams();
+  const editing = params.has('editor') || params.has('panel');
+  // Whoever opened a document came to see it.
+  const [view, setView] = useState(documentRef !== null || editing ? 'document' : 'chat');
   // What a restored conversation already had written is not news.
   const [seenEdits, setSeenEdits] = useState(state.edits.length);
   const unseen = view === 'document' ? 0 : state.edits.length - seenEdits;
@@ -275,7 +338,7 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
     if (view === 'document') setSeenEdits(state.edits.length);
   }, [view, state.edits.length]);
 
-  const designs = useDesigns(orgSlug, projectSlug, conversation.conversationId, revision);
+  const designs = useDesigns(orgSlug, projectSlug, conversation.conversationId, revision, documentRef);
   const studio = useSystemStudio(orgSlug, projectSlug, subject);
   const exporting = useExports(orgSlug, projectSlug, designs.designs, revision);
   const [activeTab, setActiveTab] = useState(DOCUMENT_TAB);
@@ -283,7 +346,9 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
   const [contextRemoved, setContextRemoved] = useState(false);
   const [section, setSection] = useState<string | null>(null);
   const chosen = activeTab === DESIGN_TAB ? designs.designs.find((design) => design.id === selection?.designId) : undefined;
-  const context: DesignContext | null = chosen && !contextRemoved ? { designId: chosen.id, title: chosen.title, path: selection!.path, element: selection!.element, slide: selection!.slide?.number } : null;
+  // Its conversation is another one: asking this agent about it would find nothing.
+  const foreign = chosen !== undefined && designs.foreign.includes(chosen.id);
+  const context: DesignContext | null = chosen && !foreign && !contextRemoved ? { designId: chosen.id, title: chosen.title, path: selection!.path, element: selection!.element, slide: selection!.slide?.number } : null;
   /** The design the person asked to see from its finished job; `at` tells one request from the next. */
   const [openRequest, setOpenRequest] = useState<{ designId: string; panel?: 'versions'; at: number } | null>(null);
   const designsSeen = useRef(false);
@@ -323,6 +388,8 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
     if (designs.available && designs.designs.length === 0) hadNone.current = true;
     if (designsSeen.current || designs.designs.length === 0) return;
     designsSeen.current = true;
+    // The designs the opened document already had wait in their tab: the document is what was opened.
+    if (documentRef !== null && !hadNone.current) return;
     // It was asked for in the chat, and the card that asked has just gone: the keyboard stays there.
     if (hadNone.current && !isMobile) setFocusRequest((n) => n + 1);
     setActiveTab(DESIGN_TAB);
@@ -406,6 +473,14 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
     setView('document');
     setExpanded(false);
   }, [state.sketch?.at]);
+
+  // The full editor needs the room of the three columns it has: the chat steps aside until it is left.
+  useEffect(() => {
+    if (!editing) return setExpanded(false);
+    setActiveTab(DOCUMENT_TAB);
+    setView('document');
+    setExpanded(true);
+  }, [editing]);
 
   const viewed = designs.designs.find((design) => design.id === viewing?.designId);
 
@@ -548,13 +623,14 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
       projectSlug={projectSlug}
       projectId={project.id}
       subject={subject}
-      documentRef={conversation.conversation?.docId ?? state.requirements?.docId ?? state.edits.at(-1)?.docId ?? null}
+      documentRef={documentRef ?? conversation.conversation?.docId ?? state.requirements?.docId ?? state.edits.at(-1)?.docId ?? null}
       requirements={state.requirements}
       revision={revision}
       conversationId={conversation.conversationId}
       onJustify={conversation.justify}
       onUseAsContext={useAsContext}
       changes={{ edits: state.edits, onUndo: undo, error: undoError, disabled: state.busy || undoing }}
+      editorTitle={isMobile ? 'h2' : 'h1'}
     />
   );
   const front = designs.designs.find((design) => design.id === selection?.designId) ?? designs.designs[0];
@@ -578,7 +654,7 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
     ) : null;
   const imported = state.card?.kind === 'confirm' && state.card.action === 'create_imported_design' && conversation.conversationId ? state.card : null;
   const board = designs.available ? (
-    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} present={state.present} onMoved={setMoved} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} marks={marks} onMarks={setMarks} viewing={viewing} onViewing={setViewing} comparing={comparing} onComparing={setComparing} version={state.version} approval={state.approval} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} catalog={
+    <CanvasTabs note={foreign ? 'Este diseño viene de otra conversación: acá podés verlo y editarlo a mano.' : null} orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} present={state.present} onMoved={setMoved} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} marks={marks} onMarks={setMarks} viewing={viewing} onViewing={setViewing} comparing={comparing} onComparing={setComparing} version={state.version} approval={state.approval} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} catalog={
       <CatalogPane
         orgSlug={orgSlug}
         projectSlug={projectSlug}
@@ -679,28 +755,93 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
 }
 
 export function Construir(): ReactElement {
+  const [params] = useSearchParams();
+  const documentRef = params.get('documento');
+  // Another document is another conversation: the screen starts over.
+  return <ConstruirScreen key={documentRef ?? ''} documentRef={documentRef} />;
+}
+
+/** The person's last conversation about the document they opened, put in the address before anything is drawn.
+ * Returns `false` while it is being looked for. Not finding it never blocks: a new one is then started. */
+function useDocumentConversation(orgSlug: string, projectSlug: string, documentRef: string | null, wanted: boolean): boolean {
+  const [params, setParams] = useSearchParams();
+  const [looking] = useState(() => wanted && documentRef !== null && !params.has('conversacion'));
+  const [done, setDone] = useState(false);
+
+  useEffect(() => {
+    if (!looking) return undefined;
+    let cancelled = false;
+    const settle = (id: string | undefined): void => {
+      if (cancelled) return;
+      if (id) {
+        setParams(
+          (next) => {
+            next.set('conversacion', id);
+            return next;
+          },
+          { replace: true },
+        );
+      }
+      setDone(true);
+    };
+    listConstruirConversations(orgSlug, projectSlug, documentRef!).then(
+      // A server that does not narrow the list yet answers with all of them.
+      (list) => settle(list.conversations.find((conversation) => conversation.docId === documentRef)?.id),
+      () => settle(undefined),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [looking, orgSlug, projectSlug, documentRef]);
+
+  return !looking || done;
+}
+
+function ConstruirScreen({ documentRef }: { readonly documentRef: string | null }): ReactElement {
   const { orgSlug, projectSlug, subject } = useProjectShellContext();
-  useDocumentTitle('Construir');
+  useDocumentTitle(documentRef ?? 'Construir');
   const [params, setParams] = useSearchParams();
   const preselected = construirDocumentKindSchema.safeParse(params.get('tipo'));
   const [kind, setKind] = useState<ConstruirDocumentKind | null>(preselected.success ? preselected.data : null);
   const allowed = can(subject, 'use_agent') && can(subject, 'edit_document');
   const [opened, setOpened] = useState(0);
   const attachments = useAttachments(orgSlug, projectSlug);
-  const conversation = useConversation(orgSlug, projectSlug, allowed ? params.get('conversacion') : null);
+  const found = useDocumentConversation(orgSlug, projectSlug, documentRef, allowed);
+  const conversation = useConversation(orgSlug, projectSlug, allowed ? params.get('conversacion') : null, documentRef);
   const { conversationId, isCurrent, state, restoring } = conversation;
 
   useEffect(() => {
     // This may run after «Nueva conversación» was pressed and before that is drawn.
-    if (conversationId && isCurrent(conversationId)) setParams({ conversacion: conversationId }, { replace: true });
-  }, [conversationId, isCurrent, setParams]);
+    if (!conversationId || !isCurrent(conversationId) || params.get('conversacion') === conversationId) return;
+    setParams(
+      (next) => {
+        next.set('conversacion', conversationId);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [conversationId, isCurrent, params, setParams]);
 
   useEffect(() => {
     if (conversationId) attachments.load(conversationId);
   }, [conversationId]);
 
+  // A hand-written or stale address: the agent writes in its own document, so that is the one to show.
+  const about = conversation.conversation;
+  const mismatched = documentRef !== null && about !== null && about.id === params.get('conversacion') && about.docId !== documentRef;
+  useEffect(() => {
+    if (!mismatched) return;
+    setParams(
+      (next) => {
+        next.delete('documento');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [mismatched, setParams]);
+
   if (!allowed) {
-    return <NoPermission documentsPath={`${projectBasePath(orgSlug, projectSlug)}/documents`} />;
+    return documentRef !== null ? <ReadOnlyDocument documentRef={documentRef} /> : <NoPermission documentsPath={`${projectBasePath(orgSlug, projectSlug)}/documents`} />;
   }
 
   function startOver(): void {
@@ -710,7 +851,7 @@ export function Construir(): ReactElement {
     setParams({}, { replace: true });
   }
 
-  if (restoring) return <Skeleton rows={6} />;
+  if (!found || restoring || mismatched) return <Skeleton rows={6} />;
   if (conversation.restoreError) {
     return (
       <div className={styles.entry}>
@@ -719,7 +860,7 @@ export function Construir(): ReactElement {
       </div>
     );
   }
-  if (state.items.length === 0 && state.card === null && !conversation.conversation?.documentId) {
+  if (documentRef === null && state.items.length === 0 && state.card === null && !conversation.conversation?.documentId) {
     const earlier = <RecentConversations orgSlug={orgSlug} projectSlug={projectSlug} onOpen={(id) => setParams({ conversacion: id })} />;
     return <Entry kind={kind} onKind={setKind} onSend={(text) => conversation.send(text, kind, null, undefined, messageExtra(undefined, attachments.field.files), attachments.upload)} attachments={attachments.field} earlier={earlier} />;
   }
@@ -730,5 +871,5 @@ export function Construir(): ReactElement {
     attachments.reset();
     setParams({ conversacion: id });
   };
-  return <Workspace key={opened} conversation={conversation} onNew={startOver} onOpen={openOther} attachments={attachments} />;
+  return <Workspace key={opened} conversation={conversation} onNew={startOver} onOpen={openOther} attachments={attachments} documentRef={documentRef} />;
 }

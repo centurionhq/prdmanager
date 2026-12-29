@@ -1,7 +1,8 @@
 /**
  * The in-process job runner (SDD-141, ADR-012 D7; WO-929). It takes jobs from the queue table, holds a lease
  * on each while its handler runs, and stops the handler when the job is cancelled or the lease is lost. A job
- * whose process died is taken over once its lease expires, and starts again from the beginning.
+ * whose process died is taken over once its lease expires, and its handler runs again: a generation goes on
+ * from what it had stored (WO-984).
  */
 import { claimAgentJob, createTenantDb, type AgentJobLane, type AgentJobRecord } from '@prdm/db';
 import type { Pool } from 'pg';

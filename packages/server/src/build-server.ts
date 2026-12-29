@@ -48,9 +48,9 @@ import { registerDesignSystemTransferRoutes } from './api/design-system-transfer
 import { registerAttachmentRoutes } from './api/attachments.js';
 import { registerExportRoutes } from './api/export-design.js';
 import { registerDesignImportRoutes } from './api/import-design.js';
-import { createEgress, type Egress } from './net/egress.js';
+import type { Egress } from './net/egress.js';
 import { createExporter } from './export/exporter.js';
-import { createImporter } from './import/importer.js';
+import { createImporter, createImportEgress } from './import/importer.js';
 import { createRenderService, type RenderService } from './render/service.js';
 import { registerDesignSystemRoutes } from './api/design-systems.js';
 import { createShippedDesignSystems } from './design/shipped-systems.js';
@@ -354,7 +354,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       const exporter = createExporter({ pool, renderer });
       registerExportRoutes(app, { auth, pool, env, exporter, catalog: designSystems });
       registerAttachmentRoutes(app, { auth, pool, env, renderer, catalog: designSystems });
-      const egress = deps.egress ?? createEgress({ allowedHosts: env.imports?.allowedHosts, log: (entry) => app.log.info({ egress: entry }, 'outbound request') });
+      const egress = deps.egress ?? createImportEgress(env, (entry) => app.log.info({ egress: entry }, 'outbound request'));
       const importer = createImporter({ pool, env, egress });
       registerDesignImportRoutes(app, { auth, pool, env, importer });
       registerDesignEditMetricsRoutes(app, { auth, pool, env });

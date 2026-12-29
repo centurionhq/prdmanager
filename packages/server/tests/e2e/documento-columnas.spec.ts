@@ -68,7 +68,7 @@ test('las tres columnas del documento arrancan en la misma línea, con guía y s
   const prdId = await createDocument(page, 'PRD', 'Aviso de orden atrasada');
 
   // 1) Un caso de negocio: la columna es un cuerpo con su barra, y la guía vive adentro.
-  await page.goto(`${project}/documents/${bcId}`);
+  await page.goto(`${project}/construir?documento=${bcId}&editor=1`);
   await expect(page.getByRole('tab', { name: 'Vista previa' })).toBeVisible();
   const guia = page.getByRole('complementary', { name: 'Guía del caso de negocio' });
   await expect(guia).toBeVisible();
@@ -85,7 +85,7 @@ test('las tres columnas del documento arrancan en la misma línea, con guía y s
   expect(mismoCuerpo).toBe(true);
 
   // 2) Un documento que no es un caso de negocio: sin guía, y la columna sigue siendo un cuerpo alineado.
-  await page.goto(`${project}/documents/${prdId}`);
+  await page.goto(`${project}/construir?documento=${prdId}&editor=1`);
   await expect(page.getByRole('tab', { name: 'Vista previa' })).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Guía del caso de negocio' })).toHaveCount(0);
   const sinGuia = await columnTops(page);
@@ -94,7 +94,7 @@ test('las tres columnas del documento arrancan en la misma línea, con guía y s
 
   // 3) A 390 px las columnas se apilan: alinearlas no puede haber roto el ancho de teléfono.
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${project}/documents/${bcId}`);
+  await page.goto(`${project}/construir?documento=${bcId}&editor=1`);
   await expect(page.getByRole('complementary', { name: 'Guía del caso de negocio' })).toBeVisible();
   const desborde = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(desborde).toBeLessThanOrEqual(0);

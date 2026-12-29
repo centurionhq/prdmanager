@@ -40,6 +40,8 @@ export async function sendCommentsToDesigner(
   if (await allUnderLock(repos.designs, designId, ids.map((id) => known.get(id)!))) {
     throw new ConflictError('those comments are on locked elements; unlock them to have them changed');
   }
-  const request = { brief: 'Resolver los comentarios enviados', change: true, commentIds: ids };
+  // The revision asked on, so that what an earlier attempt of the job wrote counts as the change (WO-984).
+  const baseRevision = (await repos.designs.findById(designId))!.revision;
+  const request = { brief: 'Resolver los comentarios enviados', change: true, baseRevision, commentIds: ids };
   return enqueueDesignJob(pool, env, orgId, { designId, request, requestedBy });
 }

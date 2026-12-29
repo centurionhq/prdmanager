@@ -109,6 +109,22 @@ describe('SystemCard', () => {
     expect(onAnswer).toHaveBeenCalledWith(answered({ files: [{ name: 'variables.css', content: ':root { --bg: #fff; }' }] }));
   });
 
+  it('says what it will read of a site, and creates under the name left in the field only on the click', () => {
+    const onAnswer = show({ operation: 'from_source', request: { source: 'url', url: 'https://acme.test/' } });
+    expect(screen.getByText('https://acme.test/')).toBeDefined();
+    expect(screen.getByText(/queda como borrador/)).toBeDefined();
+    expect(onAnswer).not.toHaveBeenCalled();
+    press('Crear borrador');
+    expect(onAnswer).toHaveBeenCalledWith(answered({ name: 'Portal' }));
+  });
+
+  it('lists the files it will read of a repository', () => {
+    show({ operation: 'from_source', request: { source: 'repository', repository: 'acme/web', paths: ['src/tokens.css', 'DESIGN.md'] } });
+    expect(screen.getByText('acme/web')).toBeDefined();
+    expect(screen.getByRole('list', { name: 'Archivos a leer' }).textContent).toBe('src/tokens.cssDESIGN.md');
+    expect(screen.getByText(/No se clona ni se ejecuta nada/)).toBeDefined();
+  });
+
   it('asks for the files when none are attached', () => {
     show({ operation: 'from_files' });
     expect(screen.getByText(/Adjuntá CSS de variables/)).toBeDefined();

@@ -7,7 +7,7 @@
  * design's) — every style here comes from `src/styles/tokens.css` instead (WO-461: via this route's own
  * CSS module, plus `FeatureTree`'s, now that the tree itself is a design-system component).
  */
-import { useMemo, useState, type ReactElement } from 'react';
+import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import { CircleCheck, CircleDashed } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { CodeRefDto, DriftIssueDto, ForceCloseBypassableCheckDto } from '@prdm/contracts';
@@ -56,6 +56,7 @@ import { chainSummary, orderChainRows, type OrderChainRow } from './arbol/order-
 import { countMatches, filterForestByQuery } from './arbol/tree-search.js';
 import styles from './ProjectGraph.module.css';
 import { useProjectShellContext } from './ProjectShell.js';
+import { documentHref } from '../lib/document-href.js';
 
 const FEATURE_STATUSES = new Set<StatusBadgeFeatureStatus>(['draft', 'proposed', 'approved', 'closed']);
 const WORK_ORDER_STATUSES = new Set<StatusBadgeWorkOrderStatus>(['pending', 'in_progress', 'out_of_sync', 'done']);
@@ -201,13 +202,13 @@ function byMostRecentOrder(left: PanelOrderRow, right: PanelOrderRow): number {
 }
 
 /** WO-747 (SDD-104 D2): el SDD de la orden, enlazado a su documento. `/documento/<SDD>` del blueprint es,
- * en la app, la ruta `documents/:docId` (`router.tsx`); el id no se deriva de la convención de la rama. */
-function renderSddCell(row: OrderChainRow, documentsBase: string): ReactElement {
+ * en la app, Construir con ese documento (`documentHref`); el id no se deriva de la convención de la rama. */
+function renderSddCell(row: OrderChainRow, hrefOf: (docId: string) => string): ReactElement {
   if (row.sdds.length === 0) return <span className={styles.sddMissing}>Sin blueprint</span>;
   return (
     <span className={styles.sddCell}>
       {row.sdds.map((sdd) => (
-        <Link key={sdd} to={`${documentsBase}/${encodeURIComponent(sdd)}`} className={styles.sddLink}>
+        <Link key={sdd} to={hrefOf(sdd)} className={styles.sddLink}>
           <IdTag id={sdd} />
         </Link>
       ))}
@@ -251,13 +252,13 @@ function renderCommitCell(row: OrderChainRow): ReactElement {
 
 /** WO-747 (C1 de prdm-pm): Orden (72) · Título (flexible) · SDD (80) · Estado (104) · Commit (144), sin
  * Fecha. Las columnas dependen del proyecto para el enlace al documento, así que se arman por panel. */
-function orderColumns(documentsBase: string): readonly DataTableColumn<PanelOrderRow>[] {
+function orderColumns(hrefOf: (docId: string) => string): readonly DataTableColumn<PanelOrderRow>[] {
   return [
     { key: 'ref', header: 'Orden', width: '72px', render: (row) => <IdTag id={row.ref} /> },
     // WO-751 (SDD-105 D5/T1): el título es markdown -- la celda pinta el texto plano con los tramos de
     // código como pieza mono, en vez de imprimir `**`, acentos graves y rutas crudas (FB-263).
     { key: 'title', header: 'Título', render: (row) => <MarkdownInline text={row.title} /> },
-    { key: 'sdds', header: 'SDD', width: '80px', render: (row) => renderSddCell(row, documentsBase) },
+    { key: 'sdds', header: 'SDD', width: '80px', render: (row) => renderSddCell(row, hrefOf) },
     {
       key: 'status',
       header: 'Estado',
@@ -307,11 +308,11 @@ interface TraceabilityPanelProps {
   readonly canClose: boolean;
   readonly ordersHref: string;
   /** Prefijo `/o/:org/p/:project/documents` -- WO-747 (D2): el SDD de cada orden enlaza a su documento. */
-  readonly documentsBase: string;
+  readonly hrefOf: (docId: string) => string;
   readonly onOpenClosure: () => void;
 }
 
-function TraceabilityPanel({ detail, branch, codeRefs, commits, canClose, ordersHref, documentsBase, onOpenClosure }: TraceabilityPanelProps): ReactElement {
+function TraceabilityPanel({ detail, branch, codeRefs, commits, canClose, ordersHref, hrefOf, onOpenClosure }: TraceabilityPanelProps): ReactElement {
   const { node: view, links } = detail;
   const parent = relatedRefs(links, 'EVOLVES_FROM', 'out')[0];
   const children = relatedRefs(links, 'EVOLVES_FROM', 'in');
@@ -364,7 +365,7 @@ function TraceabilityPanel({ detail, branch, codeRefs, commits, canClose, orders
   // ofrece la cola completa. Sin recorte no hay línea: el enlace a la cola de «Trazabilidad» ya está.
   const orderRows = allOrderRows.slice(0, ORDER_LIMIT);
   const hiddenOrders = allOrderRows.length - orderRows.length;
-  const orderTableColumns = useMemo(() => orderColumns(documentsBase), [documentsBase]);
+  const orderTableColumns = useMemo(() => orderColumns(hrefOf), [hrefOf]);
 
   // WO-460: every block above is conditional on having something to show -- a document with none of
   // these (no lineage, not a feature/blueprint so no branch/code/commits) used to leave the "Trazabilidad"
@@ -670,6 +671,7 @@ function ClosureModal({ open, orgSlug, projectSlug, featureId, featureTitle, can
 
 export function ProjectGraph(): ReactElement {
   const { orgSlug, projectSlug, subject } = useProjectShellContext();
+  const documentLink = useCallback((docId: string) => documentHref(orgSlug, projectSlug, docId), [orgSlug, projectSlug]);
   const { id } = useParams<{ id?: string }>();
   const navigate = useNavigate();
   const [closureOpen, setClosureOpen] = useState(false);
@@ -889,7 +891,7 @@ export function ProjectGraph(): ReactElement {
             <TraceabilityPanel
               detail={detail}
               ordersHref={`/o/${orgSlug}/p/${projectSlug}/ordenes`}
-              documentsBase={`/o/${orgSlug}/p/${projectSlug}/documents`}
+              hrefOf={documentLink}
               branch={branchQuery.data ?? null}
               codeRefs={codeRefsQuery.data ?? null}
               commits={commitsQuery.data ?? null}

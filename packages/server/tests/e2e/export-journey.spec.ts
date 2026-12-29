@@ -100,7 +100,7 @@ async function download(page: Page, fileName: string): Promise<Buffer> {
 const text = (zip: Buffer) => Object.entries(unzipSync(zip)).filter(([name]) => !name.endsWith('.png')).map(([, bytes]) => strFromU8(bytes)).join('\n');
 
 for (const viewport of VIEWPORTS) {
-  test(`every export from the conversation at ${viewport.width} px`, async ({ browser }) => {
+  test(`paridad «Exportar HTML, ZIP, PDF, imagen, MD, JSX»: every export from the conversation at ${viewport.width} px`, async ({ browser }) => {
     test.setTimeout(420_000);
     const conversation = await seed();
     const context = await browser.newContext({ viewport, acceptDownloads: true });

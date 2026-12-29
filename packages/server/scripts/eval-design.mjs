@@ -35,6 +35,7 @@ export const SKILL_CASES = [
   skillCase('article', 'document', 'un artículo sobre cómo se redujeron los atrasos.'),
   skillCase('brutalist-style', 'landing', 'una portada con aire de ficha técnica para el sistema de órdenes.'),
   skillCase('course-deck', 'deck', 'una clase corta para enseñar a cargar una orden.'),
+  skillCase('design-contract', 'document', 'el contrato visual de la app de órdenes antes de diseñarla.'),
   skillCase('design-review', 'dashboard', 'un tablero de estaciones, revisado antes de entregarlo.'),
   skillCase('docs-page', 'document', 'una página de documentación sobre el cierre de turno.'),
   skillCase('faq-page', 'web_prototype', 'las preguntas frecuentes sobre los avisos de atraso.'),

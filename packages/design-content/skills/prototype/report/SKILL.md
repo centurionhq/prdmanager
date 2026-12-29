@@ -22,4 +22,8 @@ Lee todas las páginas de `seed.html`, `references/layouts.md`, `references/chec
 4. Los gráficos se dibujan con SVG en línea y repiten el dato en una tabla.
 5. Repasa `references/checklist.md` y corrige todo P0 antes de entregar.
 
+## Guías
+
+Si hay que decidir a partir de evidencia de investigación, lee `references/guides/decision-room.md`.
+
 Un diseño no tiene scripts ni carga nada de afuera: sin fuentes web, imágenes remotas ni hojas de estilo externas. Dibuja lo que haga falta con CSS y SVG en línea.

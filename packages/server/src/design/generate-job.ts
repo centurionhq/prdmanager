@@ -11,6 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import process from 'node:process';
+import { setTimeout as wait } from 'node:timers/promises';
 import { z } from 'zod';
 import { can, CONSTRUIR_BRIEF_MAX_LENGTH, DESIGN_COMMENTS_SEND_MAX, type PermissionSubject } from '@prdm/contracts';
 import type { Neo4jGraphDatabase } from '@prdm/core';
@@ -18,7 +19,7 @@ import { createTenantDb, findMembership, type AgentJobRecord, type DesignRecord,
 import { withProjectSkills } from '../catalog/user-skills.js';
 import { ANTI_GENERIC_PATH, createReadingLedger, loadSkillCatalog, type SkillCatalog } from '@prdm/design-content';
 import type { Pool } from 'pg';
-import { FINAL_ANSWER_HEADROOM_TOKENS, FINAL_ANSWER_MAX_COMPLETION_TOKENS, meteredLlmClient, runAgentLoop, withValidArguments, type RunAgentLoopResult } from '../agent/agent-loop.js';
+import { FINAL_ANSWER_HEADROOM_TOKENS, FINAL_ANSWER_MAX_COMPLETION_TOKENS, meteredLlmClient, runAgentLoop, type AgentTranscriptMessage, type RunAgentLoopResult } from '../agent/agent-loop.js';
 import { sumTokenBreakdown } from '../agent/agent-quota.js';
 import { withDesignQuota } from '../agent/design-quota.js';
 import { fenceUntrustedContent } from '../agent/fence.js';
@@ -40,6 +41,7 @@ import { colorsIn, lintDesign, MAX_DESIGN_CORRECTIONS, renderFindingsForModel, t
 import { screenshotsOf } from './screens.js';
 import { createShippedDesignSystems } from './shipped-systems.js';
 import { createDesignStore } from './store.js';
+import { CHECKPOINT_EVENT, replayMemory, resendable, restorable, storedTranscript } from './job-transcript.js';
 import { projectDesignSystem } from './project-catalog.js';
 import type { DesignSystemCatalog } from './system-catalog.js';
 import { validateDesign, type DesignIssue } from './validate.js';
@@ -54,6 +56,11 @@ const STEPS = 3;
 const MAX_JOB_WRITES = 100;
 /** A designer told that something is locked, and still writing over it, is stopped. */
 const MAX_LOCK_REFUSALS = 3;
+/** A model call that fails is tried once more after this, over what the pass had already done (WO-984). */
+const RETRY_DELAY_MS = 5_000;
+
+const RESUMED_NOTE =
+  'This job was interrupted and is being resumed. What a result above confirms is saved: do not write it again. Where a result says it is unknown whether a call ran, read the file first. Finish what is missing.';
 
 /** With less than this left, the designer is told to close what it is writing while it still has tools. */
 const WRAP_UP_BELOW_TOKENS = FINAL_ANSWER_HEADROOM_TOKENS + 30_000;
@@ -105,6 +112,7 @@ export interface GenerateJobDeps {
   log?: { error(fields: object, message: string): void };
   /** Draws the screens the reviewer is shown; without it the source alone is reviewed. */
   renderer?: ScreenRenderer;
+  retryDelayMs?: number;
 }
 
 interface Run {
@@ -126,6 +134,8 @@ interface Run {
   stop: AbortSignal;
   /** How many writes each file has had, to tell one from the next in the progress. */
   writes: Map<string, number>;
+  /** How many messages after the pinned ones are already stored. */
+  saved: number;
 }
 
 /** What the person who asked may still do: a role lost while the job waited stops it. */
@@ -225,6 +235,7 @@ async function prepare(deps: GenerateJobDeps, job: AgentJobRecord, context: JobC
     refused,
     stop: stop.signal,
     writes: new Map(),
+    saved: 0,
     // Steps only move forward; what is being done is said whenever it changes.
     report: async (step, label) => {
       if (step <= reached && label === said) return;
@@ -256,8 +267,29 @@ function progressOf(run: Run, { name, argumentsJson }: { name: string; arguments
   return [2, `Escribiendo ${path}${nth > 1 ? ` (cambio ${nth})` : ''}`];
 }
 
-/** One pass of the model over the design, until it stops calling tools. */
-async function designerTurn(run: Run, tools: Parameters<typeof runAgentLoop>[0]['tools'], maxTokens: number): Promise<RunAgentLoopResult & { modelFailed: boolean }> {
+/** Stores what has been added to the conversation since the last time. Losing it only costs a retry. */
+async function checkpoint(run: Run, pending: readonly AgentTranscriptMessage[]): Promise<void> {
+  const transcript = [...run.messages.slice(PINNED_MESSAGES), ...resendable(pending)];
+  if (transcript.length <= run.saved) return;
+  try {
+    await run.emit({ type: CHECKPOINT_EVENT, messages: transcript.slice(run.saved) });
+    run.saved = transcript.length;
+  } catch (error: unknown) {
+    run.deps.log?.error(safeErrorFields(error), 'a design job could not store its progress');
+  }
+}
+
+/** Puts back what an earlier attempt of this job had done, so it goes on instead of starting over. */
+async function restore(run: Run, tools: Tools): Promise<void> {
+  const stored = await storedTranscript(createTenantDb(run.deps.pool).forOrg(run.job.orgId).jobs, run.job.id);
+  if (stored.length === 0) return;
+  await replayMemory(run.toolCtx, tools, stored);
+  run.saved = stored.length;
+  run.messages.push(...restorable(stored), { role: 'user', content: RESUMED_NOTE });
+}
+
+/** One pass of the model over the design, until it stops calling tools or the model fails. */
+async function modelPass(run: Run, tools: Tools, maxTokens: number): Promise<RunAgentLoopResult & { modelFailed: boolean }> {
   const { deps } = run;
   const loop = runAgentLoop({
     llmClient: deps.llmClient,
@@ -275,6 +307,7 @@ async function designerTurn(run: Run, tools: Parameters<typeof runAgentLoop>[0][
     pinnedMessages: PINNED_MESSAGES,
     resendStep: RESEND_STEP,
     wrapUp: { below: WRAP_UP_BELOW_TOKENS, content: WRAP_UP_NOTE },
+    checkpoint: (produced) => checkpoint(run, produced),
   });
   let modelFailed = false;
   let step = await loop.next();
@@ -287,6 +320,23 @@ async function designerTurn(run: Run, tools: Parameters<typeof runAgentLoop>[0][
     step = await loop.next();
   }
   return { ...step.value, modelFailed };
+}
+
+/**
+ * A pass, and once more if the model failed: what it had confirmed stays in the conversation, so nothing is
+ * written twice. What it produced is added to `run.messages`.
+ */
+async function designerTurn(run: Run, tools: Tools, maxTokens: number): Promise<{ chargedTokens: number; modelFailed: boolean }> {
+  let chargedTokens = 0;
+  for (let attempt = 0; ; attempt += 1) {
+    const pass = await modelPass(run, tools, maxTokens - chargedTokens);
+    chargedTokens += pass.chargedTokens;
+    run.messages.push(...resendable(pass.newMessages));
+    await checkpoint(run, []);
+    if (!pass.modelFailed || attempt > 0 || run.signal.aborted || run.stop.aborted) return { chargedTokens, modelFailed: pass.modelFailed };
+    await wait(run.deps.retryDelayMs ?? RETRY_DELAY_MS, undefined, { signal: run.signal }).catch(() => undefined);
+    if (run.signal.aborted) return { chargedTokens, modelFailed: true };
+  }
 }
 
 interface Review {
@@ -342,9 +392,6 @@ async function generate(run: Run, tools: Tools, change: boolean, baseRevision: n
     // The runner settles a cancelled or stopped job by itself.
     if (run.signal.aborted) return done();
     if (turn.modelFailed) return done(new JobError('llm_error', true));
-    // A call cut by the output limit has no JSON for arguments, and a provider refuses to be sent that back.
-    run.messages.push(...turn.newMessages.map((message) => (message.toolCalls ? { ...message, toolCalls: message.toolCalls.map(withValidArguments) } : message)));
-
     await run.report(3, 'Revisando');
     const result = await review(run, change, baseRevision);
     if (passes(result)) return done(undefined, []);
@@ -596,6 +643,7 @@ export function createGenerateJobHandler(deps: GenerateJobDeps): JobHandler {
     const gate = gateByRole(deps.llmClient, async () => mayDesign(await requesterSubject(deps.pool, job.orgId, scope.project.id, job.requestedBy)));
     const metered = meteredLlmClient(recordCalls(gate.llmClient, context.emit));
     const gated: Run = { ...run, deps: { ...deps, llmClient: metered.llmClient } };
+    await restore(gated, tools);
     const failure = await withDesignQuota(deps.pool, job.orgId, jobQuotas(deps.env), async (maxTokens) => {
       const outcome = await produce(gated, tools, scope.request, maxTokens);
       // Whatever the loop made of the refused call, the job ends for the role that was lost.

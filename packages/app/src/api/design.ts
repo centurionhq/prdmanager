@@ -53,6 +53,12 @@ export async function listDesigns(orgSlug: string, projectSlug: string, conversa
   return parseResponse(z.object({ designs: z.array(designProjectSchema) }), body).designs;
 }
 
+/** The designs that illustrate a document, whichever conversation made them (WO-1227). */
+export async function listDocumentDesigns(orgSlug: string, projectSlug: string, docId: string): Promise<DesignProject[]> {
+  const body = await request<unknown>(`${projectApiPath(orgSlug, projectSlug)}/designs?${new URLSearchParams({ docId }).toString()}`);
+  return parseResponse(z.object({ designs: z.array(designProjectSchema) }), body).designs;
+}
+
 export async function getDesign(orgSlug: string, projectSlug: string, designId: string): Promise<DesignDetail> {
   return parseResponse(designDetailSchema, await request<unknown>(designApiPath(orgSlug, projectSlug, designId)));
 }

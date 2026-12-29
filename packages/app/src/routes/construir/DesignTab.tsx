@@ -110,6 +110,8 @@ export interface DesignTabProps {
   readonly unlocks?: number;
   /** The layers the agent asked to see. */
   readonly layers?: LayersRequest | null;
+  /** The screens are only looked at: nothing on the board changes a design. */
+  readonly readOnly?: boolean;
 }
 
 /** A path has no `:`, so the first one ends the design's id. */
@@ -136,7 +138,7 @@ function marked(screens: readonly BoardScreen[], { screens: paths, status, revis
   return mark ? screens.map((screen) => (paths.includes(screen.path) && screen.path !== skip ? { ...screen, mark } : screen)) : screens;
 }
 
-export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null, onHand, onMoved, layers = null, present = null, unlocks = 0, marks = [], onMarks = () => {}, viewing, onViewing: setViewing, comparing, onComparing, version = null, approval = null }: DesignTabProps): ReactElement {
+export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null, onHand, onMoved, layers = null, present = null, unlocks = 0, marks = [], onMarks = () => {}, viewing, onViewing: setViewing, comparing, onComparing, version = null, approval = null, readOnly = false }: DesignTabProps): ReactElement {
   /** The comparison with the approved version on screen; leaving it is the person's. */
   const [against, setAgainst] = useState<DesignApprovalCompare | null>(null);
   const [live, setLive] = useState<readonly string[]>([]);
@@ -305,7 +307,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
   const bar = useElementToolbar({
     orgSlug,
     projectSlug,
-    target: chosen && elementId !== undefined && viewing?.designId !== chosen.id ? { design: chosen, path: selection!.path, elementId } : null,
+    target: !readOnly && chosen && elementId !== undefined && viewing?.designId !== chosen.id ? { design: chosen, path: selection!.path, elementId } : null,
     compact: isMobile,
     onChanged,
     onWritten: steps.note,
@@ -475,6 +477,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
 
   /** Ctrl or Cmd with Z or Y, on the board only and for the chosen design only. */
   function shortcut(event: KeyboardEvent): void {
+    if (readOnly) return;
     bar.keyDown(event);
     if (moveByKey(event)) return;
     const key = event.key.toLowerCase();
@@ -602,7 +605,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
       ) : (
       <DesignBoard
         layer={annotation ?? bar.layer}
-        tools={<ToggleChips label="Modo" options={MODES} value={mode} onChange={changeMode} />}
+        tools={readOnly ? null : <ToggleChips label="Modo" options={MODES} value={mode} onChange={changeMode} />}
         designs={boardDesigns.map((design) => ({
           ...design,
           status: statusOf(design.id),
@@ -630,7 +633,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
             : undefined
         }
         // An element of an earlier version is not something to ask a change about.
-        onSelectElement={(designId, path, element, slideId) => onSelection(selectionAt(designId, path, slideId, viewing?.designId === designId ? null : element))}
+        onSelectElement={(designId, path, element, slideId) => onSelection(selectionAt(designId, path, slideId, readOnly || viewing?.designId === designId ? null : element))}
         onNavigate={(designId, path) => {
           onSelection(selectionAt(designId, path));
           onGoTo(keyOf(designId, path));
@@ -645,7 +648,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
               revision={viewing?.designId === chosen.id ? viewing.revision : chosen.revision}
               panel={panel}
               onPanel={openPanel}
-              onStep={step}
+              onStep={readOnly ? undefined : step}
               canStep={canStep && !steps.pending && !bar.saving}
               onRelease={isMobile ? () => onSelection(null) : undefined}
             />
@@ -713,6 +716,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
           onCompare={(revision) => compare({ designId: panelled.id, path: last.current!.path, revision })}
           onChanged={onChanged}
           onClose={() => setPanel(null)}
+          canRestore={!readOnly}
         />
       ) : null}
       </div>

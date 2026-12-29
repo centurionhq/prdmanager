@@ -66,6 +66,32 @@ function Create(props: Props<'create'>): ReactElement {
   );
 }
 
+/** A system read from a site or a repository (R10.5): the card names what will be read; nothing is until the click. */
+function FromSource(props: Props<'from_source'>): ReactElement {
+  const { card, change, disabled } = props;
+  const [name, setName] = useState(card.title.slice(0, NAME_MAX));
+  const { accept, decline } = answering(props);
+  const { request } = change;
+  return (
+    <ActionCard title="Crear design system (borrador)" accept="Crear borrador" disabled={disabled || name.trim() === ''} dismiss="No crear" onDismiss={decline} onAccept={() => accept({ name: name.trim() })}>
+      <TextField label="Nombre" value={name} onChange={(value) => setName(value.slice(0, NAME_MAX))} />
+      <p>
+        Leo los estilos de <code>{request.source === 'url' ? request.url : request.repository}</code> y queda como borrador.
+        {request.source === 'repository' ? ' No se clona ni se ejecuta nada.' : ''}
+      </p>
+      {request.source === 'repository' ? (
+        <ul className={styles.values} aria-label="Archivos a leer">
+          {request.paths.map((path) => (
+            <li key={path}>
+              <code>{path}</code>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </ActionCard>
+  );
+}
+
 function Duplicate(props: Props<'duplicate'>): ReactElement {
   const { card, change, studio, disabled } = props;
   const { system } = useSystem(studio, change.systemId);
@@ -278,6 +304,8 @@ export function SystemCard(props: SystemCardProps): ReactElement {
       return <Activate key={key} {...props} change={change} />;
     case 'from_files':
       return <FromFiles key={key} {...props} change={change} />;
+    case 'from_source':
+      return <FromSource key={key} {...props} change={change} />;
     case 'import':
       return <Import key={key} {...props} change={change} />;
   }

@@ -18,9 +18,9 @@
   {
    "upstream": "skills/after-hours-editorial-template",
    "sha256": "d32adf3724add543c148e41debc8c958c8c90227d27e3831101949b27a153829",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "skills/agent-browser",
@@ -186,9 +186,9 @@
   {
    "upstream": "skills/design-brief",
    "sha256": "de27756b79d8f91349a6c0e9d7f8808993c2bcd7fa9c133c91dd18e0a04d6294",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "design-contract"
   },
   {
    "upstream": "skills/design-consultation",
@@ -214,9 +214,9 @@
   {
    "upstream": "skills/digits-fintech-swiss-template",
    "sha256": "5602e8a2354fc204ff1f09efff294eb75f8b07765ed37a9d25fe7600b2abc6eb",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "skills/doc",
@@ -256,9 +256,9 @@
   {
    "upstream": "skills/editorial-burgundy-principles-template",
    "sha256": "8eb1a2cddf472cfd8f40980947023df1f166487f931b3a62a51886208f27c359",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "skills/emil-design-eng",
@@ -382,9 +382,9 @@
   {
    "upstream": "skills/field-notes-editorial-template",
    "sha256": "d6adbb24dc20b889ca060bb4605c0c9380238fa8a545ed014a4af28c9488040e",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "skills/figma-code-connect-components",
@@ -494,9 +494,9 @@
   {
    "upstream": "skills/frontend-design",
    "sha256": "6963d8b4ae3d285b021342db2d797ec7aeaabbfd82ffefe9c90607e8a416b116",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "web-prototype"
   },
   {
    "upstream": "skills/frontend-dev",
@@ -536,9 +536,9 @@
   {
    "upstream": "skills/gpt-tasteskill",
    "sha256": "b2c381afe4563d8610cf21ebff7343cfaf64b57c4461c6f65bb036d9b4bb5608",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "landing"
   },
   {
    "upstream": "skills/gsap-core",
@@ -718,9 +718,9 @@
   {
    "upstream": "skills/mockup-device-3d",
    "sha256": "76437e765e69ce4574605eccce8503cb189d2a71643b9b2161af55984a144389",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "graphic"
   },
   {
    "upstream": "skills/motion-design",
@@ -851,9 +851,9 @@
   {
    "upstream": "skills/reference-design-contract",
    "sha256": "56d5e0c077263cd30f586ffa763fec5caebdee2821fa9653e86c3376b937e222",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "design-contract"
   },
   {
    "upstream": "skills/release-notes-one-pager",
@@ -879,16 +879,16 @@
   {
    "upstream": "skills/research-decision-room",
    "sha256": "592b414c257c4b4bf85f8c21f2c682cb056fa9441f77c5f9b46fe56ca8587a33",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "report"
   },
   {
    "upstream": "skills/resume-modern",
    "sha256": "87f27f712a52817e64b8404d41425df68118f1fba6b95a326a201e04a27b6dd8",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "document"
   },
   {
    "upstream": "skills/review-animations",
@@ -991,9 +991,9 @@
   {
    "upstream": "skills/stitch-skill",
    "sha256": "f49bde29e6753980c4d819f2e4259671e15bf3ee91402b17e3d5ce6e61cf5a10",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "design-contract"
   },
   {
    "upstream": "skills/swiftui-design",
@@ -1005,9 +1005,9 @@
   {
    "upstream": "skills/swiss-creative-mode-template",
    "sha256": "24fe4255035316bfd85e4f460d651e98666b52fd66d50e945bbec3489975b791",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "skills/swiss-user-research-video-template",
@@ -1019,16 +1019,16 @@
   {
    "upstream": "skills/taste-skill",
    "sha256": "10bfcad7c488585c9dbe332c082f0ef7896e0516ae8768b6ec2194f70e97a656",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "landing"
   },
   {
    "upstream": "skills/taste-skill-v1",
    "sha256": "714647997e9163b1a8f6a28a824286f68ef384650a901e5ecddd58b24e6f77ea",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "landing"
   },
   {
    "upstream": "skills/theme-factory",
@@ -1173,9 +1173,9 @@
   {
    "upstream": "design-templates/aster-atelier",
    "sha256": "f040d9ddd7ab5bdcd753305d82c89ff6e255a2f5f5e7005f7757d5eac718da23",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "landing"
   },
   {
    "upstream": "design-templates/audio-jingle",
@@ -1320,30 +1320,30 @@
   {
    "upstream": "design-templates/html-ppt-graphify-dark-graph",
    "sha256": "13de42dc49f587d524edfe5f0e39687b77262ab2f1ab58c18e7ff6067afd9a8d",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-hermes-cyber-terminal",
    "sha256": "7253f0e61843bb3c5f4e2d5d7bc8f713cde49157ec49cedc03bda02aaefde27b",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-knowledge-arch-blueprint",
    "sha256": "c7e6c5a59731606a140bfede3cf5959de5fce06810ac865f144c69573a84bff7",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-obsidian-claude-gradient",
    "sha256": "eee60b74170064cbaa325f290da4625f9522d286fd6c5f7c481101b7777cc880",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-pitch-deck",
@@ -1369,16 +1369,16 @@
   {
    "upstream": "design-templates/html-ppt-taste-brutalist",
    "sha256": "e3b7e42464ef8cb9dcf8fadd3a3fc7432cee22768375757385bd3bc241abe12e",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-taste-editorial",
    "sha256": "97b12bbf04d50f58a91a59f241a1497fcc74faf5768565680e30b7ec0da62e87",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-tech-sharing",
@@ -1390,9 +1390,9 @@
   {
    "upstream": "design-templates/html-ppt-testing-safety-alert",
    "sha256": "6d7a7f09fea9fcc379d7f9a2fdae7c2a0139abc60dba3964059728fe23a254f1",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-weekly-report",
@@ -1404,240 +1404,240 @@
   {
    "upstream": "design-templates/html-ppt-xhs-pastel-card",
    "sha256": "771e279c102672ede2edae27f9562dc6231279042b827d23de26ee2cfa332088",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-xhs-white-editorial",
    "sha256": "3dd5433e30b6dcb0890bec3c3551014574930b50dcbf12dbcf3528ebf189d206",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-8-bit-orbit",
    "sha256": "e4a19487ef41f4eab6d536befe62fca771d6d2c8d6e6fed7d17d19b076125f4c",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-biennale-yellow",
    "sha256": "56341d6021ee63b4a6cf71d186ac6389e45638ea46da060d6b9fd48a0dfc394c",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-block-frame",
    "sha256": "df21e93abba019be104fa80cd115ff1c0e0ae8023e77869b97157bb05e498b99",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-blue-professional",
    "sha256": "8c68dcbb860ee165556e51bf9b39a65a13642c44682c494cf28c7ea08bf485a5",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-bold-poster",
    "sha256": "aaf63967926164c1255b4f20f80a93e85149dea4e3dff43d1ce15d694abcb054",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-broadside",
    "sha256": "f79b05c53b608b8595168fa097be564699adb54838399befe568619c0db58e28",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-capsule",
    "sha256": "f85012cb34ebc2385e014af549edd693b0e397e09a907e905679c8caefb044a1",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-cartesian",
    "sha256": "0fd882c998c657614e5679652c17fd2a9ff798e84a6ee3ad87c20356a5e444d0",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-cobalt-grid",
    "sha256": "49984c8f83a739c2a77f66ca6d91e4b68187a236b3e048448a40d3d9510a7a54",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-coral",
    "sha256": "082b7e080e24758e7e601b7cd962a1c652f9b5b846de4823f767187a0eba4d6d",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-creative-mode",
    "sha256": "126d767c50e1c671967dff11dff6f5cc60ce5c113edbf4b7e50fbe680702703f",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-daisy-days",
    "sha256": "052fce345d8fe8cf398b8780f80eb1b172adce3086fc201625752411df768320",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-editorial-tri-tone",
    "sha256": "9114a44e359125f1afda35b57fe93c2b28bdaaf0929b7c407ec169b010a8b44d",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-grove",
    "sha256": "f95ff9ffaa54c2b4c0fc386a5a1ae016e72e02d275a6463c639de26a858b3b89",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-long-table",
    "sha256": "2889f2a79c81e4fd99a1e030e0dd655b41d8f730c41934bfe7a04814a38000cc",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-mat",
    "sha256": "16c7bfa96e74e0dd31bd8e643701de088a94a2a196a775d9a00242ab2fccda1a",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-monochrome",
    "sha256": "08105d20b19374f40610aec2d81833e9d79c1733129ee8db2d26b00a73bb8d22",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-neo-grid-bold",
    "sha256": "7b98208fb0ca6dadfad84028093447219cc218840153ed2518614a950bf224c1",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-peoples-platform",
    "sha256": "689e4fd28696c68a3f9410270d216defefcd794f962a719c84df40279d8893f4",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-pin-and-paper",
    "sha256": "6be64054a0cb651f079da71a84ad2a528509ee8b7194606f9b579028d153b539",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-pink-script",
    "sha256": "165ea300d566a2deb9a1703c0fa25c9c91b960cabb5c978e56d37cbb12d031e3",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-playful",
    "sha256": "e1add4b1ab7a580d022ad678f27af8abe0f62801d52bbbec1c42a049169a544e",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-raw-grid",
    "sha256": "cfdc1506a8286221b38235335002748b8011be7e8f3dfeedcace13f0756feec6",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-retro-windows",
    "sha256": "7eaafebcea11739853ea5c43779c6a6243d454f6430de561288f837528935d74",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-retro-zine",
    "sha256": "10fd95e3288ff10784071150cb7702ecdb2778674f4d850c6ad473b83b5dd54f",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-sakura-chroma",
    "sha256": "3b91b468fb3772c9a1933a3001aeef4196855ef76df006e3c5d4cf16adedd8c5",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-scatterbrain",
    "sha256": "fc82e464642a92063375c3eb61f850444fc78bbb577430fcb4dbaddf5754dd06",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-signal",
    "sha256": "b723faaa84c37f78795d932d41665a3397faa7d1223549c13e86cd24487e4ca2",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-soft-editorial",
    "sha256": "ab1b57c8069564b8faf1fe7c095b04bbfaf33adfd0d878ee63f28edde3044491",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-stencil-tablet",
    "sha256": "00e8840d64aeed2286647f5fb1a7da5f1d10ceb1961a43d4e1ffa47a7b631c30",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-studio",
    "sha256": "9b008425a5391511c24ef4c64948e2594028c0cc8696a258779a67eff9f6892d",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/html-ppt-zhangzara-vellum",
    "sha256": "591be06f0e8c376ee6455a6de0cb24830cd7716c2f411c349fdcf4f29449e416",
-   "status": "no_content",
-   "reason": "Tiene contenido propio del origen, todavía sin adaptar.",
-   "skill": null
+   "status": "ready",
+   "reason": null,
+   "skill": "deck"
   },
   {
    "upstream": "design-templates/hyperframes",
