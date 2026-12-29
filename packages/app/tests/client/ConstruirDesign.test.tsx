@@ -194,6 +194,25 @@ describe('Construir — canvas tabs (WO-942)', () => {
     expect(api.send.mock.calls[0]?.[3]).toEqual({ message: 'verde\n\n[Sobre el diseño «Panel de atrasos · pantalla panel.html», elemento cn-7: botón Avisar publicá]', target: { designId: 'd1', path: 'panel.html', elementId: 'cn-7' } });
   });
 
+  it('points at the screen the element was picked on, and at nothing once its chip is removed (WO-1155)', async () => {
+    const api = renderConstruir();
+    await openDesign();
+    const element = await frame();
+    const post = vi.spyOn(element.contentWindow!, 'postMessage').mockImplementation(() => {});
+    fireEvent.load(element);
+    const [init, , transfer] = post.mock.calls[0] as unknown as [{ session: string }, string, MessagePort[]];
+    transfer[0]!.postMessage({ type: 'select', session: init.session, elementId: 'cn-7', tag: 'button', text: 'Avisar' });
+    expect(await screen.findByText('Diseño: Panel de atrasos · panel.html · botón Avisar')).toBeTruthy();
+    await userEvent.type(message(), 'verde{Enter}');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(1));
+    expect(api.send.mock.calls[0]![3].target).toEqual({ designId: 'd1', path: 'panel.html', elementId: 'cn-7' });
+
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar del contexto' }));
+    await userEvent.type(message(), 'gracias{Enter}');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+    expect(api.send.mock.calls[1]![3]).toEqual({ message: 'gracias' });
+  });
+
   it('follows a link between screens to the other frame', async () => {
     renderConstruir();
     await openDesign();
