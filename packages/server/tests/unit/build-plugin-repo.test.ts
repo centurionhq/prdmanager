@@ -1,7 +1,7 @@
 /** WO-852: a bare git repository built deterministically from `plugins/`. */
 import { commitAll, gitInit, git as gitSync } from '@prdm/testkit';
-import { existsSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, existsSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 import { buildPluginRepo, preparePluginRepo } from '../../src/plugins/build-plugin-repo.js';
 import { createPluginsFixture, git, PLUGIN_JSON_PATH, tempDir, writeTree } from '../helpers/plugin-fixture.js';
@@ -167,3 +167,19 @@ describe('buildPluginRepo (WO-852)', () => {
     expect(() => buildPluginRepo({ pluginsDir: join(tempDir('none'), 'plugins'), repoDir: outDir() })).toThrow();
   });
 });
+
+describe('the plugin this repository publishes (WO-1213)', () => {
+  test('its skills tell the builder to read the approved design and compare', async () => {
+    // The working tree, committed apart: the server publishes what is committed.
+    const pluginsDir = scratch('plugins-real');
+    cpSync(resolve(import.meta.dirname, '../../../../plugins'), pluginsDir, { recursive: true });
+    gitInit(pluginsDir);
+    commitAll(pluginsDir, 'plugins');
+    const repoDir = outDir();
+
+    buildPluginRepo({ pluginsDir, repoDir });
+
+    for (const skillName of ['implement-wo', 'close-wo']) expect(await show(repoDir, `centurion/skills/${skillName}/SKILL.md`)).toContain('read_design_file(design_id, path, revision)');
+  });
+});
+
