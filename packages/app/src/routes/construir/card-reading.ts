@@ -123,7 +123,9 @@ function readConfirmation(card: ConfirmCard, content: string): string | null {
 
 /** The card only keeps what reading it needs: its title and which operation it was, as the tool said them. */
 function systemCard(_args: object, result: string): object {
-  const { proposed, title } = JSON.parse(result) as { proposed?: string; title?: string };
+  // A saved result is fenced as data; its JSON is the one line that opens an object.
+  const json = result.split('\n').find((line) => line.startsWith('{')) ?? result;
+  const { proposed, title } = JSON.parse(json) as { proposed?: string; title?: string };
   const change = { operation: proposed, systemId: 'restored', version: 1, adminOnly: false, changes: {} };
   return { kind: 'confirm', action: 'design_system', title, change };
 }
