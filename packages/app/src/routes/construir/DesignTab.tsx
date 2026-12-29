@@ -18,6 +18,7 @@ import { useMediaQuery } from '../../lib/use-media-query.js';
 import styles from './CanvasTabs.module.css';
 import { useElementToolbar, type ElementMark } from './element/use-element-toolbar.js';
 import { Annotate } from './Annotate.js';
+import { DeckEdit, useSlideEdit } from './deck/DeckEdit.js';
 import { DeckSide } from './deck/DeckSide.js';
 import { fileKeyOf, slidePath, splitScreen } from './deck/deck-source.js';
 import { DeckView } from './deck/DeckView.js';
@@ -75,6 +76,8 @@ export interface DesignTabProps {
   readonly selection: BoardSelection | null;
   readonly onSelection: (selection: BoardSelection | null) => void;
   /** Takes the board to a screen chosen elsewhere; `at` tells one request from the next. */
+  /** The deck the chat asked to present. */
+  readonly present?: { readonly designId: string; readonly at: number } | null;
   readonly goTo: { readonly key: string; readonly at: number } | null;
   readonly onGoTo: (key: string) => void;
   readonly openRequest: OpenRequest | null;
@@ -125,7 +128,7 @@ function marked(screens: readonly BoardScreen[], { screens: paths, status, revis
   return mark ? screens.map((screen) => (paths.includes(screen.path) && screen.path !== skip ? { ...screen, mark } : screen)) : screens;
 }
 
-export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null, onHand, layers = null, unlocks = 0, marks = [], onMarks = () => {}, viewing, onViewing: setViewing, comparing, onComparing, version = null }: DesignTabProps): ReactElement {
+export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null, onHand, layers = null, present = null, unlocks = 0, marks = [], onMarks = () => {}, viewing, onViewing: setViewing, comparing, onComparing, version = null }: DesignTabProps): ReactElement {
   const [live, setLive] = useState<readonly string[]>([]);
   const isMobile = useMediaQuery('(max-width: 767px)');
   const [panel, setPanel] = useState<PanelKind | null>(null);
@@ -153,6 +156,8 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     onComparing(null);
     if (next !== null) setMode(next);
     const chosenMode = next ?? mode;
+    // A slide's own buttons take the place of the design's adjustments; pressing «Editar» again brings those.
+    const slideButtons = next === 'edit' && (chosen ? chosenSlide !== undefined : deckId !== undefined);
     // On a phone the sheet would cover what is about to be marked.
     const open = next !== null ? !(isMobile && next === 'annotate') : !modePanel;
     if (chosenMode === 'comment' || chosenMode === 'annotate') {
@@ -163,7 +168,8 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
       }
     } else {
       setModePanel(false);
-      if (chosenMode === 'edit') inspect(true);
+      if (slideButtons) setPanel(null);
+      if (chosenMode === 'edit') inspect(!slideButtons);
     }
   }
   /** The panel stays on the last screen chosen when the board is let go of. */
@@ -210,6 +216,14 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
   const [presenting, setPresenting] = useState<string | null>(null);
   const deckIds = ordered.filter((design) => (decks[design.id]?.length ?? 0) > 0).map((design) => design.id);
   const deckId = selection && deckIds.includes(selection.designId) ? selection.designId : deckIds[0];
+  const presentAsked = useRef(0);
+  useEffect(() => {
+    if (!present || present.at === presentAsked.current || !deckIds.includes(present.designId)) return;
+    presentAsked.current = present.at;
+    setViewing(null);
+    onComparing(null);
+    setPresenting(present.designId);
+  }, [present?.at, deckIds.join()]);
   const presented = presenting !== null && deckIds.includes(presenting) ? designOf(presenting) : undefined;
   const presentButton = deckId ? (
     <Button size="sm" onClick={() => setPresenting(deckId)}>
@@ -217,6 +231,23 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     </Button>
   ) : null;
   const chosen = designOf(selection?.designId);
+  const slideEdit = useSlideEdit(orgSlug, projectSlug, {
+    onDone: ({ designId, revision, kind, slide }) => {
+      steps.note(designId, revision);
+      const done = kind === 'move' ? `movió «${slide.title}» al lugar ${slide.number}` : kind === 'delete' ? `borró «${slide.title}»` : `duplicó una diapositiva`;
+      onHand?.(`editó a mano las diapositivas: ${done} · versión ${revision}`);
+      // The one that goes leaves its neighbour chosen.
+      if (kind === 'delete') {
+        const slides = decks[designId] ?? [];
+        const at = slides.findIndex((candidate) => candidate.id === slide.id);
+        const neighbour = slides[at + 1] ?? slides[at - 1];
+        if (neighbour) onSelection(selectionAt(designId, 'index.html', neighbour.id));
+      }
+      onChanged();
+    },
+    // It may have moved on: it is read again.
+    onFailed: onChanged,
+  });
   const panelled = designOf(last.current?.designId);
   const viewed = designOf(viewing?.designId);
   const steps = useDesignSteps(orgSlug, projectSlug, onChanged);
@@ -394,9 +425,24 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     );
   }, [layers?.at, frames.designs]);
 
+  /** The slides are changed by hand in «Editar», over the current version. */
+  const editable = mode === 'edit' && chosen !== undefined && chosenSlide !== undefined && !bar.saving;
+  const slideButtons = editable ? <DeckEdit slide={chosenSlide} total={decks[chosen.id]!.length} busy={slideEdit.busy} onRun={(operation) => slideEdit.run(chosen, operation)} /> : null;
+
+  /** Alt with an arrow moves the chosen slide: the keyboard's way of dragging it. */
+  function moveByKey(event: KeyboardEvent): boolean {
+    const by = event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
+    if (!editable || !event.altKey || event.ctrlKey || event.metaKey || by === 0) return false;
+    event.preventDefault();
+    const to = chosenSlide.number + by;
+    if (to >= 1 && to <= decks[chosen.id]!.length) slideEdit.run(chosen, { kind: 'move', slideId: chosenSlide.id, to });
+    return true;
+  }
+
   /** Ctrl or Cmd with Z or Y, on the board only and for the chosen design only. */
   function shortcut(event: KeyboardEvent): void {
     bar.keyDown(event);
+    if (moveByKey(event)) return;
     const key = event.key.toLowerCase();
     if (!(event.ctrlKey || event.metaKey) || event.altKey || (key !== 'z' && key !== 'y')) return;
     if (event.target instanceof HTMLElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target.tagName)) return;
@@ -509,6 +555,14 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
         onLive={onLive}
         onRetry={(key) => frames.retry(fileKeyOf(key))}
         actions={isMobile ? undefined : presentButton}
+        onMoveSlide={
+          mode === 'edit'
+            ? (designId, slideId, to) => {
+                const design = designOf(designId);
+                if (design) slideEdit.run(design, { kind: 'move', slideId, to });
+              }
+            : undefined
+        }
         // An element of an earlier version is not something to ask a change about.
         onSelectElement={(designId, path, element, slideId) => onSelection(selectionAt(designId, path, slideId, viewing?.designId === designId ? null : element))}
         onNavigate={(designId, path) => {
@@ -534,9 +588,18 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
       />
       )}
       </div>
-      {isMobile && !presented && deckId && !bar.inspector && !modePanel && !panel ? <DeckSide slide={chosenSlide ?? null}>{presentButton}</DeckSide> : null}
+      {isMobile && !presented && deckId && !bar.inspector && !modePanel && !panel ? (
+        <DeckSide slide={chosenSlide ?? null} error={slideEdit.error}>
+          {presentButton}
+          {slideButtons}
+        </DeckSide>
+      ) : null}
       </div>
-      {!isMobile && !presented && chosenSlide && !compared && !bar.inspector && !modePanel && !panel && !inspecting && !layersOpen ? <DeckSide slide={chosenSlide} /> : null}
+      {!isMobile && !presented && chosenSlide && !compared && !bar.inspector && !modePanel && !panel && !inspecting && !layersOpen ? (
+        <DeckSide slide={chosenSlide} error={slideEdit.error}>
+          {slideButtons}
+        </DeckSide>
+      ) : null}
       {bar.inspector ? (
         <Inspector title={isMobile ? `${bar.inspector.title} · propiedades` : bar.inspector.title} onClose={() => setInspecting(false)}>
           {bar.inspector.body}

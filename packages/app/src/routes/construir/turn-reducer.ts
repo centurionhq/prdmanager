@@ -60,6 +60,8 @@ export interface ConstruirState {
   readonly systemView: { readonly view: DesignSystemView; readonly at: number } | null;
   /** The earlier version the agent last asked the canvas to show. */
   readonly version: VersionRequest | null;
+  /** The deck the agent last asked to present. */
+  readonly present: { readonly designId: string; readonly at: number } | null;
   /** The layers the agent last asked the canvas to show. */
   readonly layers: LayersRequest | null;
 }
@@ -111,6 +113,7 @@ export const INITIAL_STATE: ConstruirState = {
   sequence: 0,
   systemView: null,
   layers: null,
+  present: null,
   version: null,
 };
 
@@ -185,6 +188,8 @@ function applyEvent(state: ConstruirState, event: ConstruirEvent): ConstruirStat
       return { ...state, designEdits: withEdits(state.designEdits, [event.edit]), designWork: edited(event.edit) };
     case 'design_version':
       return { ...state, version: { designId: event.designId, path: event.path, revision: event.revision, compare: event.compare, at: (state.version?.at ?? 0) + 1 } };
+    case 'design_present':
+      return { ...state, present: { designId: event.designId, at: (state.present?.at ?? 0) + 1 } };
     case 'design_layers':
       return { ...state, layers: { designId: event.designId, path: event.path, elementId: event.elementId, at: (state.layers?.at ?? 0) + 1 } };
     case 'design_system':

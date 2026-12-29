@@ -58,6 +58,10 @@
   white-space: nowrap;
 }
 
+.handle {
+  cursor: grab;
+}
+
 .title {
   font-size: 3.5rem; /* world px: read at the zoom that shows a whole row */
   font-weight: 800;

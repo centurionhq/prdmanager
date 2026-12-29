@@ -4,7 +4,7 @@
  * `@prdm/contracts` yet and are fixed here for the server (WO-927..937) to answer.
  */
 import { z } from 'zod';
-import { designFileSchema, designJobSchema, designPathSchema, designProjectSchema, type DesignProject } from '@prdm/contracts';
+import { type DeckEditRequest, designFileSchema, designJobSchema, designPathSchema, designProjectSchema, type DesignProject } from '@prdm/contracts';
 import { parseResponse } from './parse-response.js';
 import { request } from './request.js';
 
@@ -81,6 +81,12 @@ export function retryDesignJob(orgSlug: string, projectSlug: string, jobId: stri
 }
 
 /** Back and forth over the revisions (WO-949). `expectedRevision` refuses it (409) if the design moved on. */
+/** Moves, duplicates or deletes one slide of a deck (SDD-154 F5-22). */
+export async function editSlides(orgSlug: string, projectSlug: string, designId: string, edit: DeckEditRequest): Promise<{ revision: number; slide: { id: string; number: number; title: string } }> {
+  const body = await request<unknown>(`${designApiPath(orgSlug, projectSlug, designId)}/slides`, { method: 'POST', body: edit });
+  return parseResponse(z.object({ revision: count, slide: z.object({ id: z.string(), number: count, title: z.string() }) }), body);
+}
+
 export async function stepDesign(orgSlug: string, projectSlug: string, designId: string, direction: 'undo' | 'redo', expectedRevision: number): Promise<{ revision: number }> {
   const body = await request<unknown>(`${designApiPath(orgSlug, projectSlug, designId)}/${direction}`, { method: 'POST', body: { expectedRevision } });
   return parseResponse(z.object({ revision: count }), body);

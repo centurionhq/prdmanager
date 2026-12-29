@@ -56,13 +56,23 @@ const list = (items: readonly string[]): string => (items.length < 2 ? (items[0]
 const screensOf = (count: number): string => (count === 1 ? '1 pantalla' : `${count} pantallas`);
 const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
-function whatChanged({ element, variables, screens, revision }: ConstruirDesignEdit): string {
+const SLIDES_DONE = { move: 'Reordenó las diapositivas', duplicate: 'Duplicó', delete: 'Borró' } as const;
+
+function whatChanged({ element, variables, screens, revision, slides }: ConstruirDesignEdit): string {
+  if (slides) return `${SLIDES_DONE[slides.action]}${slides.action === 'move' ? '' : ` «${slides.title}»`} · versión ${revision}`;
   const what = element ? list([...new Set(element.changes.map((change) => DONE[change]))]) : `${list(variables.map((variable) => variable.name))} en ${screensOf(screens.length)}`;
   return `Cambió ${what} · versión ${revision}`;
 }
 
 function detail(edit: ConstruirDesignEdit, designs: readonly DesignProject[]): string[] {
   if (edit.element) return [edit.element.summary];
+  if (edit.slides) {
+    const { action, title, number, lostComments } = edit.slides;
+    if (action === 'move') return [`«${title}» quedó en el lugar ${number}.`];
+    if (action === 'duplicate') return [`La copia es la diapositiva ${number}.`];
+    if (lostComments === 0) return [];
+    return [lostComments === 1 ? 'Su comentario quedó como «perdido»; no se descarta.' : `Sus ${lostComments} comentarios quedaron como «perdidos»; no se descartan.`];
+  }
   const written = edit.literals.reduce((total, literal) => total + literal.count, 0);
   const differed = edit.variables.filter((variable) => new Set(variable.previous).size > 1).map((variable) => variable.name);
   const others = designs.filter((design) => design.id !== edit.designId).map((design) => `«${design.title}»`);
@@ -117,14 +127,14 @@ function Change({ orgSlug, projectSlug, designs, edit, design, name, disabled, o
   const many = !edit.element && edit.screens.length > 1 ? edit.screens.length : 0;
   const busy = disabled || pending;
   if (step.undone) {
-    const back = many ? `Las ${many} pantallas volvieron a como estaban.` : `${capital(edit.element ? name.the : 'la pantalla')} volvió a como estaba.`;
+    const back = edit.slides ? 'Las diapositivas volvieron a como estaban.' : many ? `Las ${many} pantallas volvieron a como estaban.` : `${capital(edit.element ? name.the : 'la pantalla')} volvió a como estaba.`;
     return (
       <DesignCard title="Cambio deshecho" meta={`Deshizo el cambio · versión ${step.latest}`} lines={[back]} action={{ label: 'Rehacer', icon: '↷', disabled: busy, onClick: () => walk('redo') }} error={step.error} />
     );
   }
   return (
     <DesignCard
-      title={edit.element ? 'Listo' : `${screensOf(edit.screens.length)} ${edit.screens.length === 1 ? 'actualizada' : 'actualizadas'}`}
+      title={edit.slides ? (edit.slides.action === 'delete' ? 'Se puede deshacer' : 'Listo') : edit.element ? 'Listo' : `${screensOf(edit.screens.length)} ${edit.screens.length === 1 ? 'actualizada' : 'actualizadas'}`}
       meta={whatChanged(edit)}
       lines={detail(edit, designs)}
       action={{ label: many ? `Deshacer en las ${many}` : 'Deshacer', icon: '↶', disabled: busy, onClick: () => walk('undo') }}

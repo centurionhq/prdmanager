@@ -46,6 +46,9 @@ export interface BoardFrameProps {
   readonly locked?: readonly string[];
   readonly changed?: readonly string[];
   readonly link?: BridgeLink;
+  /** A slide dragged by its name onto this one takes its place (SDD-154 F5-23). */
+  readonly onDropSlide?: (slideId: string) => void;
+  readonly onSlideDrag?: (on: boolean) => void;
   readonly onActivate: () => void;
   readonly onFocus: () => void;
   readonly onRetry: () => void;
@@ -124,7 +127,10 @@ function useSwap(src: string | null, place: RefObject<HTMLDivElement | null>, de
   return { shown, pending, hear, writingOver };
 }
 
-export function BoardFrame({ box, designTitle, state, active, covered, highlight, measure, locked, link, onActivate, onFocus, onRetry, onMessage, freshHeight = box.height, onSwap, mark, changed, pins = [], pinRects = [], scale = 1, slide }: BoardFrameProps): ReactElement {
+export function BoardFrame({ box, designTitle, state, active, covered, highlight, measure, locked, link, onActivate, onFocus, onRetry, onMessage, freshHeight = box.height, onSwap, mark, changed, pins = [], pinRects = [], scale = 1, slide, onDropSlide, onSlideDrag }: BoardFrameProps): ReactElement {
+  // One kind of drag per design: a slide is not dropped on another deck.
+  const carried = `application/x-cn-slide-${box.designId.toLowerCase()}`;
+  const draggable = slide !== undefined && onDropSlide !== undefined;
   const place = useRef<HTMLDivElement>(null);
   const generating = state.kind === 'generating';
   const name = generating ? 'Pantalla nueva' : slide ? `${slide.number} · ${slide.title}` : box.path;
@@ -193,8 +199,31 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
   }
 
   return (
-    <div className={styles.screen} data-board-frame={box.key} style={{ left: box.x, top: box.y, width: box.width }}>
-      <div className={styles.name}>
+    <div
+      className={styles.screen}
+      data-board-frame={box.key}
+      style={{ left: box.x, top: box.y, width: box.width }}
+      onDragOver={(event) => {
+        if (draggable && event.dataTransfer.types.includes(carried)) event.preventDefault();
+      }}
+      onDrop={(event) => {
+        const from = draggable ? event.dataTransfer.getData(carried) : '';
+        if (!from) return;
+        event.preventDefault();
+        onSlideDrag?.(false);
+        if (from !== slide!.id) onDropSlide!(from);
+      }}
+    >
+      <div
+        className={draggable ? `${styles.name} ${styles.handle}` : styles.name}
+        draggable={draggable || undefined}
+        onDragStart={(event) => {
+          if (!draggable) return;
+          event.dataTransfer.setData(carried, slide.id);
+          onSlideDrag?.(true);
+        }}
+        onDragEnd={() => onSlideDrag?.(false)}
+      >
         {active ? `${name} · activa (Esc)` : name}
         {mark ? <span className={styles[mark]}>{mark === 'working' ? ' · cambiando…' : ' · cambiado'}</span> : null}
       </div>

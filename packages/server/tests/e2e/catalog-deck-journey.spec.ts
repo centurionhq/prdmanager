@@ -46,7 +46,10 @@ const model: LlmClient = {
       return;
     }
     const text = asked(messages);
-    if (text.startsWith('Diseñame')) yield* calls({ name: 'propose_design', args: { title: titleIn(text), designKind: 'deck', brief: text } });
+    const answeredNow = messages.slice(messages.findLastIndex((message) => message.role === 'user')).some((message) => message.role === 'tool');
+    if (text.startsWith('Borrá')) yield* answeredNow ? says('Hecho.') : calls({ name: 'edit_slides', args: { action: 'delete', slide: 3 } });
+    else if (text.startsWith('Presentá')) yield* answeredNow ? says('Abrí la vista del orador.') : calls({ name: 'present_deck', args: {} });
+    else if (text.startsWith('Diseñame')) yield* calls({ name: 'propose_design', args: { title: titleIn(text), designKind: 'deck', brief: text } });
     else yield* says('Quedó en cola.');
   },
 };
@@ -148,6 +151,57 @@ for (const viewport of VIEWPORTS) {
     await expect(page.locator('[data-board-frame]')).toHaveCount(5);
     expect(alerts).toEqual([]);
     expect(isMobile(page)).toBe(viewport.width < 768);
+    await context.close();
+  });
+}
+
+/** The titles of the slides on the board, in order. */
+const boardTitles = (page: Page) => page.locator('[data-board-frame]').evaluateAll((frames) => frames.map((frame) => /\d+ · (.*?)(?: · activa \(Esc\))?$/.exec(frame.firstElementChild!.textContent ?? '')?.[1]));
+
+for (const viewport of VIEWPORTS) {
+  test(`reorder, duplicate and delete slides at ${viewport.width} px`, async ({ browser }) => {
+    const title = `Orden ${viewport.width}`;
+    const { context, page, alerts } = await signedIn(journey, browser, viewport);
+    await page.goto(`${journey.baseUrl}/o/${journey.org.slug}/p/${journey.project.slug}/construir`);
+    await ask(page, `Diseñame una presentación «${title}» para dirección`);
+    await page.getByRole('button', { name: 'Generar diseño' }).click();
+    await expect(page.getByText(`«${title}» está listo`)).toBeVisible();
+
+    await lienzo(page);
+    await page.getByRole('button', { name: 'Editar', exact: true }).click();
+    await goToSlide(page, title, 3);
+    const panel = page.getByRole('group', { name: 'Panel del lienzo' });
+    await panel.getByRole('button', { name: 'Subir (Alt+↑)' }).click();
+    const moved = [TITLES[0], TITLES[2], TITLES[1], TITLES[3], TITLES[4]];
+    await expect.poll(() => boardTitles(page)).toEqual(moved);
+    // The keyboard does the same as the button.
+    await page.getByRole('application').press('Alt+ArrowDown');
+    await expect.poll(() => boardTitles(page)).toEqual(TITLES);
+    await check(page, 'edit slide');
+
+    if (!isMobile(page)) {
+      // Dragged by its name onto the second one, with the whole deck in view.
+      await page.getByRole('button', { name: 'Ajustar todo' }).click();
+      await page.waitForTimeout(800);
+      await page.getByText(`4 · ${TITLES[3]}`, { exact: true }).dragTo(page.locator('[data-board-frame]').nth(1));
+      await expect.poll(() => boardTitles(page)).toEqual([TITLES[0], TITLES[3], TITLES[1], TITLES[2], TITLES[4]]);
+      await page.getByRole('application').press('Control+z');
+      await expect.poll(() => boardTitles(page)).toEqual(TITLES);
+    }
+
+    await panel.getByRole('button', { name: 'Duplicar' }).click();
+    await expect(page.locator('[data-board-frame]')).toHaveCount(6);
+
+    await show(page, 'Conversación');
+    await ask(page, 'Borrá la diapositiva 3.');
+    await expect(page.getByText(`Borró «${TITLES[2]}»`, { exact: false })).toBeVisible();
+    await check(page, 'deleted from the chat');
+    await page.getByRole('button', { name: 'Deshacer', exact: true }).click();
+    await expect(page.getByText('Las diapositivas volvieron a como estaban.')).toBeVisible();
+
+    await ask(page, 'Presentá.');
+    await expect(page.getByRole('group', { name: 'Presentación' })).toBeVisible();
+    expect(alerts).toEqual([]);
     await context.close();
   });
 }

@@ -59,6 +59,8 @@ export interface DesignBoardProps {
   readonly onRetry: (key: string) => void;
   readonly onSelectElement: (designId: string, path: string, element: SelectedElement, slideId?: string) => void;
   readonly onNavigate: (designId: string, path: string) => void;
+  /** With it, a slide can be dragged by its name to the place of another of its deck. */
+  readonly onMoveSlide?: (designId: string, slideId: string, to: number) => void;
   /** What is said and done about the chosen screen: over the top of the surface, or under it at 375 px. */
   readonly overlay?: ReactNode;
   /** The controls on the other side of the devices (the modes). */
@@ -136,7 +138,7 @@ function usePaneSize(element: HTMLElement | null): Size | null {
   return size;
 }
 
-export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive, onRetry, onSelectElement, onNavigate, overlay = null, tools = null, actions = null, layer }: DesignBoardProps): ReactElement {
+export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive, onRetry, onSelectElement, onNavigate, onMoveSlide, overlay = null, tools = null, actions = null, layer }: DesignBoardProps): ReactElement {
   const [device, setDevice] = useState<Device>('desktop');
   const [heights, setHeights] = useState<Readonly<Record<string, Reported>>>({});
   const [pane, setPaneElement] = useState<HTMLDivElement | null>(null);
@@ -144,6 +146,8 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
   const [percent, setPercent] = useState(100);
   const [live, setLive] = useState<readonly string[]>([]);
   const [dragging, setDragging] = useState(false);
+  /** A slide is being dragged: every frame is covered, or the one under the pointer would take the drop. */
+  const [moving, setMoving] = useState(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [arrows, setArrows] = useState(false);
   const api = useRef<ReactZoomPanPinchContentRef>(null);
@@ -515,7 +519,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
             limitToBounds={false}
             wheel={{ disabled: true }}
             doubleClick={{ disabled: true }}
-            panning={{ velocityDisabled: true }}
+            panning={{ velocityDisabled: true, excluded: [styles.handle ?? ''] }}
             autoAlignment={{ disabled: true }}
             onPanningStart={() => {
               shown.current = null;
@@ -548,12 +552,14 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
                     key={box.key}
                     box={box}
                     slide={screenOf(box)?.slide}
+                    onDropSlide={onMoveSlide && ((slideId) => onMoveSlide(box.designId, slideId, screenOf(box)!.slide!.number))}
+                    onSlideDrag={onMoveSlide && setMoving}
                     designTitle={titleOf(box.designId)}
                     state={stateOf(box)}
                     mark={screenOf(box)?.mark}
                     changed={screenOf(box)?.changed}
                     active={box.key === active}
-                    covered={box.key !== active || dragging || spaceHeld}
+                    covered={box.key !== active || dragging || moving || spaceHeld}
                     highlight={box.key === active ? highlight : null}
                     measure={measured(box)}
                     pins={screenOf(box)?.pins}

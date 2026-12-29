@@ -10,6 +10,7 @@ import type { TurnElement } from './element-target.js';
 
 export const EDIT_DESIGN_ELEMENT_TOOL = 'edit_design_element';
 export const SET_DESIGN_TOKENS_TOOL = 'set_design_tokens';
+export const EDIT_SLIDES_TOOL = 'edit_slides';
 
 /** What `edit_design_element` answers, read as data: it has been through the database. */
 function elementEditFrom(result: unknown): ConstruirDesignEdit | null {
@@ -27,9 +28,19 @@ function tokenEditFrom(result: unknown): ConstruirDesignEdit | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** The same for `edit_slides`; a listing, or a slide moved to where it was, made no revision. */
+export function slideEditFrom(result: unknown): ConstruirDesignEdit | null {
+  const { designId, revision, changed, action, slide, lostComments } = (result ?? {}) as Record<string, unknown>;
+  if (changed !== true) return null;
+  const { number, title } = (slide ?? {}) as Record<string, unknown>;
+  const parsed = construirDesignEditSchema.safeParse({ designId, revision, screens: ['index.html'], variables: [], literals: [], slides: { action, title, number, lostComments } });
+  return parsed.success ? parsed.data : null;
+}
+
 const READERS: Readonly<Record<string, (result: unknown) => ConstruirDesignEdit | null>> = {
   [EDIT_DESIGN_ELEMENT_TOOL]: elementEditFrom,
   [SET_DESIGN_TOKENS_TOOL]: tokenEditFrom,
+  [EDIT_SLIDES_TOOL]: slideEditFrom,
 };
 
 export function designEditEvent(result: unknown): ConstruirEvent | null {

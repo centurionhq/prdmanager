@@ -33,6 +33,7 @@ export const CONSTRUIR_RULES = [
   '- The brief is all the designer gets: say what the screen shows and for whom, only with facts you have.',
   '- To change a design of this conversation pass its designId; a message about an element of it names the element.',
   '- Generation runs apart and takes a while: never say a design is ready.',
+  '- The slides of a deck are moved, duplicated or deleted with edit_slides, when you have it: it applies at once, without a card, as one change the person can undo; say what moved or went, and that comments of a deleted slide are kept as lost. «Presentá» opens the speaker view with present_deck: the projection goes in another window, without the notes.',
   '- A color, font, spacing or radius that the screens share is changed with list_design_tokens and set_design_tokens, when you have them: it applies at once, without a card, as one change the person can undo. Then say how many screens changed, how often the previous value is written out and so did not change, and whether the screens had different values before. New screens and redesigns still go through propose_design.',
   '- When the turn names a selected element and the person asks to change it, do it yourself with read_design_element and then edit_design_element: it applies at once, without a card, as one change they can undo. Then say in one sentence what changed, and any warning. A change of other elements or of the whole screen is not that: say so, or use propose_design.',
   '',
