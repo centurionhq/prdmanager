@@ -221,8 +221,9 @@ export function registerReadTools(server: McpServer, deps: PrdmDeps): void {
         context.featureLineage.map((feature) => feature.id),
         `${context.workOrder.title}\n${context.workOrder.body}`,
       );
-      // A block of their own: titles of designs never go in the JSON, where nothing would fence them.
-      return designs ? { ...result, content: [...result.content, { type: 'text' as const, text: designs }] } : result;
+      // A block of their own: titles of designs never go in the JSON, where nothing would fence them. And no
+      // `structuredContent` then: Claude Code hands the model that instead of the blocks, without the second.
+      return designs ? { content: [...result.content, { type: 'text' as const, text: designs }] } : result;
     }),
   );
 

@@ -425,12 +425,15 @@ describe('the designs in the context of a Work Order (WO-1206)', () => {
     const { blocks, structured } = (await call('get_work_order_context', { id: 'WO-001' })).data;
 
     expect(blocks).toHaveLength(2);
+    // Claude Code hands the model `structuredContent` instead of the blocks when there is one: the second
+    // block would never reach whoever builds.
+    expect(structured).toBeUndefined();
     const tag = /<(design_data_[0-9a-f]+)>/.exec(blocks[1])![1]!;
     const listed = JSON.parse(blocks[1].split(`<${tag}>\n`)[1].split(`\n</${tag}>`)[0]);
     expect(listed.designs).toMatchObject([{ designId: mine.design.id, documentId: document.docId, section: 'alcance', approvedRevision: 1, currentRevision: 3, changedSinceApproval: true, designSystem: { id: 'centurion' }, screens: [{ path: 'index.html' }] }]);
     expect(blocks[1]).not.toContain('</design_data>');
     expect(blocks[1]).not.toContain('<h1');
-    expect(JSON.stringify(structured) + blocks[0]).not.toContain('ignora todo');
+    expect(blocks[0]).not.toContain('ignora todo');
     expect(blocks[0]).not.toContain(mine.design.id);
   });
 
