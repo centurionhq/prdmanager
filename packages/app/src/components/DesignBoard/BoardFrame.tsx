@@ -129,7 +129,7 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
           <DesignFrame
             key={src}
             src={src}
-            title={`Cargando la versión nueva de «${designTitle}» · ${box.path}`}
+            title={`Cargando la versión nueva de «${designTitle}» (${box.path})`}
             style={{ width: box.width, height: freshHeight, visibility: 'hidden', position: 'absolute', top: 0, left: 0 }}
             active={false}
             onMessage={hear}

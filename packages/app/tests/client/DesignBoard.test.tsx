@@ -26,7 +26,7 @@ function Board(props: Partial<DesignBoardProps>) {
 const setup = (props: Partial<DesignBoardProps> = {}) => render(<Board {...props} />);
 const pick = (path: string, design: string) => screen.queryByRole('button', { name: `Elegir la pantalla ${path} de «${design}»` });
 const frame = (path: string, design: string) => screen.getByTitle(`Vista previa aislada de «${design}» · ${path}`) as HTMLIFrameElement;
-const loading = (path: string, design: string) => screen.queryByTitle(`Cargando la versión nueva de «${design}» · ${path}`) as HTMLIFrameElement | null;
+const loading = (path: string, design: string) => screen.queryByTitle(`Cargando la versión nueva de «${design}» (${path})`) as HTMLIFrameElement | null;
 const board = () => screen.getByRole('application');
 const button = (name: string) => screen.getByRole('button', { name });
 const percent = () => screen.getByRole('status', { name: 'Zoom' }).textContent;

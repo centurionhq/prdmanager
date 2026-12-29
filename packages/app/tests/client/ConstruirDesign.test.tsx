@@ -335,7 +335,7 @@ async function bridge(element: HTMLIFrameElement) {
 
 /** A new version loads behind the one shown; saying it is ready swaps it in. */
 const swapIn = async (path = 'panel.html') => {
-  const next = (await screen.findByTitle(`Cargando la versión nueva de «Panel de atrasos» · ${path}`)) as HTMLIFrameElement;
+  const next = (await screen.findByTitle(`Cargando la versión nueva de «Panel de atrasos» (${path})`)) as HTMLIFrameElement;
   (await bridge(next))({ type: 'ready' });
 };
 
