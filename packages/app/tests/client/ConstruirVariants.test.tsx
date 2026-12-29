@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ConstruirCard, ConstruirMessage } from '@prdm/contracts';
 import { QuestionCard } from '../../src/components/QuestionCard/QuestionCard.js';
 import { answerText, readableMessages } from '../../src/routes/construir/card-reading.js';
-import { Variants } from '../../src/routes/construir/Variants.js';
+import { Variants, variantsReady } from '../../src/routes/construir/Variants.js';
 
 const [A, B, C] = ['11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222', '33333333-3333-4333-8333-333333333333'];
 const CHOOSE = { id: 'c1', kind: 'confirm', action: 'choose_variant', title: 'Panel', variants: [{ designId: A, name: 'lista' }, { designId: B, name: 'acción' }, { designId: C, name: 'urgente' }] } satisfies ConstruirCard;
@@ -36,6 +36,14 @@ describe('variants in the chat', () => {
   it('can do nothing while a turn runs', () => {
     render(<Variants card={CHOOSE} onAnswer={vi.fn()} disabled />);
     for (const name of ['Elegir A', 'Elegir B', 'Elegir C']) expect(screen.getByRole('button', { name })).toHaveProperty('disabled', true);
+  });
+
+  it('waits for every variant to be read and finished', () => {
+    const designs = [{ id: A }, { id: B }, { id: C }];
+    expect(variantsReady(CHOOSE, [], [])).toBe(false);
+    expect(variantsReady(CHOOSE, [{ id: A }], [])).toBe(false);
+    expect(variantsReady(CHOOSE, designs, [{ designId: B, status: 'queued' }])).toBe(false);
+    expect(variantsReady(CHOOSE, designs, [{ designId: B, status: 'failed' }, { designId: 'other', status: 'queued' }])).toBe(true);
   });
 
   it('words the answers without ids, live and from a saved conversation', () => {
