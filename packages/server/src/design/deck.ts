@@ -74,6 +74,25 @@ function shownText(node: Node): string {
   return 'childNodes' in node ? node.childNodes.map(shownText).join('') : '';
 }
 
+/**
+ * The page without its speaker's notes: what a preview of a deck serves, so that no style of the design can put
+ * them on screen or on the projector. The rest stays byte for byte.
+ */
+export function withoutNotes(source: string): string {
+  const cuts: { start: number; end: number }[] = [];
+  const visit = (nodes: readonly Node[]): void => {
+    for (const node of nodes) {
+      if (!('tagName' in node)) continue;
+      const location = node.sourceCodeLocation;
+      // Whole: what is nested in notes goes with them.
+      if (isNotes(node) && location) cuts.push({ start: location.startOffset, end: location.endOffset });
+      else visit(node.childNodes);
+    }
+  };
+  visit(parseDesignHtml(source, { sourceCodeLocationInfo: true }).childNodes);
+  return cuts.reduceRight((page, { start, end }) => page.slice(0, start) + page.slice(end), source);
+}
+
 /** The slides in the order they are written. */
 export function readDeck(source: string): SourceSlide[] {
   const { slides, notes, titles } = find(source);
