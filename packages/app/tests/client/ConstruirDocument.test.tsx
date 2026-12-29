@@ -604,7 +604,8 @@ describe('Construir — the agent’s changes in the document (WO-913)', () => {
     renderSaved({ saved: detail({ edits: EDITS }) });
     const others = await within(await screen.findByRole('complementary', { name: 'Documento vivo' })).findByRole('region', { name: 'Otros cambios del agente' });
     expect(within(others).getByRole('button', { name: 'Deshacer: Etiqueta (tags)' })).toBeTruthy();
-    expect(within(others).queryByRole('button', { name: /Estima el costo/ })).toBeNull();
+    // Until the body is there no change has a section, so all of them are listed here for a moment.
+    await waitFor(() => expect(within(others).queryByRole('button', { name: /Estima el costo/ })).toBeNull());
   });
 
   it('says in the document too why an undo did not happen', async () => {
