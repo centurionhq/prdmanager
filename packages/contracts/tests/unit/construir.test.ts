@@ -9,6 +9,7 @@ import {
   construirPlanSchema,
   construirRequirementsSchema,
   sendConstruirMessageInputSchema,
+  construirTitleSchema,
 } from '../../src/index.js';
 
 const question = (n: number) => ({
@@ -193,5 +194,21 @@ describe('the selected element of a message (SDD-161, WO-1142)', () => {
     { type: 'design_edit', edit: { ...edit, element: { ...element, extra: 1 } } },
   ])('refuses %j', (event) => {
     expect(construirEventSchema.safeParse(event).success).toBe(false);
+  });
+});
+
+describe('titles follow core\'s rule: no newlines nor control characters', () => {
+  test.each(['Cache\nLRU', 'Cache\r\nLRU', 'Cache\tLRU', 'Cache\u0000', 'Cache\u007f'])('refuses %j in a title and in a draft card', (title) => {
+    expect(construirTitleSchema.safeParse(title).success).toBe(false);
+    expect(construirCardSchema.safeParse({ id: 'c', kind: 'confirm', action: 'create_draft', documentKind: 'BC', title }).success).toBe(false);
+  });
+
+  test('accepts accents and punctuation', () => {
+    expect(construirTitleSchema.safeParse('Menos tiempo de alta: «ya» (ñandú)').success).toBe(true);
+  });
+
+  test('still reads a conversation saved with a tab before the rule', () => {
+    const at = '2026-01-01T00:00:00.000Z';
+    expect(construirConversationSchema.safeParse({ id: 'c', title: 'a\tb', documentId: null, docId: null, createdAt: at, updatedAt: at }).success).toBe(true);
   });
 });

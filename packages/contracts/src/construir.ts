@@ -19,8 +19,10 @@ export const construirDocumentKindSchema = z.enum(['BC', 'PRD', 'MRD', 'FR', 'SD
 export type ConstruirDocumentKind = z.infer<typeof construirDocumentKindSchema>;
 
 const idSchema = z.string().min(1).max(100);
+/** Hand-synced copy of core's `TITLE_PATTERN`: a title a document cannot be saved with is refused up front. */
+const TITLE_PATTERN = /^[^\x00-\x1f\x7f]+$/;
 /** Every title of Construir's cards and plan: what a tool accepts is what a card can hold. */
-export const construirTitleSchema = z.string().min(1).max(200);
+export const construirTitleSchema = z.string().min(1).max(200).regex(TITLE_PATTERN, 'title must not contain control characters or newlines');
 const freeTextSchema = z.string().min(1).max(AGENT_USER_MESSAGE_MAX_LENGTH);
 
 function areUnique(values: readonly string[]): boolean {
@@ -241,7 +243,8 @@ export type ConstruirMessage = z.infer<typeof construirMessageSchema>;
 
 export const construirConversationSchema = z.object({
   id: idSchema,
-  title: construirTitleSchema.nullable(),
+  /** Read leniently: titles saved before the rule must still load. */
+  title: z.string().min(1).max(200).nullable(),
   documentId: z.string().nullable(),
   /** The same document as the rest of the API names it (`PRD-001`). */
   docId: z.string().nullable(),
