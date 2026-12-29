@@ -6,7 +6,6 @@ import { ColumnFilter } from '../../components/ColumnFilter/ColumnFilter';
 import { ordersPanelId, PlantaRail } from '../../components/PlantaRail/PlantaRail';
 import { PlantaToolbar } from '../../components/PlantaToolbar/PlantaToolbar';
 import { StationOrdersDrawer } from '../../components/StationOrdersDrawer/StationOrdersDrawer';
-import { StoppedNotice } from '../../components/StoppedNotice/StoppedNotice';
 import { applyPlantaView } from '../../lib/planta-query.js';
 import { clearFilters, toggleHistory, type PlantaStopped, type PlantaViewState } from '../../lib/planta-view-state.js';
 import { STATION_META } from '../../lib/station-meta.js';
@@ -89,10 +88,7 @@ export function PlantaLine({ orgSlug, projectSlug, lineBoard }: PlantaLineProps)
 
   return (
     <section aria-label="La línea" className={styles.line}>
-      <div className={styles.header}>
-        <h2 className={styles.title}>La línea</h2>
-        <StoppedNotice orgSlug={orgSlug} projectSlug={projectSlug} features={lineBoard.features} />
-      </div>
+      <h2 className={styles.title}>La línea</h2>
 
       <PlantaToolbar
         view={state.view}

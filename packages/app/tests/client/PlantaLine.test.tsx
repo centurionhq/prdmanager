@@ -50,14 +50,14 @@ const click = (name: string | RegExp) => userEvent.click(screen.getByRole('butto
 const status = () => screen.getByRole('status').textContent;
 
 describe('PlantaLine: from the URL to the screen', () => {
-  it('shows the current BCs by default, under the heading, with the stopped notice', () => {
+  it('shows the current BCs by default, under the heading, with the stopped count', () => {
     renderLine();
 
     const section = screen.getByRole('region', { name: 'La línea' });
     expect(within(section).getByRole('heading', { level: 2, name: 'La línea' })).toBeDefined();
     expect(ids()).toEqual(['BC-002', 'BC-001']);
     expect(status()).toBe('2 de 2 iniciativas');
-    expect(screen.getByText('1 iniciativa detenida')).toBeDefined();
+    expect(screen.getByRole('button', { name: '1 detenida en Diseño técnico: filtrar la línea de detenidas' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Ver historial (1)' })).toBeDefined();
   });
 
@@ -75,12 +75,6 @@ describe('PlantaLine: from the URL to the screen', () => {
     renderLine('?vista=zzz&estacion=nada&orden=x:y&detenida=quizas');
 
     expect(ids()).toEqual(['BC-002', 'BC-001']);
-  });
-
-  it('keeps naming every stopped initiative whatever is filtered', () => {
-    renderLine('?q=nadaqueexista');
-
-    expect(screen.getByText('1 iniciativa detenida')).toBeDefined();
   });
 });
 

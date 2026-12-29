@@ -90,21 +90,19 @@ test('el FR aprobado sin diseño detiene la línea en Diseño técnico a 1440 y 
       await page.setViewportSize(viewport);
       await page.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}`);
 
-      // The line's own notice: it names every stopped initiative and the station it is stuck at instead of
-      // only tinting a cell — `StoppedNotice` (WO-680). A BC-linked PRD/FR gets no row of its
-      // own (WO-443's row collapsing), so this notice is the only surface a nested child has; the summary is
-      // what a person sees closed, and the list (hidden while the `<details>` is closed) is one click away.
+      // The line itself carries the stop (FR-090): the count of the station narrows it to what is stopped there.
+      // A BC-linked PRD/FR gets no row of its own (WO-443's row collapsing), so the BC row takes its stop and
+      // links the drift of the descendant that is stopped.
       await expect(page.getByRole('heading', { name: 'La línea' })).toBeVisible();
-      const summary = page.getByText('2 iniciativas detenidas');
-      await expect(summary).toBeVisible();
-      await summary.click();
+      await page.getByRole('button', { name: '1 detenida en Diseño técnico: filtrar la línea de detenidas' }).click();
+      await expect(page).toHaveURL(/estacion=diseno_tecnico&detenida=si/);
 
-      const notice = page.getByRole('list', { name: 'Iniciativas detenidas' });
-      await expect(notice).toBeVisible();
-      await expect(notice.getByRole('link', { name: /FR-001 Pedido, línea detenida en Diseño técnico/ })).toBeVisible();
-      // The approved PRD with no design is the same hole one level up: both stop at `diseno_tecnico`.
-      await expect(notice.getByRole('link', { name: /PRD-001 Producto, línea detenida en Diseño técnico/ })).toBeVisible();
-      await expect(notice.getByText('detenida en Diseño técnico').first()).toBeVisible();
+      const row = page.getByRole('list', { name: 'Iniciativas' }).getByRole('listitem');
+      await expect(row).toHaveCount(1);
+      const stop = row.getByRole('link', { name: /(PRD-001 Producto|FR-001 Pedido), línea detenida en Diseño técnico\. Ver drift\./ });
+      await expect(stop).toBeVisible();
+      await expect(stop).toHaveText('detenida en Diseño técnico');
+      await expect(stop).toHaveAttribute('href', /\/drift\?feature=(PRD|FR)-001$/);
 
       await page.screenshot({ path: `${SHOTS}linea-andon-diseno-${viewport.width}.png`, fullPage: true });
     }

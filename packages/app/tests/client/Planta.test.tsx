@@ -275,7 +275,6 @@ describe('Planta', () => {
     expect(await screen.findByRole('link', { name: row })).toBeTruthy();
     await userEvent.click(screen.getByRole('radio', { name: 'PRD' }));
     expect(screen.queryByRole('link', { name: row })).toBeNull();
-    expect(within(screen.getByRole('list', { name: 'Iniciativas detenidas' })).getByRole('link', { name: /FR-001 Persistencia de borradores, línea detenida/ })).toBeTruthy();
   });
 
   const precedes = (a: Element, b: Element): boolean => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -1064,26 +1063,14 @@ describe('Planta', () => {
     expect(await screen.findByText('arbol screen')).toBeTruthy();
   });
 
-  it('the notice lists every stopped initiative, earliest station first, each linked to its own drift (WO-680, SDD-084 D1/D4)', async () => {
-    vi.spyOn(client, 'getLineBoard').mockResolvedValue(LINE_BOARD);
-    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
+  it('draws no list of stopped initiatives apart from the line (FR-090)', async () => {
+    mockBoard();
     renderPlanta();
 
-    const notice = await screen.findByRole('list', { name: 'Iniciativas detenidas' });
-    // FR-001 is stopped at Diseño técnico (earlier) and BC-001 at Construcción (later): earliest first,
-    // even though the project-wide andon is BC-001. Both are named and linked -- not just the earliest.
-    const links = within(notice).getAllByRole('link');
-    expect(links.map((link) => link.getAttribute('href'))).toEqual([
-      '/o/acme/p/web/drift?feature=FR-001',
-      '/o/acme/p/web/drift?feature=BC-001',
-    ]);
-    expect(within(notice).getByText('FR-001')).toBeTruthy();
-    expect(within(notice).getByText('Persistencia de borradores')).toBeTruthy();
-    expect(within(notice).getByText('BC-001')).toBeTruthy();
-    expect(within(notice).getByText('Importador incremental de repos')).toBeTruthy();
-    // Each row names its stopped station in text, not only by color.
-    expect(within(notice).getAllByText(/detenida en diseño técnico/i).length).toBeGreaterThan(0);
-    expect(within(notice).getAllByText(/detenida en construcción/i).length).toBeGreaterThan(0);
+    await screen.findByRole('list', { name: 'Iniciativas' });
+    expect(screen.queryByRole('list', { name: 'Iniciativas detenidas' })).toBeNull();
+    expect(screen.queryByText(/iniciativas? detenidas?$/)).toBeNull();
+    expect(document.querySelector('details summary')?.textContent ?? '').not.toMatch(/detenida/);
   });
 
   it('marks every stopped row with text and an accessible name, not just the project andon (WO-680, SDD-084 D2)', async () => {
@@ -1110,82 +1097,6 @@ describe('Planta', () => {
     const rows = await screen.findByRole('list', { name: 'Iniciativas' });
     await userEvent.click(within(rows).getByRole('link', { name: /BC-001 Importador incremental de repos, línea detenida en Construcción\. Ver drift\./ }));
     expect(await screen.findByText('drift screen')).toBeTruthy();
-  });
-
-  it('collapses the stopped initiatives behind a counted summary, closed by default', async () => {
-    vi.spyOn(client, 'getLineBoard').mockResolvedValue(LINE_BOARD);
-    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
-    renderPlanta();
-
-    const summary = await screen.findByText('2 iniciativas detenidas');
-    const details = summary.closest('details');
-    expect(details).not.toBeNull();
-    expect(details?.open).toBe(false);
-
-    await userEvent.click(summary);
-    expect(details?.open).toBe(true);
-    const notice = within(screen.getByRole('list', { name: 'Iniciativas detenidas' }));
-    expect(notice.getByRole('link', { name: /BC-001 Importador incremental de repos, línea detenida en Construcción\. Ver drift\./ })).toBeTruthy();
-    expect(notice.getByRole('link', { name: /FR-001 Persistencia de borradores, línea detenida en Diseño técnico\. Ver drift\./ })).toBeTruthy();
-  });
-
-  it('uses the singular in the summary when a single initiative is stopped', async () => {
-    vi.spyOn(client, 'getLineBoard').mockResolvedValue({
-      ...LINE_BOARD,
-      features: LINE_BOARD.features.map((feature) => (feature.id === 'FR-001' ? { ...feature, andonStation: undefined } : feature)),
-    });
-    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
-    renderPlanta();
-
-    expect(await screen.findByText('1 iniciativa detenida')).toBeTruthy();
-  });
-
-  it('renders no stopped summary when nothing is stopped', async () => {
-    vi.spyOn(client, 'getLineBoard').mockResolvedValue({
-      ...LINE_BOARD,
-      features: LINE_BOARD.features.map((feature) => ({ ...feature, andonStation: undefined })),
-    });
-    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
-    renderPlanta();
-
-    await screen.findByText('Commits con Refs');
-    expect(screen.queryByText(/iniciativas? detenidas?$/)).toBeNull();
-    // SDD-106 D4 (WO-753): with nothing stopped there is no panel either -- no empty `<details>` left behind.
-    expect(screen.queryByRole('list', { name: 'Iniciativas detenidas' })).toBeNull();
-    expect(document.querySelector('details')).toBeNull();
-  });
-
-  it('with 35 stopped, the closed summary counts them all and the panel keeps its bounded class (SDD-106 D3, WO-753)', async () => {
-    // The defect's own scale (35 stopped initiatives, measured by the owner): jsdom cannot compute
-    // `max-height`, so this case defends what it *can* see -- the notice is born closed, counts every one in
-    // text, and the panel is still the single element whose class carries the cap
-    // (`StoppedNotice.module.css`'s `.andon`). The measured geometry is enforced over the real bundle in
-    // `packages/server/tests/e2e/planta-entrada-ordenes.spec.ts`.
-    const stopped = Array.from({ length: 35 }, (_, index) => ({
-      id: `FR-${String(900 + index)}`,
-      kind: 'FR' as const,
-      title: `Iniciativa detenida ${index + 1}`,
-      status: 'in_progress',
-      station: 'entregado' as const,
-      andonStation: 'construccion' as const,
-      progress: { done: 0, total: 1, stopped: 1 },
-      children: [],
-    }));
-    vi.spyOn(client, 'getLineBoard').mockResolvedValue({ features: stopped, andon: { featureId: 'FR-900', station: 'construccion' } });
-    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
-    renderPlanta();
-
-    const summary = await screen.findByText('35 iniciativas detenidas');
-    const details = summary.closest('details');
-    expect(details).not.toBeNull();
-    expect(details?.open).toBe(false);
-    expect(details?.className).toContain('andonDetails');
-
-    // A closed `<details>` hides the panel in a real browser; jsdom keeps it in the DOM, which is exactly
-    // what lets this case assert the class that carries the cap is still the panel's own.
-    const panel = screen.getByRole('list', { name: 'Iniciativas detenidas' });
-    expect(panel.className).toContain('andon');
-    expect(within(panel).getAllByRole('link')).toHaveLength(35);
   });
 
   it('shows an empty state when there are no features on the line', async () => {
