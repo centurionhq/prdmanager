@@ -1,6 +1,7 @@
 /**
  * The designs that illustrate some documents of one project (SDD-168 D3, D7): those approved with their
- * published version, and those associated with them since, which have no approved version.
+ * published version, and those associated with them since, which have no approved version. Only the designs
+ * still associated count.
  */
 import { designKindSchema } from '@prdm/contracts';
 import { createTenantDb, type DesignPinRecord, type DesignRecord } from '@prdm/db';
@@ -32,7 +33,8 @@ export async function designsOfDocuments({ pool, orgId, projectId }: DesignSourc
   for (const document of documents) {
     for (const pin of pins.filter((entry) => entry.documentId === document.id)) {
       const design = byId.get(pin.designId);
-      if (design && !chosen.has(design.id)) chosen.set(design.id, { design, docId: document.docId, pin });
+      // Taken off the document, its approval stays on record and is no longer shown (decided 2026-12-29).
+      if (design?.documentId === document.id && !chosen.has(design.id)) chosen.set(design.id, { design, docId: document.docId, pin });
     }
   }
   for (const document of documents) {

@@ -168,7 +168,7 @@ queda al centro y el resultado sale a la derecha; a 375 px se alterna «Conversa
 
 ## Entrega de diseños a quien construye (WO-1209, SDD-168, FR-089)
 
-**Pendiente de aprobación del usuario.** Placas `Construir-Entrega.dc.html` (1440 x 960) y `-Mobile` (375 x 812), página
+**Aprobado por el usuario el 2026-12-29.** Placas `Construir-Entrega.dc.html` (1440 x 960) y `-Mobile` (375 x 812), página
 «PRD-046 · Entrega de diseños (SDD-168)». Toda acción se pide en el chat y se confirma con una tarjeta; el lienzo sólo
 muestra el estado.
 
@@ -182,9 +182,14 @@ muestra el estado.
   «Aprobar esta versión» está en la tarjeta y sólo para quien publica; el agente no aprueba.
 - **EN-6 · Lo publicado antes** dice «Sin versión aprobada» y se aprueba con la misma tarjeta.
 
-Por decidir: si la tarjeta de publicar permite sacar un diseño sin desasociarlo (dibujado: no); qué lee quien construye
-si se desasocia un diseño ya aprobado (dibujado: deja de verlo; SDD-168 no lo dice); con una generación en curso, si se
-ofrece publicar o sólo esperar (dibujado: las dos).
+Decidido al aprobar (2026-12-29):
+
+- La lista de diseños va en la tarjeta del chat y en la revisión del editor.
+- Un diseño se saca de la publicación sólo desasociándolo.
+- Desasociado, quien construye deja de verlo aunque tenga una versión aprobada; la aprobación queda registrada. Cambia lo
+  que dejaba SDD-168 D7 con el índice de la WO: el servidor ya no lo incluye.
+- Con una generación en curso se ofrecen las dos cosas: publicar con la terminada o esperar.
+- «Hay cambios sin aprobar» se marca en azul.
 
 ## Estados que faltaban de fase 3 (WO-951, WO-955, WO-956, WO-963)
 
