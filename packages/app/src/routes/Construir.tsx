@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { can, construirDocumentKindSchema, type ConstruirDocumentKind } from '@prdm/contracts';
+import { can, construirDocumentKindSchema, isDesignJobFinished, type ConstruirDocumentKind } from '@prdm/contracts';
 import { AgentChanges, Button, ChatComposer, ChatThread, ErrorState, JobStatus, QuestionCard, Skeleton, Tabs, TaskPlan, ToggleChips, isQuotaExhausted } from '../components/index.js';
 import type { Attachments } from '../components/ChatComposer/ChatComposer.js';
 import { projectBasePath } from '../components/shell/project-nav.js';
@@ -30,6 +30,7 @@ import { PreferenceCard } from './construir/PreferenceCard.js';
 import { ForkAction, ForkNotice } from './construir/ForkAction.js';
 import { AttachedFiles, AttachmentNotice } from './construir/Attachments.js';
 import { SendCommentsCard } from './construir/SendCommentsCard.js';
+import { Variants } from './construir/Variants.js';
 import { VersionCard } from './construir/VersionCard.js';
 import type { Comparison } from './construir/use-compare.js';
 import type { ViewedRevision } from './construir/use-board-frames.js';
@@ -163,6 +164,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
   const { state, send, answer, stop, undo, undoing, undoError } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
   const proposal = state.card?.kind === 'confirm' && state.card.action === 'design_system' ? state.card : null;
+  const choice = state.card?.kind === 'confirm' && state.card.action === 'choose_variant' ? state.card : null;
   const reply: typeof answer = (given) => {
     // The files were for this card: they do not go on to the next message.
     if (proposal?.change.operation === 'from_files' || proposal?.change.operation === 'import') attachments.files.forEach(attachments.onRemove);
@@ -194,6 +196,9 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
         ) : null}
         {state.card?.kind === 'confirm' && state.card.action === 'send_comments' ? <SendCommentsCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         <DesignJobs designs={designs} onOpen={onOpenDesign} />
+        {choice && !designs.jobs.some((job) => !isDesignJobFinished(job.status) && choice.variants.some((variant) => variant.designId === job.designId)) ? (
+          <Variants key={choice.id} card={choice} onAnswer={answer} disabled={state.busy} />
+        ) : null}
         {exportJobs}
         {notice}
         {designChanges}

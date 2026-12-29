@@ -84,6 +84,9 @@ export interface LockedDesign {
 export interface DesignsRepository {
   create(input: CreateDesignInput): Promise<DesignRecord>;
   findById(id: string): Promise<DesignRecord | null>;
+  /** Takes it off the board of its conversation; nothing of it is deleted (WO-966). */
+  release(id: string): Promise<void>;
+  rename(id: string, title: string): Promise<void>;
   list(filter: ListDesignsFilter): Promise<DesignRecord[]>;
   listFiles(designId: string): Promise<DesignFileMeta[]>;
   readFile(designId: string, path: string): Promise<DesignFileRecord | null>;
@@ -209,6 +212,8 @@ export function buildDesignsRepository(pool: Pool, orgId: string): DesignsReposi
   return {
     create: (input) => inTenant(async (tx) => (await tx.insert(designProjects).values({ orgId, ...input }).returning())[0]!),
     findById: (id) => inTenant(async (tx) => (await tx.select().from(designProjects).where(eq(designProjects.id, id)))[0] ?? null),
+    release: (id) => inTenant(async (tx) => void (await tx.update(designProjects).set({ conversationId: null, updatedAt: new Date() }).where(eq(designProjects.id, id)))),
+    rename: (id, title) => inTenant(async (tx) => void (await tx.update(designProjects).set({ title, updatedAt: new Date() }).where(eq(designProjects.id, id)))),
     list: ({ projectId, conversationId, documentId }) =>
       inTenant((tx) =>
         tx

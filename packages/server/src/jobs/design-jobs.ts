@@ -61,6 +61,13 @@ export async function enqueueNewDesignJob(
   return made.design;
 }
 
+/** Refuses before anything is made when `count` more jobs would not all fit the day or the queue. */
+export async function assertDesignJobsFit(pool: Pool, env: Pick<ServerEnv, 'designJobs'>, orgId: string, count: number, clock: () => Date = () => new Date()): Promise<void> {
+  const { jobs } = createTenantDb(pool).forOrg(orgId);
+  if ((await jobs.countCreatedSince(startOfDay(clock))) + count > env.designJobs.perDay) throw new RateLimitedError(LIMIT_REACHED);
+  if ((await jobs.countQueued()) + count > MAX_QUEUED_DESIGN_JOBS) throw new RateLimitedError(QUEUE_FULL);
+}
+
 /** A running job reports how far it is with events `{type: 'progress', step, total, label}`. */
 export async function toDesignJobView(pool: Pool, orgId: string, job: AgentJobRecord): Promise<DesignJobView> {
   const progress = job.status === 'running' ? progressSchema.safeParse(await createTenantDb(pool).forOrg(orgId).jobs.latestEventOfType(job.id, 'progress')) : null;

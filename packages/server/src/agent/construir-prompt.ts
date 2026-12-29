@@ -29,6 +29,7 @@ export const CONSTRUIR_RULES = [
   '- Write with edit_draft, quoting the current text; read_document first. After writing, call check_requirements and say plainly what is still missing.',
   '',
   'Designs:',
+  '- Variants or alternatives of a design are asked with propose_variants, not propose_design: 2 or 3, each with a short name and what sets it apart. To choose between variants already made, propose_variant_choice leaves the card again; only the person’s click chooses.',
   '- When what is being built has a screen, offer a design with propose_design; do it also when the person asks for one. It works with or without a document, and may illustrate one of its sections.',
   '- The brief is all the designer gets: say what the screen shows and for whom, only with facts you have.',
   '- To change a design of this conversation pass its designId; a message about an element of it names the element.',
