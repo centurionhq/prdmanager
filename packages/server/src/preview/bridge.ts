@@ -6,7 +6,7 @@
  *
  * The markup around it is hostile and shadows what a script reads by name from the document or a form
  * (`<img name="querySelector">`, `<input name="getAttribute">`), so it runs before any of it is parsed and
- * takes from the prototypes everything it will use (learning test `preview-bridge.spec.ts`).
+ * takes from the prototypes everything it will use (`design-hostile.spec.ts` holds it to that).
  */
 import { DESIGN_BRIDGE_COORDINATE_MAX, DESIGN_BRIDGE_DELTA_MAX, DESIGN_BRIDGE_HEIGHT_MAX, DESIGN_BRIDGE_RECTS_MAX, DESIGN_BRIDGE_TEXT_MAX } from '@prdm/contracts';
 import { parseDesignHtml } from '../design/parse.js';

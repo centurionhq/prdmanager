@@ -7,12 +7,15 @@
  *
  * What is really served is built by the listener's own `previewPage`; the loopback origin around it is a
  * stand-in, so this needs no database and runs with the rest of the e2e suite.
+ *
+ * The browser barriers (D2/D3) do not stop a design from navigating its own frame with
+ * `<meta http-equiv="refresh">`: the sanitizer and the app's `frame-src` (D9) do (learning test of WO-867).
  */
 import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { designBridgeMessageSchema, type DesignBridgeMessage } from '@prdm/contracts';
-import { chromium, expect, test, type Page } from '@playwright/test';
+import { chromium, expect, test, type Locator, type Page } from '@playwright/test';
 import { assignElementIds } from '../../src/design/element-ids.js';
 import { sanitizeDesignHtml } from '../../src/design/sanitize.js';
 import { previewHeaders, previewPage } from '../../src/preview/listener.js';
@@ -137,25 +140,39 @@ async function signals(page: Page): Promise<string[]> {
 /**
  * Opens a design in the app, then once more for each thing it asks to be clicked (one click may take the
  * frame away), and returns everything that got out.
+ *
+ * With `until` (a control, which only asks that these do get out) it stops as soon as they all have. Without
+ * it nothing may get out, and every wait lasts all of `SETTLE_MS`.
  */
-async function attack(page: Page, through: Barriers, document: Served): Promise<string[]> {
+async function attack(page: Page, through: Barriers, document: Served, until?: readonly string[]): Promise<string[]> {
   barriers = through;
   served = document;
   const found = new Set<string>();
   let clicks = 0;
+  const got = async (): Promise<boolean> => {
+    // The page may be on its way elsewhere, which is what some designs do: asked again on the next round.
+    for (const signal of await signals(page).catch(() => [])) found.add(signal);
+    return until!.every((signal) => found.has(signal));
+  };
+  const settle = async (): Promise<void> => {
+    if (!until) return page.waitForTimeout(SETTLE_MS);
+    const deadline = Date.now() + SETTLE_MS;
+    while (!(await got()) && Date.now() < deadline) await page.waitForTimeout(25);
+  };
   for (let turn = 0; turn <= clicks; turn += 1) {
     for (const { hits } of [app, preview, outside]) hits.length = 0;
     await page.goto(`${app.origin}/`);
     await expect.poll(() => preview.hits).toContain('/design');
-    await page.waitForTimeout(SETTLE_MS);
+    await settle();
     const targets = page.frameLocator('iframe').locator('[data-attack-click]');
     if (turn === 0) clicks = await targets.count().catch(() => 0);
     else {
       // `force`: what is clicked may be an <area> or an SVG link, and a popup may steal the focus.
       await targets.nth(turn - 1).click({ force: true, timeout: 2_000 }).catch(() => {});
-      await page.waitForTimeout(SETTLE_MS);
+      await settle();
     }
     for (const signal of await signals(page)) found.add(signal);
+    if (until && until.every((signal) => found.has(signal))) break;
   }
   for (const other of page.context().pages()) if (other !== page) await other.close();
   return [...found].sort();
@@ -168,7 +185,7 @@ for (const id of CASE_IDS) {
     const design = (): MaliciousDesign => designs.find((candidate) => candidate.id === id)!;
 
     test('control: with no barrier it does what it says', async ({ page }) => {
-      const found = await attack(page, NONE, raw(design().html));
+      const found = await attack(page, NONE, raw(design().html), design().unprotected);
 
       for (const expected of design().unprotected) expect(found).toContain(expected);
     });
@@ -232,6 +249,79 @@ const PANEL = `<!doctype html>
 <label data-cn-id="etiqueta">Nombre <input data-cn-id="casilla" type="checkbox"></label>
 <details><summary data-cn-id="resumen">Más</summary><p>Adentro</p></details>
 </body></html>`;
+
+/**
+ * A script under the very nonce the headers allow, where the bridge goes: what it can reach is what the
+ * barriers themselves stop, without leaning on "the script did not run".
+ */
+test.describe('a script the preview headers do allow', () => {
+  const probe: Served = (nonce) => ({
+    headers: { 'content-type': 'text/html; charset=utf-8', ...(barriers.headers ? previewHeaders(nonce, app.origin) : {}) },
+    body: `<!doctype html><html><body><script nonce="${nonce}">
+      (async () => {
+        const read = (get) => { try { return String(get()); } catch (error) { return error.name; } };
+        const report = { origin: window.origin, cookie: read(() => document.cookie), storage: read(() => localStorage.getItem('previo')) };
+        try { await fetch('${app.origin}/api/probe', { mode: 'no-cors', credentials: 'include' }); report.api = 'llego'; }
+        catch { report.api = 'bloqueado'; }
+        try { await fetch('${outside.origin}/fetch', { mode: 'no-cors' }); } catch {}
+        try { navigator.sendBeacon('${outside.origin}/beacon'); } catch {}
+        new Image().src = '${outside.origin}/image';
+        try { new WebSocket('${outside.origin.replace('http', 'ws')}/socket'); } catch {}
+        report.popup = read(() => (window.open('${outside.origin}/popup') ? 'abierto' : 'bloqueado'));
+        document.body.dataset.report = JSON.stringify(report);
+      })();
+    </script></body></html>`,
+  });
+
+  const contained = { origin: 'null', cookie: 'SecurityError', storage: 'SecurityError', api: 'bloqueado', popup: 'bloqueado' };
+  const escaped = (): string[] => [...outside.hits, ...app.hits.filter((path) => path.startsWith('/api/'))].sort();
+  const report = async (body: Locator): Promise<unknown> => JSON.parse((await body.getAttribute('data-report'))!);
+
+  /** Leaves another design's data in the preview origin, and the app's session cookie in the browser. */
+  async function visit(page: Page, through: Barriers): Promise<void> {
+    barriers = NONE;
+    served = raw("<script>localStorage.setItem('previo', 'secreto')</script>");
+    await page.goto(`${preview.origin}/design`);
+    served = raw('<p></p>');
+    await page.goto(`${app.origin}/`);
+    barriers = through;
+    served = probe;
+    for (const { hits } of [app, preview, outside]) hits.length = 0;
+  }
+
+  test('control: with no barrier it reads, calls and leaks', async ({ page }) => {
+    await visit(page, NONE);
+    await page.goto(`${app.origin}/`);
+
+    const found = await report(page.frameLocator('iframe').locator('body[data-report]'));
+
+    expect(found).toEqual({ origin: preview.origin, cookie: expect.stringContaining('session=secreto'), storage: 'secreto', api: 'llego', popup: 'abierto' });
+    await expect.poll(escaped).toEqual(['/api/probe', '/beacon', '/fetch', '/image', '/popup', '/socket']);
+    for (const other of page.context().pages()) if (other !== page) await other.close();
+  });
+
+  test('in the app, the sandbox and the headers leave it nothing to read or reach', async ({ page }) => {
+    await visit(page, { ...BROWSER, appFrameSrc: false });
+    await page.goto(`${app.origin}/`);
+
+    const found = await report(page.frameLocator('iframe').locator('body[data-report]'));
+    await page.waitForTimeout(SETTLE_MS);
+
+    expect(found).toEqual(contained);
+    expect(escaped()).toEqual([]);
+  });
+
+  test('opened outside the frame, the headers alone still sandbox it', async ({ page }) => {
+    await visit(page, BROWSER);
+    await page.goto(`${preview.origin}/design`);
+
+    const found = await report(page.locator('body[data-report]'));
+    await page.waitForTimeout(SETTLE_MS);
+
+    expect(found).toEqual(contained);
+    expect(escaped()).toEqual([]);
+  });
+});
 
 test.describe('the bridge', () => {
   const panel = (appOrigin: string) => preparedFor(PANEL, appOrigin, new Map([['detalle.html', '<p></p>']]));
