@@ -33,13 +33,19 @@ describe('answerText: what the person sees right after answering a card', () => 
     expect(text).toBe('¿Quién lo sufre?\nEl cliente, El equipo\n\n¿Desde cuándo?\nAyer');
   });
 
+  it('shows a question left unanswered as open, right after answering and restored', () => {
+    const shownText = '¿Quién lo sufre?\nSin respuesta, queda abierta\n\n¿Desde cuándo?\nAyer';
+    expect(answerText(questions, { cardId: 'c1', kind: 'questions', answers: [{ questionId: 'q2', text: 'Ayer' }] })).toBe(shownText);
+    expect(shown(transcript('ask_user', { questions: QUESTIONS }, 'Mis respuestas:\n- Pregunta 1: sin respuesta, queda abierta\n- Pregunta 2: Ayer'))).toBe(shownText);
+  });
+
   it('rebuilds a card whose recommendation was only written in an option', () => {
     const asked = [{ id: 'q1', prompt: '¿Cuál?', options: [{ id: 'a', label: 'Uno' }, { id: 'b', label: 'Dos', description: 'Recomendado: sale antes' }] }];
     expect(shown(transcript('ask_user', { questions: asked }, 'Mis respuestas:\n- Pregunta 1: opción 2 (la recomendada)'))).toBe('¿Cuál?\nDos (la recomendada)');
   });
 
   it('says when the recommendation was taken', () => {
-    expect(answerText(questions, { cardId: 'c1', kind: 'questions', answers: [{ questionId: 'q1', useRecommended: true }] })).toBe('¿Quién lo sufre?\nEl equipo (la recomendada)');
+    expect(answerText(questions, { cardId: 'c1', kind: 'questions', answers: [{ questionId: 'q1', useRecommended: true }] })).toBe('¿Quién lo sufre?\nEl equipo (la recomendada)\n\n¿Desde cuándo?\nSin respuesta, queda abierta');
   });
 
   it.each([

@@ -642,6 +642,7 @@ describe('Construir — progress over the element being changed (WO-1156)', () =
     await turn.say(progress('working'));
     await screen.findByText('El agente lo está cambiando…');
 
+    vi.spyOn(construir, 'stopConstruirTurn').mockResolvedValue(false);
     await press('Detener');
 
     expect(screen.queryByText('El agente lo está cambiando…')).toBeNull();

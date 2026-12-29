@@ -107,6 +107,40 @@ describe('Construir — empty screen (WO-908)', () => {
     expect(sendMessage.mock.calls[1]?.[3]).toEqual({ message: 'dos' });
   });
 
+  it('stops the turn on the server, and shows what it saved of it', async () => {
+    const hangs: Send = (_o, _p, _i, _input, onEvent, given) =>
+      new Promise((_resolve, reject) => {
+        onEvent({ type: 'token', text: 'Voy' });
+        given?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+      });
+    const { sendMessage } = renderAt(`${PROJECT}/construir`, { send: hangs });
+    const base = { toolCalls: null, toolCallId: null, toolName: null, toolOk: null, createdAt: CONVERSATION.createdAt };
+    vi.mocked(construir.getConstruirConversation).mockResolvedValue({
+      conversation: CONVERSATION,
+      messages: [{ ...base, id: 'm1', role: 'user', content: 'uno', finishReason: null }, { ...base, id: 'm2', role: 'assistant', content: 'Voy por acá', finishReason: 'aborted' }],
+      plan: null,
+      card: null,
+    });
+    const stopped = vi.spyOn(construir, 'stopConstruirTurn').mockResolvedValue(true);
+    await heading();
+    await userEvent.type(screen.getByRole('textbox'), 'uno{Enter}');
+    await userEvent.click(await screen.findByRole('button', { name: 'Detener' }));
+    expect(stopped).toHaveBeenCalledWith('acme', 'web', 'conv-1', sendMessage.mock.calls[0]![6]);
+    expect(sendMessage.mock.calls[0]![6]).toBeTruthy();
+    expect(await screen.findByText('Voy por acá')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('Lo detuviste');
+  });
+
+  it('says so when the server could not be told to stop', async () => {
+    const hangs: Send = (_o, _p, _i, _input, _onEvent, given) => new Promise((_resolve, reject) => given?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))));
+    renderAt(`${PROJECT}/construir`, { send: hangs });
+    vi.spyOn(construir, 'stopConstruirTurn').mockRejectedValue(new ApiClientError(500, 'unknown', 'x'));
+    await heading();
+    await userEvent.type(screen.getByRole('textbox'), 'uno{Enter}');
+    await userEvent.click(await screen.findByRole('button', { name: 'Detener' }));
+    expect(await screen.findByText(/No pudimos detenerlo en el servidor/)).toBeTruthy();
+  });
+
   it('can be stopped while the agent answers', async () => {
     let signal: AbortSignal | undefined;
     const hangs: Send = (_o, _p, _i, _input, _onEvent, given) =>
@@ -115,6 +149,7 @@ describe('Construir — empty screen (WO-908)', () => {
         given?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
       });
     renderAt(`${PROJECT}/construir`, { send: hangs });
+    vi.spyOn(construir, 'stopConstruirTurn').mockResolvedValue(false);
     await heading();
     await userEvent.type(screen.getByRole('textbox'), 'uno{Enter}');
     await userEvent.click(await screen.findByRole('button', { name: 'Detener' }));

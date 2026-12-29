@@ -11,6 +11,8 @@ import {
   construirJustificationOptionsSchema,
   construirPreferenceListSchema,
   construirRequirementsSchema,
+  CONSTRUIR_TURN_HEADER,
+  stoppedConstruirTurnSchema,
   type ConstruirCardAnswer,
   type ConstruirConversation,
   type ConstruirConversationDetail,
@@ -87,9 +89,11 @@ export async function deleteConstruirPreference(orgSlug: string, projectSlug: st
   await request<unknown>(`${preferencesPath(orgSlug, projectSlug)}/${encodeURIComponent(preferenceId)}`, { method: 'DELETE' });
 }
 
-async function post(path: string, body: unknown, signal: AbortSignal | undefined): Promise<Response> {
+/** `turnId` names the turn, so {@link stopConstruirTurn} can stop it. */
+async function post(path: string, body: unknown, signal: AbortSignal | undefined, turnId: string | undefined): Promise<Response> {
   const init = await buildFetchInit(path, { method: 'POST', body }, true);
-  const response = await fetch(path, { ...init, signal });
+  const headers = { ...(init.headers as Record<string, string>), ...(turnId ? { [CONSTRUIR_TURN_HEADER]: turnId } : {}) };
+  const response = await fetch(path, { ...init, headers, signal });
   if (!response.ok) throw await streamRequestError(response);
   return response;
 }
@@ -108,8 +112,9 @@ export async function sendConstruirMessage(
   input: SendConstruirMessageInput,
   onEvent: ConstruirEventHandler,
   signal?: AbortSignal,
+  turnId?: string,
 ): Promise<void> {
-  await readEvents(await post(`${conversationPath(orgSlug, projectSlug, conversationId)}/messages`, input, signal), onEvent);
+  await readEvents(await post(`${conversationPath(orgSlug, projectSlug, conversationId)}/messages`, input, signal, turnId), onEvent);
 }
 
 /** `'streamed'` when answering continued the turn; `'accepted'` when the caller has to re-read the
@@ -121,11 +126,19 @@ export async function answerConstruirCard(
   answer: ConstruirCardAnswer,
   onEvent: ConstruirEventHandler,
   signal?: AbortSignal,
+  turnId?: string,
 ): Promise<'streamed' | 'accepted'> {
-  const response = await post(`${conversationPath(orgSlug, projectSlug, conversationId)}/card`, answer, signal);
+  const response = await post(`${conversationPath(orgSlug, projectSlug, conversationId)}/card`, answer, signal, turnId);
   if (!response.headers.get('content-type')?.startsWith('text/event-stream')) return 'accepted';
   await readEvents(response, onEvent);
   return 'streamed';
+}
+
+/** Stops the turn on the server, which a dropped connection does not. Resolves once it is saved; `false` when it
+ * was not running. */
+export async function stopConstruirTurn(orgSlug: string, projectSlug: string, conversationId: string, turnId: string): Promise<boolean> {
+  const body = await request<unknown>(`${conversationPath(orgSlug, projectSlug, conversationId)}/stop`, { method: 'POST', body: { turnId } });
+  return parseResponse(stoppedConstruirTurnSchema, body).stopped;
 }
 
 export async function undoConstruirEdit(orgSlug: string, projectSlug: string, conversationId: string, editId: string): Promise<ConstruirDocumentEdit> {

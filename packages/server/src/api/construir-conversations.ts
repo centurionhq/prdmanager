@@ -8,6 +8,7 @@ import {
   createConstruirConversationInputSchema,
   forkConstruirConversationInputSchema,
   sendConstruirMessageInputSchema,
+  stopConstruirTurnInputSchema,
   type ConstruirConversation,
   type ConstruirConversationDetail,
   type ConstruirConversationList,
@@ -25,7 +26,7 @@ import type { AgentRateLimiter } from '../rate-limit/agent-rate-limits.js';
 import type { AgentTurnRunner } from '../agent/run-turn.js';
 import type { Auth } from '../auth/build-auth.js';
 import type { ServerEnv } from '../env.js';
-import { CONSTRUIR_ROUTE_PREFIX, requireConstruirAccess, requireOwnConversation, type ConstruirAccess, type ConstruirRouteParams, type ConversationRouteParams } from './construir-access.js';
+import { CONSTRUIR_ROUTE_PREFIX, requireConstruirAccess, requireOwnConversation, turnIdOf, type ConstruirAccess, type ConstruirRouteParams, type ConversationRouteParams } from './construir-access.js';
 
 export interface RegisterConstruirConversationRoutesOptions extends ConstruirTurnDeps {
   auth: Auth;
@@ -136,7 +137,17 @@ export function registerConstruirConversationRoutes(app: FastifyInstance, opts: 
       reply,
       orgId: access.org.id,
       userId: access.userId,
+      conversationId: conversation.id,
+      turnId: turnIdOf(req),
       prepare: (usageDate) => prepareConstruirTurn(opts, { access, conversation, log: req.log, userMessage: parsed.data.message, preferredKind: parsed.data.preferredKind, section: parsed.data.section, target: parsed.data.target, designSystemId: parsed.data.designSystemId, files: parsed.data.files, usageDate }),
     });
+  });
+  // «Detener». Answers once the turn is saved, so the next message is not refused.
+  app.post<{ Params: ConversationRouteParams; Body: unknown }>(`${CONSTRUIR_ROUTE_PREFIX}/:conversationId/stop`, { config }, async (req) => {
+    const access = await requireConstruirAccess(opts, req, req.params);
+    const parsed = stopConstruirTurnInputSchema.safeParse(req.body);
+    if (!parsed.success) throw new ValidationError('invalid body');
+    const conversation = await requireOwnConversation(access, req.params.conversationId);
+    return { stopped: await turnRunner.stop({ userId: access.userId, conversationId: conversation.id, turnId: parsed.data.turnId }) };
   });
 }

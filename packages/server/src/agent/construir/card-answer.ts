@@ -25,16 +25,16 @@ function chosenOptions(question: ConstruirQuestion, answer: Answer): number[] {
 
 export interface DescribedAnswers {
   userMessage: string;
-  answers: { prompt: string; chosen: string[]; text?: string }[];
+  answers: { prompt: string; chosen: string[]; text?: string; open?: true }[];
 }
 
-/** Every question of the card, and no other, answered. */
+/** No question but the card's. One left unanswered stays open, as the card says it will. */
 export function describeAnswers(card: QuestionsCard, answer: QuestionsAnswer): DescribedAnswers {
   const byQuestion = new Map(answer.answers.map((entry) => [entry.questionId, entry]));
   if (answer.answers.some((entry) => !card.questions.some((question) => question.id === entry.questionId))) throw new ValidationError('the card has no such question');
   const described = card.questions.map((question, position) => {
     const entry = byQuestion.get(question.id);
-    if (!entry) throw new ValidationError(`${question.id} has no answer`);
+    if (!entry) return { line: `- Pregunta ${position + 1}: sin respuesta, queda abierta`, answer: { prompt: question.prompt, chosen: [], open: true as const } };
     const chosen = chosenOptions(question, entry);
     const options = chosen.map((index) => `opción ${index + 1}${entry.useRecommended ? ' (la recomendada)' : ''}`);
     return {

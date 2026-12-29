@@ -13,7 +13,7 @@ import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import { ConflictError, NotFoundError, RateLimitedError, ValidationError } from '../errors.js';
 import { signImportPreviewToken } from '../preview/import-token.js';
 import { IMPORT_PREVIEW_PATH_PREFIX } from '../preview/listener.js';
-import { CONSTRUIR_ROUTE_PREFIX, requireConstruirAccess, requireOwnConversation, type ConversationRouteParams } from './construir-access.js';
+import { CONSTRUIR_ROUTE_PREFIX, requireConstruirAccess, requireOwnConversation, turnIdOf, type ConversationRouteParams } from './construir-access.js';
 import type { RegisterConstruirConversationRoutesOptions } from './construir-conversations.js';
 
 const NOT_PENDING = 'that card is no longer pending';
@@ -68,6 +68,8 @@ export function registerConstruirCardRoutes(app: FastifyInstance, opts: Register
       reply,
       orgId: access.org.id,
       userId: access.userId,
+      conversationId: conversation.id,
+      turnId: turnIdOf(req),
       // Claimed only once the quota is reserved, so a turn that cannot run leaves the card to answer later.
       prepare: async (usageDate) => {
         if (!(await access.tenantDb.agent.conversations.takeCard(conversation.id, card.data.id))) throw new ConflictError(NOT_PENDING);

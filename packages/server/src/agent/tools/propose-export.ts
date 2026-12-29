@@ -9,9 +9,9 @@ import { z } from 'zod';
 import type { Exporter } from '../../export/exporter.js';
 import { openCard } from '../construir/open-card.js';
 import { AgentToolError, TOOL_OUTPUT_MAX_BYTES, type AgentToolContext } from './context.js';
-import type { AgentTool } from './tool.js';
+import { withoutBlankOptionals, type AgentTool } from './tool.js';
 
-const inputSchema = z.object({ designId: z.uuid().optional(), format: exportFormatSchema, viewport: exportViewportSchema.optional() });
+const inputSchema = withoutBlankOptionals(z.object({ designId: z.uuid().optional(), format: exportFormatSchema, viewport: exportViewportSchema.optional() }));
 type Input = z.infer<typeof inputSchema>;
 
 async function designOf(ctx: AgentToolContext, designId: string | undefined): Promise<DesignRecord> {

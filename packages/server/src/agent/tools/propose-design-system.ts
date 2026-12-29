@@ -10,14 +10,16 @@ import type { DesignSystemCatalog } from '../../design/system-catalog.js';
 import { openCard } from '../construir/open-card.js';
 import { AgentToolError, TOOL_OUTPUT_MAX_BYTES, type AgentToolContext } from './context.js';
 import { assertWritable, requireSystem, systemsOf } from './design-system-shared.js';
-import type { AgentTool } from './tool.js';
+import { withoutBlankOptionals, type AgentTool } from './tool.js';
 
-const inputSchema = z.object({
-  operation: z.enum(['create', 'duplicate', 'from_files', 'import', 'approve', 'activate']),
-  systemId: z.string().max(100).optional(),
-  name: z.string().min(1).max(80).optional(),
-  changes: designSystemChangesSchema.optional(),
-});
+const inputSchema = withoutBlankOptionals(
+  z.object({
+    operation: z.enum(['create', 'duplicate', 'from_files', 'import', 'approve', 'activate']),
+    systemId: z.string().max(100).optional(),
+    name: z.string().min(1).max(80).optional(),
+    changes: designSystemChangesSchema.optional(),
+  }),
+);
 type Input = z.infer<typeof inputSchema>;
 
 interface Proposal {
