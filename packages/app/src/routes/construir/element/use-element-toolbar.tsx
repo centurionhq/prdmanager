@@ -12,6 +12,8 @@ import { errorMessage } from '../../../api/error-message.js';
 import type { ElementLayer, LayerView } from '../../../components/DesignBoard/DesignBoard.js';
 import type { BridgeSend } from '../../../components/DesignPreview/DesignFrame.js';
 import type { BridgeMessage } from '../../../components/DesignPreview/preview-protocol.js';
+import { CompareBar, type Look } from '../../../components/CompareBar/CompareBar.js';
+import { elementName } from '../design-work.js';
 import { ElementToolbar } from '../../../components/ElementToolbar/ElementToolbar.js';
 import { ResizeHandles, type Size } from '../../../components/ResizeHandles/ResizeHandles.js';
 import { useLoad } from '../use-load.js';
@@ -26,6 +28,8 @@ import { BLOCK_NAMES, KIND_NAMES, lockedItems, toolbarItems, type ElementActions
 export interface ElementMark {
   readonly tone: 'working' | 'done' | 'unchanged';
   readonly text: string;
+  /** The revision the change left, once it is done. */
+  readonly revision?: number | null;
 }
 
 export interface ElementToolbarInput {
@@ -46,6 +50,10 @@ export interface ElementToolbarInput {
   /** Whether the inspector is open, and how it is opened and closed. */
   readonly inspecting?: boolean;
   readonly onInspect?: (open: boolean) => void;
+  /** A person's own change to an element was saved; `what` names it, as in «el botón». */
+  readonly onHand?: (what: string, revision: number) => void;
+  /** Takes back the last change of the picked element's design. */
+  readonly onUndo?: () => void;
 }
 
 export interface ElementToolbarState {
@@ -79,13 +87,15 @@ const MOVED_ON = 'La pantalla cambió mientras tanto y tu cambio no se guardó. 
 const WHOLE = 'Este texto tiene otra estructura: el formato se aplica a todo el elemento.';
 const SHORTCUTS: Readonly<Record<string, Mark>> = { b: 'bold', i: 'italic', u: 'underline' };
 const PREVIEWED = new Set<string>(DESIGN_PREVIEW_STYLE_PROPERTIES);
+/** The changes a sample of the element can show. */
+const COMPARED = new Set<DesignPatchOperation['kind']>(['set-style', 'set-text', 'set-rich-text']);
 
 function reason(error: unknown): string {
   if (!(error instanceof ApiClientError) || error.status !== 409) return errorMessage(error);
   return error.code === 'element_locked' ? LOCKED : MOVED_ON;
 }
 
-export function useElementToolbar({ orgSlug, projectSlug, target, compact, onChanged, onWritten, onReselect, onAsk, onGone, mark, inspecting = false, onInspect }: ElementToolbarInput): ElementToolbarState {
+export function useElementToolbar({ orgSlug, projectSlug, target, compact, onChanged, onWritten, onReselect, onAsk, onGone, mark, inspecting = false, onInspect, onHand, onUndo }: ElementToolbarInput): ElementToolbarState {
   const link = useRef<BridgeSend | null>(null);
   const bar = useRef<HTMLDivElement>(null);
   const [tick, setTick] = useState(0);
@@ -105,6 +115,11 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
   const written = useRef<Written | null>(null);
   /** A text the screen did not take because it had moved on (state 10). */
   const [conflict, setConflict] = useState<{ key: string; text: string } | null>(null);
+
+  /** How the element looked before the last change, shown against how it looks now (states 04 and 07). */
+  const [compare, setCompare] = useState<{ key: string; before: Look; revision: number } | null>(null);
+  /** Kept while the agent works on it. */
+  const beforeAgent = useRef<{ key: string; look: Look } | null>(null);
 
   const design = target?.design;
   const elementKey = target ? `${target.design.id}:${target.path}:${target.elementId}` : null;
@@ -128,6 +143,21 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
   const lockedBy = element?.lineage.find((id) => held.includes(id)) ?? null;
   const styleNow: Styles = inspected && inspected.elementId === target?.elementId ? inspected.styles : {};
   const picked = range && range.elementId === target?.elementId ? { start: range.start, end: range.end } : null;
+
+  const look = (): Look | null => {
+    if (!element || Object.keys(styleNow).length === 0) return null;
+    const words = element.runs?.map((run) => run.text).join('').trim();
+    return { text: words || KIND_NAMES[element.kind], styles: styleNow };
+  };
+
+  useEffect(() => {
+    const seenNow = look();
+    if (mark?.tone === 'working' && elementKey !== null && beforeAgent.current?.key !== elementKey && seenNow) beforeAgent.current = { key: elementKey, look: seenNow };
+    const before = beforeAgent.current;
+    if (mark?.tone !== 'done' || mark.revision == null || before?.key !== elementKey) return;
+    beforeAgent.current = null;
+    setCompare({ key: before!.key, before: before!.look, revision: mark.revision });
+  });
 
   useEffect(() => {
     setRange(null);
@@ -167,6 +197,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
     setLost(null);
     const { design: written, path, elementId, version } = place;
     const writtenKey = `${written.id}:${path}:${elementId}`;
+    const before = pickedNow.current === writtenKey ? look() : null;
     // The frame it was made on, which another screen may have replaced by the time the answer arrives.
     const send = link.current;
     const shown = preview && {
@@ -177,6 +208,10 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
     editDesign(orgSlug, projectSlug, written.id, { path, expectedVersion: version, operations }).then(
       ({ revision }) => {
         onWritten(written.id, revision);
+        const [first] = operations;
+        if (first && onHand) onHand(nameOf(elementId), revision);
+        if (before && first && COMPARED.has(first.kind)) setCompare({ key: writtenKey, before, revision });
+        else setCompare(null);
         if (pickedNow.current === writtenKey) then?.();
         finish();
       },
@@ -192,6 +227,13 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
         finish();
       },
     );
+  }
+
+  /** As the chat says it: «el título», «el botón». */
+  function nameOf(elementId: string): string {
+    if (element === null || target?.elementId !== elementId) return 'el elemento';
+    if (/^h[1-6]$/.test(element.tag)) return 'el título';
+    return elementName(KIND_NAMES[element.kind].toLowerCase()).the;
   }
 
   function finish(): void {
@@ -433,6 +475,18 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
               onEscape={() => bar.current?.closest('[data-element-area]')?.querySelector<HTMLElement>('iframe[tabindex="0"]')?.focus()}
             />
           </>
+        ) : null}
+        {compare && compare.key === elementKey && design!.revision <= compare.revision && look() && !writing && onUndo ? (
+          <CompareBar
+            before={compare.before}
+            after={look()!}
+            title={design!.title}
+            disabled={saving}
+            onUndo={() => {
+              setCompare(null);
+              onUndo();
+            }}
+          />
         ) : null}
         <p role="status" className={`${styles.notice}`}>
           {own && !own.problem ? own.text : ''}

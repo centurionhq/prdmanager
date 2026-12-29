@@ -184,7 +184,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
 }
 
 function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactElement {
-  const { orgSlug, projectSlug, project, subject } = useProjectShellContext();
+  const { orgSlug, projectSlug, project, subject, personName } = useProjectShellContext();
   const { state, revision, undo, undoing, undoError } = conversation;
   const isMobile = useMediaQuery(MOBILE_QUERY);
   const [view, setView] = useState('chat');
@@ -314,7 +314,7 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
     />
   );
   const canvas = designs.available ? (
-    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} />
+    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} />
   ) : (
     <>
       {designs.error !== null ? (

@@ -1,6 +1,6 @@
 import { useEffect, useRef, type ReactElement, type ReactNode } from 'react';
 import type { ConstruirFinishReason, ConstruirToolName } from '@prdm/contracts';
-import type { ActivityItem, ConstruirState, ThreadItem } from '../../routes/construir/turn-reducer';
+import type { ActivityItem, ConstruirState, NoteItem, ThreadItem } from '../../routes/construir/turn-reducer';
 import { Button } from '../Button/Button';
 import { MarkdownPreview } from '../MarkdownPreview';
 import styles from './ChatThread.module.css';
@@ -111,7 +111,40 @@ function errorEnding(error: NonNullable<ConstruirState['error']>): Ending {
   return { title: 'El turno se interrumpió', body: error.message };
 }
 
-function Item({ item }: { readonly item: ThreadItem }): ReactElement {
+const RETRIED = 'La pantalla cambió: la releyó y probó otra vez';
+const GAVE_UP = 'Volvió a cambiar. No se guardó nada';
+
+/** A write refused because the screen had moved on, and what came of it in the same turn (state 11). */
+function conflicts(items: readonly ThreadItem[]): ReadonlyMap<string, { text: string; status: 'skipped' | 'failed' }> {
+  const found = new Map<string, { text: string; status: 'skipped' | 'failed' }>();
+  let turn: ActivityItem[] = [];
+  const close = (): void => {
+    turn.forEach((item, at) => {
+      if (item.errorCode !== 'version_conflict') return;
+      const again = turn.slice(0, at).some((before) => before.toolName === item.toolName && before.errorCode === 'version_conflict');
+      if (again) found.set(item.id, { text: GAVE_UP, status: 'failed' });
+      else if (turn.slice(at + 1).some((after) => after.toolName === item.toolName)) found.set(item.id, { text: RETRIED, status: 'skipped' });
+    });
+    turn = [];
+  };
+  for (const item of items) {
+    if (item.kind === 'user') close();
+    else if (item.kind === 'activity' && Object.hasOwn(DESIGN_TOOL_COPY, item.toolName)) turn.push(item);
+  }
+  close();
+  return found;
+}
+
+function Item({ item, conflict }: { readonly item: ThreadItem; readonly conflict?: { text: string; status: 'skipped' | 'failed' } }): ReactElement {
+  if (item.kind === 'note' || conflict) {
+    const said = conflict ?? (item as NoteItem);
+    return (
+      <p className={styles.activity} data-status={said.status}>
+        <span className={styles.mark} aria-hidden="true" />
+        <span>{said.text}</span>
+      </p>
+    );
+  }
   if (item.kind === 'activity') {
     return (
       <p className={styles.activity} data-status={item.status}>
@@ -163,10 +196,12 @@ export function ChatThread(props: ChatThreadProps): ReactElement {
     if (log) followRef.current = log.scrollHeight - log.scrollTop - log.clientHeight < FOLLOW_MARGIN_PX;
   }
 
+  const refused = conflicts(items);
+
   return (
     <div ref={logRef} onScroll={handleScroll} role="log" aria-live="polite" aria-label="Conversación" tabIndex={0} className={styles.log}>
       {items.map((item) => (
-        <Item key={item.id} item={item} />
+        <Item key={item.id} item={item} conflict={refused.get(item.id)} />
       ))}
       {children}
       {busy ? (

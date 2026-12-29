@@ -416,3 +416,20 @@ describe('the inspector', () => {
     expect(within(panel).queryByRole('button', { name: 'Eliminar' })).toBeNull();
   });
 });
+
+// «Antes / Ahora» and the line of a hand edit (canvas states 04, 07 and 09).
+describe('after a change by hand', () => {
+  it('shows how the element looked and looks, and takes the change back from there', async () => {
+    const { say } = await pick('boton');
+    await say({ type: 'inspected', elementId: 'boton', tag: 'button', text: 'Avisar', styles: { 'background-color': 'rgb(0, 0, 200)', 'font-size': '16px' }, attributes: {}, ancestors: [] });
+    const panel = (await toolbar('Botón'), await openInspector());
+    vi.mocked(designApi.stepDesign).mockResolvedValue({ revision: 6 } as never);
+    await userEvent.click(within(panel).getByRole('button', { name: 'marca' }));
+
+    const bar = await screen.findByRole('group', { name: 'Antes y ahora' });
+    expect(bar.textContent).toContain('Avisar');
+    await userEvent.click(within(bar).getByRole('button', { name: /^Deshacer en «/ }));
+    await waitFor(() => expect(designApi.stepDesign).toHaveBeenCalled());
+    expect(screen.queryByRole('group', { name: 'Antes y ahora' })).toBeNull();
+  });
+});

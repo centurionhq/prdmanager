@@ -52,6 +52,8 @@ export interface DesignTabProps {
   /** Takes the person to the chat, to ask about what is picked. */
   readonly onAsk?: () => void;
   readonly work?: DesignWork | null;
+  /** Says in the chat what the person changed here by hand. */
+  readonly onHand?: (text: string) => void;
 }
 
 /** A path has no `:`, so the first one ends the design's id. */
@@ -63,7 +65,7 @@ function selectionOf(key: string): BoardSelection {
 /** Said over the element itself (SDD-161, states 06, 07 and 11 of the drawing). */
 function elementMark({ status, revision }: DesignWork): ElementMark | undefined {
   if (status === 'working') return { tone: 'working', text: 'El agente lo está cambiando…' };
-  if (status === 'done') return revision === null ? undefined : { tone: 'done', text: `Cambiado por el agente · v${revision}` };
+  if (status === 'done') return revision === null ? undefined : { tone: 'done', text: `Cambiado por el agente · v${revision}`, revision };
   return status === 'failed' ? { tone: 'unchanged', text: 'Sin cambios del agente' } : undefined;
 }
 
@@ -78,7 +80,7 @@ function marked(screens: readonly BoardScreen[], { screens: paths, status, revis
   return mark ? screens.map((screen) => (paths.includes(screen.path) && screen.path !== skip ? { ...screen, mark } : screen)) : screens;
 }
 
-export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null }: DesignTabProps): ReactElement {
+export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null, onHand }: DesignTabProps): ReactElement {
   const [live, setLive] = useState<readonly string[]>([]);
   const isMobile = useMediaQuery('(max-width: 767px)');
   const [viewing, setViewing] = useState<ViewedRevision | null>(null);
@@ -150,6 +152,8 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     mark: onElement ? elementMark(news) : undefined,
     inspecting: inspecting && panel === null,
     onInspect: inspect,
+    onHand: (what, revision) => onHand?.(`editó ${what} a mano · versión ${revision}`),
+    onUndo: () => step('undo'),
   });
 
   /** Ctrl or Cmd with Z or Y, on the board only and for the chosen design only. */
@@ -256,6 +260,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
             onTweaked={(change) => {
               steps.note(change.designId, change.revision);
               setTweaked(change);
+              onHand?.(`Ajuste del diseño guardado a mano: versión ${change.revision}`);
             }}
             onChanged={onChanged}
             onUndo={() => {

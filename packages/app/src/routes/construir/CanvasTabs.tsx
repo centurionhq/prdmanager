@@ -37,9 +37,10 @@ export interface CanvasTabsProps {
   readonly onAsk?: () => void;
   /** What the turn is doing, or just did, to a design. */
   readonly work?: DesignWork | null;
+  readonly onHand?: (text: string) => void;
 }
 
-export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded, onAsk, work = null }: CanvasTabsProps): ReactElement {
+export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded, onAsk, work = null, onHand }: CanvasTabsProps): ReactElement {
   const [goTo, setGoTo] = useState<{ key: string; at: number } | null>(null);
   const narrow = useMediaQuery('(max-width: 767px)');
   const reach = (key: string): void => setGoTo((last) => ({ key, at: (last?.at ?? 0) + 1 }));
@@ -52,7 +53,7 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, ac
       // Stays mounted: coming back must not reload every screen nor lose the view.
       keepMounted: true,
       panel: (
-        <DesignTab orgSlug={orgSlug} projectSlug={projectSlug} designs={designs.designs} jobs={designs.jobs} selection={selection} onSelection={onSelection} goTo={goTo} onGoTo={reach} openRequest={openRequest} onChanged={designs.reload} onAsk={onAsk} work={work} />
+        <DesignTab orgSlug={orgSlug} projectSlug={projectSlug} designs={designs.designs} jobs={designs.jobs} selection={selection} onSelection={onSelection} goTo={goTo} onGoTo={reach} openRequest={openRequest} onChanged={designs.reload} onAsk={onAsk} work={work} onHand={onHand} />
       ),
     },
     {

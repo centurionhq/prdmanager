@@ -1,0 +1,29 @@
+.bar {
+  position: absolute;
+  right: var(--space-2);
+  bottom: 56px;
+  z-index: 3;
+  display: flex;
+  max-width: calc(100% - var(--space-4));
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  background: var(--superficie);
+  border: var(--rule);
+  border-left: 3px solid var(--senal);
+  border-radius: var(--radius-input);
+  box-shadow: var(--sombra-overlay);
+  font-size: 12px;
+  color: var(--apagado);
+}
+
+.chip {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  padding: var(--space-1) var(--space-2);
+  border: var(--rule-row);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}

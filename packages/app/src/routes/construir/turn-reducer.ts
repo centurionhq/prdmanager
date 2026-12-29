@@ -27,7 +27,16 @@ export interface ActivityItem {
   readonly errorCode?: string;
 }
 
-export type ThreadItem = { readonly kind: 'user' | 'agent'; readonly id: string; readonly text: string } | ActivityItem;
+/** What the person changed by hand on the canvas: said in the thread while the conversation is open. */
+export interface NoteItem {
+  readonly kind: 'note';
+  readonly id: string;
+  readonly text: string;
+  /** How its mark is drawn: `done` in green, `skipped` in grey. */
+  readonly status: 'done' | 'skipped';
+}
+
+export type ThreadItem = { readonly kind: 'user' | 'agent'; readonly id: string; readonly text: string } | ActivityItem | NoteItem;
 
 export interface ConstruirState {
   readonly items: readonly ThreadItem[];
@@ -54,6 +63,7 @@ export interface ConstruirState {
 export type ConstruirAction =
   | { type: 'hydrate'; detail: ConstruirConversationDetail }
   | { type: 'send'; text: string }
+  | { type: 'note'; text: string; status: NoteItem['status'] }
   | { type: 'answered'; text: string }
   | { type: 'unanswered'; card: ConstruirCard }
   | { type: 'event'; event: ConstruirEvent }
@@ -180,6 +190,10 @@ export function turnReducer(state: ConstruirState, action: ConstruirAction): Con
     case 'answered': {
       const sequence = state.sequence + 1;
       return { ...state, ...NEW_TURN, sequence, items: [...state.items, { kind: 'user', id: `local-${sequence}`, text: action.text }] };
+    }
+    case 'note': {
+      const sequence = state.sequence + 1;
+      return { ...state, sequence, openMessageId: null, items: [...state.items, { kind: 'note', id: `local-${sequence}`, text: action.text, status: action.status }] };
     }
     // Refused before the server took it: the last bubble was never a message.
     case 'unanswered':

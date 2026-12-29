@@ -34,6 +34,8 @@ export interface ProjectShellContext extends OrgShellContext {
   projectSlug: string;
   project: ProjectOverviewDto;
   subject: PermissionSubject;
+  /** How this person is named where the app says what they did. */
+  personName: string;
   /** WO-544 (SDD-051): the way of working this person picked on the Planta's entry band. `null` means they
    * have not chosen yet, which the band renders on purpose (it asks) -- never a default to guess. It is a
    * routing preference and nothing authorizes off it: `subject` above is still the only thing `can()` sees. */
@@ -158,6 +160,7 @@ export function ProjectShell(): ReactElement {
     projectSlug: project.slug,
     project,
     subject,
+    personName: loaded.personName,
     workProfile,
     chooseWorkProfile,
   };
