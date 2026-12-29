@@ -185,6 +185,16 @@ describe('PlantaLine: from the screen to the URL', () => {
   });
 });
 
+describe('PlantaLine: the page in the URL', () => {
+  it('goes back to the first page when the search changes', async () => {
+    const router = renderLine('?page=3&otro=1');
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Buscar por id o título' }), 'a');
+
+    expect(params(router)).toEqual({ otro: '1', q: 'a' });
+  });
+});
+
 describe('PlantaLine: focus survives the controls that unmount', () => {
   const statusElement = () => screen.getByRole('status');
 
