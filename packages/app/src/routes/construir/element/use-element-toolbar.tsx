@@ -59,6 +59,8 @@ export interface ElementToolbarInput {
 export interface ElementToolbarState {
   /** The properties of the picked element, while the inspector is open over one. */
   readonly inspector: { readonly title: string; readonly body: ReactElement } | null;
+  /** What is picked is the screen itself: its adjustments are those of the whole design. */
+  readonly wholeScreen: boolean;
   readonly layer: ElementLayer | undefined;
   readonly saving: boolean;
   /** A refused save of what is no longer picked, which the bar cannot say over it. */
@@ -452,7 +454,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
             {writing ?? mark?.text ?? name}
           </span>
         ) : null}
-        {visible && element && lockedBy === null && !writing && mark?.tone !== 'working' ? (
+        {visible && element && lockedBy === null && !wholeScreen && !writing && mark?.tone !== 'working' ? (
           <ResizeHandles
             key={elementKey}
             box={box}
@@ -498,8 +500,9 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
     );
   }
 
+  const wholeScreen = element?.tag === 'body';
   const inspector =
-    inspecting && target && element
+    inspecting && target && element && !wholeScreen
       ? {
           title: KIND_NAMES[element.kind],
           body: (
@@ -519,6 +522,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
       : null;
 
   return {
+    wholeScreen,
     inspector,
     saving,
     lost: gone ?? lost,

@@ -51,7 +51,9 @@ export function Tweaks({ orgSlug, projectSlug, design, made, onTweaked, onChange
   const accent = accentOf(colors);
   if (!accent) return <p className={styles.inspectorNote}>Este diseño no declara un color de acento.</p>;
   const like = colors.find((color) => color.name !== accent.name && sameColor(color.value, accent.value)) ?? accent;
-  const declared = current.sources.find((source) => new RegExp(`(?<![\\w-])${accent.name}\\s*:`).test(source.content))!.path;
+  const declaring = current.sources.filter((source) => new RegExp(`(?<![\\w-])${accent.name}\\s*:`).test(source.content)).map((source) => source.path);
+  // Declared by each screen for itself, there is no one file to name.
+  const declared = declaring.length === 1 ? declaring[0]! : 'cada una de las que lo declaran';
   const many = made && made.screens.length > 1 ? made.screens.length : 0;
 
   function pick(name: string): void {

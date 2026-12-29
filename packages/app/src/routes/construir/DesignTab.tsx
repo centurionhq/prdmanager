@@ -295,7 +295,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
           {bar.inspector.body}
         </Inspector>
       ) : null}
-      {inspecting && !panel && chosen && elementId === undefined && viewing?.designId !== chosen.id ? (
+      {inspecting && !panel && chosen && (elementId === undefined || bar.wholeScreen) && viewing?.designId !== chosen.id ? (
         <Inspector title={`Ajustes · ${chosen.title}`} onClose={() => setInspecting(false)}>
           <Tweaks
             key={chosen.id}
