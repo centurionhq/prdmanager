@@ -114,12 +114,13 @@ import { formatDocId, readLatestBaselineWindow, readProjectLastReport, schema, s
 import { assertValidRoot, createDocumentYDoc, decodeUpdateRanges, FRONTMATTER_ROOT, InvalidDocumentRootError, type FrontmatterValue } from '@prdm/collab';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Hocuspocus } from '@hocuspocus/server';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import * as Y from 'yjs';
 import { captureUpdate } from '../collab/capture-update.js';
+import { coalescePerKey } from './coalesce-per-key.js';
 import { formatDocumentName } from '../collab/document-name.js';
 import { saasProjectRoot } from './pg-project-settings.js';
-import { computeImpactsPathsDrift } from './impacts-paths-drift.js';
+import { computeImpactsPathsDriftInTx } from './impacts-paths-drift.js';
 
 type DocumentRow = typeof schema.documents.$inferSelect;
 type DocumentKindValue = (typeof schema.documentKind.enumValues)[number];
@@ -217,6 +218,10 @@ function enqueueForProject<T>(projectId: string, run: () => Promise<T>): Promise
   );
   return next;
 }
+
+/** One projection per project in this process (module-level for the same reason as `projectQueues`):
+ * reads call `recover()` in parallel, and each must not take a pooled connection just to wait. */
+const coalesceProjection = coalescePerKey<boolean>();
 
 export interface PgProjectEngineOptions {
   pool: Pool;
@@ -424,25 +429,38 @@ export class PgProjectEngine implements ProjectEngine {
    * `graph_dirty` is currently set, under a session-scoped advisory lock so two concurrent callers
    * (different processes, or `recover()` racing a write's own post-commit step) never call
    * `store.writeSnapshot` for the same project at the same time. Returns whether it actually projected
-   * anything. */
-  private async projectIfDirty(): Promise<boolean> {
+   * anything. Concurrent calls in this process share a run (`coalesceProjection`). */
+  private projectIfDirty(): Promise<boolean> {
+    return coalesceProjection(this.projectId, () => this.projectUnderLock());
+  }
+
+  /** Everything runs on the one connection that holds the lock: asking the pool for a second one while
+   * other callers occupy the rest waiting for this lock deadlocks the whole server. A connection whose
+   * lock or unlock failed is destroyed, which also frees the lock. */
+  private async projectUnderLock(): Promise<boolean> {
     const client = await this.pool.connect();
+    let unlocked = false;
     try {
       await client.query('select pg_advisory_lock(hashtextextended($1::text, $2))', [this.projectId, PROJECTION_LOCK_SALT]);
-      return await this.projectOnce();
+      try {
+        return await this.projectOnce(client);
+      } finally {
+        await client.query('select pg_advisory_unlock(hashtextextended($1::text, $2))', [this.projectId, PROJECTION_LOCK_SALT]);
+        unlocked = true;
+      }
     } finally {
-      await client.query('select pg_advisory_unlock(hashtextextended($1::text, $2))', [this.projectId, PROJECTION_LOCK_SALT]);
-      client.release();
+      client.release(!unlocked);
     }
   }
 
-  /** Must only be called while holding the session projection lock (see `projectIfDirty`). Re-checks
+  /** Must only be called while holding the session projection lock (see `projectUnderLock`), on the
+   * connection that holds it. Re-checks
    * `graph_dirty` under the lock (a concurrent projection may have already won the race while this
    * call waited for the lock), builds one snapshot from the now-committed state, writes it once, then
    * clears `graph_dirty` guarded by `graph_version = $version` so a write that lands after the
    * snapshot was read is never incorrectly marked as already projected. */
-  private async projectOnce(): Promise<boolean> {
-    const state = await withTenantTx(this.pool, this.orgId, async (tx) => {
+  private async projectOnce(client: PoolClient): Promise<boolean> {
+    const state = await withTenantTx(client, this.orgId, async (tx) => {
       const [row] = await tx.select({ dirty: schema.projects.graphDirty, version: schema.projects.graphVersion }).from(schema.projects).where(eq(schema.projects.id, this.projectId));
       if (!row) throw new Error(`project ${this.projectId} not found while checking graph_dirty`);
       if (!row.dirty) return null;
@@ -453,7 +471,7 @@ export class PgProjectEngine implements ProjectEngine {
 
     await this.store.writeSnapshot(state.snapshot);
 
-    await withTenantTx(this.pool, this.orgId, (tx) =>
+    await withTenantTx(client, this.orgId, (tx) =>
       tx
         .update(schema.projects)
         .set({ graphDirty: false })
@@ -981,7 +999,7 @@ export class PgProjectEngine implements ProjectEngine {
    * hash changed (or that was never reported at all) gets a non-blocking `awaiting_ci_report` issue and
    * must never have its stored `baseline.governs` entry touched by this refresh.
    */
-  private async reconcileByHash(scan: ScanResult, reportedHashes: Record<string, string>): Promise<{ warnings: DriftIssue[]; staleBlueprintIds: string[] }> {
+  private async reconcileByHash(tx: PgDatabase, scan: ScanResult, reportedHashes: Record<string, string>): Promise<{ warnings: DriftIssue[]; staleBlueprintIds: string[] }> {
     const warnings: DriftIssue[] = [];
     const staleBlueprintIds: string[] = [];
     for (const doc of scan.docs) {
@@ -992,7 +1010,7 @@ export class PgProjectEngine implements ProjectEngine {
       // WO-428: only computed for a blueprint already flagged stale above -- never on every refresh for
       // every blueprint, so this stays a bounded, occasional read rather than an N+1 cost on the common
       // (nothing stale) path.
-      const drift = await computeImpactsPathsDrift(this.pool, this.orgId, this.projectId, scan.docs, doc.node.id);
+      const drift = await computeImpactsPathsDriftInTx(tx, this.projectId, scan.docs, doc.node.id);
       warnings.push({
         kind: 'awaiting_ci_report',
         severity: 'warning',
@@ -1024,7 +1042,7 @@ export class PgProjectEngine implements ProjectEngine {
     // stale blueprint's project_code_refs rows are excluded from this refresh entirely rather than fed
     // into detectDrift only to have their resulting baseline entry overwritten afterward.
     const reportedHashes = await this.loadImpactsHashes(tx);
-    const { warnings, staleBlueprintIds } = await this.reconcileByHash(scan, reportedHashes);
+    const { warnings, staleBlueprintIds } = await this.reconcileByHash(tx, scan, reportedHashes);
     const input = await this.buildDriftInput(tx, scan, new Set(staleBlueprintIds));
     const built = buildRefreshReport(input);
     const issues: DriftIssue[] = [...built.issues, ...warnings];

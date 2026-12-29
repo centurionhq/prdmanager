@@ -7,6 +7,7 @@
 import { and, asc, desc, eq, max, sql, type SQL } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import type { PgDatabase } from './pool.js';
+import { agentConversations } from './schema/agent.js';
 import { user } from './schema/auth.js';
 import { designComments, designElementLocks, designFiles, designFileVersions, designProjects, designRevisions } from './schema/design.js';
 import { withTenantTx } from './tenant.js';
@@ -59,6 +60,9 @@ export interface DesignEditCounts {
 
 export interface LockedDesign {
   design: DesignRecord;
+  /** Whether the design comes from a conversation of that person. Asked here, on the transaction's own
+   * connection: asking the pool for another one while the design is held can deadlock it. */
+  isConversationOwner(userId: string): Promise<boolean>;
   listFiles(): Promise<DesignFileMeta[]>;
   readFile(path: string): Promise<DesignFileRecord | null>;
   /** What every version of every file of the design adds up to, the deleted ones too. */
@@ -160,6 +164,11 @@ async function addRevision(tx: PgDatabase, design: DesignRecord, input: NewDesig
 function lockedDesign(tx: PgDatabase, design: DesignRecord): LockedDesign {
   return {
     design,
+    isConversationOwner: async (userId) => {
+      if (design.conversationId === null) return false;
+      const [conversation] = await tx.select({ ownerId: agentConversations.ownerId }).from(agentConversations).where(eq(agentConversations.id, design.conversationId));
+      return conversation?.ownerId === userId;
+    },
     listFiles: () => selectFiles(tx, design.id),
     readFile: (path) => selectFile(tx, design.id, path),
     versionBytes: async () => {

@@ -1,10 +1,12 @@
 /** Attached images as resources of a design: embedded as data:, the model knows name and size (WO-1078). */
 import type { Neo4jGraphDatabase } from '@prdm/core';
-import { openTestPg, truncateAll, type PgTestDb } from '@prdm/testkit';
+import { createPool } from '@prdm/db';
+import { openTestPg, testPgConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { DESIGN_FILE_TOOLS } from '../../src/agent/tools/design-files.js';
 import { executeAgentTool, type AgentToolContext } from '../../src/agent/tools/index.js';
 import { validateDesign } from '../../src/design/validate.js';
+import { createDesignStore } from '../../src/design/store.js';
 import { createExportJobRunner } from '../../src/export/export-job.js';
 import { createPreviewServer } from '../../src/preview/listener.js';
 import { signPreviewToken } from '../../src/preview/token.js';
@@ -65,6 +67,19 @@ describe('attached images in designs (WO-1078)', () => {
     expect(await (await fetch(url)).text()).not.toContain(DATA_URL);
     server.closeAllConnections();
     server.close();
+  });
+
+  test('whose images are whose is read on the connection that holds the design', async () => {
+    const { org, editor, design } = await setup();
+    const soloPool = createPool({ connectionString: testPgConfig().appUrl, maxConnections: 1, connectionTimeoutMs: 2000 });
+    try {
+      const content = SCREEN.replace('</body>', '<img src="assets/otra.png"></body>');
+      const solo = createDesignStore(soloPool, org.id);
+
+      await expect(solo.writeFile(design.id, { path: 'index.html', content, expectedVersion: 1 }, { createdBy: editor.id, origin: 'agent', summary: 'y' })).resolves.toBeDefined();
+    } finally {
+      await soloPool.end();
+    }
   });
 
   test('the exported HTML carries it', async () => {

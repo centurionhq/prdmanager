@@ -183,26 +183,23 @@ export function assertStorable(files: readonly { path: string; content: string }
   if (total > DESIGN_LIMITS.maxTotalBytes) throw new DesignStoreError('design_too_large', `a design holds at most ${DESIGN_LIMITS.maxTotalBytes} bytes in all`);
 }
 
-/** Whether the one writing owns the design's conversation, whose attached images are only theirs to use. */
-type OwnsImages = (design: LockedDesign, userId: string) => Promise<boolean>;
-
 /** A screen names an attached image only if its owner put the name there (security review M1). */
-async function assertImagesAreTheirs(design: LockedDesign, path: string, content: string, userId: string, ownsImages: OwnsImages): Promise<void> {
+async function assertImagesAreTheirs(design: LockedDesign, path: string, content: string, userId: string): Promise<void> {
   // The parsed references decide, not the source text: `assets&#47;x.png` names the same image.
   if (!path.endsWith('.html')) return;
   const named = (html: string) => [...embeddedReferences(html, path)].filter((reference) => reference.startsWith('assets/'));
   const known = new Set(named((await design.readFile(path))?.content ?? ''));
-  if (named(content).every((reference) => known.has(reference)) || (await ownsImages(design, userId))) return;
+  if (named(content).every((reference) => known.has(reference)) || (await design.isConversationOwner(userId))) return;
   throw new DesignStoreError('invalid_content', `${path} names an attached image; only the person who attached it may add it to a screen`);
 }
 
-async function save(design: LockedDesign, path: string, written: string, author: DesignAuthor, ownsImages: OwnsImages): Promise<DesignWrite> {
+async function save(design: LockedDesign, path: string, written: string, author: DesignAuthor): Promise<DesignWrite> {
   assertContent(written);
   // Checked over what was written, before ids are handed out again.
   const repeated = await repeatedLocks(design, path, written);
   if (repeated.length > 0) throw new ElementLockedError(repeated);
   const content = await withElementIds(design, path, written);
-  await assertImagesAreTheirs(design, path, content, author.createdBy, ownsImages);
+  await assertImagesAreTheirs(design, path, content, author.createdBy);
   await assertFits(design, path, content);
   await assertHistoryFits(design, Buffer.byteLength(content, 'utf8'));
   const file = await design.putFile({ path, content, createdBy: author.createdBy });
@@ -210,7 +207,7 @@ async function save(design: LockedDesign, path: string, written: string, author:
 }
 
 /** The limits hold over how the design ends up, not over each file on the way. */
-async function saveAll(design: LockedDesign, files: DesignFilesEdit['files'], author: DesignAuthor, ownsImages: OwnsImages): Promise<{ revision: number; files: DesignFileMeta[] }> {
+async function saveAll(design: LockedDesign, files: DesignFilesEdit['files'], author: DesignAuthor): Promise<{ revision: number; files: DesignFileMeta[] }> {
   const present = await design.listFiles();
   const total = new Map(present.map((file) => [file.path, file.bytes]));
   const contents: { path: string; content: string }[] = [];
@@ -220,7 +217,7 @@ async function saveAll(design: LockedDesign, files: DesignFilesEdit['files'], au
     const content = await withElementIds(design, path, written);
     const bytes = Buffer.byteLength(content, 'utf8');
     if (bytes > DESIGN_LIMITS.maxFileBytes) throw new DesignStoreError('file_too_large', `a file holds at most ${DESIGN_LIMITS.maxFileBytes} bytes`);
-    await assertImagesAreTheirs(design, path, content, author.createdBy, ownsImages);
+    await assertImagesAreTheirs(design, path, content, author.createdBy);
     total.set(path, bytes);
     contents.push({ path, content });
   }
@@ -305,7 +302,6 @@ async function step(design: LockedDesign, direction: 'undo' | 'redo', createdBy:
 export function createDesignStore(pool: Pool, orgId: string): DesignStore {
   const repos = createTenantDb(pool).forOrg(orgId);
   const designs = repos.designs;
-  const ownsImages: OwnsImages = async ({ design }, userId) => design.conversationId !== null && (await repos.agent.conversations.findById(design.conversationId))?.ownerId === userId;
   const locked = async <T>(designId: string, work: (design: LockedDesign) => Promise<T>): Promise<T> => {
     // Every write of the store comes through here: what is locked is checked over what the write left, and
     // throwing undoes the whole transaction.
@@ -329,16 +325,16 @@ export function createDesignStore(pool: Pool, orgId: string): DesignStore {
         } else {
           await currentFile(design, path, expectedVersion);
         }
-        return save(design, path, content, author, ownsImages);
+        return save(design, path, content, author);
       });
     },
     appendFile: async (designId, { path, content, expectedVersion }, author) => {
       assertPath(path);
-      return locked(designId, async (design) => save(design, path, (await currentFile(design, path, expectedVersion)).content + content, author, ownsImages));
+      return locked(designId, async (design) => save(design, path, (await currentFile(design, path, expectedVersion)).content + content, author));
     },
     patchFile: async (designId, { expectedVersion, ...patch }, author) => {
       assertPath(patch.path);
-      return locked(designId, async (design) => save(design, patch.path, patched((await currentFile(design, patch.path, expectedVersion)).content, patch), author, ownsImages));
+      return locked(designId, async (design) => save(design, patch.path, patched((await currentFile(design, patch.path, expectedVersion)).content, patch), author));
     },
     deleteFile: async (designId, { path, expectedVersion }, author) => {
       assertPath(path);
@@ -366,7 +362,7 @@ export function createDesignStore(pool: Pool, orgId: string): DesignStore {
         await assertNothingNewIsWrong(design, path, content);
         // Without an origin it is a person's own edit (SDD-142); the agent says it is its own and what was asked (SDD-161).
         const summary = `manual edit: ${[...new Set(operations.map((operation) => operation.kind))].join(', ')}`;
-        return save(design, path, content, 'origin' in author ? author : { createdBy: author.createdBy, origin: 'manual', summary }, ownsImages);
+        return save(design, path, content, 'origin' in author ? author : { createdBy: author.createdBy, origin: 'manual', summary });
       });
     },
     editFiles: async (designId, { expectedRevision, files }, author) => {
@@ -374,7 +370,7 @@ export function createDesignStore(pool: Pool, orgId: string): DesignStore {
       if (files.length === 0 || new Set(files.map((file) => file.path)).size !== files.length) throw new DesignStoreError('invalid_content', 'name each file to change once');
       return locked(designId, async (design) => {
         assertRevision(design, expectedRevision);
-        return saveAll(design, files, author, ownsImages);
+        return saveAll(design, files, author);
       });
     },
     undo: async (designId, { createdBy, expectedRevision }) =>
