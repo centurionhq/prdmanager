@@ -54,6 +54,7 @@ const DESIGN_TOOL_COPY: Readonly<Record<string, ToolCopy>> = {
   read_design_element: { running: 'Leyendo el elemento', done: 'Leyó el elemento', infinitive: 'leer el elemento' },
   edit_design_element: { running: 'Cambiando el elemento', done: 'Cambió el elemento', infinitive: 'cambiar el elemento' },
   list_design_tokens: { running: 'Mirando los estilos del diseño', done: 'Miró los estilos del diseño', infinitive: 'mirar los estilos del diseño' },
+  show_layers: { running: 'Abriendo las capas', done: 'Abrió las capas', infinitive: 'abrir las capas' },
   set_design_tokens: { running: 'Cambiando los estilos del diseño', done: 'Cambió los estilos del diseño', infinitive: 'cambiar los estilos del diseño' },
 };
 

@@ -58,6 +58,15 @@ export interface ConstruirState {
   readonly sequence: number;
   /** What the conversation last asked the «Design system» tab to show; `at` tells one request from the next. */
   readonly systemView: { readonly view: DesignSystemView; readonly at: number } | null;
+  /** The layers the agent last asked the canvas to show. */
+  readonly layers: LayersRequest | null;
+}
+
+export interface LayersRequest {
+  readonly designId: string;
+  readonly path: string;
+  readonly elementId: string | null;
+  readonly at: number;
 }
 
 export type ConstruirAction =
@@ -90,6 +99,7 @@ export const INITIAL_STATE: ConstruirState = {
   openMessageId: null,
   sequence: 0,
   systemView: null,
+  layers: null,
 };
 
 const NEW_TURN = { busy: true, finishReason: null, error: null, elapsedMs: 0, reasoningChars: 0, openMessageId: null, card: null, designWork: null } as const;
@@ -161,6 +171,8 @@ function applyEvent(state: ConstruirState, event: ConstruirEvent): ConstruirStat
       return { ...state, designWork: progressed(state.designWork, event) };
     case 'design_edit':
       return { ...state, designEdits: withEdits(state.designEdits, [event.edit]), designWork: edited(event.edit) };
+    case 'design_layers':
+      return { ...state, layers: { designId: event.designId, path: event.path, elementId: event.elementId, at: (state.layers?.at ?? 0) + 1 } };
     case 'design_system':
       return { ...state, systemView: { view: event.view, at: (state.systemView?.at ?? 0) + 1 } };
   }

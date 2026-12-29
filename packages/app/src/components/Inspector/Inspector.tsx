@@ -11,11 +11,15 @@ export interface InspectorProps {
   readonly title: string;
   readonly onClose: () => void;
   readonly children: ReactNode;
+  /** What the column is called, when it is not the adjustments. */
+  readonly label?: string;
+  /** The layers go on the other side of the canvas. */
+  readonly side?: 'left';
 }
 
-export function Inspector({ title, onClose, children }: InspectorProps): ReactElement {
+export function Inspector({ title, onClose, children, label, side }: InspectorProps): ReactElement {
   return (
-    <aside aria-label={`Ajustes: ${title}`} className={styles.inspector}>
+    <aside aria-label={label ?? `Ajustes: ${title}`} className={side ? `${styles.inspector} ${styles.left}` : styles.inspector}>
       <div className={styles.head}>
         <h3 className={styles.title}>{title}</h3>
         <Button size="sm" variant="ghost" className={styles.close} onClick={onClose}>

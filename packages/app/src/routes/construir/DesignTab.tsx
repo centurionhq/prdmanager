@@ -14,6 +14,11 @@ import { useMediaQuery } from '../../lib/use-media-query.js';
 import styles from './CanvasTabs.module.css';
 import { useElementToolbar, type ElementMark } from './element/use-element-toolbar.js';
 import { DesignPanel, type PanelKind } from './DesignPanel.js';
+import { getDesignFile } from '../../api/design.js';
+import { LayerTree } from '../../components/LayerTree/LayerTree.js';
+import { layersOf, type Layer } from './element/design-layers.js';
+import type { LayersRequest } from './turn-reducer.js';
+import { useLoad } from './use-load.js';
 import { useChangedElements, type StyleChange } from './element/use-changed-elements.js';
 import { Tweaks } from './Tweaks.js';
 import type { DesignWork } from './design-work.js';
@@ -54,6 +59,8 @@ export interface DesignTabProps {
   readonly work?: DesignWork | null;
   /** Says in the chat what the person changed here by hand. */
   readonly onHand?: (text: string) => void;
+  /** The layers the agent asked to see. */
+  readonly layers?: LayersRequest | null;
 }
 
 /** A path has no `:`, so the first one ends the design's id. */
@@ -80,7 +87,7 @@ function marked(screens: readonly BoardScreen[], { screens: paths, status, revis
   return mark ? screens.map((screen) => (paths.includes(screen.path) && screen.path !== skip ? { ...screen, mark } : screen)) : screens;
 }
 
-export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null, onHand }: DesignTabProps): ReactElement {
+export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null, onHand, layers = null }: DesignTabProps): ReactElement {
   const [live, setLive] = useState<readonly string[]>([]);
   const isMobile = useMediaQuery('(max-width: 767px)');
   const [viewing, setViewing] = useState<ViewedRevision | null>(null);
@@ -156,6 +163,32 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     onUndo: () => step('undo'),
   });
 
+  /** The design whose layers are open (WO-954). */
+  const [layered, setLayered] = useState<string | null>(null);
+  const layersOpen = chosen !== undefined && layered === chosen.id && viewing?.designId !== chosen.id;
+  const source = useLoad(layersOpen ? `${chosen.id}:${chosen.revision}:${selection!.path}` : null, async () => layersOf((await getDesignFile(orgSlug, projectSlug, chosen!.id, selection!.path)).content));
+  // What is shown is kept while the same screen is read again.
+  const rows: readonly Layer[] = layersOpen && source.dataKey?.startsWith(`${chosen.id}:`) && source.dataKey.endsWith(`:${selection!.path}`) ? (source.data ?? []) : [];
+  const pickLayer = (path: string, designId: string, row: Layer | undefined): void => onSelection({ designId, path, element: row ? { elementId: row.id, label: row.label } : null });
+
+  const asked = useRef(0);
+  useEffect(() => {
+    if (!layers || layers.at === asked.current) return;
+    if (!frames.designs.find((design) => design.id === layers.designId)?.screens.some((screen) => screen.path === layers.path)) return;
+    asked.current = layers.at;
+    const { designId, path, elementId } = layers;
+    setViewing(null);
+    setLayered(designId);
+    pickLayer(path, designId, undefined);
+    onGoTo(frameKey(designId, path));
+    if (elementId === null) return;
+    void getDesignFile(orgSlug, projectSlug, designId, path).then(
+      (file) => pickLayer(path, designId, layersOf(file.content).find((row) => row.id === elementId)),
+      // The screen is open with its layers: the element is then picked by hand.
+      () => {},
+    );
+  }, [layers?.at, frames.designs]);
+
   /** Ctrl or Cmd with Z or Y, on the board only and for the chosen design only. */
   function shortcut(event: KeyboardEvent): void {
     bar.keyDown(event);
@@ -202,6 +235,19 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
         </p>
       ) : null}
       <div className={panelStyles.area} data-element-area="" onKeyDown={shortcut}>
+      {layersOpen ? (
+        <Inspector title="Capas" label="Capas" side="left" onClose={() => setLayered(null)}>
+          <LayerTree
+            rows={rows}
+            selected={elementId ?? null}
+            onSelect={(row) => {
+              pickLayer(selection!.path, chosen.id, rows.find((layer) => layer.id === row.id));
+              // On a phone the sheet covers what was just picked.
+              if (isMobile) setLayered(null);
+            }}
+          />
+        </Inspector>
+      ) : null}
       <div className={panelStyles.main}>
       <DesignBoard
         layer={bar.layer}

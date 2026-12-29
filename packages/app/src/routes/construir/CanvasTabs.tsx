@@ -10,6 +10,7 @@ import { useMediaQuery } from '../../lib/use-media-query.js';
 import { DesignFiles } from './DesignFiles.js';
 import { DesignTab, type BoardSelection, type OpenRequest } from './DesignTab.js';
 import type { DesignWork } from './design-work.js';
+import type { LayersRequest } from './turn-reducer.js';
 import { SystemPane } from './system/SystemPane.js';
 import type { SystemStudio } from './system/use-system-studio.js';
 import type { UseDesigns } from './use-designs.js';
@@ -38,9 +39,10 @@ export interface CanvasTabsProps {
   /** What the turn is doing, or just did, to a design. */
   readonly work?: DesignWork | null;
   readonly onHand?: (text: string) => void;
+  readonly layers?: LayersRequest | null;
 }
 
-export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded, onAsk, work = null, onHand }: CanvasTabsProps): ReactElement {
+export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded, onAsk, work = null, onHand, layers = null }: CanvasTabsProps): ReactElement {
   const [goTo, setGoTo] = useState<{ key: string; at: number } | null>(null);
   const narrow = useMediaQuery('(max-width: 767px)');
   const reach = (key: string): void => setGoTo((last) => ({ key, at: (last?.at ?? 0) + 1 }));
@@ -53,7 +55,7 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, ac
       // Stays mounted: coming back must not reload every screen nor lose the view.
       keepMounted: true,
       panel: (
-        <DesignTab orgSlug={orgSlug} projectSlug={projectSlug} designs={designs.designs} jobs={designs.jobs} selection={selection} onSelection={onSelection} goTo={goTo} onGoTo={reach} openRequest={openRequest} onChanged={designs.reload} onAsk={onAsk} work={work} onHand={onHand} />
+        <DesignTab orgSlug={orgSlug} projectSlug={projectSlug} designs={designs.designs} jobs={designs.jobs} selection={selection} onSelection={onSelection} goTo={goTo} onGoTo={reach} openRequest={openRequest} onChanged={designs.reload} onAsk={onAsk} work={work} onHand={onHand} layers={layers} />
       ),
     },
     {

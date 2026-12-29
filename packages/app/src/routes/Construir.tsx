@@ -255,6 +255,14 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
     if (state.designWork?.revision != null) designs.reload();
   }, [state.designWork?.designId, state.designWork?.revision]);
 
+  // Asked for in the chat: the canvas is brought to the front, as with anything opened from there.
+  useEffect(() => {
+    if (!state.layers) return;
+    changeTab(DESIGN_TAB);
+    setView('document');
+    setExpanded(false);
+  }, [state.layers?.at]);
+
   function openDesign(designId: string, panel?: 'versions'): void {
     changeTab(DESIGN_TAB);
     setOpenRequest((last) => ({ designId, panel, at: (last?.at ?? 0) + 1 }));
@@ -314,7 +322,7 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
     />
   );
   const canvas = designs.available ? (
-    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} />
+    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} />
   ) : (
     <>
       {designs.error !== null ? (

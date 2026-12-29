@@ -8,6 +8,12 @@
   border-left: var(--rule);
 }
 
+.left {
+  width: 12rem;
+  border-right: var(--rule);
+  border-left: 0;
+}
+
 .head {
   display: flex;
   flex: none;
@@ -44,6 +50,7 @@
     z-index: 5;
     width: auto;
     height: 55%;
+    border-right: 0;
     border-top: var(--rule);
     border-left: 0;
     box-shadow: var(--sombra-overlay);
