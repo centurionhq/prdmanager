@@ -348,6 +348,16 @@ describe('designs by document over the remote MCP (WO-1204)', () => {
     expect((await call('list_designs')).data.designs).toMatchObject([{ documentId: document.docId }, { documentId: null, approvedRevision: null }]);
     expect((await call('get_design', { design_id: mine.design.id })).data.documentId).toBe(document.docId);
     expect((await call('list_designs', { document_id: 'PRD-999' })).data).toMatchObject({ error: 'not_found' });
+
+    // Moved to another document, it is not approved there by what another one approved.
+    const { document: next } = await repos.forProject(mine.project.id).documents.createDraft({
+      kind: 'FR',
+      title: 'Otra',
+      createdBy: mine.user.id,
+      buildContent: (docId) => ({ sourcePath: `docs/fr/${docId}.md`, renderedMarkdown: '# Otra', contentHash: 'h2' }),
+    });
+    await repos.designs.setDocument(mine.design.id, next.id, null);
+    expect((await call('list_designs', { document_id: next.docId })).data.designs).toMatchObject([{ designId: mine.design.id, approvedRevision: null }]);
   });
 
   test('creates a design for a document, never for one of another project, and not with a read token', async () => {

@@ -23,10 +23,11 @@ export function createMcpDesigns({ pool, orgId, projectId, catalog, userId }: { 
 
   const documents = repos.forProject(projectId).documents;
 
-  /** What rules for a design among the current pins: the one of its own document, or of one it was approved with before moving. */
+  /** What rules for a design among the current pins: the one of its own document; with none associated, the latest. */
   const ruling = (design: DesignRecord, pins: DesignPinRecord[]): DesignPinRecord | null => {
     const own = pins.filter((pin) => pin.designId === design.id);
-    return own.find((pin) => pin.documentId === design.documentId) ?? own.sort((a, b) => b.seq! - a.seq!)[0] ?? null;
+    if (design.documentId) return own.find((pin) => pin.documentId === design.documentId) ?? null;
+    return own.sort((a, b) => b.seq! - a.seq!)[0] ?? null;
   };
 
   async function summaries(designs: DesignRecord[], pins: DesignPinRecord[]): Promise<RemoteDesignSummary[]> {
