@@ -42,19 +42,21 @@ describe.skipIf(!canIsolate)('isolated renderer (WO-1061)', () => {
 
   test('a hostile page reaches no network', async () => {
     const html = `<img src="${origin}/img"><link rel="stylesheet" href="${origin}/css"><iframe src="${origin}/frame"></iframe><p>x</p>`;
+    const redirect = `<meta http-equiv="refresh" content="0;url=${origin}/refresh">`;
 
     await renderer.png({ html, width: 200, height: 200 }).catch(() => undefined);
+    // Whether it comes out as a picture or as a failure depends on timing; either way nothing is fetched.
+    await renderer.png({ html: redirect, width: 64, height: 64 }).catch(() => undefined);
 
     expect(hits).toEqual([]);
   }, 60_000);
 
-  // Chromium never captures a page that keeps navigating away, which is what a redirect to nowhere does here.
-  test('a deadline cuts off a drawing that does not finish, and no network was reached', async () => {
+  // A script that never returns: the page never loads, so there is never anything to capture. A redirect in a
+  // loop is not that: under load Chromium captures it between two navigations, or gives up.
+  test('a deadline cuts off a drawing that does not finish', async () => {
     const quick = createRenderService({ timeoutMs: 8_000 });
-    const html = `<meta http-equiv="refresh" content="0;url=${origin}/refresh">`;
 
-    await expect(quick.png({ html, width: 64, height: 64 })).rejects.toMatchObject({ code: 'timeout' });
-    expect(hits).toEqual([]);
+    await expect(quick.png({ html: '<script>for(;;){}</script>', width: 64, height: 64 })).rejects.toMatchObject({ code: 'timeout' });
   }, 30_000);
 
   test('a cancelled drawing is not made', async () => {
