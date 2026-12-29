@@ -1,0 +1,123 @@
+.colors,
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-height: var(--hit-target);
+  padding: var(--space-2) var(--space-3);
+  border: var(--rule);
+  border-radius: var(--radius-plate);
+  background: var(--superficie);
+}
+
+.cell {
+  display: flex;
+  flex: 1 1 10rem;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.swatch {
+  flex: none;
+  width: var(--space-6);
+  height: var(--space-8);
+  border: var(--rule);
+}
+
+.text {
+  min-width: 0;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.text code {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.ok,
+.bad,
+.hint {
+  flex: 1 1 8rem;
+  margin: 0;
+  font-size: var(--text-xs);
+}
+
+.ok {
+  font-weight: 600;
+  color: var(--senal-texto);
+}
+
+.bad {
+  font-weight: 600;
+  color: var(--paro);
+}
+
+.hint {
+  color: var(--apagado);
+}
+
+.form {
+  padding: var(--space-4);
+  border: var(--rule);
+  border-radius: var(--radius-plate);
+  background: var(--superficie);
+}
+
+.formActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.warning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border: var(--rule);
+  border-left: 3px solid var(--paro);
+  background: var(--relleno);
+  font-size: var(--text-sm);
+}
+
+.warning p {
+  flex: 1 1 14rem;
+  margin: 0;
+}
+
+/* One theme at a time on a phone: the contrast goes under the name and the action stays at its side. */
+@media (max-width: 767px) {
+  .row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .row > * {
+    grid-column: 1;
+  }
+
+  .row > button {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
