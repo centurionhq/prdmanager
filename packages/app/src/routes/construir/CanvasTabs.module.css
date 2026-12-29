@@ -128,3 +128,16 @@
 .notice ul {
   margin: 0;
 }
+
+/* On a phone the five tabs stay in one row: a second one takes its height from the board. */
+@media (max-width: 767px) {
+  .tablist {
+    gap: 0;
+    padding: 0 var(--space-1);
+  }
+
+  .tab,
+  .tabSelected {
+    padding: 0 var(--space-2);
+  }
+}
