@@ -33,6 +33,8 @@ export interface JobRunnerOptions {
   /** Unique to this process: what the lease is held under. */
   owner: string;
   concurrency?: number;
+  /** Which jobs it takes; design generation unless said otherwise. */
+  kind?: AgentJobRecord['kind'];
   leaseSeconds?: number;
   heartbeatMs?: number;
   pollMs?: number;
@@ -51,7 +53,7 @@ export interface JobRunner {
 
 type AbortCause = 'cancelled' | 'lost' | 'stopped';
 
-export function createJobRunner({ pool, handler, owner, concurrency = 1, leaseSeconds = 60, heartbeatMs = 5_000, pollMs = 2_000, logger }: JobRunnerOptions): JobRunner {
+export function createJobRunner({ pool, handler, owner, kind, concurrency = 1, leaseSeconds = 60, heartbeatMs = 5_000, pollMs = 2_000, logger }: JobRunnerOptions): JobRunner {
   const running = new Map<Promise<void>, AbortController>();
   let timer: NodeJS.Timeout | undefined;
   let ticking: Promise<void> | undefined;
@@ -99,7 +101,7 @@ export function createJobRunner({ pool, handler, owner, concurrency = 1, leaseSe
 
   async function take(): Promise<void> {
     while (!stopped && running.size < concurrency) {
-      const claimed = await claimAgentJob(pool, { owner, leaseSeconds, concurrency });
+      const claimed = await claimAgentJob(pool, { owner, leaseSeconds, concurrency, kind });
       if (!claimed) return;
       const controller = new AbortController();
       // Claimed while stopping: it goes straight back to the queue.

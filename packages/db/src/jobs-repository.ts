@@ -8,7 +8,7 @@ import type { Pool } from 'pg';
 import type { CreateDesignInput, DesignRecord } from './design-repository.js';
 import type { PgDatabase } from './pool.js';
 import { designProjects } from './schema/design.js';
-import { agentJobEvents, agentJobs } from './schema/jobs.js';
+import { agentJobEvents, agentJobs, type AgentJobKind } from './schema/jobs.js';
 import { withTenantTx } from './tenant.js';
 
 export type AgentJobRecord = typeof agentJobs.$inferSelect;
@@ -19,6 +19,8 @@ export interface CreateAgentJobInput {
   request: unknown;
   requestedBy: string;
   maxAttempts?: number;
+  /** `design` unless said otherwise; limits and lists are per kind. */
+  kind?: AgentJobKind;
 }
 
 /** How a run of a job can end; `queued` puts it back in line. */
@@ -29,6 +31,7 @@ export interface AgentJobFilter {
   designId?: string;
   conversationId?: string;
   limit?: number;
+  kind?: AgentJobKind;
 }
 
 /** The design already has a job queued or running. */
@@ -83,8 +86,8 @@ export interface AgentJobsRepository {
 const DEFAULT_LIST_LIMIT = 20;
 const DEFAULT_EVENT_LIMIT = 200;
 
-export async function claimAgentJob(pool: Pool, input: { owner: string; leaseSeconds: number; concurrency: number }): Promise<{ jobId: string; orgId: string } | null> {
-  const { rows } = await pool.query<{ job_id: string; org_id: string }>('SELECT job_id, org_id FROM claim_agent_job($1, $2, $3)', [input.owner, input.leaseSeconds, input.concurrency]);
+export async function claimAgentJob(pool: Pool, input: { owner: string; leaseSeconds: number; concurrency: number; kind?: AgentJobKind }): Promise<{ jobId: string; orgId: string } | null> {
+  const { rows } = await pool.query<{ job_id: string; org_id: string }>('SELECT job_id, org_id FROM claim_agent_job($1, $2, $3, $4)', [input.owner, input.leaseSeconds, input.concurrency, input.kind ?? 'design']);
   return rows[0] ? { jobId: rows[0].job_id, orgId: rows[0].org_id } : null;
 }
 
@@ -99,29 +102,29 @@ export function buildAgentJobsRepository(pool: Pool, orgId: string): AgentJobsRe
   const held = (id: string, owner: string) => and(eq(agentJobs.id, id), eq(agentJobs.leaseOwner, owner), eq(agentJobs.status, 'running'));
   const leaseUntil = (seconds: number) => sql`now() + make_interval(secs => ${seconds})`;
 
-  const countSince = async (tx: PgDatabase, since: Date) =>
-    (await tx.select({ value: sql<number>`count(*)::int` }).from(agentJobs).where(gte(agentJobs.createdAt, since)))[0]!.value;
+  const countSince = async (tx: PgDatabase, since: Date, kind: AgentJobKind = 'design') =>
+    (await tx.select({ value: sql<number>`count(*)::int` }).from(agentJobs).where(and(eq(agentJobs.kind, kind), gte(agentJobs.createdAt, since))))[0]!.value;
 
   // One creation at a time per organization, so two cannot both pass the same check.
   const lockCreation = (tx: PgDatabase) => tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`prdm:agent-jobs:${orgId}`}))`);
   const insertJob = async (tx: PgDatabase, input: CreateAgentJobInput) => (await tx.insert(agentJobs).values({ orgId, ...input }).returning())[0]!;
-  const isBusy = async (tx: PgDatabase, designId: string) =>
-    (await tx.select({ id: agentJobs.id }).from(agentJobs).where(and(eq(agentJobs.designId, designId), inArray(agentJobs.status, ['queued', 'running']))).limit(1)).length > 0;
-  const queuedCount = async (tx: PgDatabase) =>
-    (await tx.select({ value: sql<number>`count(*)::int` }).from(agentJobs).where(eq(agentJobs.status, 'queued')))[0]!.value;
-  const assertQueueHasRoom = async (tx: PgDatabase, maxQueued: number | undefined) => {
-    if (maxQueued !== undefined && (await queuedCount(tx)) >= maxQueued) throw new AgentJobQueueFullError();
+  const isBusy = async (tx: PgDatabase, designId: string, kind: AgentJobKind = 'design') =>
+    (await tx.select({ id: agentJobs.id }).from(agentJobs).where(and(eq(agentJobs.designId, designId), eq(agentJobs.kind, kind), inArray(agentJobs.status, ['queued', 'running']))).limit(1)).length > 0;
+  const queuedCount = async (tx: PgDatabase, kind: AgentJobKind = 'design') =>
+    (await tx.select({ value: sql<number>`count(*)::int` }).from(agentJobs).where(and(eq(agentJobs.kind, kind), eq(agentJobs.status, 'queued'))))[0]!.value;
+  const assertQueueHasRoom = async (tx: PgDatabase, maxQueued: number | undefined, kind?: AgentJobKind) => {
+    if (maxQueued !== undefined && (await queuedCount(tx, kind)) >= maxQueued) throw new AgentJobQueueFullError();
   };
 
   return {
-    countQueued: () => inTenant(queuedCount),
+    countQueued: () => inTenant((tx) => queuedCount(tx)),
     countCreatedSince: (since) => inTenant((tx) => countSince(tx, since)),
     createWithinLimit: (input, { since, max, oneActivePerDesign, maxQueued }) =>
       inTenant(async (tx) => {
         await lockCreation(tx);
-        if (oneActivePerDesign && (await isBusy(tx, input.designId))) throw new DesignBusyError();
-        if ((await countSince(tx, since)) >= max) return null;
-        await assertQueueHasRoom(tx, maxQueued);
+        if (oneActivePerDesign && (await isBusy(tx, input.designId, input.kind))) throw new DesignBusyError();
+        if ((await countSince(tx, since, input.kind)) >= max) return null;
+        await assertQueueHasRoom(tx, maxQueued, input.kind);
         return insertJob(tx, input);
       }),
     createWithNewDesign: (design, job, { since, max, maxQueued }) =>
@@ -133,7 +136,7 @@ export function buildAgentJobsRepository(pool: Pool, orgId: string): AgentJobsRe
         return { design: created, job: await insertJob(tx, { ...job, designId: created.id }) };
       }),
     findById: (id) => inTenant((tx) => byId(tx, id)),
-    list: ({ projectId, designId, conversationId, limit = DEFAULT_LIST_LIMIT }) =>
+    list: ({ projectId, designId, conversationId, limit = DEFAULT_LIST_LIMIT, kind = 'design' }) =>
       inTenant(async (tx) => {
         const rows = await tx
           .select({ job: agentJobs })
@@ -141,6 +144,7 @@ export function buildAgentJobsRepository(pool: Pool, orgId: string): AgentJobsRe
           .innerJoin(designProjects, eq(designProjects.id, agentJobs.designId))
           .where(
             and(
+              eq(agentJobs.kind, kind),
               projectId ? eq(designProjects.projectId, projectId) : undefined,
               designId ? eq(agentJobs.designId, designId) : undefined,
               conversationId ? eq(designProjects.conversationId, conversationId) : undefined,

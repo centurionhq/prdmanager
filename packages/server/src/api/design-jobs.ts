@@ -71,7 +71,7 @@ export function registerDesignJobRoutes(app: FastifyInstance, { auth, pool, env,
     const { jobId } = req.params as Params;
     const job = z.uuid().safeParse(jobId).success ? await context.repos.jobs.findById(jobId) : null;
     const design = job && (await context.repos.designs.findById(job.designId));
-    if (!job || !design || design.projectId !== context.project.id) throw new NotFoundError();
+    if (!job || job.kind !== 'design' || !design || design.projectId !== context.project.id) throw new NotFoundError();
     return { ...context, job };
   }
 

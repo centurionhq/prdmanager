@@ -692,6 +692,44 @@ export function registerBaseIsolationRoutes(): void {
     });
   }
 
+  // SDD-155 (WO-1072): a design's exports. The project is resolved before any design or job id is looked at.
+  const exportsRoute = '/api/app/organizations/:orgSlug/projects/:projectSlug/designs/:designId/exports';
+  const exportPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({
+    path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, designId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11', jobId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' },
+    body: { format: 'html' },
+  });
+  for (const [method, suffix] of [['GET', ''], ['POST', ''], ['GET', '/:jobId'], ['GET', '/:jobId/download'], ['POST', '/:jobId/cancel'], ['POST', '/:jobId/retry']] as const) {
+    registerIsolationProbe(method, `${exportsRoute}${suffix}`, {
+      ...(method === 'POST' ? { mutating: true } : {}),
+      crossOrg: crossOrgSession(exportPath),
+      sameOrgOtherProject: sameOrgOutsiderSession(exportPath),
+    });
+  }
+
+  // SDD-155 (WO-1075): files attached to a conversation, found only by its owner under its own project.
+  const attachments = '/api/app/organizations/:orgSlug/projects/:projectSlug/construir/conversations/:conversationId/attachments';
+  const attachmentPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({
+    path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, conversationId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11', attachmentId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' },
+  });
+  for (const [method, suffix] of [['GET', ''], ['POST', ''], ['GET', '/:attachmentId/content'], ['DELETE', '/:attachmentId']] as const) {
+    registerIsolationProbe(method, `${attachments}${suffix}`, {
+      ...(method === 'GET' ? {} : { mutating: true }),
+      crossOrg: crossOrgSession(attachmentPath),
+      sameOrgOtherProject: sameOrgOutsiderSession(attachmentPath),
+    });
+  }
+
+  // SDD-155 (WO-1087): importing into a project; the project is resolved before anything is read or fetched.
+  const designImport = '/api/app/organizations/:orgSlug/projects/:projectSlug/design-import';
+  const importRequest = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug }, body: { source: 'url', url: 'https://example.test/' } });
+  for (const method of ['GET', 'POST'] as const) {
+    registerIsolationProbe(method, designImport, {
+      ...(method === 'POST' ? { mutating: true } : {}),
+      crossOrg: crossOrgSession(importRequest),
+      sameOrgOtherProject: sameOrgOutsiderSession(importRequest),
+    });
+  }
+
   // SDD-141: a project's designs. The project is resolved before any design id is looked at.
   const designsRoute = '/api/app/organizations/:orgSlug/projects/:projectSlug/designs';
   const designPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, designId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11', number: '1' } });

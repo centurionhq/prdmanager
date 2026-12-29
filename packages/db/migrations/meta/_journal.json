@@ -295,6 +295,27 @@
       "when": 1798490000000,
       "tag": "0080_design_system_versions",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1798491000000,
+      "tag": "0090_design_exports",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1798491001000,
+      "tag": "0091_agent_job_kinds",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1798491002000,
+      "tag": "0092_attachments",
+      "breakpoints": true
     }
   ]
 }

@@ -65,3 +65,10 @@ export async function projectDesignSystem(catalog: DesignSystemCatalog, systems:
   if (chosen === null || shipped?.id === chosen) return shipped;
   return (await projectEntry(systems, projectId, chosen)) ?? shipped;
 }
+
+/** The CSS of the project's own design system, at its approved version; `null` when it designs with a shipped one. */
+export async function projectTokensCss(catalog: DesignSystemCatalog, systems: DesignSystemsRepository, projectId: string): Promise<string | null> {
+  const chosen = await systems.activeId(projectId);
+  if (chosen === null || (await catalog.list()).some((entry) => entry.id === chosen)) return null;
+  return (await projectEntry(systems, projectId, chosen))?.tokensCss ?? null;
+}

@@ -21,6 +21,8 @@ import { withTenantTx } from './tenant.js';
 import { buildDocumentsRepository, type DocumentsRepository } from './documents-repository.js';
 import { buildDocUpdatesRepository, type DocUpdatesRepository } from './doc-updates-repository.js';
 import { buildDocCommentsRepository, type DocCommentsRepository } from './doc-comments-repository.js';
+import { buildAttachmentsRepository, type AttachmentsRepository } from './asset-repository.js';
+import { buildExportsRepository, type ExportsRepository } from './export-repository.js';
 import { buildAgentJobsRepository, type AgentJobsRepository } from './jobs-repository.js';
 import { buildDesignSystemsRepository, type DesignSystemsRepository } from './design-system-repository.js';
 import { buildPreferencesRepository, type PreferencesRepository } from './preferences-repository.js';
@@ -151,6 +153,8 @@ export interface OrgRepositories {
   designs: DesignsRepository;
   designComments: DesignCommentsRepository;
   jobs: AgentJobsRepository;
+  exports: ExportsRepository;
+  attachments: AttachmentsRepository;
   designSystems: DesignSystemsRepository;
   preferences: PreferencesRepository;
   forProject(projectId: string): ProjectScope;
@@ -173,6 +177,8 @@ export function createTenantDb(pool: Pool): TenantDb {
         designs: buildDesignsRepository(pool, orgId),
         designComments: buildDesignCommentsRepository(pool, orgId),
         jobs: buildAgentJobsRepository(pool, orgId),
+        exports: buildExportsRepository(pool, orgId),
+        attachments: buildAttachmentsRepository(pool, orgId),
         designSystems: buildDesignSystemsRepository(pool, orgId),
         preferences: buildPreferencesRepository(pool, orgId),
         forProject: (projectId: string) => buildProjectScope(pool, orgId, projectId),

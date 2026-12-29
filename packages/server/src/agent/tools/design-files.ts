@@ -5,6 +5,7 @@
  */
 import { z } from 'zod';
 import { createTenantDb, type DesignRecord } from '@prdm/db';
+import { listDesignImages } from '../../design/assets.js';
 import { createDesignStore, DesignStoreError, ElementLockedError, type DesignAuthor, type DesignStore } from '../../design/store.js';
 import { AgentToolError, TOOL_OUTPUT_MAX_BYTES, type AgentToolContext } from './context.js';
 import type { AgentTool } from './tool.js';
@@ -73,11 +74,16 @@ function designTool<TSchema extends z.ZodType>(spec: ToolSpec<TSchema>, declarat
 const listTool = designTool(
   {
     name: 'list_design_files',
-    description: 'Lists the files of the design: path, version and size.',
+    description: 'Lists the files of the design: path, version and size. Also the attached images, if any: use one as <img src="assets/name"> (you cannot see them).',
     inputSchema: z.object({}),
     async execute(ctx) {
       const design = await turnDesign(ctx);
-      return { kind: design.kind, title: design.title, files: await createTenantDb(ctx.pool).forOrg(ctx.orgId).designs.listFiles(design.id) };
+      const repos = createTenantDb(ctx.pool).forOrg(ctx.orgId);
+      // Attached images, by name and size only: the model cannot see them.
+      // Only to the one who attached them: whoever else asks cannot put them in a screen either.
+      const owner = design.conversationId ? (await repos.agent.conversations.findById(design.conversationId))?.ownerId : undefined;
+      const images = (owner === ctx.requestedBy ? await listDesignImages(repos, design) : []).map(({ path, width, height }) => ({ path, width, height }));
+      return { kind: design.kind, title: design.title, files: await repos.designs.listFiles(design.id), ...(images.length > 0 ? { images } : {}) };
     },
   },
   { writes: false },

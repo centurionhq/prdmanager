@@ -8,6 +8,8 @@ import { Parser, type DefaultTreeAdapterMap, type DefaultTreeAdapterTypes, defau
 export const DESIGN_MARKUP_LIMITS = {
   maxDepth: 512,
   maxElements: 20_000,
+  /** Nodes moved out of a table, each of which rescans its siblings. */
+  maxFostered: 4_000,
   maxAttributesPerTag: 256,
   /** `<html>` and `<body>` collect the attributes of every repetition of their tag. */
   maxRootAttributes: 64,
@@ -32,6 +34,7 @@ interface AttributeHook {
 export function parseDesignHtml(source: string, { sourceCodeLocationInfo = false } = {}): DefaultTreeAdapterTypes.Document {
   let elements = 0;
   let rootAttributes = 0;
+  let fostered = 0;
   // An unclosed `<b style=…>` is opened again in every paragraph after it, attributes and all: a few
   // hundred kilobytes of source become gigabytes of tree for whoever walks or writes it.
   let attributeChars = source.length + DESIGN_MARKUP_LIMITS.maxCopiedAttributeChars;
@@ -47,6 +50,14 @@ export function parseDesignHtml(source: string, { sourceCodeLocationInfo = false
         for (const { name, value } of args[2]) attributeChars -= name.length + value.length;
         if (attributeChars < 0) refuse();
         return defaultTreeAdapter.createElement(...args);
+      },
+      insertBefore: (parent, node, reference) => {
+        if (++fostered > DESIGN_MARKUP_LIMITS.maxFostered) refuse();
+        defaultTreeAdapter.insertBefore(parent, node, reference);
+      },
+      insertTextBefore: (parent, text, reference) => {
+        if (++fostered > DESIGN_MARKUP_LIMITS.maxFostered) refuse();
+        defaultTreeAdapter.insertTextBefore(parent, text, reference);
       },
       onItemPush: () => {
         if (parser.openElements.stackTop >= DESIGN_MARKUP_LIMITS.maxDepth) refuse();

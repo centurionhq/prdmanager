@@ -42,6 +42,11 @@ import { registerDesignRoutes } from './api/designs.js';
 import { registerDesignSystemApprovalRoutes } from './api/design-system-approval.js';
 import { registerDesignSystemEditRoutes } from './api/design-system-edit.js';
 import { registerDesignSystemTransferRoutes } from './api/design-system-transfer.js';
+import { registerAttachmentRoutes } from './api/attachments.js';
+import { registerExportRoutes } from './api/export-design.js';
+import { registerDesignImportRoutes } from './api/import-design.js';
+import { createEgress, type Egress } from './net/egress.js';
+import { createRenderService, type RenderService } from './render/service.js';
 import { registerDesignSystemRoutes } from './api/design-systems.js';
 import { createShippedDesignSystems } from './design/shipped-systems.js';
 import type { DesignSystemCatalog } from './design/system-catalog.js';
@@ -125,6 +130,10 @@ export interface BuildServerDeps {
   mailer?: Mailer;
   /** The design systems offered; the ones the package ships unless a test says otherwise. */
   designSystems?: DesignSystemCatalog;
+  /** The isolated renderer; one that draws only if this machine can isolate it, unless a test says otherwise. */
+  renderer?: RenderService;
+  /** The single way out for imports; built from the allowed hosts unless a test says otherwise. */
+  egress?: Egress;
   /** Test-only: tighter limits for the design jobs' event streams. */
   designJobStreams?: Partial<DesignJobStreamLimits>;
   /** Test-only: a `@fastify/rate-limit` store backed by a fake clock (`./rate-limit/clock-store.js`)
@@ -191,6 +200,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
     githubOidcJwks = githubOidcRemoteJwks(),
     oidcJtiStore,
     scannedDocsCache,
+    renderer = createRenderService({ enabled: env.renderer !== false }),
   } = deps;
   // Fastify only derives `request.ip`/`request.hostname` from X-Forwarded-* headers when this is
   // set (SDD-006 §Autenticación): same PRDM_TRUST_PROXY gate as the /api/auth/* Host guard and,
@@ -321,6 +331,10 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerDesignLockRoutes(app, { auth, pool, env });
       registerDesignCommentRoutes(app, { auth, pool, env, rateLimiter: buildCommentRateLimiter(app) });
       registerDesignShareRoutes(app, { auth, pool, env });
+      registerExportRoutes(app, { auth, pool, env, renderer });
+      registerAttachmentRoutes(app, { auth, pool, env, renderer });
+      const egress = deps.egress ?? createEgress({ allowedHosts: env.imports?.allowedHosts, log: (entry) => app.log.info({ egress: entry }, 'outbound request') });
+      registerDesignImportRoutes(app, { auth, pool, env, egress });
       registerDesignEditMetricsRoutes(app, { auth, pool, env });
       registerDesignSystemRoutes(app, { auth, pool, env, catalog: designSystems });
       registerDesignSystemEditRoutes(app, { auth, pool, env, catalog: designSystems });
