@@ -18,6 +18,7 @@ import type { LayersRequest } from './turn-reducer.js';
 import { SystemPane } from './system/SystemPane.js';
 import type { SystemStudio } from './system/use-system-studio.js';
 import { Connectors } from './live/Connectors.js';
+import { MediaDisabled } from './media/MediaDisabled.js';
 import type { UseDesigns } from './use-designs.js';
 
 export const DOCUMENT_TAB = 'document';
@@ -99,6 +100,7 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, ac
             reach(frameKey(designId, path));
           }}
         />
+        <MediaDisabled orgSlug={orgSlug} projectSlug={projectSlug} />
         </>
       ),
     },
