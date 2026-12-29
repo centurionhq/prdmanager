@@ -73,3 +73,21 @@ describe('ExportJobs', () => {
     expect(actions.onRetry).toHaveBeenCalled();
   });
 });
+
+describe('the hand-off package (WO-1071)', () => {
+  const packaged = job({ format: 'handoff', fileName: 'panel-entrega.zip', notes: ['Paquete listo: index.html · Panel.tsx · notas.md.'] });
+
+  it('once ready, says what it holds, that nothing was written to the repository, and gives the link and the file', () => {
+    render(<ExportJobs jobs={[]} finished={[{ job: packaged, title: 'Panel' }]} onCancel={vi.fn()} onRetry={vi.fn()} downloadUrl={(it) => `/dl/${it.id}`} handoffUrl={(id) => `https://c.test/designs/${id}/handoff`} />);
+    expect(screen.getByText('Paquete listo')).toBeTruthy();
+    expect(screen.getByText(/index\.html · Panel\.tsx/)).toBeTruthy();
+    expect(screen.getByText(/No escribí nada en el repositorio/)).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Enlace para el PRD' }).textContent).toContain('https://c.test/designs/d1/handoff');
+    expect(screen.getByRole('link', { name: 'Descargar panel-entrega.zip' }).getAttribute('href')).toBe('/dl/j1');
+  });
+
+  it('keeps the link beside the canvas, also after the file expired', () => {
+    render(<ExportMenu design={design} state={{ capabilities, exports: [job({ ...packaged, status: 'expired', fileName: null })] }} onExport={vi.fn()} downloadUrl={() => ''} handoffUrl={(id) => `https://c.test/${id}`} />);
+    expect(screen.getByRole('group', { name: 'Enlace para el PRD' }).textContent).toContain('https://c.test/d1');
+  });
+});

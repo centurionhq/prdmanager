@@ -2,6 +2,7 @@
 import type { ReactElement } from 'react';
 import type { ExportJob } from '@prdm/contracts';
 import { Button } from '../../../components/Button/Button.js';
+import { CopyBlock } from '../../../components/CopyBlock/CopyBlock.js';
 import { shortLabel } from './formats.js';
 import styles from './Export.module.css';
 
@@ -16,6 +17,8 @@ export interface ExportJobsProps {
   readonly finished: readonly TitledJob[];
   readonly onCancel: (job: ExportJob) => void;
   readonly onRetry: (job: ExportJob) => void;
+  readonly downloadUrl?: (job: ExportJob) => string;
+  readonly handoffUrl?: (designId: string) => string;
 }
 
 const FAILURES: Readonly<Record<string, string>> = {
@@ -61,21 +64,44 @@ function Job({ job, title, onCancel, onRetry }: TitledJob & Pick<ExportJobsProps
   );
 }
 
-export function ExportJobs({ jobs, finished, onCancel, onRetry }: ExportJobsProps): ReactElement {
+/** The package for development (WO-1071): what it holds and the link the person adds to the PRD. */
+function Handoff({ job, downloadUrl, handoffUrl }: { readonly job: ExportJob } & Pick<ExportJobsProps, 'downloadUrl' | 'handoffUrl'>): ReactElement {
+  return (
+    <div role="status" className={styles.job}>
+      <strong>Paquete listo</strong>
+      {job.notes.map((note) => (
+        <p key={note}>{note}</p>
+      ))}
+      <p>No escribí nada en el repositorio: el enlace lo agregás vos en el PRD.</p>
+      {handoffUrl ? <CopyBlock label="Enlace para el PRD" text={handoffUrl(job.designId)} /> : null}
+      {downloadUrl && job.fileName ? (
+        <a className={styles.link} href={downloadUrl(job)} download={job.fileName} aria-label={`Descargar ${job.fileName}`}>
+          Descargar
+        </a>
+      ) : null}
+    </div>
+  );
+}
+
+export function ExportJobs({ jobs, finished, onCancel, onRetry, downloadUrl, handoffUrl }: ExportJobsProps): ReactElement {
   return (
     <>
       {jobs.map(({ job, title }) => (
         <Job key={job.id} job={job} title={title} onCancel={onCancel} onRetry={onRetry} />
       ))}
-      {finished.map(({ job }) => (
-        <div key={job.id} role="status" className={styles.job}>
-          <strong>{job.fileName} está listo</strong>
-          <p>Está a la derecha, en Descargas. Pide sesión y permiso, y vence.</p>
-          {job.notes.map((note) => (
-            <p key={note}>{note}</p>
-          ))}
-        </div>
-      ))}
+      {finished.map(({ job }) =>
+        job.format === 'handoff' ? (
+          <Handoff key={job.id} job={job} downloadUrl={downloadUrl} handoffUrl={handoffUrl} />
+        ) : (
+          <div key={job.id} role="status" className={styles.job}>
+            <strong>{job.fileName} está listo</strong>
+            <p>Está a la derecha, en Descargas. Pide sesión y permiso, y vence.</p>
+            {job.notes.map((note) => (
+              <p key={note}>{note}</p>
+            ))}
+          </div>
+        ),
+      )}
     </>
   );
 }

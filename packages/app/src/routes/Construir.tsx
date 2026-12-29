@@ -10,7 +10,7 @@ import { can, construirDocumentKindSchema, type ConstruirDocumentKind } from '@p
 import { AgentChanges, Button, ChatComposer, ChatThread, ErrorState, JobStatus, QuestionCard, Skeleton, Tabs, TaskPlan, ToggleChips, isQuotaExhausted } from '../components/index.js';
 import type { Attachments } from '../components/ChatComposer/ChatComposer.js';
 import { projectBasePath } from '../components/shell/project-nav.js';
-import { exportDownloadUrl } from '../api/export.js';
+import { exportDownloadUrl, handoffUrl } from '../api/export.js';
 import { errorMessage } from '../api/error-message.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { CONSTRUIR_KINDS } from '../lib/construir-kinds.js';
@@ -398,7 +398,14 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
       attachments={attachments.field}
       upload={attachments.upload}
       notice={<AttachmentNotice refused={attachments.refused} unreadable={attachments.unreadable} />}
-      exportJobs={<ExportJobs jobs={exporting.jobs} finished={exporting.finished} onCancel={exporting.cancel} onRetry={exporting.retry} />}
+      exportJobs={<ExportJobs
+          jobs={exporting.jobs}
+          finished={exporting.finished}
+          onCancel={exporting.cancel}
+          onRetry={exporting.retry}
+          downloadUrl={(job) => exportDownloadUrl(orgSlug, projectSlug, job)}
+          handoffUrl={(designId) => handoffUrl(orgSlug, projectSlug, designId)}
+        />}
       openSystem={openSystem}
       onRemoveSystem={() => setRemovedSystem(openSystem?.id ?? null)}
       designChanges={
@@ -442,6 +449,7 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
         state={frontExports}
         error={exporting.error}
         downloadUrl={(job) => exportDownloadUrl(orgSlug, projectSlug, job)}
+        handoffUrl={(designId) => handoffUrl(orgSlug, projectSlug, designId)}
         onExport={(request) => {
           // The screen in front is the one exported, where a format takes one.
           const screen = selection?.designId === front.id && ['html', 'png', 'react'].includes(request.format) ? selection.path : undefined;

@@ -107,7 +107,6 @@ describe('export jobs (WO-1062)', () => {
     [{ format: 'markdown' }, 'no_document'],
     [{ format: 'html', screen: 'no.html' }, 'no_screen'],
     [{ format: 'pptx' }, 'not_a_deck'],
-    [{ format: 'handoff' }, 'unsupported_format'],
   ] as const)('%o fails saying why', async (request, errorCode) => {
     const { enqueue, run, tenant } = await setup();
     const job = await enqueue(request);

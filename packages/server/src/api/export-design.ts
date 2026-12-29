@@ -10,8 +10,12 @@ import { z } from 'zod';
 import type { Auth } from '../auth/build-auth.js';
 import type { ServerEnv } from '../env.js';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
+import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import type { Exporter } from '../export/exporter.js';
+import { handoffOf, loadSource } from '../export/export-job.js';
+import { ExportError } from '../export/html.js';
 import { createDesignAccess, DESIGNS_ROUTE } from './design-access.js';
+import { createOrgSlots } from './org-slots.js';
 
 export const EXPORTS_ROUTE = `${DESIGNS_ROUTE}/:designId/exports`;
 
@@ -37,7 +41,28 @@ export function toExportJob(job: AgentJobRecord, file: ExportFileMeta | undefine
 
 const view = async (repos: OrgRepositories, job: AgentJobRecord): Promise<ExportJob> => toExportJob(job, (await repos.exports.findByJobs([job.id]))[0]);
 
-export function registerExportRoutes(app: FastifyInstance, { auth, pool, env, exporter }: { auth: Auth; pool: Pool; env: ServerEnv; exporter: Exporter }): void {
+export interface ExportRouteDeps {
+  auth: Auth;
+  pool: Pool;
+  env: ServerEnv;
+  exporter: Exporter;
+  catalog: DesignSystemCatalog;
+}
+
+/** Packages made at once per organization for the link: each holds the whole design in memory. */
+const MAX_LINKS_AT_ONCE = 2;
+
+/** A downloaded file: named by this server, never shown in the page, and allowed to run and load nothing. */
+const asDownload = (reply: FastifyReply, file: { fileName: string; mediaType: string; content: Buffer }) =>
+  reply
+    // Its name is one this server made: letters, digits, `-`, `_` and `.`.
+    .header('content-disposition', `attachment; filename="${file.fileName}"`)
+    .header('content-type', file.mediaType)
+    .header('x-content-type-options', 'nosniff')
+    .header('cache-control', 'private, no-store')
+    .send(file.content);
+
+export function registerExportRoutes(app: FastifyInstance, { auth, pool, env, exporter, catalog }: ExportRouteDeps): void {
   const config = { access: { kind: 'session' as const } };
   const { findDesign } = createDesignAccess({ auth, pool, env });
 
@@ -94,14 +119,23 @@ export function registerExportRoutes(app: FastifyInstance, { auth, pool, env, ex
     const { job, repos } = await findExport(req);
     const file = await repos.exports.read(job.id);
     if (!file) throw new NotFoundError();
-    return (
-      reply
-        // Its name is one this server made: letters, digits, `-`, `_` and `.`.
-        .header('content-disposition', `attachment; filename="${file.fileName}"`)
-        .header('content-type', file.mediaType)
-        .header('x-content-type-options', 'nosniff')
-        .header('cache-control', 'private, no-store')
-        .send(file.content)
-    );
+    return asDownload(reply, file);
+  });
+
+  // The link a person adds to the PRD (WO-1071): the package of the design as it is now, made when followed.
+  // It asks for a session and for the project like any other read, and keeps and writes nothing.
+  const oneOfFew = createOrgSlots(MAX_LINKS_AT_ONCE, 'this organization is already preparing as many packages as it may at once');
+  app.get(`${DESIGNS_ROUTE}/:designId/handoff`, { config, onSend }, async (req, reply) => {
+    const { design, repos, org } = await findDesign(req, 'view');
+    return oneOfFew(org.id, async () => {
+      const source = await loadSource(repos, catalog, design.id);
+      if (!source) throw new NotFoundError();
+      try {
+        return asDownload(reply, await handoffOf(repos, catalog, source));
+      } catch (error: unknown) {
+        if (error instanceof ExportError) throw new ConflictError('this design cannot be packaged');
+        throw error;
+      }
+    });
   });
 }

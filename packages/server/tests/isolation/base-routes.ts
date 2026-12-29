@@ -710,6 +710,12 @@ export function registerBaseIsolationRoutes(): void {
     });
   }
 
+  // SDD-155 (WO-1071): the hand-off link of a design.
+  registerIsolationProbe('GET', '/api/app/organizations/:orgSlug/projects/:projectSlug/designs/:designId/handoff', {
+    crossOrg: crossOrgSession(exportPath),
+    sameOrgOtherProject: sameOrgOutsiderSession(exportPath),
+  });
+
   // SDD-155 (WO-1075): files attached to a conversation, found only by its owner under its own project.
   const attachments = '/api/app/organizations/:orgSlug/projects/:projectSlug/construir/conversations/:conversationId/attachments';
   const attachmentPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({

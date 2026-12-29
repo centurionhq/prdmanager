@@ -6,6 +6,7 @@ import { useState, type ReactElement } from 'react';
 import { exportViewportSchema, type DesignProject, type ExportJob, type ExportRequest } from '@prdm/contracts';
 import type { DesignExports } from '../../../api/export.js';
 import { Button } from '../../../components/Button/Button.js';
+import { CopyBlock } from '../../../components/CopyBlock/CopyBlock.js';
 import { FORMAT_LABELS, shortLabel, VIEWPORT_LABELS } from './formats.js';
 import styles from './Export.module.css';
 
@@ -18,6 +19,7 @@ export interface ExportMenuProps {
   readonly onExport: (request: ExportRequest) => void;
   readonly downloadUrl: (job: ExportJob) => string;
   readonly error?: string | null;
+  readonly handoffUrl?: (designId: string) => string;
 }
 
 const size = (bytes: number): string => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB`);
@@ -100,7 +102,7 @@ function Downloads({ state, onExport, downloadUrl }: Pick<ExportMenuProps, 'stat
   );
 }
 
-export function ExportMenu({ design, state, onExport, downloadUrl, error = null }: ExportMenuProps): ReactElement {
+export function ExportMenu({ design, state, onExport, downloadUrl, error = null, handoffUrl }: ExportMenuProps): ReactElement {
   const [open, setOpen] = useState(false);
   return (
     <section aria-label="Exportar" className={styles.menu}>
@@ -119,6 +121,12 @@ export function ExportMenu({ design, state, onExport, downloadUrl, error = null 
       ) : null}
       {open ? <Formats state={state} onExport={onExport} /> : null}
       <Downloads state={state} onExport={onExport} downloadUrl={downloadUrl} />
+      {handoffUrl && state.exports.some((job) => job.format === 'handoff' && (job.status === 'succeeded' || job.status === 'expired')) ? (
+        <>
+          <h3 className={styles.heading}>Enlace para el PRD</h3>
+          <CopyBlock label="Enlace para el PRD" text={handoffUrl(design.id)} />
+        </>
+      ) : null}
     </section>
   );
 }

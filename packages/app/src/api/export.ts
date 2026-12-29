@@ -30,3 +30,7 @@ export async function actOnExport(orgSlug: string, projectSlug: string, job: Exp
 /** A plain link: the session goes with it, and the server only ever hands it back as a download. */
 export const exportDownloadUrl = (orgSlug: string, projectSlug: string, job: ExportJob): string =>
   `${base(orgSlug, projectSlug, job.designId)}/${encodeURIComponent(job.id)}/download`;
+
+/** The link a person adds to the PRD (WO-1071): the package of the design as it is when followed. */
+export const handoffUrl = (orgSlug: string, projectSlug: string, designId: string): string =>
+  `${window.location.origin}${designApiPath(orgSlug, projectSlug, designId)}/handoff`;
