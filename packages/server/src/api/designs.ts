@@ -3,12 +3,13 @@
  * revision back. File content is handed as data for the code view; it is only ever rendered by the preview origin.
  */
 import { designDocumentLinkSchema, designPinRequestSchema, type DesignProject } from '@prdm/contracts';
-import { createTenantDb, type DesignRecord, type DesignRevisionRecord } from '@prdm/db';
+import { createTenantDb, type CurrentDesignPin, type DesignRecord, type DesignRevisionRecord } from '@prdm/db';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { Auth } from '../auth/build-auth.js';
-import { pinnedDesignSystem, pinsDesigns } from '../design/pins.js';
+import { approvalOf, approveDesigns, publicationPreview } from '../design/approval.js';
+import { pinsDesigns } from '../design/pins.js';
 import { createDesignStore } from '../design/store.js';
 import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import type { ServerEnv } from '../env.js';
@@ -33,8 +34,9 @@ export function registerDesignRoutes(app: FastifyInstance, { auth, pool, env, ca
   const config = { access: { kind: 'session' as const } };
   const { access, findDesign } = createDesignAccess({ auth, pool, env });
 
-  async function toDesign(repos: Awaited<ReturnType<typeof access>>['repos'], design: DesignRecord): Promise<DesignProject> {
+  async function toDesign(repos: Awaited<ReturnType<typeof access>>['repos'], design: DesignRecord, known?: CurrentDesignPin[]): Promise<DesignProject> {
     const document = design.documentId ? await repos.forProject(design.projectId).documents.findById(design.documentId) : null;
+    const pins = known ?? (await repos.designs.currentPins({ projectId: design.projectId, designId: design.id }));
     return {
       id: design.id,
       title: design.title,
@@ -43,6 +45,7 @@ export function registerDesignRoutes(app: FastifyInstance, { auth, pool, env, ca
       docId: document?.docId ?? null,
       sectionAnchor: design.sectionAnchor,
       revision: design.revision,
+      approval: await approvalOf({ repos, catalog, projectId: design.projectId }, design, pins),
       createdAt: design.createdAt.toISOString(),
       updatedAt: design.updatedAt.toISOString(),
     };
@@ -53,7 +56,8 @@ export function registerDesignRoutes(app: FastifyInstance, { auth, pool, env, ca
     const query = listQuerySchema.safeParse(req.query);
     if (!query.success) throw new ValidationError('invalid query');
     const designs = await repos.designs.list({ projectId: project.id, conversationId: query.data.conversationId });
-    return { designs: await Promise.all(designs.map((design) => toDesign(repos, design))) };
+    const pins = await repos.designs.currentPins({ projectId: project.id });
+    return { designs: await Promise.all(designs.map((design) => toDesign(repos, design, pins))) };
   });
 
   app.get(`${DESIGNS_ROUTE}/:designId`, { config }, async (req) => {
@@ -84,22 +88,21 @@ export function registerDesignRoutes(app: FastifyInstance, { auth, pool, env, ca
     return { design: await toDesign(repos, updated) };
   });
 
+  app.get(`${DESIGNS_ROUTE.replace(/designs$/, 'documents')}/:docId/design-pins`, { config }, async (req) => {
+    const { project, repos } = await access(req, 'view');
+    const found = await repos.forProject(project.id).documents.findByDocId((req.params as { docId: string }).docId);
+    if (!found) throw new NotFoundError();
+    if (!pinsDesigns(found.document.kind)) return { designs: [], skipped: [] };
+    return publicationPreview({ repos, catalog, projectId: project.id }, found.document.id);
+  });
+
   app.post(`${DESIGNS_ROUTE.replace(/designs$/, 'documents')}/:docId/design-pins`, { config }, async (req) => {
     const { project, userId, repos } = await access(req, 'publish');
     const body = designPinRequestSchema.safeParse(req.body ?? {});
     if (!body.success) throw new ValidationError('invalid request');
     const { docId } = req.params as { docId: string };
-    const found = await repos.forProject(project.id).documents.findByDocId(docId);
-    if (!found) throw new NotFoundError();
-    const { document } = found;
-    if (!pinsDesigns(document.kind)) throw new ConflictError(`the designs of a ${document.kind} are not approved with it`);
-    const { designId } = body.data;
-    if (designId && !(await repos.designs.list({ projectId: project.id, documentId: document.id })).some((design) => design.id === designId)) throw new NotFoundError();
-    const designSystem = await pinnedDesignSystem(catalog, repos.designSystems, project.id);
-    const designs = await repos.designs.approveDocumentDesigns({ projectId: project.id, documentId: document.id, designSystem, pinnedBy: userId, ...(designId && { designId }) });
-    if (designs === 'not_published') throw new ConflictError(`${docId} is not published: publishing it approves its designs`);
+    const { designs } = await approveDesigns({ repos, catalog, projectId: project.id }, { docId, designId: body.data.designId, pinnedBy: userId });
     const approved = designs.filter((design) => design.revision !== null);
-    if (approved.length === 0) throw new ConflictError(`${docId} has no design with something finished to approve`);
     for (const design of approved) {
       await repos.auditLog.record({ projectId: project.id, actorType: 'user', actorId: userId, action: 'design.version_approved', target: design.designId, metadata: { docId, revision: design.revision }, ip: req.ip, userAgent: userAgentOf(req) });
     }

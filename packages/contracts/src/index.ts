@@ -9,6 +9,7 @@ export * from './commits.js';
 export * from './construir-design-system.js';
 export * from './construir-exchange.js';
 export * from './construir.js';
+export * from './construir-delivery.js';
 export * from './construir-metrics.js';
 export * from './documents.js';
 export * from './drift.js';

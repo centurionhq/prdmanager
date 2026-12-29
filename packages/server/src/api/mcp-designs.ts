@@ -23,12 +23,9 @@ export function createMcpDesigns({ pool, orgId, projectId, catalog, userId }: { 
 
   const documents = repos.forProject(projectId).documents;
 
-  /** What rules for a design among the current pins: the one of its own document; with none associated, the latest. */
-  const ruling = (design: DesignRecord, pins: DesignPinRecord[]): DesignPinRecord | null => {
-    const own = pins.filter((pin) => pin.designId === design.id);
-    if (design.documentId) return own.find((pin) => pin.documentId === design.documentId) ?? null;
-    return own.sort((a, b) => b.seq! - a.seq!)[0] ?? null;
-  };
+  /** What rules for a design among the current pins: the one of its own document. Taken off it, none. */
+  const ruling = (design: DesignRecord, pins: DesignPinRecord[]): DesignPinRecord | null =>
+    pins.find((pin) => pin.designId === design.id && pin.documentId === design.documentId) ?? null;
 
   async function summaries(designs: DesignRecord[], pins: DesignPinRecord[]): Promise<RemoteDesignSummary[]> {
     const docIds = new Map<string, string | null>();
@@ -134,7 +131,7 @@ export function createMcpDesigns({ pool, orgId, projectId, catalog, userId }: { 
     approvedTokens: async (designId, revision) => {
       const design = await find(designId);
       if (!design) return null;
-      const pin = revision === undefined ? await approvedPin(design) : await repos.designs.pinOfRevision(design.id, revision);
+      const pin = revision === undefined || !design.documentId ? await approvedPin(design) : await repos.designs.pinOfRevision(design.id, revision);
       if (!pin) return null;
       const { designSystemId, designSystemVersion, tokensCss, pinnedAt } = pin;
       return { designId: design.id, revision: pin.revision, designSystemId, designSystemVersion, approvedAt: pinnedAt.toISOString(), tokensCss };

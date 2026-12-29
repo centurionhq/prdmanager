@@ -300,13 +300,19 @@ export function createRenderService({
     return file;
   }
 
-  // One browser at a time: it shares the machine with everything else (R7.4).
-  let turn: Promise<unknown> = Promise.resolve();
-  const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
-    const next = turn.then(work, work);
-    turn = next.catch(() => undefined);
-    return next;
+  /** One after another, in the order asked. */
+  const line = () => {
+    let turn: Promise<unknown> = Promise.resolve();
+    return <T>(work: () => Promise<T>): Promise<T> => {
+      const next = turn.then(work, work);
+      turn = next.catch(() => undefined);
+      return next;
+    };
   };
+  // One browser at a time for what comes out in seconds (R7.4), and one more for recordings, which take
+  // minutes and would hold everyone else back. Each browser has its own memory cap.
+  const inTurn = line();
+  const inRecordingTurn = line();
 
   let probed: { result: Promise<boolean>; at: number; ok?: boolean } | undefined;
   /** Only a drawing that came out proves the machine can isolate one. */
@@ -390,7 +396,7 @@ export function createRenderService({
     canRecord,
     async video({ html }, signal) {
       if (!(await canRecord())) throw new RenderError('isolation_unavailable');
-      return inTurn(async () => {
+      return inRecordingTurn(async () => {
         if (signal?.aborted) throw new RenderError('cancelled');
         const video = await record(ffmpegPath!, html, signal);
         if (!video.subarray(0, WEBM_MAGIC.length).equals(WEBM_MAGIC)) throw new RenderError('failed');

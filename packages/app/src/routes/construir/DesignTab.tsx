@@ -4,7 +4,7 @@
  * page: it is what the next message is about.
  */
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
-import { isDesignJobFinished, type DesignProject } from '@prdm/contracts';
+import { isDesignJobFinished, type DesignApprovalCompare, type DesignProject } from '@prdm/contracts';
 import type { DesignJobView } from '../../api/design.js';
 import { AnnotationLayer } from '../../components/AnnotationLayer/AnnotationLayer.js';
 import { DataStatus } from './live/DataStatus.js';
@@ -40,6 +40,10 @@ import { Tweaks } from './Tweaks.js';
 import type { DesignWork } from './design-work.js';
 import panelStyles from './DesignPanel.module.css';
 import { ScreenToolbar } from './ScreenToolbar.js';
+import { ChangeList } from './delivery/ChangeList.js';
+import deliveryStyles from './delivery/delivery.module.css';
+import { approvedCaption, designStatus } from './delivery/design-status.js';
+import { useApprovalCompare } from './delivery/use-approval-compare.js';
 import { useBoardFrames, type ViewedRevision } from './use-board-frames.js';
 import { useDesignSteps, type StepDirection } from './use-design-steps.js';
 
@@ -97,6 +101,8 @@ export interface DesignTabProps {
   readonly onComparing: (comparing: Comparison | null) => void;
   /** The version the agent asked to show. */
   readonly version?: VersionRequest | null;
+  /** The comparison with the approved version the agent asked for. */
+  readonly approval?: { readonly comparison: DesignApprovalCompare; readonly at: number } | null;
   /** What has been marked on the screens and not sent yet. */
   readonly marks?: readonly Mark[];
   readonly onMarks?: (marks: readonly Mark[]) => void;
@@ -130,7 +136,9 @@ function marked(screens: readonly BoardScreen[], { screens: paths, status, revis
   return mark ? screens.map((screen) => (paths.includes(screen.path) && screen.path !== skip ? { ...screen, mark } : screen)) : screens;
 }
 
-export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null, onHand, onMoved, layers = null, present = null, unlocks = 0, marks = [], onMarks = () => {}, viewing, onViewing: setViewing, comparing, onComparing, version = null }: DesignTabProps): ReactElement {
+export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null, onHand, onMoved, layers = null, present = null, unlocks = 0, marks = [], onMarks = () => {}, viewing, onViewing: setViewing, comparing, onComparing, version = null, approval = null }: DesignTabProps): ReactElement {
+  /** The comparison with the approved version on screen; leaving it is the person's. */
+  const [against, setAgainst] = useState<DesignApprovalCompare | null>(null);
   const [live, setLive] = useState<readonly string[]>([]);
   const isMobile = useMediaQuery('(max-width: 767px)');
   const [panel, setPanel] = useState<PanelKind | null>(null);
@@ -156,6 +164,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
   /** Pressing the mode already in use closes its column, or brings it back. */
   function changeMode(next: BoardMode | null): void {
     onComparing(null);
+    setAgainst(null);
     if (next !== null) setMode(next);
     const chosenMode = next ?? mode;
     // A slide's own buttons take the place of the design's adjustments; pressing «Editar» again brings those.
@@ -183,6 +192,10 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
   const { decks, failed: decksFailed } = useDecks(orgSlug, projectSlug, ordered);
   const boardDesigns = slideScreens(frames.designs, ordered, decks, decksFailed, viewing?.designId);
   const designOf = (id: string | undefined): DesignProject | undefined => designs.find((design) => design.id === id);
+  const statusOf = (id: string) => {
+    const found = designs.find((design) => design.id === id);
+    return found && designStatus(found);
+  };
 
   /** The slide a screen of a deck is about: the one named, or the first. */
   const slideOf = (designId: string, path: string, slideId?: string) => {
@@ -377,7 +390,21 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
 
   const compared = useCompare(orgSlug, projectSlug, designOf(comparing?.designId), comparing);
 
+  const approved = useApprovalCompare(orgSlug, projectSlug, designOf(against?.designId), against);
+  const comparedApproval = designOf(against?.designId);
+
+  const shownApproval = useRef(0);
+  useEffect(() => {
+    if (!approval || approval.at === shownApproval.current || !designOf(approval.comparison.designId)) return;
+    shownApproval.current = approval.at;
+    setViewing(null);
+    onComparing(null);
+    if (isMobile) setPanel(null);
+    setAgainst(approval.comparison);
+  }, [approval?.at, designs]);
+
   function compare(comparison: Comparison): void {
+    setAgainst(null);
     setViewing(null);
     onComparing(comparison);
     // On a phone the sheet of versions covers the two frames.
@@ -396,7 +423,8 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
         const found = revisions.find((candidate) => candidate.number === revision);
         if (!found) return;
         onComparing(null);
-        setViewing({ designId, revision, files: found.files });
+        setAgainst(null);
+        setViewing({ designId, revision, files: found.files, ...(version.approved && { approved: true as const }) });
         onSelection({ designId, path, element: null });
         onGoTo(frameKey(designId, path));
       },
@@ -471,10 +499,19 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
       {viewed ? (
         <p role="status" className={panelStyles.viewing}>
           <span>
-            <b>
-              Estás viendo la versión {viewing!.revision} de «{viewed.title}»
-            </b>
-            <span className={panelStyles.note}>En una versión anterior no se edita.</span>
+            {viewing!.approved ? (
+              <>
+                <b>Estás viendo la versión aprobada ({viewing!.revision}). Sólo lectura.</b>
+                <span className={panelStyles.note}>{approvedCaption(viewed)}</span>
+              </>
+            ) : (
+              <>
+                <b>
+                  Estás viendo la versión {viewing!.revision} de «{viewed.title}»
+                </b>
+                <span className={panelStyles.note}>En una versión anterior no se edita.</span>
+              </>
+            )}
           </span>
           <Button size="sm" onClick={() => setViewing(null)}>
             Volver a la actual
@@ -521,7 +558,29 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
       ) : null}
       {/* Behind the presentation and not gone: coming back must not reload every screen. */}
       <div className={presented ? panelStyles.behind : panelStyles.front}>
-      {compared ? (
+      {approved && against && comparedApproval ? (
+        <>
+          <ChangeList comparison={against} />
+          <DesignBoard
+            key="approval"
+            designs={approved.designs}
+            active={null}
+            onActive={() => {}}
+            highlight={null}
+            goTo={null}
+            onLive={() => {}}
+            onRetry={approved.retry}
+            onSelectElement={() => {}}
+            onNavigate={() => {}}
+            tools={<p className={deliveryStyles.compareTitle}>{`${comparedApproval.title} · aprobada ${against.approved} y actual ${against.current}`}</p>}
+            actions={
+              <Button size="sm" onClick={() => setAgainst(null)}>
+                Salir de comparar
+              </Button>
+            }
+          />
+        </>
+      ) : compared ? (
         <DesignBoard
           key="compare"
           designs={compared.designs}
@@ -546,6 +605,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
         tools={<ToggleChips label="Modo" options={MODES} value={mode} onChange={changeMode} />}
         designs={boardDesigns.map((design) => ({
           ...design,
+          status: statusOf(design.id),
           screens: pinned(design.id, outlined(news?.designId === design.id ? marked(design.screens, news, onElement ? selection!.path : null) : design.screens, styled?.designId === design.id ? changed : {})),
           generating: jobs.some((job) => job.designId === design.id && !isDesignJobFinished(job.status)),
         }))}
@@ -604,7 +664,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
         </DeckSide>
       ) : null}
       </div>
-      {!isMobile && !presented && chosenSlide && !compared && !bar.inspector && !modePanel && !panel && !inspecting && !layersOpen ? (
+      {!isMobile && !presented && chosenSlide && !compared && !against && !bar.inspector && !modePanel && !panel && !inspecting && !layersOpen ? (
         <DeckSide slide={chosenSlide} error={slideEdit.error}>
           {slideButtons}
         </DeckSide>

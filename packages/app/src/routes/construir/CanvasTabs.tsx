@@ -13,7 +13,7 @@ import type { VersionRequest } from './turn-reducer.js';
 import type { Comparison } from './use-compare.js';
 import type { ViewedRevision } from './use-board-frames.js';
 import type { HandMove } from './element/use-element-toolbar.js';
-import { DesignTab, type BoardSelection, type OpenRequest } from './DesignTab.js';
+import { DesignTab, type BoardSelection, type OpenRequest, type DesignTabProps } from './DesignTab.js';
 import type { DesignWork } from './design-work.js';
 import type { LayersRequest } from './turn-reducer.js';
 import { SystemPane } from './system/SystemPane.js';
@@ -50,6 +50,7 @@ export interface CanvasTabsProps {
   readonly comparing: Comparison | null;
   readonly onComparing: (comparing: Comparison | null) => void;
   readonly version?: VersionRequest | null;
+  readonly approval?: DesignTabProps['approval'];
   readonly marks?: readonly Mark[];
   readonly onMarks?: (marks: readonly Mark[]) => void;
   /** Grows with each lock taken off from the chat. */
@@ -68,7 +69,7 @@ export interface CanvasTabsProps {
   readonly catalog?: ReactNode;
 }
 
-export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded, onAsk, work = null, onHand, onMoved, layers = null, present = null, exporting = null, attached = null, unlocks = 0, marks, onMarks, viewing, onViewing, comparing, onComparing, version, catalog = null }: CanvasTabsProps): ReactElement {
+export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded, onAsk, work = null, onHand, onMoved, layers = null, present = null, exporting = null, attached = null, unlocks = 0, marks, onMarks, viewing, onViewing, comparing, onComparing, version, approval, catalog = null }: CanvasTabsProps): ReactElement {
   const [goTo, setGoTo] = useState<{ key: string; at: number } | null>(null);
   const narrow = useMediaQuery('(max-width: 767px)');
   const reach = (key: string): void => setGoTo((last) => ({ key, at: (last?.at ?? 0) + 1 }));
@@ -81,7 +82,7 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, ac
       // Stays mounted: coming back must not reload every screen nor lose the view.
       keepMounted: true,
       panel: (
-        <DesignTab orgSlug={orgSlug} projectSlug={projectSlug} designs={designs.designs} jobs={designs.jobs} selection={selection} onSelection={onSelection} goTo={goTo} onGoTo={reach} openRequest={openRequest} onChanged={designs.reload} onAsk={onAsk} work={work} onHand={onHand} onMoved={onMoved} layers={layers} present={present} unlocks={unlocks} marks={marks} onMarks={onMarks} viewing={viewing} onViewing={onViewing} comparing={comparing} onComparing={onComparing} version={version} />
+        <DesignTab orgSlug={orgSlug} projectSlug={projectSlug} designs={designs.designs} jobs={designs.jobs} selection={selection} onSelection={onSelection} goTo={goTo} onGoTo={reach} openRequest={openRequest} onChanged={designs.reload} onAsk={onAsk} work={work} onHand={onHand} onMoved={onMoved} layers={layers} present={present} unlocks={unlocks} marks={marks} onMarks={onMarks} viewing={viewing} onViewing={onViewing} comparing={comparing} onComparing={onComparing} version={version} approval={approval} />
       ),
     },
     {

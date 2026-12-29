@@ -60,8 +60,23 @@ function accepted(card: SystemCard, name: string): string {
 
 type ContentCard = Extract<ConfirmCard, { action: 'save_user_content' | 'review_user_content' }>;
 
+type DeliveryCard = Extract<ConfirmCard, { action: 'link_design' | 'unlink_design' | 'publish_document' | 'approve_designs' | 'approval_denied' }>;
+type DeliveryAction = DeliveryCard['action'];
+
+const DELIVERY_ANSWERS: Readonly<Record<DeliveryAction, { yes: (card: DeliveryCard) => string; no: string }>> = {
+  link_design: { yes: (card) => `Sí, asociá «${card.title}».`, no: 'No, no lo asocies.' },
+  unlink_design: { yes: (card) => `Sí, desasociá «${card.title}».`, no: 'No, dejalo asociado.' },
+  publish_document: { yes: (card) => `Sí, publicá ${card.title}.`, no: 'No, todavía no lo publiques.' },
+  approve_designs: { yes: () => 'Sí, apruebo.', no: 'No, todavía no apruebes.' },
+  approval_denied: { yes: () => '', no: '' },
+};
+
+function isDelivery(card: ConfirmCard): card is DeliveryCard {
+  return Object.hasOwn(DELIVERY_ANSWERS, card.action);
+}
+
 /** What the person said yes to when exporting or importing. */
-function exchanged(card: Exclude<ConfirmCard, CreationCard | VariantCard | SystemCard | { action: PreferenceAction | 'duplicate_design' } | ContentCard>): string {
+function exchanged(card: Exclude<ConfirmCard, CreationCard | VariantCard | SystemCard | { action: PreferenceAction | 'duplicate_design' } | ContentCard | DeliveryCard>): string {
   if (card.action === 'send_comments') return `Sí, enviá los comentarios de «${card.title}».`;
   if (card.action === 'export_design') return `Sí, exportá «${card.title}» a ${shortLabel(card.format)}.`;
   if (card.action === 'create_imported_design') return `Sí, creá el diseño «${card.title}».`;
@@ -77,6 +92,12 @@ export function answerText(card: ConstruirCard, answer: ConstruirCardAnswer): st
       return answer.confirmed ? `Elegí la variante ${VARIANT_LETTERS[at] ?? ''}.` : 'Descartá las variantes.';
     }
     if (card.action === 'duplicate_design') return answer.confirmed ? `Sí, duplicá «${card.sourceTitle}».` : `No, no dupliques «${card.sourceTitle}».`;
+    if (isDelivery(card)) {
+      if (answer.confirmed) return DELIVERY_ANSWERS[card.action].yes(card);
+      if (answer.otherSection) return 'Quiero elegir otra sección.';
+      if (card.action === 'publish_document' && card.designs.some((design) => design.generating)) return 'Prefiero esperar a que termine la generación.';
+      return DELIVERY_ANSWERS[card.action].no;
+    }
     if (card.action === 'review_user_content') return answer.confirmed ? `Sí, aprobá «${card.title}».` : `Rechazo «${card.title}».`;
     if (!answer.confirmed) return declined(card.title);
     if (card.action === 'generate_variants') return `Sí, generá las variantes de «${card.title}».`;
@@ -134,7 +155,7 @@ function readQuestions(card: QuestionsCard, content: string): string | null {
 }
 
 /** What the server says once it did what each card asked; the group is what the person reads before the title. */
-const CONFIRMED: Readonly<Record<Exclude<ConfirmCard['action'], 'design_system'>, RegExp>> = {
+const CONFIRMED: Readonly<Record<Exclude<ConfirmCard['action'], 'design_system' | DeliveryAction>, RegExp>> = {
   // Said as is: the text may have been corrected in the card, which the saved call does not keep.
   save_preference: /^(Confirmé: se guardó la preferencia)\.$/,
   forget_preference: /^(Confirmé: se borró la preferencia)\.$/,
@@ -165,6 +186,8 @@ function readSystemConfirmation(card: SystemCard, content: string): string | nul
 }
 
 function readConfirmation(card: ConfirmCard, content: string): string | null {
+  // Only the id of the design says nothing to a person; the rest is read as the server wrote it.
+  if (isDelivery(card)) return content.replace(/el diseño [0-9a-f-]{36}\.$/, `«${card.title}».`);
   if (isPreference(card)) return content === 'No, no lo crees.' ? PREFERENCE_ANSWERS[card.action].no : content;
   if (card.action === 'duplicate_design') {
     if (content === 'No, no lo crees.') return `No, no dupliques «${card.sourceTitle}».`;
@@ -205,6 +228,17 @@ function ownContentCard(_args: object, result: string): object {
     : { kind: 'confirm', action: 'save_user_content', title, contentType: 'skill', when: 'restored', kinds: [], files: [], attachmentIds: [] };
 }
 
+/** Only what names it, as the tool said it: the card's own lists are not read back. */
+function deliveryCard(_args: object, result: string): object {
+  const json = result.split('\n').find((line) => line.startsWith('{')) ?? result;
+  const { proposed, title, docId } = JSON.parse(json) as { proposed?: string; title?: string; docId?: string };
+  const restored = '00000000-0000-4000-8000-000000000000';
+  const listed = [{ designId: restored, title: title ?? '', revision: 1, generating: false, screens: 1, sectionAnchor: null, designSystem: null }];
+  if (proposed === 'publish_document') return { kind: 'confirm', action: proposed, title: docId, docId, versionId: 'restored', contentHash: 'restored', designs: listed, skipped: [] };
+  if (proposed === 'approve_designs') return { kind: 'confirm', action: proposed, title: docId, docId, designs: listed };
+  return { kind: 'confirm', action: proposed, title, docId, designId: restored };
+}
+
 /** How many and whose, as the tool said them; the ids were never in the call. */
 function sendCard(_args: object, result: string): object {
   const json = result.split('\n').find((line) => line.startsWith('{')) ?? result;
@@ -235,6 +269,10 @@ const CARD_TOOLS: Readonly<Record<string, (args: object, result: string) => obje
     return { kind: 'confirm', action: 'import_design', request, title: url ?? repository ?? fileUrl ?? 'la captura' };
   },
   edit_design_system: systemCard,
+  propose_design_link: deliveryCard,
+  propose_design_unlink: deliveryCard,
+  propose_publish: deliveryCard,
+  propose_design_approval: deliveryCard,
   ask_user: (args) => ({ ...args, kind: 'questions' }),
   propose_draft: (args) => ({ ...args, kind: 'confirm', action: 'create_draft' }),
   propose_feedback: (args) => ({ ...args, kind: 'confirm', action: 'create_feedback' }),

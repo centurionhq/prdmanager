@@ -5,11 +5,13 @@
  * actually calls `onConfirm` (the real publish); closing never does.
  */
 import { useEffect, useState, type ReactElement } from 'react';
-import type { DocumentKind, DocumentVersionListItem, DocumentVersionSummary, ValidationIssueSummary } from '@prdm/contracts';
+import { DESIGN_PINNING_KINDS, type DesignPinCandidate, type DocumentKind, type DocumentVersionListItem, type DocumentVersionSummary, type ValidationIssueSummary } from '@prdm/contracts';
+import { getDesignPins } from '../../api/design.js';
 import { getDocumentVersionDiff, listDocumentVersions } from '../../api/versions.js';
 import { errorMessage } from '../../api/error-message.js';
 import { diffFrontmatterKeys, extractTaskLines, summarizePublishDiff, type PublishDiffSummary } from '../../lib/publish-review.js';
 import { Button } from '../Button/Button.js';
+import { DesignPinList } from '../DesignPinList/DesignPinList.js';
 import { Modal } from '../Modal/Modal.js';
 import styles from './PublishReviewModal.module.css';
 
@@ -93,6 +95,23 @@ export function PublishReviewModal({
       })
       .catch((err: unknown) => setLoadError(errorMessage(err)));
   }, [open, orgSlug, projectSlug, docId, publishedVersionId, currentVersion]);
+
+  /** What publishing fixes of the designs (SDD-168 D5): said before the click, like the rest. */
+  const [pins, setPins] = useState<readonly DesignPinCandidate[]>([]);
+  const [pinsError, setPinsError] = useState<string | null>(null);
+  useEffect(() => {
+    setPins([]);
+    setPinsError(null);
+    if (!open || !(DESIGN_PINNING_KINDS as readonly string[]).includes(kind)) return;
+    let current = true;
+    getDesignPins(orgSlug, projectSlug, docId).then(
+      (preview) => current && setPins(preview.designs),
+      (err: unknown) => current && setPinsError(errorMessage(err)),
+    );
+    return () => {
+      current = false;
+    };
+  }, [open, orgSlug, projectSlug, docId, kind]);
 
   const errors = validation?.filter((issue) => issue.severity === 'error') ?? [];
   const warnings = validation?.filter((issue) => issue.severity === 'warning') ?? [];
@@ -194,6 +213,19 @@ export function PublishReviewModal({
                 <li>Los developers ven esta versión por MCP a partir de ahora</li>
               </ul>
             </div>
+
+            {pinsError && (
+              <p role="alert" className={styles.loadError}>
+                No pudimos ver qué diseños se van a fijar: {pinsError}
+              </p>
+            )}
+            {pins.length > 0 && (
+              <div className={styles.card}>
+                <h3 className={styles.sectionTitle}>Diseños que se van a fijar ({pins.length})</h3>
+                <DesignPinList designs={pins} />
+                <p className={styles.hint}>Para sacar uno, pedí en la conversación que lo desasocie.</p>
+              </div>
+            )}
 
             <div className={styles.card}>
               <h3 className={styles.sectionTitle}>Validación</h3>
