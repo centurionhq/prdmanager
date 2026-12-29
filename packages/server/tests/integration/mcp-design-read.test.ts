@@ -76,7 +76,8 @@ async function start() {
     closing.push(() => client.close());
     return async (name: string, args: Record<string, unknown> = {}) => {
       const result = await client.callTool({ name, arguments: args });
-      return { isError: result.isError === true, data: result.structuredContent as any };
+      const text = (result.content as { text: string }[])[0]!.text;
+      return { isError: result.isError === true, data: (result.isError === true ? result.structuredContent : JSON.parse(text.split('\n')[2]!)) as any };
     };
   }
 

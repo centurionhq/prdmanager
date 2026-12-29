@@ -5,7 +5,7 @@
 import { deckSlideIdSchema } from '@prdm/contracts';
 import { z } from 'zod';
 
-const messageSchema = z.discriminatedUnion('type', [z.strictObject({ type: z.literal('hello') }), z.strictObject({ type: z.literal('show'), slideId: deckSlideIdSchema })]);
+const messageSchema = z.discriminatedUnion('type', [z.strictObject({ type: z.literal('hello') }), z.strictObject({ type: z.literal('show'), slideId: deckSlideIdSchema, revision: z.number().int().positive().optional() })]);
 export type DeckMessage = z.infer<typeof messageSchema>;
 
 export interface DeckChannel {

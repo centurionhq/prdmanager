@@ -38,7 +38,7 @@ export function readSlides(source: string): Slide[] {
       number: index + 1,
       title: (spaced(heading?.textContent ?? '') || spaced(shownText(slide))).slice(0, TITLE_MAX),
       notes: notes.map((aside) => spaced(aside.textContent ?? '')).join('\n'),
-      elementIds: new Set([...slide.querySelectorAll('[data-cn-id]')].map((element) => element.getAttribute('data-cn-id')!)),
+      elementIds: new Set([slide, ...slide.querySelectorAll('[data-cn-id]')].filter((element) => element.hasAttribute('data-cn-id')).map((element) => element.getAttribute('data-cn-id')!)),
     };
   });
 }

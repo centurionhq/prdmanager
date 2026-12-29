@@ -5,7 +5,7 @@
  */
 import { DECK_MAX_SLIDES, type DeckOperation, type DeckSlide } from '@prdm/contracts';
 import type { DefaultTreeAdapterTypes } from 'parse5';
-import { readDeck, type SourceSlide } from './deck.js';
+import { readDeck, spliced, type SourceSlide, type Splice as Cut } from './deck.js';
 import { ELEMENT_ID_ATTRIBUTE } from './element-ids.js';
 import { DesignTooComplexError, parseDesignHtml } from './parse.js';
 import { refuse } from './patch-checks.js';
@@ -17,14 +17,6 @@ export interface DeckChange {
   /** The slide the operation was about, as it ended up: the copy, for a duplicate. */
   slide: DeckSlide & { number: number };
 }
-
-interface Cut {
-  start: number;
-  end: number;
-  text: string;
-}
-
-const spliced = (source: string, edits: readonly Cut[]): string => [...edits].sort((a, b) => b.start - a.start).reduce((text, edit) => text.slice(0, edit.start) + edit.text + text.slice(edit.end), source);
 
 /** The indentation of `at`, when nothing else is before it on its line. */
 function indentOf(source: string, at: number): string | null {
@@ -106,6 +98,8 @@ export function applyDeckOperation(source: string, operation: DeckOperation): De
     const slides = readDeck(source);
     const found = slides.find((slide) => slide.id === operation.slideId) ?? refuse('element_not_found', `no slide "${operation.slideId}"`);
     if (new Set(slides.map((slide) => slide.id)).size !== slides.length) refuse('ambiguous_id', 'two slides have the same id; fix that first');
+    // The parser ends an unclosed slide past what closes the page: cutting there would take that too.
+    if (slides.some(({ start, end }) => !/<\/section\s*>$/i.test(source.slice(start, end)))) refuse('unsafe_source', 'a slide is missing its </section>; close it first');
     const at = slides.indexOf(found);
     const result = plan(source, slides, at, operation);
     const read = readDeck(result.source);

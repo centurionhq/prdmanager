@@ -74,12 +74,31 @@ function shownText(node: Node): string {
   return 'childNodes' in node ? node.childNodes.map(shownText).join('') : '';
 }
 
+export interface Splice {
+  start: number;
+  end: number;
+  /** What goes in that stretch; nothing by default. */
+  text?: string;
+}
+
+/** `source` with each stretch replaced, in one pass: a page rebuilt once per cut would block the server. */
+export function spliced(source: string, edits: readonly Splice[]): string {
+  const pieces: string[] = [];
+  let at = 0;
+  for (const { start, end, text = '' } of [...edits].sort((a, b) => a.start - b.start)) {
+    pieces.push(source.slice(at, Math.max(at, start)), text);
+    at = Math.max(at, end);
+  }
+  pieces.push(source.slice(at));
+  return pieces.join('');
+}
+
 /**
  * The page without its speaker's notes: what a preview of a deck serves, so that no style of the design can put
  * them on screen or on the projector. The rest stays byte for byte.
  */
 export function withoutNotes(source: string): string {
-  const cuts: { start: number; end: number }[] = [];
+  const cuts: Splice[] = [];
   const visit = (nodes: readonly Node[]): void => {
     for (const node of nodes) {
       if (!('tagName' in node)) continue;
@@ -90,7 +109,7 @@ export function withoutNotes(source: string): string {
     }
   };
   visit(parseDesignHtml(source, { sourceCodeLocationInfo: true }).childNodes);
-  return cuts.reduceRight((page, { start, end }) => page.slice(0, start) + page.slice(end), source);
+  return spliced(source, cuts);
 }
 
 /** The slides in the order they are written. */

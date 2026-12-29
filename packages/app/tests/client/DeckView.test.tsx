@@ -47,6 +47,11 @@ describe('the slides of a source', () => {
     expect(stepSlide(SLIDES, 's2', 'last')).toBe('s3');
   });
 
+  it('counts the slide itself among its elements, so what is said about it stays on it', () => {
+    const [, second] = readSlides('<!doctype html><body><section class="slide" id="a" data-cn-id="one"></section><section class="slide" id="b" data-cn-id="two"></section></body>');
+    expect(second!.elementIds.has('two')).toBe(true);
+  });
+
   it('lays slides out in two columns, at sixteen by nine whatever they report', () => {
     const layout = boardLayout([{ id: 'd', title: 'D', screens: ['a', 'b', 'c'], slides: true }], 'desktop', { 'd:a': 3000 });
     expect(layout.frames.map(({ x, y, width, height }) => [x, y, width, height])).toEqual([
@@ -127,12 +132,12 @@ describe('DeckView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Anterior' }));
     const [channel] = FakeChannel.all;
     expect(channel!.name).toBe('cn-deck:d1');
-    expect(channel!.sent.at(-1)).toEqual({ type: 'show', slideId: 's1' });
+    expect(channel!.sent.at(-1)).toEqual({ type: 'show', slideId: 's1', revision: expect.any(Number) });
     expect(JSON.stringify(channel!.sent)).not.toContain('Nota');
     // A projection that opens later asks where the speaker is; one that turned the page says so.
     channel!.sent = [];
     act(() => channel!.onmessage!({ data: { type: 'hello' } }));
-    expect(channel!.sent).toEqual([{ type: 'show', slideId: 's1' }]);
+    expect(channel!.sent).toEqual([{ type: 'show', slideId: 's1', revision: expect.any(Number) }]);
     act(() => channel!.onmessage!({ data: { type: 'show', slideId: 's3' } }));
     expect(screen.getByText('3 / 3')).toBeTruthy();
     act(() => channel!.onmessage!({ data: { type: 'show', slideId: 'nada' } }));

@@ -34,7 +34,10 @@ async function open(subject: PermissionSubject = { orgRole: 'member', projectRol
   await Promise.all([client.connect(a), server.connect(b)]);
   const call = async (name: string, args: object = {}) => {
     const result = await client.callTool({ name, arguments: args as Record<string, unknown> });
-    return { isError: result.isError === true, data: result.structuredContent as any, text: (result.content as { text: string }[])[0]!.text };
+    const text = (result.content as { text: string }[])[0]!.text;
+    // What people wrote travels only inside the fence: never as structured content.
+    if (result.isError !== true) expect(result.structuredContent).toBeUndefined();
+    return { isError: result.isError === true, data: (result.isError === true ? result.structuredContent : JSON.parse(text.split('\n')[2]!)) as any, text };
   };
   return { client, call, designs };
 }

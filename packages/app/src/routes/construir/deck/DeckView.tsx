@@ -35,8 +35,8 @@ export function DeckView({ orgSlug, projectSlug, designId, revision, slides, sta
   const view = useRef<HTMLDivElement>(null);
   const channel = useRef<DeckChannel | null>(null);
   const slide = slides.find((candidate) => candidate.id === at) ?? slides[0];
-  const latest = useRef({ slides, slide });
-  latest.current = { slides, slide };
+  const latest = useRef({ slides, slide, revision });
+  latest.current = { slides, slide, revision };
 
   const go = (slideId: string): void => {
     if (!latest.current.slides.some((candidate) => candidate.id === slideId)) return;
@@ -55,15 +55,15 @@ export function DeckView({ orgSlug, projectSlug, designId, revision, slides, sta
   useEffect(() => {
     channel.current = openDeckChannel(designId, (message) => {
       if (message.type === 'show') go(message.slideId);
-      else if (latest.current.slide) channel.current?.say({ type: 'show', slideId: latest.current.slide.id });
+      else if (latest.current.slide) channel.current?.say({ type: 'show', slideId: latest.current.slide.id, revision: latest.current.revision });
     });
     return () => channel.current?.close();
   }, [designId]);
 
   const shownId = slide?.id;
   useEffect(() => {
-    if (shownId !== undefined) channel.current?.say({ type: 'show', slideId: shownId });
-  }, [shownId]);
+    if (shownId !== undefined) channel.current?.say({ type: 'show', slideId: shownId, revision });
+  }, [shownId, revision]);
 
   // On the window: a button that runs out of slides loses the focus, and the keys must go on working.
   const keys = useRef<(event: KeyboardEvent) => void>(() => {});
