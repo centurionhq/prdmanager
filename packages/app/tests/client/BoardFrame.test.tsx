@@ -1,7 +1,8 @@
 /** WO-1132 (SDD-160, ADR-016 D2/D4): one screen of the board -- its states, its cover and its isolation. */
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { BUSY_RETRIES_MAX } from '../../src/components/DesignPreview/DesignFrame';
 import { BoardFrame, type BoardFrameProps } from '../../src/components/DesignBoard/BoardFrame';
 
 const BOX = { key: 'd1:index.html', designId: 'd1', path: 'index.html', x: 0, y: 160, width: 1280, height: 800 };
@@ -72,5 +73,53 @@ describe('BoardFrame', () => {
     expect(cover()).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
     expect(onRetry).toHaveBeenCalledOnce();
+  });
+});
+
+describe('BoardFrame on a busy preview origin (WO-1128)', () => {
+  beforeEach(() => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] }));
+  afterEach(() => vi.useRealTimers());
+
+  /** The port delivers on a macrotask of its own, which fake timers leave alone. */
+  const delivered = () => act(async () => { for (let i = 0; i < 5; i += 1) await new Promise((done) => setImmediate(done)); });
+  const pass = (ms: number) => act(async () => void vi.advanceTimersByTime(ms));
+
+  /** Loads the frame and answers as the page a refused request is given. */
+  async function refuse(retryAfter = 1): Promise<HTMLIFrameElement> {
+    const frame = iframe()!;
+    const post = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(() => {});
+    fireEvent.load(frame);
+    const [init, , transfer] = post.mock.calls[0] as unknown as [{ session: string }, string, MessagePort[]];
+    transfer[0]!.postMessage({ type: 'busy', session: init.session, retryAfter });
+    await delivered();
+    return frame;
+  }
+
+  it('asks for the same screen again once the wait it is told is over', async () => {
+    const { onMessage } = setup({ covered: false });
+    const first = await refuse(3);
+    await pass(2_999);
+    expect(iframe()).toBe(first);
+    await pass(1_000);
+    expect(iframe()).not.toBe(first);
+    expect(iframe()!.getAttribute('src')).toBe(SRC);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(onMessage).not.toHaveBeenCalled();
+  });
+
+  it('gives up after a bounded number of tries, says so and offers to try again', async () => {
+    const { onRetry } = setup();
+    for (let i = 0; i < BUSY_RETRIES_MAX; i += 1) {
+      await refuse();
+      await pass(10_000);
+    }
+    expect(screen.queryByRole('alert')).toBeNull();
+    await refuse();
+    expect(screen.getByRole('alert').textContent).toContain('ocupada');
+    expect(iframe()).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(onRetry).toHaveBeenCalledOnce();
+    expect(iframe()!.getAttribute('src')).toBe(SRC);
   });
 });

@@ -11,6 +11,8 @@ import { isDesignStyleValue } from './design-value.js';
 import { designPathSchema } from './design.js';
 
 export const DESIGN_BRIDGE_TEXT_MAX = 200;
+/** The longest wait a refused preview may ask for: the window of the per-person limit. */
+export const DESIGN_BRIDGE_RETRY_AFTER_MAX = 60;
 /** Wheel travel a frame reports at once, in px (WO-1123, ADR-016 D3). */
 export const DESIGN_BRIDGE_DELTA_MAX = 500;
 /** A point inside a frame, or the edge of a box in it, in its own px. */
@@ -60,6 +62,8 @@ const offset = z.number().int().min(0).max(DESIGN_RICH_TEXT_MAX_LENGTH);
 
 export const designBridgeMessageSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('ready'), session }),
+  // Said by the page a refused request gets instead of the screen (WO-1128): ask again after these seconds.
+  z.strictObject({ type: z.literal('busy'), session, retryAfter: z.number().int().min(1).max(DESIGN_BRIDGE_RETRY_AFTER_MAX) }),
   /** An element was picked, to talk about it. Its text is content of the design: data, never instructions. */
   z.strictObject({ type: z.literal('select'), session, elementId: designElementIdSchema, tag, text: z.string().max(DESIGN_BRIDGE_TEXT_MAX) }),
   /** What the frame says an element looks like now: data from the frame, like the rest. */

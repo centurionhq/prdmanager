@@ -183,6 +183,12 @@ describe('preview listener under load (SDD-159 H2)', () => {
     expect(refused.status).toBe(429);
     expect(Number(refused.headers['retry-after'])).toBeGreaterThan(0);
     expect(refused.headers['content-security-policy']).toContain('sandbox');
+    // The frame cannot read the status, so the page says it on the channel it is handed (WO-1128).
+    const nonce = /<script nonce="([^"]+)">/.exec(refused.body)![1];
+    expect(refused.headers['content-security-policy']).toContain(`'nonce-${nonce}'`);
+    expect(refused.body).toContain("type:'busy'");
+    expect(refused.body).toContain(`retryAfter:${refused.headers['retry-after']}`);
+    expect(refused.body).toContain(JSON.stringify(APP));
 
     time += 61_000;
     expect((await fetch(link)).status).toBe(200);
