@@ -28,6 +28,8 @@ export interface ViewedRevision {
   readonly designId: string;
   readonly revision: number;
   readonly files: readonly DesignFile[];
+  /** The approved version of that revision, served with the tokens it was approved with (SDD-168). */
+  readonly approved?: true;
 }
 
 export interface BoardFramesDesign {
@@ -53,6 +55,7 @@ interface Due {
   readonly id: string;
   readonly path: string;
   readonly revision: number | undefined;
+  readonly approved?: true;
   readonly asked: { readonly stamp: string };
 }
 
@@ -95,15 +98,15 @@ export function useBoardFrames(orgSlug: string, projectSlug: string, designs: re
   const queue = useRef<ReturnType<typeof limiter> | null>(null);
   queue.current ??= limiter(AT_ONCE);
   const versions = designs.map((design) => `${design.id}:${design.revision}`).join();
-  const viewed = viewing ? `${viewing.designId}@${viewing.revision}` : '';
+  const viewed = viewing ? `${viewing.designId}@${viewing.revision}${viewing.approved ? '!' : ''}` : '';
 
   /** What the row of a design shows: its files now, or those of the revision being looked at. */
-  function shownOf(id: string): { readonly files: readonly DesignFile[]; readonly revision: number | undefined } {
+  function shownOf(id: string): { readonly files: readonly DesignFile[]; readonly revision: number | undefined; readonly approved?: true } {
     // A revision listed without its files keeps the screens the design has now.
-    if (viewing?.designId === id) return { files: viewing.files.length > 0 ? viewing.files : (details[id]?.files ?? []), revision: viewing.revision };
+    if (viewing?.designId === id) return { files: viewing.files.length > 0 ? viewing.files : (details[id]?.files ?? []), revision: viewing.revision, ...(viewing.approved && { approved: true as const }) };
     return { files: details[id]?.files ?? [], revision: undefined };
   }
-  const stampIn = (revision: number | undefined, files: readonly DesignFile[], file: DesignFile): string => `${revision ?? ''}~${stampOf(files, file)}`;
+  const stampIn = (revision: number | undefined, files: readonly DesignFile[], file: DesignFile, approved?: true): string => `${revision ?? ''}${approved ? '!' : ''}~${stampOf(files, file)}`;
 
   /** One request for the screens of a design; whoever left meanwhile is not asked for. */
   function askFor(screens: readonly Due[]): void {
@@ -112,7 +115,7 @@ export function useBoardFrames(orgSlug: string, projectSlug: string, designs: re
       const still = screens.filter(current);
       const first = still[0];
       if (!first) return;
-      const at = first.revision === undefined ? {} : { revision: first.revision };
+      const at = first.revision === undefined ? {} : { revision: first.revision, ...(first.approved && { approved: true as const }) };
       const answered = (each: (screen: Due) => Address): void =>
         setAddresses((all) => ({ ...all, ...Object.fromEntries(still.filter(current).map((screen) => [screen.key, each(screen)])) }));
       try {
@@ -151,8 +154,8 @@ export function useBoardFrames(orgSlug: string, projectSlug: string, designs: re
   useEffect(() => {
     const wanted = new Map(
       designs.flatMap(({ id }) => {
-        const { files, revision } = shownOf(id);
-        return files.filter(isScreen).map((file) => [frameKey(id, file.path), { id, path: file.path, revision, stamp: stampIn(revision, files, file) }] as const);
+        const { files, revision, approved } = shownOf(id);
+        return files.filter(isScreen).map((file) => [frameKey(id, file.path), { id, path: file.path, revision, approved, stamp: stampIn(revision, files, file, approved) }] as const);
       }),
     );
     const alive = new Set(live);
@@ -168,7 +171,7 @@ export function useBoardFrames(orgSlug: string, projectSlug: string, designs: re
       const asked = { stamp: screen.stamp };
       askedAddresses.current.set(key, asked);
       const group = `${screen.id}@${screen.revision ?? ''}`;
-      due.set(group, [...(due.get(group) ?? []), { key, id: screen.id, path: screen.path, revision: screen.revision, asked }]);
+      due.set(group, [...(due.get(group) ?? []), { key, id: screen.id, path: screen.path, revision: screen.revision, ...(screen.approved && { approved: true as const }), asked }]);
     }
     for (const group of due.values()) {
       for (let from = 0; from < group.length; from += DESIGN_PREVIEW_PATHS_MAX) askFor(group.slice(from, from + DESIGN_PREVIEW_PATHS_MAX));
@@ -177,13 +180,13 @@ export function useBoardFrames(orgSlug: string, projectSlug: string, designs: re
 
   return {
     designs: designs.map(({ id, title }) => {
-      const { files, revision } = shownOf(id);
+      const { files, revision, approved } = shownOf(id);
       return {
         id,
         title,
         screens: files.filter(isScreen).map((file) => {
           const address = addresses[frameKey(id, file.path)];
-          return { path: file.path, src: address?.src ?? null, error: address?.error ?? null, stamp: stampIn(revision, files, file) };
+          return { path: file.path, src: address?.src ?? null, error: address?.error ?? null, stamp: stampIn(revision, files, file, approved) };
         }),
       };
     }),

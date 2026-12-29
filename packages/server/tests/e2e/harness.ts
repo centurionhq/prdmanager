@@ -41,7 +41,8 @@ import { buildTestServerEnv } from '../helpers/test-env.js';
 // Each Playwright worker gets its own databases and ports (app, then previews right after).
 const WORKER = Number(process.env.TEST_PARALLEL_INDEX ?? 0);
 useWorkerDb(WORKER + 1);
-export const E2E_PORT = 4655 + WORKER * 10;
+/** `E2E_BASE_PORT` moves the whole range, for two checkouts testing at once. */
+export const E2E_PORT = Number(process.env.E2E_BASE_PORT ?? 4655) + WORKER * 10;
 export const E2E_BASE_URL = `http://127.0.0.1:${E2E_PORT}`;
 export const PASSWORD = 'correct-horse-battery-staple';
 export const DEFAULT_BRANCH = 'main';

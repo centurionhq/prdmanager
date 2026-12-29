@@ -10,7 +10,7 @@ import type { PgDatabase } from './pool.js';
 import { agentConversations } from './schema/agent.js';
 import { user } from './schema/auth.js';
 import { designComments, designElementLocks, designFiles, designFileVersions, designPins, designProjects, designRevisions } from './schema/design.js';
-import { documents } from './schema/documents.js';
+import { documents, documentVersions } from './schema/documents.js';
 import { agentJobs } from './schema/jobs.js';
 import { withTenantTx } from './tenant.js';
 
@@ -59,6 +59,19 @@ export interface CurrentPinsFilter {
   /** Row ids of documents. */
   documentIds?: string[];
   designId?: string;
+}
+
+/** A current pin, with what a person reads beside it. */
+export type CurrentDesignPin = DesignPinRecord & { pinnedByName: string; documentVersionNo: number };
+
+/** A design of a document and what pinning it now would take. */
+export interface PinnableDesign {
+  design: DesignRecord;
+  /** The last finished revision; `null` when there is none. */
+  revision: number | null;
+  generating: boolean;
+  /** The files of that revision. */
+  files: DesignFileMeta[];
 }
 
 export interface PinDocumentDesignsInput {
@@ -135,7 +148,9 @@ export interface DesignsRepository {
   /** A file as revision `number` had it, however it changed since; `null` when that revision did not hold it. */
   readRevisionFile(designId: string, number: number, path: string): Promise<DesignRevisionFile | null>;
   /** What rules now: the newest pin per document and design within each document's published version. */
-  currentPins(filter: CurrentPinsFilter): Promise<DesignPinRecord[]>;
+  currentPins(filter: CurrentPinsFilter): Promise<CurrentDesignPin[]>;
+  /** What publishing or approving would pin now, oldest design first (WO-1211). */
+  pinnable(input: { projectId: string; documentId: string }): Promise<PinnableDesign[]>;
   /** The newest pin that approved that revision of the design, in whatever version of its document. */
   pinOfRevision(designId: string, revision: number): Promise<DesignPinRecord | null>;
   /** Pins them again over the version of the document that is published now (WO-1202). */
@@ -194,16 +209,20 @@ async function finishedRevision(tx: PgDatabase, design: DesignRecord): Promise<{
   return { revision: row?.number ?? null, generating: true };
 }
 
+function selectDocumentDesigns(tx: PgDatabase, { projectId, documentId, designId }: { projectId: string; documentId: string; designId?: string }): Promise<DesignRecord[]> {
+  return tx
+    .select()
+    .from(designProjects)
+    .where(and(eq(designProjects.projectId, projectId), eq(designProjects.documentId, documentId), designId ? eq(designProjects.id, designId) : undefined))
+    .orderBy(asc(designProjects.createdAt), asc(designProjects.id));
+}
+
 /**
  * Pins the designs of a document (SDD-168 D2), on the transaction the caller publishes or approves in: what
  * it rolls back is not pinned, and no second connection is asked for.
  */
 export async function pinDocumentDesigns(tx: PgDatabase, input: PinDocumentDesignsInput): Promise<PinnedDesign[]> {
-  const designs = await tx
-    .select()
-    .from(designProjects)
-    .where(and(eq(designProjects.projectId, input.projectId), eq(designProjects.documentId, input.documentId), input.designId ? eq(designProjects.id, input.designId) : undefined))
-    .orderBy(asc(designProjects.createdAt), asc(designProjects.id));
+  const designs = await selectDocumentDesigns(tx, input);
   const pinned: PinnedDesign[] = [];
   for (const design of designs) {
     const { revision, generating } = await finishedRevision(tx, design);
@@ -227,15 +246,17 @@ export async function pinDocumentDesigns(tx: PgDatabase, input: PinDocumentDesig
   return pinned;
 }
 
-async function selectCurrentPins(tx: PgDatabase, { projectId, documentIds, designId }: CurrentPinsFilter): Promise<DesignPinRecord[]> {
+async function selectCurrentPins(tx: PgDatabase, { projectId, documentIds, designId }: CurrentPinsFilter): Promise<CurrentDesignPin[]> {
   if (documentIds && documentIds.length === 0) return [];
   const rows = await tx
-    .selectDistinctOn([designPins.documentId, designPins.designId], { pin: designPins })
+    .selectDistinctOn([designPins.documentId, designPins.designId], { pin: designPins, pinnedByName: user.name, documentVersionNo: documentVersions.versionNo })
     .from(designPins)
     .innerJoin(documents, and(eq(documents.id, designPins.documentId), eq(documents.publishedVersionId, designPins.documentVersionId)))
+    .innerJoin(documentVersions, eq(documentVersions.id, designPins.documentVersionId))
+    .innerJoin(user, eq(user.id, designPins.pinnedBy))
     .where(and(eq(designPins.projectId, projectId), documentIds ? inArray(designPins.documentId, documentIds) : undefined, designId ? eq(designPins.designId, designId) : undefined))
     .orderBy(designPins.documentId, designPins.designId, desc(designPins.seq));
-  return rows.map((row) => row.pin);
+  return rows.map(({ pin, pinnedByName, documentVersionNo }) => ({ ...pin, pinnedByName, documentVersionNo }));
 }
 
 async function selectLocks(tx: PgDatabase, designId: string): Promise<DesignLockWithAuthor[]> {
@@ -359,6 +380,16 @@ export function buildDesignsRepository(pool: Pool, orgId: string): DesignsReposi
     listLocks: (designId) => inTenant((tx) => selectLocks(tx, designId)),
     readRevisionFile: (designId, number, path) => inTenant((tx) => selectRevisionFile(tx, designId, number, path)),
     currentPins: (filter) => inTenant((tx) => selectCurrentPins(tx, filter)),
+    pinnable: (input) =>
+      inTenant(async (tx) => {
+        const pinnable: PinnableDesign[] = [];
+        for (const design of await selectDocumentDesigns(tx, input)) {
+          const { revision, generating } = await finishedRevision(tx, design);
+          const files = revision === null ? [] : ((await selectRevision(tx, design.id, revision))?.files ?? []);
+          pinnable.push({ design, revision, generating, files });
+        }
+        return pinnable;
+      }),
     pinOfRevision: (designId, revision) =>
       inTenant(async (tx) => {
         const [row] = await tx

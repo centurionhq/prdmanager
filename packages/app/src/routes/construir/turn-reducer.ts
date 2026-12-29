@@ -7,7 +7,7 @@ import type {
   ConstruirConversationDetail,
   ConstruirDesignEdit,
   ConstruirDocumentEdit,
-  ConstruirEvent,
+  ConstruirEvent, DesignApprovalCompare,
   ConstruirFinishReason,
   ConstruirMessage,
   ConstruirPlan,
@@ -64,6 +64,8 @@ export interface ConstruirState {
   readonly systemView: { readonly view: DesignSystemView; readonly at: number } | null;
   /** The earlier version the agent last asked the canvas to show. */
   readonly version: VersionRequest | null;
+  /** The comparison with the approved version the agent last asked for (SDD-168). */
+  readonly approval: { readonly comparison: DesignApprovalCompare; readonly at: number } | null;
   /** The deck the agent last asked to present. */
   readonly present: { readonly designId: string; readonly at: number } | null;
   /** When the agent last asked for the drawing surface; `at` tells one request from the next. */
@@ -77,6 +79,8 @@ export interface VersionRequest {
   readonly path: string;
   readonly revision: number;
   readonly compare: boolean;
+  /** It is the approved version: read only, with the colors of that day. */
+  readonly approved?: true;
   readonly at: number;
 }
 
@@ -122,6 +126,7 @@ export const INITIAL_STATE: ConstruirState = {
   sketch: null,
   present: null,
   version: null,
+  approval: null,
 };
 
 const NEW_TURN = { busy: true, finishReason: null, error: null, elapsedMs: 0, reasoningChars: 0, openMessageId: null, card: null, designWork: null } as const;
@@ -205,9 +210,13 @@ function applyEvent(state: ConstruirState, event: ConstruirEvent): ConstruirStat
     case 'design_edit':
       return { ...state, designEdits: withEdits(state.designEdits, [event.edit]), designWork: edited(event.edit) };
     case 'design_version':
-      return { ...state, version: { designId: event.designId, path: event.path, revision: event.revision, compare: event.compare, at: (state.version?.at ?? 0) + 1 } };
+      return { ...state, version: { designId: event.designId, path: event.path, revision: event.revision, compare: event.compare, ...(event.approved && { approved: true as const }), at: (state.version?.at ?? 0) + 1 } };
     case 'design_sketch':
       return { ...state, sketch: { at: (state.sketch?.at ?? 0) + 1 } };
+    case 'design_approval_compare': {
+      const { type: _type, ...comparison } = event;
+      return { ...state, approval: { comparison, at: (state.approval?.at ?? 0) + 1 } };
+    }
     case 'design_present':
       return { ...state, present: { designId: event.designId, at: (state.present?.at ?? 0) + 1 } };
     case 'design_layers':

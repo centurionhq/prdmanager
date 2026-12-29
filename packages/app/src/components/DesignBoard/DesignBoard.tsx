@@ -36,6 +36,8 @@ export interface BoardScreen {
   readonly pins?: readonly BoardPin[];
   /** Elements of the screen a change of a shared style reached. */
   readonly changed?: readonly string[];
+  /** Why there is nothing to show in this place, instead of a screen. */
+  readonly missing?: string;
 }
 
 export interface BoardDesign {
@@ -44,6 +46,13 @@ export interface BoardDesign {
   readonly screens: readonly BoardScreen[];
   /** A job is writing this design: the next screen has its place already. */
   readonly generating: boolean;
+  /** What is said of the design beside its name. */
+  readonly status?: BoardStatus;
+}
+
+export interface BoardStatus {
+  readonly badges?: ReactNode;
+  readonly caption: string;
 }
 
 export interface DesignBoardProps {
@@ -124,6 +133,18 @@ export const boardPath = ({ path, slide }: Pick<BoardScreen, 'path' | 'slide'>):
 const sameKeys = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((key, i) => key === b[i]);
 const isField = (target: EventTarget): boolean => target instanceof HTMLElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName);
 
+function RowHeading({ y, title, status }: { readonly y: number; readonly title: string; readonly status: BoardStatus | undefined }): ReactElement {
+  return (
+    <div className={styles.heading} style={{ top: y }}>
+      <div className={styles.headingLine}>
+        <h3 className={styles.title}>{title}</h3>
+        {status?.badges ? <span className={styles.badges}>{status.badges}</span> : null}
+      </div>
+      {status ? <p className={styles.caption}>{status.caption}</p> : null}
+    </div>
+  );
+}
+
 /** The pane's size: `null` where it cannot be measured, and the last known one while it is hidden. */
 function usePaneSize(element: HTMLElement | null): Size | null {
   const [size, setSize] = useState<Size | null>(null);
@@ -171,8 +192,10 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
   /** Counts moves of the view: what is drawn over a screen is placed again after each one. */
   const [moves, setMoves] = useState(0);
 
+  /** On a phone the line goes beside the title: a row of its own leaves the screens under the zoom buttons. */
+  const narrow = useMediaQuery('(max-width: 767px)');
   const layout = boardLayout(
-    designs.map(({ id, title, screens, generating }) => ({ id, title, screens: [...screens.map(boardPath), ...(generating ? [GENERATING] : [])], slides: screens.some((screen) => screen.slide) })),
+    designs.map(({ id, title, screens, generating, status }) => ({ id, title, captioned: status !== undefined && !narrow, screens: [...screens.map(boardPath), ...(generating ? [GENERATING] : [])], slides: screens.some((screen) => screen.slide) })),
     device,
     Object.fromEntries(
       designs.flatMap(({ id, screens }) =>
@@ -469,6 +492,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
   function stateOf(box: FrameBox): FrameState {
     if (box.path === GENERATING) return { kind: 'generating' };
     const screen = screenOf(box)!;
+    if (screen.missing !== undefined) return { kind: 'missing', message: screen.missing };
     if (screen.error !== null) return { kind: 'error', message: screen.error };
     if (!live.includes(box.key)) return { kind: 'placeholder' };
     return screen.src === null ? { kind: 'loading' } : { kind: 'live', src: screen.src };
@@ -552,9 +576,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
             <TransformComponent disableStyleInjection wrapperClass={styles.wrapper!}>
               <div data-board-world="" className={styles.world} style={{ width: layout.width, height: layout.height }}>
                 {layout.rows.map((row) => (
-                  <h3 key={row.designId} className={styles.title} style={{ top: row.y }}>
-                    {row.title}
-                  </h3>
+                  <RowHeading key={row.designId} y={row.y} title={row.title} status={designs.find((design) => design.id === row.designId)?.status} />
                 ))}
                 {layout.frames.map((box) => (
                   <BoardFrame

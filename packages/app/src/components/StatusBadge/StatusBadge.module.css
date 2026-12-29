@@ -27,6 +27,10 @@
   border: 1.5px solid var(--apagado);
 }
 
+.markDashed {
+  border: 1.5px dashed var(--apagado);
+}
+
 .markCianotipo {
   background: var(--cianotipo);
 }

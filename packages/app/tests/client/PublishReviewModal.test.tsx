@@ -1,7 +1,8 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentVersionListItem, DocumentVersionSummary } from '@prdm/contracts';
+import * as designApi from '../../src/api/design.js';
 import * as versionsApi from '../../src/api/versions.js';
 import { PublishReviewModal } from '../../src/components/PublishReviewModal/PublishReviewModal.js';
 
@@ -44,6 +45,39 @@ function baseProps(overrides: Partial<React.ComponentProps<typeof PublishReviewM
     ...overrides,
   };
 }
+
+describe('the designs a publication fixes (WO-1211)', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+  const item = { designId: '3f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11', title: 'Panel de atrasos', revision: 3, generating: false, screens: 2, sectionAnchor: 'alcance', designSystem: 'Centurion' };
+  const published = () => vi.spyOn(versionsApi, 'listDocumentVersions').mockResolvedValue({ versions: [], total: 0, limit: 200, offset: 0 });
+
+  it('lists them before the click, with how to leave one out', async () => {
+    published();
+    vi.spyOn(designApi, 'getDesignPins').mockResolvedValue({ designs: [item, { ...item, designId: '4f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11', title: 'Aviso', revision: 4, generating: true }], skipped: [] });
+    render(<PublishReviewModal {...baseProps({ kind: 'PRD', docId: 'PRD-052', publishedVersionId: null })} />);
+
+    expect(await screen.findByText('Diseños que se van a fijar (2)')).toBeTruthy();
+    expect(screen.getByText('Panel de atrasos · versión 3')).toBeTruthy();
+    expect(screen.getByText('Se está generando la 5: se fija la 4, la última terminada')).toBeTruthy();
+    expect(screen.getByText('Para sacar uno, pedí en la conversación que lo desasocie.')).toBeTruthy();
+    expect(designApi.getDesignPins).toHaveBeenCalledWith('acme', 'web', 'PRD-052');
+  });
+
+  it.each([
+    ['PRD', { designs: [], skipped: [] }],
+    ['SDD', { designs: [item], skipped: [] }],
+  ] as const)('adds nothing for a %s with nothing to fix', async (kind, pins) => {
+    published();
+    const asked = vi.spyOn(designApi, 'getDesignPins').mockResolvedValue(pins as never);
+    render(<PublishReviewModal {...baseProps({ kind, publishedVersionId: null })} />);
+    await screen.findByText('Validación');
+    if (kind === 'SDD') expect(asked).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Diseños que se van a fijar/)).toBeNull();
+  });
+});
 
 describe('PublishReviewModal', () => {
   afterEach(() => {

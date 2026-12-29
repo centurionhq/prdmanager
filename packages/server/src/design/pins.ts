@@ -2,12 +2,13 @@
  * The approved version of a design (SDD-168): what a publication or an approval records beside the revision.
  * Read it before opening the transaction that pins: it takes connections of its own.
  */
+import { DESIGN_PINNING_KINDS } from '@prdm/contracts';
 import type { DesignSystemsRepository, PinDocumentDesignsInput } from '@prdm/db';
 import { projectEntry } from './project-catalog.js';
 import { activeDesignSystem, type DesignSystemCatalog } from './system-catalog.js';
 
 /** The kinds whose publication approves their designs; an SDD or ADR pins nothing. */
-const PINNED_KINDS: ReadonlySet<string> = new Set(['MRD', 'BC', 'PRD', 'FR']);
+const PINNED_KINDS: ReadonlySet<string> = new Set(DESIGN_PINNING_KINDS);
 
 export const pinsDesigns = (kind: string): boolean => PINNED_KINDS.has(kind);
 

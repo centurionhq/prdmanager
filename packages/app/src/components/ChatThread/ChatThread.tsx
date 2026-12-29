@@ -62,6 +62,12 @@ const TOOL_COPY: Readonly<Record<ConstruirToolName, ToolCopy>> = {
 
 /** The tools of a picked element and of a design's shared styles (SDD-161, SDD-162). */
 const DESIGN_TOOL_COPY: Readonly<Record<string, ToolCopy>> = {
+  propose_design_link: { running: 'Preparando la asociación', done: 'Propuso asociar el diseño', infinitive: 'proponer la asociación' },
+  propose_design_unlink: { running: 'Preparando la desasociación', done: 'Propuso desasociar el diseño', infinitive: 'proponer la desasociación' },
+  propose_publish: { running: 'Preparando la publicación', done: 'Propuso publicar', infinitive: 'proponer la publicación' },
+  propose_design_approval: { running: 'Preparando la aprobación', done: 'Preparó la aprobación', infinitive: 'preparar la aprobación' },
+  show_approved_design: { running: 'Buscando la versión aprobada', done: 'Mostró la versión aprobada', infinitive: 'mostrar la versión aprobada' },
+  compare_with_approved: { running: 'Comparando con la aprobada', done: 'Comparó con la aprobada', infinitive: 'comparar con la aprobada' },
   read_design_element: { running: 'Leyendo el elemento', done: 'Leyó el elemento', infinitive: 'leer el elemento' },
   edit_design_element: { running: 'Cambiando el elemento', done: 'Cambió el elemento', infinitive: 'cambiar el elemento' },
   list_design_tokens: { running: 'Mirando los estilos del diseño', done: 'Miró los estilos del diseño', infinitive: 'mirar los estilos del diseño' },

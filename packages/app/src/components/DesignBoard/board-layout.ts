@@ -19,6 +19,8 @@ export const ZOOM_MAX = 4;
 /** World px: the design title, then the screen's name, then the frame. */
 export const TITLE_HEIGHT = 80;
 export const NAME_HEIGHT = 80;
+/** The line that says more of a design, under its title. */
+export const CAPTION_HEIGHT = 80;
 const GAP = 80;
 const ROW_GAP = 100;
 const FIT_PADDING = 24;
@@ -29,6 +31,8 @@ export interface LayoutDesign {
   readonly screens: readonly string[];
   /** A deck: its slides go in two columns, at 16:9 whatever they report. */
   readonly slides?: boolean;
+  /** A line of text goes under its title. */
+  readonly captioned?: boolean;
 }
 
 export interface FrameBox {
@@ -65,7 +69,7 @@ export function boardLayout(designs: readonly LayoutDesign[], device: Device, he
   const frames: FrameBox[] = [];
   let top = 0;
   for (const design of designs) {
-    const y = top + TITLE_HEIGHT + NAME_HEIGHT;
+    const y = top + TITLE_HEIGHT + (design.captioned ? CAPTION_HEIGHT : 0) + NAME_HEIGHT;
     const slideHeight = Math.round((width * 9) / 16);
     const row = indexFirst(design.screens).map((path, at): FrameBox => {
       const key = frameKey(design.id, path);
