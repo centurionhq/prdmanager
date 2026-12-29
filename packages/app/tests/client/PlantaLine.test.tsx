@@ -42,6 +42,7 @@ const ids = (): string[] => {
   if (!list) return [];
   return within(list)
     .getAllByRole('link')
+    .filter((link) => link.getAttribute('href')!.includes('/arbol/'))
     .map((link) => link.getAttribute('aria-label')!.split(' ')[0]!);
 };
 const params = (router: ReturnType<typeof renderLine>) => Object.fromEntries(new URLSearchParams(router.state.location.search));

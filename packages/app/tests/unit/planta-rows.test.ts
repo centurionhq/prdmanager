@@ -166,3 +166,28 @@ describe('a stopped initiative without a business case in the bc view (PRD-048)'
     expect(toPlantaRows([line('PRD-009', 'PRD'), line('FR-009', 'FR')], 'bc')).toEqual([]);
   });
 });
+
+describe('the document a BC row is stopped by (PRD-048)', () => {
+  const stoppedBy = (bc: FeatureLineDto) => toPlantaRows([bc], 'bc')[0]!.stoppedBy?.id;
+  const stopped = (id: string, andonStation: FeatureLineDto['andonStation'], extra: Partial<FeatureLineDto> = {}) =>
+    line(id, 'PRD', { andonStation, ...extra });
+
+  it('names the descendant whose stop the row inherits', () => {
+    const fr = line('FR-001', 'FR', { andonStation: 'producto' });
+    const bc = line('BC-001', 'BC', { andonStation: 'construccion', children: [stopped('PRD-001', 'diseno_tecnico', { children: [fr] })] });
+
+    expect(stoppedBy(bc)).toBe('FR-001');
+  });
+
+  it('keeps the BC when its own stop is as early as any of the family', () => {
+    expect(stoppedBy(line('BC-001', 'BC', { andonStation: 'producto', children: [stopped('PRD-001', 'producto')] }))).toBeUndefined();
+  });
+
+  it('takes the first of the descendants stopped at the same station', () => {
+    expect(stoppedBy(line('BC-001', 'BC', { children: [stopped('PRD-001', 'producto'), stopped('PRD-002', 'producto')] }))).toBe('PRD-001');
+  });
+
+  it('names nobody for a row that is not stopped', () => {
+    expect(stoppedBy(line('BC-001', 'BC', { children: [line('PRD-001', 'PRD')] }))).toBeUndefined();
+  });
+});

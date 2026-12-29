@@ -275,7 +275,7 @@ describe('Planta', () => {
     expect(await screen.findByRole('link', { name: row })).toBeTruthy();
     await userEvent.click(screen.getByRole('radio', { name: 'PRD' }));
     expect(screen.queryByRole('link', { name: row })).toBeNull();
-    expect(screen.getByRole('link', { name: /FR-001 Persistencia de borradores, línea detenida/ })).toBeTruthy();
+    expect(within(screen.getByRole('list', { name: 'Iniciativas detenidas' })).getByRole('link', { name: /FR-001 Persistencia de borradores, línea detenida/ })).toBeTruthy();
   });
 
   const precedes = (a: Element, b: Element): boolean => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -1096,29 +1096,19 @@ describe('Planta', () => {
 
     // BC-002 is stopped but is NOT the project-wide andon: it must still be marked.
     const other = await screen.findByRole('link', { name: /BC-002 Reducir el churn de cuentas, estación Producto, línea detenida en Producto/ });
-    expect(within(other.closest('li')!).getByText(/detenida en producto/i)).toBeTruthy();
+    expect(within(other.closest('li')!).getByText(/^detenida en producto/i)).toBeTruthy();
 
     const andon = screen.getByRole('link', { name: /BC-001 Importador incremental de repos, estación Construcción, línea detenida en Construcción/ });
     expect(within(andon.closest('li')!).getByText(/detenida en construcción/i)).toBeTruthy();
   });
 
-  it('keeps the drift destination only in the notice: the station cell is no longer a link to drift (WO-680, SDD-084 D4)', async () => {
+  it('clicking the stop of a row navigates to the drift screen filtered by that initiative (PRD-048)', async () => {
     vi.spyOn(client, 'getLineBoard').mockResolvedValue(LINE_BOARD);
     vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
     renderPlanta();
 
-    const notice = await screen.findByRole('list', { name: 'Iniciativas detenidas' });
-    const driftLinks = screen.getAllByRole('link').filter((link) => (link.getAttribute('href') ?? '').includes('/drift?feature='));
-    expect(driftLinks).toHaveLength(2);
-    for (const link of driftLinks) expect(notice.contains(link)).toBe(true);
-  });
-
-  it('clicking an andon notice row navigates to the drift screen filtered by that initiative', async () => {
-    vi.spyOn(client, 'getLineBoard').mockResolvedValue(LINE_BOARD);
-    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
-    renderPlanta();
-
-    await userEvent.click(await screen.findByRole('link', { name: /BC-001 Importador incremental de repos, línea detenida en Construcción\. Ver drift\./ }));
+    const rows = await screen.findByRole('list', { name: 'Iniciativas' });
+    await userEvent.click(within(rows).getByRole('link', { name: /BC-001 Importador incremental de repos, línea detenida en Construcción\. Ver drift\./ }));
     expect(await screen.findByText('drift screen')).toBeTruthy();
   });
 
@@ -1134,8 +1124,9 @@ describe('Planta', () => {
 
     await userEvent.click(summary);
     expect(details?.open).toBe(true);
-    expect(screen.getByRole('link', { name: /BC-001 Importador incremental de repos, línea detenida en Construcción\. Ver drift\./ })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /FR-001 Persistencia de borradores, línea detenida en Diseño técnico\. Ver drift\./ })).toBeTruthy();
+    const notice = within(screen.getByRole('list', { name: 'Iniciativas detenidas' }));
+    expect(notice.getByRole('link', { name: /BC-001 Importador incremental de repos, línea detenida en Construcción\. Ver drift\./ })).toBeTruthy();
+    expect(notice.getByRole('link', { name: /FR-001 Persistencia de borradores, línea detenida en Diseño técnico\. Ver drift\./ })).toBeTruthy();
   });
 
   it('uses the singular in the summary when a single initiative is stopped', async () => {

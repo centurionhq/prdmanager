@@ -7,6 +7,8 @@ export interface PlantaRow {
   readonly feature: FeatureLineDto;
   /** Ids of the BCs a PRD hangs from; empty for BC rows and for PRDs without one. */
   readonly parentIds: readonly string[];
+  /** The descendant that is actually stopped, when the row's stop is inherited from it. */
+  readonly stoppedBy?: FeatureLineDto;
 }
 
 function toPrdRows(features: readonly FeatureLineDto[]): PlantaRow[] {
@@ -26,19 +28,22 @@ function toPrdRows(features: readonly FeatureLineDto[]): PlantaRow[] {
   });
 }
 
-function stopsOf(feature: FeatureLineDto): readonly Station[] {
-  const own = feature.andonStation === undefined ? [] : [feature.andonStation];
-  return [...own, ...feature.children.flatMap(stopsOf)];
+/** The feature and every descendant, the feature first. */
+function family(feature: FeatureLineDto): readonly FeatureLineDto[] {
+  return [feature, ...feature.children.flatMap(family)];
 }
 
 /**
  * Core annotates a stop on the nested PRD/FR, not on its BC, and the BC row is the only one drawn for it
- * (SDD-169 D3): the row takes the earliest stop of the whole family.
+ * (SDD-169 D3): the row takes the earliest stop of the whole family, and remembers whose it is.
  */
-function withFamilyStop(feature: FeatureLineDto): FeatureLineDto {
-  const stops = stopsOf(feature);
-  const earliest = STATIONS.find((station) => stops.includes(station));
-  return earliest === undefined ? feature : { ...feature, andonStation: earliest };
+function toBcRow(feature: FeatureLineDto): PlantaRow {
+  const members = family(feature);
+  const earliest = STATIONS.find((station) => members.some((member) => member.andonStation === station));
+  if (earliest === undefined) return { feature, parentIds: [] };
+
+  const stopped = members.find((member) => member.andonStation === earliest)!;
+  return { feature: { ...feature, andonStation: earliest }, parentIds: [], ...(stopped === feature ? {} : { stoppedBy: stopped }) };
 }
 
 export function toPlantaRows(features: readonly FeatureLineDto[], view: PlantaView): PlantaRow[] {
@@ -46,7 +51,7 @@ export function toPlantaRows(features: readonly FeatureLineDto[], view: PlantaVi
   // A stopped PRD/FR/MRD with no business case has no BC row to surface on, so it gets its own (PRD-048).
   return features
     .filter((feature) => feature.kind === 'BC' || feature.andonStation !== undefined)
-    .map((feature) => ({ feature: feature.kind === 'BC' ? withFamilyStop(feature) : feature, parentIds: [] }));
+    .map((feature) => (feature.kind === 'BC' ? toBcRow(feature) : { feature, parentIds: [] }));
 }
 
 /**

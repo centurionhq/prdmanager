@@ -73,6 +73,22 @@ describe('PlantaRail', () => {
     expect(within(rowItems()[1]!).queryByText(/detenida en/)).toBeNull();
   });
 
+  it('links the stop to the drift of the stopped initiative (PRD-048)', () => {
+    renderRail();
+
+    const link = within(rowItems()[0]!).getByRole('link', { name: 'BC-001 Importador, línea detenida en Diseño técnico. Ver drift.' });
+    expect(link.getAttribute('href')).toBe('/o/acme/p/web/drift?feature=BC-001');
+    expect(link.textContent).toBe('detenida en Diseño técnico');
+  });
+
+  it('links an inherited stop to the drift of the descendant that is stopped (PRD-048)', () => {
+    const child = line('PRD-010', 'Hijo', { kind: 'PRD', andonStation: 'diseno_tecnico' });
+    renderRail({ rows: [{ feature: stopped, parentIds: [], stoppedBy: child }] });
+
+    const link = within(rowItems()[0]!).getByRole('link', { name: 'PRD-010 Hijo, línea detenida en Diseño técnico. Ver drift.' });
+    expect(link.getAttribute('href')).toBe('/o/acme/p/web/drift?feature=PRD-010');
+  });
+
   /** What each of the seven cells of a row draws. */
   const cells = (item: HTMLElement) =>
     Array.from(item.children)

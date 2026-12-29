@@ -106,6 +106,7 @@ function RailRow({ row, orgSlug, projectSlug, openOrdersId, onToggleOrders }: Ra
 
   const progress = progressLabel(feature);
   const { ids, none } = related(row);
+  const stopped = row.stoppedBy ?? feature;
 
   return (
     <li className={`${styles.grid} ${styles.row}`}>
@@ -139,7 +140,13 @@ function RailRow({ row, orgSlug, projectSlug, openOrdersId, onToggleOrders }: Ra
       </span>
       <span className={styles.stopCell}>
         {feature.andonStation === undefined ? null : (
-          <span className={styles.stop}>detenida en {STATION_META[feature.andonStation].label}</span>
+          <Link
+            to={`/o/${orgSlug}/p/${projectSlug}/drift?feature=${encodeURIComponent(stopped.id)}`}
+            className={styles.stop}
+            aria-label={`${stopped.id} ${stopped.title}, línea detenida en ${STATION_META[feature.andonStation].label}. Ver drift.`}
+          >
+            detenida en {STATION_META[feature.andonStation].label}
+          </Link>
         )}
       </span>
     </li>
