@@ -80,6 +80,14 @@ function activityText({ toolName, status }: ActivityItem): string {
   return copy.done;
 }
 
+/** A code that says nothing to a person, in words; the others are shown as they come. */
+const FAILURE_WORDS: Readonly<Record<string, string>> = { invalid_arguments: 'El agente armó mal el pedido' };
+
+function failureReason(errorCode: string): ReactElement {
+  const words = Object.hasOwn(FAILURE_WORDS, errorCode) ? FAILURE_WORDS[errorCode] : undefined;
+  return words ? <span>({words})</span> : <code className={styles.code}>{errorCode}</code>;
+}
+
 function currentActivity({ items, reasoningChars }: ChatThreadProps): string {
   const running = [...items].reverse().find((item): item is ActivityItem => item.kind === 'activity' && item.status === 'running');
   if (running) return activityText(running);
@@ -162,7 +170,7 @@ function Item({ item, conflict }: { readonly item: ThreadItem; readonly conflict
       <p className={styles.activity} data-status={item.status}>
         <span className={styles.mark} aria-hidden="true" />
         <span>{activityText(item)}</span>
-        {item.errorCode ? <code className={styles.code}>{item.errorCode}</code> : null}
+        {item.errorCode ? failureReason(item.errorCode) : null}
       </p>
     );
   }

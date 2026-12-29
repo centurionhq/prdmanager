@@ -93,7 +93,7 @@ function describeSchemaFailure(error: { issues: readonly { path: readonly Proper
     const where = issue.path.length > 0 ? issue.path.join('.') : '(root)';
     return `${where}: ${issue.message}`;
   });
-  return details.length > 0 ? `tool arguments did not match the expected schema — ${details.join('; ')}` : 'tool arguments did not match the expected schema';
+  return details.length > 0 ? `tool arguments did not match the expected schema — ${details.join('; ')}. Fix them and call the tool again` : 'tool arguments did not match the expected schema';
 }
 
 /** Parses `argumentsJson` (the model's own, untrusted, possibly-malformed JSON), runs the named tool from

@@ -85,7 +85,11 @@ function Questions({ card, onAnswer, disabled }: { card: QuestionsCard; onAnswer
   const titleId = useId();
   const [drafts, setDrafts] = useState<Readonly<Record<string, Draft>>>({});
   const answers = card.questions.flatMap((question) => answerFor(question, drafts[question.id] ?? EMPTY_DRAFT));
-  const recommended = card.questions.filter((question) => question.recommendedOptionId !== undefined);
+  const hasRecommendation = card.questions.some((question) => question.recommendedOptionId !== undefined);
+  // The recommendation where there is one, what was answered elsewhere: the server takes only a whole card.
+  const withRecommended = card.questions.flatMap((question) =>
+    question.recommendedOptionId !== undefined ? [{ questionId: question.id, useRecommended: true as const }] : answerFor(question, drafts[question.id] ?? EMPTY_DRAFT),
+  );
   const count = card.questions.length;
 
   function handleSubmit(event: FormEvent): void {
@@ -112,11 +116,8 @@ function Questions({ card, onAnswer, disabled }: { card: QuestionsCard; onAnswer
       ))}
       <p className={styles.hint}>Lo que no sepas queda como pregunta abierta.</p>
       <div className={styles.actions}>
-        {recommended.length > 0 ? (
-          <Button
-            disabled={disabled}
-            onClick={() => onAnswer({ cardId: card.id, kind: 'questions', answers: recommended.map((question) => ({ questionId: question.id, useRecommended: true })) })}
-          >
+        {hasRecommendation ? (
+          <Button disabled={disabled || withRecommended.length < count} onClick={() => onAnswer({ cardId: card.id, kind: 'questions', answers: withRecommended })}>
             Usar lo recomendado
           </Button>
         ) : null}

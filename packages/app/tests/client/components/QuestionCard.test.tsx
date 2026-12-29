@@ -60,10 +60,23 @@ describe('QuestionCard — questions (WO-911)', () => {
     expect(onAnswer.mock.calls[0]![0].answers).toEqual([{ questionId: 'who', text: 'El PM' }, { questionId: 'days', text: 'Seis' }]);
   });
 
-  it('can take every recommendation at once', async () => {
+  it('takes every recommendation at once, with what was written where there is none', async () => {
     const onAnswer = renderCard(QUESTIONS);
+    // The server takes a card only with every question answered.
+    expect(button('Usar lo recomendado').disabled).toBe(true);
+    await userEvent.type(screen.getByRole('textbox', { name: 'Tu respuesta: ¿Cuántos días tarda hoy?' }), 'Seis');
     await userEvent.click(button('Usar lo recomendado'));
-    expect(onAnswer).toHaveBeenCalledWith({ cardId: 'card-1', kind: 'questions', answers: [{ questionId: 'who', useRecommended: true }, { questionId: 'evidence', useRecommended: true }] });
+    expect(onAnswer).toHaveBeenCalledWith({
+      cardId: 'card-1',
+      kind: 'questions',
+      answers: [{ questionId: 'who', useRecommended: true }, { questionId: 'evidence', useRecommended: true }, { questionId: 'days', text: 'Seis' }],
+    });
+  });
+
+  it('offers no recommendation where the agent gave none', () => {
+    renderCard({ id: 'n', kind: 'questions', questions: [{ id: 'q', prompt: '¿Cuál?', options: [{ id: 'a', label: 'Uno' }, { id: 'b', label: 'Dos' }] }] });
+    expect(screen.queryByText('Recomendada')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Usar lo recomendado' })).toBeNull();
   });
 
   it('cannot be answered twice while the answer is on its way', () => {

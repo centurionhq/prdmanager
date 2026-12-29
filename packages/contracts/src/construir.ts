@@ -9,6 +9,7 @@ import { AGENT_USER_MESSAGE_MAX_LENGTH, sendAgentMessageInputSchema } from './ag
 import { designKindSchema, designPathSchema } from './design.js';
 import { designElementIdSchema } from './design-patch.js';
 import { DESIGN_COMMENTS_SEND_MAX } from './design-comments.js';
+import { repairRecommendation } from './construir-recommendation.js';
 import { exportCardSchema, importCardSchema, importedCardSchema } from './construir-exchange.js';
 import { designSystemAnswerShape, designSystemCardSchema, designSystemFileNameSchema, designSystemViewSchema, DESIGN_SYSTEM_UPLOAD } from './construir-design-system.js';
 import { construirDesignEditSchema, construirDesignProgressSchema, construirTargetSchema } from './design-target.js';
@@ -38,20 +39,20 @@ function hasUniqueIds(items: readonly { id: string }[]): boolean {
 
 export const construirOptionSchema = z.object({ id: idSchema, label: construirTitleSchema, description: z.string().min(1).max(500).optional() });
 
-/** Without options it is a free-text question; with options it says which one it recommends, so the
- * person can just take it (ADR-015). */
-export const construirQuestionSchema = z
-  .object({
+/** Without options it is a free-text question. With options it should say which one it recommends, so the
+ * person can just take it (ADR-015); a card that names none is shown without a recommendation. */
+export const construirQuestionSchema = z.preprocess(
+  repairRecommendation,
+  z.object({
     id: idSchema,
     prompt: z.string().min(1).max(500),
     options: z.array(construirOptionSchema).max(CONSTRUIR_MAX_OPTIONS).refine(hasUniqueIds, 'option ids must be unique').default([]),
-    recommendedOptionId: idSchema.optional(),
+    recommendedOptionId: idSchema
+      .optional()
+      .describe('With options: the id of the one you recommend. Set it here; do not write "Recomendado" in a label or description. Omit for free text.'),
     multiple: z.boolean().optional(),
-  })
-  .refine(
-    ({ options, recommendedOptionId }) => (options.length === 0 ? recommendedOptionId === undefined : options.some((option) => option.id === recommendedOptionId)),
-    { path: ['recommendedOptionId'], message: 'recommend one of the options, and none for a free-text question' },
-  );
+  }),
+);
 export type ConstruirQuestion = z.infer<typeof construirQuestionSchema>;
 
 export const CONSTRUIR_BRIEF_MAX_LENGTH = 4000;

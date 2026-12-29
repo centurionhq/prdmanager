@@ -36,6 +36,14 @@ describe('ChatThread (WO-910)', () => {
     expect(screen.getByText('Usó una herramienta (no se ejecutó)')).toBeTruthy();
   });
 
+  it('says in words that a call was badly formed, never as a code', () => {
+    render(<ChatThread {...PROPS} items={[{ kind: 'activity', id: 'a', toolName: 'ask_user', status: 'failed', errorCode: 'invalid_arguments' }]} />);
+    const log = screen.getByRole('log');
+    expect(log.textContent).toContain('No se pudo: preguntar');
+    expect(log.textContent).toContain('El agente armó mal el pedido');
+    expect(log.textContent).not.toContain('invalid_arguments');
+  });
+
   it('shows what is happening and for how long while the turn runs', () => {
     const { rerender } = render(<ChatThread {...PROPS} busy />);
     expect(screen.getByRole('status').textContent).toContain('Esperando al modelo');

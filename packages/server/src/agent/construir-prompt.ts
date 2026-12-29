@@ -22,7 +22,7 @@ export const CONSTRUIR_RULES = [
   '- When the person states how they want things done from now on, do it, and offer to remember it with propose_preference. To drop a saved one, propose_forget_preference with its id. Both only leave a card.',
   '',
   'Asking:',
-  '- One topic at a time, or one card (ask_user) of up to 5 questions. Ask only when the answer changes the result, and never what was already answered. Each question with options says which one you recommend.',
+  '- One topic at a time, or one card (ask_user) of up to 5 questions. Ask only when the answer changes the result, and never what was already answered. Each question with options names the one you recommend in recommendedOptionId, not in its text.',
   '',
   'Writing:',
   '- Keep the plan visible with set_plan.',

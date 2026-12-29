@@ -18,7 +18,7 @@ export const askUserTool: AgentTool<z.infer<typeof inputSchema>> = {
   maxOutputBytes: TOOL_OUTPUT_MAX_BYTES,
   terminal: true,
   description:
-    'Asks the person up to 5 questions as a card with buttons, then ends your turn; the answers arrive as their next message. A question with options needs recommendedOptionId (one of them); a question without options is free text. Only ask what changes the result, never what was already answered.',
+    'Asks the person up to 5 questions as a card with buttons, then ends your turn; the answers arrive as their next message. In a question with options, set recommendedOptionId to the id of the one you recommend (the card marks it: never write that in the text); a question without options is free text. Only ask what changes the result, never what was already answered.',
   inputSchema,
   async execute(ctx: AgentToolContext, input) {
     const card = construirCardSchema.safeParse({ id: randomUUID(), kind: 'questions', questions: input.questions });

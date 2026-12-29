@@ -82,6 +82,18 @@ describe('construir question cards (WO-900)', () => {
     expect(stored.content).toBe('Mis respuestas:\n- Pregunta 1: opción 2\n- Pregunta 2: ventas');
   });
 
+  test('a card with no recommendedOptionId is left, taking the mark written in an option', async () => {
+    const options = [{ id: 'a', label: 'Uno', description: 'Recomendado: el más simple' }, { id: 'b', label: 'Dos' }];
+    const llmClient = createFakeLlmClient([calls({ name: 'ask_user', args: { questions: [{ id: 'x', prompt: '¿Cuál?', options }, { id: 'y', prompt: '¿Y cuál?', options: [{ id: 'c', label: 'Tres' }] }] } })]);
+    const context = await server.setup(llmClient);
+
+    const events = await context.send(await context.createConversation(), 'quiero algo');
+
+    expect(events.at(-1)).toEqual({ type: 'done', finishReason: 'awaiting_user' });
+    const card = events.find((event) => event.type === 'card')!.card as { questions: { recommendedOptionId?: string }[] };
+    expect(card.questions.map((question) => question.recommendedOptionId)).toEqual(['a', undefined]);
+  });
+
   test('only the owner can answer, and writing instead of answering retires the card', async () => {
     const { answer, valid, user, send, detail, id } = await withCard(says('dale'));
     const colleague = await user({ project: 'admin' });

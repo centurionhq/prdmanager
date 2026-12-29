@@ -42,11 +42,48 @@ describe('construirCardSchema', () => {
     expect(construirCardSchema.safeParse(card).success).toBe(true);
   });
 
-  test('a question with options names which one it recommends', () => {
-    const withRecommended = (recommendedOptionId?: string) => ({ ...questionsCard(1), questions: [{ ...question(1), recommendedOptionId }] });
-    expect(construirCardSchema.safeParse(withRecommended(undefined)).success).toBe(false);
-    expect(construirCardSchema.safeParse(withRecommended('z')).success).toBe(false);
-    expect(construirCardSchema.safeParse({ ...questionsCard(1), questions: [{ ...freeText, recommendedOptionId: 'a' }] }).success).toBe(false);
+  describe('the recommendation of a question (repaired from what a model actually sends)', () => {
+    const parsed = (patch: object, base: object = question(1)) => {
+      const card = construirCardSchema.parse({ ...questionsCard(1), questions: [{ ...base, ...patch }] });
+      return card.kind === 'questions' ? card.questions[0]!.recommendedOptionId : 'not a questions card';
+    };
+    const unnamed = (first: object, second: object = {}) => ({ recommendedOptionId: undefined, options: [{ id: 'a', label: 'Sí', ...first }, { id: 'b', label: 'No', ...second }] });
+
+    test('keeps the one it names', () => {
+      expect(parsed({})).toBe('a');
+    });
+
+    test('takes it from the only option that says «Recomendado»', () => {
+      expect(parsed(unnamed({}, { description: 'Recomendado: es lo más simple' }))).toBe('b');
+      expect(parsed(unnamed({ description: '(Recomendada) sale antes' }))).toBe('a');
+      expect(parsed(unnamed({}, { label: 'No (Recomendado)' }))).toBe('b');
+      expect(parsed(unnamed({ label: 'Recommended — yes' }))).toBe('a');
+      expect(parsed(unnamed({ description: 'Sale antes (recomendado).' }))).toBe('a');
+    });
+
+    test('never invents one: none marked, two marked, or a mention that is not a mark', () => {
+      expect(parsed(unnamed({}))).toBeUndefined();
+      expect(parsed(unnamed({ description: 'Recomendado: x' }, { description: 'Recomendado: y' }))).toBeUndefined();
+      expect(parsed(unnamed({ description: 'No recomendado: tarda' }))).toBeUndefined();
+      expect(parsed(unnamed({ description: 'Recomendado solo para equipos grandes' }))).toBeUndefined();
+    });
+
+    test('replaces a name that is no option id', () => {
+      expect(parsed({ recommendedOptionId: 'z' })).toBeUndefined();
+      expect(parsed({ recommendedOptionId: null })).toBeUndefined();
+      expect(parsed({ ...unnamed({}, { description: 'Recomendado: x' }), recommendedOptionId: '' })).toBe('b');
+      expect(parsed({ recommendedOptionId: 'Sí' })).toBe('a');
+    });
+
+    test('drops it from a free-text question', () => {
+      expect(parsed({ recommendedOptionId: 'a' }, freeText)).toBeUndefined();
+    });
+
+    test('leaves what is not a question to be refused', () => {
+      for (const bad of [null, 'x', { id: 'q', prompt: '¿?', options: 'a' }, { id: 'q', prompt: '¿?', options: [null] }]) {
+        expect(construirCardSchema.safeParse({ ...questionsCard(1), questions: [bad] }).success).toBe(false);
+      }
+    });
   });
 
   test('never asks the same question twice', () => {
