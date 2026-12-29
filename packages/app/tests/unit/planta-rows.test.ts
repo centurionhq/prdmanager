@@ -63,6 +63,50 @@ describe('toPlantaRows', () => {
   });
 });
 
+describe('the stop of a BC row (SDD-169 D3)', () => {
+  const stopOf = (bc: FeatureLineDto) => toPlantaRows([bc], 'bc')[0]!.feature.andonStation;
+  const stoppedPrd = (id: string, andonStation: FeatureLineDto['andonStation']) => line(id, 'PRD', { andonStation });
+
+  it('takes the stop of a nested child', () => {
+    expect(stopOf(line('BC-001', 'BC', { children: [line('PRD-001', 'PRD'), stoppedPrd('PRD-002', 'diseno_tecnico')] }))).toBe('diseno_tecnico');
+  });
+
+  it('takes the stop of a deeper descendant', () => {
+    const fr = line('FR-001', 'FR', { andonStation: 'producto' });
+
+    expect(stopOf(line('BC-001', 'BC', { children: [line('PRD-001', 'PRD', { children: [fr] })] }))).toBe('producto');
+  });
+
+  it.each([
+    ['its own', 'producto', 'construccion', 'producto'],
+    ["a child's", 'construccion', 'producto', 'producto'],
+  ] as const)('keeps the earliest stop when it is %s', (_, own, child, expected) => {
+    expect(stopOf(line('BC-001', 'BC', { andonStation: own, children: [stoppedPrd('PRD-001', child)] }))).toBe(expected);
+  });
+
+  it('leaves a BC without stops as it was', () => {
+    const bc = line('BC-001', 'BC', { children: [line('PRD-001', 'PRD')] });
+
+    expect(toPlantaRows([bc], 'bc')[0]!.feature).not.toHaveProperty('andonStation');
+  });
+
+  it('keeps a delivered BC with a stopped delivered child on screen without the history', () => {
+    const child = line('PRD-001', 'PRD', { station: 'entregado', andonStation: 'producto' });
+    const [bcRow] = toPlantaRows([line('BC-001', 'BC', { station: 'entregado', children: [child] })], 'bc');
+
+    expect(isHiddenWithoutHistory(bcRow!, 'bc')).toBe(false);
+  });
+
+  it('does not mutate its input', () => {
+    const bc = line('BC-001', 'BC', { children: [stoppedPrd('PRD-001', 'producto')] });
+    const before = structuredClone(bc);
+
+    toPlantaRows([bc], 'bc');
+
+    expect(bc).toEqual(before);
+  });
+});
+
 const row = (feature: FeatureLineDto) => ({ feature, parentIds: [] });
 
 describe('row predicates', () => {
@@ -103,5 +147,47 @@ describe('row predicates', () => {
     const delivered = line('PRD-001', 'PRD', { station: 'entregado', children: [line('FR-001', 'FR')] });
 
     expect(isHiddenWithoutHistory(row(delivered), 'prd')).toBe(true);
+  });
+});
+
+describe('a stopped initiative without a business case in the bc view (PRD-048)', () => {
+  const orphan = (id: string, kind: FeatureLineDto['kind']) => line(id, kind, { andonStation: 'diseno_tecnico' });
+
+  it.each(['PRD', 'FR', 'MRD'] as const)('gives a stopped top-level %s its own row', (kind) => {
+    const rows = toPlantaRows([line('BC-001', 'BC'), orphan(`${kind}-009`, kind)], 'bc');
+
+    expect(summarize(rows)).toEqual([
+      ['BC-001', []],
+      [`${kind}-009`, []],
+    ]);
+  });
+
+  it('does not add one that is not stopped', () => {
+    expect(toPlantaRows([line('PRD-009', 'PRD'), line('FR-009', 'FR')], 'bc')).toEqual([]);
+  });
+});
+
+describe('the document a BC row is stopped by (PRD-048)', () => {
+  const stoppedBy = (bc: FeatureLineDto) => toPlantaRows([bc], 'bc')[0]!.stoppedBy?.id;
+  const stopped = (id: string, andonStation: FeatureLineDto['andonStation'], extra: Partial<FeatureLineDto> = {}) =>
+    line(id, 'PRD', { andonStation, ...extra });
+
+  it('names the descendant whose stop the row inherits', () => {
+    const fr = line('FR-001', 'FR', { andonStation: 'producto' });
+    const bc = line('BC-001', 'BC', { andonStation: 'construccion', children: [stopped('PRD-001', 'diseno_tecnico', { children: [fr] })] });
+
+    expect(stoppedBy(bc)).toBe('FR-001');
+  });
+
+  it('keeps the BC when its own stop is as early as any of the family', () => {
+    expect(stoppedBy(line('BC-001', 'BC', { andonStation: 'producto', children: [stopped('PRD-001', 'producto')] }))).toBeUndefined();
+  });
+
+  it('takes the first of the descendants stopped at the same station', () => {
+    expect(stoppedBy(line('BC-001', 'BC', { children: [stopped('PRD-001', 'producto'), stopped('PRD-002', 'producto')] }))).toBe('PRD-001');
+  });
+
+  it('names nobody for a row that is not stopped', () => {
+    expect(stoppedBy(line('BC-001', 'BC', { children: [line('PRD-001', 'PRD')] }))).toBeUndefined();
   });
 });

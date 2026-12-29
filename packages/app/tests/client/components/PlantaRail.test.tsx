@@ -36,6 +36,9 @@ function renderRail(extra: Partial<PlantaRailProps> = {}) {
     onToggleOrders: vi.fn(),
     stationFilter: <button type="button">filtro-estacion</button>,
     stoppedFilter: <button type="button">filtro-detenida</button>,
+    stoppedByStation: { entrada: 0, caso_negocio: 1, producto: 0, diseno_tecnico: 100, planificacion: 0, construccion: 0, entregado: 0 },
+    exploredStation: null,
+    onExploreStopped: vi.fn(),
     emptyState: <p>nada</p>,
     ...extra,
   };
@@ -71,6 +74,22 @@ describe('PlantaRail', () => {
 
     expect(within(rowItems()[0]!).getByText('detenida en Diseño técnico')).toBeDefined();
     expect(within(rowItems()[1]!).queryByText(/detenida en/)).toBeNull();
+  });
+
+  it('links the stop to the drift of the stopped initiative (PRD-048)', () => {
+    renderRail();
+
+    const link = within(rowItems()[0]!).getByRole('link', { name: 'BC-001 Importador, línea detenida en Diseño técnico. Ver drift.' });
+    expect(link.getAttribute('href')).toBe('/o/acme/p/web/drift?feature=BC-001');
+    expect(link.textContent).toBe('detenida en Diseño técnico');
+  });
+
+  it('links an inherited stop to the drift of the descendant that is stopped (PRD-048)', () => {
+    const child = line('PRD-010', 'Hijo', { kind: 'PRD', andonStation: 'diseno_tecnico' });
+    renderRail({ rows: [{ feature: stopped, parentIds: [], stoppedBy: child }] });
+
+    const link = within(rowItems()[0]!).getByRole('link', { name: 'PRD-010 Hijo, línea detenida en Diseño técnico. Ver drift.' });
+    expect(link.getAttribute('href')).toBe('/o/acme/p/web/drift?feature=PRD-010');
   });
 
   /** What each of the seven cells of a row draws. */
@@ -218,5 +237,32 @@ describe('components barrel', () => {
 
     expect(barrel.PlantaRail).toBeTypeOf('function');
     expect(barrel.PlantaToolbar).toBeTypeOf('function');
+  });
+});
+
+describe('PlantaRail stopped counts (FR-090)', () => {
+  const countName = (label: string, station: string) => `${label} en ${station}: filtrar la línea de detenidas`;
+
+  it('counts the stopped initiatives of a station, in singular or plural', () => {
+    renderRail();
+
+    expect(screen.getByRole('button', { name: countName('1 detenida', 'Caso de negocio') }).textContent).toContain('1 detenida');
+    expect(screen.getByRole('button', { name: countName('100 detenidas', 'Diseño técnico') })).toBeDefined();
+    expect(screen.getAllByRole('button', { name: /filtrar la línea de detenidas/ })).toHaveLength(2);
+  });
+
+  it('explores the station of the clicked count', async () => {
+    const props = renderRail();
+
+    await userEvent.click(screen.getByRole('button', { name: countName('100 detenidas', 'Diseño técnico') }));
+
+    expect(props.onExploreStopped).toHaveBeenCalledExactlyOnceWith('diseno_tecnico');
+  });
+
+  it('marks the count of the station being explored', () => {
+    renderRail({ exploredStation: 'diseno_tecnico' });
+
+    expect(screen.getByRole('button', { name: countName('100 detenidas', 'Diseño técnico') }).getAttribute('aria-current')).toBe('true');
+    expect(screen.getByRole('button', { name: countName('1 detenida', 'Caso de negocio') }).getAttribute('aria-current')).toBeNull();
   });
 });

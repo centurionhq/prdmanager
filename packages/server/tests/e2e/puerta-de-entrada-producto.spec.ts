@@ -1,12 +1,12 @@
 /**
  * WO-917 (SDD-140, PRD-046 phase 1): the product path, in a real browser against the real server and database,
- * with the fake model. From the Planta's entry band, through the chat, to a published PRD that hangs from an
+ * with the fake model. From the Planta's writing door, through the chat, to a published PRD that hangs from an
  * approved business case, at 1440 and 375 px. The BC is seeded straight into the database: writing one is the
  * business path's journey.
  */
 import { expect, test } from '@playwright/test';
 import { login } from './accessibility-helpers.js';
-import { buildAndPublish, chooseProfile, scriptFor, VIEWPORTS, type Draft } from './construir-helpers.js';
+import { buildAndPublish, scriptFor, VIEWPORTS, writeFromPlanta, type Draft } from './construir-helpers.js';
 import { startJourney, stopJourney, type Journey } from './harness.js';
 
 const DRAFT: Draft = {
@@ -55,9 +55,7 @@ for (const viewport of VIEWPORTS) {
     const planta = `${journey.baseUrl}/o/${journey.org.slug}/p/${journey.project.slug}`;
     await page.goto(planta);
 
-    await chooseProfile(page, /Defino qué se construye/);
-    await page.getByRole('region', { name: 'Tu próximo paso' }).getByRole('link', { name: 'Escribir los requisitos' }).click();
-    await expect(page).toHaveURL(`${planta}/construir?tipo=PRD`);
+    await writeFromPlanta(page, planta, 'PRD');
 
     const docId = await buildAndPublish(page, DRAFT);
 

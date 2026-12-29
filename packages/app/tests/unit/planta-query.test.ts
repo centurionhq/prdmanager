@@ -120,10 +120,85 @@ describe('applyPlantaView counts', () => {
     expect(apply('q=entregada').stationCounts).toEqual({ ...zero, producto: 1, entregado: 1 });
   });
 
+  it('counts in its station a stopped initiative that has no business case (PRD-048)', () => {
+    const orphan = line('FR-007', 'Sin caso', { kind: 'FR', station: 'producto', andonStation: 'producto' });
+    const result = applyPlantaView([...features, orphan], parsePlantaViewState(new URLSearchParams()));
+
+    expect(result.stoppedByStation).toEqual({ ...zero, producto: 2, diseno_tecnico: 1 });
+    expect(result.rows.map((row) => row.feature.id)).toContain('FR-007');
+  });
+
+  it('counts the stopped rows of each station, ignoring the station and stopped filters (D1)', () => {
+    const expected = { ...zero, producto: 1, diseno_tecnico: 1 };
+
+    expect(apply().stoppedByStation).toEqual(expected);
+    expect(apply('estacion=construccion&detenida=no').stoppedByStation).toEqual(expected);
+    expect(apply('historial=1&estacion=entregado').stoppedByStation).toEqual(expected);
+  });
+
+  it('applies the search and the view to the stopped count of each station', () => {
+    expect(apply('q=alta').stoppedByStation).toEqual({ ...zero, diseno_tecnico: 1 });
+    expect(apply('vista=prd').stoppedByStation).toEqual(zero);
+  });
+
+  it('counts a BC under the station of its stopped child', () => {
+    const parent = line('BC-007', 'Con hijo detenido', { children: [line('PRD-002', 'Hijo', { kind: 'PRD', andonStation: 'planificacion' })] });
+    const result = applyPlantaView([parent], parsePlantaViewState(new URLSearchParams()));
+
+    expect(result.stoppedByStation).toEqual({ ...zero, planificacion: 1 });
+  });
+
   it('counts stopped values ignoring its own filter but applying the others', () => {
     expect(apply('detenida=si').stoppedCounts).toEqual({ si: 2, no: 2 });
     expect(apply('historial=1&detenida=si').stoppedCounts).toEqual({ si: 2, no: 3 });
     expect(apply('estacion=construccion').stoppedCounts).toEqual({ si: 0, no: 1 });
     expect(apply('q=alta').stoppedCounts).toEqual({ si: 1, no: 0 });
+  });
+});
+
+describe('applyPlantaView pages (FR-092)', () => {
+  const number = (index: number) => `BC-${String(index).padStart(3, '0')}`;
+  const many = Array.from({ length: 60 }, (_, index) =>
+    line(number(index + 1), `Iniciativa ${index + 1}`, {
+      ...(index >= 50 ? { andonStation: 'producto' as const } : {}),
+      children: [line(`PRD-${index + 1}`, 'Hijo', { kind: 'PRD' })],
+    }),
+  );
+  const paged = (search = '', features = many) => applyPlantaView(features, parsePlantaViewState(new URLSearchParams(search)));
+  const pageIds = (search = '') => paged(search).pageRows.map((row) => row.feature.id);
+  const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) => number(from + index));
+
+  it.each([
+    ['', 1, range(1, 25)],
+    ['&page=2', 2, range(26, 50)],
+    ['&page=3', 3, range(51, 60)],
+  ])('cuts 25 rows after filtering and ordering: %s', (page, expected, ids) => {
+    const search = `orden=id:asc${page}`;
+
+    expect(paged(search)).toMatchObject({ page: expected, filteredTotal: 60 });
+    expect(pageIds(search)).toEqual(ids);
+  });
+
+  it('brings a page out of range back to the last one', () => {
+    expect(paged('orden=id:asc&page=9').page).toBe(3);
+    expect(pageIds('orden=id:asc&page=9')).toEqual(range(51, 60));
+  });
+
+  it('is on page 1 when nothing matches', () => {
+    expect(paged('q=nada&page=4')).toMatchObject({ page: 1, filteredTotal: 0, pageRows: [] });
+  });
+
+  it('keeps each PRD inside the row of its BC', () => {
+    expect(paged('orden=id:asc&page=2').pageRows[0]!.feature.children.map((child) => child.id)).toEqual(['PRD-26']);
+  });
+
+  it('measures everything, not the page', () => {
+    const result = paged('page=2');
+
+    expect(result.total).toBe(60);
+    expect(result.rows).toHaveLength(60);
+    expect(result.stationCounts.producto).toBe(10);
+    expect(result.stoppedByStation.producto).toBe(10);
+    expect(result.stoppedCounts).toEqual({ si: 10, no: 50 });
   });
 });

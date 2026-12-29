@@ -1,0 +1,108 @@
+.band {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+  padding: var(--space-3) var(--space-6);
+  background: var(--superficie);
+  border: var(--rule);
+  border-radius: var(--radius-plate);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-stretch: var(--stretch-wide);
+}
+
+.doors {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Stacked at 375px, both doors still take the height of the taller one. */
+  grid-auto-rows: 1fr;
+  flex: 0 1 44rem;
+  align-items: stretch;
+  gap: var(--space-3);
+  margin-left: auto;
+}
+
+.door {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--hit-target);
+  padding: var(--space-1) var(--space-4);
+  border: var(--rule);
+  border-radius: var(--radius-plate);
+  background: var(--superficie);
+  color: var(--grafito);
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) var(--ease-out);
+}
+
+.door:hover {
+  background: var(--relleno);
+  color: var(--grafito);
+}
+
+.door:active {
+  border-color: var(--apagado);
+  transform: translateY(1px);
+}
+
+.door:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.action {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  font-stretch: var(--stretch-wide);
+  line-height: 1.25;
+}
+
+.purpose {
+  font-size: var(--text-xs);
+  line-height: 1.3;
+  color: var(--apagado);
+}
+
+.arrow {
+  flex: none;
+  transition: transform var(--duration-fast) var(--ease-out);
+}
+
+.door:hover .arrow {
+  transform: translateX(2px);
+}
+
+@media (max-width: 767px) {
+  .band {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .doors {
+    grid-template-columns: minmax(0, 1fr);
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .door,
+  .arrow {
+    transition: none;
+  }
+}

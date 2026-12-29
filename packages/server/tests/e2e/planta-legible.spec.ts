@@ -59,7 +59,7 @@ async function withReportedProject(context: BrowserContext): Promise<void> {
 const rows = (page: Page): Locator => page.getByRole('list', { name: 'Iniciativas' }).getByRole('listitem');
 const rowIds = async (page: Page): Promise<string[]> => {
   const names = await rows(page)
-    .getByRole('link')
+    .locator('a[href*="/arbol/"]')
     .evaluateAll((links) => links.map((link) => link.getAttribute('aria-label') ?? ''));
   return names.map((name) => name.split(' ')[0]!);
 };
@@ -174,9 +174,6 @@ test('la Planta se elige, se acota, se ordena y se comparte desde la URL (WO-883
   const page = await context.newPage();
   await login(page, baseUrl, alice.email);
   await page.goto(plantaUrl);
-  // The profile is chosen once; from then on the entry band is the one-line «Tu próximo paso».
-  await page.getByRole('button', { name: /negocio/i }).first().click();
-  await expect(page.getByRole('region', { name: 'Tu próximo paso' })).toBeVisible();
 
   await test.step('por defecto: los BC vigentes, sin lo entregado', async () => {
     await expect(rows(page)).toHaveCount(3);
@@ -306,12 +303,13 @@ test('la Planta se elige, se acota, se ordena y se comparte desde la URL (WO-883
     await expectFilterPanelWhole(page, 'Filtrar por estación', 'Filtro de estación');
     await expectFilterPanelWhole(page, 'Filtrar por detenida', 'Filtro de detenida');
 
-    const notice = page.getByText(/iniciativas? detenidas?$/);
-    await notice.click();
-    await expect(page.getByRole('list', { name: 'Iniciativas detenidas' })).toBeVisible();
+    await page.getByRole('button', { name: /filtrar la línea de detenidas$/ }).click();
+    await expectQuery(page, { estacion: 'diseno_tecnico', detenida: 'si' });
+    await expect(rows(page)).toHaveCount(1);
     await expectNoHorizontalScroll(page);
-    await page.screenshot({ path: `${SHOTS}planta-legible-375-aviso.png` });
-    await notice.click();
+    await page.screenshot({ path: `${SHOTS}planta-legible-375-detenidas.png` });
+    await button(page, 'Limpiar búsqueda y filtros').click();
+    await expect(rows(page)).toHaveCount(3);
 
     await page.getByRole('radio', { name: 'PRD' }).click();
     await expect(rows(page)).toHaveCount(2);

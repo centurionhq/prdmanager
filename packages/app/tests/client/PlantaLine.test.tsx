@@ -42,6 +42,7 @@ const ids = (): string[] => {
   if (!list) return [];
   return within(list)
     .getAllByRole('link')
+    .filter((link) => link.getAttribute('href')!.includes('/arbol/'))
     .map((link) => link.getAttribute('aria-label')!.split(' ')[0]!);
 };
 const params = (router: ReturnType<typeof renderLine>) => Object.fromEntries(new URLSearchParams(router.state.location.search));
@@ -49,14 +50,14 @@ const click = (name: string | RegExp) => userEvent.click(screen.getByRole('butto
 const status = () => screen.getByRole('status').textContent;
 
 describe('PlantaLine: from the URL to the screen', () => {
-  it('shows the current BCs by default, under the heading, with the stopped notice', () => {
+  it('shows the current BCs by default, under the heading, with the stopped count', () => {
     renderLine();
 
     const section = screen.getByRole('region', { name: 'La línea' });
     expect(within(section).getByRole('heading', { level: 2, name: 'La línea' })).toBeDefined();
-    expect(ids()).toEqual(['BC-001', 'BC-002']);
+    expect(ids()).toEqual(['BC-002', 'BC-001']);
     expect(status()).toBe('2 de 2 iniciativas');
-    expect(screen.getByText('1 iniciativa detenida')).toBeDefined();
+    expect(screen.getByRole('button', { name: '1 detenida en Diseño técnico: filtrar la línea de detenidas' })).toBeDefined();
     expect(screen.getByRole('button', { name: 'Ver historial (1)' })).toBeDefined();
   });
 
@@ -73,13 +74,7 @@ describe('PlantaLine: from the URL to the screen', () => {
   it('ignores invalid parameters', () => {
     renderLine('?vista=zzz&estacion=nada&orden=x:y&detenida=quizas');
 
-    expect(ids()).toEqual(['BC-001', 'BC-002']);
-  });
-
-  it('keeps naming every stopped initiative whatever is filtered', () => {
-    renderLine('?q=nadaqueexista');
-
-    expect(screen.getByText('1 iniciativa detenida')).toBeDefined();
+    expect(ids()).toEqual(['BC-002', 'BC-001']);
   });
 });
 
@@ -98,7 +93,7 @@ describe('PlantaLine: from the screen to the URL', () => {
 
     await click('Ver historial (1)');
     expect(params(router)).toEqual({ historial: '1' });
-    expect(ids()).toEqual(['BC-001', 'BC-002', 'BC-003']);
+    expect(ids()).toEqual(['BC-002', 'BC-001', 'BC-003']);
     expect(router.state.historyAction).toBe('REPLACE');
 
     await click('Ocultar historial (1)');
@@ -137,12 +132,12 @@ describe('PlantaLine: from the screen to the URL', () => {
   it('filters by station from the column header, adding and removing', async () => {
     const router = renderLine();
 
-    await click('Producto');
-    expect(params(router)).toEqual({ estacion: 'producto' });
+    await click('Diseño técnico');
+    expect(params(router)).toEqual({ estacion: 'diseno_tecnico' });
     expect(ids()).toEqual(['BC-002']);
     await click('Entregado');
-    expect(params(router)).toEqual({ estacion: 'producto,entregado', historial: '1' });
-    await click('Producto');
+    expect(params(router)).toEqual({ estacion: 'diseno_tecnico,entregado', historial: '1' });
+    await click('Diseño técnico');
     expect(params(router)).toEqual({ estacion: 'entregado', historial: '1' });
   });
 
@@ -164,11 +159,11 @@ describe('PlantaLine: from the screen to the URL', () => {
     expect(screen.getByRole('radiogroup', { name: 'Filtro de detenida' })).toBeDefined();
     expect(screen.getByRole('radio', { name: 'Todas' })).toHaveProperty('checked', true);
 
-    await userEvent.click(screen.getByRole('radio', { name: 'No detenidas 2' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'No detenidas 1' }));
     expect(params(router)).toEqual({ detenida: 'no' });
     expect(screen.getByText('Sin las detenidas')).toBeDefined();
 
-    await userEvent.click(screen.getByRole('radio', { name: 'Detenidas 0' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Detenidas 1' }));
     expect(params(router)).toEqual({ detenida: 'si' });
     expect(screen.getByText('Solo detenidas')).toBeDefined();
 
@@ -177,11 +172,21 @@ describe('PlantaLine: from the screen to the URL', () => {
   });
 
   it('clears search and filters, keeping view and order', async () => {
-    const router = renderLine('?q=bus&estacion=producto&orden=id:asc');
+    const router = renderLine('?q=bus&estacion=diseno_tecnico&orden=id:asc');
 
     await click('Limpiar búsqueda y filtros');
 
     expect(params(router)).toEqual({ orden: 'id:asc' });
+  });
+});
+
+describe('PlantaLine: the page in the URL', () => {
+  it('goes back to the first page when the search changes', async () => {
+    const router = renderLine('?page=3&otro=1');
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Buscar por id o título' }), 'a');
+
+    expect(params(router)).toEqual({ otro: '1', q: 'a' });
   });
 });
 
@@ -263,5 +268,86 @@ describe('PlantaLine: empty and orders', () => {
     });
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(button);
+  });
+});
+
+describe('PlantaLine: exploring the stopped initiatives of a station (FR-090)', () => {
+  const count = /^1 detenida en Diseño técnico: filtrar la línea de detenidas$/;
+
+  it('sets Estación and Detenida, keeping the search, and goes back to page 1', async () => {
+    const router = renderLine('?q=b&page=3&orden=id:asc');
+
+    await click(count);
+
+    expect(params(router)).toEqual({ q: 'b', orden: 'id:asc', estacion: 'diseno_tecnico', detenida: 'si' });
+    expect(ids()).toEqual(['BC-002']);
+    expect(screen.getByRole('button', { name: count }).getAttribute('aria-current')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Filtrar por estación: Diseño técnico' })).toBeDefined();
+    expect(screen.getByRole('button', { name: /^Filtrar por detenida: Detenidas/i })).toBeDefined();
+  });
+
+  it('replaces the stations already chosen', async () => {
+    const router = renderLine('?estacion=construccion,producto&detenida=no');
+
+    await click(count);
+
+    expect(params(router)).toEqual({ estacion: 'diseno_tecnico', detenida: 'si' });
+  });
+
+  it('turns the history on for a stopped initiative counted under Entregado', async () => {
+    const board: LineBoardDto = {
+      features: [line('BC-009', 'Cerrada a medias', { station: 'entregado', andonStation: 'entregado' })],
+      andon: null,
+    };
+    const router = renderLine('', board);
+
+    await click('1 detenida en Entregado: filtrar la línea de detenidas');
+
+    expect(params(router)).toEqual({ estacion: 'entregado', detenida: 'si', historial: '1' });
+  });
+
+  it('draws no count where nothing is stopped', () => {
+    renderLine('', { features: [line('BC-001', 'Importador')], andon: null });
+
+    expect(screen.queryByRole('button', { name: /filtrar la línea de detenidas/ })).toBeNull();
+  });
+});
+
+describe('PlantaLine: the line in pages of 25 (FR-092)', () => {
+  const many: LineBoardDto = {
+    features: Array.from({ length: 47 }, (_, index) => line(`BC-${String(index + 1).padStart(3, '0')}`, `Iniciativa ${index + 1}`)),
+    andon: null,
+  };
+  const pager = () => screen.getByRole('navigation', { name: 'Páginas de la línea' });
+
+  it('draws one page and keeps the toolbar counting the whole filtered total', async () => {
+    const router = renderLine('', many);
+
+    expect(ids()).toHaveLength(25);
+    expect(status()).toBe('47 de 47 iniciativas');
+    expect(pager().textContent).toContain('1–25 de 47 iniciativas');
+
+    await click('Siguiente');
+
+    expect(params(router)).toEqual({ page: '2' });
+    expect(ids()).toHaveLength(22);
+    expect(ids()[0]).toBe('BC-026');
+    expect(pager().textContent).toContain('26–47 de 47 iniciativas');
+  });
+
+  it('shows the last page for a page past the end, and Anterior goes back from it', async () => {
+    const router = renderLine('?page=9', many);
+
+    expect(ids()).toHaveLength(22);
+    await click('Anterior');
+
+    expect(params(router)).toEqual({});
+    expect(ids()[0]).toBe('BC-001');
+  });
+
+  it('draws no paginator when everything fits in one page', () => {
+    renderLine();
+
+    expect(screen.queryByRole('navigation', { name: 'Páginas de la línea' })).toBeNull();
   });
 });

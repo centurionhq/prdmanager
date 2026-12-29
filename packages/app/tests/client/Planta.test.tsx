@@ -267,27 +267,25 @@ describe('Planta', () => {
     expect(within(row).getByText('sin caso de negocio')).toBeTruthy();
   });
 
-  it('draws no FR row in either view, only its stop in the notice (PRD-045 R1)', async () => {
+  it('draws a stopped FR without business case as its own bc row, and none in the prd view (PRD-048)', async () => {
     mockBoard();
     renderPlanta();
 
-    const row = /FR-001 Persistencia de borradores, estación/;
-    await screen.findByRole('list', { name: 'Iniciativas' });
-    expect(screen.queryByRole('link', { name: row })).toBeNull();
+    const row = /FR-001 Persistencia de borradores, estación Diseño técnico, línea detenida en Diseño técnico, sin caso de negocio/;
+    expect(await screen.findByRole('link', { name: row })).toBeTruthy();
     await userEvent.click(screen.getByRole('radio', { name: 'PRD' }));
     expect(screen.queryByRole('link', { name: row })).toBeNull();
-    expect(screen.getByRole('link', { name: /FR-001 Persistencia de borradores, línea detenida/ })).toBeTruthy();
   });
 
   const precedes = (a: Element, b: Element): boolean => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-  it('draws the indicators first under the title, then the entry band, then the line (PRD-045 R7)', async () => {
+  it('draws the indicators first under the title, then the two doors, then the line (PRD-045 R7)', async () => {
     mockBoard();
     renderPlanta();
 
     const line = await screen.findByRole('region', { name: 'La línea' });
     const strip = screen.getByRole('region', { name: 'Indicadores de la planta' });
-    const band = screen.getByRole('heading', { name: '¿Qué venís a hacer acá?' }).closest('section')!;
+    const band = screen.getByRole('navigation', { name: 'Conectá Claude Code o escribí un PRD' });
     expect(precedes(screen.getByRole('heading', { level: 1, name: 'Planta' }), strip)).toBe(true);
     expect(precedes(strip, band)).toBe(true);
     expect(precedes(band, line)).toBe(true);
@@ -1065,26 +1063,14 @@ describe('Planta', () => {
     expect(await screen.findByText('arbol screen')).toBeTruthy();
   });
 
-  it('the notice lists every stopped initiative, earliest station first, each linked to its own drift (WO-680, SDD-084 D1/D4)', async () => {
-    vi.spyOn(client, 'getLineBoard').mockResolvedValue(LINE_BOARD);
-    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
+  it('draws no list of stopped initiatives apart from the line (FR-090)', async () => {
+    mockBoard();
     renderPlanta();
 
-    const notice = await screen.findByRole('list', { name: 'Iniciativas detenidas' });
-    // FR-001 is stopped at Diseño técnico (earlier) and BC-001 at Construcción (later): earliest first,
-    // even though the project-wide andon is BC-001. Both are named and linked -- not just the earliest.
-    const links = within(notice).getAllByRole('link');
-    expect(links.map((link) => link.getAttribute('href'))).toEqual([
-      '/o/acme/p/web/drift?feature=FR-001',
-      '/o/acme/p/web/drift?feature=BC-001',
-    ]);
-    expect(within(notice).getByText('FR-001')).toBeTruthy();
-    expect(within(notice).getByText('Persistencia de borradores')).toBeTruthy();
-    expect(within(notice).getByText('BC-001')).toBeTruthy();
-    expect(within(notice).getByText('Importador incremental de repos')).toBeTruthy();
-    // Each row names its stopped station in text, not only by color.
-    expect(within(notice).getAllByText(/detenida en diseño técnico/i).length).toBeGreaterThan(0);
-    expect(within(notice).getAllByText(/detenida en construcción/i).length).toBeGreaterThan(0);
+    await screen.findByRole('list', { name: 'Iniciativas' });
+    expect(screen.queryByRole('list', { name: 'Iniciativas detenidas' })).toBeNull();
+    expect(screen.queryByText(/iniciativas? detenidas?$/)).toBeNull();
+    expect(document.querySelector('details summary')?.textContent ?? '').not.toMatch(/detenida/);
   });
 
   it('marks every stopped row with text and an accessible name, not just the project andon (WO-680, SDD-084 D2)', async () => {
@@ -1097,105 +1083,20 @@ describe('Planta', () => {
 
     // BC-002 is stopped but is NOT the project-wide andon: it must still be marked.
     const other = await screen.findByRole('link', { name: /BC-002 Reducir el churn de cuentas, estación Producto, línea detenida en Producto/ });
-    expect(within(other.closest('li')!).getByText(/detenida en producto/i)).toBeTruthy();
+    expect(within(other.closest('li')!).getByText(/^detenida en producto/i)).toBeTruthy();
 
     const andon = screen.getByRole('link', { name: /BC-001 Importador incremental de repos, estación Construcción, línea detenida en Construcción/ });
     expect(within(andon.closest('li')!).getByText(/detenida en construcción/i)).toBeTruthy();
   });
 
-  it('keeps the drift destination only in the notice: the station cell is no longer a link to drift (WO-680, SDD-084 D4)', async () => {
+  it('clicking the stop of a row navigates to the drift screen filtered by that initiative (PRD-048)', async () => {
     vi.spyOn(client, 'getLineBoard').mockResolvedValue(LINE_BOARD);
     vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
     renderPlanta();
 
-    const notice = await screen.findByRole('list', { name: 'Iniciativas detenidas' });
-    const driftLinks = screen.getAllByRole('link').filter((link) => (link.getAttribute('href') ?? '').includes('/drift?feature='));
-    expect(driftLinks).toHaveLength(2);
-    for (const link of driftLinks) expect(notice.contains(link)).toBe(true);
-  });
-
-  it('clicking an andon notice row navigates to the drift screen filtered by that initiative', async () => {
-    vi.spyOn(client, 'getLineBoard').mockResolvedValue(LINE_BOARD);
-    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
-    renderPlanta();
-
-    await userEvent.click(await screen.findByRole('link', { name: /BC-001 Importador incremental de repos, línea detenida en Construcción\. Ver drift\./ }));
+    const rows = await screen.findByRole('list', { name: 'Iniciativas' });
+    await userEvent.click(within(rows).getByRole('link', { name: /BC-001 Importador incremental de repos, línea detenida en Construcción\. Ver drift\./ }));
     expect(await screen.findByText('drift screen')).toBeTruthy();
-  });
-
-  it('collapses the stopped initiatives behind a counted summary, closed by default', async () => {
-    vi.spyOn(client, 'getLineBoard').mockResolvedValue(LINE_BOARD);
-    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
-    renderPlanta();
-
-    const summary = await screen.findByText('2 iniciativas detenidas');
-    const details = summary.closest('details');
-    expect(details).not.toBeNull();
-    expect(details?.open).toBe(false);
-
-    await userEvent.click(summary);
-    expect(details?.open).toBe(true);
-    expect(screen.getByRole('link', { name: /BC-001 Importador incremental de repos, línea detenida en Construcción\. Ver drift\./ })).toBeTruthy();
-    expect(screen.getByRole('link', { name: /FR-001 Persistencia de borradores, línea detenida en Diseño técnico\. Ver drift\./ })).toBeTruthy();
-  });
-
-  it('uses the singular in the summary when a single initiative is stopped', async () => {
-    vi.spyOn(client, 'getLineBoard').mockResolvedValue({
-      ...LINE_BOARD,
-      features: LINE_BOARD.features.map((feature) => (feature.id === 'FR-001' ? { ...feature, andonStation: undefined } : feature)),
-    });
-    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
-    renderPlanta();
-
-    expect(await screen.findByText('1 iniciativa detenida')).toBeTruthy();
-  });
-
-  it('renders no stopped summary when nothing is stopped', async () => {
-    vi.spyOn(client, 'getLineBoard').mockResolvedValue({
-      ...LINE_BOARD,
-      features: LINE_BOARD.features.map((feature) => ({ ...feature, andonStation: undefined })),
-    });
-    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
-    renderPlanta();
-
-    await screen.findByText('Commits con Refs');
-    expect(screen.queryByText(/iniciativas? detenidas?$/)).toBeNull();
-    // SDD-106 D4 (WO-753): with nothing stopped there is no panel either -- no empty `<details>` left behind.
-    expect(screen.queryByRole('list', { name: 'Iniciativas detenidas' })).toBeNull();
-    expect(document.querySelector('details')).toBeNull();
-  });
-
-  it('with 35 stopped, the closed summary counts them all and the panel keeps its bounded class (SDD-106 D3, WO-753)', async () => {
-    // The defect's own scale (35 stopped initiatives, measured by the owner): jsdom cannot compute
-    // `max-height`, so this case defends what it *can* see -- the notice is born closed, counts every one in
-    // text, and the panel is still the single element whose class carries the cap
-    // (`StoppedNotice.module.css`'s `.andon`). The measured geometry is enforced over the real bundle in
-    // `packages/server/tests/e2e/planta-entrada-ordenes.spec.ts`.
-    const stopped = Array.from({ length: 35 }, (_, index) => ({
-      id: `FR-${String(900 + index)}`,
-      kind: 'FR' as const,
-      title: `Iniciativa detenida ${index + 1}`,
-      status: 'in_progress',
-      station: 'entregado' as const,
-      andonStation: 'construccion' as const,
-      progress: { done: 0, total: 1, stopped: 1 },
-      children: [],
-    }));
-    vi.spyOn(client, 'getLineBoard').mockResolvedValue({ features: stopped, andon: { featureId: 'FR-900', station: 'construccion' } });
-    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
-    renderPlanta();
-
-    const summary = await screen.findByText('35 iniciativas detenidas');
-    const details = summary.closest('details');
-    expect(details).not.toBeNull();
-    expect(details?.open).toBe(false);
-    expect(details?.className).toContain('andonDetails');
-
-    // A closed `<details>` hides the panel in a real browser; jsdom keeps it in the DOM, which is exactly
-    // what lets this case assert the class that carries the cap is still the panel's own.
-    const panel = screen.getByRole('list', { name: 'Iniciativas detenidas' });
-    expect(panel.className).toContain('andon');
-    expect(within(panel).getAllByRole('link')).toHaveLength(35);
   });
 
   it('shows an empty state when there are no features on the line', async () => {
@@ -1204,6 +1105,35 @@ describe('Planta', () => {
     renderPlanta();
 
     expect(await screen.findByText(/todavía no hay features en la línea/i)).toBeTruthy();
+  });
+
+  const doors = () => screen.queryByRole('navigation', { name: 'Conectá Claude Code o escribí un PRD' });
+
+  it('offers the two doors while the line is still loading', () => {
+    vi.spyOn(client, 'getLineBoard').mockReturnValue(new Promise(() => undefined));
+    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
+    renderPlanta();
+
+    expect(doors()).not.toBeNull();
+    expect(screen.queryByRole('region', { name: 'La línea' })).toBeNull();
+  });
+
+  it('keeps the two doors when the line fails to load', async () => {
+    vi.spyOn(client, 'getLineBoard').mockRejectedValue(new Error('down'));
+    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
+    renderPlanta();
+
+    await screen.findByText('No pudimos cargar la planta');
+    expect(doors()).not.toBeNull();
+  });
+
+  it('puts the two doors above the empty state', async () => {
+    vi.spyOn(client, 'getLineBoard').mockResolvedValue({ features: [], andon: null });
+    vi.spyOn(client, 'getMetrics').mockResolvedValue(EMPTY_METRICS);
+    renderPlanta();
+
+    const empty = await screen.findByText('Todavía no hay features en la línea');
+    expect(precedes(doors()!, empty)).toBe(true);
   });
 
   it('shows an error state when the line board fails to load', async () => {

@@ -1,6 +1,6 @@
 /**
  * WO-573 (SDD-055/PRD-033 R4): the developer path, in a real browser against the real server and database.
- * From the Planta's entry band to the setup screen, checking the two things that can only be wrong in a real
+ * From the Planta's door to the setup screen, checking the two things that can only be wrong in a real
  * browser: the commands carry *this* server's origin (not a literal anyone could copy wrong), and the state
  * shown matches the credentials the database actually holds.
  */
@@ -41,9 +41,8 @@ test('el camino de developer: los comandos traen este servidor, y el estado sale
   const planta = `${journey.baseUrl}/o/${journey.org.slug}/p/${journey.project.slug}`;
   await page.goto(planta);
 
-  // La puerta de la Planta lleva al camino de developer.
-  await page.getByRole('button', { name: /Escribo el código/ }).click();
-  await page.getByRole('region', { name: 'Tu próximo paso' }).getByRole('link', { name: 'Conectar mi entorno' }).click();
+  // La puerta de la Planta lleva a la puesta en marcha, sin elegir un perfil antes.
+  await page.getByRole('link', { name: /^Conectar Claude Code o un agente/ }).click();
   await expect(page).toHaveURL(`${planta}/construir/developer`);
   await expect(page.getByRole('heading', { level: 1, name: 'Conectar tu entorno a este proyecto' })).toBeVisible();
 

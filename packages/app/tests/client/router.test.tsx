@@ -104,6 +104,14 @@ describe('app router', () => {
       }
     });
 
+    it('entering a project does not read the profile nobody there uses', async () => {
+      const router = createMemoryRouter(routes, { initialEntries: ['/o/acme/p/web/nope'] });
+      render(<RouterProvider router={router} />);
+
+      expect(await screen.findByRole('heading', { name: 'Esta pantalla no existe en Web' })).toBeTruthy();
+      expect(client.getProfile).not.toHaveBeenCalled();
+    });
+
     it('a real project sibling (drift) is won by ProjectShell, not by the org splat', async () => {
       const router = createMemoryRouter(routes, { initialEntries: ['/o/acme/p/web/drift'] });
       render(<RouterProvider router={router} />);
