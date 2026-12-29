@@ -59,6 +59,14 @@
     {
       "id": "page-15",
       "name": "PRD-046 · Vivo y medios (fase 7)"
+    },
+    {
+      "id": "page-16",
+      "name": "PRD-046 · Entrega de diseños (SDD-168)"
+    },
+    {
+      "id": "page-17",
+      "name": "PRD-046 · Pendientes de fase 3"
     }
   ],
   "artboards": [
@@ -993,6 +1001,42 @@
       "w": 375,
       "h": 812,
       "page": "page-11"
+    },
+    {
+      "file": "Construir-Entrega.dc.html",
+      "title": "Entrega de diseños",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-16"
+    },
+    {
+      "file": "Construir-Entrega-Mobile.dc.html",
+      "title": "Entrega de diseños · 375",
+      "x": 1600,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "page": "page-16"
+    },
+    {
+      "file": "Construir-Pendientes.dc.html",
+      "title": "Pendientes de fase 3",
+      "x": 0,
+      "y": 0,
+      "w": 1440,
+      "h": 960,
+      "page": "page-17"
+    },
+    {
+      "file": "Construir-Pendientes-Mobile.dc.html",
+      "title": "Pendientes de fase 3 · 375",
+      "x": 1600,
+      "y": 0,
+      "w": 375,
+      "h": 812,
+      "page": "page-17"
     }
   ],
   "annotations": [
@@ -1147,6 +1191,22 @@
       "y": -240,
       "w": 900,
       "text": "PRD-046 · Lienzo (WO-1122, SDD-160). Aprobado el 2026-12-28.\n\nChat centrado; con un diseño, el chat a un lado y todas las pantallas a la derecha. Reemplaza las láminas de una pantalla por vez (Construir-Editar*, WO-947) y la vista de fase 2. Estados en las propiedades «Estado» y «Vista»."
+    },
+    {
+      "page": "page-16",
+      "id": "prd046-entrega-intro",
+      "x": 0,
+      "y": -240,
+      "w": 900,
+      "text": "PRD-046 · Entrega de diseños a quien construye (WO-1209, SDD-168). Pendiente de aprobación.\n\nDatos de ejemplo. Cada placa cambia de estado desde la propiedad «Estado»."
+    },
+    {
+      "page": "page-17",
+      "id": "prd046-pendientes-intro",
+      "x": 0,
+      "y": -240,
+      "w": 900,
+      "text": "PRD-046 · Estados sin dibujar de WO-951, 955, 956 y 963. Pendiente: aprobar o rechazar cada bloque.\n\nDatos de ejemplo. Cada placa cambia de estado desde la propiedad «Estado»."
     }
   ],
   "launch": {
