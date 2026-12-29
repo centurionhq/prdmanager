@@ -119,6 +119,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
       const detail = await getConstruirConversation(orgSlug, projectSlug, id);
       if (idRef.current === id) {
         setConversation(detail.conversation);
+        dispatch({ type: 'persisted', messages: detail.messages });
         // A turn stopped after writing never streamed what it wrote.
         dispatch({ type: 'design_edits', edits: detail.designEdits ?? [] });
       }

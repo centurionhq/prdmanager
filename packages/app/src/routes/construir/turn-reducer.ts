@@ -90,6 +90,7 @@ export type ConstruirAction =
   | { type: 'stopped' }
   | { type: 'failed'; code: string; message: string }
   | { type: 'undone'; edit: ConstruirDocumentEdit }
+  | { type: 'persisted'; messages: readonly ConstruirMessage[] }
   | { type: 'design_edits'; edits: readonly ConstruirDesignEdit[] }
   | { type: 'reset' };
 
@@ -191,6 +192,20 @@ function applyEvent(state: ConstruirState, event: ConstruirEvent): ConstruirStat
   }
 }
 
+/** Gives the messages streamed in this session the ids they were saved with. They are matched from the end
+ * by their text, which nothing else in the thread shares with them. */
+function named(items: readonly ThreadItem[], messages: readonly ConstruirMessage[]): ThreadItem[] {
+  const saved = messages.filter((message) => message.role === 'assistant' && message.content !== '');
+  const result = [...items];
+  for (let at = result.length - 1; at >= 0; at -= 1) {
+    const item = result[at]!;
+    if (item.kind !== 'agent' || !item.id.startsWith('local-')) continue;
+    const match = saved.findLastIndex((message) => message.content === item.text);
+    if (match >= 0) result[at] = { ...item, id: saved.splice(match, 1)[0]!.id };
+  }
+  return result;
+}
+
 function toItem(message: ConstruirMessage): ThreadItem | null {
   if (message.role === 'tool') {
     return { kind: 'activity', id: message.id, toolName: message.toolName ?? '', ...toolOutcome(message.toolOk, message.content) };
@@ -234,6 +249,8 @@ export function turnReducer(state: ConstruirState, action: ConstruirAction): Con
     case 'undone':
       // The requirements were read over text that is no longer there.
       return { ...state, edits: upsert(state.edits, action.edit), requirements: null };
+    case 'persisted':
+      return { ...state, items: named(state.items, action.messages) };
     case 'design_edits':
       return { ...state, designEdits: withEdits(state.designEdits, action.edits) };
     case 'reset':

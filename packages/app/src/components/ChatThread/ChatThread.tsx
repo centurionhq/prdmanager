@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactElement, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, type ReactElement, type ReactNode } from 'react';
 import type { ConstruirFinishReason, ConstruirToolName } from '@prdm/contracts';
 import type { ActivityItem, ConstruirState, NoteItem, ThreadItem } from '../../routes/construir/turn-reducer';
 import { Button } from '../Button/Button';
@@ -14,6 +14,8 @@ export interface ChatThreadProps {
   readonly error: ConstruirState['error'];
   /** Offered under a turn that did not end normally. */
   readonly onContinue?: () => void;
+  /** What goes under one of the agent's saved messages, once the turn is over. */
+  readonly afterMessage?: (messageId: string) => ReactNode;
   /** The plan and the pending card: part of the conversation, after its last message. */
   readonly children?: ReactNode;
 }
@@ -181,7 +183,7 @@ const FOLLOW_MARGIN_PX = 48;
 
 /** A conversation with the agent: messages, what it is doing, and how the turn ended. */
 export function ChatThread(props: ChatThreadProps): ReactElement {
-  const { items, busy, elapsedMs, finishReason, error, onContinue, children } = props;
+  const { items, busy, elapsedMs, finishReason, error, onContinue, afterMessage, children } = props;
   const logRef = useRef<HTMLDivElement | null>(null);
   const ending = busy ? undefined : error ? errorEnding(error) : finishReason ? ENDINGS[finishReason] : undefined;
 
@@ -207,7 +209,11 @@ export function ChatThread(props: ChatThreadProps): ReactElement {
   return (
     <div ref={logRef} onScroll={handleScroll} role="log" aria-live="polite" aria-label="Conversación" tabIndex={0} className={styles.log}>
       {items.map((item) => (
-        <Item key={item.id} item={item} conflict={refused.get(item.id)} />
+        <Fragment key={item.id}>
+          <Item item={item} conflict={refused.get(item.id)} />
+          {/* A `local-` id is a message the server has not named yet. */}
+          {afterMessage && !busy && item.kind === 'agent' && !item.id.startsWith('local-') ? afterMessage(item.id) : null}
+        </Fragment>
       ))}
       {children}
       {busy ? (

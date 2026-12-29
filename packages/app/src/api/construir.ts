@@ -67,6 +67,12 @@ export async function justifyConstruirDocument(orgSlug: string, projectSlug: str
   await request<unknown>(`${conversationPath(orgSlug, projectSlug, conversationId)}/justification`, { method: 'POST', body: input });
 }
 
+/** A copy of the conversation up to one of its messages (PRD-046 R17). */
+export async function forkConstruirConversation(orgSlug: string, projectSlug: string, conversationId: string, messageId: string): Promise<ConstruirConversation> {
+  const body = await request<{ conversation?: unknown }>(`${conversationPath(orgSlug, projectSlug, conversationId)}/fork`, { method: 'POST', body: { messageId } });
+  return parseResponse(construirConversationSchema, body.conversation);
+}
+
 async function post(path: string, body: unknown, signal: AbortSignal | undefined): Promise<Response> {
   const init = await buildFetchInit(path, { method: 'POST', body }, true);
   const response = await fetch(path, { ...init, signal });

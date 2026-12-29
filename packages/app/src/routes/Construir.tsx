@@ -22,6 +22,7 @@ import { DesignChanges } from './construir/DesignChanges.js';
 import { elementName } from './construir/design-work.js';
 import type { BoardSelection } from './construir/DesignTab.js';
 import { DocumentPane } from './construir/DocumentPane.js';
+import { ForkAction, ForkNotice } from './construir/ForkAction.js';
 import { AttachedFiles, AttachmentNotice } from './construir/Attachments.js';
 import { SendCommentsCard } from './construir/SendCommentsCard.js';
 import { VersionCard } from './construir/VersionCard.js';
@@ -84,6 +85,8 @@ const MOBILE_QUERY = '(max-width: 767px)';
 interface WorkspaceProps {
   readonly conversation: UseConversation;
   readonly onNew: () => void;
+  /** Takes the screen to another conversation. */
+  readonly onOpen: (conversationId: string) => void;
   readonly attachments: UseAttachments;
 }
 
@@ -131,6 +134,8 @@ interface ChatProps {
   readonly upload: (conversationId: string) => Promise<void>;
   /** What could not be attached. */
   readonly notice: ReactElement;
+  /** What goes under each saved message of the agent. */
+  readonly afterMessage: (messageId: string) => ReactElement | null;
 }
 
 /** The design jobs, in the thread where they were asked for. */
@@ -146,7 +151,7 @@ function DesignJobs({ designs, onOpen }: { readonly designs: UseDesigns; readonl
   );
 }
 
-function Chat({ conversation, designs, studio, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest, attachments, openSystem, onRemoveSystem, designChanges, exportJobs, upload, notice, marks, onClearMarks, versionCard }: ChatProps): ReactElement {
+function Chat({ conversation, designs, studio, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest, attachments, openSystem, onRemoveSystem, designChanges, exportJobs, upload, notice, marks, onClearMarks, versionCard, afterMessage }: ChatProps): ReactElement {
   const { state, send, answer, stop, undo, undoing, undoError } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
   const proposal = state.card?.kind === 'confirm' && state.card.action === 'design_system' ? state.card : null;
@@ -168,6 +173,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
         reasoningChars={state.reasoningChars}
         finishReason={state.finishReason}
         error={state.error}
+        afterMessage={afterMessage}
         onContinue={() => send('Seguí desde donde quedaste.', null)}
       >
         {state.plan ? <TaskPlan plan={state.plan} stopped={state.finishReason === 'aborted'} /> : null}
@@ -218,7 +224,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
   );
 }
 
-function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactElement {
+function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps): ReactElement {
   const { orgSlug, projectSlug, project, subject, personName } = useProjectShellContext();
   const { state, revision, undo, undoing, undoError } = conversation;
   const isMobile = useMediaQuery(MOBILE_QUERY);
@@ -327,13 +333,22 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
     setFocusRequest((n) => n + 1);
   }
 
-  const header = <ConversationHeader conversation={conversation} onNew={onNew} />;
+  const forkedFromId = conversation.conversation?.forkedFromId;
+  const header = (
+    <>
+      <ConversationHeader conversation={conversation} onNew={onNew} />
+      {forkedFromId ? <ForkNotice key={forkedFromId} orgSlug={orgSlug} projectSlug={projectSlug} forkedFromId={forkedFromId} onOpen={onOpen} /> : null}
+    </>
+  );
   const chat = (
     <Chat
       conversation={conversation}
       designs={designs}
       studio={studio}
       context={context}
+      afterMessage={(messageId) =>
+        conversation.conversationId ? <ForkAction orgSlug={orgSlug} projectSlug={projectSlug} conversationId={conversation.conversationId} messageId={messageId} onForked={onOpen} /> : null
+      }
       versionCard={
         viewed ? (
           <VersionCard key={`${viewed.id}:${viewing!.revision}`} orgSlug={orgSlug} projectSlug={projectSlug} designId={viewed.id} current={viewed.revision} revision={viewing!.revision} onLeave={() => setViewing(null)} onChanged={designs.reload} />
@@ -471,6 +486,7 @@ export function Construir(): ReactElement {
   const preselected = construirDocumentKindSchema.safeParse(params.get('tipo'));
   const [kind, setKind] = useState<ConstruirDocumentKind | null>(preselected.success ? preselected.data : null);
   const allowed = can(subject, 'use_agent') && can(subject, 'edit_document');
+  const [opened, setOpened] = useState(0);
   const attachments = useAttachments(orgSlug, projectSlug);
   const conversation = useConversation(orgSlug, projectSlug, allowed ? params.get('conversacion') : null);
   const { conversationId, isCurrent, state, restoring } = conversation;
@@ -509,5 +525,11 @@ export function Construir(): ReactElement {
     return <Entry kind={kind} onKind={setKind} onSend={(text) => conversation.send(text, kind, null, undefined, messageExtra(undefined, attachments.field.files), attachments.upload)} attachments={attachments.field} earlier={earlier} />;
   }
 
-  return <Workspace conversation={conversation} onNew={startOver} attachments={attachments} />;
+  // Going to another conversation starts the workspace over: what is selected belongs to the one that was left.
+  const openOther = (id: string): void => {
+    setOpened((n) => n + 1);
+    attachments.reset();
+    setParams({ conversacion: id });
+  };
+  return <Workspace key={opened} conversation={conversation} onNew={startOver} onOpen={openOther} attachments={attachments} />;
 }
