@@ -36,7 +36,7 @@ export interface AppliedDraftEdit {
 }
 
 /** The only fields the agent writes, per kind, all of them lists. Everything else is the lifecycle's, the
- * server's or a link a person decides (`justified_by`, `implements`, `impacts_paths`). */
+ * server's or a link a person decides (`justified_by`, `implements`, `architects`, `impacts_paths`). */
 const AGENT_FIELDS: Readonly<Record<string, readonly string[]>> = { BC: ['tags'], PRD: ['tags', 'evolves_from'] };
 const SECTION_MAX_CHARS = 4_000;
 /** How much of each side a deletion keeps, so its undo can tell the place is still the same. */

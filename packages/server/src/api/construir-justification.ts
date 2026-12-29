@@ -1,5 +1,5 @@
 /**
- * `.../construir/conversations/:id/justification` (SDD-147, WO-987): what justifies the business case of a
+ * `.../construir/conversations/:id/justification` (SDD-147, WO-987): what justifies the business case or MRD of a
  * conversation, chosen or written by the person. The agent has no tool for it (`draft-edit.ts`): only this
  * session route, on the person's own click, writes `justified_by`, and it is attributed to them.
  */
@@ -40,11 +40,11 @@ function linked(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
 }
 
-/** The conversation's document, only when it is a BC: a PRD is born linked to its BC. */
-async function requireBusinessCase(access: ConstruirAccess, conversationId: string) {
+/** The conversation's document, only when it is a BC or a MRD: the rest are born with their links. */
+async function requireJustifiable(access: ConstruirAccess, conversationId: string) {
   const conversation = await requireOwnConversation(access, conversationId);
   const document = conversation.documentId ? await access.documents.findById(conversation.documentId) : null;
-  if (!document || document.kind !== 'BC') throw new NotFoundError();
+  if (!document || (document.kind !== 'BC' && document.kind !== 'MRD')) throw new NotFoundError();
   return document;
 }
 
@@ -56,7 +56,7 @@ export function registerConstruirJustificationRoutes(app: FastifyInstance, opts:
 
   app.get<{ Params: ConversationRouteParams }>(path, { config }, async (req): Promise<ConstruirJustificationOptions> => {
     const access = await requireConstruirAccess(opts, req, req.params);
-    const document = await requireBusinessCase(access, req.params.conversationId);
+    const document = await requireJustifiable(access, req.params.conversationId);
     const { ydoc, hasLiveHistory } = await reconstructLiveYDoc(pool, access.org.id, document.id);
     return {
       docId: document.docId,
@@ -76,7 +76,7 @@ export function registerConstruirJustificationRoutes(app: FastifyInstance, opts:
       void reply.header('retry-after', String(rateLimit.retryAfterSeconds));
       throw new RateLimitedError();
     }
-    const document = await requireBusinessCase(access, req.params.conversationId);
+    const document = await requireJustifiable(access, req.params.conversationId);
     const requireEditable = async (): Promise<void> => {
       const current = await access.documents.findById(document.id);
       if (!current || isDocumentForcedReadOnly(current) || !WRITABLE_STATES.has(current.workflowState)) throw new ConflictError('this document can no longer be edited');
@@ -105,7 +105,7 @@ export function registerConstruirJustificationRoutes(app: FastifyInstance, opts:
       chosen = [submitted.id];
     } else {
       const offered = new Set(toCandidates(await scanProject(scope)).map((candidate) => candidate.id));
-      if (parsed.data.ids.some((id) => !offered.has(id))) throw new ValidationError('only a feedback or an artifact of this project can justify a business case');
+      if (parsed.data.ids.some((id) => !offered.has(id))) throw new ValidationError('only a feedback or an artifact of this project can justify a document');
       chosen = parsed.data.ids;
     }
 

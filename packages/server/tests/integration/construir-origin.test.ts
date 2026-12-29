@@ -10,7 +10,7 @@ import { calls, says, sseEvents, toolResults, useConstruirServer } from '../help
 describe('construir conversation origin (WO-899/WO-905)', () => {
   const server = useConstruirServer();
 
-  async function withDocument(kind: 'PRD' | 'ADR', ...script: ReturnType<typeof says>[]) {
+  async function withDocument(kind: 'MRD' | 'PRD' | 'FR' | 'SDD' | 'ADR' | 'ART' | 'FB', ...script: ReturnType<typeof says>[]) {
     const context = await server.setup(createFakeLlmClient(script));
     const created = await context.post(`${context.projectUrl()}/documents`, { kind, title: 'Un documento' });
     expect(created.statusCode).toBeLessThan(300);
@@ -47,12 +47,25 @@ describe('construir conversation origin (WO-899/WO-905)', () => {
     expect(panel.messages.map((message: { role: string }) => message.role)).toEqual(['user', 'assistant']);
   });
 
-  test('edit_draft writes only a BC or a PRD', async () => {
-    const { send, createConversation, conversations, documentId, detail } = await withDocument(
-      'ADR',
-      calls({ name: 'edit_draft', args: { summary: 'x', fields: { set: { tags: ['a'] } } } }),
-      says('No se puede.'),
-    );
+  const WRITE_TAGS = calls({ name: 'edit_draft', args: { summary: 'x', fields: { set: { tags: ['a'] } } } });
+
+  test.each([
+    ['MRD', 'Oportunidad'],
+    ['FR', 'Alcance'],
+    ['ART', 'Contexto'],
+  ] as const)('edit_draft writes the body of a %s too (WO-1194)', async (kind, heading) => {
+    const write = calls({ name: 'edit_draft', args: { summary: 'x', edits: [{ expectedText: `## ${heading}`, replacement: `## ${heading}\n\nDicho.` }] } });
+    const { send, createConversation, conversations, documentId } = await withDocument(kind, write, says('Listo.'));
+    const id = await createConversation();
+    await conversations.attachDocument(id, documentId);
+
+    const [result] = toolResults(await send(id, 'editá'));
+
+    expect(result).toMatchObject({ ok: true });
+  });
+
+  test('edit_draft never writes a feedback: it has its own card', async () => {
+    const { send, createConversation, conversations, documentId, detail } = await withDocument('FB', WRITE_TAGS, says('No se puede.'));
     const id = await createConversation();
     await conversations.attachDocument(id, documentId);
 

@@ -171,8 +171,8 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
           <p className={styles.muted}>{publishable ? 'Listo para publicar' : 'Todavía no se revisó qué falta para publicar'}</p>
         )}
         {empty.length > 0 ? <p className={styles.warning}>{emptyNotice(empty, publishable)}</p> : null}
-        {current.kind === 'BC' && conversationId !== null && (current.workflowState === 'draft' || current.workflowState === 'in_review') ? (
-          <Justification orgSlug={orgSlug} projectSlug={projectSlug} conversationId={conversationId} revision={revision} onJustify={onJustify} />
+        {(current.kind === 'BC' || current.kind === 'MRD') && conversationId !== null && (current.workflowState === 'draft' || current.workflowState === 'in_review') ? (
+          <Justification orgSlug={orgSlug} projectSlug={projectSlug} conversationId={conversationId} kind={current.kind} revision={revision} onJustify={onJustify} />
         ) : null}
         <div className={styles.actions}>
           <Link to={editorPath}>Abrir editor completo</Link>

@@ -451,6 +451,15 @@ describe('Construir — justifying a business case (WO-987)', () => {
     expect(screen.getByText('FB-001')).toBeTruthy();
   });
 
+  it('is offered for a MRD too, naming it (WO-1194)', async () => {
+    vi.spyOn(construir, 'getConstruirJustification').mockResolvedValue(OPTIONS);
+    renderSaved({ document: { ...DOCUMENT, kind: 'MRD' } });
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Justificar' }));
+
+    expect(screen.getByRole('dialog', { name: 'Qué justifica este análisis de mercado' })).toBeTruthy();
+  });
+
   it('is not offered for a PRD, which is born justified', async () => {
     const options = vi.spyOn(construir, 'getConstruirJustification');
     renderSaved({ document: { ...DOCUMENT, kind: 'PRD' } });

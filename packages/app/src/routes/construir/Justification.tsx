@@ -1,5 +1,5 @@
 /**
- * The justification of a business case beside its document (WO-987): what is linked, and the way to add more.
+ * The justification of a business case or MRD beside its document (WO-987): what is linked, and the way to add more.
  */
 import { useEffect, useState, type ReactElement } from 'react';
 import type { ConstruirJustificationOptions, ConstruirJustifyInput } from '@prdm/contracts';
@@ -12,12 +12,15 @@ export interface JustificationProps {
   readonly orgSlug: string;
   readonly projectSlug: string;
   readonly conversationId: string;
+  readonly kind: 'BC' | 'MRD';
   /** Changes after anything that may have changed the document or the project's feedback. */
   readonly revision: number;
   readonly onJustify: (input: ConstruirJustifyInput) => Promise<void>;
 }
 
-export function Justification({ orgSlug, projectSlug, conversationId, revision, onJustify }: JustificationProps): ReactElement | null {
+const SUBJECT = { BC: 'este caso de negocio', MRD: 'este análisis de mercado' } as const;
+
+export function Justification({ orgSlug, projectSlug, conversationId, kind, revision, onJustify }: JustificationProps): ReactElement | null {
   const [options, setOptions] = useState<ConstruirJustificationOptions | null>(null);
   const [open, setOpen] = useState(false);
 
@@ -51,7 +54,7 @@ export function Justification({ orgSlug, projectSlug, conversationId, revision, 
       <Button size="sm" variant={justifiedBy.length > 0 ? 'ghost' : 'secondary'} onClick={() => setOpen(true)}>
         {justifiedBy.length > 0 ? 'Agregar justificación' : 'Justificar'}
       </Button>
-      <JustificationPicker open={open} candidates={candidates.filter((candidate) => !justifiedBy.includes(candidate.id))} canRegister={canRegister} onSubmit={onJustify} onClose={() => setOpen(false)} />
+      <JustificationPicker subject={SUBJECT[kind]} open={open} candidates={candidates.filter((candidate) => !justifiedBy.includes(candidate.id))} canRegister={canRegister} onSubmit={onJustify} onClose={() => setOpen(false)} />
     </div>
   );
 }

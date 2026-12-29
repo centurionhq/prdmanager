@@ -4,7 +4,7 @@
  * can be undone.
  */
 import { z } from 'zod';
-import type { ConstruirDocumentEdit } from '@prdm/contracts';
+import { construirDocumentKindSchema, type ConstruirDocumentEdit } from '@prdm/contracts';
 import { createTenantDb } from '@prdm/db';
 import type { Hocuspocus } from '@hocuspocus/server';
 import { applyAgentUpdate } from '../../collab/apply-agent-update.js';
@@ -17,7 +17,8 @@ import { AgentToolError, requireDocument, TOOL_OUTPUT_MAX_BYTES, type AgentToolC
 import type { AgentTool } from './tool.js';
 
 const WRITABLE_STATES = new Set(['draft', 'in_review']);
-const WRITABLE_KINDS = new Set(['BC', 'PRD']);
+/** Every kind created from the chat; a feedback is the person's own words and a work order is generated. */
+const WRITABLE_KINDS: ReadonlySet<string> = new Set(construirDocumentKindSchema.options);
 
 const fieldValue = z.union([z.string(), z.number(), z.boolean(), z.array(z.string())]);
 const inputSchema = z
@@ -43,12 +44,12 @@ export function createEditDraftTool(hocuspocus: Hocuspocus): AgentTool<z.input<t
     maxOutputBytes: TOOL_OUTPUT_MAX_BYTES,
     terminal: false,
     description:
-      'Writes into this conversation’s document right away (the person sees it and can undo it). "edits" replaces BODY text: quote expectedText exactly as read_document shows it, without the line numbers. "fields" changes frontmatter lists: only tags (and evolves_from in a PRD); links such as justified_by or implements are set by the person. All or nothing. Never invent metrics, evidence or costs.',
+      'Writes into this conversation’s document right away (the person sees it and can undo it). "edits" replaces BODY text: quote expectedText exactly as read_document shows it, without the line numbers. "fields" changes frontmatter lists, only in a BC or a PRD: tags (and evolves_from in a PRD); links such as justified_by or implements are set by the person. All or nothing. Never invent metrics, evidence or costs.',
     inputSchema: inputSchema as z.ZodType<z.input<typeof inputSchema>>,
     async execute(ctx, raw) {
       const input = inputSchema.parse(raw);
       const document = requireDocument(ctx);
-      if (!WRITABLE_KINDS.has(document.kind)) throw new AgentToolError('unsupported_kind', 'only a BC or a PRD can be written here');
+      if (!WRITABLE_KINDS.has(document.kind)) throw new AgentToolError('unsupported_kind', `a ${document.kind} cannot be written here`);
       let applied: AppliedDraftEdit | undefined;
       let refusal: unknown;
       await applyAgentUpdate(ctx.pool, hocuspocus, {

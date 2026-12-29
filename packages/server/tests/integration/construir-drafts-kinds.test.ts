@@ -70,6 +70,18 @@ describe('construir proposes every document kind (WO-1193)', () => {
     expect(await documents()).toEqual([]);
   });
 
+  test.each(['SDD', 'ADR'])('the %s born in the chat takes its tasks and can then be checked (WO-1194)', async (documentKind) => {
+    const write = calls({ name: 'edit_draft', args: { summary: 'Tareas', edits: [{ expectedText: '## Tareas', replacement: '## Tareas\n\n- [ ] Avisar el atraso' }] } });
+    const { confirm, markdown, send, id } = await start([propose({ documentKind, title: 'Nuevo', architects: ['PRD-901'], impactsPaths: ['packages/app/**'] }), calls({ name: 'record_evidence', args: { records: [] } }), says('Creado.'), write, calls({ name: 'check_requirements' }), says('Listo.')]);
+    await confirm();
+    expect(await markdown()).toContain('## Tareas');
+
+    const results = toolResults(await send(id, 'escribí las tareas'));
+
+    expect(results.map((entry) => entry.ok)).toEqual([true, true]);
+    expect(results[1]!.result).toMatchObject({ publishable: true });
+  });
+
   test('the links are checked again on the click: a PRD that is no longer approved blocks it', async () => {
     const { confirm, documents } = await start([propose({ documentKind: 'SDD', title: 'Nuevo', architects: ['PRD-901'], impactsPaths: ['a'] }), says('ok')]);
     await server.pg.ownerPool.query(`UPDATE "documents" SET published_raw = replace(published_raw, 'status: approved', 'status: draft') WHERE doc_id = 'PRD-901'`);

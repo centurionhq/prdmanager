@@ -101,4 +101,17 @@ describe('construir justification (WO-987)', () => {
     await server.pg.ownerPool.query(`UPDATE documents SET workflow_state = 'archived' WHERE doc_id = $1`, [context.docId]);
     expect((await context.justify({ ids: ['FB-901'] })).statusCode).toBe(409);
   });
+
+  test('a MRD drafted in the chat is justified from there too (WO-1194)', async () => {
+    const context = await server.setup(createFakeLlmClient([calls({ name: 'propose_draft', args: { documentKind: 'MRD', title: 'Mercado' } }), says('Creado.')]));
+    await seedApprovedBusinessCase(server.pg, { orgId: context.org.id, projectId: context.project.id });
+    const id = await context.createConversation();
+    const card = (await context.send(id, 'quiero un MRD')).find((event) => event.type === 'card')!.card as { id: string };
+    sseEvents((await context.post(`${context.base()}/${id}/card`, { cardId: card.id, kind: 'confirm', confirmed: true })).payload);
+
+    const res = await context.post(`${context.base()}/${id}/justification`, { ids: ['FB-901'] });
+
+    expect(res.statusCode, res.payload).toBe(200);
+    expect(res.json()).toEqual({ justifiedBy: ['FB-901'] });
+  });
 });
