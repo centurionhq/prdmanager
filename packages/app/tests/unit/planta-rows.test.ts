@@ -149,3 +149,20 @@ describe('row predicates', () => {
     expect(isHiddenWithoutHistory(row(delivered), 'prd')).toBe(true);
   });
 });
+
+describe('a stopped initiative without a business case in the bc view (PRD-048)', () => {
+  const orphan = (id: string, kind: FeatureLineDto['kind']) => line(id, kind, { andonStation: 'diseno_tecnico' });
+
+  it.each(['PRD', 'FR', 'MRD'] as const)('gives a stopped top-level %s its own row', (kind) => {
+    const rows = toPlantaRows([line('BC-001', 'BC'), orphan(`${kind}-009`, kind)], 'bc');
+
+    expect(summarize(rows)).toEqual([
+      ['BC-001', []],
+      [`${kind}-009`, []],
+    ]);
+  });
+
+  it('does not add one that is not stopped', () => {
+    expect(toPlantaRows([line('PRD-009', 'PRD'), line('FR-009', 'FR')], 'bc')).toEqual([]);
+  });
+});

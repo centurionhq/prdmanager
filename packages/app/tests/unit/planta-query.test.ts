@@ -120,6 +120,14 @@ describe('applyPlantaView counts', () => {
     expect(apply('q=entregada').stationCounts).toEqual({ ...zero, producto: 1, entregado: 1 });
   });
 
+  it('counts in its station a stopped initiative that has no business case (PRD-048)', () => {
+    const orphan = line('FR-007', 'Sin caso', { kind: 'FR', station: 'producto', andonStation: 'producto' });
+    const result = applyPlantaView([...features, orphan], parsePlantaViewState(new URLSearchParams()));
+
+    expect(result.stoppedByStation).toEqual({ ...zero, producto: 2, diseno_tecnico: 1 });
+    expect(result.rows.map((row) => row.feature.id)).toContain('FR-007');
+  });
+
   it('counts the stopped rows of each station, ignoring the station and stopped filters (D1)', () => {
     const expected = { ...zero, producto: 1, diseno_tecnico: 1 };
 

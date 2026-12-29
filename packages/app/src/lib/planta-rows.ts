@@ -43,7 +43,10 @@ function withFamilyStop(feature: FeatureLineDto): FeatureLineDto {
 
 export function toPlantaRows(features: readonly FeatureLineDto[], view: PlantaView): PlantaRow[] {
   if (view === 'prd') return toPrdRows(features);
-  return features.filter((feature) => feature.kind === 'BC').map((feature) => ({ feature: withFamilyStop(feature), parentIds: [] }));
+  // A stopped PRD/FR/MRD with no business case has no BC row to surface on, so it gets its own (PRD-048).
+  return features
+    .filter((feature) => feature.kind === 'BC' || feature.andonStation !== undefined)
+    .map((feature) => ({ feature: feature.kind === 'BC' ? withFamilyStop(feature) : feature, parentIds: [] }));
 }
 
 /**

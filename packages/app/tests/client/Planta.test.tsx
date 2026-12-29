@@ -267,13 +267,12 @@ describe('Planta', () => {
     expect(within(row).getByText('sin caso de negocio')).toBeTruthy();
   });
 
-  it('draws no FR row in either view, only its stop in the notice (PRD-045 R1)', async () => {
+  it('draws a stopped FR without business case as its own bc row, and none in the prd view (PRD-048)', async () => {
     mockBoard();
     renderPlanta();
 
-    const row = /FR-001 Persistencia de borradores, estación/;
-    await screen.findByRole('list', { name: 'Iniciativas' });
-    expect(screen.queryByRole('link', { name: row })).toBeNull();
+    const row = /FR-001 Persistencia de borradores, estación Diseño técnico, línea detenida en Diseño técnico, sin caso de negocio/;
+    expect(await screen.findByRole('link', { name: row })).toBeTruthy();
     await userEvent.click(screen.getByRole('radio', { name: 'PRD' }));
     expect(screen.queryByRole('link', { name: row })).toBeNull();
     expect(screen.getByRole('link', { name: /FR-001 Persistencia de borradores, línea detenida/ })).toBeTruthy();
