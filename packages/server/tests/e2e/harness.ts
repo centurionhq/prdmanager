@@ -18,7 +18,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey } from 'jose';
 import { Neo4jGraphDatabase } from '@prdm/core';
-import { assertDbAllowed, createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, type PgTestDb } from '@prdm/testkit';
+import { assertDbAllowed, createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, useWorkerDb, type PgTestDb } from '@prdm/testkit';
 import { buildServer } from '../../src/build-server.js';
 import { createDesignJobRunner } from '../../src/design/generate-job.js';
 import type { LlmClient } from '../../src/agent/llm-client.js';
@@ -32,7 +32,10 @@ import { buildTestServerEnv } from '../helpers/test-env.js';
 
 /** Fixed (never OS-assigned) and distinct from the demo server's own 4601 — see this module's own doc
  * comment above. */
-export const E2E_PORT = 4655;
+// Each Playwright worker gets its own databases and ports (app, then previews right after).
+const WORKER = Number(process.env.TEST_PARALLEL_INDEX ?? 0);
+useWorkerDb(WORKER + 1);
+export const E2E_PORT = 4655 + WORKER * 10;
 export const E2E_BASE_URL = `http://127.0.0.1:${E2E_PORT}`;
 export const PASSWORD = 'correct-horse-battery-staple';
 export const DEFAULT_BRANCH = 'main';

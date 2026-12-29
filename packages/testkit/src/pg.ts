@@ -48,7 +48,7 @@ export interface PgTestDb {
 
 /**
  * Connects to the shared test Postgres instance, applies every pending migration once (idempotent, safe to
- * call from every test file since `fileParallelism: false` runs them one at a time), truncates whatever the
+ * call from every test file since no two files ever share a database at once), truncates whatever the
  * previous run of the same fixture left behind, and returns both pools plus an app-scoped Drizzle instance.
  */
 export async function openTestPg(config?: PgTestConfig): Promise<PgTestDb> {
