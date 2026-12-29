@@ -1,12 +1,12 @@
 /**
  * What the board needs from the server (WO-1133, SDD-160): the files of each design and the signed address of
- * each live screen, a few requests at a time. A screen is asked for again only when its own file changes, when
+ * each live screen, a few requests at a time and one request for the screens of a design (WO-1127). A screen is asked for again only when its own file changes, when
  * a stylesheet or image of its design does, or when screens are added or removed (the sanitizer keeps a link
  * only to a screen that exists). An address is forgotten with its frame: a link lasts 10 minutes.
  */
 import { useEffect, useRef, useState } from 'react';
-import type { DesignFile, DesignProject } from '@prdm/contracts';
-import { getDesign, requestDesignPreview } from '../../api/design.js';
+import { DESIGN_PREVIEW_PATHS_MAX, type DesignFile, type DesignProject } from '@prdm/contracts';
+import { getDesign, requestDesignPreview, requestDesignPreviews } from '../../api/design.js';
 import { errorMessage } from '../../api/error-message.js';
 import { frameKey } from '../../components/DesignBoard/board-layout.js';
 import type { BoardScreen } from '../../components/DesignBoard/DesignBoard.js';
@@ -43,6 +43,15 @@ export interface BoardFrames {
   readonly error: string | null;
   readonly reload: () => void;
   readonly retry: (key: string) => void;
+}
+
+/** A screen whose address is about to be asked for. */
+interface Due {
+  readonly key: string;
+  readonly id: string;
+  readonly path: string;
+  readonly revision: number | undefined;
+  readonly asked: { readonly stamp: string };
 }
 
 /** Runs what it is given, `max` at a time, in order. */
@@ -94,6 +103,29 @@ export function useBoardFrames(orgSlug: string, projectSlug: string, designs: re
   }
   const stampIn = (revision: number | undefined, files: readonly DesignFile[], file: DesignFile): string => `${revision ?? ''}~${stampOf(files, file)}`;
 
+  /** One request for the screens of a design; whoever left meanwhile is not asked for. */
+  function askFor(screens: readonly Due[]): void {
+    queue.current!(async () => {
+      const current = ({ key, asked }: Due): boolean => askedAddresses.current.get(key) === asked;
+      const still = screens.filter(current);
+      const first = still[0];
+      if (!first) return;
+      const at = first.revision === undefined ? {} : { revision: first.revision };
+      const answered = (each: (screen: Due) => Address): void =>
+        setAddresses((all) => ({ ...all, ...Object.fromEntries(still.filter(current).map((screen) => [screen.key, each(screen)])) }));
+      try {
+        const urls =
+          still.length === 1
+            ? [{ path: first.path, url: (await requestDesignPreview(orgSlug, projectSlug, first.id, { path: first.path, ...at })).url }]
+            : await requestDesignPreviews(orgSlug, projectSlug, first.id, { paths: still.map((screen) => screen.path), ...at });
+        const byPath = new Map(urls.map(({ path, url }) => [path, url]));
+        answered(({ path }) => ({ src: byPath.get(path) ?? null, error: byPath.has(path) ? null : 'No llegó la dirección de esta pantalla.' }));
+      } catch (error) {
+        answered(() => ({ src: null, error: errorMessage(error) }));
+      }
+    });
+  }
+
   useEffect(() => {
     for (const { id, revision } of designs) {
       const wanted = `${revision}`;
@@ -125,24 +157,19 @@ export function useBoardFrames(orgSlug: string, projectSlug: string, designs: re
     for (const key of askedAddresses.current.keys()) if (!alive.has(key)) askedAddresses.current.delete(key);
     setAddresses((all) => (Object.keys(all).every((key) => alive.has(key)) ? all : Object.fromEntries(Object.entries(all).filter(([key]) => alive.has(key)))));
 
+    /** The live screens whose address is due, by the design and revision they are asked from. */
+    const due = new Map<string, Due[]>();
     for (const key of live) {
       const screen = wanted.get(key);
       if (!screen || askedAddresses.current.get(key)?.stamp === screen.stamp) continue;
       // Compared by identity: a screen that left and came back is asked for anew, with the same stamp.
       const asked = { stamp: screen.stamp };
       askedAddresses.current.set(key, asked);
-      const current = (): boolean => askedAddresses.current.get(key) === asked;
-      queue.current!(async () => {
-        if (!current()) return;
-        await requestDesignPreview(orgSlug, projectSlug, screen.id, screen.revision === undefined ? { path: screen.path } : { path: screen.path, revision: screen.revision }).then(
-          ({ url }) => {
-            if (current()) setAddresses((all) => ({ ...all, [key]: { src: url, error: null } }));
-          },
-          (error: unknown) => {
-            if (current()) setAddresses((all) => ({ ...all, [key]: { src: null, error: errorMessage(error) } }));
-          },
-        );
-      });
+      const group = `${screen.id}@${screen.revision ?? ''}`;
+      due.set(group, [...(due.get(group) ?? []), { key, id: screen.id, path: screen.path, revision: screen.revision, asked }]);
+    }
+    for (const group of due.values()) {
+      for (let from = 0; from < group.length; from += DESIGN_PREVIEW_PATHS_MAX) askFor(group.slice(from, from + DESIGN_PREVIEW_PATHS_MAX));
     }
   }, [orgSlug, projectSlug, versions, viewed, details, live, attempt]);
 
