@@ -52,6 +52,12 @@ export function renderWorkingCopy(document: { docId: string; kind: string; title
   return { cleanFields, renderedMarkdown: renderDocument(cleanFields, projection.body) };
 }
 
+/** Sha256 of what the working copy says now; `null` when nothing has been typed into it yet. */
+export async function workingCopyHash(pool: Pool, orgId: string, document: { id: string; docId: string; kind: string; title: string }): Promise<string | null> {
+  const { ydoc, hasLiveHistory } = await reconstructLiveYDoc(pool, orgId, document.id);
+  return hasLiveHistory ? sha256(renderWorkingCopy(document, projectDoc(ydoc)).renderedMarkdown) : null;
+}
+
 /**
  * `null` when the document's live collab document has never actually been opened/edited yet (see
  * `reconstructLiveYDoc`'s `hasLiveHistory` doc comment) — capturing it would silently overwrite the

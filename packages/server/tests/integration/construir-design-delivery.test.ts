@@ -3,11 +3,15 @@
  * `Construir-Entrega*.dc.html`): the agent only leaves a card or shows something; the person's click associates,
  * publishes or approves, with their own permissions.
  */
-import { createTenantDb } from '@prdm/db';
+import * as Y from 'yjs';
+import { createTenantDb, designSystemStamp, DesignsChangedError } from '@prdm/db';
 import { describe, expect, test } from 'vitest';
 import { createFakeLlmClient, type FakeLlmScript } from '../../src/agent/fake-llm-client.js';
+import { approveSystem, blankDocument, createSystem } from '../../src/design/project-systems.js';
+import { createCollabPersistenceExtension } from '../../src/collab/persistence.js';
 import { createDesignStore } from '../../src/design/store.js';
 import { createAndSubmitDocument } from '../../src/documents/create-and-submit.js';
+import { liveBody, typeByHand } from '../helpers/live-body.js';
 import { calls, says, seedApprovedBusinessCase, sseEvents, toolResults, useConstruirServer, type SseEvent } from '../helpers/construir.js';
 
 const server = useConstruirServer();
@@ -53,7 +57,18 @@ async function setup(turns: (ids: { designId: string }) => FakeLlmScript, option
   const audit = async () => (await server.pg.ownerPool.query<{ action: string }>(`SELECT action FROM audit_log WHERE action LIKE 'design.%' OR action = 'document.published' ORDER BY created_at, action`)).rows.map((row) => row.action);
   const state = async () => (await server.pg.ownerPool.query('SELECT workflow_state FROM documents WHERE id = $1', [created.document.id])).rows[0]!.workflow_state as string;
   const preview = async () => (await ctx.get(`${ctx.projectUrl()}/documents/${docId}/design-pins`, person.cookie)).json();
-  return { ...ctx, person, llm, docId, documentRowId: created.document.id, conversationId, designId: design.id, repos, write, send, answer, said, linked, link, designs, pins, audit, state, preview };
+  const card = async (message: string) => cardOf(await send(message));
+  /** As opening it in the editor does: the working copy starts from what is written. */
+  const open = () => createCollabPersistenceExtension({ pool: server.pg.appPool }).onLoadDocument({ documentName: `${ctx.project.id}:${created.document.id}`, document: new Y.Doc({ gc: false }) });
+  const type = (text: string) => typeByHand(server.pg, ctx.org.id, created.document.id, (body) => body.insert(body.length, `\n${text}\n`));
+  const publishedText = async () => (await server.pg.ownerPool.query('SELECT published_raw FROM documents WHERE id = $1', [created.document.id])).rows[0]!.published_raw as string;
+  const otherSystem = async () => {
+    const document = { ...blankDocument('Acme'), tokens: { ...blankDocument('x').tokens, color: { light: { '--bg': '#123456' }, dark: {} } } };
+    const system = await createSystem(repos.designSystems, ctx.project.id, { document, origin: { kind: 'manual' }, createdBy: person.id });
+    await approveSystem(repos.designSystems, ctx.project.id, system.id, 1, person.id);
+    await repos.designSystems.setActive(ctx.project.id, system.id, person.id);
+  };
+  return { ...ctx, card, open, type, publishedText, otherSystem, person, llm, docId, documentRowId: created.document.id, conversationId, designId: design.id, repos, write, send, answer, said, linked, link, designs, pins, audit, state, preview };
 }
 
 describe('associating a design from the chat (WO-1210)', () => {
@@ -240,5 +255,120 @@ describe('comparing and approving from the chat (WO-1212)', () => {
 
     expect((await h.answer(card.id, true)).status).toBe(409);
     expect(await h.pins()).toEqual([1]);
+  });
+});
+
+/** While `run`, the design gets a new revision the moment the document is sent to review: after the card's check. */
+async function revisedWhileSubmitting<T>(designId: string, run: () => Promise<T>): Promise<T> {
+  await server.pg.ownerPool.query(`
+    CREATE FUNCTION test_revise() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN
+      INSERT INTO design_revisions SELECT (jsonb_populate_record(r, jsonb_build_object('id', gen_random_uuid(), 'number', r.number + 1))).*
+        FROM design_revisions r WHERE r.design_id = '${designId}' ORDER BY r.number DESC LIMIT 1;
+      UPDATE design_projects SET revision = revision + 1 WHERE id = '${designId}';
+      RETURN NEW;
+    END $$;
+    CREATE TRIGGER test_revise AFTER UPDATE ON documents FOR EACH ROW WHEN (NEW.workflow_state = 'in_review') EXECUTE FUNCTION test_revise();`);
+  try {
+    return await run();
+  } finally {
+    await server.pg.ownerPool.query('DROP TRIGGER test_revise ON documents; DROP FUNCTION test_revise()');
+  }
+}
+
+describe('a card never publishes or approves what the person did not see', () => {
+  const publishing = () => setup(() => [calls({ name: 'propose_publish' }), says('Listo.')]);
+
+  test('what was typed by hand before asking is what gets published', async () => {
+    const h = await publishing();
+    await h.link();
+    await h.open();
+    await h.type('Escrito a mano');
+    expect(await liveBody(server.pg, h.org.id, h.documentRowId)).toContain('Escrito a mano');
+    const card = await h.card('publicalo');
+
+    const res = await h.answer(card.id, true);
+
+    expect(res.status, res.body).toBe(200);
+    expect(await h.publishedText()).toContain('Escrito a mano');
+  });
+
+  test('a text typed after the card was shown stops the publication', async () => {
+    const h = await publishing();
+    await h.link();
+    await h.open();
+    const card = await h.card('publicalo');
+    await h.type('Agregado después');
+
+    const res = await h.answer(card.id, true);
+
+    expect(res.status, res.body).toBe(409);
+    expect(await h.state()).toBe('draft');
+    expect(await h.pins()).toEqual([]);
+  });
+
+  test('a revision made while the publication is under way is not fixed: nothing is published', async () => {
+    const h = await publishing();
+    await h.link();
+    const card = await h.card('publicalo');
+
+    const res = await revisedWhileSubmitting(h.designId, () => h.answer(card.id, true));
+
+    expect(res.status, res.body).toBe(409);
+    expect(await h.state()).toBe('in_review');
+    expect(await h.pins()).toEqual([]);
+  });
+
+  test('another design system since the card was shown stops the publication', async () => {
+    const h = await publishing();
+    await h.link();
+    const card = await h.card('publicalo');
+    await h.otherSystem();
+
+    const res = await h.answer(card.id, true);
+
+    expect(res.status, res.body).toBe(409);
+    expect(await h.state()).toBe('draft');
+    expect(await h.pins()).toEqual([]);
+  });
+
+  test('approving fixes exactly the revisions listed, all or none', async () => {
+    const h = await setup(() => []);
+    await h.link();
+    await server.pg.ownerPool.query(`UPDATE documents SET workflow_state = 'published', published_version_id = (SELECT id FROM document_versions WHERE document_id = $1) WHERE id = $1`, [h.documentRowId]);
+    const approve = (designs: { designId: string; revision: number }[]) =>
+      h.repos.designs.approveDocumentDesigns({ projectId: h.project.id, documentId: h.documentRowId, designSystem: null, pinnedBy: h.person.id, expected: { designs, exact: false, designSystem: designSystemStamp(null) } });
+    const listed = { designId: h.designId, revision: 1 };
+
+    await expect(approve([listed, { designId: '00000000-0000-4000-8000-000000000000', revision: 1 }])).rejects.toBeInstanceOf(DesignsChangedError);
+    await expect(approve([{ ...listed, revision: 2 }])).rejects.toBeInstanceOf(DesignsChangedError);
+    expect(await h.pins()).toEqual([]);
+
+    await approve([listed]);
+    expect(await h.pins()).toEqual([1]);
+  });
+
+  test('a design moved since the card was shown is not taken off', async () => {
+    const h = await setup(({ designId }) => [calls({ name: 'propose_design_unlink', args: { designId } }), says('Listo.')]);
+    await h.link();
+    const card = await h.card('sacalo');
+    const { document } = await h.repos.forProject(h.project.id).documents.createDraft({ kind: 'PRD', title: 'Otro', createdBy: h.person.id, buildContent: (docId) => ({ sourcePath: `docs/prd/${docId}.md`, renderedMarkdown: '# Otro', contentHash: 'h' }) });
+    await h.repos.designs.setDocument(h.designId, document.id, null);
+
+    expect((await h.answer(card.id, true)).status).toBe(409);
+    expect((await h.linked()).documentId).toBe(document.id);
+  });
+
+  test('the audit says what was sent to review and which revisions a publication approved', async () => {
+    const h = await publishing();
+    await h.link();
+    const card = await h.card('publicalo');
+
+    await h.answer(card.id, true);
+
+    const { rows } = await server.pg.ownerPool.query(`SELECT action, metadata FROM audit_log WHERE action IN ('document.review_requested', 'document.published') ORDER BY created_at`);
+    expect(rows).toMatchObject([
+      { action: 'document.review_requested', metadata: { via: 'construir' } },
+      { action: 'document.published', metadata: { via: 'construir', designs: [{ designId: h.designId, revision: 1 }] } },
+    ]);
   });
 });

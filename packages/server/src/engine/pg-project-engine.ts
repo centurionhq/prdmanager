@@ -110,7 +110,7 @@ import {
   type TransactionOptions,
   type WorkOrderUpdate,
 } from '@prdm/core';
-import { createTenantDb, pinDocumentDesigns, type PinnedDesign, formatDocId, readLatestBaselineWindow, readProjectLastReport, schema, seedIdCounterAtLeast, withTenantTx, writeProjectLastReport, type PgDatabase } from '@prdm/db';
+import { createTenantDb, pinDocumentDesigns, type ExpectedPins, type PinnedDesign, formatDocId, readLatestBaselineWindow, readProjectLastReport, schema, seedIdCounterAtLeast, withTenantTx, writeProjectLastReport, type PgDatabase } from '@prdm/db';
 import { assertValidRoot, createDocumentYDoc, decodeUpdateRanges, FRONTMATTER_ROOT, InvalidDocumentRootError, type FrontmatterValue } from '@prdm/collab';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Hocuspocus } from '@hocuspocus/server';
@@ -838,7 +838,7 @@ export class PgProjectEngine implements ProjectEngine {
    * `published_content_hash`/`published_version_id`, and marks the graph dirty — `withTx`'s own
    * post-commit step (WO-133) then projects it exactly like any other write.
    */
-  async publishDocument(docId: string, input: { expectedVersionId: string; renderedMarkdown: string; frontmatter: Record<string, unknown>; publishedBy: string }): Promise<DocumentRow & { designPins: PinnedDesign[] }> {
+  async publishDocument(docId: string, input: { expectedVersionId: string; renderedMarkdown: string; frontmatter: Record<string, unknown>; publishedBy: string; expectedDesigns?: ExpectedPins }): Promise<DocumentRow & { designPins: PinnedDesign[] }> {
     // Read before the transaction: it takes connections of its own, and none may be asked for under the lock.
     const designSystem = await pinnedDesignSystem(this.designSystems, createTenantDb(this.pool).forOrg(this.orgId).designSystems, this.projectId);
     return this.withTx(async (tx) => {
@@ -886,7 +886,7 @@ export class PgProjectEngine implements ProjectEngine {
 
       // SDD-168 D2: what the document is approved with is approved with it, or neither is.
       const designPins = pinsDesigns(row.kind)
-        ? await pinDocumentDesigns(tx, { orgId: this.orgId, projectId: this.projectId, documentId: row.id, documentVersionId: published.id, designSystem, pinnedBy: input.publishedBy })
+        ? await pinDocumentDesigns(tx, { orgId: this.orgId, projectId: this.projectId, documentId: row.id, documentVersionId: published.id, designSystem, pinnedBy: input.publishedBy, expected: input.expectedDesigns })
         : [];
 
       await this.markGraphDirty(tx);

@@ -4,6 +4,7 @@
  * versions a caller checks are still true when it writes. What is allowed to be written is the store's job
  * (`packages/server/src/design/store.ts`), not this module's.
  */
+import { createHash } from 'node:crypto';
 import { and, asc, desc, eq, inArray, isNull, max, sql, type SQL } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import type { PgDatabase } from './pool.js';
@@ -84,6 +85,7 @@ export interface PinDocumentDesignsInput {
   pinnedBy: string;
   /** Only that one; without it, every design of the document. */
   designId?: string;
+  expected?: ExpectedPins;
 }
 
 export interface PinnedDesign {
@@ -209,7 +211,26 @@ async function finishedRevision(tx: PgDatabase, design: DesignRecord): Promise<{
   return { revision: row?.number ?? null, generating: true };
 }
 
-function selectDocumentDesigns(tx: PgDatabase, { projectId, documentId, designId }: { projectId: string; documentId: string; designId?: string }): Promise<DesignRecord[]> {
+/** What a person was shown before confirming: pinning anything else is refused, and nothing is written. */
+export interface ExpectedPins {
+  designs: readonly { designId: string; revision: number }[];
+  /** A publication pins every design of the document, so none may be there beyond the listed; an approval, only those. */
+  exact: boolean;
+  /** {@link designSystemStamp} of the design system the designs were seen with. */
+  designSystem: string;
+}
+
+export class DesignsChangedError extends Error {
+  constructor() {
+    super('the designs changed since they were shown');
+    this.name = 'DesignsChangedError';
+  }
+}
+
+export const designSystemStamp = (system: PinDocumentDesignsInput['designSystem']): string =>
+  createHash('sha256').update(JSON.stringify(system ? [system.id, system.version, system.tokensCss] : null)).digest('hex');
+
+function selectDocumentDesigns(tx: PgDatabase, { projectId, documentId, designId }: { projectId: string; documentId: string; designId?: string }) {
   return tx
     .select()
     .from(designProjects)
@@ -222,7 +243,12 @@ function selectDocumentDesigns(tx: PgDatabase, { projectId, documentId, designId
  * it rolls back is not pinned, and no second connection is asked for.
  */
 export async function pinDocumentDesigns(tx: PgDatabase, input: PinDocumentDesignsInput): Promise<PinnedDesign[]> {
-  const designs = await selectDocumentDesigns(tx, input);
+  const { expected } = input;
+  if (expected && designSystemStamp(input.designSystem) !== expected.designSystem) throw new DesignsChangedError();
+  const listed = new Map(expected?.designs.map(({ designId, revision }) => [designId, revision]));
+  // Locked so that no design moves on between being compared and being pinned.
+  const found = expected ? await selectDocumentDesigns(tx, input).for('no key update') : await selectDocumentDesigns(tx, input);
+  const designs = expected && !expected.exact ? found.filter((design) => listed.has(design.id)) : found;
   const pinned: PinnedDesign[] = [];
   for (const design of designs) {
     const { revision, generating } = await finishedRevision(tx, design);
@@ -242,6 +268,10 @@ export async function pinDocumentDesigns(tx: PgDatabase, input: PinDocumentDesig
       tokensCss: input.designSystem?.tokensCss ?? '',
       pinnedBy: input.pinnedBy,
     });
+  }
+  if (expected) {
+    const fixed = pinned.filter((design) => design.revision !== null);
+    if (fixed.length !== listed.size || fixed.some((design) => listed.get(design.designId) !== design.revision)) throw new DesignsChangedError();
   }
   return pinned;
 }

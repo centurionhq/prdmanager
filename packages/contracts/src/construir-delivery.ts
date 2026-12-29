@@ -32,6 +32,8 @@ export const publishDocumentCardSchema = z.object({
   contentHash: z.string().min(1).max(200),
   designs: z.array(designPinCandidateSchema).min(1),
   skipped: z.array(designTitleSchema),
+  /** The design system and tokens they were seen with: under others, the click is refused. */
+  systemStamp: z.string().min(1).max(100),
 });
 
 export const approveDesignsCardSchema = z.object({
@@ -47,6 +49,7 @@ export const approveDesignsCardSchema = z.object({
       }),
     )
     .min(1),
+  systemStamp: z.string().min(1).max(100),
 });
 
 /** Says why there is no button (state 11 of the drawing). */

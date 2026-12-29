@@ -3,7 +3,8 @@
  * publishing would pin, and approving again over what is published. The routes and the chat's cards use it.
  */
 import type { DesignApproval, DesignPinPreview } from '@prdm/contracts';
-import type { CurrentDesignPin, DesignRecord, OrgRepositories, PinnedDesign } from '@prdm/db';
+import { DesignsChangedError, type CurrentDesignPin, type DesignRecord, type ExpectedPins, type OrgRepositories, type PinnedDesign } from '@prdm/db';
+import { DESIGNS_CHANGED } from '../documents/publish-request.js';
 import { ConflictError, NotFoundError } from '../errors.js';
 import { pinnedDesignSystem, pinsDesigns } from './pins.js';
 import type { DesignSystemCatalog } from './system-catalog.js';
@@ -69,16 +70,21 @@ export interface Approved {
 }
 
 /** Pins what the designs look like now over the published version (D6). The caller checked `publish` and audits. */
-export async function approveDesigns(scope: ApprovalScope, input: { docId: string; designId?: string; pinnedBy: string }): Promise<Approved> {
+export async function approveDesigns(scope: ApprovalScope, input: { docId: string; designId?: string; pinnedBy: string; expected?: ExpectedPins }): Promise<Approved> {
   const { repos, catalog, projectId } = scope;
-  const { docId, designId, pinnedBy } = input;
+  const { docId, designId, pinnedBy, expected } = input;
   const found = await repos.forProject(projectId).documents.findByDocId(docId);
   if (!found) throw new NotFoundError();
   const { document } = found;
   if (!pinsDesigns(document.kind)) throw new ConflictError(`the designs of a ${document.kind} are not approved with it`);
   if (designId && !(await repos.designs.list({ projectId, documentId: document.id })).some((design) => design.id === designId)) throw new NotFoundError();
   const designSystem = await pinnedDesignSystem(catalog, repos.designSystems, projectId);
-  const designs = await repos.designs.approveDocumentDesigns({ projectId, documentId: document.id, designSystem, pinnedBy, ...(designId && { designId }) });
+  const designs = await repos.designs
+    .approveDocumentDesigns({ projectId, documentId: document.id, designSystem, pinnedBy, expected, ...(designId && { designId }) })
+    .catch((error: unknown) => {
+      if (error instanceof DesignsChangedError) throw new ConflictError(DESIGNS_CHANGED);
+      throw error;
+    });
   if (designs === 'not_published') throw new ConflictError(`${docId} is not published: publishing it approves its designs`);
   if (!designs.some((design) => design.revision !== null)) throw new ConflictError(`${docId} has no design with something finished to approve`);
   const pins = await repos.designs.currentPins({ projectId, documentIds: [document.id] });

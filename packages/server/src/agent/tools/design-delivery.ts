@@ -3,6 +3,8 @@
  * `Construir-Entrega*.dc.html`). Associating, publishing and approving only leave a card: the person's click
  * does it. Looking at the approved revision changes nothing.
  */
+import { designSystemStamp } from '@prdm/db';
+import { captureDocumentVersion, workingCopyHash } from '../../collab/versions.js';
 import { randomUUID } from 'node:crypto';
 import { can, type ApproveDesignsCard } from '@prdm/contracts';
 import { createTenantDb, type DesignRecord, type DocumentRecord } from '@prdm/db';
@@ -39,6 +41,9 @@ async function pinningDocument(ctx: AgentToolContext): Promise<DocumentRecord> {
   if (!pinsDesigns(document.kind)) throw new AgentToolError('kind_pins_nothing', `designs are not approved with a ${document.kind}; offer this for an MRD, BC, PRD or FR`);
   return document;
 }
+
+/** Which design system, and with which tokens, the card's designs were seen with. */
+const systemStamp = async ({ catalog, repos, projectId }: ApprovalScope) => designSystemStamp(await pinnedDesignSystem(catalog, repos.designSystems, projectId));
 
 const linkSchema = withoutBlankOptionals(z.strictObject({ designId: z.uuid(), sectionAnchor: z.string().min(1).max(200).optional() }));
 
@@ -95,9 +100,14 @@ const publishTool = (catalog: DesignSystemCatalog): AgentTool => ({
     const scope = scopeOf(ctx, catalog);
     const { designs, skipped } = await publicationPreview(scope, document.id);
     if (designs.length === 0) throw new AgentToolError('no_designs', 'the document has no design with something to fix: the person publishes it from the editor, with «Revisar y publicar»');
-    const latest = (await scope.repos.forProject(ctx.project.id).documents.findByDocId(document.docId))?.latestVersion;
+    let latest = (await scope.repos.forProject(ctx.project.id).documents.findByDocId(document.docId))?.latestVersion;
     if (!latest) throw new AgentToolError('not_publishable', 'the document has nothing written to publish');
-    await openCard(ctx, { id: randomUUID(), kind: 'confirm', action: 'publish_document', title: document.docId, docId: document.docId, versionId: latest.id, contentHash: latest.contentHash, designs, skipped });
+    // What the person typed by hand is in no version yet: the card carries one that has it.
+    const live = await workingCopyHash(ctx.pool, ctx.orgId, document);
+    if (live !== null && live !== latest.contentHash) {
+      latest = (await captureDocumentVersion(ctx.pool, ctx.orgId, { documentId: document.id, reason: 'review_request', createdBy: ctx.requestedBy })) ?? latest;
+    }
+    await openCard(ctx, { id: randomUUID(), kind: 'confirm', action: 'publish_document', title: document.docId, docId: document.docId, versionId: latest.id, contentHash: latest.contentHash, designs, skipped, systemStamp: await systemStamp(scope) });
     return { proposed: 'publish_document', title: document.docId, designs: designs.map(({ title, revision, generating }) => ({ title, revision, generating })), status: WAITING };
   },
 });
@@ -138,7 +148,7 @@ const approvalTool = (catalog: DesignSystemCatalog): AgentTool => ({
       const count = (kind: string) => changes.filter((change) => change.change === kind).length;
       designs.push({ ...design, replaces: pin.revision, changes: { modified: count('modified'), added: count('added'), removed: count('removed') } });
     }
-    await openCard(ctx, { id: randomUUID(), kind: 'confirm', action: 'approve_designs', title: document.docId, docId: document.docId, designs });
+    await openCard(ctx, { id: randomUUID(), kind: 'confirm', action: 'approve_designs', title: document.docId, docId: document.docId, designs, systemStamp: await systemStamp(scope) });
     return { proposed: 'approve_designs', title: document.docId, status: WAITING };
   },
 });

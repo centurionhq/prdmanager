@@ -4,10 +4,13 @@
  * design or the document changed since, it is refused and asked for again.
  */
 import { can, type ApproveDesignsCard, type ConstruirCard, type ConstruirCardAnswer, type LinkDesignCard, type PublishDocumentCard, type UnlinkDesignCard } from '@prdm/contracts';
+import { designSystemStamp, type ExpectedPins } from '@prdm/db';
 import { userAgentOf } from '../../api/projects.js';
 import { approveDesigns, publicationPreview, type ApprovalScope } from '../../design/approval.js';
 import type { DesignSystemCatalog } from '../../design/system-catalog.js';
-import { publishForPerson } from '../../documents/publish-request.js';
+import { workingCopyHash } from '../../collab/versions.js';
+import { pinnedDesignSystem } from '../../design/pins.js';
+import { DESIGNS_CHANGED, publishForPerson } from '../../documents/publish-request.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../errors.js';
 import { safeErrorFields } from '../safe-error.js';
 import type { CardCreation, ConfirmContext } from './card-confirm.js';
@@ -18,8 +21,6 @@ const ACTIONS: ReadonlySet<string> = new Set(['link_design', 'unlink_design', 'p
 export const isDeliveryCard = (card: ConstruirCard): card is DeliveryCard => card.kind === 'confirm' && ACTIONS.has(card.action);
 
 type Answer = Extract<ConstruirCardAnswer, { kind: 'confirm' }>;
-
-const CHANGED = 'Los diseños cambiaron desde que se armó la tarjeta: pedilo de nuevo.';
 
 const said = (userMessage: string): CardCreation => async () => async () => ({ userMessage });
 
@@ -41,6 +42,7 @@ async function setLink(context: ConfirmContext, card: LinkDesignCard | UnlinkDes
   if (!design || design.projectId !== access.project.id || design.conversationId !== conversation.id) throw new ConflictError('that design is no longer part of this conversation');
   const linking = card.action === 'link_design';
   const { document } = await documentOf(context, card.docId);
+  if (!linking && design.documentId !== document.id) throw new ConflictError(`ese diseño ya no está asociado a ${card.docId}`);
   await access.tenantDb.designs.setDocument(design.id, linking ? document.id : null, linking ? (card.sectionAnchor ?? null) : null);
   return async () => {
     await audit(context, linking ? 'design.document_linked' : 'design.document_unlinked', design.id, { docId: card.docId });
@@ -48,23 +50,40 @@ async function setLink(context: ConfirmContext, card: LinkDesignCard | UnlinkDes
   };
 }
 
-/** Whether what the card listed is still what would be fixed. */
-async function assertUnchanged(scope: ApprovalScope, documentId: string, listed: readonly { designId: string; revision: number }[], all: boolean): Promise<void> {
-  const now = (await publicationPreview(scope, documentId)).designs;
-  const same = listed.every(({ designId, revision }) => now.some((design) => design.designId === designId && design.revision === revision));
-  if (!same || (all && now.length !== listed.length)) throw new ConflictError(CHANGED);
-}
-
 const scopeOf = ({ access }: ConfirmContext, catalog: DesignSystemCatalog): ApprovalScope => ({ repos: access.tenantDb, catalog, projectId: access.project.id });
+
+type Listing = Pick<PublishDocumentCard | ApproveDesignsCard, 'designs' | 'systemStamp'>;
+
+/**
+ * Whether what the card listed is still what would be fixed. It refuses before anything is touched; the
+ * transaction that pins compares it again, with the designs locked.
+ */
+async function assertUnchanged(scope: ApprovalScope, documentId: string, { designs, systemStamp }: Listing, exact: boolean): Promise<ExpectedPins> {
+  const now = (await publicationPreview(scope, documentId)).designs;
+  const system = await pinnedDesignSystem(scope.catalog, scope.repos.designSystems, scope.projectId);
+  const same = designs.every(({ designId, revision }) => now.some((design) => design.designId === designId && design.revision === revision));
+  if (!same || (exact && now.length !== designs.length) || designSystemStamp(system) !== systemStamp) throw new ConflictError(DESIGNS_CHANGED);
+  return { designs: designs.map(({ designId, revision }) => ({ designId, revision })), exact, designSystem: systemStamp };
+}
 
 async function publish(context: ConfirmContext, catalog: DesignSystemCatalog, card: PublishDocumentCard): ReturnType<CardCreation> {
   const { access, req } = context;
   const found = await documentOf(context, card.docId);
   const { latestVersion } = found;
   let { document } = found;
-  if (!latestVersion || latestVersion.id !== card.versionId || latestVersion.contentHash !== card.contentHash) throw new ConflictError(`${card.docId} cambió desde que se armó la tarjeta: pedí publicar de nuevo.`);
-  await assertUnchanged(scopeOf(context, catalog), document.id, card.designs, true);
-  if (document.workflowState === 'draft') document = (await access.documents.requestReview(card.docId)) ?? document;
+  const stale = `${card.docId} cambió desde que se armó la tarjeta: pedí publicar de nuevo.`;
+  if (!latestVersion || latestVersion.id !== card.versionId || latestVersion.contentHash !== card.contentHash) throw new ConflictError(stale);
+  // Typing by hand makes no version: what is on screen is compared too.
+  const live = await workingCopyHash(context.pool, access.org.id, document);
+  if (live !== null && live !== card.contentHash) throw new ConflictError(stale);
+  const expectedDesigns = await assertUnchanged(scopeOf(context, catalog), document.id, card, true);
+  if (document.workflowState === 'draft') {
+    const submitted = await access.documents.requestReview(card.docId);
+    if (submitted) {
+      document = submitted;
+      await audit(context, 'document.review_requested', card.docId, {});
+    }
+  }
   if (document.workflowState !== 'in_review') throw new ConflictError(`${card.docId} is not in_review (currently ${document.workflowState})`);
   const { designs = [] } = await publishForPerson({
     pool: context.pool,
@@ -76,6 +95,8 @@ async function publish(context: ConfirmContext, catalog: DesignSystemCatalog, ca
     latestVersion,
     expectedVersionId: card.versionId,
     expectedContentHash: card.contentHash,
+    expectedDesigns,
+    via: 'construir',
     userId: access.userId,
     ip: req.ip,
     userAgent: userAgentOf(req),
@@ -88,12 +109,9 @@ async function approve(context: ConfirmContext, catalog: DesignSystemCatalog, ca
   const { access } = context;
   const scope = scopeOf(context, catalog);
   const { document } = await documentOf(context, card.docId);
-  await assertUnchanged(scope, document.id, card.designs, false);
-  let version = 0;
-  for (const { designId } of card.designs) {
-    const approved = await approveDesigns(scope, { docId: card.docId, designId, pinnedBy: access.userId });
-    version = approved.documentVersionNo;
-  }
+  const expected = await assertUnchanged(scope, document.id, card, false);
+  // All of them in one transaction, or none.
+  const { documentVersionNo: version } = await approveDesigns(scope, { docId: card.docId, pinnedBy: access.userId, expected });
   return async () => {
     for (const { designId, revision } of card.designs) await audit(context, 'design.version_approved', designId, { docId: card.docId, revision });
     const [first] = card.designs;

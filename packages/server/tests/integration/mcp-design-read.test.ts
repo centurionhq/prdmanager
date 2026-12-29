@@ -347,6 +347,19 @@ describe('designs by document over the remote MCP (WO-1204)', () => {
     expect(await repos.designs.currentPins({ projectId: mine.project.id, designId: mine.design.id })).toMatchObject([{ revision: 1 }]);
   });
 
+  test('one taken off its document is not offered as approved over the remote MCP either', async () => {
+    const { tenant, connect } = await start();
+    const mine = await tenant();
+    const { repos } = await approve(mine);
+    await repos.designs.setDocument(mine.design.id, null, null);
+    const call = await connect(mine.project.graphProjectId, mine.secret);
+
+    expect((await call('list_designs')).data.designs).toMatchObject([{ documentId: null, approvedRevision: null }]);
+    expect((await call('get_design', { design_id: mine.design.id })).data.approvedRevision).toBeNull();
+    expect((await call('read_design_system', { design_id: mine.design.id })).data).toMatchObject({ error: 'not_found' });
+    expect((await call('read_design_system', { design_id: mine.design.id, revision: 1 })).data).toMatchObject({ error: 'not_found' });
+  });
+
   test('lists the ones of a document, with its id and the approved revision', async () => {
     const { tenant, connect } = await start();
     const mine = await tenant();

@@ -9,6 +9,7 @@
  * messages), and are passed in here as `existing`/`latestVersion` so this function never has to guess
  * which repository the caller is using.
  */
+import type { ExpectedPins } from '@prdm/db';
 import { generateWorkOrders, parseDocument, sha256, type DraftKind, type GrandfatheredDoc, type ProjectEngine, type ScanResult } from '@prdm/core';
 import type { DocumentRecord, DocumentVersionRecord, PinnedDesign } from '@prdm/db';
 import { ConflictError } from '../errors.js';
@@ -49,6 +50,8 @@ export interface PublishDocumentVersionInput {
   expectedContentHash: string;
   publishedBy: string;
   grandfathered: readonly GrandfatheredDoc[];
+  /** The designs a person was shown, when they confirmed on a list of them. */
+  expectedDesigns?: ExpectedPins;
 }
 
 export interface PublishDocumentVersionResult {
@@ -98,6 +101,7 @@ export async function publishDocumentVersion(engine: PgProjectEngine, scan: Scan
     renderedMarkdown: outcome.rendered,
     frontmatter: finalParsed.doc.frontmatter as unknown as Record<string, unknown>,
     publishedBy: input.publishedBy,
+    expectedDesigns: input.expectedDesigns,
   });
 
   const workOrders = isBlueprintKind(updated.kind) ? await generateWorkOrdersFor(engine, input.docId) : undefined;

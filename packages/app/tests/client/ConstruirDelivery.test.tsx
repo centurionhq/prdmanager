@@ -101,7 +101,7 @@ describe('associating and taking off (WO-1210)', () => {
 });
 
 describe('the card that publishes (WO-1211)', () => {
-  const publish = (over: Partial<typeof CANDIDATE> = {}): ConstruirCard => ({ id: 'c3', kind: 'confirm', action: 'publish_document', title: 'PRD-052', docId: 'PRD-052', versionId: 'v', contentHash: 'h', designs: [{ ...CANDIDATE, ...over }], skipped: ['Exploración de colores'] });
+  const publish = (over: Partial<typeof CANDIDATE> = {}): ConstruirCard => ({ id: 'c3', kind: 'confirm', action: 'publish_document', systemStamp: 'stamp', title: 'PRD-052', docId: 'PRD-052', versionId: 'v', contentHash: 'h', designs: [{ ...CANDIDATE, ...over }], skipped: ['Exploración de colores'] });
 
   it('lists what will be fixed and publishes on the click', async () => {
     const { answer } = await asked(show(publish()));
@@ -125,7 +125,7 @@ describe('the card that publishes (WO-1211)', () => {
 
 describe('approving again (WO-1212)', () => {
   it('says what changes and only the click approves', async () => {
-    const { answer } = await asked(show({ id: 'c4', kind: 'confirm', action: 'approve_designs', title: 'PRD-052', docId: 'PRD-052', designs: [{ ...CANDIDATE, revision: 5, replaces: 3, changes: { modified: 1, added: 1, removed: 1 } }] }));
+    const { answer } = await asked(show({ id: 'c4', kind: 'confirm', action: 'approve_designs', systemStamp: 'stamp', title: 'PRD-052', docId: 'PRD-052', designs: [{ ...CANDIDATE, revision: 5, replaces: 3, changes: { modified: 1, added: 1, removed: 1 } }] }));
     const form = await card('¿Apruebo la versión 5 para PRD-052?');
     for (const text of ['Queda fijada la versión 5', '1 pantalla modificada, 1 agregada, 1 quitada · reemplaza a la 3', 'La aprobación es tuya, el agente no aprueba. Queda en la auditoría.']) expect(form.textContent).toContain(text);
     await userEvent.click(within(form).getByRole('button', { name: 'Aprobar esta versión' }));
@@ -133,7 +133,7 @@ describe('approving again (WO-1212)', () => {
   });
 
   it('for what was published before approvals existed, lists the current versions', async () => {
-    await asked(show({ id: 'c5', kind: 'confirm', action: 'approve_designs', title: 'PRD-052', docId: 'PRD-052', designs: [CANDIDATE] }));
+    await asked(show({ id: 'c5', kind: 'confirm', action: 'approve_designs', systemStamp: 'stamp', title: 'PRD-052', docId: 'PRD-052', designs: [CANDIDATE] }));
     const form = await card('¿Apruebo las versiones actuales?');
     expect(within(form).getByRole('button', { name: 'Aprobar estas versiones' })).toBeTruthy();
     expect(within(form).getByRole('button', { name: 'Ahora no' })).toBeTruthy();
