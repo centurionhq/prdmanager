@@ -1,6 +1,6 @@
 /** `.../construir/conversations/:id/attachments` (SDD-155, R18.1) and the preview of a pending import. */
 import { z } from 'zod';
-import { attachmentTypeSchema } from '@prdm/contracts';
+import { attachmentTypeSchema, type AnnotationCapture } from '@prdm/contracts';
 import { projectApiPath } from './design.js';
 import { parseResponse } from './parse-response.js';
 import { request } from './request.js';
@@ -31,6 +31,11 @@ export async function uploadAttachment(orgSlug: string, projectSlug: string, con
   form.append('file', file);
   const body = await request<unknown>(`${conversationPath(orgSlug, projectSlug, conversationId)}/attachments`, { method: 'POST', body: form });
   return parseResponse(z.object({ attachment: attachmentViewSchema }), body).attachment;
+}
+
+/** The server draws the marked screen and attaches the picture, for people (WO-1074). */
+export async function requestAnnotationCapture(orgSlug: string, projectSlug: string, conversationId: string, shot: AnnotationCapture): Promise<void> {
+  await request<unknown>(`${conversationPath(orgSlug, projectSlug, conversationId)}/attachments/captures`, { method: 'POST', body: shot });
 }
 
 /** The address, on the isolated preview origin, of what the pending import card holds. */

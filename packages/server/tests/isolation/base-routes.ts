@@ -729,6 +729,13 @@ export function registerBaseIsolationRoutes(): void {
     });
   }
 
+  // SDD-155 (WO-1074): the picture of a marked screen goes to the caller's own conversation.
+  registerIsolationProbe('POST', `${attachments}/captures`, {
+    mutating: true,
+    crossOrg: crossOrgSession(attachmentPath),
+    sameOrgOtherProject: sameOrgOutsiderSession(attachmentPath),
+  });
+
   // SDD-155 (WO-1087): importing into a project; the project is resolved before anything is read or fetched.
   const designImport = '/api/app/organizations/:orgSlug/projects/:projectSlug/design-import';
   const importRequest = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug }, body: { source: 'url', url: 'https://example.test/' } });

@@ -3,6 +3,7 @@
  * admitted, the sources, and why a source can be disabled.
  */
 import { z } from 'zod';
+import { designPathSchema } from './design.js';
 
 export type AttachmentKind = 'text' | 'pdf' | 'image';
 
@@ -113,3 +114,17 @@ export const designImportRequestSchema = z.discriminatedUnion('source', [
   z.strictObject({ source: z.literal('figma'), fileUrl: httpsUrlSchema.refine(isFigmaUrl, 'a figma.com address') }),
 ]);
 export type DesignImportRequest = z.infer<typeof designImportRequestSchema>;
+
+/** The picture of a marked screen (WO-1074): what was drawn, in the screen's own pixels. */
+const point = z.strictObject({ x: z.number().min(-10_000).max(20_000), y: z.number().min(-10_000).max(20_000) });
+export const annotationCaptureSchema = z.strictObject({
+  designId: z.uuid(),
+  path: designPathSchema,
+  width: z.number().int().min(200).max(4_000),
+  height: z.number().int().min(100).max(10_000),
+  marks: z
+    .array(z.strictObject({ number: z.number().int().min(1).max(999), tool: z.enum(['rect', 'arrow', 'text']), from: point, to: point, note: z.string().max(200).optional() }))
+    .min(1)
+    .max(30),
+});
+export type AnnotationCapture = z.infer<typeof annotationCaptureSchema>;

@@ -31,7 +31,7 @@ export function Annotate({ marks, tool, onTool, onClear, onClose, ready }: Annot
       <ToggleChips radio label="Herramienta" options={TOOLS} value={tool} onChange={(next) => next && onTool(next)} />
       {ready ? null : <p>Elegí una pantalla para marcar encima.</p>}
       <h3>Lo que se envía</h3>
-      <span>El agente no ve imágenes: recibe texto con los elementos marcados.</span>
+      <span>El agente no ve imágenes: recibe texto con los elementos marcados. Al enviar se adjunta además una captura con las marcas, para las personas.</span>
       {marks.length > 0 ? (
         <>
           <pre className={styles.sent}>{describeMarks(marks)}</pre>
