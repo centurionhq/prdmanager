@@ -106,6 +106,13 @@ describe('opening a document (WO-1227)', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('never shows one document beside the conversation about another', async () => {
+    const { router } = open({ saved: true, path: '/construir?documento=PRD-002&conversacion=conv-1' });
+
+    await waitFor(() => expect(where(router)).toBe(`${PROJECT}/construir?conversacion=conv-1`));
+    expect(await screen.findByText('Lo que hablamos antes')).toBeTruthy();
+  });
+
   it('ties the conversation to the document with the first message', async () => {
     const { create, send } = open();
     await body();

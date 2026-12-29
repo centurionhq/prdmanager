@@ -826,6 +826,20 @@ function ConstruirScreen({ documentRef }: { readonly documentRef: string | null 
     if (conversationId) attachments.load(conversationId);
   }, [conversationId]);
 
+  // A hand-written or stale address: the agent writes in its own document, so that is the one to show.
+  const about = conversation.conversation;
+  const mismatched = documentRef !== null && about !== null && about.id === params.get('conversacion') && about.docId !== documentRef;
+  useEffect(() => {
+    if (!mismatched) return;
+    setParams(
+      (next) => {
+        next.delete('documento');
+        return next;
+      },
+      { replace: true },
+    );
+  }, [mismatched, setParams]);
+
   if (!allowed) {
     return documentRef !== null ? <ReadOnlyDocument documentRef={documentRef} /> : <NoPermission documentsPath={`${projectBasePath(orgSlug, projectSlug)}/documents`} />;
   }
@@ -837,7 +851,7 @@ function ConstruirScreen({ documentRef }: { readonly documentRef: string | null 
     setParams({}, { replace: true });
   }
 
-  if (!found || restoring) return <Skeleton rows={6} />;
+  if (!found || restoring || mismatched) return <Skeleton rows={6} />;
   if (conversation.restoreError) {
     return (
       <div className={styles.entry}>
