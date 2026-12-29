@@ -19,6 +19,8 @@
 .doors {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* Stacked at 375px, both doors still take the height of the taller one. */
+  grid-auto-rows: 1fr;
   flex: 0 1 44rem;
   align-items: stretch;
   gap: var(--space-3);
