@@ -8,7 +8,17 @@
  * (`<img name="querySelector">`, `<input name="getAttribute">`), so it runs before any of it is parsed and
  * takes from the prototypes everything it will use (learning test `preview-bridge.spec.ts`).
  */
-import { DESIGN_BRIDGE_COORDINATE_MAX, DESIGN_BRIDGE_DELTA_MAX, DESIGN_BRIDGE_HEIGHT_MAX, DESIGN_BRIDGE_RECTS_MAX, DESIGN_BRIDGE_TEXT_MAX } from '@prdm/contracts';
+import {
+  DESIGN_BRIDGE_ANCESTORS_MAX,
+  DESIGN_BRIDGE_COORDINATE_MAX,
+  DESIGN_BRIDGE_DELTA_MAX,
+  DESIGN_BRIDGE_HEIGHT_MAX,
+  DESIGN_BRIDGE_LOCKED_MAX,
+  DESIGN_BRIDGE_RECTS_MAX,
+  DESIGN_BRIDGE_TEXT_MAX,
+  DESIGN_PREVIEW_STYLE_PROPERTIES,
+  DESIGN_RICH_TEXT_MAX_RUNS,
+} from '@prdm/contracts';
 import { parseDesignHtml } from '../design/parse.js';
 
 const SELECTED = 'data-cn-selected';
@@ -52,6 +62,35 @@ const source = (appOrigin: string): string => `(() => {
   const Observer = ResizeObserver;
   const observe = bound(ResizeObserver.prototype.observe);
   const nextFrame = window.requestAnimationFrame.bind(window);
+  const computed = window.getComputedStyle.bind(window);
+  const selection = window.getSelection.bind(window);
+  const styleOf = get(HTMLElement.prototype, 'style');
+  const getValue = bound(CSSStyleDeclaration.prototype.getPropertyValue);
+  const setValue = bound(CSSStyleDeclaration.prototype.setProperty);
+  const attributeNames = bound(Element.prototype.getAttributeNames);
+  const parentOf = get(Node.prototype, 'parentNode');
+  const childrenOf = get(Node.prototype, 'childNodes');
+  const nodeType = get(Node.prototype, 'nodeType');
+  const append = bound(Node.prototype.appendChild);
+  const replaceChildren = bound(Element.prototype.replaceChildren);
+  const createElement = bound(Document.prototype.createElement);
+  const createText = bound(Document.prototype.createTextNode);
+  const collapsedOf = get(Selection.prototype, 'isCollapsed');
+  const rangeCount = get(Selection.prototype, 'rangeCount');
+  const rangeAt = bound(Selection.prototype.getRangeAt);
+  // Which prototype of a range holds each of these changes with the browser's version.
+  const rangeGet = (property) => {
+    let at = Range.prototype;
+    while (!Object.getOwnPropertyDescriptor(at, property)) at = Object.getPrototypeOf(at);
+    return get(at, property);
+  };
+  const startNode = rangeGet('startContainer');
+  const startAt = rangeGet('startOffset');
+  const endNode = rangeGet('endContainer');
+  const endAt = rangeGet('endOffset');
+  const altKey = get(KeyboardEvent.prototype, 'altKey');
+  const keyCtrl = get(KeyboardEvent.prototype, 'ctrlKey');
+  const keyMeta = get(KeyboardEvent.prototype, 'metaKey');
   const { stringify } = JSON;
   const { min, max, ceil, round } = Math;
   const page = window.document;
@@ -68,9 +107,208 @@ const source = (appOrigin: string): string => `(() => {
   const element = (id) => find(page, '[data-cn-id="' + id + '"]');
 
   const highlight = (next) => {
+    if (selected === next) return;
     if (selected) removeAttribute(selected, '${SELECTED}');
     selected = next;
     if (selected) setAttribute(selected, '${SELECTED}', '');
+    ranged = false;
+    selectionChanged();
+  };
+
+  const isElement = (node) => !!node && nodeType(node) === 1;
+  const idOf = (node) => {
+    const id = isElement(node) ? getAttribute(node, 'data-cn-id') : null;
+    return id && ID.test(id) ? id : null;
+  };
+  let lockedIds = new Set();
+  const isLocked = (node) => {
+    for (let at = node; isElement(at); at = parentOf(at)) if (lockedIds.has(idOf(at))) return true;
+    return false;
+  };
+
+  // --- Format inside a block of text ---
+  const PLAIN_FORMAT = new Set(['b', 'strong', 'i', 'em', 'u', 'br']);
+  const BLOCKS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'blockquote', 'figcaption', 'td', 'th', 'button', 'label']);
+  /** Whether writing the text again would keep all this element says (as \`rich-text.ts\` decides over the source). */
+  const isFormat = (element) => {
+    const tag = tagName(element);
+    const names = attributeNames(element).filter((name) => name !== 'data-cn-id' && name !== '${SELECTED}');
+    if (PLAIN_FORMAT.has(tag)) return names.length === 0 && onlyFormat(element);
+    if (tag === 'a') return names.every((name) => name === 'href' || name === 'data-cn-href') && onlyFormat(element);
+    if (tag !== 'span' || names.length !== 1 || names[0] !== 'style') return false;
+    return /^\\s*color\\s*:[^;]*;?\\s*$/i.test(getAttribute(element, 'style')) && onlyFormat(element);
+  };
+  const onlyFormat = (element) => {
+    const children = childrenOf(element);
+    for (let i = 0; i < children.length; i += 1) {
+      const type = nodeType(children[i]);
+      if (type !== 3 && (type !== 1 || !isFormat(children[i]))) return false;
+    }
+    return true;
+  };
+  /** A click on bold, italic or colored words is a click on the paragraph or title they are part of. */
+  const blockOf = (element) => {
+    let at = element;
+    while (isElement(at) && isFormat(at)) {
+      const parent = parentOf(at);
+      if (!isElement(parent)) break;
+      if (BLOCKS.has(tagName(parent)) && idOf(parent) && onlyFormat(parent)) return parent;
+      at = parent;
+    }
+    return element;
+  };
+
+  /** Runs of spaces count as one, as they are shown and as the app reads them from the source. */
+  const spaced = (text) => text.replace(/[\\t\\n\\f\\r ]+/g, ' ');
+  /** How many characters of \`root\` come before a point of the selection; \`null\` when the point is not in it. */
+  const offsetIn = (root, container, offset) => {
+    let count = 0;
+    let found = null;
+    const walk = (node) => {
+      if (found !== null) return;
+      if (nodeType(node) === 3) {
+        if (node === container) found = count + spaced(readText(node).slice(0, offset)).length;
+        else count += spaced(readText(node)).length;
+        return;
+      }
+      if (!isElement(node)) return;
+      if (tagName(node) === 'br') {
+        count += 1;
+        return;
+      }
+      const children = childrenOf(node);
+      for (let i = 0; i < children.length; i += 1) {
+        if (node === container && i === offset) found = count;
+        walk(children[i]);
+      }
+      if (node === container && found === null) found = count;
+    };
+    walk(root);
+    return found;
+  };
+
+  const marksAt = (root, node) => {
+    const marks = { bold: false, italic: false, underline: false, color: null };
+    for (let at = isElement(node) ? node : parentOf(node); isElement(at) && at !== root; at = parentOf(at)) {
+      const tag = tagName(at);
+      if (tag === 'b' || tag === 'strong') marks.bold = true;
+      if (tag === 'i' || tag === 'em') marks.italic = true;
+      if (tag === 'u') marks.underline = true;
+      if (tag === 'span' && marks.color === null) marks.color = getValue(styleOf(at), 'color').slice(0, 200) || null;
+    }
+    return marks;
+  };
+
+  let ranged = false;
+  const sayRange = () => {
+    const id = idOf(selected);
+    if (!port || !id) return;
+    const chosen = selection();
+    let start = null;
+    let end = null;
+    let from;
+    if (chosen && rangeCount(chosen) > 0 && !collapsedOf(chosen) && !isLocked(selected)) {
+      const range = rangeAt(chosen, 0);
+      from = startNode(range);
+      start = offsetIn(selected, from, startAt(range));
+      end = offsetIn(selected, endNode(range), endAt(range));
+    }
+    if (start === null || end === null || end <= start) {
+      // Said once: the app forgets the range it had.
+      if (ranged) send({ type: 'range', elementId: id, start: 0, end: 0, marks: marksAt(selected, selected), rich: onlyFormat(selected) });
+      ranged = false;
+      return;
+    }
+    ranged = true;
+    // A selection that starts at the end of a node belongs to what comes after it.
+    const first = nodeType(from) === 3 ? from : childrenOf(from)[0] || from;
+    send({ type: 'range', elementId: id, start, end, marks: marksAt(selected, first), rich: onlyFormat(selected) });
+  };
+  let selecting = false;
+  function selectionChanged() {
+    if (selecting) return;
+    selecting = true;
+    nextFrame(() => {
+      selecting = false;
+      sayRange();
+    });
+  }
+  listen(window.document, 'selectionchange', selectionChanged);
+
+  // --- A change shown before it is saved ---
+  const STYLES = new Set(${JSON.stringify(DESIGN_PREVIEW_STYLE_PROPERTIES)});
+  const ATTRIBUTES = new Set(['alt', 'title', 'placeholder', 'aria-label']);
+  /** What each previewed element had, to give it back. */
+  const before = new Map();
+  const remember = (target) => {
+    if (before.has(target)) return before.get(target);
+    const kept = { style: getAttribute(target, 'style'), children: null, attributes: new Map() };
+    before.set(target, kept);
+    return kept;
+  };
+  const restore = (target, name, value) => (value === null ? removeAttribute(target, name) : setAttribute(target, name, value));
+
+  const wrap = (tag, child) => {
+    const element = createElement(page, tag);
+    append(element, child);
+    return element;
+  };
+  const nodesOf = ({ text, bold, italic, underline, color, href }) => {
+    const nodes = createElement(page, 'span');
+    String(text).split('\\n').forEach((line, at) => {
+      if (at > 0) append(nodes, createElement(page, 'br'));
+      append(nodes, createText(page, line));
+    });
+    let written = nodes;
+    if (color) setValue(styleOf(written), 'color', String(color));
+    if (underline) written = wrap('u', written);
+    if (italic) written = wrap('i', written);
+    if (bold) written = wrap('b', written);
+    // Shown as a link and leads nowhere: it has no address until it is saved and served again.
+    return href ? wrap('a', written) : written;
+  };
+
+  const previewOf = (target, message) => {
+    if (typeof message.text === 'string' || Array.isArray(message.runs)) {
+      const kept = remember(target);
+      if (!kept.children) kept.children = Array.from(childrenOf(target));
+      const runs = Array.isArray(message.runs) ? message.runs.slice(0, ${DESIGN_RICH_TEXT_MAX_RUNS}) : [{ text: message.text }];
+      replaceChildren(target, ...runs.map(nodesOf));
+    }
+    for (const [name, value] of Object.entries(message.styles || {})) {
+      if (!STYLES.has(name) || typeof value !== 'string' || /url\\s*\\(|image|src\\s*\\(|[;{}<>\\\\]/i.test(value)) continue;
+      remember(target);
+      setValue(styleOf(target), name, value);
+    }
+    for (const [name, value] of Object.entries(message.attributes || {})) {
+      if (!ATTRIBUTES.has(name)) continue;
+      const kept = remember(target);
+      if (!kept.attributes.has(name)) kept.attributes.set(name, getAttribute(target, name));
+      restore(target, name, typeof value === 'string' ? value : null);
+    }
+  };
+
+  const revert = (target) => {
+    const kept = before.get(target);
+    if (!kept) return;
+    before.delete(target);
+    if (kept.children) replaceChildren(target, ...kept.children);
+    restore(target, 'style', kept.style);
+    for (const [name, value] of kept.attributes) restore(target, name, value);
+  };
+
+  const inspect = (target) => {
+    const style = computed(target);
+    const styles = {};
+    for (const name of STYLES) styles[name] = String(getValue(style, name)).slice(0, 2000);
+    const attributes = {};
+    for (const name of ATTRIBUTES) {
+      const value = getAttribute(target, name);
+      if (value !== null) attributes[name] = value.slice(0, 2000);
+    }
+    const ancestors = [];
+    for (let at = parentOf(target); isElement(at) && ancestors.length < ${DESIGN_BRIDGE_ANCESTORS_MAX}; at = parentOf(at)) ancestors.push({ tag: tagName(at), elementId: idOf(at) });
+    send({ type: 'inspected', elementId: idOf(target), tag: tagName(target), text: readText(target).trim().slice(0, 2000), styles, attributes, ancestors });
   };
 
   let wanted = [];
@@ -124,12 +362,27 @@ const source = (appOrigin: string): string => `(() => {
     changed();
   };
 
+  const named = (id) => (typeof id === 'string' && ID.test(id) ? element(id) : null);
   const command = (event) => {
     const message = data(event);
-    if (message?.type === 'highlight') {
-      const id = message.elementId;
-      highlight(typeof id === 'string' && ID.test(id) ? element(id) : null);
-      return;
+    if (message?.type === 'highlight') return highlight(named(message.elementId));
+    if (message?.type === 'locked' && Array.isArray(message.elementIds)) {
+      lockedIds = new Set(message.elementIds.slice(0, ${DESIGN_BRIDGE_LOCKED_MAX}).filter((id) => typeof id === 'string'));
+      return selectionChanged();
+    }
+    if (message?.type === 'revert') {
+      if (message.elementId === null) return Array.from(before.keys()).forEach(revert);
+      const target = named(message.elementId);
+      return target ? revert(target) : undefined;
+    }
+    if (message?.type === 'preview') {
+      const target = named(message.elementId);
+      if (target && !isLocked(target)) previewOf(target, message);
+      return changed();
+    }
+    if (message?.type === 'inspect') {
+      const target = named(message.elementId);
+      return target ? inspect(target) : undefined;
     }
     if (message?.type !== 'measure' || !Array.isArray(message.elementIds)) return;
     wanted = message.elementIds.filter((id) => typeof id === 'string' && ID.test(id)).slice(0, ${DESIGN_BRIDGE_RECTS_MAX});
@@ -166,10 +419,17 @@ const source = (appOrigin: string): string => `(() => {
     send({ type: 'space', down });
   };
   const typing = (event) => event.target instanceof Element && closest(event.target, 'input, textarea, select, [contenteditable]');
+  const SHORTCUTS = { b: 'bold', i: 'italic', u: 'underline' };
   listen(window, 'keydown', (event) => {
     if (!port) return;
     const key = keyOf(event);
     if (key === 'Escape') return send({ type: 'escape' });
+    const id = idOf(selected);
+    const shortcut = key === 'F10' && altKey(event) ? 'toolbar' : (keyCtrl(event) || keyMeta(event)) && !altKey(event) ? SHORTCUTS[String(key).toLowerCase()] : undefined;
+    if (id && shortcut) {
+      cancel(event);
+      return send({ type: 'shortcut', elementId: id, shortcut });
+    }
     if (key !== ' ' || typing(event)) return;
     cancel(event);
     space(true);
@@ -202,9 +462,10 @@ const source = (appOrigin: string): string => `(() => {
     if (link && (screen || getAttribute(link, 'href') === '#')) event.preventDefault();
     if (!port) return;
     if (screen) return send({ type: 'navigate', path: screen });
-    const picked = closest(event.target, '[data-cn-id]');
-    const id = picked && getAttribute(picked, 'data-cn-id');
-    if (!id || !ID.test(id)) return;
+    const hit = closest(event.target, '[data-cn-id]');
+    const picked = hit && blockOf(hit);
+    const id = picked && idOf(picked);
+    if (!id) return;
     // A label would click its control next, and that would be picked instead.
     if (closest(event.target, 'label') && !closest(event.target, 'input, select, textarea, button')) event.preventDefault();
     highlight(picked);

@@ -5,7 +5,7 @@
  */
 import { useRef, type ReactElement } from 'react';
 import { Button } from '../Button/Button';
-import { DesignFrame } from '../DesignPreview/DesignFrame';
+import { DesignFrame, type BridgeLink } from '../DesignPreview/DesignFrame';
 import { isIsolatedPreviewUrl, type BridgeMessage } from '../DesignPreview/preview-protocol';
 import { Skeleton } from '../Skeleton/Skeleton';
 import type { FrameBox } from './board-layout';
@@ -25,6 +25,9 @@ export interface BoardFrameProps {
   readonly covered: boolean;
   /** The element the bridge outlines; `null` for none. */
   readonly highlight: string | null;
+  readonly measure?: readonly string[];
+  readonly locked?: readonly string[];
+  readonly link?: BridgeLink;
   readonly onActivate: () => void;
   readonly onFocus: () => void;
   readonly onRetry: () => void;
@@ -32,7 +35,7 @@ export interface BoardFrameProps {
   readonly onMessage: (message: BridgeMessage, place: HTMLElement) => void;
 }
 
-export function BoardFrame({ box, designTitle, state, active, covered, highlight, onActivate, onFocus, onRetry, onMessage }: BoardFrameProps): ReactElement {
+export function BoardFrame({ box, designTitle, state, active, covered, highlight, measure, locked, link, onActivate, onFocus, onRetry, onMessage }: BoardFrameProps): ReactElement {
   const place = useRef<HTMLDivElement>(null);
   const generating = state.kind === 'generating';
   const name = generating ? 'Pantalla nueva' : box.path;
@@ -57,6 +60,9 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
           style={{ width: box.width, height: box.height }}
           active={active}
           highlight={highlight}
+          measure={measure}
+          locked={locked}
+          link={link}
           onMessage={(message) => place.current && onMessage(message, place.current)}
         />
       );

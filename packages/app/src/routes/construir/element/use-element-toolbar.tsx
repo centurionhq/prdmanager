@@ -1,0 +1,327 @@
+/**
+ * The floating bar over the picked element (SDD-163 B-10/B-11). A change is shown in the frame at once, saved
+ * against the version of the screen it was read at, and taken back if the server refuses it. What the frame says
+ * is only used to draw: what gets written is built from the screen's source.
+ */
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
+import { DESIGN_PREVIEW_STYLE_PROPERTIES, type DesignBlock, type DesignFile, type DesignPatchOperation, type DesignProject, type DesignTextRun } from '@prdm/contracts';
+import { ApiClientError } from '../../../api/api-client-error.js';
+import { commentOnElement, editDesign, listDesignLocks, lockDesignElement, unlockDesignElement } from '../../../api/design-edit.js';
+import { getDesign, getDesignFile } from '../../../api/design.js';
+import { errorMessage } from '../../../api/error-message.js';
+import type { ElementLayer, LayerView } from '../../../components/DesignBoard/DesignBoard.js';
+import type { BridgeSend } from '../../../components/DesignPreview/DesignFrame.js';
+import type { BridgeMessage } from '../../../components/DesignPreview/preview-protocol.js';
+import { ElementToolbar } from '../../../components/ElementToolbar/ElementToolbar.js';
+import { useLoad } from '../use-load.js';
+import styles from './ElementLayer.module.css';
+import { anchorsOf, colorTokens, formatRuns, isAll, readElement, relativeTo, type Format, type Range, type SourceElement } from './element-source.js';
+import { ICONS } from './icons.js';
+import { BLOCK_NAMES, KIND_NAMES, lockedItems, toolbarItems, type ElementActions, type Mark, type Styles } from './toolbar-items.js';
+
+export interface ElementToolbarInput {
+  readonly orgSlug: string;
+  readonly projectSlug: string;
+  /** `null` while no element of the current version is picked. */
+  readonly target: { readonly design: DesignProject; readonly path: string; readonly elementId: string } | null;
+  readonly compact: boolean;
+  /** A screen was written, or turned out to have moved on. */
+  readonly onChanged: () => void;
+  readonly onWritten: (designId: string, revision: number) => void;
+  /** The element to keep picked, after the one that was became another. */
+  readonly onReselect: (elementId: string) => void;
+  readonly onAsk: () => void;
+}
+
+export interface ElementToolbarState {
+  readonly layer: ElementLayer | undefined;
+  readonly saving: boolean;
+  /** A refused save of what is no longer picked, which the bar cannot say over it. */
+  readonly lost: string | null;
+  /** Alt+F10 and Ctrl or Cmd with B, I, U, heard in the app. */
+  readonly keyDown: (event: KeyboardEvent) => void;
+}
+
+interface Notice {
+  readonly key: string;
+  readonly text: string;
+  readonly problem: boolean;
+}
+
+const LOCKED = 'Hay un elemento bloqueado que ese cambio tocaría: no se guardó nada. Desbloquealo para cambiarlo.';
+const MOVED_ON = 'La pantalla cambió mientras tanto y tu cambio no se guardó. Ya la volvimos a leer.';
+const WHOLE = 'Este texto tiene otra estructura: el formato se aplica a todo el elemento.';
+const SHORTCUTS: Readonly<Record<string, Mark>> = { b: 'bold', i: 'italic', u: 'underline' };
+const PREVIEWED = new Set<string>(DESIGN_PREVIEW_STYLE_PROPERTIES);
+
+function reason(error: unknown): string {
+  if (!(error instanceof ApiClientError) || error.status !== 409) return errorMessage(error);
+  return error.code === 'element_locked' ? LOCKED : MOVED_ON;
+}
+
+export function useElementToolbar({ orgSlug, projectSlug, target, compact, onChanged, onWritten, onReselect, onAsk }: ElementToolbarInput): ElementToolbarState {
+  const link = useRef<BridgeSend | null>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  const [tick, setTick] = useState(0);
+  const [lockTick, setLockTick] = useState(0);
+  /** Counts loads of the screen's frame: what it was told is told again. */
+  const [frames, setFrames] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const writing = useRef(false);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const [lost, setLost] = useState<string | null>(null);
+  const [inspected, setInspected] = useState<{ elementId: string; styles: Styles } | null>(null);
+  const [range, setRange] = useState<(Range & { elementId: string }) | null>(null);
+
+  const design = target?.design;
+  const elementKey = target ? `${target.design.id}:${target.path}:${target.elementId}` : null;
+  /** What is picked now, for an answer that arrives after it was. */
+  const pickedNow = useRef(elementKey);
+  pickedNow.current = elementKey;
+  const fileKey = target ? `${target.design.id}:${target.design.revision}:${target.path}:${tick}` : null;
+  /** The screen as the server has it, the design's files and the colors it declares. */
+  const read = useLoad(fileKey, async () => {
+    const [file, detail] = await Promise.all([getDesignFile(orgSlug, projectSlug, target!.design.id, target!.path), getDesign(orgSlug, projectSlug, target!.design.id)]);
+    const sheets = await Promise.all(detail.files.filter((other: DesignFile) => other.path.endsWith('.css')).slice(0, 6).map((other) => getDesignFile(orgSlug, projectSlug, target!.design.id, other.path)));
+    return { file, screens: detail.files.map((other) => other.path).filter((path) => path.endsWith('.html')), sheets: sheets.map((sheet) => sheet.content) };
+  });
+  const locks = useLoad(target ? `${target.design.id}:${target.design.revision}:${lockTick}` : null, () => listDesignLocks(orgSlug, projectSlug, target!.design.id));
+
+  // What is shown is kept while it is read again, as long as it is the same screen.
+  const current = target && read.data && read.dataKey?.startsWith(`${target.design.id}:`) && read.data.file.path === target.path ? read.data : null;
+  const fresh = current !== null && read.dataKey === fileKey;
+  const element: SourceElement | null = current ? readElement(current.file.content, target!.elementId) : null;
+  const held = target && locks.data && locks.dataKey?.startsWith(`${target.design.id}:`) ? locks.data.filter((lock) => lock.path === target.path).map((lock) => lock.elementId) : [];
+  const lockedBy = element?.lineage.find((id) => held.includes(id)) ?? null;
+  const styleNow: Styles = inspected && inspected.elementId === target?.elementId ? inspected.styles : {};
+  const picked = range && range.elementId === target?.elementId ? { start: range.start, end: range.end } : null;
+
+  useEffect(() => {
+    setRange(null);
+    setNotice(null);
+    setLost(null);
+  }, [elementKey]);
+
+  useEffect(() => {
+    if (target) link.current?.({ type: 'inspect', elementId: target.elementId });
+  }, [elementKey, frames]);
+
+  const say = (text: string, problem = false): void => setNotice(elementKey === null ? null : { key: elementKey, text, problem });
+
+  /** Writes the screen: shown first, and taken back if it is not kept. `note` is said about what is being done. */
+  function write(operations: DesignPatchOperation[], preview?: { styles?: Record<string, string>; runs?: DesignTextRun[] }, then?: () => void, note?: string): void {
+    if (!target || !current) return;
+    // Nothing is written over a version that is being read, and it is said rather than swallowed.
+    if (!fresh || writing.current) return say('Todavía estamos guardando y leyendo la pantalla. Probá de nuevo en un momento.');
+    writing.current = true;
+    setSaving(true);
+    if (note) say(note);
+    else setNotice(null);
+    setLost(null);
+    const { design: written, path, elementId } = target;
+    // The frame it was made on, which another screen may have replaced by the time the answer arrives.
+    const send = link.current;
+    const shown = preview && {
+      ...(preview.runs ? { runs: preview.runs } : {}),
+      ...(preview.styles ? { styles: Object.fromEntries(Object.entries(preview.styles).filter(([name]) => PREVIEWED.has(name))) } : {}),
+    };
+    if (shown && Object.keys(shown).some((key) => key !== 'styles' || Object.keys(shown.styles!).length > 0)) send?.({ type: 'preview', elementId, ...shown });
+    editDesign(orgSlug, projectSlug, written.id, { path, expectedVersion: current.file.version, operations }).then(
+      ({ revision }) => {
+        onWritten(written.id, revision);
+        if (pickedNow.current === elementKey) then?.();
+        finish();
+      },
+      (error: unknown) => {
+        send?.({ type: 'revert', elementId });
+        send?.({ type: 'inspect', elementId });
+        if (pickedNow.current === elementKey) say(reason(error), true);
+        else setLost(`En ${path} de «${written.title}»: ${reason(error)}`);
+        if (error instanceof ApiClientError && error.code === 'element_locked') setLockTick((n) => n + 1);
+        finish();
+      },
+    );
+  }
+
+  function finish(): void {
+    writing.current = false;
+    setSaving(false);
+    setTick((n) => n + 1);
+    onChanged();
+  }
+
+  /** Formats the selected stretch, or the whole text for a destination. */
+  function rewrite(format: Format, over: Range): void {
+    const runs = formatRuns(element!.runs!, over, format);
+    write([{ kind: 'set-rich-text', id: target!.elementId, runs }], { runs });
+  }
+
+  const style = (next: Record<string, string>, note?: string): void => {
+    setInspected((last) => (last && last.elementId === target?.elementId ? { ...last, styles: { ...last.styles, ...next } } : last));
+    write([{ kind: 'set-style', id: target!.elementId, styles: next }], { styles: next }, undefined, note);
+  };
+
+  /** A range can only be formatted where the whole text can be written again. */
+  const stretch = (): Range | null => {
+    if (!picked || !element || element.runs === null) return null;
+    const length = element.runs.reduce((total, run) => total + run.text.length, 0);
+    return picked.end <= length ? picked : null;
+  };
+
+  /** Said when a range was selected and the format goes to the whole element instead. */
+  const whole = picked && element?.runs === null ? WHOLE : undefined;
+
+  const actions: ElementActions = {
+    style,
+    mark: (mark) => {
+      const over = stretch();
+      if (over) return rewrite({ [mark]: !isAll(element!.runs!, over, mark) }, over);
+      if (mark === 'bold') return style({ 'font-weight': Number(styleNow['font-weight'] ?? 0) >= 600 ? '400' : '700' }, whole);
+      if (mark === 'italic') return style({ 'font-style': styleNow['font-style'] === 'italic' ? 'normal' : 'italic' }, whole);
+      style({ 'text-decoration': (styleNow['text-decoration'] ?? '').includes('underline') ? 'none' : 'underline' }, whole);
+    },
+    color: (value) => {
+      const over = stretch();
+      if (over) return rewrite({ color: value }, over);
+      style({ color: value ?? '' }, whole);
+    },
+    block: (block: DesignBlock) => {
+      if (!element) return;
+      // A list is turned back from the list itself, which is then what stays picked.
+      const id = element.listId ?? target!.elementId;
+      write([{ kind: 'set-block', id, block }], undefined, id === target!.elementId ? undefined : () => onReselect(id));
+    },
+    link: (href) => {
+      if (!element) return;
+      if (element.tag === 'a') return write([{ kind: 'set-link', id: target!.elementId, href: href ?? '#' }]);
+      if (element.runs === null) return say('Este texto tiene otra estructura y no se le puede poner un enlace sin perderla.', true);
+      const over = stretch() ?? { start: 0, end: element.runs.reduce((total, run) => total + run.text.length, 0) };
+      rewrite({ href }, over);
+    },
+    image: (src) => write([{ kind: 'set-image', id: target!.elementId, src, alt: element?.alt ?? '' }]),
+    alt: (alt) => write([{ kind: 'set-image', id: target!.elementId, src: element!.src, alt }]),
+    lock: () => {
+      const { design: locked, path, elementId } = target!;
+      lockDesignElement(orgSlug, projectSlug, locked.id, { path, elementId }).then(
+        () => {
+          setLockTick((n) => n + 1);
+          say('Elemento bloqueado: ni a mano ni el agente lo cambian hasta que lo desbloquees.');
+        },
+        (error: unknown) => say(errorMessage(error), true),
+      );
+    },
+    comment: (body) => {
+      const { design: commented, path, elementId } = target!;
+      commentOnElement(orgSlug, projectSlug, commented.id, { path, elementId, body }).then(
+        () => say('Comentario guardado.'),
+        (error: unknown) => say(`No se guardó el comentario «${body}»: ${errorMessage(error)}`, true),
+      );
+    },
+    ask: onAsk,
+  };
+
+  function unlock(): void {
+    const { design: unlocked, path } = target!;
+    unlockDesignElement(orgSlug, projectSlug, unlocked.id, { path, elementId: lockedBy! }).then(
+      () => {
+        setLockTick((n) => n + 1);
+        say('Elemento desbloqueado.');
+      },
+      (error: unknown) => say(errorMessage(error), true),
+    );
+  }
+
+  const destinations =
+    current && target
+      ? [
+          ...current.screens.filter((path) => path !== target.path).map((path) => ({ value: relativeTo(target.path, path), label: path })),
+          ...anchorsOf(current.file.content).map((id) => ({ value: `#${id}`, label: `Sección #${id}` })),
+        ]
+      : [];
+
+  function focusBar(): void {
+    bar.current?.querySelector<HTMLElement>('button[tabindex="0"]')?.focus();
+  }
+
+  function receive(message: BridgeMessage): void {
+    if (message.type === 'ready') {
+      setRange(null);
+      setFrames((n) => n + 1);
+      return;
+    }
+    // Anything about another element than the picked one is left out.
+    if (!target || !('elementId' in message) || message.elementId !== target.elementId) return;
+    if (message.type === 'inspected') setInspected({ elementId: message.elementId, styles: message.styles });
+    else if (message.type === 'range') setRange(message.start < message.end ? { elementId: message.elementId, start: message.start, end: message.end } : null);
+    else if (message.type === 'shortcut') {
+      if (message.shortcut === 'toolbar') focusBar();
+      else if (element && lockedBy === null && (element.kind === 'text' || element.kind === 'button')) actions.mark(message.shortcut);
+    }
+  }
+
+  function keyDown(event: KeyboardEvent): void {
+    if (!target) return;
+    if (event.altKey && event.key === 'F10') {
+      event.preventDefault();
+      return focusBar();
+    }
+    const mark = SHORTCUTS[event.key.toLowerCase()];
+    if (!mark || !(event.ctrlKey || event.metaKey) || event.altKey || lockedBy !== null) return;
+    if (event.target instanceof HTMLElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target.tagName)) return;
+    if (!element || (element.kind !== 'text' && element.kind !== 'button')) return;
+    event.preventDefault();
+    actions.mark(mark);
+  }
+
+  function render({ rects, bounds }: LayerView): ReactElement {
+    const box = rects.get(target!.elementId);
+    const kind = element ? KIND_NAMES[element.kind] : null;
+    const words = element?.runs?.map((run) => run.text).join('').trim() ?? '';
+    const detail = element?.kind === 'text' ? BLOCK_NAMES[element.tag] : element?.kind === 'image' ? element.alt && `«${element.alt}»` : element?.kind === 'button' ? words && `«${words.slice(0, 40)}»` : '';
+    const name = lockedBy !== null ? `${kind} bloqueado` : [kind, detail].filter(Boolean).join(' · ');
+    const own = notice && notice.key === elementKey ? notice : null;
+    const items = element && (lockedBy !== null ? lockedItems(unlock, actions.comment) : toolbarItems({ element, styles: styleNow, range: picked, tokens: colorTokens([current!.file.content, ...current!.sheets]), destinations, compact, actions }));
+    // An element moved out of view takes its bar with it; a canvas that cannot be measured hides nothing.
+    const visible = box && (bounds.width === 0 || (box.x + box.width > 0 && box.y + box.height > bounds.top && box.x < bounds.width && box.y < bounds.height));
+    return (
+      <>
+        {held.filter((id) => id !== target!.elementId && rects.has(id)).map((id) => (
+          <span key={id} role="img" aria-label="Elemento bloqueado" className={styles.badge} style={{ left: rects.get(id)!.x + rects.get(id)!.width - 22, top: rects.get(id)!.y }}>
+            {ICONS.lock}
+          </span>
+        ))}
+        {visible && items ? (
+          <>
+            {/* Where the element is, which changes with the view. */}
+            <span className={styles.tag} style={{ left: Math.max(8, box.x), top: Math.min(box.y + box.height + 4, bounds.height - 20) }}>
+              {name}
+            </span>
+            <ElementToolbar
+              key={elementKey}
+              ref={bar}
+              name={lockedBy !== null ? 'Elemento bloqueado' : kind!}
+              items={items}
+              anchor={box}
+              bounds={bounds}
+              compact={compact}
+              onEscape={() => bar.current?.closest('[data-element-area]')?.querySelector<HTMLElement>('iframe[tabindex="0"]')?.focus()}
+            />
+          </>
+        ) : null}
+        <p role="status" className={`${styles.notice}`}>
+          {own && !own.problem ? own.text : ''}
+        </p>
+        <p role="alert" className={`${styles.notice} ${styles.problem}`}>
+          {own?.problem ? own.text : ''}
+        </p>
+      </>
+    );
+  }
+
+  return {
+    saving,
+    lost,
+    keyDown,
+    layer: target ? { measure: [...new Set([target.elementId, ...held])], locked: held, link, onMessage: receive, render } : undefined,
+  };
+}

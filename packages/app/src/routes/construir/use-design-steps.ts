@@ -24,6 +24,8 @@ export interface DesignSteps {
   readonly pending: boolean;
   readonly notice: StepNotice | null;
   readonly step: (design: DesignProject, direction: StepDirection) => void;
+  /** A revision written by hand from the board: the next step is made against it. */
+  readonly note: (designId: string, revision: number) => void;
 }
 
 export function useDesignSteps(orgSlug: string, projectSlug: string, onChanged: () => void): DesignSteps {
@@ -66,5 +68,10 @@ export function useDesignSteps(orgSlug: string, projectSlug: string, onChanged: 
       });
   }
 
-  return { pending, notice, step };
+  function note(designId: string, revision: number): void {
+    made.current.set(designId, revision);
+    setNotice(null);
+  }
+
+  return { pending, notice, step, note };
 }

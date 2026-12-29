@@ -30,6 +30,7 @@ export interface CanvasTabsProps {
   /** Whether the panel takes the chat's place too; without `onExpanded` there is nothing to widen. */
   readonly expanded?: boolean;
   readonly onExpanded?: (expanded: boolean) => void;
+  readonly onAsk?: () => void;
 }
 
 function Systems({ orgSlug, projectSlug }: { readonly orgSlug: string; readonly projectSlug: string }): ReactElement {
@@ -58,7 +59,7 @@ function Systems({ orgSlug, projectSlug }: { readonly orgSlug: string; readonly 
   );
 }
 
-export function CanvasTabs({ orgSlug, projectSlug, document, designs, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded }: CanvasTabsProps): ReactElement {
+export function CanvasTabs({ orgSlug, projectSlug, document, designs, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded, onAsk }: CanvasTabsProps): ReactElement {
   const [goTo, setGoTo] = useState<{ key: string; at: number } | null>(null);
   const reach = (key: string): void => setGoTo((last) => ({ key, at: (last?.at ?? 0) + 1 }));
 
@@ -70,7 +71,7 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, activeTab,
       // Stays mounted: coming back must not reload every screen nor lose the view.
       keepMounted: true,
       panel: (
-        <DesignTab orgSlug={orgSlug} projectSlug={projectSlug} designs={designs.designs} jobs={designs.jobs} selection={selection} onSelection={onSelection} goTo={goTo} onGoTo={reach} openRequest={openRequest} onChanged={designs.reload} />
+        <DesignTab orgSlug={orgSlug} projectSlug={projectSlug} designs={designs.designs} jobs={designs.jobs} selection={selection} onSelection={onSelection} goTo={goTo} onGoTo={reach} openRequest={openRequest} onChanged={designs.reload} onAsk={onAsk} />
       ),
     },
     {

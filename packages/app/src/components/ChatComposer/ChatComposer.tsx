@@ -13,7 +13,12 @@ export interface ChatComposerProps {
   readonly rows?: number;
   readonly autoFocus?: boolean;
   /** What the next message is about, shown as a chip the person can remove. */
-  readonly context?: { readonly label: string; readonly onRemove: () => void } | null;
+  readonly context?: {
+    readonly label: string;
+    readonly onRemove: () => void;
+    /** The keyboard stays where the thing was picked: something there is worked with it. */
+    readonly keepFocus?: boolean;
+  } | null;
   /** Room for what the screen appends to the message. */
   readonly reserved?: number;
   /** Each new value brings the keyboard back to the field. */
@@ -25,11 +30,12 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
   const [text, setText] = useState('');
   const field = useRef<HTMLTextAreaElement>(null);
   const contextLabel = context?.label;
+  const keepFocus = context?.keepFocus === true;
   const canSend = !busy && !disabled && text.trim() !== '';
 
   // Choosing what to talk about is followed by talking about it.
   useEffect(() => {
-    if (contextLabel !== undefined) field.current?.focus();
+    if (contextLabel !== undefined && !keepFocus) field.current?.focus();
   }, [contextLabel]);
 
   useEffect(() => {
