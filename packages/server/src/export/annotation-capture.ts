@@ -3,7 +3,7 @@
  * sees no pictures and keeps receiving the marks in words. The page is the sanitized one of the HTML export
  * with our drawing over it, and it is only ever drawn isolated.
  */
-import type { AnnotationCapture } from '@prdm/contracts';
+import type { AnnotationCapture, DesignKind } from '@prdm/contracts';
 import { escapeHtml } from '../email/sanitize.js';
 import type { RenderService } from '../render/service.js';
 import { standaloneScreen, type DesignFiles, type DesignImages } from './html.js';
@@ -52,9 +52,9 @@ export function annotatedPage(html: string, marks: readonly Mark[], { width, hei
 
 export async function captureAnnotations(
   renderer: RenderService,
-  source: { files: DesignFiles; images: DesignImages; tokensCss: string | null },
+  source: { design: { kind: DesignKind }; files: DesignFiles; images: DesignImages; tokensCss: string | null },
   { path, width, height, marks }: AnnotationCapture,
 ): Promise<Buffer> {
-  const html = standaloneScreen(source.files, path, source.images, source.tokensCss);
+  const html = standaloneScreen(source.files, path, source.images, source.tokensCss, source.design.kind === 'deck');
   return renderer.png({ html: annotatedPage(html, marks, { width, height }), width, height });
 }

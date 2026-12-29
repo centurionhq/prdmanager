@@ -18,6 +18,8 @@ export interface HandoffSource {
   images: DesignImages;
   tokensCss: string | null;
   tokens: DesignTokens | null;
+  /** Its screens go without speaker notes. */
+  deck?: boolean;
 }
 
 /** A title is a person's text: as Markdown it stays a line of text. */
@@ -43,7 +45,7 @@ function notesOf({ title, revision, section, files, tokens }: HandoffSource, com
 }
 
 export async function exportDesignHandoff(source: HandoffSource): Promise<{ content: Buffer; notes: string[] }> {
-  const { title, files, images, tokensCss, tokens } = source;
+  const { title, files, images, tokensCss, tokens, deck } = source;
   const entries: [string, Uint8Array][] = [];
   let bytes = 0;
   const add = (path: string, content: string) => {
@@ -53,12 +55,12 @@ export async function exportDesignHandoff(source: HandoffSource): Promise<{ cont
     entries.push([path, packed]);
   };
   for (const path of screensOf(files)) {
-    add(path, standaloneScreen(files, path, images, tokensCss));
+    add(path, standaloneScreen(files, path, images, tokensCss, deck));
     // Each screen is parsed whole: the server answers others between one and the next.
     await new Promise((resolve) => setImmediate(resolve));
   }
   const component = `${componentName(title)}.tsx`;
-  const react = exportDesignReact(files, title, images, tokensCss);
+  const react = exportDesignReact(files, title, images, tokensCss, deck);
   add(component, react.content);
   if (tokens) {
     add('tokens.json', tokensToJson(tokens));

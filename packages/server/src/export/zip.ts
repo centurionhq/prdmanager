@@ -38,14 +38,14 @@ export function packFiles(entries: Iterable<readonly [string, Uint8Array]>): Buf
 
 const CLEANED = 'Las pantallas, hojas de estilo y dibujos van sin scripts ni direcciones de afuera; los enlaces entre pantallas quedan inactivos.';
 
-function cleaned(path: string, content: string, files: DesignFiles, images: DesignImages, tokensCss: string | null): string | null {
-  if (path.endsWith('.html')) return standaloneScreen(files, path, images, tokensCss);
+function cleaned(path: string, content: string, files: DesignFiles, images: DesignImages, tokensCss: string | null, deck: boolean): string | null {
+  if (path.endsWith('.html')) return standaloneScreen(files, path, images, tokensCss, deck);
   if (path.endsWith('.css')) return sanitizeCss(content);
   if (path.endsWith('.svg')) return sanitizeSvg(content);
   return content;
 }
 
-export async function exportDesignZip(files: DesignFiles, images: DesignImages = new Map(), tokensCss: string | null = null): Promise<{ content: Buffer; notes: string[] }> {
+export async function exportDesignZip(files: DesignFiles, images: DesignImages = new Map(), tokensCss: string | null = null, deck = false): Promise<{ content: Buffer; notes: string[] }> {
   if (files.size === 0) throw new ExportError('no_screen');
   const entries: [string, Uint8Array][] = [];
   const left: string[] = [];
@@ -58,7 +58,7 @@ export async function exportDesignZip(files: DesignFiles, images: DesignImages =
   };
   for (const [path, source] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
     if (!isArchiveName(path)) throw new ExportError('unsafe_name');
-    const content = cleaned(path, source, files, images, tokensCss);
+    const content = cleaned(path, source, files, images, tokensCss, deck);
     if (content === null) left.push(path);
     else add(path, Buffer.from(content, 'utf8'));
     // Each screen is parsed whole: the server answers others between one and the next.

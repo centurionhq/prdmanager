@@ -4,7 +4,7 @@
  * the design's own, so the design cannot decide how many pages there are, and it only ever runs isolated.
  */
 import { DECK_MAX_SLIDES, DECK_SLIDE_CLASS, type DesignKind } from '@prdm/contracts';
-import { readDeck, type SourceSlide } from '../design/deck.js';
+import { readDeck, withoutNotes, type SourceSlide } from '../design/deck.js';
 import type { RenderService } from '../render/service.js';
 import { entryScreen, ExportError, screensOf, standaloneScreen, type DesignFiles, type DesignImages } from './html.js';
 
@@ -41,13 +41,13 @@ export function atEndOfBody(html: string, markup: string): string {
   return `${html.slice(0, at)}${markup}${html.slice(at)}`;
 }
 
-/** The deck's screen as it stands alone, and its slides. */
+/** The deck's screen as it stands alone, without speaker notes, and its slides with theirs. */
 export function deckScreen({ files, images, tokensCss }: Omit<DesignToDraw, 'kind'>): { html: string; slides: SourceSlide[] } {
   const html = standaloneScreen(files, entryScreen(files), images, tokensCss);
   const slides = readDeck(html);
   if (slides.length === 0) throw new ExportError('no_slides');
   if (slides.length > DECK_MAX_SLIDES) throw new ExportError('too_many_slides');
-  return { html, slides };
+  return { html: withoutNotes(html), slides };
 }
 
 function printable(design: DesignToDraw): { html: string; notes: string[] } {

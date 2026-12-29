@@ -94,11 +94,16 @@ function onlyScreen(files: DesignFiles, screen: string | undefined): { files: De
   return { files: chosen, screen };
 }
 
-async function png(renderer: RenderService, request: ExportRequest, source: ExportSource, signal: AbortSignal): Promise<ExportedFile> {
+export async function exportDesignPng(
+  renderer: RenderService,
+  request: ExportRequest,
+  source: Pick<ExportSource, 'files' | 'images' | 'tokensCss'> & { design: Pick<DesignRecord, 'title' | 'kind'> },
+  signal?: AbortSignal,
+): Promise<ExportedFile> {
   const { files, screen } = onlyScreen(source.files, request.screen);
   const viewport = request.viewport ?? 'desktop';
   const size = VIEWPORTS[viewport];
-  const content = await renderer.png({ html: standaloneScreen(files, screen, source.images, source.tokensCss), ...size }, signal);
+  const content = await renderer.png({ html: standaloneScreen(files, screen, source.images, source.tokensCss, source.design.kind === 'deck'), ...size }, signal);
   const others = screensOf(source.files).length - 1;
   return {
     fileName: exportFileName(source.design.title, 'png', `-${viewport}`),
@@ -122,23 +127,25 @@ export async function handoffOf(repos: OrgRepositories, catalog: DesignSystemCat
     images,
     tokensCss,
     tokens: system?.document?.tokens ?? null,
+    deck: design.kind === 'deck',
   });
   return { fileName: exportFileName(design.title, 'zip', '-entrega'), mediaType: 'application/zip', content, notes };
 }
 
 async function produce(renderer: RenderService, repos: OrgRepositories, catalog: DesignSystemCatalog, request: ExportRequest, source: ExportSource, signal: AbortSignal): Promise<ExportedFile> {
   const { title } = source.design;
+  const deck = source.design.kind === 'deck';
   switch (request.format) {
     case 'html': {
-      const { content, notes } = exportDesignHtml(onlyScreen(source.files, request.screen).files, source.images, source.tokensCss);
+      const { content, notes } = exportDesignHtml(onlyScreen(source.files, request.screen).files, source.images, source.tokensCss, deck);
       return { fileName: exportFileName(title, 'html'), mediaType: 'text/html; charset=utf-8', content: Buffer.from(content), notes };
     }
     case 'react': {
-      const { content, notes } = exportDesignReact(onlyScreen(source.files, request.screen).files, title, source.images, source.tokensCss);
+      const { content, notes } = exportDesignReact(onlyScreen(source.files, request.screen).files, title, source.images, source.tokensCss, deck);
       return { fileName: exportFileName(title, 'tsx'), mediaType: 'text/plain; charset=utf-8', content: Buffer.from(content), notes };
     }
     case 'zip': {
-      const { content, notes } = await exportDesignZip(source.files, source.images, source.tokensCss);
+      const { content, notes } = await exportDesignZip(source.files, source.images, source.tokensCss, deck);
       return { fileName: exportFileName(title, 'zip'), mediaType: 'application/zip', content, notes };
     }
     case 'pdf': {
@@ -155,7 +162,7 @@ async function produce(renderer: RenderService, repos: OrgRepositories, catalog:
     case 'markdown':
       return markdown(repos, source);
     case 'png':
-      return png(renderer, request, source, signal);
+      return exportDesignPng(renderer, request, source, signal);
   }
 }
 

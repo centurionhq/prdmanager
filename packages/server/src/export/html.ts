@@ -3,6 +3,7 @@
  * the design's stylesheets and images embedded, no script of anyone's, and a policy that lets it fetch nothing
  * wherever it is opened.
  */
+import { withoutNotes } from '../design/deck.js';
 import { embeddedReferences, sanitizeDesignHtml, TOO_COMPLEX } from '../design/sanitize.js';
 import { pageOffsets } from '../preview/bridge.js';
 import { withDesignTokens } from '../preview/design-tokens.js';
@@ -34,8 +35,11 @@ export function entryScreen(files: DesignFiles): string {
   return entry;
 }
 
-/** The screen at `path` standing alone, as it would be previewed. */
-export function standaloneScreen(files: DesignFiles, path: string, images: DesignImages = new Map(), tokensCss: string | null = null): string {
+/**
+ * The screen at `path` standing alone, as it would be previewed: a deck's is without its speaker notes, which
+ * are cut from it and not merely hidden, so that no style of the design can show them.
+ */
+export function standaloneScreen(files: DesignFiles, path: string, images: DesignImages = new Map(), tokensCss: string | null = null, deck = false): string {
   const html = files.get(path);
   if (html === undefined) throw new ExportError('no_screen');
   const referenced = embeddedReferences(html, path);
@@ -44,14 +48,15 @@ export function standaloneScreen(files: DesignFiles, path: string, images: Desig
   const clean = sanitizeDesignHtml(html, path, resources, images);
   if (clean === TOO_COMPLEX) throw new ExportError('design_too_complex');
   const themed = tokensCss === null ? clean : withDesignTokens({ html: clean, ...pageOffsets(clean) }, tokensCss).html;
-  return themed.replace(HEAD, (head) => head + POLICY);
+  const page = themed.replace(HEAD, (head) => head + POLICY);
+  return deck ? withoutNotes(page) : page;
 }
 
-export function exportDesignHtml(files: DesignFiles, images?: DesignImages, tokensCss?: string | null): { content: string; notes: string[] } {
+export function exportDesignHtml(files: DesignFiles, images?: DesignImages, tokensCss?: string | null, deck?: boolean): { content: string; notes: string[] } {
   const entry = entryScreen(files);
   const others = screensOf(files).length - 1;
   return {
-    content: standaloneScreen(files, entry, images, tokensCss),
+    content: standaloneScreen(files, entry, images, tokensCss, deck),
     notes: others > 0 ? [`Se exportó la pantalla ${entry}; las otras ${others} pantallas del diseño no van en este archivo.`] : [],
   };
 }

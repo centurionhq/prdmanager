@@ -102,9 +102,9 @@ export function componentName(title: string): string {
   return /^[A-Z]/.test(name) ? name : `Design${name}`;
 }
 
-export function exportDesignReact(files: DesignFiles, title: string, images?: DesignImages, tokensCss?: string | null): { content: string; notes: string[] } {
+export function exportDesignReact(files: DesignFiles, title: string, images?: DesignImages, tokensCss?: string | null, deck?: boolean): { content: string; notes: string[] } {
   const entry = entryScreen(files);
-  const root = elements(parseDesignHtml(standaloneScreen(files, entry, images, tokensCss)).childNodes, 'html')[0]!;
+  const root = elements(parseDesignHtml(standaloneScreen(files, entry, images, tokensCss, deck)).childNodes, 'html')[0]!;
   const head = elements(root.childNodes, 'head')[0]!;
   const body = elements(root.childNodes, 'body')[0]!;
   const content = [...elements(head.childNodes, 'style'), ...body.childNodes].flatMap((node) => convert(node, '      '));
