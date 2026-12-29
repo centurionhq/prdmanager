@@ -8,13 +8,15 @@ import { construirDocumentKindSchema, construirDraftLinksSchema, construirTitleS
 import { assertDraftAllowed } from '../construir/draft-rules.js';
 import { openCard } from '../construir/open-card.js';
 import { TOOL_OUTPUT_MAX_BYTES } from './context.js';
-import type { AgentTool } from './tool.js';
+import { withoutBlankOptionals, type AgentTool } from './tool.js';
 
-const inputSchema = z.object({
-  documentKind: construirDocumentKindSchema,
-  title: construirTitleSchema,
-  ...construirDraftLinksSchema.shape,
-});
+const inputSchema = withoutBlankOptionals(
+  z.object({
+    documentKind: construirDocumentKindSchema,
+    title: construirTitleSchema,
+    ...construirDraftLinksSchema.shape,
+  }),
+);
 
 export const proposeDraftTool: AgentTool<z.infer<typeof inputSchema>> = {
   name: 'propose_draft',

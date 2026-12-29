@@ -5,15 +5,17 @@ import { createTenantDb } from '@prdm/db';
 import { CONSTRUIR_BRIEF_MAX_LENGTH, construirTitleSchema, designKindSchema } from '@prdm/contracts';
 import { openCard } from '../construir/open-card.js';
 import { AgentToolError, TOOL_OUTPUT_MAX_BYTES, type AgentToolContext } from './context.js';
-import type { AgentTool } from './tool.js';
+import { withoutBlankOptionals, type AgentTool } from './tool.js';
 
-const inputSchema = z.object({
-  title: construirTitleSchema,
-  designKind: designKindSchema,
-  brief: z.string().min(1).max(CONSTRUIR_BRIEF_MAX_LENGTH),
-  sectionAnchor: z.string().min(1).max(200).optional(),
-  designId: z.uuid().optional(),
-});
+const inputSchema = withoutBlankOptionals(
+  z.object({
+    title: construirTitleSchema,
+    designKind: designKindSchema,
+    brief: z.string().min(1).max(CONSTRUIR_BRIEF_MAX_LENGTH),
+    sectionAnchor: z.string().min(1).max(200).optional(),
+    designId: z.uuid().optional(),
+  }),
+);
 
 async function ownTitle(ctx: AgentToolContext, designId: string): Promise<string> {
   const design = await createTenantDb(ctx.pool).forOrg(ctx.orgId).designs.findById(designId);

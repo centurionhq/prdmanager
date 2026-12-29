@@ -11,7 +11,7 @@ import { createAnchorReader, type AnchorReader, type AnchorSnapshot } from '../.
 import { allUnderLock } from '../../design/send-comments.js';
 import { openCard } from '../construir/open-card.js';
 import { AgentToolError, TOOL_OUTPUT_MAX_BYTES, type AgentToolContext } from './context.js';
-import type { AgentTool } from './tool.js';
+import { withoutBlankOptionals, type AgentTool } from './tool.js';
 
 const LISTED_MAX = 50;
 const BODY_MAX = 300;
@@ -71,7 +71,7 @@ const listTool: AgentTool = {
   },
 };
 
-const proposeSchema = z.strictObject({ designId: z.uuid().optional() });
+const proposeSchema = withoutBlankOptionals(z.strictObject({ designId: z.uuid().optional() }));
 
 const proposeTool: AgentTool = {
   name: 'propose_send_comments',

@@ -10,16 +10,18 @@ import { z } from 'zod';
 import type { Importer } from '../../import/importer.js';
 import { openCard } from '../construir/open-card.js';
 import { AgentToolError, TOOL_OUTPUT_MAX_BYTES, type AgentToolContext } from './context.js';
-import type { AgentTool } from './tool.js';
+import { withoutBlankOptionals, type AgentTool } from './tool.js';
 
-const inputSchema = z.object({
-  source: designImportSourceSchema,
-  url: z.string().max(2000).optional(),
-  repository: z.string().max(140).optional(),
-  paths: z.array(z.string().max(300)).max(30).optional(),
-  attachmentId: z.string().max(100).optional(),
-  fileUrl: z.string().max(2000).optional(),
-});
+const inputSchema = withoutBlankOptionals(
+  z.object({
+    source: designImportSourceSchema,
+    url: z.string().max(2000).optional(),
+    repository: z.string().max(140).optional(),
+    paths: z.array(z.string().max(300)).max(30).optional(),
+    attachmentId: z.string().max(100).optional(),
+    fileUrl: z.string().max(2000).optional(),
+  }),
+);
 type Input = z.infer<typeof inputSchema>;
 
 function requestOf(input: Input): DesignImportRequest {

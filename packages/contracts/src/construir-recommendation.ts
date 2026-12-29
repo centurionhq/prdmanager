@@ -25,9 +25,17 @@ function meant(options: readonly RawOption[], named: unknown): unknown {
   return marked.length === 1 ? marked[0]!.id : undefined;
 }
 
+function withoutBlankDescription(option: unknown): unknown {
+  if (!isObject(option)) return option;
+  const { description, ...rest } = option as RawOption;
+  return description === null || (typeof description === 'string' && description.trim() === '') ? rest : option;
+}
+
 export function repairRecommendation(question: unknown): unknown {
   if (!isObject(question)) return question;
   const { recommendedOptionId, ...rest } = question as { recommendedOptionId?: unknown; options?: unknown };
+  // An option described with nothing has no description.
+  if (Array.isArray(rest.options)) rest.options = rest.options.map(withoutBlankDescription);
   const options = Array.isArray(rest.options) ? rest.options.filter(isObject) : [];
   const id = meant(options, recommendedOptionId);
   return id === undefined ? rest : { ...rest, recommendedOptionId: id };
