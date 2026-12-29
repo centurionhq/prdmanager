@@ -26,6 +26,8 @@ export interface CreateAndSubmitDocumentInput {
    * server-managed fields below are written after it so they always win, and it is re-checked here even
    * though the REST contract's allowlist already narrows it. */
   fields?: Record<string, FieldValue>;
+  /** Body sections added after the template's, for a document born with something already said. */
+  appendix?: string;
 }
 
 /**
@@ -47,7 +49,8 @@ export async function createAndSubmitDocument(scope: { documents: DocumentsRepos
     title: input.title,
     createdBy: input.createdBy,
     buildContent: (docId) => {
-      const renderedMarkdown = setFrontmatterFields(templateFor(input.kind), { ...seeded, id: docId, type: input.kind, title: input.title, status: 'draft', created_at: todayIso() });
+      const filled = setFrontmatterFields(templateFor(input.kind), { ...seeded, id: docId, type: input.kind, title: input.title, status: 'draft', created_at: todayIso() });
+      const renderedMarkdown = input.appendix ? `${filled.trimEnd()}\n\n${input.appendix}\n` : filled;
       return { sourcePath: `${folder}/${docId}-${slugify(input.title)}.md`, renderedMarkdown, contentHash: sha256(renderedMarkdown) };
     },
   });

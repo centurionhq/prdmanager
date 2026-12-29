@@ -56,7 +56,7 @@ describe('DocumentsList', () => {
     expect(createDocument).not.toHaveBeenCalled();
   });
 
-  it.each(['BC', 'PRD'])('takes the kind the list is filtered by (%s) to Construir', async (kind) => {
+  it.each(['BC', 'PRD', 'SDD'])('takes the kind the list is filtered by (%s) to Construir', async (kind) => {
     renderPage('member', 'editor');
     await screen.findByText('PRD-001');
 
@@ -70,7 +70,7 @@ describe('DocumentsList', () => {
     renderPage('member', 'editor');
     await screen.findByText('PRD-001');
 
-    await userEvent.click(screen.getByRole('radio', { name: 'SDD' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'FB' }));
     await userEvent.click(screen.getByRole('button', { name: 'Nuevo documento' }));
 
     expect((await screen.findByTestId('construir')).textContent).toBe('/o/acme/p/web/construir');

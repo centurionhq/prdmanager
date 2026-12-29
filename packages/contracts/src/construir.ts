@@ -13,8 +13,8 @@ export const CONSTRUIR_MAX_QUESTIONS = 5;
 export const CONSTRUIR_MAX_OPTIONS = 6;
 export const CONSTRUIR_MAX_PLAN_TASKS = 20;
 
-/** The only kinds a person starts from in Construir. */
-export const construirDocumentKindSchema = z.enum(['BC', 'PRD']);
+/** The kinds a person starts from in Construir: every authorable one but FB, which has its own card. */
+export const construirDocumentKindSchema = z.enum(['BC', 'PRD', 'MRD', 'FR', 'SDD', 'ADR', 'ART']);
 export type ConstruirDocumentKind = z.infer<typeof construirDocumentKindSchema>;
 
 const idSchema = z.string().min(1).max(100);
@@ -50,6 +50,28 @@ export type ConstruirQuestion = z.infer<typeof construirQuestionSchema>;
 
 export const CONSTRUIR_BRIEF_MAX_LENGTH = 4000;
 
+export const CONSTRUIR_MAX_LINKS = 20;
+const docIdListSchema = z.array(z.string().min(1).max(20)).min(1).max(CONSTRUIR_MAX_LINKS);
+
+/** What a new document is born linked to. Which of them each kind takes, and whether the targets are good
+ * enough, is the server's rule (`draft-rules.ts`). */
+export const construirDraftLinksSchema = z.object({
+  /** The approved BC a PRD or a FR hangs from. */
+  initiativeId: idSchema.optional(),
+  /** The approved PRD of a FR, or `passageException` says why it has none. */
+  prdId: idSchema.optional(),
+  passageException: z.string().trim().min(1).max(500).optional(),
+  /** The approved PRD/FR a SDD or ADR designs. */
+  architects: docIdListSchema.optional(),
+  /** The code a SDD or ADR governs. */
+  impactsPaths: z.array(z.string().trim().min(1).max(300).regex(/^[^\n\r]*$/)).min(1).max(CONSTRUIR_MAX_LINKS).optional(),
+  /** The FB/ART that justifies a MRD. */
+  justifiedBy: docIdListSchema.optional(),
+  /** The features an ART gives context to. */
+  providesContextFor: docIdListSchema.optional(),
+});
+export type ConstruirDraftLinks = z.infer<typeof construirDraftLinksSchema>;
+
 /** A card ends the turn with `awaiting_user` (ADR-012 D5). Confirmation cards exist because the model
  * never creates anything by itself (D2): the person's click does. */
 export const construirCardSchema = z.union([
@@ -69,8 +91,7 @@ export const construirCardSchema = z.union([
     action: z.literal('create_draft'),
     documentKind: construirDocumentKindSchema,
     title: construirTitleSchema,
-    /** The approved BC a PRD hangs from; the server validates it (F1-11). */
-    initiativeId: idSchema.optional(),
+    ...construirDraftLinksSchema.shape,
   }),
   z.object({
     id: idSchema,

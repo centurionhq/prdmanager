@@ -3,7 +3,7 @@
  * feedback from a conversation, with their permissions and by the same path as every other surface.
  */
 import { can, type ConstruirCard, type ConstruirEvent } from '@prdm/contracts';
-import { submitFeedback, type FieldValue, type Neo4jGraphDatabase } from '@prdm/core';
+import { submitFeedback, type Neo4jGraphDatabase } from '@prdm/core';
 import type { AgentConversationRecord } from '@prdm/db';
 import type { FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
@@ -16,7 +16,7 @@ import { ConflictError, ForbiddenError } from '../../errors.js';
 import { enqueueDesignJob, enqueueNewDesignJob } from '../../jobs/design-jobs.js';
 import { safeErrorFields } from '../safe-error.js';
 import { AgentToolError } from '../tools/context.js';
-import { assertDraftAllowed } from './draft-rules.js';
+import { assertDraftAllowed, draftContent } from './draft-rules.js';
 import { checkRequirements } from './requirements.js';
 
 type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm' }>;
@@ -58,8 +58,7 @@ async function bestEffort<T>(context: ConfirmContext, step: string, run: () => P
 
 async function createDraft(context: ConfirmContext, card: Extract<ConfirmCard, { action: 'create_draft' }>): ReturnType<CardCreation> {
   const { access, conversation } = context;
-  const fields: Record<string, FieldValue> | undefined = card.initiativeId ? { justified_by: [card.initiativeId] } : undefined;
-  const { document } = await createAndSubmitDocument({ documents: access.documents }, { kind: card.documentKind, title: card.title, createdBy: access.userId, submitForReview: false, fields });
+  const { document } = await createAndSubmitDocument({ documents: access.documents }, { kind: card.documentKind, title: card.title, createdBy: access.userId, submitForReview: false, ...draftContent(card) });
   return async () => {
     await bestEffort(context, 'audit', () => audit(context, 'document.created', document.docId, { kind: document.kind, via: 'construir' }));
     if (!(await access.tenantDb.agent.conversations.attachDocument(conversation.id, document.id))) {
@@ -69,7 +68,8 @@ async function createDraft(context: ConfirmContext, card: Extract<ConfirmCard, {
     // Tells the client which document the conversation now has, and what it still needs.
     const requirements = await bestEffort(context, 'requirements', () => checkRequirements(scope, document.docId));
     const openingEvents: ConstruirEvent[] = requirements ? [{ type: 'requirements', requirements }] : [];
-    const from = card.initiativeId ? `, que cuelga de ${card.initiativeId}` : '';
+    const parents = [card.initiativeId, card.prdId, ...(card.architects ?? [])].filter(Boolean);
+    const from = parents.length > 0 ? `, que cuelga de ${parents.join(' y ')}` : '';
     const research = `¿Qué hay en este proyecto que sustente, acote o contradiga el ${card.documentKind} «${card.title}»${from}?`;
     return { openingEvents, research, userMessage: `Confirmé: se creó el borrador ${document.docId} (${card.documentKind}).` };
   };

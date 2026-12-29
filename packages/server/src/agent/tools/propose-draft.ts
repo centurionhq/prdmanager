@@ -4,7 +4,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
-import { construirDocumentKindSchema, construirTitleSchema } from '@prdm/contracts';
+import { construirDocumentKindSchema, construirDraftLinksSchema, construirTitleSchema } from '@prdm/contracts';
 import { assertDraftAllowed } from '../construir/draft-rules.js';
 import { openCard } from '../construir/open-card.js';
 import { TOOL_OUTPUT_MAX_BYTES } from './context.js';
@@ -13,7 +13,7 @@ import type { AgentTool } from './tool.js';
 const inputSchema = z.object({
   documentKind: construirDocumentKindSchema,
   title: construirTitleSchema,
-  initiativeId: z.string().min(1).max(20).optional(),
+  ...construirDraftLinksSchema.shape,
 });
 
 export const proposeDraftTool: AgentTool<z.infer<typeof inputSchema>> = {
@@ -23,11 +23,11 @@ export const proposeDraftTool: AgentTool<z.infer<typeof inputSchema>> = {
   maxOutputBytes: TOOL_OUTPUT_MAX_BYTES,
   terminal: true,
   description:
-    'Proposes creating the draft (BC or PRD) and ends your turn: the person confirms it with a button, you never create it. A PRD needs initiativeId, the id of an approved BC (see list_approved_initiatives). Say in your reply why it is a BC or a PRD.',
+    'Proposes creating a draft and ends your turn: the person confirms it with a button, you never create it. Each kind takes only its own links, all of existing documents: BC none; PRD initiativeId (an approved BC, see list_approved_initiatives); FR initiativeId plus prdId (an approved PRD), or passageException when the whole request is one small change; SDD and ADR architects (approved PRD/FR) and impactsPaths (the code they govern, as the person says it); MRD justifiedBy (FB/ART, see search_evidence) when there is evidence; ART providesContextFor (approved BC/PRD/FR/MRD) when it applies. Say in your reply why it is that kind.',
   inputSchema,
   async execute(ctx, input) {
     await assertDraftAllowed(ctx, input, ctx.document !== undefined);
-    await openCard(ctx, { id: randomUUID(), kind: 'confirm', action: 'create_draft', documentKind: input.documentKind, title: input.title, ...(input.initiativeId ? { initiativeId: input.initiativeId } : {}) });
+    await openCard(ctx, { id: randomUUID(), kind: 'confirm', action: 'create_draft', ...input });
     return { proposed: input.documentKind, status: 'waiting for the person to confirm' };
   },
 };
