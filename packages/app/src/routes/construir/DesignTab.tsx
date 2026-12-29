@@ -6,14 +6,16 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import { isDesignJobFinished, type DesignProject } from '@prdm/contracts';
 import type { DesignJobView } from '../../api/design.js';
-import { Button, DesignBoard, type SelectedElement } from '../../components/index.js';
+import { Button, DesignBoard, ToggleChips, type SelectedElement } from '../../components/index.js';
 import { Inspector } from '../../components/Inspector/Inspector.js';
 import { frameKey } from '../../components/DesignBoard/board-layout.js';
 import type { BoardScreen } from '../../components/DesignBoard/DesignBoard.js';
 import { useMediaQuery } from '../../lib/use-media-query.js';
 import styles from './CanvasTabs.module.css';
 import { useElementToolbar, type ElementMark } from './element/use-element-toolbar.js';
+import { DesignComments } from './DesignComments.js';
 import { DesignPanel, type PanelKind } from './DesignPanel.js';
+import { useDesignComments, type NumberedComment } from './use-design-comments.js';
 import { getDesignFile } from '../../api/design.js';
 import { LayerTree } from '../../components/LayerTree/LayerTree.js';
 import { layersOf, type Layer } from './element/design-layers.js';
@@ -32,6 +34,16 @@ export interface BoardSelection {
   readonly path: string;
   readonly element: SelectedElement | null;
 }
+
+/** What a click and a drag on the board do (canvas `Construir-Lienzo*.dc.html`). */
+export type BoardMode = 'select' | 'edit' | 'comment' | 'annotate';
+
+const MODES: readonly { readonly value: BoardMode; readonly label: string }[] = [
+  { value: 'select', label: 'Seleccionar' },
+  { value: 'edit', label: 'Editar' },
+  { value: 'comment', label: 'Comentar' },
+  { value: 'annotate', label: 'Anotar' },
+];
 
 /** `at` tells one request from the next. */
 export interface OpenRequest {
@@ -92,16 +104,41 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
   const isMobile = useMediaQuery('(max-width: 767px)');
   const [viewing, setViewing] = useState<ViewedRevision | null>(null);
   const [panel, setPanel] = useState<PanelKind | null>(null);
+  const [mode, setMode] = useState<BoardMode>('select');
+  /** The column of the mode itself: the comments, or the marks. */
+  const [modePanel, setModePanel] = useState(false);
   /** The inspector and the panel of versions or code share the column beside the canvas. */
   const [inspecting, setInspecting] = useState(false);
   const inspect = (open: boolean): void => {
     setInspecting(open);
-    if (open) setPanel(null);
+    if (open) {
+      setPanel(null);
+      setModePanel(false);
+    }
   };
   const openPanel = (next: PanelKind | null): void => {
     setPanel(next);
-    if (next !== null) setInspecting(false);
+    if (next !== null) {
+      setInspecting(false);
+      setModePanel(false);
+    }
   };
+  /** Pressing the mode already in use closes its column, or brings it back. */
+  function changeMode(next: BoardMode | null): void {
+    if (next !== null) setMode(next);
+    const chosenMode = next ?? mode;
+    const open = next !== null || !modePanel;
+    if (chosenMode === 'comment') {
+      setModePanel(open);
+      if (open) {
+        setPanel(null);
+        setInspecting(false);
+      }
+    } else {
+      setModePanel(false);
+      if (chosenMode === 'edit') inspect(true);
+    }
+  }
   /** The panel stays on the last screen chosen when the board is let go of. */
   const last = useRef(selection);
   if (selection) last.current = selection;
@@ -137,6 +174,8 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
   const [tweaked, setTweaked] = useState<StyleChange | null>(null);
   const current = (change: StyleChange | null): StyleChange | null => (change && (designOf(change.designId)?.revision ?? 0) <= change.revision ? change : null);
 
+  const comments = useDesignComments(orgSlug, projectSlug, ordered, mode === 'comment');
+
   // The floating bar of the picked element; an earlier version is only looked at.
   const elementId = selection?.element?.elementId;
   // What the turn did stops being news once the design moves past it.
@@ -161,7 +200,31 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     onInspect: inspect,
     onHand: (what, revision) => onHand?.(`editó ${what} a mano · versión ${revision}`),
     onUndo: () => step('undo'),
+    onCommented: comments.reload,
   });
+
+  // In «Editar», what is picked is there to be changed: its properties open with it.
+  useEffect(() => {
+    if (mode === 'edit' && elementId !== undefined) inspect(true);
+  }, [elementId, mode]);
+
+  /** Open comments, each on the screen it is about. */
+  function pinned(designId: string, screens: readonly BoardScreen[]): readonly BoardScreen[] {
+    if (mode !== 'comment' || viewing?.designId === designId) return screens;
+    return screens.map((screen) => ({
+      ...screen,
+      pins: (comments.comments ?? [])
+        .filter((comment) => comment.designId === designId && comment.path === screen.path && comment.status === 'open' && comment.anchorState !== 'lost')
+        .map(({ number, anchor }) => ({ number, ...anchor })),
+    }));
+  }
+
+  function goToComment({ designId, path }: NumberedComment): void {
+    onSelection({ designId, path, element: null });
+    onGoTo(frameKey(designId, path));
+    // On a phone the sheet covers what was just asked to be seen.
+    if (isMobile) setModePanel(false);
+  }
 
   /** The design whose layers are open (WO-954). */
   const [layered, setLayered] = useState<string | null>(null);
@@ -251,9 +314,10 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
       <div className={panelStyles.main}>
       <DesignBoard
         layer={bar.layer}
+        tools={<ToggleChips label="Modo" options={MODES} value={mode} onChange={changeMode} />}
         designs={frames.designs.map((design) => ({
           ...design,
-          screens: outlined(news?.designId === design.id ? marked(design.screens, news, onElement ? selection!.path : null) : design.screens, styled?.designId === design.id ? changed : {}),
+          screens: pinned(design.id, outlined(news?.designId === design.id ? marked(design.screens, news, onElement ? selection!.path : null) : design.screens, styled?.designId === design.id ? changed : {})),
           generating: jobs.some((job) => job.designId === design.id && !isDesignJobFinished(job.status)),
         }))}
         active={active}
@@ -295,6 +359,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
           {bar.inspector.body}
         </Inspector>
       ) : null}
+      {mode === 'comment' && modePanel && !panel ? <DesignComments state={comments} designs={ordered} onGoTo={goToComment} onClose={() => setModePanel(false)} /> : null}
       {inspecting && !panel && chosen && (elementId === undefined || bar.wholeScreen) && viewing?.designId !== chosen.id ? (
         <Inspector title={`Ajustes · ${chosen.title}`} onClose={() => setInspecting(false)}>
           <Tweaks

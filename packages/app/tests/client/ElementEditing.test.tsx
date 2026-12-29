@@ -89,7 +89,12 @@ function heldSave() {
 }
 
 const toolbar = (name: string) => screen.findByRole('toolbar', { name: `Editar: ${name}` });
-const button = (name: string) => screen.getByRole('button', { name });
+// A control of the bar: the mode bar over the board has a «Comentar» of its own.
+const button = (name: string) => {
+  const found = screen.getAllByRole('button', { name }).filter((candidate) => !candidate.closest('[aria-label="Modo"]'));
+  expect(found).toHaveLength(1);
+  return found[0]!;
+};
 const operations = () => api.edit.mock.calls.at(-1)![3].operations;
 
 describe('the bar on the board', () => {

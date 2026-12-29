@@ -183,3 +183,24 @@
 .doneBox {
   outline: 8px solid var(--senal);
 }
+
+/* A comment's number on the element it is about. */
+.pin {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  min-width: 24px;
+  height: 24px;
+  border-radius: 12px;
+  background: var(--cianotipo);
+  color: var(--blanco);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.topBar .tools {
+  margin-right: auto;
+}

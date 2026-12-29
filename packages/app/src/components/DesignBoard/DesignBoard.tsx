@@ -5,7 +5,7 @@
  * with a zoom step proportional to the scale.
  */
 import 'react-zoom-pan-pinch/dist/styles.css';
-import type { DesignBridgeRect } from '@prdm/contracts';
+import { DESIGN_BRIDGE_RECTS_MAX, type DesignBridgeRect } from '@prdm/contracts';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode } from 'react';
 import { TransformComponent, TransformWrapper, type ReactZoomPanPinchContentRef } from 'react-zoom-pan-pinch';
 import { useMediaQuery } from '../../lib/use-media-query';
@@ -16,7 +16,7 @@ import type { Bounds, Box } from '../ElementToolbar/place-toolbar';
 import { EmptyState } from '../EmptyState/EmptyState';
 import { SelectField } from '../SelectField/SelectField';
 import { ToggleChips } from '../ToggleChips/ToggleChips';
-import { BoardFrame, type FrameState } from './BoardFrame';
+import { BoardFrame, type BoardPin, type FrameState } from './BoardFrame';
 import { boardLayout, clampScale, DEVICES, fitView, frameKey, HEIGHT_MAX, NAME_HEIGHT, ZOOM_MAX, ZOOM_MIN, type Device, type FrameBox, type Size, type View } from './board-layout';
 import styles from './DesignBoard.module.css';
 import { liveFrames } from './frame-policy';
@@ -30,6 +30,7 @@ export interface BoardScreen {
   readonly stamp?: string;
   /** The agent is changing it, or just did. */
   readonly mark?: 'working' | 'done';
+  readonly pins?: readonly BoardPin[];
   /** Elements of the screen a change of a shared style reached. */
   readonly changed?: readonly string[];
 }
@@ -58,6 +59,8 @@ export interface DesignBoardProps {
   readonly onNavigate: (designId: string, path: string) => void;
   /** What is said and done about the chosen screen: over the top of the surface, or under it at 375 px. */
   readonly overlay?: ReactNode;
+  /** The controls on the other side of the devices (the modes). */
+  readonly tools?: ReactNode;
   /** What is drawn over the chosen elements of the active screen (SDD-163). */
   readonly layer?: ElementLayer;
 }
@@ -120,7 +123,7 @@ function usePaneSize(element: HTMLElement | null): Size | null {
   return size;
 }
 
-export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive, onRetry, onSelectElement, onNavigate, overlay = null, layer }: DesignBoardProps): ReactElement {
+export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive, onRetry, onSelectElement, onNavigate, overlay = null, tools = null, layer }: DesignBoardProps): ReactElement {
   const [device, setDevice] = useState<Device>('desktop');
   const [heights, setHeights] = useState<Readonly<Record<string, Reported>>>({});
   const [pane, setPaneElement] = useState<HTMLDivElement | null>(null);
@@ -145,6 +148,8 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
   /** Where the bridge last said the asked elements are, and in which frame. */
   const [reported, setReported] = useState<{ key: string; rects: readonly DesignBridgeRect[] } | null>(null);
   const [placed, setPlaced] = useState<LayerView | null>(null);
+  /** The same for the pinned elements, of every screen that has pins. */
+  const [pinned, setPinned] = useState<Readonly<Record<string, readonly DesignBridgeRect[]>>>({});
   /** Counts moves of the view: what is drawn over a screen is placed again after each one. */
   const [moves, setMoves] = useState(0);
 
@@ -334,6 +339,16 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
     apply({ scale, x: size.width / 2 - (area.x + area.width / 2) * scale, y: size.height / 2 - (area.y + area.height / 2) * scale }, duration);
   }
 
+  const screenOf = (box: FrameBox): BoardScreen | undefined => designs.find((design) => design.id === box.designId)?.screens.find((screen) => screen.path === box.path);
+
+  /** What a screen is asked the place of: what the layer draws over, on the active one, and its pins. */
+  function measured(box: FrameBox): readonly string[] | undefined {
+    const pins = screenOf(box)?.pins?.flatMap((pin) => pin.elementId ?? []) ?? [];
+    const layered = box.key === active ? layer?.measure : undefined;
+    if (pins.length === 0) return layered;
+    return [...new Set([...(layered ?? []), ...pins])].slice(0, DESIGN_BRIDGE_RECTS_MAX);
+  }
+
   function receive(box: FrameBox, message: BridgeMessage, place: HTMLElement): void {
     // A screen is untrusted: a format it asks for is only heard while the person's keyboard is in it.
     if (message.type === 'shortcut' && message.shortcut !== 'toolbar' && document.activeElement !== place.querySelector('iframe')) return;
@@ -351,8 +366,9 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
     } else if (message.type === 'editing' || message.type === 'edited') {
       // What was written arrives after the person has moved on, when moving on is what ended it.
       layer?.onMessage(message);
-    } else if (box.key === active && message.type === 'rects') {
-      setReported({ key: box.key, rects: message.rects });
+    } else if (message.type === 'rects') {
+      if (screenOf(box)?.pins?.length) setPinned((all) => ({ ...all, [box.key]: message.rects }));
+      if (box.key === active) setReported({ key: box.key, rects: message.rects });
     } else if (box.key === active && (message.type === 'ready' || message.type === 'inspected' || message.type === 'range' || message.type === 'shortcut')) {
       layer?.onMessage(message);
     } else if (message.type === 'navigate') {
@@ -413,6 +429,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
   return (
     <div className={styles.board}>
       <div className={styles.topBar}>
+        {tools ? <div className={styles.tools}>{tools}</div> : null}
         <ToggleChips
           label="Dispositivo"
           options={DEVICE_OPTIONS}
@@ -486,7 +503,10 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
                     active={box.key === active}
                     covered={box.key !== active || dragging || spaceHeld}
                     highlight={box.key === active ? highlight : null}
-                    measure={box.key === active ? layer?.measure : undefined}
+                    measure={measured(box)}
+                    pins={screenOf(box)?.pins}
+                    pinRects={pinned[box.key]}
+                    scale={percent / 100}
                     locked={box.key === active ? layer?.locked : undefined}
                     link={box.key === active ? layer?.link : undefined}
                     onActivate={() => activate(box.key)}

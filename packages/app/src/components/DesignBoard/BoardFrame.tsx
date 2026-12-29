@@ -3,6 +3,7 @@
  * state, a failure or the isolated frame. Over a frame that is not active there is a cover, so the wheel, the
  * drag and the pinch reach the app and a click picks the screen.
  */
+import type { DesignBridgeRect } from '@prdm/contracts';
 import { useEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { Button } from '../Button/Button';
 import { DesignFrame, type BridgeLink } from '../DesignPreview/DesignFrame';
@@ -16,7 +17,20 @@ export type FrameState =
   | { readonly kind: 'error'; readonly message: string }
   | { readonly kind: 'live'; readonly src: string };
 
+/** A comment's place on a screen: beside its element, or at a fraction of the element or of the screen. */
+export interface BoardPin {
+  readonly number: number;
+  readonly elementId?: string;
+  readonly x?: number;
+  readonly y?: number;
+}
+
 export interface BoardFrameProps {
+  readonly pins?: readonly BoardPin[];
+  /** Where the bridge says the pinned elements are, in the screen's own pixels. */
+  readonly pinRects?: readonly DesignBridgeRect[];
+  /** The board's zoom, which pins do not shrink with. */
+  readonly scale?: number;
   readonly box: FrameBox;
   readonly designTitle: string;
   readonly state: FrameState;
@@ -108,7 +122,7 @@ function useSwap(src: string | null, place: RefObject<HTMLDivElement | null>, de
   return { shown, pending, hear, writingOver };
 }
 
-export function BoardFrame({ box, designTitle, state, active, covered, highlight, measure, locked, link, onActivate, onFocus, onRetry, onMessage, freshHeight = box.height, onSwap, mark, changed }: BoardFrameProps): ReactElement {
+export function BoardFrame({ box, designTitle, state, active, covered, highlight, measure, locked, link, onActivate, onFocus, onRetry, onMessage, freshHeight = box.height, onSwap, mark, changed, pins = [], pinRects = [], scale = 1 }: BoardFrameProps): ReactElement {
   const place = useRef<HTMLDivElement>(null);
   const generating = state.kind === 'generating';
   const name = generating ? 'Pantalla nueva' : box.path;
@@ -165,6 +179,14 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
     return <p className={styles.marker}>{box.path}</p>;
   }
 
+  /** `null` while the screen has not said where the element is: a lost one is never said. */
+  function placeOf({ elementId, x, y }: BoardPin): { left: string; top: string } | null {
+    if (elementId === undefined) return { left: `${(x ?? 0) * 100}%`, top: `${(y ?? 0) * 100}%` };
+    const rect = pinRects.find((candidate) => candidate.elementId === elementId);
+    if (!rect) return null;
+    return { left: `${rect.x + rect.width * (x ?? 1)}px`, top: `${rect.y + rect.height * (y ?? 0)}px` };
+  }
+
   return (
     <div className={styles.screen} data-board-frame={box.key} style={{ left: box.x, top: box.y, width: box.width }}>
       <div className={styles.name}>
@@ -177,6 +199,14 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
           <button type="button" data-cover="" className={styles.cover} aria-label={`Elegir la pantalla ${box.path} de «${designTitle}»`} onClick={onActivate} onFocus={onFocus} />
         ) : null}
       </div>
+      {pins.map((pin) => {
+        const at = placeOf(pin);
+        return at ? (
+          <span key={pin.number} role="img" aria-label={`Comentario ${pin.number}`} className={styles.pin} style={{ ...at, transform: `translate(-50%, -50%) scale(${1 / scale})` }}>
+            {pin.number}
+          </span>
+        ) : null;
+      })}
     </div>
   );
 }

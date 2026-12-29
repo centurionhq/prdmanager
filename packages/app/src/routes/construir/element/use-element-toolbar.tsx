@@ -54,6 +54,8 @@ export interface ElementToolbarInput {
   readonly onHand?: (what: string, revision: number) => void;
   /** Takes back the last change of the picked element's design. */
   readonly onUndo?: () => void;
+  /** A comment on the picked element was saved. */
+  readonly onCommented?: () => void;
 }
 
 export interface ElementToolbarState {
@@ -97,7 +99,7 @@ function reason(error: unknown): string {
   return error.code === 'element_locked' ? LOCKED : MOVED_ON;
 }
 
-export function useElementToolbar({ orgSlug, projectSlug, target, compact, onChanged, onWritten, onReselect, onAsk, onGone, mark, inspecting = false, onInspect, onHand, onUndo }: ElementToolbarInput): ElementToolbarState {
+export function useElementToolbar({ orgSlug, projectSlug, target, compact, onChanged, onWritten, onReselect, onAsk, onGone, mark, inspecting = false, onInspect, onHand, onUndo, onCommented }: ElementToolbarInput): ElementToolbarState {
   const link = useRef<BridgeSend | null>(null);
   const bar = useRef<HTMLDivElement>(null);
   const [tick, setTick] = useState(0);
@@ -345,7 +347,10 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
     comment: (body) => {
       const { design: commented, path, elementId } = target!;
       commentOnElement(orgSlug, projectSlug, commented.id, { path, elementId, body }).then(
-        () => say('Comentario guardado.'),
+        () => {
+          say('Comentario guardado.');
+          onCommented?.();
+        },
         (error: unknown) => say(`No se guardó el comentario «${body}»: ${errorMessage(error)}`, true),
       );
     },
