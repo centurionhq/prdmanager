@@ -129,6 +129,22 @@ describe('Construir — empty screen (WO-908)', () => {
     await waitFor(() => expect(router.state.location.search).toBe(''));
   });
 
+  it('keeps the old id out of the URL when "Nueva conversación" is pressed as soon as the answer shows', async () => {
+    const { router } = renderAt(`${PROJECT}/construir`);
+    await heading();
+    // A MutationObserver runs between the commit that shows the answer and that commit's pending effects.
+    const press = new MutationObserver(() => {
+      if (!document.body.textContent?.includes('Contame más')) return;
+      press.disconnect();
+      screen.getByRole('button', { name: 'Nueva conversación' }).click();
+    });
+    press.observe(document.body, { subtree: true, childList: true, characterData: true });
+    await userEvent.type(screen.getByRole('textbox'), 'uno{Enter}');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Nueva conversación' })).toBeNull());
+    await heading();
+    expect(router.state.location.search).toBe('');
+  });
+
   it('tells someone without permission why, creates nothing and offers the documents', async () => {
     const { router, create } = renderAt(`${PROJECT}/construir`, { myRole: 'viewer' });
     expect(await screen.findByRole('heading', { level: 1, name: 'No podés construir en este proyecto' })).toBeTruthy();

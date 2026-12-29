@@ -3,7 +3,7 @@
  * into `turnReducer`, answers the pending card and stops a turn on request. Nothing is created until the person
  * writes.
  */
-import { useEffect, useReducer, useRef, useState } from 'react';
+import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { ConstruirCardAnswer, ConstruirDocumentKind, ConstruirEvent, ConstruirJustifyInput, ConstruirTarget } from '@prdm/contracts';
 import { answerConstruirCard, createConstruirConversation, getConstruirConversation, getConstruirRequirements, justifyConstruirDocument, sendConstruirMessage, undoConstruirEdit, type ConstruirConversation } from '../../api/construir.js';
 import { ApiClientError } from '../../api/api-client-error.js';
@@ -14,6 +14,8 @@ import { INITIAL_STATE, turnReducer, type ConstruirState } from './turn-reducer.
 export interface UseConversation {
   readonly state: ConstruirState;
   readonly conversationId: string | null;
+  /** False once `reset` has dropped that conversation, even before the screen is drawn without it. */
+  readonly isCurrent: (id: string) => boolean;
   readonly conversation: ConstruirConversation | null;
   /** How many turns have ended: whatever depends on the server reads again when it changes. */
   readonly revision: number;
@@ -199,6 +201,8 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     if (idRef.current === id) await refresh(id);
   }
 
+  const isCurrent = useCallback((id: string) => idRef.current === id, []);
+
   function reset(): void {
     setUndoError(null);
     abortRef.current?.abort();
@@ -210,5 +214,5 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     dispatch({ type: 'reset' });
   }
 
-  return { state, conversationId, conversation, revision, restoring, restoreError, retryRestore, send, answer, stop, undo, undoing, undoError, justify, reset };
+  return { state, conversationId, isCurrent, conversation, revision, restoring, restoreError, retryRestore, send, answer, stop, undo, undoing, undoError, justify, reset };
 }

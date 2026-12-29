@@ -311,11 +311,12 @@ export function Construir(): ReactElement {
   const [kind, setKind] = useState<ConstruirDocumentKind | null>(preselected.success ? preselected.data : null);
   const allowed = can(subject, 'use_agent') && can(subject, 'edit_document');
   const conversation = useConversation(orgSlug, projectSlug, allowed ? params.get('conversacion') : null);
-  const { conversationId, state, restoring } = conversation;
+  const { conversationId, isCurrent, state, restoring } = conversation;
 
   useEffect(() => {
-    if (conversationId) setParams({ conversacion: conversationId }, { replace: true });
-  }, [conversationId, setParams]);
+    // This may run after «Nueva conversación» was pressed and before that is drawn.
+    if (conversationId && isCurrent(conversationId)) setParams({ conversacion: conversationId }, { replace: true });
+  }, [conversationId, isCurrent, setParams]);
 
   if (!allowed) {
     return <NoPermission documentsPath={`${projectBasePath(orgSlug, projectSlug)}/documents`} />;
