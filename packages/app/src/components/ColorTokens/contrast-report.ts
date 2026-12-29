@@ -23,13 +23,13 @@ export type Judgement = { readonly kind: 'ratio'; readonly ratio: number; readon
 export const themeGroup = (colors: ColorGroups, theme: Theme): TokenGroup => (theme === 'light' ? colors.light : { ...colors.light, ...colors.dark });
 
 export function backgroundOf(colors: ColorGroups, theme: Theme): string {
-  const group = colors[theme];
+  const group = themeGroup(colors, theme);
   const name = BACKGROUNDS.find((candidate) => Object.hasOwn(group, candidate));
-  return (name ? resolveToken('color', group[name], themeGroup(colors, theme)) : null) ?? FALLBACK[theme];
+  return (name ? resolveToken('color', group[name], group) : null) ?? FALLBACK[theme];
 }
 
 export function judgeColor(colors: ColorGroups, theme: Theme, name: string): Judgement {
-  const value = colors[theme][name];
+  const value = themeGroup(colors, theme)[name];
   if (value === undefined) return { kind: 'missing' };
   if (NOT_TEXT.test(name)) return { kind: 'not-text' };
   const solid = resolveToken('color', value, themeGroup(colors, theme));

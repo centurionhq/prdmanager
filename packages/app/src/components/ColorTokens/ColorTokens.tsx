@@ -25,7 +25,7 @@ const THEMES: readonly { value: Theme; label: string }[] = [
 ];
 
 function Swatch({ colors, theme, name }: { readonly colors: ColorGroups; readonly theme: Theme; readonly name: string }): ReactElement {
-  const paint = resolveToken('color', colors[theme][name], themeGroup(colors, theme));
+  const paint = resolveToken('color', themeGroup(colors, theme)[name], themeGroup(colors, theme));
   return <span className={styles.swatch} aria-hidden="true" style={paint ? { background: paint } : undefined} />;
 }
 
@@ -34,7 +34,7 @@ function Value({ colors, theme, name }: { readonly colors: ColorGroups; readonly
     <span className={styles.cell}>
       <Swatch colors={colors} theme={theme} name={name} />
       <span className={styles.text}>
-        {theme === 'light' ? <strong>{tokenLabel(name)}</strong> : null} <code>{colors[theme][name] ?? '—'}</code>
+        {theme === 'light' ? <strong>{tokenLabel(name)}</strong> : null} <code>{themeGroup(colors, theme)[name] ?? '—'}</code>
       </span>
     </span>
   );
@@ -47,7 +47,7 @@ export function ColorTokens({ colors, onSave }: ColorTokensProps): ReactElement 
   const [theme, setTheme] = useState<Theme>('light');
   const names = colorNames(colors);
   const [weakest] = contrastFailures(colors);
-  const offered = weakest ? readableColor(resolveToken('color', colors[weakest.theme][weakest.name], themeGroup(colors, weakest.theme))!, backgroundOf(colors, weakest.theme)) : null;
+  const offered = weakest ? readableColor(resolveToken('color', themeGroup(colors, weakest.theme)[weakest.name], themeGroup(colors, weakest.theme))!, backgroundOf(colors, weakest.theme)) : null;
 
   const written = (name: string, values: Partial<Record<Theme, string>>): ColorGroups => {
     const next = { light: { ...colors.light }, dark: { ...colors.dark } };
@@ -60,7 +60,11 @@ export function ColorTokens({ colors, onSave }: ColorTokensProps): ReactElement 
 
   function use(name: string, in_: Theme, value: string): void {
     setFailure(null);
-    onSave!(written(name, { [in_]: value })).catch((error: unknown) => setFailure(error instanceof Error ? error.message : String(error)));
+    // A color the dark theme only inherits, and reads well there, keeps its value there.
+    const inherited = in_ === 'light' && colors.dark[name] === undefined;
+    const dark = judgeColor(colors, 'dark', name);
+    const kept = inherited && dark.kind === 'ratio' && dark.ok ? { dark: colors.light[name]! } : {};
+    onSave!(written(name, { [in_]: value, ...kept })).catch((error: unknown) => setFailure(error instanceof Error ? error.message : String(error)));
   }
 
   if (names.length === 0) return <p className={styles.hint}>Este sistema no tiene colores.</p>;
@@ -77,7 +81,7 @@ export function ColorTokens({ colors, onSave }: ColorTokensProps): ReactElement 
                 <span className={styles.cell}>
                   <Swatch colors={colors} theme={theme} name={name} />
                   <span className={styles.text}>
-                    <strong>{tokenLabel(name)}</strong> <code>{colors[theme][name] ?? '—'}</code>
+                    <strong>{tokenLabel(name)}</strong> <code>{themeGroup(colors, theme)[name] ?? '—'}</code>
                   </span>
                 </span>
               ) : (

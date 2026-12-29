@@ -36,6 +36,17 @@ describe('approving a design system (WO-1008)', () => {
     expect((await get(`/${id}/versions`)).json().versions[0]).toMatchObject({ approvedBy: admin.id, approvedAt: expect.any(String) });
   });
 
+  test('approving an approved version again keeps who approved it and when', async () => {
+    const { send, get, user, id } = await withDraft();
+    await send('POST', `/${id}/approve`, { version: 1 });
+    const first = (await get(`/${id}/versions`)).json().versions[0];
+    const other = await user('admin');
+
+    expect((await send('POST', `/${id}/approve`, { version: 1 }, other)).json()).toMatchObject({ status: 'approved', approvedVersion: 1 });
+
+    expect((await get(`/${id}/versions`)).json().versions[0]).toEqual(first);
+  });
+
   test('an editor, an agent token and a stale version are refused', async () => {
     const { app, host, env, send, user, org, project, id } = await withDraft();
     const editor = await user('editor');

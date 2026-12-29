@@ -64,6 +64,8 @@ describe('ColorTokens', () => {
     expect(screen.getByRole('status').textContent).toContain('«warning» no alcanza como texto');
     await userEvent.click(screen.getByRole('button', { name: /^Usar #/ }));
     expect(onSave.mock.calls[0]![0].light['--warning']).not.toBe('#F5C400');
+    // The dark theme only inherited it, and it read well there: it stays as it was.
+    expect(onSave.mock.calls[0]![0].dark['--warning']).toBe('#F5C400');
     expect(contrastWarnings(onSave.mock.calls[0]![0])).toEqual([]);
     expect(contrastWarnings(COLORS)).toEqual(['1 color no alcanza contraste AA («warning»).']);
   });
