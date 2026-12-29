@@ -158,18 +158,21 @@ async function journeyAt(browser: Browser, viewport: (typeof VIEWPORTS)[number],
   await expect(page.getByRole('toolbar', { name: 'Editar: Texto' })).toBeVisible();
   if (!isMobile(page)) await page.getByRole('complementary', { name: 'Capas' }).getByRole('button', { name: 'Cerrar' }).click();
 
-  // The design's own adjustments: with nothing but the screen chosen. Over its background with a mouse; from
-  // «Ir a pantalla» on a phone, where the emulated taps do not reach that part of the scaled frame.
-  if (isMobile(page)) {
-    await adjust(page);
-    // Another screen: the one already chosen keeps its element.
-    await goTo(page, title, 'detalle.html');
-  } else {
-    await frame.locator('body').click({ position: { x: 5, y: 300 } });
-    await expect(page.getByRole('toolbar', { name: 'Editar: Contenedor' })).toBeVisible();
-    await page.waitForTimeout(600);
-    await adjust(page);
-  }
+  // The design's own adjustments: with the screen's background chosen, pressed low on it. Coordinates are the
+  // page's: a `position` given to Playwright is not scaled with the frame. The bar of an element that fills the
+  // screen fits neither above nor below it on a phone, and leaves its lower part free to be pressed.
+  const placed = (await page.locator(`iframe[title="Vista previa aislada de «${title}» · index.html"]`).boundingBox())!;
+  const low = async () => {
+    const [x, y] = [placed.x + placed.width / 2, placed.y + placed.height * 0.85];
+    await (touch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
+  };
+  await low();
+  const whole = page.getByRole('toolbar', { name: 'Editar: Contenedor' });
+  await expect(whole).toBeVisible();
+  await page.waitForTimeout(600);
+  const bar = (await whole.boundingBox())!;
+  expect(bar.y + bar.height).toBeLessThan(placed.y + placed.height * 0.75);
+  await adjust(page);
   const tweaks = page.getByRole('complementary', { name: `Ajustes: Ajustes · ${title}` });
   await expect(tweaks.getByText('Valen para todas las pantallas de este diseño.')).toBeVisible();
   await shot(page, 'inspector-6-ajustes');

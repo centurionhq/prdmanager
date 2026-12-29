@@ -29,6 +29,14 @@ describe('placeToolbar', () => {
     expect(placeToolbar({ x: 0, y: 60, width: 10, height: 2_000 }, bar, bounds).top).toBe(552);
     expect(placeToolbar({ x: 300, y: 200, width: 10, height: 10 }, { width: 900, height: 40 }, bounds).left).toBe(8);
   });
+
+  it('covers the side with more room when the whole element is in view and the bar fits on neither', () => {
+    // A whole screen at 375 px: 35 px free above it and 24 px under it, for a bar of 52.
+    const phone = { top: 0, width: 375, height: 261 };
+    expect(placeToolbar({ x: 33, y: 43, width: 310, height: 194 }, { width: 330, height: 52 }, phone)).toEqual({ left: 33, top: 8, below: false });
+    // With more room under it, it stays under.
+    expect(placeToolbar({ x: 33, y: 20, width: 310, height: 194 }, { width: 330, height: 52 }, phone)).toEqual({ left: 33, top: 201, below: true });
+  });
 });
 
 const items = (over: Partial<Record<string, Partial<ToolbarItem>>> = {}): ToolbarItem[] =>
