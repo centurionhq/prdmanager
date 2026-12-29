@@ -148,8 +148,16 @@ function Locked({ orgSlug, projectSlug, designId, path, elementId, onUnlocked, o
     try {
       const [file, locks] = await Promise.all([getDesignFile(orgSlug, projectSlug, designId, path), listDesignLocks(orgSlug, projectSlug, designId)]);
       // The lock may be on what holds the element, not on the element itself.
-      const lineage = readElement(file.content, elementId)?.lineage ?? [elementId];
-      for (const lock of locks.filter((candidate) => candidate.path === path && lineage.includes(candidate.elementId))) {
+      const element = readElement(file.content, elementId);
+      const lineage = element?.lineage ?? [elementId];
+      const here = locks.filter((candidate) => candidate.path === path);
+      const covering = here.filter((candidate) => lineage.includes(candidate.elementId));
+      // One inside it also stops the change, and is not what the card offered to take off.
+      if (covering.length === 0 && here.some((candidate) => element?.inside.includes(candidate.elementId))) {
+        setState({ error: 'El candado está en un elemento de adentro: desbloquealo desde el lienzo.' });
+        return;
+      }
+      for (const lock of covering) {
         await unlockDesignElement(orgSlug, projectSlug, designId, { path, elementId: lock.elementId });
       }
       setState({ done: true });

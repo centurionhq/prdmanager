@@ -26,7 +26,8 @@ export interface SelectedElement {
 const KINDS: Readonly<Record<string, string>> = { a: 'enlace', button: 'botón', h1: 'título', h2: 'título', h3: 'título', img: 'imagen', p: 'texto', span: 'texto', li: 'ítem', ul: 'lista', ol: 'lista', table: 'tabla' };
 
 export function selectedElement({ elementId, tag, text }: Extract<BridgeMessage, { type: 'select' }>): SelectedElement {
-  const kind = KINDS[tag] ?? `elemento ${tag}`;
+  // A screen chooses its tags, `constructor` among them.
+  const kind = Object.hasOwn(KINDS, tag) ? KINDS[tag]! : `elemento ${tag}`;
   const short = text.length > LABEL_TEXT_MAX ? `${text.slice(0, LABEL_TEXT_MAX)}…` : text;
   return { elementId, label: short === '' ? kind : `${kind} «${short}»` };
 }

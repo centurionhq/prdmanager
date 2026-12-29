@@ -4,6 +4,7 @@
  * written again are the server's (`design/rich-text.ts`), which checks them anew.
  */
 import { designElementIdSchema, type DesignTextRun } from '@prdm/contracts';
+import { attribute, attributeNames, childrenOf, closest, findAllIn, findAllUnder, findIn, nextOf, parentOf, parseScreen, previousOf, tagOf, textOf, typeOf } from './screen-dom.js';
 
 export type ElementKind = 'text' | 'button' | 'image' | 'container' | 'other';
 
@@ -12,6 +13,8 @@ export interface SourceElement {
   readonly kind: ElementKind;
   /** Its own id and those of what holds it, from the nearest outwards: a lock on any of them holds it. */
   readonly lineage: readonly string[];
+  /** The ids of what it holds: a lock on one of them stops a change to it too. */
+  readonly inside: readonly string[];
   /** For a list or one of its items: what turns into paragraph or title. */
   readonly listId: string | null;
   /** Its text as stretches of format; `null` when it holds structure that writing it again would lose. */
@@ -49,18 +52,20 @@ const PLAIN_FORMAT = new Set(['b', 'strong', 'i', 'em', 'u', 'br']);
 
 const isInside = (href: string): boolean => href !== '' && !/[\u0000- \\:]/.test(href) && !href.startsWith('/');
 
-const attributesOf = (element: Element): string[] => element.getAttributeNames().filter((name) => name !== 'data-cn-id');
+const attributesOf = (element: Element): string[] => attributeNames(element).filter((name) => name !== 'data-cn-id');
+const idOf = (element: Element | null): string | null => (element ? attribute(element, 'data-cn-id') : null);
 
 function isFormat(node: Node): boolean {
-  if (node.nodeType === Node.TEXT_NODE) return true;
+  if (typeOf(node) === Node.TEXT_NODE) return true;
   if (!(node instanceof Element)) return false;
-  if (![...node.childNodes].every(isFormat)) return false;
+  if (!childrenOf(node).every(isFormat)) return false;
   const names = attributesOf(node);
-  if (PLAIN_FORMAT.has(node.localName)) return names.length === 0;
+  const tag = tagOf(node);
+  if (PLAIN_FORMAT.has(tag)) return names.length === 0;
   if (names.length !== 1) return false;
-  if (node.localName === 'a') return names[0] === 'href' && isInside(node.getAttribute('href')!);
-  const style = node.getAttribute('style')?.trim() ?? '';
-  return node.localName === 'span' && /^color\s*:[^;]*;?$/i.test(style);
+  if (tag === 'a') return names[0] === 'href' && isInside(attribute(node, 'href')!);
+  const style = attribute(node, 'style')?.trim() ?? '';
+  return tag === 'span' && /^color\s*:[^;]*;?$/i.test(style);
 }
 
 const spaced = (text: string): string => text.replace(/[\t\n\f\r ]+/g, ' ');
@@ -84,14 +89,14 @@ function joined(runs: readonly DesignTextRun[], keepBreaks = false): DesignTextR
 
 /** The color of a span that says nothing else. Cut by hand: a pattern that trims it backtracks over its spaces. */
 function colorOf(span: Element): string {
-  const declaration = (span.getAttribute('style') ?? '').trim().replace(/;$/, '');
+  const declaration = (attribute(span, 'style') ?? '').trim().replace(/;$/, '');
   return declaration.slice(declaration.indexOf(':') + 1).trim();
 }
 
 function runsUnder(node: Node, marks: Omit<DesignTextRun, 'text'>): DesignTextRun[] {
-  if (node.nodeType === Node.TEXT_NODE) return [{ ...marks, text: spaced(node.textContent ?? '') }];
+  if (typeOf(node) === Node.TEXT_NODE) return [{ ...marks, text: spaced(textOf(node)) }];
   const element = node as Element;
-  const tag = element.localName;
+  const tag = tagOf(element);
   if (tag === 'br') return [{ ...marks, text: '\n' }];
   const color = tag === 'span' ? colorOf(element) : undefined;
   const inner: Omit<DesignTextRun, 'text'> = {
@@ -99,44 +104,47 @@ function runsUnder(node: Node, marks: Omit<DesignTextRun, 'text'>): DesignTextRu
     ...(tag === 'b' || tag === 'strong' ? { bold: true } : {}),
     ...(tag === 'i' || tag === 'em' ? { italic: true } : {}),
     ...(tag === 'u' ? { underline: true } : {}),
-    ...(tag === 'a' ? { href: element.getAttribute('href')! } : {}),
+    ...(tag === 'a' ? { href: attribute(element, 'href')! } : {}),
     ...(color ? { color } : {}),
   };
-  return [...element.childNodes].flatMap((child) => runsUnder(child, inner));
+  return childrenOf(element).flatMap((child) => runsUnder(child, inner));
 }
 
 function kindOf(element: Element): ElementKind {
-  const tag = element.localName;
+  const tag = tagOf(element);
   if (tag === 'img') return 'image';
   if (tag === 'button' || tag === 'a') return 'button';
   if (TEXT_TAGS.has(tag)) return 'text';
   if (!CONTAINER_TAGS.has(tag)) return 'other';
   // A box that only holds words is edited as text.
-  return tag === 'div' && [...element.childNodes].every(isFormat) && element.textContent?.trim() ? 'text' : 'container';
+  return tag === 'div' && childrenOf(element).every(isFormat) && textOf(element).trim() ? 'text' : 'container';
 }
 
 export function readElement(source: string, elementId: string): SourceElement | null {
   if (!designElementIdSchema.safeParse(elementId).success) return null;
-  const element = new DOMParser().parseFromString(source, 'text/html').querySelector(`[data-cn-id="${elementId}"]`);
+  const element = findIn(parseScreen(source), `[data-cn-id="${elementId}"]`);
   if (!element) return null;
   const lineage: string[] = [];
-  for (let node: Element | null = element; node; node = node.parentElement) {
-    const id = node.getAttribute('data-cn-id');
+  for (let node: Element | null = element; node; node = parentOf(node)) {
+    const id = idOf(node);
     if (id !== null) lineage.push(id);
   }
-  const list = element.closest('ul, ol');
-  const listed = element.localName === 'li' || element.localName === 'ul' || element.localName === 'ol';
+  const tag = tagOf(element);
+  const list = closest(element, 'ul, ol');
+  const listed = tag === 'li' || tag === 'ul' || tag === 'ol';
+  const children = childrenOf(element);
   return {
-    tag: element.localName,
+    tag,
     kind: kindOf(element),
     lineage,
-    listId: listed ? (list?.getAttribute('data-cn-id') ?? null) : null,
-    runs: [...element.childNodes].every(isFormat) ? joined([...element.childNodes].flatMap((child) => runsUnder(child, {})), true) : null,
-    alt: element.getAttribute('alt') ?? '',
-    href: element.getAttribute('href') ?? '',
-    src: element.getAttribute('src') ?? '',
-    previousId: element.previousElementSibling?.getAttribute('data-cn-id') ?? null,
-    nextId: element.nextElementSibling?.getAttribute('data-cn-id') ?? null,
+    inside: findAllUnder(element, '[data-cn-id]').map((node) => idOf(node)!),
+    listId: listed ? idOf(list) : null,
+    runs: children.every(isFormat) ? joined(children.flatMap((child) => runsUnder(child, {})), true) : null,
+    alt: attribute(element, 'alt') ?? '',
+    href: attribute(element, 'href') ?? '',
+    src: attribute(element, 'src') ?? '',
+    previousId: idOf(previousOf(element)),
+    nextId: idOf(nextOf(element)),
   };
 }
 
@@ -211,4 +219,7 @@ export function relativeTo(from: string, to: string): string {
 }
 
 export const anchorsOf = (source: string): string[] =>
-  [...new DOMParser().parseFromString(source, 'text/html').querySelectorAll('body [id]')].map((node) => node.id).filter((id) => /^[A-Za-z][\w-]{0,63}$/.test(id)).slice(0, 30);
+  findAllIn(parseScreen(source), 'body [id]')
+    .map((node) => attribute(node, 'id')!)
+    .filter((id) => /^[A-Za-z][\w-]{0,63}$/.test(id))
+    .slice(0, 30);

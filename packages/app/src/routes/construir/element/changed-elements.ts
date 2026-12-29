@@ -3,6 +3,7 @@
  * one of the variables applies to. The screen's CSS is untrusted and large, so it is read in one pass.
  */
 import { DESIGN_BRIDGE_RECTS_MAX } from '@prdm/contracts';
+import { attribute, bodyOf, findAllIn, findAllUnder, parseScreen, textOf } from './screen-dom.js';
 
 /** What is read of a design's CSS, and what is searched with it: a hostile one does not get to hold the app. */
 const CSS_MAX = 200_000;
@@ -38,8 +39,8 @@ function rules(css: string): [string, string][] {
 const uses = (text: string, names: ReadonlySet<string>): boolean => [...text.matchAll(/var\(\s*(--[\w-]+)/g)].some(([, name]) => names.has(name!));
 
 export function changedElements(html: string, sheets: readonly string[], names: readonly string[]): string[] {
-  const page = new DOMParser().parseFromString(html, 'text/html');
-  const css = [...sheets, ...[...page.querySelectorAll('style')].map((style) => style.textContent ?? '')];
+  const page = parseScreen(html);
+  const css = [...sheets, ...findAllIn(page, 'style').map(textOf)];
   const all = css.flatMap(rules);
   const reached = new Set(names);
   // A variable written with one of them changes with it.
@@ -55,13 +56,13 @@ export function changedElements(html: string, sheets: readonly string[], names: 
     if (selector.length > SELECTOR_MAX || selector.includes(':has') || searches >= SEARCHES_MAX) continue;
     searches += 1;
     try {
-      page.body.querySelectorAll(selector).forEach((element) => found.add(element));
+      findAllUnder(bodyOf(page), selector).forEach((element) => found.add(element));
     } catch {
       // A selector the parser does not take, such as one of a keyframe.
     }
   }
-  page.body.querySelectorAll('[style]').forEach((element) => {
-    if (uses(element.getAttribute('style')!, reached)) found.add(element);
+  findAllUnder(bodyOf(page), '[style]').forEach((element) => {
+    if (uses(attribute(element, 'style')!, reached)) found.add(element);
   });
-  return [...found].flatMap((element) => element.getAttribute('data-cn-id') ?? []).slice(0, DESIGN_BRIDGE_RECTS_MAX);
+  return [...found].flatMap((element) => attribute(element, 'data-cn-id') ?? []).slice(0, DESIGN_BRIDGE_RECTS_MAX);
 }
