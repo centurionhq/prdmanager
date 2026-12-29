@@ -26,6 +26,7 @@ import type { Exchange } from './exchange-card.js';
 import { resolveTurnElement } from './element-target.js';
 import { askUserTool } from '../tools/ask-user.js';
 import { checkRequirementsTool } from '../tools/check-requirements.js';
+import { createShowLayersTool } from '../tools/design-layers.js';
 import { createDesignTokenTools } from '../tools/design-tokens.js';
 import { createEditDesignElementTool } from '../tools/edit-design-element.js';
 import { createEditDraftTool } from '../tools/edit-draft.js';
@@ -177,6 +178,8 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     tools: input.card ? [] : [
       ...construirTools(deps.hocuspocus, deps.catalog, deps.exchange, access.org.slug),
       ...(scope.kind === 'design' ? createDesignTokenTools() : []),
+      // Looking for something on the canvas: of the one design the turn is about.
+      ...(scope.kind === 'design' ? [createShowLayersTool(scope.designId)] : element ? [createShowLayersTool(element.designId, element.path)] : []),
       // The person selecting an element is what authorizes changing it without a card (SDD-161 D2).
       ...(element && !input.card ? [readDesignElementTool, createEditDesignElementTool()] : []),
     ],

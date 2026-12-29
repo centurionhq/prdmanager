@@ -22,6 +22,8 @@ export interface ElementActions {
   readonly lock: () => void;
   readonly comment: (body: string) => void;
   readonly ask: () => void;
+  /** Opens or closes the inspector. */
+  readonly adjust: () => void;
 }
 
 export interface ItemsInput {
@@ -33,6 +35,8 @@ export interface ItemsInput {
   readonly destinations: readonly Destination[];
   readonly compact: boolean;
   readonly actions: ElementActions;
+  /** The inspector is open. */
+  readonly adjusting?: boolean;
 }
 
 export const BLOCK_NAMES: Readonly<Record<string, string>> = { p: 'Párrafo', h1: 'Título 1', h2: 'Título 2', h3: 'Título 3', h4: 'Título 4', li: 'Ítem', ul: 'Lista', ol: 'Lista numerada' };
@@ -43,7 +47,7 @@ const SIZES = [12, 14, 16, 18, 20, 24, 28, 36, 48];
 const SPACES = [0, 4, 8, 16, 24, 32];
 const RADII = [0, 2, 4, 8, 16, 999];
 /** Where a design declares no colors of its own, and after them: named, so no hex lives in the app. */
-const BASE_COLORS = [
+export const BASE_COLORS = [
   ['Negro', 'black'],
   ['Gris', 'gray'],
   ['Blanco', 'white'],
@@ -71,7 +75,7 @@ function colors(tokens: readonly ColorToken[], group: string | undefined, onSele
 
 const chosen = (id: string, label: string, checked: boolean, onSelect: () => void, group?: string): ToolbarOption => ({ id, label, checked, onSelect, group });
 
-export function toolbarItems({ element, styles, range, tokens, destinations, compact, actions }: ItemsInput): ToolbarItem[] {
+export function toolbarItems({ element, styles, range, tokens, destinations, compact, actions, adjusting = false }: ItemsInput): ToolbarItem[] {
   const { kind, tag, runs } = element;
   const size = px(styles['font-size']);
   const stretch = range && runs ? range : null;
@@ -109,7 +113,7 @@ export function toolbarItems({ element, styles, range, tokens, destinations, com
   const lock: ToolbarItem = { id: 'lock', label: 'Bloquear elemento', icon: ICONS.lock, pressed: false, onPress: actions.lock };
   const tail: ToolbarItem[] = [
     { id: 'comment', label: 'Comentar', icon: ICONS.comment, divided: true, more: true, panel: (close) => <TextPanel name="Comentar" label="Comentario" action="Comentar" value="" multiline required close={close} onApply={actions.comment} /> },
-    { id: 'adjust', label: 'Ajustes: abrir el inspector', icon: ICONS.adjust, pressed: false, unavailable: 'El inspector todavía no está disponible.' },
+    { id: 'adjust', label: 'Ajustes: abrir el inspector', icon: ICONS.adjust, pressed: adjusting, onPress: actions.adjust },
     { id: 'ask', label: 'Pedir en el chat', icon: ICONS.ask, onPress: actions.ask },
   ];
   const sizeItem = (label: string, menu: ToolbarOption[], text: string): ToolbarItem => ({ id: 'style', label, text, menu });

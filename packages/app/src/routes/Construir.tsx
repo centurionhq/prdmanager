@@ -201,7 +201,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
 }
 
 function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactElement {
-  const { orgSlug, projectSlug, project, subject } = useProjectShellContext();
+  const { orgSlug, projectSlug, project, subject, personName } = useProjectShellContext();
   const { state, revision, undo, undoing, undoError } = conversation;
   const isMobile = useMediaQuery(MOBILE_QUERY);
   const [view, setView] = useState('chat');
@@ -272,6 +272,14 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
   useEffect(() => {
     if (state.designWork?.revision != null) designs.reload();
   }, [state.designWork?.designId, state.designWork?.revision]);
+
+  // Asked for in the chat: the canvas is brought to the front, as with anything opened from there.
+  useEffect(() => {
+    if (!state.layers) return;
+    changeTab(DESIGN_TAB);
+    setView('document');
+    setExpanded(false);
+  }, [state.layers?.at]);
 
   function openDesign(designId: string, panel?: 'versions'): void {
     changeTab(DESIGN_TAB);
@@ -354,7 +362,7 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
     ) : null;
   const imported = state.card?.kind === 'confirm' && state.card.action === 'create_imported_design' && conversation.conversationId ? state.card : null;
   const board = designs.available ? (
-    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} />
+    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} />
   ) : (
     <>
       {designs.error !== null ? (

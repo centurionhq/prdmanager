@@ -228,7 +228,7 @@ test('format a range, turn a block, link, lock and unlock at 1440 px', async ({ 
   await shot(page, '2-color');
   await saved(page, () => option(page, '--marca').click());
   await expect(frame.getByRole('heading', { level: 2 })).toHaveCSS('color', 'rgb(31, 79, 160)');
-  await page.getByRole('button', { name: /^Deshacer en/ }).click();
+  await page.getByRole('button', { name: /^Deshacer en .*index\.html$/ }).click();
   await expect(frame.getByRole('heading', { level: 2 })).not.toHaveCSS('color', 'rgb(31, 79, 160)');
   await page.getByRole('button', { name: /^Rehacer en/ }).click();
   await expect(frame.getByRole('heading', { level: 2 })).toHaveCSS('color', 'rgb(31, 79, 160)');
@@ -296,7 +296,7 @@ test('format a range, turn a block, link, lock and unlock at 1440 px', async ({ 
   await show(page, 'Lienzo');
   expect(await button.evaluate((node) => node.outerHTML.replace(/ data-cn-selected=""/, ''))).toBe(locked);
   // Undo would take its color away: refused, and said.
-  await page.getByRole('button', { name: /^Deshacer en/ }).click();
+  await page.getByRole('button', { name: /^Deshacer en .*index\.html$/ }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'hay un elemento bloqueado' })).toBeVisible();
   await expect(button).toHaveCSS('background-color', 'rgb(255, 255, 255)');
   expect(await source()).toContain('Avisar al responsable');
@@ -305,7 +305,7 @@ test('format a range, turn a block, link, lock and unlock at 1440 px', async ({ 
   await button.click();
   await control(page, 'Desbloquear elemento').click();
   await expect(bar(page, 'Botón')).toBeVisible();
-  await page.getByRole('button', { name: /^Deshacer en/ }).click();
+  await page.getByRole('button', { name: /^Deshacer en .*index\.html$/ }).click();
   await expect(button).not.toHaveCSS('background-color', 'rgb(255, 255, 255)');
 
   // «Pedir en el chat» takes the keyboard there with the element still picked.

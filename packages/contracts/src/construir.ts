@@ -6,7 +6,8 @@
  */
 import { z } from 'zod';
 import { AGENT_USER_MESSAGE_MAX_LENGTH, sendAgentMessageInputSchema } from './agent.js';
-import { designKindSchema } from './design.js';
+import { designKindSchema, designPathSchema } from './design.js';
+import { designElementIdSchema } from './design-patch.js';
 import { exportCardSchema, importCardSchema, importedCardSchema } from './construir-exchange.js';
 import { designSystemAnswerShape, designSystemCardSchema, designSystemFileNameSchema, designSystemViewSchema, DESIGN_SYSTEM_UPLOAD } from './construir-design-system.js';
 import { construirDesignEditSchema, construirDesignProgressSchema, construirTargetSchema } from './design-target.js';
@@ -320,5 +321,7 @@ export const construirEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('design_progress'), ...construirDesignProgressSchema.shape }),
   z.object({ type: z.literal('design_edit'), edit: construirDesignEditSchema }),
   z.object({ type: z.literal('design_system'), view: designSystemViewSchema }),
+  /** The agent opens the layers of a screen on the canvas, with an element picked (WO-954). */
+  z.object({ type: z.literal('design_layers'), designId: z.string(), path: designPathSchema, elementId: designElementIdSchema.nullable() }),
 ]);
 export type ConstruirEvent = z.infer<typeof construirEventSchema>;

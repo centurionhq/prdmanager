@@ -12,6 +12,8 @@ export interface DesignWork {
   readonly status: ConstruirDesignProgress['status'];
   /** The revision the change made, once there is one. */
   readonly revision: number | null;
+  /** The shared styles a change of the whole design gave a new value. */
+  readonly variables?: readonly string[];
 }
 
 export function progressed(work: DesignWork | null, { designId, screens, elementId, status }: ConstruirDesignProgress): DesignWork {
@@ -19,8 +21,8 @@ export function progressed(work: DesignWork | null, { designId, screens, element
   return { designId, screens, elementId: elementId ?? null, status, revision };
 }
 
-export function edited({ designId, screens, element, revision }: ConstruirDesignEdit): DesignWork {
-  return { designId, screens, elementId: element?.elementId ?? null, status: 'done', revision };
+export function edited({ designId, screens, element, revision, variables }: ConstruirDesignEdit): DesignWork {
+  return { designId, screens, elementId: element?.elementId ?? null, status: 'done', revision, variables: variables.map((variable) => variable.name) };
 }
 
 /** A turn cut short never hears how the change ended. */

@@ -7,7 +7,8 @@ import { designVariableChangesSchema, type DesignVariableChange } from '@prdm/co
 import { createTenantDb, type DesignRecord } from '@prdm/db';
 import { z } from 'zod';
 import { createDesignStore, DesignStoreError } from '../../design/store.js';
-import { DesignVariableError, listDesignVariables, replaceDesignVariables, type DesignSourceFile } from '../../design/tokens.js';
+import { DesignVariableError, listDesignVariables, replaceDesignVariables } from '../../design/tokens.js';
+import { styledFiles } from '../../design/tweaks.js';
 import { AgentToolError, TOOL_OUTPUT_MAX_BYTES, type AgentToolContext } from './context.js';
 import type { AgentTool } from './tool.js';
 
@@ -16,18 +17,6 @@ async function turnDesign(ctx: AgentToolContext): Promise<DesignRecord> {
   const design = await createTenantDb(ctx.pool).forOrg(ctx.orgId).designs.findById(ctx.design.id);
   if (!design || design.projectId !== ctx.project.id) throw new AgentToolError('no_design', 'the design of this turn no longer exists');
   return design;
-}
-
-/** The files that can declare or repeat a variable. */
-async function styledFiles(ctx: AgentToolContext, designId: string): Promise<DesignSourceFile[]> {
-  const designs = createTenantDb(ctx.pool).forOrg(ctx.orgId).designs;
-  const files: DesignSourceFile[] = [];
-  for (const { path } of await designs.listFiles(designId)) {
-    if (!path.endsWith('.html') && !path.endsWith('.css')) continue;
-    const file = await designs.readFile(designId, path);
-    if (file) files.push({ path, content: file.content });
-  }
-  return files;
 }
 
 /** A generation job writes the whole design: a change made meanwhile would be lost under it. */
@@ -48,7 +37,7 @@ async function apply(ctx: AgentToolContext, changes: readonly DesignVariableChan
   for (let attempt = 1; ; attempt += 1) {
     const design = await turnDesign(ctx);
     await assertNoActiveJob(ctx, designId);
-    const replaced = replaceDesignVariables(await styledFiles(ctx, designId), changes);
+    const replaced = replaceDesignVariables(await styledFiles(ctx.pool, ctx.orgId, designId), changes);
     if (replaced.files.length === 0) return { ...replaced, revision: design.revision };
     const progress = { type: 'design_progress' as const, designId, screens: replaced.screens };
     ctx.emit?.({ ...progress, status: 'working' });
@@ -75,7 +64,7 @@ const listTool: AgentTool = {
   terminal: false,
   async execute(ctx) {
     const design = await turnDesign(ctx);
-    const { variables, omitted } = listDesignVariables(await styledFiles(ctx, design.id));
+    const { variables, omitted } = listDesignVariables(await styledFiles(ctx.pool, ctx.orgId, design.id));
     return { title: design.title, variables, ...(omitted > 0 ? { omitted } : {}) };
   },
 };

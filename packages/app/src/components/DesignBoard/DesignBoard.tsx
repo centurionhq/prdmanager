@@ -30,6 +30,8 @@ export interface BoardScreen {
   readonly stamp?: string;
   /** The agent is changing it, or just did. */
   readonly mark?: 'working' | 'done';
+  /** Elements of the screen a change of a shared style reached. */
+  readonly changed?: readonly string[];
 }
 
 export interface BoardDesign {
@@ -64,6 +66,8 @@ export interface LayerView {
   /** Where the asked elements are, in the pixels of the canvas. */
   readonly rects: ReadonlyMap<string, Box>;
   readonly bounds: Bounds;
+  /** Canvas pixels per pixel of the screen. */
+  readonly scale: number;
 }
 
 export interface ElementLayer {
@@ -281,6 +285,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
     setPlaced({
       rects: new Map(reported!.rects.map((rect) => [rect.elementId, { x: box.left - stage.left + rect.x * scale, y: box.top - stage.top + rect.y * scale, width: rect.width * scale, height: rect.height * scale }])),
       bounds: { top: covered(), width: stage.width, height: stage.height - (controls.current?.offsetHeight ?? 0) - CONTROLS_GAP },
+      scale,
     });
   }, [layer !== undefined, reported, active, moves, size?.width, size?.height, layout.width, layout.height, floating]);
 
@@ -343,6 +348,9 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
     } else if (message.type === 'select') {
       onActive(box.key);
       onSelectElement(box.designId, box.path, selectedElement(message));
+    } else if (message.type === 'editing' || message.type === 'edited') {
+      // What was written arrives after the person has moved on, when moving on is what ended it.
+      layer?.onMessage(message);
     } else if (box.key === active && message.type === 'rects') {
       setReported({ key: box.key, rects: message.rects });
     } else if (box.key === active && (message.type === 'ready' || message.type === 'inspected' || message.type === 'range' || message.type === 'shortcut')) {
@@ -474,6 +482,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
                     designTitle={titleOf(box.designId)}
                     state={stateOf(box)}
                     mark={designs.find((design) => design.id === box.designId)?.screens.find((screen) => screen.path === box.path)?.mark}
+                    changed={designs.find((design) => design.id === box.designId)?.screens.find((screen) => screen.path === box.path)?.changed}
                     active={box.key === active}
                     covered={box.key !== active || dragging || spaceHeld}
                     highlight={box.key === active ? highlight : null}

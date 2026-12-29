@@ -36,6 +36,8 @@ export interface UseConversation {
   readonly stop: () => void;
   /** Sends the last message again, with what went with it. */
   readonly retry: () => void;
+  /** Adds to the thread what the person did by hand. */
+  note(text: string, status: 'done' | 'skipped'): void;
   readonly undo: (editId: string) => void;
   readonly undoing: boolean;
   readonly undoError: string | null;
@@ -241,5 +243,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     dispatch({ type: 'reset' });
   }
 
-  return { state, conversationId, isCurrent, conversation, revision, restoring, restoreError, retryRestore, send, answer, stop, retry, undo, undoing, undoError, justify, reset };
+  const note = (text: string, status: 'done' | 'skipped'): void => dispatch({ type: 'note', text, status });
+
+  return { note, state, conversationId, isCurrent, conversation, revision, restoring, restoreError, retryRestore, send, answer, stop, retry, undo, undoing, undoError, justify, reset };
 }

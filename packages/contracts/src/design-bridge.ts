@@ -54,6 +54,7 @@ export const DESIGN_BRIDGE_LOCKED_MAX = 200;
 const styleValue = z.string().max(VALUE_MAX).refine(isDesignStyleValue, 'not a single CSS value');
 const attributeValue = z.string().max(VALUE_MAX).refine((value) => !/<|\\|url\s*\(/i.test(value), 'plain text');
 const tag = z.string().max(40);
+const editedText = z.string().max(DESIGN_RICH_TEXT_MAX_LENGTH);
 const offset = z.number().int().min(0).max(DESIGN_RICH_TEXT_MAX_LENGTH);
 
 export const designBridgeMessageSchema = z.discriminatedUnion('type', [
@@ -85,6 +86,10 @@ export const designBridgeMessageSchema = z.discriminatedUnion('type', [
       rich: z.boolean(),
     })
     .refine(({ start, end }) => start <= end, 'a range ends after it starts'),
+  /** Writing over the picked element started or ended (SDD-142, WO-950). */
+  z.strictObject({ type: z.literal('editing'), session, elementId: designElementIdSchema, on: z.boolean() }),
+  /** What the element said and what was written over it: data typed in the frame, checked again against the source. */
+  z.strictObject({ type: z.literal('edited'), session, elementId: designElementIdSchema, before: editedText, text: editedText }),
   /** A key of the floating bar was pressed inside the frame, where the app cannot hear it. */
   z.strictObject({ type: z.literal('shortcut'), session, elementId: designElementIdSchema, shortcut: z.enum(['bold', 'italic', 'underline', 'toolbar']) }),
   /** A link to another screen of the design was followed. */
@@ -118,6 +123,8 @@ export const designBridgeCommandSchema = z.discriminatedUnion('type', [
     })
     .refine(({ text, runs, styles, attributes }) => text !== undefined || runs !== undefined || styles !== undefined || attributes !== undefined, 'nothing to preview')
     .refine(({ text, runs }) => text === undefined || runs === undefined, 'the text is given once'),
+  /** Outline the elements a change of a shared style reached (SDD-162, state 13). */
+  z.strictObject({ type: z.literal('mark'), elementIds: z.array(designElementIdSchema).max(DESIGN_BRIDGE_RECTS_MAX) }),
   /** Take back what was previewed, on one element or on all of them. */
   z.strictObject({ type: z.literal('revert'), elementId: designElementIdSchema.nullable() }),
   /** The locked elements of the screen: they are not edited in place (SDD-163). */

@@ -19,6 +19,9 @@ export interface SourceElement {
   readonly alt: string;
   readonly href: string;
   readonly src: string;
+  /** The elements it can change places with. */
+  readonly previousId: string | null;
+  readonly nextId: string | null;
 }
 
 export interface Range {
@@ -132,6 +135,8 @@ export function readElement(source: string, elementId: string): SourceElement | 
     alt: element.getAttribute('alt') ?? '',
     href: element.getAttribute('href') ?? '',
     src: element.getAttribute('src') ?? '',
+    previousId: element.previousElementSibling?.getAttribute('data-cn-id') ?? null,
+    nextId: element.nextElementSibling?.getAttribute('data-cn-id') ?? null,
   };
 }
 
@@ -155,6 +160,29 @@ export function formatRuns(runs: readonly DesignTextRun[], range: Range, format:
       return next as DesignTextRun;
     }),
   );
+}
+
+/** `runs` saying `text`: what changed takes the format of where it was written, the rest keeps its own. */
+export function spliceRuns(runs: readonly DesignTextRun[], text: string): DesignTextRun[] {
+  const before = runs.map((run) => run.text).join('');
+  const shortest = Math.min(before.length, text.length);
+  let start = 0;
+  while (start < shortest && before[start] === text[start]) start += 1;
+  let kept = 0;
+  while (kept < shortest - start && before[before.length - 1 - kept] === text[text.length - 1 - kept]) kept += 1;
+  if (start === before.length && start === text.length) return [...runs];
+  const pieces = cut(runs, { start, end: before.length - kept });
+  const inserted = text.slice(start, text.length - kept);
+  // Where each piece starts, counted once: a hostile screen has thousands of them.
+  const starts: number[] = [];
+  pieces.reduce((total, piece) => (starts.push(total), total + piece.run.text.length), 0);
+  // Typed over something, it looks like it; added, like what it follows.
+  const written = (piece: (typeof pieces)[number]): boolean => piece.run.text !== '';
+  const like = pieces.find((piece) => piece.inside && written(piece)) ?? pieces.findLast((piece, index) => written(piece) && starts[index]! < start) ?? pieces.find(written);
+  const at = starts.findIndex((from) => from >= start);
+  const head = at === -1 ? pieces : pieces.slice(0, at);
+  const tail = at === -1 ? [] : pieces.slice(at).filter((piece) => !piece.inside);
+  return joined([...head.map((piece) => piece.run), { ...like?.run, text: inserted }, ...tail.map((piece) => piece.run)]);
 }
 
 export function isAll(runs: readonly DesignTextRun[], range: Range, mark: 'bold' | 'italic' | 'underline'): boolean {

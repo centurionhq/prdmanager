@@ -7,12 +7,20 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } fr
 import { isDesignJobFinished, type DesignProject } from '@prdm/contracts';
 import type { DesignJobView } from '../../api/design.js';
 import { Button, DesignBoard, type SelectedElement } from '../../components/index.js';
+import { Inspector } from '../../components/Inspector/Inspector.js';
 import { frameKey } from '../../components/DesignBoard/board-layout.js';
 import type { BoardScreen } from '../../components/DesignBoard/DesignBoard.js';
 import { useMediaQuery } from '../../lib/use-media-query.js';
 import styles from './CanvasTabs.module.css';
 import { useElementToolbar, type ElementMark } from './element/use-element-toolbar.js';
 import { DesignPanel, type PanelKind } from './DesignPanel.js';
+import { getDesignFile } from '../../api/design.js';
+import { LayerTree } from '../../components/LayerTree/LayerTree.js';
+import { layersOf, type Layer } from './element/design-layers.js';
+import type { LayersRequest } from './turn-reducer.js';
+import { useLoad } from './use-load.js';
+import { useChangedElements, type StyleChange } from './element/use-changed-elements.js';
+import { Tweaks } from './Tweaks.js';
 import type { DesignWork } from './design-work.js';
 import panelStyles from './DesignPanel.module.css';
 import { ScreenToolbar } from './ScreenToolbar.js';
@@ -49,6 +57,10 @@ export interface DesignTabProps {
   /** Takes the person to the chat, to ask about what is picked. */
   readonly onAsk?: () => void;
   readonly work?: DesignWork | null;
+  /** Says in the chat what the person changed here by hand. */
+  readonly onHand?: (text: string) => void;
+  /** The layers the agent asked to see. */
+  readonly layers?: LayersRequest | null;
 }
 
 /** A path has no `:`, so the first one ends the design's id. */
@@ -60,8 +72,13 @@ function selectionOf(key: string): BoardSelection {
 /** Said over the element itself (SDD-161, states 06, 07 and 11 of the drawing). */
 function elementMark({ status, revision }: DesignWork): ElementMark | undefined {
   if (status === 'working') return { tone: 'working', text: 'El agente lo está cambiando…' };
-  if (status === 'done') return revision === null ? undefined : { tone: 'done', text: `Cambiado por el agente · v${revision}` };
+  if (status === 'done') return revision === null ? undefined : { tone: 'done', text: `Cambiado por el agente · v${revision}`, revision };
   return status === 'failed' ? { tone: 'unchanged', text: 'Sin cambios del agente' } : undefined;
+}
+
+/** Each screen with the elements a change of a shared style reached. */
+function outlined(screens: readonly BoardScreen[], changed: Readonly<Record<string, readonly string[]>>): readonly BoardScreen[] {
+  return screens.map((screen) => (changed[screen.path]?.length ? { ...screen, changed: changed[screen.path], mark: 'done' as const } : screen));
 }
 
 /** The screens a change is about say so by their name; the one with the element mark already does. */
@@ -70,11 +87,21 @@ function marked(screens: readonly BoardScreen[], { screens: paths, status, revis
   return mark ? screens.map((screen) => (paths.includes(screen.path) && screen.path !== skip ? { ...screen, mark } : screen)) : screens;
 }
 
-export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null }: DesignTabProps): ReactElement {
+export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null, onHand, layers = null }: DesignTabProps): ReactElement {
   const [live, setLive] = useState<readonly string[]>([]);
   const isMobile = useMediaQuery('(max-width: 767px)');
   const [viewing, setViewing] = useState<ViewedRevision | null>(null);
   const [panel, setPanel] = useState<PanelKind | null>(null);
+  /** The inspector and the panel of versions or code share the column beside the canvas. */
+  const [inspecting, setInspecting] = useState(false);
+  const inspect = (open: boolean): void => {
+    setInspecting(open);
+    if (open) setPanel(null);
+  };
+  const openPanel = (next: PanelKind | null): void => {
+    setPanel(next);
+    if (next !== null) setInspecting(false);
+  };
   /** The panel stays on the last screen chosen when the board is let go of. */
   const last = useRef(selection);
   if (selection) last.current = selection;
@@ -97,7 +124,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     if (!screen) return;
     opened.current = openRequest.at;
     setViewing(null);
-    if (openRequest.panel) setPanel(openRequest.panel);
+    if (openRequest.panel) openPanel(openRequest.panel);
     onSelection({ designId: openRequest.designId, path: screen.path, element: null });
     onGoTo(frameKey(openRequest.designId, screen.path));
   }, [openRequest, frames.designs]);
@@ -106,11 +133,18 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     if (canStep) steps.step(chosen, direction);
   };
 
+  /** The shared style changed from the panel, until the design moves past it. */
+  const [tweaked, setTweaked] = useState<StyleChange | null>(null);
+  const current = (change: StyleChange | null): StyleChange | null => (change && (designOf(change.designId)?.revision ?? 0) <= change.revision ? change : null);
+
   // The floating bar of the picked element; an earlier version is only looked at.
   const elementId = selection?.element?.elementId;
   // What the turn did stops being news once the design moves past it.
   const workedOn = designOf(work?.designId);
   const news = work && workedOn && !(work.revision !== null && workedOn.revision > work.revision) ? work : null;
+  const byAgent = news && news.elementId === null && news.status === 'done' && news.revision !== null ? { designId: news.designId, revision: news.revision, screens: news.screens, variables: news.variables ?? [] } : null;
+  const styled = current(tweaked) ?? current(byAgent);
+  const changed = useChangedElements(orgSlug, projectSlug, styled);
   const onElement = news !== null && news.elementId !== null && news.elementId === elementId && news.designId === selection?.designId && news.screens.includes(selection.path);
   const bar = useElementToolbar({
     orgSlug,
@@ -123,7 +157,37 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     onAsk,
     onGone: () => onSelection({ ...selection!, element: null }),
     mark: onElement ? elementMark(news) : undefined,
+    inspecting: inspecting && panel === null,
+    onInspect: inspect,
+    onHand: (what, revision) => onHand?.(`editó ${what} a mano · versión ${revision}`),
+    onUndo: () => step('undo'),
   });
+
+  /** The design whose layers are open (WO-954). */
+  const [layered, setLayered] = useState<string | null>(null);
+  const layersOpen = chosen !== undefined && layered === chosen.id && viewing?.designId !== chosen.id;
+  const source = useLoad(layersOpen ? `${chosen.id}:${chosen.revision}:${selection!.path}` : null, async () => layersOf((await getDesignFile(orgSlug, projectSlug, chosen!.id, selection!.path)).content));
+  // What is shown is kept while the same screen is read again.
+  const rows: readonly Layer[] = layersOpen && source.dataKey?.startsWith(`${chosen.id}:`) && source.dataKey.endsWith(`:${selection!.path}`) ? (source.data ?? []) : [];
+  const pickLayer = (path: string, designId: string, row: Layer | undefined): void => onSelection({ designId, path, element: row ? { elementId: row.id, label: row.label } : null });
+
+  const asked = useRef(0);
+  useEffect(() => {
+    if (!layers || layers.at === asked.current) return;
+    if (!frames.designs.find((design) => design.id === layers.designId)?.screens.some((screen) => screen.path === layers.path)) return;
+    asked.current = layers.at;
+    const { designId, path, elementId } = layers;
+    setViewing(null);
+    setLayered(designId);
+    pickLayer(path, designId, undefined);
+    onGoTo(frameKey(designId, path));
+    if (elementId === null) return;
+    void getDesignFile(orgSlug, projectSlug, designId, path).then(
+      (file) => pickLayer(path, designId, layersOf(file.content).find((row) => row.id === elementId)),
+      // The screen is open with its layers: the element is then picked by hand.
+      () => {},
+    );
+  }, [layers?.at, frames.designs]);
 
   /** Ctrl or Cmd with Z or Y, on the board only and for the chosen design only. */
   function shortcut(event: KeyboardEvent): void {
@@ -171,12 +235,25 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
         </p>
       ) : null}
       <div className={panelStyles.area} data-element-area="" onKeyDown={shortcut}>
+      {layersOpen ? (
+        <Inspector title="Capas" label="Capas" side="left" onClose={() => setLayered(null)}>
+          <LayerTree
+            rows={rows}
+            selected={elementId ?? null}
+            onSelect={(row) => {
+              pickLayer(selection!.path, chosen.id, rows.find((layer) => layer.id === row.id));
+              // On a phone the sheet covers what was just picked.
+              if (isMobile) setLayered(null);
+            }}
+          />
+        </Inspector>
+      ) : null}
       <div className={panelStyles.main}>
       <DesignBoard
         layer={bar.layer}
         designs={frames.designs.map((design) => ({
           ...design,
-          screens: news?.designId === design.id ? marked(design.screens, news, onElement ? selection!.path : null) : design.screens,
+          screens: outlined(news?.designId === design.id ? marked(design.screens, news, onElement ? selection!.path : null) : design.screens, styled?.designId === design.id ? changed : {}),
           generating: jobs.some((job) => job.designId === design.id && !isDesignJobFinished(job.status)),
         }))}
         active={active}
@@ -204,7 +281,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
               path={selection!.path}
               revision={viewing?.designId === chosen.id ? viewing.revision : chosen.revision}
               panel={panel}
-              onPanel={setPanel}
+              onPanel={openPanel}
               onStep={step}
               canStep={canStep && !steps.pending && !bar.saving}
               onRelease={isMobile ? () => onSelection(null) : undefined}
@@ -213,6 +290,33 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
         }
       />
       </div>
+      {bar.inspector ? (
+        <Inspector title={isMobile ? `${bar.inspector.title} · propiedades` : bar.inspector.title} onClose={() => setInspecting(false)}>
+          {bar.inspector.body}
+        </Inspector>
+      ) : null}
+      {inspecting && !panel && chosen && (elementId === undefined || bar.wholeScreen) && viewing?.designId !== chosen.id ? (
+        <Inspector title={`Ajustes · ${chosen.title}`} onClose={() => setInspecting(false)}>
+          <Tweaks
+            key={chosen.id}
+            orgSlug={orgSlug}
+            projectSlug={projectSlug}
+            design={chosen}
+            made={tweaked?.designId === chosen.id ? current(tweaked) : null}
+            onTweaked={(change) => {
+              steps.note(change.designId, change.revision);
+              setTweaked(change);
+              onHand?.(`Ajuste del diseño guardado a mano: versión ${change.revision}`);
+            }}
+            onChanged={onChanged}
+            onUndo={() => {
+              setTweaked(null);
+              step('undo');
+            }}
+            busy={steps.pending}
+          />
+        </Inspector>
+      ) : null}
       {panel && panelled ? (
         <DesignPanel
           kind={panel}

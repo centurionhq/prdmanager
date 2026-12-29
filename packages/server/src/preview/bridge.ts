@@ -22,7 +22,8 @@ import {
 import { parseDesignHtml } from '../design/parse.js';
 
 const SELECTED = 'data-cn-selected';
-const OUTLINE = `<style>[${SELECTED}]{outline:2px solid #2563eb!important;outline-offset:2px}</style>`;
+const CHANGED = 'data-cn-changed';
+const OUTLINE = `<style>[${SELECTED}]{outline:2px solid #2563eb!important;outline-offset:2px}[${CHANGED}]{outline:2px solid #1e7f4f!important;outline-offset:2px}[contenteditable]{outline:none;cursor:text;user-select:text!important}</style>`;
 
 const source = (appOrigin: string): string => `(() => {
   const bound = (method) => Function.prototype.call.bind(method);
@@ -75,6 +76,9 @@ const source = (appOrigin: string): string => `(() => {
   const replaceChildren = bound(Element.prototype.replaceChildren);
   const createElement = bound(Document.prototype.createElement);
   const createText = bound(Document.prototype.createTextNode);
+  const cloneNode = bound(Node.prototype.cloneNode);
+  const focus = bound(HTMLElement.prototype.focus);
+  const select = bound(Selection.prototype.setBaseAndExtent);
   const collapsedOf = get(Selection.prototype, 'isCollapsed');
   const rangeCount = get(Selection.prototype, 'rangeCount');
   const rangeAt = bound(Selection.prototype.getRangeAt);
@@ -91,6 +95,7 @@ const source = (appOrigin: string): string => `(() => {
   const altKey = get(KeyboardEvent.prototype, 'altKey');
   const keyCtrl = get(KeyboardEvent.prototype, 'ctrlKey');
   const keyMeta = get(KeyboardEvent.prototype, 'metaKey');
+  const keyShift = get(KeyboardEvent.prototype, 'shiftKey');
   const { stringify } = JSON;
   const { min, max, ceil, round } = Math;
   const page = window.document;
@@ -107,6 +112,7 @@ const source = (appOrigin: string): string => `(() => {
   const element = (id) => find(page, '[data-cn-id="' + id + '"]');
 
   const highlight = (next) => {
+    if (editor && next !== editor.target) finish(true);
     if (selected === next) return;
     if (selected) removeAttribute(selected, '${SELECTED}');
     selected = next;
@@ -132,7 +138,7 @@ const source = (appOrigin: string): string => `(() => {
   /** Whether writing the text again would keep all this element says (as \`rich-text.ts\` decides over the source). */
   const isFormat = (element) => {
     const tag = tagName(element);
-    const names = attributeNames(element).filter((name) => name !== 'data-cn-id' && name !== '${SELECTED}');
+    const names = attributeNames(element).filter((name) => name !== 'data-cn-id' && name !== '${SELECTED}' && name !== '${CHANGED}');
     if (PLAIN_FORMAT.has(tag)) return names.length === 0 && onlyFormat(element);
     if (tag === 'a') return names.every((name) => name === 'href' || name === 'data-cn-href') && onlyFormat(element);
     if (tag !== 'span' || names.length !== 1 || names[0] !== 'style') return false;
@@ -142,7 +148,7 @@ const source = (appOrigin: string): string => `(() => {
     const children = childrenOf(element);
     for (let i = 0; i < children.length; i += 1) {
       const type = nodeType(children[i]);
-      if (type !== 3 && (type !== 1 || !isFormat(children[i]))) return false;
+      if (type !== 3 && (type !== 1 || !(editor && children[i] === editor.wrap ? onlyFormat(children[i]) : isFormat(children[i])))) return false;
     }
     return true;
   };
@@ -234,6 +240,55 @@ const source = (appOrigin: string): string => `(() => {
     });
   }
   listen(window.document, 'selectionchange', selectionChanged);
+
+  // --- Text written over the screen (WO-950) ---
+  const NOT_WRITTEN = new Set(['input', 'textarea', 'select', 'option', 'img']);
+  let editor = null;
+  /** The text as the app reads it from the source: a break is a line of its own. */
+  const written = (node) => {
+    if (nodeType(node) === 3) return spaced(readText(node));
+    if (!isElement(node)) return '';
+    if (tagName(node) === 'br') return '\\n';
+    return Array.from(childrenOf(node), written).join('');
+  };
+  const writtenNow = () => {
+    const text = written(editor.wrap);
+    // The browser writes a space that would not show as a no-break one.
+    return editor.before.includes('\u00a0') ? text : text.replaceAll('\u00a0', ' ');
+  };
+
+  function finish(save) {
+    const { target, wrap, id, before, kept } = editor;
+    const text = writtenNow();
+    editor = null;
+    replaceChildren(target, ...(save ? Array.from(childrenOf(wrap)) : kept));
+    if (!port) return;
+    send({ type: 'editing', elementId: id, on: false });
+    if (save && text !== before) send({ type: 'edited', elementId: id, before, text });
+    changed();
+  }
+
+  const start = (target) => {
+    const id = idOf(target);
+    if (!id || editor || isLocked(target) || NOT_WRITTEN.has(tagName(target)) || !onlyFormat(target) || !readText(target).trim()) return;
+    revert(target);
+    const chosen = selection();
+    // The word the double click selected stays selected: its ends are nodes that only move.
+    const range = chosen && rangeCount(chosen) > 0 ? rangeAt(chosen, 0) : null;
+    const ends = range && startNode(range) !== target && endNode(range) !== target ? [startNode(range), startAt(range), endNode(range), endAt(range)] : null;
+    const kept = Array.from(childrenOf(target), (node) => cloneNode(node, true));
+    const wrap = createElement(page, 'span');
+    setAttribute(wrap, 'contenteditable', 'plaintext-only');
+    setAttribute(wrap, 'spellcheck', 'false');
+    for (const node of Array.from(childrenOf(target))) append(wrap, node);
+    append(target, wrap);
+    editor = { target, wrap, id, kept, before: written(wrap) };
+    focus(wrap);
+    if (ends && chosen) select(chosen, ...ends);
+    // Left without a change it stays open: the bar formats the selected words from outside the frame.
+    listen(wrap, 'blur', () => editor && editor.wrap === wrap && writtenNow() !== editor.before && finish(true));
+    send({ type: 'editing', elementId: id, on: true });
+  };
 
   // --- A change shown before it is saved ---
   const STYLES = new Set(${JSON.stringify(DESIGN_PREVIEW_STYLE_PROPERTIES)});
@@ -358,18 +413,31 @@ const source = (appOrigin: string): string => `(() => {
     const observer = new Observer(changed);
     observe(observer, rootOf(page));
     if (bodyOf(page)) observe(observer, bodyOf(page));
-    for (const type of ['resize', 'scroll', 'load', 'toggle', 'change', 'click']) listen(window, type, changed, true);
+    for (const type of ['resize', 'scroll', 'load', 'toggle', 'change', 'click', 'input']) listen(window, type, changed, true);
     changed();
   };
 
   const named = (id) => (typeof id === 'string' && ID.test(id) ? element(id) : null);
+  let marked = [];
+  const mark = (ids) => {
+    for (const element of marked) removeAttribute(element, '${CHANGED}');
+    marked = ids.map(named).filter(Boolean);
+    for (const element of marked) setAttribute(element, '${CHANGED}', '');
+  };
+
   const command = (event) => {
     const message = data(event);
     if (message?.type === 'highlight') return highlight(named(message.elementId));
+    if (message?.type === 'select') {
+      const target = named(message.elementId);
+      return target ? pick(target) : undefined;
+    }
     if (message?.type === 'locked' && Array.isArray(message.elementIds)) {
       lockedIds = new Set(message.elementIds.slice(0, ${DESIGN_BRIDGE_LOCKED_MAX}).filter((id) => typeof id === 'string'));
+      if (editor && isLocked(editor.target)) finish(false);
       return selectionChanged();
     }
+    if (message?.type === 'mark' && Array.isArray(message.elementIds)) return mark(message.elementIds.slice(0, ${DESIGN_BRIDGE_RECTS_MAX}));
     if (message?.type === 'revert') {
       if (message.elementId === null) return Array.from(before.keys()).forEach(revert);
       const target = named(message.elementId);
@@ -377,6 +445,7 @@ const source = (appOrigin: string): string => `(() => {
     }
     if (message?.type === 'preview') {
       const target = named(message.elementId);
+      if (target && editor && editor.target === target) finish(true);
       if (target && !isLocked(target)) previewOf(target, message);
       return changed();
     }
@@ -423,6 +492,15 @@ const source = (appOrigin: string): string => `(() => {
   listen(window, 'keydown', (event) => {
     if (!port) return;
     const key = keyOf(event);
+    if (editor) {
+      // While writing, the keys are the text's: Enter keeps it, Escape gives it back.
+      if (key === 'Escape' || (key === 'Enter' && !keyShift(event))) {
+        cancel(event);
+        return finish(key === 'Enter');
+      }
+      if ((keyCtrl(event) || keyMeta(event)) && SHORTCUTS[String(key).toLowerCase()]) cancel(event);
+      return;
+    }
     if (key === 'Escape') return send({ type: 'escape' });
     const id = idOf(selected);
     const shortcut = key === 'F10' && altKey(event) ? 'toolbar' : (keyCtrl(event) || keyMeta(event)) && !altKey(event) ? SHORTCUTS[String(key).toLowerCase()] : undefined;
@@ -435,6 +513,8 @@ const source = (appOrigin: string): string => `(() => {
     space(true);
   }, true);
   listen(window, 'keyup', (event) => {
+    // A space typed inside a button would press it when the key goes up.
+    if (editor && keyOf(event) === ' ') cancel(event);
     if (port && keyOf(event) === ' ') space(false);
   }, true);
   // Without capture: only the window's own blur, not every element's.
@@ -454,22 +534,37 @@ const source = (appOrigin: string): string => `(() => {
   };
   listen(window, 'message', init);
 
+  const pick = (picked) => {
+    highlight(picked);
+    send({ type: 'select', elementId: idOf(picked), tag: tagName(picked), text: readText(picked).trim().slice(0, ${DESIGN_BRIDGE_TEXT_MAX}) });
+  };
+  const pickedBy = (target) => {
+    const hit = closest(target, '[data-cn-id]');
+    const picked = hit && blockOf(hit);
+    return picked && idOf(picked) ? picked : null;
+  };
+
   listen(window, 'click', (event) => {
     if (!(event.target instanceof Element)) return;
+    // A click in what is being written only moves the cursor.
+    if (editor && closest(event.target, '[contenteditable]') === editor.wrap) return cancel(event);
     const link = closest(event.target, 'a');
     const screen = link && getAttribute(link, 'data-cn-href');
     // A link goes nowhere by itself: a fragment may scroll, anything else is for the app to open.
     if (link && (screen || getAttribute(link, 'href') === '#')) event.preventDefault();
     if (!port) return;
     if (screen) return send({ type: 'navigate', path: screen });
-    const hit = closest(event.target, '[data-cn-id]');
-    const picked = hit && blockOf(hit);
-    const id = picked && idOf(picked);
-    if (!id) return;
+    const picked = pickedBy(event.target);
+    if (!picked) return;
     // A label would click its control next, and that would be picked instead.
     if (closest(event.target, 'label') && !closest(event.target, 'input, select, textarea, button')) event.preventDefault();
-    highlight(picked);
-    send({ type: 'select', elementId: id, tag: tagName(picked), text: readText(picked).trim().slice(0, ${DESIGN_BRIDGE_TEXT_MAX}) });
+    pick(picked);
+  }, true);
+
+  listen(window, 'dblclick', (event) => {
+    if (!port || !(event.target instanceof Element)) return;
+    const picked = pickedBy(event.target);
+    if (picked && picked === selected) start(picked);
   }, true);
 })();`;
 

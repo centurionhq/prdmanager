@@ -49,6 +49,7 @@ export function makeProjectShellContext(
     projectSlug: project.slug,
     project,
     subject: { orgRole: currentOrg.role, projectRole: myRole },
+    personName: 'Ana',
     workProfile,
     chooseWorkProfile,
   };

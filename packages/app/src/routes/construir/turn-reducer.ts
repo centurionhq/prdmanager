@@ -27,7 +27,16 @@ export interface ActivityItem {
   readonly errorCode?: string;
 }
 
-export type ThreadItem = { readonly kind: 'user' | 'agent'; readonly id: string; readonly text: string } | ActivityItem;
+/** What the person changed by hand on the canvas: said in the thread while the conversation is open. */
+export interface NoteItem {
+  readonly kind: 'note';
+  readonly id: string;
+  readonly text: string;
+  /** How its mark is drawn: `done` in green, `skipped` in grey. */
+  readonly status: 'done' | 'skipped';
+}
+
+export type ThreadItem = { readonly kind: 'user' | 'agent'; readonly id: string; readonly text: string } | ActivityItem | NoteItem;
 
 export interface ConstruirState {
   readonly items: readonly ThreadItem[];
@@ -49,11 +58,21 @@ export interface ConstruirState {
   readonly sequence: number;
   /** What the conversation last asked the «Design system» tab to show; `at` tells one request from the next. */
   readonly systemView: { readonly view: DesignSystemView; readonly at: number } | null;
+  /** The layers the agent last asked the canvas to show. */
+  readonly layers: LayersRequest | null;
+}
+
+export interface LayersRequest {
+  readonly designId: string;
+  readonly path: string;
+  readonly elementId: string | null;
+  readonly at: number;
 }
 
 export type ConstruirAction =
   | { type: 'hydrate'; detail: ConstruirConversationDetail }
   | { type: 'send'; text: string }
+  | { type: 'note'; text: string; status: NoteItem['status'] }
   | { type: 'answered'; text: string }
   | { type: 'unanswered'; card: ConstruirCard }
   | { type: 'event'; event: ConstruirEvent }
@@ -80,6 +99,7 @@ export const INITIAL_STATE: ConstruirState = {
   openMessageId: null,
   sequence: 0,
   systemView: null,
+  layers: null,
 };
 
 const NEW_TURN = { busy: true, finishReason: null, error: null, elapsedMs: 0, reasoningChars: 0, openMessageId: null, card: null, designWork: null } as const;
@@ -151,6 +171,8 @@ function applyEvent(state: ConstruirState, event: ConstruirEvent): ConstruirStat
       return { ...state, designWork: progressed(state.designWork, event) };
     case 'design_edit':
       return { ...state, designEdits: withEdits(state.designEdits, [event.edit]), designWork: edited(event.edit) };
+    case 'design_layers':
+      return { ...state, layers: { designId: event.designId, path: event.path, elementId: event.elementId, at: (state.layers?.at ?? 0) + 1 } };
     case 'design_system':
       return { ...state, systemView: { view: event.view, at: (state.systemView?.at ?? 0) + 1 } };
   }
@@ -180,6 +202,10 @@ export function turnReducer(state: ConstruirState, action: ConstruirAction): Con
     case 'answered': {
       const sequence = state.sequence + 1;
       return { ...state, ...NEW_TURN, sequence, items: [...state.items, { kind: 'user', id: `local-${sequence}`, text: action.text }] };
+    }
+    case 'note': {
+      const sequence = state.sequence + 1;
+      return { ...state, sequence, openMessageId: null, items: [...state.items, { kind: 'note', id: `local-${sequence}`, text: action.text, status: action.status }] };
     }
     // Refused before the server took it: the last bubble was never a message.
     case 'unanswered':

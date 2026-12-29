@@ -1,12 +1,14 @@
 /**
- * `.../designs/:designId/{edit,undo,redo}` (SDD-142; PRD-046 R9.5): changes a person makes by hand, applied
+ * `.../designs/:designId/{edit,tweaks,undo,redo}` (SDD-142; PRD-046 R9.5): changes a person makes by hand, applied
  * to the source by the store, and going back and forth over the revisions. No model is involved.
  */
-import { designEditRequestSchema, designStepRequestSchema } from '@prdm/contracts';
+import { designEditRequestSchema, designStepRequestSchema, designTweakRequestSchema } from '@prdm/contracts';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
 import { createDesignStore } from '../design/store.js';
+import { DesignVariableError } from '../design/tokens.js';
+import { applyTweaks } from '../design/tweaks.js';
 import type { ServerEnv } from '../env.js';
 import { ValidationError } from '../errors.js';
 import { createDesignAccess, DESIGNS_ROUTE } from './design-access.js';
@@ -23,6 +25,18 @@ export function registerDesignEditRoutes(app: FastifyInstance, deps: { auth: Aut
     try {
       return await createDesignStore(deps.pool, org.id).editFile(design.id, body.data, { createdBy: userId });
     } catch (error: unknown) {
+      throw toDesignHttpError(error);
+    }
+  });
+
+  app.post(`${DESIGNS_ROUTE}/:designId/tweaks`, { config }, async (req) => {
+    const { org, design, userId } = await findDesign(req, 'edit_document');
+    const body = designTweakRequestSchema.safeParse(req.body);
+    if (!body.success) throw new ValidationError('invalid request');
+    try {
+      return await applyTweaks(deps.pool, org.id, design.id, body.data, userId);
+    } catch (error: unknown) {
+      if (error instanceof DesignVariableError) throw new ValidationError(error.message);
       throw toDesignHttpError(error);
     }
   });
