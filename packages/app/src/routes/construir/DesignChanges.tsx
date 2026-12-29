@@ -131,7 +131,8 @@ function Change({ orgSlug, projectSlug, designs, edit, design, name, disabled, o
 
 /** Why the change was not made, as the tool that tried it said. */
 function refusal(items: ConstruirState['items'], name: ElementName | null): string {
-  const tried = [...items].reverse().find((item) => item.kind === 'activity' && (item.toolName === 'edit_design_element' || item.toolName === 'set_design_tokens'));
+  // Only what was tried for this message: an earlier turn's refusal is not this one's.
+  const tried = items.slice(items.findLastIndex((item) => item.kind === 'user') + 1).reverse().find((item) => item.kind === 'activity' && (item.toolName === 'edit_design_element' || item.toolName === 'set_design_tokens'));
   const code = tried?.kind === 'activity' ? tried.errorCode : undefined;
   const what = name?.the ?? 'los estilos';
   if (code === 'version_conflict') return `Alguien está editando ${name ? what : 'el diseño'}.`;
