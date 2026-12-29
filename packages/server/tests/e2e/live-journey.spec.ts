@@ -100,6 +100,9 @@ for (const viewport of VIEWPORTS) {
 
     await test.step('the board shows the project numbers, and says a source is down', async () => {
       await canvasTab(page, 'Diseño');
+      // Six tabs still take one row: a second one takes its height from the board.
+      const rows = await page.getByRole('tablist', { name: 'Lienzo' }).getByRole('tab').evaluateAll((tabs) => new Set(tabs.map((tab) => Math.round(tab.getBoundingClientRect().top))).size);
+      if (isMobile(page)) expect(rows).toBe(1);
       await expect(frame.locator('strong').first()).toHaveText('0', { timeout: 30_000 });
       await expect(frame.locator('strong').nth(1)).toHaveText('Sin dato');
       const status = page.getByRole('region', { name: 'Datos del diseño' });
