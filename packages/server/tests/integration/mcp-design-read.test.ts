@@ -6,6 +6,8 @@ import { createTenantDb } from '@prdm/db';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { buildServer } from '../../src/build-server.js';
+import { pinnedDesignSystem } from '../../src/design/pins.js';
+import { createShippedDesignSystems } from '../../src/design/shipped-systems.js';
 import { createDesignStore } from '../../src/design/store.js';
 import { resolvePgProjectEngine } from '../../src/engine/resolve-pg-project-engine.js';
 import { FakeMailer } from '../../src/mailer.js';
@@ -422,5 +424,32 @@ describe('the designs in the context of a Work Order (WO-1206)', () => {
     const bare = (await call('get_work_order_context', { id: 'WO-001' })).data;
     expect(bare.blocks).toHaveLength(1);
     expect(JSON.parse(bare.blocks[0])).toEqual(bare.structured);
+  });
+});
+
+describe('differences between two revisions (WO-1207)', () => {
+  test('says which screens were added, removed and modified, and whether the tokens changed', async () => {
+    const { tenant, connect } = await start();
+    const mine = await tenant(['mcp:read'], 'member', 'developer');
+    const { repos } = await approve(mine);
+    await edit(mine);
+    const call = await connect(mine.project.graphProjectId, mine.secret);
+    const diff = async (args: object) => (await call('diff_design', { design_id: mine.design.id, ...args })).data;
+
+    // The tokens approved are not the ones the project designs with now.
+    expect(await diff({ from_revision: 1 })).toEqual({ designId: mine.design.id, fromRevision: 1, toRevision: 3, added: ['extra.css'], removed: [], modified: ['index.html'], tokensChanged: true });
+    expect(await diff({ from_revision: 3, to_revision: 1 })).toMatchObject({ added: [], removed: ['extra.css'], modified: ['index.html'], tokensChanged: null });
+    expect(await diff({ from_revision: 1, to_revision: 1 })).toMatchObject({ added: [], removed: [], modified: [], tokensChanged: false });
+    expect(await diff({ from_revision: 9 })).toMatchObject({ error: 'not_found' });
+    expect(await diff({ from_revision: 1, to_revision: 9 })).toMatchObject({ error: 'not_found' });
+
+    // Approved again as it is now, nothing differs.
+    const current = await pinnedDesignSystem(createShippedDesignSystems(), repos.designSystems, mine.project.id);
+    const document = (await repos.designs.findById(mine.design.id))!.documentId!;
+    await repos.designs.approveDocumentDesigns({ projectId: mine.project.id, documentId: document, designSystem: current, pinnedBy: mine.user.id });
+    expect(await diff({ from_revision: 3 })).toMatchObject({ added: [], removed: [], modified: [], tokensChanged: false });
+
+    const other = await tenant();
+    expect((await call('diff_design', { design_id: other.design.id, from_revision: 1 })).data).toMatchObject({ error: 'not_found' });
   });
 });

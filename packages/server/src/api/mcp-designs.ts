@@ -11,6 +11,7 @@ import { createSkillTools } from '../agent/tools/load-skill.js';
 import { withProjectSkills } from '../catalog/user-skills.js';
 import { createDesignStore, DesignStoreError, type DesignAuthor, type DesignStore, type DesignWrite } from '../design/store.js';
 import { validateDesign } from '../design/validate.js';
+import { pinnedDesignSystem } from '../design/pins.js';
 import { projectDesignSystem } from '../design/project-catalog.js';
 import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import { toComments } from './design-comments.js';
@@ -143,6 +144,27 @@ export function createMcpDesigns({ pool, orgId, projectId, catalog, userId }: { 
       if (component === undefined) return { id: system.id, name: system.name, guide: system.guide, components: [...system.components.keys()] };
       const markup = system.components.get(component);
       return markup === undefined ? { unknownComponent: [...system.components.keys()] } : { component, markup };
+    },
+    diff: async (designId, from, to) => {
+      const design = await find(designId);
+      if (!design) return null;
+      const toRevision = to ?? design.revision;
+      const [before, after] = [await filesAt(design, from), await filesAt(design, toRevision)];
+      if (!before || !after) return null;
+      const old = new Map(before.map((file) => [file.path, file.version]));
+      const present = new Set(after.map((file) => file.path));
+      const then = (await repos.designs.pinOfRevision(design.id, from))?.tokensCss;
+      // Against the design as it is now, so are its tokens: the design system may have changed under it.
+      const now = to === undefined ? ((await pinnedDesignSystem(catalog, repos.designSystems, projectId))?.tokensCss ?? '') : (await repos.designs.pinOfRevision(design.id, to))?.tokensCss;
+      return {
+        designId: design.id,
+        fromRevision: from,
+        toRevision,
+        added: after.filter((file) => !old.has(file.path)).map((file) => file.path),
+        removed: before.filter((file) => !present.has(file.path)).map((file) => file.path),
+        modified: after.filter((file) => old.has(file.path) && old.get(file.path) !== file.version).map((file) => file.path),
+        tokensChanged: then === undefined || now === undefined ? null : then !== now,
+      };
     },
     comments: async (designId) => {
       const design = await find(designId);

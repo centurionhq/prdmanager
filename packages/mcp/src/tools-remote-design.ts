@@ -241,6 +241,22 @@ export function registerRemoteDesignTools(server: McpServer, designs: RemoteDesi
   );
 
   server.registerTool(
+    'diff_design',
+    {
+      title: 'Diff design',
+      description: 'What changed in a design between two revisions, screen by screen (added, removed, modified) and whether its tokens changed. Without to_revision, against the design as it is now. To see a change, read both revisions with read_design_file.',
+      inputSchema: { design_id: designIdSchema, from_revision: revisionSchema, to_revision: revisionSchema.optional() },
+      annotations: { title: 'Diff design', ...READS },
+    },
+    safeTool(async ({ design_id, from_revision, to_revision }: { design_id: string; from_revision: number; to_revision?: number }) => {
+      const refusal = denied(auth, 'view');
+      if (refusal) return refusal;
+      const diff = await designs.diff(design_id, from_revision, to_revision);
+      return diff ? untrustedResult({ ...diff }) : notFound('design revision');
+    }),
+  );
+
+  server.registerTool(
     'list_design_comments',
     { title: 'List design comments', description: 'The comments people left on a design: number, screen, author, status and whether what each is about is still there.', inputSchema: { design_id: designIdSchema }, annotations: { title: 'List design comments', ...READS } },
     safeTool(async ({ design_id }: { design_id: string }) => {

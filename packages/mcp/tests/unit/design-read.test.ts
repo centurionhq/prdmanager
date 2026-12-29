@@ -15,6 +15,7 @@ function port(): RemoteDesignsPort {
     list: vi.fn(async () => [{ designId: ID, title: 'Propuesta', kind: 'deck' as const, revision: 2, documentId: null, sectionAnchor: null, approvedRevision: null, updatedAt: '2026-01-01T00:00:00.000Z' }]),
     get: vi.fn(async (designId) => (designId === ID ? { designId, title: 'Propuesta', kind: 'deck' as const, revision: 2, documentId: null, updatedAt: '2026-01-01T00:00:00.000Z', sectionAnchor: null, currentRevision: 2, approvedRevision: null, files: [{ path: 'index.html', version: 1, bytes: CONTENT.length }] } : null)),
     approvedTokens: vi.fn(async () => null),
+    diff: vi.fn(async () => null),
     readFile: vi.fn(async (designId, path) => (designId === ID && path === 'index.html' ? { path, version: 1, revision: 2, content: CONTENT } : null)),
     designSystem: vi.fn(async () => null),
     comments: vi.fn(async (designId) => (designId === ID ? [{ number: 1, path: 'index.html', author: 'Bruno', status: 'open', anchorState: 'current', body: 'Falta la fuente' }] : null)),
@@ -49,7 +50,7 @@ describe('the read tools of the designs', () => {
 
     const { tools } = await client.listTools();
 
-    expect(tools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name)).toEqual(['list_designs', 'get_design', 'read_design_file', 'read_design_system', 'list_design_comments', 'validate_design', 'load_design_skill', 'read_design_skill_file']);
+    expect(tools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name)).toEqual(['list_designs', 'get_design', 'read_design_file', 'read_design_system', 'diff_design', 'list_design_comments', 'validate_design', 'load_design_skill', 'read_design_skill_file']);
   });
 
   test('refuse a role that cannot see, without reaching the port', async () => {

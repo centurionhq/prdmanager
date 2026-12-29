@@ -71,6 +71,17 @@ export interface RemoteDesignComment {
   elementId?: string;
 }
 
+export interface RemoteDesignDiff {
+  designId: string;
+  fromRevision: number;
+  toRevision: number;
+  added: string[];
+  removed: string[];
+  modified: string[];
+  /** `null` when one of the two has no tokens kept: only approved revisions, and the current one, do. */
+  tokensChanged: boolean | null;
+}
+
 export interface RemoteDesignsPort {
   /** With a `documentId` (`PRD-001`), only its designs; `null` when the project has no such document. */
   list(documentId?: string): Promise<RemoteDesignSummary[] | null>;
@@ -82,6 +93,8 @@ export interface RemoteDesignsPort {
   approvedTokens(designId: string, revision?: number): Promise<RemoteDesignTokens | null>;
   /** The design system the project designs with; `null` when there is none. */
   designSystem(component?: string): Promise<RemoteDesignSystem | null>;
+  /** Without `to`, against the design as it is now. `null`: no such design or revision in this project. */
+  diff(designId: string, from: number, to?: number): Promise<RemoteDesignDiff | null>;
   comments(designId: string): Promise<RemoteDesignComment[] | null>;
   /** `null` when `documentId` (`PRD-001`) is not a document of this project. */
   create(input: { title: string; kind: DesignKind; documentId?: string }): Promise<RemoteDesignSummary | null>;
