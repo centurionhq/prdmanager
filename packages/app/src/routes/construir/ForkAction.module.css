@@ -17,6 +17,7 @@
 }
 
 .notice {
+  margin: var(--space-2) var(--space-4) 0;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
