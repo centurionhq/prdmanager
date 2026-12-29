@@ -18,7 +18,7 @@
  * same convention as `full-journey.spec.ts`/`accessibility.spec.ts`, never a second parallel setup.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { createDocument } from './accessibility-helpers.js';
+import { createDocument, openEditor } from './accessibility-helpers.js';
 import { PASSWORD, startJourney, stopJourney, type Journey } from './harness.js';
 
 let journey: Journey;
@@ -150,6 +150,7 @@ test('a Vista previa edit stays lossless, syncs live, is blamed correctly, and f
     await expect(link).toBeVisible();
     docId = (await link.textContent())!.trim();
     await link.click();
+    await openEditor(pageAlice);
     await expect(pageAlice.getByRole('heading', { name: 'Preview Editor Journey' })).toBeVisible();
 
     await typeIntoEmptyBody(pageAlice, buildBody(ORIGINAL_FIRST_PARAGRAPH));
@@ -157,7 +158,7 @@ test('a Vista previa edit stays lossless, syncs live, is blamed correctly, and f
   });
 
   await test.step('Bob opens the same document and sees the original body via Vista previa', async () => {
-    await pageBob.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${docId}`);
+    await pageBob.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${docId}&editor=1`);
     await expect(pageBob.getByRole('heading', { name: 'Preview Editor Journey' })).toBeVisible();
     await switchToPreviewTab(pageBob);
     await expect(pageBob.getByTestId('preview-editor')).toBeVisible();

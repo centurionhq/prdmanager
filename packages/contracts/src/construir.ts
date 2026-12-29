@@ -364,7 +364,11 @@ export const construirConversationDetailSchema = z.object({
 });
 export type ConstruirConversationDetail = z.infer<typeof construirConversationDetailSchema>;
 
-export const createConstruirConversationInputSchema = z.strictObject({ title: construirTitleSchema.optional() });
+export const createConstruirConversationInputSchema = z.strictObject({
+  title: construirTitleSchema.optional(),
+  /** The existing document the person opened: the conversation is born tied to it (WO-1227). */
+  docId: z.string().min(1).max(40).optional(),
+});
 export type CreateConstruirConversationInput = z.infer<typeof createConstruirConversationInputSchema>;
 
 export const forkConstruirConversationInputSchema = z.strictObject({ messageId: z.uuid() });

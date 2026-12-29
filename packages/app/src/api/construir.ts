@@ -46,12 +46,14 @@ function conversationPath(orgSlug: string, projectSlug: string, conversationId: 
   return `${base(orgSlug, projectSlug)}/${encodeURIComponent(conversationId)}`;
 }
 
-export async function listConstruirConversations(orgSlug: string, projectSlug: string): Promise<ConstruirConversationList> {
-  return parseResponse(construirConversationListSchema, await request<unknown>(base(orgSlug, projectSlug)));
+/** With `docId`, only the conversations about that document (WO-1227). */
+export async function listConstruirConversations(orgSlug: string, projectSlug: string, docId?: string): Promise<ConstruirConversationList> {
+  const about = docId === undefined ? '' : `?${new URLSearchParams({ docId }).toString()}`;
+  return parseResponse(construirConversationListSchema, await request<unknown>(`${base(orgSlug, projectSlug)}${about}`));
 }
 
-export async function createConstruirConversation(orgSlug: string, projectSlug: string): Promise<ConstruirConversation> {
-  const body = await request<unknown>(base(orgSlug, projectSlug), { method: 'POST', body: {} });
+export async function createConstruirConversation(orgSlug: string, projectSlug: string, docId?: string): Promise<ConstruirConversation> {
+  const body = await request<unknown>(base(orgSlug, projectSlug), { method: 'POST', body: docId === undefined ? {} : { docId } });
   // The contract fixes the conversation, not the create envelope: accept it bare or wrapped.
   const wrapped = (body as { conversation?: unknown }).conversation;
   return parseResponse(construirConversationSchema, wrapped ?? body);

@@ -32,9 +32,10 @@ export interface DesignPanelProps extends Common {
   /** The design was written, or turned out to have moved on: read it again. */
   readonly onChanged: () => void;
   readonly onClose: () => void;
+  readonly canRestore?: boolean;
 }
 
-function Versions({ orgSlug, projectSlug, design, viewing, onViewing, onChanged, onCompare }: Omit<DesignPanelProps, 'kind' | 'path' | 'onClose'>): ReactElement {
+function Versions({ orgSlug, projectSlug, design, viewing, onViewing, onChanged, onCompare, canRestore }: Omit<DesignPanelProps, 'kind' | 'path' | 'onClose'>): ReactElement {
   const [restoring, setRestoring] = useState(false);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const history = useLoad(`${design.id}:${design.revision}`, () => listDesignRevisions(orgSlug, projectSlug, design.id));
@@ -70,6 +71,7 @@ function Versions({ orgSlug, projectSlug, design, viewing, onViewing, onChanged,
       viewing={viewing?.designId === design.id ? viewing.revision : null}
       onView={view}
       onRestore={restore}
+      canRestore={canRestore}
       onCompare={onCompare}
       pending={restoring}
       error={restoreError}

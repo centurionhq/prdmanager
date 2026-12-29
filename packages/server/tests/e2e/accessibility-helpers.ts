@@ -73,6 +73,11 @@ export async function createDocument(page: Page, kind: string, title: string): P
 }
 
 /** Creates a PRD from the Documentos list and navigates to it. */
+/** A document opens in Construir (WO-1227); the full editor is one click further, inside the pane. */
+export async function openEditor(page: Page): Promise<void> {
+  await page.getByRole('link', { name: 'Abrir editor completo' }).click();
+}
+
 export async function createPrdDocument(page: Page, title: string): Promise<void> {
   await createDocument(page, 'PRD', title);
 
@@ -82,5 +87,6 @@ export async function createPrdDocument(page: Page, title: string): Promise<void
   const link = page.getByRole('row', { name: title }).getByRole('link', { name: /^PRD-\d+$/ });
   await expect(link).toBeVisible();
   await link.click();
+  await openEditor(page);
   await expect(page.getByRole('heading', { name: title })).toBeVisible();
 }
