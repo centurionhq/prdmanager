@@ -3,12 +3,14 @@
  * document, with no broken or external references and nothing that would be removed to serve it. The issues
  * go back to the agent to fix, so each one says where and what.
  */
+import type { DesignKind } from '@prdm/contracts';
 import type { DefaultTreeAdapterTypes } from 'parse5';
+import { checkDeck, type DeckIssueCode } from './deck.js';
 import { DesignTooComplexError, parseDesignHtml } from './parse.js';
 import { HTML_ELEMENTS, resolveDesignReference, resolveImageReference, SVG_ELEMENTS } from './sanitize.js';
 import { without } from './without.js';
 
-export type DesignIssueCode = 'no_screen' | 'incomplete_document' | 'script' | 'forbidden_element' | 'external_reference' | 'broken_reference' | 'too_complex';
+export type DesignIssueCode = 'no_screen' | 'incomplete_document' | 'script' | 'forbidden_element' | 'external_reference' | 'broken_reference' | 'too_complex' | DeckIssueCode;
 
 export interface DesignIssue {
   path: string;
@@ -71,7 +73,13 @@ function isWhole(source: string): boolean {
   return /^<!doctype html>/i.test(bare) && /<head[\s>]/i.test(bare) && /<body[\s>]/i.test(bare) && /<\/body>\s*<\/html>$/i.test(bare);
 }
 
-export function validateDesign(sources: readonly DesignSource[], max = MAX_ISSUES): DesignIssue[] {
+export interface ValidateOptions {
+  max?: number;
+  /** A deck's first screen is also checked for its slides. */
+  kind?: DesignKind;
+}
+
+export function validateDesign(sources: readonly DesignSource[], { max = MAX_ISSUES, kind }: ValidateOptions = {}): DesignIssue[] {
   const files = new Set(sources.map((source) => source.path));
   const screens = sources.filter((source) => source.path.endsWith('.html'));
   const issues: DesignIssue[] = screens.length === 0 ? [{ path: 'index.html', code: 'no_screen', message: 'the design has no HTML screen' }] : [];
@@ -84,6 +92,7 @@ export function validateDesign(sources: readonly DesignSource[], max = MAX_ISSUE
     if (!isWhole(content)) report('incomplete_document', 'it needs <!doctype html>, <head>, <body> and to end with </body></html>');
     try {
       walk(parseDesignHtml(content).childNodes, (element) => checkElement(element, path, files, report));
+      if (kind === 'deck' && path === 'index.html') for (const { code, message } of checkDeck(content)) report(code, message);
     } catch (error: unknown) {
       if (!(error instanceof DesignTooComplexError)) throw error;
       report('too_complex', error.message);

@@ -253,7 +253,7 @@ const MAX_EDIT_WORK = 4_000_000;
 async function assertNothingNewIsWrong(design: LockedDesign, path: string, content: string): Promise<void> {
   // The other files are only names a reference may point at; their own content is not read nor parsed.
   const others = (await design.listFiles()).filter((file) => file.path !== path).map((file) => ({ path: file.path, content: '' }));
-  const issuesOf = (edited: string) => validateDesign([{ path, content: edited }, ...others], Infinity).filter((issue) => issue.path === path);
+  const issuesOf = (edited: string) => validateDesign([{ path, content: edited }, ...others], { max: Infinity }).filter((issue) => issue.path === path);
   const known = issuesOf((await design.readFile(path))!.content).map((issue) => `${issue.code} ${issue.message}`);
   for (const issue of issuesOf(content)) {
     const at = known.indexOf(`${issue.code} ${issue.message}`);
