@@ -178,6 +178,8 @@ describe('ChatThread — following the conversation (WO-910)', () => {
     const log = screen.getByRole('log');
     Object.defineProperty(log, 'scrollHeight', { value: 1000, configurable: true });
     Object.defineProperty(log, 'clientHeight', { value: 200, configurable: true });
+    // As in a browser, the thread has already taken itself to the end.
+    view.rerender(<ChatThread {...PROPS} busy items={[message('uno')]} />);
     return { ...view, log };
   }
 
@@ -209,6 +211,16 @@ describe('ChatThread — following the conversation (WO-910)', () => {
     fireEvent.scroll(log);
     rerender(<ChatThread {...PROPS} items={[message('uno'), message('dos')]} />);
     expect(log.scrollTop).toBe(1300);
+  });
+
+  it('keeps following when the browser itself moves the thread down, short of the end', () => {
+    const { rerender, log } = renderLog();
+    Object.defineProperty(log, 'scrollHeight', { value: 1600, configurable: true });
+    // Scroll anchoring, after the messages above were drawn again.
+    log.scrollTop = 1100;
+    fireEvent.scroll(log);
+    rerender(<ChatThread {...PROPS} items={[message('uno'), message('dos')]} />);
+    expect(log.scrollTop).toBe(1600);
   });
 });
 

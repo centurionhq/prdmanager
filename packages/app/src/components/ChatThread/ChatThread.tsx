@@ -225,8 +225,8 @@ export function ChatThread(props: ChatThreadProps): ReactElement {
   const ending = busy ? undefined : error ? errorEnding(error) : finishReason ? ENDINGS[finishReason] : undefined;
 
   const followRef = useRef(true);
-  /** Where the thread last scrolled itself to. */
-  const ownTopRef = useRef(0);
+  /** Where the thread was the last time it was looked at. */
+  const lastTopRef = useRef(0);
   const lastUserId = [...items].reverse().find((item) => item.kind === 'user')?.id;
 
   useEffect(() => {
@@ -237,13 +237,17 @@ export function ChatThread(props: ChatThreadProps): ReactElement {
     const log = logRef.current;
     if (!log || !followRef.current) return;
     log.scrollTop = log.scrollHeight;
-    ownTopRef.current = log.scrollTop;
+    lastTopRef.current = log.scrollTop;
   }, [items, busy, children]);
 
   function handleScroll(): void {
     const log = logRef.current;
-    // The event of its own scroll comes late, maybe after a card grew the thread: that is not the person leaving.
-    if (log && log.scrollTop !== ownTopRef.current) followRef.current = log.scrollHeight - log.scrollTop - log.clientHeight < FOLLOW_MARGIN_PX;
+    if (!log) return;
+    // Only going up is leaving. An event of its own scroll that arrives after a card grew the thread, or the
+    // browser holding its place while what is above is drawn again, is not the person.
+    if (log.scrollHeight - log.scrollTop - log.clientHeight < FOLLOW_MARGIN_PX) followRef.current = true;
+    else if (log.scrollTop < lastTopRef.current) followRef.current = false;
+    lastTopRef.current = log.scrollTop;
   }
 
   const refused = conflicts(items);
