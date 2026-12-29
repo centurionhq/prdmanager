@@ -7,7 +7,7 @@ import { embeddedReferences, sanitizeDesignHtml, TOO_COMPLEX } from '../design/s
 import { pageOffsets } from '../preview/bridge.js';
 import { withDesignTokens } from '../preview/design-tokens.js';
 
-export type ExportErrorCode = 'no_screen' | 'design_too_complex' | 'export_too_large' | 'no_document' | 'unsafe_name' | 'no_slides' | 'too_many_slides';
+export type ExportErrorCode = 'no_screen' | 'design_too_complex' | 'export_too_large' | 'export_too_slow' | 'no_document' | 'unsafe_name' | 'no_slides' | 'too_many_slides';
 
 export class ExportError extends Error {
   constructor(public readonly code: ExportErrorCode) {

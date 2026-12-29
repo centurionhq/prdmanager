@@ -22,6 +22,11 @@ type Deck = InstanceType<typeof PptxGenJS>;
 
 /** What the pictures of one deck may weigh together. */
 const MAX_PICTURE_BYTES = 40 * 1024 * 1024;
+/**
+ * What all the drawings of one deck may take together. Each has its own deadline, but there are as many as
+ * slides, and every organization's exports wait in the same line.
+ */
+const DECK_DEADLINE_MS = 5 * 60_000;
 const INCH = 96;
 const POINTS_PER_PIXEL = 0.75;
 
@@ -59,7 +64,7 @@ function scripted(html: string, nonce: string, show: number): string {
   return atEndOfBody(html.replace(POLICY, () => policy), `<style>${DECK_CSS}</style>${script}`);
 }
 
-async function readLayout(renderer: RenderService, html: string, signal?: AbortSignal): Promise<Slide[]> {
+async function readLayout(renderer: RenderService, html: string, signal: AbortSignal): Promise<Slide[]> {
   const nonce = randomBytes(18).toString('base64url');
   const tree = await renderer.dom({ html: scripted(html, nonce, -1), ...SLIDE }, signal);
   const opening = `<script id="${nonce}" type="application/json">`;
@@ -125,7 +130,23 @@ const FLAT: Readonly<Record<string, readonly [string, string]>> = {
   texto: ['texto con efectos', 'textos con efectos'],
 };
 
-export async function exportDesignPptx(renderer: RenderService, design: DesignToDraw, title: string, signal?: AbortSignal): Promise<{ content: Buffer; notes: string[] }> {
+export async function exportDesignPptx(
+  renderer: RenderService,
+  design: DesignToDraw,
+  title: string,
+  signal?: AbortSignal,
+  { deadlineMs = DECK_DEADLINE_MS }: { deadlineMs?: number } = {},
+): Promise<{ content: Buffer; notes: string[] }> {
+  const deadline = AbortSignal.timeout(deadlineMs);
+  try {
+    return await buildPptx(renderer, design, title, signal ? AbortSignal.any([signal, deadline]) : deadline);
+  } catch (error: unknown) {
+    if (deadline.aborted && !signal?.aborted) throw new ExportError('export_too_slow');
+    throw error;
+  }
+}
+
+async function buildPptx(renderer: RenderService, design: DesignToDraw, title: string, signal: AbortSignal): Promise<{ content: Buffer; notes: string[] }> {
   const { html, slides: source } = deckScreen(design);
   const layout = await readLayout(renderer, html, signal);
   if (layout.length !== source.length) throw new ExportError('design_too_complex');

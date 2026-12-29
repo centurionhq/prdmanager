@@ -27,6 +27,7 @@ const FAILURES: Readonly<Record<string, string>> = {
   design_too_complex: 'El diseño es demasiado complejo para exportarlo.',
   unsafe_name: 'Un archivo del diseño tiene un nombre que no se puede guardar en un ZIP.',
   export_too_large: 'El diseño ocupa demasiado para exportarlo.',
+  export_too_slow: 'La exportación superó el tiempo máximo.',
   no_slides: 'La presentación no tiene diapositivas.',
   too_many_slides: 'La presentación tiene demasiadas diapositivas.',
   not_a_deck: 'Solo una presentación se exporta a PPTX.',
