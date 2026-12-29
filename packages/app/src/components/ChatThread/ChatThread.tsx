@@ -49,11 +49,19 @@ const TOOL_COPY: Readonly<Record<ConstruirToolName, ToolCopy>> = {
   check_requirements: { running: 'Revisando qué falta para publicar', done: 'Revisó qué falta para publicar', infinitive: 'revisar qué falta' },
 };
 
+/** The tools of a picked element and of a design's shared styles (SDD-161, SDD-162). */
+const DESIGN_TOOL_COPY: Readonly<Record<string, ToolCopy>> = {
+  read_design_element: { running: 'Leyendo el elemento', done: 'Leyó el elemento', infinitive: 'leer el elemento' },
+  edit_design_element: { running: 'Cambiando el elemento', done: 'Cambió el elemento', infinitive: 'cambiar el elemento' },
+  list_design_tokens: { running: 'Mirando los estilos del diseño', done: 'Miró los estilos del diseño', infinitive: 'mirar los estilos del diseño' },
+  set_design_tokens: { running: 'Cambiando los estilos del diseño', done: 'Cambió los estilos del diseño', infinitive: 'cambiar los estilos del diseño' },
+};
+
 /** For a name the model made up: it is never shown as it came. */
 const UNKNOWN_TOOL: ToolCopy = { running: 'Usando una herramienta', done: 'Usó una herramienta', infinitive: 'usar una herramienta' };
 
 function activityText({ toolName, status }: ActivityItem): string {
-  const copy = (TOOL_COPY as Readonly<Partial<Record<string, ToolCopy>>>)[toolName] ?? UNKNOWN_TOOL;
+  const copy = (TOOL_COPY as Readonly<Partial<Record<string, ToolCopy>>>)[toolName] ?? (Object.hasOwn(DESIGN_TOOL_COPY, toolName) ? DESIGN_TOOL_COPY[toolName]! : UNKNOWN_TOOL);
   if (status === 'running') return copy.running;
   if (status === 'failed') return `No se pudo: ${copy.infinitive}`;
   if (status === 'skipped') return `${copy.done} (no se ejecutó)`;

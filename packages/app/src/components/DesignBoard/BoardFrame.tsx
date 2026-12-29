@@ -20,6 +20,7 @@ export interface BoardFrameProps {
   readonly box: FrameBox;
   readonly designTitle: string;
   readonly state: FrameState;
+  readonly mark?: 'working' | 'done';
   readonly active: boolean;
   /** Set on a frame that is not active, and on every frame while the view is being dragged. */
   readonly covered: boolean;
@@ -88,7 +89,7 @@ function useSwap(src: string | null, place: RefObject<HTMLDivElement | null>, de
   return { shown, pending, hear };
 }
 
-export function BoardFrame({ box, designTitle, state, active, covered, highlight, measure, locked, link, onActivate, onFocus, onRetry, onMessage, freshHeight = box.height, onSwap }: BoardFrameProps): ReactElement {
+export function BoardFrame({ box, designTitle, state, active, covered, highlight, measure, locked, link, onActivate, onFocus, onRetry, onMessage, freshHeight = box.height, onSwap, mark }: BoardFrameProps): ReactElement {
   const place = useRef<HTMLDivElement>(null);
   const generating = state.kind === 'generating';
   const name = generating ? 'Pantalla nueva' : box.path;
@@ -143,8 +144,11 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
 
   return (
     <div className={styles.screen} data-board-frame={box.key} style={{ left: box.x, top: box.y, width: box.width }}>
-      <div className={styles.name}>{active ? `${name} · activa (Esc)` : name}</div>
-      <div ref={place} className={[styles.box, active ? styles.active : null, generating ? styles.generating : null].filter(Boolean).join(' ')} style={{ width: box.width, height: box.height }}>
+      <div className={styles.name}>
+        {active ? `${name} · activa (Esc)` : name}
+        {mark ? <span className={styles[mark]}>{mark === 'working' ? ' · cambiando…' : ' · cambiado'}</span> : null}
+      </div>
+      <div ref={place} className={[styles.box, active ? styles.active : null, generating ? styles.generating : null, mark ? styles[`${mark}Box`] : null].filter(Boolean).join(' ')} style={{ width: box.width, height: box.height }}>
         {content()}
         {covered && !generating && problem === null ? (
           <button type="button" data-cover="" className={styles.cover} aria-label={`Elegir la pantalla ${box.path} de «${designTitle}»`} onClick={onActivate} onFocus={onFocus} />

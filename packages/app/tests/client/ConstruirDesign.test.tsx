@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DesignProject } from '@prdm/contracts';
+import type { ConstruirEvent, DesignProject } from '@prdm/contracts';
 import * as client from '../../src/api/client.js';
 import * as construir from '../../src/api/construir.js';
 import * as design from '../../src/api/design.js';
@@ -561,5 +561,190 @@ describe('Construir — the board at 375 px (WO-1139)', () => {
     expect(screen.queryByRole('toolbar', { name: 'Pantalla elegida' })).toBeNull();
     expect(screen.queryByText('panel.html · activa (Esc)')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Ampliar' })).toBeNull();
+  });
+});
+
+/** A turn the test drives event by event. */
+function heldTurn(api: ReturnType<typeof renderConstruir>) {
+  let emit!: (event: ConstruirEvent) => void;
+  let finish!: () => void;
+  api.send.mockImplementation(
+    (_o, _p, _c, _i, onEvent) =>
+      new Promise<void>((resolve) => {
+        emit = onEvent;
+        finish = resolve;
+      }),
+  );
+  return {
+    say: async (...events: ConstruirEvent[]) => {
+      await waitFor(() => expect(api.send).toHaveBeenCalled());
+      await act(async () => events.forEach((event) => emit(event)));
+    },
+    end: async () =>
+      act(async () => {
+        emit({ type: 'done', finishReason: 'stop' });
+        finish();
+      }),
+  };
+}
+
+const ELEMENT_EDIT = {
+  designId: 'd1',
+  revision: 3,
+  screens: ['panel.html'],
+  variables: [],
+  literals: [],
+  element: { path: 'panel.html', elementId: 'cn-1', version: 3, summary: 'El botón ahora es más grande.', changes: ['set-style' as const] },
+};
+const progress = (status: 'working' | 'done' | 'failed', elementId: string | null = 'cn-1', screens = ['panel.html']): ConstruirEvent => ({ type: 'design_progress', designId: 'd1', status, screens, ...(elementId ? { elementId } : {}) });
+const chat = () => within(screen.getByRole('log', { name: 'Conversación' }));
+
+/** Picks the button of the screen and asks about it; the turn is then the test's. */
+async function askAboutElement(options: Options = {}) {
+  const api = renderConstruir(options);
+  const turn = heldTurn(api);
+  await openDesign();
+  const say = await bridge(await frame());
+  say({ type: 'ready' });
+  say({ type: 'select', elementId: 'cn-1', tag: 'button', text: 'Avisar' });
+  say({ type: 'rects', rects: [{ elementId: 'cn-1', x: 10, y: 100, width: 50, height: 20 }] });
+  await screen.findByRole('button', { name: /^Quitar/ });
+  await userEvent.type(message(), 'Hacelo más grande{Enter}');
+  return { api, turn, say };
+}
+
+describe('Construir — progress over the element being changed (WO-1156)', () => {
+  beforeEach(() => {
+    vi.spyOn(design, 'getDesignFile');
+  });
+
+  it('says so in the chat and over the element while it works, then marks the change and reads the design again', async () => {
+    const { api, turn } = await askAboutElement();
+    await turn.say(progress('working'));
+
+    expect(await chat().findByText('Cambiando el botón…')).toBeTruthy();
+    expect(chat().getByText('Sólo se toca ese elemento.')).toBeTruthy();
+    expect(chat().getByRole('progressbar', { name: 'Cambiando el botón…' })).toBeTruthy();
+    expect(await screen.findByText('El agente lo está cambiando…')).toBeTruthy();
+    expect(screen.queryByRole('toolbar', { name: /^Editar:/ })).toBeNull();
+
+    const reads = api.designs.mock.calls.length;
+    await turn.say({ type: 'design_edit', edit: ELEMENT_EDIT }, progress('done'));
+    await waitFor(() => expect(api.designs.mock.calls.length).toBeGreaterThan(reads));
+    expect(await screen.findByText('Cambiado por el agente · v3')).toBeTruthy();
+    expect(chat().queryByText('Cambiando el botón…')).toBeNull();
+    await turn.end();
+  });
+
+  it('takes the mark away when the person stops the turn', async () => {
+    const { turn } = await askAboutElement();
+    await turn.say(progress('working'));
+    await screen.findByText('El agente lo está cambiando…');
+
+    await press('Detener');
+
+    expect(screen.queryByText('El agente lo está cambiando…')).toBeNull();
+    expect(chat().queryByText('Cambiando el botón…')).toBeNull();
+    expect(screen.queryByText('No apliqué el cambio')).toBeNull();
+  });
+
+  it('says it was not applied and asks again for the same thing on the same element', async () => {
+    const { api, turn } = await askAboutElement();
+    await turn.say(
+      progress('working'),
+      { type: 'tool_call', toolCall: { id: 't1', name: 'edit_design_element', argumentsJson: '{}' } },
+      { type: 'tool_result', toolCall: { id: 't1', name: 'edit_design_element', argumentsJson: '{}' }, ok: false, resultJson: '{"error":{"code":"version_conflict"}}' },
+      progress('failed'),
+    );
+    await turn.end();
+
+    expect(await chat().findByText('No apliqué el cambio')).toBeTruthy();
+    expect(chat().getByText('Alguien está editando el botón. Tu pedido sigue acá.')).toBeTruthy();
+    expect(screen.getByText('Sin cambios del agente')).toBeTruthy();
+    const sent = api.send.mock.calls[0]![3];
+    await userEvent.click(chat().getByRole('button', { name: 'Reintentar' }));
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+    expect(api.send.mock.calls[1]![3]).toEqual(sent);
+    expect(sent.target).toEqual({ designId: 'd1', path: 'panel.html', elementId: 'cn-1' });
+  });
+});
+
+describe('Construir — undo a design change from the chat (WO-1157)', () => {
+  const changed = async (options: Options = {}) => {
+    const context = await askAboutElement(options);
+    await context.turn.say(progress('working'), { type: 'design_edit', edit: ELEMENT_EDIT }, progress('done'));
+    await context.turn.end();
+    return context;
+  };
+
+  it('says what changed and undoes and redoes exactly that revision', async () => {
+    const { api } = await changed();
+    api.step.mockResolvedValueOnce({ revision: 4 }).mockResolvedValueOnce({ revision: 5 });
+
+    expect(await chat().findByText('Cambió el estilo · versión 3')).toBeTruthy();
+    expect(chat().getByText('El botón ahora es más grande.')).toBeTruthy();
+    await userEvent.click(chat().getByRole('button', { name: 'Deshacer' }));
+    expect(api.step).toHaveBeenLastCalledWith('acme', 'web', 'd1', 'undo', 3);
+
+    expect(await chat().findByText('Cambio deshecho')).toBeTruthy();
+    expect(chat().getByText('Deshizo el cambio · versión 4')).toBeTruthy();
+    await userEvent.click(chat().getByRole('button', { name: 'Rehacer' }));
+    expect(api.step).toHaveBeenLastCalledWith('acme', 'web', 'd1', 'redo', 4);
+    expect(await chat().findByRole('button', { name: 'Deshacer' })).toBeTruthy();
+  });
+
+  it('takes to Versiones instead of undoing something else once the design moved on', async () => {
+    const { api } = await changed({ designs: [{ ...PANEL, revision: 7 }] });
+
+    expect(await chat().findByText('Ya hay cambios posteriores')).toBeTruthy();
+    expect(chat().queryByRole('button', { name: 'Deshacer' })).toBeNull();
+    await userEvent.click(chat().getByRole('button', { name: 'Ver en Versiones' }));
+    expect(await screen.findByRole('button', { name: 'Ver versión 1' })).toBeTruthy();
+    expect(api.step).not.toHaveBeenCalled();
+  });
+
+  it('says the same when the server refuses because it moved on meanwhile', async () => {
+    const { api } = await changed();
+    api.step.mockRejectedValueOnce(new ApiClientError(409, 'version_conflict', 'moved'));
+    await userEvent.click(await chat().findByRole('button', { name: 'Deshacer' }));
+    expect(await chat().findByText('Ya hay cambios posteriores')).toBeTruthy();
+  });
+
+  it('says why nothing was undone when a locked element is in the way', async () => {
+    const { api } = await changed();
+    api.step.mockRejectedValueOnce(new ApiClientError(409, 'element_locked', 'locked'));
+    await userEvent.click(await chat().findByRole('button', { name: 'Deshacer' }));
+    expect((await chat().findByRole('alert')).textContent).toBe('Hay un elemento bloqueado que eso cambiaría: no se deshizo nada.');
+    expect(chat().getByRole('button', { name: 'Deshacer' })).toBeTruthy();
+  });
+});
+
+describe('Construir — a shared style changed by talking (WO-1165)', () => {
+  const OTHER: DesignProject = { ...PANEL, id: 'd2', title: 'Aviso de atraso', createdAt: '2026-12-28T11:00:00Z' };
+  const EDIT = { designId: 'd1', revision: 3, screens: ['panel.html', 'aviso.html'], variables: [{ name: '--accent', value: '#1e7f4f', previous: ['#1f4fa0', '#000000'] }], literals: [{ value: '#1f4fa0', count: 2 }] };
+
+  it('sends the design of the chosen screen, marks its screens and tells how many changed, with one undo', async () => {
+    const api = renderConstruir({ designs: [PANEL, OTHER] });
+    const turn = heldTurn(api);
+    await openDesign();
+    await userEvent.type(message(), 'Poné el acento verde{Enter}');
+    await turn.say(progress('working', null, EDIT.screens));
+    expect(api.send.mock.calls[0]![3].target).toEqual({ designId: 'd1' });
+    expect(await chat().findByText('Cambiando los estilos del diseño…')).toBeTruthy();
+    expect(screen.getAllByText('cambiando…', { exact: false })).toHaveLength(2);
+
+    await turn.say(progress('done', null, EDIT.screens), { type: 'design_edit', edit: EDIT });
+    await turn.end();
+
+    expect(await chat().findByText('2 pantallas actualizadas')).toBeTruthy();
+    expect(chat().getByText('Cambió --accent en 2 pantallas · versión 3')).toBeTruthy();
+    expect(chat().getByText('panel.html y aviso.html.')).toBeTruthy();
+    expect(chat().getByText('2 lugares escritos a mano, sin variable, quedaron como estaban.')).toBeTruthy();
+    expect(chat().getByText('Las pantallas tenían valores distintos de --accent: quedaron todas con el nuevo.')).toBeTruthy();
+    expect(chat().getByText('«Aviso de atraso» es otro diseño y no cambia.')).toBeTruthy();
+    expect(screen.getAllByText('· cambiado', { exact: false })).toHaveLength(2);
+    await userEvent.click(chat().getByRole('button', { name: 'Deshacer en las 2' }));
+    expect(api.step).toHaveBeenCalledWith('acme', 'web', 'd1', 'undo', 3);
+    expect(await chat().findByText('Las 2 pantallas volvieron a como estaban.')).toBeTruthy();
   });
 });

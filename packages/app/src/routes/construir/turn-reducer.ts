@@ -5,6 +5,7 @@
 import type {
   ConstruirCard,
   ConstruirConversationDetail,
+  ConstruirDesignEdit,
   ConstruirDocumentEdit,
   ConstruirEvent,
   ConstruirFinishReason,
@@ -14,6 +15,7 @@ import type {
   DesignSystemView,
 } from '@prdm/contracts';
 import { readableMessages } from './card-reading.js';
+import { edited, interrupted, progressed, withEdits, type DesignWork } from './design-work.js';
 
 export type ActivityStatus = 'running' | 'done' | 'failed' | 'skipped';
 
@@ -34,6 +36,9 @@ export interface ConstruirState {
   readonly card: ConstruirCard | null;
   readonly requirements: ConstruirRequirements | null;
   readonly edits: readonly ConstruirDocumentEdit[];
+  /** The changes the agent has made to the designs, oldest first. */
+  readonly designEdits: readonly ConstruirDesignEdit[];
+  readonly designWork: DesignWork | null;
   readonly finishReason: ConstruirFinishReason | null;
   readonly error: { readonly code: string; readonly message: string } | null;
   /** Both as the server reports them, never a client-side stopwatch. */
@@ -56,6 +61,7 @@ export type ConstruirAction =
   | { type: 'stopped' }
   | { type: 'failed'; code: string; message: string }
   | { type: 'undone'; edit: ConstruirDocumentEdit }
+  | { type: 'design_edits'; edits: readonly ConstruirDesignEdit[] }
   | { type: 'reset' };
 
 export const INITIAL_STATE: ConstruirState = {
@@ -65,6 +71,8 @@ export const INITIAL_STATE: ConstruirState = {
   card: null,
   requirements: null,
   edits: [],
+  designEdits: [],
+  designWork: null,
   finishReason: null,
   error: null,
   elapsedMs: 0,
@@ -74,7 +82,7 @@ export const INITIAL_STATE: ConstruirState = {
   systemView: null,
 };
 
-const NEW_TURN = { busy: true, finishReason: null, error: null, elapsedMs: 0, reasoningChars: 0, openMessageId: null, card: null } as const;
+const NEW_TURN = { busy: true, finishReason: null, error: null, elapsedMs: 0, reasoningChars: 0, openMessageId: null, card: null, designWork: null } as const;
 
 function errorCodeOf(resultJson: string): string | undefined {
   try {
@@ -139,10 +147,10 @@ function applyEvent(state: ConstruirState, event: ConstruirEvent): ConstruirStat
       return { ...state, requirements: event.requirements };
     case 'document_edit':
       return { ...state, edits: upsert(state.edits, event.edit) };
-    // The canvas shows these (WO-1165); the thread does not change.
     case 'design_progress':
+      return { ...state, designWork: progressed(state.designWork, event) };
     case 'design_edit':
-      return state;
+      return { ...state, designEdits: withEdits(state.designEdits, [event.edit]), designWork: edited(event.edit) };
     case 'design_system':
       return { ...state, systemView: { view: event.view, at: (state.systemView?.at ?? 0) + 1 } };
   }
@@ -165,6 +173,7 @@ export function turnReducer(state: ConstruirState, action: ConstruirAction): Con
         plan: action.detail.plan,
         card: action.detail.card,
         edits: action.detail.edits ?? [],
+        designEdits: action.detail.designEdits ?? [],
         finishReason: action.detail.messages.at(-1)?.finishReason ?? null,
       };
     case 'send':
@@ -178,14 +187,16 @@ export function turnReducer(state: ConstruirState, action: ConstruirAction): Con
     case 'event':
       return applyEvent(state, action.event);
     case 'stream_closed':
-      return state.busy ? { ...state, busy: false, openMessageId: null, finishReason: 'error', items: settle(state.items) } : state;
+      return state.busy ? { ...state, busy: false, openMessageId: null, finishReason: 'error', items: settle(state.items), designWork: interrupted(state.designWork, 'failed') } : state;
     case 'stopped':
-      return { ...state, busy: false, openMessageId: null, finishReason: 'aborted', items: settle(state.items) };
+      return { ...state, busy: false, openMessageId: null, finishReason: 'aborted', items: settle(state.items), designWork: interrupted(state.designWork, 'stopped') };
     case 'failed':
-      return { ...state, busy: false, openMessageId: null, error: { code: action.code, message: action.message }, items: settle(state.items) };
+      return { ...state, busy: false, openMessageId: null, error: { code: action.code, message: action.message }, items: settle(state.items), designWork: interrupted(state.designWork, 'failed') };
     case 'undone':
       // The requirements were read over text that is no longer there.
       return { ...state, edits: upsert(state.edits, action.edit), requirements: null };
+    case 'design_edits':
+      return { ...state, designEdits: withEdits(state.designEdits, action.edits) };
     case 'reset':
       return INITIAL_STATE;
   }

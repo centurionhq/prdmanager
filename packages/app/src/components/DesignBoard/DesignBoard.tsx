@@ -28,6 +28,8 @@ export interface BoardScreen {
   readonly error: string | null;
   /** Changes with what the screen is served from: a height reported before no longer holds. */
   readonly stamp?: string;
+  /** The agent is changing it, or just did. */
+  readonly mark?: 'working' | 'done';
 }
 
 export interface BoardDesign {
@@ -471,6 +473,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
                     box={box}
                     designTitle={titleOf(box.designId)}
                     state={stateOf(box)}
+                    mark={designs.find((design) => design.id === box.designId)?.screens.find((screen) => screen.path === box.path)?.mark}
                     active={box.key === active}
                     covered={box.key !== active || dragging || spaceHeld}
                     highlight={box.key === active ? highlight : null}

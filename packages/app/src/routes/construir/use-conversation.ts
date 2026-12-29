@@ -33,6 +33,8 @@ export interface UseConversation {
   readonly send: (text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null, target?: ConstruirTarget, extra?: MessageExtra) => void;
   readonly answer: (answer: ConstruirCardAnswer) => void;
   readonly stop: () => void;
+  /** Sends the last message again, with what went with it. */
+  readonly retry: () => void;
   readonly undo: (editId: string) => void;
   readonly undoing: boolean;
   readonly undoError: string | null;
@@ -59,6 +61,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
   const [undoError, setUndoError] = useState<string | null>(null);
   const idRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const lastSent = useRef<Parameters<typeof send> | null>(null);
   /** Moves on with every turn and every read, so a slow answer never overwrites newer requirements. */
   const requirementsAge = useRef(0);
   /** Counts `reset`: an effect of a screen drawn before the last one must not bring its conversation back. */
@@ -111,7 +114,11 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
   async function refresh(id: string): Promise<void> {
     try {
       const detail = await getConstruirConversation(orgSlug, projectSlug, id);
-      if (idRef.current === id) setConversation(detail.conversation);
+      if (idRef.current === id) {
+        setConversation(detail.conversation);
+        // A turn stopped after writing never streamed what it wrote.
+        dispatch({ type: 'design_edits', edits: detail.designEdits ?? [] });
+      }
       await readRequirements(detail.conversation);
     } catch {
       // The turn itself already happened; the next one reads it again.
@@ -136,6 +143,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
   }
 
   function send(text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null, target?: ConstruirTarget, extra: MessageExtra = {}): void {
+    lastSent.current = [text, preferredKind, section, target, extra];
     dispatch({ type: 'send', text });
     void run(async (signal) => {
       if (idRef.current === null) {
@@ -177,6 +185,10 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     );
   }
 
+  function retry(): void {
+    if (lastSent.current && !state.busy) send(...lastSent.current);
+  }
+
   function stop(): void {
     abortRef.current?.abort();
     dispatch({ type: 'stopped' });
@@ -216,6 +228,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     setUndoError(null);
     abortRef.current?.abort();
     idRef.current = null;
+    lastSent.current = null;
     resets.current += 1;
     setConversationId(null);
     setConversation(null);
@@ -224,5 +237,5 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     dispatch({ type: 'reset' });
   }
 
-  return { state, conversationId, isCurrent, conversation, revision, restoring, restoreError, retryRestore, send, answer, stop, undo, undoing, undoError, justify, reset };
+  return { state, conversationId, isCurrent, conversation, revision, restoring, restoreError, retryRestore, send, answer, stop, retry, undo, undoing, undoError, justify, reset };
 }
