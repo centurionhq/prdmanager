@@ -24,7 +24,14 @@ const fieldValue = z.union([z.string(), z.number(), z.boolean(), z.array(z.strin
 const inputSchema = z
   .object({
     summary: z.string().min(1).max(300),
-    edits: z.array(z.object({ expectedText: z.string().min(1), occurrence: z.number().int().nonnegative().optional(), replacement: z.string().max(20_000) })).max(20).default([]),
+    edits: z
+      .array(
+        z
+          .object({ expectedText: z.string().min(1).optional(), section: z.string().min(1).optional(), occurrence: z.number().int().nonnegative().optional(), replacement: z.string().max(20_000) })
+          .refine(({ expectedText, section }) => (expectedText === undefined) !== (section === undefined), 'give expectedText or section, one of the two'),
+      )
+      .max(20)
+      .default([]),
     fields: z.object({ set: z.record(z.string(), fieldValue).optional(), unset: z.array(z.string()).max(20).optional() }).optional(),
   })
   .refine(({ edits, fields }) => edits.length > 0 || Object.keys(fields?.set ?? {}).length > 0 || (fields?.unset?.length ?? 0) > 0, 'say what to change: edits or fields');
@@ -44,7 +51,7 @@ export function createEditDraftTool(hocuspocus: Hocuspocus): AgentTool<z.input<t
     maxOutputBytes: TOOL_OUTPUT_MAX_BYTES,
     terminal: false,
     description:
-      'Writes into this conversation’s document right away (the person sees it and can undo it). "edits" replaces BODY text: quote expectedText exactly as read_document shows it, without the line numbers. "fields" changes frontmatter lists, only in a BC or a PRD: tags (and evolves_from in a PRD); links such as justified_by or implements are set by the person. All or nothing. Never invent metrics, evidence or costs.',
+      'Writes into this conversation’s document right away (the person sees it and can undo it). "edits" replaces BODY text: quote expectedText exactly as read_document shows it, without the line numbers. To rewrite or delete a whole section do not quote it: give "section", its heading line (e.g. "## Alcance"); "replacement" is then the whole new section, heading included, or "" to delete it; its subsections go with it. Keep each call small: one long section per call. "fields" changes frontmatter lists, only in a BC or a PRD: tags (and evolves_from in a PRD); links such as justified_by or implements are set by the person. All or nothing. Never invent metrics, evidence or costs.',
     inputSchema: inputSchema as z.ZodType<z.input<typeof inputSchema>>,
     async execute(ctx, raw) {
       const input = inputSchema.parse(raw);

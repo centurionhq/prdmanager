@@ -27,6 +27,8 @@ import type { LlmClient, LlmEvent, LlmFinishReason, LlmMessage, LlmToolCall, Llm
 export const DEFAULT_DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
 /** `deepseek-v4-flash` is a legacy alias of this since DeepSeek-V4.1 (verified on the pricing page). */
 export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
+/** The most `max_tokens` takes, reasoning included: 384K (api-docs.deepseek.com/api/create-chat-completion). */
+export const DEEPSEEK_MAX_OUTPUT_TOKENS = 393_216;
 /** The ids that take images (api-docs.deepseek.com/guides/vision); the legacy ones are served by the first. */
 const VISION_MODELS: ReadonlySet<string> = new Set([DEFAULT_DEEPSEEK_MODEL, 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp']);
 

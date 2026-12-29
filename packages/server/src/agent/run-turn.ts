@@ -12,10 +12,11 @@ import type { Pool } from 'pg';
 import { createTenantDb, type AgentMessageRecord } from '@prdm/db';
 import { ConflictError, RateLimitedError } from '../errors.js';
 import type { ServerEnv } from '../env.js';
-import { boundMessagesForResend, DEFAULT_MAX_HISTORY_MESSAGES, meteredLlmClient, runAgentLoop, toolCallSequenceIssues, type AgentLoopEvent, type AgentLoopFinishReason, type AgentTranscriptMessage } from './agent-loop.js';
+import { boundMessagesForResend, DEFAULT_MAX_HISTORY_MESSAGES, meteredLlmClient, runAgentLoop, toolCallSequenceIssues, withValidArguments, CHAT_CONTINUE_INSTRUCTION, type AgentLoopEvent, type AgentLoopFinishReason, type AgentTranscriptMessage } from './agent-loop.js';
 import type { TurnVerification } from './verify-turn.js';
 import { reconcileAgentTokens, reserveAgentTokens, sumTokenBreakdown, todayUsageDate } from './agent-quota.js';
 import type { AgentStreamRevocationHub } from './agent-stream-revocation.js';
+import { DEEPSEEK_MAX_OUTPUT_TOKENS } from './deepseek-client.js';
 import { fenceDesignContext } from './design-context.js';
 import type { LlmClient, LlmMessage, LlmToolCall } from './llm-client.js';
 import { safeErrorFields } from './safe-error.js';
@@ -27,6 +28,9 @@ import type { AgentTool, AgentToolContext } from './tools/index.js';
  * multi-minute thinking phase does not flood the client with events.
  */
 const HEARTBEAT_INTERVAL_MS = 10_000;
+
+/** How many times a chat answer cut by the output limit is asked to go on. */
+const MAX_CONTINUATIONS = 2;
 
 /** Anything a turn can put on the stream: the loop's events, or a route's own (`{type, ...}`). */
 export interface TurnEvent {
@@ -72,7 +76,8 @@ function toLlmMessage(row: AgentMessageRecord): LlmMessage {
   return {
     role: row.role,
     content: row.role === 'user' ? fenceDesignContext(row.content) : row.content,
-    ...(row.toolCalls ? { toolCalls: row.toolCalls as LlmToolCall[] } : {}),
+    // Turns cut before the loop cleaned them up were saved with half-written arguments.
+    ...(row.toolCalls ? { toolCalls: (row.toolCalls as LlmToolCall[]).map(withValidArguments) } : {}),
     ...(row.toolCallId ? { toolCallId: row.toolCallId } : {}),
     ...(row.toolName ? { name: row.toolName } : {}),
     ...(row.reasoningContent ? { reasoningContent: row.reasoningContent } : {}),
@@ -215,7 +220,8 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
 
       // WO-470 (SDD-035/PRD-016): the loop does not throw -- it returns what it produced plus a
       // `finishReason`, so an aborted or failed turn persists its partial transcript.
-      const loop = runAgentLoop({ llmClient, tools, toolCtx, messages, model, maxTokensPerTurn: reservationTokens, signal: controller.signal, verification, spentElsewhere: side.tokens, log: req.log });
+      const loop = runAgentLoop({ llmClient, tools, toolCtx, messages, model, maxTokensPerTurn: reservationTokens, signal: controller.signal, verification, spentElsewhere: side.tokens, log: req.log,
+        maxCompletionTokensPerCall: DEEPSEEK_MAX_OUTPUT_TOKENS, maxContinuations: MAX_CONTINUATIONS, continueInstruction: CHAT_CONTINUE_INSTRUCTION });
 
       let newMessages: AgentTranscriptMessage[] = [];
       // WO-493: persisted on the turn's last message. `'error'` is the right default for the catch below.

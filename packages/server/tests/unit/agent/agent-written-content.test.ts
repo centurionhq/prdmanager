@@ -119,3 +119,39 @@ describe('runAgentLoop resends and continues (WO-932)', () => {
     expect(result.newMessages).toEqual([{ role: 'assistant', content: '' }]);
   });
 });
+
+describe('runAgentLoop and a tool call cut mid way', () => {
+  const broken = { id: '1', name: 'create_design_file', argumentsJson: '{"path":"a.html","content":"<p' };
+  const cutCall = [{ type: 'tool_call', toolCall: broken }, cut] as const;
+
+  test('with no continuation left it ends truncated, says why, and keeps arguments a provider accepts', async () => {
+    const { events, result } = await run([[...cutCall]]);
+
+    expect(result.finishReason).toBe('truncated');
+    expect(events.find((e) => e.type === 'tool_result')).toMatchObject({ ok: false, resultJson: expect.stringContaining('output_cut') });
+    expect(result.newMessages[0]!.toolCalls![0]!.argumentsJson).toBe('{}');
+    expect(result.newMessages.map((m) => m.role)).toEqual(['assistant', 'tool']);
+  });
+
+  test('says what the caller wants said when it asks it to go on', async () => {
+    const { llmClient, result } = await run([[...cutCall], [stop]], { maxContinuations: 1, continueInstruction: 'partilo en cambios chicos' });
+
+    expect(llmClient.calls[1]!.messages.at(-1)).toEqual({ role: 'user', content: 'partilo en cambios chicos' });
+    expect(result.newMessages[0]!.toolCalls![0]!.argumentsJson).toBe('{}');
+  });
+});
+
+describe('runAgentLoop output cap per call', () => {
+  test('a high cap is bounded by what is left of the turn budget', async () => {
+    const { llmClient } = await run([[stop]], { maxCompletionTokensPerCall: 393_216, maxTokensPerTurn: 160_000 });
+
+    expect(llmClient.calls[0]!.maxTokens).toBeGreaterThan(150_000);
+    expect(llmClient.calls[0]!.maxTokens).toBeLessThan(160_000);
+  });
+
+  test('is the model’s own when the budget is larger than it', async () => {
+    const { llmClient } = await run([[stop]], { maxCompletionTokensPerCall: 393_216, maxTokensPerTurn: 1_600_000 });
+
+    expect(llmClient.calls[0]!.maxTokens).toBe(393_216);
+  });
+});

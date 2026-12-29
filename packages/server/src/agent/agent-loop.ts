@@ -63,6 +63,8 @@ export const DEFAULT_MAX_TOKENS_PER_TURN = 160_000;
  * became small enough to truncate a 12_880-character `propose_edit` argument mid-JSON, which the tool
  * dispatcher then rejected as `invalid_arguments`. Large enough to write a whole document body in one
  * call, because that is exactly the call that was being cut in half.
+ *
+ * It is also the floor under a caller's higher cap: see `maxCompletionTokensPerCall`.
  */
 export const DEFAULT_MAX_COMPLETION_TOKENS_PER_CALL = 8_000;
 
@@ -94,6 +96,10 @@ export const FINAL_ANSWER_INSTRUCTION =
   'No quedan herramientas disponibles en este turno: no intentes llamar ninguna, en ninguna forma. Respondé ahora, con lo que ya averiguaste, y decí explícitamente qué quedó sin verificar.';
 
 export const DEFAULT_MAX_HISTORY_MESSAGES = 40;
+
+/** A chat turn's continuation: what it writes goes in tool calls that have to fit in one answer. */
+export const CHAT_CONTINUE_INSTRUCTION =
+  'Tu respuesta anterior se cortó por el límite de salida y la llamada cortada no se ejecutó. Seguí donde quedaste, sin repetir lo ya hecho, y partí el cambio en llamadas más chicas. Con edit_draft: una sección por llamada, nombrándola con "section" en lugar de citar su texto.';
 
 /** WO-932: what a turn that may continue is told after the output limit cut it. */
 export const CONTINUE_INSTRUCTION =
@@ -194,8 +200,8 @@ export interface RunAgentLoopInput {
   maxIterations?: number;
   /** Ceiling on the turn's *total* (prompt + completion) tokens — see {@link DEFAULT_MAX_TOKENS_PER_TURN}. */
   maxTokensPerTurn?: number;
-  /** WO-486: the provider's `max_tokens`, a *generation*-only cap, independent of the turn's budget and
-   * of how large the history has grown. See {@link DEFAULT_MAX_COMPLETION_TOKENS_PER_CALL}. */
+  /** WO-486: the provider's `max_tokens`, a *generation*-only cap. What exceeds
+   * {@link DEFAULT_MAX_COMPLETION_TOKENS_PER_CALL} is only offered while the turn's budget can pay for it. */
   maxCompletionTokensPerCall?: number;
   maxHistoryMessages?: number;
   /** How many leading messages are resent whole however long the turn gets. */
@@ -204,6 +210,8 @@ export interface RunAgentLoopInput {
   wrapUp?: { below: number; content: string };
   /** WO-932: how many times an answer cut by the output limit is asked to go on. 0: it ends `truncated`. */
   maxContinuations?: number;
+  /** What a cut answer is told. Default: {@link CONTINUE_INSTRUCTION}, which speaks of files. */
+  continueInstruction?: string;
   signal?: AbortSignal;
   /** WO-1111: what this turn's sub-turns have spent so far; it comes out of the turn's budget and is charged. */
   spentElsewhere?: () => number;
@@ -485,8 +493,11 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
     let reasoningContent = '';
 
     const resendMessages = resendWindow(history, maxHistoryMessages, input.pinnedMessages);
-    // WO-486: a fixed generation cap, never the turn's remaining budget. See the constant's own comment.
-    for await (const event of meteredStreamChat(llmClient, { messages: resendMessages, tools: toolDefinitions, maxTokens: maxCompletionTokensPerCall, signal, reasoningEffort }, meter)) {
+    // WO-486: the room to write never shrinks below the default as the turn's own history grows.
+    const promptTokens = resendMessages.reduce((sum, message) => sum + estimateTokens(message), Math.ceil(JSON.stringify(toolDefinitions).length / ESTIMATED_BYTES_PER_TOKEN));
+    const budgetLeft = maxTokensPerTurn - tokensUsedThisTurn - (input.spentElsewhere?.() ?? 0) - promptTokens;
+    const maxTokens = Math.min(maxCompletionTokensPerCall, Math.max(DEFAULT_MAX_COMPLETION_TOKENS_PER_CALL, budgetLeft));
+    for await (const event of meteredStreamChat(llmClient, { messages: resendMessages, tools: toolDefinitions, maxTokens, signal, reasoningEffort }, meter)) {
       if (event.type === 'token') {
         assistantText += event.text;
         yield event;
@@ -524,13 +535,13 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
     const goesOn = cut && continuations < (input.maxContinuations ?? 0);
     // An answer that was all reasoning leaves nothing to keep or to resend.
     if (!goesOn || assistantText || toolCalls.length > 0) {
-      // A cut argument is not JSON, and a provider refuses to be sent it back.
-      history.push(goesOn ? { ...assistantMessage, toolCalls: toolCalls.length > 0 ? toolCalls.map(withValidArguments) : undefined } : assistantMessage);
-      newMessages.push(assistantMessage);
+      // A cut argument is not JSON, and a provider refuses to be sent it back, now or on a later turn.
+      const kept = cut && toolCalls.length > 0 ? { ...assistantMessage, toolCalls: toolCalls.map(withValidArguments) } : assistantMessage;
+      history.push(kept);
+      newMessages.push(kept);
     }
 
-    if (goesOn) {
-      continuations += 1;
+    if (cut) {
       for (const toolCall of toolCalls) {
         const resultJson = JSON.stringify({ error: 'output_cut', message: 'the answer was cut by the output limit; this call was not run' });
         yield { type: 'tool_result', toolCall, resultJson, ok: false };
@@ -538,14 +549,18 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
         history.push(message);
         newMessages.push(message);
       }
-      history.push({ role: 'user', content: CONTINUE_INSTRUCTION });
+    }
+
+    if (goesOn) {
+      continuations += 1;
+      history.push({ role: 'user', content: input.continueInstruction ?? CONTINUE_INSTRUCTION });
       continue;
     }
 
     // WO-489: `'length'` means the provider cut the model off mid-sentence (or mid-tool-argument).
     // Collapsing it into `'stop'` reported a truncated answer as a complete one, and gave the panel no
     // way to say so.
-    if (toolCalls.length === 0 && modelFinishReason === 'length') return 'truncated';
+    if (cut) return 'truncated';
     if (toolCalls.length === 0 || modelFinishReason !== 'tool_calls') return 'stop';
 
     for (const [index, toolCall] of toolCalls.entries()) {
@@ -578,7 +593,7 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
   return 'max_iterations';
 }
 
-function withValidArguments(call: LlmToolCall): LlmToolCall {
+export function withValidArguments(call: LlmToolCall): LlmToolCall {
   try {
     JSON.parse(call.argumentsJson);
     return call;
