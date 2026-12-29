@@ -1,6 +1,7 @@
 .pane {
   flex: 1;
   min-height: 0;
+  position: relative;
   overflow-y: auto;
   padding: var(--space-4);
 }
@@ -207,6 +208,7 @@
 .code {
   margin: 0;
   max-height: 24rem;
+  position: relative;
   overflow: auto;
   padding: var(--space-4);
   border: var(--rule);

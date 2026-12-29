@@ -19,6 +19,7 @@
   flex-direction: column;
   gap: var(--space-2);
   max-height: 30vh;
+  position: relative;
   overflow-y: auto;
 }
 
