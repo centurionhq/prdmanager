@@ -85,9 +85,17 @@
   bottom: calc(100% + var(--space-1));
 }
 
+.popover:has(> .menu) {
+  display: flex;
+  flex-direction: column;
+}
+
+/* The list itself scrolls when the popover is shorter than it, so its box is what is seen of it. */
 .menu {
   display: flex;
   flex-direction: column;
+  min-height: 0;
+  overflow: auto;
 }
 
 .group {

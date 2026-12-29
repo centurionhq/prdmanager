@@ -120,3 +120,23 @@ describe('ElementToolbar', () => {
     expect(onPress).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('ElementToolbar menu on a short canvas', () => {
+  // jsdom lays nothing out: the bar is 40 px tall and the menu would be 300.
+  const tall = () => vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.getAttribute('role') === 'toolbar' ? 40 : 300;
+  });
+
+  it.each([
+    { y: 200, side: 'under', height: '204px' },
+    { y: 350, side: 'over', height: '248px' },
+  ])('takes the roomier side and no more than its room when it fits on neither ($side)', async ({ y, side, height }) => {
+    const measured = tall();
+    show({ anchor: { x: 100, y, width: 120, height: 40 }, bounds: { top: 50, width: 700, height: 400 } });
+    await userEvent.click(button('Tamaño'));
+    const popover = screen.getByRole('menu').parentElement!;
+    expect(popover.dataset.side).toBe(side);
+    expect(popover.style.maxHeight).toBe(height);
+    measured.mockRestore();
+  });
+});

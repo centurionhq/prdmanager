@@ -93,8 +93,19 @@ export function ElementToolbar({ name, items, anchor, bounds, compact = false, o
   useLayoutEffect(() => {
     const node = popover.current;
     if (!node) return;
-    const under = place.top + size.height + node.offsetHeight + 4 <= bounds.height;
-    node.dataset.side = under || place.top - node.offsetHeight - 4 < bounds.top ? 'under' : 'over';
+    // Measured without the limit of the last time, which would hide what it needs.
+    const list = node.querySelector('[role="menu"]');
+    const scrolled = list?.scrollTop ?? 0;
+    node.style.maxHeight = '';
+    const under = bounds.height - place.top - size.height - 4;
+    const over = place.top - bounds.top - 4;
+    const height = node.offsetHeight;
+    const side = height <= under ? 'under' : height <= over || over > under ? 'over' : 'under';
+    node.dataset.side = side;
+    // On a canvas too short for it on either side, it scrolls in the roomier one.
+    const room = side === 'under' ? under : over;
+    if (height > room) node.style.maxHeight = `${room}px`;
+    if (list) list.scrollTop = scrolled;
     node.style.left = `${Math.min(0, bounds.width - 8 - place.left - node.offsetWidth)}px`;
   });
 
