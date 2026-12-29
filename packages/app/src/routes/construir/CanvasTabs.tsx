@@ -17,11 +17,13 @@ import type { DesignWork } from './design-work.js';
 import type { LayersRequest } from './turn-reducer.js';
 import { SystemPane } from './system/SystemPane.js';
 import type { SystemStudio } from './system/use-system-studio.js';
+import { Connectors } from './live/Connectors.js';
 import type { UseDesigns } from './use-designs.js';
 
 export const DOCUMENT_TAB = 'document';
 export const DESIGN_TAB = 'design';
 export const SYSTEM_TAB = 'system';
+export const DATA_TAB = 'data';
 export const CATALOG_TAB = 'catalog';
 
 export interface CanvasTabsProps {
@@ -100,6 +102,7 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, ac
         </>
       ),
     },
+    { id: DATA_TAB, label: 'Datos', panel: <Connectors orgSlug={orgSlug} projectSlug={projectSlug} /> },
     { id: SYSTEM_TAB, label: narrow ? 'Sistema' : 'Design system', panel: <SystemPane studio={studio} /> },
     ...(catalog ? [{ id: CATALOG_TAB, label: 'Catálogo', panel: catalog }] : []),
   ];

@@ -11,7 +11,7 @@ export interface TextFieldProps {
   readonly placeholder?: string;
   readonly disabled?: boolean;
   readonly required?: boolean;
-  readonly type?: 'text' | 'email' | 'date';
+  readonly type?: 'text' | 'email' | 'date' | 'password';
   /** Client-side upper bound for a `date` field; the server stays the one that decides. */
   readonly max?: string;
   /** Renders a `<textarea>` instead of an `<input>`. */

@@ -43,6 +43,8 @@ export interface BoardFrames {
   readonly error: string | null;
   readonly reload: () => void;
   readonly retry: (key: string) => void;
+  /** New addresses for the screens of a design whose files did not change: what they are served with did. */
+  readonly refresh: (designId: string) => void;
 }
 
 /** A screen whose address is about to be asked for. */
@@ -188,6 +190,10 @@ export function useBoardFrames(orgSlug: string, projectSlug: string, designs: re
     error: designs.map((design) => failed[design.id]).find(Boolean) ?? null,
     reload: () => {
       for (const id of Object.keys(failed)) askedDetails.current.delete(id);
+      setAttempt((n) => n + 1);
+    },
+    refresh: (designId) => {
+      for (const key of askedAddresses.current.keys()) if (key.startsWith(`${designId}:`)) askedAddresses.current.delete(key);
       setAttempt((n) => n + 1);
     },
     retry: (key) => {

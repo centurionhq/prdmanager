@@ -114,5 +114,7 @@ export const dataSnapshotSchema = z.strictObject({
   sources: z
     .array(z.strictObject({ key: z.string().regex(SOURCE_KEY), name: z.string().max(80), freshness: dataFreshnessSchema, fetchedAt: z.string().nullable() }))
     .max(DATA_LIMITS.maxSources),
+  /** When a refresh that asked no source may be tried again. */
+  retryAt: z.string().nullable().optional(),
 });
 export type DataSnapshot = z.infer<typeof dataSnapshotSchema>;
