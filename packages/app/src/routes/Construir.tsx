@@ -32,6 +32,7 @@ import { ContentCard, isContentCard } from './construir/catalog/ContentCard.js';
 import { UserContent } from './construir/catalog/UserContent.js';
 import { PreferenceCard } from './construir/PreferenceCard.js';
 import { ForkAction, ForkNotice } from './construir/ForkAction.js';
+import { SketchAttachment } from './construir/SketchAttachment.js';
 import { AttachedFiles, AttachmentNotice } from './construir/Attachments.js';
 import { SendCommentsCard } from './construir/SendCommentsCard.js';
 import { Variants, variantsReady } from './construir/Variants.js';
@@ -212,6 +213,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
         <SystemActions studio={studio} />
       </ChatThread>
       {/* Mounting mid-turn means the person just sent from the empty screen: the focus follows them here. */}
+      {quotaSpent ? null : <SketchAttachment onAttach={(file) => attachments.onAdd([file])} />}
       <ChatComposer
         autoFocus={state.busy}
         focusRequest={focusRequest}

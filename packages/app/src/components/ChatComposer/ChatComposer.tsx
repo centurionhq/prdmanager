@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type ReactElement } from 'react';
 import { AGENT_USER_MESSAGE_MAX_LENGTH } from '@prdm/contracts';
 import { Button } from '../Button/Button';
+import { SKETCH_FILE_NAME } from '../SketchPad/SketchPad';
 import styles from './ChatComposer.module.css';
 
 export interface ChatComposerProps {
@@ -42,7 +43,8 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const files = attachments?.files ?? [];
-  const image = files.find((file) => IMAGE.test(file.name));
+  const sketch = files.some((file) => file.name === SKETCH_FILE_NAME);
+  const image = files.find((file) => IMAGE.test(file.name) && file.name !== SKETCH_FILE_NAME);
   const contextLabel = context?.label;
   const keepFocus = context?.keepFocus === true;
   const canSend = !busy && !disabled && text.trim() !== '';
@@ -93,11 +95,11 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
         <span className={styles.files}>
           {files.map((file) => (
             <span key={`${file.name}:${file.lastModified}`} className={styles.context}>
-              <span className={styles.contextLabel}>{file.name}</span>
+              <span className={styles.contextLabel}>{file.name === SKETCH_FILE_NAME ? 'Boceto' : file.name}</span>
               <button
                 type="button"
                 className={styles.remove}
-                aria-label={`Quitar ${file.name}`}
+                aria-label={file.name === SKETCH_FILE_NAME ? 'Quitar boceto' : `Quitar ${file.name}`}
                 onClick={() => {
                   attachments!.onRemove(file);
                   field.current?.focus();
@@ -110,6 +112,8 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
         </span>
       ) : null}
       {image ? <p className={styles.notice}>El modelo no ve imágenes. «{image.name}» se puede usar dentro del diseño; sólo sé su nombre y tamaño.</p> : null}
+      {sketch ? <p className={styles.notice}>El modelo no ve el dibujo: describilo en el mensaje. El boceto queda adjunto.</p> : null}
+      {sketch && text.trim() === '' ? <p className={styles.notice}>Falta la descripción: sin ella no sé qué hay en el boceto.</p> : null}
       <textarea
         ref={field}
         className={styles.field}
@@ -117,7 +121,7 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
         rows={rows}
         autoFocus={autoFocus}
         maxLength={AGENT_USER_MESSAGE_MAX_LENGTH - reserved}
-        placeholder={files.length > 0 && !busy && !disabled ? 'Contá qué hacer con estos archivos' : placeholder}
+        placeholder={busy || disabled || files.length === 0 ? placeholder : sketch ? 'Describí el boceto' : 'Contá qué hacer con estos archivos'}
         value={text}
         disabled={disabled}
         onChange={(event) => setText(event.target.value)}
