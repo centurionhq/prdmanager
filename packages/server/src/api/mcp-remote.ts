@@ -60,6 +60,7 @@ import { createMcpDesigns } from './mcp-designs.js';
 import { rejectUntrustedOrigin } from './trusted-origin.js';
 import { buildPrdmConfig } from '../engine/pg-project-settings.js';
 import { resolvePgProjectEngine } from '../engine/resolve-pg-project-engine.js';
+import { designIndexFor } from '../design/context-source.js';
 import { buildRemoteDocumentsPort } from '../documents/remote-documents-port.js';
 import type { RequestToken } from '../auth/bearer-auth.js';
 import type { McpToolRateLimiter } from '../rate-limit/mcp-tool-rate-limits.js';
@@ -229,10 +230,11 @@ async function auditToolCall(pool: Pool, orgId: string, projectId: string | unde
     });
 }
 
-async function buildRemoteDeps(pool: Pool, neo4j: Neo4jGraphDatabase, orgId: string, project: ProjectRecord): Promise<PrdmDeps> {
-  const engine = resolvePgProjectEngine(pool, neo4j, orgId, project);
+async function buildRemoteDeps(pool: Pool, neo4j: Neo4jGraphDatabase, orgId: string, project: ProjectRecord, designSystems: DesignSystemCatalog): Promise<PrdmDeps> {
+  const engine = resolvePgProjectEngine(pool, neo4j, orgId, project, undefined, designSystems);
   const documents = buildRemoteDocumentsPort(pool, orgId, project, engine);
-  return { config: buildPrdmConfig(project), store: engine.store, engine, documents };
+  const designsForDocuments = (docIds: string[], orderText: string) => designIndexFor({ pool, orgId, projectId: project.id }, docIds, orderText);
+  return { config: buildPrdmConfig(project), store: engine.store, engine, documents, designsForDocuments };
 }
 
 async function handleProjectMcpPost(req: FastifyRequest<{ Params: McpRouteParams }>, reply: FastifyReply, opts: RegisterMcpRemoteRoutesOptions): Promise<void> {
@@ -274,7 +276,7 @@ async function handleProjectMcpPost(req: FastifyRequest<{ Params: McpRouteParams
   }
 
   if (!neo4j) throw new Error('graph store not configured for this server instance');
-  const deps = await buildRemoteDeps(pool, neo4j, resolved.orgId, project);
+  const deps = await buildRemoteDeps(pool, neo4j, resolved.orgId, project, opts.designSystems);
 
   // A missing `user_profile` row (should never happen for a real signed-up user — see
   // `register-auth.ts`'s own hook — but defensive rather than 404ing an otherwise-legitimate

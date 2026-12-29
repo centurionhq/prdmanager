@@ -22,6 +22,8 @@ const READS = { readOnlyHint: true, destructiveHint: false, idempotentHint: true
 export const REMOTE_DESIGN_WRITE_TOOL_NAMES = ['create_design', 'write_design_file', 'patch_design_file'] as const;
 
 export const designIdSchema = z.uuid();
+const documentIdSchema = z.string().regex(/^[A-Z]{2,3}-\d{3,9}$/, 'a document id like PRD-001');
+const revisionSchema = z.number().int().positive().max(2_147_483_647);
 
 /**
  * The same values as JSON, with no `<` or `>` for a fence to be closed with. Only as text: structured content
@@ -65,15 +67,16 @@ function registerWrites(server: McpServer, designs: RemoteDesignsPort, auth: Rem
     'create_design',
     {
       title: 'Create design',
-      description: 'Creates an empty design in this project. Then write its screens with write_design_file (a deck is one index.html with one <section class="slide" id="..."> per slide) and check it with validate_design. Requires an admin/editor project role.',
-      inputSchema: { title: z.string().trim().min(1).max(200), kind: designKindSchema },
+      description: 'Creates an empty design in this project. Then write its screens with write_design_file (a deck is one index.html with one <section class="slide" id="..."> per slide) and check it with validate_design. With `document_id` it illustrates that document. Requires an admin/editor project role.',
+      inputSchema: { title: z.string().trim().min(1).max(200), kind: designKindSchema, document_id: documentIdSchema.optional() },
       annotations: { title: 'Create design', ...WRITE_ONCE },
     },
-    safeTool(async ({ title, kind }: { title: string; kind: DesignKind }) => {
+    safeTool(async ({ title, kind, document_id }: { title: string; kind: DesignKind; document_id?: string }) => {
       const refusal = denyRemoteWrite(auth, 'edit_document');
       if (refusal) return refusal;
-      const design = await designs.create({ title, kind });
-      await auth.audit('mcp.create_design', design.designId, { kind });
+      const design = await designs.create({ title, kind, documentId: document_id });
+      if (!design) return notFound('document');
+      await auth.audit('mcp.create_design', design.designId, { kind, ...(document_id && { docId: document_id }) });
       return untrustedResult({ ...design });
     }),
   );
@@ -162,23 +165,34 @@ function registerSkills(server: McpServer, designs: RemoteDesignsPort, auth: Rem
 export function registerRemoteDesignTools(server: McpServer, designs: RemoteDesignsPort, auth: RemoteWriteAuth): void {
   server.registerTool(
     'list_designs',
-    { title: 'List designs', description: "Lists this project's designs (screens, prototypes, decks): id, title, kind and revision.", inputSchema: {}, annotations: { title: 'List designs', ...READS } },
-    safeTool(async () => {
+    {
+      title: 'List designs',
+      description: "Lists this project's designs (screens, prototypes, decks): id, title, kind, the document and section each illustrates, current revision and approvedRevision (the one to build from). With `document_id` (PRD-001), only that document's.",
+      inputSchema: { document_id: documentIdSchema.optional() },
+      annotations: { title: 'List designs', ...READS },
+    },
+    safeTool(async ({ document_id }: { document_id?: string }) => {
       const refusal = denied(auth, 'view');
       if (refusal) return refusal;
-      const all = await designs.list();
+      const all = await designs.list(document_id);
+      if (!all) return notFound('document');
       return untrustedResult({ designs: all.slice(0, LISTED_MAX), total: all.length });
     }),
   );
 
   server.registerTool(
     'get_design',
-    { title: 'Get design', description: 'One design and the files it holds, with the version of each.', inputSchema: { design_id: designIdSchema }, annotations: { title: 'Get design', ...READS } },
-    safeTool(async ({ design_id }: { design_id: string }) => {
+    {
+      title: 'Get design',
+      description: 'One design and the files it holds, with the version of each. With `revision`, as that revision had them; approvedRevision is the one approved with its document.',
+      inputSchema: { design_id: designIdSchema, revision: revisionSchema.optional() },
+      annotations: { title: 'Get design', ...READS },
+    },
+    safeTool(async ({ design_id, revision }: { design_id: string; revision?: number }) => {
       const refusal = denied(auth, 'view');
       if (refusal) return refusal;
-      const design = await designs.get(design_id);
-      return design ? untrustedResult({ ...design }) : notFound('design');
+      const design = await designs.get(design_id, revision);
+      return design ? untrustedResult({ ...design }) : notFound(revision === undefined ? 'design' : 'design revision');
     }),
   );
 
@@ -186,14 +200,14 @@ export function registerRemoteDesignTools(server: McpServer, designs: RemoteDesi
     'read_design_file',
     {
       title: 'Read design file',
-      description: `Reads a file of a design in pages of characters (${PAGE_DEFAULT_CHARS} unless you ask otherwise). When the answer has nextOffset, call again with it as offset.`,
-      inputSchema: { design_id: designIdSchema, path: designPathSchema, offset: z.number().int().min(0).default(0), limit: z.number().int().min(2).max(PAGE_MAX_CHARS).default(PAGE_DEFAULT_CHARS) },
+      description: `Reads a file of a design (as a \`revision\` had it, or as it is now) in pages of characters (${PAGE_DEFAULT_CHARS} unless you ask otherwise). When the answer has nextOffset, call again with it as offset.`,
+      inputSchema: { design_id: designIdSchema, path: designPathSchema, revision: revisionSchema.optional(), offset: z.number().int().min(0).default(0), limit: z.number().int().min(2).max(PAGE_MAX_CHARS).default(PAGE_DEFAULT_CHARS) },
       annotations: { title: 'Read design file', ...READS },
     },
-    safeTool(async ({ design_id, path, offset, limit }: { design_id: string; path: string; offset: number; limit: number }) => {
+    safeTool(async ({ design_id, path, revision, offset, limit }: { design_id: string; path: string; revision?: number; offset: number; limit: number }) => {
       const refusal = denied(auth, 'view');
       if (refusal) return refusal;
-      const file = await designs.readFile(design_id, path);
+      const file = await designs.readFile(design_id, path, revision);
       if (!file) return toolErrorResult('not_found', 'no design of this project has that file');
       return untrustedResult({ path: file.path, version: file.version, revision: file.revision, ...pageOfText(file.content, offset, limit) });
     }),
@@ -203,17 +217,42 @@ export function registerRemoteDesignTools(server: McpServer, designs: RemoteDesi
     'read_design_system',
     {
       title: 'Read design system',
-      description: "The design system the project designs with: its guide, tokens and component names. With `component`, that component's markup.",
-      inputSchema: { component: z.string().min(1).max(100).optional() },
+      description:
+        "The design system the project designs with: its guide, tokens and component names; with `component`, that component's markup. With `design_id`, the tokens that design was approved with (those of `revision`, or of its approved version), in pages: they are what to build from.",
+      inputSchema: { component: z.string().min(1).max(100).optional(), design_id: designIdSchema.optional(), revision: revisionSchema.optional(), offset: z.number().int().min(0).default(0) },
       annotations: { title: 'Read design system', ...READS },
     },
-    safeTool(async ({ component }: { component?: string }) => {
+    safeTool(async ({ component, design_id, revision, offset }: { component?: string; design_id?: string; revision?: number; offset: number }) => {
       const refusal = denied(auth, 'view');
       if (refusal) return refusal;
+      if (design_id !== undefined) {
+        const approved = await designs.approvedTokens(design_id, revision);
+        if (!approved) return toolErrorResult('not_found', 'no design of this project has an approved version or revision like that');
+        const { tokensCss, ...about } = approved;
+        const { content, ...page } = pageOfText(tokensCss, offset, PAGE_MAX_CHARS);
+        return untrustedResult({ ...about, ...page, tokensCss: content });
+      }
+      if (revision !== undefined) return toolErrorResult('invalid_arguments', 'revision goes with design_id');
       const system = await designs.designSystem(component);
       if (!system) return toolErrorResult('no_design_system', 'there is no design system to read');
       if ('unknownComponent' in system) return toolErrorResult('unknown_component', `the design system has no component of that name; it has: ${system.unknownComponent.join(', ')}`);
       return untrustedResult({ ...system });
+    }),
+  );
+
+  server.registerTool(
+    'diff_design',
+    {
+      title: 'Diff design',
+      description: 'What changed in a design between two revisions, screen by screen (added, removed, modified) and whether its tokens changed. Without to_revision, against the design as it is now. To see a change, read both revisions with read_design_file.',
+      inputSchema: { design_id: designIdSchema, from_revision: revisionSchema, to_revision: revisionSchema.optional() },
+      annotations: { title: 'Diff design', ...READS },
+    },
+    safeTool(async ({ design_id, from_revision, to_revision }: { design_id: string; from_revision: number; to_revision?: number }) => {
+      const refusal = denied(auth, 'view');
+      if (refusal) return refusal;
+      const diff = await designs.diff(design_id, from_revision, to_revision);
+      return diff ? untrustedResult({ ...diff }) : notFound('design revision');
     }),
   );
 

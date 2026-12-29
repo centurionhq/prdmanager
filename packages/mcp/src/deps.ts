@@ -19,6 +19,11 @@ export interface PrdmDeps {
    * `requireDocumentsPort` instead of assuming it is present.
    */
   documents?: RemoteDocumentsPort;
+  /**
+   * SDD-168 D3: the designs of the documents a Work Order descends from, as a block already fenced and
+   * bounded, `null` when there is none. Only a server that keeps designs sets it.
+   */
+  designsForDocuments?: (docIds: string[], orderText: string) => Promise<string | null>;
 }
 
 /** Throws a clear, user-facing error instead of a `Cannot read properties of undefined` when a profile has no authoring surface (SDD-010's remote profile, not built yet). */

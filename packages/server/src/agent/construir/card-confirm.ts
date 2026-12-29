@@ -70,6 +70,8 @@ async function createDraft(context: ConfirmContext, card: Extract<ConfirmCard, {
     if (!(await access.tenantDb.agent.conversations.attachDocument(conversation.id, document.id))) {
       throw new ConflictError(`${document.docId} was created but could not be attached to this conversation`);
     }
+    // What was designed before there was a draft illustrates it too (SDD-168 D7).
+    await bestEffort(context, 'designs', () => access.tenantDb.designs.adoptConversationDesigns({ projectId: access.project.id, conversationId: conversation.id, documentId: document.id }));
     const scope = { pool: context.pool, neo4j: requireNeo4j(context.neo4j), orgId: access.org.id, project: access.project };
     // Tells the client which document the conversation now has, and what it still needs.
     const requirements = await bestEffort(context, 'requirements', () => checkRequirements(scope, document.docId));

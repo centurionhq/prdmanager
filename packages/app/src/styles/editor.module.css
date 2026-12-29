@@ -122,6 +122,7 @@
 }
 
 .editorContainer :global(.cm-scroller) {
+  position: relative;
   overflow: auto;
 }
 

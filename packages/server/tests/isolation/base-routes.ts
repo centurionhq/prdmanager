@@ -828,6 +828,12 @@ export function registerBaseIsolationRoutes(): void {
   const sendThem = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: { commentIds: ['6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11'] } });
   registerIsolationProbe('POST', `${comments}/send`, { mutating: true, crossOrg: crossOrgSession(sendThem), sameOrgOtherProject: sameOrgOutsiderSession(sendThem) });
 
+  // SDD-168 (WO-1200, WO-1202): which document a design illustrates, and approving its revision with it.
+  const associate = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: { docId: null } });
+  registerIsolationProbe('PUT', `${designsRoute}/:designId/document`, { mutating: true, crossOrg: crossOrgSession(associate), sameOrgOtherProject: sameOrgOutsiderSession(associate) });
+  const approve = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, docId: 'PRD-001' }, body: {} });
+  registerIsolationProbe('POST', '/api/app/organizations/:orgSlug/projects/:projectSlug/documents/:docId/design-pins', { mutating: true, crossOrg: crossOrgSession(approve), sameOrgOtherProject: sameOrgOutsiderSession(approve) });
+
   // SDD-163 (WO-1171): element locks. Unlocking takes its target in the query.
   const locks = `${designsRoute}/:designId/locks`;
   const lockTarget = { path: 'index.html', elementId: 'cn-1' };

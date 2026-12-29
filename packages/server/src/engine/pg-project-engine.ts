@@ -110,7 +110,7 @@ import {
   type TransactionOptions,
   type WorkOrderUpdate,
 } from '@prdm/core';
-import { formatDocId, readLatestBaselineWindow, readProjectLastReport, schema, seedIdCounterAtLeast, withTenantTx, writeProjectLastReport, type PgDatabase } from '@prdm/db';
+import { createTenantDb, pinDocumentDesigns, type PinnedDesign, formatDocId, readLatestBaselineWindow, readProjectLastReport, schema, seedIdCounterAtLeast, withTenantTx, writeProjectLastReport, type PgDatabase } from '@prdm/db';
 import { assertValidRoot, createDocumentYDoc, decodeUpdateRanges, FRONTMATTER_ROOT, InvalidDocumentRootError, type FrontmatterValue } from '@prdm/collab';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Hocuspocus } from '@hocuspocus/server';
@@ -121,6 +121,13 @@ import { coalescePerKey } from './coalesce-per-key.js';
 import { formatDocumentName } from '../collab/document-name.js';
 import { saasProjectRoot } from './pg-project-settings.js';
 import { computeImpactsPathsDriftInTx } from './impacts-paths-drift.js';
+import { pinnedDesignSystem, pinsDesigns } from '../design/pins.js';
+import { createShippedDesignSystems } from '../design/shipped-systems.js';
+import type { DesignSystemCatalog } from '../design/system-catalog.js';
+
+/** Read from disk once per process. */
+let shipped: DesignSystemCatalog | undefined;
+const shippedDesignSystems = (): DesignSystemCatalog => (shipped ??= createShippedDesignSystems());
 
 type DocumentRow = typeof schema.documents.$inferSelect;
 type DocumentKindValue = (typeof schema.documentKind.enumValues)[number];
@@ -243,6 +250,8 @@ export interface PgProjectEngineOptions {
    * written directly either way, so `scan()`/drift/graph/MCP see a server-managed write immediately
    * regardless; only an already-open live editor stays stale (until reload) without this wired up. */
   hocuspocus?: Hocuspocus;
+  /** The design systems the server ships, for what a publication pins (SDD-168); without it, the shipped ones. */
+  designSystems?: DesignSystemCatalog;
   /** Called when the post-commit outbox projection fails (SDD-007's outbox never fails the caller's
    * already-committed write for this — see this module's doc comment); defaults to writing a single
    * line to stderr so a failure is never silently swallowed even without a logger wired up. */
@@ -313,6 +322,7 @@ export class PgProjectEngine implements ProjectEngine {
   private readonly onProjectionError: (err: unknown) => void;
   private readonly onLiveDocSyncError: (err: unknown) => void;
   private readonly hocuspocus: Hocuspocus | undefined;
+  private readonly designSystems: DesignSystemCatalog;
   private readonly hashAlgoVersion: number;
   /** WO-250: server-managed collab-field writes queued by `writeServerManagedCollabFields` during the
    * current `withTx` call, applied to each document's live `Y.Doc` only *after* the enclosing Postgres
@@ -329,6 +339,7 @@ export class PgProjectEngine implements ProjectEngine {
     this.settings = opts.settings;
     this.store = opts.store;
     this.hocuspocus = opts.hocuspocus;
+    this.designSystems = opts.designSystems ?? shippedDesignSystems();
     this.hashAlgoVersion = opts.hashAlgoVersion ?? 1;
     this.onProjectionError = opts.onProjectionError ?? defaultProjectionErrorHandler;
     this.onLiveDocSyncError = opts.onLiveDocSyncError ?? defaultLiveDocSyncErrorHandler;
@@ -827,7 +838,9 @@ export class PgProjectEngine implements ProjectEngine {
    * `published_content_hash`/`published_version_id`, and marks the graph dirty — `withTx`'s own
    * post-commit step (WO-133) then projects it exactly like any other write.
    */
-  async publishDocument(docId: string, input: { expectedVersionId: string; renderedMarkdown: string; frontmatter: Record<string, unknown>; publishedBy: string }): Promise<DocumentRow> {
+  async publishDocument(docId: string, input: { expectedVersionId: string; renderedMarkdown: string; frontmatter: Record<string, unknown>; publishedBy: string }): Promise<DocumentRow & { designPins: PinnedDesign[] }> {
+    // Read before the transaction: it takes connections of its own, and none may be asked for under the lock.
+    const designSystem = await pinnedDesignSystem(this.designSystems, createTenantDb(this.pool).forOrg(this.orgId).designSystems, this.projectId);
     return this.withTx(async (tx) => {
       const [row] = await tx
         .select()
@@ -871,8 +884,13 @@ export class PgProjectEngine implements ProjectEngine {
         .returning();
       if (!updated) throw new Error(`failed to update document ${docId} after publish`);
 
+      // SDD-168 D2: what the document is approved with is approved with it, or neither is.
+      const designPins = pinsDesigns(row.kind)
+        ? await pinDocumentDesigns(tx, { orgId: this.orgId, projectId: this.projectId, documentId: row.id, documentVersionId: published.id, designSystem, pinnedBy: input.publishedBy })
+        : [];
+
       await this.markGraphDirty(tx);
-      return updated;
+      return { ...updated, designPins };
     });
   }
 

@@ -34,6 +34,7 @@
   list-style: none;
   min-width: 0;
   max-height: min(40vh, 320px);
+  position: relative;
   overflow-y: auto;
   font-size: var(--text-sm);
   color: var(--linea-texto);

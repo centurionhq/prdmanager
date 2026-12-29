@@ -4,9 +4,11 @@
  * WO-133 outbox projection actually running (asserted via `graph_dirty`/`graph_version`, never timing).
  */
 import { Neo4jGraphDatabase, sha256 } from '@prdm/core';
+import { createTenantDb } from '@prdm/db';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { buildServer } from '../../src/build-server.js';
+import { createDesignStore } from '../../src/design/store.js';
 import { FakeMailer } from '../../src/mailer.js';
 import { mutationHeaders } from '../helpers/csrf.js';
 import { buildTestServerEnv } from '../helpers/test-env.js';
@@ -115,6 +117,40 @@ describe('/api/app/organizations/:orgSlug/projects/:projectSlug/documents/:docId
     const { rows: auditRows } = await pg.ownerPool.query(`SELECT action FROM audit_log WHERE org_id = $1 AND action = 'document.published'`, [org.id]);
     expect(auditRows).toHaveLength(1);
 
+    await app.close();
+  });
+
+  test('publishing a document with a design says what was approved with it (WO-1201)', async () => {
+    const app = buildApp();
+    const { owner, editor, org, project } = await setupOrgAndProject();
+    const editorCookie = await signIn(app, editor.email);
+    const ownerCookie = await signIn(app, owner.email);
+    const publish = async (target: { docId: string; latestVersion: { id: string; contentHash: string } }) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/app/organizations/${org.slug}/projects/${project.slug}/documents/${target.docId}/publish`,
+        headers: await mutationHeaders(app, AUTH_HOST(), ORIGIN(), ownerCookie),
+        payload: { versionId: target.latestVersion.id, contentHash: target.latestVersion.contentHash },
+      });
+    // An MRD needs something that justifies it.
+    const note = await createAndRequestReview(app, editorCookie, org, project, 'ART', 'Notas');
+    expect((await publish(note)).statusCode).toBe(200);
+    const { docId, latestVersion: created } = await createAndRequestReview(app, editorCookie, org, project, 'MRD', 'Mercado');
+    const repos = createTenantDb(pg.appPool).forOrg(org.id);
+    const documents = repos.forProject(project.id).documents;
+    const found = (await documents.findByDocId(docId))!;
+    const document = found.document;
+    const renderedMarkdown = found.latestVersion!.renderedMarkdown.replace('justified_by: []', `justified_by: ["${note.docId}"]`);
+    const saved = await documents.saveVersion(docId, { renderedMarkdown, frontmatter: {}, contentHash: sha256(renderedMarkdown), createdBy: editor.id });
+    const latestVersion = saved!.latestVersion!;
+    expect(latestVersion.id).not.toBe(created.id);
+    const design = await repos.designs.create({ projectId: project.id, documentId: document.id, title: 'Panel', kind: 'dashboard', createdBy: editor.id });
+    await createDesignStore(pg.appPool, org.id).writeFile(design.id, { path: 'a.css', content: 'b{}', expectedVersion: null }, { createdBy: editor.id, origin: 'agent', summary: 's' });
+
+    const res = await publish({ docId, latestVersion });
+
+    expect(res.json().error?.message).toBeUndefined();
+    expect(res.json().designs).toEqual([{ designId: design.id, title: 'Panel', revision: 1, generating: false }]);
     await app.close();
   });
 

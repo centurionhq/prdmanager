@@ -193,4 +193,25 @@ describe('variants of a design (WO-966)', () => {
     expect(await context.onBoard()).toEqual([]);
     expect((await context.detail(context.conversationId)).card).toMatchObject({ id: proposed.id });
   });
+
+  test('a discarded variant no longer belongs to the document (WO-1199)', async () => {
+    const context = await setup(propose());
+    const { choose } = await variantsOf(context);
+    const [a, b] = choose.variants.map((variant) => variant.designId) as [string, string];
+    const document = await context.repos.forProject(context.project.id).documents.createDraft({
+      kind: 'PRD',
+      title: 'Alta',
+      createdBy: context.editor.id,
+      buildContent: (docId) => ({ sourcePath: `docs/prd/${docId}.md`, renderedMarkdown: '# Alta', contentHash: 'h' }),
+    });
+    await server.pg.ownerPool.query('UPDATE design_projects SET document_id = $1', [document.document.id]);
+    for (const designId of choose.variants.map((variant) => variant.designId)) await context.write(designId, 'index.html', designId);
+    await context.finishJobs();
+
+    expect((await context.answer(choose.id, { variant: b })).statusCode).toBe(200);
+
+    expect((await context.repos.designs.list({ projectId: context.project.id, documentId: document.document.id })).map((design) => design.id)).toEqual([b]);
+    expect((await context.repos.designs.findById(a))?.documentId).toBeNull();
+  });
 });
+

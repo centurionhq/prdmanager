@@ -116,6 +116,7 @@
 /* The table keeps its width and scrolls inside the panel instead of overflowing it at 375 px. */
 .commitsScroll {
   min-width: 0;
+  position: relative;
   overflow-x: auto;
 }
 
@@ -175,6 +176,7 @@
   list-style: none;
   min-width: 0;
   max-height: min(40vh, 320px);
+  position: relative;
   overflow-y: auto;
   font-size: var(--text-sm);
 }

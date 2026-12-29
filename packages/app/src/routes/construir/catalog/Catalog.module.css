@@ -109,6 +109,7 @@
 .source {
   margin: 0;
   max-width: 100%;
+  position: relative;
   overflow: auto;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
