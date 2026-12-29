@@ -196,3 +196,12 @@
     padding: 0 var(--space-4) var(--space-3);
   }
 }
+
+/* The canvas as it was, or out of sight while an import's preview takes its place. */
+.front {
+  display: contents;
+}
+
+.behind {
+  display: none;
+}

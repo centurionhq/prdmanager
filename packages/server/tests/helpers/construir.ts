@@ -82,8 +82,8 @@ export function useConstruirServer(options: { rpmPerUser?: number; documentRevie
 
   const host = () => ({ host: new URL(env.publicUrl).host });
 
-  async function setup(llmClient: LlmClient, logger: Parameters<typeof buildServer>[0]['logger'] = false) {
-    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger, neo4j, llmClient });
+  async function setup(llmClient: LlmClient, logger: Parameters<typeof buildServer>[0]['logger'] = false, deps: Partial<Parameters<typeof buildServer>[0]> = {}) {
+    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger, neo4j, llmClient, ...deps });
     apps.push(app);
     const org = await createOrganizationFixture(pg);
     const project = await createProjectFixture(pg, { orgId: org.id });

@@ -9,14 +9,14 @@ import styles from './QuestionCard.module.css';
 import { CONSTRUIR_KINDS } from '../../lib/construir-kinds.js';
 
 export interface QuestionCardProps {
-  /** A design system card has its own component: it is not drawn here. */
+  /** Design system, export and import cards have their own components: they are not drawn here. */
   readonly card: ConstruirCard;
   readonly onAnswer: (answer: ConstruirCardAnswer) => void;
   readonly disabled?: boolean;
 }
 
 type QuestionsCard = Extract<ConstruirCard, { kind: 'questions' }>;
-type ConfirmCard = Exclude<Extract<ConstruirCard, { kind: 'confirm' }>, { action: 'design_system' }>;
+type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm'; action: 'create_draft' | 'create_feedback' | 'generate_design' }>;
 
 interface Draft {
   readonly optionIds: readonly string[];
@@ -188,6 +188,6 @@ function Confirmation({ card, onAnswer, disabled }: { card: ConfirmCard; onAnswe
 
 export function QuestionCard({ card, onAnswer, disabled = false }: QuestionCardProps): ReactElement | null {
   if (card.kind === 'questions') return <Questions key={card.id} card={card} onAnswer={onAnswer} disabled={disabled} />;
-  if (card.action === 'design_system') return null;
+  if (card.action !== 'create_draft' && card.action !== 'create_feedback' && card.action !== 'generate_design') return null;
   return <Confirmation key={card.id} card={card} onAnswer={onAnswer} disabled={disabled} />;
 }

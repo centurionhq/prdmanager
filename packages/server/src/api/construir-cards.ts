@@ -7,21 +7,28 @@ import type { FastifyInstance } from 'fastify';
 import { describeAnswers } from '../agent/construir/card-answer.js';
 import { resolveConfirmation, type CardCreation, type ConfirmContext } from '../agent/construir/card-confirm.js';
 import { resolveDesignSystemCard } from '../agent/construir/design-system-card.js';
+import { isExchangeCard, resolveExchangeCard, type Exchange } from '../agent/construir/exchange-card.js';
 import { prepareConstruirTurn } from '../agent/construir/turn.js';
 import type { DesignSystemCatalog } from '../design/system-catalog.js';
-import { ConflictError, RateLimitedError, ValidationError } from '../errors.js';
+import { ConflictError, NotFoundError, RateLimitedError, ValidationError } from '../errors.js';
+import { signImportPreviewToken } from '../preview/import-token.js';
+import { IMPORT_PREVIEW_PATH_PREFIX } from '../preview/listener.js';
 import { CONSTRUIR_ROUTE_PREFIX, requireConstruirAccess, requireOwnConversation, type ConversationRouteParams } from './construir-access.js';
 import type { RegisterConstruirConversationRoutesOptions } from './construir-conversations.js';
 
 const NOT_PENDING = 'that card is no longer pending';
 
 /** Checks `answer` against the card; what it returns runs once the card has been claimed. */
-async function resolveAnswer(context: ConfirmContext, catalog: DesignSystemCatalog, card: ConstruirCard, answer: ConstruirCardAnswer): Promise<CardCreation> {
+async function resolveAnswer(context: ConfirmContext, catalog: DesignSystemCatalog, exchange: Exchange | undefined, card: ConstruirCard, answer: ConstruirCardAnswer): Promise<CardCreation> {
   if (card.kind === 'questions' && answer.kind === 'questions') {
     const { userMessage, answers } = describeAnswers(card, answer);
     return async () => async () => ({ userMessage, answeredCard: { ...card, answers } });
   }
   if (card.kind === 'confirm' && answer.kind === 'confirm') {
+    if (isExchangeCard(card)) {
+      if (!exchange) throw new ConflictError('this server does not export or import');
+      return resolveExchangeCard(context, exchange, card, answer);
+    }
     return card.action === 'design_system' ? resolveDesignSystemCard(context, catalog, card, answer) : resolveConfirmation(context, card, answer.confirmed);
   }
   throw new ValidationError('the answer does not match the card');
@@ -29,6 +36,17 @@ async function resolveAnswer(context: ConfirmContext, catalog: DesignSystemCatal
 
 export function registerConstruirCardRoutes(app: FastifyInstance, opts: RegisterConstruirConversationRoutesOptions): void {
   const { turnRunner, rateLimiter } = opts;
+
+  /** The address, on the preview origin, of what the pending import card holds. */
+  app.post<{ Params: ConversationRouteParams }>(`${CONSTRUIR_ROUTE_PREFIX}/:conversationId/import-preview`, { config: { access: { kind: 'session' } } }, async (req) => {
+    const access = await requireConstruirAccess(opts, req, req.params);
+    const conversation = await requireOwnConversation(access, req.params.conversationId);
+    const card = construirCardSchema.safeParse(conversation.card);
+    if (!card.success || card.data.kind !== 'confirm' || card.data.action !== 'create_imported_design') throw new NotFoundError();
+    if (!opts.env.preview) throw new ConflictError('design previews are not configured on this server (PRDM_PREVIEW_URL)');
+    const claims = { org: access.org.slug, project: access.project.slug, conversation: conversation.id, card: card.data.id, user: access.userId };
+    return { url: `${opts.env.preview.url}${IMPORT_PREVIEW_PATH_PREFIX}${signImportPreviewToken(claims, opts.env.betterAuthSecret).token}` };
+  });
 
   app.post<{ Params: ConversationRouteParams; Body: unknown }>(`${CONSTRUIR_ROUTE_PREFIX}/:conversationId/card`, // A confirmed design system card may carry an attached .zip or text files.
   { config: { access: { kind: 'session' } }, bodyLimit: 2 * DESIGN_SYSTEM_UPLOAD.maxArchiveBytes }, async (req, reply) => {
@@ -43,7 +61,7 @@ export function registerConstruirCardRoutes(app: FastifyInstance, opts: Register
     const conversation = await requireOwnConversation(access, req.params.conversationId);
     const card = construirCardSchema.safeParse(conversation.card);
     if (!card.success || card.data.id !== answer.data.cardId) throw new ConflictError(NOT_PENDING);
-    const apply = await resolveAnswer({ pool: opts.pool, neo4j: opts.neo4j, env: opts.env, access, conversation, req }, opts.catalog, card.data, answer.data);
+    const apply = await resolveAnswer({ pool: opts.pool, neo4j: opts.neo4j, env: opts.env, access, conversation, req }, opts.catalog, opts.exchange, card.data, answer.data);
 
     await turnRunner.run({
       req,

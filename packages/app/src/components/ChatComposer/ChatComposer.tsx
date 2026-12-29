@@ -33,7 +33,8 @@ export interface Attachments {
   readonly onRemove: (file: File) => void;
 }
 
-const ACCEPTED_FILES = '.css,.md,.json,.zip';
+const ACCEPTED_FILES = '.css,.md,.json,.zip,.txt,.html,.csv,.pdf,.png,.jpg,.jpeg,.webp,.gif,.svg';
+const IMAGE = /\.(png|jpe?g|webp|gif|svg)$/i;
 
 /** The chat field. Enter sends; Shift+Enter breaks the line. */
 export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabled = false, rows = 2, autoFocus = false, context = null, reserved = 0, focusRequest = 0, attachments = null }: ChatComposerProps): ReactElement {
@@ -41,6 +42,7 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
   const field = useRef<HTMLTextAreaElement>(null);
   const picker = useRef<HTMLInputElement>(null);
   const files = attachments?.files ?? [];
+  const image = files.find((file) => IMAGE.test(file.name));
   const contextLabel = context?.label;
   const keepFocus = context?.keepFocus === true;
   const canSend = !busy && !disabled && text.trim() !== '';
@@ -107,6 +109,7 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
           ))}
         </span>
       ) : null}
+      {image ? <p className={styles.notice}>El modelo no ve imágenes. «{image.name}» se puede usar dentro del diseño; sólo sé su nombre y tamaño.</p> : null}
       <textarea
         ref={field}
         className={styles.field}

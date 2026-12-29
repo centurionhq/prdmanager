@@ -153,8 +153,11 @@ function redirectToLogin(): void {
 export async function buildFetchInit(path: string, options: RequestOptions, includeCsrf: boolean): Promise<RequestInit> {
   const method = options.method ?? 'GET';
   const headers: Record<string, string> = { Accept: 'application/json' };
-  let requestBody: string | undefined;
-  if (options.body !== undefined) {
+  let requestBody: string | FormData | undefined;
+  if (options.body instanceof FormData) {
+    // The browser writes the multipart type with its boundary.
+    requestBody = options.body;
+  } else if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json';
     requestBody = JSON.stringify(options.body);
   }

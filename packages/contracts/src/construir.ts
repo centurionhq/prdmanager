@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import { AGENT_USER_MESSAGE_MAX_LENGTH, sendAgentMessageInputSchema } from './agent.js';
 import { designKindSchema } from './design.js';
+import { exportCardSchema, importCardSchema, importedCardSchema } from './construir-exchange.js';
 import { designSystemAnswerShape, designSystemCardSchema, designSystemFileNameSchema, designSystemViewSchema, DESIGN_SYSTEM_UPLOAD } from './construir-design-system.js';
 import { construirDesignEditSchema, construirDesignProgressSchema, construirTargetSchema } from './design-target.js';
 
@@ -117,6 +118,9 @@ export const construirCardSchema = z.union([
     designId: z.uuid().optional(),
   }),
   designSystemCardSchema,
+  exportCardSchema,
+  importCardSchema,
+  importedCardSchema,
 ]);
 export type ConstruirCard = z.infer<typeof construirCardSchema>;
 
@@ -145,7 +149,14 @@ export const construirCardAnswerSchema = z.discriminatedUnion('kind', [
       .refine((answers) => areUnique(answers.map((answer) => answer.questionId)), 'one answer per question'),
   }),
   /** The rest is only read by a design system card. */
-  z.strictObject({ cardId: idSchema, kind: z.literal('confirm'), confirmed: z.boolean(), ...designSystemAnswerShape }),
+  z.strictObject({
+    cardId: idSchema,
+    kind: z.literal('confirm'),
+    confirmed: z.boolean(),
+    ...designSystemAnswerShape,
+    /** Only read by the card that imports from a repository: the files the person left ticked. */
+    paths: z.array(z.string().max(300)).min(1).max(30).optional(),
+  }),
 ]);
 export type ConstruirCardAnswer = z.infer<typeof construirCardAnswerSchema>;
 
@@ -209,6 +220,8 @@ export const CONSTRUIR_TOOL_NAMES = [
   'show_design_system',
   'propose_design_system',
   'edit_design_system',
+  'propose_export',
+  'propose_import',
 ] as const;
 export type ConstruirToolName = (typeof CONSTRUIR_TOOL_NAMES)[number];
 

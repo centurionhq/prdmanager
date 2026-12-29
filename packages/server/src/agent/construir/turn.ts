@@ -2,7 +2,7 @@
  * What one turn of a Construir conversation is made of (SDD-140): its prompt, its tools and the context
  * those run in. The SSE mechanics are `../run-turn.ts`'s.
  */
-import type { ConstruirDocumentKind, ConstruirEvent, ConstruirTarget } from '@prdm/contracts';
+import type { ConstruirCard, ConstruirDocumentKind, ConstruirEvent, ConstruirTarget } from '@prdm/contracts';
 import type { Neo4jGraphDatabase } from '@prdm/core';
 import type { AgentConversationRecord, DesignRecord, DesignsRepository } from '@prdm/db';
 import type { Hocuspocus } from '@hocuspocus/server';
@@ -22,6 +22,7 @@ import { checkRequirements } from './requirements.js';
 import { evidenceNote, reviewNote } from './subturns.js';
 import { designProgressEvent, designProgressStatus } from './design-events.js';
 import { resolveDesignScope } from './design-scope.js';
+import type { Exchange } from './exchange-card.js';
 import { resolveTurnElement } from './element-target.js';
 import { askUserTool } from '../tools/ask-user.js';
 import { checkRequirementsTool } from '../tools/check-requirements.js';
@@ -35,6 +36,8 @@ import { showDesignSystemTool } from '../tools/show-design-system.js';
 import { listApprovedInitiativesTool } from '../tools/list-approved-initiatives.js';
 import { proposeDesignTool } from '../tools/propose-design.js';
 import { proposeDraftTool } from '../tools/propose-draft.js';
+import { proposeExportTool } from '../tools/propose-export.js';
+import { proposeImportTool } from '../tools/propose-import.js';
 import { proposeFeedbackTool } from '../tools/propose-feedback.js';
 import { readDesignElementTool } from '../tools/read-design-element.js';
 import { readAttachmentTool } from '../tools/read-attachment.js';
@@ -48,6 +51,8 @@ export interface ConstruirTurnDeps {
   hocuspocus: Hocuspocus;
   env: Pick<ServerEnv, 'documentReview'>;
   catalog: DesignSystemCatalog;
+  /** SDD-155: without it the conversation neither exports nor imports. */
+  exchange?: Exchange;
 }
 
 export interface ConstruirTurnInput {
@@ -64,6 +69,8 @@ export interface ConstruirTurnInput {
   files?: readonly string[];
   usageDate: string;
   openingEvents?: ConstruirEvent[];
+  /** A card the server opens with this turn (an import's preview); the model only says something about it. */
+  card?: ConstruirCard;
   /** The card this turn answers, when it comes from one: the model's own words, so fenced as data. */
   answeredCard?: unknown;
   /** Set on the turn that created the draft (see `card-confirm.ts`). */
@@ -75,9 +82,10 @@ const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlan
 
 /** `edit_draft` writes through the live collaboration server, and the design system tools read what the server
  * ships: both are built with them. */
-export function construirTools(hocuspocus: Hocuspocus, catalog: DesignSystemCatalog): readonly AgentTool[] {
+export function construirTools(hocuspocus: Hocuspocus, catalog: DesignSystemCatalog, exchange?: Exchange, orgSlug = ''): readonly AgentTool[] {
   return [
     ...CONSTRUIR_TOOLS,
+    ...(exchange ? [proposeExportTool(exchange.exporter), proposeImportTool(exchange.importer, orgSlug)] : []),
     createEditDraftTool(hocuspocus),
     findDesignSystemsTool(catalog),
     showDesignSystemTool(catalog),
@@ -106,6 +114,8 @@ async function currentRequirements(scope: ProjectScope, docId: string) {
   return checkRequirements(scope, docId).catch(() => undefined);
 }
 
+const cardEvent = (card: ConstruirCard): ConstruirEvent => ({ type: 'card', card });
+
 export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: ConstruirTurnInput): Promise<PreparedTurn> {
   const { access, conversation, userMessage, preferredKind, usageDate, target } = input;
   const designs = await access.tenantDb.designs.list({ projectId: access.project.id, conversationId: conversation.id });
@@ -117,6 +127,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
   if (open === null) throw new NotFoundError('no such design system in this project');
   // A new message, typed or from the card, leaves no question pending.
   if (conversation.card) await access.tenantDb.agent.conversations.setCard(conversation.id, null);
+  if (input.card) await access.tenantDb.agent.conversations.setCard(conversation.id, input.card);
   if (!conversation.title) await access.tenantDb.agent.conversations.setTitle(conversation.id, titleFrom(userMessage));
 
   const documentId = conversation.documentId;
@@ -163,14 +174,14 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     turnContext: prompt.turnContext,
     promptSections: prompt.sections,
     userMessage,
-    tools: [
-      ...construirTools(deps.hocuspocus, deps.catalog),
+    tools: input.card ? [] : [
+      ...construirTools(deps.hocuspocus, deps.catalog, deps.exchange, access.org.slug),
       ...(scope.kind === 'design' ? createDesignTokenTools() : []),
       // The person selecting an element is what authorizes changing it without a card (SDD-161 D2).
-      ...(element ? [readDesignElementTool, createEditDesignElementTool()] : []),
+      ...(element && !input.card ? [readDesignElementTool, createEditDesignElementTool()] : []),
     ],
     toolCtx,
-    openingEvents: input.openingEvents,
+    openingEvents: input.card ? [...(input.openingEvents ?? []), cardEvent(input.card)] : input.openingEvents,
     closingEvents: element && ((finishReason) => (element.announced ? [designProgressEvent(element, designProgressStatus(element.outcome, finishReason))] : [])),
     drainEvents: () => queued.splice(0),
     preamble: (subTurn) => evidenceNote(subTurn, toolCtx, input.research),

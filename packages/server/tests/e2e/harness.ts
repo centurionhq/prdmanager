@@ -21,6 +21,9 @@ import { Neo4jGraphDatabase } from '@prdm/core';
 import { assertDbAllowed, createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, useWorkerDb, type PgTestDb } from '@prdm/testkit';
 import { buildServer } from '../../src/build-server.js';
 import { createDesignJobRunner } from '../../src/design/generate-job.js';
+import { createExportJobRunner } from '../../src/export/export-job.js';
+import type { Egress } from '../../src/net/egress.js';
+import { createRenderService } from '../../src/render/service.js';
 import type { LlmClient } from '../../src/agent/llm-client.js';
 import type { JobRunner } from '../../src/jobs/runner.js';
 import { createPreviewServer } from '../../src/preview/listener.js';
@@ -62,6 +65,7 @@ export interface Journey {
   /** Only with `designs`. */
   preview?: ReturnType<typeof createPreviewServer>;
   designJobs?: JobRunner;
+  exportJobs?: JobRunner;
   app: Awaited<ReturnType<typeof buildServer>>;
   pg: PgTestDb;
   neo4j: Neo4jGraphDatabase;
@@ -92,7 +96,7 @@ async function signInForm(app: Journey['app'], env: ReturnType<typeof buildTestS
  * `llmScript` replaces the model's turns for a journey that talks to it differently (Construir), and
  * `llmClient` the whole model. `designs` adds the preview listener and the generation job runner.
  */
-export async function startJourney(options: { llmScript?: FakeLlmScript; llmClient?: LlmClient; designs?: boolean } = {}): Promise<Journey> {
+export async function startJourney(options: { llmScript?: FakeLlmScript; llmClient?: LlmClient; designs?: boolean; egress?: Egress } = {}): Promise<Journey> {
   // This harness calls `Neo4jGraphDatabase.connect` directly (it needs the raw driver for `buildServer`,
   // not `openTestDb`'s `GraphStore`), so it can't rely on `openTestPg`'s own internal guard alone —
   // see `assertDbAllowed`'s own doc comment in `@prdm/testkit`.
@@ -165,7 +169,8 @@ export async function startJourney(options: { llmScript?: FakeLlmScript; llmClie
   // from a debounced store still in flight when `stopJourney` closes the pool is caught and merely
   // logged by Hocuspocus itself (this file's own harmless, already-documented teardown-ordering noise),
   // never a failure this test's own assertions ever see.
-  const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: Boolean(process.env.E2E_DEBUG), neo4j, llmClient, githubOidcJwks: jwks, staticDir: APP_DIST });
+  const renderer = createRenderService();
+  const app = buildServer({ renderer, ...(options.egress ? { egress: options.egress } : {}), env, pool: pg.appPool, mailer: new FakeMailer(), logger: Boolean(process.env.E2E_DEBUG), neo4j, llmClient, githubOidcJwks: jwks, staticDir: APP_DIST });
   await app.ready();
   await app.listen({ port: E2E_PORT, host: '127.0.0.1' });
 
@@ -173,6 +178,8 @@ export async function startJourney(options: { llmScript?: FakeLlmScript; llmClie
   if (preview) await new Promise<void>((done) => preview.listen(PREVIEW_PORT, '127.0.0.1', done));
   const designJobs = options.designs ? createDesignJobRunner({ pool: pg.appPool, neo4j, llmClient, env, pollMs: 100, heartbeatMs: 200 }) : undefined;
   designJobs?.start();
+  const exportJobs = options.designs ? createExportJobRunner({ pool: pg.appPool, renderer, pollMs: 100, heartbeatMs: 200 }) : undefined;
+  exportJobs?.start();
 
   const alice = await seedUser(env, pg.appPool, PASSWORD);
   const bob = await seedUser(env, pg.appPool, PASSWORD);
@@ -230,11 +237,13 @@ export async function startJourney(options: { llmScript?: FakeLlmScript; llmClie
     oidcPrivateKey: privateKey,
     preview,
     designJobs,
+    exportJobs,
   };
 }
 
 export async function stopJourney(journey: Journey): Promise<void> {
   await journey.designJobs?.stop();
+  await journey.exportJobs?.stop();
   journey.preview?.closeAllConnections();
   journey.preview?.close();
   await journey.app.close();
