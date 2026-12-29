@@ -45,7 +45,7 @@ function renderPage(settings: Partial<ProjectSettings> = {}, projectRole: Projec
     [
       {
         path: '/ctx',
-        element: <Outlet context={makeProjectShellContext(orgRole, projectRole, null, undefined, settings)} />,
+        element: <Outlet context={makeProjectShellContext(orgRole, projectRole, settings)} />,
         children: [{ index: true, element: <DriftDashboard /> }],
       },
     ],

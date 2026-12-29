@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { WorkOrderContextDto, WorkProfile } from '@prdm/contracts';
+import type { WorkOrderContextDto } from '@prdm/contracts';
 import type { WorkOrderPage, WorkOrderStatusCounts, WorkOrderSummary } from '@prdm/core';
 import * as client from '../../src/api/client.js';
 import { ApiClientError } from '../../src/api/api-client-error.js';
@@ -47,9 +47,9 @@ function page(items: WorkOrderSummary[], total = items.length, counts: Partial<W
   return { items, total, statusCounts: { all: 0, pending: 0, in_progress: 0, out_of_sync: 0, done: 0, archived: 0, ...counts } };
 }
 
-function renderPage(initialEntries: string[] = ['/ctx'], workProfile: WorkProfile | null = null) {
+function renderPage(initialEntries: string[] = ['/ctx']) {
   const router = createMemoryRouter(
-    [{ path: '/ctx', element: <Outlet context={makeProjectShellContext('owner', 'admin', workProfile)} />, children: [{ index: true, element: <Ordenes /> }] }],
+    [{ path: '/ctx', element: <Outlet context={makeProjectShellContext('owner', 'admin')} />, children: [{ index: true, element: <Ordenes /> }] }],
     { initialEntries },
   );
   render(<RouterProvider router={router} />);
@@ -57,10 +57,10 @@ function renderPage(initialEntries: string[] = ['/ctx'], workProfile: WorkProfil
 }
 
 /** `renderPage` with the Construir destinations mounted, to assert where «Ir a Construir» lands. */
-function renderPageWithConstruir(workProfile: WorkProfile | null = null) {
+function renderPageWithConstruir() {
   const router = createMemoryRouter(
     [
-      { path: '/ctx', element: <Outlet context={makeProjectShellContext('owner', 'admin', workProfile)} />, children: [{ index: true, element: <Ordenes /> }] },
+      { path: '/ctx', element: <Outlet context={makeProjectShellContext('owner', 'admin')} />, children: [{ index: true, element: <Ordenes /> }] },
       { path: '/o/acme/p/web/construir', element: <p>destino: construir</p> },
       { path: '/o/acme/p/web/construir/developer', element: <p>destino: developer</p> },
     ],
@@ -547,16 +547,6 @@ describe('Ordenes', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/o/acme/p/web/construir'));
     expect(router.state.location.search).toBe('');
     expect(await screen.findByText('destino: construir')).toBeTruthy();
-  });
-
-  it('leads to the same chat whatever work profile was saved before (PRD-048)', async () => {
-    vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page([]));
-    const router = renderPageWithConstruir('developer');
-
-    await screen.findByText('Todavía no hay órdenes de trabajo para este proyecto');
-    await userEvent.click(screen.getByRole('button', { name: 'Ir a Construir' }));
-
-    await waitFor(() => expect(router.state.location.pathname).toBe('/o/acme/p/web/construir'));
   });
 
   it('does not change the filtered-empty state, which keeps «Quitar filtros»', async () => {
