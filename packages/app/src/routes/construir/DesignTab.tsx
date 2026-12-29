@@ -16,7 +16,7 @@ import type { Box } from '../../components/ElementToolbar/place-toolbar.js';
 import type { BoardScreen } from '../../components/DesignBoard/DesignBoard.js';
 import { useMediaQuery } from '../../lib/use-media-query.js';
 import styles from './CanvasTabs.module.css';
-import { useElementToolbar, type ElementMark } from './element/use-element-toolbar.js';
+import { useElementToolbar, type ElementMark, type HandMove } from './element/use-element-toolbar.js';
 import { Annotate } from './Annotate.js';
 import { DeckEdit, useSlideEdit } from './deck/DeckEdit.js';
 import { DeckSide } from './deck/DeckSide.js';
@@ -88,6 +88,7 @@ export interface DesignTabProps {
   readonly work?: DesignWork | null;
   /** Says in the chat what the person changed here by hand. */
   readonly onHand?: (text: string) => void;
+  readonly onMoved?: (move: HandMove) => void;
   /** The earlier version being looked at, and the one beside the current one: the chat speaks of them too. */
   readonly viewing: ViewedRevision | null;
   readonly onViewing: (viewing: ViewedRevision | null) => void;
@@ -128,7 +129,7 @@ function marked(screens: readonly BoardScreen[], { screens: paths, status, revis
   return mark ? screens.map((screen) => (paths.includes(screen.path) && screen.path !== skip ? { ...screen, mark } : screen)) : screens;
 }
 
-export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null, onHand, layers = null, present = null, unlocks = 0, marks = [], onMarks = () => {}, viewing, onViewing: setViewing, comparing, onComparing, version = null }: DesignTabProps): ReactElement {
+export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null, onHand, onMoved, layers = null, present = null, unlocks = 0, marks = [], onMarks = () => {}, viewing, onViewing: setViewing, comparing, onComparing, version = null }: DesignTabProps): ReactElement {
   const [live, setLive] = useState<readonly string[]>([]);
   const isMobile = useMediaQuery('(max-width: 767px)');
   const [panel, setPanel] = useState<PanelKind | null>(null);
@@ -299,6 +300,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     inspecting: inspecting && panel === null,
     onInspect: inspect,
     onHand: (what, revision) => onHand?.(`editó ${what} a mano · versión ${revision}`),
+    onMoved,
     onUndo: () => step('undo'),
     onCommented: comments.reload,
     unlocks,

@@ -21,6 +21,7 @@ import { annotationLabel, annotationSuffix, annotationTarget, captureShots, type
 import { contextLabel, contextSuffix, contextTarget, type DesignContext } from './construir/design-context.js';
 import { DesignChanges } from './construir/DesignChanges.js';
 import { elementName } from './construir/design-work.js';
+import type { HandMove } from './construir/element/use-element-toolbar.js';
 import type { BoardSelection } from './construir/DesignTab.js';
 import { DocumentPane } from './construir/DocumentPane.js';
 import { ActionCard } from '../components/ActionCard/ActionCard.js';
@@ -281,6 +282,7 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
   const [focusRequest, setFocusRequest] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [unlocks, setUnlocks] = useState(0);
+  const [moved, setMoved] = useState<HandMove | null>(null);
   const [forgetting, setForgetting] = useState<ProjectPreference | null>(null);
   const [forgotten, setForgotten] = useState(0);
   /** A template the person picked in the gallery: the chat asks before anything is created. */
@@ -460,6 +462,7 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
       onRemoveSystem={() => setRemovedSystem(openSystem?.id ?? null)}
       designChanges={
         <DesignChanges
+          moved={moved}
           orgSlug={orgSlug}
           projectSlug={projectSlug}
           designs={designs.designs}
@@ -509,7 +512,7 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
     ) : null;
   const imported = state.card?.kind === 'confirm' && state.card.action === 'create_imported_design' && conversation.conversationId ? state.card : null;
   const board = designs.available ? (
-    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} present={state.present} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} marks={marks} onMarks={setMarks} viewing={viewing} onViewing={setViewing} comparing={comparing} onComparing={setComparing} version={state.version} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} catalog={
+    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} present={state.present} onMoved={setMoved} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} marks={marks} onMarks={setMarks} viewing={viewing} onViewing={setViewing} comparing={comparing} onComparing={setComparing} version={state.version} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} catalog={
       <CatalogPane
         orgSlug={orgSlug}
         projectSlug={projectSlug}

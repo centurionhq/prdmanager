@@ -110,6 +110,37 @@ function runsUnder(node: Node, marks: Omit<DesignTextRun, 'text'>): DesignTextRu
   return childrenOf(element).flatMap((child) => runsUnder(child, inner));
 }
 
+const SIBLING_NAMES: Readonly<Record<string, string>> = {
+  h1: 'el título', h2: 'el título', h3: 'el título', h4: 'el título', h5: 'el título', h6: 'el título',
+  p: 'el párrafo', a: 'el botón', button: 'el botón', img: 'la imagen', table: 'la tabla', ul: 'la lista', ol: 'la lista',
+  li: 'el ítem', nav: 'la navegación', header: 'el encabezado', footer: 'el pie', section: 'la sección', form: 'el formulario',
+};
+/** As many places as the screen is asked about at once. */
+const SIBLINGS_MAX = 60;
+
+export interface Siblings {
+  /** The elements it can change places with, in order. */
+  readonly others: readonly { readonly id: string; readonly name: string }[];
+  /** How many of them come before it. */
+  readonly at: number;
+}
+
+export function siblingsOf(source: string, elementId: string): Siblings | null {
+  if (!designElementIdSchema.safeParse(elementId).success) return null;
+  const element = findIn(parseScreen(source), `[data-cn-id="${elementId}"]`);
+  if (!element) return null;
+  const walk = (next: (node: Element) => Element | null): { id: string; name: string }[] => {
+    const found: { id: string; name: string }[] = [];
+    for (let node = next(element); node && found.length < SIBLINGS_MAX; node = next(node)) {
+      const id = idOf(node);
+      if (id !== null) found.push({ id, name: SIBLING_NAMES[tagOf(node)] ?? 'el bloque' });
+    }
+    return found;
+  };
+  const before = walk(previousOf).reverse();
+  return { others: [...before, ...walk(nextOf)], at: before.length };
+}
+
 function kindOf(element: Element): ElementKind {
   const tag = tagOf(element);
   if (tag === 'img') return 'image';

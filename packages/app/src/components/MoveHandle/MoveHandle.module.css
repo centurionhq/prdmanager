@@ -1,0 +1,58 @@
+.grip {
+  position: absolute;
+  z-index: 3;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -26px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  background: var(--superficie);
+  color: var(--cianotipo);
+  border: 2px solid var(--cianotipo);
+  cursor: grab;
+  touch-action: none;
+}
+
+/* A finger needs more than what is drawn. */
+@media (pointer: coarse) {
+  .grip {
+    width: 44px;
+    height: 44px;
+    margin: -22px 0 0 -46px;
+  }
+}
+
+.grip:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.line {
+  position: absolute;
+  z-index: 3;
+  background: var(--cianotipo);
+  pointer-events: none;
+}
+
+.bar {
+  position: absolute;
+  z-index: 4;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px;
+  background: var(--superficie);
+  border: 1px solid var(--cianotipo);
+}
+
+.where {
+  margin: 0;
+  flex-basis: 100%;
+  text-align: center;
+}

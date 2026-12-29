@@ -12,6 +12,7 @@ import type { Mark } from './annotations.js';
 import type { VersionRequest } from './turn-reducer.js';
 import type { Comparison } from './use-compare.js';
 import type { ViewedRevision } from './use-board-frames.js';
+import type { HandMove } from './element/use-element-toolbar.js';
 import { DesignTab, type BoardSelection, type OpenRequest } from './DesignTab.js';
 import type { DesignWork } from './design-work.js';
 import type { LayersRequest } from './turn-reducer.js';
@@ -57,13 +58,14 @@ export interface CanvasTabsProps {
   /** The files attached to the conversation. */
   readonly attached?: ReactNode;
   readonly onHand?: (text: string) => void;
+  readonly onMoved?: (move: HandMove) => void;
   readonly present?: { readonly designId: string; readonly at: number } | null;
   readonly layers?: LayersRequest | null;
   /** The catalog tab: what the project keeps for the agent. */
   readonly catalog?: ReactNode;
 }
 
-export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded, onAsk, work = null, onHand, layers = null, present = null, exporting = null, attached = null, unlocks = 0, marks, onMarks, viewing, onViewing, comparing, onComparing, version, catalog = null }: CanvasTabsProps): ReactElement {
+export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded, onAsk, work = null, onHand, onMoved, layers = null, present = null, exporting = null, attached = null, unlocks = 0, marks, onMarks, viewing, onViewing, comparing, onComparing, version, catalog = null }: CanvasTabsProps): ReactElement {
   const [goTo, setGoTo] = useState<{ key: string; at: number } | null>(null);
   const narrow = useMediaQuery('(max-width: 767px)');
   const reach = (key: string): void => setGoTo((last) => ({ key, at: (last?.at ?? 0) + 1 }));
@@ -76,7 +78,7 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, ac
       // Stays mounted: coming back must not reload every screen nor lose the view.
       keepMounted: true,
       panel: (
-        <DesignTab orgSlug={orgSlug} projectSlug={projectSlug} designs={designs.designs} jobs={designs.jobs} selection={selection} onSelection={onSelection} goTo={goTo} onGoTo={reach} openRequest={openRequest} onChanged={designs.reload} onAsk={onAsk} work={work} onHand={onHand} layers={layers} present={present} unlocks={unlocks} marks={marks} onMarks={onMarks} viewing={viewing} onViewing={onViewing} comparing={comparing} onComparing={onComparing} version={version} />
+        <DesignTab orgSlug={orgSlug} projectSlug={projectSlug} designs={designs.designs} jobs={designs.jobs} selection={selection} onSelection={onSelection} goTo={goTo} onGoTo={reach} openRequest={openRequest} onChanged={designs.reload} onAsk={onAsk} work={work} onHand={onHand} onMoved={onMoved} layers={layers} present={present} unlocks={unlocks} marks={marks} onMarks={onMarks} viewing={viewing} onViewing={onViewing} comparing={comparing} onComparing={onComparing} version={version} />
       ),
     },
     {

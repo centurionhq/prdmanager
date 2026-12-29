@@ -12,6 +12,7 @@ import { errorMessage } from '../../api/error-message.js';
 import { DesignCard } from '../../components/AgentChanges/DesignCard.js';
 import { readElement } from './element/element-source.js';
 import { elementName, type ElementName } from './design-work.js';
+import type { HandMove } from './element/use-element-toolbar.js';
 import type { ConstruirState } from './turn-reducer.js';
 
 export interface DesignChangesProps {
@@ -26,6 +27,8 @@ export interface DesignChangesProps {
   readonly onRetry: () => void;
   /** A lock was taken off from the chat: the canvas reads them again. */
   readonly onUnlocked: () => void;
+  /** The last element the person reordered on the canvas (WO-951). */
+  readonly moved?: HandMove | null;
 }
 
 /** Where a change stands after what the person has done with it here. */
@@ -91,9 +94,11 @@ interface ChangeProps extends Pick<DesignChangesProps, 'orgSlug' | 'projectSlug'
   readonly design: DesignProject;
   readonly name: ElementName;
   readonly disabled: boolean;
+  /** Instead of what the edit says of itself, for a change made by hand. */
+  readonly said?: string;
 }
 
-function Change({ orgSlug, projectSlug, designs, edit, design, name, disabled, onChanged, onVersions }: ChangeProps): ReactElement {
+function Change({ orgSlug, projectSlug, designs, edit, design, name, disabled, said, onChanged, onVersions }: ChangeProps): ReactElement {
   const [step, setStep] = useState<Step>({ latest: edit.revision, undone: false });
   const [pending, setPending] = useState(false);
 
@@ -116,11 +121,13 @@ function Change({ orgSlug, projectSlug, designs, edit, design, name, disabled, o
       });
   }
 
+  const meta = said === undefined ? whatChanged(edit) : `${said} · versión ${edit.revision}`;
+
   if (step.stale || design.revision > step.latest) {
     return (
       <DesignCard
         title="Ya hay cambios posteriores"
-        meta={whatChanged(edit)}
+        meta={meta}
         lines={['Deshacer desde acá tocaría otra cosa. Elegí la versión a la que querés volver.']}
         action={{ label: 'Ver en Versiones', onClick: () => onVersions(edit.designId) }}
       />
@@ -137,8 +144,8 @@ function Change({ orgSlug, projectSlug, designs, edit, design, name, disabled, o
   return (
     <DesignCard
       title={edit.slides ? (edit.slides.action === 'delete' ? 'Se puede deshacer' : 'Listo') : edit.element ? 'Listo' : `${screensOf(edit.screens.length)} ${edit.screens.length === 1 ? 'actualizada' : 'actualizadas'}`}
-      meta={whatChanged(edit)}
-      lines={detail(edit, designs)}
+      meta={meta}
+      lines={said === undefined ? detail(edit, designs) : []}
       action={{ label: many ? `Deshacer en las ${many}` : 'Deshacer', icon: '↶', disabled: busy, onClick: () => walk('undo') }}
       error={step.error}
     />
@@ -210,7 +217,7 @@ function refusal(code: string | undefined, name: ElementName | null): string {
   return `No pude cambiar ${what}.`;
 }
 
-export function DesignChanges({ orgSlug, projectSlug, designs, state, label, onChanged, onVersions, onRetry, onUnlocked }: DesignChangesProps): ReactElement {
+export function DesignChanges({ orgSlug, projectSlug, designs, state, label, onChanged, onVersions, onRetry, onUnlocked, moved = null }: DesignChangesProps): ReactElement {
   const work = state.designWork;
   const name = work?.elementId ? elementName(label(work.designId, work.elementId)) : null;
   // Only the last change of each design: an earlier one is not what an undo would take back.
@@ -218,6 +225,8 @@ export function DesignChanges({ orgSlug, projectSlug, designs, state, label, onC
   // A turn that broke says so by itself, with its own way to go on.
   const notApplied = work?.status === 'failed' && !state.busy && !state.error && state.finishReason !== 'error';
   const code = refusalCode(state.items);
+
+  const movedDesign = moved && designs.find((candidate) => candidate.id === moved.designId);
 
   return (
     <>
@@ -238,6 +247,21 @@ export function DesignChanges({ orgSlug, projectSlug, designs, state, label, onC
           />
         ) : null;
       })}
+      {movedDesign ? (
+        <Change
+          key={`moved:${moved.designId}:${moved.revision}`}
+          orgSlug={orgSlug}
+          projectSlug={projectSlug}
+          designs={designs}
+          edit={{ designId: moved.designId, revision: moved.revision, screens: [moved.path], variables: [], literals: [] }}
+          design={movedDesign}
+          name={elementName(undefined)}
+          said={moved.text}
+          disabled={state.busy}
+          onChanged={onChanged}
+          onVersions={onVersions}
+        />
+      ) : null}
       {work?.status === 'working' && state.busy ? (
         <DesignCard
           title={name ? `Cambiando ${name.the}…` : 'Cambiando los estilos del diseño…'}
