@@ -18,6 +18,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createDocument } from './accessibility-helpers.js';
 import { PASSWORD, startJourney, stopJourney, type Journey } from './harness.js';
 
 let journey: Journey;
@@ -64,15 +65,6 @@ async function typeIntoEmptyBody(page: Page, text: string): Promise<void> {
     if (i > 0) await page.keyboard.press('Enter');
     if (line.length > 0) await page.keyboard.type(line);
   }
-}
-
-/** Scoped to the «Crear a mano» dialog: the documents list also has its own search input. */
-async function createDocument(page: Page, kind: string, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Crear a mano' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Tipo de documento').selectOption(kind);
-  await dialog.getByLabel('Título').fill(title);
-  await dialog.getByRole('button', { name: 'Crear' }).click();
 }
 
 /** «Crear a mano»'s title only seeds the first snapshot, never the live `Y.Doc` this form edits. */

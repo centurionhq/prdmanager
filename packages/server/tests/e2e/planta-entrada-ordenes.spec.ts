@@ -52,6 +52,7 @@ import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import type { FeatureLineDto, LineBoardDto } from '@prdm/contracts';
+import { createDocument } from './accessibility-helpers.js';
 import { PASSWORD, startJourney, stopJourney, type Journey } from './harness.js';
 import { mutationHeaders } from '../helpers/csrf.js';
 
@@ -145,17 +146,6 @@ async function typeIntoEmptyBody(page: Page, text: string): Promise<void> {
   await page.locator('.cm-content').click();
   await page.keyboard.press('Control+a');
   await typeLines(page, text);
-}
-
-/** Scoped to the «Crear a mano» dialog: the documents list page also has its own "Buscar por id o
- * título" search input, whose accessible name contains "título" too, so an unscoped `getByLabel('Título')`
- * matches both. */
-async function createDocument(page: Page, kind: string, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Crear a mano' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Tipo de documento').selectOption(kind);
-  await dialog.getByLabel('Título').fill(title);
-  await dialog.getByRole('button', { name: 'Crear' }).click();
 }
 
 /** The live collab document's frontmatter starts genuinely empty (same reasoning as the body — see

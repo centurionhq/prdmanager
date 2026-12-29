@@ -18,6 +18,7 @@
  * same convention as `full-journey.spec.ts`/`accessibility.spec.ts`, never a second parallel setup.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { createDocument } from './accessibility-helpers.js';
 import { PASSWORD, startJourney, stopJourney, type Journey } from './harness.js';
 
 let journey: Journey;
@@ -143,14 +144,7 @@ test('a Vista previa edit stays lossless, syncs live, is blamed correctly, and f
 
   await test.step('Alice creates a PRD with a multi-paragraph body', async () => {
     await pageAlice.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/documents`);
-    await pageAlice.getByRole('button', { name: 'Crear a mano' }).click();
-    // Scoped to the «Crear a mano» dialog: the documents list page also has its own "Buscar por id o
-    // título" search input, whose accessible name contains "título" too, so an unscoped `getByLabel('Título')`
-    // matches both.
-    const newDocumentDialog = pageAlice.getByRole('dialog');
-    await newDocumentDialog.getByLabel('Tipo de documento').selectOption('PRD');
-    await newDocumentDialog.getByLabel('Título').fill('Preview Editor Journey');
-    await newDocumentDialog.getByRole('button', { name: 'Crear' }).click();
+    await createDocument(pageAlice, 'PRD', 'Preview Editor Journey');
 
     const link = pageAlice.getByRole('link', { name: /^PRD-\d+$/ });
     await expect(link).toBeVisible();

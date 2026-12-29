@@ -5,7 +5,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { startJourney, stopJourney, type Journey } from './harness.js';
-import { expectNoViolations, login, switchToMarkdownTab } from './accessibility-helpers.js';
+import { createDocument, expectNoViolations, login, switchToMarkdownTab } from './accessibility-helpers.js';
 
 let journey: Journey;
 
@@ -122,10 +122,8 @@ test.describe('Accessibility gate: ported frontend screens (WO-369)', () => {
     await page.getByRole('button', { name: 'Crear a mano' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     await expectNoViolations(page, 'Documentos: «Crear a mano» modal (open)');
-    const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Tipo de documento').selectOption('PRD');
-    await dialog.getByLabel('Título').fill('A11y Review PRD');
-    await dialog.getByRole('button', { name: 'Crear' }).click();
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click();
+    await createDocument(page, 'PRD', 'A11y Review PRD');
 
     const link = page.getByRole('row', { name: 'A11y Review PRD' }).getByRole('link', { name: /^PRD-\d+$/ });
     await expect(link).toBeVisible();

@@ -31,6 +31,7 @@
  * a violation even in the (currently nonexistent) case where a browser doesn't also log it to console.
  */
 import { expect, test, type Page } from '@playwright/test';
+import { createDocument } from '../e2e/accessibility-helpers.js';
 import { startJourney, stopJourney, PASSWORD, type Journey } from '../e2e/harness.js';
 
 let journey: Journey;
@@ -83,10 +84,7 @@ test("CodeMirror 6 + y-codemirror.next inject their styles cleanly under style-s
   expect(cspHeader).toMatch(/style-src 'self' 'nonce-[^']+'/);
   expect(cspHeader).not.toContain('unsafe-inline');
 
-  await page.getByRole('button', { name: 'Crear a mano' }).click();
-  await page.getByLabel('Tipo de documento').selectOption('PRD');
-  await page.getByLabel('Título').fill('WO-085 CSP learning doc');
-  await page.getByRole('button', { name: 'Crear' }).click();
+  await createDocument(page, 'PRD', 'WO-085 CSP learning doc');
 
   const link = page.getByRole('link', { name: /^PRD-\d+$/ });
   await expect(link).toBeVisible();

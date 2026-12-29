@@ -56,7 +56,7 @@ describe('DocumentsList', () => {
     expect(createDocument).not.toHaveBeenCalled();
   });
 
-  it.each(['BC', 'PRD', 'SDD'])('takes the kind the list is filtered by (%s) to Construir', async (kind) => {
+  it.each(['BC', 'PRD', 'MRD', 'FR', 'SDD', 'ADR', 'ART'])('takes the kind the list is filtered by (%s) to Construir', async (kind) => {
     renderPage('member', 'editor');
     await screen.findByText('PRD-001');
 
@@ -86,7 +86,19 @@ describe('DocumentsList', () => {
     expect((screen.getByLabelText('Tipo de documento') as HTMLSelectElement).value).toBe('ADR');
   });
 
-  it('still creates a blank document of any kind by hand', async () => {
+  it('does not offer BC nor PRD by hand: they are only created in the chat (WO-1196)', async () => {
+    renderPage('member', 'editor');
+    await screen.findByText('PRD-001');
+
+    await userEvent.click(screen.getByRole('radio', { name: 'BC' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Crear a mano' }));
+
+    const select = screen.getByLabelText('Tipo de documento') as HTMLSelectElement;
+    expect([...select.options].map((option) => option.value)).toEqual(['MRD', 'FR', 'SDD', 'ADR', 'ART', 'FB']);
+    expect(select.value).toBe('MRD');
+  });
+
+  it('still creates a blank document of the other kinds by hand', async () => {
     renderPage('member', 'editor');
     await screen.findByText('PRD-001');
 

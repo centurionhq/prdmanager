@@ -20,6 +20,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { SignJWT } from 'jose';
 import { expect, request as playwrightRequest, test, type BrowserContext, type Page } from '@playwright/test';
 import { GITHUB_OIDC_ISSUER } from '../../src/auth/github-oidc.js';
+import { createDocument } from './accessibility-helpers.js';
 import { githubOidcClaims, startJourney, stopJourney, OIDC_KID_EXPORT, PASSWORD, type Journey } from './harness.js';
 
 let journey: Journey;
@@ -133,18 +134,6 @@ async function publishFromReview(page: Page): Promise<void> {
   await switchToValidationTab(page);
   await page.getByRole('button', { name: 'Publicar' }).click();
   await page.getByRole('button', { name: /^Publicar versión \d+$/ }).click();
-}
-
-/** Opens the «Crear a mano» dialog and creates a document of `kind` titled `title`. Every field lookup
- * is scoped to the dialog itself: the documents list page behind it also has its own "Buscar por id o
- * título" search input, whose accessible name contains "título" too, so an unscoped `page.getByLabel('Título')`
- * would match both and fail Playwright's strict-locator check. */
-async function createDocument(page: Page, kind: string, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Crear a mano' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Tipo de documento').selectOption(kind);
-  await dialog.getByLabel('Título').fill(title);
-  await dialog.getByRole('button', { name: 'Crear' }).click();
 }
 
 /** Same "Título" ambiguity as `createDocument`'s own doc comment, on a document's OWN detail page

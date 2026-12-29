@@ -1,7 +1,7 @@
 /**
  * «Crear a mano» (WO-1185, SDD-166): the blank-template form that «Nuevo documento» used to open (SDD-013,
- * WO-356). Creating now starts in Construir; this stays for what the chat cannot do: the kinds it does not
- * write (it only writes BC and PRD) and a blank document without the model.
+ * WO-356). Creating now starts in Construir, and BC and PRD only there (WO-1196, SDD-167). This stays for a
+ * blank document without the model, which the chat cannot do.
  */
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { documentTitleSchema, TEMPLATE_DOCUMENT_KINDS, type DocumentDetail, type DocumentKind } from '@prdm/contracts';
@@ -19,7 +19,8 @@ export interface NewDocumentModalProps {
   readonly onCreated: (doc: DocumentDetail) => void;
 }
 
-const DEFAULT_KIND: DocumentKind = TEMPLATE_DOCUMENT_KINDS[0] ?? 'MRD';
+const MANUAL_KINDS = TEMPLATE_DOCUMENT_KINDS.filter((kind) => kind !== 'BC' && kind !== 'PRD');
+const DEFAULT_KIND: DocumentKind = MANUAL_KINDS[0] ?? 'MRD';
 
 export function NewDocumentModal({ orgSlug, projectSlug, filteredKind, onCreated }: NewDocumentModalProps): ReactElement {
   const [open, setOpen] = useState(false);
@@ -33,7 +34,7 @@ export function NewDocumentModal({ orgSlug, projectSlug, filteredKind, onCreated
   const titleValid = documentTitleSchema.safeParse(title).success;
 
   function start(): void {
-    setKind(TEMPLATE_DOCUMENT_KINDS.find((template) => template === filteredKind) ?? DEFAULT_KIND);
+    setKind(MANUAL_KINDS.find((manual) => manual === filteredKind) ?? DEFAULT_KIND);
     setOpen(true);
   }
 
@@ -63,7 +64,7 @@ export function NewDocumentModal({ orgSlug, projectSlug, filteredKind, onCreated
           <div className={formStyles.field}>
             <label htmlFor="new-document-kind">Tipo de documento</label>
             <select id="new-document-kind" value={kind} onChange={(e) => setKind(e.target.value as DocumentKind)}>
-              {TEMPLATE_DOCUMENT_KINDS.map((k) => (
+              {MANUAL_KINDS.map((k) => (
                 <option key={k} value={k}>
                   {k}
                 </option>
