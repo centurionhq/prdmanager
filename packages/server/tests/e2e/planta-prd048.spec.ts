@@ -183,3 +183,70 @@ for (const viewport of [DESKTOP, PHONE]) {
     await context.close();
   });
 }
+
+/** A hundred stopped initiatives cannot be seeded one by one: the real answer is fetched and extended. */
+async function withHundredStopped(context: BrowserContext): Promise<void> {
+  await context.route('**/api/app/organizations/*/projects/*/line-board', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { features: unknown[] };
+    const extra = Array.from({ length: 100 - STOPPED }, (_, i) => ({
+      id: `FR-${900 + i}`,
+      kind: 'FR',
+      title: `Iniciativa detenida ${i + 1}`,
+      status: 'approved',
+      station: 'diseno_tecnico',
+      andonStation: 'diseno_tecnico',
+      progress: { done: 0, total: 0, stopped: 0 },
+      children: [],
+    }));
+    await route.fulfill({ response, json: { ...body, features: [...body.features, ...extra] } });
+  });
+}
+
+/** What of the seven station headers sticks out of its own column: the name, the count or its words. */
+const spilled = (page: Page): Promise<string[]> =>
+  gridHeader(page).evaluate((header) => {
+    const textNodes = (root: Node): Node[] => (root.nodeType === Node.TEXT_NODE ? [root] : [...root.childNodes].flatMap(textNodes));
+    return [...header.querySelectorAll('button[aria-pressed]')].flatMap((name) => {
+      const cell = name.closest('[role="group"] > span')!;
+      const column = cell.getBoundingClientRect();
+      return [...cell.querySelectorAll('button')].flatMap((button) => {
+        // Text clipped to 1px for assistive tech only is not something that can stick out.
+        const texts = textNodes(button).filter((node) => node.parentElement!.getBoundingClientRect().width > 1);
+        const boxes = [button.getBoundingClientRect(), ...texts.flatMap((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return [...range.getClientRects()];
+        })];
+        const out = boxes.some((box) => box.width > 0 && (box.left < column.left - 1 || box.right > column.right + 1));
+        return out ? [`${button.textContent} (columna ${Math.round(column.width)}px)`] : [];
+      });
+    });
+  });
+
+test('el encabezado de cada estación cabe en su columna con 100 detenidas, de 768 a 1440 px (WO-1219)', async ({ browser }) => {
+  const { baseUrl, org, project, alice } = journey;
+  const context = await browser.newContext({ viewport: DESKTOP });
+  await withReportedProject(context);
+  await withHundredStopped(context);
+  const page = await context.newPage();
+  await login(page, baseUrl, alice.email);
+
+  for (const width of [768, 1024, 1280, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}`);
+    const hundred = page.getByRole('button', { name: '100 detenidas en Diseño técnico: filtrar la línea de detenidas' });
+    await expect(hundred).toBeVisible();
+    await page.screenshot({ path: `${SHOTS}planta-prd048-encabezado-${width}.png` });
+    expect.soft(await spilled(page), `a ${width}px`).toEqual([]);
+    expect.soft(await height(hundred), `el conteo a ${width}px`).toBeGreaterThanOrEqual(44);
+    await expectNoHorizontalScroll(page);
+  }
+
+  await page.setViewportSize(PHONE);
+  await page.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}`);
+  const name = gridHeader(page).getByRole('button', { name: 'Diseño técnico', exact: true });
+  await expect(name).toBeVisible();
+  expect(await height(name), 'el nombre de la estación a 375px').toBeGreaterThanOrEqual(44);
+  await context.close();
+});

@@ -110,7 +110,8 @@ interface StationHeadProps {
 /** The station name filters by station; its count of stopped initiatives narrows to them (FR-090). */
 function StationHead({ station, stopped, explored, selected, onToggle, onExplore }: StationHeadProps): ReactElement {
   const { label, help } = STATION_META[station];
-  const counted = `${stopped} ${stopped === 1 ? 'detenida' : 'detenidas'}`;
+  const word = stopped === 1 ? 'detenida' : 'detenidas';
+  const counted = `${stopped} ${word}`;
   return (
     <span className={stopped > 0 ? `${styles.station} ${styles.stationStopped}` : styles.station}>
       <Tooltip text={help} tone="onDark" pressed={selected} onClick={() => onToggle(station)}>
@@ -125,7 +126,9 @@ function StationHead({ station, stopped, explored, selected, onToggle, onExplore
           onClick={() => onExplore(station)}
         >
           <span aria-hidden="true" className={styles.countDot} />
-          <span>{counted}</span>
+          <span className={styles.countText}>
+            <span>{stopped}</span> <span className={styles.countWord}>{word}</span>
+          </span>
         </button>
       ) : null}
     </span>
