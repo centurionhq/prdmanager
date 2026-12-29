@@ -10,6 +10,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import { disableRequestTimeout } from '../agent/run-turn.js';
 import { readAgentUsage } from '../agent/design-quota.js';
+import { isCheckpoint } from '../design/job-transcript.js';
 import type { Auth } from '../auth/build-auth.js';
 import type { ServerEnv } from '../env.js';
 import { ConflictError, ForbiddenError, HttpError, NotFoundError, RateLimitedError, ValidationError } from '../errors.js';
@@ -134,6 +135,8 @@ export function registerDesignJobRoutes(app: FastifyInstance, { auth, pool, env,
         const events = await context.repos.jobs.eventsAfter(context.job.id, seq);
         for (const event of events) {
           seq = event.seq;
+          // What the job keeps to go on from holds file contents and tool results: it never leaves.
+          if (isCheckpoint(event.data)) continue;
           write(`id: ${seq}\nevent: job\ndata: ${JSON.stringify(event.data)}\n\n`);
           spokeAt = Date.now();
         }
