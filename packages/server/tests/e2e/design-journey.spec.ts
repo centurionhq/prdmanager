@@ -301,8 +301,9 @@ for (const viewport of VIEWPORTS) {
     await expectNoOverflow(page);
     await shot(page, '6-lienzo-375');
 
-    await page.getByRole('tab', { name: 'Design system' }).click();
-    await expect(page.getByText('En uso')).toBeVisible();
+    // The tab has the short name on a phone.
+    await page.getByRole('tab', { name: viewport.width < 768 ? 'Sistema' : 'Design system' }).click();
+    await expect(page.getByRole('button', { name: /por defecto/ })).toBeVisible();
     await expectNoViolations(page, 'design system');
     await shot(page, '7-design-system');
 
