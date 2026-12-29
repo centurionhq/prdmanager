@@ -56,7 +56,7 @@ import { registerDocumentPublishRoute } from './api/documents-publish.js';
 import { registerDocumentVersionRoutes } from './api/documents-versions.js';
 import { registerDocumentCommentRoutes } from './api/documents-comments.js';
 import { registerDocumentAgentRoutes } from './api/documents-agent.js';
-import { createAgentTurnRunner } from './agent/run-turn.js';
+import { createAgentTurnRunner, type AgentTurnRunner, type DrainOptions } from './agent/run-turn.js';
 import { registerConstruirCardRoutes } from './api/construir-cards.js';
 import { registerConstruirConversationRoutes } from './api/construir-conversations.js';
 import { registerConstruirJustificationRoutes } from './api/construir-justification.js';
@@ -110,6 +110,8 @@ declare module 'fastify' {
     clock: () => Date;
     auth?: Auth;
     routeAccessRegistry: RouteRegistry;
+    /** Waits for the chat turns in progress and cuts those that do not end; before `close()`. */
+    drainAgentTurns: (options?: DrainOptions) => Promise<void>;
     /** GitHub Actions OIDC verification deps (SDD-010, WO-179): a real, network-backed JWKS resolver
      * in production, a `createLocalJWKSet` built from a throwaway keypair in tests — see
      * `./auth/github-oidc.js`'s module doc comment. Consumed by the code-reports baseline gate. */
@@ -227,7 +229,10 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
   // /api/app/* alike — carries these (SDD-006 §Cabeceras).
   registerSecurityHeaders(app, env);
 
-  registerHealthRoute(app);
+  // One runner for every agent route family, built further down, once there is a model.
+  let turnRunner: AgentTurnRunner | undefined;
+  app.decorate('drainAgentTurns', async (options?: DrainOptions) => turnRunner?.drain(options));
+  registerHealthRoute(app, () => turnRunner?.busy() ?? false);
 
   if (staticDir) {
     // `serve: false`: this plugin would otherwise auto-register its own route(s) (a single `GET /*` by default,
@@ -351,7 +356,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerDocumentCommentRoutes(app, { auth, pool, env, hocuspocus, rateLimiter: buildCommentRateLimiter(app) });
       if (llmClient) {
         // One runner and one rate limiter for every agent route family: both limits are per user.
-        const turnRunner = createAgentTurnRunner({ pool, env, llmClient, model: env.deepseek?.model, clock, agentStreamRevocationHub });
+        turnRunner = createAgentTurnRunner({ pool, env, llmClient, model: env.deepseek?.model, clock, agentStreamRevocationHub });
         const agentRateLimiter = buildAgentRateLimiter(app, env.agentQuotas.rpmPerUser);
         registerDocumentAgentRoutes(app, { auth, pool, env, neo4j, hocuspocus, turnRunner, rateLimiter: agentRateLimiter });
         const construir = { auth, pool, env, neo4j, hocuspocus, turnRunner, rateLimiter: agentRateLimiter, catalog: designSystems, exchange: { exporter, importer } };

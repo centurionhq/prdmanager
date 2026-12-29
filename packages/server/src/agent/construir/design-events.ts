@@ -66,7 +66,7 @@ export function persistedDesignEdits(messages: readonly AgentMessageRecord[]): C
 /** How it ended. A change already written stays written, however the turn stopped. */
 export function designProgressStatus(outcome: TurnElement['outcome'], finishReason: ConstruirFinishReason): ConstruirDesignProgress['status'] {
   if (outcome === 'written') return 'done';
-  if (finishReason === 'aborted') return 'stopped';
+  if (finishReason === 'aborted' || finishReason === 'interrupted') return 'stopped';
   if (outcome === 'refused') return 'failed';
   return finishReason === 'stop' || finishReason === 'awaiting_user' ? 'done' : 'failed';
 }

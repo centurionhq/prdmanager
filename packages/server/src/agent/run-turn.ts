@@ -1,19 +1,21 @@
 /**
  * One agent turn streamed over SSE (WO-898, extracted from `../api/documents-agent.ts` so Construir's
  * conversations run the very same thing): one active stream per user, quota reservation and reconciliation,
- * history replay, heartbeat, abort on «Detener» or session revocation, and persistence of the transcript. A dropped
+ * history replay, heartbeat, abort on «Detener», session revocation or shutdown, and persistence of the transcript,
+ * message by message as the turn goes, so a restart loses no more than what was being written. A dropped
  * connection aborts nothing: the turn ends and is saved.
  *
  * Permissions, the rate limit and resolving what the turn is about are the route's job, done before
  * calling {@link AgentTurnRunner.run}. One runner serves every route family, so "one active stream per
  * user" (SDD-009; this server runs as a single instance, ADR-006) holds across all of them.
  */
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { createTenantDb, type AgentMessageRecord } from '@prdm/db';
 import { ConflictError, RateLimitedError } from '../errors.js';
 import type { ServerEnv } from '../env.js';
-import { boundMessagesForResend, DEFAULT_MAX_HISTORY_MESSAGES, meteredLlmClient, runAgentLoop, toolCallSequenceIssues, withValidArguments, CHAT_CONTINUE_INSTRUCTION, type AgentLoopEvent, type AgentLoopFinishReason, type AgentTranscriptMessage } from './agent-loop.js';
+import { boundMessagesForResend, DEFAULT_MAX_HISTORY_MESSAGES, meteredLlmClient, runAgentLoop, sealReplayedHistory, toolCallSequenceIssues, withValidArguments, CHAT_CONTINUE_INSTRUCTION, type AgentLoopEvent, type AgentLoopFinishReason, type AgentTranscriptMessage } from './agent-loop.js';
 import type { TurnVerification } from './verify-turn.js';
 import { reconcileAgentTokens, reserveAgentTokens, sumTokenBreakdown, todayUsageDate } from './agent-quota.js';
 import type { AgentStreamRevocationHub } from './agent-stream-revocation.js';
@@ -32,6 +34,17 @@ const HEARTBEAT_INTERVAL_MS = 10_000;
 
 /** How many times a chat answer cut by the output limit is asked to go on. */
 const MAX_CONTINUATIONS = 2;
+
+/** How long a shutdown waits for the turns to end, and then for the ones it cut to be saved. */
+const DRAIN_GRACE_MS = 45_000;
+const DRAIN_SAVE_MS = 10_000;
+/** The abort reason that says it was the server, not the person. */
+const RESTART = 'server_restart';
+
+export interface DrainOptions {
+  graceMs?: number;
+  saveMs?: number;
+}
 
 /** Anything a turn can put on the stream: the loop's events, or a route's own (`{type, ...}`). */
 export interface TurnEvent {
@@ -146,6 +159,10 @@ export interface AgentTurnRunner {
   /** Aborts that turn and resolves once it is saved. `false`: it was not running; if it arrives later, it
    * starts stopped. The caller has checked that the conversation is this user's. */
   stop(turn: StoppedTurn): Promise<boolean>;
+  /** Whether any turn is running. */
+  busy(): boolean;
+  /** Takes no new turns, waits for the ones running and cuts those that do not end. Always resolves. */
+  drain(options?: DrainOptions): Promise<void>;
 }
 
 export interface StoppedTurn {
@@ -178,7 +195,22 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
     return true;
   }
 
+  let draining = false;
+
+  async function endedWithin(ms: number): Promise<boolean> {
+    const ended = Promise.all([...activeTurns.values()].map((turn) => turn.done)).then(() => true);
+    return Promise.race([ended, sleep(ms, false, { ref: false })]);
+  }
+
+  async function drain({ graceMs = DRAIN_GRACE_MS, saveMs = DRAIN_SAVE_MS }: DrainOptions = {}): Promise<void> {
+    draining = true;
+    if (await endedWithin(graceMs)) return;
+    for (const turn of activeTurns.values()) turn.controller.abort(RESTART);
+    await endedWithin(saveMs);
+  }
+
   async function run({ req, reply, orgId, userId, conversationId: askedFor, turnId, prepare }: RunTurnInput): Promise<void> {
+    if (draining) throw new ConflictError('El servidor se está reiniciando. Probá de nuevo en un minuto.');
     if (activeTurns.has(userId)) throw new ConflictError('an agent conversation is already streaming for this user');
     const controller = new AbortController();
     let finished!: () => void;
@@ -213,7 +245,8 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
         await tenantDb.agent.messages.append({ conversationId: turn.conversationId, role: 'user', content: turn.userMessage });
         messages = [
           { role: 'system', content: turn.systemPrompt },
-          ...priorMessages.map(toLlmMessage),
+          // A turn cut by a kill may have left calls whose results were never saved.
+          ...sealReplayedHistory(priorMessages.map(toLlmMessage)),
           ...(turn.turnContext ? [{ role: 'user' as const, content: turn.turnContext }] : []),
           { role: 'user', content: fenceDesignContext(turn.userMessage) },
         ];
@@ -255,7 +288,45 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
 
       // WO-470 (SDD-035/PRD-016): the loop does not throw -- it returns what it produced plus a
       // `finishReason`, so an aborted or failed turn persists its partial transcript.
-      const loop = runAgentLoop({ llmClient, tools, toolCtx, messages, model, maxTokensPerTurn: reservationTokens, signal: controller.signal, verification, spentElsewhere: side.tokens, log: req.log,
+      // How many of the turn's messages are saved. `agent_messages` is append-only, so how it ended goes on
+      // the last one to be written; with all of them already saved, an empty message carries it.
+      let saved = 0;
+      const persist = async (produced: readonly AgentTranscriptMessage[], finishReason: AgentLoopFinishReason | null) => {
+        let pending = produced.slice(saved);
+        if (finishReason && pending.length === 0 && saved > 0) pending = [{ role: 'assistant', content: '' }];
+        // WO-256: one batched insert instead of one `append` per message.
+        await tenantDb.agent.messages.appendMany(
+          pending.map((message, index) => ({
+            conversationId,
+            role: message.role,
+            content: message.content,
+            toolCalls: message.toolCalls ?? null,
+            toolCallId: message.toolCallId ?? null,
+            toolName: message.name ?? null,
+            promptTokens: message.usage?.promptTokens ?? null,
+            completionTokens: message.usage?.completionTokens ?? null,
+            totalTokens: message.usage?.totalTokens ?? null,
+            reasoningContent: message.reasoningContent ?? null,
+            cacheHitTokens: message.usage?.cacheHitTokens ?? null,
+            cacheMissTokens: message.usage?.cacheMissTokens ?? null,
+            reasoningTokens: message.usage?.reasoningTokens ?? null,
+            model: message.model ?? null,
+            // WO-492/WO-493 (SDD-040): written here, in the message's own INSERT, because `agent_messages`
+            // is append-only for the app. The finish reason rides the turn's *last* message.
+            toolOk: message.toolOk ?? null,
+            finishReason: index === pending.length - 1 ? finishReason : null,
+          })),
+        );
+        saved += pending.length;
+      };
+      // Mid-turn a failed save is only logged: the next one, or the last, writes it.
+      const checkpoint = async (produced: readonly AgentTranscriptMessage[]) => {
+        await persist(produced, null).catch((error: unknown) => req.log.warn({ conversationId, ...safeErrorFields(error) }, 'the agent transcript could not be saved yet'));
+      };
+      /** A turn the shutdown cut was not stopped by the person. */
+      const ending = (reason: AgentLoopFinishReason): AgentLoopFinishReason => (reason === 'aborted' && controller.signal.reason === RESTART ? 'interrupted' : reason);
+
+      const loop = runAgentLoop({ llmClient, tools, toolCtx, messages, model, maxTokensPerTurn: reservationTokens, signal: controller.signal, verification, spentElsewhere: side.tokens, log: req.log, checkpoint,
         maxCompletionTokensPerCall: DEEPSEEK_MAX_OUTPUT_TOKENS, maxContinuations: MAX_CONTINUATIONS, continueInstruction: CHAT_CONTINUE_INSTRUCTION });
 
       let newMessages: AgentTranscriptMessage[] = [];
@@ -277,18 +348,18 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
           // Nothing is said after `done`: what was queued on the way to it goes first.
           if (step.value.type === 'done') {
             drain();
-            close(failed ? 'error' : step.value.finishReason);
+            close(failed ? 'error' : ending(step.value.finishReason));
           }
           failed ||= step.value.type === 'error';
-          sendSseEvent(reply.raw, step.value);
+          sendSseEvent(reply.raw, step.value.type === 'done' ? { ...step.value, finishReason: ending(step.value.finishReason) } : step.value);
           drain();
           step = await loop.next();
         }
         newMessages = step.value.newMessages;
-        finishReason = step.value.finishReason;
+        finishReason = ending(step.value.finishReason);
         actualTokens = step.value.chargedTokens;
         // The finish reason rides on a message: stopped before there was one, an empty one carries it.
-        if (finishReason === 'aborted' && newMessages.length === 0) newMessages = [{ role: 'assistant', content: '' }];
+        if ((finishReason === 'aborted' || finishReason === 'interrupted') && newMessages.length === 0) newMessages = [{ role: 'assistant', content: '' }];
       } catch (error: unknown) {
         req.log.error({ err: error }, 'agent loop failed unexpectedly');
         for (const event of turn.closingEvents?.('error') ?? []) sendSseEvent(reply.raw, event);
@@ -299,29 +370,7 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
 
       // The reply is already hijacked: a failed save has to be said on the stream, which must still end.
       try {
-        // WO-256: one batched insert instead of one `append` per message.
-        await tenantDb.agent.messages.appendMany(
-          newMessages.map((message, index) => ({
-            conversationId,
-            role: message.role,
-            content: message.content,
-            toolCalls: message.toolCalls ?? null,
-            toolCallId: message.toolCallId ?? null,
-            toolName: message.name ?? null,
-            promptTokens: message.usage?.promptTokens ?? null,
-            completionTokens: message.usage?.completionTokens ?? null,
-            totalTokens: message.usage?.totalTokens ?? null,
-            reasoningContent: message.reasoningContent ?? null,
-            cacheHitTokens: message.usage?.cacheHitTokens ?? null,
-            cacheMissTokens: message.usage?.cacheMissTokens ?? null,
-            reasoningTokens: message.usage?.reasoningTokens ?? null,
-            model: message.model ?? null,
-            // WO-492/WO-493 (SDD-040): written here, in the turn's own INSERT, because `agent_messages` is
-            // append-only for the app. The finish reason rides the turn's *last* message.
-            toolOk: message.toolOk ?? null,
-            finishReason: index === newMessages.length - 1 ? finishReason : null,
-          })),
-        );
+        await persist(newMessages, finishReason);
         await tenantDb.agent.conversations.touch(conversationId);
       } catch (error: unknown) {
         // Never the error itself: a failed insert carries the messages and the reasoning as its parameters.
@@ -338,5 +387,5 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
     }
   }
 
-  return { run, stop };
+  return { run, stop, busy: () => activeTurns.size > 0, drain };
 }

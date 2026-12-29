@@ -121,6 +121,7 @@ const ENDINGS: Partial<Record<ConstruirFinishReason, Ending>> = {
   max_iterations: { title: 'El agente llegó al límite de pasos de este turno', body: `${SAVED} Podés pedirle que siga.`, action: 'Seguir' },
   truncated: { title: 'La respuesta quedó cortada', body: `Alcanzó el largo máximo. ${SAVED}`, action: 'Seguir' },
   aborted: { title: 'Lo detuviste', body: SAVED, action: 'Seguir desde acá' },
+  interrupted: { title: 'El turno se interrumpió', body: `El servidor se reinició. ${SAVED}`, action: 'Seguir desde acá' },
   error: { title: 'El turno se interrumpió', body: SAVED, action: 'Reintentar' },
 };
 

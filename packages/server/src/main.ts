@@ -14,6 +14,7 @@ import type { LlmClient } from './agent/llm-client.js';
 import { createDesignJobRunner } from './design/generate-job.js';
 import { createExportJobRunner } from './export/export-job.js';
 import { createRenderService } from './render/service.js';
+import { installShutdown } from './shutdown.js';
 import { DEFAULT_SERVER_HOST, resolveServerEnv } from './env.js';
 import { buildLoggerOptions } from './logging.js';
 import { NodemailerMailer } from './nodemailer-mailer.js';
@@ -81,21 +82,20 @@ async function main(): Promise<void> {
 
   const exportJobs = createExportJobRunner({ pool, renderer, logger: app.log });
 
-  let closing = false;
-  const shutdown = async (): Promise<void> => {
-    if (closing) return;
-    closing = true;
-    preview?.close();
-    // Before the pool closes: what was running goes back to the queue.
-    await designJobs?.stop();
-    await exportJobs.stop();
-    await app.close();
-    await neo4j.close();
-    await pool.end();
-    pluginRepo?.dispose();
-  };
-  process.once('SIGINT', () => void shutdown());
-  process.once('SIGTERM', () => void shutdown());
+  installShutdown({
+    run: async (signal) => {
+      // Chat turns first, with everything else still up. Ctrl-C does not wait for them: it cuts and saves.
+      await app.drainAgentTurns(signal === 'SIGINT' ? { graceMs: 0 } : undefined);
+      preview?.close();
+      // Before the pool closes: what was running goes back to the queue.
+      await designJobs?.stop();
+      await exportJobs.stop();
+      await app.close();
+      await neo4j.close();
+      await pool.end();
+      pluginRepo?.dispose();
+    },
+  });
 
   await app.listen({ host: DEFAULT_SERVER_HOST, port: env.serverPort });
   designJobs?.start();

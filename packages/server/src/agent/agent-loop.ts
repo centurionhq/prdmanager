@@ -151,7 +151,8 @@ export function compactedSummary(dropped: readonly LlmMessage[]): LlmMessage | n
  * away every message the turn had already produced along with it — the caller could only persist what the
  * generator returned, and a generator that throws returns nothing. */
 /** `'awaiting_user'` (ADR-012 D5): a terminal tool left something for the person to answer. */
-export type AgentLoopFinishReason = 'stop' | 'max_iterations' | 'token_budget_exceeded' | 'aborted' | 'error' | 'truncated' | 'awaiting_user';
+/** `'interrupted'`: a shutdown cut the turn; the loop itself only ever says `'aborted'`. */
+export type AgentLoopFinishReason = 'stop' | 'max_iterations' | 'token_budget_exceeded' | 'aborted' | 'interrupted' | 'error' | 'truncated' | 'awaiting_user';
 
 export type AgentLoopEvent =
   | { type: 'message_start' }
@@ -215,6 +216,9 @@ export interface RunAgentLoopInput {
   /** What a cut answer is told. Default: {@link CONTINUE_INSTRUCTION}, which speaks of files. */
   continueInstruction?: string;
   signal?: AbortSignal;
+  /** Told what the turn has produced so far, before a tool runs and after each one, so it can be saved while
+   * the turn goes on. Must not throw. */
+  checkpoint?: (newMessages: readonly AgentTranscriptMessage[]) => Promise<void>;
   /** WO-1111: what this turn's sub-turns have spent so far; it comes out of the turn's budget and is charged. */
   spentElsewhere?: () => number;
   /** ADR-015 H1: applied to every model call of the turn. */
@@ -412,6 +416,28 @@ export function sealUnansweredToolCalls(newMessages: AgentTranscriptMessage[]): 
 }
 
 /**
+ * A saved history where a kill left calls with no result: each gets one in its place, saying it is unknown
+ * whether it ran, so the provider accepts the history and the model checks before writing again.
+ */
+export function sealReplayedHistory(messages: readonly LlmMessage[]): LlmMessage[] {
+  const unknown = JSON.stringify({ error: 'interrupted', message: 'the server stopped before the result of this call was saved: it may or may not have been applied. Read the current state before repeating it' });
+  const sealed: LlmMessage[] = [];
+  let unanswered: LlmToolCall[] = [];
+  const seal = () => {
+    sealed.push(...unanswered.map((call) => buildFencedToolResultMessage(call, unknown)));
+    unanswered = [];
+  };
+  for (const message of messages) {
+    if (message.role !== 'tool') seal();
+    else unanswered = unanswered.filter((call) => call.id !== message.toolCallId);
+    sealed.push(message);
+    if (message.role === 'assistant') unanswered = [...(message.toolCalls ?? [])];
+  }
+  seal();
+  return sealed;
+}
+
+/**
  * WO-471 (SDD-035/PRD-016): the protocol invariant every OpenAI-compatible provider enforces on the
  * message list, stated as a check rather than left implicit — a `tool` message must follow the
  * `assistant` that emitted its `tool_call_id`, and every emitted `tool_call_id` must have a result.
@@ -579,6 +605,7 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
       }
     }
 
+    if (cut) await input.checkpoint?.(newMessages);
     if (goesOn) {
       continuations += 1;
       history.push({ role: 'user', content: input.continueInstruction ?? CONTINUE_INSTRUCTION });
@@ -591,6 +618,8 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
     if (cut) return 'truncated';
     if (toolCalls.length === 0 || modelFinishReason !== 'tool_calls') return 'stop';
 
+    // Saved before anything runs: after a kill, the history still says what was asked for.
+    await input.checkpoint?.(newMessages);
     for (const [index, toolCall] of toolCalls.entries()) {
       // An abort landing here leaves `assistantMessage`'s tool_calls unanswered; `sealUnansweredToolCalls`
       // is what keeps that from reaching the provider as an invalid history next turn.
@@ -609,6 +638,7 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
         yield* skipToolCalls(toolCalls.slice(index + 1), newMessages);
         return 'awaiting_user';
       }
+      await input.checkpoint?.(newMessages);
     }
 
     // Told to the model before its next call, and never persisted: the person did not say it.

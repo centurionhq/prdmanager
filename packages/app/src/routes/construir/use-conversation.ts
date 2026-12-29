@@ -4,6 +4,7 @@
  * writes.
  */
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
+import { newTurnId } from '../../lib/turn-id.js';
 import type { ConstruirCard, ConstruirCardAnswer, ConstruirDocumentKind, ConstruirEvent, ConstruirJustifyInput, ConstruirTarget } from '@prdm/contracts';
 import { answerConstruirCard, createConstruirConversation, getConstruirConversation, getConstruirRequirements, justifyConstruirDocument, sendConstruirMessage, stopConstruirTurn, undoConstruirEdit, type ConstruirConversation } from '../../api/construir.js';
 import { ApiClientError } from '../../api/api-client-error.js';
@@ -47,7 +48,6 @@ export interface UseConversation {
 }
 
 /** Not `randomUUID`, which only exists in secure contexts. */
-const newTurnId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
 
 /** The API's own message is kept for a rate limit: it is what tells a spent quota from a burst. */
 function failureOf(err: unknown): { code: string; message: string } {
@@ -153,7 +153,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
   }
 
   /** The server goes on with a turn whose stream broke, and saves it whole when it ends: its last message
-   * then says how, which a reload would show. Gives up on one never saved (the server restarted). */
+   * then says how, which a reload would show. Gives up on one that never says how it ended (the server was killed). */
   async function recover(id: string, controller: AbortController): Promise<void> {
     const superseded = (): boolean => controller.signal.aborted || abortRef.current !== controller || idRef.current !== id;
     for (let attempt = 0; attempt < RECOVERY_ATTEMPTS; attempt += 1) {
