@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import type { ConstruirCard, ConstruirCardAnswer, ConstruirDocumentKind, ConstruirEvent, ConstruirJustifyInput, ConstruirTarget } from '@prdm/contracts';
-import { answerConstruirCard, createConstruirConversation, getConstruirConversation, getConstruirRequirements, justifyConstruirDocument, sendConstruirMessage, undoConstruirEdit, type ConstruirConversation } from '../../api/construir.js';
+import { answerConstruirCard, createConstruirConversation, getConstruirConversation, getConstruirRequirements, justifyConstruirDocument, sendConstruirMessage, stopConstruirTurn, undoConstruirEdit, type ConstruirConversation } from '../../api/construir.js';
 import { ApiClientError } from '../../api/api-client-error.js';
 import { errorMessage } from '../../api/error-message.js';
 import { answerText } from './card-reading.js';
@@ -46,6 +46,9 @@ export interface UseConversation {
   readonly reset: () => void;
 }
 
+/** Not `randomUUID`, which only exists in secure contexts. */
+const newTurnId = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+
 /** The API's own message is kept for a rate limit: it is what tells a spent quota from a burst. */
 function failureOf(err: unknown): { code: string; message: string } {
   const code = err instanceof ApiClientError ? err.code : 'unknown';
@@ -71,6 +74,10 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
   const [undoError, setUndoError] = useState<string | null>(null);
   const idRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  /** Names the last turn to the server, for «Detener». */
+  const turnRef = useRef('');
+  /** A stop on its way: the next turn waits for it, or the server still has the last one running. */
+  const stopping = useRef<Promise<void> | null>(null);
   const lastSent = useRef<Parameters<typeof send> | null>(null);
   /** Moves on with every turn and every read, so a slow answer never overwrites newer requirements. */
   const requirementsAge = useRef(0);
@@ -160,12 +167,15 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     dispatch({ type: 'failed', code: 'turn_lost', message: 'No supimos cómo terminó.' });
   }
 
-  async function run(turn: (signal: AbortSignal) => Promise<void>, onFailure?: () => void): Promise<void> {
+  async function run(turn: (signal: AbortSignal, turnId: string) => Promise<void>, onFailure?: () => void): Promise<void> {
     const controller = new AbortController();
     abortRef.current = controller;
     requirementsAge.current += 1;
+    const turnId = newTurnId();
+    turnRef.current = turnId;
     try {
-      await turn(controller.signal);
+      if (stopping.current) await stopping.current;
+      await turn(controller.signal, turnId);
       if (!controller.signal.aborted) dispatch({ type: 'stream_closed' });
     } catch (err) {
       if (!controller.signal.aborted) {
@@ -182,7 +192,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
   function send(text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null, target?: ConstruirTarget, extra: MessageExtra = {}, before?: (conversationId: string) => Promise<void>): void {
     lastSent.current = [text, preferredKind, section, target, extra, before];
     dispatch({ type: 'send', text });
-    void run(async (signal) => {
+    void run(async (signal, turnId) => {
       if (idRef.current === null) {
         const created = await createConstruirConversation(orgSlug, projectSlug);
         if (signal.aborted) return;
@@ -195,7 +205,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
       await sendConstruirMessage(orgSlug, projectSlug, idRef.current, input, (event) => {
         // What was already on the way when the turn was dropped is not shown.
         if (!signal.aborted) dispatch({ type: 'event', event });
-      }, signal);
+      }, signal, turnId);
     });
   }
 
@@ -207,14 +217,14 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     let consumed = false;
     const reread = async (): Promise<void> => dispatch({ type: 'hydrate', detail: await getConstruirConversation(orgSlug, projectSlug, id) });
     void run(
-      async (signal) => {
+      async (signal, turnId) => {
         const onEvent = (event: ConstruirEvent): void => {
           if (signal.aborted) return;
           consumed = true;
           dispatch({ type: 'event', event });
         };
         try {
-          if ((await answerConstruirCard(orgSlug, projectSlug, id, cardAnswer, onEvent, signal)) === 'accepted') await reread();
+          if ((await answerConstruirCard(orgSlug, projectSlug, id, cardAnswer, onEvent, signal, turnId)) === 'accepted') await reread();
         } catch (err) {
           if (!(err instanceof ApiClientError && err.status === 409)) throw err;
           await reread();
@@ -233,9 +243,26 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     if (lastSent.current && !state.busy) send(...lastSent.current);
   }
 
+  /** Stops the turn on the server and then shows what it saved of it. */
+  async function halt(id: string, turnId: string, controller: AbortController): Promise<void> {
+    const superseded = (): boolean => abortRef.current !== controller || idRef.current !== id;
+    try {
+      // Not running there: there is nothing of it to read back.
+      if (!(await stopConstruirTurn(orgSlug, projectSlug, id, turnId))) return;
+      const detail = await getConstruirConversation(orgSlug, projectSlug, id);
+      if (superseded()) return;
+      dispatch({ type: 'hydrate', detail });
+      await refresh(id);
+    } catch {
+      if (!superseded()) dispatch({ type: 'failed', code: 'stop_failed', message: 'No pudimos detenerlo en el servidor: puede que siga y se guarde.' });
+    }
+  }
+
   function stop(): void {
-    abortRef.current?.abort();
+    const controller = abortRef.current;
+    controller?.abort();
     dispatch({ type: 'stopped' });
+    if (controller && idRef.current !== null) stopping.current = halt(idRef.current, turnRef.current, controller);
   }
 
   function undo(editId: string): void {

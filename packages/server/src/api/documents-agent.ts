@@ -13,10 +13,8 @@
  * document/project the concurrent request targets — a second request from the same user while the first
  * is still streaming gets 409 `conflict`, never silently queued or left to race the first's writes.
  *
- * Abort: `req.raw`'s `'close'` event (fired the instant the client disconnects, per Node's own `http`
- * docs — before Fastify's request lifecycle would otherwise notice) drives an `AbortController` threaded
- * into `runAgentLoop`, so a client giving up mid-stream stops the loop at its next check point rather than
- * leaking a background completion.
+ * Abort: only a session revocation aborts this route's turn (`../agent/run-turn.ts`). A dropped connection
+ * does not: the turn ends and is saved. The panel has no stop route of its own.
  */
 import { can } from '@prdm/contracts';
 import { sendAgentMessageInputSchema } from '@prdm/contracts';

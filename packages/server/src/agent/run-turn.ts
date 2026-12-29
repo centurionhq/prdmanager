@@ -1,7 +1,8 @@
 /**
  * One agent turn streamed over SSE (WO-898, extracted from `../api/documents-agent.ts` so Construir's
  * conversations run the very same thing): one active stream per user, quota reservation and reconciliation,
- * history replay, heartbeat, abort on disconnect or session revocation, and persistence of the transcript.
+ * history replay, heartbeat, abort on «Detener» or session revocation, and persistence of the transcript. A dropped
+ * connection aborts nothing: the turn ends and is saved.
  *
  * Permissions, the rate limit and resolving what the turn is about are the route's job, done before
  * calling {@link AgentTurnRunner.run}. One runner serves every route family, so "one active stream per
@@ -128,25 +129,64 @@ export interface RunTurnInput {
   reply: FastifyReply;
   orgId: string;
   userId: string;
+  /** What {@link AgentTurnRunner.stop} names: without both, only a session revocation aborts the turn. */
+  conversationId?: string;
+  turnId?: string;
   /** Throwing here releases the reservation and answers as a normal HTTP error. */
   prepare(usageDate: string): Promise<PreparedTurn>;
 }
 
 export interface AgentTurnRunner {
   run(input: RunTurnInput): Promise<void>;
+  /** Aborts that turn and resolves once it is saved. `false`: it was not running; if it arrives later, it
+   * starts stopped. The caller has checked that the conversation is this user's. */
+  stop(turn: StoppedTurn): Promise<boolean>;
+}
+
+export interface StoppedTurn {
+  userId: string;
+  conversationId: string;
+  turnId: string;
+}
+
+interface ActiveTurn {
+  conversationId?: string;
+  turnId?: string;
+  controller: AbortController;
+  done: Promise<void>;
 }
 
 export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunner {
   const { pool, env, llmClient, model, clock = () => new Date(), agentStreamRevocationHub } = deps;
-  const activeStreamUserIds = new Set<string>();
+  const activeTurns = new Map<string, ActiveTurn>();
+  /** A stop that got here before its turn did. One per user, so it cannot grow past them. */
+  const earlyStops = new Map<string, Omit<StoppedTurn, 'userId'>>();
 
-  async function run({ req, reply, orgId, userId, prepare }: RunTurnInput): Promise<void> {
-    if (activeStreamUserIds.has(userId)) throw new ConflictError('an agent conversation is already streaming for this user');
-    activeStreamUserIds.add(userId);
+  async function stop({ userId, conversationId, turnId }: StoppedTurn): Promise<boolean> {
+    const active = activeTurns.get(userId);
+    if (active?.conversationId !== conversationId || active.turnId !== turnId) {
+      earlyStops.set(userId, { conversationId, turnId });
+      return false;
+    }
+    active.controller.abort();
+    await active.done;
+    return true;
+  }
 
-    // Declared outside the `try` below so `finally` — a separate block scope — can still reach them;
-    // `undefined` covers the early-throw paths.
-    let controller: AbortController | undefined;
+  async function run({ req, reply, orgId, userId, conversationId: askedFor, turnId, prepare }: RunTurnInput): Promise<void> {
+    if (activeTurns.has(userId)) throw new ConflictError('an agent conversation is already streaming for this user');
+    const controller = new AbortController();
+    let finished!: () => void;
+    activeTurns.set(userId, { conversationId: askedFor, turnId, controller, done: new Promise<void>((resolve) => (finished = resolve)) });
+    const early = earlyStops.get(userId);
+    if (early && early.conversationId === askedFor && early.turnId === turnId) {
+      earlyStops.delete(userId);
+      controller.abort();
+    }
+    // WO-253/WO-258: a session revoked mid-turn aborts through the same controller as «Detener».
+    agentStreamRevocationHub?.register(userId, controller);
+
+    // Declared outside the `try` below so `finally`, a separate block scope, can still reach it.
     let heartbeat: ReturnType<typeof setInterval> | undefined;
     try {
       // Reserved *before* the model is ever called (SDD-009 "reserva de tokens antes de llamar (los
@@ -163,7 +203,8 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
       let messages: LlmMessage[];
       try {
         turn = await prepare(usageDate);
-        const priorMessages = await tenantDb.agent.messages.listForConversation(turn.conversationId);
+        // A turn stopped before it said anything is saved empty, to say how it ended: not for the model.
+        const priorMessages = (await tenantDb.agent.messages.listForConversation(turn.conversationId)).filter((row) => row.role !== 'assistant' || row.content !== '' || row.toolCalls);
         await tenantDb.agent.messages.append({ conversationId: turn.conversationId, role: 'user', content: turn.userMessage });
         messages = [
           { role: 'system', content: turn.systemPrompt },
@@ -183,12 +224,6 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
       const sequenceIssues = toolCallSequenceIssues(boundMessagesForResend(messages, DEFAULT_MAX_HISTORY_MESSAGES));
       if (sequenceIssues.length > 0) req.log.warn({ conversationId, issues: sequenceIssues }, 'replayed agent history violates the tool-call sequence invariant');
 
-      controller = new AbortController();
-      req.raw.on('close', () => controller?.abort());
-      // WO-253/WO-258: the same controller a client disconnect aborts is also reachable from a session
-      // revocation that lands mid-turn.
-      agentStreamRevocationHub?.register(userId, controller);
-
       reply.hijack();
       disableRequestTimeout(reply.raw);
       reply.raw.writeHead(200, {
@@ -205,7 +240,7 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
 
       const side = meteredLlmClient(llmClient);
       const subTurn: SubTurn = { llmClient: side.llmClient, signal: controller.signal };
-      const preamble = await turn.preamble?.(subTurn).catch((error: unknown) => {
+      const preamble = await (controller.signal.aborted ? undefined : turn.preamble?.(subTurn))?.catch((error: unknown) => {
         req.log.warn({ conversationId, ...safeErrorFields(error) }, 'the turn preamble failed');
         return null;
       });
@@ -246,6 +281,8 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
         newMessages = step.value.newMessages;
         finishReason = step.value.finishReason;
         actualTokens = step.value.chargedTokens;
+        // The finish reason rides on a message: stopped before there was one, an empty one carries it.
+        if (finishReason === 'aborted' && newMessages.length === 0) newMessages = [{ role: 'assistant', content: '' }];
       } catch (error: unknown) {
         req.log.error({ err: error }, 'agent loop failed unexpectedly');
         for (const event of turn.closingEvents?.('error') ?? []) sendSseEvent(reply.raw, event);
@@ -289,10 +326,11 @@ export function createAgentTurnRunner(deps: AgentTurnRunnerDeps): AgentTurnRunne
       reply.raw.end();
     } finally {
       if (heartbeat) clearInterval(heartbeat);
-      activeStreamUserIds.delete(userId);
-      if (controller) agentStreamRevocationHub?.unregister(userId, controller);
+      activeTurns.delete(userId);
+      agentStreamRevocationHub?.unregister(userId, controller);
+      finished();
     }
   }
 
-  return { run };
+  return { run, stop };
 }

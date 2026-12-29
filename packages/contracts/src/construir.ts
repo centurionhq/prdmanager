@@ -50,7 +50,7 @@ export const construirQuestionSchema = z.preprocess(
     recommendedOptionId: idSchema
       .optional()
       .describe('With options: the id of the one you recommend. Set it here; do not write "Recomendado" in a label or description. Omit for free text.'),
-    multiple: z.boolean().optional(),
+    multiple: z.preprocess((value) => value ?? undefined, z.boolean().optional()),
   }),
 );
 export type ConstruirQuestion = z.infer<typeof construirQuestionSchema>;
@@ -339,6 +339,13 @@ export const sendConstruirMessageInputSchema = sendAgentMessageInputSchema.exten
   files: z.array(designSystemFileNameSchema).max(DESIGN_SYSTEM_UPLOAD.maxFiles).optional(),
 });
 export type SendConstruirMessageInput = z.infer<typeof sendConstruirMessageInputSchema>;
+
+/** The header of a message or card answer that names its turn, and the body of `.../:id/stop`, which
+ * stops it. A header so that the request bodies stay as they were. */
+export const CONSTRUIR_TURN_HEADER = 'x-construir-turn';
+export const construirTurnIdSchema = z.string().regex(/^[\w-]{1,100}$/);
+export const stopConstruirTurnInputSchema = z.strictObject({ turnId: construirTurnIdSchema });
+export const stoppedConstruirTurnSchema = z.object({ stopped: z.boolean() });
 
 /** The editor panel's loop events plus the ones Construir adds (SDD-140): `plan`, `card`, `requirements` and
  * `document_edit`, and the two of a design changed in the turn (SDD-161, SDD-162). */

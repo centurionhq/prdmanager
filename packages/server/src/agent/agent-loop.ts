@@ -510,7 +510,11 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
     }
 
     if (sawError) return 'stop';
-    if (modelFinishReason === 'aborted' || isAborted(signal)) return 'aborted';
+    if (modelFinishReason === 'aborted' || isAborted(signal)) {
+      // What the person already read is part of the conversation. A half-made tool call is not.
+      if (assistantText) newMessages.push({ role: 'assistant', content: assistantText, ...(model ? { model } : {}) });
+      return 'aborted';
+    }
 
     const assistantMessage: AgentTranscriptMessage = {
       role: 'assistant',

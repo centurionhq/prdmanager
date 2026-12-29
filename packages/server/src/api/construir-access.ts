@@ -3,7 +3,7 @@
  * `edit_document` on the project, and a conversation is only ever found by its owner, under its own project.
  * "Not yours", "another project's", "the editor panel's" and "does not exist" are the same 404.
  */
-import { can } from '@prdm/contracts';
+import { can, CONSTRUIR_TURN_HEADER, construirTurnIdSchema } from '@prdm/contracts';
 import { createTenantDb, type AgentConversationRecord } from '@prdm/db';
 import type { FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
@@ -49,6 +49,10 @@ export async function requireConstruirAccess(deps: { auth: Auth; pool: Pool; env
 }
 
 export type ConstruirAccess = Awaited<ReturnType<typeof requireConstruirAccess>>;
+
+export function turnIdOf(req: FastifyRequest): string | undefined {
+  return construirTurnIdSchema.safeParse(req.headers[CONSTRUIR_TURN_HEADER]).data;
+}
 
 export async function requireOwnConversation(access: ConstruirAccess, conversationId: string): Promise<AgentConversationRecord> {
   if (!z.uuid().safeParse(conversationId).success) throw new NotFoundError();
