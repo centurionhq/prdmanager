@@ -136,4 +136,24 @@ describe('pinning and reading a revision (WO-1198)', () => {
     const other = createTenantDb(pg.appPool).forOrg((await createOrganizationFixture(pg)).id);
     expect(await other.designs.readRevisionFile(id, 1, 'index.html')).toBeNull();
   });
+
+  test('approving while the design is being written waits for it instead of deadlocking', async () => {
+    const f = await fixture();
+    const id = await design(f);
+    let approval: Promise<unknown> = Promise.resolve();
+
+    await f.repos.designs.withLockedDesign(id, async (locked) => {
+      approval = f.repos.designs.approveDocumentDesigns({ projectId: f.projectId, documentId: f.documentId, designSystem: SYSTEM, pinnedBy: f.userId });
+      // Until the approval is waiting for the design this transaction holds.
+      await expect
+        .poll(async () => (await pg.ownerPool.query(`SELECT count(*)::int AS n FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND datname = current_database()`)).rows[0].n)
+        .toBeGreaterThan(0);
+      await locked.putFile({ path: 'index.html', content: 'dos', createdBy: f.userId });
+      // A second update of the same row makes Postgres check its document again.
+      await locked.addRevision({ origin: 'manual', summary: 'dos', createdBy: f.userId });
+    });
+
+    await expect(approval).resolves.toEqual([expect.objectContaining({ designId: id })]);
+  });
 });
+

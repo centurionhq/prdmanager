@@ -371,12 +371,13 @@ export function buildDesignsRepository(pool: Pool, orgId: string): DesignsReposi
       }),
     approveDocumentDesigns: (input) =>
       inTenant(async (tx) => {
-        // Locked: a publication of the same document waits for this, and this for it.
+        // Locked: a publication of the same document waits for this, and this for it. `no key`: a design write
+        // checks its document (`key share`) while this waits for the design, and must not be stopped by it.
         const [document] = await tx
           .select({ state: documents.workflowState, versionId: documents.publishedVersionId })
           .from(documents)
           .where(and(eq(documents.id, input.documentId), eq(documents.projectId, input.projectId)))
-          .for('update');
+          .for('no key update');
         if (document?.state !== 'published' || !document.versionId) return 'not_published';
         return pinDocumentDesigns(tx, { ...input, orgId, documentVersionId: document.versionId });
       }),
