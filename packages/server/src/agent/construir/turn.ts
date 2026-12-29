@@ -37,6 +37,8 @@ import { showDesignSystemTool } from '../tools/show-design-system.js';
 import { listApprovedInitiativesTool } from '../tools/list-approved-initiatives.js';
 import { proposeDesignTool } from '../tools/propose-design.js';
 import { proposeDraftTool } from '../tools/propose-draft.js';
+import { DESIGN_COMMENT_TOOLS } from '../tools/design-comments.js';
+import { showDesignVersionTool } from '../tools/design-versions.js';
 import { proposeExportTool } from '../tools/propose-export.js';
 import { proposeImportTool } from '../tools/propose-import.js';
 import { proposeFeedbackTool } from '../tools/propose-feedback.js';
@@ -177,6 +179,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     userMessage,
     tools: input.card ? [] : [
       ...construirTools(deps.hocuspocus, deps.catalog, deps.exchange, access.org.slug),
+      ...(designs.length > 0 ? [...DESIGN_COMMENT_TOOLS, showDesignVersionTool] : []),
       ...(scope.kind === 'design' ? createDesignTokenTools() : []),
       // Looking for something on the canvas: of the one design the turn is about.
       ...(scope.kind === 'design' ? [createShowLayersTool(scope.designId)] : element ? [createShowLayersTool(element.designId, element.path)] : []),

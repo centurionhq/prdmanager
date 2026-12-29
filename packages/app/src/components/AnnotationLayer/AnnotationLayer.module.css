@@ -1,0 +1,66 @@
+.clip {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.frame {
+  position: absolute;
+}
+
+.surface {
+  position: absolute;
+  inset: 0;
+  outline: 2px dashed var(--cianotipo);
+  outline-offset: -2px;
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  pointer-events: auto;
+}
+
+.surface svg {
+  display: block;
+}
+
+.stroke {
+  fill: none;
+  stroke: var(--cianotipo);
+  stroke-width: 2;
+  vector-effect: non-scaling-stroke;
+}
+
+.head {
+  fill: var(--cianotipo);
+}
+
+.number {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  border-radius: 11px;
+  background: var(--cianotipo);
+  color: var(--blanco);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.note {
+  position: absolute;
+  z-index: 1;
+  width: 14rem;
+  max-width: 80vw;
+  min-height: var(--hit-target);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--cianotipo);
+  border-radius: var(--radius-plate);
+  background: var(--superficie);
+  font: inherit;
+  pointer-events: auto;
+}

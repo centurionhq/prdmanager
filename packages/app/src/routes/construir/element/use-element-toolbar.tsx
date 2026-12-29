@@ -54,6 +54,10 @@ export interface ElementToolbarInput {
   readonly onHand?: (what: string, revision: number) => void;
   /** Takes back the last change of the picked element's design. */
   readonly onUndo?: () => void;
+  /** A comment on the picked element was saved. */
+  readonly onCommented?: () => void;
+  /** Grows when a lock is taken off elsewhere, so that they are read again. */
+  readonly unlocks?: number;
 }
 
 export interface ElementToolbarState {
@@ -97,7 +101,7 @@ function reason(error: unknown): string {
   return error.code === 'element_locked' ? LOCKED : MOVED_ON;
 }
 
-export function useElementToolbar({ orgSlug, projectSlug, target, compact, onChanged, onWritten, onReselect, onAsk, onGone, mark, inspecting = false, onInspect, onHand, onUndo }: ElementToolbarInput): ElementToolbarState {
+export function useElementToolbar({ orgSlug, projectSlug, target, compact, onChanged, onWritten, onReselect, onAsk, onGone, mark, inspecting = false, onInspect, onHand, onUndo, onCommented, unlocks = 0 }: ElementToolbarInput): ElementToolbarState {
   const link = useRef<BridgeSend | null>(null);
   const bar = useRef<HTMLDivElement>(null);
   const [tick, setTick] = useState(0);
@@ -135,7 +139,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
     const sheets = await Promise.all(detail.files.filter((other: DesignFile) => other.path.endsWith('.css')).slice(0, 6).map((other) => getDesignFile(orgSlug, projectSlug, target!.design.id, other.path)));
     return { file, screens: detail.files.map((other) => other.path).filter((path) => path.endsWith('.html')), sheets: sheets.map((sheet) => sheet.content) };
   });
-  const locks = useLoad(target ? `${target.design.id}:${target.design.revision}:${lockTick}` : null, () => listDesignLocks(orgSlug, projectSlug, target!.design.id));
+  const locks = useLoad(target ? `${target.design.id}:${target.design.revision}:${lockTick}:${unlocks}` : null, () => listDesignLocks(orgSlug, projectSlug, target!.design.id));
 
   // What is shown is kept while it is read again, as long as it is the same screen.
   const current = target && read.data && read.dataKey?.startsWith(`${target.design.id}:`) && read.data.file.path === target.path ? read.data : null;
@@ -345,7 +349,10 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
     comment: (body) => {
       const { design: commented, path, elementId } = target!;
       commentOnElement(orgSlug, projectSlug, commented.id, { path, elementId, body }).then(
-        () => say('Comentario guardado.'),
+        () => {
+          say('Comentario guardado.');
+          onCommented?.();
+        },
         (error: unknown) => say(`No se guardó el comentario «${body}»: ${errorMessage(error)}`, true),
       );
     },

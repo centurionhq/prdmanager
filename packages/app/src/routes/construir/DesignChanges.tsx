@@ -6,9 +6,11 @@
 import { useState, type ReactElement } from 'react';
 import type { ConstruirDesignEdit, DesignProject } from '@prdm/contracts';
 import { ApiClientError } from '../../api/api-client-error.js';
-import { stepDesign } from '../../api/design.js';
+import { listDesignLocks, unlockDesignElement } from '../../api/design-edit.js';
+import { getDesignFile, stepDesign } from '../../api/design.js';
 import { errorMessage } from '../../api/error-message.js';
 import { DesignCard } from '../../components/AgentChanges/DesignCard.js';
+import { readElement } from './element/element-source.js';
 import { elementName, type ElementName } from './design-work.js';
 import type { ConstruirState } from './turn-reducer.js';
 
@@ -22,6 +24,8 @@ export interface DesignChangesProps {
   readonly onChanged: () => void;
   readonly onVersions: (designId: string) => void;
   readonly onRetry: () => void;
+  /** A lock was taken off from the chat: the canvas reads them again. */
+  readonly onUnlocked: () => void;
 }
 
 /** Where a change stands after what the person has done with it here. */
@@ -129,11 +133,52 @@ function Change({ orgSlug, projectSlug, designs, edit, design, name, disabled, o
   );
 }
 
-/** Why the change was not made, as the tool that tried it said. */
-function refusal(items: ConstruirState['items'], name: ElementName | null): string {
+interface LockedProps extends Pick<DesignChangesProps, 'orgSlug' | 'projectSlug' | 'onRetry' | 'onUnlocked'> {
+  readonly designId: string;
+  readonly path: string;
+  readonly elementId: string;
+}
+
+/** A person's lock stopped the agent: only a person takes it off, here or on the element (SDD-163, E-10). */
+function Locked({ orgSlug, projectSlug, designId, path, elementId, onUnlocked, onRetry }: LockedProps): ReactElement {
+  const [state, setState] = useState<{ pending?: boolean; done?: boolean; error?: string }>({});
+
+  async function unlock(): Promise<void> {
+    setState({ pending: true });
+    try {
+      const [file, locks] = await Promise.all([getDesignFile(orgSlug, projectSlug, designId, path), listDesignLocks(orgSlug, projectSlug, designId)]);
+      // The lock may be on what holds the element, not on the element itself.
+      const lineage = readElement(file.content, elementId)?.lineage ?? [elementId];
+      for (const lock of locks.filter((candidate) => candidate.path === path && lineage.includes(candidate.elementId))) {
+        await unlockDesignElement(orgSlug, projectSlug, designId, { path, elementId: lock.elementId });
+      }
+      setState({ done: true });
+      onUnlocked();
+    } catch (error: unknown) {
+      setState({ error: errorMessage(error) });
+    }
+  }
+
+  if (state.done) return <DesignCard title="No apliqué el cambio" lines={['Ya está desbloqueado. Tu pedido sigue acá.']} action={{ label: 'Reintentar', primary: true, onClick: onRetry }} />;
+  return (
+    <DesignCard
+      title="Elemento bloqueado"
+      lines={['Ni yo ni la edición a mano lo cambiamos hasta que lo desbloquees vos.']}
+      action={{ label: 'Desbloquear', disabled: state.pending, onClick: () => void unlock() }}
+      error={state.error}
+    />
+  );
+}
+
+/** What the tool that tried the change said. */
+function refusalCode(items: ConstruirState['items']): string | undefined {
   // Only what was tried for this message: an earlier turn's refusal is not this one's.
   const tried = items.slice(items.findLastIndex((item) => item.kind === 'user') + 1).reverse().find((item) => item.kind === 'activity' && (item.toolName === 'edit_design_element' || item.toolName === 'set_design_tokens'));
-  const code = tried?.kind === 'activity' ? tried.errorCode : undefined;
+  return tried?.kind === 'activity' ? tried.errorCode : undefined;
+}
+
+/** Why the change was not made. */
+function refusal(code: string | undefined, name: ElementName | null): string {
   const what = name?.the ?? 'los estilos';
   if (code === 'version_conflict') return `Alguien está editando ${name ? what : 'el diseño'}.`;
   if (code === 'element_locked') return 'Hay un elemento bloqueado que ese cambio tocaría.';
@@ -141,13 +186,14 @@ function refusal(items: ConstruirState['items'], name: ElementName | null): stri
   return `No pude cambiar ${what}.`;
 }
 
-export function DesignChanges({ orgSlug, projectSlug, designs, state, label, onChanged, onVersions, onRetry }: DesignChangesProps): ReactElement {
+export function DesignChanges({ orgSlug, projectSlug, designs, state, label, onChanged, onVersions, onRetry, onUnlocked }: DesignChangesProps): ReactElement {
   const work = state.designWork;
   const name = work?.elementId ? elementName(label(work.designId, work.elementId)) : null;
   // Only the last change of each design: an earlier one is not what an undo would take back.
   const last = [...new Map(state.designEdits.map((edit) => [edit.designId, edit])).values()];
   // A turn that broke says so by itself, with its own way to go on.
   const notApplied = work?.status === 'failed' && !state.busy && !state.error && state.finishReason !== 'error';
+  const code = refusalCode(state.items);
 
   return (
     <>
@@ -175,7 +221,11 @@ export function DesignChanges({ orgSlug, projectSlug, designs, state, label, onC
           working
         />
       ) : null}
-      {notApplied ? <DesignCard title="No apliqué el cambio" lines={[`${refusal(state.items, name)} Tu pedido sigue acá.`]} action={{ label: 'Reintentar', primary: true, onClick: onRetry }} /> : null}
+      {notApplied && code === 'element_locked' && work.elementId ? (
+        <Locked key={`${work.designId}:${work.elementId}`} orgSlug={orgSlug} projectSlug={projectSlug} designId={work.designId} path={work.screens[0]!} elementId={work.elementId} onUnlocked={onUnlocked} onRetry={onRetry} />
+      ) : notApplied ? (
+        <DesignCard title="No apliqué el cambio" lines={[`${refusal(code, name)} Tu pedido sigue acá.`]} action={{ label: 'Reintentar', primary: true, onClick: onRetry }} />
+      ) : null}
     </>
   );
 }

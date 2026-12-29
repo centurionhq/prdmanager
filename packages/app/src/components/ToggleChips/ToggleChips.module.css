@@ -15,7 +15,8 @@
   color: var(--grafito);
 }
 
-.chip[aria-pressed='true'] {
+.chip[aria-pressed='true'],
+.chip[aria-checked='true'] {
   background: var(--grafito);
   border-color: var(--grafito);
   color: var(--blanco);

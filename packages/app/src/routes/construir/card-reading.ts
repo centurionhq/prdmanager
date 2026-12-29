@@ -43,6 +43,7 @@ function accepted(card: SystemCard, name: string): string {
 
 /** What the person said yes to when exporting or importing. */
 function exchanged(card: Exclude<ConfirmCard, CreationCard | SystemCard>): string {
+  if (card.action === 'send_comments') return `Sí, enviá los comentarios de «${card.title}».`;
   if (card.action === 'export_design') return `Sí, exportá «${card.title}» a ${shortLabel(card.format)}.`;
   if (card.action === 'create_imported_design') return `Sí, creá el diseño «${card.title}».`;
   return card.request.source === 'capture' ? `Sí, poné «${card.title}» de referencia.` : `Sí, traé la vista previa de «${card.title}».`;
@@ -53,7 +54,7 @@ export function answerText(card: ConstruirCard, answer: ConstruirCardAnswer): st
   if (card.kind === 'confirm' && answer.kind === 'confirm') {
     if (!answer.confirmed) return declined(card.title);
     if (card.action === 'design_system') return accepted(card, answer.name ?? card.title);
-    if (card.action === 'export_design' || card.action === 'import_design' || card.action === 'create_imported_design') return exchanged(card);
+    if (card.action === 'send_comments' || card.action === 'export_design' || card.action === 'import_design' || card.action === 'create_imported_design') return exchanged(card);
     if (card.action === 'create_feedback') return `Sí, registrá «${card.title}».`;
     if (card.action === 'generate_design') return card.designId ? `Sí, cambiá el diseño «${card.title}».` : `Sí, generá el diseño «${card.title}».`;
     return `Sí, creá el borrador ${CONSTRUIR_KINDS[card.documentKind].draftOf} «${card.title}».`;
@@ -106,6 +107,7 @@ function readQuestions(card: QuestionsCard, content: string): string | null {
 
 /** What the server says once it did what each card asked; the group is what the person reads before the title. */
 const CONFIRMED: Readonly<Record<Exclude<ConfirmCard['action'], 'design_system'>, RegExp>> = {
+  send_comments: /^(Confirmé: se encoló el envío de los comentarios) \S+\.$/,
   export_design: /^(Confirmé: se encoló la exportación) \S+\.$/,
   import_design: /^(Confirmé: (?:se creó el diseño|traje la vista previa))(?: \S+|\. Todavía no se creó nada)\.$/,
   create_imported_design: /^(Confirmé: se creó el diseño) \S+\.$/,
@@ -132,7 +134,7 @@ function readConfirmation(card: ConfirmCard, content: string): string | null {
   const created = CONFIRMED[card.action].exec(content);
   if (!created) return null;
   const done = card.action === 'generate_design' && card.designId ? 'Confirmé: se encoló el cambio del diseño' : created[1];
-  return `${done} «${card.title}».`;
+  return card.action === 'send_comments' ? `${done} de «${card.title}».` : `${done} «${card.title}».`;
 }
 
 /** The card only keeps what reading it needs: its title and which operation it was, as the tool said them. */
@@ -144,8 +146,17 @@ function systemCard(_args: object, result: string): object {
   return { kind: 'confirm', action: 'design_system', title, change };
 }
 
+/** How many and whose, as the tool said them; the ids were never in the call. */
+function sendCard(_args: object, result: string): object {
+  const json = result.split('\n').find((line) => line.startsWith('{')) ?? result;
+  const { title } = JSON.parse(json) as { title?: string };
+  const restored = '00000000-0000-4000-8000-000000000000';
+  return { kind: 'confirm', action: 'send_comments', title, designId: restored, commentIds: [restored] };
+}
+
 const CARD_TOOLS: Readonly<Record<string, (args: object, result: string) => object>> = {
   propose_design_system: systemCard,
+  propose_send_comments: sendCard,
   // The design's name was never in the call.
   propose_export: (args) => ({ designId: '00000000-0000-4000-8000-000000000000', title: 'el diseño', ...args, kind: 'confirm', action: 'export_design' }),
   propose_import: (args) => {

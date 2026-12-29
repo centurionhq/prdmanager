@@ -275,7 +275,8 @@ for (const viewport of VIEWPORTS) {
     await expectNoViolations(page, 'design earlier version');
     await expectNoOverflow(page);
     await shot(page, '4b-version-anterior');
-    await page.getByRole('button', { name: 'Volver a la actual' }).click();
+    // The chat's card has the same way back: this is the canvas's.
+    await page.getByRole('tabpanel', { name: 'Diseño' }).getByRole('button', { name: 'Volver a la actual' }).click();
     // At 375 px the panel is a drawer over the actions: it is closed to reach them again.
     await page.getByRole('button', { name: 'Cerrar panel' }).click();
     await page.getByRole('button', { name: 'Código' }).click();

@@ -14,13 +14,14 @@ import { requireNeo4j, resolvePgProjectEngine } from '../../engine/resolve-pg-pr
 import type { ServerEnv } from '../../env.js';
 import { ConflictError, ForbiddenError } from '../../errors.js';
 import { enqueueDesignJob, enqueueNewDesignJob } from '../../jobs/design-jobs.js';
+import { sendCommentsToDesigner } from '../../design/send-comments.js';
 import { safeErrorFields } from '../safe-error.js';
 import { AgentToolError } from '../tools/context.js';
 import { assertDraftAllowed, draftContent } from './draft-rules.js';
 import { checkRequirements } from './requirements.js';
 
 // Design system cards, and those that export and import, have their own modules.
-type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm'; action: 'create_draft' | 'create_feedback' | 'generate_design' }>;
+type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm'; action: 'create_draft' | 'create_feedback' | 'generate_design' | 'send_comments' }>;
 
 export interface CardEffect {
   userMessage: string;
@@ -126,6 +127,16 @@ async function createDesignJob(context: ConfirmContext, card: Extract<ConfirmCar
   };
 }
 
+async function sendComments(context: ConfirmContext, card: Extract<ConfirmCard, { action: 'send_comments' }>): ReturnType<CardCreation> {
+  const { pool, env, access } = context;
+  if (!(await ownDesign(context, card.designId))) throw new ConflictError('that design is no longer part of this conversation');
+  const job = await sendCommentsToDesigner(pool, env, access.org.id, { designId: card.designId, commentIds: card.commentIds, requestedBy: access.userId });
+  return async () => {
+    await bestEffort(context, 'audit', () => audit(context, 'design.requested', card.designId, { comments: card.commentIds.length, via: 'construir' }));
+    return { userMessage: `Confirmé: se encoló el envío de los comentarios ${job.id}.` };
+  };
+}
+
 /** Checks what can be checked before the card is claimed; what it returns does the work afterwards. */
 export async function resolveConfirmation(context: ConfirmContext, card: ConfirmCard, confirmed: boolean): Promise<CardCreation> {
   if (!confirmed) return async () => async () => ({ userMessage: 'No, no lo crees.' });
@@ -134,6 +145,10 @@ export async function resolveConfirmation(context: ConfirmContext, card: Confirm
     return () => createFeedback(context, card);
   }
   if (card.action === 'generate_design') return () => createDesignJob(context, card);
+  if (card.action === 'send_comments') {
+    if (!can(context.access.subject, 'use_agent') || !can(context.access.subject, 'edit_document')) throw new ForbiddenError();
+    return () => sendComments(context, card);
+  }
   const scope = { pool: context.pool, neo4j: requireNeo4j(context.neo4j), orgId: context.access.org.id, project: context.access.project };
   try {
     await assertDraftAllowed(scope, card, context.conversation.documentId !== null);

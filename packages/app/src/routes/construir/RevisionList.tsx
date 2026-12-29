@@ -16,13 +16,15 @@ export interface RevisionListProps {
   readonly onView: (number: number | null) => void;
   readonly onRestore: (number: number) => void;
   readonly canRestore?: boolean;
+  /** Puts a version beside the current one. */
+  readonly onCompare?: (number: number) => void;
   readonly pending?: boolean;
   readonly error?: string | null;
 }
 
 const ORIGINS: Record<DesignRevisionOrigin, string> = { agent: 'Agente', manual: 'A mano', restore: 'Restauración' };
 
-export function RevisionList({ revisions, current, viewing, onView, onRestore, canRestore = true, pending = false, error = null }: RevisionListProps): ReactElement {
+export function RevisionList({ revisions, current, viewing, onView, onRestore, canRestore = true, onCompare, pending = false, error = null }: RevisionListProps): ReactElement {
   if (revisions.length === 0) return <p className={styles.note}>Todavía no hay versiones</p>;
   const shown = viewing ?? current;
 
@@ -53,6 +55,11 @@ export function RevisionList({ revisions, current, viewing, onView, onRestore, c
                 <Button size="sm" aria-label={`Ver versión ${revision.number}`} aria-pressed={revision.number === shown} onClick={() => onView(revision.number === current ? null : revision.number)}>
                   Ver
                 </Button>
+                {onCompare && revision.number !== current ? (
+                  <Button size="sm" aria-label={`Comparar versión ${revision.number}`} onClick={() => onCompare(revision.number)}>
+                    Comparar
+                  </Button>
+                ) : null}
                 {canRestore && revision.number !== current ? (
                   <Button size="sm" aria-label={`Restaurar versión ${revision.number}`} disabled={pending} onClick={() => onRestore(revision.number)}>
                     Restaurar

@@ -385,7 +385,8 @@ describe('Construir — panel of the chosen design (WO-1135)', () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(screen.queryByText(/botón Viejo/)).toBeNull();
 
-    await press('Volver a la actual');
+    // The chat has a card with the same way back: this one is the canvas's.
+    await userEvent.click(within(screen.getByText('En una versión anterior no se edita.').closest('[role="status"]') as HTMLElement).getByRole('button', { name: 'Volver a la actual' }));
     await swapIn();
     await waitFor(async () => expect((await frame()).getAttribute('src')).toBe('https://preview.example.test/panel.html?r=now'));
     expect(await frame('aviso.html')).toBeTruthy();

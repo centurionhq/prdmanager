@@ -58,8 +58,18 @@ export interface ConstruirState {
   readonly sequence: number;
   /** What the conversation last asked the «Design system» tab to show; `at` tells one request from the next. */
   readonly systemView: { readonly view: DesignSystemView; readonly at: number } | null;
+  /** The earlier version the agent last asked the canvas to show. */
+  readonly version: VersionRequest | null;
   /** The layers the agent last asked the canvas to show. */
   readonly layers: LayersRequest | null;
+}
+
+export interface VersionRequest {
+  readonly designId: string;
+  readonly path: string;
+  readonly revision: number;
+  readonly compare: boolean;
+  readonly at: number;
 }
 
 export interface LayersRequest {
@@ -100,6 +110,7 @@ export const INITIAL_STATE: ConstruirState = {
   sequence: 0,
   systemView: null,
   layers: null,
+  version: null,
 };
 
 const NEW_TURN = { busy: true, finishReason: null, error: null, elapsedMs: 0, reasoningChars: 0, openMessageId: null, card: null, designWork: null } as const;
@@ -171,6 +182,8 @@ function applyEvent(state: ConstruirState, event: ConstruirEvent): ConstruirStat
       return { ...state, designWork: progressed(state.designWork, event) };
     case 'design_edit':
       return { ...state, designEdits: withEdits(state.designEdits, [event.edit]), designWork: edited(event.edit) };
+    case 'design_version':
+      return { ...state, version: { designId: event.designId, path: event.path, revision: event.revision, compare: event.compare, at: (state.version?.at ?? 0) + 1 } };
     case 'design_layers':
       return { ...state, layers: { designId: event.designId, path: event.path, elementId: event.elementId, at: (state.layers?.at ?? 0) + 1 } };
     case 'design_system':
