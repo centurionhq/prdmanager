@@ -50,6 +50,15 @@ describe('SystemCard', () => {
     expect(onAnswer).toHaveBeenLastCalledWith({ cardId: 'c1', kind: 'confirm', confirmed: false });
   });
 
+  it('shows every proposed value before a new system is created', () => {
+    show({ operation: 'create', changes: { name: 'Ignorado', rules: 'Botones siempre rojos', color: { light: { '--primary': '#7A5A00' } } } });
+    const values = screen.getByRole('list', { name: 'Valores propuestos' }).textContent;
+    expect(values).toContain('Botones siempre rojos');
+    expect(values).toContain('#7A5A00');
+    // The name is the one in the field: a proposed one is not what gets written.
+    expect(values).not.toContain('Ignorado');
+  });
+
   it('shows every proposed value before an edit is saved', () => {
     const onAnswer = show({ operation: 'edit', systemId: SYSTEM, version: 2, changes: { color: { light: { '--primary': '#7A5A00' } } } });
     expect(screen.getByRole('list', { name: 'Valores propuestos' }).textContent).toContain('#7A5A00');

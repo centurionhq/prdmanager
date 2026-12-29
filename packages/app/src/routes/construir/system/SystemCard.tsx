@@ -46,7 +46,9 @@ function Create(props: Props<'create'>): ReactElement {
   const { card, change, disabled } = props;
   const [name, setName] = useState(card.title.slice(0, NAME_MAX));
   const { accept, decline } = answering(props);
-  const changed = changing(change.changes);
+  // The name is the field's: the server writes that one, not a proposed one.
+  const { name: _ignored, ...proposed } = change.changes ?? {};
+  const changed = changing(proposed);
   const from = change.from ? `Parte de ${change.from.name}` : 'Arranca vacío';
   return (
     <ActionCard
@@ -59,6 +61,7 @@ function Create(props: Props<'create'>): ReactElement {
     >
       <TextField label="Nombre" value={name} onChange={(value) => setName(value.slice(0, NAME_MAX))} />
       <p>{changed ? `${from} y cambia ${changed}.` : `${from}.`}</p>
+      <Values changes={proposed} />
     </ActionCard>
   );
 }
