@@ -231,6 +231,7 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
   const hadNone = useRef(false);
   const [focusRequest, setFocusRequest] = useState(0);
   const [expanded, setExpanded] = useState(false);
+  const [unlocks, setUnlocks] = useState(0);
 
   // The first design to appear is shown: the person asked for it and is waiting to see it.
   useEffect(() => {
@@ -325,6 +326,7 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
           onChanged={designs.reload}
           onVersions={(designId) => openDesign(designId, 'versions')}
           onRetry={conversation.retry}
+          onUnlocked={() => setUnlocks((n) => n + 1)}
         />
       }
     />
@@ -364,7 +366,7 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
     ) : null;
   const imported = state.card?.kind === 'confirm' && state.card.action === 'create_imported_design' && conversation.conversationId ? state.card : null;
   const board = designs.available ? (
-    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} />
+    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} />
   ) : (
     <>
       {designs.error !== null ? (

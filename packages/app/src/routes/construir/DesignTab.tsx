@@ -71,6 +71,8 @@ export interface DesignTabProps {
   readonly work?: DesignWork | null;
   /** Says in the chat what the person changed here by hand. */
   readonly onHand?: (text: string) => void;
+  /** Grows with each lock taken off from the chat. */
+  readonly unlocks?: number;
   /** The layers the agent asked to see. */
   readonly layers?: LayersRequest | null;
 }
@@ -99,7 +101,7 @@ function marked(screens: readonly BoardScreen[], { screens: paths, status, revis
   return mark ? screens.map((screen) => (paths.includes(screen.path) && screen.path !== skip ? { ...screen, mark } : screen)) : screens;
 }
 
-export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null, onHand, layers = null }: DesignTabProps): ReactElement {
+export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null, onHand, layers = null, unlocks = 0 }: DesignTabProps): ReactElement {
   const [live, setLive] = useState<readonly string[]>([]);
   const isMobile = useMediaQuery('(max-width: 767px)');
   const [viewing, setViewing] = useState<ViewedRevision | null>(null);
@@ -201,6 +203,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     onHand: (what, revision) => onHand?.(`editó ${what} a mano · versión ${revision}`),
     onUndo: () => step('undo'),
     onCommented: comments.reload,
+    unlocks,
   });
 
   // In «Editar», what is picked is there to be changed: its properties open with it.

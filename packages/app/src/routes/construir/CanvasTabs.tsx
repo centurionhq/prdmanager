@@ -36,6 +36,8 @@ export interface CanvasTabsProps {
   readonly expanded?: boolean;
   readonly onExpanded?: (expanded: boolean) => void;
   readonly onAsk?: () => void;
+  /** Grows with each lock taken off from the chat. */
+  readonly unlocks?: number;
   /** What the turn is doing, or just did, to a design. */
   readonly work?: DesignWork | null;
   /** What goes under the board for the design in front (SDD-155). */
@@ -46,7 +48,7 @@ export interface CanvasTabsProps {
   readonly layers?: LayersRequest | null;
 }
 
-export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded, onAsk, work = null, onHand, layers = null, exporting = null, attached = null }: CanvasTabsProps): ReactElement {
+export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded, onAsk, work = null, onHand, layers = null, exporting = null, attached = null, unlocks = 0 }: CanvasTabsProps): ReactElement {
   const [goTo, setGoTo] = useState<{ key: string; at: number } | null>(null);
   const narrow = useMediaQuery('(max-width: 767px)');
   const reach = (key: string): void => setGoTo((last) => ({ key, at: (last?.at ?? 0) + 1 }));
@@ -59,7 +61,7 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, ac
       // Stays mounted: coming back must not reload every screen nor lose the view.
       keepMounted: true,
       panel: (
-        <DesignTab orgSlug={orgSlug} projectSlug={projectSlug} designs={designs.designs} jobs={designs.jobs} selection={selection} onSelection={onSelection} goTo={goTo} onGoTo={reach} openRequest={openRequest} onChanged={designs.reload} onAsk={onAsk} work={work} onHand={onHand} layers={layers} />
+        <DesignTab orgSlug={orgSlug} projectSlug={projectSlug} designs={designs.designs} jobs={designs.jobs} selection={selection} onSelection={onSelection} goTo={goTo} onGoTo={reach} openRequest={openRequest} onChanged={designs.reload} onAsk={onAsk} work={work} onHand={onHand} layers={layers} unlocks={unlocks} />
       ),
     },
     {
