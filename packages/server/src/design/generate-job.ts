@@ -41,7 +41,7 @@ import { colorsIn, lintDesign, MAX_DESIGN_CORRECTIONS, renderFindingsForModel, t
 import { screenshotsOf } from './screens.js';
 import { createShippedDesignSystems } from './shipped-systems.js';
 import { createDesignStore } from './store.js';
-import { CHECKPOINT_EVENT, replayReadings, resendable, restorable, storedTranscript } from './job-transcript.js';
+import { CHECKPOINT_EVENT, replayMemory, resendable, restorable, storedTranscript } from './job-transcript.js';
 import { projectDesignSystem } from './project-catalog.js';
 import type { DesignSystemCatalog } from './system-catalog.js';
 import { validateDesign, type DesignIssue } from './validate.js';
@@ -60,7 +60,7 @@ const MAX_LOCK_REFUSALS = 3;
 const RETRY_DELAY_MS = 5_000;
 
 const RESUMED_NOTE =
-  'This job was interrupted and is being resumed. Everything above was already done and saved: do not write it again. Read a file if you need to know how it stands, and finish what is missing.';
+  'This job was interrupted and is being resumed. What a result above confirms is saved: do not write it again. Where a result says it is unknown whether a call ran, read the file first. Finish what is missing.';
 
 /** With less than this left, the designer is told to close what it is writing while it still has tools. */
 const WRAP_UP_BELOW_TOKENS = FINAL_ANSWER_HEADROOM_TOKENS + 30_000;
@@ -283,7 +283,7 @@ async function checkpoint(run: Run, pending: readonly AgentTranscriptMessage[]):
 async function restore(run: Run, tools: Tools): Promise<void> {
   const stored = await storedTranscript(createTenantDb(run.deps.pool).forOrg(run.job.orgId).jobs, run.job.id);
   if (stored.length === 0) return;
-  await replayReadings(run.toolCtx, tools, stored);
+  await replayMemory(run.toolCtx, tools, stored);
   run.saved = stored.length;
   run.messages.push(...restorable(stored), { role: 'user', content: RESUMED_NOTE });
 }

@@ -3,7 +3,7 @@
  * model's messages with the tool results already confirmed, stored as job events that are never streamed out.
  */
 import type { createTenantDb } from '@prdm/db';
-import { sealUnansweredToolCalls, withValidArguments, type AgentTranscriptMessage } from '../agent/agent-loop.js';
+import { sealReplayedHistory, withValidArguments, type AgentTranscriptMessage } from '../agent/agent-loop.js';
 import { executeAgentTool, type AgentTool } from '../agent/tools/index.js';
 import type { AgentToolContext } from '../agent/tools/context.js';
 
@@ -11,8 +11,11 @@ export const CHECKPOINT_EVENT = 'checkpoint';
 
 type Jobs = ReturnType<ReturnType<typeof createTenantDb>['forOrg']>['jobs'];
 
-/** Tools that only read, and that the write rules ask to have been called: run again over a restored job. */
-const READINGS = new Set(['load_skill', 'read_skill_file']);
+/**
+ * Tools that write nothing and leave something in memory, run again over a restored job: the readings the write
+ * rules ask for, and the comments reported as resolved.
+ */
+const REPLAYED = new Set(['load_skill', 'read_skill_file', 'report_resolved_comments']);
 
 /** A call cut by the output limit has no JSON for arguments, and a provider refuses to be sent that back. */
 export const resendable = (messages: readonly AgentTranscriptMessage[]): AgentTranscriptMessage[] =>
@@ -33,12 +36,15 @@ export async function storedTranscript(jobs: Jobs, jobId: string): Promise<Agent
   }
 }
 
-/** A call asked for but never confirmed is answered as not run: the designer reads the files before retrying. */
-export const restorable = (messages: AgentTranscriptMessage[]): AgentTranscriptMessage[] => sealUnansweredToolCalls(messages);
+/**
+ * A call with no stored result may have run before the process died: it is answered as unknown, so the designer
+ * reads the files before repeating it.
+ */
+export const restorable = (messages: AgentTranscriptMessage[]): AgentTranscriptMessage[] => sealReplayedHistory(messages);
 
-/** Gives back to the tools what they remembered of the readings already made. */
-export async function replayReadings(ctx: AgentToolContext, tools: readonly AgentTool[], messages: readonly AgentTranscriptMessage[]): Promise<void> {
+/** Gives back to the tools what they remembered of the calls already made. */
+export async function replayMemory(ctx: AgentToolContext, tools: readonly AgentTool[], messages: readonly AgentTranscriptMessage[]): Promise<void> {
   for (const call of messages.flatMap((message) => message.toolCalls ?? [])) {
-    if (READINGS.has(call.name)) await executeAgentTool(ctx, tools, call.name, call.argumentsJson);
+    if (REPLAYED.has(call.name)) await executeAgentTool(ctx, tools, call.name, call.argumentsJson);
   }
 }
