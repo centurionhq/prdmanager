@@ -41,6 +41,17 @@
   flex-basis: 100%;
 }
 
+.more {
+  flex-basis: 100%;
+  font-size: var(--text-sm);
+}
+
+.more summary {
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+}
+
 .warning {
   border-left: 3px solid var(--cianotipo);
   padding-left: var(--space-2);

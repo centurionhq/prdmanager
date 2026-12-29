@@ -26,6 +26,9 @@ import type { Egress } from '../../src/net/egress.js';
 import { createRenderService } from '../../src/render/service.js';
 import type { LlmClient } from '../../src/agent/llm-client.js';
 import type { JobRunner } from '../../src/jobs/runner.js';
+import { connectorFetcherFrom, createConnectorEgress } from '../../src/connectors/http-json.js';
+import { createProjectSource } from '../../src/connectors/project-source.js';
+import { createDataResolver } from '../../src/connectors/resolver.js';
 import { createPreviewServer } from '../../src/preview/listener.js';
 import { createFakeLlmClient, type FakeLlmScript } from '../../src/agent/fake-llm-client.js';
 import { FakeMailer } from '../../src/mailer.js';
@@ -174,7 +177,7 @@ export async function startJourney(options: { llmScript?: FakeLlmScript; llmClie
   await app.ready();
   await app.listen({ port: E2E_PORT, host: '127.0.0.1' });
 
-  const preview = env.preview && createPreviewServer({ pool: pg.appPool, secret: env.betterAuthSecret, appOrigin: E2E_BASE_URL, logger: app.log });
+  const preview = env.preview && createPreviewServer({ pool: pg.appPool, secret: env.betterAuthSecret, appOrigin: E2E_BASE_URL, logger: app.log, data: createDataResolver({ pool: pg.appPool, projectSource: createProjectSource({ pool: pg.appPool, neo4j }), fetcher: connectorFetcherFrom(pg.appPool, env, createConnectorEgress(env, () => {})) }) });
   if (preview) await new Promise<void>((done) => preview.listen(PREVIEW_PORT, '127.0.0.1', done));
   const designJobs = options.designs ? createDesignJobRunner({ pool: pg.appPool, neo4j, llmClient, env, pollMs: 100, heartbeatMs: 200 }) : undefined;
   designJobs?.start();

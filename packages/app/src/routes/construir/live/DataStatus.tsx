@@ -3,6 +3,7 @@ import { useState, type ReactElement } from 'react';
 import type { DataSnapshot } from '@prdm/contracts';
 import { designData } from '../../../api/connectors.js';
 import { Button } from '../../../components/index.js';
+import { useMediaQuery } from '../../../lib/use-media-query.js';
 import { errorMessage } from '../../../api/error-message.js';
 import { useLoad } from '../use-load.js';
 import styles from './live.module.css';
@@ -35,6 +36,8 @@ export function DataStatus({ orgSlug, projectSlug, designId, revision, onRefresh
   const [refreshed, setRefreshed] = useState<{ key: string; data: DataSnapshot } | null>(null);
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // On a phone the board needs the height: the sources and who sees them open from one line.
+  const compact = useMediaQuery('(max-width: 767px)');
   const data = refreshed?.key === key ? refreshed.data : loaded.dataKey === key ? loaded.data : null;
   if (!data || data.sources.length === 0) return null;
 
@@ -52,6 +55,13 @@ export function DataStatus({ orgSlug, projectSlug, designId, revision, onRefresh
     }
   }
 
+  const detail = (
+    <>
+      <p className={styles.note}>Fuentes: {listed(data.sources.map((source) => lowerFirst(source.name)))}.</p>
+      <p className={styles.note}>Quien pueda ver un diseño conectado ve sus datos, aunque no tenga acceso a la fuente.</p>
+    </>
+  );
+
   return (
     <section aria-label="Datos del diseño" className={styles.status}>
       <p role="status" className={styles.line}>
@@ -60,8 +70,14 @@ export function DataStatus({ orgSlug, projectSlug, designId, revision, onRefresh
       <Button size="sm" disabled={asking} onClick={() => void refresh()}>
         {data.sources.some((source) => source.freshness === 'down') ? 'Reintentar' : 'Actualizar'}
       </Button>
-      <p className={styles.note}>Fuentes: {listed(data.sources.map((source) => lowerFirst(source.name)))}.</p>
-      <p className={styles.note}>Quien pueda ver un diseño conectado ve sus datos, aunque no tenga acceso a la fuente.</p>
+      {compact ? (
+        <details className={styles.more}>
+          <summary>Fuentes y quién las ve</summary>
+          {detail}
+        </details>
+      ) : (
+        detail
+      )}
       {data.retryAt ? <p className={styles.note}>Se actualizó hace poco. Probá a las {hourOf(data.retryAt)}.</p> : null}
       {error ? <p role="alert">{error}</p> : null}
     </section>
