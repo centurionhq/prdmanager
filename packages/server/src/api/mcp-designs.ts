@@ -37,6 +37,17 @@ export function createMcpDesigns({ pool, orgId, projectId, catalog, userId }: { 
 
   const store = createDesignStore(pool, orgId);
 
+  /** What rules for it now: the pin of its own document, or of one it was approved with before moving. */
+  async function approvedPin(design: DesignRecord) {
+    const pins = await repos.designs.currentPins({ projectId, designId: design.id });
+    return pins.find((pin) => pin.documentId === design.documentId) ?? pins.sort((a, b) => b.seq! - a.seq!)[0] ?? null;
+  }
+
+  async function filesAt(design: DesignRecord, revision: number | undefined) {
+    if (revision === undefined) return repos.designs.listFiles(design.id);
+    return (await repos.designs.findRevision(design.id, revision))?.files ?? null;
+  }
+
   async function change(designId: string, path: string, verb: string, work: (store: DesignStore, author: DesignAuthor) => Promise<DesignWrite>): Promise<RemoteDesignWrite | null> {
     if (!(await find(designId))) return null;
     // A generation writes the whole design: what is written meanwhile would be lost under it.
@@ -78,14 +89,31 @@ export function createMcpDesigns({ pool, orgId, projectId, catalog, userId }: { 
       return validateDesign(files, { kind: design.kind });
     },
     list: async () => (await repos.designs.list({ projectId })).map(summary),
-    get: async (designId) => {
+    get: async (designId, revision) => {
       const design = await find(designId);
-      return design && { ...summary(design), files: (await repos.designs.listFiles(design.id)).map(({ path, version, bytes }) => ({ path, version, bytes })) };
+      const files = design && (await filesAt(design, revision));
+      if (!design || !files) return null;
+      return {
+        ...summary(design),
+        revision: revision ?? design.revision,
+        currentRevision: design.revision,
+        approvedRevision: (await approvedPin(design))?.revision ?? null,
+        files: files.map(({ path, version, bytes }) => ({ path, version, bytes })),
+      };
     },
-    readFile: async (designId, path) => {
+    readFile: async (designId, path, revision) => {
       const design = await find(designId);
-      const file = design && (await repos.designs.readFile(design.id, path));
-      return file ? { path: file.path, version: file.version, revision: design!.revision, content: file.content } : null;
+      if (!design) return null;
+      const file = revision === undefined ? await repos.designs.readFile(design.id, path) : await repos.designs.readRevisionFile(design.id, revision, path);
+      return file ? { path: file.path, version: file.version, revision: revision ?? design.revision, content: file.content } : null;
+    },
+    approvedTokens: async (designId, revision) => {
+      const design = await find(designId);
+      if (!design) return null;
+      const pin = revision === undefined ? await approvedPin(design) : await repos.designs.pinOfRevision(design.id, revision);
+      if (!pin) return null;
+      const { designSystemId, designSystemVersion, tokensCss, pinnedAt } = pin;
+      return { designId: design.id, revision: pin.revision, designSystemId, designSystemVersion, approvedAt: pinnedAt.toISOString(), tokensCss };
     },
     designSystem: async (component) => {
       const system = await projectDesignSystem(catalog, repos.designSystems, projectId);

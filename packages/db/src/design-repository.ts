@@ -136,6 +136,8 @@ export interface DesignsRepository {
   readRevisionFile(designId: string, number: number, path: string): Promise<DesignRevisionFile | null>;
   /** What rules now: the newest pin per document and design within each document's published version. */
   currentPins(filter: CurrentPinsFilter): Promise<DesignPinRecord[]>;
+  /** The newest pin that approved that revision of the design, in whatever version of its document. */
+  pinOfRevision(designId: string, revision: number): Promise<DesignPinRecord | null>;
   /** Pins them again over the version of the document that is published now (WO-1202). */
   approveDocumentDesigns(input: Omit<PinDocumentDesignsInput, 'orgId' | 'documentVersionId'>): Promise<PinnedDesign[] | 'not_published'>;
   /** Every design of the project, oldest first. */
@@ -357,6 +359,16 @@ export function buildDesignsRepository(pool: Pool, orgId: string): DesignsReposi
     listLocks: (designId) => inTenant((tx) => selectLocks(tx, designId)),
     readRevisionFile: (designId, number, path) => inTenant((tx) => selectRevisionFile(tx, designId, number, path)),
     currentPins: (filter) => inTenant((tx) => selectCurrentPins(tx, filter)),
+    pinOfRevision: (designId, revision) =>
+      inTenant(async (tx) => {
+        const [row] = await tx
+          .select()
+          .from(designPins)
+          .where(and(eq(designPins.designId, designId), eq(designPins.revision, revision)))
+          .orderBy(desc(designPins.seq))
+          .limit(1);
+        return row ?? null;
+      }),
     approveDocumentDesigns: (input) =>
       inTenant(async (tx) => {
         // Locked: a publication of the same document waits for this, and this for it.

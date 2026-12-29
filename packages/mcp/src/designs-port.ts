@@ -33,7 +33,21 @@ export interface RemoteDesignSummary {
 }
 
 export interface RemoteDesignDetail extends RemoteDesignSummary {
+  /** `revision` is the one these files are of: the current one unless another was asked for. */
+  currentRevision: number;
+  /** The revision approved with its document; `null` when none was. */
+  approvedRevision: number | null;
   files: { path: string; version: number; bytes: number }[];
+}
+
+/** The tokens a revision was approved with (SDD-168 D1). */
+export interface RemoteDesignTokens {
+  designId: string;
+  revision: number;
+  designSystemId: string | null;
+  designSystemVersion: number | null;
+  approvedAt: string;
+  tokensCss: string;
 }
 
 export interface RemoteDesignFile {
@@ -58,8 +72,11 @@ export interface RemoteDesignComment {
 export interface RemoteDesignsPort {
   list(): Promise<RemoteDesignSummary[]>;
   /** `null` for anything that is not a design of this project. */
-  get(designId: string): Promise<RemoteDesignDetail | null>;
-  readFile(designId: string, path: string): Promise<RemoteDesignFile | null>;
+  get(designId: string, revision?: number): Promise<RemoteDesignDetail | null>;
+  /** Without a revision, the file as it is now. */
+  readFile(designId: string, path: string, revision?: number): Promise<RemoteDesignFile | null>;
+  /** Without a revision, the ones of the approved version. `null` for anything not approved or not of this project. */
+  approvedTokens(designId: string, revision?: number): Promise<RemoteDesignTokens | null>;
   /** The design system the project designs with; `null` when there is none. */
   designSystem(component?: string): Promise<RemoteDesignSystem | null>;
   comments(designId: string): Promise<RemoteDesignComment[] | null>;

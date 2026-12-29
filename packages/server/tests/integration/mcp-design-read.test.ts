@@ -48,7 +48,7 @@ async function start() {
   const host = new URL(env.publicUrl).host;
 
   /** A person with their own organization, project, design and token. */
-  async function tenant(scopes: string[] = ['mcp:read', 'mcp:write'], role: 'owner' | 'member' = 'owner', projectRole?: 'viewer' | 'commenter') {
+  async function tenant(scopes: string[] = ['mcp:read', 'mcp:write'], role: 'owner' | 'member' = 'owner', projectRole?: 'viewer' | 'commenter' | 'developer' | 'editor') {
     const user = await seedUser(env, pg.appPool, PASSWORD);
     const org = await createOrganizationFixture(pg);
     await createMemberFixture(pg, { organizationId: org.id, userId: user.id, role });
@@ -256,5 +256,73 @@ describe('skills of the catalog over the remote MCP', () => {
     const call = await connect(mine.project.graphProjectId, mine.secret);
 
     expect(await call('load_design_skill', { skill: 'deck' })).toMatchObject({ isError: true, data: { error: 'missing_scope' } });
+  });
+});
+
+type Tenant = Awaited<ReturnType<Awaited<ReturnType<typeof start>>['tenant']>>;
+
+/** A published PRD with the tenant's design on it, approved as it is now. */
+async function approve({ org, project, user, design }: Tenant, tokensCss = ':root{--bg:#111}') {
+  const repos = createTenantDb(pg.appPool).forOrg(org.id);
+  const { document } = await repos.forProject(project.id).documents.createDraft({
+    kind: 'PRD',
+    title: 'Alta',
+    createdBy: user.id,
+    buildContent: (docId) => ({ sourcePath: `docs/prd/${docId}.md`, renderedMarkdown: '# Alta', contentHash: 'h' }),
+  });
+  await pg.ownerPool.query(`UPDATE documents SET workflow_state = 'published', published_version_id = (SELECT id FROM document_versions WHERE document_id = $1) WHERE id = $1`, [document.id]);
+  await repos.designs.setDocument(design.id, document.id, 'alcance');
+  await repos.designs.approveDocumentDesigns({ projectId: project.id, documentId: document.id, designSystem: { id: 'centurion', version: null, tokensCss }, pinnedBy: user.id });
+  return { document, repos };
+}
+
+const edit = async ({ org, user, design }: Tenant) => {
+  const store = createDesignStore(pg.appPool, org.id);
+  const author = { createdBy: user.id, origin: 'manual' as const, summary: 's' };
+  await store.writeFile(design.id, { path: 'index.html', content: SCREEN.replace('Alta', 'Cambiada'), expectedVersion: 1 }, author);
+  await store.writeFile(design.id, { path: 'extra.css', content: 'b{}', expectedVersion: null }, author);
+};
+
+describe('the approved version over the remote MCP (WO-1203)', () => {
+  test('a developer with a read token reads the approved revision and its tokens after a change', async () => {
+    const { tenant, connect } = await start();
+    const mine = await tenant(['mcp:read'], 'member', 'developer');
+    await approve(mine);
+    await edit(mine);
+    const call = await connect(mine.project.graphProjectId, mine.secret);
+
+    const approved = (await call('get_design', { design_id: mine.design.id, revision: 1 })).data;
+    expect(approved).toMatchObject({ revision: 1, currentRevision: 3, approvedRevision: 1, files: [{ path: 'index.html', version: 1 }] });
+    expect((await call('get_design', { design_id: mine.design.id })).data).toMatchObject({ revision: 3, approvedRevision: 1, files: [{ path: 'extra.css' }, { path: 'index.html', version: 2 }] });
+    expect((await call('read_design_file', { design_id: mine.design.id, path: 'index.html', revision: 1 })).data).toMatchObject({ revision: 1, version: 1, content: expect.stringContaining('>Alta<') });
+    expect((await call('read_design_file', { design_id: mine.design.id, path: 'index.html' })).data.content).toContain('Cambiada');
+    expect((await call('read_design_system', { design_id: mine.design.id })).data).toMatchObject({ designSystemId: 'centurion', revision: 1, tokensCss: ':root{--bg:#111}' });
+    expect((await call('read_design_system', { design_id: mine.design.id, revision: 1 })).data.tokensCss).toBe(':root{--bg:#111}');
+
+    for (const [name, args] of [
+      ['get_design', { revision: 9 }],
+      ['read_design_file', { path: 'extra.css', revision: 1 }],
+      ['read_design_system', { revision: 2 }],
+    ] as const) {
+      expect((await call(name, { design_id: mine.design.id, ...args })).data, name).toMatchObject({ error: 'not_found' });
+    }
+  });
+
+  test('a design of another project or organization gives nothing by revision either', async () => {
+    const { tenant, connect } = await start();
+    const mine = await tenant();
+    const theirs = await tenant();
+    await approve(theirs);
+    const call = await connect(mine.project.graphProjectId, mine.secret);
+
+    for (const [name, args] of [
+      ['get_design', { revision: 1 }],
+      ['read_design_file', { path: 'index.html', revision: 1 }],
+      ['read_design_system', {}],
+      ['read_design_system', { revision: 1 }],
+    ] as const) {
+      const answer = await call(name, { design_id: theirs.design.id, ...args });
+      expect(answer.data, name).toMatchObject({ error: 'not_found' });
+    }
   });
 });
