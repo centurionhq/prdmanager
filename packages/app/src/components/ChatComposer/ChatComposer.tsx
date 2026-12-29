@@ -23,12 +23,24 @@ export interface ChatComposerProps {
   readonly reserved?: number;
   /** Each new value brings the keyboard back to the field. */
   readonly focusRequest?: number;
+  /** Files that travel with what is asked; without it there is nothing to attach. */
+  readonly attachments?: Attachments | null;
 }
 
+export interface Attachments {
+  readonly files: readonly File[];
+  readonly onAdd: (files: File[]) => void;
+  readonly onRemove: (file: File) => void;
+}
+
+const ACCEPTED_FILES = '.css,.md,.json,.zip';
+
 /** The chat field. Enter sends; Shift+Enter breaks the line. */
-export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabled = false, rows = 2, autoFocus = false, context = null, reserved = 0, focusRequest = 0 }: ChatComposerProps): ReactElement {
+export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabled = false, rows = 2, autoFocus = false, context = null, reserved = 0, focusRequest = 0, attachments = null }: ChatComposerProps): ReactElement {
   const [text, setText] = useState('');
   const field = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const files = attachments?.files ?? [];
   const contextLabel = context?.label;
   const keepFocus = context?.keepFocus === true;
   const canSend = !busy && !disabled && text.trim() !== '';
@@ -75,6 +87,26 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
           </button>
         </span>
       ) : null}
+      {files.length > 0 ? (
+        <span className={styles.files}>
+          {files.map((file) => (
+            <span key={`${file.name}:${file.lastModified}`} className={styles.context}>
+              <span className={styles.contextLabel}>{file.name}</span>
+              <button
+                type="button"
+                className={styles.remove}
+                aria-label={`Quitar ${file.name}`}
+                onClick={() => {
+                  attachments!.onRemove(file);
+                  field.current?.focus();
+                }}
+              >
+                ×
+              </button>
+            </span>
+          ))}
+        </span>
+      ) : null}
       <textarea
         ref={field}
         className={styles.field}
@@ -82,13 +114,33 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
         rows={rows}
         autoFocus={autoFocus}
         maxLength={AGENT_USER_MESSAGE_MAX_LENGTH - reserved}
-        placeholder={placeholder}
+        placeholder={files.length > 0 && !busy && !disabled ? 'Contá qué hacer con estos archivos' : placeholder}
         value={text}
         disabled={disabled}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={handleKeyDown}
       />
       <div className={styles.actions}>
+        {attachments ? (
+          <>
+            <input
+              ref={picker}
+              type="file"
+              hidden
+              multiple
+              accept={ACCEPTED_FILES}
+              data-testid="composer-files"
+              onChange={(event) => {
+                const chosen = [...(event.target.files ?? [])];
+                event.target.value = '';
+                if (chosen.length > 0) attachments.onAdd(chosen);
+              }}
+            />
+            <Button variant="ghost" className={styles.attach} disabled={disabled} onClick={() => picker.current?.click()}>
+              Adjuntar
+            </Button>
+          </>
+        ) : null}
         {busy && onStop ? (
           // Distinct keys: reusing the node would let the click on "Detener" submit what is being written.
           <Button key="stop" onClick={onStop}>

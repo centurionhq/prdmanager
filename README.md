@@ -644,7 +644,7 @@ npm run coverage
 
 ### Corridas en paralelo
 
-Los tests con BD vacían las bases que usan, así que solo corren en paralelo con un Neo4j y una base Postgres por worker. `npm run test:services` los deja listos (es idempotente): `neo4j-test` para el primero, `neo4j-test-2`… en `127.0.0.1:7702`…`7708` para el resto, y las bases `<nombre>_w<n>` en `postgres-test`. `npm run test:db`, `npm run test:e2e` y los hooks los usan solos; si no están, corren en serie, siempre todos los tests.
+Los tests con BD vacían las bases que usan, así que solo corren en paralelo con un Neo4j y una base Postgres por worker. `npm run test:services` los deja listos (es idempotente): `neo4j-test` para el primero, `neo4j-test-2`… en `127.0.0.1:7702`…`7708` para el resto, y las bases `<nombre>_w<n>` en `postgres-test`. `npm run test:db`, `npm run test:e2e` y el pre-push los usan solos; si no están, corren en serie, siempre todos los tests.
 
 | Variable | Efecto | Por defecto |
 |---|---|---|
@@ -675,7 +675,7 @@ PRD-008 separa la suite en tests sin BD y tests con BD, y mueve casi toda la val
 
 | Etapa | Qué corre | BD |
 |---|---|---|
-| **pre-commit** | `npm run typecheck` + `vitest related --run` sobre los archivos staged (proyectos `unit-node`/`unit-jsdom`; si algún test relacionado es del proyecto `db`, primero corre `test:services:check`) | Solo si hace falta, y solo contra las BD de test locales |
+| **pre-commit** | A la vez: `npm run typecheck` y `vitest related --run` sobre los archivos staged (proyectos `unit-node`/`unit-jsdom`). Los tests con BD no corren acá, ni los relacionados con el cambio: los corre pre-push | **No** |
 | **pre-push** | `npm run build` → `npm run test:unit` → `npm run check:test-projects` → chequeo de servicios → `npm run test:db` → e2e de Playwright (`npm run test:e2e`) | Sí, completa |
 | **CI (GitHub Actions)** | `build`, build de `@prdm/web`, `typecheck`, `test:unit`, `npm audit` | **No** |
 
@@ -691,7 +691,7 @@ npm run test:db
 # Levanta neo4j-test (7688), postgres-test (5433) y las instancias para correr en paralelo
 npm run test:services
 
-# Verifica que ambas BD de test están arriba y responden (usado por los hooks)
+# Verifica que ambas BD de test están arriba y responden (usado por el pre-push)
 npm run test:services:check
 
 # Instala los hooks pre-commit/pre-push versionados en scripts/hooks/ dentro de .git/hooks/

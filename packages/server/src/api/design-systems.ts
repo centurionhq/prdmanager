@@ -6,7 +6,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { Auth } from '../auth/build-auth.js';
 import { projectDesignSystem, projectEntry } from '../design/project-catalog.js';
-import { findSystem } from '../design/project-systems.js';
+import { activateProjectSystem, findSystem } from '../design/project-systems.js';
 import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import { SYSTEM_PREVIEW_PATH_PREFIX } from '../preview/listener.js';
 import { signSystemPreviewToken } from '../preview/system-token.js';
@@ -85,19 +85,7 @@ export function registerDesignSystemRoutes(app: FastifyInstance, { auth, pool, e
     const { project, subject, userId, systems } = await access(req, 'edit_document');
     const body = activeSchema.safeParse(req.body);
     if (!body.success) throw new ValidationError('invalid request body');
-    const shipped = new Set((await catalog.list()).map((entry) => entry.id));
-    // A project's own system is its default: taking it, or leaving it, is the admin's call (SDD-153).
-    const admin = can(subject, 'manage_project_settings');
-    if (!shipped.has(body.data.id)) {
-      const chosen = await systems.find(project.id, body.data.id);
-      if (!chosen) throw new NotFoundError();
-      if (!admin) throw new ForbiddenError();
-      if (chosen.approvedVersion === null) throw new ConflictError('only an approved design system can be the project default');
-    } else if (!admin) {
-      const current = await systems.activeId(project.id);
-      if (current !== null && !shipped.has(current) && (await systems.find(project.id, current))) throw new ForbiddenError();
-    }
-    await systems.setActive(project.id, body.data.id, userId);
+    await activateProjectSystem(catalog, systems, project.id, subject, body.data.id, userId);
     return { activeId: body.data.id };
   });
 }

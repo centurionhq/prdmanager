@@ -91,11 +91,13 @@ async function login(page: Page, baseUrl: string, email: string): Promise<void> 
   await expect(page).toHaveURL(/\/o\//);
 }
 
+/** A line goes in as one edit: 26 tasks typed key by key took longer than the journey they seed. Typing
+ * into the editor keystroke by keystroke is `full-journey.spec.ts`'s job. */
 async function typeLines(page: Page, text: string): Promise<void> {
   const lines = text.split('\n');
   for (const [i, line] of lines.entries()) {
     if (i > 0) await page.keyboard.press('Enter');
-    if (line.length > 0) await page.keyboard.type(line);
+    if (line.length > 0) await page.keyboard.insertText(line);
   }
 }
 

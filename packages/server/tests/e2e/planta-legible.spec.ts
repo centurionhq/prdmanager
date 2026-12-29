@@ -2,15 +2,15 @@
  * WO-883 (PRD-045, SDD-143): the legible Planta in a real browser against a real server — BC or PRD view, history on
  * demand, search, sort, column filters, state in the URL, keyboard and axe; at 1440×900 the five indicators, the line's
  * heading and a row fit without scrolling, and at 375×667 the first indicator is on screen with no horizontal scroll.
- * Documents are seeded with the same direct insert `linea-andon-diseno.spec.ts` uses. Only `awaitingFirstReport` is
+ * Documents are seeded with a direct insert (`seed-documents.ts`). Only `awaitingFirstReport` is
  * rewritten on the way back (the seeded project has no CI report, which collapses the strip to one line, SDD-085 D3).
  */
 import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
-import { mutationHeaders } from '../helpers/csrf.js';
 import { expectNoViolations, login } from './accessibility-helpers.js';
-import { PASSWORD, startJourney, stopJourney, type Journey } from './harness.js';
+import { startJourney, stopJourney, type Journey } from './harness.js';
+import { seedDocuments, type SeedDocument } from './seed-documents.js';
 
 let journey: Journey;
 
@@ -31,7 +31,7 @@ const sdd = (id: string, feature: string): string =>
 const workOrder = (id: string, blueprint: string, status: string): string =>
   `---\nid: ${id}\ntype: WO\ntitle: "Orden ${id}"\nstatus: ${status}\nimplements: ["${blueprint}"]\nsource_task: "${id}"\n---\nobjetivo\n`;
 
-const SEED: readonly (readonly [string, string, string, string])[] = [
+const SEED: readonly SeedDocument[] = [
   ['FB-001', 'FB', 'Pedido', '---\nid: FB-001\ntype: FB\ntitle: "Pedido"\nstatus: triaged\ninforms: ["BC-001", "BC-002", "BC-003", "BC-004"]\n---\n\ncuerpo\n'],
   ['BC-001', 'BC', 'Importación de repos', bc('BC-001', 'Importación de repos', 'approved')],
   ['PRD-001', 'PRD', 'Importador sin diseño', prd('PRD-001', 'Importador sin diseño', 'approved', 'BC-001')],
@@ -46,28 +46,6 @@ const SEED: readonly (readonly [string, string, string, string])[] = [
   ['SDD-004', 'SDD', 'Diseño de PRD-004', sdd('SDD-004', 'PRD-004')],
   ['WO-003', 'WO', 'Orden WO-003', workOrder('WO-003', 'SDD-004', 'done')],
 ];
-
-async function seed(): Promise<void> {
-  const { app, baseUrl, org, project, alice } = journey;
-  for (const [docId, kind, title, content] of SEED) {
-    await journey.pg.ownerPool.query(
-      `INSERT INTO "documents" (org_id, project_id, doc_id, kind, title, source_path, origin, workflow_state, published_raw)
-       VALUES ($1, $2, $3, $4, $5, $6, 'generated', 'published', $7)`,
-      [org.id, project.id, docId, kind, title, `docs/${docId}.md`, content],
-    );
-  }
-  // A new document has no baseline, so the first inspection reports it as changed: acknowledge it.
-  const host = { host: new URL(baseUrl).host };
-  const signIn = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: alice.email, password: PASSWORD }, headers: host });
-  const cookie = (Array.isArray(signIn.headers['set-cookie']) ? signIn.headers['set-cookie'][0] : signIn.headers['set-cookie'])!.split(';')[0]!;
-  const ack = await app.inject({
-    method: 'POST',
-    url: `/api/app/organizations/${org.slug}/projects/${project.slug}/drift/acknowledge`,
-    headers: await mutationHeaders(app, host, baseUrl, cookie),
-    payload: { target: 'all' },
-  });
-  expect(ack.statusCode).toBe(200);
-}
 
 async function withReportedProject(context: BrowserContext): Promise<void> {
   await context.route('**/api/app/organizations/*/projects/overview', async (route) => {
@@ -180,7 +158,7 @@ async function expectHeadersOverColumns(page: Page): Promise<void> {
 test.beforeAll(async () => {
   journey = await startJourney();
   mkdirSync(SHOTS, { recursive: true });
-  await seed();
+  await seedDocuments(journey, SEED);
 });
 
 test.afterAll(async () => {

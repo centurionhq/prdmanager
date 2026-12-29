@@ -18,6 +18,8 @@
  *   6. npm run test:e2e's runner (`scripts/run-db-tests.mjs e2e`): the Playwright journey of
  *      `packages/server/tests/e2e`
  *
+ * This is where the tests with databases run: `pre-commit` runs none of them.
+ *
  * Stages 5 and 6 use the parallel instances `npm run test:services` started, and run serially without them.
  *
  * Before stage 6, checks whether Playwright's Chromium build is installed (`findChromiumInstallDir`) and

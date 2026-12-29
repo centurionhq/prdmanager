@@ -3,7 +3,7 @@
  * generated and come back, explore its screens on the board, and cancel another one, at 1440 and at 375 px. The model is a
  * scripted one, held where the journey needs the job to be still running. Set `E2E_SHOTS_DIR` to save screenshots.
  */
-import { expect, test, type Browser, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { TEXT_ONLY_CAPABILITIES, type LlmClient, type LlmEvent, type LlmMessage } from '../../src/agent/llm-client.js';
 import { expectNoViolations } from './accessibility-helpers.js';
 import { VIEWPORTS } from './construir-helpers.js';
@@ -110,9 +110,23 @@ async function signedIn(browser: Browser, viewport: (typeof VIEWPORTS)[number], 
 
 async function shot(page: Page, name: string): Promise<void> {
   const dir = process.env.E2E_SHOTS_DIR;
+  if (!dir) return;
   // Changes of view are animated: the picture is of where they end.
   await page.waitForTimeout(400);
-  if (dir) await page.screenshot({ path: `${dir}/design-${name}-${page.viewportSize()!.width}.png` });
+  await page.screenshot({ path: `${dir}/design-${name}-${page.viewportSize()!.width}.png` });
+}
+
+/** The board moves its view with an animation: where something is counts once two looks a moment apart agree. */
+async function atRest(locator: Locator): Promise<{ x: number; y: number; width: number; height: number }> {
+  let seen = '';
+  await expect
+    .poll(async () => {
+      const before = seen;
+      seen = JSON.stringify(await locator.boundingBox());
+      return seen === before;
+    }, { intervals: [100] })
+    .toBe(true);
+  return JSON.parse(seen) as { x: number; y: number; width: number; height: number };
 }
 
 async function expectNoOverflow(page: Page): Promise<void> {
@@ -221,8 +235,9 @@ for (const viewport of VIEWPORTS) {
     const board = page.getByRole('application');
     const zoom = page.getByRole('status', { name: 'Zoom' });
     const place = () => cover('index.html').boundingBox();
+    // At rest first: until then the zoom it reports is not yet the one that fits everything.
+    const before = await atRest(cover('index.html'));
     const fitted = await zoom.textContent();
-    const before = (await place())!;
     await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
     await page.mouse.wheel(40, 60);
     await expect.poll(async () => (await place())!.y).toBeCloseTo(before.y - 60, 0);
@@ -233,7 +248,7 @@ for (const viewport of VIEWPORTS) {
     await page.getByRole('button', { name: 'Ajustar todo (tecla 0)' }).click();
     await expect(zoom).toHaveText(fitted!);
     // A drag on a screen moves the board and chooses nothing.
-    const at = (await place())!;
+    const at = await atRest(cover('index.html'));
     await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2);
     await page.mouse.down();
     await page.mouse.move(at.x + at.width / 2 + 50, at.y + at.height / 2 + 30, { steps: 5 });
@@ -301,8 +316,9 @@ for (const viewport of VIEWPORTS) {
     await expectNoOverflow(page);
     await shot(page, '6-lienzo-375');
 
-    await page.getByRole('tab', { name: 'Design system' }).click();
-    await expect(page.getByText('En uso')).toBeVisible();
+    // The tab has the short name on a phone.
+    await page.getByRole('tab', { name: viewport.width < 768 ? 'Sistema' : 'Design system' }).click();
+    await expect(page.getByRole('button', { name: /por defecto/ })).toBeVisible();
     await expectNoViolations(page, 'design system');
     await shot(page, '7-design-system');
 
@@ -351,7 +367,7 @@ test('see and choose every screen with touch and with the keyboard at 375 px', a
 
   // One finger over a screen moves the board and chooses nothing; two pinch it.
   const centre = async (path: string): Promise<Point> => {
-    const box = (await cover(path).boundingBox())!;
+    const box = await atRest(cover(path));
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
   };
   const start = await centre('index.html');

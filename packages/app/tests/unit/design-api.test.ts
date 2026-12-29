@@ -3,6 +3,7 @@
  * parsed with a schema instead of trusted by type.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { exportSystem, listSystems, previewSystem } from '../../src/api/design-system.js';
 import * as api from '../../src/api/design.js';
 
 const DESIGN = { id: 'd1', title: 'Panel', kind: 'dashboard', documentId: null, docId: null, sectionAnchor: null, revision: 1, createdAt: '2026-12-28T00:00:00Z', updatedAt: '2026-12-28T00:00:00Z' };
@@ -63,7 +64,23 @@ describe('design API (WO-943)', () => {
   });
 
   it('rejects a swatch that is not a plain colour', async () => {
-    answers({ systems: [{ id: 'x', name: 'X', category: 'Producto', theme: 'claro', swatches: ['url(//evil)'] }], activeId: 'x' });
-    await expect(api.listDesignSystems('acme', 'web')).rejects.toThrow('unexpected shape');
+    answers({ systems: [{ id: 'x', name: 'X', category: 'Producto', theme: 'claro', swatches: ['url(//evil)'], source: 'shipped', status: 'approved', version: 1 }], categories: [], activeId: 'x' });
+    await expect(listSystems('acme', 'web')).rejects.toThrow('unexpected shape');
+  });
+
+  it('takes an export as the file it is, under the name the server gives it', async () => {
+    const fetched = vi.fn(async () => new Response(':root {}', { headers: { 'content-disposition': 'attachment; filename="portal.tokens.css"' } }));
+    vi.stubGlobal('fetch', fetched);
+    const file = await exportSystem('acme', 'web', 'a b', 'css');
+    expect(file.filename).toBe('portal.tokens.css');
+    expect(await file.blob.text()).toBe(':root {}');
+    expect(fetched.mock.calls[0]).toEqual([`${BASE}/design-systems/a%20b/export?format=css`, { credentials: 'include' }]);
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 404 })));
+    await expect(exportSystem('acme', 'web', 'x', 'zip')).rejects.toThrow('the export failed');
+  });
+
+  it('refuses a preview address that is not one of the web', async () => {
+    answers({ url: 'javascript:alert(1)' });
+    await expect(previewSystem('acme', 'web', 'x')).rejects.toThrow('unexpected shape');
   });
 });

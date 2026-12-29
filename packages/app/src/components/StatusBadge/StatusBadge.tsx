@@ -10,7 +10,8 @@ export type StatusBadgeProps =
   | { readonly kind: 'workflow'; readonly status: StatusBadgeWorkflowStatus }
   | { readonly kind: 'workOrder'; readonly status: StatusBadgeWorkOrderStatus }
   | { readonly kind: 'feature'; readonly status: StatusBadgeFeatureStatus }
-  | { readonly kind: 'commitEvidence'; readonly status: StatusBadgeCommitEvidence };
+  | { readonly kind: 'commitEvidence'; readonly status: StatusBadgeCommitEvidence }
+  | { readonly kind: 'designSystem'; readonly status: 'draft' | 'approved' };
 
 type Tone = 'neutral' | 'cianotipo' | 'senal' | 'paro' | 'apagado' | 'andon';
 type Mark = 'hollow' | 'cianotipo' | 'senal' | 'paro' | 'apagado' | 'andon' | 'regla';
@@ -50,6 +51,12 @@ const FEATURE_CONFIG: Record<StatusBadgeFeatureStatus, StatusConfig> = {
   closed: { label: 'Cerrada', tone: 'apagado', mark: 'apagado' },
 };
 
+// A design system is a draft until an admin approves it (SDD-153).
+const DESIGN_SYSTEM_CONFIG: Record<'draft' | 'approved', StatusConfig> = {
+  draft: { label: 'Borrador', tone: 'neutral', mark: 'hollow' },
+  approved: { label: 'Aprobado', tone: 'senal', mark: 'senal' },
+};
+
 // What backs a done order's commit (FR-087): CI saw it, or the person who closed the order says so.
 const COMMIT_EVIDENCE_CONFIG: Record<StatusBadgeCommitEvidence, StatusConfig> = {
   verificada: { label: 'Commit verificado', tone: 'senal', mark: 'senal' },
@@ -83,6 +90,8 @@ function getConfig(props: StatusBadgeProps): StatusConfig {
       return WORK_ORDER_CONFIG[props.status];
     case 'feature':
       return FEATURE_CONFIG[props.status];
+    case 'designSystem':
+      return DESIGN_SYSTEM_CONFIG[props.status];
     case 'commitEvidence':
       return COMMIT_EVIDENCE_CONFIG[props.status];
   }

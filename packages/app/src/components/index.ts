@@ -142,8 +142,12 @@ export type { SelectedElement } from './DesignPreview/preview-protocol';
 export { JobStatus, QuotaMeters } from './JobStatus/JobStatus';
 export type { JobStatusProps } from './JobStatus/JobStatus';
 
-export { DesignSystemPicker } from './DesignSystemPicker/DesignSystemPicker';
-export type { DesignSystemPickerProps } from './DesignSystemPicker/DesignSystemPicker';
+export { ColorTokens } from './ColorTokens/ColorTokens';
+export type { ColorTokensProps } from './ColorTokens/ColorTokens';
+
+export { ActionCard } from './ActionCard/ActionCard';
+export type { ActionCardProps } from './ActionCard/ActionCard';
+
 export { ConversationList } from './ConversationList/ConversationList';
 export type { ConversationListProps } from './ConversationList/ConversationList';
 

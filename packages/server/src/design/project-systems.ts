@@ -2,12 +2,13 @@
  * The writes to a project's design systems (SDD-153, WO-1007), in one place for the API and the agent: every
  * document is validated by the contracts and its components are cleaned like a design before it is stored.
  */
-import { designSystemDocumentSchema, designSystemRecordSchema, type DesignSystemDocument, type DesignSystemOrigin, type DesignSystemRecord } from '@prdm/contracts';
+import { can, designSystemDocumentSchema, designSystemRecordSchema, type DesignSystemDocument, type DesignSystemOrigin, type DesignSystemRecord, type PermissionSubject } from '@prdm/contracts';
 import { DesignSystemConflictError, type DesignSystemsRepository } from '@prdm/db';
 import { serialize, type DefaultTreeAdapterTypes } from 'parse5';
-import { ConflictError, NotFoundError, ValidationError } from '../errors.js';
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
 import { parseDesignHtml } from './parse.js';
 import { sanitizeDesignHtml } from './sanitize.js';
+import type { DesignSystemCatalog } from './system-catalog.js';
 
 export const MAX_PROJECT_DESIGN_SYSTEMS = 50;
 
@@ -92,4 +93,21 @@ export async function restoreSystem(systems: DesignSystemsRepository, projectId:
 
 export async function approveSystem(systems: DesignSystemsRepository, projectId: string, id: string, version: number, userId: string): Promise<DesignSystemRecord> {
   return found(await writing(() => systems.approve(projectId, id, version, userId)));
+}
+
+const isShipped = async (catalog: DesignSystemCatalog, id: string): Promise<boolean> => (await catalog.list()).some((entry) => entry.id === id);
+
+/** A project's own system is its default: taking it, or leaving it, is the admin's call (SDD-153). */
+export async function activationNeedsAdmin(catalog: DesignSystemCatalog, systems: DesignSystemsRepository, projectId: string, id: string): Promise<boolean> {
+  if (!(await isShipped(catalog, id))) return true;
+  const current = await systems.activeId(projectId);
+  return current !== null && !(await isShipped(catalog, current)) && Boolean(await systems.find(projectId, current));
+}
+
+/** Makes a system the one the project designs with; the caller has already been checked for `edit_document`. */
+export async function activateProjectSystem(catalog: DesignSystemCatalog, systems: DesignSystemsRepository, projectId: string, subject: PermissionSubject, id: string, userId: string): Promise<void> {
+  const chosen = (await isShipped(catalog, id)) ? undefined : await findSystem(systems, projectId, id);
+  if (!can(subject, 'manage_project_settings') && (await activationNeedsAdmin(catalog, systems, projectId, id))) throw new ForbiddenError();
+  if (chosen && chosen.approvedVersion === null) throw new ConflictError('only an approved design system can be the project default');
+  await systems.setActive(projectId, id, userId);
 }

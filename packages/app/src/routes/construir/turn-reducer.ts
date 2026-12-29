@@ -11,6 +11,7 @@ import type {
   ConstruirMessage,
   ConstruirPlan,
   ConstruirRequirements,
+  DesignSystemView,
 } from '@prdm/contracts';
 import { readableMessages } from './card-reading.js';
 
@@ -41,6 +42,8 @@ export interface ConstruirState {
   /** The agent message still receiving tokens. */
   readonly openMessageId: string | null;
   readonly sequence: number;
+  /** What the conversation last asked the «Design system» tab to show; `at` tells one request from the next. */
+  readonly systemView: { readonly view: DesignSystemView; readonly at: number } | null;
 }
 
 export type ConstruirAction =
@@ -68,6 +71,7 @@ export const INITIAL_STATE: ConstruirState = {
   reasoningChars: 0,
   openMessageId: null,
   sequence: 0,
+  systemView: null,
 };
 
 const NEW_TURN = { busy: true, finishReason: null, error: null, elapsedMs: 0, reasoningChars: 0, openMessageId: null, card: null } as const;
@@ -139,6 +143,8 @@ function applyEvent(state: ConstruirState, event: ConstruirEvent): ConstruirStat
     case 'design_progress':
     case 'design_edit':
       return state;
+    case 'design_system':
+      return { ...state, systemView: { view: event.view, at: (state.systemView?.at ?? 0) + 1 } };
   }
 }
 

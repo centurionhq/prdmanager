@@ -6,6 +6,10 @@
  * can be moved and zoomed over them, whether clicks land on the right element, and what it costs. The bridge
  * here is a prototype: the one Centurion serves gets the gesture forwarding in L-05.
  *
+ * The test below holds what nothing else does: clicks landing on the right element at 25, 100 and 200 %.
+ * What the board itself does with wheel, drag, keys and CSP is covered on the real app (`design-journey.spec.ts`,
+ * `DesignBoard.test.tsx`). The rest of what follows was measured once (WO-1120) and is not checked again.
+ *
  * FOUND (full Chromium 153, headless, 2026-12-28): ADR-016 holds; d3-zoom is not needed.
  * - CSP: by default the library appends a `<style>` without nonce and the app's `style-src` refuses it, which
  *   leaves the canvas unstyled. Both `disableStyleInjection` + `dist/styles.css` and the `nonce` prop give zero
@@ -31,7 +35,7 @@ import { readFileSync } from 'node:fs';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
-import { chromium, expect, test, type Browser, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { build } from 'vite';
 import { buildContentSecurityPolicy } from '../../src/security-headers.js';
 import { injectCspNonce } from '../../src/spa-html.js';
@@ -44,7 +48,7 @@ const GAP = 80;
 const SETTLE_MS = 500;
 
 /**
- * The app side, as `DesignBoard` would do it. Query: `screens`, `style` (inject | nonce | file), `cover` (0|1), `bridge` (0|1).
+ * The app side, as `DesignBoard` would do it.
  * Kept as source so the spec needs no file of its own in `packages/app`.
  */
 const BOARD = `
@@ -53,17 +57,13 @@ import { createRoot } from 'react-dom/client';
 import { TransformComponent, TransformWrapper } from 'react-zoom-pan-pinch';
 
 const query = new URLSearchParams(location.search);
-const screens = Number(query.get('screens') ?? ${SCREENS});
-const styleMode = query.get('style') ?? 'file';
-const covered = query.get('cover') !== '0';
-const nonce = document.querySelector('meta[name="csp-nonce"]')?.getAttribute('content') || undefined;
+const screens = ${SCREENS};
 const log = (window.board = { loads: 0, selected: [], positions: {} });
 
 function Screen({ index, active, shield, onActivate, onRelease, onSpace }) {
   const connect = (event) => {
     const frame = event.currentTarget;
     log.loads += 1;
-    if (query.get('bridge') === '0') return;
     const channel = new MessageChannel();
     channel.port1.onmessage = ({ data }) => {
       if (data.type === 'select') log.selected.push({ screen: index, id: data.id });
@@ -86,7 +86,7 @@ function Screen({ index, active, shield, onActivate, onRelease, onSpace }) {
   };
   return h('div', { style: place, 'data-screen': index },
     h('iframe', { src: query.get('preview') + '/screen/' + index, sandbox: 'allow-scripts', title: 'Pantalla ' + index, onLoad: connect, style: { width: '100%', height: '100%', border: 0 } }),
-    covered && (!active || shield) ? h('div', { 'data-cover': index, onClick: () => onActivate(index), style: { position: 'absolute', inset: 0 } }) : null);
+    !active || shield ? h('div', { 'data-cover': index, onClick: () => onActivate(index), style: { position: 'absolute', inset: 0 } }) : null);
 }
 
 function Board() {
@@ -116,7 +116,7 @@ function Board() {
     onPanningStart: () => setDragging(true),
     onPanningStop: () => setDragging(false),
   },
-    h(TransformComponent, { nonce: styleMode === 'nonce' ? nonce : undefined, disableStyleInjection: styleMode === 'file', wrapperStyle: { position: 'fixed', left: 0, top: 0, width: '100vw', height: '100vh', background: '#ddd' } },
+    h(TransformComponent, { disableStyleInjection: true, wrapperStyle: { position: 'fixed', left: 0, top: 0, width: '100vw', height: '100vh', background: '#ddd' } },
       h('div', { style: { position: 'relative', width: ${COLUMNS * (WIDTH + GAP)}, height: rows * ${HEIGHT + GAP} } },
         Array.from({ length: screens }, (_, index) => h(Screen, { key: index, index, active: active === index, shield: spaceHeld || dragging, onActivate: setActive, onRelease: () => setActive(null), onSpace: setSpaceHeld })))));
 }
@@ -215,8 +215,7 @@ test.beforeAll(async () => {
     if (url.pathname === '/board.js') return void res.writeHead(200, { ...headers, 'content-type': 'text/javascript' }).end(js);
     if (url.pathname === '/board.css') return void res.writeHead(200, { ...headers, 'content-type': 'text/css' }).end(css);
     if (url.pathname !== '/') return void res.writeHead(204, headers).end();
-    const stylesheet = url.searchParams.get('style') === 'file' ? '<link rel="stylesheet" href="/board.css">' : '';
-    const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="csp-nonce" content="" />${stylesheet}</head><body><div id="root"></div><script type="module" src="/board.js"></script></body></html>`;
+    const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="csp-nonce" content="" /><link rel="stylesheet" href="/board.css"></head><body><div id="root"></div><script type="module" src="/board.js"></script></body></html>`;
     res.writeHead(200, { ...headers, 'content-type': 'text/html; charset=utf-8' }).end(injectCspNonce(html, nonce));
   });
 });
@@ -247,15 +246,14 @@ const setView = (page: Page, scale: number, x: number, y: number): Promise<void>
 const boardLog = (page: Page): Promise<BoardLog> => page.evaluate(() => (globalThis as any).board);
 const violations = (page: Page): Promise<string[]> => page.evaluate(() => (globalThis as any).violations);
 
-async function open(page: Page, options: { screens?: number; style?: string; cover?: 0 | 1; bridge?: 0 | 1 } = {}): Promise<void> {
-  const { screens = SCREENS, style = 'file', cover = 1, bridge = 1 } = options;
+async function open(page: Page): Promise<void> {
   await page.addInitScript(() => {
     const scope = globalThis as any;
     scope.violations = [];
     scope.document.addEventListener('securitypolicyviolation', (event: any) => scope.violations.push(`${event.violatedDirective} ${event.blockedURI}`));
   });
-  await page.goto(`${app.origin}/?screens=${screens}&style=${style}&cover=${cover}&bridge=${bridge}&preview=${encodeURIComponent(preview.origin)}`);
-  await page.waitForFunction((n) => (globalThis as any).board?.loads === n && (globalThis as any).view, screens);
+  await page.goto(`${app.origin}/?preview=${encodeURIComponent(preview.origin)}`);
+  await page.waitForFunction((n) => (globalThis as any).board?.loads === n && (globalThis as any).view, SCREENS);
   await page.waitForTimeout(SETTLE_MS);
 }
 
@@ -280,64 +278,6 @@ async function wheel(page: Page, at: [number, number], dx: number, dy: number, k
 const CHROMIUM = { channel: 'chromium' } as const;
 
 test.use({ ...CHROMIUM, viewport: { width: 1440, height: 900 } });
-
-test('CSP: the injected stylesheet is refused without a nonce; the file and the nonce are clean', async ({ browser }) => {
-  const found: Record<string, { violations: string[]; overflow: string }> = {};
-  for (const style of ['inject', 'nonce', 'file']) {
-    const page = await browser.newPage();
-    await open(page, { screens: 2, style });
-    const overflow = await page.evaluate(() => {
-      const scope = globalThis as any;
-      return scope.getComputedStyle(scope.document.querySelector('[class*="wrapper"]')).overflow as string;
-    });
-    found[style] = { violations: await violations(page), overflow };
-    await page.close();
-  }
-
-  expect(found['inject']?.violations).toEqual(['style-src-elem inline']);
-  expect(found['inject']?.overflow).toBe('visible');
-  expect(found['nonce']).toEqual({ violations: [], overflow: 'hidden' });
-  expect(found['file']).toEqual({ violations: [], overflow: 'hidden' });
-});
-
-test('red: without a cover or a forwarding bridge, a wheel over a screen does not move the canvas', async ({ page }) => {
-  await open(page, { cover: 0, bridge: 0 });
-  await setView(page, 0.5, 0, 0);
-  const before = await view(page);
-
-  await wheel(page, [300, 200], 0, 200);
-  await wheel(page, [300, 200], 0, -200, 'Control');
-
-  expect(await view(page)).toEqual(before);
-});
-
-test('green: over a covered screen the wheel pans, Ctrl or Cmd zooms at the pointer and a drag pans', async ({ page }) => {
-  await open(page);
-  await setView(page, 0.5, 0, 0);
-
-  await wheel(page, [300, 200], 50, 120);
-  expect(await view(page)).toMatchObject({ scale: 0.5, positionX: -50, positionY: -120 });
-
-  for (const key of ['Control', 'Meta'] as const) {
-    await setView(page, 0.5, 0, 0);
-    await wheel(page, [300, 200], 0, -100, key);
-    const zoomed = await view(page);
-    expect(zoomed.scale).toBeCloseTo(0.7, 5);
-    // The content point under the pointer stays under it.
-    expect((300 - zoomed.positionX) / zoomed.scale).toBeCloseTo(600, 0);
-    expect((200 - zoomed.positionY) / zoomed.scale).toBeCloseTo(400, 0);
-  }
-
-  await setView(page, 0.5, 0, 0);
-  await page.mouse.move(300, 200);
-  await page.mouse.down();
-  await page.mouse.move(400, 260, { steps: 5 });
-  await page.mouse.up();
-  expect(await view(page)).toMatchObject({ positionX: 100, positionY: 60 });
-  // A drag does not count as a click: nothing was activated.
-  expect(await page.locator('[data-cover]').count()).toBe(SCREENS);
-  expect(await violations(page)).toEqual([]);
-});
 
 test('green: in the active screen clicks hit at 25, 100 and 200 %, and forwarded gestures move the canvas', async ({ page }) => {
   await open(page);
@@ -410,80 +350,4 @@ test('green: in the active screen clicks hit at 25, 100 and 200 %, and forwarded
 
   expect((await boardLog(page)).loads).toBe(SCREENS);
   expect(await violations(page)).toEqual([]);
-});
-
-interface Cost {
-  screens: number;
-  processes: number;
-  pssMb: number;
-  fps: number;
-  p95FrameMs: number;
-  loadMs: number;
-}
-
-/** Proportional set size of every process of the browser (Linux only). */
-async function memory(browser: Browser): Promise<{ processes: number; pssMb: number }> {
-  const session = await browser.newBrowserCDPSession();
-  const { processInfo } = await session.send('SystemInfo.getProcessInfo');
-  await session.detach();
-  const kb = processInfo.map(({ id }) => {
-    try {
-      return Number(/^Pss:\s+(\d+)/m.exec(readFileSync(`/proc/${id}/smaps_rollup`, 'utf8'))?.[1] ?? 0);
-    } catch {
-      return 0;
-    }
-  });
-  return { processes: processInfo.length, pssMb: Math.round(kb.reduce((a, b) => a + b, 0) / 1024) };
-}
-
-/** Pans for two seconds and zooms for two more, one change per animation frame. */
-function frameTimes(page: Page): Promise<number[]> {
-  return page.evaluate(async () => {
-    const scope = globalThis as any;
-    const times: number[] = [];
-    await new Promise<void>((done) => {
-      const start: number = scope.performance.now();
-      let last = start;
-      const step = (now: number): void => {
-        const t = now - start;
-        times.push(now - last);
-        last = now;
-        if (t > 4000) return done();
-        if (t < 2000) scope.setView(0.2, -t / 4, -t / 8);
-        else scope.setView(0.2 + (0.6 * Math.abs(Math.sin((t - 2000) / 400))), 0, 0);
-        scope.requestAnimationFrame(step);
-      };
-      scope.requestAnimationFrame(step);
-    });
-    return times.slice(1);
-  });
-}
-
-test('cost: memory, frames per second and load time with 0, 10, 30 and 50 live screens', async () => {
-  test.skip(process.platform !== 'linux', 'reads /proc');
-  test.setTimeout(120_000);
-  const costs: Cost[] = [];
-  for (const screens of [0, 10, SCREENS, 50]) {
-    // A browser each, so a count does not inherit the previous one's memory.
-    const browser = await chromium.launch(CHROMIUM);
-    try {
-      const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
-      const started = Date.now();
-      await open(page, { screens });
-      const loadMs = Date.now() - started - SETTLE_MS;
-      await setView(page, 0.18, 0, 0);
-      await page.waitForTimeout(SETTLE_MS * 2);
-      const used = await memory(browser);
-      const times = (await frameTimes(page)).sort((a, b) => a - b);
-      const fps = Math.round((1000 * times.length) / times.reduce((a, b) => a + b, 0));
-      costs.push({ screens, ...used, fps, p95FrameMs: Math.round(times[Math.floor(times.length * 0.95)] ?? 0), loadMs });
-      expect((await boardLog(page)).loads).toBe(screens);
-      expect(await violations(page)).toEqual([]);
-    } finally {
-      await browser.close();
-    }
-  }
-  // Recorded, not asserted: absolute numbers depend on the machine (L-22 sets the cap on live frames).
-  console.log(JSON.stringify(costs));
-  test.info().annotations.push({ type: 'cost', description: JSON.stringify(costs) });
 });

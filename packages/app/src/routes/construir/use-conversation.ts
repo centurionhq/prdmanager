@@ -11,6 +11,12 @@ import { errorMessage } from '../../api/error-message.js';
 import { answerText } from './card-reading.js';
 import { INITIAL_STATE, turnReducer, type ConstruirState } from './turn-reducer.js';
 
+/** The design system that is open and the names of the attached files. */
+export interface MessageExtra {
+  readonly designSystemId?: string;
+  readonly files?: string[];
+}
+
 export interface UseConversation {
   readonly state: ConstruirState;
   readonly conversationId: string | null;
@@ -24,7 +30,7 @@ export interface UseConversation {
   readonly restoreError: string | null;
   readonly retryRestore: () => void;
   /** `section` is the title of the document section the message is about; `target`, what is chosen on the canvas. */
-  readonly send: (text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null, target?: ConstruirTarget) => void;
+  readonly send: (text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null, target?: ConstruirTarget, extra?: MessageExtra) => void;
   readonly answer: (answer: ConstruirCardAnswer) => void;
   readonly stop: () => void;
   readonly undo: (editId: string) => void;
@@ -55,11 +61,14 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
   const abortRef = useRef<AbortController | null>(null);
   /** Moves on with every turn and every read, so a slow answer never overwrites newer requirements. */
   const requirementsAge = useRef(0);
+  /** Counts `reset`: an effect of a screen drawn before the last one must not bring its conversation back. */
+  const resets = useRef(0);
+  const drawnAfter = resets.current;
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
   useEffect(() => {
-    if (savedId === null || savedId === idRef.current) return;
+    if (savedId === null || savedId === idRef.current || drawnAfter !== resets.current) return;
     idRef.current = savedId;
     setConversationId(savedId);
     setRestoring(true);
@@ -126,7 +135,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     if (idRef.current !== null) await refresh(idRef.current);
   }
 
-  function send(text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null, target?: ConstruirTarget): void {
+  function send(text: string, preferredKind: ConstruirDocumentKind | null, section?: string | null, target?: ConstruirTarget, extra: MessageExtra = {}): void {
     dispatch({ type: 'send', text });
     void run(async (signal) => {
       if (idRef.current === null) {
@@ -135,7 +144,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
         idRef.current = created.id;
         setConversationId(created.id);
       }
-      const input = { message: text, ...(preferredKind ? { preferredKind } : {}), ...(section ? { section: section.slice(0, 200) } : {}), ...(target ? { target } : {}) };
+      const input = { message: text, ...(preferredKind ? { preferredKind } : {}), ...(section ? { section: section.slice(0, 200) } : {}), ...(target ? { target } : {}), ...extra };
       await sendConstruirMessage(orgSlug, projectSlug, idRef.current, input, (event) => dispatch({ type: 'event', event }), signal);
     });
   }
@@ -207,6 +216,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     setUndoError(null);
     abortRef.current?.abort();
     idRef.current = null;
+    resets.current += 1;
     setConversationId(null);
     setConversation(null);
     setRestoring(false);

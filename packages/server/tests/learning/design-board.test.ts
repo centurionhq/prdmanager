@@ -9,7 +9,7 @@ import { expect, test } from 'vitest';
 
 const PLAYWRIGHT_CLI = createRequire(import.meta.url).resolve('@playwright/test/cli');
 
-test('Chromium moves, zooms and hits inside a canvas of isolated screens under the app CSP', () => {
+test('Chromium hits the right element in isolated screens at any zoom of the canvas', () => {
   const run = spawnSync(
     process.execPath,
     [PLAYWRIGHT_CLI, 'test', '-c', resolve(import.meta.dirname, 'playwright.config.ts'), '--project=chromium', 'design-board.spec'],
