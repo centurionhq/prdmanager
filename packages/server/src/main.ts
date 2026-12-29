@@ -19,6 +19,8 @@ import { DEFAULT_SERVER_HOST, resolveServerEnv } from './env.js';
 import { buildLoggerOptions } from './logging.js';
 import { NodemailerMailer } from './nodemailer-mailer.js';
 import { preparePluginRepo } from './plugins/build-plugin-repo.js';
+import { createProjectSource } from './connectors/project-source.js';
+import { createDataResolver } from './connectors/resolver.js';
 import { createPreviewServer } from './preview/listener.js';
 import { createScreenRenderer } from './render/renderer.js';
 
@@ -72,7 +74,7 @@ async function main(): Promise<void> {
   if (reconciled > 0) app.log.warn({ reconciled }, '[prdm-server] removed stray superadmin organization memberships at startup');
 
   // ADR-013 D1: designs are served by a listener of their own, on another port and so another origin.
-  const preview = env.preview && createPreviewServer({ pool, secret: env.betterAuthSecret, appOrigin: new URL(env.publicUrl).origin, logger: app.log });
+  const preview = env.preview && createPreviewServer({ pool, secret: env.betterAuthSecret, appOrigin: new URL(env.publicUrl).origin, logger: app.log, data: createDataResolver({ pool, projectSource: createProjectSource({ pool, neo4j }) }) });
   // A busy port costs the previews, not the server.
   preview?.on('error', (error) => app.log.error({ error: error.name }, '[prdm-server] design previews are unavailable'));
 

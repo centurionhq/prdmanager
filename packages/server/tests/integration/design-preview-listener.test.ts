@@ -79,7 +79,7 @@ describe('live data in a preview (WO-1099)', () => {
 
     expect(res.body).toContain('>&lt;img src=x&gt;</p>');
     expect(res.body).toContain('>Sin dato</p>');
-    expect(asked).toEqual([{ orgId: org.id, projectId: project.id, userId: user.id, sources: ['proyecto', 'caida'] }]);
+    expect(asked).toEqual([{ orgSlug: org.slug, projectSlug: project.slug, userId: user.id, sources: ['proyecto', 'caida'] }]);
   });
 
   test('without a source of data, or when it fails, the sample never passes for a number', async () => {

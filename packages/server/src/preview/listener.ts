@@ -150,7 +150,7 @@ function send(res: ServerResponse, status: number, { headers, body }: { headers:
 }
 
 interface Screen {
-  access: { orgId: string; projectId: string; userId: string };
+  access: { orgSlug: string; projectSlug: string; userId: string };
   design: string;
   /** A deck's speaker notes are not part of what is shown. */
   deck: boolean;
@@ -173,7 +173,7 @@ async function findScreen(pool: Pool, claims: PreviewClaims, path: string): Prom
   const revision = await designs.findRevision(design.id, claims.revision);
   const requested = revision?.files.find((file) => file.path === path);
   if (!revision || !requested || !path.endsWith('.html')) return null;
-  return { access: { orgId: org.id, projectId: project.id, userId: claims.user }, design: design.id, deck: design.kind === 'deck', revision: revision.number, requested, files: revision.files, designs, images: (references) => loadDesignImages(repos, design, references) };
+  return { access: { orgSlug: claims.org, projectSlug: claims.project, userId: claims.user }, design: design.id, deck: design.kind === 'deck', revision: revision.number, requested, files: revision.files, designs, images: (references) => loadDesignImages(repos, design, references) };
 }
 
 /** What a revision's screen is served as. It never changes, so it is worth keeping. */
