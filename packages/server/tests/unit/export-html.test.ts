@@ -23,7 +23,7 @@ describe('html export (WO-1063)', () => {
   test('carries a policy that lets it fetch nothing', () => {
     const { content } = exportDesignHtml(files({ 'index.html': '<html lang="es"><head data-x="a>b"></head><body>x</body></html>' }));
 
-    expect(content).toMatch(/<head data-x="a>b"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:">/);
+    expect(content).toMatch(/<head data-x="a&gt;b"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:">/);
   });
 
   test('takes index.html, or the first screen, and says what it left out', () => {
