@@ -196,7 +196,7 @@ export const METRICS_RAW = `
   CALL () {
     MATCH (f:Feature {project_id: $projectId})
     WITH f ORDER BY f.id
-    WITH f, EXISTS { (f)((:Feature)-[:EVOLVES_FROM|JUSTIFIED_BY]-(:Feature)){0,${MAX_DEPTH}}(:Feature)<-[:ARCHITECTS]-(:Blueprint {project_id: $projectId})<-[:GOVERNED_BY]-(:CodeRef {project_id: $projectId}) } AS traced
+    WITH f, EXISTS { MATCH SHORTEST 1 (f)((:Feature)-[:EVOLVES_FROM|JUSTIFIED_BY]-(:Feature)){0,${MAX_DEPTH}}(t:Feature WHERE EXISTS { (t)<-[:ARCHITECTS]-(:Blueprint {project_id: $projectId})<-[:GOVERNED_BY]-(:CodeRef {project_id: $projectId}) }) } AS traced
     RETURN collect({id: f.id, kind: f.kind, title: coalesce(f.title, f.id), status: coalesce(f.status, ''), traced: traced}) AS features
   }
   CALL () {

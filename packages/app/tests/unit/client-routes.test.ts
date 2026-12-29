@@ -72,7 +72,7 @@ describe('getMetrics', () => {
     const spy = spyOnRequest().mockResolvedValue(metrics);
 
     await expect(getMetrics('acme', 'factory')).resolves.toEqual(metrics);
-    expect(spy).toHaveBeenCalledWith('/api/app/organizations/acme/projects/factory/metrics');
+    expect(spy).toHaveBeenCalledWith('/api/app/organizations/acme/projects/factory/metrics', { timeoutMs: 30_000 });
   });
 });
 
