@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } fr
 import { isDesignJobFinished, type DesignProject } from '@prdm/contracts';
 import type { DesignJobView } from '../../api/design.js';
 import { Button, DesignBoard, type SelectedElement } from '../../components/index.js';
+import { Inspector } from '../../components/Inspector/Inspector.js';
 import { frameKey } from '../../components/DesignBoard/board-layout.js';
 import type { BoardScreen } from '../../components/DesignBoard/DesignBoard.js';
 import { useMediaQuery } from '../../lib/use-media-query.js';
@@ -75,6 +76,16 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
   const isMobile = useMediaQuery('(max-width: 767px)');
   const [viewing, setViewing] = useState<ViewedRevision | null>(null);
   const [panel, setPanel] = useState<PanelKind | null>(null);
+  /** The inspector and the panel of versions or code share the column beside the canvas. */
+  const [inspecting, setInspecting] = useState(false);
+  const inspect = (open: boolean): void => {
+    setInspecting(open);
+    if (open) setPanel(null);
+  };
+  const openPanel = (next: PanelKind | null): void => {
+    setPanel(next);
+    if (next !== null) setInspecting(false);
+  };
   /** The panel stays on the last screen chosen when the board is let go of. */
   const last = useRef(selection);
   if (selection) last.current = selection;
@@ -97,7 +108,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     if (!screen) return;
     opened.current = openRequest.at;
     setViewing(null);
-    if (openRequest.panel) setPanel(openRequest.panel);
+    if (openRequest.panel) openPanel(openRequest.panel);
     onSelection({ designId: openRequest.designId, path: screen.path, element: null });
     onGoTo(frameKey(openRequest.designId, screen.path));
   }, [openRequest, frames.designs]);
@@ -123,6 +134,8 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     onAsk,
     onGone: () => onSelection({ ...selection!, element: null }),
     mark: onElement ? elementMark(news) : undefined,
+    inspecting: inspecting && panel === null,
+    onInspect: inspect,
   });
 
   /** Ctrl or Cmd with Z or Y, on the board only and for the chosen design only. */
@@ -204,7 +217,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
               path={selection!.path}
               revision={viewing?.designId === chosen.id ? viewing.revision : chosen.revision}
               panel={panel}
-              onPanel={setPanel}
+              onPanel={openPanel}
               onStep={step}
               canStep={canStep && !steps.pending && !bar.saving}
               onRelease={isMobile ? () => onSelection(null) : undefined}
@@ -213,6 +226,11 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
         }
       />
       </div>
+      {bar.inspector ? (
+        <Inspector title={isMobile ? `${bar.inspector.title} · propiedades` : bar.inspector.title} onClose={() => setInspecting(false)}>
+          {bar.inspector.body}
+        </Inspector>
+      ) : null}
       {panel && panelled ? (
         <DesignPanel
           kind={panel}

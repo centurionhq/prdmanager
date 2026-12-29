@@ -108,3 +108,35 @@
   background: var(--senal);
   color: var(--blanco);
 }
+
+/* The inspector's own lines (canvas states 03 and 10). */
+.measures {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.inspectorNote,
+.offToken,
+.conflict {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--apagado);
+}
+
+.offToken {
+  font-weight: 600;
+  color: var(--andon-texto);
+}
+
+.conflict {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--paro);
+}
+
+.structure {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}

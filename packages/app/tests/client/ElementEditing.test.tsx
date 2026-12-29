@@ -282,3 +282,137 @@ describe('the picked element is gone after a change (WO-1153)', () => {
     await say({ type: 'ready' });
   });
 });
+
+// Writing over the screen (WO-950, canvas `Construir-Lienzo-Edicion`, state 02).
+describe('text written over the screen', () => {
+  it('says how to keep it or drop it while it is being written', async () => {
+    const { say } = await pick('texto');
+    await toolbar('Texto');
+    await say({ type: 'editing', elementId: 'texto', on: true });
+    expect(screen.getByText('Editando texto · Enter guarda, Esc cancela')).toBeTruthy();
+    await say({ type: 'editing', elementId: 'texto', on: false });
+    expect(screen.queryByText('Editando texto · Enter guarda, Esc cancela')).toBeNull();
+  });
+
+  it('saves what was written against the version read', async () => {
+    const { say } = await pick('texto');
+    await toolbar('Texto');
+    await say({ type: 'editing', elementId: 'texto', on: true });
+    // Another screen is picked before the frame hands over what was written.
+    await say({ type: 'editing', elementId: 'texto', on: false });
+    await say({ type: 'edited', elementId: 'texto', before: 'Uno dos tres', text: 'Uno dos cuatro' });
+    await waitFor(() => expect(operations()).toEqual([{ kind: 'set-text', id: 'texto', value: 'Uno dos cuatro' }]));
+    expect(api.edit.mock.calls[0]![3].expectedVersion).toBe(7);
+  });
+
+  it('writes nothing unasked, nor when the screen says something else than its source', async () => {
+    const { say } = await pick('texto');
+    await toolbar('Texto');
+    await say({ type: 'edited', elementId: 'boton', before: 'Avisar', text: 'Otro' });
+    await say({ type: 'editing', elementId: 'texto', on: true });
+    await say({ type: 'edited', elementId: 'texto', before: 'Otra cosa', text: 'Nuevo' });
+    expect(api.edit).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert').textContent).toContain('La pantalla cambió');
+  });
+});
+
+// The inspector (WO-952, WO-953, WO-1154, canvas `Construir-Lienzo-Edicion*`, states 03 and 10).
+const openInspector = async () => {
+  await userEvent.click(button('Ajustes: abrir el inspector'));
+  return screen.findByRole('complementary', { name: /^Ajustes:/ });
+};
+
+describe('the inspector', () => {
+  it('opens from the bar with the properties of the element, and closes from it', async () => {
+    await pick('boton');
+    await toolbar('Botón');
+    const panel = await openInspector();
+    expect((within(panel).getByRole('textbox', { name: 'Texto' }) as HTMLInputElement).value).toBe('Avisar');
+    expect((within(panel).getByRole('textbox', { name: 'Tamaño' }) as HTMLInputElement).value).toBe('16 px');
+    expect(within(panel).getByRole('group', { name: 'Color de fondo' })).toBeTruthy();
+    expect(button('Ajustes: abrir el inspector').getAttribute('aria-pressed')).toBe('true');
+    await userEvent.click(button('Ajustes: abrir el inspector'));
+    expect(screen.queryByRole('complementary', { name: /^Ajustes:/ })).toBeNull();
+  });
+
+  it('shows the text while it is typed and saves it when the field is confirmed', async () => {
+    const { received } = await pick('boton');
+    await toolbar('Botón');
+    const panel = await openInspector();
+    const field = within(panel).getByRole('textbox', { name: 'Texto' });
+    await userEvent.clear(field);
+    await userEvent.type(field, 'Avisar ahora');
+    expect(received).toContainEqual({ type: 'preview', elementId: 'boton', runs: [{ text: 'Avisar ahora' }] });
+    expect(api.edit).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(operations()).toEqual([{ kind: 'set-text', id: 'boton', value: 'Avisar ahora' }]));
+  });
+
+  it('gives the screen back on Escape, and keeps what is not a length unsaved', async () => {
+    const { received } = await pick('boton');
+    await toolbar('Botón');
+    const panel = await openInspector();
+    const size = within(panel).getByRole('textbox', { name: 'Tamaño' });
+    await userEvent.clear(size);
+    await userEvent.type(size, '28');
+    expect(received).toContainEqual({ type: 'preview', elementId: 'boton', styles: { 'font-size': '28px' } });
+    await userEvent.keyboard('{Escape}');
+    expect(received).toContainEqual({ type: 'revert', elementId: 'boton' });
+    await userEvent.clear(size);
+    await userEvent.type(size, 'grande{Enter}');
+    expect(within(panel).getByRole('alert').textContent).toContain('Escribí un número');
+    expect(api.edit).not.toHaveBeenCalled();
+  });
+
+  it('offers the colors of the design, and says which token is in use', async () => {
+    await pick('boton');
+    await toolbar('Botón');
+    const panel = await openInspector();
+    await userEvent.click(within(panel).getByRole('button', { name: 'marca' }));
+    await waitFor(() => expect(operations()).toEqual([{ kind: 'set-style', id: 'boton', styles: { 'background-color': 'var(--marca)' } }]));
+  });
+
+  it('removes and moves the element, which is seen once saved', async () => {
+    await pick('boton');
+    await toolbar('Botón');
+    let panel = await openInspector();
+    await userEvent.click(within(panel).getByRole('button', { name: 'Subir' }));
+    await waitFor(() => expect(operations()).toEqual([{ kind: 'move', id: 'boton', targetId: 'texto', position: 'before' }]));
+    panel = screen.getByRole('complementary', { name: /^Ajustes:/ });
+    await waitFor(() => expect(within(panel).getByRole('button', { name: 'Eliminar' })).toBeTruthy());
+    await new Promise((done) => setTimeout(done, 50));
+    await userEvent.click(within(panel).getByRole('button', { name: 'Eliminar' }));
+    await waitFor(() => expect(operations()).toEqual([{ kind: 'remove', id: 'boton' }]));
+  });
+
+  it('keeps what was typed when the screen had changed meanwhile, to apply it or drop it', async () => {
+    api.edit.mockRejectedValueOnce(new ApiClientError(409, 'version_conflict', 'moved on'));
+    await pick('boton');
+    await toolbar('Botón');
+    const panel = await openInspector();
+    const field = within(panel).getByRole('textbox', { name: 'Texto' });
+    await userEvent.clear(field);
+    await userEvent.type(field, 'Avisar ya{Enter}');
+
+    expect(await screen.findByText('Cambió mientras editabas')).toBeTruthy();
+    const again = screen.getByRole('complementary', { name: /^Ajustes:/ });
+    expect(within(again).getByText('La pantalla cambió.')).toBeTruthy();
+    expect((within(again).getByRole('textbox', { name: 'Texto' }) as HTMLInputElement).value).toBe('Avisar ya');
+    await new Promise((done) => setTimeout(done, 50));
+    await userEvent.click(within(again).getByRole('button', { name: 'Aplicar mi texto' }));
+    await waitFor(() => expect(api.edit).toHaveBeenCalledTimes(2));
+    expect(operations()).toEqual([{ kind: 'set-text', id: 'boton', value: 'Avisar ya' }]);
+  });
+
+  it('is only read over a locked element', async () => {
+    api.locks.mockResolvedValue([{ path: 'index.html', elementId: 'boton', lockedBy: 'u', lockedByName: 'Ana', lockedAt: '2026-01-01T00:00:00.000Z' }]);
+    const { say } = await pick('texto');
+    await toolbar('Texto');
+    await openInspector();
+    await say({ type: 'select', elementId: 'boton', tag: 'button', text: 'Avisar' });
+    await say({ type: 'rects', rects: [{ elementId: 'boton', x: 10, y: 100, width: 50, height: 20 }] });
+    const panel = await screen.findByRole('complementary', { name: 'Ajustes: Botón' });
+    expect((within(panel).getByRole('textbox', { name: 'Texto' }) as HTMLInputElement).disabled).toBe(true);
+    expect(within(panel).queryByRole('button', { name: 'Eliminar' })).toBeNull();
+  });
+});

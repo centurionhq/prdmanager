@@ -19,6 +19,9 @@ export interface SourceElement {
   readonly alt: string;
   readonly href: string;
   readonly src: string;
+  /** The elements it can change places with. */
+  readonly previousId: string | null;
+  readonly nextId: string | null;
 }
 
 export interface Range {
@@ -132,6 +135,8 @@ export function readElement(source: string, elementId: string): SourceElement | 
     alt: element.getAttribute('alt') ?? '',
     href: element.getAttribute('href') ?? '',
     src: element.getAttribute('src') ?? '',
+    previousId: element.previousElementSibling?.getAttribute('data-cn-id') ?? null,
+    nextId: element.nextElementSibling?.getAttribute('data-cn-id') ?? null,
   };
 }
 
@@ -156,6 +161,27 @@ export function formatRuns(runs: readonly DesignTextRun[], range: Range, format:
     }),
   );
 }
+
+/** `runs` saying `text`: what changed takes the format of where it was written, the rest keeps its own. */
+export function spliceRuns(runs: readonly DesignTextRun[], text: string): DesignTextRun[] {
+  const before = runs.map((run) => run.text).join('');
+  const shortest = Math.min(before.length, text.length);
+  let start = 0;
+  while (start < shortest && before[start] === text[start]) start += 1;
+  let kept = 0;
+  while (kept < shortest - start && before[before.length - 1 - kept] === text[text.length - 1 - kept]) kept += 1;
+  if (start === before.length && start === text.length) return [...runs];
+  const pieces = cut(runs, { start, end: before.length - kept });
+  const inserted = text.slice(start, text.length - kept);
+  // Typed over something, it looks like it; added, like what it follows.
+  const like = pieces.find((piece) => piece.inside && piece.run.text !== '') ?? [...pieces].reverse().find((piece, at, all) => piece.run.text !== '' && startOf(all.length - 1 - at, pieces) < start) ?? pieces.find((piece) => piece.run.text !== '');
+  const at = pieces.findIndex((_, index) => startOf(index, pieces) >= start);
+  const head = at === -1 ? pieces : pieces.slice(0, at);
+  const tail = at === -1 ? [] : pieces.slice(at).filter((piece) => !piece.inside);
+  return joined([...head.map((piece) => piece.run), { ...like?.run, text: inserted }, ...tail.map((piece) => piece.run)]);
+}
+
+const startOf = (index: number, pieces: readonly { run: DesignTextRun }[]): number => pieces.slice(0, index).reduce((total, piece) => total + piece.run.text.length, 0);
 
 export function isAll(runs: readonly DesignTextRun[], range: Range, mark: 'bold' | 'italic' | 'underline'): boolean {
   return cut(runs, range).every(({ run, inside }) => !inside || run[mark] === true);
