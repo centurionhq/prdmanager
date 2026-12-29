@@ -90,7 +90,8 @@ const TITLE_MAX_LENGTH = 80;
 
 /** The list of conversations needs a name for each: the first thing the person said. */
 function titleFrom(message: string): string {
-  const line = message.trim().split('\n')[0] ?? '';
+  // Control characters (a tab, the `\r` of a CRLF) are not allowed in a title.
+  const line = (message.trim().split('\n')[0] ?? '').replace(/[\x00-\x1f\x7f]+/g, ' ').trim();
   return line.slice(0, TITLE_MAX_LENGTH) || 'Sin título';
 }
 
