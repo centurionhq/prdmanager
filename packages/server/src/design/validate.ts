@@ -7,7 +7,7 @@ import type { DesignKind } from '@prdm/contracts';
 import type { DefaultTreeAdapterTypes } from 'parse5';
 import { checkDeck, type DeckIssueCode } from './deck.js';
 import { DesignTooComplexError, parseDesignHtml } from './parse.js';
-import { HTML_ELEMENTS, resolveDesignReference, resolveImageReference, SVG_ELEMENTS } from './sanitize.js';
+import { HTML_ELEMENTS, resolveDesignReference, resolveImageReference, SVG_ELEMENTS, unescapeNames } from './sanitize.js';
 import { without } from './without.js';
 
 export type DesignIssueCode = 'no_screen' | 'incomplete_document' | 'script' | 'forbidden_element' | 'external_reference' | 'broken_reference' | 'too_complex' | DeckIssueCode;
@@ -27,6 +27,11 @@ const MAX_ISSUES = 50;
 const REFERENCE_ATTRIBUTES = new Set(['href', 'src', 'srcset', 'poster', 'data', 'action', 'formaction', 'ping', 'background']);
 const EXTERNAL = /^\s*(?:[a-z][a-z0-9+.-]*:|\/)/i;
 const CSS_URL = /(?:url\(\s*["']?|@import\s+["'])([^"')\s]+)/gi;
+/** What is inside an `image-set(`, where an address needs no `url()`; `type("…")` is a format, not an address. */
+const CSS_IMAGE_SET = /image-set\(((?:[^()]|\([^()]*\))*)/gi;
+const BARE_STRING = /(?<!type\(\s*)["']([^"']*)["']/gi;
+/** SVG attributes that take `url()` as CSS does. */
+const PAINT_ATTRIBUTES = new Set(['fill', 'stroke', 'filter', 'mask', 'clip-path', 'marker-start', 'marker-mid', 'marker-end']);
 
 type Report = (code: DesignIssueCode, message: string) => void;
 
@@ -39,7 +44,13 @@ function checkReference(reference: string, path: string, files: ReadonlySet<stri
 }
 
 function checkCss(css: string, path: string, files: ReadonlySet<string>, report: Report): void {
-  for (const [, reference] of css.matchAll(CSS_URL)) checkReference(reference!, path, files, report);
+  // Read as the preview reads it: an escaped letter is that letter.
+  const named = unescapeNames(css);
+  for (const [, reference] of named.matchAll(CSS_URL)) checkReference(reference!, path, files, report);
+  for (const [, set] of named.matchAll(CSS_IMAGE_SET)) {
+    // What is written with `url()` was read above.
+    for (const [, reference] of set!.replace(/url\([^)]*\)/gi, '').matchAll(BARE_STRING)) checkReference(reference!, path, files, report);
+  }
 }
 
 function checkElement(element: DefaultTreeAdapterTypes.Element, path: string, files: ReadonlySet<string>, report: Report): void {
@@ -53,7 +64,7 @@ function checkElement(element: DefaultTreeAdapterTypes.Element, path: string, fi
     // An attached image is not one of the design's files.
     else if (tagName === 'img' && name === 'src' && resolveImageReference(path, value)) continue;
     else if (REFERENCE_ATTRIBUTES.has(name)) checkReference(value, path, files, report);
-    else if (name === 'style') checkCss(value, path, files, report);
+    else if (name === 'style' || (PAINT_ATTRIBUTES.has(name) && SVG_ELEMENTS.has(tagName))) checkCss(value, path, files, report);
   }
   if (tagName === 'style') checkCss(element.childNodes.map((child) => ('value' in child ? child.value : '')).join(''), path, files, report);
 }

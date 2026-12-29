@@ -52,6 +52,7 @@ describe('the source of a screen from the chat (WO-955)', () => {
     ['a handler', '<button onclick="send()" '],
     ['a script', '<script>alert(1)</script><button '],
     ['an address outside the design', '<img src="https://evil.example/x.png" alt=""><button '],
+    ['an address written with a CSS escape', '<div style="background:u\\72l(https://evil.example/x)"></div><button '],
   ])('%s is refused with the reason and nothing changes', async (_name, replacement) => {
     const { send, conversationId, read } = await setup([calls({ name: 'read_design_file', args: { path: 'index.html' } }), edit([{ expectedText: '<button ', replacement }]), says('No se guardó.')]);
     const before = (await read()).content;

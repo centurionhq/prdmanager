@@ -41,6 +41,12 @@ describe('validateDesign (WO-921)', () => {
     ['<style>a{background:url(https://example.com/x)}</style>', 'external_reference'],
     ['<div style="background:url(no.svg)">x</div>', 'broken_reference'],
     ['<a href="no.html">x</a>', 'broken_reference'],
+    // Ways of writing an address that the preview removes all the same (WO-955).
+    ['<style>a{background:u\\72l(https://example.com/x)}</style>', 'external_reference'],
+    ['<div style="background:\\75rl(https://example.com/x)">x</div>', 'external_reference'],
+    ['<div style="background:image-set(\'https://example.com/a.png\' 1x)">x</div>', 'external_reference'],
+    ['<style>a{background:-webkit-image-set("//example.com/a.png" 1x)}</style>', 'external_reference'],
+    ['<svg><rect fill="url(https://example.com/p.svg#a)"></rect></svg>', 'external_reference'],
   ])('%s is reported as %s', (body, code) => {
     expect(codes({ 'index.html': page(body) })).toEqual([code]);
   });

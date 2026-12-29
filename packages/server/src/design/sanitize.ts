@@ -72,7 +72,7 @@ export function resolveImageReference(from: string, reference: string): string |
 }
 
 /** An escaped letter or hyphen is that letter: written out, so `u\72l(` cannot pass for something else. */
-function unescapeNames(css: string): string {
+export function unescapeNames(css: string): string {
   return css.replace(/\\(?:([0-9a-f]{1,6})[ \t\n]?|([^\n]))/gi, (escape, hex: string | undefined, literal: string | undefined) => {
     const character = hex ? String.fromCodePoint(Math.min(Number.parseInt(hex, 16), 0x10ffff)) : literal!;
     return /^[a-z-]$/i.test(character) ? character : escape;
