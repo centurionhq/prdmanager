@@ -30,6 +30,7 @@ Para: Cenas, comunidades, restaurantes, membresías.
 ## Composición
 
 ```css
+.slide { border-radius: 1.5rem; }
 h1, h2 { text-transform: uppercase; letter-spacing: 0.1em; font-weight: 800; }
 .slide p { font-style: italic; }
 .pill { display: inline-block; justify-self: start; border: 2px solid var(--fg); border-radius: 999px; padding: var(--space-1) var(--space-4); }

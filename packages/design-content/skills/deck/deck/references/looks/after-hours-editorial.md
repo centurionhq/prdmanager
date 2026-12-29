@@ -33,7 +33,7 @@ Para: Relatos de moda y lujo en tres actos.
 .slide { justify-items: center; text-align: center; border: 1px solid var(--border); outline: 1px solid var(--border); outline-offset: -0.75rem; }
 .slide h1 { font-size: clamp(2rem, 8vw, 6rem); line-height: 1; font-weight: 400; font-style: italic; }
 .label { text-transform: uppercase; letter-spacing: 0.1em; font-family: var(--font-mono); color: var(--fg); }
-.quote { font-family: var(--font-display); font-size: clamp(1.25rem, 3.5vw, 2.5rem); }
+.slide .quote { font-family: var(--font-display); font-size: clamp(1.25rem, 3.5vw, 2.5rem); }
 @media (max-width: 40rem) { .cols, .three, .blocks { grid-template-columns: 1fr; } .slide { aspect-ratio: auto; } }
 ```
 

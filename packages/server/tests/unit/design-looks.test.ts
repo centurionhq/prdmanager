@@ -77,6 +77,15 @@ describe.each(LOOKS)('the look %s', (_name, skill, path) => {
     expect(look).not.toMatch(/url\(|@import|https?:|<script|\son\w+=/i);
   });
 
+  test('sizes its paragraphs with a selector that wins over the slide’s own', () => {
+    const [, composition] = fence(look, 'css');
+    const onText = new Set(fence(look, 'html').flatMap((snippet) => [...snippet.matchAll(/<(?:p|li)\b[^>]*class="([^"]+)"/g)].flatMap((match) => match[1]!.split(' '))));
+    // `.slide p` and `.slide li` set a size: a class alone never beats them.
+    const lost = [...composition!.matchAll(/([^{}\n]+)\{[^{}]*font-size[^{}]*\}/g)].flatMap((rule) => rule[1]!.split(',').map((selector) => selector.trim())).filter((selector) => /^\.[\w-]+$/.test(selector) && onText.has(selector.slice(1)));
+
+    expect(lost).toEqual([]);
+  });
+
   test('lends its composition to a design system without adding a color to it', () => {
     const [, composition] = fence(look, 'css');
     const seed = skill.files.get('seed.html')!;

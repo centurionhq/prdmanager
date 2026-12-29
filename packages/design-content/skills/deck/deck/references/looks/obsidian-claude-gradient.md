@@ -33,7 +33,7 @@ Para: Adopción de IA, plataformas de desarrollo, retorno.
 .slide { text-align: center; justify-items: center; background-image: radial-gradient(ellipse at 28% 38%, color-mix(in srgb, var(--accent) 22%, transparent), transparent 60%); }
 .panel { border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); }
 .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
-.tag { border: 1px solid var(--accent); border-radius: 999px; padding: var(--space-1) var(--space-3); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.12em; }
+.slide .tag { border: 1px solid var(--accent); border-radius: 999px; padding: var(--space-1) var(--space-3); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.12em; }
 @media (max-width: 40rem) { .cols, .three, .blocks { grid-template-columns: 1fr; } .slide { aspect-ratio: auto; } }
 ```
 

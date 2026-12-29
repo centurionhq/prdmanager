@@ -32,7 +32,7 @@ Para: Ventas B2B, consultoría, informes a inversores.
 ```css
 .panel { border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); }
 .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
-.label { display: inline-grid; place-items: center; justify-self: start; min-width: 2.5rem; min-height: 2.5rem; border-radius: 999px; background: var(--accent); color: var(--accent-contrast); }
+.label { display: inline-grid; place-items: center; justify-self: start; min-width: 2.5rem; min-height: 2.5rem; padding: 0 var(--space-3); border-radius: 999px; background: var(--accent); color: var(--accent-contrast); }
 .label { text-transform: uppercase; letter-spacing: 0.1em; }
 @media (max-width: 40rem) { .cols, .three, .blocks { grid-template-columns: 1fr; } .slide { aspect-ratio: auto; } }
 ```

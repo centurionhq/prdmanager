@@ -34,7 +34,7 @@ Para: Tesis de inversión, documentos largos, galerías.
 .slide h1, .slide h2 { font-weight: 400; }
 .rule { border-top: 1px solid var(--border); padding-top: var(--space-4); }
 .label { text-transform: uppercase; letter-spacing: 0.1em; font-family: var(--font-mono); color: var(--fg); }
-.quote { font-family: var(--font-display); font-style: italic; font-size: clamp(1.25rem, 3vw, 2.25rem); }
+.slide .quote { font-family: var(--font-display); font-style: italic; font-size: clamp(1.25rem, 3vw, 2.25rem); }
 @media (max-width: 40rem) { .cols, .three, .blocks { grid-template-columns: 1fr; } .slide { aspect-ratio: auto; } }
 ```
 

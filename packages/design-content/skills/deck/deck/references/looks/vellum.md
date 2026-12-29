@@ -31,7 +31,7 @@ Para: Investigación, papers, informes académicos.
 
 ```css
 .slide h1, .slide h2, .quote { font-style: italic; font-weight: 400; }
-.quote { font-family: var(--font-display); font-size: clamp(1.25rem, 3.5vw, 2.5rem); }
+.slide .quote { font-family: var(--font-display); font-size: clamp(1.25rem, 3.5vw, 2.5rem); }
 .quote::first-letter { color: var(--block-1, var(--accent)); }
 .label { text-transform: uppercase; letter-spacing: 0.1em; font-family: var(--font-mono); color: var(--fg); }
 .rule { border-top: 1px solid var(--border); padding-top: var(--space-4); }

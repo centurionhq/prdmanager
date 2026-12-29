@@ -33,7 +33,7 @@ Para: Presentaciones de diseño con contraste editorial.
 .slide h1 { font-size: clamp(2.25rem, 9vw, 6.5rem); line-height: 1; letter-spacing: -0.03em; }
 .slide.night { background: var(--fg); color: var(--bg); }
 .slide.night .muted, .slide.night .label { color: inherit; }
-.index { font-size: clamp(3rem, 12vw, 8rem); font-weight: 800; line-height: 0.9; }
+.slide .index { font-size: clamp(3rem, 12vw, 8rem); font-weight: 800; line-height: 0.9; }
 .label { text-transform: uppercase; letter-spacing: 0.1em; font-family: var(--font-mono); color: var(--fg); }
 .rule { border-top: 1px solid var(--border); padding-top: var(--space-4); }
 @media (max-width: 40rem) { .cols, .three, .blocks { grid-template-columns: 1fr; } .slide { aspect-ratio: auto; } }

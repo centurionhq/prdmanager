@@ -33,7 +33,7 @@ Para: Manifiestos de marca, visión de fundadores, tapas editoriales.
 .slide h1 { font-size: clamp(2.25rem, 10vw, 7rem); line-height: 1; color: var(--accent); }
 .bar { height: 0.75rem; width: 8rem; background: var(--accent); }
 .label { text-transform: uppercase; letter-spacing: 0.1em; font-family: var(--font-mono); color: var(--fg); }
-.quote { font-family: var(--font-display); font-size: clamp(1.5rem, 4vw, 3rem); line-height: 1.1; }
+.slide .quote { font-family: var(--font-display); font-size: clamp(1.5rem, 4vw, 3rem); line-height: 1.1; }
 @media (max-width: 40rem) { .cols, .three, .blocks { grid-template-columns: 1fr; } .slide { aspect-ratio: auto; } }
 ```
 

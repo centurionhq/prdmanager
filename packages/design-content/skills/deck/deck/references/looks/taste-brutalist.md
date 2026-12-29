@@ -32,7 +32,7 @@ Para: Post mortems, operaciones, tableros técnicos.
 ```css
 .slide { background-image: repeating-linear-gradient(0deg, transparent 0 3px, color-mix(in srgb, var(--border) 40%, transparent) 3px 4px); }
 .slide { align-content: start; }
-.topbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3); border-bottom: 1px solid var(--border); padding-bottom: var(--space-2); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.16em; }
+.slide .topbar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-3); border-bottom: 1px solid var(--border); padding-bottom: var(--space-2); font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.16em; }
 h1, h2 { text-transform: uppercase; letter-spacing: 0.1em; }
 .cells { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 1px solid var(--border); }
 .cells > * { padding: var(--space-3); border-right: 1px solid var(--border); }

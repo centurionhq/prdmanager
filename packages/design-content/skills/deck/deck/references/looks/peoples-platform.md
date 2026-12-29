@@ -42,7 +42,7 @@ Para: Campañas cívicas, manifiestos, comunidad.
 .blocks .muted, .blocks .label { color: inherit; }
 .blocks > * { border: 6px solid var(--fg); }
 .slide { border: 6px solid var(--accent); }
-.shout { font-family: "Segoe Print", "Bradley Hand", cursive; font-size: clamp(1.25rem, 3vw, 2rem); transform: rotate(-2deg); justify-self: start; }
+.slide .shout { font-family: "Segoe Print", "Bradley Hand", cursive; font-size: clamp(1.25rem, 3vw, 2rem); transform: rotate(-2deg); justify-self: start; }
 h1, h2 { text-transform: uppercase; letter-spacing: 0.1em; }
 .label { text-transform: uppercase; letter-spacing: 0.1em; font-family: var(--font-mono); color: var(--fg); }
 @media (max-width: 40rem) { .cols, .three, .blocks { grid-template-columns: 1fr; } .slide { aspect-ratio: auto; } }

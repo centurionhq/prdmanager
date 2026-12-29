@@ -40,7 +40,7 @@ Para: Marcas de estilo de vida, portfolios, belleza y bienestar.
 .blocks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
 .blocks > * { padding: var(--space-4); border-radius: var(--radius); }
 .blocks .muted, .blocks .label { color: inherit; }
-.blocks > * { border: 2px solid var(--fg); border-radius: 999px / 3rem; padding: var(--space-8) var(--space-4); }
+.blocks > * { border: 2px solid var(--fg); border-radius: 3rem; padding: var(--space-8) var(--space-4); }
 .pill { display: inline-block; justify-self: start; border: 2px solid var(--fg); border-radius: 999px; padding: var(--space-1) var(--space-4); }
 .label { text-transform: uppercase; letter-spacing: 0.1em; font-family: var(--font-mono); color: var(--fg); }
 .slide h1 { font-size: clamp(2rem, 8vw, 5.5rem); line-height: 1; }
