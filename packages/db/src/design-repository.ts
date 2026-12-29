@@ -4,12 +4,14 @@
  * versions a caller checks are still true when it writes. What is allowed to be written is the store's job
  * (`packages/server/src/design/store.ts`), not this module's.
  */
-import { and, asc, desc, eq, max, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, max, sql, type SQL } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import type { PgDatabase } from './pool.js';
 import { agentConversations } from './schema/agent.js';
 import { user } from './schema/auth.js';
-import { designComments, designElementLocks, designFiles, designFileVersions, designProjects, designRevisions } from './schema/design.js';
+import { designComments, designElementLocks, designFiles, designFileVersions, designPins, designProjects, designRevisions } from './schema/design.js';
+import { documents } from './schema/documents.js';
+import { agentJobs } from './schema/jobs.js';
 import { withTenantTx } from './tenant.js';
 
 export type DesignRecord = typeof designProjects.$inferSelect;
@@ -47,6 +49,37 @@ export interface ListDesignsFilter {
   projectId: string;
   conversationId?: string;
   documentId?: string;
+}
+
+export type DesignPinRecord = typeof designPins.$inferSelect;
+export type DesignRevisionFile = DesignFileMeta & { content: string };
+
+export interface CurrentPinsFilter {
+  projectId: string;
+  /** Row ids of documents. */
+  documentIds?: string[];
+  designId?: string;
+}
+
+export interface PinDocumentDesignsInput {
+  orgId: string;
+  projectId: string;
+  documentId: string;
+  documentVersionId: string;
+  /** The design system the designs are seen with now; `null` when there is none. */
+  designSystem: { id: string; version: number | null; tokensCss: string } | null;
+  pinnedBy: string;
+  /** Only that one; without it, every design of the document. */
+  designId?: string;
+}
+
+export interface PinnedDesign {
+  designId: string;
+  title: string;
+  /** `null` when there was nothing finished to pin yet. */
+  revision: number | null;
+  /** It was being generated: what is pinned is what it had before that started. */
+  generating: boolean;
 }
 
 /** How a design was changed by hand (WO-968). */
@@ -95,6 +128,10 @@ export interface DesignsRepository {
   listRevisions(designId: string): Promise<DesignRevisionRecord[]>;
   findRevision(designId: string, number: number): Promise<DesignRevisionRecord | null>;
   listLocks(designId: string): Promise<DesignLockWithAuthor[]>;
+  /** A file as revision `number` had it, however it changed since; `null` when that revision did not hold it. */
+  readRevisionFile(designId: string, number: number, path: string): Promise<DesignRevisionFile | null>;
+  /** What rules now: the newest pin per document and design within each document's published version. */
+  currentPins(filter: CurrentPinsFilter): Promise<DesignPinRecord[]>;
   /** Every design of the project, oldest first. */
   editCounts(projectId: string): Promise<DesignEditCounts[]>;
   /** `null` when the design does not exist for this organization. */
@@ -123,6 +160,74 @@ async function selectFileVersion(tx: PgDatabase, designId: string, path: string,
 async function selectRevision(tx: PgDatabase, designId: string, number: number): Promise<DesignRevisionRecord | null> {
   const [row] = await tx.select().from(designRevisions).where(and(eq(designRevisions.designId, designId), eq(designRevisions.number, number)));
   return row ?? null;
+}
+
+async function selectRevisionFile(tx: PgDatabase, designId: string, number: number, path: string): Promise<DesignRevisionFile | null> {
+  const file = (await selectRevision(tx, designId, number))?.files.find((entry) => entry.path === path);
+  if (!file) return null;
+  const content = await selectFileVersion(tx, designId, path, file.version);
+  return content === null ? null : { path, version: file.version, bytes: file.bytes, content };
+}
+
+/** The last revision that no generation still running wrote; `null` when there is none. */
+async function finishedRevision(tx: PgDatabase, design: DesignRecord): Promise<{ revision: number | null; generating: boolean }> {
+  const [job] = await tx
+    .select({ startedAt: agentJobs.startedAt })
+    .from(agentJobs)
+    .where(and(eq(agentJobs.designId, design.id), eq(agentJobs.kind, 'design'), eq(agentJobs.status, 'running')))
+    .orderBy(asc(agentJobs.startedAt))
+    .limit(1);
+  if (!job?.startedAt) return { revision: design.revision || null, generating: false };
+  const [row] = await tx
+    .select({ number: max(designRevisions.number) })
+    .from(designRevisions)
+    // Compared in the database, where the two times keep their microseconds.
+    .where(and(eq(designRevisions.designId, design.id), sql`${designRevisions.createdAt} < (select min(j.started_at) from agent_jobs j where j.design_id = ${design.id} and j.kind = 'design' and j.status = 'running')`));
+  return { revision: row?.number ?? null, generating: true };
+}
+
+/**
+ * Pins the designs of a document (SDD-168 D2), on the transaction the caller publishes or approves in: what
+ * it rolls back is not pinned, and no second connection is asked for.
+ */
+export async function pinDocumentDesigns(tx: PgDatabase, input: PinDocumentDesignsInput): Promise<PinnedDesign[]> {
+  const designs = await tx
+    .select()
+    .from(designProjects)
+    .where(and(eq(designProjects.projectId, input.projectId), eq(designProjects.documentId, input.documentId), input.designId ? eq(designProjects.id, input.designId) : undefined))
+    .orderBy(asc(designProjects.createdAt), asc(designProjects.id));
+  const pinned: PinnedDesign[] = [];
+  for (const design of designs) {
+    const { revision, generating } = await finishedRevision(tx, design);
+    if (revision === null && !generating) continue;
+    pinned.push({ designId: design.id, title: design.title, revision, generating });
+    if (revision === null) continue;
+    await tx.insert(designPins).values({
+      orgId: input.orgId,
+      projectId: input.projectId,
+      documentId: input.documentId,
+      documentVersionId: input.documentVersionId,
+      designId: design.id,
+      revision,
+      sectionAnchor: design.sectionAnchor,
+      designSystemId: input.designSystem?.id ?? null,
+      designSystemVersion: input.designSystem?.version ?? null,
+      tokensCss: input.designSystem?.tokensCss ?? '',
+      pinnedBy: input.pinnedBy,
+    });
+  }
+  return pinned;
+}
+
+async function selectCurrentPins(tx: PgDatabase, { projectId, documentIds, designId }: CurrentPinsFilter): Promise<DesignPinRecord[]> {
+  if (documentIds && documentIds.length === 0) return [];
+  const rows = await tx
+    .selectDistinctOn([designPins.documentId, designPins.designId], { pin: designPins })
+    .from(designPins)
+    .innerJoin(documents, and(eq(documents.id, designPins.documentId), eq(documents.publishedVersionId, designPins.documentVersionId)))
+    .where(and(eq(designPins.projectId, projectId), documentIds ? inArray(designPins.documentId, documentIds) : undefined, designId ? eq(designPins.designId, designId) : undefined))
+    .orderBy(designPins.documentId, designPins.designId, desc(designPins.seq));
+  return rows.map((row) => row.pin);
 }
 
 async function selectLocks(tx: PgDatabase, designId: string): Promise<DesignLockWithAuthor[]> {
@@ -234,6 +339,8 @@ export function buildDesignsRepository(pool: Pool, orgId: string): DesignsReposi
     listRevisions: (designId) => inTenant((tx) => tx.select().from(designRevisions).where(eq(designRevisions.designId, designId)).orderBy(desc(designRevisions.number))),
     findRevision: (designId, number) => inTenant((tx) => selectRevision(tx, designId, number)),
     listLocks: (designId) => inTenant((tx) => selectLocks(tx, designId)),
+    readRevisionFile: (designId, number, path) => inTenant((tx) => selectRevisionFile(tx, designId, number, path)),
+    currentPins: (filter) => inTenant((tx) => selectCurrentPins(tx, filter)),
     editCounts: (projectId) =>
       inTenant((tx) => {
         const counted = (condition: SQL) => sql<number>`count(*) filter (where ${condition})::int`;
