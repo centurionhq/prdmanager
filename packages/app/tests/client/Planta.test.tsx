@@ -1107,6 +1107,35 @@ describe('Planta', () => {
     expect(await screen.findByText(/todavía no hay features en la línea/i)).toBeTruthy();
   });
 
+  const doors = () => screen.queryByRole('navigation', { name: 'Conectá Claude Code o escribí un PRD' });
+
+  it('offers the two doors while the line is still loading', () => {
+    vi.spyOn(client, 'getLineBoard').mockReturnValue(new Promise(() => undefined));
+    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
+    renderPlanta();
+
+    expect(doors()).not.toBeNull();
+    expect(screen.queryByRole('region', { name: 'La línea' })).toBeNull();
+  });
+
+  it('keeps the two doors when the line fails to load', async () => {
+    vi.spyOn(client, 'getLineBoard').mockRejectedValue(new Error('down'));
+    vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
+    renderPlanta();
+
+    await screen.findByText('No pudimos cargar la planta');
+    expect(doors()).not.toBeNull();
+  });
+
+  it('puts the two doors above the empty state', async () => {
+    vi.spyOn(client, 'getLineBoard').mockResolvedValue({ features: [], andon: null });
+    vi.spyOn(client, 'getMetrics').mockResolvedValue(EMPTY_METRICS);
+    renderPlanta();
+
+    const empty = await screen.findByText('Todavía no hay features en la línea');
+    expect(precedes(doors()!, empty)).toBe(true);
+  });
+
   it('shows an error state when the line board fails to load', async () => {
     vi.spyOn(client, 'getLineBoard').mockRejectedValue(new Error('line board down'));
     vi.spyOn(client, 'getMetrics').mockResolvedValue(METRICS);
