@@ -1,9 +1,9 @@
 /**
  * Exports as background jobs (SDD-155; WO-1062): their own kind in the one queue, one at a time, apart from
  * design generation. The request is validated when it is read back, and the person who asked must still see
- * the project when the job runs.
+ * the project (edit it, for a video) when the job runs.
  */
-import { can, exportRequestSchema, type ExportRequest, type ExportViewport } from '@prdm/contracts';
+import { can, exportNeedsEdit, exportRequestSchema, type ExportRequest, type ExportViewport } from '@prdm/contracts';
 import { AgentJobQueueFullError, createTenantDb, DesignBusyError, purgeExpiredExports, type AgentJobRecord, type DesignRecord, type OrgRepositories } from '@prdm/db';
 import type { Pool } from 'pg';
 import { resolveVisibleProject } from '../api/projects.js';
@@ -29,6 +29,8 @@ export const EXPORT_LIMITS = {
   maxQueuedPerOrg: 5,
   ttlSeconds: 24 * 60 * 60,
   maxBytesPerOrg: 200 * 1024 * 1024,
+  /** A recording takes minutes of a browser: far fewer of them, counted apart. */
+  video: { perOrgPerDay: 10, maxQueuedPerOrg: 2 },
 } as const;
 
 export const VIEWPORTS: Record<ExportViewport, { width: number; height: number }> = {
@@ -37,19 +39,29 @@ export const VIEWPORTS: Record<ExportViewport, { width: number; height: number }
   mobile: { width: 375, height: 812 },
 };
 
-/** The person asks; the job does the work. A design takes one export at a time. */
+/**
+ * The person asks; the job does the work. A design takes one export at a time. A video is recorded once:
+ * what did not fit in its time will not fit the next, and meanwhile the others wait.
+ */
 export async function enqueueExport(pool: Pool, orgId: string, input: { designId: string; request: ExportRequest; requestedBy: string }): Promise<AgentJobRecord> {
   const since = new Date(new Date().toISOString().slice(0, 10));
-  const limit = { since, max: EXPORT_LIMITS.perOrgPerDay, oneActivePerDesign: true, maxQueued: EXPORT_LIMITS.maxQueuedPerOrg };
+  const video = input.request.format === 'webm';
+  const limit = {
+    since,
+    max: video ? EXPORT_LIMITS.video.perOrgPerDay : EXPORT_LIMITS.perOrgPerDay,
+    oneActivePerDesign: true,
+    maxQueued: video ? EXPORT_LIMITS.video.maxQueuedPerOrg : EXPORT_LIMITS.maxQueuedPerOrg,
+    ...(video && { requestFormat: 'webm' }),
+  };
   const job = await createTenantDb(pool)
     .forOrg(orgId)
-    .jobs.createWithinLimit({ ...input, kind: 'export' }, limit)
+    .jobs.createWithinLimit({ ...input, kind: 'export', ...(video && { maxAttempts: 1 }) }, limit)
     .catch((error: unknown) => {
       if (error instanceof DesignBusyError) throw new ConflictError('this design already has an export queued or running');
-      if (error instanceof AgentJobQueueFullError) throw new RateLimitedError('this organization already has as many exports waiting as it may');
+      if (error instanceof AgentJobQueueFullError) throw new RateLimitedError(`this organization already has as many ${video ? 'videos' : 'exports'} waiting as it may`);
       throw error;
     });
-  if (!job) throw new RateLimitedError('this organization has used its daily exports');
+  if (!job) throw new RateLimitedError(`this organization has used its daily ${video ? 'videos' : 'exports'}`);
   return job;
 }
 
@@ -183,13 +195,13 @@ export async function loadSource(repos: OrgRepositories, catalog: DesignSystemCa
   return { design, files, images: await loadDesignImages(repos, design, references), tokensCss };
 }
 
-async function stillSees(pool: Pool, repos: OrgRepositories, orgId: string, design: DesignRecord, userId: string): Promise<boolean> {
+async function stillMay(pool: Pool, repos: OrgRepositories, orgId: string, design: DesignRecord, userId: string, action: 'view' | 'edit_document'): Promise<boolean> {
   try {
     const { rows } = await pool.query<{ slug: string }>('SELECT slug FROM organization WHERE id = $1', [orgId]);
     const org = await requireMemberOrg(pool, rows[0]!.slug, userId);
     const project = (await repos.projects.findById(design.projectId))!;
     const { subject } = await resolveVisibleProject(pool, org, project.slug, userId);
-    return can(subject, 'view');
+    return can(subject, action);
   } catch (error: unknown) {
     if (error instanceof HttpError) return false;
     throw error;
@@ -204,7 +216,8 @@ export function createExportJobHandler(pool: Pool, renderer: RenderService, cata
     await purgeExpiredExports(pool);
     const source = await loadSource(repos, catalog, job.designId);
     if (!source) throw new JobError('design_gone');
-    if (!(await stillSees(pool, repos, orgId, source.design, job.requestedBy))) throw new JobError('access_lost');
+    const needed = exportNeedsEdit(request.data.format) ? 'edit_document' : 'view';
+    if (!(await stillMay(pool, repos, orgId, source.design, job.requestedBy, needed))) throw new JobError('access_lost');
     let file: ExportedFile;
     try {
       file = await produce(renderer, repos, catalog, request.data, source, signal);
@@ -235,7 +248,19 @@ export interface ExportJobRunnerOptions extends Omit<JobRunnerOptions, 'handler'
   owner?: string;
 }
 
+/**
+ * Two lanes of one at a time each, so a recording, which takes minutes, keeps no picture, PDF or deck
+ * waiting. Both take jobs of the `export` kind; the queue tells them apart by the format.
+ */
 export function createExportJobRunner({ renderer, owner = `exports-${process.pid}`, ...options }: ExportJobRunnerOptions): JobRunner {
   const handlerFor = createExportJobHandler(options.pool, renderer);
-  return createJobRunner({ ...options, owner, kind: 'export', concurrency: 1, handler: (job, context) => handlerFor(job.orgId)(job, context) });
+  const lanes = (['export', 'video'] as const).map((kind) =>
+    createJobRunner({ ...options, owner, kind, concurrency: 1, handler: (job, context) => handlerFor(job.orgId)(job, context) }),
+  );
+  return {
+    start: () => lanes.forEach((lane) => lane.start()),
+    tick: async () => void (await Promise.all(lanes.map((lane) => lane.tick()))),
+    idle: async () => void (await Promise.all(lanes.map((lane) => lane.idle()))),
+    stop: async () => void (await Promise.all(lanes.map((lane) => lane.stop()))),
+  };
 }

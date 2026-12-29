@@ -5,9 +5,9 @@ import { unzipSync } from 'fflate';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { approveSystem, blankDocument, createSystem } from '../../src/design/project-systems.js';
 import { ConflictError } from '../../src/errors.js';
-import { createExportJobRunner, enqueueExport } from '../../src/export/export-job.js';
+import { createExportJobRunner, enqueueExport, EXPORT_LIMITS } from '../../src/export/export-job.js';
 import { createRenderService, RenderError, type RenderService } from '../../src/render/service.js';
-import { setupDesign } from '../helpers/design.js';
+import { SCREEN, setupDesign } from '../helpers/design.js';
 
 let pg: PgTestDb;
 
@@ -166,5 +166,92 @@ describe('the ZIP export (WO-1064)', () => {
     const file = (await tenant.exports.read(job.id))!;
     expect(file).toMatchObject({ fileName: 'alta.zip', mediaType: 'application/zip' });
     expect(Object.keys(unzipSync(file.content))).toContain('index.html');
+  });
+});
+
+/** A renderer that can record; `video` is what each test says it does. */
+function recorder(video: RenderService['video']): RenderService {
+  return {
+    available: async () => true,
+    canReadPdf: async () => false,
+    canRecord: async () => true,
+    video,
+    pdfText: async () => ({ text: '', truncated: false }),
+    png: async () => Buffer.from('png'),
+    pdf: async () => Buffer.from('%PDF-'),
+    dom: async () => '',
+  };
+}
+
+describe('video exports do not take the machine (phase 7 MEDIUM)', () => {
+  test.each(['timeout', 'failed'] as const)('a video that ends in %s is not recorded again', async (code) => {
+    let calls = 0;
+    const { enqueue, run, tenant } = await setup(
+      recorder(async () => {
+        calls += 1;
+        throw new RenderError(code);
+      }),
+    );
+    const job = await enqueue({ format: 'webm' });
+
+    await run();
+    await run();
+    await run();
+
+    expect(calls).toBe(1);
+    expect(await tenant.jobs.findById(job.id)).toMatchObject({ status: 'failed', errorCode: `render_${code}` });
+  });
+
+  test('a video being recorded holds back no other export', async () => {
+    let finish!: () => void;
+    const recording = new Promise<Buffer>((resolve) => (finish = () => resolve(Buffer.from('webm'))));
+    const { enqueue, runner, tenant, store, editor, project } = await setup(recorder(() => recording));
+    const video = await enqueue({ format: 'webm' });
+    await runner.tick();
+    const other = await tenant.designs.create({ projectId: project.id, title: 'Otro', kind: 'landing', createdBy: editor.id });
+    await store.writeFile(other.id, { path: 'index.html', content: SCREEN, expectedVersion: null }, { createdBy: editor.id, origin: 'agent', summary: 'primera' });
+    const image = await enqueueExport(pg.appPool, other.orgId, { designId: other.id, request: { format: 'png' }, requestedBy: editor.id });
+
+    await runner.tick();
+
+    await expect.poll(async () => (await tenant.jobs.findById(image.id))!.status).toBe('succeeded');
+    expect((await tenant.jobs.findById(video.id))!.status).toBe('running');
+    finish();
+    await runner.idle();
+    expect((await tenant.jobs.findById(video.id))!.status).toBe('succeeded');
+  });
+
+  test('an organization has few videos waiting, and few in a day', async () => {
+    const { tenant, org, editor, project } = await setup();
+    const ask = async (format: 'webm' | 'png') => {
+      const design = await tenant.designs.create({ projectId: project.id, title: 'Uno', kind: 'landing', createdBy: editor.id });
+      return enqueueExport(pg.appPool, org.id, { designId: design.id, request: { format }, requestedBy: editor.id });
+    };
+    const waiting = [await ask('webm'), await ask('webm')];
+    await expect(ask('webm')).rejects.toThrow('videos waiting');
+    await expect(ask('png')).resolves.toBeDefined();
+
+    for (const job of waiting) await tenant.jobs.requestCancel(job.id);
+    for (let made = waiting.length; made < EXPORT_LIMITS.video.perOrgPerDay; made += 1) await tenant.jobs.requestCancel((await ask('webm')).id);
+
+    await expect(ask('webm')).rejects.toThrow('daily videos');
+    await expect(ask('png')).resolves.toBeDefined();
+  });
+
+  test('who may no longer edit gets no video', async () => {
+    let calls = 0;
+    const { enqueue, run, tenant, editor } = await setup(
+      recorder(async () => {
+        calls += 1;
+        return Buffer.from('webm');
+      }),
+    );
+    const job = await enqueue({ format: 'webm' });
+    await pg.ownerPool.query(`UPDATE project_members SET role = 'viewer' WHERE user_id = $1`, [editor.id]);
+
+    await run();
+
+    expect(calls).toBe(0);
+    expect(await tenant.jobs.findById(job.id)).toMatchObject({ status: 'failed', errorCode: 'access_lost' });
   });
 });
