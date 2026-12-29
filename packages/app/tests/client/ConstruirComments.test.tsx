@@ -7,9 +7,11 @@ import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DesignComment } from '@prdm/contracts';
+import * as construir from '../../src/api/construir.js';
 import * as comments from '../../src/api/design-comments.js';
 import { clearQueryCache } from '../../src/api/query-cache.js';
-import { AT, bridge, frame, mode, renderConstruir } from './construir-design-helpers.js';
+import { readableMessages } from '../../src/routes/construir/card-reading.js';
+import { AT, bridge, frame, message, mode, renderConstruir } from './construir-design-helpers.js';
 
 const comment = (id: string, over: Partial<DesignComment> = {}): DesignComment => ({
   id,
@@ -146,5 +148,42 @@ describe('Comentar', () => {
     await mode('Comentar');
     expect(await panel()).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Comentar', pressed: true })).toBeTruthy();
+  });
+});
+
+describe('sending comments from the chat', () => {
+  const card = { id: 'c1', kind: 'confirm', action: 'send_comments', title: 'Panel de atrasos', designId: '00000000-0000-4000-8000-000000000001', commentIds: ['00000000-0000-4000-8000-000000000002', '00000000-0000-4000-8000-000000000003', '00000000-0000-4000-8000-000000000004'] } as const;
+
+  it.each([
+    ['Enviar al agente', true],
+    ['Ahora no', false],
+  ])('sends nothing until «%s» is pressed on the card', async (button, confirmed) => {
+    const api = renderConstruir();
+    const answer = vi.spyOn(construir, 'answerConstruirCard').mockImplementation(async (_o, _p, _c, _a, onEvent) => {
+      onEvent({ type: 'done', finishReason: 'stop' });
+      return 'streamed';
+    });
+    api.send.mockImplementationOnce(async (_o, _p, _c, _i, onEvent) => {
+      onEvent({ type: 'card', card: { ...card, commentIds: [...card.commentIds] } });
+      onEvent({ type: 'done', finishReason: 'awaiting_user' });
+    });
+    await frame();
+    await userEvent.type(message(), '¿qué comentarios quedan?{Enter}');
+    const form = await screen.findByRole('form', { name: 'Enviar 3 comentarios' });
+    expect(form.textContent).toContain('Los reviso juntos y te digo cuáles resolví.');
+    expect(answer).not.toHaveBeenCalled();
+    await userEvent.click(within(form).getByRole('button', { name: button }));
+    await waitFor(() => expect(answer).toHaveBeenCalled());
+    expect(answer.mock.calls[0]?.[3]).toEqual({ cardId: 'c1', kind: 'confirm', confirmed });
+  });
+
+  it('reads a reopened conversation with the words of the card', () => {
+    const base = { toolCalls: null, toolCallId: null, toolName: null, toolOk: null, finishReason: null, createdAt: AT };
+    const read = readableMessages([
+      { ...base, id: 'a', role: 'assistant', content: '', toolCalls: [{ id: 't1', name: 'propose_send_comments', argumentsJson: '{}' }] },
+      { ...base, id: 'b', role: 'tool', content: 'DATA\n```\n{"proposed":2,"title":"Panel","status":"waiting"}\n```', toolCallId: 't1', toolName: 'propose_send_comments', toolOk: true },
+      { ...base, id: 'c', role: 'user', content: 'Confirmé: se encoló el envío de los comentarios 0b8e6f2a-1111-4222-8333-944455556666.' },
+    ]);
+    expect(read[2]!.content).toBe('Confirmé: se encoló el envío de los comentarios de «Panel».');
   });
 });

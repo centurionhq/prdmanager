@@ -10,10 +10,10 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { Auth } from '../auth/build-auth.js';
 import { createAnchorReader, takeAnchorSnapshot, type AnchorReader, type AnchorSnapshot } from '../design/comment-anchors.js';
-import { areUnderLock } from '../design/lock-guard.js';
+import { sendCommentsToDesigner } from '../design/send-comments.js';
 import type { ServerEnv } from '../env.js';
 import { ConflictError, ForbiddenError, NotFoundError, RateLimitedError, ValidationError } from '../errors.js';
-import { enqueueDesignJob, toDesignJobView } from '../jobs/design-jobs.js';
+import { toDesignJobView } from '../jobs/design-jobs.js';
 import type { CommentRateLimiter } from '../rate-limit/comment-rate-limits.js';
 import { createDesignAccess, DESIGNS_ROUTE } from './design-access.js';
 
@@ -38,22 +38,6 @@ async function toComments(designs: DesignsRepository, designId: string, rows: re
       resolvedBy: row.resolvedBy,
     };
   });
-}
-
-/** Whether every one of them is about an element a person locked: there is nothing the designer could do. */
-async function allUnderLock(designs: DesignsRepository, designId: string, comments: readonly DesignCommentWithAuthor[]): Promise<boolean> {
-  const locks = await designs.listLocks(designId);
-  const targets = new Map<string, string[]>();
-  for (const { path, anchor } of comments) {
-    const { elementId } = anchor as DesignCommentAnchor;
-    if (elementId === undefined) return false;
-    targets.set(path, [...(targets.get(path) ?? []), elementId]);
-  }
-  for (const [path, elementIds] of targets) {
-    const lockedIds = new Set(locks.filter((lock) => lock.path === path).map((lock) => lock.elementId));
-    if (!areUnderLock((await designs.readFile(designId, path))?.content ?? '', lockedIds, elementIds)) return false;
-  }
-  return true;
 }
 
 /** Comments are never deleted, and each read of the list goes over all of them. */
@@ -107,15 +91,7 @@ export function registerDesignCommentRoutes(app: FastifyInstance, deps: { auth: 
     if (!can(subject, 'edit_document')) throw new ForbiddenError();
     const body = sendDesignCommentsSchema.safeParse(req.body);
     if (!body.success) throw new ValidationError('invalid request');
-    const commentIds = [...new Set(body.data.commentIds)];
-    const known = new Map((await repos.designComments.list(design.id)).map((comment) => [comment.id, comment]));
-    if (commentIds.some((id) => !known.has(id))) throw new NotFoundError('one of those comments is not of this design');
-    if (commentIds.some((id) => known.get(id)!.status !== 'open')) throw new ConflictError('one of those comments is already resolved');
-    if (await allUnderLock(repos.designs, design.id, commentIds.map((id) => known.get(id)!))) {
-      throw new ConflictError('those comments are on locked elements; unlock them to have them changed');
-    }
-    const request = { brief: 'Resolver los comentarios enviados', change: true, commentIds };
-    const job = await enqueueDesignJob(deps.pool, deps.env, org.id, { designId: design.id, request, requestedBy: userId });
+    const job = await sendCommentsToDesigner(deps.pool, deps.env, org.id, { designId: design.id, commentIds: body.data.commentIds, requestedBy: userId });
     return { job: await toDesignJobView(deps.pool, org.id, job) };
   });
 }

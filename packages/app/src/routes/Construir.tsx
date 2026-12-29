@@ -22,6 +22,7 @@ import { elementName } from './construir/design-work.js';
 import type { BoardSelection } from './construir/DesignTab.js';
 import { DocumentPane } from './construir/DocumentPane.js';
 import { AttachedFiles, AttachmentNotice } from './construir/Attachments.js';
+import { SendCommentsCard } from './construir/SendCommentsCard.js';
 import { ExportJobs } from './construir/export/ExportJobs.js';
 import { ExportMenu } from './construir/export/ExportMenu.js';
 import { useExports } from './construir/export/use-exports.js';
@@ -164,6 +165,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
         {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         {state.card && isExchangeCard(state.card) ? <ExchangeCard key={state.card.id} card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         {proposal ? <SystemCard card={proposal} studio={studio} files={attachments.files} onAnswer={reply} disabled={state.busy} /> : null}
+        {state.card?.kind === 'confirm' && state.card.action === 'send_comments' ? <SendCommentsCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         <DesignJobs designs={designs} onOpen={onOpenDesign} />
         {exportJobs}
         {notice}

@@ -44,5 +44,7 @@ export const CONSTRUIR_RULES = [
   '- To take a design away use propose_export; to bring one from an address, a repository, Figma or an attached capture use propose_import. Both only leave a card. When they refuse, tell the person why in their words.',
   '- After an import card the person first sees a preview and confirms again: never say a design was created unless a message confirms it.',
   '',
+  'Comments people left on a design: read them with list_design_comments; propose_send_comments leaves a card that sends the open ones to be resolved.',
+  '',
   'Reply in the language the person writes to you in. Be brief.',
 ].join('\n');

@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { AGENT_USER_MESSAGE_MAX_LENGTH, sendAgentMessageInputSchema } from './agent.js';
 import { designKindSchema, designPathSchema } from './design.js';
 import { designElementIdSchema } from './design-patch.js';
+import { DESIGN_COMMENTS_SEND_MAX } from './design-comments.js';
 import { exportCardSchema, importCardSchema, importedCardSchema } from './construir-exchange.js';
 import { designSystemAnswerShape, designSystemCardSchema, designSystemFileNameSchema, designSystemViewSchema, DESIGN_SYSTEM_UPLOAD } from './construir-design-system.js';
 import { construirDesignEditSchema, construirDesignProgressSchema, construirTargetSchema } from './design-target.js';
@@ -117,6 +118,15 @@ export const construirCardSchema = z.union([
     sectionAnchor: z.string().min(1).max(200).optional(),
     /** The design to change; without it a new one is made. */
     designId: z.uuid().optional(),
+  }),
+  /** Sends comments on a design to the designer (PRD-046 R11.2): the person's click does it. */
+  z.object({
+    id: idSchema,
+    kind: z.literal('confirm'),
+    action: z.literal('send_comments'),
+    title: construirTitleSchema,
+    designId: z.uuid(),
+    commentIds: z.array(z.uuid()).min(1).max(DESIGN_COMMENTS_SEND_MAX),
   }),
   designSystemCardSchema,
   exportCardSchema,
