@@ -34,7 +34,6 @@ import { projectBasePath } from '../components/shell/project-nav.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import type { SortState } from '../lib/filter-sort.js';
 import { useMediaQuery } from '../lib/use-media-query.js';
-import { WORK_PROFILE_COPY } from './inicio/work-profiles.js';
 import { BatchOrderModal, type BatchOrderAction, type BatchOrderInput } from './ordenes/BatchOrderModal.js';
 import { OrderDrawer } from './ordenes/OrderDrawer.js';
 import {
@@ -146,7 +145,7 @@ function buildColumns(): readonly DataTableColumn<WorkOrderSummary>[] {
 }
 
 function OrdenesContent(): ReactElement {
-  const { orgSlug, projectSlug, workProfile } = useProjectShellContext();
+  const { orgSlug, projectSlug } = useProjectShellContext();
   useDocumentTitle('Órdenes de trabajo');
 
   const navigate = useNavigate();
@@ -292,11 +291,9 @@ function OrdenesContent(): ReactElement {
     }
   }
 
-  /** SDD-086 §D7: with no orders at all, the way out is where they come from — Construir. Whoever has a
-   * work profile lands on their own path; without one, the line's own start (the business case). */
+  /** SDD-086 §D7: with no orders at all, the way out is where they come from — the Construir chat. */
   function goToConstruir(): void {
-    const destination = WORK_PROFILE_COPY[workProfile ?? 'negocio'].destination;
-    void navigate(`${projectBasePath(orgSlug, projectSlug)}/${destination}`);
+    void navigate(`${projectBasePath(orgSlug, projectSlug)}/construir`);
   }
 
   if (listQuery.status === 'cargando' && !data) return <Skeleton rows={8} columns={5} />;

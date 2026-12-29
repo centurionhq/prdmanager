@@ -666,8 +666,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await expect(page.getByText(/de un blueprint publicado/)).toBeVisible();
 
     await page.getByRole('button', { name: 'Ir a Construir' }).click();
-    // Without a chosen work profile the journey lands on the line's own start (the business case).
-    await expect(page).toHaveURL(/\/construir(\?tipo=(BC|PRD)|\/developer)$/);
+    await expect(page).toHaveURL(/\/construir$/);
 
     // The filter-only empty state is untouched by D7 and still offers its own way out.
     await page.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/ordenes`);

@@ -174,9 +174,6 @@ test('la Planta se elige, se acota, se ordena y se comparte desde la URL (WO-883
   const page = await context.newPage();
   await login(page, baseUrl, alice.email);
   await page.goto(plantaUrl);
-  // The profile is chosen once; from then on the entry band is the one-line «Tu próximo paso».
-  await page.getByRole('button', { name: /negocio/i }).first().click();
-  await expect(page.getByRole('region', { name: 'Tu próximo paso' })).toBeVisible();
 
   await test.step('por defecto: los BC vigentes, sin lo entregado', async () => {
     await expect(rows(page)).toHaveCount(3);

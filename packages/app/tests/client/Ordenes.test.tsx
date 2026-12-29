@@ -56,7 +56,7 @@ function renderPage(initialEntries: string[] = ['/ctx'], workProfile: WorkProfil
   return router;
 }
 
-/** `renderPage` with the three real Construir destinations mounted, to assert where «Ir a Construir» lands. */
+/** `renderPage` with the Construir destinations mounted, to assert where «Ir a Construir» lands. */
 function renderPageWithConstruir(workProfile: WorkProfile | null = null) {
   const router = createMemoryRouter(
     [
@@ -544,20 +544,19 @@ describe('Ordenes', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Ir a Construir' }));
 
-    // Nobody has picked a work profile yet, so the line starts where it starts: the business case.
-    await waitFor(() => expect(router.state.location.search).toBe('?tipo=BC'));
-    expect(router.state.location.pathname).toBe('/o/acme/p/web/construir');
+    await waitFor(() => expect(router.state.location.pathname).toBe('/o/acme/p/web/construir'));
+    expect(router.state.location.search).toBe('');
     expect(await screen.findByText('destino: construir')).toBeTruthy();
   });
 
-  it('sends whoever already chose a work profile to their own Construir path', async () => {
+  it('leads to the same chat whatever work profile was saved before (PRD-048)', async () => {
     vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page([]));
     const router = renderPageWithConstruir('developer');
 
     await screen.findByText('Todavía no hay órdenes de trabajo para este proyecto');
     await userEvent.click(screen.getByRole('button', { name: 'Ir a Construir' }));
 
-    await waitFor(() => expect(router.state.location.pathname).toBe('/o/acme/p/web/construir/developer'));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/o/acme/p/web/construir'));
   });
 
   it('does not change the filtered-empty state, which keeps «Quitar filtros»', async () => {

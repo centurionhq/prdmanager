@@ -1,12 +1,12 @@
 /**
  * WO-917 (SDD-140, PRD-046 phase 1): the business path, in a real browser against the real server and database,
- * with the fake model. From the Planta's entry band, through the chat, to a published business case, at 1440 and
+ * with the fake model. From the Planta's writing door, through the chat, to a published business case, at 1440 and
  * 375 px. The registered feedback that justifies it is seeded straight into the database: registering it is
  * `Entrada`'s journey, not this one.
  */
 import { expect, test } from '@playwright/test';
 import { login } from './accessibility-helpers.js';
-import { buildAndPublish, chooseProfile, scriptFor, VIEWPORTS, type Draft } from './construir-helpers.js';
+import { buildAndPublish, scriptFor, VIEWPORTS, writeFromPlanta, type Draft } from './construir-helpers.js';
 import { startJourney, stopJourney, type Journey } from './harness.js';
 
 const DRAFT: Draft = {
@@ -43,9 +43,7 @@ for (const viewport of VIEWPORTS) {
     const planta = `${journey.baseUrl}/o/${journey.org.slug}/p/${journey.project.slug}`;
     await page.goto(planta);
 
-    await chooseProfile(page, /Traigo una necesidad del negocio/);
-    await page.getByRole('region', { name: 'Tu próximo paso' }).getByRole('link', { name: 'Empezar el caso de negocio' }).click();
-    await expect(page).toHaveURL(`${planta}/construir?tipo=BC`);
+    await writeFromPlanta(page, planta, 'Caso de negocio');
 
     const docId = await buildAndPublish(page, DRAFT);
 

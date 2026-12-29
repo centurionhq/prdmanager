@@ -279,13 +279,13 @@ describe('Planta', () => {
 
   const precedes = (a: Element, b: Element): boolean => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-  it('draws the indicators first under the title, then the entry band, then the line (PRD-045 R7)', async () => {
+  it('draws the indicators first under the title, then the two doors, then the line (PRD-045 R7)', async () => {
     mockBoard();
     renderPlanta();
 
     const line = await screen.findByRole('region', { name: 'La línea' });
     const strip = screen.getByRole('region', { name: 'Indicadores de la planta' });
-    const band = screen.getByRole('heading', { name: '¿Qué venís a hacer acá?' }).closest('section')!;
+    const band = screen.getByRole('navigation', { name: 'Conectá Claude Code o escribí un PRD' });
     expect(precedes(screen.getByRole('heading', { level: 1, name: 'Planta' }), strip)).toBe(true);
     expect(precedes(strip, band)).toBe(true);
     expect(precedes(band, line)).toBe(true);

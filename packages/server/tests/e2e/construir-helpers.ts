@@ -69,13 +69,11 @@ export function scriptFor(draft: Draft): FakeLlmScript {
   ];
 }
 
-/** Picks what the person came to do on the Planta's entry band; the profile stays saved between runs. */
-export async function chooseProfile(page: Page, plate: RegExp): Promise<void> {
-  const chooser = page.getByRole('button', { name: plate });
-  const change = page.getByRole('region', { name: 'Tu próximo paso' }).getByRole('button', { name: 'Cambiar' });
-  await expect(chooser.or(change)).toBeVisible();
-  if (await change.isVisible()) await change.click();
-  await chooser.click();
+/** Goes through the Planta's writing door into the chat and picks what is going to be written. */
+export async function writeFromPlanta(page: Page, planta: string, chip: string): Promise<void> {
+  await page.getByRole('link', { name: 'Escribir un PRD o definiciones' }).click();
+  await expect(page).toHaveURL(`${planta}/construir`);
+  await page.getByRole('button', { name: chip, exact: true }).click();
 }
 
 async function shot(page: Page, name: string): Promise<void> {
