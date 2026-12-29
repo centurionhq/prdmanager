@@ -229,7 +229,10 @@ describe('video exports do not take the machine (phase 7 MEDIUM)', () => {
     };
     const waiting = [await ask('webm'), await ask('webm')];
     await expect(ask('webm')).rejects.toThrow('videos waiting');
-    await expect(ask('png')).resolves.toBeDefined();
+    // Videos take no room from the other exports.
+    for (let made = 0; made < EXPORT_LIMITS.maxQueuedPerOrg; made += 1) await expect(ask('png')).resolves.toBeDefined();
+    await expect(ask('png')).rejects.toThrow('exports waiting');
+    await pg.ownerPool.query(`UPDATE agent_jobs SET status = 'cancelled' WHERE request->>'format' = 'png'`);
 
     for (const job of waiting) await tenant.jobs.requestCancel(job.id);
     for (let made = waiting.length; made < EXPORT_LIMITS.video.perOrgPerDay; made += 1) await tenant.jobs.requestCancel((await ask('webm')).id);

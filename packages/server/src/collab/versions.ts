@@ -52,10 +52,16 @@ export function renderWorkingCopy(document: { docId: string; kind: string; title
   return { cleanFields, renderedMarkdown: renderDocument(cleanFields, projection.body) };
 }
 
-/** Sha256 of what the working copy says now; `null` when nothing has been typed into it yet. */
-export async function workingCopyHash(pool: Pool, orgId: string, document: { id: string; docId: string; kind: string; title: string }): Promise<string | null> {
-  const { ydoc, hasLiveHistory } = await reconstructLiveYDoc(pool, orgId, document.id);
-  return hasLiveHistory ? sha256(renderWorkingCopy(document, projectDoc(ydoc)).renderedMarkdown) : null;
+/**
+ * Sha256 of what the working copy says, if someone typed into it after `since`; `null` otherwise. A version
+ * can be saved without the working copy (the remote MCP does), and then the version is the newer text: only
+ * typing makes the working copy win over it.
+ */
+export async function typedSince(pool: Pool, orgId: string, document: { id: string; docId: string; kind: string; title: string }, since: Date): Promise<string | null> {
+  const { ydoc, updates } = await reconstructLiveYDoc(pool, orgId, document.id);
+  // `system` is the working copy being seeded from a version: nobody typed that.
+  if (!updates.some((update) => update.actorKind !== 'system' && update.receivedAt > since)) return null;
+  return sha256(renderWorkingCopy(document, projectDoc(ydoc)).renderedMarkdown);
 }
 
 /**

@@ -8,7 +8,7 @@ import { designSystemStamp, type ExpectedPins } from '@prdm/db';
 import { userAgentOf } from '../../api/projects.js';
 import { approveDesigns, publicationPreview, type ApprovalScope } from '../../design/approval.js';
 import type { DesignSystemCatalog } from '../../design/system-catalog.js';
-import { workingCopyHash } from '../../collab/versions.js';
+import { typedSince } from '../../collab/versions.js';
 import { pinnedDesignSystem } from '../../design/pins.js';
 import { DESIGNS_CHANGED, publishForPerson } from '../../documents/publish-request.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../errors.js';
@@ -74,7 +74,7 @@ async function publish(context: ConfirmContext, catalog: DesignSystemCatalog, ca
   const stale = `${card.docId} cambió desde que se armó la tarjeta: pedí publicar de nuevo.`;
   if (!latestVersion || latestVersion.id !== card.versionId || latestVersion.contentHash !== card.contentHash) throw new ConflictError(stale);
   // Typing by hand makes no version: what is on screen is compared too.
-  const live = await workingCopyHash(context.pool, access.org.id, document);
+  const live = await typedSince(context.pool, access.org.id, document, latestVersion.createdAt);
   if (live !== null && live !== card.contentHash) throw new ConflictError(stale);
   const expectedDesigns = await assertUnchanged(scopeOf(context, catalog), document.id, card, true);
   if (document.workflowState === 'draft') {

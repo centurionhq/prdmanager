@@ -51,7 +51,7 @@ export async function enqueueExport(pool: Pool, orgId: string, input: { designId
     max: video ? EXPORT_LIMITS.video.perOrgPerDay : EXPORT_LIMITS.perOrgPerDay,
     oneActivePerDesign: true,
     maxQueued: video ? EXPORT_LIMITS.video.maxQueuedPerOrg : EXPORT_LIMITS.maxQueuedPerOrg,
-    ...(video && { requestFormat: 'webm' }),
+    ...(video ? { requestFormat: 'webm' } : { exceptFormat: 'webm' }),
   };
   const job = await createTenantDb(pool)
     .forOrg(orgId)

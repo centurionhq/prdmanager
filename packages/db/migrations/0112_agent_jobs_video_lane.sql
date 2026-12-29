@@ -17,7 +17,8 @@ BEGIN
     RETURN;
   END IF;
   RETURN QUERY
-  WITH "lane" AS (
+  -- Not materialized: each use keeps to the rows and indexes it needs instead of copying the whole table.
+  WITH "lane" AS NOT MATERIALIZED (
     SELECT q.*, CASE WHEN q."kind" = 'export' AND q."request"->>'format' = 'webm' THEN 'video' ELSE q."kind" END AS "name"
       FROM "agent_jobs" q
   )

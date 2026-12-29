@@ -60,7 +60,7 @@ async function setup(turns: (ids: { designId: string }) => FakeLlmScript, option
   const card = async (message: string) => cardOf(await send(message));
   /** As opening it in the editor does: the working copy starts from what is written. */
   const open = () => createCollabPersistenceExtension({ pool: server.pg.appPool }).onLoadDocument({ documentName: `${ctx.project.id}:${created.document.id}`, document: new Y.Doc({ gc: false }) });
-  const type = (text: string) => typeByHand(server.pg, ctx.org.id, created.document.id, (body) => body.insert(body.length, `\n${text}\n`));
+  const type = (text: string) => typeByHand(server.pg, ctx.org.id, created.document.id, (body) => body.insert(body.length, `\n${text}\n`), person.id);
   const publishedText = async () => (await server.pg.ownerPool.query('SELECT published_raw FROM documents WHERE id = $1', [created.document.id])).rows[0]!.published_raw as string;
   const otherSystem = async () => {
     const document = { ...blankDocument('Acme'), tokens: { ...blankDocument('x').tokens, color: { light: { '--bg': '#123456' }, dark: {} } } };
@@ -290,6 +290,21 @@ describe('a card never publishes or approves what the person did not see', () =>
 
     expect(res.status, res.body).toBe(200);
     expect(await h.publishedText()).toContain('Escrito a mano');
+  });
+
+  test('a version saved from outside the editor is what gets published, not the older working copy', async () => {
+    const h = await publishing();
+    await h.link();
+    await h.open();
+    const { documents } = h.repos.forProject(h.project.id);
+    const current = (await documents.findByDocId(h.docId))!.latestVersion!;
+    await documents.saveVersion(h.docId, { renderedMarkdown: `${current.renderedMarkdown}\nGuardado por el MCP\n`, contentHash: 'mcp', frontmatter: current.frontmatter as Record<string, unknown>, createdBy: h.person.id });
+    const card = await h.card('publicalo');
+
+    const res = await h.answer(card.id, true);
+
+    expect(res.status, res.body).toBe(200);
+    expect(await h.publishedText()).toContain('Guardado por el MCP');
   });
 
   test('a text typed after the card was shown stops the publication', async () => {

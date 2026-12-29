@@ -59,6 +59,8 @@ export interface AgentJobLimit {
   maxQueued?: number;
   /** Counts only the jobs whose request asks for this format, both for `max` and for `maxQueued`. */
   requestFormat?: string;
+  /** Leaves those out of the same counts: they have a limit of their own. */
+  exceptFormat?: string;
 }
 
 /**
@@ -110,30 +112,35 @@ export function buildAgentJobsRepository(pool: Pool, orgId: string): AgentJobsRe
   const held = (id: string, owner: string) => and(eq(agentJobs.id, id), eq(agentJobs.leaseOwner, owner), eq(agentJobs.status, 'running'));
   const leaseUntil = (seconds: number) => sql`now() + make_interval(secs => ${seconds})`;
 
-  const asking = (format: string | undefined) => (format === undefined ? undefined : sql`${agentJobs.request}->>'format' = ${format}`);
-  const countSince = async (tx: PgDatabase, since: Date, kind: AgentJobKind = 'design', format?: string) =>
-    (await tx.select({ value: sql<number>`count(*)::int` }).from(agentJobs).where(and(eq(agentJobs.kind, kind), gte(agentJobs.createdAt, since), asking(format))))[0]!.value;
+  type Counted = Pick<AgentJobLimit, 'requestFormat' | 'exceptFormat'>;
+  const asking = ({ requestFormat, exceptFormat }: Counted) =>
+    and(
+      requestFormat === undefined ? undefined : sql`${agentJobs.request}->>'format' = ${requestFormat}`,
+      exceptFormat === undefined ? undefined : sql`${agentJobs.request}->>'format' IS DISTINCT FROM ${exceptFormat}`,
+    );
+  const countSince = async (tx: PgDatabase, since: Date, kind: AgentJobKind = 'design', counted: Counted = {}) =>
+    (await tx.select({ value: sql<number>`count(*)::int` }).from(agentJobs).where(and(eq(agentJobs.kind, kind), gte(agentJobs.createdAt, since), asking(counted))))[0]!.value;
 
   // One creation at a time per organization, so two cannot both pass the same check.
   const lockCreation = (tx: PgDatabase) => tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`prdm:agent-jobs:${orgId}`}))`);
   const insertJob = async (tx: PgDatabase, input: CreateAgentJobInput) => (await tx.insert(agentJobs).values({ orgId, ...input }).returning())[0]!;
   const isBusy = async (tx: PgDatabase, designId: string, kind: AgentJobKind = 'design') =>
     (await tx.select({ id: agentJobs.id }).from(agentJobs).where(and(eq(agentJobs.designId, designId), eq(agentJobs.kind, kind), inArray(agentJobs.status, ['queued', 'running']))).limit(1)).length > 0;
-  const queuedCount = async (tx: PgDatabase, kind: AgentJobKind = 'design', format?: string) =>
-    (await tx.select({ value: sql<number>`count(*)::int` }).from(agentJobs).where(and(eq(agentJobs.kind, kind), eq(agentJobs.status, 'queued'), asking(format))))[0]!.value;
-  const assertQueueHasRoom = async (tx: PgDatabase, maxQueued: number | undefined, kind?: AgentJobKind, format?: string) => {
-    if (maxQueued !== undefined && (await queuedCount(tx, kind, format)) >= maxQueued) throw new AgentJobQueueFullError();
+  const queuedCount = async (tx: PgDatabase, kind: AgentJobKind = 'design', counted: Counted = {}) =>
+    (await tx.select({ value: sql<number>`count(*)::int` }).from(agentJobs).where(and(eq(agentJobs.kind, kind), eq(agentJobs.status, 'queued'), asking(counted))))[0]!.value;
+  const assertQueueHasRoom = async (tx: PgDatabase, maxQueued: number | undefined, kind?: AgentJobKind, counted?: Counted) => {
+    if (maxQueued !== undefined && (await queuedCount(tx, kind, counted)) >= maxQueued) throw new AgentJobQueueFullError();
   };
 
   return {
     countQueued: () => inTenant((tx) => queuedCount(tx)),
     countCreatedSince: (since) => inTenant((tx) => countSince(tx, since)),
-    createWithinLimit: (input, { since, max, oneActivePerDesign, maxQueued, requestFormat }) =>
+    createWithinLimit: (input, { since, max, oneActivePerDesign, maxQueued, ...counted }) =>
       inTenant(async (tx) => {
         await lockCreation(tx);
         if (oneActivePerDesign && (await isBusy(tx, input.designId, input.kind))) throw new DesignBusyError();
-        if ((await countSince(tx, since, input.kind, requestFormat)) >= max) return null;
-        await assertQueueHasRoom(tx, maxQueued, input.kind, requestFormat);
+        if ((await countSince(tx, since, input.kind, counted)) >= max) return null;
+        await assertQueueHasRoom(tx, maxQueued, input.kind, counted);
         return insertJob(tx, input);
       }),
     createWithNewDesign: (design, job, { since, max, maxQueued }) =>

@@ -4,7 +4,7 @@
  * does it. Looking at the approved revision changes nothing.
  */
 import { designSystemStamp } from '@prdm/db';
-import { captureDocumentVersion, workingCopyHash } from '../../collab/versions.js';
+import { captureDocumentVersion, typedSince } from '../../collab/versions.js';
 import { randomUUID } from 'node:crypto';
 import { can, type ApproveDesignsCard } from '@prdm/contracts';
 import { createTenantDb, type DesignRecord, type DocumentRecord } from '@prdm/db';
@@ -103,7 +103,7 @@ const publishTool = (catalog: DesignSystemCatalog): AgentTool => ({
     let latest = (await scope.repos.forProject(ctx.project.id).documents.findByDocId(document.docId))?.latestVersion;
     if (!latest) throw new AgentToolError('not_publishable', 'the document has nothing written to publish');
     // What the person typed by hand is in no version yet: the card carries one that has it.
-    const live = await workingCopyHash(ctx.pool, ctx.orgId, document);
+    const live = await typedSince(ctx.pool, ctx.orgId, document, latest.createdAt);
     if (live !== null && live !== latest.contentHash) {
       latest = (await captureDocumentVersion(ctx.pool, ctx.orgId, { documentId: document.id, reason: 'review_request', createdBy: ctx.requestedBy })) ?? latest;
     }

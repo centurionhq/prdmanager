@@ -13,6 +13,7 @@
 }
 
 .changes {
+  position: relative;
   flex: none;
   max-height: 30%;
   overflow-y: auto;
