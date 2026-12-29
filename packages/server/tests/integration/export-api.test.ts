@@ -45,6 +45,7 @@ describe('export API (WO-1072)', () => {
       { format: 'pptx', available: false, reason: 'not_a_deck', message: expect.any(String) },
       { format: 'react', available: true },
       { format: 'handoff', available: true },
+      { format: 'webm', available: false, reason: 'isolation_unavailable', message: 'Exportar video está deshabilitado: falta aislamiento.' },
     ]);
   });
 

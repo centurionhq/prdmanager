@@ -62,6 +62,40 @@ async function setup(options: Partial<PreviewServerOptions> = {}) {
   return { org, project, user, design, store, author, url, fetch: fetchRaw, logged, claims, server };
 }
 
+describe('live data in a preview (WO-1099)', () => {
+  const LIVE = '<p data-cn-bind="proyecto:total">99</p>';
+
+  test('asks for the named sources as the viewer, writes them in escaped, and says when there is none', async () => {
+    const asked: unknown[] = [];
+    const { org, project, user, design, store, author, url, fetch } = await setup({
+      data: async (request) => {
+        asked.push(request);
+        return new Map([['proyecto', { total: '<img src=x>' }]]);
+      },
+    });
+    await store.writeFile(design.id, { path: 'live.html', content: `${LIVE}<p data-cn-bind="caida:x">7</p>`, expectedVersion: null }, author);
+
+    const res = await fetch(url('live.html', { revision: 4 }));
+
+    expect(res.body).toContain('>&lt;img src=x&gt;</p>');
+    expect(res.body).toContain('>Sin dato</p>');
+    expect(asked).toEqual([{ orgSlug: org.slug, projectSlug: project.slug, userId: user.id, sources: ['proyecto', 'caida'] }]);
+  });
+
+  test('without a source of data, or when it fails, the sample never passes for a number', async () => {
+    for (const data of [undefined, () => Promise.reject(new Error('down'))]) {
+      const { design, store, author, url, fetch } = await setup({ data });
+      await store.writeFile(design.id, { path: 'live.html', content: LIVE, expectedVersion: null }, author);
+
+      const res = await fetch(url('live.html', { revision: 4 }));
+
+      expect(res.status).toBe(200);
+      expect(res.body).toContain('>Sin dato</p>');
+      await truncateAll(pg.ownerPool);
+    }
+  });
+});
+
 describe('preview listener (WO-924)', () => {
   test('serves the sanitized screen with its styles embedded, sandboxed and without cookies', async () => {
     const { url, fetch } = await setup();

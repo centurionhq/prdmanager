@@ -1,0 +1,23 @@
+.media {
+  padding: var(--space-3);
+  border-top: var(--rule-row);
+}
+
+.media ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.media li {
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-2) 0;
+  border-bottom: var(--rule-row);
+}
+
+.media li span,
+.media li em {
+  color: var(--apagado);
+  font-size: var(--text-sm);
+}

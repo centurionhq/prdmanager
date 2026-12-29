@@ -19,6 +19,9 @@ import { DEFAULT_SERVER_HOST, resolveServerEnv } from './env.js';
 import { buildLoggerOptions } from './logging.js';
 import { NodemailerMailer } from './nodemailer-mailer.js';
 import { preparePluginRepo } from './plugins/build-plugin-repo.js';
+import { createProjectSource } from './connectors/project-source.js';
+import { connectorFetcherFrom, createConnectorEgress } from './connectors/http-json.js';
+import { createDataResolver } from './connectors/resolver.js';
 import { createPreviewServer } from './preview/listener.js';
 import { createScreenRenderer } from './render/renderer.js';
 
@@ -63,7 +66,10 @@ async function main(): Promise<void> {
 
   // SDD-155: one renderer for the routes, which say what it can do, and the exports, which use it.
   const renderer = createRenderService({ enabled: env.renderer !== false });
-  const app = buildServer({ env, pool, mailer, staticDir, neo4j, llmClient, pluginRepoDir: pluginRepo?.repoDir, renderer });
+  // One fetcher for the API and the previews: both take turns from the same rows.
+  let logEgress: (entry: unknown) => void = () => undefined;
+  const connectorFetcher = connectorFetcherFrom(pool, env, createConnectorEgress(env, (entry) => logEgress(entry)));
+  const app = buildServer({ env, pool, connectorFetcher, mailer, staticDir, neo4j, llmClient, pluginRepoDir: pluginRepo?.repoDir, renderer });
 
   // Security review #1 (WO-101): the superadmin-org-creation flow can't be one DB transaction (better-auth's
   // internal writes aren't composable), so a crash mid-flow can leave a superadmin holding a stray `member`
@@ -71,8 +77,10 @@ async function main(): Promise<void> {
   const reconciled = await reconcileSuperadminMemberships(pool);
   if (reconciled > 0) app.log.warn({ reconciled }, '[prdm-server] removed stray superadmin organization memberships at startup');
 
+  logEgress = (entry) => app.log.info({ egress: entry }, 'outbound request');
+
   // ADR-013 D1: designs are served by a listener of their own, on another port and so another origin.
-  const preview = env.preview && createPreviewServer({ pool, secret: env.betterAuthSecret, appOrigin: new URL(env.publicUrl).origin, logger: app.log });
+  const preview = env.preview && createPreviewServer({ pool, secret: env.betterAuthSecret, appOrigin: new URL(env.publicUrl).origin, logger: app.log, data: createDataResolver({ pool, projectSource: createProjectSource({ pool, neo4j }), fetcher: connectorFetcher }) });
   // A busy port costs the previews, not the server.
   preview?.on('error', (error) => app.log.error({ error: error.name }, '[prdm-server] design previews are unavailable'));
 

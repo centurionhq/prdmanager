@@ -4,12 +4,12 @@
 import { z } from 'zod';
 import { designPathSchema } from './design.js';
 
-export const exportFormatSchema = z.enum(['html', 'zip', 'markdown', 'png', 'pdf', 'pptx', 'react', 'handoff']);
+export const exportFormatSchema = z.enum(['html', 'zip', 'markdown', 'png', 'pdf', 'pptx', 'react', 'handoff', 'webm']);
 export type ExportFormat = z.infer<typeof exportFormatSchema>;
 
 /** Drawn by the isolated renderer (R6.11): without isolation they are disabled, never drawn outside it. */
 export function exportNeedsRenderer(format: ExportFormat): boolean {
-  return format === 'png' || format === 'pdf' || format === 'pptx';
+  return format === 'png' || format === 'pdf' || format === 'pptx' || format === 'webm';
 }
 
 export const exportStatusSchema = z.enum(['queued', 'running', 'succeeded', 'failed', 'cancelled', 'expired']);
@@ -34,7 +34,7 @@ export type ExportCapability = z.infer<typeof exportCapabilitySchema>;
 export const exportRequestSchema = z
   .strictObject({ format: exportFormatSchema, viewport: exportViewportSchema.optional(), screen: designPathSchema.optional() })
   .refine((request) => request.viewport === undefined || request.format === 'png', { path: ['viewport'], message: 'only an image has a screen size' })
-  .refine((request) => request.screen === undefined || ['html', 'png', 'react'].includes(request.format), { path: ['screen'], message: 'this format is of the whole design' });
+  .refine((request) => request.screen === undefined || ['html', 'png', 'react', 'webm'].includes(request.format), { path: ['screen'], message: 'this format is of the whole design' });
 export type ExportRequest = z.infer<typeof exportRequestSchema>;
 
 const idSchema = z.string().min(1).max(100);

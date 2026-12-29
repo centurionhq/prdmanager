@@ -19,13 +19,13 @@ import {
 
 describe('export contracts', () => {
   test('the formats and states of an export are closed lists', () => {
-    expect(exportFormatSchema.options).toEqual(['html', 'zip', 'markdown', 'png', 'pdf', 'pptx', 'react', 'handoff']);
+    expect(exportFormatSchema.options).toEqual(['html', 'zip', 'markdown', 'png', 'pdf', 'pptx', 'react', 'handoff', 'webm']);
     expect(exportStatusSchema.options).toEqual(['queued', 'running', 'succeeded', 'failed', 'cancelled', 'expired']);
     expect(exportStatusSchema.options.filter(isExportFinished)).toEqual(['succeeded', 'failed', 'cancelled', 'expired']);
   });
 
   test('only the formats drawn by a browser need the isolated renderer', () => {
-    expect(exportFormatSchema.options.filter(exportNeedsRenderer)).toEqual(['png', 'pdf', 'pptx']);
+    expect(exportFormatSchema.options.filter(exportNeedsRenderer)).toEqual(['png', 'pdf', 'pptx', 'webm']);
   });
 
   test('a disabled format always says why, and an available one gives no reason', () => {

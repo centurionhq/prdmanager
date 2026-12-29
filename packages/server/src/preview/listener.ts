@@ -11,6 +11,8 @@ import type { Pool } from 'pg';
 import { requireMemberOrg } from '../api/require-member-org.js';
 import { resolveVisibleProject } from '../api/projects.js';
 import { withoutNotes } from '../design/deck.js';
+import { bindData, boundSources, type SourceData } from '../connectors/bind.js';
+import type { DataResolver } from '../connectors/resolver.js';
 import { createShippedCatalog, type ShippedCatalog } from '../catalog/shipped.js';
 import { findTemplate } from '../catalog/templates.js';
 import { samplePage, projectEntry, projectTokensCss } from '../design/project-catalog.js';
@@ -55,6 +57,8 @@ export interface PreviewServerOptions {
   limits?: Partial<PreviewLimits>;
   designSystems?: DesignSystemCatalog;
   templates?: ShippedCatalog;
+  /** Live data for the screens that bind it. Without it they say they have none. */
+  data?: DataResolver;
 }
 
 /** The sample page of the system, if the person the link was made for can still see the project. */
@@ -146,6 +150,7 @@ function send(res: ServerResponse, status: number, { headers, body }: { headers:
 }
 
 interface Screen {
+  access: { orgSlug: string; projectSlug: string; userId: string };
   design: string;
   /** A deck's speaker notes are not part of what is shown. */
   deck: boolean;
@@ -168,7 +173,7 @@ async function findScreen(pool: Pool, claims: PreviewClaims, path: string): Prom
   const revision = await designs.findRevision(design.id, claims.revision);
   const requested = revision?.files.find((file) => file.path === path);
   if (!revision || !requested || !path.endsWith('.html')) return null;
-  return { design: design.id, deck: design.kind === 'deck', revision: revision.number, requested, files: revision.files, designs, images: (references) => loadDesignImages(repos, design, references) };
+  return { access: { orgSlug: claims.org, projectSlug: claims.project, userId: claims.user }, design: design.id, deck: design.kind === 'deck', revision: revision.number, requested, files: revision.files, designs, images: (references) => loadDesignImages(repos, design, references) };
 }
 
 /** What a revision's screen is served as. It never changes, so it is worth keeping. */
@@ -180,6 +185,8 @@ interface Rendered {
   headEnd: number;
   /** An attached image can be removed, so a screen that names one is rendered each time. */
   keep: boolean;
+  /** The data sources the screen binds. */
+  sources: string[];
 }
 
 async function render({ design, deck, requested, files, designs, images }: Screen): Promise<Rendered | null> {
@@ -196,7 +203,7 @@ async function render({ design, deck, requested, files, designs, images }: Scree
   const keep = ![...referenced].some((reference) => reference.startsWith('assets/'));
   const sanitized = sanitizeDesignHtml(content, requested.path, resources, keep ? undefined : await images(referenced));
   const html = deck ? withoutNotes(sanitized) : sanitized;
-  return { html, ...pageOffsets(html), keep };
+  return { html, ...pageOffsets(html), keep, sources: [...boundSources(html)] };
 }
 
 class BusyError extends Error {}
@@ -228,6 +235,18 @@ async function currentTokens(pool: Pool, catalog: DesignSystemCatalog, claims: P
   return projectTokensCss(catalog, createTenantDb(pool).forOrg(org.id).designSystems, project.id);
 }
 
+/** The screen with the data its viewer may see written in, read on every request. */
+async function withData(rendered: Rendered, access: Screen['access'], data: DataResolver | undefined, logger: PreviewServerOptions['logger']) {
+  let values: SourceData = new Map();
+  try {
+    if (data && rendered.sources.length > 0) values = await data({ ...access, sources: rendered.sources });
+  } catch (error: unknown) {
+    logger?.error({ error: error instanceof Error ? error.name : 'unknown' }, 'the data of a preview failed');
+  }
+  const html = bindData(rendered.html, values);
+  return html === rendered.html ? rendered : { html, ...pageOffsets(html) };
+}
+
 /** `/d/<token>/<path in the design>`. */
 function parseUrl(url: string): { token: string; path: string } | null {
   const pathname = url.split('?')[0]!;
@@ -237,7 +256,7 @@ function parseUrl(url: string): { token: string; path: string } | null {
   return slash === -1 ? null : { token: rest.slice(0, slash), path: rest.slice(slash + 1) };
 }
 
-export function createPreviewServer({ pool, secret, appOrigin, logger, now = Date.now, limits = {}, designSystems = createShippedDesignSystems(), templates = createShippedCatalog() }: PreviewServerOptions): Server {
+export function createPreviewServer({ pool, secret, appOrigin, logger, now = Date.now, limits = {}, designSystems = createShippedDesignSystems(), templates = createShippedCatalog(), data }: PreviewServerOptions): Server {
   const bounds = { ...PREVIEW_LIMITS, ...limits };
   const waitFor = createRateWindow({ max: bounds.requestsPerMinutePerUser, windowMs: 60_000, now });
   const renderScreen = createRenderer(bounds);
@@ -286,7 +305,8 @@ export function createPreviewServer({ pool, secret, appOrigin, logger, now = Dat
     const rendered = found && (await renderScreen(found));
     if (!rendered) return reply(res, 404, 'not found');
     // Read on every request, unlike the rendering: a token changes without the design changing (R10.4).
-    const themed = withDesignTokens(rendered, await currentTokens(pool, designSystems, claims));
+    const filled = await withData(rendered, found.access, data, logger);
+    const themed = withDesignTokens(filled, await currentTokens(pool, designSystems, claims));
     send(res, 200, previewPage(themed.html, appOrigin, themed.at));
   }
 

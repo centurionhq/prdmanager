@@ -9,6 +9,7 @@ export const FORMAT_LABELS: Readonly<Record<ExportFormat, string>> = {
   pptx: 'PPTX (sólo decks)',
   react: 'Componente React',
   handoff: 'Paquete de entrega',
+  webm: 'Video WebM (hasta 30 s y 20 MB)',
 };
 
 export const VIEWPORT_LABELS: Readonly<Record<ExportViewport, string>> = { desktop: 'Escritorio (1440 px)', tablet: 'Tableta (834 px)', mobile: 'Celular (375 px)' };

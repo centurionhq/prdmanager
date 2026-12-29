@@ -105,6 +105,8 @@ export const designBridgeMessageSchema = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('escape'), session }),
   /** A key asked to move through the deck (SDD-154 F5-20). Which slide that is, the app decides. */
   z.strictObject({ type: z.literal('slide-key'), session, to: z.enum(['next', 'previous', 'first', 'last']) }),
+  /** Where the screen's animations are (SDD-156, WO-1096). Only a screen that has some says it. */
+  z.strictObject({ type: z.literal('animation'), session, playing: z.boolean(), time: z.number().min(0).max(3600), duration: z.number().min(0).max(3600), reduced: z.boolean() }),
   /** How tall the screen's content is. */
   z.strictObject({ type: z.literal('height'), session, height: z.number().int().min(1).max(DESIGN_BRIDGE_HEIGHT_MAX) }),
   /** Where the elements that were asked for are, in the frame's own viewport. Unknown ids are left out. */
@@ -114,6 +116,8 @@ export type DesignBridgeMessage = z.infer<typeof designBridgeMessageSchema>;
 
 /** App to frame, over the port. Nothing in it is saved, and none of it is read as markup. */
 export const designBridgeCommandSchema = z.discriminatedUnion('type', [
+  /** Play, pause or start over the screen's animations. It only moves what is already there. */
+  z.strictObject({ type: z.literal('animation'), action: z.enum(['play', 'pause', 'restart']) }),
   /** Outline one element, or none. */
   z.strictObject({ type: z.literal('highlight'), elementId: designElementIdSchema.nullable() }),
   /** Show one slide of a deck and no other; `presenting` hands the frame the keys of a presentation. */

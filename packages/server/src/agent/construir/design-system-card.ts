@@ -10,7 +10,8 @@ import { activateProjectSystem, activationNeedsAdmin, approveSystem, blankDocume
 import { unpackSystem } from '../../design/system-archive.js';
 import type { DesignSystemCatalog } from '../../design/system-catalog.js';
 import { documentFromFiles } from '../../design/system-from-files.js';
-import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../errors.js';
+import { ConflictError, ForbiddenError, NotFoundError, RateLimitedError, ValidationError } from '../../errors.js';
+import { reconcileAgentTokens, reserveAgentTokens, todayUsageDate } from '../agent-quota.js';
 import { userAgentOf } from '../../api/projects.js';
 import { safeErrorFields } from '../safe-error.js';
 import type { CardCreation, CardEffect, ConfirmContext } from './card-confirm.js';
@@ -38,9 +39,24 @@ async function existing({ context, catalog }: Scope, id: string): Promise<FoundS
   return { ...found, document: found.document };
 }
 
+/**
+ * A system made from a conversation spends the design quota, by what is written (about four characters a token).
+ * What is not created is not charged, and without quota nothing is written and the card stays to be answered.
+ */
+async function spendingDesignQuota<T>({ pool, env, access }: ConfirmContext, document: unknown, write: () => Promise<T>): Promise<T> {
+  const tokens = Math.ceil(JSON.stringify(document).length / 4);
+  const day = todayUsageDate();
+  const reserved = await reserveAgentTokens(pool, access.org.id, tokens, env.agentQuotas, day, 'design');
+  if (!reserved.ok) throw new RateLimitedError('this organization has used its design quota for today');
+  return write().catch(async (error: unknown) => {
+    await reconcileAgentTokens(pool, access.org.id, tokens, 0, day, 'design');
+    throw error;
+  });
+}
+
 async function create(scope: Scope, document: unknown, origin: DesignSystemOrigin): Promise<Written> {
   const { access } = scope.context;
-  const created = await createSystem(access.tenantDb.designSystems, access.project.id, { document, origin, createdBy: access.userId });
+  const created = await spendingDesignQuota(scope.context, document, () => createSystem(access.tenantDb.designSystems, access.project.id, { document, origin, createdBy: access.userId }));
   return {
     message: `Confirmé: se creó el borrador de design system ${created.id}.`,
     view: { view: 'system', id: created.id, name: created.name },

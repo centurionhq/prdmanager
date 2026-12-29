@@ -47,7 +47,7 @@ export interface ConfirmContext {
   access: ConstruirAccess;
   conversation: AgentConversationRecord;
   req: FastifyRequest;
-  env: Pick<ServerEnv, 'designJobs'>;
+  env: Pick<ServerEnv, 'designJobs' | 'agentQuotas'>;
 }
 
 function audit(context: ConfirmContext, action: string, target: string, metadata: Record<string, unknown>): Promise<unknown> {

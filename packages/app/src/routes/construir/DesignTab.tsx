@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { isDesignJobFinished, type DesignProject } from '@prdm/contracts';
 import type { DesignJobView } from '../../api/design.js';
 import { AnnotationLayer } from '../../components/AnnotationLayer/AnnotationLayer.js';
+import { DataStatus } from './live/DataStatus.js';
 import { Button, DesignBoard, ToggleChips, type SelectedElement } from '../../components/index.js';
 import { Inspector } from '../../components/Inspector/Inspector.js';
 import { frameKey } from '../../components/DesignBoard/board-layout.js';
@@ -232,6 +233,8 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     </Button>
   ) : null;
   const chosen = designOf(selection?.designId);
+  /** The design whose live data is said under the board: the one in hand, or the first. */
+  const front = chosen ?? ordered[0];
   const slideEdit = useSlideEdit(orgSlug, projectSlug, {
     onDone: ({ designId, revision, kind, slide }) => {
       steps.note(designId, revision);
@@ -590,6 +593,9 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
         }
       />
       )}
+      {!presented && !compared && front && !(isMobile && selection) ? (
+        <DataStatus key={front.id} orgSlug={orgSlug} projectSlug={projectSlug} designId={front.id} revision={front.revision} onRefreshed={() => frames.refresh(front.id)} />
+      ) : null}
       </div>
       {isMobile && !presented && deckId && !bar.inspector && !modePanel && !panel ? (
         <DeckSide slide={chosenSlide ?? null} error={slideEdit.error}>

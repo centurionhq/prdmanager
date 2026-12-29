@@ -45,6 +45,7 @@ export const SKILL_CASES = [
   skillCase('login-flow', 'web_prototype', 'el ingreso y el alta de una cuenta.'),
   skillCase('minimal-style', 'landing', 'una portada editorial y sobria para el depósito.'),
   skillCase('motion-polish', 'mobile_app', 'la pantalla de orden terminada, con movimiento medido.'),
+  skillCase('motion', 'web_prototype', 'una animación de cómo bajamos de 6 días a 1.'),
   skillCase('onboarding', 'mobile_app', 'los primeros pasos de un operario nuevo.'),
   skillCase('pitch-deck', 'deck', 'una presentación para aprobar el presupuesto del proyecto.'),
   skillCase('pricing-page', 'landing', 'una página con tres planes.'),

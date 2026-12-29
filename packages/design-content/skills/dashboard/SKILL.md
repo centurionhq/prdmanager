@@ -21,3 +21,7 @@ Read every page of `seed.html`, `references/layouts.md`, `references/checklist.m
 4. Go through `references/checklist.md`. Fix every P0 before delivering.
 
 A design has no scripts and loads nothing from outside: no web fonts, remote images or stylesheets. Draw what you need with CSS and inline SVG.
+
+## Live data
+
+When the request names bindings such as `proyecto:ordenes.abiertas`, write each on the element that shows it with `data-cn-bind="proyecto:ordenes.abiertas"` and put "Sin dato" inside. The server writes the value when the design is shown. Use only the bindings the request names.

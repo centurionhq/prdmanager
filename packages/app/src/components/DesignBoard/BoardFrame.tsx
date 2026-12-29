@@ -6,7 +6,7 @@
 import type { DesignBridgeRect } from '@prdm/contracts';
 import { useEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { Button } from '../Button/Button';
-import { DesignFrame, type BridgeLink } from '../DesignPreview/DesignFrame';
+import { DesignFrame, type BridgeLink, type DesignFrameProps } from '../DesignPreview/DesignFrame';
 import { isIsolatedPreviewUrl, type BridgeMessage } from '../DesignPreview/preview-protocol';
 import { Skeleton } from '../Skeleton/Skeleton';
 import type { FrameBox } from './board-layout';
@@ -26,6 +26,8 @@ export interface BoardPin {
 }
 
 export interface BoardFrameProps {
+  /** Said to the screen's animations, when it is the one in use. */
+  readonly animate?: DesignFrameProps['animate'];
   readonly pins?: readonly BoardPin[];
   /** Where the bridge says the pinned elements are, in the screen's own pixels. */
   readonly pinRects?: readonly DesignBridgeRect[];
@@ -127,7 +129,7 @@ function useSwap(src: string | null, place: RefObject<HTMLDivElement | null>, de
   return { shown, pending, hear, writingOver };
 }
 
-export function BoardFrame({ box, designTitle, state, active, covered, highlight, measure, locked, link, onActivate, onFocus, onRetry, onMessage, freshHeight = box.height, onSwap, mark, changed, pins = [], pinRects = [], scale = 1, slide, onDropSlide, onSlideDrag }: BoardFrameProps): ReactElement {
+export function BoardFrame({ box, designTitle, state, active, covered, highlight, measure, locked, link, onActivate, onFocus, onRetry, onMessage, freshHeight = box.height, onSwap, mark, changed, pins = [], pinRects = [], scale = 1, slide, onDropSlide, onSlideDrag, animate }: BoardFrameProps): ReactElement {
   // One kind of drag per design: a slide is not dropped on another deck.
   const carried = `application/x-cn-slide-${box.designId.toLowerCase()}`;
   const draggable = slide !== undefined && onDropSlide !== undefined;
@@ -185,6 +187,7 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
             measure={measure}
             locked={locked}
             link={link}
+            animate={animate}
             changed={changed}
             onMessage={(message) => {
               if (message.type === 'busy') return setBusy(src);

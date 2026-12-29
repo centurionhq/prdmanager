@@ -46,3 +46,4 @@ export * from './design-locks.js';
 export * from './deck.js';
 export * from './catalog.js';
 export * from './construir-catalog.js';
+export * from './connector.js';

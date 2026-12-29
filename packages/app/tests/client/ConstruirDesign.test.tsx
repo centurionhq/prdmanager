@@ -132,10 +132,10 @@ describe('Construir — canvas tabs (WO-942)', () => {
     expect(screen.queryByRole('tablist', { name: 'Lienzo' })).toBeNull();
   });
 
-  it('has the same five tabs whatever the designs, and opens the board with the first one', async () => {
+  it('has the same six tabs whatever the designs, and opens the board with the first one', async () => {
     renderConstruir();
     await waitFor(async () => expect(await selected('Diseño')).toBe('true'));
-    expect(within(screen.getByRole('tablist', { name: 'Lienzo' })).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Documento', 'Diseño', 'Archivos', 'Design system', 'Catálogo']);
+    expect(within(screen.getByRole('tablist', { name: 'Lienzo' })).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Documento', 'Diseño', 'Archivos', 'Datos', 'Design system', 'Catálogo']);
   });
 
   it('shows every screen of every design at once, each isolated, with both quotas', async () => {

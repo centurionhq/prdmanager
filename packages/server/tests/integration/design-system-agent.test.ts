@@ -58,6 +58,30 @@ describe('design systems from the conversation (WO-1012)', () => {
     expect(llm.calls[1]!.messages.at(-1)!.content).toContain(`Confirmé: se creó el borrador de design system ${created!.id}.`);
   });
 
+  test('creating one spends the design quota, and only on the click; without quota nothing is created', async () => {
+    const { conversation, say, answer, own, get, projectUrl } = await start(propose({ operation: 'create', name: 'Con cupo' }), says('Listo.'));
+    const used = async () => (await get(`${projectUrl()}/design-jobs`)).json().quota.design.used as number;
+    const id = await conversation();
+    const card = cardOf(await say(id, 'armá uno'))!;
+    expect(await used()).toBe(0);
+
+    await answer(id, card);
+
+    expect(await own()).toHaveLength(1);
+    expect(await used()).toBeGreaterThan(0);
+  });
+
+  test('without design quota the click creates nothing and the card stays', async () => {
+    const { conversation, say, answer, own, org } = await start(propose({ operation: 'create', name: 'Sin cupo' }), says('Listo.'));
+    const id = await conversation();
+    const card = cardOf(await say(id, 'armá uno'))!;
+    await server.pg.ownerPool.query(`INSERT INTO llm_usage (org_id, usage_date, bucket, total_tokens, request_count) VALUES ($1, (now() AT TIME ZONE 'utc')::date, 'design', 2000000000, 1)`, [org.id]);
+
+    expect((await answer(id, card)).res.statusCode).toBe(429);
+    expect(await own()).toEqual([]);
+    expect((await answer(id, card)).res.statusCode).toBe(429);
+  });
+
   test('declining creates nothing', async () => {
     const { conversation, say, post, base, own } = await start(propose({ operation: 'create', name: 'Nada' }), says('Bueno.'));
     const id = await conversation();

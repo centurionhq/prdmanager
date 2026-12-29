@@ -9,7 +9,7 @@ import { ConflictError } from '../errors.js';
 import type { RenderService } from '../render/service.js';
 import { enqueueExport } from './export-job.js';
 
-
+const NO_VIDEO = 'Exportar video está deshabilitado: falta aislamiento.';
 const REASONS = {
   isolation_unavailable: 'Este servidor no puede dibujar el diseño de forma aislada, así que no lo dibuja.',
   no_document: 'El diseño no está asociado a ningún documento.',
@@ -19,10 +19,12 @@ const REASONS = {
 export function createExporter({ pool, renderer }: { pool: Pool; renderer: RenderService }) {
   async function capabilities(design: DesignRecord): Promise<ExportCapability[]> {
     const canRender = await renderer.available();
+    const canRecord = canRender && (await renderer.canRecord());
     return exportFormatSchema.options.map((format) => {
       const reason =
-        format === 'pptx' && design.kind !== 'deck' ? 'not_a_deck' : format === 'markdown' && !design.documentId ? 'no_document' : exportNeedsRenderer(format) && !canRender ? 'isolation_unavailable' : null;
-      return reason ? { format, available: false, reason, message: REASONS[reason] } : { format, available: true };
+        format === 'pptx' && design.kind !== 'deck' ? 'not_a_deck' : format === 'markdown' && !design.documentId ? 'no_document' : exportNeedsRenderer(format) && !(format === 'webm' ? canRecord : canRender) ? 'isolation_unavailable' : null;
+      const message = reason === 'isolation_unavailable' && format === 'webm' ? NO_VIDEO : reason && REASONS[reason];
+      return reason ? { format, available: false, reason, message: message! } : { format, available: true };
     });
   }
 
