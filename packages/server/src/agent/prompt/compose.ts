@@ -32,6 +32,10 @@ export interface TurnBlock {
   designScope?: { kind: 'design'; designId: string } | { kind: 'ambiguous' };
   /** The element of a screen the person selected: what it shows is content of the design. */
   selectedElement?: unknown;
+  /** The design system the person has open: its name is what someone wrote. */
+  openDesignSystem?: unknown;
+  /** The names of the files attached to the message field. */
+  attachedFiles?: readonly string[];
 }
 
 export interface ComposedPrompt {
@@ -71,6 +75,8 @@ export function composePrompt(stable: StableLayers, turn: TurnBlock): ComposedPr
     ['designs', turn.designs ? fenceUntrustedContent('designs', JSON.stringify(turn.designs)) : undefined],
     ['design_scope', turn.designScope ? designScopeLine(turn.designScope) : undefined],
     ['selected_element', turn.selectedElement ? fenceUntrustedContent('selected_element', JSON.stringify(turn.selectedElement)) : undefined],
+    ['open_design_system', turn.openDesignSystem ? fenceUntrustedContent('open_design_system', JSON.stringify(turn.openDesignSystem)) : undefined],
+    ['attached_files', turn.attachedFiles?.length ? fenceUntrustedContent('attached_files', JSON.stringify(turn.attachedFiles)) : undefined],
     ['plan', turn.plan ? fenceUntrustedContent('plan', JSON.stringify(turn.plan)) : undefined],
     ['selected_section', turn.section ? `The person's message refers to this section of the document:\n${fenceUntrustedContent('selected_section', JSON.stringify(turn.section))}` : undefined],
     ['answered_card', turn.answeredCard ? fenceUntrustedContent('answered_card', JSON.stringify(turn.answeredCard)) : undefined],

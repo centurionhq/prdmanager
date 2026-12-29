@@ -19,7 +19,8 @@ import { AgentToolError } from '../tools/context.js';
 import { assertDraftAllowed } from './draft-rules.js';
 import { checkRequirements } from './requirements.js';
 
-type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm' }>;
+// Design system cards have their own module (`design-system-card.ts`).
+type ConfirmCard = Exclude<Extract<ConstruirCard, { kind: 'confirm' }>, { action: 'design_system' }>;
 
 export interface CardEffect {
   userMessage: string;

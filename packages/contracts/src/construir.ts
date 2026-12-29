@@ -7,6 +7,7 @@
 import { z } from 'zod';
 import { AGENT_USER_MESSAGE_MAX_LENGTH, sendAgentMessageInputSchema } from './agent.js';
 import { designKindSchema } from './design.js';
+import { designSystemAnswerShape, designSystemCardSchema, designSystemFileNameSchema, designSystemViewSchema, DESIGN_SYSTEM_UPLOAD } from './construir-design-system.js';
 import { construirDesignEditSchema, construirDesignProgressSchema, construirTargetSchema } from './design-target.js';
 
 export const CONSTRUIR_MAX_QUESTIONS = 5;
@@ -92,6 +93,7 @@ export const construirCardSchema = z.union([
     /** The design to change; without it a new one is made. */
     designId: z.uuid().optional(),
   }),
+  designSystemCardSchema,
 ]);
 export type ConstruirCard = z.infer<typeof construirCardSchema>;
 
@@ -119,7 +121,8 @@ export const construirCardAnswerSchema = z.discriminatedUnion('kind', [
       .max(CONSTRUIR_MAX_QUESTIONS)
       .refine((answers) => areUnique(answers.map((answer) => answer.questionId)), 'one answer per question'),
   }),
-  z.strictObject({ cardId: idSchema, kind: z.literal('confirm'), confirmed: z.boolean() }),
+  /** The rest is only read by a design system card. */
+  z.strictObject({ cardId: idSchema, kind: z.literal('confirm'), confirmed: z.boolean(), ...designSystemAnswerShape }),
 ]);
 export type ConstruirCardAnswer = z.infer<typeof construirCardAnswerSchema>;
 
@@ -179,6 +182,10 @@ export const CONSTRUIR_TOOL_NAMES = [
   'read_attachment',
   'check_requirements',
   'edit_draft',
+  'find_design_systems',
+  'show_design_system',
+  'propose_design_system',
+  'edit_design_system',
 ] as const;
 export type ConstruirToolName = (typeof CONSTRUIR_TOOL_NAMES)[number];
 
@@ -250,6 +257,10 @@ export const sendConstruirMessageInputSchema = sendAgentMessageInputSchema.exten
   /** The title of the document section the person took as context for this message (WO-914). */
   section: construirTitleSchema.optional(),
   target: construirTargetSchema.optional(),
+  /** The design system the person has open, as the chip over the field says (SDD-153). */
+  designSystemId: idSchema.optional(),
+  /** The names of the files attached to the field; their content only travels when a card is confirmed. */
+  files: z.array(designSystemFileNameSchema).max(DESIGN_SYSTEM_UPLOAD.maxFiles).optional(),
 });
 export type SendConstruirMessageInput = z.infer<typeof sendConstruirMessageInputSchema>;
 
@@ -271,5 +282,6 @@ export const construirEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('document_edit'), edit: construirDocumentEditSchema }),
   z.object({ type: z.literal('design_progress'), ...construirDesignProgressSchema.shape }),
   z.object({ type: z.literal('design_edit'), edit: construirDesignEditSchema }),
+  z.object({ type: z.literal('design_system'), view: designSystemViewSchema }),
 ]);
 export type ConstruirEvent = z.infer<typeof construirEventSchema>;

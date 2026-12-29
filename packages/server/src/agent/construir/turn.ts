@@ -9,6 +9,8 @@ import type { Hocuspocus } from '@hocuspocus/server';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Pool } from 'pg';
 import type { ConstruirAccess } from '../../api/construir-access.js';
+import { lookUpSystem } from '../../design/find-system.js';
+import type { DesignSystemCatalog } from '../../design/system-catalog.js';
 import { NotFoundError } from '../../errors.js';
 import { requireNeo4j } from '../../engine/resolve-pg-project-engine.js';
 import type { ServerEnv } from '../../env.js';
@@ -26,6 +28,10 @@ import { checkRequirementsTool } from '../tools/check-requirements.js';
 import { createDesignTokenTools } from '../tools/design-tokens.js';
 import { createEditDesignElementTool } from '../tools/edit-design-element.js';
 import { createEditDraftTool } from '../tools/edit-draft.js';
+import { editDesignSystemTool } from '../tools/edit-design-system.js';
+import { findDesignSystemsTool } from '../tools/find-design-systems.js';
+import { proposeDesignSystemTool } from '../tools/propose-design-system.js';
+import { showDesignSystemTool } from '../tools/show-design-system.js';
 import { listApprovedInitiativesTool } from '../tools/list-approved-initiatives.js';
 import { proposeDesignTool } from '../tools/propose-design.js';
 import { proposeDraftTool } from '../tools/propose-draft.js';
@@ -41,6 +47,7 @@ export interface ConstruirTurnDeps {
   neo4j?: Neo4jGraphDatabase;
   hocuspocus: Hocuspocus;
   env: Pick<ServerEnv, 'documentReview'>;
+  catalog: DesignSystemCatalog;
 }
 
 export interface ConstruirTurnInput {
@@ -52,6 +59,9 @@ export interface ConstruirTurnInput {
   section?: string;
   /** What the person had selected on the canvas; checked against the conversation before anything else. */
   target?: ConstruirTarget;
+  /** The design system the person has open, checked against the project like a target. */
+  designSystemId?: string;
+  files?: readonly string[];
   usageDate: string;
   openingEvents?: ConstruirEvent[];
   /** The card this turn answers, when it comes from one: the model's own words, so fenced as data. */
@@ -63,9 +73,17 @@ export interface ConstruirTurnInput {
 
 const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlanTool, askUserTool, proposeDraftTool, listApprovedInitiativesTool, searchEvidenceTool, proposeFeedbackTool, proposeDesignTool, checkRequirementsTool, readAttachmentTool];
 
-/** `edit_draft` writes through the live collaboration server, so it is built with it. */
-export function construirTools(hocuspocus: Hocuspocus): readonly AgentTool[] {
-  return [...CONSTRUIR_TOOLS, createEditDraftTool(hocuspocus)];
+/** `edit_draft` writes through the live collaboration server, and the design system tools read what the server
+ * ships: both are built with them. */
+export function construirTools(hocuspocus: Hocuspocus, catalog: DesignSystemCatalog): readonly AgentTool[] {
+  return [
+    ...CONSTRUIR_TOOLS,
+    createEditDraftTool(hocuspocus),
+    findDesignSystemsTool(catalog),
+    showDesignSystemTool(catalog),
+    proposeDesignSystemTool(catalog),
+    editDesignSystemTool(catalog),
+  ];
 }
 
 const TITLE_MAX_LENGTH = 80;
@@ -94,6 +112,8 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
   if (scope.kind === 'unknown') throw new NotFoundError('no such design in this conversation');
   // A file the design does not hold is a 404 here, before the model is called (WO-1146).
   const element = target && 'elementId' in target ? await resolveTurnElement(access, conversation.id, target, userMessage) : undefined;
+  const open = input.designSystemId === undefined ? undefined : await lookUpSystem(deps.catalog, access.tenantDb.designSystems, access.project.id, input.designSystemId);
+  if (open === null) throw new NotFoundError('no such design system in this project');
   // A new message, typed or from the card, leaves no question pending.
   if (conversation.card) await access.tenantDb.agent.conversations.setCard(conversation.id, null);
   if (!conversation.title) await access.tenantDb.agent.conversations.setTitle(conversation.id, titleFrom(userMessage));
@@ -112,6 +132,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     requestedBy: access.userId,
     loadSubject: access.loadSubject,
     ...(element ? { element } : {}),
+    ...(input.files?.length ? { composerFiles: input.files } : {}),
     emit: (event) => void queued.push(event),
     log: input.log,
     ...(scope.kind === 'design' ? { design: { id: scope.designId, request: userMessage } } : {}),
@@ -129,6 +150,8 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
       designScope: scope.kind === 'design' || scope.kind === 'ambiguous' ? scope : undefined,
       selectedElement: element && { designId: element.designId, path: element.path, elementId: element.elementId, tag: element.tag, text: element.text },
       answeredCard: input.answeredCard,
+      openDesignSystem: open && { id: open.id, name: open.name, source: open.source, status: open.status, version: open.version },
+      attachedFiles: input.files,
       section: document && input.section,
     },
   );
@@ -140,7 +163,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     promptSections: prompt.sections,
     userMessage,
     tools: [
-      ...construirTools(deps.hocuspocus),
+      ...construirTools(deps.hocuspocus, deps.catalog),
       ...(scope.kind === 'design' ? createDesignTokenTools() : []),
       // The person selecting an element is what authorizes changing it without a card (SDD-161 D2).
       ...(element ? [readDesignElementTool, createEditDesignElementTool()] : []),

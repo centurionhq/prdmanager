@@ -45,6 +45,8 @@ export interface AgentToolContext {
     /** Asked before each write: `false` once the design job has made all it may (SDD-159 M1). */
     claimWrite?(): boolean;
   };
+  /** Construir only (SDD-153): the names of the files the person has attached to the message field. */
+  composerFiles?: readonly string[];
   /** Construir only (SDD-161): the element the person selected. The element tools reach no other. */
   element?: TurnElement;
   /** Construir only (SDD-140): puts an event on the turn's stream, after the tool's own result. */

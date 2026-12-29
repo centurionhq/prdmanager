@@ -2,11 +2,13 @@
  * `POST .../construir/conversations/:id/card` (SDD-140, WO-900): answers the pending card and streams the
  * turn that follows. The answer is checked against the persisted card, and the card is used once.
  */
-import { construirCardAnswerSchema, construirCardSchema, type ConstruirCard, type ConstruirCardAnswer } from '@prdm/contracts';
+import { construirCardAnswerSchema, construirCardSchema, DESIGN_SYSTEM_UPLOAD, type ConstruirCard, type ConstruirCardAnswer } from '@prdm/contracts';
 import type { FastifyInstance } from 'fastify';
 import { describeAnswers } from '../agent/construir/card-answer.js';
 import { resolveConfirmation, type CardCreation, type ConfirmContext } from '../agent/construir/card-confirm.js';
+import { resolveDesignSystemCard } from '../agent/construir/design-system-card.js';
 import { prepareConstruirTurn } from '../agent/construir/turn.js';
+import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import { ConflictError, RateLimitedError, ValidationError } from '../errors.js';
 import { CONSTRUIR_ROUTE_PREFIX, requireConstruirAccess, requireOwnConversation, type ConversationRouteParams } from './construir-access.js';
 import type { RegisterConstruirConversationRoutesOptions } from './construir-conversations.js';
@@ -14,19 +16,22 @@ import type { RegisterConstruirConversationRoutesOptions } from './construir-con
 const NOT_PENDING = 'that card is no longer pending';
 
 /** Checks `answer` against the card; what it returns runs once the card has been claimed. */
-async function resolveAnswer(context: ConfirmContext, card: ConstruirCard, answer: ConstruirCardAnswer): Promise<CardCreation> {
+async function resolveAnswer(context: ConfirmContext, catalog: DesignSystemCatalog, card: ConstruirCard, answer: ConstruirCardAnswer): Promise<CardCreation> {
   if (card.kind === 'questions' && answer.kind === 'questions') {
     const { userMessage, answers } = describeAnswers(card, answer);
     return async () => async () => ({ userMessage, answeredCard: { ...card, answers } });
   }
-  if (card.kind === 'confirm' && answer.kind === 'confirm') return resolveConfirmation(context, card, answer.confirmed);
+  if (card.kind === 'confirm' && answer.kind === 'confirm') {
+    return card.action === 'design_system' ? resolveDesignSystemCard(context, catalog, card, answer) : resolveConfirmation(context, card, answer.confirmed);
+  }
   throw new ValidationError('the answer does not match the card');
 }
 
 export function registerConstruirCardRoutes(app: FastifyInstance, opts: RegisterConstruirConversationRoutesOptions): void {
   const { turnRunner, rateLimiter } = opts;
 
-  app.post<{ Params: ConversationRouteParams; Body: unknown }>(`${CONSTRUIR_ROUTE_PREFIX}/:conversationId/card`, { config: { access: { kind: 'session' } } }, async (req, reply) => {
+  app.post<{ Params: ConversationRouteParams; Body: unknown }>(`${CONSTRUIR_ROUTE_PREFIX}/:conversationId/card`, // A confirmed design system card may carry an attached .zip or text files.
+  { config: { access: { kind: 'session' } }, bodyLimit: 2 * DESIGN_SYSTEM_UPLOAD.maxArchiveBytes }, async (req, reply) => {
     const access = await requireConstruirAccess(opts, req, req.params);
     const answer = construirCardAnswerSchema.safeParse(req.body);
     if (!answer.success) throw new ValidationError('invalid body');
@@ -38,7 +43,7 @@ export function registerConstruirCardRoutes(app: FastifyInstance, opts: Register
     const conversation = await requireOwnConversation(access, req.params.conversationId);
     const card = construirCardSchema.safeParse(conversation.card);
     if (!card.success || card.data.id !== answer.data.cardId) throw new ConflictError(NOT_PENDING);
-    const apply = await resolveAnswer({ pool: opts.pool, neo4j: opts.neo4j, env: opts.env, access, conversation, req }, card.data, answer.data);
+    const apply = await resolveAnswer({ pool: opts.pool, neo4j: opts.neo4j, env: opts.env, access, conversation, req }, opts.catalog, card.data, answer.data);
 
     await turnRunner.run({
       req,

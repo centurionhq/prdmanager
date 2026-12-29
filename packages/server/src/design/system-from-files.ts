@@ -65,3 +65,45 @@ export function documentFromFiles(name: string, files: readonly UploadedFile[]):
   if (used === 0) throw new ValidationError('nothing in those files is a design system: send CSS variables, a DESIGN.md or a token JSON');
   return { document, unrecognized: unrecognized.slice(0, MAX_REPORTED) };
 }
+
+/** What one file gives, so a person can see it before anything is created. */
+export interface FileReading {
+  name: string;
+  recognized: boolean;
+  colors: number;
+  typography: number;
+  spacing: number;
+  radius: number;
+  shadow: number;
+  /** Whether it brings rules or voice as text. */
+  prose: boolean;
+  /** The values of it that are left out. */
+  ignored: string[];
+}
+
+const count = (group: Record<string, string>): number => Object.keys(group).length;
+
+export function describeFiles(files: readonly UploadedFile[]): FileReading[] {
+  return files.map((file) => {
+    const nothing = { name: file.name, recognized: false, colors: 0, typography: 0, spacing: 0, radius: 0, shadow: 0, prose: false, ignored: [] };
+    let read: ReturnType<typeof documentFromFiles>;
+    try {
+      read = documentFromFiles('x', [file]);
+    } catch (error: unknown) {
+      if (error instanceof ValidationError) return nothing;
+      throw error;
+    }
+    const { tokens, rules, voice } = read.document;
+    return {
+      name: file.name,
+      recognized: true,
+      colors: new Set([...Object.keys(tokens.color.light), ...Object.keys(tokens.color.dark)]).size,
+      typography: count(tokens.typography),
+      spacing: count(tokens.spacing),
+      radius: count(tokens.radius),
+      shadow: count(tokens.shadow),
+      prose: rules !== '' || voice !== '',
+      ignored: read.unrecognized.map((entry) => entry.slice(file.name.length + 2)),
+    };
+  });
+}

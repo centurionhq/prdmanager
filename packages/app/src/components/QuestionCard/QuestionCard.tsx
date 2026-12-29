@@ -8,13 +8,14 @@ import { Button } from '../Button/Button';
 import styles from './QuestionCard.module.css';
 
 export interface QuestionCardProps {
+  /** A design system card has its own component: it is not drawn here. */
   readonly card: ConstruirCard;
   readonly onAnswer: (answer: ConstruirCardAnswer) => void;
   readonly disabled?: boolean;
 }
 
 type QuestionsCard = Extract<ConstruirCard, { kind: 'questions' }>;
-type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm' }>;
+type ConfirmCard = Exclude<Extract<ConstruirCard, { kind: 'confirm' }>, { action: 'design_system' }>;
 
 interface Draft {
   readonly optionIds: readonly string[];
@@ -170,7 +171,8 @@ function Confirmation({ card, onAnswer, disabled }: { card: ConfirmCard; onAnswe
   );
 }
 
-export function QuestionCard({ card, onAnswer, disabled = false }: QuestionCardProps): ReactElement {
+export function QuestionCard({ card, onAnswer, disabled = false }: QuestionCardProps): ReactElement | null {
   if (card.kind === 'questions') return <Questions key={card.id} card={card} onAnswer={onAnswer} disabled={disabled} />;
+  if (card.action === 'design_system') return null;
   return <Confirmation key={card.id} card={card} onAnswer={onAnswer} disabled={disabled} />;
 }

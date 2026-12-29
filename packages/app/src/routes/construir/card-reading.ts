@@ -23,10 +23,26 @@ function declined(title: string): string {
   return `No, no lo crees: «${title}».`;
 }
 
+type SystemCard = Extract<ConfirmCard, { action: 'design_system' }>;
+
+function accepted(card: SystemCard, name: string): string {
+  const said: Readonly<Record<SystemCard['change']['operation'], string>> = {
+    create: `Sí, creá el borrador «${name}».`,
+    duplicate: `Sí, duplicá «${name}» como borrador.`,
+    edit: `Sí, guardá los cambios en «${name}».`,
+    approve: `Sí, aprobá «${name}».`,
+    activate: `Sí, dejá «${name}» por defecto.`,
+    from_files: `Sí, creá «${name}» desde los archivos.`,
+    import: 'Sí, importá el .zip.',
+  };
+  return said[card.change.operation];
+}
+
 /** The bubble shown as soon as the person answers, before the server has created anything. */
 export function answerText(card: ConstruirCard, answer: ConstruirCardAnswer): string {
   if (card.kind === 'confirm' && answer.kind === 'confirm') {
     if (!answer.confirmed) return declined(card.title);
+    if (card.action === 'design_system') return accepted(card, answer.name ?? card.title);
     if (card.action === 'create_feedback') return `Sí, registrá «${card.title}».`;
     if (card.action === 'generate_design') return card.designId ? `Sí, cambiá el diseño «${card.title}».` : `Sí, generá el diseño «${card.title}».`;
     return `Sí, creá el borrador del ${card.documentKind === 'BC' ? 'caso de negocio' : 'PRD'} «${card.title}».`;
@@ -78,21 +94,43 @@ function readQuestions(card: QuestionsCard, content: string): string | null {
 }
 
 /** What the server says once it did what each card asked; the group is what the person reads before the title. */
-const CONFIRMED: Readonly<Record<ConfirmCard['action'], RegExp>> = {
+const CONFIRMED: Readonly<Record<Exclude<ConfirmCard['action'], 'design_system'>, RegExp>> = {
   create_draft: /^(Confirmé: se creó el borrador \S+) \((?:BC|PRD)\)\.$/,
   create_feedback: /^(Confirmé: quedó registrado \S+)\.$/,
   generate_design: /^(Confirmé: se encoló el diseño) \S+\.$/,
 };
 
+/** Where a design system card left the id of what it wrote. */
+const SYSTEM_DONE = /^((?:Confirmé:|No se (?:aprobó|guardó)).*?) [\w-]+(\.|: hay .*)$/;
+
+function readSystemConfirmation(card: SystemCard, content: string): string | null {
+  const done = SYSTEM_DONE.exec(content);
+  if (!done) return null;
+  const { operation } = card.change;
+  // The name of an imported system is the file's or the one typed with the card: neither is kept with the call.
+  if (operation === 'import') return `${done[1]}${done[2]}`;
+  return `${done[1]} «${operation === 'duplicate' ? `${card.title} (copia)` : card.title}»${done[2]}`;
+}
+
 function readConfirmation(card: ConfirmCard, content: string): string | null {
   if (content === 'No, no lo crees.') return declined(card.title);
+  if (card.action === 'design_system') return readSystemConfirmation(card, content);
   const created = CONFIRMED[card.action].exec(content);
   if (!created) return null;
   const done = card.action === 'generate_design' && card.designId ? 'Confirmé: se encoló el cambio del diseño' : created[1];
   return `${done} «${card.title}».`;
 }
 
-const CARD_TOOLS: Readonly<Record<string, (args: object) => object>> = {
+/** The card only keeps what reading it needs: its title and which operation it was, as the tool said them. */
+function systemCard(_args: object, result: string): object {
+  const { proposed, title } = JSON.parse(result) as { proposed?: string; title?: string };
+  const change = { operation: proposed, systemId: 'restored', version: 1, adminOnly: false, changes: {} };
+  return { kind: 'confirm', action: 'design_system', title, change };
+}
+
+const CARD_TOOLS: Readonly<Record<string, (args: object, result: string) => object>> = {
+  propose_design_system: systemCard,
+  edit_design_system: systemCard,
   ask_user: (args) => ({ ...args, kind: 'questions' }),
   propose_draft: (args) => ({ ...args, kind: 'confirm', action: 'create_draft' }),
   propose_feedback: (args) => ({ ...args, kind: 'confirm', action: 'create_feedback' }),
@@ -106,7 +144,7 @@ function cardOf(result: ConstruirMessage, argumentsById: ReadonlyMap<string, str
   // A skipped call reports success but opened nothing.
   if (!build || argumentsJson === undefined || result.toolOk === false || result.content.startsWith('{"skipped":true')) return null;
   try {
-    const card = construirCardSchema.safeParse({ ...build(JSON.parse(argumentsJson) as object), id: 'restored' });
+    const card = construirCardSchema.safeParse({ ...build(JSON.parse(argumentsJson) as object, result.content), id: 'restored' });
     return card.success ? card.data : null;
   } catch {
     return null;
