@@ -3,7 +3,7 @@
  * state, a failure or the isolated frame. Over a frame that is not active there is a cover, so the wheel, the
  * drag and the pinch reach the app and a click picks the screen.
  */
-import { useRef, type ReactElement } from 'react';
+import { useEffect, useRef, useState, type ReactElement, type ReactNode, type RefObject } from 'react';
 import { Button } from '../Button/Button';
 import { DesignFrame, type BridgeLink } from '../DesignPreview/DesignFrame';
 import { isIsolatedPreviewUrl, type BridgeMessage } from '../DesignPreview/preview-protocol';
@@ -20,6 +20,7 @@ export interface BoardFrameProps {
   readonly box: FrameBox;
   readonly designTitle: string;
   readonly state: FrameState;
+  readonly mark?: 'working' | 'done';
   readonly active: boolean;
   /** Set on a frame that is not active, and on every frame while the view is being dragged. */
   readonly covered: boolean;
@@ -33,16 +34,73 @@ export interface BoardFrameProps {
   readonly onRetry: () => void;
   /** `place` is the frame's box on the window: what turns a point of the screen into a point of the app. */
   readonly onMessage: (message: BridgeMessage, place: HTMLElement) => void;
+  /** How tall a screen starts: a new version loads at it, so that it can report being shorter. */
+  readonly freshHeight?: number;
+  /** A new version of the screen took the place of the one that was shown. */
+  readonly onSwap?: () => void;
 }
 
-export function BoardFrame({ box, designTitle, state, active, covered, highlight, measure, locked, link, onActivate, onFocus, onRetry, onMessage }: BoardFrameProps): ReactElement {
+/** How long a new version has to say it is ready before it is shown anyway. */
+export const SWAP_TIMEOUT_MS = 8000;
+
+/**
+ * Which address is on screen and which one is loading behind it (SDD-161 D5). What the new one says is kept
+ * until it is the one shown, and then heard in order.
+ */
+function useSwap(src: string | null, place: RefObject<HTMLDivElement | null>, deliver: (message: BridgeMessage) => void, onSwap: (() => void) | undefined) {
+  const [held, setHeld] = useState(src);
+  const shown = src === null ? null : (held ?? src);
+  const pending = src !== null && src !== shown ? src : null;
+  if (held !== shown) setHeld(shown);
+  const kept = useRef<{ readonly src: string; readonly messages: BridgeMessage[] } | null>(null);
+  const swapped = useRef(false);
+  const hadFocus = useRef(false);
+
+  function swap(): void {
+    if (pending === null) return;
+    swapped.current = true;
+    hadFocus.current = place.current?.querySelector('iframe') === document.activeElement;
+    setHeld(pending);
+  }
+
+  function hear(message: BridgeMessage): void {
+    if (pending === null || (message.type !== 'ready' && message.type !== 'height')) return;
+    if (kept.current?.src !== pending) kept.current = { src: pending, messages: [] };
+    kept.current.messages.push(message);
+    if (message.type === 'ready') swap();
+  }
+
+  useEffect(() => {
+    if (pending === null) return undefined;
+    const timer = setTimeout(swap, SWAP_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [pending]);
+
+  // After the frames' own effects, so the one now shown already takes what is said to it.
+  useEffect(() => {
+    if (!swapped.current) return;
+    swapped.current = false;
+    onSwap?.();
+    if (hadFocus.current) place.current?.querySelector('iframe')?.focus({ preventScroll: true });
+    if (kept.current?.src === held) for (const message of kept.current.messages) deliver(message);
+    kept.current = null;
+  }, [held]);
+
+  return { shown, pending, hear };
+}
+
+export function BoardFrame({ box, designTitle, state, active, covered, highlight, measure, locked, link, onActivate, onFocus, onRetry, onMessage, freshHeight = box.height, onSwap, mark }: BoardFrameProps): ReactElement {
   const place = useRef<HTMLDivElement>(null);
   const generating = state.kind === 'generating';
   const name = generating ? 'Pantalla nueva' : box.path;
   const isolated = state.kind !== 'live' || isIsolatedPreviewUrl(state.src, window.location.origin);
   const problem = state.kind === 'error' ? state.message : isolated ? null : 'No se muestra esta pantalla: su dirección de vista previa no está aislada de Centurion.';
+  const deliver = (message: BridgeMessage): void => {
+    if (place.current) onMessage(message, place.current);
+  };
+  const { shown, pending, hear } = useSwap(problem === null && state.kind === 'live' ? state.src : null, place, deliver, onSwap);
 
-  function content(): ReactElement {
+  function content(): ReactNode {
     if (problem !== null) {
       return (
         <div role="alert" className={styles.problem}>
@@ -51,20 +109,32 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
         </div>
       );
     }
-    if (state.kind === 'live') {
-      return (
-        <DesignFrame
-          key={state.src}
-          src={state.src}
-          title={`Vista previa aislada de «${designTitle}» · ${box.path}`}
-          style={{ width: box.width, height: box.height }}
-          active={active}
-          highlight={highlight}
-          measure={measure}
-          locked={locked}
-          link={link}
-          onMessage={(message) => place.current && onMessage(message, place.current)}
-        />
+    if (shown !== null) {
+      // Keyed by address and only ever added at the end or removed: moving a frame in the document reloads it.
+      return [shown, ...(pending === null ? [] : [pending])].map((src) =>
+        src === shown ? (
+          <DesignFrame
+            key={src}
+            src={src}
+            title={`Vista previa aislada de «${designTitle}» · ${box.path}`}
+            style={{ width: box.width, height: box.height }}
+            active={active}
+            highlight={highlight}
+            measure={measure}
+            locked={locked}
+            link={link}
+            onMessage={deliver}
+          />
+        ) : (
+          <DesignFrame
+            key={src}
+            src={src}
+            title={`Cargando la versión nueva de «${designTitle}» (${box.path})`}
+            style={{ width: box.width, height: freshHeight, visibility: 'hidden', position: 'absolute', top: 0, left: 0 }}
+            active={false}
+            onMessage={hear}
+          />
+        ),
       );
     }
     if (generating) return <p className={styles.marker}>Generando…</p>;
@@ -74,8 +144,11 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
 
   return (
     <div className={styles.screen} data-board-frame={box.key} style={{ left: box.x, top: box.y, width: box.width }}>
-      <div className={styles.name}>{active ? `${name} · activa (Esc)` : name}</div>
-      <div ref={place} className={[styles.box, active ? styles.active : null, generating ? styles.generating : null].filter(Boolean).join(' ')} style={{ width: box.width, height: box.height }}>
+      <div className={styles.name}>
+        {active ? `${name} · activa (Esc)` : name}
+        {mark ? <span className={styles[mark]}>{mark === 'working' ? ' · cambiando…' : ' · cambiado'}</span> : null}
+      </div>
+      <div ref={place} className={[styles.box, active ? styles.active : null, generating ? styles.generating : null, mark ? styles[`${mark}Box`] : null].filter(Boolean).join(' ')} style={{ width: box.width, height: box.height }}>
         {content()}
         {covered && !generating && problem === null ? (
           <button type="button" data-cover="" className={styles.cover} aria-label={`Elegir la pantalla ${box.path} de «${designTitle}»`} onClick={onActivate} onFocus={onFocus} />

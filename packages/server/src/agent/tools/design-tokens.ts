@@ -101,6 +101,7 @@ export function createDesignTokenTools(): readonly AgentTool[] {
         const result = await apply(ctx, changes);
         written = result.files.length > 0;
         return {
+          designId: ctx.design!.id,
           screensChanged: result.files.length === 0 ? 0 : result.screens.length,
           screens: result.screens,
           variables: result.variables,

@@ -269,3 +269,16 @@ describe('the bar on the board', () => {
     await waitFor(() => expect(api.edit).toHaveBeenCalledTimes(1));
   });
 });
+
+describe('the picked element is gone after a change (WO-1153)', () => {
+  it('says so and lets go of it, keeping the screen', async () => {
+    const { say } = await pick('texto');
+    await toolbar('Texto');
+    vi.mocked(designApi.getDesignFile).mockImplementation(async (_o, _p, _d, path) => ({ path, version: 8, content: '<p data-cn-id="otro">Otro</p>' }));
+    await userEvent.click(button('Negrita'));
+    expect(await screen.findByText('El elemento que habías elegido ya no está en index.html.')).toBeTruthy();
+    expect(screen.getByTestId('selection').textContent).toBe('');
+    expect(screen.queryByRole('toolbar', { name: /^Editar:/ })).toBeNull();
+    await say({ type: 'ready' });
+  });
+});

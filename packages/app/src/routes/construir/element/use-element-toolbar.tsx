@@ -19,6 +19,12 @@ import { anchorsOf, colorTokens, formatRuns, isAll, readElement, relativeTo, typ
 import { ICONS } from './icons.js';
 import { BLOCK_NAMES, KIND_NAMES, lockedItems, toolbarItems, type ElementActions, type Mark, type Styles } from './toolbar-items.js';
 
+/** What the agent is doing, or did, to the picked element. */
+export interface ElementMark {
+  readonly tone: 'working' | 'done' | 'unchanged';
+  readonly text: string;
+}
+
 export interface ElementToolbarInput {
   readonly orgSlug: string;
   readonly projectSlug: string;
@@ -31,6 +37,9 @@ export interface ElementToolbarInput {
   /** The element to keep picked, after the one that was became another. */
   readonly onReselect: (elementId: string) => void;
   readonly onAsk: () => void;
+  /** The picked element is no longer in its screen. */
+  readonly onGone?: () => void;
+  readonly mark?: ElementMark;
 }
 
 export interface ElementToolbarState {
@@ -59,7 +68,7 @@ function reason(error: unknown): string {
   return error.code === 'element_locked' ? LOCKED : MOVED_ON;
 }
 
-export function useElementToolbar({ orgSlug, projectSlug, target, compact, onChanged, onWritten, onReselect, onAsk }: ElementToolbarInput): ElementToolbarState {
+export function useElementToolbar({ orgSlug, projectSlug, target, compact, onChanged, onWritten, onReselect, onAsk, onGone, mark }: ElementToolbarInput): ElementToolbarState {
   const link = useRef<BridgeSend | null>(null);
   const bar = useRef<HTMLDivElement>(null);
   const [tick, setTick] = useState(0);
@@ -70,6 +79,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
   const writing = useRef(false);
   const [notice, setNotice] = useState<Notice | null>(null);
   const [lost, setLost] = useState<string | null>(null);
+  const [gone, setGone] = useState<string | null>(null);
   const [inspected, setInspected] = useState<{ elementId: string; styles: Styles } | null>(null);
   const [range, setRange] = useState<(Range & { elementId: string }) | null>(null);
 
@@ -105,6 +115,17 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
   useEffect(() => {
     if (target) link.current?.({ type: 'inspect', elementId: target.elementId });
   }, [elementKey, frames]);
+
+  // Only an element that was there: what the frame picked may not be written in the source at all.
+  const seen = useRef<string | null>(null);
+  if (element !== null) seen.current = elementKey;
+  const missing = fresh && element === null && seen.current === elementKey;
+  useEffect(() => {
+    if (elementKey !== null) setGone(null);
+    if (!missing) return;
+    setGone(`El elemento que habías elegido ya no está en ${target!.path}.`);
+    onGone?.();
+  }, [elementKey, missing]);
 
   const say = (text: string, problem = false): void => setNotice(elementKey === null ? null : { key: elementKey, text, problem });
 
@@ -290,12 +311,16 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
             {ICONS.lock}
           </span>
         ))}
-        {visible && items ? (
+        {visible && mark ? <span aria-hidden="true" className={`${styles.outline} ${styles[mark.tone]}`} style={{ left: box.x - 4, top: box.y - 4, width: box.width + 8, height: box.height + 8 }} /> : null}
+        {/* Where the element is, which changes with the view. */}
+        {visible && (mark || items) ? (
+          <span role={mark ? 'status' : undefined} className={mark ? `${styles.tag} ${styles[`${mark.tone}Tag`]}` : styles.tag} style={{ left: Math.max(8, box.x), top: Math.min(box.y + box.height + 4, bounds.height - 20) }}>
+            {mark?.text ?? name}
+          </span>
+        ) : null}
+        {/* While the agent works on it, its bar is out of the way. */}
+        {visible && items && mark?.tone !== 'working' ? (
           <>
-            {/* Where the element is, which changes with the view. */}
-            <span className={styles.tag} style={{ left: Math.max(8, box.x), top: Math.min(box.y + box.height + 4, bounds.height - 20) }}>
-              {name}
-            </span>
             <ElementToolbar
               key={elementKey}
               ref={bar}
@@ -320,7 +345,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
 
   return {
     saving,
-    lost,
+    lost: gone ?? lost,
     keyDown,
     layer: target ? { measure: [...new Set([target.elementId, ...held])], locked: held, link, onMessage: receive, render } : undefined,
   };

@@ -16,6 +16,8 @@ import { useMediaQuery } from '../lib/use-media-query.js';
 import styles from './Construir.module.css';
 import { CanvasTabs, DESIGN_TAB, DOCUMENT_TAB, SYSTEM_TAB } from './construir/CanvasTabs.js';
 import { contextLabel, contextSuffix, contextTarget, type DesignContext } from './construir/design-context.js';
+import { DesignChanges } from './construir/DesignChanges.js';
+import { elementName } from './construir/design-work.js';
 import type { BoardSelection } from './construir/DesignTab.js';
 import { DocumentPane } from './construir/DocumentPane.js';
 import { RecentConversations } from './construir/RecentConversations.js';
@@ -103,6 +105,8 @@ interface ChatProps {
   /** The design system the chip says is open. */
   readonly openSystem: { readonly id: string; readonly name: string } | null;
   readonly onRemoveSystem: () => void;
+  /** What the agent did to the designs, with its undo. */
+  readonly designChanges: ReactElement;
 }
 
 /** The design jobs, in the thread where they were asked for. */
@@ -118,7 +122,7 @@ function DesignJobs({ designs, onOpen }: { readonly designs: UseDesigns; readonl
   );
 }
 
-function Chat({ conversation, designs, studio, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest, attachments, openSystem, onRemoveSystem }: ChatProps): ReactElement {
+function Chat({ conversation, designs, studio, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest, attachments, openSystem, onRemoveSystem, designChanges }: ChatProps): ReactElement {
   const { state, send, answer, stop, undo, undoing, undoError } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
   const proposal = state.card?.kind === 'confirm' && state.card.action === 'design_system' ? state.card : null;
@@ -127,7 +131,8 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
     if (proposal?.change.operation === 'from_files' || proposal?.change.operation === 'import') attachments.files.forEach(attachments.onRemove);
     answer(given);
   };
-  const placeholder = quotaSpent ? 'Sin cupo hasta mañana' : state.busy ? 'Esperá a que termine, o detenelo' : 'Contá qué cambiar o preguntá algo';
+  const about = !context ? 'Contá qué cambiar o preguntá algo' : `Pedí un cambio a ${context.element ? elementName(context.element.label).this : 'este diseño'}`;
+  const placeholder = quotaSpent ? 'Sin cupo hasta mañana' : state.busy ? 'Esperá a que termine, o detenelo' : about;
 
   return (
     <section aria-label="Conversación con el agente" className={styles.chat}>
@@ -145,6 +150,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
         {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         {proposal ? <SystemCard card={proposal} studio={studio} files={attachments.files} onAnswer={reply} disabled={state.busy} /> : null}
         <DesignJobs designs={designs} onOpen={onOpenDesign} />
+        {designChanges}
         <SystemActions studio={studio} />
       </ChatThread>
       {/* Mounting mid-turn means the person just sent from the empty screen: the focus follows them here. */}
@@ -199,7 +205,7 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
   const chosen = activeTab === DESIGN_TAB ? designs.designs.find((design) => design.id === selection?.designId) : undefined;
   const context: DesignContext | null = chosen && !contextRemoved ? { designId: chosen.id, title: chosen.title, path: selection!.path, element: selection!.element } : null;
   /** The design the person asked to see from its finished job; `at` tells one request from the next. */
-  const [openRequest, setOpenRequest] = useState<{ designId: string; at: number } | null>(null);
+  const [openRequest, setOpenRequest] = useState<{ designId: string; panel?: 'versions'; at: number } | null>(null);
   const designsSeen = useRef(false);
   /** Set while the conversation is known to have no design: the first one then arrives in front of the person. */
   const hadNone = useRef(false);
@@ -244,9 +250,14 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
     setView('chat');
   }
 
-  function openDesign(designId: string): void {
+  // A change the turn just made is read at once: the board updates those screens and no others.
+  useEffect(() => {
+    if (state.designWork?.revision != null) designs.reload();
+  }, [state.designWork?.designId, state.designWork?.revision]);
+
+  function openDesign(designId: string, panel?: 'versions'): void {
     changeTab(DESIGN_TAB);
-    setOpenRequest((last) => ({ designId, at: (last?.at ?? 0) + 1 }));
+    setOpenRequest((last) => ({ designId, panel, at: (last?.at ?? 0) + 1 }));
     setView('document');
   }
 
@@ -273,6 +284,18 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
       attachments={attachments}
       openSystem={openSystem}
       onRemoveSystem={() => setRemovedSystem(openSystem?.id ?? null)}
+      designChanges={
+        <DesignChanges
+          orgSlug={orgSlug}
+          projectSlug={projectSlug}
+          designs={designs.designs}
+          state={state}
+          label={(designId, elementId) => (selection?.designId === designId && selection.element?.elementId === elementId ? selection.element.label : undefined)}
+          onChanged={designs.reload}
+          onVersions={(designId) => openDesign(designId, 'versions')}
+          onRetry={conversation.retry}
+        />
+      }
     />
   );
   const pane = (
@@ -291,7 +314,7 @@ function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactE
     />
   );
   const canvas = designs.available ? (
-    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} />
+    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} />
   ) : (
     <>
       {designs.error !== null ? (

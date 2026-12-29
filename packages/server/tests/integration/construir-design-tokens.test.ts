@@ -31,7 +31,7 @@ const change: FakeLlmScript = [calls({ name: 'set_design_tokens', args: ROSE }),
 
 describe('shared styles from the chat (WO-1164)', () => {
   test('applies to the active design at once, without a card, and tells what stayed', async () => {
-    const { send, conversationId, design, accentOf, offered, llm } = await setup(change);
+    const { send, detail, conversationId, design, accentOf, offered, llm } = await setup(change);
     const active = await design('Uno');
     const other = await design('Otro');
 
@@ -46,6 +46,8 @@ describe('shared styles from the chat (WO-1164)', () => {
     expect(events.find((event) => event.type === 'design_edit')).toMatchObject({ edit: { designId: active, revision: 3, screens: ['index.html', 'login.html'] } });
     expect(events.at(-1)).toMatchObject({ type: 'done' });
     expect(llm.calls[0]!.messages[0]!.content).toContain('set_design_tokens');
+    // Reopening the conversation brings the change back, so it can still be undone (WO-1165).
+    expect((await detail(conversationId)).designEdits).toEqual([(events.find((event) => event.type === 'design_edit') as unknown as { edit: unknown }).edit]);
   });
 
   test('the only design of the conversation needs no target', async () => {

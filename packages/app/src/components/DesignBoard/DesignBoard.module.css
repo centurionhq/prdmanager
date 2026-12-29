@@ -166,3 +166,20 @@
     min-width: var(--hit-target);
   }
 }
+
+/* The agent is changing this screen, or just did. */
+.working {
+  color: var(--andon-texto);
+}
+
+.done {
+  color: var(--senal-texto);
+}
+
+.workingBox {
+  outline: 8px dashed var(--andon);
+}
+
+.doneBox {
+  outline: 8px solid var(--senal);
+}

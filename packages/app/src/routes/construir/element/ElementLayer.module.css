@@ -73,3 +73,38 @@
   margin: 0;
   font-size: var(--text-sm);
 }
+
+/* The agent's work on the picked element (SDD-161). */
+.outline {
+  position: absolute;
+  pointer-events: none;
+  border: 2px solid transparent;
+}
+
+.working {
+  border: 3px dashed var(--andon);
+}
+
+.done {
+  border-color: var(--senal);
+}
+
+.unchanged {
+  border-color: var(--cianotipo);
+}
+
+.workingTag,
+.doneTag,
+.unchangedTag {
+  font-weight: 600;
+}
+
+.workingTag {
+  background: var(--andon);
+  color: var(--grafito);
+}
+
+.doneTag {
+  background: var(--senal);
+  color: var(--blanco);
+}

@@ -8,10 +8,12 @@ import { isDesignJobFinished, type DesignProject } from '@prdm/contracts';
 import type { DesignJobView } from '../../api/design.js';
 import { Button, DesignBoard, type SelectedElement } from '../../components/index.js';
 import { frameKey } from '../../components/DesignBoard/board-layout.js';
+import type { BoardScreen } from '../../components/DesignBoard/DesignBoard.js';
 import { useMediaQuery } from '../../lib/use-media-query.js';
 import styles from './CanvasTabs.module.css';
-import { useElementToolbar } from './element/use-element-toolbar.js';
+import { useElementToolbar, type ElementMark } from './element/use-element-toolbar.js';
 import { DesignPanel, type PanelKind } from './DesignPanel.js';
+import type { DesignWork } from './design-work.js';
 import panelStyles from './DesignPanel.module.css';
 import { ScreenToolbar } from './ScreenToolbar.js';
 import { useBoardFrames, type ViewedRevision } from './use-board-frames.js';
@@ -26,6 +28,8 @@ export interface BoardSelection {
 /** `at` tells one request from the next. */
 export interface OpenRequest {
   readonly designId: string;
+  /** A panel to open beside it. */
+  readonly panel?: PanelKind;
   readonly at: number;
 }
 
@@ -44,6 +48,7 @@ export interface DesignTabProps {
   readonly onChanged: () => void;
   /** Takes the person to the chat, to ask about what is picked. */
   readonly onAsk?: () => void;
+  readonly work?: DesignWork | null;
 }
 
 /** A path has no `:`, so the first one ends the design's id. */
@@ -52,7 +57,20 @@ function selectionOf(key: string): BoardSelection {
   return { designId: key.slice(0, colon), path: key.slice(colon + 1), element: null };
 }
 
-export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {} }: DesignTabProps): ReactElement {
+/** Said over the element itself (SDD-161, states 06, 07 and 11 of the drawing). */
+function elementMark({ status, revision }: DesignWork): ElementMark | undefined {
+  if (status === 'working') return { tone: 'working', text: 'El agente lo está cambiando…' };
+  if (status === 'done') return revision === null ? undefined : { tone: 'done', text: `Cambiado por el agente · v${revision}` };
+  return status === 'failed' ? { tone: 'unchanged', text: 'Sin cambios del agente' } : undefined;
+}
+
+/** The screens a change is about say so by their name; the one with the element mark already does. */
+function marked(screens: readonly BoardScreen[], { screens: paths, status, revision }: DesignWork, skip: string | null): readonly BoardScreen[] {
+  const mark = status === 'working' ? 'working' : status === 'done' && revision !== null ? 'done' : undefined;
+  return mark ? screens.map((screen) => (paths.includes(screen.path) && screen.path !== skip ? { ...screen, mark } : screen)) : screens;
+}
+
+export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null }: DesignTabProps): ReactElement {
   const [live, setLive] = useState<readonly string[]>([]);
   const isMobile = useMediaQuery('(max-width: 767px)');
   const [viewing, setViewing] = useState<ViewedRevision | null>(null);
@@ -79,6 +97,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     if (!screen) return;
     opened.current = openRequest.at;
     setViewing(null);
+    if (openRequest.panel) setPanel(openRequest.panel);
     onSelection({ designId: openRequest.designId, path: screen.path, element: null });
     onGoTo(frameKey(openRequest.designId, screen.path));
   }, [openRequest, frames.designs]);
@@ -89,6 +108,10 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
 
   // The floating bar of the picked element; an earlier version is only looked at.
   const elementId = selection?.element?.elementId;
+  // What the turn did stops being news once the design moves past it.
+  const workedOn = designOf(work?.designId);
+  const news = work && workedOn && !(work.revision !== null && workedOn.revision > work.revision) ? work : null;
+  const onElement = news !== null && news.elementId !== null && news.elementId === elementId && news.designId === selection?.designId && news.screens.includes(selection.path);
   const bar = useElementToolbar({
     orgSlug,
     projectSlug,
@@ -98,6 +121,8 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     onWritten: steps.note,
     onReselect: (id) => onSelection({ ...selection!, element: { elementId: id, label: 'lista' } }),
     onAsk,
+    onGone: () => onSelection({ ...selection!, element: null }),
+    mark: onElement ? elementMark(news) : undefined,
   });
 
   /** Ctrl or Cmd with Z or Y, on the board only and for the chosen design only. */
@@ -149,7 +174,11 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
       <div className={panelStyles.main}>
       <DesignBoard
         layer={bar.layer}
-        designs={frames.designs.map((design) => ({ ...design, generating: jobs.some((job) => job.designId === design.id && !isDesignJobFinished(job.status)) }))}
+        designs={frames.designs.map((design) => ({
+          ...design,
+          screens: news?.designId === design.id ? marked(design.screens, news, onElement ? selection!.path : null) : design.screens,
+          generating: jobs.some((job) => job.designId === design.id && !isDesignJobFinished(job.status)),
+        }))}
         active={active}
         onActive={(key) => {
           if (key === null) onSelection(null);

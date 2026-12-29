@@ -7,17 +7,31 @@ import type { AgentMessageRecord } from '@prdm/db';
 import type { TurnElement } from './element-target.js';
 
 export const EDIT_DESIGN_ELEMENT_TOOL = 'edit_design_element';
+export const SET_DESIGN_TOKENS_TOOL = 'set_design_tokens';
 
 /** What `edit_design_element` answers, read as data: it has been through the database. */
-function editFrom(result: unknown): ConstruirDesignEdit | null {
+function elementEditFrom(result: unknown): ConstruirDesignEdit | null {
   const { designId, path, elementId, revision, version, summary, changes } = (result ?? {}) as Record<string, unknown>;
   const edit = { designId, revision, screens: [path], variables: [], literals: [], element: { path, elementId, version, summary, changes } };
   const parsed = construirDesignEditSchema.safeParse(edit);
   return parsed.success ? parsed.data : null;
 }
 
+/** The same for `set_design_tokens`; one that changed no screen made no revision. */
+function tokenEditFrom(result: unknown): ConstruirDesignEdit | null {
+  const { designId, revision, screens, variables, literalsNotChanged, screensChanged } = (result ?? {}) as Record<string, unknown>;
+  if (screensChanged === 0) return null;
+  const parsed = construirDesignEditSchema.safeParse({ designId, revision, screens, variables, literals: literalsNotChanged });
+  return parsed.success ? parsed.data : null;
+}
+
+const READERS: Readonly<Record<string, (result: unknown) => ConstruirDesignEdit | null>> = {
+  [EDIT_DESIGN_ELEMENT_TOOL]: elementEditFrom,
+  [SET_DESIGN_TOKENS_TOOL]: tokenEditFrom,
+};
+
 export function designEditEvent(result: unknown): ConstruirEvent | null {
-  const edit = editFrom(result);
+  const edit = elementEditFrom(result);
   return edit && { type: 'design_edit', edit };
 }
 
@@ -32,8 +46,8 @@ function resultOf(content: string): unknown {
 
 export function persistedDesignEdits(messages: readonly AgentMessageRecord[]): ConstruirDesignEdit[] {
   return messages
-    .filter((message) => message.role === 'tool' && message.toolName === EDIT_DESIGN_ELEMENT_TOOL && message.toolOk === true)
-    .flatMap((message) => editFrom(resultOf(message.content)) ?? []);
+    .filter((message) => message.role === 'tool' && message.toolOk === true)
+    .flatMap((message) => READERS[message.toolName ?? '']?.(resultOf(message.content)) ?? []);
 }
 
 /** How it ended. A change already written stays written, however the turn stopped. */
