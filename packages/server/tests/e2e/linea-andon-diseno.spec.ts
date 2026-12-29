@@ -99,10 +99,10 @@ test('el FR aprobado sin diseño detiene la línea en Diseño técnico a 1440 y 
 
       const row = page.getByRole('list', { name: 'Iniciativas' }).getByRole('listitem');
       await expect(row).toHaveCount(1);
-      const stop = row.getByRole('link', { name: /(PRD-001 Producto|FR-001 Pedido), línea detenida en Diseño técnico\. Ver drift\./ });
+      const stop = row.getByRole('link', { name: 'PRD-001 Producto, línea detenida en Diseño técnico. Ver drift.' });
       await expect(stop).toBeVisible();
       await expect(stop).toHaveText('detenida en Diseño técnico');
-      await expect(stop).toHaveAttribute('href', /\/drift\?feature=(PRD|FR)-001$/);
+      await expect(stop).toHaveAttribute('href', /\/drift\?feature=PRD-001$/);
 
       await page.screenshot({ path: `${SHOTS}linea-andon-diseno-${viewport.width}.png`, fullPage: true });
     }
