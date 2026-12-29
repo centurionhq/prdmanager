@@ -333,6 +333,12 @@ async function bridge(element: HTMLIFrameElement) {
   return (data: Record<string, unknown>) => transfer[0]!.postMessage({ ...data, session: init.session });
 }
 
+/** A new version loads behind the one shown; saying it is ready swaps it in. */
+const swapIn = async (path = 'panel.html') => {
+  const next = (await screen.findByTitle(`Cargando la versión nueva de «Panel de atrasos» · ${path}`)) as HTMLIFrameElement;
+  (await bridge(next))({ type: 'ready' });
+};
+
 const toolbar = () => screen.findByRole('toolbar', { name: 'Pantalla elegida' });
 const press = async (name: string | RegExp) => userEvent.click(await screen.findByRole('button', { name }));
 
@@ -366,6 +372,7 @@ describe('Construir — panel of the chosen design (WO-1135)', () => {
     await openDesign();
     await press('Versiones');
     await press('Ver versión 1');
+    await swapIn();
     await waitFor(async () => expect((await frame()).getAttribute('src')).toBe('https://preview.example.test/panel.html?r=1'));
     expect(screen.queryByTitle('Vista previa aislada de «Panel de atrasos» · aviso.html')).toBeNull();
     expect(screen.getByText('Estás viendo la versión 1 de «Panel de atrasos»')).toBeTruthy();
@@ -379,6 +386,7 @@ describe('Construir — panel of the chosen design (WO-1135)', () => {
     expect(screen.queryByText(/botón Viejo/)).toBeNull();
 
     await press('Volver a la actual');
+    await swapIn();
     await waitFor(async () => expect((await frame()).getAttribute('src')).toBe('https://preview.example.test/panel.html?r=now'));
     expect(await frame('aviso.html')).toBeTruthy();
     expect(api.preview).toHaveBeenCalledWith('acme', 'web', 'd1', { path: 'panel.html', revision: 1 });

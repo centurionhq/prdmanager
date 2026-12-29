@@ -98,6 +98,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     onWritten: steps.note,
     onReselect: (id) => onSelection({ ...selection!, element: { elementId: id, label: 'lista' } }),
     onAsk,
+    onGone: () => onSelection({ ...selection!, element: null }),
   });
 
   /** Ctrl or Cmd with Z or Y, on the board only and for the chosen design only. */

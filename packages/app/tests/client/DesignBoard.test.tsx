@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { SWAP_TIMEOUT_MS } from '../../src/components/DesignBoard/BoardFrame';
 import { DesignBoard, type BoardDesign, type DesignBoardProps } from '../../src/components/DesignBoard/DesignBoard';
 
 const url = (path: string) => `https://preview.example.test/p/token/${path}`;
@@ -25,6 +26,7 @@ function Board(props: Partial<DesignBoardProps>) {
 const setup = (props: Partial<DesignBoardProps> = {}) => render(<Board {...props} />);
 const pick = (path: string, design: string) => screen.queryByRole('button', { name: `Elegir la pantalla ${path} de «${design}»` });
 const frame = (path: string, design: string) => screen.getByTitle(`Vista previa aislada de «${design}» · ${path}`) as HTMLIFrameElement;
+const loading = (path: string, design: string) => screen.queryByTitle(`Cargando la versión nueva de «${design}» · ${path}`) as HTMLIFrameElement | null;
 const board = () => screen.getByRole('application');
 const button = (name: string) => screen.getByRole('button', { name });
 const percent = () => screen.getByRole('status', { name: 'Zoom' }).textContent;
@@ -145,7 +147,9 @@ describe('DesignBoard — the active screen', () => {
     const view = setup({ designs: at('1') });
     await bridge(frame('index.html', 'Panel')).say({ type: 'height', height: 3000 });
     expect(frame('index.html', 'Panel').style.height).toBe('3000px');
-    view.rerender(<Board designs={at('2')} />);
+    const next: BoardDesign[] = [{ ...at('2')[0]!, screens: [{ ...at('2')[0]!.screens[0]!, src: url('index.html?v=2') }] }];
+    view.rerender(<Board designs={next} />);
+    await bridge(loading('index.html', 'Panel')!).say({ type: 'ready' });
     expect(frame('index.html', 'Panel').style.height).toBe('800px');
   });
 
@@ -308,5 +312,62 @@ describe('DesignBoard — moving and zooming', () => {
     await userEvent.click(pick('p29.html', 'Muchas')!);
     expect(frame('p29.html', 'Muchas')).toBeTruthy();
     expect([...document.querySelectorAll('[data-board-frame]')].map((node) => node.getAttribute('data-board-frame'))).toEqual(order);
+  });
+});
+
+describe('DesignBoard — a screen that changed is updated in place (WO-1153)', () => {
+  const panel = (version: number): BoardDesign[] => [
+    { id: 'd1', title: 'Panel', generating: false, screens: [{ path: 'index.html', src: url(`index.html?v=${version}`), error: null, stamp: `${version}` }, { ...ready('detalle.html'), stamp: '1' }] },
+  ];
+
+  it('loads the new version out of sight and swaps it in when it is ready, keeping outline, height and the other frames', async () => {
+    const view = setup({ designs: panel(1), active: 'd1:index.html', highlight: 'cn-7' });
+    const before = frame('index.html', 'Panel');
+    const other = frame('detalle.html', 'Panel');
+    await bridge(before).say({ type: 'height', height: 2000 });
+    view.rerender(<Board designs={panel(2)} active="d1:index.html" highlight="cn-7" />);
+
+    // The one on screen stays until the new one is ready: no blank in between.
+    expect(frame('index.html', 'Panel')).toBe(before);
+    expect(before.style.height).toBe('2000px');
+    const next = loading('index.html', 'Panel')!;
+    expect(next.getAttribute('src')).toBe(url('index.html?v=2'));
+    expect(next.style.visibility).toBe('hidden');
+    expect(next.style.height).toBe('800px');
+    expect(next.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(next.getAttribute('tabindex')).toBe('-1');
+
+    const fresh = bridge(next);
+    await fresh.say({ type: 'ready' });
+    await fresh.say({ type: 'height', height: 900 });
+    expect(before.isConnected).toBe(false);
+    expect(frame('index.html', 'Panel')).toBe(next);
+    expect(next.style.visibility).toBe('');
+    expect(next.style.height).toBe('900px');
+    await waitFor(() => expect(fresh.received).toContainEqual({ type: 'highlight', elementId: 'cn-7' }));
+    expect(frame('detalle.html', 'Panel')).toBe(other);
+    expect(loading('detalle.html', 'Panel')).toBeNull();
+  });
+
+  it('swaps anyway when the new version never says it is ready', () => {
+    vi.useFakeTimers();
+    try {
+      const view = setup({ designs: panel(1) });
+      view.rerender(<Board designs={panel(2)} />);
+      expect(loading('index.html', 'Panel')).toBeTruthy();
+      act(() => void vi.advanceTimersByTime(SWAP_TIMEOUT_MS));
+      expect(loading('index.html', 'Panel')).toBeNull();
+      expect(frame('index.html', 'Panel').getAttribute('src')).toBe(url('index.html?v=2'));
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('refuses a new address that is not isolated from the app, without framing it', () => {
+    const view = setup({ designs: panel(1) });
+    const bad: BoardDesign[] = [{ id: 'd1', title: 'Panel', generating: false, screens: [{ path: 'index.html', src: `${window.location.origin}/p/x`, error: null }] }];
+    view.rerender(<Board designs={bad} />);
+    expect(document.querySelector('iframe')).toBeNull();
+    expect(screen.getByRole('alert').textContent).toContain('no está aislada');
   });
 });

@@ -147,10 +147,11 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
     device,
     Object.fromEntries(
       designs.flatMap(({ id, screens }) =>
-        screens.flatMap(({ path, stamp }) => {
+        screens.flatMap(({ path }) => {
           const key = frameKey(id, path);
           const reported = heights[key];
-          return reported && reported.stamp === stamp ? [[key, reported.height] as const] : [];
+          // Kept while a new version loads behind it, so the board does not jump; its swap forgets it.
+          return reported ? [[key, reported.height] as const] : [];
         }),
       ),
     ),
@@ -480,6 +481,8 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
                     onFocus={() => reveal(box, coverOf(box.key))}
                     onRetry={() => onRetry(box.key)}
                     onMessage={(message, place) => receive(box, message, place)}
+                    freshHeight={DEVICES[device].height}
+                    onSwap={() => setHeights(({ [box.key]: _replaced, ...rest }) => rest)}
                   />
                 ))}
               </div>
