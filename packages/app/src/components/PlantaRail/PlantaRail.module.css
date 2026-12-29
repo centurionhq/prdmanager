@@ -301,6 +301,20 @@
   text-underline-offset: 3px;
 }
 
+/* A station column narrower than its longest word would break it: the names are read upwards instead. The column is
+   at least 40px here, room for the two lines of "Caso de negocio". */
+@media (min-width: 1024px) and (max-width: 1439px) {
+  .station > span button {
+    /* A set height, not a share of the header: a percentage in a vertical box stretches the whole header. */
+    height: 104px;
+    padding-inline: 0;
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    overflow-wrap: normal;
+    line-height: 1.2;
+  }
+}
+
 /* Between the card layout and a wide screen a station column cannot hold the word: the number stays, with its
    square, and the word is left for assistive tech (the button's name says all of it anyway). */
 @media (min-width: 1024px) and (max-width: 1279px) {

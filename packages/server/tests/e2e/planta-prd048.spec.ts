@@ -224,6 +224,25 @@ const spilled = (page: Page): Promise<string[]> =>
     });
   });
 
+/** Words of the station names that the layout broke in two lines. */
+const brokenWords = (page: Page): Promise<string[]> =>
+  gridHeader(page).evaluate((header) =>
+    [...header.querySelectorAll('button[aria-pressed]')].flatMap((name) => {
+      if (name.getBoundingClientRect().width === 0) return [];
+      const walker = document.createTreeWalker(name, NodeFilter.SHOW_TEXT);
+      const broken: string[] = [];
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        for (const word of node.textContent!.matchAll(/\S+/g)) {
+          const range = document.createRange();
+          range.setStart(node, word.index);
+          range.setEnd(node, word.index + word[0].length);
+          if (range.getClientRects().length > 1) broken.push(word[0]);
+        }
+      }
+      return broken;
+    }),
+  );
+
 test('el encabezado de cada estación cabe en su columna con 100 detenidas, de 768 a 1440 px (WO-1219)', async ({ browser }) => {
   const { baseUrl, org, project, alice } = journey;
   const context = await browser.newContext({ viewport: DESKTOP });
@@ -232,13 +251,15 @@ test('el encabezado de cada estación cabe en su columna con 100 detenidas, de 7
   const page = await context.newPage();
   await login(page, baseUrl, alice.email);
 
-  for (const width of [768, 1024, 1280, 1440]) {
+  for (const width of [768, 1024, 1100, 1180, 1279, 1280, 1366, 1439, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}`);
     const hundred = page.getByRole('button', { name: '100 detenidas en Diseño técnico: filtrar la línea de detenidas' });
     await expect(hundred).toBeVisible();
     await page.screenshot({ path: `${SHOTS}planta-prd048-encabezado-${width}.png` });
     expect.soft(await spilled(page), `a ${width}px`).toEqual([]);
+    expect.soft(await brokenWords(page), `palabras cortadas a ${width}px`).toEqual([]);
+    expect.soft(await height(gridHeader(page)), `alto del encabezado a ${width}px`).toBeLessThanOrEqual(260);
     expect.soft(await height(hundred), `el conteo a ${width}px`).toBeGreaterThanOrEqual(44);
     await expectNoHorizontalScroll(page);
   }
