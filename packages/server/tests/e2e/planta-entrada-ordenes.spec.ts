@@ -52,6 +52,7 @@ import { mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect, test, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import type { FeatureLineDto, LineBoardDto } from '@prdm/contracts';
+import { createDocument, openEditor } from './accessibility-helpers.js';
 import { PASSWORD, startJourney, stopJourney, type Journey } from './harness.js';
 import { mutationHeaders } from '../helpers/csrf.js';
 
@@ -90,11 +91,13 @@ async function login(page: Page, baseUrl: string, email: string): Promise<void> 
   await expect(page).toHaveURL(/\/o\//);
 }
 
+/** A line goes in as one edit: 26 tasks typed key by key took longer than the journey they seed. Typing
+ * into the editor keystroke by keystroke is `full-journey.spec.ts`'s job. */
 async function typeLines(page: Page, text: string): Promise<void> {
   const lines = text.split('\n');
   for (const [i, line] of lines.entries()) {
     if (i > 0) await page.keyboard.press('Enter');
-    if (line.length > 0) await page.keyboard.type(line);
+    if (line.length > 0) await page.keyboard.insertText(line);
   }
 }
 
@@ -137,7 +140,7 @@ async function waitForBodyOnServer(context: BrowserContext, url: string, expecte
   }
 }
 
-/** A freshly created document's live `Y.Doc` is NOT empty -- "Nuevo documento" seeds it from that kind's
+/** A freshly created document's live `Y.Doc` is NOT empty -- «Crear a mano» seeds it from that kind's
  * template (`packages/core/src/templates/index.ts`). `Control+a` selects that seeded content before
  * typing, so `text` replaces it outright -- see WO-594's commit message for how this was found. */
 async function typeIntoEmptyBody(page: Page, text: string): Promise<void> {
@@ -147,19 +150,8 @@ async function typeIntoEmptyBody(page: Page, text: string): Promise<void> {
   await typeLines(page, text);
 }
 
-/** Scoped to the "Nuevo documento" dialog: the documents list page also has its own "Buscar por id o
- * título" search input, whose accessible name contains "título" too, so an unscoped `getByLabel('Título')`
- * matches both. */
-async function createDocument(page: Page, kind: string, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Nuevo documento' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Tipo de documento').selectOption(kind);
-  await dialog.getByLabel('Título').fill(title);
-  await dialog.getByRole('button', { name: 'Crear' }).click();
-}
-
 /** The live collab document's frontmatter starts genuinely empty (same reasoning as the body — see
- * `full-journey.spec.ts`'s own `typeIntoEmptyBody` comment): "Nuevo documento"'s title only ever seeds the
+ * `full-journey.spec.ts`'s own `typeIntoEmptyBody` comment): «Crear a mano»'s title only ever seeds the
  * very first `document_versions` snapshot, never the live `Y.Doc` this form actually edits — every field,
  * "Título" included, has to be filled for real once inside the document. */
 async function fillTitle(page: Page, title: string): Promise<void> {
@@ -198,7 +190,7 @@ async function cspViolations(page: Page): Promise<string[]> {
 }
 
 /**
- * SDD-106 (WO-753): every initiative the Planta notice counts, nested rows included — `LineBoard.tsx`'s
+ * SDD-106 (WO-753): every initiative the Planta notice counts, nested rows included — `StoppedNotice.tsx`'s
  * own `collectStopped` walks `children` too, so a count computed any other way would disagree with the
  * `<summary>` this spec measures against.
  */
@@ -227,6 +219,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await expect(prdLink).toBeVisible();
     prdDocId = (await prdLink.textContent())!.trim();
     await prdLink.click();
+    await openEditor(page);
     await expect(page.getByRole('heading', { level: 1, name: 'Line Board Journey' })).toBeVisible();
     await fillTitle(page, 'Line Board Journey');
 
@@ -236,6 +229,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await expect(fbLink).toBeVisible();
     const fbDocId = (await fbLink.textContent())!.trim();
     await fbLink.click();
+    await openEditor(page);
     await expect(page.getByRole('heading', { level: 1, name: 'Customers need the line board' })).toBeVisible();
     await fillTitle(page, 'Customers need the line board');
 
@@ -246,7 +240,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await page.getByLabel('Raíz (excepción de ciclo de vida)').check();
     await typeIntoEmptyBody(page, 'Several customers asked when the line board ships.');
 
-    const fbUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${fbDocId}`;
+    const fbUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${fbDocId}&editor=1`;
     await waitForBodyOnServer(context, fbUrl, 'Several customers asked when the line board ships.');
 
     await switchToValidationTab(page);
@@ -257,7 +251,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
 
     // SDD-023's `checkFeatureBusinessCase` requires a PRD's justification to resolve to an *approved BC*,
     // not just any Feedback -- so the FB above only justifies the BC, and the PRD is justified by the BC
-    // itself. "Nuevo documento" only ever seeds the *editor's local display* from the BC template
+    // itself. «Crear a mano» only ever seeds the *editor's local display* from the BC template
     // (`packages/core/src/templates/index.ts`) -- the server-side body stays genuinely empty until a real
     // edit syncs it (same root cause `typeIntoEmptyBody`'s own doc comment now explains), so the four
     // sections `checkBusinessCase` requires have to be typed for real, not left as the visual-only
@@ -268,17 +262,18 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await expect(bcLink).toBeVisible();
     bcDocId = (await bcLink.textContent())!.trim();
     await bcLink.click();
+    await openEditor(page);
     await expect(page.getByRole('heading', { level: 1, name: 'Caso de negocio: Line Board Journey' })).toBeVisible();
     await fillTitle(page, 'Caso de negocio: Line Board Journey');
     await page.getByLabel('Justificado por').fill(fbDocId);
     await page.getByLabel('Justificado por').blur();
-    await waitForFieldOnServer(context, `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${bcDocId}`, 'Justificado por', fbDocId);
+    await waitForFieldOnServer(context, `${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${bcDocId}&editor=1`, 'Justificado por', fbDocId);
 
     await typeIntoEmptyBody(
       page,
       '## Problema\n\nLos clientes no pueden ver el estado real de la linea.\n\n## Impacto esperado\n\nMenos consultas de soporte sobre el estado.\n\n## Métrica de éxito\n\nConsultas de soporte bajan 30%.\n\n## Costo estimado\n\nUn sprint de un developer.',
     );
-    const bcUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${bcDocId}`;
+    const bcUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${bcDocId}&editor=1`;
     await waitForBodyOnServer(context, bcUrl, 'Un sprint de un developer.');
 
     await switchToValidationTab(page);
@@ -295,11 +290,11 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await publishFromReview(page);
     await expect(page.locator('p', { hasText: /published/ })).toBeVisible();
 
-    await page.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${prdDocId}`);
+    await page.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${prdDocId}&editor=1`);
     await page.getByLabel('Justificado por').fill(bcDocId);
     await page.getByLabel('Justificado por').blur();
     await expect(page.getByText(/has no justification/)).toBeHidden();
-    await waitForFieldOnServer(context, `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${prdDocId}`, 'Justificado por', bcDocId);
+    await waitForFieldOnServer(context, `${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${prdDocId}&editor=1`, 'Justificado por', bcDocId);
   });
 
   await test.step('Planta: publishing the now-justified PRD shows it at the real Producto station', async () => {
@@ -310,7 +305,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await expect(page.locator('p', { hasText: /published/ })).toBeVisible();
 
     // WO-443 (SDD-024 §4.4): a PRD whose `justified_by` resolves to a present BC no longer gets its own
-    // top-level row -- it collapses into `FeatureLine.children` of that BC's row (`LineBoard.tsx`'s
+    // top-level row -- it collapses into `FeatureLine.children` of that BC's row (`PlantaRail.tsx`'s
     // `secondaryLine`), so the station shown on the board from here on is the *BC*'s own row (whose
     // `deriveBcRowStation`, `station.ts`, reuses the same architecting-blueprint/work-order graph a
     // legacy top-level PRD's `deriveStation` would -- but unlike that one, it splits "producto" (PRD
@@ -372,6 +367,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await expect(sddLink).toBeVisible();
     const sddDocId = (await sddLink.textContent())!.trim();
     await sddLink.click();
+    await openEditor(page);
     await expect(page.getByRole('heading', { level: 1, name: 'Line Board System Design' })).toBeVisible();
     await fillTitle(page, 'Line Board System Design');
 
@@ -384,7 +380,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await page.getByLabel('Rutas impactadas').blur();
     await typeIntoEmptyBody(page, tasksBody);
 
-    const sddUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${sddDocId}`;
+    const sddUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${sddDocId}&editor=1`;
     await waitForFieldOnServer(context, sddUrl, 'Arquitecta a', prdDocId);
     await waitForFieldOnServer(context, sddUrl, 'Rutas impactadas', impactedPath);
     // WO-614: the checklist is long enough that waiting only for its first item can still resolve while
@@ -684,7 +680,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
 
     await page.getByRole('button', { name: 'Ir a Construir' }).click();
     // Without a chosen work profile the journey lands on the line's own start (the business case).
-    await expect(page).toHaveURL(/\/construir\/(negocio|producto|developer)/);
+    await expect(page).toHaveURL(/\/construir(\?tipo=(BC|PRD)|\/developer)$/);
 
     // The filter-only empty state is untouched by D7 and still offers its own way out.
     await page.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/ordenes`);
@@ -727,13 +723,13 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     });
 
     const band = page.locator('section[aria-label="La línea"]');
-    // The band's own header row — `class*=` because the app's CSS module hashes it (`_header_<hash>`). The
-    // case is exact: `_stationHeaderRow_`/`_iniciativaHeader_` carry a capital H and never match.
+    // The band's own header row — `class*=` because the app's CSS module hashes it (`_header_<hash>`).
     const bandHeader = band.locator('div[class*="_header_"]');
     const details = band.locator('details');
     const summary = band.locator('summary');
     const panel = band.getByRole('list', { name: 'Iniciativas detenidas' });
-    const stationRow = band.locator('div[class*="_stationHeaderRow_"]');
+    // The first station name of the rail header, a filter button under «Estación» (hidden at 375 px).
+    const stationRow = band.getByRole('group', { name: 'Ordenar y filtrar' }).locator('button[aria-pressed]').first();
 
     const measure = async () => {
       const bandBox = (await band.boundingBox())!;
@@ -751,7 +747,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     };
 
     /** The panel's own scroll, read from the live element: the cap only means something if the 35 rows
-     * really overflow it. Removing `max-height`/`overflow-y` from `LineBoard.module.css` turns this red. */
+     * really overflow it. Removing `max-height`/`overflow-y` from `StoppedNotice.module.css` turns this red. */
     const panelScroll = async () =>
       panel.evaluate((el) => ({ client: el.clientHeight, scroll: el.scrollHeight, overflowY: getComputedStyle(el).overflowY }));
 
@@ -759,8 +755,8 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
      * The cap itself (D2): the open panel never exceeds `max-height: min(40vh, 320px)`, and the band grows
      * by that panel plus at most the chrome that moving it costs. On desktop that chrome is the panel's own
      * `margin-top` (`--space-2`, 8px) -- the SDD's own measurement saw the same delta (panel 137px, band
-     * +143px). At 375px the summary also steps off the title's line onto its own row (`LineBoard.module.css`'s
-     * `@media (max-width: 767px)`), which costs the title line plus the header's row gap: 53px measured.
+     * +143px). At 375px the summary also steps off the title's line onto its own row (`PlantaLine.module.css`'s
+     * wrapping header), which costs the title line plus the header's row gap: 53px measured.
      */
     const expectCapped = (open: Awaited<ReturnType<typeof measure>>, closed: Awaited<ReturnType<typeof measure>>, width: number): void => {
       const allowance = width > 767 ? 8 : 60;
@@ -791,8 +787,8 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     expect(scroll1440.overflowY, 'el panel abierto tiene scroll propio').toBe('auto');
     expect(scroll1440.scroll, 'las 35 filas no entran: el panel scrollea').toBeGreaterThan(scroll1440.client);
 
-    // 375 px: same notice, same cap. `stationHeaderRow` is `display: none` in the mobile layout
-    // (`LineBoard.module.css`'s `@media (max-width: 767px)`), so this width measures the panel instead of
+    // 375 px: same notice, same cap. the station header row is `display: none` in the mobile layout
+    // (`PlantaRail.module.css`'s `@media (max-width: 767px)`), so this width measures the panel instead of
     // the rail, which is what actually pushes the rows down on a phone.
     await page.setViewportSize({ width: 375, height: 812 });
     await page.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}`);
@@ -865,8 +861,10 @@ test('Entrada: la bandeja operable de punta a punta contra el backend real (WO-6
   const GAMMA = 'Pedido E2E-GAMMA modo oscuro';
   const DELTA = 'Pedido E2E-DELTA duplicado del importador';
   const entradaUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/entrada`;
+  // The column shows the date of the ISO timestamp, which is UTC: the local one is a day behind every evening
+  // west of Greenwich.
   const hoy = new Date();
-  const fecha = `${String(hoy.getDate()).padStart(2, '0')}/${String(hoy.getMonth() + 1).padStart(2, '0')}/${hoy.getFullYear()}`;
+  const fecha = `${String(hoy.getUTCDate()).padStart(2, '0')}/${String(hoy.getUTCMonth() + 1).padStart(2, '0')}/${hoy.getUTCFullYear()}`;
   const shotsDir = fileURLToPath(new URL('../../test-results/', import.meta.url));
 
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });

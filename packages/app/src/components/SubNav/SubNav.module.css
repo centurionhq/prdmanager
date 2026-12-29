@@ -62,6 +62,7 @@
   .nav {
     flex-direction: row;
     gap: 0;
+    position: relative;
     overflow-x: auto;
     border-bottom: var(--rule);
   }

@@ -1,5 +1,12 @@
+import { availableParallelism } from 'node:os';
 import { resolve } from 'node:path';
 import { defineConfig } from 'vitest/config';
+import { dbWorkersForInvocation, unitWorkerCount } from './scripts/test-workers-lib.mjs';
+
+// Worker counts are set per project: a root `fileParallelism: false` would pin every project to one.
+const unitWorkers = unitWorkerCount(process.env, availableParallelism());
+// 1 unless this run is `db` alone and there is a database per worker (scripts/test-workers-lib.mjs).
+const dbWorkers = dbWorkersForInvocation(process.argv, process.env);
 
 export default defineConfig({
   resolve: {
@@ -19,6 +26,7 @@ export default defineConfig({
       '@prdm/core': resolve(import.meta.dirname, 'packages/core/src/index.ts'),
       '@prdm/contracts': resolve(import.meta.dirname, 'packages/contracts/src/index.ts'),
       '@prdm/collab': resolve(import.meta.dirname, 'packages/collab/src/index.ts'),
+      '@prdm/design-content': resolve(import.meta.dirname, 'packages/design-content/src/index.ts'),
       '@prdm/db': resolve(import.meta.dirname, 'packages/db/src/index.ts'),
       '@prdm/server': resolve(import.meta.dirname, 'packages/server/src/build-server.ts'),
       '@prdm/testkit': resolve(import.meta.dirname, 'packages/testkit/src/index.ts'),
@@ -39,11 +47,7 @@ export default defineConfig({
           name: 'unit-node',
           include: ['packages/*/tests/unit/**/*.test.ts', 'packages/*/tests/client/**/*.test.ts', 'packages/app/tests/collab/**/*.test.ts'],
           env: { PRDM_TEST_NO_DB: '1' },
-          // Unlike unit-jsdom (Testing Library's global cleanup()) and db (a single shared Neo4j), this
-          // project has no per-file shared state to serialize against, so it overrides the top-level
-          // `fileParallelism: false` back on -- the whole point of PRD-008 §4.1 was to make this project
-          // DB-free and fast, for both `npm run test:unit` (the only suite CI runs) and pre-commit.
-          fileParallelism: true,
+          maxWorkers: unitWorkers,
         },
       },
       {
@@ -56,8 +60,8 @@ export default defineConfig({
           // Testing Library's cleanup() doesn't auto-run under Vitest (only under a Jest-like global test
           // framework), so it's wired in explicitly here; see packages/web/tests/client/setup.ts.
           setupFiles: ['packages/web/tests/client/setup.ts'],
-          // Same reason as the top-level fileParallelism below: kept isolated per project.
-          fileParallelism: false,
+          // Each file gets its own isolated worker, so cleanup() never has to reach across files.
+          maxWorkers: unitWorkers,
         },
       },
       {
@@ -66,11 +70,14 @@ export default defineConfig({
           name: 'db',
           include: ['packages/*/tests/{integration,e2e,collab,isolation,learning}/**/*.test.ts'],
           exclude: ['packages/app/tests/collab/**'],
+          // Every file wipes the databases it uses: one file at a time per database.
+          setupFiles: dbWorkers > 1 ? ['packages/testkit/src/worker-db.setup.ts'] : [],
+          maxWorkers: dbWorkers,
+          // Runs after the unit projects, never alongside them.
+          sequence: { groupOrder: 1 },
         },
       },
     ],
-    // Integration and e2e suites share a single Neo4j instance and must run one file at a time.
-    fileParallelism: false,
     testTimeout: 30_000,
     hookTimeout: 60_000,
     coverage: {

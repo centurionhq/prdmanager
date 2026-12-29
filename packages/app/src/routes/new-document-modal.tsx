@@ -1,8 +1,7 @@
 /**
- * "Nuevo documento" modal (SDD-013 §"Documentos", WO-356): the trigger button and inline-validated form
- * from `Documentos.dc.html`, ported onto the shared `Modal`/`Button` primitives (WO-348) and the real
- * `createDocument` mutation. Keeps the exact accessible names ("Nuevo documento", "Tipo de documento",
- * "Título", "Crear") the full-journey E2E already drives.
+ * «Crear a mano» (WO-1185, SDD-166): the blank-template form that «Nuevo documento» used to open (SDD-013,
+ * WO-356). Creating now starts in Construir, and BC and PRD only there (WO-1196, SDD-167). This stays for a
+ * blank document without the model, which the chat cannot do.
  */
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { documentTitleSchema, TEMPLATE_DOCUMENT_KINDS, type DocumentDetail, type DocumentKind } from '@prdm/contracts';
@@ -15,12 +14,15 @@ import formStyles from '../styles/forms.module.css';
 export interface NewDocumentModalProps {
   readonly orgSlug: string;
   readonly projectSlug: string;
+  /** The kind the list is filtered by: the form starts on it when it has a template. */
+  readonly filteredKind?: DocumentKind;
   readonly onCreated: (doc: DocumentDetail) => void;
 }
 
-const DEFAULT_KIND: DocumentKind = TEMPLATE_DOCUMENT_KINDS[0] ?? 'MRD';
+const MANUAL_KINDS = TEMPLATE_DOCUMENT_KINDS.filter((kind) => kind !== 'BC' && kind !== 'PRD');
+const DEFAULT_KIND: DocumentKind = MANUAL_KINDS[0] ?? 'MRD';
 
-export function NewDocumentModal({ orgSlug, projectSlug, onCreated }: NewDocumentModalProps): ReactElement {
+export function NewDocumentModal({ orgSlug, projectSlug, filteredKind, onCreated }: NewDocumentModalProps): ReactElement {
   const [open, setOpen] = useState(false);
   const [kind, setKind] = useState<DocumentKind>(DEFAULT_KIND);
   const [title, setTitle] = useState('');
@@ -31,9 +33,13 @@ export function NewDocumentModal({ orgSlug, projectSlug, onCreated }: NewDocumen
 
   const titleValid = documentTitleSchema.safeParse(title).success;
 
+  function start(): void {
+    setKind(MANUAL_KINDS.find((manual) => manual === filteredKind) ?? DEFAULT_KIND);
+    setOpen(true);
+  }
+
   function close(): void {
     setOpen(false);
-    setKind(DEFAULT_KIND);
     setTitle('');
     setTouched(false);
   }
@@ -50,15 +56,15 @@ export function NewDocumentModal({ orgSlug, projectSlug, onCreated }: NewDocumen
 
   return (
     <>
-      <Button type="button" variant="primary" onClick={() => setOpen(true)}>
-        Nuevo documento
+      <Button type="button" variant="secondary" onClick={start}>
+        Crear a mano
       </Button>
-      <Modal open={open} title="Nuevo documento" onClose={close}>
+      <Modal open={open} title="Crear a mano" onClose={close}>
         <form onSubmit={(event) => void handleSubmit(event)} noValidate>
           <div className={formStyles.field}>
             <label htmlFor="new-document-kind">Tipo de documento</label>
             <select id="new-document-kind" value={kind} onChange={(e) => setKind(e.target.value as DocumentKind)}>
-              {TEMPLATE_DOCUMENT_KINDS.map((k) => (
+              {MANUAL_KINDS.map((k) => (
                 <option key={k} value={k}>
                   {k}
                 </option>

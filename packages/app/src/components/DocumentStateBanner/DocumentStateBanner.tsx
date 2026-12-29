@@ -1,5 +1,5 @@
 /**
- * Read-only/connection banners for `DocumentDetail`/`CollabEditor` (SDD-013 §"Documentos", WO-358,
+ * Read-only/connection banners for `DocumentWorkbench`/`CollabEditor` (SDD-013 §"Documentos", WO-358,
  * `DocumentoEstados.dc.html`): the exact copy the canvas approved for each reason a document (or the
  * live connection to it) isn't editable right now.
  */

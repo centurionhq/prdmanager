@@ -22,6 +22,18 @@ describe('createPool', () => {
   });
 });
 
+describe('createPool acquisition timeout', () => {
+  test('gives up on a connection instead of waiting forever', () => {
+    pool = createPool({ connectionString: 'postgres://prdm_app:x@127.0.0.1:5432/prdm' });
+    expect(pool.options.connectionTimeoutMillis).toBe(30_000);
+  });
+
+  test('honors a custom acquisition timeout', () => {
+    pool = createPool({ connectionString: 'postgres://prdm_app:x@127.0.0.1:5432/prdm', connectionTimeoutMs: 50 });
+    expect(pool.options.connectionTimeoutMillis).toBe(50);
+  });
+});
+
 describe('connect', () => {
   test('wraps the pool with a Drizzle query builder', () => {
     pool = createPool({ connectionString: 'postgres://prdm_app:x@127.0.0.1:5432/prdm' });

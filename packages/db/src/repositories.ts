@@ -21,6 +21,14 @@ import { withTenantTx } from './tenant.js';
 import { buildDocumentsRepository, type DocumentsRepository } from './documents-repository.js';
 import { buildDocUpdatesRepository, type DocUpdatesRepository } from './doc-updates-repository.js';
 import { buildDocCommentsRepository, type DocCommentsRepository } from './doc-comments-repository.js';
+import { buildAttachmentsRepository, type AttachmentsRepository } from './asset-repository.js';
+import { buildExportsRepository, type ExportsRepository } from './export-repository.js';
+import { buildAgentJobsRepository, type AgentJobsRepository } from './jobs-repository.js';
+import { buildDesignSystemsRepository, type DesignSystemsRepository } from './design-system-repository.js';
+import { buildConnectorRepository, type ConnectorRepository } from './connector-repository.js';
+import { buildPreferencesRepository, type PreferencesRepository } from './preferences-repository.js';
+import { buildUserContentRepository, type UserContentRepository } from './user-content-repository.js';
+import { buildDesignCommentsRepository, buildDesignsRepository, type DesignCommentsRepository, type DesignsRepository } from './design-repository.js';
 import { buildAgentRepositories, type AgentRepositories } from './agent-repository.js';
 
 export type ProjectRecord = typeof projects.$inferSelect;
@@ -144,6 +152,15 @@ export interface OrgRepositories {
   docUpdates: DocUpdatesRepository;
   docComments: DocCommentsRepository;
   agent: AgentRepositories;
+  designs: DesignsRepository;
+  designComments: DesignCommentsRepository;
+  jobs: AgentJobsRepository;
+  exports: ExportsRepository;
+  attachments: AttachmentsRepository;
+  designSystems: DesignSystemsRepository;
+  preferences: PreferencesRepository;
+  userContent: UserContentRepository;
+  connectors: ConnectorRepository;
   forProject(projectId: string): ProjectScope;
 }
 
@@ -161,6 +178,15 @@ export function createTenantDb(pool: Pool): TenantDb {
         docUpdates: buildDocUpdatesRepository(pool, orgId),
         docComments: buildDocCommentsRepository(pool, orgId),
         agent: buildAgentRepositories(pool, orgId),
+        designs: buildDesignsRepository(pool, orgId),
+        designComments: buildDesignCommentsRepository(pool, orgId),
+        jobs: buildAgentJobsRepository(pool, orgId),
+        exports: buildExportsRepository(pool, orgId),
+        attachments: buildAttachmentsRepository(pool, orgId),
+        designSystems: buildDesignSystemsRepository(pool, orgId),
+        preferences: buildPreferencesRepository(pool, orgId),
+        userContent: buildUserContentRepository(pool, orgId),
+        connectors: buildConnectorRepository(pool, orgId),
         forProject: (projectId: string) => buildProjectScope(pool, orgId, projectId),
       };
     },

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Manual DeepSeek verification (ADR-006's own task list: "Script manual de verificación de DeepSeek (GET
- * /models confirma deepseek-v4-flash y una llamada con tools en streaming), excluido de CI y sin imprimir
+ * /models confirma deepseek-flash y una llamada con tools en streaming), excluido de CI y sin imprimir
  * la clave"). Throwaway — not part of the build, not imported by any package, never run in CI or by the
  * automated test suite (which exclusively uses FakeLlmClient, per SDD-009).
  *
@@ -16,7 +16,7 @@ import OpenAI from 'openai';
 
 const apiKey = process.env.DEEPSEEK_API_KEY;
 const baseURL = process.env.DEEPSEEK_BASE_URL ?? 'https://api.deepseek.com';
-const model = process.env.DEEPSEEK_MODEL ?? 'deepseek-v4-flash';
+const model = process.env.DEEPSEEK_MODEL ?? 'deepseek-flash';
 
 if (!apiKey) {
   console.error('DEEPSEEK_API_KEY is not set (check .env) — aborting without making any request.');

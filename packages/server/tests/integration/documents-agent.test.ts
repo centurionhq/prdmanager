@@ -6,6 +6,7 @@ import { Neo4jGraphDatabase } from '@prdm/core';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { buildServer } from '../../src/build-server.js';
+import { TEXT_ONLY_CAPABILITIES } from '../../src/agent/llm-client.js';
 import { createFakeLlmClient, type FakeLlmClient } from '../../src/agent/fake-llm-client.js';
 import { toolCallSequenceIssues } from '../../src/agent/agent-loop.js';
 import type { LlmClient, LlmMessage } from '../../src/agent/llm-client.js';
@@ -270,7 +271,7 @@ describe('.../documents/:docId/agent/messages (WO-172)', () => {
     // Burn the org's whole daily allowance before the turn starts.
     await pg.ownerPool.query(
       `INSERT INTO "llm_usage" (org_id, usage_date, total_tokens) VALUES ($1, CURRENT_DATE, 100000000)
-       ON CONFLICT (org_id, usage_date) DO UPDATE SET total_tokens = 100000000`,
+       ON CONFLICT (org_id, usage_date, bucket) DO UPDATE SET total_tokens = 100000000`,
       [org.id],
     );
 
@@ -388,10 +389,16 @@ describe('.../documents/:docId/agent/messages (WO-172)', () => {
     const gate = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });
+    let streamOpened: () => void = () => {};
+    const streaming = new Promise<void>((resolve) => {
+      streamOpened = resolve;
+    });
     // A hand-rolled LlmClient (not the scripted fake) so the test can hold the first request's stream
     // open deterministically — no wall-clock wait, just an explicit gate this test controls.
     const controlledLlmClient: LlmClient = {
+      capabilities: TEXT_ONLY_CAPABILITIES,
       async *streamChat() {
+        streamOpened();
         yield { type: 'token' as const, text: 'still working' };
         await gate;
         yield { type: 'done' as const, finishReason: 'stop' as const };
@@ -407,8 +414,9 @@ describe('.../documents/:docId/agent/messages (WO-172)', () => {
       payload: { message: 'first' },
     });
 
-    // Give the first request's handler a tick to register itself as an active stream before firing the second.
-    await new Promise((resolve) => setImmediate(resolve));
+    // The second request is sent only once the first is streaming: sent sooner it can overtake it, hold the
+    // stream itself and wait on a gate that only its own answer would open.
+    await streaming;
 
     const secondRes = await app.inject({
       method: 'POST',
@@ -454,6 +462,66 @@ describe('.../documents/:docId/agent/messages (WO-172)', () => {
     expect(secondCallContents).toContain('turn two');
     expect(await countRows('agent_conversations', 'org_id = $1', [org.id])).toBe(1); // reused, not duplicated
 
+    await app.close();
+  });
+
+  test('WO-971 (ADR-015): the reasoning is persisted and replayed to the provider, never shown to the client, and its breakdown counted', async () => {
+    const llmClient = createFakeLlmClient([
+      [
+        { type: 'reasoning', chars: 14, text: 'private-thought' },
+        { type: 'token', text: 'first' },
+        { type: 'usage', promptTokens: 100, completionTokens: 20, totalTokens: 120, cacheHitTokens: 60, cacheMissTokens: 40, reasoningTokens: 12 },
+        { type: 'done', finishReason: 'stop' },
+      ],
+      [{ type: 'token', text: 'second' }, { type: 'done', finishReason: 'stop' }],
+    ]);
+    const app = buildApp(llmClient);
+    const { org, project, docId, editorACookie } = await setupOrgProjectAndDocument(app);
+    const send = async (message: string) =>
+      app.inject({ method: 'POST', url: sseUrl(org, project, docId), headers: await mutationHeaders(app, AUTH_HOST(), ORIGIN(), editorACookie), payload: { message } });
+
+    const first = await send('one');
+    await send('two');
+
+    expect(llmClient.calls[1]!.messages.find((m) => m.role === 'assistant')).toMatchObject({ content: 'first', reasoningContent: 'private-thought' });
+    const restored = await app.inject({
+      method: 'GET',
+      url: `/api/app/organizations/${org.slug}/projects/${project.slug}/documents/${docId}/agent/conversation`,
+      headers: { ...AUTH_HOST(), cookie: editorACookie },
+    });
+    expect(first.payload + restored.payload).not.toContain('private-thought');
+    const usage = await pg.ownerPool.query(`SELECT cache_hit_tokens, cache_miss_tokens, reasoning_tokens FROM llm_usage WHERE org_id = $1`, [org.id]);
+    expect(usage.rows).toEqual([{ cache_hit_tokens: 60, cache_miss_tokens: 40, reasoning_tokens: 12 }]);
+
+    await app.close();
+  });
+
+  test('«Detener» cuts the panel’s turn on the server: what was said is saved as stopped', async () => {
+    let begin!: () => void;
+    const started = new Promise<void>((resolve) => (begin = resolve));
+    const llmClient: LlmClient = {
+      capabilities: TEXT_ONLY_CAPABILITIES,
+      async *streamChat({ signal }) {
+        yield { type: 'token', text: 'Voy' };
+        const aborted = new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve()));
+        begin();
+        await aborted;
+        yield { type: 'done', finishReason: 'aborted' };
+      },
+    };
+    const app = buildApp(llmClient);
+    const { org, project, docId, editorACookie, viewer } = await setupOrgProjectAndDocument(app);
+    const post = async (url: string, payload: Record<string, unknown>, cookie = editorACookie) =>
+      app.inject({ method: 'POST', url, payload, headers: { ...(await mutationHeaders(app, AUTH_HOST(), ORIGIN(), cookie)), 'x-construir-turn': 'turn-1' } });
+    const stopUrl = sseUrl(org, project, docId).replace(/messages$/, 'stop');
+    const turn = post(sseUrl(org, project, docId), { message: 'hola' }).then((res) => res);
+    await started;
+
+    expect((await post(stopUrl, { turnId: 'turn-1' }, await signIn(app, viewer.email))).statusCode).toBe(403);
+    expect((await post(stopUrl, { turnId: 'turn-1' })).json()).toEqual({ stopped: true });
+
+    expect((await turn).payload).toContain(JSON.stringify({ type: 'done', finishReason: 'aborted' }));
+    expect(await countRows('agent_messages', "content = 'Voy' AND finish_reason = $1", ['aborted'])).toBe(1);
     await app.close();
   });
 });

@@ -22,6 +22,7 @@
 import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import { decodeCursor, paginateKeyset } from './pagination.js';
+import type { PgDatabase } from './pool.js';
 import { commits } from './schema/documents.js';
 import { withTenantTx } from './tenant.js';
 
@@ -145,13 +146,17 @@ export interface CommitFilesRow {
  */
 export async function findCommitsReferencingAny(pool: Pool, orgId: string, projectId: string, woIds: readonly string[]): Promise<CommitFilesRow[]> {
   if (woIds.length === 0) return [];
-  return withTenantTx(pool, orgId, async (tx) => {
-    const rows = await tx
-      .select({ sha: commits.sha, files: commits.files })
-      .from(commits)
-      .where(and(eq(commits.projectId, projectId), sql`${commits.refs} && ARRAY[${sql.join(woIds.map((id) => sql`${id}`), sql`, `)}]::text[]`));
-    return rows;
-  });
+  return withTenantTx(pool, orgId, (tx) => selectCommitsReferencingAny(tx, projectId, woIds));
+}
+
+/** {@link findCommitsReferencingAny} for a caller already inside a tenant transaction: asking the pool
+ * for a second connection from there deadlocks it under concurrency. */
+export async function selectCommitsReferencingAny(tx: PgDatabase, projectId: string, woIds: readonly string[]): Promise<CommitFilesRow[]> {
+  if (woIds.length === 0) return [];
+  return tx
+    .select({ sha: commits.sha, files: commits.files })
+    .from(commits)
+    .where(and(eq(commits.projectId, projectId), sql`${commits.refs} && ARRAY[${sql.join(woIds.map((id) => sql`${id}`), sql`, `)}]::text[]`));
 }
 
 /** Newest-first (by commit `date`, `sha` as tiebreaker) paginated listing for one project (SDD-012, WO-332). */

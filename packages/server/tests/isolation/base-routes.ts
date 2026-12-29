@@ -9,6 +9,7 @@
  * route with no cross-tenant resource id to probe at all (it lists only the caller's own resources, or
  * creates a brand-new one).
  */
+import type { IsolationFixtures } from './types.js';
 import { registerIsolationProbe } from './registry.js';
 import type { RouteProbeCase, RouteProbeConfig } from './types.js';
 
@@ -164,6 +165,43 @@ export function registerBaseIsolationRoutes(): void {
     crossOrg: crossOrgSession((f) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, docId: 'PRD-001' } })),
     sameOrgOtherProject: sameOrgOutsiderSession((f) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, docId: 'PRD-001' } })),
   });
+
+  // SDD-009/SDD-140: the editor panel's agent routes and Construir's conversations. Registered only with a
+  // model configured, which is why `isolation.test.ts` passes a fake one.
+  const documentPath = (f: IsolationFixtures) => ({ orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, docId: 'PRD-001', proposalId: 'x' });
+  const conversationPath = (f: IsolationFixtures) => ({ orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, conversationId: f.conversationA1.id, editId: f.conversationA1.id });
+  const preferencePath = (f: IsolationFixtures) => ({ orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, preferenceId: '00000000-0000-4000-8000-000000000000' });
+  const agent = '/api/app/organizations/:orgSlug/projects/:projectSlug/documents/:docId/agent';
+  const construir = '/api/app/organizations/:orgSlug/projects/:projectSlug/construir/conversations';
+  for (const [method, path, pathFor, body] of [
+    ['GET', `${agent}/conversation`, documentPath, undefined],
+    ['POST', `${agent}/messages`, documentPath, { message: 'hi' }],
+    ['POST', `${agent}/stop`, documentPath, { turnId: 'probe' }],
+    ['POST', `${agent}/proposals/:proposalId/accept`, documentPath, undefined],
+    ['POST', `${agent}/proposals/:proposalId/reject`, documentPath, undefined],
+    ['GET', construir, conversationPath, undefined],
+    ['GET', construir.replace('/conversations', '/metrics'), conversationPath, undefined],
+    ['GET', construir.replace('/conversations', '/preferences'), conversationPath, undefined],
+    ['DELETE', construir.replace('/conversations', '/preferences/:preferenceId'), preferencePath, undefined],
+    ['POST', `${construir}/:conversationId/fork`, conversationPath, { messageId: '00000000-0000-4000-8000-000000000000' }],
+    ['POST', construir, conversationPath, undefined],
+    ['GET', `${construir}/:conversationId`, conversationPath, undefined],
+    ['GET', `${construir}/:conversationId/requirements`, conversationPath, undefined],
+    ['GET', `${construir}/:conversationId/justification`, conversationPath, undefined],
+    ['POST', `${construir}/:conversationId/justification`, conversationPath, { ids: ['FB-001'] }],
+    ['POST', `${construir}/:conversationId/messages`, conversationPath, { message: 'hi' }],
+    ['POST', `${construir}/:conversationId/edits/:editId/undo`, conversationPath, {}],
+    ['POST', `${construir}/:conversationId/card`, conversationPath, { cardId: 'c', kind: 'confirm', confirmed: true }],
+    ['POST', `${construir}/:conversationId/import-preview`, conversationPath, {}],
+    ['POST', `${construir}/:conversationId/stop`, conversationPath, { turnId: 'probe' }],
+  ] as const) {
+    const params = (f: IsolationFixtures) => ({ path: pathFor(f), ...(body ? { body } : {}) });
+    registerIsolationProbe(method, path, { mutating: method !== 'GET', crossOrg: crossOrgSession(params), sameOrgOtherProject: sameOrgOutsiderSession(params) });
+  }
+
+  // SDD-142 (WO-963): taking a copy of a design off the board.
+  const copyPath = (f: IsolationFixtures) => ({ path: { ...conversationPath(f), designId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' }, body: {} });
+  registerIsolationProbe('POST', `${construir}/:conversationId/designs/:designId/discard-copy`, { mutating: true, crossOrg: crossOrgSession(copyPath), sameOrgOtherProject: sameOrgOutsiderSession(copyPath) });
 
   registerIsolationProbe('POST', '/api/app/organizations/:orgSlug/projects/:projectSlug/documents/:docId/request-review', {
     mutating: true,
@@ -644,4 +682,204 @@ export function registerBaseIsolationRoutes(): void {
     crossOrg: crossOrgSession((f) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug }, body: { headSha: 'a'.repeat(40) } })),
     sameOrgOtherProject: sameOrgOutsiderSession((f) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug }, body: { headSha: 'a'.repeat(40) } })),
   });
+
+  // SDD-141 (WO-925): a design's preview URL. resolveVisibleProject() 404s both callers before the design
+  // id is looked at, so a well-formed one is enough.
+  registerIsolationProbe('POST', '/api/app/organizations/:orgSlug/projects/:projectSlug/designs/:designId/preview', {
+    mutating: true,
+    crossOrg: crossOrgSession((f) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, designId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' } })),
+    sameOrgOtherProject: sameOrgOutsiderSession((f) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, designId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' } })),
+  });
+
+  // SDD-141 (WO-930): design jobs. As above, the project is resolved before any job id is looked at.
+  const designJobs = '/api/app/organizations/:orgSlug/projects/:projectSlug/design-jobs';
+  const jobPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, jobId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' } });
+  for (const [method, suffix] of [['GET', ''], ['GET', '/:jobId'], ['GET', '/:jobId/events'], ['POST', '/:jobId/cancel'], ['POST', '/:jobId/retry']] as const) {
+    registerIsolationProbe(method, `${designJobs}${suffix}`, {
+      ...(method === 'POST' ? { mutating: true } : {}),
+      crossOrg: crossOrgSession(jobPath),
+      sameOrgOtherProject: sameOrgOutsiderSession(jobPath),
+    });
+  }
+
+  // SDD-155 (WO-1072): a design's exports. The project is resolved before any design or job id is looked at.
+  const exportsRoute = '/api/app/organizations/:orgSlug/projects/:projectSlug/designs/:designId/exports';
+  const exportPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({
+    path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, designId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11', jobId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' },
+    body: { format: 'html' },
+  });
+  for (const [method, suffix] of [['GET', ''], ['POST', ''], ['GET', '/:jobId'], ['GET', '/:jobId/download'], ['POST', '/:jobId/cancel'], ['POST', '/:jobId/retry']] as const) {
+    registerIsolationProbe(method, `${exportsRoute}${suffix}`, {
+      ...(method === 'POST' ? { mutating: true } : {}),
+      crossOrg: crossOrgSession(exportPath),
+      sameOrgOtherProject: sameOrgOutsiderSession(exportPath),
+    });
+  }
+
+  // SDD-156 (WO-1103): data connectors and a board's data. The project is resolved before any id is looked at.
+  const connectors = '/api/app/organizations/:orgSlug/projects/:projectSlug/connectors';
+  const connectorPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({
+    path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, connectorId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' },
+    body: { name: 'x', url: 'https://api.test/x', minIntervalSeconds: 300 },
+  });
+  for (const [method, suffix] of [['GET', ''], ['POST', ''], ['PUT', '/:connectorId'], ['POST', '/:connectorId/test']] as const) {
+    registerIsolationProbe(method, `${connectors}${suffix}`, {
+      ...(method === 'GET' ? {} : { mutating: true }),
+      crossOrg: crossOrgSession(connectorPath),
+      sameOrgOtherProject: sameOrgOutsiderSession(connectorPath),
+    });
+  }
+  for (const method of ['GET', 'POST'] as const) {
+    registerIsolationProbe(method, '/api/app/organizations/:orgSlug/projects/:projectSlug/designs/:designId/data', {
+      ...(method === 'GET' ? {} : { mutating: true }),
+      crossOrg: crossOrgSession(exportPath),
+      sameOrgOtherProject: sameOrgOutsiderSession(exportPath),
+    });
+  }
+
+  // SDD-155 (WO-1071): the hand-off link of a design.
+  registerIsolationProbe('GET', '/api/app/organizations/:orgSlug/projects/:projectSlug/designs/:designId/handoff', {
+    crossOrg: crossOrgSession(exportPath),
+    sameOrgOtherProject: sameOrgOutsiderSession(exportPath),
+  });
+
+  // SDD-155 (WO-1075): files attached to a conversation, found only by its owner under its own project.
+  const attachments = '/api/app/organizations/:orgSlug/projects/:projectSlug/construir/conversations/:conversationId/attachments';
+  const attachmentPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({
+    path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, conversationId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11', attachmentId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' },
+  });
+  for (const [method, suffix] of [['GET', ''], ['POST', ''], ['GET', '/:attachmentId/content'], ['DELETE', '/:attachmentId']] as const) {
+    registerIsolationProbe(method, `${attachments}${suffix}`, {
+      ...(method === 'GET' ? {} : { mutating: true }),
+      crossOrg: crossOrgSession(attachmentPath),
+      sameOrgOtherProject: sameOrgOutsiderSession(attachmentPath),
+    });
+  }
+
+  // SDD-155 (WO-1074): the picture of a marked screen goes to the caller's own conversation.
+  registerIsolationProbe('POST', `${attachments}/captures`, {
+    mutating: true,
+    crossOrg: crossOrgSession(attachmentPath),
+    sameOrgOtherProject: sameOrgOutsiderSession(attachmentPath),
+  });
+
+  // SDD-155 (WO-1087): importing into a project; the project is resolved before anything is read or fetched.
+  const designImport = '/api/app/organizations/:orgSlug/projects/:projectSlug/design-import';
+  const importRequest = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug }, body: { source: 'url', url: 'https://example.test/' } });
+  for (const method of ['GET', 'POST'] as const) {
+    registerIsolationProbe(method, designImport, {
+      ...(method === 'POST' ? { mutating: true } : {}),
+      crossOrg: crossOrgSession(importRequest),
+      sameOrgOtherProject: sameOrgOutsiderSession(importRequest),
+    });
+  }
+
+  // SDD-141: a project's designs. The project is resolved before any design id is looked at.
+  const designsRoute = '/api/app/organizations/:orgSlug/projects/:projectSlug/designs';
+  // SDD-154 (WO-1032): the catalog. The project is resolved before any card is looked at.
+  const catalogRoute = '/api/app/organizations/:orgSlug/projects/:projectSlug/catalog';
+  const cardPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, type: 'template', id: 'analytics-panel' }, body: {} });
+  for (const [method, suffix] of [['GET', ''], ['GET', '/:type/:id'], ['POST', '/template/:id/preview'], ['POST', '/template/:id/designs']] as const) {
+    registerIsolationProbe(method, `${catalogRoute}${suffix}`, { mutating: method !== 'GET', crossOrg: crossOrgSession(cardPath), sameOrgOtherProject: sameOrgOutsiderSession(cardPath) });
+  }
+
+  // SDD-154 (WO-1037): the project's own skills and templates.
+  const ownPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({
+    path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, contentId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' },
+    body: { type: 'skill', name: 'Probe', when: 'x', files: [{ path: 'SKILL.md', content: 'x' }] },
+  });
+  for (const [method, suffix] of [['GET', ''], ['GET', '/:contentId'], ['POST', '']] as const) {
+    registerIsolationProbe(method, `${catalogRoute}/own${suffix}`, { mutating: method !== 'GET', crossOrg: crossOrgSession(ownPath), sameOrgOtherProject: sameOrgOutsiderSession(ownPath) });
+  }
+
+  // SDD-154 (WO-1038): approving them, and keeping a design as a template.
+  const reviewPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: ownPath(f).path, body: { version: 1, decision: 'approved' } });
+  registerIsolationProbe('POST', `${catalogRoute}/own/:contentId/review`, { mutating: true, crossOrg: crossOrgSession(reviewPath), sameOrgOtherProject: sameOrgOutsiderSession(reviewPath) });
+  const keepPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, designId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' }, body: { name: 'Probe' } });
+  registerIsolationProbe('POST', '/api/app/organizations/:orgSlug/projects/:projectSlug/designs/:designId/template', { mutating: true, crossOrg: crossOrgSession(keepPath), sameOrgOtherProject: sameOrgOutsiderSession(keepPath) });
+
+  const designPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, designId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11', number: '1' } });
+  for (const suffix of ['', '/:designId', '/:designId/file', '/:designId/revisions']) {
+    registerIsolationProbe('GET', `${designsRoute}${suffix}`, { crossOrg: crossOrgSession(designPath), sameOrgOtherProject: sameOrgOutsiderSession(designPath) });
+  }
+  const restoreRevision = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: { expectedRevision: 1 } });
+  registerIsolationProbe('POST', `${designsRoute}/:designId/revisions/:number/restore`, { mutating: true, crossOrg: crossOrgSession(restoreRevision), sameOrgOtherProject: sameOrgOutsiderSession(restoreRevision) });
+
+  // SDD-142 (WO-949): editing by hand, undo and redo.
+  const editDesign = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: { path: 'index.html', expectedVersion: 1, operations: [{ kind: 'remove', id: 'cn-1' }] } });
+  for (const [suffix, request] of [['edit', editDesign], ['undo', restoreRevision], ['redo', restoreRevision]] as const) {
+    registerIsolationProbe('POST', `${designsRoute}/:designId/${suffix}`, { mutating: true, crossOrg: crossOrgSession(request), sameOrgOtherProject: sameOrgOutsiderSession(request) });
+  }
+  // SDD-154 (F5-22): the slides of a deck changed by hand.
+  const editSlides = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: { expectedRevision: 1, operation: { kind: 'delete', slideId: 's1' } } });
+  registerIsolationProbe('POST', `${designsRoute}/:designId/slides`, { mutating: true, crossOrg: crossOrgSession(editSlides), sameOrgOtherProject: sameOrgOutsiderSession(editSlides) });
+  // SDD-142 (WO-956): a shared style changed by hand.
+  const tweakDesign = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: { expectedRevision: 1, changes: [{ name: '--accent', value: '#000' }] } });
+  registerIsolationProbe('POST', `${designsRoute}/:designId/tweaks`, { mutating: true, crossOrg: crossOrgSession(tweakDesign), sameOrgOtherProject: sameOrgOutsiderSession(tweakDesign) });
+  // SDD-142 (WO-959, WO-967, WO-968): comments, sharing and the metrics of manual edits.
+  const comments = `${designsRoute}/:designId/comments`;
+  const newComment = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: { path: 'index.html', anchor: { type: 'point', x: 0, y: 0 }, body: 'x' } });
+  const commentStatus = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({
+    path: { ...designPath(f).path, commentId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' },
+    body: { status: 'resolved' },
+  });
+  for (const route of [comments, `${designsRoute}/:designId/share`, '/api/app/organizations/:orgSlug/projects/:projectSlug/construir-metrics']) {
+    registerIsolationProbe('GET', route, { crossOrg: crossOrgSession(designPath), sameOrgOtherProject: sameOrgOutsiderSession(designPath) });
+  }
+  registerIsolationProbe('POST', comments, { mutating: true, crossOrg: crossOrgSession(newComment), sameOrgOtherProject: sameOrgOutsiderSession(newComment) });
+  registerIsolationProbe('PATCH', `${comments}/:commentId`, { mutating: true, crossOrg: crossOrgSession(commentStatus), sameOrgOtherProject: sameOrgOutsiderSession(commentStatus) });
+  // SDD-142 (WO-961): sending comments to the designer.
+  const sendThem = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: { commentIds: ['6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11'] } });
+  registerIsolationProbe('POST', `${comments}/send`, { mutating: true, crossOrg: crossOrgSession(sendThem), sameOrgOtherProject: sameOrgOutsiderSession(sendThem) });
+
+  // SDD-168 (WO-1200, WO-1202): which document a design illustrates, and approving its revision with it.
+  const associate = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: { docId: null } });
+  registerIsolationProbe('PUT', `${designsRoute}/:designId/document`, { mutating: true, crossOrg: crossOrgSession(associate), sameOrgOtherProject: sameOrgOutsiderSession(associate) });
+  const approve = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, docId: 'PRD-001' }, body: {} });
+  registerIsolationProbe('POST', '/api/app/organizations/:orgSlug/projects/:projectSlug/documents/:docId/design-pins', { mutating: true, crossOrg: crossOrgSession(approve), sameOrgOtherProject: sameOrgOutsiderSession(approve) });
+  registerIsolationProbe('GET', '/api/app/organizations/:orgSlug/projects/:projectSlug/documents/:docId/design-pins', { mutating: false, crossOrg: crossOrgSession(approve), sameOrgOtherProject: sameOrgOutsiderSession(approve) });
+
+  // SDD-163 (WO-1171): element locks. Unlocking takes its target in the query.
+  const locks = `${designsRoute}/:designId/locks`;
+  const lockTarget = { path: 'index.html', elementId: 'cn-1' };
+  const lockOne = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: lockTarget });
+  const unlockOne = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), query: lockTarget });
+  registerIsolationProbe('GET', locks, { crossOrg: crossOrgSession(designPath), sameOrgOtherProject: sameOrgOutsiderSession(designPath) });
+  registerIsolationProbe('POST', locks, { mutating: true, crossOrg: crossOrgSession(lockOne), sameOrgOtherProject: sameOrgOutsiderSession(lockOne) });
+  registerIsolationProbe('DELETE', locks, { mutating: true, crossOrg: crossOrgSession(unlockOne), sameOrgOtherProject: sameOrgOutsiderSession(unlockOne) });
+
+  // SDD-141 (WO-939): the project's design systems.
+  const designSystems = '/api/app/organizations/:orgSlug/projects/:projectSlug/design-systems';
+  const projectPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug } });
+  registerIsolationProbe('GET', designSystems, { crossOrg: crossOrgSession(projectPath), sameOrgOtherProject: sameOrgOutsiderSession(projectPath) });
+  const chooseSystem = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...projectPath(f), body: { id: 'centurion' } });
+  registerIsolationProbe('PUT', `${designSystems}/active`, { mutating: true, crossOrg: crossOrgSession(chooseSystem), sameOrgOtherProject: sameOrgOutsiderSession(chooseSystem) });
+
+  // SDD-153 (WO-1007): a project's own design systems.
+  const aSystem = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ path: { ...projectPath(f).path, systemId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' } });
+  const newSystem = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...projectPath(f), body: { name: 'x' } });
+  const changeSystem = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...aSystem(f), body: { expectedVersion: 2, rules: 'x' } });
+  const undoSystem = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...aSystem(f), body: { expectedVersion: 2 } });
+  registerIsolationProbe('POST', designSystems, { mutating: true, crossOrg: crossOrgSession(newSystem), sameOrgOtherProject: sameOrgOutsiderSession(newSystem) });
+  registerIsolationProbe('PATCH', `${designSystems}/:systemId`, { mutating: true, crossOrg: crossOrgSession(changeSystem), sameOrgOtherProject: sameOrgOutsiderSession(changeSystem) });
+  registerIsolationProbe('GET', `${designSystems}/:systemId/versions`, { crossOrg: crossOrgSession(aSystem), sameOrgOtherProject: sameOrgOutsiderSession(aSystem) });
+  registerIsolationProbe('POST', `${designSystems}/:systemId/undo`, { mutating: true, crossOrg: crossOrgSession(undoSystem), sameOrgOtherProject: sameOrgOutsiderSession(undoSystem) });
+
+  const approveIt = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...aSystem(f), body: { version: 1 } });
+  registerIsolationProbe('POST', `${designSystems}/:systemId/approve`, { mutating: true, crossOrg: crossOrgSession(approveIt), sameOrgOtherProject: sameOrgOutsiderSession(approveIt) });
+
+  registerIsolationProbe('GET', `${designSystems}/:systemId`, { crossOrg: crossOrgSession(aSystem), sameOrgOtherProject: sameOrgOutsiderSession(aSystem) });
+  const sampleIt = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...aSystem(f), body: {} });
+  registerIsolationProbe('POST', `${designSystems}/:systemId/preview`, { mutating: true, crossOrg: crossOrgSession(sampleIt), sameOrgOtherProject: sameOrgOutsiderSession(sampleIt) });
+
+  const exportIt = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...aSystem(f), query: { format: 'css' } });
+  registerIsolationProbe('GET', `${designSystems}/:systemId/export`, { crossOrg: crossOrgSession(exportIt), sameOrgOtherProject: sameOrgOutsiderSession(exportIt) });
+  const importIt = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...projectPath(f), body: { archive: 'UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==' } });
+  registerIsolationProbe('POST', `${designSystems}/import`, { mutating: true, crossOrg: crossOrgSession(importIt), sameOrgOtherProject: sameOrgOutsiderSession(importIt) });
+
+  const uploadIt = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...projectPath(f), body: { name: 'x', files: [{ name: 'a.css', content: ':root{--a:#fff}' }] } });
+  registerIsolationProbe('POST', `${designSystems}/from-files`, { mutating: true, crossOrg: crossOrgSession(uploadIt), sameOrgOtherProject: sameOrgOutsiderSession(uploadIt) });
+
+  // WO-1091: which media features the project is offered.
+  registerIsolationProbe('GET', '/api/app/organizations/:orgSlug/projects/:projectSlug/media', { crossOrg: crossOrgSession(projectPath), sameOrgOtherProject: sameOrgOutsiderSession(projectPath) });
 }

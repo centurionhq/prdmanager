@@ -5,7 +5,7 @@
  */
 import { expect, test } from '@playwright/test';
 import { startJourney, stopJourney, type Journey } from './harness.js';
-import { expectNoViolations, login, switchToMarkdownTab } from './accessibility-helpers.js';
+import { createDocument, expectNoViolations, login, switchToMarkdownTab, openEditor } from './accessibility-helpers.js';
 
 let journey: Journey;
 
@@ -112,31 +112,30 @@ test.describe('Accessibility gate: ported frontend screens (WO-369)', () => {
     }
   });
 
-  test('the documents list, its "Nuevo documento" modal, and a document detail page are clean', async ({ page }) => {
+  test('the documents list, its «Crear a mano» modal, and a document detail page are clean', async ({ page }) => {
     const { baseUrl, org, project, alice } = journey;
     await login(page, baseUrl, alice.email);
 
     await page.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/documents`);
     await expectNoViolations(page, 'Documentos (list)');
 
-    await page.getByRole('button', { name: 'Nuevo documento' }).click();
+    await page.getByRole('button', { name: 'Crear a mano' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
-    await expectNoViolations(page, 'Documentos: "Nuevo documento" modal (open)');
-    const dialog = page.getByRole('dialog');
-    await dialog.getByLabel('Tipo de documento').selectOption('PRD');
-    await dialog.getByLabel('Título').fill('A11y Review PRD');
-    await dialog.getByRole('button', { name: 'Crear' }).click();
+    await expectNoViolations(page, 'Documentos: «Crear a mano» modal (open)');
+    await page.getByRole('dialog').getByRole('button', { name: 'Cancelar' }).click();
+    await createDocument(page, 'PRD', 'A11y Review PRD');
 
     const link = page.getByRole('row', { name: 'A11y Review PRD' }).getByRole('link', { name: /^PRD-\d+$/ });
     await expect(link).toBeVisible();
     await link.click();
+    await openEditor(page);
     await expect(page.getByRole('heading', { name: 'A11y Review PRD' })).toBeVisible();
 
     // A body with headings/lists/tasks/a link, so the block editor actually renders every construct
     // WO-387's own checklist calls out, not just an empty document.
     await switchToMarkdownTab(page);
     await page.locator('.cm-content').click();
-    // A fresh PRD's body isn't empty -- "Nuevo documento" seeds it from the PRD template ("## Resumen/##
+    // A fresh PRD's body isn't empty -- «Crear a mano» seeds it from the PRD template ("## Resumen/##
     // Requisitos/## Fuera de alcance"), so select-all before typing to replace it outright.
     await page.keyboard.press('Control+a');
     const lines = ['# Overview', '', 'A **bold** point with a [link](https://example.com).', '', '- one', '- two', '', '- [ ] pending task'];

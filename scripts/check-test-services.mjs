@@ -3,7 +3,7 @@
  * PRD-008 §4.2 (WO-401): `npm run test:services:check`. Exits 0 only if both the Neo4j and Postgres test
  * instances are reachable with the credentials in `.env` (`NEO4J_TEST_URI`, `DATABASE_TEST_URL`,
  * `DATABASE_TEST_MIGRATION_URL`) — the same three variables `packages/testkit/src/db.ts` and `pg.ts`
- * already read. Used by the pre-commit/pre-push hooks (SDD-017 §4.3/4.4) to fail fast with an actionable
+ * already read. Used by the pre-push hook (SDD-017 §4.4) to fail fast with an actionable
  * message instead of letting a test file hang or error obscurely.
  *
  * Usage: node scripts/check-test-services.mjs
@@ -16,11 +16,8 @@ import pg from 'pg';
 const ROOT = resolve(import.meta.dirname, '..');
 const ENV_FILE = resolve(ROOT, '.env');
 
-// Load .env whenever any of the three variables this script actually requires (none of which has a
-// fallback -- NEO4J_TEST_URI does, see checkNeo4j() below) isn't already in the environment.
-if ((!process.env.NEO4J_PASSWORD || !process.env.DATABASE_TEST_URL || !process.env.DATABASE_TEST_MIGRATION_URL) && existsSync(ENV_FILE)) {
-  process.loadEnvFile(ENV_FILE);
-}
+// Never overrides the real environment. NEO4J_TEST_URI has a default, but the one in .env comes first.
+if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 
 async function checkNeo4j() {
   const uri = process.env.NEO4J_TEST_URI ?? 'neo4j://127.0.0.1:7688';

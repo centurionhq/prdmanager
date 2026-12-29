@@ -69,7 +69,7 @@ export const documentVersionSummarySchema = z.object({
   id: z.string(),
   versionNo: z.number().int().positive(),
   label: z.string().nullable(),
-  reason: z.enum(['manual', 'review_request', 'published', 'agent_accept', 'restore', 'engine_write', 'import']),
+  reason: z.enum(['manual', 'review_request', 'published', 'agent_accept', 'agent_edit', 'restore', 'engine_write', 'import']),
   renderedMarkdown: z.string(),
   frontmatter: z.record(z.string(), z.unknown()),
   contentHash: z.string(),

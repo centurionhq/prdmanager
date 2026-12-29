@@ -2,7 +2,7 @@
  * `DeepSeekClient` (SDD-009 §Diseño; ADR-006): the real `LlmClient` (WO-167), a thin adapter over
  * `openai` 7.15.0's `chat.completions.create({stream: true})` pointed at DeepSeek's OpenAI-compatible API
  * (`baseURL: env.DEEPSEEK_BASE_URL ?? 'https://api.deepseek.com'`, `model: env.DEEPSEEK_MODEL ??
- * 'deepseek-v4-flash'`). Never constructed in `main.ts` from an env flag (SDD-009: "No se habilita por
+ * 'deepseek-flash'`). Never constructed in `main.ts` from an env flag (SDD-009: "No se habilita por
  * variable de entorno en main.ts") — `main.ts` always builds one when `env.deepseek` is present, and no
  * test ever does.
  *
@@ -21,12 +21,20 @@
 import OpenAI from 'openai';
 import type { ChatCompletionChunk } from 'openai/resources/chat/completions.js';
 import type { Logger } from 'openai/client.js';
+import { TEXT_ONLY_CAPABILITIES } from './llm-client.js';
 import type { LlmClient, LlmEvent, LlmFinishReason, LlmMessage, LlmToolCall, LlmToolDefinition, StreamChatInput } from './llm-client.js';
 
 export const DEFAULT_DEEPSEEK_BASE_URL = 'https://api.deepseek.com';
-export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-v4-flash';
+/** `deepseek-v4-flash` is a legacy alias of this since DeepSeek-V4.1 (verified on the pricing page). */
+export const DEFAULT_DEEPSEEK_MODEL = 'deepseek-flash';
+/** The most `max_tokens` takes, reasoning included: 384K (api-docs.deepseek.com/api/create-chat-completion). */
+export const DEEPSEEK_MAX_OUTPUT_TOKENS = 393_216;
+/** The ids that take images (api-docs.deepseek.com/guides/vision); the legacy ones are served by the first. */
+const VISION_MODELS: ReadonlySet<string> = new Set([DEFAULT_DEEPSEEK_MODEL, 'deepseek-v4-flash', 'deepseek-v4-flash-vision-exp']);
 
-const FIXED_ERROR_MESSAGE = 'the language model is temporarily unavailable';
+const FIXED_ERROR_MESSAGE = 'El modelo de lenguaje no está disponible en este momento. Probá de nuevo en unos minutos.';
+/** 402: retrying cannot help until someone tops up the account. */
+const NO_BALANCE_MESSAGE = 'La cuenta del modelo no tiene saldo. Avisale a quien administra la plataforma para que la recargue.';
 
 export interface DeepSeekClientOptions {
   apiKey: string;
@@ -35,26 +43,6 @@ export interface DeepSeekClientOptions {
   /** Defaults to a no-op logger — callers (`main.ts`) pass a redacting logger built from the app's own
    * pino instance via {@link createRedactingLogger} below. */
   logger?: Logger;
-}
-
-/** Wraps `base` so that any occurrence of `secret` in a logged message or any of its `rest` args is
- * replaced before ever reaching the underlying logger — defense in depth on top of the `openai` SDK's own
- * header/query redaction (SDD-009 §Seguridad y costo: "un test verifica que la clave no aparece en logs
- * ni respuestas"). */
-export function createRedactingLogger(base: Logger, secret: string): Logger {
-  /** Recurses into plain objects/arrays too — the SDK logs structured request/response details (headers,
-   * bodies) as extra args, not just plain message strings, and the secret can end up nested inside those. */
-  function redact(value: unknown, seen: Set<unknown> = new Set()): unknown {
-    if (typeof value === 'string') return secret.length > 0 ? value.split(secret).join('[redacted]') : value;
-    if (value === null || typeof value !== 'object' || seen.has(value)) return value;
-    seen.add(value);
-    if (Array.isArray(value)) return value.map((entry) => redact(entry, seen));
-    return Object.fromEntries(Object.entries(value).map(([key, entryValue]) => [key, redact(entryValue, seen)]));
-  }
-  function wrap(fn: Logger[keyof Logger]): Logger[keyof Logger] {
-    return (message: string, ...rest: unknown[]) => fn(redact(message) as string, ...rest.map((entry) => redact(entry)));
-  }
-  return { error: wrap(base.error), warn: wrap(base.warn), info: wrap(base.info), debug: wrap(base.debug) };
 }
 
 function toOpenAiMessages(messages: readonly LlmMessage[]): OpenAI.Chat.ChatCompletionMessageParam[] {
@@ -67,10 +55,17 @@ function toOpenAiMessages(messages: readonly LlmMessage[]): OpenAI.Chat.ChatComp
       return {
         role: 'assistant',
         content: message.content,
+        // ADR-015: with `tools` in the request DeepSeek answers 400 unless every earlier turn's
+        // reasoning comes back. An extension the SDK's own types do not know.
+        ...(message.reasoningContent ? { reasoning_content: message.reasoningContent } : {}),
         ...(toolCalls && toolCalls.length > 0
           ? { tool_calls: toolCalls.map((call) => ({ id: call.id, type: 'function' as const, function: { name: call.name, arguments: call.argumentsJson } })) }
           : {}),
       };
+    }
+    if (message.role === 'user' && message.images?.length) {
+      const pictures = message.images.map(({ mediaType, base64 }) => ({ type: 'image_url' as const, image_url: { url: `data:${mediaType};base64,${base64}` } }));
+      return { role: 'user', content: [{ type: 'text', text: message.content }, ...pictures] };
     }
     return { role: message.role, content: message.content };
   });
@@ -85,6 +80,21 @@ function mapFinishReason(reason: string | null | undefined): LlmFinishReason {
   if (reason === 'tool_calls') return 'tool_calls';
   if (reason === 'length') return 'length';
   return 'stop';
+}
+
+/** `prompt_cache_*` are DeepSeek's own usage fields; absent from a provider or a fixture that sends none. */
+function toUsageEvent(usage: NonNullable<ChatCompletionChunk['usage']>): LlmEvent {
+  const { prompt_cache_hit_tokens: hit, prompt_cache_miss_tokens: miss } = usage as { prompt_cache_hit_tokens?: number; prompt_cache_miss_tokens?: number };
+  const reasoning = usage.completion_tokens_details?.reasoning_tokens;
+  return {
+    type: 'usage',
+    promptTokens: usage.prompt_tokens,
+    completionTokens: usage.completion_tokens,
+    totalTokens: usage.total_tokens,
+    ...(hit === undefined ? {} : { cacheHitTokens: hit }),
+    ...(miss === undefined ? {} : { cacheMissTokens: miss }),
+    ...(reasoning === undefined ? {} : { reasoningTokens: reasoning }),
+  };
 }
 
 interface AccumulatingToolCall {
@@ -133,9 +143,9 @@ async function* consumeStream(stream: AsyncIterable<ChatCompletionChunk>, signal
     // WO-524 (SDD-046): verified against the live API — the delta carries `content` *and*
     // `reasoning_content`, and only the first was ever read. With a small `max_tokens` the model spends
     // the whole budget reasoning and emits no content at all, which reached the user as an empty turn.
-    // The text itself is deliberately not forwarded: activity, not chain of thought.
+    // The text rides along for the loop to hand back to the provider; clients only get its volume.
     const reasoning = (delta as { reasoning_content?: unknown } | undefined)?.reasoning_content;
-    if (typeof reasoning === 'string' && reasoning.length > 0) yield { type: 'reasoning', chars: reasoning.length };
+    if (typeof reasoning === 'string' && reasoning.length > 0) yield { type: 'reasoning', chars: reasoning.length, text: reasoning };
     if (delta?.content && !suppressing) {
       pending += delta.content;
       const sentinelAt = pending.indexOf(TOOL_MARKUP_SENTINEL);
@@ -174,14 +184,7 @@ async function* consumeStream(stream: AsyncIterable<ChatCompletionChunk>, signal
 
     if (choice?.finish_reason) finishReason = mapFinishReason(choice.finish_reason);
 
-    if (chunk.usage) {
-      yield {
-        type: 'usage',
-        promptTokens: chunk.usage.prompt_tokens,
-        completionTokens: chunk.usage.completion_tokens,
-        totalTokens: chunk.usage.total_tokens,
-      };
-    }
+    if (chunk.usage) yield toUsageEvent(chunk.usage);
   }
 
   // WO-510: whatever is still held back is real content -- the stream ended without a sentinel, so the
@@ -199,6 +202,7 @@ export function createDeepSeekClient(options: DeepSeekClientOptions): LlmClient 
   const client = new OpenAI({ apiKey, baseURL: baseUrl, maxRetries: 1, logLevel: 'warn', logger });
 
   return {
+    capabilities: VISION_MODELS.has(model) ? { ...TEXT_ONLY_CAPABILITIES, vision: true } : TEXT_ONLY_CAPABILITIES,
     async *streamChat(input: StreamChatInput): AsyncGenerator<LlmEvent> {
       try {
         const stream = await client.chat.completions.create(
@@ -209,6 +213,8 @@ export function createDeepSeekClient(options: DeepSeekClientOptions): LlmClient 
             messages: toOpenAiMessages(input.messages),
             tools: toOpenAiTools(input.tools),
             max_tokens: input.maxTokens,
+            // `'max'` is DeepSeek's own level, beyond the SDK's union.
+            ...(input.reasoningEffort ? { reasoning_effort: input.reasoningEffort as 'high' } : {}),
           },
           { signal: input.signal },
         );
@@ -223,7 +229,8 @@ export function createDeepSeekClient(options: DeepSeekClientOptions): LlmClient 
         // replaying the request from outside the process, because nothing anywhere recorded why the
         // call failed. `logger` is the redacting wrapper built in `main.ts`.
         logger?.error?.('deepseek streamChat failed', error);
-        yield { type: 'error', code: 'llm_error', message: FIXED_ERROR_MESSAGE };
+        const noBalance = error instanceof OpenAI.APIError && error.status === 402;
+        yield { type: 'error', code: 'llm_error', message: noBalance ? NO_BALANCE_MESSAGE : FIXED_ERROR_MESSAGE };
       }
     },
   };

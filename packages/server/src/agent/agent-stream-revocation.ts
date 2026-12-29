@@ -5,8 +5,7 @@
  * agent turn — which can run for several minutes (WO-227's `disableRequestTimeout`) and only ever
  * re-checks role/membership per tool call, never session validity — kept running under the revoked
  * session's authority the whole time. This hub gives `documents-agent.ts` a place to register the one
- * `AbortController` an active stream already creates for client-disconnect, so revocation reuses that
- * exact, already-tested abort path instead of inventing a second shutdown mechanism.
+ * `AbortController` of the active stream, the one «Detener» aborts too.
  *
  * Built once in `build-server.ts`, before `buildAuth` (same ordering as `collabRevocationHub`) so its
  * `databaseHooks.session.delete.after` hook can call `revokeUser` the instant a session row is deleted.

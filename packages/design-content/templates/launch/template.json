@@ -1,0 +1,8 @@
+{
+  "name": "Lanzamiento",
+  "when": "Anunciar un producto o una función",
+  "kinds": [
+    "deck"
+  ],
+  "upstream": "design-templates/html-ppt-product-launch"
+}

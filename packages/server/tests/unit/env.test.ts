@@ -13,6 +13,19 @@ const VALID_RAW_ENV: NodeJS.ProcessEnv = {
 };
 
 describe('resolveServerEnv', () => {
+  test('turns the document review on only when asked with 1', () => {
+    expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_AGENT_DOCUMENT_REVIEW: '1' }).documentReview).toBe(true);
+    expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_AGENT_DOCUMENT_REVIEW: 'true' }).documentReview).toBe(false);
+  });
+
+  test('reads where connectors may go and their key, and refuses a key of another size', () => {
+    const env = resolveServerEnv({ ...VALID_RAW_ENV, PRDM_CONNECTOR_ALLOWED_HOSTS: 'a.test, b.test', PRDM_CONNECTOR_KEY: 'a1'.repeat(32) });
+
+    expect(env.connectors).toEqual({ allowedHosts: ['a.test', 'b.test'], key: 'a1'.repeat(32) });
+    expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_CONNECTOR_KEY: '' }).connectors?.key).toBeUndefined();
+    expect(() => resolveServerEnv({ ...VALID_RAW_ENV, PRDM_CONNECTOR_KEY: 'abc' })).toThrow(/PRDM_CONNECTOR_KEY/);
+  });
+
   test('parses a minimal valid environment with defaults', () => {
     const env = resolveServerEnv(VALID_RAW_ENV);
     expect(env).toEqual({
@@ -23,6 +36,10 @@ describe('resolveServerEnv', () => {
       databaseUrl: 'postgres://prdm_app:secret@127.0.0.1:55433/prdm',
       databaseMaxConnections: 20,
       trustedOrigins: ['https://app.example.test'],
+      designJobs: { perDay: 20, concurrency: 1 },
+      designCritique: { maxRounds: 2, maxTokens: 200_000 },
+      designRenderer: {},
+      connectors: { allowedHosts: [], key: undefined },
       trustProxy: false,
       collabMaxPayloadBytes: 1_048_576,
       collabLimits: {
@@ -35,22 +52,37 @@ describe('resolveServerEnv', () => {
       },
       smtp: { host: '127.0.0.1', port: 1025, secure: false, from: 'prdm <no-reply@example.test>' },
       deepseek: undefined,
-      agentQuotas: { dailyTokensPerOrg: 200_000, dailyTokensGlobal: 2_000_000, rpmPerUser: 10 },
+      documentReview: false,
+      renderer: true,
+      imports: { allowedHosts: [], githubToken: undefined, figmaToken: undefined, credentialOrgs: [] },
+      agentQuotas: { dailyTokensPerOrg: 600_000, dailyDesignTokensPerOrg: 1_000_000, dailyTokensGlobal: 2_000_000, rpmPerUser: 10, reservationTokens: { chat: 160_000, design: 250_000 } },
       neo4j: { uri: 'neo4j://127.0.0.1:7687', username: 'neo4j', password: 'test-password', database: 'neo4j' },
     });
   });
 
-  test('agent quotas are configurable and default to the SDD-009 §Seguridad y costo values', () => {
-    expect(resolveServerEnv(VALID_RAW_ENV).agentQuotas).toEqual({ dailyTokensPerOrg: 200_000, dailyTokensGlobal: 2_000_000, rpmPerUser: 10 });
+  test('agent quotas are configurable and default to the values in .env.example (design and reservations: ADR-012 D13)', () => {
+    expect(resolveServerEnv(VALID_RAW_ENV).agentQuotas).toEqual({ dailyTokensPerOrg: 600_000, dailyDesignTokensPerOrg: 1_000_000, dailyTokensGlobal: 2_000_000, rpmPerUser: 10, reservationTokens: { chat: 160_000, design: 250_000 } });
     expect(
       resolveServerEnv({
         ...VALID_RAW_ENV,
         PRDM_AGENT_DAILY_TOKENS_PER_ORG: '1000',
         PRDM_AGENT_DAILY_TOKENS_GLOBAL: '5000',
         PRDM_AGENT_RPM_PER_USER: '3',
+        PRDM_AGENT_DAILY_DESIGN_TOKENS_PER_ORG: '2000',
+        PRDM_AGENT_CHAT_RESERVATION_TOKENS: '300',
+        PRDM_AGENT_DESIGN_RESERVATION_TOKENS: '400',
       }).agentQuotas,
-    ).toEqual({ dailyTokensPerOrg: 1000, dailyTokensGlobal: 5000, rpmPerUser: 3 });
+    ).toEqual({ dailyTokensPerOrg: 1000, dailyDesignTokensPerOrg: 2000, dailyTokensGlobal: 5000, rpmPerUser: 3, reservationTokens: { chat: 300, design: 400 } });
     expect(() => resolveServerEnv({ ...VALID_RAW_ENV, PRDM_AGENT_RPM_PER_USER: '0' })).toThrow(/PRDM_AGENT_RPM_PER_USER/);
+  });
+
+  test.each([
+    ['PRDM_AGENT_CHAT_RESERVATION_TOKENS', { PRDM_AGENT_CHAT_RESERVATION_TOKENS: '600001' }],
+    ['PRDM_AGENT_CHAT_RESERVATION_TOKENS', { PRDM_AGENT_DAILY_TOKENS_GLOBAL: '159999' }],
+    ['PRDM_AGENT_DESIGN_RESERVATION_TOKENS', { PRDM_AGENT_DESIGN_RESERVATION_TOKENS: '1000001' }],
+    ['PRDM_AGENT_DESIGN_RESERVATION_TOKENS', { PRDM_AGENT_DAILY_TOKENS_GLOBAL: '200000' }],
+  ])('refuses to start when %s can never fit under the daily limits (%o)', (name, overrides) => {
+    expect(() => resolveServerEnv({ ...VALID_RAW_ENV, ...overrides })).toThrow(new RegExp(name));
   });
 
   test('passes through NODE_ENV production and test, defaulting anything else to development', () => {
@@ -146,5 +178,35 @@ describe('resolveServerEnv', () => {
       expect(message).toMatch(/PRDM_TRUSTED_ORIGINS/);
       expect(message).toMatch(/SMTP_HOST/);
     }
+  });
+});
+
+describe('the critique of a generated design (PRD-046 R4.7)', () => {
+  test('is on unless it is switched off', () => {
+    expect(resolveServerEnv(VALID_RAW_ENV).designCritique).toEqual({ maxRounds: 2, maxTokens: 200_000 });
+    expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_DESIGN_CRITIQUE: 'off' }).designCritique).toBeUndefined();
+  });
+
+  test('takes its own rounds and tokens, within bounds', () => {
+    expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_DESIGN_CRITIQUE_ROUNDS: '3', PRDM_DESIGN_CRITIQUE_TOKENS: '90000' }).designCritique).toEqual({ maxRounds: 3, maxTokens: 90_000 });
+    expect(() => resolveServerEnv({ ...VALID_RAW_ENV, PRDM_DESIGN_CRITIQUE_ROUNDS: '50' })).toThrow('PRDM_DESIGN_CRITIQUE_ROUNDS');
+    expect(() => resolveServerEnv({ ...VALID_RAW_ENV, PRDM_DESIGN_CRITIQUE: 'maybe' })).toThrow('PRDM_DESIGN_CRITIQUE');
+  });
+
+  test('importing connects nowhere unless hosts are listed, and tokens are only for the listed organizations', () => {
+    expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_IMPORT_ALLOWED_HOSTS: ' api.github.com, site.test ,', PRDM_IMPORT_FIGMA_TOKEN: 't', PRDM_IMPORT_CREDENTIAL_ORGS: 'acme' }).imports).toEqual({
+      allowedHosts: ['api.github.com', 'site.test'],
+      figmaToken: 't',
+      githubToken: undefined,
+      credentialOrgs: ['acme'],
+    });
+  });
+});
+
+describe('the renderer the reviewer looks through (SDD-165)', () => {
+  test('is on unless it is switched off, and takes a browser of its own', () => {
+    expect(resolveServerEnv(VALID_RAW_ENV).designRenderer).toEqual({ browserPath: undefined });
+    expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_DESIGN_RENDERER_BROWSER: '/opt/chrome-headless-shell' }).designRenderer).toEqual({ browserPath: '/opt/chrome-headless-shell' });
+    expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_DESIGN_RENDERER: 'off' }).designRenderer).toBeUndefined();
   });
 });

@@ -1,0 +1,114 @@
+NOTICE for @prdm/design-content
+
+This package redistributes content of other projects. LICENSE is the Apache License 2.0 of the main one;
+the sections below say what else is here and under which terms.
+
+
+1. Open Design (Apache-2.0)
+
+https://github.com/nexu-io/open-design, commit 43b970b4769fb848cb8e551e2b03a8d587cf3cfb.
+upstream/ holds unchanged copies of the files listed in UPSTREAM.json. That commit carries no NOTICE file.
+
+Modified files (Apache-2.0, section 4(b)):
+
+The files templates/*/index.html are modified copies of upstream examples: sanitized (scripts, handlers,
+external fonts and resources removed), the upstream's name replaced by a made-up product name and, in
+decks, the slides lifted into the body and restyled to follow each other. Written by
+scripts/import-templates.mjs.
+
+- templates/analytics-panel/index.html <- upstream/design-templates/dashboard/example.html
+- templates/blog/index.html <- upstream/design-templates/blog-post/example.html
+- templates/course/index.html <- upstream/design-templates/html-ppt-course-module/example.html
+- templates/docs/index.html <- upstream/design-templates/docs-page/example.html
+- templates/incident/index.html <- upstream/design-templates/html-ppt-taste-brutalist/example.html
+- templates/invoice-sheet/index.html <- upstream/design-templates/invoice/example.html
+- templates/launch/index.html <- upstream/design-templates/html-ppt-product-launch/example.html
+- templates/meeting/index.html <- upstream/design-templates/meeting-notes/example.html
+- templates/pitch/index.html <- upstream/design-templates/html-ppt-pitch-deck/example.html
+- templates/pricing/index.html <- upstream/design-templates/pricing-page/example.html
+- templates/product-landing/index.html <- upstream/design-templates/saas-landing/example.html
+- templates/sprint-board/index.html <- upstream/design-templates/kanban-board/example.html
+
+The files of skills/, systems/ (but systems/centurion) and craft/ marked as adapted are rewritten or
+converted from upstream/; they are not the upstream's originals. prompts/index.json keeps only the title,
+author, license and source of each upstream prompt, never its text.
+
+
+2. MIT-licensed material that came through Open Design
+
+The full text of each license travels beside its files, in upstream/<folder>/LICENSE.
+
+- upstream/design-templates/html-ppt
+  Copyright (c) 2026 lewis <sudolewis@gmail.com>
+- upstream/skills/animate
+  Copyright (c) 2026 Emil Kowalski
+- upstream/skills/brutalist-skill
+  Copyright (c) 2026 Leonxlnx
+- upstream/skills/emil-design-eng
+  Copyright (c) 2026 Matt Pocock
+- upstream/skills/minimalist-skill
+  Copyright (c) 2026 Leonxlnx
+- upstream/skills/redesign-skill
+  Copyright (c) 2026 Leonxlnx
+- upstream/skills/review-animations
+  Copyright (c) 2026 Matt Pocock
+- upstream/skills/soft-skill
+  Copyright (c) 2026 Leonxlnx
+- upstream/skills/web-design-guidelines
+  Copyright (c) 2025 Vercel Labs
+
+upstream/design-templates/html-ppt is the license of https://github.com/lewislulu/html-ppt-skill, which
+covers the upstream/design-templates/html-ppt-* folders and therefore the templates made from them
+(pitch, course, incident, launch). The upstream/skills folders animate, emil-design-eng and
+review-animations come from https://github.com/emilkowalski/skills; the copyright lines above are those of
+the files shipped with each. brutalist-skill, minimalist-skill, redesign-skill and soft-skill come from
+https://github.com/Leonxlnx/taste-skill, and web-design-guidelines from
+https://github.com/vercel-labs/web-interface-guidelines.
+
+
+3. Sources the upstream files name, whose license they do not carry along
+
+Copyright lines as read from each repository's own LICENSE, unless said otherwise.
+
+- https://github.com/referodesign/refero_skill (MIT), Copyright (c) 2026 Refero: upstream/craft/anti-ai-slop.md,
+  color.md and typography.md are adapted from it, and craft/ here from those.
+- https://github.com/tw93/kami (MIT), Copyright (c) 2026 Tw93: kami-deck, kami-landing, doc-kami-parchment.
+- https://github.com/alchaincyf/huashu-design (MIT), Copyright (c) 2026 alchaincyf: named as inspiration by
+  upstream/design-templates/critique.
+- https://github.com/alchaincyf/huashu-md-html (MIT), Copyright (c) 2026 Huashu: named as inspiration by
+  upstream/skills/article-magazine.
+- https://github.com/virattt/dexter (MIT as its README says; it has no LICENSE file): named by
+  upstream/design-templates/dcf-valuation.
+- https://github.com/anthropics/financial-services (Apache-2.0): named by
+  upstream/design-templates/ib-pitch-book.
+- https://github.com/pbakaus/impeccable (Apache-2.0): named by upstream/skills/impeccable-design-polish.
+- https://github.com/nexu-io/html-anything (Apache-2.0): named by several upstream/skills folders.
+- https://github.com/bergside/awesome-design-skills (MIT), Copyright (c) 2026 Bergside: the likely origin of
+  upstream/design-systems (partly matching text; the files do not name it).
+
+
+4. Left out on purpose
+
+Two upstream slide skills credited to guizang-ppt-skill, a repository published under MIT until
+2026-05-28 and under AGPL-3.0 since, are not part of this package.
+
+
+MIT License, the terms of every MIT source above
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

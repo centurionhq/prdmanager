@@ -4,4 +4,4 @@
 export declare function isRelevantPath(path: string): boolean;
 export declare function filterRelevantFiles(paths: string[]): string[];
 export declare function parseStagedFiles(rawOutput: string): string[];
-export declare function parseDbRelatedCount(rawOutput: string): number | null;
+export declare function runConcurrently(checks: Array<() => Promise<{ code: number; output: string }>>, write: (output: string) => void): Promise<number>;

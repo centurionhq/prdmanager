@@ -10,6 +10,8 @@ export const ERROR_CODES = [
   'forbidden',
   'not_found',
   'conflict',
+  // A write that would change what a person locked (SDD-163) — 409.
+  'element_locked',
   'rate_limited',
   // Request body too large, rejected by the route's bodyLimit — 413.
   'payload_too_large',

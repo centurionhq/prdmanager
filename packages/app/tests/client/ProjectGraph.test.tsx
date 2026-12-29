@@ -566,8 +566,8 @@ describe('ProjectGraph (árbol de features)', () => {
 
       const row = await screen.findByRole('row', { name: /WO-100/ });
 
-      // `/documento/<SDD>` del SDD es, en la app real, la ruta `documents/:docId` (router.tsx).
-      expect(within(row).getByRole('link', { name: 'SDD-005' }).getAttribute('href')).toBe('/o/acme/p/web/documents/SDD-005');
+      // El SDD abre en Construir, con el documento a la derecha (WO-1227).
+      expect(within(row).getByRole('link', { name: 'SDD-005' }).getAttribute('href')).toBe('/o/acme/p/web/construir?documento=SDD-005');
       expect(within(row).getByText('8dd1c5c')).toBeTruthy();
       expect(within(row).getByText('aterrizado en main')).toBeTruthy();
       expect(screen.getByRole('columnheader', { name: 'SDD' })).toBeTruthy();
@@ -713,9 +713,9 @@ describe('ProjectGraph (árbol de features)', () => {
 
     renderPage(); // MRD-001, the default root -- a real Feature, just one with nothing linked yet.
 
-    await screen.findByRole('heading', { level: 2 });
+    // The heading comes from the node; the counters only once the branch has been read.
+    expect(await screen.findByText('0 de 0 hechas')).toBeTruthy();
     expect(screen.queryByText('Todavía no hay trazabilidad')).toBeNull();
-    expect(screen.getByText('0 de 0 hechas')).toBeTruthy();
     expect(await screen.findByText('0 referencias')).toBeTruthy();
     expect(screen.getByText('0 con Refs: a este documento')).toBeTruthy();
   });

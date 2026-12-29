@@ -1,0 +1,8 @@
+{
+  "name": "Factura",
+  "when": "Un comprobante imprimible con totales",
+  "kinds": [
+    "document"
+  ],
+  "upstream": "design-templates/invoice"
+}

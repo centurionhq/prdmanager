@@ -12,8 +12,12 @@ import { VersionsPanel } from '../components/VersionsPanel.js';
 import { ValidationPanel } from '../components/ValidationPanel.js';
 import styles from './DocumentPanelTabs.module.css';
 
+const TAB_IDS: readonly string[] = ['agente', 'comentarios', 'versiones', 'validacion'];
+
 export interface DocumentPanelTabsProps {
   readonly subject: PermissionSubject;
+  /** The tab to open on; "Agente" when absent or unknown. */
+  readonly initialTab?: string | null;
   readonly lastValidation: ValidationIssueSummary[] | null;
   readonly canRequestReview: boolean;
   readonly canPublish: boolean;
@@ -26,6 +30,7 @@ export interface DocumentPanelTabsProps {
 
 export function DocumentPanelTabs({
   subject,
+  initialTab,
   lastValidation,
   canRequestReview,
   canPublish,
@@ -35,7 +40,7 @@ export function DocumentPanelTabs({
   onPublish,
   onArchive,
 }: DocumentPanelTabsProps): ReactElement {
-  const [activeId, setActiveId] = useState('agente');
+  const [activeId, setActiveId] = useState(TAB_IDS.find((tab) => tab === initialTab) ?? 'agente');
 
   return (
     <div className={styles.card}>

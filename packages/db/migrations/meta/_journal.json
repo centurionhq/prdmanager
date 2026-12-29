@@ -183,6 +183,174 @@
       "when": 1795323569303,
       "tag": "0025_commits_parents_and_commits_window",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1798438222170,
+      "tag": "0026_construir_conversations",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1798439428925,
+      "tag": "0027_agent_document_edits",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1798439938895,
+      "tag": "0028_llm_usage_buckets",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1798444468052,
+      "tag": "0029_agent_message_reasoning",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1798450348629,
+      "tag": "0030_agent_document_edit_summary",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798453386520,
+      "tag": "0031_agent_conversation_origin",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1798465138849,
+      "tag": "0032_design_storage",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1798468762818,
+      "tag": "0033_agent_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1798472074430,
+      "tag": "0034_project_design_systems",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1798472764168,
+      "tag": "0036_design_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1798473700029,
+      "tag": "0037_design_comments",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1798477986013,
+      "tag": "0040_project_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1798479937414,
+      "tag": "0041_agent_conversation_fork",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798480125165,
+      "tag": "0045_agent_jobs_fair_claim",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "7",
+      "when": 1798483524429,
+      "tag": "0050_design_element_locks",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1798490000000,
+      "tag": "0080_design_system_versions",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "7",
+      "when": 1798491000000,
+      "tag": "0090_design_exports",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1798491001000,
+      "tag": "0091_agent_job_kinds",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1798491002000,
+      "tag": "0092_attachments",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1798491003000,
+      "tag": "0093_design_release",
+      "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1798492000000,
+      "tag": "0100_user_content",
+      "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1798493000000,
+      "tag": "0110_design_pins",
+      "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1798493001000,
+      "tag": "0111_connectors",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "7",
+      "when": 1798493002000,
+      "tag": "0112_agent_jobs_video_lane",
+      "breakpoints": true
     }
   ]
 }

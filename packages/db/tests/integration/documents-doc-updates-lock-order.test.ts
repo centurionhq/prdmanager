@@ -40,7 +40,7 @@ async function insertDocumentFixture(orgId: string, projectId: string): Promise<
   return id;
 }
 
-/** Polls `pg_stat_activity` (never a fixed sleep) until `truncateAll`'s own `TRUNCATE` is genuinely,
+/** Polls `pg_stat_activity` (never a fixed sleep) until this database's own `TRUNCATE` is genuinely,
  * observably blocked on a lock — a real server-side fact, not an assumption about timing. */
 async function waitUntilTruncateIsBlocked(pool: PgTestDb['ownerPool']): Promise<void> {
   const deadline = Date.now() + 10_000;
@@ -48,7 +48,7 @@ async function waitUntilTruncateIsBlocked(pool: PgTestDb['ownerPool']): Promise<
     const { rows } = await pool.query<{ blocked: boolean }>(
       `SELECT true AS blocked
        FROM pg_stat_activity
-       WHERE query ILIKE 'TRUNCATE TABLE%' AND wait_event_type = 'Lock'
+       WHERE datname = current_database() AND query ILIKE 'TRUNCATE TABLE%' AND wait_event_type = 'Lock'
        LIMIT 1`,
     );
     if (rows.length > 0) return;

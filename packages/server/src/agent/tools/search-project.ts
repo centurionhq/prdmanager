@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { can } from '@prdm/contracts';
 import { resolvePgProjectEngine } from '../../engine/resolve-pg-project-engine.js';
 import { AgentToolPermissionError, type AgentToolContext } from './context.js';
-import type { AgentTool } from './tool.js';
+import { READ_ONLY_DECLARATION, type AgentTool } from './tool.js';
 
 const MAX_LIMIT = 20;
 const DEFAULT_LIMIT = 10;
@@ -20,6 +20,7 @@ const inputSchema = z.object({
 
 export const searchProjectTool: AgentTool<z.infer<typeof inputSchema>> = {
   name: 'search_project',
+  ...READ_ONLY_DECLARATION,
   description: 'Full-text searches this project’s published documents/features and returns the best-matching nodes (id, label, title, status, score).',
   inputSchema,
   async execute(ctx: AgentToolContext, input) {

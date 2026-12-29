@@ -11,6 +11,7 @@ const STATUS_BY_CODE: Record<ErrorCode, number> = {
   forbidden: 403,
   not_found: 404,
   conflict: 409,
+  element_locked: 409,
   rate_limited: 429,
   payload_too_large: 413,
   internal_error: 500,
@@ -58,6 +59,12 @@ export class NotFoundError extends HttpError {
 export class ConflictError extends HttpError {
   constructor(message: string) {
     super('conflict', message);
+  }
+}
+
+export class LockedElementHttpError extends HttpError {
+  constructor(message: string) {
+    super('element_locked', message);
   }
 }
 

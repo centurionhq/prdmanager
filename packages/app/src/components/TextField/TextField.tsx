@@ -1,4 +1,4 @@
-import { useId, type ReactElement } from 'react';
+import { useId, type KeyboardEvent, type ReactElement } from 'react';
 import styles from './TextField.module.css';
 
 export interface TextFieldProps {
@@ -11,7 +11,7 @@ export interface TextFieldProps {
   readonly placeholder?: string;
   readonly disabled?: boolean;
   readonly required?: boolean;
-  readonly type?: 'text' | 'email' | 'date';
+  readonly type?: 'text' | 'email' | 'date' | 'password';
   /** Client-side upper bound for a `date` field; the server stays the one that decides. */
   readonly max?: string;
   /** Renders a `<textarea>` instead of an `<input>`. */
@@ -20,6 +20,12 @@ export interface TextFieldProps {
   /** The value is a literal (a path, a glob, a sha): the mono face. */
   readonly mono?: boolean;
   readonly inputMode?: 'text' | 'numeric' | 'decimal';
+  /** For a field that is kept when it is left: called then, and on Enter. */
+  readonly onCommit?: () => void;
+  /** Escape in the field: what was typed is given up. */
+  readonly onCancel?: () => void;
+  /** Values offered while typing. */
+  readonly suggestions?: readonly string[];
 }
 
 /**
@@ -43,11 +49,26 @@ export function TextField({
   rows,
   mono = false,
   inputMode,
+  onCommit,
+  onCancel,
+  suggestions,
 }: TextFieldProps): ReactElement {
   const id = useId();
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
   const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ') || undefined;
+
+  const listId = `${id}-list`;
+
+  function keyDown(event: KeyboardEvent): void {
+    if (event.key === 'Enter' && !multiline && onCommit) {
+      event.preventDefault();
+      onCommit();
+    } else if (event.key === 'Escape' && onCancel) {
+      event.stopPropagation();
+      onCancel();
+    }
+  }
 
   const controlProps = {
     id,
@@ -58,6 +79,8 @@ export function TextField({
     inputMode,
     'aria-invalid': error ? (true as const) : undefined,
     'aria-describedby': describedBy,
+    onBlur: onCommit,
+    onKeyDown: keyDown,
   };
 
   return (
@@ -78,9 +101,17 @@ export function TextField({
           type={type}
           className={mono ? `${styles.input} ${styles.mono}` : styles.input}
           max={max}
+          list={suggestions?.length ? listId : undefined}
           onChange={(event) => onChange?.(event.target.value)}
         />
       )}
+      {suggestions?.length ? (
+        <datalist id={listId}>
+          {suggestions.map((suggestion) => (
+            <option key={suggestion} value={suggestion} />
+          ))}
+        </datalist>
+      ) : null}
       {hint ? (
         <span id={hintId} className={styles.hint}>
           {hint}

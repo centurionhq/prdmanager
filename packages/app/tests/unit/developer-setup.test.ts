@@ -4,9 +4,11 @@
  * What the screen tells a person to copy has to work as written: the `.prdm.yaml` it offers is parsed here with
  * `@prdm/core` (which `packages/app/src` may not import), and no command may carry the token.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseRemoteProjectFile } from '@prdm/core';
-import { developerSetupSteps, type SetupStepId } from '../../src/routes/construir/developer-setup.js';
+import { PLUGIN_UPDATE_COMMAND, developerSetupSteps, type SetupStepId } from '../../src/routes/construir/developer-setup.js';
 
 const SETUP = { orgSlug: 'acme', projectSlug: 'web', projectId: 'prj_0123456789abcdef', projectName: 'Web: "nueva"', origin: 'https://centurion.example' };
 
@@ -55,3 +57,19 @@ describe('developerSetupSteps (WO-857)', () => {
     expect(step('instalar').body).toContain('https, salvo en localhost, 127.0.0.1 o [::1]');
   });
 });
+
+describe('README (WO-1214)', () => {
+  const readme = readFileSync(resolve(import.meta.dirname, '../../../../README.md'), 'utf8');
+
+  it('gives the same command the screen gives to bring a new version of the plugin', () => {
+    expect(readme).toContain(PLUGIN_UPDATE_COMMAND);
+  });
+
+  it('tells whoever builds how the designs reach them', () => {
+    const section = readme.slice(readme.indexOf('### Diseños para quien construye'), readme.indexOf('### `@prdm/app`'));
+    for (const term of ['Diseños para quien construye', 'versión aprobada', 'get_work_order_context', 'diff_design', 'sin versión aprobada', 'Pantalla: <diseño>/<ruta>', 'mcp:read']) {
+      expect(section).toContain(term);
+    }
+  });
+});
+

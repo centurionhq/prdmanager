@@ -77,7 +77,7 @@ describe('.../agent/messages rate limit and quota (SDD-009 §Seguridad y costo, 
 
   test('a request beyond PRDM_AGENT_RPM_PER_USER gets 429 with no internal detail, never reaching the model', async () => {
     const clock = fakeClock();
-    const env = buildTestServerEnv({ agentQuotas: { dailyTokensPerOrg: 200_000, dailyTokensGlobal: 2_000_000, rpmPerUser: 1 } });
+    const env = buildTestServerEnv({ agentQuotas: { ...buildTestServerEnv().agentQuotas, dailyTokensPerOrg: 200_000, dailyTokensGlobal: 2_000_000, rpmPerUser: 1 } });
     const llmClient = createFakeLlmClient([[{ type: 'token', text: 'first reply' }, { type: 'done', finishReason: 'stop' }]]);
     const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, llmClient, neo4j, rateLimitStore: createClockStore(() => clock.now()) });
     const { org, project, cookie, docId } = await setupEditorAndDocument(app, env);
@@ -104,7 +104,7 @@ describe('.../agent/messages rate limit and quota (SDD-009 §Seguridad y costo, 
   });
 
   test('a request that would exceed the per-organization daily token quota gets 429 without calling the model', async () => {
-    const env = buildTestServerEnv({ agentQuotas: { dailyTokensPerOrg: 1, dailyTokensGlobal: 2_000_000, rpmPerUser: 100 } });
+    const env = buildTestServerEnv({ agentQuotas: { ...buildTestServerEnv().agentQuotas, dailyTokensPerOrg: 1, dailyTokensGlobal: 2_000_000, rpmPerUser: 100 } });
     const llmClient = createFakeLlmClient([]); // the script is empty on purpose: streamChat must never be called
     const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, llmClient, neo4j });
     const { org, project, cookie, docId } = await setupEditorAndDocument(app, env);
@@ -125,8 +125,27 @@ describe('.../agent/messages rate limit and quota (SDD-009 §Seguridad y costo, 
     await app.close();
   });
 
+  test('a turn whose model call failed is still charged to the organization', async () => {
+    const env = buildTestServerEnv({ agentQuotas: { ...buildTestServerEnv().agentQuotas, rpmPerUser: 100 } });
+    const llmClient = createFakeLlmClient([[{ type: 'token', text: 'partial' }, { type: 'error', code: 'llm_error', message: 'down' }]]);
+    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, llmClient, neo4j });
+    const { org, project, cookie, docId } = await setupEditorAndDocument(app, env);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: messagesUrl(org, project, docId),
+      headers: await mutationHeaders(app, { host: new URL(env.publicUrl).host }, env.publicUrl, cookie),
+      payload: { message: 'hi' },
+    });
+    expect(res.statusCode).toBe(200);
+
+    const { rows } = await pg.ownerPool.query<{ total_tokens: number }>('SELECT total_tokens FROM llm_usage WHERE org_id = $1', [org.id]);
+    expect(rows[0]!.total_tokens).toBeGreaterThan(0);
+    await app.close();
+  });
+
   test('a request under quota succeeds and reconciles the reservation down to what was actually used', async () => {
-    const env = buildTestServerEnv({ agentQuotas: { dailyTokensPerOrg: 200_000, dailyTokensGlobal: 2_000_000, rpmPerUser: 100 } });
+    const env = buildTestServerEnv({ agentQuotas: { ...buildTestServerEnv().agentQuotas, dailyTokensPerOrg: 200_000, dailyTokensGlobal: 2_000_000, rpmPerUser: 100 } });
     const llmClient = createFakeLlmClient([
       [{ type: 'token', text: 'hi' }, { type: 'usage', promptTokens: 10, completionTokens: 5, totalTokens: 15 }, { type: 'done', finishReason: 'stop' }],
     ]);
@@ -144,6 +163,26 @@ describe('.../agent/messages rate limit and quota (SDD-009 §Seguridad y costo, 
     const { rows } = await pg.ownerPool.query(`SELECT total_tokens FROM llm_usage WHERE org_id = $1`, [org.id]);
     // Reserved DEFAULT_MAX_TOKENS_PER_TURN (8000) up front, then reconciled down to the 15 actually used.
     expect(rows[0].total_tokens).toBe(15);
+
+    await app.close();
+  });
+
+  test('WO-895: a chat turn reserves the configured chat reservation on the chat bucket', async () => {
+    const env = buildTestServerEnv({ agentQuotas: { ...buildTestServerEnv().agentQuotas, dailyTokensPerOrg: 1000, rpmPerUser: 100, reservationTokens: { chat: 900, design: 250_000 } } });
+    const llmClient = createFakeLlmClient([[{ type: 'token', text: 'hi' }, { type: 'usage', promptTokens: 10, completionTokens: 5, totalTokens: 15 }, { type: 'done', finishReason: 'stop' }]]);
+    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, llmClient, neo4j });
+    const { org, project, cookie, docId } = await setupEditorAndDocument(app, env);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: messagesUrl(org, project, docId),
+      headers: await mutationHeaders(app, { host: new URL(env.publicUrl).host }, env.publicUrl, cookie),
+      payload: { message: 'hi' },
+    });
+    expect(res.statusCode).toBe(200);
+
+    const { rows } = await pg.ownerPool.query(`SELECT bucket, total_tokens FROM llm_usage WHERE org_id = $1`, [org.id]);
+    expect(rows).toEqual([{ bucket: 'chat', total_tokens: 15 }]);
 
     await app.close();
   });

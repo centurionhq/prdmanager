@@ -17,9 +17,11 @@ WORKDIR /repo
 COPY package.json package-lock.json ./
 COPY packages/app/package.json packages/app/package.json
 COPY packages/cli/package.json packages/cli/package.json
+COPY packages/collab/package.json packages/collab/package.json
 COPY packages/contracts/package.json packages/contracts/package.json
 COPY packages/core/package.json packages/core/package.json
 COPY packages/db/package.json packages/db/package.json
+COPY packages/design-content/package.json packages/design-content/package.json
 COPY packages/mcp/package.json packages/mcp/package.json
 COPY packages/server/package.json packages/server/package.json
 COPY packages/testkit/package.json packages/testkit/package.json
@@ -53,6 +55,17 @@ COPY --from=build --chown=node:node /repo/packages/core/package.json ./packages/
 COPY --from=build --chown=node:node /repo/packages/core/dist ./packages/core/dist
 COPY --from=build --chown=node:node /repo/packages/contracts/package.json ./packages/contracts/package.json
 COPY --from=build --chown=node:node /repo/packages/contracts/dist ./packages/contracts/dist
+COPY --from=build --chown=node:node /repo/packages/collab/package.json ./packages/collab/package.json
+COPY --from=build --chown=node:node /repo/packages/collab/dist ./packages/collab/dist
+COPY --from=build --chown=node:node /repo/packages/mcp/package.json ./packages/mcp/package.json
+COPY --from=build --chown=node:node /repo/packages/mcp/dist ./packages/mcp/dist
+# Skills, design systems and craft references are read from the package's own folders at run time (ADR-014).
+COPY --from=build --chown=node:node /repo/packages/design-content/package.json ./packages/design-content/package.json
+COPY --from=build --chown=node:node /repo/packages/design-content/dist ./packages/design-content/dist
+COPY --from=build --chown=node:node /repo/packages/design-content/skills ./packages/design-content/skills
+COPY --from=build --chown=node:node /repo/packages/design-content/systems ./packages/design-content/systems
+COPY --from=build --chown=node:node /repo/packages/design-content/craft ./packages/design-content/craft
+COPY --from=build --chown=node:node /repo/packages/design-content/LICENSE /repo/packages/design-content/UPSTREAM.json ./packages/design-content/
 COPY --from=build --chown=node:node /repo/packages/db/package.json ./packages/db/package.json
 COPY --from=build --chown=node:node /repo/packages/db/dist ./packages/db/dist
 COPY --from=build --chown=node:node /repo/packages/server/package.json ./packages/server/package.json
@@ -68,7 +81,8 @@ COPY --from=build --chown=node:node /repo/packages/server/node_modules ./package
 # The image's built-in non-root user (uid 1000) — never root at runtime.
 USER node
 
-EXPOSE 4601
+# 4602 serves design previews, only when PRDM_PREVIEW_URL is set.
+EXPOSE 4601 4602
 
 # No curl/wget in the `-slim` base: a one-line ESM script using the global `fetch` (Node 24) is enough,
 # and a non-2xx response or a thrown network error both exit non-zero.

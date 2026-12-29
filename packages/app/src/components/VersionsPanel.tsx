@@ -20,6 +20,7 @@ const REASON_LABEL: Record<DocumentVersionListItem['reason'], string> = {
   review_request: 'Solicitud de revisión',
   published: 'Publicación',
   agent_accept: 'Propuesta de agente aceptada',
+  agent_edit: 'Cambio del agente',
   restore: 'Restauración',
   engine_write: 'Escritura del motor',
   import: 'Importación',

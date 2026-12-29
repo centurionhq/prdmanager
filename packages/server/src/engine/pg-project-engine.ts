@@ -110,15 +110,24 @@ import {
   type TransactionOptions,
   type WorkOrderUpdate,
 } from '@prdm/core';
-import { formatDocId, readLatestBaselineWindow, readProjectLastReport, schema, seedIdCounterAtLeast, withTenantTx, writeProjectLastReport, type PgDatabase } from '@prdm/db';
+import { createTenantDb, pinDocumentDesigns, type ExpectedPins, type PinnedDesign, formatDocId, readLatestBaselineWindow, readProjectLastReport, schema, seedIdCounterAtLeast, withTenantTx, writeProjectLastReport, type PgDatabase } from '@prdm/db';
 import { assertValidRoot, createDocumentYDoc, decodeUpdateRanges, FRONTMATTER_ROOT, InvalidDocumentRootError, type FrontmatterValue } from '@prdm/collab';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Hocuspocus } from '@hocuspocus/server';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import * as Y from 'yjs';
+import { captureUpdate } from '../collab/capture-update.js';
+import { coalescePerKey } from './coalesce-per-key.js';
 import { formatDocumentName } from '../collab/document-name.js';
 import { saasProjectRoot } from './pg-project-settings.js';
-import { computeImpactsPathsDrift } from './impacts-paths-drift.js';
+import { computeImpactsPathsDriftInTx } from './impacts-paths-drift.js';
+import { pinnedDesignSystem, pinsDesigns } from '../design/pins.js';
+import { createShippedDesignSystems } from '../design/shipped-systems.js';
+import type { DesignSystemCatalog } from '../design/system-catalog.js';
+
+/** Read from disk once per process. */
+let shipped: DesignSystemCatalog | undefined;
+const shippedDesignSystems = (): DesignSystemCatalog => (shipped ??= createShippedDesignSystems());
 
 type DocumentRow = typeof schema.documents.$inferSelect;
 type DocumentKindValue = (typeof schema.documentKind.enumValues)[number];
@@ -217,6 +226,10 @@ function enqueueForProject<T>(projectId: string, run: () => Promise<T>): Promise
   return next;
 }
 
+/** One projection per project in this process (module-level for the same reason as `projectQueues`):
+ * reads call `recover()` in parallel, and each must not take a pooled connection just to wait. */
+const coalesceProjection = coalescePerKey<boolean>();
+
 export interface PgProjectEngineOptions {
   pool: Pool;
   orgId: string;
@@ -237,6 +250,8 @@ export interface PgProjectEngineOptions {
    * written directly either way, so `scan()`/drift/graph/MCP see a server-managed write immediately
    * regardless; only an already-open live editor stays stale (until reload) without this wired up. */
   hocuspocus?: Hocuspocus;
+  /** The design systems the server ships, for what a publication pins (SDD-168); without it, the shipped ones. */
+  designSystems?: DesignSystemCatalog;
   /** Called when the post-commit outbox projection fails (SDD-007's outbox never fails the caller's
    * already-committed write for this — see this module's doc comment); defaults to writing a single
    * line to stderr so a failure is never silently swallowed even without a logger wired up. */
@@ -307,6 +322,7 @@ export class PgProjectEngine implements ProjectEngine {
   private readonly onProjectionError: (err: unknown) => void;
   private readonly onLiveDocSyncError: (err: unknown) => void;
   private readonly hocuspocus: Hocuspocus | undefined;
+  private readonly designSystems: DesignSystemCatalog;
   private readonly hashAlgoVersion: number;
   /** WO-250: server-managed collab-field writes queued by `writeServerManagedCollabFields` during the
    * current `withTx` call, applied to each document's live `Y.Doc` only *after* the enclosing Postgres
@@ -323,6 +339,7 @@ export class PgProjectEngine implements ProjectEngine {
     this.settings = opts.settings;
     this.store = opts.store;
     this.hocuspocus = opts.hocuspocus;
+    this.designSystems = opts.designSystems ?? shippedDesignSystems();
     this.hashAlgoVersion = opts.hashAlgoVersion ?? 1;
     this.onProjectionError = opts.onProjectionError ?? defaultProjectionErrorHandler;
     this.onLiveDocSyncError = opts.onLiveDocSyncError ?? defaultLiveDocSyncErrorHandler;
@@ -423,25 +440,38 @@ export class PgProjectEngine implements ProjectEngine {
    * `graph_dirty` is currently set, under a session-scoped advisory lock so two concurrent callers
    * (different processes, or `recover()` racing a write's own post-commit step) never call
    * `store.writeSnapshot` for the same project at the same time. Returns whether it actually projected
-   * anything. */
-  private async projectIfDirty(): Promise<boolean> {
+   * anything. Concurrent calls in this process share a run (`coalesceProjection`). */
+  private projectIfDirty(): Promise<boolean> {
+    return coalesceProjection(this.projectId, () => this.projectUnderLock());
+  }
+
+  /** Everything runs on the one connection that holds the lock: asking the pool for a second one while
+   * other callers occupy the rest waiting for this lock deadlocks the whole server. A connection whose
+   * lock or unlock failed is destroyed, which also frees the lock. */
+  private async projectUnderLock(): Promise<boolean> {
     const client = await this.pool.connect();
+    let unlocked = false;
     try {
       await client.query('select pg_advisory_lock(hashtextextended($1::text, $2))', [this.projectId, PROJECTION_LOCK_SALT]);
-      return await this.projectOnce();
+      try {
+        return await this.projectOnce(client);
+      } finally {
+        await client.query('select pg_advisory_unlock(hashtextextended($1::text, $2))', [this.projectId, PROJECTION_LOCK_SALT]);
+        unlocked = true;
+      }
     } finally {
-      await client.query('select pg_advisory_unlock(hashtextextended($1::text, $2))', [this.projectId, PROJECTION_LOCK_SALT]);
-      client.release();
+      client.release(!unlocked);
     }
   }
 
-  /** Must only be called while holding the session projection lock (see `projectIfDirty`). Re-checks
+  /** Must only be called while holding the session projection lock (see `projectUnderLock`), on the
+   * connection that holds it. Re-checks
    * `graph_dirty` under the lock (a concurrent projection may have already won the race while this
    * call waited for the lock), builds one snapshot from the now-committed state, writes it once, then
    * clears `graph_dirty` guarded by `graph_version = $version` so a write that lands after the
    * snapshot was read is never incorrectly marked as already projected. */
-  private async projectOnce(): Promise<boolean> {
-    const state = await withTenantTx(this.pool, this.orgId, async (tx) => {
+  private async projectOnce(client: PoolClient): Promise<boolean> {
+    const state = await withTenantTx(client, this.orgId, async (tx) => {
       const [row] = await tx.select({ dirty: schema.projects.graphDirty, version: schema.projects.graphVersion }).from(schema.projects).where(eq(schema.projects.id, this.projectId));
       if (!row) throw new Error(`project ${this.projectId} not found while checking graph_dirty`);
       if (!row.dirty) return null;
@@ -452,7 +482,7 @@ export class PgProjectEngine implements ProjectEngine {
 
     await this.store.writeSnapshot(state.snapshot);
 
-    await withTenantTx(this.pool, this.orgId, (tx) =>
+    await withTenantTx(client, this.orgId, (tx) =>
       tx
         .update(schema.projects)
         .set({ graphDirty: false })
@@ -629,8 +659,8 @@ export class PgProjectEngine implements ProjectEngine {
 
   /**
    * WO-250: applies `fields` to document `documentId`'s live `Y.Doc` as a real, `system:engine`-attributed
-   * transaction — same "open a direct connection, diff a scratch clone (carrying a fresh client id)
-   * against the live document's current state vector, durably write the `doc_updates` row *before* the
+   * transaction — same "open a direct connection, capture the update of a transaction on a scratch clone
+   * (carrying a fresh client id), durably write the `doc_updates` row *before* the
    * diff ever reaches the live document and gets broadcast, only then `applyUpdate` the live document"
    * pattern as `../collab/restore.ts`/`../collab/accept-agent-proposal.ts` (their own module doc comments
    * explain why a direct connection has to do this itself: it never goes through the normal `beforeSync`
@@ -649,11 +679,10 @@ export class PgProjectEngine implements ProjectEngine {
       if (!liveDocument) throw new Error(`direct connection to ${documentName} has no document`);
 
       const clientId = freshClientId();
-      const before = Y.encodeStateVector(liveDocument);
       const scratch = createDocumentYDoc();
       Y.applyUpdate(scratch, Y.encodeStateAsUpdate(liveDocument));
       scratch.clientID = clientId;
-      scratch.transact(() => {
+      const update = captureUpdate(scratch, () => scratch.transact(() => {
         const fm = scratch.getMap<FrontmatterValue>(FRONTMATTER_ROOT);
         for (const [key, value] of Object.entries(fields)) {
           try {
@@ -667,11 +696,10 @@ export class PgProjectEngine implements ProjectEngine {
           }
           fm.set(key, value as FrontmatterValue);
         }
-      }, ENGINE_WRITE_ORIGIN);
-      const update = Y.encodeStateAsUpdate(scratch, before);
+      }, ENGINE_WRITE_ORIGIN));
       scratch.destroy();
 
-      if (update.length === 0) return;
+      if (!update) return;
 
       const { structRanges, deleteRanges } = decodeUpdateRanges(update);
       await withTenantTx(this.pool, this.orgId, async (writeTx) => {
@@ -810,7 +838,9 @@ export class PgProjectEngine implements ProjectEngine {
    * `published_content_hash`/`published_version_id`, and marks the graph dirty — `withTx`'s own
    * post-commit step (WO-133) then projects it exactly like any other write.
    */
-  async publishDocument(docId: string, input: { expectedVersionId: string; renderedMarkdown: string; frontmatter: Record<string, unknown>; publishedBy: string }): Promise<DocumentRow> {
+  async publishDocument(docId: string, input: { expectedVersionId: string; renderedMarkdown: string; frontmatter: Record<string, unknown>; publishedBy: string; expectedDesigns?: ExpectedPins }): Promise<DocumentRow & { designPins: PinnedDesign[] }> {
+    // Read before the transaction: it takes connections of its own, and none may be asked for under the lock.
+    const designSystem = await pinnedDesignSystem(this.designSystems, createTenantDb(this.pool).forOrg(this.orgId).designSystems, this.projectId);
     return this.withTx(async (tx) => {
       const [row] = await tx
         .select()
@@ -854,8 +884,13 @@ export class PgProjectEngine implements ProjectEngine {
         .returning();
       if (!updated) throw new Error(`failed to update document ${docId} after publish`);
 
+      // SDD-168 D2: what the document is approved with is approved with it, or neither is.
+      const designPins = pinsDesigns(row.kind)
+        ? await pinDocumentDesigns(tx, { orgId: this.orgId, projectId: this.projectId, documentId: row.id, documentVersionId: published.id, designSystem, pinnedBy: input.publishedBy, expected: input.expectedDesigns })
+        : [];
+
       await this.markGraphDirty(tx);
-      return updated;
+      return { ...updated, designPins };
     });
   }
 
@@ -982,7 +1017,7 @@ export class PgProjectEngine implements ProjectEngine {
    * hash changed (or that was never reported at all) gets a non-blocking `awaiting_ci_report` issue and
    * must never have its stored `baseline.governs` entry touched by this refresh.
    */
-  private async reconcileByHash(scan: ScanResult, reportedHashes: Record<string, string>): Promise<{ warnings: DriftIssue[]; staleBlueprintIds: string[] }> {
+  private async reconcileByHash(tx: PgDatabase, scan: ScanResult, reportedHashes: Record<string, string>): Promise<{ warnings: DriftIssue[]; staleBlueprintIds: string[] }> {
     const warnings: DriftIssue[] = [];
     const staleBlueprintIds: string[] = [];
     for (const doc of scan.docs) {
@@ -993,7 +1028,7 @@ export class PgProjectEngine implements ProjectEngine {
       // WO-428: only computed for a blueprint already flagged stale above -- never on every refresh for
       // every blueprint, so this stays a bounded, occasional read rather than an N+1 cost on the common
       // (nothing stale) path.
-      const drift = await computeImpactsPathsDrift(this.pool, this.orgId, this.projectId, scan.docs, doc.node.id);
+      const drift = await computeImpactsPathsDriftInTx(tx, this.projectId, scan.docs, doc.node.id);
       warnings.push({
         kind: 'awaiting_ci_report',
         severity: 'warning',
@@ -1025,7 +1060,7 @@ export class PgProjectEngine implements ProjectEngine {
     // stale blueprint's project_code_refs rows are excluded from this refresh entirely rather than fed
     // into detectDrift only to have their resulting baseline entry overwritten afterward.
     const reportedHashes = await this.loadImpactsHashes(tx);
-    const { warnings, staleBlueprintIds } = await this.reconcileByHash(scan, reportedHashes);
+    const { warnings, staleBlueprintIds } = await this.reconcileByHash(tx, scan, reportedHashes);
     const input = await this.buildDriftInput(tx, scan, new Set(staleBlueprintIds));
     const built = buildRefreshReport(input);
     const issues: DriftIssue[] = [...built.issues, ...warnings];

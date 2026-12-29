@@ -18,6 +18,11 @@ import { registerCodeReportRoutes } from './api/code-reports.js';
 import { buildCodeReportRateLimiter } from './rate-limit/code-report-rate-limits.js';
 import type { ScannedDocsCache } from './engine/scanned-docs-cache.js';
 import { registerHealthRoute } from './api/health.js';
+import { registerConnectorRoutes } from './api/connectors.js';
+import { connectorFetcherFrom, createConnectorEgress, type ConnectorFetcher } from './connectors/http-json.js';
+import { createProjectSource } from './connectors/project-source.js';
+import { registerMediaRoutes } from './api/media.js';
+import { createDisabledMediaProvider } from './agent/media-provider.js';
 import { registerInvitationAcceptRoute } from './api/invitation-accept.js';
 import { registerOrganizationInvitationRoutes } from './api/organization-invitations.js';
 import { registerCloseFeatureRoutes } from './api/close-feature.js';
@@ -29,10 +34,43 @@ import { realCollabScheduler, type CollabScheduler } from './collab/scheduler.js
 import { realCollabBatchScheduler, type CollabBatchScheduler } from './collab/batch-scheduler.js';
 import { registerDocumentRoutes } from './api/documents.js';
 import { registerDocumentBlameRoute } from './api/documents-blame.js';
+import { registerDesignJobRoutes, type DesignJobStreamLimits } from './api/design-jobs.js';
+import { registerDesignPreviewRoutes } from './api/design-preview.js';
+import { registerDesignEditMetricsRoutes } from './api/design-edit-metrics.js';
+import { registerDesignCommentRoutes } from './api/design-comments.js';
+import { registerDesignEditRoutes } from './api/design-edit.js';
+import { registerDesignLockRoutes } from './api/design-locks.js';
+import { registerDesignShareRoutes } from './api/design-share.js';
+import { registerDesignRoutes } from './api/designs.js';
+import { registerDesignSystemApprovalRoutes } from './api/design-system-approval.js';
+import { registerDesignSystemEditRoutes } from './api/design-system-edit.js';
+import { registerDesignSystemTransferRoutes } from './api/design-system-transfer.js';
+import { registerAttachmentRoutes } from './api/attachments.js';
+import { registerExportRoutes } from './api/export-design.js';
+import { registerDesignImportRoutes } from './api/import-design.js';
+import { createEgress, type Egress } from './net/egress.js';
+import { createExporter } from './export/exporter.js';
+import { createImporter } from './import/importer.js';
+import { createRenderService, type RenderService } from './render/service.js';
+import { registerDesignSystemRoutes } from './api/design-systems.js';
+import { createShippedDesignSystems } from './design/shipped-systems.js';
+import type { DesignSystemCatalog } from './design/system-catalog.js';
 import { registerDocumentPublishRoute } from './api/documents-publish.js';
 import { registerDocumentVersionRoutes } from './api/documents-versions.js';
 import { registerDocumentCommentRoutes } from './api/documents-comments.js';
 import { registerDocumentAgentRoutes } from './api/documents-agent.js';
+import { createAgentTurnRunner, type AgentTurnRunner, type DrainOptions } from './agent/run-turn.js';
+import { registerConstruirCardRoutes } from './api/construir-cards.js';
+import { registerConstruirConversationRoutes } from './api/construir-conversations.js';
+import { registerConstruirJustificationRoutes } from './api/construir-justification.js';
+import { registerConstruirMetricsRoutes } from './api/construir-metrics.js';
+import { registerConstruirRequirementsRoutes } from './api/construir-requirements.js';
+import { registerPreferenceRoutes } from './api/preferences.js';
+import { registerCatalogRoutes } from './api/catalog.js';
+import { registerCatalogUserRoutes } from './api/catalog-user.js';
+import { registerCatalogApprovalRoutes } from './api/catalog-approval.js';
+import { createShippedCatalog } from './catalog/shipped.js';
+import { registerConstruirUndoRoutes } from './api/construir-undo.js';
 import { createAgentStreamRevocationHub, type AgentStreamRevocationHub } from './agent/agent-stream-revocation.js';
 import { buildCommentRateLimiter } from './rate-limit/comment-rate-limits.js';
 import { buildAgentRateLimiter } from './rate-limit/agent-rate-limits.js';
@@ -79,6 +117,8 @@ declare module 'fastify' {
     clock: () => Date;
     auth?: Auth;
     routeAccessRegistry: RouteRegistry;
+    /** Waits for the chat turns in progress and cuts those that do not end; before `close()`. */
+    drainAgentTurns: (options?: DrainOptions) => Promise<void>;
     /** GitHub Actions OIDC verification deps (SDD-010, WO-179): a real, network-backed JWKS resolver
      * in production, a `createLocalJWKSet` built from a throwaway keypair in tests — see
      * `./auth/github-oidc.js`'s module doc comment. Consumed by the code-reports baseline gate. */
@@ -100,6 +140,16 @@ export interface BuildServerDeps {
    * omitted, `/api/auth/*` simply 404s like any other unmatched route. */
   pool?: Pool;
   mailer?: Mailer;
+  /** The design systems offered; the ones the package ships unless a test says otherwise. */
+  designSystems?: DesignSystemCatalog;
+  /** The isolated renderer; one that draws only if this machine can isolate it, unless a test says otherwise. */
+  renderer?: RenderService;
+  /** The single way out for imports; built from the allowed hosts unless a test says otherwise. */
+  egress?: Egress;
+  /** What asks the data connectors; built from the environment unless a test says otherwise. */
+  connectorFetcher?: ConnectorFetcher;
+  /** Test-only: tighter limits for the design jobs' event streams. */
+  designJobStreams?: Partial<DesignJobStreamLimits>;
   /** Test-only: a `@fastify/rate-limit` store backed by a fake clock (`./rate-limit/clock-store.js`)
    * so rate-limit window tests never `sleep`. Production leaves this unset (real wall-clock `LocalStore`). */
   rateLimitStore?: FastifyRateLimitStoreCtor;
@@ -157,12 +207,14 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
     pluginRepoDir,
     neo4j,
     collabScheduler = realCollabScheduler,
+    designSystems = createShippedDesignSystems(),
     collabBatchScheduler = realCollabBatchScheduler,
     collabPersistDebounce,
     llmClient,
     githubOidcJwks = githubOidcRemoteJwks(),
     oidcJtiStore,
     scannedDocsCache,
+    renderer = createRenderService({ enabled: env.renderer !== false }),
   } = deps;
   // Fastify only derives `request.ip`/`request.hostname` from X-Forwarded-* headers when this is
   // set (SDD-006 §Autenticación): same PRDM_TRUST_PROXY gate as the /api/auth/* Host guard and,
@@ -186,7 +238,10 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
   // /api/app/* alike — carries these (SDD-006 §Cabeceras).
   registerSecurityHeaders(app, env);
 
-  registerHealthRoute(app);
+  // One runner for every agent route family, built further down, once there is a model.
+  let turnRunner: AgentTurnRunner | undefined;
+  app.decorate('drainAgentTurns', async (options?: DrainOptions) => turnRunner?.drain(options));
+  registerHealthRoute(app, () => turnRunner?.busy() ?? false);
 
   if (staticDir) {
     // `serve: false`: this plugin would otherwise auto-register its own route(s) (a single `GET /*` by default,
@@ -285,23 +340,49 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
         clock,
         neo4j,
       });
-      registerDocumentPublishRoute(app, { auth, pool, env, neo4j });
+      registerDocumentPublishRoute(app, { auth, pool, env, neo4j, designSystems });
+      registerDesignPreviewRoutes(app, { auth, pool, env });
+      registerCatalogRoutes(app, { auth, pool, env, catalog: createShippedCatalog() });
+      registerCatalogUserRoutes(app, { auth, pool, env });
+      registerCatalogApprovalRoutes(app, { auth, pool, env });
+      registerDesignJobRoutes(app, { auth, pool, env, streams: deps.designJobStreams });
+      registerDesignRoutes(app, { auth, pool, env, catalog: designSystems });
+      registerDesignEditRoutes(app, { auth, pool, env });
+      registerDesignLockRoutes(app, { auth, pool, env });
+      registerDesignCommentRoutes(app, { auth, pool, env, rateLimiter: buildCommentRateLimiter(app) });
+      registerDesignShareRoutes(app, { auth, pool, env });
+      const exporter = createExporter({ pool, renderer });
+      registerExportRoutes(app, { auth, pool, env, exporter, catalog: designSystems });
+      registerAttachmentRoutes(app, { auth, pool, env, renderer, catalog: designSystems });
+      const egress = deps.egress ?? createEgress({ allowedHosts: env.imports?.allowedHosts, log: (entry) => app.log.info({ egress: entry }, 'outbound request') });
+      const importer = createImporter({ pool, env, egress });
+      registerDesignImportRoutes(app, { auth, pool, env, importer });
+      registerDesignEditMetricsRoutes(app, { auth, pool, env });
+      registerDesignSystemRoutes(app, { auth, pool, env, catalog: designSystems });
+      registerDesignSystemEditRoutes(app, { auth, pool, env, catalog: designSystems });
+      registerDesignSystemApprovalRoutes(app, { auth, pool, env });
+      registerDesignSystemTransferRoutes(app, { auth, pool, env, catalog: designSystems });
+      registerMediaRoutes(app, { auth, pool, env, media: createDisabledMediaProvider() });
+      const connectorFetcher = deps.connectorFetcher ?? connectorFetcherFrom(pool, env, createConnectorEgress(env, (entry) => app.log.info({ egress: entry }, 'outbound request')));
+      const projectSource = neo4j && createProjectSource({ pool, neo4j });
+      registerConnectorRoutes(app, { auth, pool, env, fetcher: connectorFetcher, projectSource });
       registerDocumentBlameRoute(app, { auth, pool, env, blameCache: createBlameCache() });
       registerDocumentVersionRoutes(app, { auth, pool, env, hocuspocus });
       registerDocumentCommentRoutes(app, { auth, pool, env, hocuspocus, rateLimiter: buildCommentRateLimiter(app) });
-      if (llmClient)
-        registerDocumentAgentRoutes(app, {
-          auth,
-          pool,
-          env,
-          neo4j,
-          llmClient,
-          model: env.deepseek?.model,
-          hocuspocus,
-          rateLimiter: buildAgentRateLimiter(app, env.agentQuotas.rpmPerUser),
-          clock,
-          agentStreamRevocationHub,
-        });
+      if (llmClient) {
+        // One runner and one rate limiter for every agent route family: both limits are per user.
+        turnRunner = createAgentTurnRunner({ pool, env, llmClient, model: env.deepseek?.model, clock, agentStreamRevocationHub });
+        const agentRateLimiter = buildAgentRateLimiter(app, env.agentQuotas.rpmPerUser);
+        registerDocumentAgentRoutes(app, { auth, pool, env, neo4j, hocuspocus, turnRunner, rateLimiter: agentRateLimiter });
+        const construir = { auth, pool, env, neo4j, hocuspocus, turnRunner, rateLimiter: agentRateLimiter, catalog: designSystems, exchange: { exporter, importer }, dataSources: projectSource && { fetcher: connectorFetcher, projectSource } };
+        registerConstruirConversationRoutes(app, construir);
+        registerConstruirCardRoutes(app, construir);
+        registerConstruirUndoRoutes(app, construir);
+        registerConstruirRequirementsRoutes(app, construir);
+        registerConstruirJustificationRoutes(app, construir);
+        registerPreferenceRoutes(app, construir);
+        registerConstruirMetricsRoutes(app, construir);
+      }
       registerDriftRoutes(app, { auth, pool, env, neo4j });
       registerForcePushOverrideRoutes(app, { auth, pool, env });
       registerGraphRoutes(app, { auth, pool, env, neo4j });
@@ -322,7 +403,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerGovernanceRoutes(app, { pool });
       registerCodeReportRoutes(app, { pool, neo4j, rateLimiter: buildCodeReportRateLimiter(app), scannedDocsCache });
       registerPolicyDocsRoutes(app, { pool });
-      registerMcpRemoteRoutes(app, { pool, neo4j, rateLimiter: buildMcpToolRateLimiter(app, DEFAULT_MCP_TOOL_RATE_LIMIT_PER_MINUTE) });
+      registerMcpRemoteRoutes(app, { pool, neo4j, designSystems, rateLimiter: buildMcpToolRateLimiter(app, DEFAULT_MCP_TOOL_RATE_LIMIT_PER_MINUTE) });
       registerImportRoutes(app, { pool, rateLimiter: buildImportRateLimiter(app) });
       if (pluginRepoDir) registerPluginGitRoutes(app, { repoDir: pluginRepoDir, rateLimiter: buildPluginGitRateLimiter(app) });
     });

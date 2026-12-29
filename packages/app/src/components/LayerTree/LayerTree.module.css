@@ -1,0 +1,34 @@
+.tree {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.row {
+  flex: none;
+  overflow: hidden;
+  padding-block: var(--space-2);
+  padding-inline-end: var(--space-2);
+  border-radius: var(--radius-plate);
+  cursor: pointer;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.row[aria-selected='true'] {
+  background: var(--seleccion);
+  font-weight: 600;
+}
+
+.row:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+@media (pointer: coarse) {
+  .row {
+    min-height: var(--hit-target);
+  }
+}

@@ -22,8 +22,8 @@
  * committed. That means the update bytes have to be computed *before* touching the live document at all:
  * a scratch `Y.Doc` is cloned from the live document's current state (never mutating it), carries the
  * same fresh client id the restore is about to claim, and has the restored projection applied to it —
- * the resulting diff against the live document's state vector is byte-for-byte what applying the same
- * projection directly to the live document would have produced, since Yjs updates are deterministic in
+ * the scratch transaction's own update (`./capture-update.js`) is what applying the same projection
+ * directly to the live document would have produced, since Yjs updates are deterministic in
  * (clientId, clock) terms. Only after that diff's `doc_updates`/`doc_client_bindings` row is committed is
  * it actually merged into the live document via `Y.applyUpdate`, which is what finally triggers the
  * broadcast.
@@ -46,6 +46,7 @@ import type { Hocuspocus } from '@hocuspocus/server';
 import type { Pool } from 'pg';
 import { applyProjection, createDocumentYDoc, decodeUpdateRanges, projectDoc } from '@prdm/collab';
 import { schema, withTenantTx, type DocumentVersionRecord } from '@prdm/db';
+import { captureUpdate } from './capture-update.js';
 import { formatDocumentName } from './document-name.js';
 import { captureDocumentVersion } from './versions.js';
 import { reconstructLiveYDoc } from './reconstruct-ydoc.js';
@@ -99,15 +100,13 @@ export async function restoreDocumentVersion(pool: Pool, hocuspocus: Hocuspocus,
     // Compute the update against a scratch clone of the live document's *current* state — never the
     // live document itself — so nothing here can broadcast anything yet (WO-218's own module doc
     // comment explains why this has to be a clone rather than applying to `liveDocument` up front).
-    const before = Y.encodeStateVector(liveDocument);
     const scratch = createDocumentYDoc();
     Y.applyUpdate(scratch, Y.encodeStateAsUpdate(liveDocument));
     scratch.clientID = clientId;
-    applyProjection(scratch, restoredProjection, 'system:restore');
-    const update = Y.encodeStateAsUpdate(scratch, before);
+    const update = captureUpdate(scratch, () => applyProjection(scratch, restoredProjection, 'system:restore'));
     scratch.destroy();
 
-    if (update.length > 0) {
+    if (update) {
       const { structRanges, deleteRanges } = decodeUpdateRanges(update);
 
       // Durably write the attribution row *before* the live document ever changes — mirrors the

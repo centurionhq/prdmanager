@@ -138,7 +138,10 @@ export async function buildIsolationFixtures(app: BuiltApp, pg: PgTestDb): Promi
     createdBy: orgBOwner.id,
   });
 
+  const conversationA1 = await createTenantDb(pg.appPool).forOrg(orgA.id).agent.conversations.create({ projectId: projectA1.id, ownerId: orgAOwner.id, title: canary });
+
   return {
+    conversationA1: { id: conversationA1.id },
     canary,
     orgA: { id: orgA.id, slug: orgA.slug, name: orgA.name },
     orgB: { id: orgB.id, slug: orgB.slug, name: orgB.name },

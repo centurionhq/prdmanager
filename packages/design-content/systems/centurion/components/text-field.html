@@ -1,0 +1,9 @@
+<!-- A labelled field with help and error text -->
+<style>
+.field { display: grid; gap: var(--space-1); font: var(--text-sm) var(--font-sans); }
+.field input { min-height: var(--control-height); padding: 0 var(--space-3); border: var(--rule); border-radius: var(--radius); background: var(--surface); color: var(--fg); font: inherit; }
+.field input:focus-visible { box-shadow: var(--focus-ring); outline: none; }
+.field .help { color: var(--muted); }
+.field .error { color: var(--danger); }
+</style>
+<label class="field">Título<input type="text" name="titulo" aria-describedby="titulo-ayuda"><span class="help" id="titulo-ayuda">Corto y concreto.</span></label>

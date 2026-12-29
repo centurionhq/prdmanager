@@ -5,18 +5,14 @@
  * pre-commit` wrapper that `exec`s this file directly, so editing this script is enough to change what
  * the installed hook does (same wiring as `scripts/hooks/pre-push`, WO-409).
  *
- * Runs, in order, cutting at the first failure:
- *   1. Nothing at all, if no staged file (`git diff --cached --name-only --diff-filter=ACM`) has a
- *      relevant extension (`.ts`/`.tsx`/`.js`/`.mjs`/`.json`, or is `vitest.config.ts`) -- exits 0
- *      immediately without touching typecheck or vitest.
- *   2. `npm run typecheck`.
- *   3. `npx vitest related --run --project unit-node --project unit-jsdom <staged files>` -- the two
- *      projects that never need Neo4j/Postgres (see vitest.config.ts).
- *   4. Only if the staged files have related tests in the `db` project -- detected by
- *      `lib-detect-db-related.mjs` without running anything (see that file's header for why `vitest
- *      related --run --project db` itself is unsafe to use for detection): `npm run test:services:check`
- *      (WO-401, aborting with a literal, actionable message if it fails), then `npx vitest related --run
- *      --project db <staged files>`.
+ * Does nothing at all if no staged file (`git diff --cached --name-only --diff-filter=ACM`) has a relevant
+ * extension (`.ts`/`.tsx`/`.js`/`.mjs`/`.json`, or is `vitest.config.ts`). Otherwise runs these two at the
+ * same time, waits for both and aborts the commit if either fails:
+ *   - `npm run typecheck`
+ *   - `npx vitest related --run --project unit-node --project unit-jsdom <staged files>`
+ *
+ * No test that needs Neo4j or Postgres runs here: `pre-push` runs the whole `db` project and the e2e
+ * journey before anything leaves the machine, so a commit needs no database at all.
  *
  * Skipped entirely (exits 0 immediately, runs nothing) when `PRDM_SKIP_HOOKS=1` is set; `git commit
  * --no-verify` skips it too, natively, without this script ever running.
@@ -24,19 +20,16 @@
  * Never touches the working tree or the index: every step below only reads (`git diff --cached`) or runs
  * read-only build/test commands.
  *
- * The staged-file filtering logic lives in `./pre-commit-lib.mjs`, which `packages/server/tests/unit/
- * pre-commit-hook.test.ts` exercises directly against fakes. That same test also spawns this file for
- * real (against an isolated `git init` fixture, via `GIT_DIR`/`GIT_WORK_TREE` overrides) to check its two
- * cheapest observable behaviors -- exiting 0 without running anything when nothing relevant is staged,
- * and respecting `PRDM_SKIP_HOOKS=1` -- since running it end to end for real against the `db` project
- * needs Docker, and even the unit-node/unit-jsdom path means a real typecheck + vitest run, both far too
- * slow to exercise on every test run.
+ * The staged-file filtering and the concurrent run live in `./pre-commit-lib.mjs`, which
+ * `packages/server/tests/unit/pre-commit-hook.test.ts` exercises directly against fakes. That same test
+ * also spawns this file against an isolated `git init` fixture (via `GIT_DIR`/`GIT_WORK_TREE` overrides),
+ * with fake `npm`/`npx` first on the PATH, to check what it runs without running it for real.
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { isSkipped } from './pre-push-lib.mjs';
-import { filterRelevantFiles, parseDbRelatedCount, parseStagedFiles } from './pre-commit-lib.mjs';
+import { filterRelevantFiles, parseStagedFiles, runConcurrently } from './pre-commit-lib.mjs';
 
 if (isSkipped()) {
   process.exit(0);
@@ -45,19 +38,26 @@ if (isSkipped()) {
 const ROOT = resolve(import.meta.dirname, '..', '..');
 
 /**
- * Runs `cmd args...` with output inherited (so typecheck/vitest failures show their own error output
- * unfiltered, WO-408 requirement 7), returning its exit code (or 1 if it could not even be started).
+ * A check that runs `cmd args...` and keeps everything it prints, unfiltered and in order (WO-408
+ * requirement 7). Exit code 1 if it could not even be started or a signal ended it.
  *
  * @param {string} cmd
  * @param {string[]} args
  */
-function run(cmd, args) {
-  const result = spawnSync(cmd, args, { cwd: ROOT, stdio: 'inherit', env: process.env });
-  if (result.error) {
-    console.error(`pre-commit: failed to start "${cmd} ${args.join(' ')}": ${result.error.message}`);
-    return 1;
-  }
-  return result.status ?? 1;
+function check(cmd, args) {
+  return () =>
+    new Promise((done) => {
+      const chunks = [];
+      // The output is piped, which the tools would take as "no colours" even from a terminal.
+      const env = process.stdout.isTTY ? { FORCE_COLOR: '1', ...process.env } : process.env;
+      const child = spawn(cmd, args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], env });
+      const keep = (chunk) => chunks.push(chunk);
+      child.stdout.on('data', keep);
+      child.stderr.on('data', keep);
+      const end = (code, extra = '') => done({ code, output: Buffer.concat(chunks).toString() + extra });
+      child.on('error', (error) => end(1, `pre-commit: failed to start "${cmd} ${args.join(' ')}": ${error.message}\n`));
+      child.on('close', (code) => end(code ?? 1));
+    });
 }
 
 const stagedResult = spawnSync('git', ['diff', '--cached', '--name-only', '--diff-filter=ACM'], {
@@ -76,38 +76,10 @@ if (relevantFiles.length === 0) {
   process.exit(0);
 }
 
-let code = run('npm', ['run', 'typecheck']);
-if (code !== 0) process.exit(code);
-
-code = run('npx', ['vitest', 'related', '--run', '--project', 'unit-node', '--project', 'unit-jsdom', ...relevantFiles]);
-if (code !== 0) process.exit(code);
-
-const detectResult = spawnSync(process.execPath, [resolve(import.meta.dirname, 'lib-detect-db-related.mjs'), ...relevantFiles], {
-  cwd: ROOT,
-  encoding: 'utf8',
-  env: process.env,
-});
-if (detectResult.error || detectResult.status !== 0) {
-  console.error('pre-commit: failed to determine whether staged changes affect db-project tests');
-  if (detectResult.stderr) console.error(detectResult.stderr);
-  process.exit(1);
-}
-
-const dbRelatedCount = parseDbRelatedCount(detectResult.stdout);
-if (dbRelatedCount === null) {
-  console.error(`pre-commit: unexpected output from lib-detect-db-related.mjs: ${detectResult.stdout}`);
-  process.exit(1);
-}
-
-if (dbRelatedCount > 0) {
-  code = run('npm', ['run', 'test:services:check']);
-  if (code !== 0) {
-    console.error('Faltan las BD de test: corré npm run test:services');
-    process.exit(code);
-  }
-
-  code = run('npx', ['vitest', 'related', '--run', '--project', 'db', ...relevantFiles]);
-  if (code !== 0) process.exit(code);
-}
-
-process.exit(0);
+console.log('pre-commit: typecheck and the related unit tests, at the same time...');
+const code = await runConcurrently(
+  [check('npm', ['run', 'typecheck']), check('npx', ['vitest', 'related', '--run', '--project', 'unit-node', '--project', 'unit-jsdom', ...relevantFiles])],
+  (output) => process.stdout.write(output),
+);
+// Not `process.exit`: it would drop whatever of the output is still on its way through a pipe.
+process.exitCode = code;

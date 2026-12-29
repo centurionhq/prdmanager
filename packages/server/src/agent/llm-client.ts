@@ -27,8 +27,19 @@ export interface LlmToolCall {
   argumentsJson: string;
 }
 
+/** A picture that goes with a message, for a model whose capabilities include `vision`. */
+export interface LlmImage {
+  mediaType: 'image/png';
+  base64: string;
+}
+
+/** What a picture costs at most (api-docs.deepseek.com/guides/vision), for the estimates of a budget. */
+export const MAX_IMAGE_TOKENS = 1_024;
+
 export interface LlmMessage {
   role: LlmRole;
+  /** Only ever set on a `role: 'user'` message. */
+  images?: LlmImage[];
   /** Empty string is valid for an assistant turn that is pure tool calls. */
   content: string;
   /** Only ever set on an assistant message that requested one or more tool calls. */
@@ -37,6 +48,9 @@ export interface LlmMessage {
   toolCallId?: string;
   /** Only ever set on a `role: 'tool'` message — the tool's own name, mirrored back per the OpenAI shape. */
   name?: string;
+  /** ADR-015 H1: the provider's reasoning for an assistant turn. Opaque state that goes back to the
+   * provider and is persisted; never sent to a client nor logged. */
+  reasoningContent?: string;
 }
 
 export interface LlmToolDefinition {
@@ -52,6 +66,20 @@ export interface StreamChatInput {
   tools: LlmToolDefinition[];
   maxTokens: number;
   signal?: AbortSignal;
+  /** ADR-015 H1: `'none'` turns thinking off for this call; omitted leaves the provider's default. */
+  reasoningEffort?: LlmReasoningEffort;
+}
+
+export type LlmReasoningEffort = 'none' | 'low' | 'high' | 'max';
+
+export interface LlmUsage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  /** ADR-015 H7: the provider's breakdown, when it sends one. */
+  cacheHitTokens?: number;
+  cacheMissTokens?: number;
+  reasoningTokens?: number;
 }
 
 export type LlmFinishReason = 'stop' | 'tool_calls' | 'length' | 'aborted';
@@ -60,18 +88,31 @@ export type LlmEvent =
   | { type: 'token'; text: string }
   /** WO-524 (SDD-046): the provider is thinking. DeepSeek streams `reasoning_content` alongside
    * `content`, and those tokens consume `max_tokens` while producing nothing readable — which is how a
-   * turn ended with `finish_reason: length` and an empty answer. Surfaced as *activity* only: the
-   * product decision is to show what the agent is doing, never its chain of thought, so `chars` carries
-   * the volume and never the text. */
-  | { type: 'reasoning'; chars: number }
+   * turn ended with `finish_reason: length` and an empty answer. A client only ever sees the *activity*
+   * (`chars`): `text` is for the loop to hand back to the provider and stops there (ADR-015 H1). */
+  | { type: 'reasoning'; chars: number; text?: string }
   | { type: 'tool_call'; toolCall: LlmToolCall }
-  | { type: 'usage'; promptTokens: number; completionTokens: number; totalTokens: number }
+  | ({ type: 'usage' } & LlmUsage)
   | { type: 'done'; finishReason: LlmFinishReason }
   /** `code` is always the fixed `'llm_error'` sentinel (SDD-009 §Seguridad y costo: "los errores del SDK
    * se mapean a {code: 'llm_error'} con mensaje fijo") — `message` is a fixed, non-provider-derived string
    * too, never the raw SDK error (which could embed request/response details). */
   | { type: 'error'; code: 'llm_error'; message: string };
 
+/** What the model behind a client can take in or produce (ADR-012 D14). Declared by each adapter so a
+ * second provider can be added without changing the agent loop. */
+export interface LlmCapabilities {
+  readonly text: boolean;
+  readonly vision: boolean;
+  readonly image: boolean;
+  readonly audio: boolean;
+  readonly video: boolean;
+}
+
+/** A model that reads and writes text and nothing else. */
+export const TEXT_ONLY_CAPABILITIES: LlmCapabilities = Object.freeze({ text: true, vision: false, image: false, audio: false, video: false });
+
 export interface LlmClient {
+  readonly capabilities: LlmCapabilities;
   streamChat(input: StreamChatInput): AsyncIterable<LlmEvent>;
 }

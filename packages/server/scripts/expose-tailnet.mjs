@@ -8,7 +8,10 @@
  * tailnet compartiría `req.ip = 127.0.0.1` y por lo tanto el mismo cupo de rate limit. Es seguro porque el
  * servidor sólo escucha en 127.0.0.1 y `tailscale serve` pisa los `X-Forwarded-*` que mande el cliente.
  *
- * Nunca imprime el `.env`: sólo las tres claves (no secretas) que modifica.
+ * Publica además, en el 8443, el listener de vistas de diseños (ADR-013): otro origen, sin sesión, al que
+ * apunta `PRDM_PREVIEW_URL`.
+ *
+ * Nunca imprime el `.env`: sólo las claves (no secretas) que modifica.
  */
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -22,8 +25,10 @@ import { SERVICE_NAME } from './service-unit.mjs';
 import { smokeCheck } from './smoke-check.mjs';
 
 const HTTPS_PORT = '443';
+const PREVIEW_HTTPS_PORT = '8443';
 const DEFAULT_SERVER_PORT = '4601';
-const KEYS = ['PRDM_PUBLIC_URL', 'PRDM_TRUSTED_ORIGINS', 'PRDM_TRUST_PROXY'];
+const DEFAULT_PREVIEW_PORT = '4602';
+const KEYS = ['PRDM_PUBLIC_URL', 'PRDM_TRUSTED_ORIGINS', 'PRDM_TRUST_PROXY', 'PRDM_PREVIEW_URL'];
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 const FLAGS = new Set(['--dry-run', '--revert']);
 const DEFAULT_STATE_PATH = join(homedir(), '.local', 'state', 'prdmanager', 'tailnet-expose.json');
@@ -102,10 +107,18 @@ function readEnvFile(envPath) {
   }
 }
 
-function serverPort(values) {
-  const port = values.PRDM_SERVER_PORT || DEFAULT_SERVER_PORT;
-  if (!/^\d{1,5}$/.test(port)) throw new Error('PRDM_SERVER_PORT no es un puerto válido');
+function localPort(values, key, fallback) {
+  const port = values[key] || fallback;
+  if (!/^\d{1,5}$/.test(port)) throw new Error(`${key} no es un puerto válido`);
   return port;
+}
+
+/** Cada puerto https del tailnet con el puerto local que publica. */
+function publications(values) {
+  return [
+    { httpsPort: HTTPS_PORT, port: localPort(values, 'PRDM_SERVER_PORT', DEFAULT_SERVER_PORT), stateKey: 'serveAdded' },
+    { httpsPort: PREVIEW_HTTPS_PORT, port: localPort(values, 'PRDM_PREVIEW_PORT', DEFAULT_PREVIEW_PORT), stateKey: 'previewServeAdded' },
+  ];
 }
 
 /** `PRDM_TRUST_PROXY=1` sólo es seguro si nadie llega al servidor sin pasar por el proxy. El servidor hoy
@@ -147,13 +160,13 @@ function reachesPort(target, port) {
   return LOOPBACK_HOSTS.has(url.hostname) && Number(url.port || 80) === Number(port);
 }
 
-/** Un funnel en el 443, o en cualquier otro puerto que termine en nuestro servidor. */
-function hasFunnel(config, port) {
+/** Un funnel en el puerto https pedido, o en cualquier otro que termine en nuestro puerto local. */
+function hasFunnel(config, { httpsPort, port }) {
   return [config, ...Object.values(config.Foreground ?? {})].some((section) =>
     Object.entries(section.AllowFunnel ?? {}).some(([key, on]) => {
       if (!on) return false;
       const funnelPort = key.slice(key.lastIndexOf(':') + 1);
-      if (funnelPort === HTTPS_PORT) return true;
+      if (funnelPort === httpsPort) return true;
       const targets = [
         section.TCP?.[funnelPort]?.TCPForward,
         ...Object.values(section.Web?.[key]?.Handlers ?? {}).map((handler) => handler.Proxy),
@@ -163,12 +176,13 @@ function hasFunnel(config, port) {
   );
 }
 
-/** `'none'` (443 libre), `'ours'` (ya apunta sólo a nuestro puerto) u `'other'`, más si hay funnel. */
-function serveState(run, host, port) {
+/** `'none'` (puerto https libre), `'ours'` (ya apunta sólo a nuestro puerto) u `'other'`, más si hay funnel. */
+function serveState(run, host, publication) {
+  const { httpsPort, port } = publication;
   const config = JSON.parse(runChecked(run, 'tailscale', ['serve', 'status', '--json']) || '{}');
-  const funnel = hasFunnel(config, port);
-  const tcp = config.TCP?.[HTTPS_PORT];
-  const handlers = config.Web?.[`${host}:${HTTPS_PORT}`]?.Handlers;
+  const funnel = hasFunnel(config, publication);
+  const tcp = config.TCP?.[httpsPort];
+  const handlers = config.Web?.[`${host}:${httpsPort}`]?.Handlers;
   if (!tcp && !handlers) return { use: 'none', funnel };
   const ours =
     tcp?.HTTPS === true &&
@@ -177,8 +191,8 @@ function serveState(run, host, port) {
   return { use: ours ? 'ours' : 'other', funnel };
 }
 
-const serveArgs = (port) => ['serve', '--bg', `--https=${HTTPS_PORT}`, `http://127.0.0.1:${port}`];
-const SERVE_OFF_ARGS = ['serve', `--https=${HTTPS_PORT}`, 'off'];
+const serveArgs = ({ httpsPort, port }) => ['serve', '--bg', `--https=${httpsPort}`, `http://127.0.0.1:${port}`];
+const serveOffArgs = ({ httpsPort }) => ['serve', `--https=${httpsPort}`, 'off'];
 const RESTART_ARGS = ['--user', 'restart', SERVICE_NAME];
 
 // --- verificación -----------------------------------------------------------------------------------
@@ -211,22 +225,24 @@ function planExposure(env, host) {
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean);
+  const previewOrigin = `${origin}:${PREVIEW_HTTPS_PORT}`;
   const next = {
+    PRDM_PREVIEW_URL: previewOrigin,
     PRDM_PUBLIC_URL: origin,
     PRDM_TRUSTED_ORIGINS: [...new Set([...origins, origin])].join(','),
     PRDM_TRUST_PROXY: '1',
   };
   const content = KEYS.reduce((current, key) => replaceKey(current, key, [`${key}=${next[key]}`]), env.content);
-  return { origin, next, content };
+  return { origin, previewOrigin, next, content };
 }
 
 /** Deja todo como estaba antes de esta corrida. Cada paso se intenta aunque el anterior falle. */
-async function rollback(context, { env, port, serveAdded, previousState }) {
+async function rollback(context, { env, port, added, previousState }) {
   const { run, statePath, log } = context;
   const steps = [
     () => writeAtomic(env.path, env.content, env.mode),
     () => (previousState ? writeAtomic(statePath, previousState, 0o600) : rmSync(statePath, { force: true })),
-    () => serveAdded && runChecked(run, 'tailscale', SERVE_OFF_ARGS),
+    ...added.map((publication) => () => runChecked(run, 'tailscale', serveOffArgs(publication))),
     () => restartAndCheckLocal(context, port),
   ];
   let clean = true;
@@ -241,37 +257,59 @@ async function rollback(context, { env, port, serveAdded, previousState }) {
   log.error(clean ? 'Cambios revertidos.' : `El rollback quedó incompleto: revisá ${env.path} y \`systemctl --user status ${SERVICE_NAME}\`.`);
 }
 
+/** Publica los puertos que faltan; si uno falla, apaga los que sumó antes, sin tocar nada más. */
+function publish({ run, log }, serves) {
+  const added = [];
+  try {
+    for (const serve of serves) {
+      runChecked(run, 'tailscale', serveArgs(serve));
+      added.push(serve);
+    }
+  } catch (error) {
+    for (const serve of added) {
+      const off = run('tailscale', serveOffArgs(serve));
+      if (off.status !== 0) log.error(`no se pudo apagar el puerto ${serve.httpsPort}: ${off.stderr.trim()}`);
+    }
+    throw error;
+  }
+  return added;
+}
+
 async function expose(context, dryRun) {
   const { run, envPath, statePath, log } = context;
   const env = readEnvFile(envPath);
   assertLoopbackHost(env.values);
-  const port = serverPort(env.values);
+  const targets = publications(env.values);
+  const [{ port }] = targets;
   const host = tailnetHost(run);
-  const serve = serveState(run, host, port);
-  if (serve.funnel) throw new Error(`Hay un funnel activo en el puerto ${HTTPS_PORT} o hacia el puerto ${port}: desactivalo antes (este script nunca publica a internet).`);
-  if (serve.use === 'other') {
-    throw new Error(`El puerto ${HTTPS_PORT} de tailscale serve ya se usa para otra cosa (\`tailscale serve status\`); no lo piso.`);
+  const serves = targets.map((publication) => ({ ...publication, ...serveState(run, host, publication) }));
+  for (const serve of serves) {
+    if (serve.funnel) throw new Error(`Hay un funnel activo en el puerto ${serve.httpsPort} o hacia el puerto ${serve.port}: desactivalo antes (este script nunca publica a internet).`);
+    if (serve.use === 'other') {
+      throw new Error(`El puerto ${serve.httpsPort} de tailscale serve ya se usa para otra cosa (\`tailscale serve status\`); no lo piso.`);
+    }
   }
   const plan = planExposure(env, host);
   const saved = readState(statePath);
 
   if (dryRun) {
     log.info('dry-run: no se cambia nada. Se haría:');
-    log.info(serve.use === 'ours' ? '- tailscale serve ya está configurado' : `- tailscale ${serveArgs(port).join(' ')}`);
+    for (const serve of serves) {
+      log.info(serve.use === 'ours' ? `- tailscale serve ya está configurado en el ${serve.httpsPort}` : `- tailscale ${serveArgs(serve).join(' ')}`);
+    }
     for (const key of KEYS) log.info(`- en ${env.path}: ${key}=${plan.next[key]} (ahora: ${env.values[key] ?? 'sin definir'})`);
     log.info(`- systemctl ${RESTART_ARGS.join(' ')} (arranca con el código actual del checkout) y verificación de ${plan.origin}`);
     return 0;
   }
 
-  const serveAdded = serve.use === 'none';
-  if (serveAdded) runChecked(run, 'tailscale', serveArgs(port));
-
   const previousState = saved && JSON.stringify(saved);
+  const added = publish(context, serves.filter(({ use }) => use === 'none'));
   try {
     const state = {
       version: 1,
-      serveAdded: serveAdded || saved?.serveAdded === true,
-      lines: saved?.lines ?? Object.fromEntries(KEYS.map((key) => [key, linesFor(env.content, key)])),
+      ...Object.fromEntries(serves.map((serve) => [serve.stateKey, added.includes(serve) || saved?.[serve.stateKey] === true])),
+      // Un estado anterior no conoce las claves que se sumaron después: se toman del `.env` actual.
+      lines: { ...Object.fromEntries(KEYS.map((key) => [key, linesFor(env.content, key)])), ...saved?.lines },
     };
     mkdirSync(dirname(statePath), { recursive: true });
     writeAtomic(statePath, JSON.stringify(state), 0o600);
@@ -280,10 +318,12 @@ async function expose(context, dryRun) {
     await probe(`${plan.origin}/api/health`, isOk, context);
     // El host guard responde 404 en /api/auth/* si el servidor no tomó el PRDM_PUBLIC_URL nuevo.
     await probe(`${plan.origin}/api/auth/get-session`, isOk, context);
-    if (serveState(run, host, port).funnel) throw new Error('quedó un funnel activo');
+    // El listener de vistas responde 404 a un link que no firmó: alcanza para saber que está arriba.
+    await probe(`${plan.previewOrigin}/d/verificacion/index.html`, (status) => status === 404, context);
+    if (targets.some((publication) => serveState(run, host, publication).funnel)) throw new Error('quedó un funnel activo');
   } catch (error) {
     log.error(error.message);
-    await rollback(context, { env, port, serveAdded, previousState });
+    await rollback(context, { env, port, added, previousState });
     return 1;
   }
 
@@ -297,36 +337,42 @@ async function revert(context, dryRun) {
   const state = readState(statePath);
   if (!state) throw new Error(`nada para revertir: no existe ${statePath}`);
   const env = readEnvFile(envPath);
-  const port = serverPort(env.values);
-  const content = KEYS.reduce((current, key) => replaceKey(current, key, state.lines[key] ?? []), env.content);
+  const targets = publications(env.values);
+  const [{ port }] = targets;
+  const keys = KEYS.filter((key) => state.lines[key] !== undefined);
+  const content = keys.reduce((current, key) => replaceKey(current, key, state.lines[key]), env.content);
   // Con tailscale caído el `.env` se restaura igual; apagar el serve queda para otra corrida.
-  let turnOff = false;
+  const ours = targets.filter((publication) => state[publication.stateKey] === true);
+  let turnOff = [];
   let tailscaleError;
   try {
-    turnOff = state.serveAdded && serveState(run, tailnetHost(run), port).use === 'ours';
+    if (ours.length > 0) {
+      const host = tailnetHost(run);
+      turnOff = ours.filter((publication) => serveState(run, host, publication).use === 'ours');
+    }
   } catch (error) {
     tailscaleError = error;
   }
 
   if (dryRun) {
     log.info('dry-run: no se cambia nada. Se haría:');
-    if (turnOff) log.info(`- tailscale ${SERVE_OFF_ARGS.join(' ')}`);
+    for (const publication of turnOff) log.info(`- tailscale ${serveOffArgs(publication).join(' ')}`);
     if (tailscaleError) log.info(`- tailscale serve no se puede consultar ahora: ${tailscaleError.message}`);
-    for (const key of KEYS) log.info(`- en ${env.path}: ${(state.lines[key] ?? []).join(' ') || `borrar ${key}`}`);
+    for (const key of keys) log.info(`- en ${env.path}: ${state.lines[key].join(' ') || `borrar ${key}`}`);
     log.info(`- systemctl ${RESTART_ARGS.join(' ')}`);
     return 0;
   }
 
-  if (turnOff) {
+  for (const publication of turnOff) {
     try {
-      runChecked(run, 'tailscale', SERVE_OFF_ARGS);
+      runChecked(run, 'tailscale', serveOffArgs(publication));
     } catch (error) {
       tailscaleError = error;
     }
   }
   writeAtomic(env.path, content, env.mode);
   await restartAndCheckLocal(context, port);
-  if (tailscaleError && state.serveAdded) {
+  if (tailscaleError && ours.length > 0) {
     // Se conserva el estado: es lo que permite apagar el serve más tarde.
     throw new Error(
       `${tailscaleError.message}\n.env restaurado y servidor reiniciado, pero tailscale serve puede seguir activo: con tailscale conectado, volvé a correr el script con --revert.`,

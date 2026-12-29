@@ -38,4 +38,13 @@ describe('PRDM_INSTRUCTIONS (WO-850)', () => {
     expect(PRDM_INSTRUCTIONS).toMatch(/nunca canceles[^.]*commit/i);
     expect(PRDM_INSTRUCTIONS).toMatch(/admin, editor o developer/);
   });
+
+  test('asks for the approved design before writing code and a comparison after, reporting differences (WO-1213)', () => {
+    const steps = ['get_work_order_context', 'read_design_file', 'TDD', 'diff_design', 'complete_work_order'];
+    const section = PRDM_INSTRUCTIONS.slice(PRDM_INSTRUCTIONS.indexOf('IMPLEMENTAR UNA WO'), PRDM_INSTRUCTIONS.indexOf('CANCELAR'));
+    const positions = steps.map((step) => section.indexOf(step));
+    expect(positions).not.toContain(-1);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    for (const phrase of [/revisión aprobada/, /informa las diferencias/, /sin versión aprobada/, /contradice/]) expect(section).toMatch(phrase);
+  });
 });

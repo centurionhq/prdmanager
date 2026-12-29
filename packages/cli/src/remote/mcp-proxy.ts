@@ -97,23 +97,100 @@ export interface McpProxyDeps {
   createHttpTransport?: (target: McpProxyTarget) => Transport;
 }
 
-function defaultHttpTransport(target: McpProxyTarget): Transport {
+/** How long a call may go unanswered before the proxy answers for the server. */
+const DEFAULT_CALL_TIMEOUT_MS = 5 * 60_000;
+/** What the SDK takes to hand over the last message of a response that has just ended. */
+const LAST_MESSAGE_GRACE_MS = 250;
+const CONNECTION_LOST = 'the connection was lost before the server answered (did it restart?); check whether the change was applied before trying again';
+
+type RequestId = string | number;
+
+function requestIds(body: unknown): RequestId[] {
+  if (typeof body !== 'string') return [];
+  const messages = [JSON.parse(body) as unknown].flat() as { id?: RequestId; method?: string }[];
+  return messages.flatMap(({ id, method }) => (method !== undefined && id !== undefined ? [id] : []));
+}
+
+/**
+ * `fetch` that says when the response to a request is over. A server that restarts in the middle of a call
+ * leaves the SDK with a cut stream and nobody waiting told.
+ */
+function watchedFetch(over: (ids: RequestId[]) => void): typeof fetch {
+  return async (input, init) => {
+    const ids = init?.method === 'POST' ? requestIds(init.body) : [];
+    const response = await fetch(input, init);
+    if (ids.length === 0 || !response.ok || !response.body) return response;
+    const reader = response.body.getReader();
+    const finished = () => void setTimeout(() => over(ids), LAST_MESSAGE_GRACE_MS);
+    const body = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          const { value, done } = await reader.read();
+          if (!done) return controller.enqueue(value);
+          controller.close();
+        } catch (error) {
+          controller.error(error);
+        }
+        finished();
+      },
+      cancel: (reason) => reader.cancel(reason),
+    });
+    return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
+  };
+}
+
+function defaultHttpTransport(target: McpProxyTarget, fetchImpl: typeof fetch): Transport {
   // WO-236: every other credentialed fetch in this codebase (login, sync, import, policy-docs) already
   // sets `redirect: 'error'` — the live MCP data channel had been missed, so this proxy's stored
   // credential could otherwise be silently forwarded to wherever the server redirects a request to.
   return new StreamableHTTPClientTransport(new URL(`/mcp/${target.graphProjectId}`, target.origin), {
     requestInit: { headers: { authorization: `Bearer ${target.token}` }, redirect: 'error' },
+    fetch: fetchImpl,
   });
 }
 
-/** Wires two `Transport`s together: every message either side receives is forwarded, unmodified, to the
- * other. Neither side needs to know it's talking to a proxy rather than the real peer. */
-function relay(a: Transport, b: Transport, onError: (err: unknown) => void): void {
-  a.onmessage = (message: JSONRPCMessage) => {
-    b.send(message).catch(onError);
+/**
+ * Wires the two `Transport`s together: every message either side receives is forwarded, unmodified, to the
+ * other. A call of the assistant that will get no answer is answered with an error, once.
+ */
+function relay(assistant: Transport, server: Transport, timeoutMs: number, onError: (err: unknown) => void) {
+  const waiting = new Map<RequestId, ReturnType<typeof setTimeout>>();
+  const given = new Set<RequestId>();
+
+  const settle = (id: RequestId): boolean => {
+    clearTimeout(waiting.get(id));
+    return waiting.delete(id);
   };
-  b.onmessage = (message: JSONRPCMessage) => {
-    a.send(message).catch(onError);
+  const giveUp = (id: RequestId, message: string): void => {
+    if (!settle(id)) return;
+    given.add(id);
+    assistant.send({ jsonrpc: '2.0', id, error: { code: -32000, message: `prdm mcp-proxy: ${message}` } }).catch(onError);
+  };
+
+  assistant.onmessage = (message: JSONRPCMessage) => {
+    const id = 'method' in message && 'id' in message ? message.id : undefined;
+    if (id !== undefined) {
+      given.delete(id);
+      waiting.set(id, setTimeout(() => giveUp(id, `no answer from the server after ${timeoutMs} ms`), timeoutMs));
+    }
+    if ('method' in message && message.method === 'notifications/cancelled') settle((message.params as { requestId: RequestId }).requestId);
+    server.send(message).catch((error: unknown) => {
+      onError(error);
+      if (id !== undefined) giveUp(id, CONNECTION_LOST);
+    });
+  };
+  server.onmessage = (message: JSONRPCMessage) => {
+    if (!('method' in message) && 'id' in message && message.id !== undefined) {
+      // Too late: it was already answered.
+      if (given.delete(message.id)) return;
+      settle(message.id);
+    }
+    assistant.send(message).catch(onError);
+  };
+
+  return {
+    lost: (ids: RequestId[]) => ids.forEach((id) => giveUp(id, CONNECTION_LOST)),
+    stop: () => [...waiting.keys()].forEach(settle),
   };
 }
 
@@ -124,17 +201,19 @@ export async function runMcpProxy(deps: McpProxyDeps): Promise<void> {
   const target = resolveMcpProxyTarget(deps.root, deps.env);
 
   const stdio = deps.createStdioTransport ? deps.createStdioTransport() : new StdioServerTransport();
-  const http = deps.createHttpTransport ? deps.createHttpTransport(target) : defaultHttpTransport(target);
+  let calls: ReturnType<typeof relay> | undefined;
+  const http = deps.createHttpTransport ? deps.createHttpTransport(target) : defaultHttpTransport(target, watchedFetch((ids) => calls?.lost(ids)));
 
   let closed = false;
   const closeBoth = (): void => {
     if (closed) return;
     closed = true;
+    calls?.stop();
     void Promise.allSettled([stdio.close(), http.close()]);
   };
 
   const onError = (err: unknown): void => deps.stderr(`prdm mcp-proxy: ${err instanceof Error ? err.message : String(err)}`);
-  relay(stdio, http, onError);
+  calls = relay(stdio, http, Number(deps.env.PRDM_MCP_TIMEOUT_MS) || DEFAULT_CALL_TIMEOUT_MS, onError);
   stdio.onerror = onError;
   http.onerror = onError;
   stdio.onclose = closeBoth;

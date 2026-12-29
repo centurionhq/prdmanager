@@ -1,0 +1,2 @@
+CREATE TYPE "public"."agent_conversation_origin" AS ENUM('panel', 'construir');--> statement-breakpoint
+ALTER TABLE "agent_conversations" ADD COLUMN "origin" "agent_conversation_origin" DEFAULT 'panel' NOT NULL;

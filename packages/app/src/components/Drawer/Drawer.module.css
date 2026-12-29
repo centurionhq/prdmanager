@@ -66,6 +66,7 @@
 .body {
   flex: 1;
   min-height: 0;
+  position: relative;
   overflow-y: auto;
   padding: var(--space-6);
 }

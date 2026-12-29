@@ -19,7 +19,7 @@
  */
 import { codeReportResponseSchema } from '@prdm/contracts';
 import { isGovernedPath, workOrdersImplementing, type ParsedDoc, type PolicyBlueprint } from '@prdm/core';
-import { findCommitsReferencingAny, listCodeReports } from '@prdm/db';
+import { findCommitsReferencingAny, listCodeReports, selectCommitsReferencingAny, type PgDatabase } from '@prdm/db';
 import type { Pool } from 'pg';
 
 export interface ImpactsPathsDrift {
@@ -41,7 +41,16 @@ export interface ImpactsPathsDrift {
  * request the same way every other read tool does. `null` when `blueprintId` doesn't exist or isn't a
  * Blueprint (caller returns 404).
  */
-export async function computeImpactsPathsDrift(pool: Pool, orgId: string, projectId: string, docs: readonly ParsedDoc[], blueprintId: string): Promise<ImpactsPathsDrift | null> {
+export function computeImpactsPathsDrift(pool: Pool, orgId: string, projectId: string, docs: readonly ParsedDoc[], blueprintId: string): Promise<ImpactsPathsDrift | null> {
+  return driftOf(docs, blueprintId, (woIds) => findCommitsReferencingAny(pool, orgId, projectId, woIds));
+}
+
+/** {@link computeImpactsPathsDrift} for a caller already inside a tenant transaction. */
+export function computeImpactsPathsDriftInTx(tx: PgDatabase, projectId: string, docs: readonly ParsedDoc[], blueprintId: string): Promise<ImpactsPathsDrift | null> {
+  return driftOf(docs, blueprintId, (woIds) => selectCommitsReferencingAny(tx, projectId, woIds));
+}
+
+async function driftOf(docs: readonly ParsedDoc[], blueprintId: string, findCommits: (woIds: readonly string[]) => ReturnType<typeof findCommitsReferencingAny>): Promise<ImpactsPathsDrift | null> {
   const blueprint = docs.find((d) => d.node.id === blueprintId && d.node.label === 'Blueprint');
   if (!blueprint) return null;
 
@@ -49,7 +58,7 @@ export async function computeImpactsPathsDrift(pool: Pool, orgId: string, projec
   const woIds = workOrdersImplementing(docs, blueprintId).map((wo) => wo.node.id);
   if (woIds.length === 0) return { blueprintId, currentPatterns, suggestedAdditions: [], alreadyGoverned: [], basedOnCommits: [] };
 
-  const relevantCommits = await findCommitsReferencingAny(pool, orgId, projectId, woIds);
+  const relevantCommits = await findCommits(woIds);
   if (relevantCommits.length === 0) return { blueprintId, currentPatterns, suggestedAdditions: [], alreadyGoverned: [], basedOnCommits: [] };
 
   const allFiles = new Set<string>();

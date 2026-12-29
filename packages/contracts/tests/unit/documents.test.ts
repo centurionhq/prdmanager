@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createDocumentFieldsSchema, createDocumentInputSchema } from '../../src/index.js';
+import { createDocumentFieldsSchema, createDocumentInputSchema, documentVersionSummarySchema } from '../../src/index.js';
 
 describe('createDocumentInputSchema (SDD-052)', () => {
   it('keeps accepting the bare { kind, title } every existing caller sends', () => {
@@ -28,5 +28,11 @@ describe('createDocumentInputSchema (SDD-052)', () => {
     expect(createDocumentFieldsSchema.safeParse({ justified_by: 'BC-013' }).success).toBe(false);
     expect(createDocumentFieldsSchema.safeParse({ justified_by: [] }).success).toBe(false);
     expect(createDocumentFieldsSchema.safeParse({ justified_by: Array.from({ length: 21 }, (_, i) => `BC-${String(i + 1).padStart(3, '0')}`) }).success).toBe(false);
+  });
+});
+
+describe('version reasons', () => {
+  it('WO-894: a version captured by a direct agent edit is a valid reason', () => {
+    expect(documentVersionSummarySchema.shape.reason.parse('agent_edit')).toBe('agent_edit');
   });
 });

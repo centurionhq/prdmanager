@@ -4,16 +4,19 @@ import styles from './StatusBadge.module.css';
 export type StatusBadgeWorkflowStatus = 'draft' | 'in_review' | 'published' | 'archived';
 export type StatusBadgeWorkOrderStatus = 'pending' | 'in_progress' | 'out_of_sync' | 'done' | 'archived';
 export type StatusBadgeFeatureStatus = 'draft' | 'proposed' | 'approved' | 'closed';
+type DesignDeliveryStatus = 'unlinked' | 'unapproved' | 'approved' | 'changed';
 export type StatusBadgeCommitEvidence = 'verificada' | 'declarada';
 
 export type StatusBadgeProps =
   | { readonly kind: 'workflow'; readonly status: StatusBadgeWorkflowStatus }
   | { readonly kind: 'workOrder'; readonly status: StatusBadgeWorkOrderStatus }
   | { readonly kind: 'feature'; readonly status: StatusBadgeFeatureStatus }
-  | { readonly kind: 'commitEvidence'; readonly status: StatusBadgeCommitEvidence };
+  | { readonly kind: 'commitEvidence'; readonly status: StatusBadgeCommitEvidence }
+  | { readonly kind: 'designSystem'; readonly status: 'draft' | 'approved' }
+  | { readonly kind: 'designDelivery'; readonly status: DesignDeliveryStatus; readonly version?: number };
 
 type Tone = 'neutral' | 'cianotipo' | 'senal' | 'paro' | 'apagado' | 'andon';
-type Mark = 'hollow' | 'cianotipo' | 'senal' | 'paro' | 'apagado' | 'andon' | 'regla';
+type Mark = 'dashed' | 'hollow' | 'cianotipo' | 'senal' | 'paro' | 'apagado' | 'andon' | 'regla';
 
 interface StatusConfig {
   readonly label: string;
@@ -50,6 +53,20 @@ const FEATURE_CONFIG: Record<StatusBadgeFeatureStatus, StatusConfig> = {
   closed: { label: 'Cerrada', tone: 'apagado', mark: 'apagado' },
 };
 
+// A design system is a draft until an admin approves it (SDD-153).
+const DESIGN_SYSTEM_CONFIG: Record<'draft' | 'approved', StatusConfig> = {
+  draft: { label: 'Borrador', tone: 'neutral', mark: 'hollow' },
+  approved: { label: 'Aprobado', tone: 'senal', mark: 'senal' },
+};
+
+// What whoever builds reads of a design (SDD-168). Unapproved changes are marked blue, never andon.
+const DESIGN_DELIVERY_CONFIG: Record<DesignDeliveryStatus, StatusConfig> = {
+  unlinked: { label: 'Sin documento', tone: 'neutral', mark: 'dashed' },
+  unapproved: { label: 'Sin versión aprobada', tone: 'neutral', mark: 'hollow' },
+  approved: { label: 'Aprobado', tone: 'senal', mark: 'senal' },
+  changed: { label: 'Hay cambios sin aprobar', tone: 'cianotipo', mark: 'cianotipo' },
+};
+
 // What backs a done order's commit (FR-087): CI saw it, or the person who closed the order says so.
 const COMMIT_EVIDENCE_CONFIG: Record<StatusBadgeCommitEvidence, StatusConfig> = {
   verificada: { label: 'Commit verificado', tone: 'senal', mark: 'senal' },
@@ -66,6 +83,7 @@ const TONE_CLASS: Record<Tone, string | undefined> = {
 };
 
 const MARK_CLASS: Record<Mark, string | undefined> = {
+  dashed: styles.markDashed,
   hollow: styles.markHollow,
   cianotipo: styles.markCianotipo,
   senal: styles.markSenal,
@@ -83,8 +101,12 @@ function getConfig(props: StatusBadgeProps): StatusConfig {
       return WORK_ORDER_CONFIG[props.status];
     case 'feature':
       return FEATURE_CONFIG[props.status];
+    case 'designSystem':
+      return DESIGN_SYSTEM_CONFIG[props.status];
     case 'commitEvidence':
       return COMMIT_EVIDENCE_CONFIG[props.status];
+    case 'designDelivery':
+      return DESIGN_DELIVERY_CONFIG[props.status];
   }
 }
 
@@ -99,7 +121,7 @@ export function StatusBadge(props: StatusBadgeProps): ReactElement {
   return (
     <span className={badgeClassName}>
       <span className={markClassName} aria-hidden="true" />
-      {config.label}
+      {props.kind === 'designDelivery' && props.version !== undefined ? `${config.label}: versión ${props.version}` : config.label}
     </span>
   );
 }

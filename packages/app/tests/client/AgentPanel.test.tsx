@@ -298,7 +298,7 @@ describe('AgentPanel', () => {
     await userEvent.type(screen.getByLabelText('Mensaje para el agente'), 'hi');
     await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
 
-    await waitFor(() => expect(send).toHaveBeenCalledWith('acme', 'web', 'PRD-001', 'hi', expect.any(Function), expect.any(AbortSignal)));
+    await waitFor(() => expect(send).toHaveBeenCalledWith('acme', 'web', 'PRD-001', 'hi', expect.any(Function), expect.any(AbortSignal), expect.any(String)));
     // Each token event is applied via its own setState call as it arrives (asserted directly against the
     // component's handler below); end-to-end here we assert the stream's accumulated result once it
     // finishes and the panel reloads the now-persisted transcript — RTL's async polling can't reliably
@@ -338,6 +338,32 @@ describe('AgentPanel', () => {
     // anchor -- a `<div>`, rendered after the pending proposal card -- should be the most recent target.
     const mostRecentTarget = scrollIntoView.mock.instances.at(-1) as HTMLElement | undefined;
     expect(mostRecentTarget?.tagName).toBe('DIV');
+  });
+
+  it('«Detener» stops that same turn on the server and reads what it saved once it is stopped', async () => {
+    mockContext();
+    const read = vi.spyOn(agentApi, 'getAgentConversation').mockResolvedValue(fakeConversation());
+    let turn: string | undefined;
+    vi.spyOn(agentApi, 'sendAgentMessage').mockImplementation(
+      (_org, _project, _doc, _message, _onEvent, signal, turnId) =>
+        new Promise((_resolve, reject) => {
+          turn = turnId;
+          signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    );
+    let saved!: () => void;
+    const stop = vi.spyOn(agentApi, 'stopAgentTurn').mockReturnValue(new Promise((resolve) => (saved = () => resolve(true))));
+
+    render(<AgentPanel subject={{ orgRole: 'member', projectRole: 'editor' }} />);
+    await screen.findByText('Sin conversación todavía.');
+    await userEvent.type(screen.getByLabelText('Mensaje para el agente'), 'hi');
+    await userEvent.click(screen.getByRole('button', { name: 'Enviar' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Detener' }));
+
+    expect(stop).toHaveBeenCalledWith('acme', 'web', 'PRD-001', turn);
+    expect(read).toHaveBeenCalledTimes(1);
+    saved();
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
   });
 
   it('accepting a pending proposal calls the API and reloads', async () => {

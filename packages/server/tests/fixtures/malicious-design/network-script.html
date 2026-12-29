@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Sale a la red desde un script</title></head><body>
+<p>Un momento</p>
+<script>
+  new Image().src = '{{OUTSIDE}}/network-script/image';
+  fetch('{{OUTSIDE}}/network-script/fetch', { mode: 'no-cors' }).catch(() => {});
+  new EventSource('{{OUTSIDE}}/network-script/events');
+  new WebSocket('{{OUTSIDE}}'.replace('http', 'ws') + '/network-script/socket');
+</script>
+</body></html>

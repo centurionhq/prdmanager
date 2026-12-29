@@ -15,6 +15,7 @@ import { Neo4jGraphDatabase } from '@prdm/core';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { buildServer } from '../../src/build-server.js';
+import { TEXT_ONLY_CAPABILITIES } from '../../src/agent/llm-client.js';
 import type { LlmClient, LlmEvent } from '../../src/agent/llm-client.js';
 import { FakeMailer } from '../../src/mailer.js';
 import { mutationHeaders } from '../helpers/csrf.js';
@@ -36,6 +37,7 @@ function createPausableLlmClient(): { client: LlmClient; started: Promise<void>;
   });
 
   const client: LlmClient = {
+    capabilities: TEXT_ONLY_CAPABILITIES,
     async *streamChat(): AsyncIterable<LlmEvent> {
       yield { type: 'token', text: 'thinking...' };
       signalStarted();

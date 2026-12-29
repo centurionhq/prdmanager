@@ -1,8 +1,7 @@
 /**
  * WO-669: the Planta's commit KPIs ("Commits trazados", "Commits con Refs") are controls that open a
  * drawer with the metric's definition and the commits behind it, exercised in the *real* app at 375 px.
- * Sister of `planta-kpi-375.spec.ts` (same harness, same login, same seed); it duplicates that spec's
- * helpers on purpose so each file stays self-contained.
+ * Sister of `planta-kpi-375.spec.ts` (same harness, same login, same seed: `seed-documents.ts`).
  *
  * Why the metrics response is intercepted: the journey's project is brand new and has no commits, so both
  * commit KPIs honestly read "Sin datos" (nothing to open). To exercise the UI, the spec intercepts
@@ -17,12 +16,13 @@
  * `GET .../projects/overview`, performs the real request and sets `awaitingFirstReport: false` on every project.
  * These two are the only intervened responses; everything else (session, timeline, documents) is real.
  */
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expectNoViolations } from './accessibility-helpers.js';
 import { PASSWORD, startJourney, stopJourney, type Journey } from './harness.js';
+import { ONE_PLANTA_ROW, seedDocuments } from './seed-documents.js';
 
 let journey: Journey;
 
@@ -78,6 +78,7 @@ const TRACEABILITY_FIXTURE = {
 
 test.beforeAll(async () => {
   journey = await startJourney();
+  await seedDocuments(journey, ONE_PLANTA_ROW);
 });
 
 test.afterAll(async () => {
@@ -95,71 +96,6 @@ async function login(page: Page, baseUrl: string, email: string): Promise<void> 
   await expect(page).toHaveURL(/\/o\//);
 }
 
-async function switchToMarkdownTab(page: Page): Promise<void> {
-  await page.getByRole('tab', { name: 'Markdown' }).click();
-}
-
-async function switchToValidationTab(page: Page): Promise<void> {
-  await page.getByRole('tab', { name: 'Validación' }).click();
-}
-
-/** A freshly created document's live `Y.Doc` is seeded from that kind's template, so `Control+a` selects
- * that placeholder before typing replaces it (same technique as `planta-entrada-ordenes.spec.ts`). */
-async function typeIntoEmptyBody(page: Page, text: string): Promise<void> {
-  await switchToMarkdownTab(page);
-  await page.locator('.cm-content').click();
-  await page.keyboard.press('Control+a');
-  const lines = text.split('\n');
-  for (const [i, line] of lines.entries()) {
-    if (i > 0) await page.keyboard.press('Enter');
-    if (line.length > 0) await page.keyboard.type(line);
-  }
-}
-
-/** Scoped to the "Nuevo documento" dialog: the documents list also has its own search input. */
-async function createDocument(page: Page, kind: string, title: string): Promise<void> {
-  await page.getByRole('button', { name: 'Nuevo documento' }).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Tipo de documento').selectOption(kind);
-  await dialog.getByLabel('Título').fill(title);
-  await dialog.getByRole('button', { name: 'Crear' }).click();
-}
-
-/** "Nuevo documento"'s title only seeds the first snapshot, never the live `Y.Doc` this form edits. */
-async function fillTitle(page: Page, title: string): Promise<void> {
-  await page.getByLabel('Título').fill(title);
-  await page.getByLabel('Título').blur();
-}
-
-async function publishFromReview(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Publicar' }).click();
-  await page.getByRole('button', { name: /^Publicar versión \d+$/ }).click();
-}
-
-/** A field write only syncs its local Yjs doc synchronously; a throwaway probe page is a real event that
- * the server has actually persisted it (Hocuspocus only applies, then broadcasts). */
-async function waitForFieldOnServer(context: BrowserContext, url: string, label: string, expectedValue: string): Promise<void> {
-  const probe = await context.newPage();
-  try {
-    await probe.goto(url);
-    await expect(probe.getByLabel(label)).toHaveValue(expectedValue);
-  } finally {
-    await probe.close();
-  }
-}
-
-/** Same idea as {@link waitForFieldOnServer}, for the body editor rather than a frontmatter field. */
-async function waitForBodyOnServer(context: BrowserContext, url: string, expectedText: string): Promise<void> {
-  const probe = await context.newPage();
-  try {
-    await probe.goto(url);
-    await switchToMarkdownTab(probe);
-    await expect(probe.locator('.cm-content')).toContainText(expectedText);
-  } finally {
-    await probe.close();
-  }
-}
-
 test('el KPI de commits abre su drill-down y Escape lo cierra (WO-669)', async ({ browser }) => {
   test.setTimeout(180_000);
   const { baseUrl, org, project, alice } = journey;
@@ -168,60 +104,7 @@ test('el KPI de commits abre su drill-down y Escape lo cierra (WO-669)', async (
   const page = await context.newPage();
   await login(page, baseUrl, alice.email);
 
-  let bcDocId = '';
-
-  await test.step('seed: a published root FB justifies a published BC, so Planta has a real row', async () => {
-    await page.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/documents`);
-    await createDocument(page, 'FB', 'La banda de la Planta precisa cinco KPIs');
-    const fbLink = page.getByRole('link', { name: /^FB-\d+$/ });
-    await expect(fbLink).toBeVisible();
-    const fbDocId = (await fbLink.textContent())!.trim();
-    await fbLink.click();
-    await expect(page.getByRole('heading', { level: 1, name: 'La banda de la Planta precisa cinco KPIs' })).toBeVisible();
-    await fillTitle(page, 'La banda de la Planta precisa cinco KPIs');
-    await page.getByLabel('Fuente').fill('other');
-    await page.getByLabel('Fuente').blur();
-    // `root: true` keeps a lone feedback from needing an `informs` link to a feature that doesn't exist yet.
-    await page.getByLabel('Raíz (excepción de ciclo de vida)').check();
-    await typeIntoEmptyBody(page, 'La banda de la Planta precisa mostrar los cinco KPIs de trazabilidad.');
-    const fbUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${fbDocId}`;
-    await waitForBodyOnServer(context, fbUrl, 'La banda de la Planta precisa mostrar los cinco KPIs de trazabilidad.');
-    await switchToValidationTab(page);
-    await page.getByRole('button', { name: 'Solicitar revisión' }).click();
-    await expect(page.locator('p', { hasText: /in_review/ })).toBeVisible();
-    await publishFromReview(page);
-    await expect(page.locator('p', { hasText: /published/ })).toBeVisible();
-
-    await page.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/documents`);
-    await createDocument(page, 'BC', 'Caso de negocio: banda de la Planta');
-    const bcLink = page.getByRole('link', { name: /^BC-\d+$/ });
-    await expect(bcLink).toBeVisible();
-    bcDocId = (await bcLink.textContent())!.trim();
-    await bcLink.click();
-    await expect(page.getByRole('heading', { level: 1, name: 'Caso de negocio: banda de la Planta' })).toBeVisible();
-    await fillTitle(page, 'Caso de negocio: banda de la Planta');
-    await page.getByLabel('Justificado por').fill(fbDocId);
-    await page.getByLabel('Justificado por').blur();
-    await waitForFieldOnServer(context, `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${bcDocId}`, 'Justificado por', fbDocId);
-
-    // The four sections `checkBusinessCase` requires (`BC_REQUIRED_SECTIONS`), typed for real.
-    await typeIntoEmptyBody(
-      page,
-      '## Problema\n\nLa banda de KPIs no muestra los commits trazados.\n\n## Impacto esperado\n\nMenos dudas sobre la trazabilidad del proyecto.\n\n## Métrica de éxito\n\nCinco KPIs visibles sin cortar etiquetas.\n\n## Costo estimado\n\nUna tarde de frontend.',
-    );
-    const bcUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${bcDocId}`;
-    await waitForBodyOnServer(context, bcUrl, 'Una tarde de frontend.');
-
-    await switchToValidationTab(page);
-    await page.getByRole('button', { name: 'Solicitar revisión' }).click();
-    await expect(page.locator('p', { hasText: /in_review/ })).toBeVisible();
-    // `lastValidation` only refreshes on `reload()`, never when the publish dialog opens — see
-    // `planta-entrada-ordenes.spec.ts`'s own comment on this exact stale-summary trap.
-    await page.reload();
-    await switchToValidationTab(page);
-    await publishFromReview(page);
-    await expect(page.locator('p', { hasText: /published/ })).toBeVisible();
-  });
+  const bcDocId = 'BC-001';
 
   await context.route('**/api/app/organizations/*/projects/*/metrics', async (route) => {
     const response = await route.fetch();
@@ -258,7 +141,11 @@ test('el KPI de commits abre su drill-down y Escape lo cierra (WO-669)', async (
   await expect(tracedKpi).toBeVisible();
 
   await test.step('el KPI de commits declara su ventana y desglosa el hueco (WO-723, SDD-095 D4/D6)', async () => {
-    await expect(strip.getByText('544 commits del reporte de main@1a2b3c4 del 06/10/2026, 12:00')).toBeVisible();
+    // PRD-045 R7: the long note is closed until asked for.
+    const note = strip.getByText('544 commits del reporte de main@1a2b3c4 del 06/10/2026, 12:00');
+    await expect(note).toBeHidden();
+    await strip.getByRole('button', { name: 'Detalle de Commits trazados' }).click();
+    await expect(note).toBeVisible();
     await expect(strip.getByText('84 merges, 25 bookkeeping, 10 de código')).toBeVisible();
   });
 

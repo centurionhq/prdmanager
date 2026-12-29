@@ -56,7 +56,7 @@ export interface CollabEditorProps {
   archived?: boolean;
 }
 
-/** Renders inside a `CollabDocumentProvider` (`../routes/DocumentDetail.js`) — never creates its own
+/** Renders inside a `CollabDocumentProvider` (`../routes/documento/DocumentWorkbench.js`) — never creates its own
  * `HocuspocusProvider`, so it always shares the exact same connection/awareness identity as the
  * frontmatter form and every other panel on the same document page. */
 export function CollabEditor({ subject, archived = false }: CollabEditorProps): ReactElement {
@@ -76,7 +76,7 @@ export function CollabEditor({ subject, archived = false }: CollabEditorProps): 
   const [commentThreads, setCommentThreads] = useState<CommentThreadSummary[]>([]);
   const [commentHighlights, setCommentHighlights] = useState<CommentHighlightRange[]>([]);
 
-  // WO-014/SDD-014: this doc's own `origin` is never `'generated'` here — `DocumentDetail.tsx` only ever
+  // WO-014/SDD-014: this doc's own `origin` is never `'generated'` here — `DocumentWorkbench.tsx` only ever
   // mounts `CollabEditor` for `origin === 'collab'` documents, routing every `generated`/`import` document
   // through its own plain read-only branch instead. Passed through anyway so `isPreviewReadOnly` stays a
   // complete, honestly-typed function rather than one with a condition that's silently always `false` here.
@@ -87,7 +87,8 @@ export function CollabEditor({ subject, archived = false }: CollabEditorProps): 
   const canComment = can(subject, 'comment');
 
   useEffect(() => {
-    if (!provider || !containerRef.current) return;
+    // Mounted only once synced: text typed into the still empty copy lands wherever the first sync leaves it.
+    if (!provider || !state.synced || !containerRef.current) return;
     const view = new EditorView({
       doc: provider.document.getText('body').toString(),
       extensions: [
@@ -116,7 +117,7 @@ export function CollabEditor({ subject, archived = false }: CollabEditorProps): 
     // closes the connection instead (WO-148), so there is nothing here to react to by tearing the view
     // down and losing local (unsaved-to-Yjs-yet, though rare) cursor state.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [provider]);
+  }, [provider, state.synced]);
 
   // A selection that collapses (e.g. the user clicks elsewhere) closes any still-open inline form too —
   // there is nothing left to anchor a new thread to.
@@ -300,7 +301,7 @@ export function CollabEditor({ subject, archived = false }: CollabEditorProps): 
         <div id="editor-panel-preview" role="tabpanel" aria-labelledby="editor-tab-preview" className={styles.preview}>
           <PreviewEditor
             ytext={provider.document.getText('body')}
-            readOnly={previewReadOnly}
+            readOnly={previewReadOnly || !state.synced}
             awareness={provider.awareness}
             blame={blame}
             commentHighlights={commentHighlights}

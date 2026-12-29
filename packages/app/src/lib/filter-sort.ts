@@ -31,7 +31,8 @@ export function filterItems<T>(items: readonly T[], predicates: readonly ((item:
 
 function compareDefined(a: string | number, b: string | number): number {
   if (typeof a === 'number' && typeof b === 'number') return a - b;
-  return String(a).localeCompare(String(b), 'es');
+  // `numeric`: ids grow past their zero padding (BC-999, BC-1000).
+  return String(a).localeCompare(String(b), 'es', { numeric: true });
 }
 
 /**

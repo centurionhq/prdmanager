@@ -1,0 +1,8 @@
+{
+  "name": "Documentación",
+  "when": "Navegación, artículo e índice de la página",
+  "kinds": [
+    "web_prototype"
+  ],
+  "upstream": "design-templates/docs-page"
+}

@@ -5,7 +5,7 @@
  * `AppShell`'s sidebar as the *only* persistent chrome once a project is selected, instead of stacking it
  * under `OrgShell`'s own header (which stays for the org-level `/o/:orgSlug` routes, before a project is
  * chosen). Its own outlet context is a superset of {@link OrgShellContext}, so every existing screen that
- * already calls `useOrgShellContext()` (`DocumentDetail`, `DriftDashboard`, ...) keeps working unchanged
+ * already calls `useOrgShellContext()` (`DocumentWorkbench`, `DriftDashboard`, ...) keeps working unchanged
  * once mounted under this shell instead.
  */
 import { useEffect, useState, type ReactElement } from 'react';
@@ -34,6 +34,8 @@ export interface ProjectShellContext extends OrgShellContext {
   projectSlug: string;
   project: ProjectOverviewDto;
   subject: PermissionSubject;
+  /** How this person is named where the app says what they did. */
+  personName: string;
   /** WO-544 (SDD-051): the way of working this person picked on the Planta's entry band. `null` means they
    * have not chosen yet, which the band renders on purpose (it asks) -- never a default to guess. It is a
    * routing preference and nothing authorizes off it: `subject` above is still the only thing `can()` sees. */
@@ -158,6 +160,7 @@ export function ProjectShell(): ReactElement {
     projectSlug: project.slug,
     project,
     subject,
+    personName: loaded.personName,
     workProfile,
     chooseWorkProfile,
   };

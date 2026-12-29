@@ -22,12 +22,14 @@ import {
   getAgentConversation,
   rejectAgentProposal,
   sendAgentMessage,
+  stopAgentTurn,
   type AgentFinishReason,
   type AgentMessageDto,
   type AgentProposalDto,
   type AgentSseEvent,
 } from '../api/agent.js';
 import { errorMessage } from '../api/error-message.js';
+import { newTurnId } from '../lib/turn-id.js';
 import { useCollabDocumentContext } from '../collab/collab-document-context.js';
 import styles from '../styles/agent-panel.module.css';
 
@@ -84,6 +86,7 @@ const FINISH_NOTICE: Partial<Record<AgentFinishReason, string>> = {
   truncated: 'La respuesta quedó cortada porque alcanzó el largo máximo.',
   error: 'El turno se interrumpió por un error.',
   aborted: 'Lo detuviste.',
+  interrupted: 'El turno se interrumpió porque el servidor se reinició.',
 };
 
 export function finishNotice(reason: AgentFinishReason | null | undefined): string | null {
@@ -228,6 +231,9 @@ export function AgentPanel({ subject }: AgentPanelProps): ReactElement {
   const [lastSent, setLastSent] = useState<string | null>(null);
   const [stopped, setStopped] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
+  const turnRef = useRef('');
+  /** The stop on the server, still on its way: the transcript is read after it, and no turn starts before. */
+  const stopping = useRef<Promise<unknown> | null>(null);
   const threadEndRef = useRef<HTMLLIElement | null>(null);
   const proposalsEndRef = useRef<HTMLDivElement | null>(null);
 
@@ -264,6 +270,8 @@ export function AgentPanel({ subject }: AgentPanelProps): ReactElement {
     setStreaming(EMPTY_TURN);
     const controller = new AbortController();
     abortRef.current = controller;
+    const turnId = newTurnId();
+    turnRef.current = turnId;
 
     try {
       await sendAgentMessage(
@@ -276,10 +284,13 @@ export function AgentPanel({ subject }: AgentPanelProps): ReactElement {
           else setStreaming((prev) => applyStreamingEvent(prev ?? EMPTY_TURN, evt));
         },
         controller.signal,
+        turnId,
       );
     } catch (err) {
       if (!controller.signal.aborted) setError(errorMessage(err));
     } finally {
+      await stopping.current;
+      stopping.current = null;
       setBusy(false);
       abortRef.current = null;
       // WO-498: the streamed turn stays on screen until the persisted transcript has actually arrived.
@@ -296,6 +307,8 @@ export function AgentPanel({ subject }: AgentPanelProps): ReactElement {
     // the turn to look like it failed on its own.
     setStopped(true);
     abortRef.current?.abort();
+    // Dropping the connection stops nothing on the server: it has to be told.
+    stopping.current = stopAgentTurn(orgSlug, projectSlug, docId, turnRef.current).catch(() => setError('No pudimos detenerlo en el servidor: puede que siga y se guarde.'));
   }
 
   async function handleAccept(proposalId: string): Promise<void> {

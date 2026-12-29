@@ -54,8 +54,7 @@ function renderPlanta({ profile = null, profileAnswer, lineBoard = () => Promise
         children: [
           { index: true, element: <Planta /> },
           // Where each path leads belongs to its own SDD; here they only need to exist to be reached.
-          { path: 'construir/negocio', element: <p>destino: negocio</p> },
-          { path: 'construir/producto', element: <p>destino: producto</p> },
+          { path: 'construir', element: <p>destino: construir</p> },
           { path: 'construir/developer', element: <p>destino: developer</p> },
           { path: 'ajustes/*', element: <p>ajustes</p> },
         ],
@@ -144,7 +143,7 @@ describe('ProfileBand — nothing chosen yet (WO-547, SDD-051)', () => {
     expect(save).toHaveBeenCalledExactlyOnceWith({ workProfile: 'producto' });
     const summary = await screen.findByRole('region', { name: 'Tu próximo paso' });
     expect(within(summary).getByText('Convertir una iniciativa aprobada en requisitos')).toBeTruthy();
-    expect(within(summary).getByRole('link', { name: 'Escribir los requisitos' }).getAttribute('href')).toBe('/o/acme/p/web/construir/producto');
+    expect(within(summary).getByRole('link', { name: 'Escribir los requisitos' }).getAttribute('href')).toBe('/o/acme/p/web/construir?tipo=PRD');
     // ...and the chooser is gone: it asked once, it does not keep asking.
     expect(screen.queryByRole('group', { name: '¿Qué venís a hacer acá?' })).toBeNull();
   });
@@ -194,13 +193,13 @@ describe('ProfileBand — the three paths (WO-547, SDD-051)', () => {
     clearQueryCache();
   });
 
-  const PATHS: readonly { profile: WorkProfile; nextStep: string; action: string; destination: string }[] = [
-    { profile: 'negocio', nextStep: 'Escribir el caso de negocio de una iniciativa nueva', action: 'Empezar el caso de negocio', destination: 'destino: negocio' },
-    { profile: 'producto', nextStep: 'Convertir una iniciativa aprobada en requisitos', action: 'Escribir los requisitos', destination: 'destino: producto' },
-    { profile: 'developer', nextStep: 'Conectar tu editor al proyecto para tomar órdenes', action: 'Conectar mi entorno', destination: 'destino: developer' },
+  const PATHS: readonly { profile: WorkProfile; nextStep: string; action: string; destination: string; path: string }[] = [
+    { profile: 'negocio', nextStep: 'Escribir el caso de negocio de una iniciativa nueva', action: 'Empezar el caso de negocio', destination: 'destino: construir', path: '/construir?tipo=BC' },
+    { profile: 'producto', nextStep: 'Convertir una iniciativa aprobada en requisitos', action: 'Escribir los requisitos', destination: 'destino: construir', path: '/construir?tipo=PRD' },
+    { profile: 'developer', nextStep: 'Conectar tu editor al proyecto para tomar órdenes', action: 'Conectar mi entorno', destination: 'destino: developer', path: '/construir/developer' },
   ];
 
-  it.each(PATHS)('$profile: a stored profile shows its next step at once and leads to its own path', async ({ profile, nextStep, action, destination }) => {
+  it.each(PATHS)('$profile: a stored profile shows its next step at once and leads to its own path', async ({ profile, nextStep, action, destination, path }) => {
     const router = renderPlanta({ profile });
 
     const summary = await screen.findByRole('region', { name: 'Tu próximo paso' });
@@ -208,7 +207,7 @@ describe('ProfileBand — the three paths (WO-547, SDD-051)', () => {
     await userEvent.click(within(summary).getByRole('link', { name: action }));
 
     expect(await screen.findByText(destination)).toBeTruthy();
-    expect(router.state.location.pathname).toBe(`/o/acme/p/web/construir/${profile}`);
+    expect(`${router.state.location.pathname}${router.state.location.search}`).toBe(`/o/acme/p/web${path}`);
   });
 
   it('a person who already chose never sees the chooser flash first', async () => {

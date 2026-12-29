@@ -10,6 +10,10 @@ export interface TooltipProps {
   /** `onDark` lightens the trigger's dotted underline for a dark surface (the Planta's line band); the
    * plate itself is the same light surface either way, as the approved canvas draws it. */
   readonly tone?: 'light' | 'onDark';
+  /** Makes the trigger itself a button, so the explained label can also act (e.g. filter its column). */
+  readonly onClick?: () => void;
+  /** The button's `aria-pressed`, for a toggle. */
+  readonly pressed?: boolean;
 }
 
 /**
@@ -28,34 +32,40 @@ export interface TooltipProps {
  * Deliberately has no delay and no transition: a delay needs a timer per trigger and buys nothing for a
  * plate this small, and with zero motion there is nothing for `prefers-reduced-motion` to disable.
  */
-export function Tooltip({ text, children, tone = 'light' }: TooltipProps): ReactElement {
+export function Tooltip({ text, children, tone = 'light', onClick, pressed }: TooltipProps): ReactElement {
   const tooltipId = useId();
   const [visible, setVisible] = useState(false);
 
   const show = useCallback(() => setVisible(true), []);
   const hide = useCallback(() => setVisible(false), []);
 
-  const handleKeyDown = useCallback((event: KeyboardEvent<HTMLSpanElement>) => {
+  const handleKeyDown = useCallback((event: KeyboardEvent<HTMLElement>) => {
     if (event.key === 'Escape') setVisible(false);
   }, []);
 
   const triggerClassName = [styles.trigger, tone === 'onDark' ? styles.triggerOnDark : null].filter((value): value is string => Boolean(value)).join(' ');
   const plateClassName = [styles.plate, visible ? styles.plateVisible : null].filter((value): value is string => Boolean(value)).join(' ');
 
+  const triggerProps = {
+    'aria-describedby': tooltipId,
+    onMouseEnter: show,
+    onMouseLeave: hide,
+    onFocus: show,
+    onBlur: hide,
+    onKeyDown: handleKeyDown,
+  };
+
   return (
     <span className={styles.wrapper}>
-      <span
-        tabIndex={0}
-        aria-describedby={tooltipId}
-        className={triggerClassName}
-        onMouseEnter={show}
-        onMouseLeave={hide}
-        onFocus={show}
-        onBlur={hide}
-        onKeyDown={handleKeyDown}
-      >
-        {children}
-      </span>
+      {onClick ? (
+        <button type="button" className={`${triggerClassName} ${styles.triggerButton}`} aria-pressed={pressed} onClick={onClick} {...triggerProps}>
+          {children}
+        </button>
+      ) : (
+        <span tabIndex={0} className={triggerClassName} {...triggerProps}>
+          {children}
+        </span>
+      )}
       <span id={tooltipId} role="tooltip" className={plateClassName}>
         {text}
       </span>

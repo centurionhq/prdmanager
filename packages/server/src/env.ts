@@ -5,11 +5,14 @@
  * package reads `process.env` directly.
  */
 import { z } from 'zod';
+import { isDocumentReviewEnabled } from './agent/review-document.js';
 
 export type NodeEnv = 'development' | 'test' | 'production';
 
 export const DEFAULT_SERVER_HOST = '127.0.0.1';
 export const DEFAULT_SERVER_PORT = 4601;
+/** ADR-013 D1: the preview listener, another origin than the app's. */
+export const DEFAULT_PREVIEW_PORT = 4602;
 
 /** Thrown by `resolveServerEnv` with every failing field's path and message, never the offending value. */
 export class ServerEnvError extends Error {
@@ -55,6 +58,16 @@ const trustedOriginsSchema = z
     }
     return origins;
   });
+
+/** An http(s) origin and nothing else: it goes into the app's CSP as it is. */
+const previewOriginSchema = z.string().transform((value, ctx) => {
+  const url = URL.canParse(value) ? new URL(value) : null;
+  if (!url || (url.protocol !== 'https:' && url.protocol !== 'http:') || url.href !== `${url.origin}/`) {
+    ctx.addIssue({ code: 'custom', message: 'PRDM_PREVIEW_URL must be an http(s) origin, without a path' });
+    return z.NEVER;
+  }
+  return url.origin;
+});
 
 function isPositiveInteger(value: string): boolean {
   return /^\d+$/.test(value.trim()) && Number.parseInt(value, 10) > 0;
@@ -121,6 +134,9 @@ const rawServerEnvSchema = z.object({
   DATABASE_URL: databaseUrlSchema,
   PRDM_DATABASE_MAX_CONNECTIONS: databaseMaxConnectionsSchema,
   PRDM_TRUSTED_ORIGINS: trustedOriginsSchema,
+  // ADR-013: the public origin designs are previewed from. Unset, previews are off.
+  PRDM_PREVIEW_URL: previewOriginSchema.optional(),
+  PRDM_PREVIEW_PORT: z.string().default(String(DEFAULT_PREVIEW_PORT)).refine(isValidPort, { message: 'PRDM_PREVIEW_PORT must be an integer between 1 and 65535' }),
   PRDM_TRUST_PROXY: trustProxySchema,
   PRDM_COLLAB_MAX_PAYLOAD_BYTES: collabMaxPayloadBytesSchema,
   PRDM_COLLAB_MAX_RENDERED_BYTES: collabMaxRenderedBytesSchema,
@@ -141,9 +157,42 @@ const rawServerEnvSchema = z.object({
   // SDD-009 §Seguridad y costo: per-organization/global daily token quotas and per-user rate limit for
   // the agent (WO-175) — all optional with SDD-documented-shape defaults so existing deployments/tests
   // that never configure the agent keep working unchanged.
-  PRDM_AGENT_DAILY_TOKENS_PER_ORG: positiveIntegerSchema(200_000, 'PRDM_AGENT_DAILY_TOKENS_PER_ORG'),
+  // ADR-012 D13: chat and design have separate daily quotas and per-turn reservations. Provisional values
+  // until the design spike measures real usage.
+  PRDM_AGENT_DAILY_TOKENS_PER_ORG: positiveIntegerSchema(600_000, 'PRDM_AGENT_DAILY_TOKENS_PER_ORG'),
+  PRDM_AGENT_DAILY_DESIGN_TOKENS_PER_ORG: positiveIntegerSchema(1_000_000, 'PRDM_AGENT_DAILY_DESIGN_TOKENS_PER_ORG'),
+  PRDM_AGENT_CHAT_RESERVATION_TOKENS: positiveIntegerSchema(160_000, 'PRDM_AGENT_CHAT_RESERVATION_TOKENS'),
+  PRDM_AGENT_DESIGN_RESERVATION_TOKENS: positiveIntegerSchema(250_000, 'PRDM_AGENT_DESIGN_RESERVATION_TOKENS'),
+  // SDD-141: design generation jobs per organization and day, and how many run at once on this server.
+  PRDM_DESIGN_JOBS_PER_DAY: positiveIntegerSchema(20, 'PRDM_DESIGN_JOBS_PER_DAY'),
+  PRDM_DESIGN_JOB_CONCURRENCY: positiveIntegerSchema(1, 'PRDM_DESIGN_JOB_CONCURRENCY'),
+  // PRD-046 R4.7: a reviewer scores each generated design and sends what it finds back. On unless `off`.
+  PRDM_DESIGN_CRITIQUE: z.enum(['on', 'off']).optional().default('on'),
+  PRDM_DESIGN_CRITIQUE_ROUNDS: z.enum(['1', '2', '3']).optional().default('2'),
+  PRDM_DESIGN_CRITIQUE_TOKENS: positiveIntegerSchema(200_000, 'PRDM_DESIGN_CRITIQUE_TOKENS'),
+  // SDD-165: the reviewer sees the screen, drawn by an isolated headless Chromium. On unless `off`.
+  PRDM_DESIGN_RENDERER: z.enum(['on', 'off']).optional().default('on'),
+  PRDM_DESIGN_RENDERER_BROWSER: z.string().min(1).optional(),
+  // SDD-155 (R6.11): `off` never draws designs; on, only where the machine can isolate the browser.
+  PRDM_RENDERER: z.enum(['on', 'off']).optional().default('on'),
+  // SDD-155 (R18.5): the hosts imports may connect to. Empty, the default, means nothing goes out.
+  PRDM_IMPORT_ALLOWED_HOSTS: z.string().optional().default(''),
+  PRDM_IMPORT_GITHUB_TOKEN: z.string().min(1).optional(),
+  PRDM_IMPORT_FIGMA_TOKEN: z.string().min(1).optional(),
+  /** The organizations (slugs) whose imports may use those tokens. */
+  PRDM_IMPORT_CREDENTIAL_ORGS: z.string().optional().default(''),
+  // SDD-156 (R18.4): where connectors may read from, and the key their credentials are kept with. Without
+  // hosts no connector goes out; without the key no credential can be saved or used.
+  PRDM_CONNECTOR_ALLOWED_HOSTS: z.string().optional().default(''),
+  PRDM_CONNECTOR_KEY: z
+    .string()
+    .regex(/^[0-9a-fA-F]{64}$/, 'PRDM_CONNECTOR_KEY must be 32 bytes in hexadecimal')
+    .optional()
+    .or(z.literal('').transform(() => undefined)),
   PRDM_AGENT_DAILY_TOKENS_GLOBAL: positiveIntegerSchema(2_000_000, 'PRDM_AGENT_DAILY_TOKENS_GLOBAL'),
   PRDM_AGENT_RPM_PER_USER: positiveIntegerSchema(10, 'PRDM_AGENT_RPM_PER_USER'),
+  // WO-1111 (ADR-015 H4): `1` adds a reviewer to Construir's writing turns. Off by default.
+  PRDM_AGENT_DOCUMENT_REVIEW: z.string().optional(),
   // SDD-007 "PgProjectEngine" (WO-137): the graph store every project's outbox projection writes to.
   // Unlike the CLI's `loadConfig` (`assertLocalNeo4j`), the server has no "accidentally overwrote my
   // local dev graph" risk to guard against — it is always expected to reach a real, possibly remote,
@@ -152,6 +201,22 @@ const rawServerEnvSchema = z.object({
   NEO4J_USERNAME: z.string().min(1).optional().default('neo4j'),
   NEO4J_PASSWORD: z.string().min(1, 'NEO4J_PASSWORD is required'),
   NEO4J_DATABASE: z.string().min(1).optional().default('neo4j'),
+}).superRefine((data, ctx) => {
+  // A preview on the app's own origin would put a design next to the session (ADR-013 D2).
+  if (data.PRDM_PREVIEW_URL) {
+    const taken = [data.PRDM_PUBLIC_URL, ...data.PRDM_TRUSTED_ORIGINS].map((url) => new URL(url).origin);
+    if (taken.includes(data.PRDM_PREVIEW_URL)) ctx.addIssue({ code: 'custom', path: ['PRDM_PREVIEW_URL'], message: 'PRDM_PREVIEW_URL must be an origin of its own' });
+    if (Number(data.PRDM_PREVIEW_PORT) === Number(data.PRDM_SERVER_PORT)) ctx.addIssue({ code: 'custom', path: ['PRDM_PREVIEW_PORT'], message: 'PRDM_PREVIEW_PORT must differ from PRDM_SERVER_PORT' });
+  }
+  // A reservation above a daily limit would make every turn of that kind be refused.
+  for (const [reservation, limits] of [
+    ['PRDM_AGENT_CHAT_RESERVATION_TOKENS', ['PRDM_AGENT_DAILY_TOKENS_PER_ORG', 'PRDM_AGENT_DAILY_TOKENS_GLOBAL']],
+    ['PRDM_AGENT_DESIGN_RESERVATION_TOKENS', ['PRDM_AGENT_DAILY_DESIGN_TOKENS_PER_ORG', 'PRDM_AGENT_DAILY_TOKENS_GLOBAL']],
+  ] as const) {
+    for (const limit of limits) {
+      if (Number(data[reservation]) > Number(data[limit])) ctx.addIssue({ code: 'custom', path: [reservation], message: `${reservation} must not exceed ${limit}` });
+    }
+  }
 });
 
 export interface SmtpEnv {
@@ -172,9 +237,13 @@ export interface DeepSeekEnv {
 /** SDD-009 §Seguridad y costo (WO-175): quotas/rate limit, always present (SDD-documented defaults apply
  * even when the agent itself is disabled — `deepseek` being unset already gates whether it can ever run). */
 export interface AgentQuotaEnv {
+  /** The chat bucket's daily limit per organization. */
   dailyTokensPerOrg: number;
+  dailyDesignTokensPerOrg: number;
   dailyTokensGlobal: number;
   rpmPerUser: number;
+  /** Tokens reserved before a turn of each kind runs; the chat one is also the turn's ceiling. */
+  reservationTokens: { chat: number; design: number };
 }
 
 export interface Neo4jEnv {
@@ -203,14 +272,30 @@ export interface ServerEnv {
   databaseUrl: string;
   databaseMaxConnections: number;
   trustedOrigins: string[];
+  designJobs: { perDay: number; concurrency: number };
+  /** Absent while generated designs are not reviewed. */
+  designCritique?: { maxRounds: number; maxTokens: number };
+  /** Absent while screens are not drawn for the reviewer. No path: the browser Playwright installed. */
+  designRenderer?: { browserPath?: string };
+  /** Absent, nothing is imported from the network. */
+  imports?: { allowedHosts: string[]; githubToken?: string; figmaToken?: string; credentialOrgs: string[] };
+  /** Data connectors (SDD-156). No hosts, the default: nothing is read from outside. No key: no credentials. */
+  connectors?: { allowedHosts: string[]; key?: string };
+  /** `false` switches the isolated renderer off. */
+  renderer?: boolean;
+  /** Absent while designs cannot be previewed. */
+  preview?: { url: string; port: number };
   trustProxy: boolean;
   collabMaxPayloadBytes: number;
   collabLimits: CollabLimitsEnv;
   smtp: SmtpEnv;
   deepseek?: DeepSeekEnv;
   agentQuotas: AgentQuotaEnv;
+  documentReview?: boolean;
   neo4j: Neo4jEnv;
 }
+
+const list = (value: string): string[] => value.split(',').map((item) => item.trim()).filter(Boolean);
 
 function resolveNodeEnv(value: string | undefined): NodeEnv {
   return value === 'production' ? 'production' : value === 'test' ? 'test' : 'development';
@@ -238,6 +323,19 @@ export function resolveServerEnv(env: NodeJS.ProcessEnv): ServerEnv {
     databaseUrl: data.DATABASE_URL,
     databaseMaxConnections: Number.parseInt(data.PRDM_DATABASE_MAX_CONNECTIONS, 10),
     trustedOrigins: data.PRDM_TRUSTED_ORIGINS,
+    designJobs: { perDay: Number.parseInt(data.PRDM_DESIGN_JOBS_PER_DAY, 10), concurrency: Number.parseInt(data.PRDM_DESIGN_JOB_CONCURRENCY, 10) },
+    designCritique:
+      data.PRDM_DESIGN_CRITIQUE === 'on' ? { maxRounds: Number.parseInt(data.PRDM_DESIGN_CRITIQUE_ROUNDS, 10), maxTokens: Number.parseInt(data.PRDM_DESIGN_CRITIQUE_TOKENS, 10) } : undefined,
+    designRenderer: data.PRDM_DESIGN_RENDERER === 'on' ? { browserPath: data.PRDM_DESIGN_RENDERER_BROWSER } : undefined,
+    preview: data.PRDM_PREVIEW_URL ? { url: data.PRDM_PREVIEW_URL, port: Number.parseInt(data.PRDM_PREVIEW_PORT, 10) } : undefined,
+    renderer: data.PRDM_RENDERER === 'on',
+    imports: {
+      allowedHosts: list(data.PRDM_IMPORT_ALLOWED_HOSTS),
+      githubToken: data.PRDM_IMPORT_GITHUB_TOKEN,
+      figmaToken: data.PRDM_IMPORT_FIGMA_TOKEN,
+      credentialOrgs: list(data.PRDM_IMPORT_CREDENTIAL_ORGS),
+    },
+    connectors: { allowedHosts: list(data.PRDM_CONNECTOR_ALLOWED_HOSTS), key: data.PRDM_CONNECTOR_KEY },
     trustProxy: data.PRDM_TRUST_PROXY,
     collabMaxPayloadBytes: Number.parseInt(data.PRDM_COLLAB_MAX_PAYLOAD_BYTES, 10),
     collabLimits: {
@@ -257,10 +355,16 @@ export function resolveServerEnv(env: NodeJS.ProcessEnv): ServerEnv {
       from: data.SMTP_FROM,
     },
     deepseek,
+    documentReview: isDocumentReviewEnabled(env),
     agentQuotas: {
       dailyTokensPerOrg: Number.parseInt(data.PRDM_AGENT_DAILY_TOKENS_PER_ORG, 10),
       dailyTokensGlobal: Number.parseInt(data.PRDM_AGENT_DAILY_TOKENS_GLOBAL, 10),
       rpmPerUser: Number.parseInt(data.PRDM_AGENT_RPM_PER_USER, 10),
+      dailyDesignTokensPerOrg: Number.parseInt(data.PRDM_AGENT_DAILY_DESIGN_TOKENS_PER_ORG, 10),
+      reservationTokens: {
+        chat: Number.parseInt(data.PRDM_AGENT_CHAT_RESERVATION_TOKENS, 10),
+        design: Number.parseInt(data.PRDM_AGENT_DESIGN_RESERVATION_TOKENS, 10),
+      },
     },
     neo4j: { uri: data.NEO4J_URI, username: data.NEO4J_USERNAME, password: data.NEO4J_PASSWORD, database: data.NEO4J_DATABASE },
   };

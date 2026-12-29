@@ -64,6 +64,20 @@ describe('DocumentPanelTabs (WO-359)', () => {
     expect(screen.getByText('Sin problemas de validación.')).toBeTruthy();
   });
 
+  it('opens on the tab it is asked for, and on "Agente" for one it does not have', async () => {
+    mockContext();
+    vi.spyOn(agentApi, 'getAgentConversation').mockResolvedValue({ conversationId: null, messages: [], proposals: [] });
+    const props = { subject, lastValidation: null, canRequestReview: false, canPublish: false, canArchive: false, busy: false, onRequestReview: () => {}, onPublish: () => {}, onArchive: () => {} };
+    const selected = () => screen.getByRole('tab', { selected: true }).textContent;
+
+    const { unmount } = render(<DocumentPanelTabs {...props} initialTab="validacion" />);
+    expect(selected()).toBe('Validación');
+    unmount();
+
+    render(<DocumentPanelTabs {...props} initialTab="otra" />);
+    expect(selected()).toBe('Agente');
+  });
+
   it('the Validación tab publish action calls the real onPublish passed in', async () => {
     mockContext();
     vi.spyOn(agentApi, 'getAgentConversation').mockResolvedValue({ conversationId: null, messages: [], proposals: [] });

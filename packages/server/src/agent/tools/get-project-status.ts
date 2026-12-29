@@ -17,7 +17,7 @@ import { z } from 'zod';
 import { can } from '@prdm/contracts';
 import { resolvePgProjectEngine } from '../../engine/resolve-pg-project-engine.js';
 import { AgentToolPermissionError, type AgentToolContext } from './context.js';
-import type { AgentTool } from './tool.js';
+import { READ_ONLY_DECLARATION, type AgentTool } from './tool.js';
 
 const inputSchema = z.object({});
 
@@ -44,6 +44,7 @@ function countBy<T>(items: readonly T[], key: (item: T) => string | null): Recor
 
 export const getProjectStatusTool: AgentTool<z.infer<typeof inputSchema>> = {
   name: 'get_project_status',
+  ...READ_ONLY_DECLARATION,
   description:
     'Reads the state of the PROJECT — the engineering line: how many documents exist per kind, how many work orders are pending/in progress/done, and which blueprints (SDD/ADR) are the most recent. Use this for questions about progress and how the work is going, e.g. "how is the project going?". Takes no arguments. For what the product itself does, use get_product_tree instead.',
   inputSchema,

@@ -1,0 +1,526 @@
+{
+  "repository": "https://github.com/nexu-io/open-design",
+  "commit": "43b970b4769fb848cb8e551e2b03a8d587cf3cfb",
+  "license": {
+    "path": "LICENSE",
+    "sha256": "9d95806a26532623360eb84bb17d298f394b55ef73fb4c0796d99b4319b2b0da"
+  },
+  "files": [
+    {
+      "path": "craft/accessibility-baseline.md",
+      "sha256": "ef6c5f670d114ceb4c347681bcf3be8637e5d1186165a9c79ca265f316c72d11"
+    },
+    {
+      "path": "craft/animation-discipline.md",
+      "sha256": "075273e8404f7931adfe196d508461efdd303b54e0d9a9ef3f642a682c12a760"
+    },
+    {
+      "path": "craft/anti-ai-slop.md",
+      "sha256": "d0f57d3064451663f9dca81af170fc754acc4b1e77280fd5cfb3a04afeef9a5c"
+    },
+    {
+      "path": "craft/color.md",
+      "sha256": "fb45b59fa3055f13d6549f45ae52e88cd09d3facd0e5aaab63600e7fb024db6d"
+    },
+    {
+      "path": "craft/form-validation.md",
+      "sha256": "a31410ce6ba8b7a762c2975386f2e93ae97b59a8bc85169aa58457927b0a88e6"
+    },
+    {
+      "path": "craft/state-coverage.md",
+      "sha256": "79bda732b55b0f0e4a366ba934f4a01518d3576091422047690e269222f2b682"
+    },
+    {
+      "path": "craft/typography.md",
+      "sha256": "5f8e634b35c6b27a5e86f748825da17efe6a0d2e96f68dc35f57f406420049a6"
+    },
+    {
+      "path": "craft/typography-hierarchy.md",
+      "sha256": "e247ca0358dcbdc3921f2148cc44c6ddcc325429b8082f6ad033792b79e39e06"
+    },
+    {
+      "path": "design-templates/web-prototype/SKILL.md",
+      "sha256": "8f36016a362c056b57ab7ded3ff3ab6048f9ce49980708aec468c351a0652855"
+    },
+    {
+      "path": "design-templates/web-prototype/assets/template.html",
+      "sha256": "2927248194e18bb57ad0d30ad822b1c8e6e3162d27543c0e6934ed3403b55031"
+    },
+    {
+      "path": "design-templates/web-prototype/references/checklist.md",
+      "sha256": "f89c6aa124b34dad999a8d350833d577e2d958e9f529c208c2130eee0369b636"
+    },
+    {
+      "path": "design-templates/web-prototype/references/layouts.md",
+      "sha256": "d2bf617ee2d82048e7d2d6e9874be0f740fe5ebaed9402e4e699b24929d1d7d2"
+    },
+    {
+      "path": "design-templates/mobile-app/SKILL.md",
+      "sha256": "8a59f65e089d1f1a69e6f34eba42c23ffcdf93a26d9efa56e5de518103254db1"
+    },
+    {
+      "path": "design-templates/mobile-app/assets/template.html",
+      "sha256": "fa19a145a62c33b1776ece2c10dd0b9440a8c5633912df933c1bd0c924743ecc"
+    },
+    {
+      "path": "design-templates/mobile-app/references/checklist.md",
+      "sha256": "78877c18b5b8e03cbf730af6cd28b6062ed3569bf9e2a1af8d1149a3dd41adfa"
+    },
+    {
+      "path": "design-templates/mobile-app/references/layouts.md",
+      "sha256": "5386013acda778971496d3eafe54c8e2e197924c07d1eafefc431851986d2a2f"
+    },
+    {
+      "path": "design-templates/wireframe-greybox/SKILL.md",
+      "sha256": "5f1f2499625dc74022b758190fe03dfe2361b0b74760fa661c19540c3a8a6ff9"
+    },
+    {
+      "path": "design-templates/dashboard/SKILL.md",
+      "sha256": "a05a2cb84f7cb3457003859a08dfe9ae278f3cde32a75977e4a8048c11037a5d"
+    },
+    {
+      "path": "design-templates/saas-landing/SKILL.md",
+      "sha256": "38b3ab78e02c44710912ce63683d0bf4c2319dad78a3d225ac046a07ef3ef0e3"
+    },
+    {
+      "path": "design-templates/digital-eguide/SKILL.md",
+      "sha256": "79c861215b7db5ab08c1e6bd5fc826af251853b84d94c43a13875783f4ccc6cc"
+    },
+    {
+      "path": "design-templates/simple-deck/SKILL.md",
+      "sha256": "db2be4b432619e4a61badbc509c3718d454bd742484bf580d58e14fdac6e3310"
+    },
+    {
+      "path": "design-templates/simple-deck/assets/template.html",
+      "sha256": "bf5a24108fc32591eaa7ed1d488a78a0f1954a2c96cc98c3f5e8a5dfdabfe2cb"
+    },
+    {
+      "path": "design-templates/simple-deck/references/checklist.md",
+      "sha256": "87fc845a4fad0ca615a1a0730d33188f24501613c97768ff8d65cf6f8674ea0b"
+    },
+    {
+      "path": "design-templates/simple-deck/references/layouts.md",
+      "sha256": "807d9b3fdb4827012a7c4f638639f007bfdfa72524774aba4c995acfc727a24d"
+    },
+    {
+      "path": "design-templates/magazine-poster/SKILL.md",
+      "sha256": "3aec85e228ca828d4cda8b2a9b39ff7a32a84dd4614396eb5d88ca57401c79eb"
+    },
+    {
+      "path": "design-templates/email-marketing/SKILL.md",
+      "sha256": "197f084a1b73858c14f9bea683000209a880b13956c00d54eb5323b52d36c695"
+    },
+    {
+      "path": "design-systems/clean/DESIGN.md",
+      "sha256": "a24ab35183490435c5a7aad7d372155a82a8d36c65872433385cebdbe02bfd54"
+    },
+    {
+      "path": "design-systems/clean/tokens.css",
+      "sha256": "f3ad1e89d3074a542d61f207ad5825167984d020fa9d788791883ad41d0bc928"
+    },
+    {
+      "path": "design-systems/contemporary/DESIGN.md",
+      "sha256": "09aa3e111754ea8b6c55669da8b455e8731f2cd823ccd35b4755f921e04de12f"
+    },
+    {
+      "path": "design-systems/contemporary/tokens.css",
+      "sha256": "ce8c9731a7dd92370e086977dea641cf15ded2f61c27d7534a5b76639c7d5c9a"
+    },
+    {
+      "path": "design-systems/corporate/DESIGN.md",
+      "sha256": "3c8c80294a48d3295738d8575e93f0cd5d85f092eae3fc9e192cb39864f0453b"
+    },
+    {
+      "path": "design-systems/corporate/tokens.css",
+      "sha256": "4f9e32beb95f1e701146b6023fb96300df51254e50c7a558bd38c161199e0f12"
+    },
+    {
+      "path": "design-systems/default/DESIGN.md",
+      "sha256": "aeba1b5aa9db00f7e08616c0ffb2ee3408ff96edaa2fc26709743eecf13045d7"
+    },
+    {
+      "path": "design-systems/default/tokens.css",
+      "sha256": "af18264f698dd2ee30f1227108fd7dee9eb94d08aaa2570d83a5a5bb85d0b321"
+    },
+    {
+      "path": "design-systems/editorial/DESIGN.md",
+      "sha256": "fc2b9e3dddf4911796911cd0d11b8a02f039d74a96a361e67fea4fc2b1775e31"
+    },
+    {
+      "path": "design-systems/editorial/tokens.css",
+      "sha256": "47f3dea08a51dac4781b790b9bf4096ef7965d597358fe956aed23f0577308e9"
+    },
+    {
+      "path": "design-systems/elegant/DESIGN.md",
+      "sha256": "aab8a3bce10d8fac8763b7dee99168083963e1a0ec79c18546be75b46dd36cae"
+    },
+    {
+      "path": "design-systems/elegant/tokens.css",
+      "sha256": "885571d2bccb6d78a0721c202c2c6a5fc4225c8154f10d6079debee55069e74f"
+    },
+    {
+      "path": "design-systems/enterprise/DESIGN.md",
+      "sha256": "13b943a0c0de43ac84bbb0951ae13f7d613d2cbf2279ff08e0ced3e187b11cf7"
+    },
+    {
+      "path": "design-systems/enterprise/tokens.css",
+      "sha256": "3974363f949d2bc746561f68db5b5be527403126eacad623cd304c1e061ecb1e"
+    },
+    {
+      "path": "design-systems/minimal/DESIGN.md",
+      "sha256": "70f28c2c184ed4634d1d1ab03a88fd940aca526f4c04603209caf03561d6d6bb"
+    },
+    {
+      "path": "design-systems/minimal/tokens.css",
+      "sha256": "e1f186e689c7ad65618347e654de7601622481c8c0b2ff357d5b12f26857eb33"
+    },
+    {
+      "path": "design-systems/mono/DESIGN.md",
+      "sha256": "e9f9b45362e23e70c7147003ade1214a83f524b623f5c29ab7174d8eb45ffdd9"
+    },
+    {
+      "path": "design-systems/mono/tokens.css",
+      "sha256": "993b109da29bd8f6a286e4305b9700c3cc59121816010732ec462a2692d93474"
+    },
+    {
+      "path": "design-systems/professional/DESIGN.md",
+      "sha256": "c3c652fdf2c08441088b79b859ed0e25a48c0bcd679333b7bc909e7199e61cb6"
+    },
+    {
+      "path": "design-systems/professional/tokens.css",
+      "sha256": "b1b11763a4d519c3239b9adb213717f31d42ef67167c0ed567b2665f589f6782"
+    },
+    {
+      "path": "design-systems/sleek/DESIGN.md",
+      "sha256": "cf29cb7c9e679f02c2311a664d95cffd64009b858b363fdd19b492ad1a98649f"
+    },
+    {
+      "path": "design-systems/sleek/tokens.css",
+      "sha256": "c8e2e26ea97ddd79b903ea5570c2186e4dda3dea2c572690409e85a320276cd2"
+    },
+    {
+      "path": "skills/article-magazine/SKILL.md",
+      "sha256": "3ce6fd02a18d001e18e7233ca4e9de51c64947e24599b872d26711526816a223"
+    },
+    {
+      "path": "skills/data-report/SKILL.md",
+      "sha256": "ad1ce62d6b3a39eed9f13663de29440676f5e85040261747d47491cbc2ad5a04"
+    },
+    {
+      "path": "skills/doc-kami-parchment/SKILL.md",
+      "sha256": "393052794b3829c7128107cee70679160d2d12144691ebeb50f05ef99b6bda32"
+    },
+    {
+      "path": "skills/faq-page/SKILL.md",
+      "sha256": "2538f077fce82ad655954916b8d9d20b6e9b647d115430580993b65ab86fd38a"
+    },
+    {
+      "path": "skills/login-flow/SKILL.md",
+      "sha256": "e8a05879a495106374ccae4a686ed7e47dcabc61aa99db3e8f2984cc0ca9e069"
+    },
+    {
+      "path": "skills/poster-hero/SKILL.md",
+      "sha256": "77a1839c78352c42ecb6a9dab916aff6efcf40e69ebe74836c4ca4c370b2a206"
+    },
+    {
+      "path": "design-templates/blog-post/SKILL.md",
+      "sha256": "1c44d0284e77554b0b63e4204c245e4e9c0a5420c7092637817ab6348f78a910"
+    },
+    {
+      "path": "design-templates/contact-widget/SKILL.md",
+      "sha256": "dfa37f9b220327a96eab02634e1fef7c739d83f47dfcef3e181b675dd2e6a67b"
+    },
+    {
+      "path": "design-templates/dating-web/SKILL.md",
+      "sha256": "ecf42ba6b4dbbab25d21c5094de7052d358f3ab55a62a8fbbbdb380ba3ad6267"
+    },
+    {
+      "path": "design-templates/docs-page/SKILL.md",
+      "sha256": "2446a71d3513e764800d5bca07c7d718021413a412ed87dd5939ae36a9a2ee9b"
+    },
+    {
+      "path": "design-templates/kami-deck/SKILL.md",
+      "sha256": "e37d56114a6d750e8d7a8ac11264f6c629323694cb7e5b4daae0bbaaff5c8bc6"
+    },
+    {
+      "path": "design-templates/kami-landing/SKILL.md",
+      "sha256": "47957b511807f195b635297b0273fb159a607d8f72a1ec441ff2c41a7c40378e"
+    },
+    {
+      "path": "design-templates/kanban-board/SKILL.md",
+      "sha256": "e16c5a931c651d4ea1371dfba9c88dc13ffe7fb1d746402ba7a890705ff505e5"
+    },
+    {
+      "path": "design-templates/pricing-page/SKILL.md",
+      "sha256": "468327c0815f477d0ac636a4a0ca3cd40bbb53262100ed9cd0eca08994ecd2d1"
+    },
+    {
+      "path": "design-templates/team-okrs/SKILL.md",
+      "sha256": "6734db5dcac51923f7c89b3f768d72de2a73a91967d24440858c8d36a9ad5da4"
+    },
+    {
+      "path": "design-templates/waitlist-page/SKILL.md",
+      "sha256": "16c6f7e1f65353491e9a114c939ec94b25ca67071a3455f4123843ba02d90e58"
+    },
+    {
+      "path": "design-templates/wireframe-annotated/SKILL.md",
+      "sha256": "8f0b78d71c4d4ad9038167a1b011b962fafe5bf98020a3ca4263d087f656c53a"
+    },
+    {
+      "path": "design-templates/wireframe-mobile-flow/SKILL.md",
+      "sha256": "ff02eacc2c7525b78f47235c12f0d5fabd0ff749bcbac8f354eff5145474dc4c"
+    },
+    {
+      "path": "design-templates/wireframe-sketch/SKILL.md",
+      "sha256": "fd4e93e2cfea8ba71792490528a00f9c4ea4ff228c83bfea4ebe4fe2493f404a"
+    },
+    {
+      "path": "skills/card-twitter/SKILL.md",
+      "sha256": "e5643bc2bd48d722ad09fd91ca238ffb770c7e6b616d4fa347f05a6f66e04c70"
+    },
+    {
+      "path": "skills/card-xiaohongshu/SKILL.md",
+      "sha256": "4c6812e70c7d8d62dc5ca1b061aca7dff70c331c55848fa7ce133748e52a7079"
+    },
+    {
+      "path": "skills/release-notes-one-pager/SKILL.md",
+      "sha256": "737fe25f57a7199a6beb80b072f8335ca25a38470844669e3ccf96319d1c41ea"
+    },
+    {
+      "path": "skills/social-reddit-card/SKILL.md",
+      "sha256": "86286586e533f584c18a73642c43c29cb96cb1bb0e06ca25ac84967288dc79e8"
+    },
+    {
+      "path": "skills/social-spotify-card/SKILL.md",
+      "sha256": "c498ee445a38c3e77c9e62e76172800c357e7370251755363a2ecc01174d44f5"
+    },
+    {
+      "path": "skills/social-x-post-card/SKILL.md",
+      "sha256": "696a2455cc390e66306bf93bdd628210037a63fa07a3e23948310f4772ec871c"
+    },
+    {
+      "path": "design-templates/clinical-case-report/SKILL.md",
+      "sha256": "997d0745f61c4a5f33e22b964c1d09d24522a7729323cf7dd86a021619a2ab77"
+    },
+    {
+      "path": "design-templates/dcf-valuation/SKILL.md",
+      "sha256": "cc7af021a7036c8fbc5203165746964bb2325097098ad2250c251aada7e3292e"
+    },
+    {
+      "path": "design-templates/eng-runbook/SKILL.md",
+      "sha256": "ace1c36dfa92f153c1c7ec89b0f086877094e9b5973d2c4c9e474286c6f95f8b"
+    },
+    {
+      "path": "design-templates/finance-report/SKILL.md",
+      "sha256": "bfbf6f3e6a1fdd43dfb894f5a978243b2b38e8c6bc22ea637bbae830fe9cea63"
+    },
+    {
+      "path": "design-templates/gamified-app/SKILL.md",
+      "sha256": "0fbc09046b5b94bdc20cb67d09489e13d6ad4bbc234bc7018099843f063eae12"
+    },
+    {
+      "path": "design-templates/hr-onboarding/SKILL.md",
+      "sha256": "2c7cd7a48ab583d792a8fb182bb2313479332b40d454b9f0311429f3ba86b132"
+    },
+    {
+      "path": "design-templates/invoice/SKILL.md",
+      "sha256": "6c12ddb7b2b971d62f2bae0051bd98a1f75625af6f7bff5a0169dae0d734c1ee"
+    },
+    {
+      "path": "design-templates/meeting-notes/SKILL.md",
+      "sha256": "544e1caccfea768e47bdaea1c88647b857ad75767d73832d5b6a4c5148c6d8a3"
+    },
+    {
+      "path": "design-templates/mobile-onboarding/SKILL.md",
+      "sha256": "18af747eb2ceb500c115ba7baade2fbd7a6f23f2bf036a6a0f0db69d125e983b"
+    },
+    {
+      "path": "design-templates/pm-spec/SKILL.md",
+      "sha256": "ababc9812085557898ff4195e0f8d5f468d3d713fdb5aa10d2233109f563b962"
+    },
+    {
+      "path": "design-templates/social-carousel/SKILL.md",
+      "sha256": "b2a0b27c1dbf1dfba5d80db3c08a14da482eac664342b8177d679b37ba633845"
+    },
+    {
+      "path": "design-templates/html-ppt-course-module/SKILL.md",
+      "sha256": "ee4d35bef08ff2787f42616cb8dfd951c9232749e8d1ae1aa66b16ef80fddaa5"
+    },
+    {
+      "path": "design-templates/html-ppt-pitch-deck/SKILL.md",
+      "sha256": "23cc899c125a0ed8f241230c7fba6c3469079776c3e9f3371143b265f844d437"
+    },
+    {
+      "path": "design-templates/html-ppt-presenter-mode-reveal/SKILL.md",
+      "sha256": "a5e500646f7b83378ea2bcc34984c74c929817532f77b9aaef5b777132dc0945"
+    },
+    {
+      "path": "design-templates/html-ppt-product-launch/SKILL.md",
+      "sha256": "b67c60b626f295b3ccd62639f24ebbbd99684e618f57daa10233e186c8bbe37b"
+    },
+    {
+      "path": "design-templates/html-ppt-tech-sharing/SKILL.md",
+      "sha256": "15341f4df540a71cee63bf9efc3ea5cd4f0108f1cb99d743d233fa4346b0f557"
+    },
+    {
+      "path": "design-templates/html-ppt-weekly-report/SKILL.md",
+      "sha256": "11c5810544014d5b40ce74b01fcdcae3831f6137a9f03312080f20159dc50bc2"
+    },
+    {
+      "path": "design-templates/ib-pitch-book/SKILL.md",
+      "sha256": "33ad35928475ccd7585f1164912aa7d2ffbd979fad1fa5571648ae4a9af9f96f"
+    },
+    {
+      "path": "design-templates/weekly-update/SKILL.md",
+      "sha256": "90eb501176278d2d06f31424bde45dc60d43e5ee14f829712ccbc94a50d5346b"
+    },
+    {
+      "path": "skills/animate/SKILL.md",
+      "sha256": "0e0786fe996fa78083facfa45d501c3914ce4eaea37c8e7ce15e398095ba2d90"
+    },
+    {
+      "path": "skills/animate/LICENSE",
+      "sha256": "4ff5bdb7887ec1435c9cab0e8d1a7caee704d894d65c2a008ccc68b1cc2f260b"
+    },
+    {
+      "path": "skills/emil-design-eng/SKILL.md",
+      "sha256": "4800b653846be97f3ca6d5586aea07753c5601f0569ab6162e46e0c53f8ae14a"
+    },
+    {
+      "path": "skills/emil-design-eng/LICENSE",
+      "sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+    },
+    {
+      "path": "skills/emilkowalski-motion/SKILL.md",
+      "sha256": "1478b70162dfe62a2088c2a98d7bf8fd071439c6decf044b9b69a02a3b14753f"
+    },
+    {
+      "path": "skills/impeccable-design-polish/SKILL.md",
+      "sha256": "e3ff45f1d4ed285ccc440ef94082a169fda4251da002f869119a23946ba18e79"
+    },
+    {
+      "path": "skills/motion-design/SKILL.md",
+      "sha256": "5fdc15676abc9206ab9ca28655da2282fb6be3b99e60e5cac0c60a8c288aec45"
+    },
+    {
+      "path": "skills/redesign-skill/SKILL.md",
+      "sha256": "32e1120e93201150be7aa52243954e5dc6fa5f6c3ddc4ac0f75491178ef2f0fc"
+    },
+    {
+      "path": "skills/redesign-skill/LICENSE",
+      "sha256": "4575a543ab88dad12ccea7d97e563d0bce5b448b06072e65d3264497dad326df"
+    },
+    {
+      "path": "skills/review-animations/SKILL.md",
+      "sha256": "192cfd6b8a7152930853437778f35ff0b8fadc3c0ab62eeed04c17bd3b976762"
+    },
+    {
+      "path": "skills/review-animations/LICENSE",
+      "sha256": "0e7ac423bf2c6e223b7c5b156f8cf72da49d748e56a1641402c31f22ad07dbb5"
+    },
+    {
+      "path": "skills/web-design-guidelines/SKILL.md",
+      "sha256": "3f7209777447330ea36e15c66b423c1fb9051fd1bb5fa30dcd25398780a1db6d"
+    },
+    {
+      "path": "skills/web-design-guidelines/LICENSE",
+      "sha256": "6cd1609c9c12233507cdd2ce0d32e9a721e3c27494951be06b90090deeeb7af2"
+    },
+    {
+      "path": "design-templates/critique/SKILL.md",
+      "sha256": "8727e6489d802edc50746c01a23c0169a2ae517913cb88c9280341ce0c711b71"
+    },
+    {
+      "path": "design-templates/motion-frames/SKILL.md",
+      "sha256": "c6ca317d618a67b55e4431552cca9b030df8229d22507ef51db51c6a00c82014"
+    },
+    {
+      "path": "skills/brutalist-skill/SKILL.md",
+      "sha256": "a41ee4f0260070566cc97caed66df72cd334051e4da4b2c091eb9b6f9aad39de"
+    },
+    {
+      "path": "skills/brutalist-skill/LICENSE",
+      "sha256": "4575a543ab88dad12ccea7d97e563d0bce5b448b06072e65d3264497dad326df"
+    },
+    {
+      "path": "skills/minimalist-skill/SKILL.md",
+      "sha256": "3306126f0f15d8c9813e860d0e11793cc1c46b2e84275b1be95cabcc3e5a524e"
+    },
+    {
+      "path": "skills/minimalist-skill/LICENSE",
+      "sha256": "4575a543ab88dad12ccea7d97e563d0bce5b448b06072e65d3264497dad326df"
+    },
+    {
+      "path": "skills/soft-skill/SKILL.md",
+      "sha256": "773422c5a48c372059c4b92ae84ad3abb5fa64202f2dbf757357896c66d76210"
+    },
+    {
+      "path": "skills/soft-skill/LICENSE",
+      "sha256": "4575a543ab88dad12ccea7d97e563d0bce5b448b06072e65d3264497dad326df"
+    },
+    {
+      "path": "design-templates/web-prototype-taste-brutalist/SKILL.md",
+      "sha256": "4b62f31102fd32c7c6915569df066cdbe3b25be4fa16147c5a5df857a8d37ad0"
+    },
+    {
+      "path": "design-templates/web-prototype-taste-editorial/SKILL.md",
+      "sha256": "02a9ffad31dd2e2a25ffbe635a4538cba99aacfe60925323c4ba546d7f0fea2d"
+    },
+    {
+      "path": "design-templates/web-prototype-taste-soft/SKILL.md",
+      "sha256": "95441b8bbec9a66fe1385d3d6c1769e4a1e64f87bb25f2144fe370eb6817e5d5"
+    },
+    {
+      "path": "design-templates/dashboard/example.html",
+      "sha256": "b2352233ac61797267434434ad615d02be5abbbc3b3c315d5268cc3bfb897f85"
+    },
+    {
+      "path": "design-templates/pricing-page/example.html",
+      "sha256": "74d696c712d774ef3bf643a233ef5354c8e0d4837235d94bc749eb2c109049d3"
+    },
+    {
+      "path": "design-templates/blog-post/example.html",
+      "sha256": "da6c835e942a8cb4ce3609c0e61f367edefdc3b23dc2c117981313ff5f9fa5c0"
+    },
+    {
+      "path": "design-templates/kanban-board/example.html",
+      "sha256": "ee6a37993b714b0d2baef02bc2504bcc5e0f14f0f166ee459b6933a8277286af"
+    },
+    {
+      "path": "design-templates/docs-page/example.html",
+      "sha256": "2af3a101dfb6664548e5985559e90e39b56ecb7c0e2f64217c90d5d5a8c37050"
+    },
+    {
+      "path": "design-templates/saas-landing/example.html",
+      "sha256": "91714935ba5bc47c20f394ab254e3f091f4fd3a3206001b919ad648350f941b9"
+    },
+    {
+      "path": "design-templates/invoice/example.html",
+      "sha256": "c7288d480d4d4efee7f12943c0a9a7851eaae56025fde8a892293e12df42ea86"
+    },
+    {
+      "path": "design-templates/meeting-notes/example.html",
+      "sha256": "3776a8bb22cdd4ca27fecf3b45457707eeeec08bd9fb255dce45f374d1306396"
+    },
+    {
+      "path": "design-templates/html-ppt-pitch-deck/example.html",
+      "sha256": "ac22002d4e375afc7a16a8feffed9ba59a3e3fa51e9b4da26086d4e45125a62d"
+    },
+    {
+      "path": "design-templates/html-ppt-product-launch/example.html",
+      "sha256": "d75a70a6e03232ac6562727e486f4bad9dc45f1d251bcd861d1fd4b6afdc2d8f"
+    },
+    {
+      "path": "design-templates/html-ppt-course-module/example.html",
+      "sha256": "1e993b2169725c9b19c18d6926c8de83b3893bea629aabe77fa5d229f95dc929"
+    },
+    {
+      "path": "design-templates/html-ppt-taste-brutalist/example.html",
+      "sha256": "2e4010e9ce15c4e7737b9b5752633809e31e29f99b7f5b000a8d5bb3384d06d7"
+    },
+    {
+      "path": "design-templates/html-ppt/LICENSE",
+      "sha256": "a5ed4059e25a3ec35e439abd2623753d1f42d4aa4989ffb5c6b7a97b61f6a949"
+    }
+  ]
+}

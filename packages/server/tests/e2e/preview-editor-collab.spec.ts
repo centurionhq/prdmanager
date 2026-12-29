@@ -18,6 +18,7 @@
  * same convention as `full-journey.spec.ts`/`accessibility.spec.ts`, never a second parallel setup.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { createDocument, openEditor } from './accessibility-helpers.js';
 import { PASSWORD, startJourney, stopJourney, type Journey } from './harness.js';
 
 let journey: Journey;
@@ -54,7 +55,7 @@ async function switchToPreviewTab(page: Page): Promise<void> {
   await page.getByRole('tab', { name: 'Vista previa' }).click();
 }
 
-/** A freshly created PRD's live `Y.Doc` is NOT empty -- "Nuevo documento" seeds it from the PRD template
+/** A freshly created PRD's live `Y.Doc` is NOT empty -- «Crear a mano» seeds it from the PRD template
  * (`packages/core/src/templates/index.ts`: "## Resumen/## Requisitos/## Fuera de alcance" already in the
  * body). `Control+a` selects that seeded content before typing, so `text` replaces it outright -- see
  * WO-594's commit message for how the stale "starts genuinely empty" assumption here was found. */
@@ -143,19 +144,13 @@ test('a Vista previa edit stays lossless, syncs live, is blamed correctly, and f
 
   await test.step('Alice creates a PRD with a multi-paragraph body', async () => {
     await pageAlice.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/documents`);
-    await pageAlice.getByRole('button', { name: 'Nuevo documento' }).click();
-    // Scoped to the "Nuevo documento" dialog: the documents list page also has its own "Buscar por id o
-    // título" search input, whose accessible name contains "título" too, so an unscoped `getByLabel('Título')`
-    // matches both.
-    const newDocumentDialog = pageAlice.getByRole('dialog');
-    await newDocumentDialog.getByLabel('Tipo de documento').selectOption('PRD');
-    await newDocumentDialog.getByLabel('Título').fill('Preview Editor Journey');
-    await newDocumentDialog.getByRole('button', { name: 'Crear' }).click();
+    await createDocument(pageAlice, 'PRD', 'Preview Editor Journey');
 
     const link = pageAlice.getByRole('link', { name: /^PRD-\d+$/ });
     await expect(link).toBeVisible();
     docId = (await link.textContent())!.trim();
     await link.click();
+    await openEditor(pageAlice);
     await expect(pageAlice.getByRole('heading', { name: 'Preview Editor Journey' })).toBeVisible();
 
     await typeIntoEmptyBody(pageAlice, buildBody(ORIGINAL_FIRST_PARAGRAPH));
@@ -163,7 +158,7 @@ test('a Vista previa edit stays lossless, syncs live, is blamed correctly, and f
   });
 
   await test.step('Bob opens the same document and sees the original body via Vista previa', async () => {
-    await pageBob.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${docId}`);
+    await pageBob.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${docId}&editor=1`);
     await expect(pageBob.getByRole('heading', { name: 'Preview Editor Journey' })).toBeVisible();
     await switchToPreviewTab(pageBob);
     await expect(pageBob.getByTestId('preview-editor')).toBeVisible();

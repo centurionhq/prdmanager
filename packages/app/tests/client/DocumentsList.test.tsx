@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
+import { createMemoryRouter, Outlet, RouterProvider, useLocation } from 'react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentSummary } from '@prdm/contracts';
 import * as client from '../../src/api/client.js';
@@ -13,11 +13,19 @@ const DOCS: DocumentSummary[] = [
   { id: 'd2', docId: 'SDD-001', kind: 'SDD', title: 'Design A', origin: 'collab', workflowState: 'published', sourcePath: 'docs/sdd/SDD-001.md', updatedAt: '2026-01-02T00:00:00.000Z' },
 ];
 
+function ConstruirProbe() {
+  const { pathname, search } = useLocation();
+  return <p data-testid="construir">{pathname + search}</p>;
+}
+
 function renderPage(orgRole: 'owner' | 'admin' | 'member', projectRole: 'admin' | 'editor' | 'viewer' = 'viewer') {
   const listDocuments = vi.spyOn(client, 'listDocuments').mockResolvedValue(DOCS);
 
   const router = createMemoryRouter(
-    [{ path: '/ctx', element: <Outlet context={makeProjectShellContext(orgRole, projectRole)} />, children: [{ index: true, element: <DocumentsList /> }] }],
+    [
+      { path: '/ctx', element: <Outlet context={makeProjectShellContext(orgRole, projectRole)} />, children: [{ index: true, element: <DocumentsList /> }] },
+      { path: '/o/acme/p/web/construir', element: <ConstruirProbe /> },
+    ],
     { initialEntries: ['/ctx'] },
   );
   render(<RouterProvider router={router} />);
@@ -28,15 +36,69 @@ describe('DocumentsList', () => {
   beforeEach(() => clearQueryCache());
   afterEach(() => vi.restoreAllMocks());
 
-  it('lists documents and hides "Nuevo documento" for a viewer', async () => {
+  it('lists documents and offers no way to create one to a viewer', async () => {
     renderPage('member', 'viewer');
 
     expect(await screen.findByText('PRD-001')).toBeTruthy();
     expect(screen.getByText('Design A')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Nuevo documento' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Crear a mano' })).toBeNull();
   });
 
-  it('shows "Nuevo documento" for an editor and creates one', async () => {
+  it('takes «Nuevo documento» to Construir, without creating anything', async () => {
+    renderPage('member', 'editor');
+    await screen.findByText('PRD-001');
+    const createDocument = vi.spyOn(client, 'createDocument');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Nuevo documento' }));
+
+    expect((await screen.findByTestId('construir')).textContent).toBe('/o/acme/p/web/construir');
+    expect(createDocument).not.toHaveBeenCalled();
+  });
+
+  it.each(['BC', 'PRD', 'MRD', 'FR', 'SDD', 'ADR', 'ART'])('takes the kind the list is filtered by (%s) to Construir', async (kind) => {
+    renderPage('member', 'editor');
+    await screen.findByText('PRD-001');
+
+    await userEvent.click(screen.getByRole('radio', { name: kind }));
+    await userEvent.click(screen.getByRole('button', { name: 'Nuevo documento' }));
+
+    expect((await screen.findByTestId('construir')).textContent).toBe(`/o/acme/p/web/construir?tipo=${kind}`);
+  });
+
+  it('gives Construir no kind when the filter is one the chat does not write', async () => {
+    renderPage('member', 'editor');
+    await screen.findByText('PRD-001');
+
+    await userEvent.click(screen.getByRole('radio', { name: 'FB' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Nuevo documento' }));
+
+    expect((await screen.findByTestId('construir')).textContent).toBe('/o/acme/p/web/construir');
+  });
+
+  it('starts «Crear a mano» on the kind the list is filtered by', async () => {
+    renderPage('member', 'editor');
+    await screen.findByText('PRD-001');
+
+    await userEvent.click(screen.getByRole('radio', { name: 'ADR' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Crear a mano' }));
+
+    expect((screen.getByLabelText('Tipo de documento') as HTMLSelectElement).value).toBe('ADR');
+  });
+
+  it('does not offer BC nor PRD by hand: they are only created in the chat (WO-1196)', async () => {
+    renderPage('member', 'editor');
+    await screen.findByText('PRD-001');
+
+    await userEvent.click(screen.getByRole('radio', { name: 'BC' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Crear a mano' }));
+
+    const select = screen.getByLabelText('Tipo de documento') as HTMLSelectElement;
+    expect([...select.options].map((option) => option.value)).toEqual(['MRD', 'FR', 'SDD', 'ADR', 'ART', 'FB']);
+    expect(select.value).toBe('MRD');
+  });
+
+  it('still creates a blank document of the other kinds by hand', async () => {
     renderPage('member', 'editor');
     await screen.findByText('PRD-001');
 
@@ -56,7 +118,7 @@ describe('DocumentsList', () => {
       lastValidation: null,
     });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Nuevo documento' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Crear a mano' }));
     await userEvent.selectOptions(screen.getByLabelText('Tipo de documento'), 'ART');
     await userEvent.type(screen.getByLabelText('Título'), 'Notes');
     await userEvent.click(screen.getByRole('button', { name: 'Crear' }));

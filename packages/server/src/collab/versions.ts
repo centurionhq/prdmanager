@@ -41,6 +41,29 @@ function distinctContributors(updates: readonly { userId: string | null; onBehal
   return Array.from(new Set(ids));
 }
 
+/** The markdown a version of the live working copy is captured as. */
+export function renderWorkingCopy(document: { docId: string; kind: string; title: string }, projection: ReturnType<typeof projectDoc>) {
+  const { id: _id, type: _type, title: _title, ...restFields } = projection.fields;
+  // WO-217: `id`/`type`/`title` first, matching every template's (and every other `renderDocument` call
+  // site's) field order — putting them last here made a snapshot's frontmatter block come out in a
+  // different line order than version 1's, which `diffLines` (a line differ, not a field-aware one)
+  // reported as spurious `removed`+`added` pairs for every field even when no value actually changed.
+  const cleanFields: Record<string, FieldValue> = { id: document.docId, type: document.kind, title: projection.title || document.title, ...restFields };
+  return { cleanFields, renderedMarkdown: renderDocument(cleanFields, projection.body) };
+}
+
+/**
+ * Sha256 of what the working copy says, if someone typed into it after `since`; `null` otherwise. A version
+ * can be saved without the working copy (the remote MCP does), and then the version is the newer text: only
+ * typing makes the working copy win over it.
+ */
+export async function typedSince(pool: Pool, orgId: string, document: { id: string; docId: string; kind: string; title: string }, since: Date): Promise<string | null> {
+  const { ydoc, updates } = await reconstructLiveYDoc(pool, orgId, document.id);
+  // `system` is the working copy being seeded from a version: nobody typed that.
+  if (!updates.some((update) => update.actorKind !== 'system' && update.receivedAt > since)) return null;
+  return sha256(renderWorkingCopy(document, projectDoc(ydoc)).renderedMarkdown);
+}
+
 /**
  * `null` when the document's live collab document has never actually been opened/edited yet (see
  * `reconstructLiveYDoc`'s `hasLiveHistory` doc comment) — capturing it would silently overwrite the
@@ -59,14 +82,7 @@ export async function captureDocumentVersion(pool: Pool, orgId: string, input: C
 
   const { ydoc, updates, hasLiveHistory } = await reconstructLiveYDoc(pool, orgId, documentId);
   if (!hasLiveHistory) return null;
-  const projection = projectDoc(ydoc);
-  const { id: _id, type: _type, title: _title, ...restFields } = projection.fields;
-  // WO-217: `id`/`type`/`title` first, matching every template's (and every other `renderDocument` call
-  // site's) field order — putting them last here made a snapshot's frontmatter block come out in a
-  // different line order than version 1's, which `diffLines` (a line differ, not a field-aware one)
-  // reported as spurious `removed`+`added` pairs for every field even when no value actually changed.
-  const cleanFields: Record<string, FieldValue> = { id: documentRow.docId, type: documentRow.kind, title: projection.title || documentRow.title, ...restFields };
-  const renderedMarkdown = renderDocument(cleanFields, projection.body);
+  const { cleanFields, renderedMarkdown } = renderWorkingCopy(documentRow, projectDoc(ydoc));
   const contentHash = sha256(renderedMarkdown);
   const yjsState = Buffer.from(Y.encodeSnapshot(Y.snapshot(ydoc)));
 

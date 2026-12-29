@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>[Landing page]</title>
+<style>
+/* tokens:start — replace this block with the tokens of the active design system */
+:root {
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --fg: #1c1d1f;
+  --muted: #5c6066;
+  --border: #d9dbde;
+  --accent: #1d5c96;
+  --accent-contrast: #ffffff;
+  --success: #1c6b43;
+  --warning: #7a5a00;
+  --danger: #a52f27;
+  --font-display: system-ui, sans-serif;
+  --font-body: system-ui, sans-serif;
+  --font-mono: ui-monospace, monospace;
+  --radius: 4px;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.75rem;
+  --text-2xl: 2.75rem;
+}
+/* tokens:end */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: var(--text-md); line-height: 1.55; }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.15; font-weight: 600; }
+h1 { font-size: var(--text-2xl); }
+h2 { font-size: var(--text-xl); }
+h3 { font-size: var(--text-lg); }
+a { color: inherit; }
+img, svg { max-width: 100%; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.muted { color: var(--muted); }
+.label { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.button { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: 0 var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--fg); font: inherit; font-weight: 500; text-decoration: none; }
+.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); }
+main > section { max-width: 64rem; margin: 0 auto; padding: var(--space-12) var(--space-6); }
+.hero p { max-width: 55ch; margin: var(--space-4) 0 var(--space-6); font-size: var(--text-lg); }
+.split { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-8); align-items: start; }
+.steps { list-style: none; display: grid; gap: var(--space-4); counter-reset: paso; }
+.steps li { counter-increment: paso; display: grid; grid-template-columns: 2rem 1fr; gap: var(--space-3); }
+.steps li::before { content: counter(paso); font-family: var(--font-mono); color: var(--muted); }
+.closing { border-top: 1px solid var(--border); }
+@media (max-width: 48rem) { .split { grid-template-columns: 1fr; } h1 { font-size: var(--text-xl); } }
+</style>
+</head>
+<body>
+<main>
+  <section class="hero" id="inicio"><p class="label">[Para quién]</p><h1>[Qué logra la persona]</h1><p>[Cómo, en una o dos oraciones]</p><a class="button primary" href="#cierre">[Acción]</a></section>
+  <section class="closing" id="cierre"><h2>[Por qué ahora]</h2><a class="button primary" href="#inicio">[La misma acción]</a></section>
+</main>
+</body>
+</html>

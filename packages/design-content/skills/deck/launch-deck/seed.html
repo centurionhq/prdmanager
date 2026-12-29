@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>[Lanzamiento de producto]</title>
+<style>
+/* tokens:start — replace this block with the tokens of the active design system */
+:root {
+  --bg: #f7f7f5;
+  --surface: #ffffff;
+  --fg: #1c1d1f;
+  --muted: #5c6066;
+  --border: #d9dbde;
+  --accent: #1d5c96;
+  --accent-contrast: #ffffff;
+  --success: #1c6b43;
+  --warning: #7a5a00;
+  --danger: #a52f27;
+  --font-display: system-ui, sans-serif;
+  --font-body: system-ui, sans-serif;
+  --font-mono: ui-monospace, monospace;
+  --radius: 4px;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-12: 3rem;
+  --text-xs: 0.75rem;
+  --text-sm: 0.875rem;
+  --text-md: 1rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.75rem;
+  --text-2xl: 2.75rem;
+}
+/* tokens:end */
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: var(--text-md); line-height: 1.55; }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.15; font-weight: 600; }
+h1 { font-size: var(--text-2xl); }
+h2 { font-size: var(--text-xl); }
+h3 { font-size: var(--text-lg); }
+a { color: inherit; }
+img, svg { max-width: 100%; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.muted { color: var(--muted); }
+.label { font-size: var(--text-xs); text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); }
+.button { display: inline-flex; align-items: center; justify-content: center; min-height: 2.75rem; padding: 0 var(--space-4); border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--fg); font: inherit; font-weight: 500; text-decoration: none; }
+.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: var(--space-4); }
+body { display: grid; gap: var(--space-6); padding: var(--space-4); justify-items: center; }
+.slide { width: min(80rem, 100%); aspect-ratio: 16 / 9; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: clamp(1rem, 5vw, 4rem); display: grid; align-content: center; gap: var(--space-4); overflow: hidden; }
+.slide p, .slide li { font-size: clamp(0.875rem, 1.8vw, 1.25rem); }
+.slide h1 { font-size: clamp(1.5rem, 4.5vw, 2.75rem); }
+.slide h2 { font-size: clamp(1.25rem, 3vw, 1.75rem); }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-6); }
+ul { padding-left: var(--space-6); }
+.notes { display: none; }
+.figure { font-family: var(--font-mono); font-size: clamp(2rem, 6vw, 2.75rem); }
+@page { size: 16in 9in; margin: 0; }
+@media print { body { display: block; padding: 0; } .slide { width: 100%; border: 0; break-after: page; } }
+</style>
+</head>
+<body>
+<section class="slide" id="s1"><p class="label">[Ocasión]</p><h1>[Título de la presentación]</h1><p class="muted">[Quién y cuándo]</p><aside class="notes">[Qué decir en esta diapositiva]</aside></section>
+<section class="slide" id="s2"><h2>[Una afirmación completa]</h2><p>[Su apoyo]</p></section>
+</body>
+</html>

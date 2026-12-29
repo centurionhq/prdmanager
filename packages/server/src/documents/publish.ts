@@ -9,21 +9,14 @@
  * messages), and are passed in here as `existing`/`latestVersion` so this function never has to guess
  * which repository the caller is using.
  */
-import { generateWorkOrders, parseDocument, sha256, validateDocument, type DraftKind, type FieldValue, type GrandfatheredDoc, type ProjectEngine, type ScanResult } from '@prdm/core';
-import type { DocumentRecord, DocumentVersionRecord } from '@prdm/db';
+import type { ExpectedPins } from '@prdm/db';
+import { generateWorkOrders, parseDocument, sha256, type DraftKind, type GrandfatheredDoc, type ProjectEngine, type ScanResult } from '@prdm/core';
+import type { DocumentRecord, DocumentVersionRecord, PinnedDesign } from '@prdm/db';
 import { ConflictError } from '../errors.js';
-import type { PgProjectEngine } from '../engine/pg-project-engine.js';
+import { validateForPublish } from './publish-validation.js';
 
-/** SDD-007 "status approved/active": a Feature is approved on publish -- a Business Case included, since it
- * is label `Feature` too (SDD-022; without it a published BC keeps the `draft` it was created with and never
- * counts as an initiative) -- a Blueprint/Artifact is active;
- * Feedback (human-authored via WO-136, unlike MCP-generated feedback) has no server-managed status of
- * its own and simply keeps whatever it already had. */
-export function publishedStatus(kind: DraftKind, current: FieldValue | undefined): FieldValue {
-  if (kind === 'MRD' || kind === 'PRD' || kind === 'FR' || kind === 'BC') return 'approved';
-  if (kind === 'SDD' || kind === 'ADR' || kind === 'ART') return 'active';
-  return current ?? 'new';
-}
+export { publishedStatus } from './publish-validation.js';
+import type { PgProjectEngine } from '../engine/pg-project-engine.js';
 
 export function isBlueprintKind(kind: string): kind is 'SDD' | 'ADR' {
   return kind === 'SDD' || kind === 'ADR';
@@ -57,11 +50,15 @@ export interface PublishDocumentVersionInput {
   expectedContentHash: string;
   publishedBy: string;
   grandfathered: readonly GrandfatheredDoc[];
+  /** The designs a person was shown, when they confirmed on a list of them. */
+  expectedDesigns?: ExpectedPins;
 }
 
 export interface PublishDocumentVersionResult {
   document: DocumentRecord;
   workOrders?: WorkOrderGenerationResult;
+  /** The designs the publication approved (SDD-168 D2); absent when the document has none. */
+  designs?: PinnedDesign[];
   /** Sha256 of the final rendered/published content — callers use this for audit logging instead of
    * re-hashing `document.publishedRaw` themselves (which is typed nullable at the DB-record level even
    * though it is always set immediately after a successful publish). */
@@ -83,41 +80,31 @@ export async function publishDocumentVersion(engine: PgProjectEngine, scan: Scan
     throw new ConflictError(`${input.docId} has a newer version than the one being published; reload and try again`);
   }
 
-  const parsedDoc = parseDocument(input.latestVersion.renderedMarkdown, input.sourcePath);
-  if (!parsedDoc?.ok) {
-    throw new ConflictError(`cannot publish ${input.docId}: content is not valid (${parsedDoc ? parsedDoc.error : 'no frontmatter'})`);
-  }
-
-  const { id: _id, type: _type, title: _title, ...restFields } = parsedDoc.doc.frontmatter as unknown as Record<string, FieldValue>;
-  const fields: Record<string, FieldValue> = { ...restFields, status: publishedStatus(input.kind, restFields.status) };
-
-  const outcome = validateDocument(
-    {
-      kind: input.kind,
-      title: parsedDoc.doc.node.title,
-      fields,
-      body: parsedDoc.doc.node.body,
-      id: input.docId,
-      mode: 'publish',
-      baseHash: input.expectedContentHash,
-      currentRawHash: input.latestVersion.contentHash,
-    },
-    { scan, grandfathered: input.grandfathered },
-  );
+  const validation = validateForPublish(scan, {
+    docId: input.docId,
+    sourcePath: input.sourcePath,
+    kind: input.kind,
+    renderedMarkdown: input.latestVersion.renderedMarkdown,
+    contentHash: input.expectedContentHash,
+    grandfathered: input.grandfathered,
+  });
+  if (!validation.parsed) throw new ConflictError(`cannot publish ${input.docId}: content is not valid (${validation.error})`);
+  const { outcome } = validation;
   const errors = outcome.issues.filter((i) => i.severity === 'error');
   if (errors.length > 0) throw new ConflictError(`cannot publish ${input.docId}: ${errors.map((e) => e.message).join('; ')}`);
 
   const finalParsed = parseDocument(outcome.rendered, input.sourcePath);
   if (!finalParsed?.ok) throw new ConflictError(`cannot publish ${input.docId}: rendered content is invalid (${finalParsed ? finalParsed.error : 'no frontmatter'})`);
 
-  const updated = await engine.publishDocument(input.docId, {
+  const { designPins, ...updated } = await engine.publishDocument(input.docId, {
     expectedVersionId: input.latestVersion.id,
     renderedMarkdown: outcome.rendered,
     frontmatter: finalParsed.doc.frontmatter as unknown as Record<string, unknown>,
     publishedBy: input.publishedBy,
+    expectedDesigns: input.expectedDesigns,
   });
 
   const workOrders = isBlueprintKind(updated.kind) ? await generateWorkOrdersFor(engine, input.docId) : undefined;
 
-  return { document: updated, workOrders, contentHash: sha256(outcome.rendered) };
+  return { document: updated, workOrders, ...(designPins.length > 0 && { designs: designPins }), contentHash: sha256(outcome.rendered) };
 }

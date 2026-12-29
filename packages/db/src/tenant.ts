@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { connect, type PgDatabase } from './pool.js';
 
 /**
@@ -14,8 +14,11 @@ import { connect, type PgDatabase } from './pool.js';
  * connection before it's handed back to the pool, so a later transaction that forgets to call
  * `withTenantTx` again sees no leftover tenant (`packages/db/tests/integration/tenant.test.ts`
  * exercises this directly with a pool of size 1).
+ *
+ * A caller that already holds a connection (the projection lock) passes it instead of the pool: the
+ * transaction then runs on it without asking the pool for another one.
  */
-export async function withTenantTx<T>(pool: Pool, orgId: string, fn: (tx: PgDatabase) => Promise<T>): Promise<T> {
+export async function withTenantTx<T>(pool: Pool | PoolClient, orgId: string, fn: (tx: PgDatabase) => Promise<T>): Promise<T> {
   const db = connect(pool);
   return db.transaction(async (tx) => {
     await tx.execute(sql`SELECT set_config('app.org_id', ${orgId}, true)`);

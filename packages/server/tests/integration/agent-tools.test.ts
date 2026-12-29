@@ -80,6 +80,7 @@ describe('agent tools (SDD-009 §Herramientas, WO-169)', () => {
       orgId: base.org.id,
       project: base.project,
       document: base.document,
+      loadDocument: async () => base.document,
       conversationId: 'unused-in-this-suite',
       requestedBy: 'unused-in-this-suite',
       loadSubject: async () => (canView ? { orgRole: 'owner' } : {}),
@@ -256,6 +257,7 @@ describe('agent tools (SDD-009 §Herramientas, WO-169)', () => {
     expect(parsed.error.code).toBe('invalid_arguments');
     // The old message was a fixed sentence with no field in it: the model retried blind and failed again.
     expect(parsed.error.message).toMatch(/summary|edits/);
+    expect(parsed.error.message).toContain('call the tool again');
     // And it never echoes back the value that was sent.
     expect(parsed.error.message).not.toContain(JSON.stringify({ edits: [] }));
   });

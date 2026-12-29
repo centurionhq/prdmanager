@@ -1,0 +1,8 @@
+{
+  "name": "Acta de reunión",
+  "when": "Decisiones y acciones con responsable",
+  "kinds": [
+    "document"
+  ],
+  "upstream": "design-templates/meeting-notes"
+}

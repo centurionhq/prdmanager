@@ -209,14 +209,21 @@ export function registerReadTools(server: McpServer, deps: PrdmDeps): void {
     {
       title: 'Get work order context',
       description:
-        'Builds the agent-ready context bundle for a Work Order: the WO itself, the Blueprint(s) it implements, the Feature lineage above them, related Artifacts/Feedback, the governed code paths, related commits and step-by-step instructions. Call this right after claim_work_order and before writing any code.',
+        'Builds the agent-ready context bundle for a Work Order: the WO itself, the Blueprint(s) it implements, the Feature lineage above them, related Artifacts/Feedback, the governed code paths, related commits and step-by-step instructions. When the lineage has designs, a second block indexes them with the approved revision and how to read each. Call this right after claim_work_order and before writing any code.',
       inputSchema: { id: docId },
       annotations: { title: 'Get work order context', ...READ_ONLY },
     },
     safeReadTool(deps, async ({ id }: { id: string }) => {
       const context = await getWorkOrderContext(deps.store, id);
       if (!context) throw new Error(`work order ${id} not found`);
-      return jsonResult({ ...context });
+      const result = jsonResult({ ...context });
+      const designs = await deps.designsForDocuments?.(
+        context.featureLineage.map((feature) => feature.id),
+        `${context.workOrder.title}\n${context.workOrder.body}`,
+      );
+      // A block of their own: titles of designs never go in the JSON, where nothing would fence them. And no
+      // `structuredContent` then: Claude Code hands the model that instead of the blocks, without the second.
+      return designs ? { content: [...result.content, { type: 'text' as const, text: designs }] } : result;
     }),
   );
 
