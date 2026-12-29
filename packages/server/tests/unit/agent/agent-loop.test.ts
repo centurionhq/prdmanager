@@ -475,6 +475,47 @@ describe('the resend window by size, with compaction (WO-521/WO-522, SDD-046)', 
   });
 });
 
+describe('a resend window cut in steps keeps what the provider has cached', () => {
+  const STEP = { tokens: 1_000, messages: 8 };
+  /** `turns` answered tool calls of about 200 tokens each, after the system prompt. */
+  const history = (turns: number): LlmMessage[] => [
+    { role: 'system', content: 'rules' },
+    ...Array.from({ length: turns }, (_, index): LlmMessage[] => [
+      { role: 'assistant', content: '', toolCalls: [{ id: `c${index}`, name: 'echo', argumentsJson: '{}' }] },
+      { role: 'tool', toolCallId: `c${index}`, name: 'echo', content: `${index} ${'x'.repeat(600)}` },
+    ]).flat(),
+  ];
+  const windows = (maxMessages: number, maxTokens: number) =>
+    Array.from({ length: 30 }, (_, index) => JSON.stringify(boundMessagesForResend(history(20 + index), maxMessages, maxTokens, STEP)));
+  /** How many calls in a row could not reuse the previous one as their prefix. */
+  const broken = (sent: readonly string[]) => sent.slice(1).filter((next, index) => !next.startsWith(sent[index]!.slice(0, -1))).length;
+
+  test.each([
+    ['tokens', 1_000, 3_000],
+    ['messages', 20, 1_000_000],
+  ])('by %s: the cut moves once every several calls, not on every one', (_name, maxMessages, maxTokens) => {
+    expect(broken(windows(maxMessages, maxTokens))).toBeLessThanOrEqual(8);
+  });
+
+  test('stays within the limits and keeps every tool result with its call', () => {
+    for (let turns = 1; turns < 40; turns += 1) {
+      const bounded = boundMessagesForResend(history(turns), 20, 3_000, STEP);
+
+      expect(toolCallSequenceIssues(bounded)).toEqual([]);
+      expect(bounded.length).toBeLessThanOrEqual(20 + 2);
+      expect(bounded.at(-1)).toEqual(history(turns).at(-1));
+      expect(bounded.reduce((sum, message) => sum + estimateTokens(message), 0)).toBeLessThan(3_600);
+    }
+  });
+
+  test('keeps the last call even when one step would drop everything', () => {
+    const bounded = boundMessagesForResend(history(3), 40, 250, { tokens: 100_000, messages: 8 });
+
+    expect(bounded.at(-2)).toMatchObject({ role: 'assistant' });
+    expect(bounded.at(-1)).toMatchObject({ role: 'tool', toolCallId: 'c2' });
+  });
+});
+
 describe('toolCallSequenceIssues (WO-471, SDD-035/PRD-016)', () => {
   const assistantCalling = (id: string): LlmMessage => ({ role: 'assistant', content: '', toolCalls: [{ id, name: 'echo', argumentsJson: '{}' }] });
   const toolResult = (id: string): LlmMessage => ({ role: 'tool', content: '{}', toolCallId: id, name: 'echo' });

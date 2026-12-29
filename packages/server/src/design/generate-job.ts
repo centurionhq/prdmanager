@@ -17,11 +17,11 @@ import type { Neo4jGraphDatabase } from '@prdm/core';
 import { createTenantDb, findMembership, type AgentJobRecord, type DesignRecord, type ProjectRecord } from '@prdm/db';
 import { ANTI_GENERIC_PATH, createReadingLedger, loadSkillCatalog, type SkillCatalog } from '@prdm/design-content';
 import type { Pool } from 'pg';
-import { FINAL_ANSWER_HEADROOM_TOKENS, meteredLlmClient, runAgentLoop, type RunAgentLoopResult } from '../agent/agent-loop.js';
+import { FINAL_ANSWER_HEADROOM_TOKENS, FINAL_ANSWER_MAX_COMPLETION_TOKENS, meteredLlmClient, runAgentLoop, withValidArguments, type RunAgentLoopResult } from '../agent/agent-loop.js';
 import { sumTokenBreakdown } from '../agent/agent-quota.js';
 import { withDesignQuota } from '../agent/design-quota.js';
 import { fenceUntrustedContent } from '../agent/fence.js';
-import type { LlmClient, LlmMessage } from '../agent/llm-client.js';
+import type { LlmClient, LlmEvent, LlmMessage } from '../agent/llm-client.js';
 import { composePrompt } from '../agent/prompt/compose.js';
 import type { AgentToolContext } from '../agent/tools/context.js';
 import { DESIGN_FILE_TOOLS } from '../agent/tools/design-files.js';
@@ -65,6 +65,13 @@ const UNFINISHED_ISSUES = new Set<DesignIssue['code']>(['no_screen', 'incomplete
 const PINNED_MESSAGES = 3;
 /** Less than this and a correction could only answer without tools. */
 const MIN_REVISION_TOKENS = FINAL_ANSWER_HEADROOM_TOKENS + 10_000;
+/** The resend window is cut by this much at a time, so that most calls reuse the provider's cache. */
+const RESEND_STEP = { tokens: 25_000, messages: 16 };
+/**
+ * A turn closes with a call that may cost this much more than what was left for it: kept apart from a
+ * correction's budget, so that scoring the correction is still paid for.
+ */
+const CLOSING_OVERRUN_TOKENS = FINAL_ANSWER_HEADROOM_TOKENS + FINAL_ANSWER_MAX_COMPLETION_TOKENS;
 const REVIEWED_FILES = /\.(?:html|css|svg)$/;
 
 const requestSchema = z.object({ brief: z.string().min(1).max(CONSTRUIR_BRIEF_MAX_LENGTH), change: z.boolean().optional(), baseRevision: z.number().int().min(0).optional(), commentIds: z.array(z.uuid()).max(DESIGN_COMMENTS_SEND_MAX).optional() });
@@ -116,6 +123,8 @@ interface Run {
   refused: Map<string, LockedElement>;
   /** Aborted when it keeps trying. */
   stop: AbortSignal;
+  /** How many writes each file has had, to tell one from the next in the progress. */
+  writes: Map<string, number>;
 }
 
 /** What the person who asked may still do: a role lost while the job waited stops it. */
@@ -196,6 +205,7 @@ async function prepare(deps: GenerateJobDeps, job: AgentJobRecord, context: JobC
     if (++refusals >= MAX_LOCK_REFUSALS) stop.abort();
   };
   let reached = 0;
+  let said = '';
   return {
     deps,
     job,
@@ -213,11 +223,13 @@ async function prepare(deps: GenerateJobDeps, job: AgentJobRecord, context: JobC
     emit: context.emit,
     refused,
     stop: stop.signal,
-    // Steps only move forward, and the same one is said again only for another file.
+    writes: new Map(),
+    // Steps only move forward; what is being done is said whenever it changes.
     report: async (step, label) => {
-      if (step < reached) return;
-      reached = step;
-      await context.emit({ type: 'progress', step, total: STEPS, label });
+      if (step <= reached && label === said) return;
+      reached = Math.max(reached, step);
+      said = label;
+      await context.emit({ type: 'progress', step: reached, total: STEPS, label });
     },
   };
 }
@@ -231,6 +243,16 @@ function pathOf(argumentsJson: string): string {
   } catch {
     return 'el diseño';
   }
+}
+
+/** What the person is told a tool call is doing. */
+function progressOf(run: Run, { name, argumentsJson }: { name: string; argumentsJson: string }): [step: number, label: string] {
+  if (name === 'read_design_file') return [1, `Leyendo ${pathOf(argumentsJson)}`];
+  if (!WRITING_TOOLS.has(name)) return [1, 'Leyendo la skill'];
+  const path = pathOf(argumentsJson);
+  const nth = (run.writes.get(path) ?? 0) + 1;
+  run.writes.set(path, nth);
+  return [2, `Escribiendo ${path}${nth > 1 ? ` (cambio ${nth})` : ''}`];
 }
 
 /** One pass of the model over the design, until it stops calling tools. */
@@ -250,19 +272,17 @@ async function designerTurn(run: Run, tools: Parameters<typeof runAgentLoop>[0][
     log: deps.log,
     // The rules, the turn context and the brief: nothing else says what is being made.
     pinnedMessages: PINNED_MESSAGES,
+    resendStep: RESEND_STEP,
     wrapUp: { below: WRAP_UP_BELOW_TOKENS, content: WRAP_UP_NOTE },
   });
   let modelFailed = false;
-  let said = '';
   let step = await loop.next();
   while (!step.done) {
     const event = step.value;
     if (event.type === 'error') modelFailed = true;
-    else if (event.type === 'tool_call') {
-      const { name, argumentsJson } = event.toolCall;
-      const label = WRITING_TOOLS.has(name) ? `Escribiendo ${pathOf(argumentsJson)}` : 'Leyendo la skill';
-      if (label !== said) await run.report(WRITING_TOOLS.has(name) ? 2 : 1, (said = label));
-    }
+    else if (event.type === 'tool_call') await run.report(...progressOf(run, event.toolCall));
+    // A call can think for minutes before it asks for anything.
+    else if (event.type === 'reasoning') await run.report(1, 'Pensando el próximo cambio');
     step = await loop.next();
   }
   return { ...step.value, modelFailed };
@@ -321,7 +341,8 @@ async function generate(run: Run, tools: Tools, change: boolean, baseRevision: n
     // The runner settles a cancelled or stopped job by itself.
     if (run.signal.aborted) return done();
     if (turn.modelFailed) return done(new JobError('llm_error', true));
-    run.messages.push(...turn.newMessages);
+    // A call cut by the output limit has no JSON for arguments, and a provider refuses to be sent that back.
+    run.messages.push(...turn.newMessages.map((message) => (message.toolCalls ? { ...message, toolCalls: message.toolCalls.map(withValidArguments) } : message)));
 
     await run.report(3, 'Revisando');
     const result = await review(run, change, baseRevision);
@@ -382,7 +403,7 @@ async function critique(run: Run, tools: Tools, { maxRounds, maxTokens }: NonNul
       signal: run.signal,
       revise: async (round, left) => {
         // The corrected design has to be scored again: what the last scoring cost is kept for that.
-        const budget = left - reviewer.tokens() / (scored += 1);
+        const budget = left - reviewer.tokens() / (scored += 1) - CLOSING_OVERRUN_TOKENS;
         if (budget < MIN_REVISION_TOKENS) return null;
         await run.emit({ type: 'progress', step: STEPS, total: STEPS, label: 'Corrigiendo lo observado' });
         run.messages.push({ role: 'user', content: renderCritiqueForModel(round) });
@@ -508,6 +529,37 @@ function jobQuotas({ agentQuotas: quotas, designCritique }: Pick<ServerEnv, 'age
   return { ...quotas, reservationTokens: { ...quotas.reservationTokens, design } };
 }
 
+/**
+ * One event per model call, of the designer and of the reviewer: what it cost, how much the provider had
+ * cached, how it ended and what it asked for. Counts and tool names, never content.
+ */
+function recordCalls(llmClient: LlmClient, emit: JobContext['emit']): LlmClient {
+  let calls = 0;
+  return {
+    capabilities: llmClient.capabilities,
+    async *streamChat(input) {
+      const call = (calls += 1);
+      const startedAt = Date.now();
+      const tools: string[] = [];
+      let spent: Omit<Extract<LlmEvent, { type: 'usage' }>, 'type'> | undefined;
+      let finishReason = 'interrupted';
+      try {
+        for await (const event of llmClient.streamChat(input)) {
+          if (event.type === 'usage') {
+            const { type: _type, ...usage } = event;
+            spent = usage;
+          } else if (event.type === 'tool_call') tools.push(event.toolCall.name);
+          else if (event.type === 'done') finishReason = event.finishReason;
+          else if (event.type === 'error') finishReason = 'error';
+          yield event;
+        }
+      } finally {
+        await emit({ type: 'usage', call, ...spent, finishReason, tools, ms: Date.now() - startedAt });
+      }
+    },
+  };
+}
+
 /** The permission is asked again before every model call: losing it mid-job stops the spending. */
 function gateByRole(llmClient: LlmClient, allowed: () => Promise<boolean>): { llmClient: LlmClient; refused(): boolean } {
   let refused = false;
@@ -539,7 +591,7 @@ export function createGenerateJobHandler(deps: GenerateJobDeps): JobHandler {
     const run = await prepare(deps, job, context, scope, await skills(), systems, comments);
     const tools = [...designTools, ...(run.toolCtx.document ? [readDocumentTool] : []), ...(comments ? [comments.tool] : [])];
     const gate = gateByRole(deps.llmClient, async () => mayDesign(await requesterSubject(deps.pool, job.orgId, scope.project.id, job.requestedBy)));
-    const metered = meteredLlmClient(gate.llmClient);
+    const metered = meteredLlmClient(recordCalls(gate.llmClient, context.emit));
     const gated: Run = { ...run, deps: { ...deps, llmClient: metered.llmClient } };
     const failure = await withDesignQuota(deps.pool, job.orgId, jobQuotas(deps.env), async (maxTokens) => {
       const outcome = await produce(gated, tools, scope.request, maxTokens);

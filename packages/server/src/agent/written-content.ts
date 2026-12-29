@@ -1,7 +1,9 @@
 /**
  * Content the agent already wrote is in the design's files, so resending it on every call only costs tokens
- * (ADR-012 D9, SDD-141; WO-932): in what is resent, it becomes a note with the path and the size. What is
- * persisted is untouched, and a call that failed keeps its content, since nothing else holds it.
+ * (ADR-012 D9, SDD-141; WO-932): in what is resent, the argument is taken out and only its size is said,
+ * under a name no tool reads. Never a sentence in its place: a model copies what it sees itself having
+ * written, and a note left in `content` ended up inside screens. What is persisted is untouched, and a call
+ * that failed keeps its content, since nothing else holds it.
  */
 import type { LlmMessage, LlmToolCall } from './llm-client.js';
 
@@ -28,13 +30,13 @@ function summarizeCall(call: LlmToolCall): LlmToolCall {
   const names = CONTENT_ARGUMENTS[call.name];
   const args = names && parseArguments(call.argumentsJson);
   if (!args) return call;
-  const summaries = names.flatMap((name) => {
+  const omitted = names.flatMap((name) => {
     const value = args[name];
-    if (typeof value !== 'string' || value.length < MIN_SUMMARIZED_CHARS) return [];
-    return [[name, `[ya escrito en ${String(args.path)}: ${value.length} caracteres omitidos; leé el archivo si los necesitás]`] as const];
+    return typeof value === 'string' && value.length >= MIN_SUMMARIZED_CHARS ? [[name, value.length] as const] : [];
   });
-  if (summaries.length === 0) return call;
-  return { ...call, argumentsJson: JSON.stringify({ ...args, ...Object.fromEntries(summaries) }) };
+  if (omitted.length === 0) return call;
+  const kept = Object.entries(args).filter(([name]) => !omitted.some(([gone]) => gone === name));
+  return { ...call, argumentsJson: JSON.stringify({ ...Object.fromEntries(kept), omittedFromHistory: Object.fromEntries(omitted) }) };
 }
 
 export function summarizeWrittenContent(messages: readonly (LlmMessage & { toolOk?: boolean })[]): LlmMessage[] {

@@ -200,6 +200,8 @@ export interface RunAgentLoopInput {
   maxHistoryMessages?: number;
   /** How many leading messages are resent whole however long the turn gets. */
   pinnedMessages?: number;
+  /** Moves the cut of the resend window in steps of this size; without it, as little as each call needs. */
+  resendStep?: ResendStep;
   /** Told once, while tools are still offered, when less than `below` tokens of the turn's budget remain. */
   wrapUp?: { below: number; content: string };
   /** WO-932: how many times an answer cut by the output limit is asked to go on. 0: it ends `truncated`. */
@@ -304,7 +306,7 @@ export function meteredLlmClient(llmClient: LlmClient): MeteredLlmClient {
  * because forwards would drop a whole turn that fits perfectly well; backwards includes one or two
  * messages more than the budget and is always valid. The overshoot is a couple of messages, never a turn.
  */
-export function boundMessagesForResend(messages: readonly LlmMessage[], maxMessages: number, maxTokens: number = DEFAULT_MAX_HISTORY_TOKENS): LlmMessage[] {
+export function boundMessagesForResend(messages: readonly LlmMessage[], maxMessages: number, maxTokens: number = DEFAULT_MAX_HISTORY_TOKENS, step?: ResendStep): LlmMessage[] {
   const hasLeadingSystemMessage = messages[0]?.role === 'system';
   const system = hasLeadingSystemMessage ? messages[0]! : null;
   const rest = hasLeadingSystemMessage ? messages.slice(1) : [...messages];
@@ -323,7 +325,7 @@ export function boundMessagesForResend(messages: readonly LlmMessage[], maxMessa
   }
   // Re-align after trimming by size: the size cut is just as capable of landing mid-turn as the count
   // cut was, and an orphaned `tool` is rejected outright by the provider (FB-023).
-  start = alignedStart(rest, start);
+  start = alignedStart(rest, step && start > 0 ? steppedStart(rest, start, budget, tailBudget, step) : start);
 
   if (start === 0) return system ? [system, ...rest] : [...rest];
 
@@ -333,12 +335,34 @@ export function boundMessagesForResend(messages: readonly LlmMessage[], maxMessa
   return [...(system ? [system] : []), ...(summary ? [summary] : []), ...kept];
 }
 
+/** How far the cut of the resend window moves at a time. */
+export interface ResendStep {
+  tokens: number;
+  messages: number;
+}
+
+/**
+ * The provider caches the longest prefix it has seen. A cut that moves with every call changes what follows
+ * the pinned messages every time, so all of it is paid for again; moved in steps, it stays put for several.
+ * Never past the last turn that asked for tools.
+ */
+function steppedStart(rest: readonly LlmMessage[], start: number, budget: number, maxMessages: number, step: ResendStep): number {
+  const inSteps = (over: number, size: number) => Math.ceil(Math.max(0, over) / size) * size;
+  const sizes = rest.map(estimateTokens);
+  const dropped = inSteps(sizes.reduce((sum, size) => sum + size, 0) - budget, step.tokens);
+  let byTokens = 0;
+  for (let gone = 0; byTokens < rest.length && gone < dropped; byTokens += 1) gone += sizes[byTokens]!;
+  const wanted = Math.max(start, byTokens, inSteps(rest.length - maxMessages, step.messages));
+  const last = rest.findLastIndex((message) => message.role === 'assistant');
+  return Math.max(start, Math.min(wanted, last === -1 ? rest.length - 1 : last));
+}
+
 /** The resend window after elision, with the first `pinned` messages kept out of the cut. */
-function resendWindow(history: readonly LlmMessage[], maxMessages: number, pinned = 0): LlmMessage[] {
+function resendWindow(history: readonly LlmMessage[], maxMessages: number, pinned = 0, step?: ResendStep): LlmMessage[] {
   const elided = elideOldToolResults(summarizeWrittenContent(history));
   const head = elided.slice(0, pinned);
   const headTokens = head.reduce((sum, message) => sum + estimateTokens(message), 0);
-  return [...head, ...boundMessagesForResend(elided.slice(pinned), maxMessages - head.length, DEFAULT_MAX_HISTORY_TOKENS - headTokens)];
+  return [...head, ...boundMessagesForResend(elided.slice(pinned), maxMessages - head.length, DEFAULT_MAX_HISTORY_TOKENS - headTokens, step)];
 }
 
 /** The first index at or before `start` whose message does not depend on an earlier one. A `tool` always
@@ -484,7 +508,7 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
     let iterationUsage: LlmUsage | undefined;
     let reasoningContent = '';
 
-    const resendMessages = resendWindow(history, maxHistoryMessages, input.pinnedMessages);
+    const resendMessages = resendWindow(history, maxHistoryMessages, input.pinnedMessages, input.resendStep);
     // WO-486: a fixed generation cap, never the turn's remaining budget. See the constant's own comment.
     for await (const event of meteredStreamChat(llmClient, { messages: resendMessages, tools: toolDefinitions, maxTokens: maxCompletionTokensPerCall, signal, reasoningEffort }, meter)) {
       if (event.type === 'token') {
@@ -578,7 +602,7 @@ async function* runIterations(input: RunAgentLoopInput, newMessages: AgentTransc
   return 'max_iterations';
 }
 
-function withValidArguments(call: LlmToolCall): LlmToolCall {
+export function withValidArguments(call: LlmToolCall): LlmToolCall {
   try {
     JSON.parse(call.argumentsJson);
     return call;
@@ -631,7 +655,7 @@ async function* finalAnswer(
   // Sent as a message of this turn, never by touching the system prompt: this is a condition of *this*
   // call, and the system prompt is deliberately stable across the whole conversation.
   const resendMessages = [
-    ...resendWindow(history, maxHistoryMessages, input.pinnedMessages),
+    ...resendWindow(history, maxHistoryMessages, input.pinnedMessages, input.resendStep),
     { role: 'user' as const, content: FINAL_ANSWER_INSTRUCTION },
   ];
   for await (const event of meteredStreamChat(llmClient, { messages: resendMessages, tools: [], maxTokens: FINAL_ANSWER_MAX_COMPLETION_TOKENS, signal, reasoningEffort }, meter)) {

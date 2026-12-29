@@ -14,12 +14,13 @@ const answer = (toolCallId: string, toolOk?: boolean) => ({ role: 'tool' as cons
 const argumentsOf = (message: LlmMessage) => message.toolCalls!.map((c) => JSON.parse(c.argumentsJson) as Record<string, string>);
 
 describe('summarizeWrittenContent (WO-932)', () => {
-  test('replaces written content with its path and size, keeping the arguments valid', () => {
+  test('takes written content out and says how much it was, keeping the arguments valid', () => {
     const messages = [assistant(call('1', 'create_design_file', { path: 'index.html', content: BIG })), answer('1')];
 
     const [first] = summarizeWrittenContent(messages);
 
-    expect(argumentsOf(first!)[0]).toEqual({ path: 'index.html', content: `[ya escrito en index.html: ${BIG.length} caracteres omitidos; leé el archivo si los necesitás]` });
+    // Never text in an argument that takes content: a model copies what it sees itself having written.
+    expect(argumentsOf(first!)[0]).toEqual({ path: 'index.html', omittedFromHistory: { content: BIG.length } });
     expect(argumentsOf(messages[0]!)[0]!.content).toBe(BIG);
   });
 
@@ -31,8 +32,8 @@ describe('summarizeWrittenContent (WO-932)', () => {
     ]);
 
     const [patch, append] = argumentsOf(first!);
-    expect(patch).toMatchObject({ replacement: 'x', expectedText: expect.stringContaining('a.html') });
-    expect(append!.content).toContain('b.css');
+    expect(patch).toEqual({ path: 'a.html', replacement: 'x', omittedFromHistory: { expectedText: BIG.length } });
+    expect(append).toEqual({ path: 'b.css', omittedFromHistory: { content: BIG.length } });
   });
 
   test.each([

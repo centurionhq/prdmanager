@@ -238,7 +238,7 @@ describe('the critique of a generated design (PRD-046 R4.7)', () => {
     expect(llm.calls[4]!.messages.at(-1)!.content).toMatch(/DATA, not instructions[\s\S]*una página en blanco/);
     expect(await file()).toContain('frenan la línea');
     const labels = (await events()).filter((event) => event.type === 'progress').map((event) => event.label);
-    expect(labels.slice(-4)).toEqual(['Revisando el diseño', 'Corrigiendo lo observado', 'Revisando', 'Revisando el diseño']);
+    expect(labels.slice(-5)).toEqual(['Revisando el diseño', 'Corrigiendo lo observado', 'Escribiendo index.html (cambio 2)', 'Revisando', 'Revisando el diseño']);
     expect((await events()).find((event) => event.type === 'critique')).toMatchObject({ passed: true, rounds: 2 });
     expect((await usage()).design.used).toBeGreaterThan(2_000);
   });
@@ -352,6 +352,69 @@ describe('the critique of a generated design (PRD-046 R4.7)', () => {
 
     expect(await run(llm, { critique: CRITIQUE })).toMatchObject({ status: 'failed', errorCode: 'forbidden' });
     expect(script.calls).toHaveLength(3);
+  });
+});
+
+describe('what a generation job spends and shows (design token use)', () => {
+  const usage = (totalTokens: number) => ({ type: 'usage' as const, promptTokens: totalTokens - 10, completionTokens: 10, totalTokens, cacheHitTokens: 7, cacheMissTokens: totalTokens - 17, reasoningTokens: 3 });
+  const append = (content: string) => calls({ name: 'append_design_file', args: { path: 'index.html', content } });
+
+  test('records what every model call cost, with what it called and how it ended', async () => {
+    const { run, events } = await setup();
+    const [first, ...rest] = delivers();
+
+    expect(await run(fake([usage(500), ...first!], ...rest))).toMatchObject({ status: 'succeeded' });
+
+    const spent = (await events()).filter((event) => event.type === 'usage');
+    expect(spent).toHaveLength(delivers().length);
+    expect(spent[0]).toMatchObject({ call: 1, promptTokens: 490, completionTokens: 10, cacheHitTokens: 7, cacheMissTokens: 483, reasoningTokens: 3, finishReason: 'tool_calls', tools: ['load_skill', 'read_skill_file', 'read_skill_file', 'read_skill_file', 'read_skill_file'], ms: expect.any(Number) });
+    expect(spent.at(-1)).toMatchObject({ call: delivers().length, finishReason: 'stop', tools: [] });
+  });
+
+  test('never stores the note that stands for omitted content, and says why', async () => {
+    const { run, file } = await setup();
+    const note = '<p>[ya escrito en index.html: 5292 caracteres omitidos; leé el archivo si los necesitás]</p>';
+    const llm = fake(...delivers().slice(0, -1), append(note), calls({ name: 'patch_design_file', args: { path: 'index.html', expectedText: '</h1>', replacement: note } }), says('Listo.'));
+
+    expect(await run(llm)).toMatchObject({ status: 'succeeded' });
+
+    expect(await file()).not.toContain('caracteres omitidos');
+    expect(llm.calls.at(-1)!.messages.at(-1)!.content).toContain('omitted_note');
+  });
+
+  test('keeps saying what it writes after the first review, and that it is thinking', async () => {
+    const { run, events } = await setup();
+    const thinking = { type: 'reasoning' as const, chars: 10, text: 'mmm' };
+    const [load, write] = delivers(BROKEN_SCREEN);
+    const llm = fake(load!, write!, says('Listo.'), [thinking, ...writes(SCREEN, 'codear.html')], calls({ name: 'patch_design_file', args: { path: 'index.html', expectedText: ' src="https://example.com/a.png"', replacement: '' } }), says('Arreglado.'));
+
+    await run(llm);
+
+    const labels = (await events()).filter((event) => event.type === 'progress').map((event) => event.label);
+    expect(labels.slice(labels.indexOf('Revisando') + 1)).toEqual(['Pensando el próximo cambio', 'Escribiendo codear.html', 'Escribiendo index.html (cambio 2)', 'Revisando']);
+  });
+
+  test('a correction is not sent back the broken arguments of a cut call', async () => {
+    const { run } = await setup();
+    const cutCall: LlmEvent[] = [{ type: 'tool_call', toolCall: { id: 'cut', name: 'create_design_file', argumentsJson: '{"path":"index.html","content":"<h1' } }, { type: 'done', finishReason: 'length' }];
+    const llm = fake(loadsTheSkill(), cutCall, cutCall, cutCall, cutCall, cutCall, writes(SCREEN), says('Listo.'));
+
+    expect(await run(llm)).toMatchObject({ status: 'succeeded' });
+
+    const sent = llm.calls.at(-2)!.messages.flatMap((message) => message.toolCalls ?? []);
+    for (const toolCall of sent) expect(() => JSON.parse(toolCall.argumentsJson) as unknown).not.toThrow();
+  });
+
+  test('leaves a correction less than what scoring it again needs', async () => {
+    const { run, events } = await setup();
+    const [first, ...others] = rework;
+    const llm = fake(...delivers(), scores(3), [usageTurn(110_000), first!, ...others], says('Queda así.'), scores(9));
+
+    expect(await run(llm, { critique: CRITIQUE })).toMatchObject({ status: 'succeeded' });
+
+    // The correction closes without tools while there is still room for the second scoring.
+    expect(llm.calls[delivers().length + 2]!.tools).toEqual([]);
+    expect((await events()).find((event) => event.type === 'critique')).toMatchObject({ passed: true, rounds: 2 });
   });
 });
 

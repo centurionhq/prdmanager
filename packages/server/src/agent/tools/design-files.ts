@@ -16,6 +16,9 @@ export const DESIGN_READ_MAX_CHARS = 16_000;
 /** A page of text, at its worst when escaped as JSON. */
 const DESIGN_READ_MAX_BYTES = 100 * 1024;
 
+/** The sentence that used to stand for omitted content: histories that hold it are still replayed. */
+const OMITTED_NOTE = /\[ya escrito en [^\]]{0,300}caracteres omitidos/;
+
 const pathSchema = z.string().min(1).max(200);
 const versionSchema = z.number().int().positive();
 const contentSchema = z.string().max(DESIGN_WRITE_MAX_CHARS);
@@ -31,6 +34,12 @@ interface Writer {
   store: DesignStore;
   designId: string;
   author: DesignAuthor;
+}
+
+function assertIsContent(written: string): void {
+  if (OMITTED_NOTE.test(written)) {
+    throw new AgentToolError('omitted_note', 'that is a note about content left out of the history, not content; nothing was written. Write the real text, reading the file first if you need it');
+  }
 }
 
 /** Runs a change on the turn's design, handing the store's refusals to the model as they are. */
@@ -112,7 +121,10 @@ const createTool = designTool(
     name: 'create_design_file',
     description: `Creates a new file of the design (html, css, svg, md, json or txt; no scripts), with at most ${DESIGN_WRITE_MAX_CHARS} characters. For a long screen create its skeleton and add the rest with append_design_file or patch_design_file.`,
     inputSchema: z.object({ path: pathSchema, content: contentSchema }),
-    execute: (ctx, { path, content }) => change(ctx, async ({ store, designId, author }) => written(await store.writeFile(designId, { path, content, expectedVersion: null }, author))),
+    execute: async (ctx, { path, content }) => {
+      assertIsContent(content);
+      return change(ctx, async ({ store, designId, author }) => written(await store.writeFile(designId, { path, content, expectedVersion: null }, author)));
+    },
   },
   { writes: true },
 );
@@ -122,7 +134,10 @@ const appendTool = designTool(
     name: 'append_design_file',
     description: 'Adds text at the end of a design file.',
     inputSchema: z.object({ path: pathSchema, content: contentSchema.min(1), expectedVersion: versionSchema.optional() }),
-    execute: (ctx, input) => change(ctx, async ({ store, designId, author }) => written(await store.appendFile(designId, input, author))),
+    execute: async (ctx, input) => {
+      assertIsContent(input.content);
+      return change(ctx, async ({ store, designId, author }) => written(await store.appendFile(designId, input, author)));
+    },
   },
   { writes: true },
 );
@@ -132,7 +147,10 @@ const patchTool = designTool(
     name: 'patch_design_file',
     description: 'Replaces one exact piece of text of a design file; read it first and quote it exactly. Say which "occurrence" (from 0) when it appears more than once. Prefer this to rewriting a file. Al guardar un .html se le agregan atributos data-cn-id: leé el archivo antes de citar texto de él.',
     inputSchema: z.object({ path: pathSchema, expectedText: z.string().min(1).max(DESIGN_WRITE_MAX_CHARS), replacement: contentSchema, occurrence: z.number().int().nonnegative().optional(), expectedVersion: versionSchema.optional() }),
-    execute: (ctx, input) => change(ctx, async ({ store, designId, author }) => written(await store.patchFile(designId, input, author))),
+    execute: async (ctx, input) => {
+      assertIsContent(input.replacement);
+      return change(ctx, async ({ store, designId, author }) => written(await store.patchFile(designId, input, author)));
+    },
   },
   { writes: true },
 );
