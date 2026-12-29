@@ -761,6 +761,9 @@ export function registerBaseIsolationRoutes(): void {
   for (const [suffix, request] of [['edit', editDesign], ['undo', restoreRevision], ['redo', restoreRevision]] as const) {
     registerIsolationProbe('POST', `${designsRoute}/:designId/${suffix}`, { mutating: true, crossOrg: crossOrgSession(request), sameOrgOtherProject: sameOrgOutsiderSession(request) });
   }
+  // SDD-154 (F5-22): the slides of a deck changed by hand.
+  const editSlides = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: { expectedRevision: 1, operation: { kind: 'delete', slideId: 's1' } } });
+  registerIsolationProbe('POST', `${designsRoute}/:designId/slides`, { mutating: true, crossOrg: crossOrgSession(editSlides), sameOrgOtherProject: sameOrgOutsiderSession(editSlides) });
   // SDD-142 (WO-956): a shared style changed by hand.
   const tweakDesign = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({ ...designPath(f), body: { expectedRevision: 1, changes: [{ name: '--accent', value: '#000' }] } });
   registerIsolationProbe('POST', `${designsRoute}/:designId/tweaks`, { mutating: true, crossOrg: crossOrgSession(tweakDesign), sameOrgOtherProject: sameOrgOutsiderSession(tweakDesign) });
