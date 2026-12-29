@@ -41,6 +41,16 @@ const idSchema = z.string().min(1).max(100);
 export const designTitleSchema = z.string().min(1).max(200);
 const countSchema = z.number().int().nonnegative();
 
+/** Which document a design illustrates, set by hand (SDD-168 D7); `null` takes it off any. */
+export const designDocumentLinkSchema = z.strictObject({
+  docId: z.string().regex(/^[A-Z]{2,3}-\d{3,9}$/).nullable(),
+  sectionAnchor: z.string().max(200).nullable().optional(),
+});
+export type DesignDocumentLink = z.infer<typeof designDocumentLinkSchema>;
+
+/** Approving what a document's designs look like now (SDD-168 D6): one of them, or all. */
+export const designPinRequestSchema = z.strictObject({ designId: z.uuid().optional() });
+
 export const designProjectSchema = z.object({
   id: idSchema,
   title: designTitleSchema,

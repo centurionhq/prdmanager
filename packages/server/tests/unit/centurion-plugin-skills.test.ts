@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ARCHIVE_CATEGORIES } from '@prdm/core';
 import { REQUIRED_SECTIONS } from '@prdm/core/domain';
-import { registerPrdmTools, registerRemoteAuthoringTools, registerRemoteWriteTools, type PrdmDeps, type RemoteWriteAuth } from '@prdm/mcp/lib';
+import { registerPrdmTools, registerRemoteAuthoringTools, registerRemoteDesignTools, registerRemoteWriteTools, type PrdmDeps, type RemoteDesignsPort, type RemoteWriteAuth } from '@prdm/mcp/lib';
 import { describe, expect, it } from 'vitest';
 
 const SKILLS = resolve(import.meta.dirname, '../../../../plugins/centurion/skills');
@@ -24,6 +24,7 @@ function remoteTools(): Map<string, Schema> {
   registerPrdmTools(server, {} as PrdmDeps, { profile: 'remote' });
   registerRemoteWriteTools(server, {} as PrdmDeps, {} as RemoteWriteAuth);
   registerRemoteAuthoringTools(server, {} as PrdmDeps, {} as RemoteWriteAuth);
+  registerRemoteDesignTools(server, {} as RemoteDesignsPort, {} as RemoteWriteAuth);
   return tools;
 }
 
@@ -85,7 +86,7 @@ describe('centurion plugin: skill new-initiative', () => {
 });
 
 describe('centurion plugin: skill implement-wo', () => {
-  describeSkill('implement-wo', ['list_work_orders', 'claim_work_order', 'get_work_order_context']);
+  describeSkill('implement-wo', ['list_work_orders', 'claim_work_order', 'get_work_order_context', 'get_design', 'read_design_file', 'read_design_system', 'list_design_comments']);
 
   it('asks for the Refs trailer and hands over to close-wo', () => {
     const { body } = skill('implement-wo');
@@ -95,7 +96,11 @@ describe('centurion plugin: skill implement-wo', () => {
 });
 
 describe('centurion plugin: skill close-wo', () => {
-  describeSkill('close-wo', ['list_work_orders', 'claim_work_order', 'complete_work_order', 'archive_work_order']);
+  describeSkill('close-wo', ['list_work_orders', 'claim_work_order', 'read_design_file', 'diff_design', 'complete_work_order', 'archive_work_order']);
+
+  it('compares what was built with the approved screens and reports the differences (WO-1213)', () => {
+    expect(skill('close-wo').body).toMatch(/revisión aprobada[\s\S]*diferencias/);
+  });
 
   it('declares the sha of a commit with the Refs trailer', () => {
     const { body } = skill('close-wo');

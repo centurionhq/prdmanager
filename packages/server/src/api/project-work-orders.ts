@@ -21,6 +21,7 @@ import type { Neo4jGraphDatabase } from '@prdm/core';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
+import { designIndexFor } from '../design/context-source.js';
 import { resolvePgProjectEngine, requireNeo4j } from '../engine/resolve-pg-project-engine.js';
 import type { ServerEnv } from '../env.js';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
@@ -69,7 +70,7 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
   app.get<{ Params: WorkOrderRouteParams }>(
     '/api/app/organizations/:orgSlug/projects/:projectSlug/work-orders/:woId/context',
     { config: { access: { kind: 'session' } } },
-    async (req): Promise<{ context: WorkOrderContextDto }> => {
+    async (req): Promise<{ context: WorkOrderContextDto; designs?: string }> => {
       const session = await requireAppSession(auth, req, env.publicUrl);
       const org = await requireMemberOrg(pool, req.params.orgSlug, session.user.id);
       const { project, subject } = await resolveVisibleProject(pool, org, req.params.projectSlug, session.user.id);
@@ -79,7 +80,12 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
       const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
       const context = await getWorkOrderContext(engine.store, req.params.woId);
       if (!context) throw new NotFoundError();
-      return { context };
+      const designs = await designIndexFor(
+        { pool, orgId: org.id, projectId: project.id },
+        context.featureLineage.map((feature) => feature.id),
+        `${context.workOrder.title}\n${context.workOrder.body}`,
+      );
+      return { context, ...(designs && { designs }) };
     },
   );
 

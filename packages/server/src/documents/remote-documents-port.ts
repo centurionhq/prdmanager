@@ -131,7 +131,8 @@ export function buildRemoteDocumentsPort(pool: Pool, orgId: string, project: Pro
         grandfathered: settings.lifecycle.grandfathered,
       });
 
-      return { document: toSummary(result.document), workOrders: result.workOrders };
+      const designs = result.designs?.map(({ designId, revision, generating }) => ({ designId, revision, generating }));
+      return { document: toSummary(result.document), workOrders: result.workOrders, ...(designs && { designs }) };
     },
 
     async syncImpactsPaths(blueprintId, input) {

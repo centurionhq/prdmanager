@@ -473,6 +473,16 @@ claude plugin marketplace update centurion && claude plugin update centurion@cen
 
 La instalación y la actualización se prueban de punta a punta con la CLI real en `packages/server/tests/integration/plugin-install.test.ts` (requiere los servicios de test; se omite si `claude` no está instalado).
 
+### Diseños para quien construye (SDD-168)
+
+El diseño de un PRD o un FR llega a quien lo implementa, en la versión que se aprobó:
+
+- **Qué se aprueba.** Publicar un MRD, BC, PRD o FR fija la revisión de cada diseño asociado y los tokens con que se veía. Lo que se edite después no cambia lo aprobado; quien puede publicar aprueba la versión nueva. Lo publicado antes de este cambio queda «sin versión aprobada».
+- **Cómo llega.** `get_work_order_context` agrega un índice de los diseños del linaje de la orden: pantallas, sección, versión aprobada, design system y cómo leerlos. Las pantallas se leen con `get_design`, `read_design_file` y `read_design_system` por revisión, y `diff_design` dice qué cambió después. Alcanza un token `mcp:read` de quien puede ver el proyecto, incluido el rol developer.
+- **En las tareas.** Un SDD o ADR cita la pantalla de cada tarea de interfaz como `Pantalla: <diseño>/<ruta>`, y la orden la muestra primero.
+
+Las skills `implement-wo` y `close-wo` piden leer el diseño antes de implementar y comparar después. Para que una versión nueva del plugin llegue: commit en `plugins/`, reiniciar el servidor y, en cada máquina, `claude plugin marketplace update centurion && claude plugin update centurion@centurion` y reiniciar Claude Code. Las instrucciones del servidor MCP llevan la regla principal aunque el plugin esté viejo.
+
 ### `@prdm/app`: Centurion Factory conectado (PRD-007)
 
 `packages/app` sirve el frontend Centurion Factory (rediseñado sobre datos mock en PRD-006) ya conectado a este mismo backend SaaS: `npm run dev` lo levanta en `http://localhost:5173` (proxy a `/api`, `/collab` y `/mcp`), con sesión real, CSRF y datos de Postgres/Neo4j en vez de mocks.

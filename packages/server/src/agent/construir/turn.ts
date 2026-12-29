@@ -51,6 +51,8 @@ import { readAttachmentTool } from '../tools/read-attachment.js';
 import { searchEvidenceTool } from '../tools/search-evidence.js';
 import { setPlanTool } from '../tools/set-plan.js';
 import { READ_ONLY_AGENT_TOOLS, type AgentTool, type AgentToolContext } from '../tools/index.js';
+import { parseDocument } from '@prdm/core';
+import { approvedScreensFor, type DesignSourceScope } from '../../design/context-source.js';
 
 export interface ConstruirTurnDeps {
   pool: Pool;
@@ -122,6 +124,16 @@ async function currentRequirements(scope: ProjectScope, docId: string) {
   return checkRequirements(scope, docId).catch(() => undefined);
 }
 
+/** What an SDD or ADR being written can cite: context, not a gate, as the requirements are. */
+async function approvedScreens(scope: DesignSourceScope, access: ConstruirTurnInput['access'], docId: string): Promise<string | null> {
+  const found = await access.documents.findByDocId(docId);
+  const version = found?.latestVersion;
+  if (!found || !version || (found.document.kind !== 'SDD' && found.document.kind !== 'ADR')) return null;
+  const parsed = parseDocument(version.renderedMarkdown, found.document.sourcePath);
+  const architects = parsed?.ok && 'architects' in parsed.doc.frontmatter ? (parsed.doc.frontmatter.architects as string[]) : [];
+  return architects.length > 0 ? approvedScreensFor(scope, architects, version.renderedMarkdown) : null;
+}
+
 const cardEvent = (card: ConstruirCard): ConstruirEvent => ({ type: 'card', card });
 
 export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: ConstruirTurnInput): Promise<PreparedTurn> {
@@ -178,6 +190,8 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     },
   );
 
+  const screens = document && (await approvedScreens({ pool: deps.pool, orgId: access.org.id, projectId: access.project.id }, access, document.docId));
+
   // The deck the turn is about: the one selected, or the only one there is.
   const decks = designs.filter((design) => design.kind === 'deck' && design.revision > 0);
   const pointed = scope.kind === 'design' ? scope.designId : element?.designId;
@@ -186,7 +200,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
   return {
     conversationId: conversation.id,
     systemPrompt: prompt.systemPrompt,
-    turnContext: prompt.turnContext,
+    turnContext: screens ? `${prompt.turnContext}\n\n${screens}` : prompt.turnContext,
     promptSections: prompt.sections,
     userMessage,
     tools: input.card ? [] : [

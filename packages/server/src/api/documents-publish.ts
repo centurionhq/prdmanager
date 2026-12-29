@@ -28,6 +28,7 @@ import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
 import { resolvePgProjectEngine, requireNeo4j } from '../engine/resolve-pg-project-engine.js';
 import { buildProjectSettings } from '../engine/pg-project-settings.js';
+import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import type { ServerEnv } from '../env.js';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
 import { generateWorkOrdersFor, isBlueprintKind, publishDocumentVersion } from '../documents/publish.js';
@@ -42,6 +43,7 @@ export interface RegisterDocumentPublishRouteOptions {
   pool: Pool;
   env: ServerEnv;
   neo4j?: Neo4jGraphDatabase;
+  designSystems?: DesignSystemCatalog;
 }
 
 interface DocumentRouteParams {
@@ -91,11 +93,11 @@ export function registerDocumentPublishRoute(app: FastifyInstance, opts: Registe
       if (!latest) throw new ConflictError(`${req.params.docId} has no version to publish`);
 
       const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project, undefined, opts.designSystems);
       const scan = await engine.scan();
       const settings = buildProjectSettings(project);
 
-      const { document: updated, workOrders, contentHash } = await publishDocumentVersion(engine, scan, {
+      const { document: updated, workOrders, designs, contentHash } = await publishDocumentVersion(engine, scan, {
         docId: req.params.docId,
         sourcePath: existing.document.sourcePath,
         kind: existing.document.kind as DraftKind,
@@ -119,7 +121,7 @@ export function registerDocumentPublishRoute(app: FastifyInstance, opts: Registe
           userAgent: userAgentOf(req),
         });
 
-      return { document: toDocumentSummaryPayload(updated), workOrders };
+      return { document: toDocumentSummaryPayload(updated), workOrders, designs };
     },
   );
 

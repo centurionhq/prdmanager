@@ -28,12 +28,28 @@ export interface RemoteDesignSummary {
   title: string;
   kind: DesignKind;
   revision: number;
+  /** The document it illustrates, as `PRD-001`. */
   documentId: string | null;
+  sectionAnchor: string | null;
+  /** The revision approved with its document; `null` when none was. */
+  approvedRevision: number | null;
   updatedAt: string;
 }
 
 export interface RemoteDesignDetail extends RemoteDesignSummary {
+  /** `revision` is the one these files are of: the current one unless another was asked for. */
+  currentRevision: number;
   files: { path: string; version: number; bytes: number }[];
+}
+
+/** The tokens a revision was approved with (SDD-168 D1). */
+export interface RemoteDesignTokens {
+  designId: string;
+  revision: number;
+  designSystemId: string | null;
+  designSystemVersion: number | null;
+  approvedAt: string;
+  tokensCss: string;
 }
 
 export interface RemoteDesignFile {
@@ -55,15 +71,33 @@ export interface RemoteDesignComment {
   elementId?: string;
 }
 
+export interface RemoteDesignDiff {
+  designId: string;
+  fromRevision: number;
+  toRevision: number;
+  added: string[];
+  removed: string[];
+  modified: string[];
+  /** `null` when one of the two has no tokens kept: only approved revisions, and the current one, do. */
+  tokensChanged: boolean | null;
+}
+
 export interface RemoteDesignsPort {
-  list(): Promise<RemoteDesignSummary[]>;
+  /** With a `documentId` (`PRD-001`), only its designs; `null` when the project has no such document. */
+  list(documentId?: string): Promise<RemoteDesignSummary[] | null>;
   /** `null` for anything that is not a design of this project. */
-  get(designId: string): Promise<RemoteDesignDetail | null>;
-  readFile(designId: string, path: string): Promise<RemoteDesignFile | null>;
+  get(designId: string, revision?: number): Promise<RemoteDesignDetail | null>;
+  /** Without a revision, the file as it is now. */
+  readFile(designId: string, path: string, revision?: number): Promise<RemoteDesignFile | null>;
+  /** Without a revision, the ones of the approved version. `null` for anything not approved or not of this project. */
+  approvedTokens(designId: string, revision?: number): Promise<RemoteDesignTokens | null>;
   /** The design system the project designs with; `null` when there is none. */
   designSystem(component?: string): Promise<RemoteDesignSystem | null>;
+  /** Without `to`, against the design as it is now. `null`: no such design or revision in this project. */
+  diff(designId: string, from: number, to?: number): Promise<RemoteDesignDiff | null>;
   comments(designId: string): Promise<RemoteDesignComment[] | null>;
-  create(input: { title: string; kind: DesignKind }): Promise<RemoteDesignSummary>;
+  /** `null` when `documentId` (`PRD-001`) is not a document of this project. */
+  create(input: { title: string; kind: DesignKind; documentId?: string }): Promise<RemoteDesignSummary | null>;
   /** `expectedVersion: null` creates the file. `null` back: not a design of this project. Refusals are thrown. */
   write(designId: string, input: { path: string; content: string; expectedVersion: number | null }): Promise<RemoteDesignWrite | null>;
   patch(designId: string, input: { path: string; expectedVersion: number; expectedText: string; replacement: string; occurrence?: number }): Promise<RemoteDesignWrite | null>;
