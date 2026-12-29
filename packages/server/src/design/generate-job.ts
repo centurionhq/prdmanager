@@ -39,7 +39,8 @@ import { colorsIn, lintDesign, MAX_DESIGN_CORRECTIONS, renderFindingsForModel, t
 import { screenshotsOf } from './screens.js';
 import { createShippedDesignSystems } from './shipped-systems.js';
 import { createDesignStore } from './store.js';
-import { activeDesignSystem, type DesignSystemCatalog } from './system-catalog.js';
+import { projectDesignSystem } from './project-catalog.js';
+import type { DesignSystemCatalog } from './system-catalog.js';
 import { validateDesign, type DesignIssue } from './validate.js';
 
 /** Skill, files and corrections take far more steps than a chat turn. */
@@ -155,7 +156,7 @@ async function prepare(deps: GenerateJobDeps, job: AgentJobRecord, context: JobC
   const repos = createTenantDb(pool).forOrg(job.orgId);
   const documents = repos.forProject(project.id).documents;
   const document = design.documentId ? ((await documents.findById(design.documentId)) ?? undefined) : undefined;
-  const system = await activeDesignSystem(systems, await repos.designSystems.activeId(project.id));
+  const system = await projectDesignSystem(systems, repos.designSystems, project.id);
   // Each write made a revision: the ones since the job first started are what it has used.
   const startedAt = job.startedAt ?? job.createdAt;
   let writes = (await repos.designs.listRevisions(design.id)).filter((revision) => revision.origin === 'agent' && revision.createdAt >= startedAt).length;

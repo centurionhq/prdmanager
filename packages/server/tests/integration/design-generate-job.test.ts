@@ -6,6 +6,7 @@ import { createFakeLlmClient, type FakeLlmScript } from '../../src/agent/fake-ll
 import type { LlmClient, LlmEvent } from '../../src/agent/llm-client.js';
 import { readAgentUsage } from '../../src/agent/design-quota.js';
 import { createDesignJobRunner } from '../../src/design/generate-job.js';
+import { approveSystem, blankDocument, createSystem } from '../../src/design/project-systems.js';
 import { createDesignStore } from '../../src/design/store.js';
 import { enqueueDesignJob } from '../../src/jobs/design-jobs.js';
 import { buildTestServerEnv } from '../helpers/test-env.js';
@@ -442,5 +443,23 @@ describe('a generation that runs short of budget (PRD-046)', () => {
     expect(await run(llm)).toMatchObject({ status: 'succeeded' });
     const { rows } = await server.pg.ownerPool.query(`SELECT cache_hit_tokens, cache_miss_tokens, reasoning_tokens FROM llm_usage WHERE org_id = $1 AND bucket = 'design'`, [org.id]);
     expect(rows).toEqual([{ cache_hit_tokens: 700, cache_miss_tokens: 200, reasoning_tokens: 60 }]);
+  });
+});
+
+/** PRD-046 F4: what the project chose as its design system is what the job designs with. */
+describe('design generation with the project\'s own design system', () => {
+  test('puts its approved system in the prompt, not a shipped one', async () => {
+    const { run, repos, project, editor } = await setup();
+    const document = { ...blankDocument('Acme propio'), rules: 'Sin sombras.', tokens: { ...blankDocument('x').tokens, color: { light: { '--bg': '#123456' }, dark: {} } } };
+    const system = await createSystem(repos.designSystems, project.id, { document, origin: { kind: 'manual' }, createdBy: editor.id });
+    await approveSystem(repos.designSystems, project.id, system.id, 1, editor.id);
+    await repos.designSystems.setActive(project.id, system.id, editor.id);
+    const llm = fake(...delivers());
+
+    await run(llm);
+
+    expect(llm.calls[0]!.messages[0]!.content).toContain('Design system: Acme propio');
+    expect(llm.calls[0]!.messages[0]!.content).toContain('#123456');
+    expect(llm.calls[0]!.messages[0]!.content).not.toContain('Design system: Centurion');
   });
 });

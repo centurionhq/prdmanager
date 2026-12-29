@@ -107,6 +107,8 @@ describe('attached images in designs (WO-1078)', () => {
 
     await expect(write('otra.html', '<!doctype html><img src="assets/logo.png">', null)).rejects.toMatchObject({ code: 'invalid_content' });
     await expect(write('index.html', SCREEN.replace('assets/ajena.png', 'assets/logo-2.png'), 1)).rejects.toMatchObject({ code: 'invalid_content' });
+    // Written with an entity it is the same name once parsed.
+    await expect(write('otra.html', '<!doctype html><img src="assets&#47;logo.png">', null)).rejects.toMatchObject({ code: 'invalid_content' });
     // What the screen already names stays editable.
     await write('index.html', SCREEN.replace('<body>', '<body><p>hola</p>'), 1);
     expect((await tenant.designs.readFile(design.id, 'index.html'))!.content).toContain('hola');

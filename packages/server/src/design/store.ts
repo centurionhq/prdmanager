@@ -188,7 +188,8 @@ type OwnsImages = (design: LockedDesign, userId: string) => Promise<boolean>;
 
 /** A screen names an attached image only if its owner put the name there (security review M1). */
 async function assertImagesAreTheirs(design: LockedDesign, path: string, content: string, userId: string, ownsImages: OwnsImages): Promise<void> {
-  if (!path.endsWith('.html') || !content.includes('assets/')) return;
+  // The parsed references decide, not the source text: `assets&#47;x.png` names the same image.
+  if (!path.endsWith('.html')) return;
   const named = (html: string) => [...embeddedReferences(html, path)].filter((reference) => reference.startsWith('assets/'));
   const known = new Set(named((await design.readFile(path))?.content ?? ''));
   if (named(content).every((reference) => known.has(reference)) || (await ownsImages(design, userId))) return;
