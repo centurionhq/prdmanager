@@ -156,3 +156,5 @@ export type { SectionExplorerProps } from './SectionExplorer/SectionExplorer';
 
 export { AgentMark, AgentTrace } from './AgentMark/AgentMark';
 export type { AgentMarkProps, AgentTraceProps } from './AgentMark/AgentMark';
+
+export { SketchPad, sketchSvg } from './SketchPad/SketchPad';
