@@ -712,6 +712,27 @@ export function registerBaseIsolationRoutes(): void {
     });
   }
 
+  // SDD-156 (WO-1103): data connectors and a board's data. The project is resolved before any id is looked at.
+  const connectors = '/api/app/organizations/:orgSlug/projects/:projectSlug/connectors';
+  const connectorPath = (f: Parameters<Parameters<typeof crossOrgSession>[0]>[0]) => ({
+    path: { orgSlug: f.orgA.slug, projectSlug: f.projectA1.slug, connectorId: '6f1c2b5e-9a1d-4a8b-9e57-1c0f5f0b7d11' },
+    body: { name: 'x', url: 'https://api.test/x', minIntervalSeconds: 300 },
+  });
+  for (const [method, suffix] of [['GET', ''], ['POST', ''], ['PUT', '/:connectorId'], ['POST', '/:connectorId/test']] as const) {
+    registerIsolationProbe(method, `${connectors}${suffix}`, {
+      ...(method === 'GET' ? {} : { mutating: true }),
+      crossOrg: crossOrgSession(connectorPath),
+      sameOrgOtherProject: sameOrgOutsiderSession(connectorPath),
+    });
+  }
+  for (const method of ['GET', 'POST'] as const) {
+    registerIsolationProbe(method, '/api/app/organizations/:orgSlug/projects/:projectSlug/designs/:designId/data', {
+      ...(method === 'GET' ? {} : { mutating: true }),
+      crossOrg: crossOrgSession(exportPath),
+      sameOrgOtherProject: sameOrgOutsiderSession(exportPath),
+    });
+  }
+
   // SDD-155 (WO-1071): the hand-off link of a design.
   registerIsolationProbe('GET', '/api/app/organizations/:orgSlug/projects/:projectSlug/designs/:designId/handoff', {
     crossOrg: crossOrgSession(exportPath),

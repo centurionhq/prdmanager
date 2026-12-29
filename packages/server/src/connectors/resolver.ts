@@ -3,11 +3,13 @@
  * see the project is checked here, on every request and before any source is read.
  */
 import { can, PROJECT_SOURCE_KEY } from '@prdm/contracts';
+import { createTenantDb } from '@prdm/db';
 import type { Pool } from 'pg';
 import { resolveVisibleProject } from '../api/projects.js';
 import { requireMemberOrg } from '../api/require-member-org.js';
 import { HttpError } from '../errors.js';
 import type { SourceData } from './bind.js';
+import type { ConnectorFetcher } from './http-json.js';
 import type { ProjectSource } from './project-source.js';
 
 export interface DataRequest {
@@ -20,7 +22,7 @@ export interface DataRequest {
 
 export type DataResolver = (request: DataRequest) => Promise<SourceData>;
 
-export function createDataResolver({ pool, projectSource }: { pool: Pool; projectSource: ProjectSource }): DataResolver {
+export function createDataResolver({ pool, projectSource, fetcher }: { pool: Pool; projectSource: ProjectSource; fetcher?: ConnectorFetcher }): DataResolver {
   return async ({ orgSlug, projectSlug, userId, sources }) => {
     const data = new Map<string, unknown>();
     try {
@@ -33,6 +35,14 @@ export function createDataResolver({ pool, projectSource }: { pool: Pool; projec
           (reading) => data.set(PROJECT_SOURCE_KEY, reading.data),
           () => undefined,
         );
+      }
+      const wanted = sources.filter((source) => source !== PROJECT_SOURCE_KEY);
+      if (!fetcher || wanted.length === 0) return data;
+      // One at a time: each takes its own connection to keep what the source answered.
+      for (const connector of await createTenantDb(pool).forOrg(org.id).connectors.list(project.id)) {
+        if (!wanted.includes(connector.key)) continue;
+        const reading = await fetcher.read(org.id, project.id, connector);
+        if (reading.data !== null) data.set(connector.key, reading.data);
       }
     } catch (error: unknown) {
       if (!(error instanceof HttpError)) throw error;

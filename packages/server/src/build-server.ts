@@ -18,6 +18,9 @@ import { registerCodeReportRoutes } from './api/code-reports.js';
 import { buildCodeReportRateLimiter } from './rate-limit/code-report-rate-limits.js';
 import type { ScannedDocsCache } from './engine/scanned-docs-cache.js';
 import { registerHealthRoute } from './api/health.js';
+import { registerConnectorRoutes } from './api/connectors.js';
+import { connectorFetcherFrom, createConnectorEgress, type ConnectorFetcher } from './connectors/http-json.js';
+import { createProjectSource } from './connectors/project-source.js';
 import { registerMediaRoutes } from './api/media.js';
 import { createDisabledMediaProvider } from './agent/media-provider.js';
 import { registerInvitationAcceptRoute } from './api/invitation-accept.js';
@@ -143,6 +146,8 @@ export interface BuildServerDeps {
   renderer?: RenderService;
   /** The single way out for imports; built from the allowed hosts unless a test says otherwise. */
   egress?: Egress;
+  /** What asks the data connectors; built from the environment unless a test says otherwise. */
+  connectorFetcher?: ConnectorFetcher;
   /** Test-only: tighter limits for the design jobs' event streams. */
   designJobStreams?: Partial<DesignJobStreamLimits>;
   /** Test-only: a `@fastify/rate-limit` store backed by a fake clock (`./rate-limit/clock-store.js`)
@@ -358,6 +363,8 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerDesignSystemApprovalRoutes(app, { auth, pool, env });
       registerDesignSystemTransferRoutes(app, { auth, pool, env, catalog: designSystems });
       registerMediaRoutes(app, { auth, pool, env, media: createDisabledMediaProvider() });
+      const connectorFetcher = deps.connectorFetcher ?? connectorFetcherFrom(pool, env, createConnectorEgress(env, (entry) => app.log.info({ egress: entry }, 'outbound request')));
+      registerConnectorRoutes(app, { auth, pool, env, fetcher: connectorFetcher, projectSource: neo4j && createProjectSource({ pool, neo4j }) });
       registerDocumentBlameRoute(app, { auth, pool, env, blameCache: createBlameCache() });
       registerDocumentVersionRoutes(app, { auth, pool, env, hocuspocus });
       registerDocumentCommentRoutes(app, { auth, pool, env, hocuspocus, rateLimiter: buildCommentRateLimiter(app) });
