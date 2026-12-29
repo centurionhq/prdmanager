@@ -1,6 +1,6 @@
 /**
- * `.../designs`, `.../design-jobs` and `.../design-systems` (SDD-141, WO-943). The design, file and job shapes
- * are the contract's; the envelopes, preview, availability, quota, progress and design systems are not in
+ * `.../designs` and `.../design-jobs` (SDD-141, WO-943). The design, file and job shapes
+ * are the contract's; the envelopes, preview, availability, quota and progress are not in
  * `@prdm/contracts` yet and are fixed here for the server (WO-927..937) to answer.
  */
 import { z } from 'zod';
@@ -32,18 +32,6 @@ const fileContentSchema = z.object({ path: designPathSchema, version: z.number()
 export type DesignFileContent = z.infer<typeof fileContentSchema>;
 
 const previewSchema = z.object({ url: z.string().max(2000) });
-
-const designSystemSchema = z.object({
-  id: z.string().min(1).max(100),
-  name: z.string().min(1).max(100),
-  category: z.string().max(100),
-  theme: z.string().max(50),
-  /** Painted as they come, so nothing but a plain colour is accepted. */
-  swatches: z.array(z.string().regex(/^#[0-9a-fA-F]{6}$/)).max(6),
-});
-export type DesignSystemSummary = z.infer<typeof designSystemSchema>;
-const designSystemsSchema = z.object({ systems: z.array(designSystemSchema), activeId: z.string().nullable() });
-export type DesignSystems = z.infer<typeof designSystemsSchema>;
 
 export function projectApiPath(orgSlug: string, projectSlug: string): string {
   return `/api/app/organizations/${encodeURIComponent(orgSlug)}/projects/${encodeURIComponent(projectSlug)}`;
@@ -90,14 +78,6 @@ export function cancelDesignJob(orgSlug: string, projectSlug: string, jobId: str
 
 export function retryDesignJob(orgSlug: string, projectSlug: string, jobId: string): Promise<void> {
   return actOnJob(orgSlug, projectSlug, jobId, 'retry');
-}
-
-export async function listDesignSystems(orgSlug: string, projectSlug: string): Promise<DesignSystems> {
-  return parseResponse(designSystemsSchema, await request<unknown>(`${projectApiPath(orgSlug, projectSlug)}/design-systems`));
-}
-
-export async function setActiveDesignSystem(orgSlug: string, projectSlug: string, id: string): Promise<void> {
-  await request<unknown>(`${projectApiPath(orgSlug, projectSlug)}/design-systems/active`, { method: 'PUT', body: { id } });
 }
 
 /** Back and forth over the revisions (WO-949). `expectedRevision` refuses it (409) if the design moved on. */

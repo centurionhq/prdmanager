@@ -2,7 +2,7 @@
  * A project's design systems (SDD-141 WO-939, SDD-153 WO-1001): which one it has chosen, and the ones it
  * owns, as an append-only list of versions. Every write says which version it expects.
  */
-import { and, asc, desc, eq, isNotNull } from 'drizzle-orm';
+import { and, asc, desc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import type { PgDatabase } from './pool.js';
 import { designSystems, designSystemVersions, projectDesignSystems } from './schema/design-system.js';
@@ -63,7 +63,7 @@ export interface DesignSystemsRepository {
   document(projectId: string, id: string, version: number): Promise<unknown>;
   /** Writes the next version, as a draft. `null` if there is no such system. */
   save(projectId: string, id: string, expectedVersion: number, document: StoredDesignSystemDocument, createdBy: string): Promise<DesignSystemRecord | null>;
-  /** Records who approved the head, which must still be `version`. `null` if there is no such system. */
+  /** Records who first approved the head, which must still be `version`. `null` if there is no such system. */
   approve(projectId: string, id: string, version: number, userId: string): Promise<DesignSystemRecord | null>;
 }
 
@@ -162,7 +162,8 @@ export function buildDesignSystemsRepository(pool: Pool, orgId: string): DesignS
         await db
           .update(designSystemVersions)
           .set({ approvedBy: userId, approvedAt: new Date() })
-          .where(and(eq(designSystemVersions.systemId, id), eq(designSystemVersions.version, version)));
+          // Whoever approved it first stays recorded: approving it again changes nothing.
+          .where(and(eq(designSystemVersions.systemId, id), eq(designSystemVersions.version, version), isNull(designSystemVersions.approvedBy)));
         return record(db, projectId, id);
       }),
   };

@@ -6,18 +6,24 @@
  */
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
-import { can, construirDocumentKindSchema, type ConstruirDocumentKind } from '@prdm/contracts';
+import { can, construirDocumentKindSchema, DESIGN_SYSTEM_UPLOAD, type ConstruirDocumentKind } from '@prdm/contracts';
 import { AgentChanges, Button, ChatComposer, ChatThread, ErrorState, JobStatus, QuestionCard, Skeleton, Tabs, TaskPlan, ToggleChips, isQuotaExhausted } from '../components/index.js';
+import type { Attachments } from '../components/ChatComposer/ChatComposer.js';
 import { projectBasePath } from '../components/shell/project-nav.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useMediaQuery } from '../lib/use-media-query.js';
 import styles from './Construir.module.css';
-import { CanvasTabs, DESIGN_TAB, DOCUMENT_TAB } from './construir/CanvasTabs.js';
+import { CanvasTabs, DESIGN_TAB, DOCUMENT_TAB, SYSTEM_TAB } from './construir/CanvasTabs.js';
 import { contextLabel, contextSuffix, contextTarget, type DesignContext } from './construir/design-context.js';
 import type { BoardSelection } from './construir/DesignTab.js';
 import { DocumentPane } from './construir/DocumentPane.js';
 import { RecentConversations } from './construir/RecentConversations.js';
-import { useConversation, type UseConversation } from './construir/use-conversation.js';
+import { SystemActions } from './construir/system/SystemActions.js';
+import { SystemCard } from './construir/system/SystemCard.js';
+import { safeName } from './construir/system/system-files.js';
+import { useSystemCanvas } from './construir/system/use-system-canvas.js';
+import { useSystemStudio, type SystemStudio } from './construir/system/use-system-studio.js';
+import { useConversation, type MessageExtra, type UseConversation } from './construir/use-conversation.js';
 import { useDesigns, type UseDesigns } from './construir/use-designs.js';
 import { useProjectShellContext } from './ProjectShell.js';
 
@@ -43,16 +49,17 @@ interface EntryProps {
   readonly kind: ConstruirDocumentKind | null;
   readonly onKind: (kind: ConstruirDocumentKind | null) => void;
   readonly onSend: (text: string) => void;
+  readonly attachments: Attachments;
   /** The earlier conversations, below what starts a new one. */
   readonly earlier: ReactElement;
 }
 
-function Entry({ kind, onKind, onSend, earlier }: EntryProps): ReactElement {
+function Entry({ kind, onKind, onSend, attachments, earlier }: EntryProps): ReactElement {
   return (
     <div className={styles.entry}>
       <h1 className={styles.entryTitle}>¿Qué querés construir o diseñar?</h1>
       <p className={styles.lead}>Con o sin documento, contalo como lo dirías. El agente propone si es un caso de negocio, un PRD o un diseño, pregunta lo que falta y lo escribe a la vista.</p>
-      <ChatComposer onSend={onSend} rows={4} placeholder="Contá qué problema querés resolver o qué querés diseñar" />
+      <ChatComposer onSend={onSend} attachments={attachments} rows={4} placeholder="Contá qué problema querés resolver o qué querés diseñar" />
       <ToggleChips label="Qué querés armar (opcional)" options={KINDS} value={kind} onChange={onKind} />
       {earlier}
     </div>
@@ -64,9 +71,15 @@ const MOBILE_QUERY = '(max-width: 767px)';
 interface WorkspaceProps {
   readonly conversation: UseConversation;
   readonly onNew: () => void;
+  readonly attachments: Attachments;
 }
 
-function ConversationHeader({ conversation, onNew }: WorkspaceProps): ReactElement {
+/** What goes with a message about design systems: the one that is open and the names of the attached files. */
+function messageExtra(systemId: string | undefined, files: readonly File[]): MessageExtra {
+  return { ...(systemId ? { designSystemId: systemId } : {}), ...(files.length > 0 ? { files: files.map((file) => safeName(file.name)) } : {}) };
+}
+
+function ConversationHeader({ conversation, onNew }: Pick<WorkspaceProps, 'conversation' | 'onNew'>): ReactElement {
   return (
     <header className={styles.header}>
       <h1 className={styles.title}>{conversation.conversation?.title ?? 'Conversación'}</h1>
@@ -80,6 +93,7 @@ function ConversationHeader({ conversation, onNew }: WorkspaceProps): ReactEleme
 interface ChatProps {
   readonly conversation: UseConversation;
   readonly designs: UseDesigns;
+  readonly studio: SystemStudio;
   readonly context: DesignContext | null;
   readonly onRemoveContext: () => void;
   /** The document section the next message is about. */
@@ -87,6 +101,10 @@ interface ChatProps {
   readonly onSection: (section: string | null) => void;
   readonly onOpenDesign: (designId: string) => void;
   readonly focusRequest: number;
+  readonly attachments: Attachments;
+  /** The design system the chip says is open. */
+  readonly openSystem: { readonly id: string; readonly name: string } | null;
+  readonly onRemoveSystem: () => void;
 }
 
 /** The design jobs, in the thread where they were asked for. */
@@ -102,9 +120,15 @@ function DesignJobs({ designs, onOpen }: { readonly designs: UseDesigns; readonl
   );
 }
 
-function Chat({ conversation, designs, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest }: ChatProps): ReactElement {
+function Chat({ conversation, designs, studio, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest, attachments, openSystem, onRemoveSystem }: ChatProps): ReactElement {
   const { state, send, answer, stop, undo, undoing, undoError } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
+  const proposal = state.card?.kind === 'confirm' && state.card.action === 'design_system' ? state.card : null;
+  const reply: typeof answer = (given) => {
+    // The files were for this card: they do not go on to the next message.
+    if (proposal?.change.operation === 'from_files' || proposal?.change.operation === 'import') attachments.files.forEach(attachments.onRemove);
+    answer(given);
+  };
   const placeholder = quotaSpent ? 'Sin cupo hasta mañana' : state.busy ? 'Esperá a que termine, o detenelo' : 'Contá qué cambiar o preguntá algo';
 
   return (
@@ -121,27 +145,33 @@ function Chat({ conversation, designs, context, onRemoveContext, section, onSect
         {state.plan ? <TaskPlan plan={state.plan} stopped={state.finishReason === 'aborted'} /> : null}
         <AgentChanges edits={state.edits} onUndo={undo} error={undoError} disabled={state.busy || undoing} />
         {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
+        {proposal ? <SystemCard card={proposal} studio={studio} files={attachments.files} onAnswer={reply} disabled={state.busy} /> : null}
         <DesignJobs designs={designs} onOpen={onOpenDesign} />
+        <SystemActions studio={studio} />
       </ChatThread>
       {/* Mounting mid-turn means the person just sent from the empty screen: the focus follows them here. */}
       <ChatComposer
         autoFocus={state.busy}
         focusRequest={focusRequest}
         onSend={(text) => {
-          send(context ? `${text}${contextSuffix(context)}` : text, null, section, context ? contextTarget(context) : undefined);
+          studio.ask(null);
+          send(context ? `${text}${contextSuffix(context)}` : text, null, section, context ? contextTarget(context) : undefined, messageExtra(context ? undefined : openSystem?.id, attachments.files));
           onSection(null);
         }}
         busy={state.busy}
         onStop={stop}
         disabled={quotaSpent}
         placeholder={placeholder}
+        attachments={attachments}
         context={
           context
             // A picked element has its own bar by the element: the keyboard stays with it (SDD-163, E-9).
             ? { label: contextLabel(context), onRemove: onRemoveContext, keepFocus: context.element !== null }
-            : section === null
-              ? null
-              : { label: `Sección: ${section}`, onRemove: () => onSection(null) }
+            : openSystem
+              ? { label: `Sistema: ${openSystem.name}`, onRemove: onRemoveSystem }
+              : section === null
+                ? null
+                : { label: `Sección: ${section}`, onRemove: () => onSection(null) }
         }
         reserved={context ? contextSuffix(context).length : 0}
       />
@@ -149,7 +179,7 @@ function Chat({ conversation, designs, context, onRemoveContext, section, onSect
   );
 }
 
-function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
+function Workspace({ conversation, onNew, attachments }: WorkspaceProps): ReactElement {
   const { orgSlug, projectSlug, project, subject } = useProjectShellContext();
   const { state, revision, undo, undoing, undoError } = conversation;
   const isMobile = useMediaQuery(MOBILE_QUERY);
@@ -163,6 +193,7 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
   }, [view, state.edits.length]);
 
   const designs = useDesigns(orgSlug, projectSlug, conversation.conversationId, revision);
+  const studio = useSystemStudio(orgSlug, projectSlug, subject);
   const [activeTab, setActiveTab] = useState(DOCUMENT_TAB);
   const [selection, setSelection] = useState<BoardSelection | null>(null);
   const [contextRemoved, setContextRemoved] = useState(false);
@@ -188,9 +219,19 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
     setSection(null);
   }, [designs.available, designs.designs.length]);
 
+  // What the conversation says about design systems is seen in their tab; the person opens it on a phone.
+  useSystemCanvas(studio, state, () => {
+    setActiveTab(SYSTEM_TAB);
+    setSection(null);
+    setExpanded(false);
+  });
+  const [removedSystem, setRemovedSystem] = useState<string | null>(null);
+  const openSystem = activeTab === SYSTEM_TAB && studio.screen.kind === 'editor' && studio.screen.id !== removedSystem ? studio.screen : null;
+
   function changeTab(tab: string): void {
     setActiveTab(tab);
     setContextRemoved(false);
+    setRemovedSystem(null);
     // A message is about one thing: moving to a design leaves the document section behind.
     if (tab !== DOCUMENT_TAB) setSection(null);
   }
@@ -224,12 +265,16 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
     <Chat
       conversation={conversation}
       designs={designs}
+      studio={studio}
       context={context}
       onRemoveContext={() => setContextRemoved(true)}
       section={section}
       onSection={setSection}
       onOpenDesign={openDesign}
       focusRequest={focusRequest}
+      attachments={attachments}
+      openSystem={openSystem}
+      onRemoveSystem={() => setRemovedSystem(openSystem?.id ?? null)}
     />
   );
   const pane = (
@@ -248,7 +293,7 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
     />
   );
   const canvas = designs.available ? (
-    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} />
+    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} />
   ) : (
     <>
       {designs.error !== null ? (
@@ -310,6 +355,12 @@ export function Construir(): ReactElement {
   const preselected = construirDocumentKindSchema.safeParse(params.get('tipo'));
   const [kind, setKind] = useState<ConstruirDocumentKind | null>(preselected.success ? preselected.data : null);
   const allowed = can(subject, 'use_agent') && can(subject, 'edit_document');
+  const [files, setFiles] = useState<readonly File[]>([]);
+  const attachments: Attachments = {
+    files,
+    onAdd: (added) => setFiles((current) => [...current.filter((file) => !added.some((other) => other.name === file.name)), ...added].slice(-DESIGN_SYSTEM_UPLOAD.maxFiles)),
+    onRemove: (removed) => setFiles((current) => current.filter((file) => file !== removed)),
+  };
   const conversation = useConversation(orgSlug, projectSlug, allowed ? params.get('conversacion') : null);
   const { conversationId, isCurrent, state, restoring } = conversation;
 
@@ -325,6 +376,7 @@ export function Construir(): ReactElement {
   function startOver(): void {
     conversation.reset();
     setKind(null);
+    setFiles([]);
     setParams({}, { replace: true });
   }
 
@@ -339,8 +391,8 @@ export function Construir(): ReactElement {
   }
   if (state.items.length === 0 && state.card === null && !conversation.conversation?.documentId) {
     const earlier = <RecentConversations orgSlug={orgSlug} projectSlug={projectSlug} onOpen={(id) => setParams({ conversacion: id })} />;
-    return <Entry kind={kind} onKind={setKind} onSend={(text) => conversation.send(text, kind)} earlier={earlier} />;
+    return <Entry kind={kind} onKind={setKind} onSend={(text) => conversation.send(text, kind, null, undefined, messageExtra(undefined, files))} attachments={attachments} earlier={earlier} />;
   }
 
-  return <Workspace conversation={conversation} onNew={startOver} />;
+  return <Workspace conversation={conversation} onNew={startOver} attachments={attachments} />;
 }
