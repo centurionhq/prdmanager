@@ -2,6 +2,7 @@
  * WO-902/WO-903 — the card comes back only when nothing was created: once the draft or the feedback exists, a
  * failure in what follows must not invite a second click that would create it again.
  */
+import { createTenantDb } from '@prdm/db';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createFakeLlmClient } from '../../src/agent/fake-llm-client.js';
 import { calls, says, sseEvents, useConstruirServer } from '../helpers/construir.js';
@@ -99,4 +100,23 @@ describe('construir card effects (WO-902/WO-903)', () => {
     expect(stored.content).toMatch(message);
     expect(stored.content).not.toContain(title);
   });
+
+  test('designs made in the conversation before the draft get its document (WO-1199)', async () => {
+    const context = await withCard(DRAFT);
+    const { designs } = createTenantDb(server.pg.appPool).forOrg(context.org.id);
+    const make = (title: string, extra: { conversationId?: string; documentId?: string }) =>
+      designs.create({ projectId: context.project.id, title, kind: 'web_prototype', createdBy: context.editor.id, ...extra });
+    const loose = await make('Antes del borrador', { conversationId: context.id });
+    const elsewhere = await make('De ninguna conversación', {});
+
+    expect((await context.confirm()).statusCode).toBe(200);
+
+    const documentId = (await context.detail(context.id)).conversation.documentId;
+    const after = await server.pg.ownerPool.query<{ id: string; document_id: string | null }>('SELECT id, document_id FROM design_projects');
+    const documentOf = new Map(after.rows.map((row) => [row.id, row.document_id]));
+    expect(documentOf.get(loose.id)).not.toBeNull();
+    expect((await server.pg.ownerPool.query('SELECT doc_id FROM documents WHERE id = $1', [documentOf.get(loose.id)])).rows[0]!.doc_id).toMatch(/^BC-/);
+    expect(documentOf.get(elsewhere.id)).toBeNull();
+  });
 });
+

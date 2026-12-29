@@ -4,7 +4,7 @@
  * versions a caller checks are still true when it writes. What is allowed to be written is the store's job
  * (`packages/server/src/design/store.ts`), not this module's.
  */
-import { and, asc, desc, eq, inArray, max, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, max, sql, type SQL } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import type { PgDatabase } from './pool.js';
 import { agentConversations } from './schema/agent.js';
@@ -117,8 +117,10 @@ export interface LockedDesign {
 export interface DesignsRepository {
   create(input: CreateDesignInput): Promise<DesignRecord>;
   findById(id: string): Promise<DesignRecord | null>;
-  /** Takes it off the board of its conversation; nothing of it is deleted (WO-966). */
+  /** Takes it off the board of its conversation and off its document; nothing of it is deleted (WO-966, WO-1199). */
   release(id: string): Promise<void>;
+  /** Gives the document to the designs of a conversation that have none yet (WO-1199). */
+  adoptConversationDesigns(input: { projectId: string; conversationId: string; documentId: string }): Promise<void>;
   rename(id: string, title: string): Promise<void>;
   list(filter: ListDesignsFilter): Promise<DesignRecord[]>;
   listFiles(designId: string): Promise<DesignFileMeta[]>;
@@ -317,7 +319,15 @@ export function buildDesignsRepository(pool: Pool, orgId: string): DesignsReposi
   return {
     create: (input) => inTenant(async (tx) => (await tx.insert(designProjects).values({ orgId, ...input }).returning())[0]!),
     findById: (id) => inTenant(async (tx) => (await tx.select().from(designProjects).where(eq(designProjects.id, id)))[0] ?? null),
-    release: (id) => inTenant(async (tx) => void (await tx.update(designProjects).set({ conversationId: null, updatedAt: new Date() }).where(eq(designProjects.id, id)))),
+    release: (id) => inTenant(async (tx) => void (await tx.update(designProjects).set({ conversationId: null, documentId: null, updatedAt: new Date() }).where(eq(designProjects.id, id)))),
+    adoptConversationDesigns: ({ projectId, conversationId, documentId }) =>
+      inTenant(
+        async (tx) =>
+          void (await tx
+            .update(designProjects)
+            .set({ documentId, updatedAt: new Date() })
+            .where(and(eq(designProjects.projectId, projectId), eq(designProjects.conversationId, conversationId), isNull(designProjects.documentId)))),
+      ),
     rename: (id, title) => inTenant(async (tx) => void (await tx.update(designProjects).set({ title, updatedAt: new Date() }).where(eq(designProjects.id, id)))),
     list: ({ projectId, conversationId, documentId }) =>
       inTenant((tx) =>
