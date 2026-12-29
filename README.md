@@ -496,7 +496,7 @@ Las skills `implement-wo` y `close-wo` piden leer el diseño antes de implementa
 
 Para organizaciones que corren prdm como SaaS multi-tenant, los developers trabajan con repositorios **vinculados en remoto**: la documentación y la política de `Refs:` viven en el servidor, no en el repo. La CLI reenvía al code assistant vía un proxy MCP local, y el workflow de CI acredita el estado del código con un token OIDC de GitHub Actions firmado, sin guardar secretos de larga vida accesibles desde cualquier rama.
 
-> **Este mismo repositorio corre en modo remoto** desde que se migró (organización `centurionhq`, proyecto `prdmanager` en su propia instancia SaaS): ya no tiene `docs/`, y `.prdm.yaml` apunta a ese servidor. El servidor vive local en la máquina de desarrollo (`http://127.0.0.1:4601`) y no se expone a internet (a lo sumo al tailnet, ver "Compartir el servidor en el tailnet"). Por eso el workflow de CI de GitHub Actions no puede alcanzarlo y `sync-check` no reporta desde CI (no hay fallback local).
+> **Este mismo repositorio corre en modo remoto** desde que se migró (organización `centurionhq`, proyecto `prdmanager` en su propia instancia SaaS): ya no tiene `docs/`, y `.prdm.yaml` apunta a ese servidor. El servidor vive local en la máquina de desarrollo (`http://127.0.0.1:4601`) y no se expone a internet (a lo sumo al tailnet, ver "Compartir el servidor en el tailnet"). Por eso el workflow de CI de GitHub Actions no puede alcanzarlo: este repo no tiene un job `sync-check` y no reporta desde CI (no hay fallback local).
 
 ### Login y vinculación
 
@@ -687,7 +687,7 @@ PRD-008 separa la suite en tests sin BD y tests con BD, y mueve casi toda la val
 |---|---|---|
 | **pre-commit** | A la vez: `npm run typecheck` y `vitest related --run` sobre los archivos staged (proyectos `unit-node`/`unit-jsdom`). Los tests con BD no corren acá, ni los relacionados con el cambio: los corre pre-push | **No** |
 | **pre-push** | `npm run build` → `npm run test:unit` → `npm run check:test-projects` → chequeo de servicios → `npm run test:db` → e2e de Playwright (`npm run test:e2e`) | Sí, completa |
-| **CI (GitHub Actions)** | `build`, build de `@prdm/web`, `typecheck`, `test:unit`, `npm audit` | **No** |
+| **CI (GitHub Actions)** | solo `npm audit` | **No** |
 
 Comandos:
 

@@ -94,6 +94,8 @@ function csrfToken(): Promise<string> {
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   body?: unknown;
+  /** Sin esto `fetch` espera sin límite y la pantalla queda cargando. */
+  timeoutMs?: number;
 }
 
 function isMutating(method: string): boolean {
@@ -167,19 +169,30 @@ export async function buildFetchInit(path: string, options: RequestOptions, incl
   return { method, headers, body: requestBody, credentials: 'include' };
 }
 
+/** The answer and its parsed body; with `timeoutMs`, both have to arrive within it. */
+async function send(path: string, init: RequestInit, timeoutMs: number | undefined): Promise<{ response: Response; body: unknown }> {
+  const signal = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
+  const timedOut = () => new ApiClientError(0, 'unknown', 'El servidor tardó demasiado en responder. Probá de nuevo.');
+  let response: Response;
+  try {
+    response = await fetch(path, signal ? { ...init, signal } : init);
+  } catch (error) {
+    throw signal?.aborted ? timedOut() : error;
+  }
+  try {
+    return { response, body: await readJson(response) };
+  } catch {
+    if (signal?.aborted) throw timedOut();
+    throw new ApiClientError(response.status, 'unknown', `malformed response body from ${path}`);
+  }
+}
+
 /** Every `/api/app/*` call in `./client.ts` (session-authenticated or not — `GET /api/app/csrf-token`
  * and `POST /api/app/invitations/:id/accept` are both `public` server-side but still sit behind the same
  * CSRF hook) goes through this. */
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const init = await buildFetchInit(path, options, true);
-  const response = await fetch(path, init);
-
-  let body: unknown;
-  try {
-    body = await readJson(response);
-  } catch {
-    throw new ApiClientError(response.status, 'unknown', `malformed response body from ${path}`);
-  }
+  const { response, body } = await send(path, init, options.timeoutMs);
 
   if (!response.ok) {
     if (response.status === 401) redirectToLogin();

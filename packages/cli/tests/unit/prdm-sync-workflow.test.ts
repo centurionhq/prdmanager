@@ -21,7 +21,7 @@ function loadWorkflow(): { permissions?: Record<string, unknown>; jobs: Record<s
   return doc.toJS() as { permissions?: Record<string, unknown>; jobs: Record<string, { steps: WorkflowStep[] }> };
 }
 
-describe('prdm-sync.yml verifies build and tests without reporting to the prdm server', () => {
+describe('prdm-sync.yml only audits dependencies; build and tests are verified by the git hooks', () => {
   test('the workflow is syntactically valid YAML', () => {
     expect(() => loadWorkflow()).not.toThrow();
   });
@@ -31,17 +31,9 @@ describe('prdm-sync.yml verifies build and tests without reporting to the prdm s
     expect(workflow.permissions).toEqual({ contents: 'read' });
   });
 
-  test('runs build/typecheck/test:unit against the head checkout, with no separate range-base checkout or rebuild', () => {
+  test('has no other job than npm-audit: CI neither builds nor runs tests', () => {
     const { jobs } = loadWorkflow();
-    const steps = jobs['sync-check']?.steps ?? [];
-    expect(steps.some((s) => s.uses === 'actions/checkout@v4' && s.with?.path === 'prdm-base')).toBe(false);
-
-    const runs = steps.filter((s) => typeof s.run === 'string').map((s) => s.run as string);
-    expect(runs.some((r) => r === 'npm run build')).toBe(true);
-    expect(runs.some((r) => r === 'npm run typecheck')).toBe(true);
-    expect(runs.some((r) => r === 'npm run test:unit')).toBe(true);
-    expect(runs.some((r) => r.includes('db migrate'))).toBe(false);
-    expect(runs.some((r) => r.includes('check commits --range'))).toBe(false);
+    expect(Object.keys(jobs)).toEqual(['npm-audit']);
   });
 
   test('WO-844: no job runs sync --check (completing a Work Order declares a commit sha and never waits for CI)', () => {

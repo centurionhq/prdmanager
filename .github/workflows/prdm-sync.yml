@@ -1,14 +1,8 @@
-# Verifies every push to `main` and every PR with what runs without a database: build, typecheck, the
-# no-DB (`unit-node`/`unit-jsdom`) Vitest projects and `npm audit`.
+# Runs only `npm audit` on every push to `main` and every PR.
 #
-# PRD-008 §4.6 (WO-404): this workflow runs nothing against Neo4j/Postgres. The suites that need them (the
-# `db` Vitest project: `packages/*/tests/{integration,e2e,collab,isolation,learning}`) and the Playwright
-# e2e journey run in the developer's own pre-push hook (SDD-017 §4.4, `scripts/hooks/pre-push`), against
-# local `docker compose --profile test` containers (`npm run test:services`) -- see the README's "Tests y
-# CI" section.
-#
-# WO-844: CI does not report to the prdm server. Completing a Work Order takes the commit sha declared by
-# the agent or user and never waits for a workflow run. The workflow and job names are unchanged.
+# Build, typecheck and the test suites are not verified in CI: they run in the developer's own git hooks
+# (SDD-017 §4.4, `scripts/hooks/`), against local containers for the suites that need a database -- see the
+# README's "Tests y CI" section.
 name: prdm-sync
 
 on:
@@ -27,32 +21,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  sync-check:
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - run: npm ci
-
-      - run: npm run build
-
-      # `tsc -b` above only type-checks/builds packages/web's server half via project references; this also
-      # runs `vite build` so the client bundle itself (PRD-004) is verified to compile in CI.
-      - run: npm run build --workspace=@prdm/web
-
-      - run: npm run typecheck
-
-      - run: npm run test:unit
-
   npm-audit:
     runs-on: ubuntu-latest
     timeout-minutes: 5

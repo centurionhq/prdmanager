@@ -7,8 +7,12 @@ import { BOOKKEEPING_SUBJECT_PATTERN } from './commit-class.js';
 import { BRANCH, FULL_GRAPH, GET_NODE, LIST_WORK_ORDERS, METRICS_RAW, QUERY_WORK_ORDERS, MAX_DEPTH, SEARCH, UNTRACED_COMMITS, UP_FILTER, DOWN_FILTER, WORK_ORDER_CONTEXT } from './queries.js';
 import type { MetricsRaw, NodeDetail, SearchHit, Subgraph, UntracedCommits, WorkOrderContextRaw, WorkOrderPage, WorkOrderQueryFilter, WorkOrderSummary } from './types.js';
 
-async function read<T>(driver: Driver, database: string, query: string, params: Record<string, unknown> = {}): Promise<T[]> {
-  const { records } = await driver.executeQuery(query, params, { database, routing: neo4j.routing.READ });
+/** Las lecturas de indicadores recorren el proyecto entero: Neo4j las corta acá, aunque quien las pidió ya se haya ido. */
+export const METRICS_TIMEOUT_MS = 20_000;
+
+async function read<T>(driver: Driver, database: string, query: string, params: Record<string, unknown> = {}, timeoutMs?: number): Promise<T[]> {
+  const transactionConfig = timeoutMs === undefined ? {} : { transactionConfig: { timeout: timeoutMs } };
+  const { records } = await driver.executeQuery(query, params, { database, routing: neo4j.routing.READ, ...transactionConfig });
   return records.map((r) => r.toObject() as T);
 }
 
@@ -93,7 +97,7 @@ export async function workOrderContext(driver: Driver, database: string, project
 }
 
 export async function metricsRaw(driver: Driver, database: string, projectId: string): Promise<MetricsRaw> {
-  const rows = await read<MetricsRaw>(driver, database, METRICS_RAW, { projectId });
+  const rows = await read<MetricsRaw>(driver, database, METRICS_RAW, { projectId }, METRICS_TIMEOUT_MS);
   const row = rows[0];
   if (!row) throw new Error('metrics query returned no rows');
   return row;
@@ -103,7 +107,7 @@ export async function metricsRaw(driver: Driver, database: string, projectId: st
 export const UNTRACED_COMMITS_LIMIT = 200;
 
 export async function untracedCommits(driver: Driver, database: string, projectId: string, limit = UNTRACED_COMMITS_LIMIT): Promise<UntracedCommits> {
-  const rows = await read<Omit<UntracedCommits, 'truncated' | 'byClass'> & { mergeCount: number; bookkeepingCount: number; codeCount: number }>(driver, database, UNTRACED_COMMITS, { projectId, limit: neo4j.int(limit), bookkeepingSubject: BOOKKEEPING_SUBJECT_PATTERN });
+  const rows = await read<Omit<UntracedCommits, 'truncated' | 'byClass'> & { mergeCount: number; bookkeepingCount: number; codeCount: number }>(driver, database, UNTRACED_COMMITS, { projectId, limit: neo4j.int(limit), bookkeepingSubject: BOOKKEEPING_SUBJECT_PATTERN }, METRICS_TIMEOUT_MS);
   const row = rows[0];
   // Sin commits sin trazar el subquery no devuelve filas: es el caso sano, no un error.
   if (!row) return { total: 0, danglingRefs: 0, byClass: { merge: 0, bookkeeping: 0, code: 0 }, truncated: false, items: [] };
