@@ -19,6 +19,7 @@ import { RenderError, type RenderService } from '../render/service.js';
 import { entryScreen, exportDesignHtml, ExportError, screensOf, standaloneScreen, type DesignFiles, type DesignImages } from './html.js';
 import { exportDesignMarkdown } from './markdown.js';
 import { exportDesignPdf } from './pdf.js';
+import { exportDesignPptx } from './pptx.js';
 import { exportDesignReact } from './react.js';
 import { exportDesignZip } from './zip.js';
 
@@ -127,6 +128,11 @@ async function produce(renderer: RenderService, repos: OrgRepositories, request:
     case 'pdf': {
       const { content, notes } = await exportDesignPdf(renderer, { ...source, kind: source.design.kind }, signal);
       return { fileName: exportFileName(title, 'pdf'), mediaType: 'application/pdf', content, notes };
+    }
+    case 'pptx': {
+      if (source.design.kind !== 'deck') throw new JobError('not_a_deck');
+      const { content, notes } = await exportDesignPptx(renderer, { ...source, kind: 'deck' }, title, signal);
+      return { fileName: exportFileName(title, 'pptx'), mediaType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', content, notes };
     }
     case 'markdown':
       return markdown(repos, source);

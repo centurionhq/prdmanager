@@ -28,15 +28,19 @@ export interface PageRequest {
   html: string;
 }
 
-export interface PngRequest extends PageRequest {
+export interface ViewportRequest extends PageRequest {
   width: number;
   height: number;
 }
+
+export type PngRequest = ViewportRequest;
 
 export interface RenderService {
   /** Whether this machine can draw in isolation. */
   available(): Promise<boolean>;
   png(request: PngRequest, signal?: AbortSignal): Promise<Buffer>;
+  /** The page's own tree once it has loaded, as the browser has it. */
+  dom(request: ViewportRequest, signal?: AbortSignal): Promise<string>;
   /** The page printed, on the paper its own `@page` asks for. */
   pdf(request: PageRequest, signal?: AbortSignal): Promise<Buffer>;
   /** Whether this machine can take the text out of a PDF in isolation. */
@@ -235,6 +239,24 @@ export function createRenderService({
     return image;
   }
 
+  /** The browser writes the tree to its standard output, which the shell keeps inside the sandbox. */
+  async function serialized({ html, width, height }: ViewportRequest, signal?: AbortSignal): Promise<string> {
+    const tree = await inSandbox(
+      {
+        inputName: 'page.html',
+        input: html,
+        outputName: 'dom.html',
+        command: (browser) => [
+          ...['/bin/sh', '-c', '"$0" "$@" >/out/dom.html 2>/dev/null', browser],
+          ...['--headless', '--disable-gpu', '--disable-dev-shm-usage', '--user-data-dir=/tmp/profile', '--hide-scrollbars', `--window-size=${width},${height}`],
+          ...['--dump-dom', 'file:///in/page.html'],
+        ],
+      },
+      signal,
+    );
+    return tree.toString('utf8');
+  }
+
   async function print({ html }: PageRequest, signal?: AbortSignal): Promise<Buffer> {
     const file = await browse(html, 'page.pdf', ['--no-pdf-header-footer', '--print-to-pdf=/out/page.pdf'], signal);
     if (!file.subarray(0, 5).equals(Buffer.from('%PDF-'))) throw new RenderError('failed');
@@ -323,5 +345,9 @@ export function createRenderService({
       return drawing(() => screenshot(request, signal), signal);
     },
     pdf: (request, signal) => drawing(() => print(request, signal), signal),
+    async dom(request, signal) {
+      if (!isSide(request.width) || !isSide(request.height)) throw new RenderError('invalid_request');
+      return drawing(() => serialized(request, signal), signal);
+    },
   };
 }

@@ -21,7 +21,7 @@ export type DesignFiles = ReadonlyMap<string, string>;
 /** `path → data: URL` of the images attached to the design. */
 export type DesignImages = ReadonlyMap<string, string>;
 
-const POLICY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:">`;
+export const POLICY = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:">`;
 /** The serializer's own `<head>`, whose attribute values it writes between double quotes. */
 const HEAD = /^(<!DOCTYPE html>)?<html(?:"[^"]*"|[^">])*><head(?:"[^"]*"|[^">])*>/;
 

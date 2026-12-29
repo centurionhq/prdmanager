@@ -26,6 +26,7 @@ const FAILURES: Readonly<Record<string, string>> = {
   export_too_large: 'El diseño ocupa demasiado para exportarlo.',
   no_slides: 'La presentación no tiene diapositivas.',
   too_many_slides: 'La presentación tiene demasiadas diapositivas.',
+  not_a_deck: 'Solo una presentación se exporta a PPTX.',
   export_quota: 'La organización ya ocupa todo el espacio para exportaciones.',
   access_lost: 'Ya no tenés acceso a este proyecto.',
 };

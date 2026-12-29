@@ -106,7 +106,8 @@ describe('export jobs (WO-1062)', () => {
     [{ format: 'pdf' }, 'isolation_unavailable'],
     [{ format: 'markdown' }, 'no_document'],
     [{ format: 'html', screen: 'no.html' }, 'no_screen'],
-    [{ format: 'pptx' }, 'unsupported_format'],
+    [{ format: 'pptx' }, 'not_a_deck'],
+    [{ format: 'handoff' }, 'unsupported_format'],
   ] as const)('%o fails saying why', async (request, errorCode) => {
     const { enqueue, run, tenant } = await setup();
     const job = await enqueue(request);
@@ -127,6 +128,7 @@ describe('export jobs (WO-1062)', () => {
         throw new RenderError('timeout');
       },
       pdf: async () => Buffer.from('%PDF-'),
+      dom: async () => '',
     };
     const { enqueue, run, tenant } = await setup(flaky);
     const job = await enqueue({ format: 'png' });
