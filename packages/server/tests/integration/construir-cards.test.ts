@@ -58,7 +58,6 @@ describe('construir question cards (WO-900)', () => {
     const refused = [
       { ...valid, cardId: 'another-card' },
       { cardId: card.id, kind: 'confirm', confirmed: true },
-      { ...valid, answers: [kind] },
       { ...valid, answers: [kind, who, { questionId: 'extra', text: 'x' }] },
       { ...valid, answers: [{ questionId: 'kind', optionIds: ['nope'] }, who] },
       { ...valid, answers: [{ questionId: 'kind', optionIds: ['bc', 'prd'] }, who] },
@@ -68,6 +67,18 @@ describe('construir question cards (WO-900)', () => {
 
     expect((await detail(id)).card).toEqual(card);
     expect(llmClient.calls).toHaveLength(1);
+  });
+
+  test('what is left unanswered goes on as an open question', async () => {
+    const { answer, valid, llmClient, detail, id } = await withCard(says('ok'));
+
+    const res = await answer({ ...valid, answers: [valid.answers[1]] });
+
+    expect(res.statusCode).toBe(200);
+    const [state, sent] = llmClient.calls[1]!.messages.slice(-2);
+    expect(sent!.content).toBe('Mis respuestas:\n- Pregunta 1: sin respuesta, queda abierta\n- Pregunta 2: ventas');
+    expect(state!.content).toContain('"open":true');
+    expect((await detail(id)).card).toBeNull();
   });
 
   test('labels written by the model never become the person’s words, and cannot forge a fence', async () => {

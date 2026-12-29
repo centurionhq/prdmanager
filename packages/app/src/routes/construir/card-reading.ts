@@ -12,6 +12,9 @@ type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm' }>;
 type CreationCard = Extract<ConfirmCard, { action: 'create_draft' | 'create_feedback' | 'generate_design' }>;
 
 const RECOMMENDED = ' (la recomendada)';
+/** A question left unanswered, as the server's message says it and as the person reads it. */
+const OPEN = 'sin respuesta, queda abierta';
+const OPEN_SHOWN = 'Sin respuesta, queda abierta';
 
 interface Reading {
   readonly prompt: string;
@@ -75,7 +78,7 @@ export function answerText(card: ConstruirCard, answer: ConstruirCardAnswer): st
   return formatReadings(
     card.questions.flatMap((question) => {
       const entry = answer.answers.find((candidate) => candidate.questionId === question.id);
-      if (!entry) return [];
+      if (!entry) return [{ prompt: question.prompt, parts: [OPEN_SHOWN] }];
       const optionIds = entry.useRecommended ? [question.recommendedOptionId] : (entry.optionIds ?? []);
       const labels = optionIds.flatMap((id) => question.options.find((option) => option.id === id)?.label ?? []);
       const parts = entry.useRecommended ? labels.map((label) => `${label}${RECOMMENDED}`) : labels;
@@ -111,7 +114,7 @@ function readQuestions(card: QuestionsCard, content: string): string | null {
       parts.push(`${option.label}${match[2] ?? ''}`);
       line = line.slice(match[0].length);
     }
-    if (line !== '') parts.push(unescapeFence(line));
+    if (line !== '') parts.push(line === OPEN ? OPEN_SHOWN : unescapeFence(line));
     readings.push({ prompt: question.prompt, parts });
   }
   return formatReadings(readings);

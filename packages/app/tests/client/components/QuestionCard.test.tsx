@@ -62,8 +62,6 @@ describe('QuestionCard — questions (WO-911)', () => {
 
   it('takes every recommendation at once, with what was written where there is none', async () => {
     const onAnswer = renderCard(QUESTIONS);
-    // The server takes a card only with every question answered.
-    expect(button('Usar lo recomendado').disabled).toBe(true);
     await userEvent.type(screen.getByRole('textbox', { name: 'Tu respuesta: ¿Cuántos días tarda hoy?' }), 'Seis');
     await userEvent.click(button('Usar lo recomendado'));
     expect(onAnswer).toHaveBeenCalledWith({
@@ -71,6 +69,12 @@ describe('QuestionCard — questions (WO-911)', () => {
       kind: 'questions',
       answers: [{ questionId: 'who', useRecommended: true }, { questionId: 'evidence', useRecommended: true }, { questionId: 'days', text: 'Seis' }],
     });
+  });
+
+  it('takes the recommendations and leaves the rest open', async () => {
+    const onAnswer = renderCard(QUESTIONS);
+    await userEvent.click(button('Usar lo recomendado'));
+    expect(onAnswer.mock.calls[0]![0].answers).toEqual([{ questionId: 'who', useRecommended: true }, { questionId: 'evidence', useRecommended: true }]);
   });
 
   it('offers no recommendation where the agent gave none', () => {

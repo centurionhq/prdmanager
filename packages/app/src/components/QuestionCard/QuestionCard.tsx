@@ -86,7 +86,7 @@ function Questions({ card, onAnswer, disabled }: { card: QuestionsCard; onAnswer
   const [drafts, setDrafts] = useState<Readonly<Record<string, Draft>>>({});
   const answers = card.questions.flatMap((question) => answerFor(question, drafts[question.id] ?? EMPTY_DRAFT));
   const hasRecommendation = card.questions.some((question) => question.recommendedOptionId !== undefined);
-  // The recommendation where there is one, what was answered elsewhere: the server takes only a whole card.
+  // The recommendation where there is one, what was answered elsewhere; the rest stays open.
   const withRecommended = card.questions.flatMap((question) =>
     question.recommendedOptionId !== undefined ? [{ questionId: question.id, useRecommended: true as const }] : answerFor(question, drafts[question.id] ?? EMPTY_DRAFT),
   );
@@ -117,7 +117,7 @@ function Questions({ card, onAnswer, disabled }: { card: QuestionsCard; onAnswer
       <p className={styles.hint}>Lo que no sepas queda como pregunta abierta.</p>
       <div className={styles.actions}>
         {hasRecommendation ? (
-          <Button disabled={disabled || withRecommended.length < count} onClick={() => onAnswer({ cardId: card.id, kind: 'questions', answers: withRecommended })}>
+          <Button disabled={disabled} onClick={() => onAnswer({ cardId: card.id, kind: 'questions', answers: withRecommended })}>
             Usar lo recomendado
           </Button>
         ) : null}
