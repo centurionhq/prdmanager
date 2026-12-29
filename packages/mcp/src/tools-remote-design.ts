@@ -120,6 +120,42 @@ function registerWrites(server: McpServer, designs: RemoteDesignsPort, auth: Rem
   );
 }
 
+/** Skills are served by the same code the app's agent loads them with: only the ready ones. */
+function registerSkills(server: McpServer, designs: RemoteDesignsPort, auth: RemoteWriteAuth): void {
+  async function served(load: () => Promise<Record<string, unknown>>): Promise<CallToolResult> {
+    const refusal = denied(auth, 'view');
+    if (refusal) return refusal;
+    try {
+      return untrustedResult(await load());
+    } catch (error: unknown) {
+      if (error instanceof RemoteDesignRefusal) return toolErrorResult(error.code, error.message);
+      throw error;
+    }
+  }
+
+  server.registerTool(
+    'load_design_skill',
+    {
+      title: 'Load design skill',
+      description: 'Loads a design skill: its instructions, its files and which of them to read before writing. Without arguments, lists the skills and when to use each.',
+      inputSchema: { skill: z.string().min(1).max(100).optional() },
+      annotations: { title: 'Load design skill', ...READS },
+    },
+    safeTool(async ({ skill }: { skill?: string }) => served(() => designs.loadSkill(skill))),
+  );
+
+  server.registerTool(
+    'read_design_skill_file',
+    {
+      title: 'Read design skill file',
+      description: 'Reads one file of a design skill, or a craft reference (craft/...), as listed by load_design_skill. A long file comes in pages.',
+      inputSchema: { skill: z.string().min(1).max(100), path: z.string().min(1).max(200), page: z.number().int().positive().optional() },
+      annotations: { title: 'Read design skill file', ...READS },
+    },
+    safeTool(async (input: { skill: string; path: string; page?: number }) => served(() => designs.readSkillFile(input))),
+  );
+}
+
 export function registerRemoteDesignTools(server: McpServer, designs: RemoteDesignsPort, auth: RemoteWriteAuth): void {
   server.registerTool(
     'list_designs',
@@ -190,4 +226,5 @@ export function registerRemoteDesignTools(server: McpServer, designs: RemoteDesi
   );
 
   registerWrites(server, designs, auth);
+  registerSkills(server, designs, auth);
 }

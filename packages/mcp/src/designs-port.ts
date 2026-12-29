@@ -67,6 +67,9 @@ export interface RemoteDesignsPort {
   /** `expectedVersion: null` creates the file. `null` back: not a design of this project. Refusals are thrown. */
   write(designId: string, input: { path: string; content: string; expectedVersion: number | null }): Promise<RemoteDesignWrite | null>;
   patch(designId: string, input: { path: string; expectedVersion: number; expectedText: string; replacement: string; occurrence?: number }): Promise<RemoteDesignWrite | null>;
+  /** The design skills as the app's agent loads them: without a name, their index. Refusals are thrown. */
+  loadSkill(skill?: string): Promise<Record<string, unknown>>;
+  readSkillFile(input: { skill: string; path: string; page?: number }): Promise<Record<string, unknown>>;
   /** What would stop it from being delivered; empty when nothing would. */
   validate(designId: string): Promise<{ path: string; code: string; message: string }[] | null>;
 }

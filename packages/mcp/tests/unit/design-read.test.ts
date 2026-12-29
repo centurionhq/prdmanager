@@ -21,6 +21,8 @@ function port(): RemoteDesignsPort {
     write: vi.fn(),
     patch: vi.fn(),
     validate: vi.fn(),
+    loadSkill: vi.fn(),
+    readSkillFile: vi.fn(),
   };
 }
 
@@ -43,7 +45,7 @@ describe('the read tools of the designs', () => {
 
     const { tools } = await client.listTools();
 
-    expect(tools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name)).toEqual(['list_designs', 'get_design', 'read_design_file', 'read_design_system', 'list_design_comments', 'validate_design']);
+    expect(tools.filter((tool) => tool.annotations?.readOnlyHint).map((tool) => tool.name)).toEqual(['list_designs', 'get_design', 'read_design_file', 'read_design_system', 'list_design_comments', 'validate_design', 'load_design_skill', 'read_design_skill_file']);
   });
 
   test('refuse a role that cannot see, without reaching the port', async () => {

@@ -203,3 +203,32 @@ describe('writing designs over the remote MCP', () => {
     expect(await call('validate_design', { design_id: theirs.design.id })).toMatchObject({ isError: true, data: { error: 'not_found' } });
   });
 });
+
+describe('skills of the catalog over the remote MCP', () => {
+  test('serves the ready ones as the agent gets them, and none that waits for a provider or for code', async () => {
+    const { tenant, connect } = await start();
+    const mine = await tenant(['mcp:read'], 'member', 'viewer');
+    const call = await connect(mine.project.graphProjectId, mine.secret);
+
+    const { skills } = (await call('load_design_skill')).data;
+    expect(skills).toContain('- deck ');
+    expect(skills).not.toContain('image-generation');
+    expect((await call('load_design_skill', { skill: 'deck' })).data).toMatchObject({ skill: 'deck', readBeforeWriting: expect.arrayContaining(['seed.html']) });
+    expect((await call('read_design_skill_file', { skill: 'deck', path: 'seed.html' })).data).toMatchObject({ path: 'seed.html', page: 1, content: expect.stringContaining('<') });
+
+    for (const skill of ['image-generation', 'video-generation']) {
+      expect(await call('load_design_skill', { skill }), skill).toMatchObject({ isError: true, data: { error: 'skill_unavailable' } });
+      expect(await call('read_design_skill_file', { skill, path: 'SKILL.md' }), skill).toMatchObject({ isError: true, data: { error: 'skill_unavailable' } });
+    }
+    expect(await call('load_design_skill', { skill: '../deck' })).toMatchObject({ isError: true, data: { error: 'no_such_skill' } });
+    expect(await call('read_design_skill_file', { skill: 'deck', path: '../../package.json' })).toMatchObject({ isError: true, data: { error: 'no_such_file' } });
+  });
+
+  test('not to a token without the read scope', async () => {
+    const { tenant, connect } = await start();
+    const mine = await tenant(['mcp:write']);
+    const call = await connect(mine.project.graphProjectId, mine.secret);
+
+    expect(await call('load_design_skill', { skill: 'deck' })).toMatchObject({ isError: true, data: { error: 'missing_scope' } });
+  });
+});

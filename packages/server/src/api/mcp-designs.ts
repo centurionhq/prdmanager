@@ -5,6 +5,8 @@
 import { RemoteDesignRefusal, type RemoteDesignsPort, type RemoteDesignSummary, type RemoteDesignWrite } from '@prdm/mcp/lib';
 import { createTenantDb, type DesignRecord } from '@prdm/db';
 import type { Pool } from 'pg';
+import { AgentToolError, type AgentToolContext } from '../agent/tools/context.js';
+import { loadSkillTool, readSkillFileTool } from '../agent/tools/load-skill.js';
 import { createDesignStore, DesignStoreError, type DesignAuthor, type DesignStore, type DesignWrite } from '../design/store.js';
 import { validateDesign } from '../design/validate.js';
 import { projectDesignSystem } from '../design/project-catalog.js';
@@ -46,7 +48,19 @@ export function createMcpDesigns({ pool, orgId, projectId, catalog, userId }: { 
     }
   }
 
+  /** The agent's own skill tools: the same states, pages and refusals. They read nothing of the context. */
+  async function skill(load: (context: AgentToolContext) => Promise<unknown>): Promise<Record<string, unknown>> {
+    try {
+      return (await load({} as AgentToolContext)) as Record<string, unknown>;
+    } catch (error: unknown) {
+      if (error instanceof AgentToolError) throw new RemoteDesignRefusal(error.code, error.message);
+      throw error;
+    }
+  }
+
   return {
+    loadSkill: (id) => skill((context) => loadSkillTool.execute(context, { skill: id })),
+    readSkillFile: (input) => skill((context) => readSkillFileTool.execute(context, input)),
     create: async ({ title, kind }) => summary(await repos.designs.create({ projectId, title, kind, createdBy: userId })),
     write: (designId, input) => change(designId, input.path, 'wrote', (writer, author) => writer.writeFile(designId, input, author)),
     patch: (designId, input) => change(designId, input.path, 'patched', (writer, author) => writer.patchFile(designId, input, author)),
