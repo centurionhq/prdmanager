@@ -284,7 +284,8 @@ describe('app router', () => {
       mountOrdenes();
 
       const code = (await screen.findByText(CODE)).textContent ?? '';
-      expect(consoleError).toHaveBeenCalledWith(`[route-error] ${code}`, expect.any(Error));
+      // Logged from an effect, which may run after the text is already on screen.
+      await waitFor(() => expect(consoleError).toHaveBeenCalledWith(`[route-error] ${code}`, expect.any(Error)));
     });
 
     it('(c) "Reintentar" redraws the real screen once the cause is gone', async () => {
