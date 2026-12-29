@@ -3,7 +3,7 @@
  * sees no pictures and keeps receiving the marks in words. The page is the sanitized one of the HTML export
  * with our drawing over it, and it is only ever drawn isolated.
  */
-import type { AnnotationCapture, DesignKind } from '@prdm/contracts';
+import { DECK_SLIDE_CLASS, type AnnotationCapture, type DesignKind } from '@prdm/contracts';
 import { escapeHtml } from '../email/sanitize.js';
 import type { RenderService } from '../render/service.js';
 import { standaloneScreen, type DesignFiles, type DesignImages } from './html.js';
@@ -53,8 +53,11 @@ export function annotatedPage(html: string, marks: readonly Mark[], { width, hei
 export async function captureAnnotations(
   renderer: RenderService,
   source: { design: { kind: DesignKind }; files: DesignFiles; images: DesignImages; tokensCss: string | null },
-  { path, width, height, marks }: AnnotationCapture,
+  { path, slide, width, height, marks }: AnnotationCapture,
 ): Promise<Buffer> {
-  const html = standaloneScreen(source.files, path, source.images, source.tokensCss, source.design.kind === 'deck');
+  const deck = source.design.kind === 'deck';
+  const screen = standaloneScreen(source.files, path, source.images, source.tokensCss, deck);
+  // The board showed that slide alone, and the marks are placed over it. The id is one the schema bounds.
+  const html = deck && slide ? atEndOfBody(screen, `<style>body > section.${DECK_SLIDE_CLASS}:not(#${slide}){display:none!important}</style>`) : screen;
   return renderer.png({ html: annotatedPage(html, marks, { width, height }), width, height });
 }

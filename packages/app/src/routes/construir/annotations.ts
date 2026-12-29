@@ -20,6 +20,8 @@ export interface Mark {
   readonly designId: string;
   readonly title: string;
   readonly path: string;
+  /** The slide of a deck it is on: they all share one file. */
+  readonly slide?: MarkedSlide;
   readonly tool: MarkTool;
   readonly from: Point;
   readonly to: Point;
@@ -30,6 +32,11 @@ export interface Mark {
   /** The one an arrow points at. */
   readonly into?: string;
   readonly note?: string;
+}
+
+export interface MarkedSlide {
+  readonly id: string;
+  readonly number: number;
 }
 
 export interface ScreenSize {
@@ -85,6 +92,7 @@ export interface Screen {
   readonly designId: string;
   readonly title: string;
   readonly path: string;
+  readonly slide?: MarkedSlide;
   readonly layers: readonly Layer[];
   readonly rects: readonly Placed[];
   readonly size?: ScreenSize;
@@ -93,9 +101,9 @@ export interface Screen {
 /** `null` when what was done is not a mark: a box or an arrow that was not dragged, or too many already. */
 export function drawn(marks: readonly Mark[], screen: Screen, tool: 'rect' | 'arrow', from: Point, to: Point): Mark | null {
   if (marks.length >= MARKS_MAX || Math.hypot(to.x - from.x, to.y - from.y) < DRAG_MIN) return null;
-  const { designId, title, path, rects, layers, size } = screen;
+  const { designId, title, path, slide, rects, layers, size } = screen;
   const named = (id: string | undefined): string => nameOf(layers.find((layer) => layer.id === id));
-  const base = { id: (marks.at(-1)?.id ?? 0) + 1, designId, title, path, tool, from, to, ...(size ? { size } : {}) };
+  const base = { id: (marks.at(-1)?.id ?? 0) + 1, designId, title, path, ...(slide ? { slide } : {}), tool, from, to, ...(size ? { size } : {}) };
   return tool === 'rect' ? { ...base, over: named(boxed(rects, from, to)) } : { ...base, over: named(at(rects, from)), into: named(at(rects, to)) };
 }
 
@@ -103,14 +111,14 @@ export function drawn(marks: readonly Mark[], screen: Screen, tool: 'rect' | 'ar
 export function noted(marks: readonly Mark[], screen: Screen, point: Point, text: string): readonly Mark[] {
   const note = plain(text, NOTE_MAX);
   if (note === '') return marks;
-  const { designId, title, path, rects, layers, size } = screen;
+  const { designId, title, path, slide, rects, layers, size } = screen;
   const holder = marks.findLast(
-    (mark) => mark.designId === designId && mark.path === path && mark.tool === 'rect' && contains({ elementId: '', x: Math.min(mark.from.x, mark.to.x), y: Math.min(mark.from.y, mark.to.y), width: Math.abs(mark.to.x - mark.from.x), height: Math.abs(mark.to.y - mark.from.y) }, point),
+    (mark) => onScreen(mark, screen) && mark.tool === 'rect' && contains({ elementId: '', x: Math.min(mark.from.x, mark.to.x), y: Math.min(mark.from.y, mark.to.y), width: Math.abs(mark.to.x - mark.from.x), height: Math.abs(mark.to.y - mark.from.y) }, point),
   );
   if (holder) return marks.map((mark) => (mark === holder ? { ...mark, note } : mark));
   if (marks.length >= MARKS_MAX) return marks;
   const over = nameOf(layers.find((layer) => layer.id === at(rects, point)));
-  return [...marks, { id: (marks.at(-1)?.id ?? 0) + 1, designId, title, path, tool: 'text', from: point, to: point, over, note, ...(size ? { size } : {}) }];
+  return [...marks, { id: (marks.at(-1)?.id ?? 0) + 1, designId, title, path, ...(slide ? { slide } : {}), tool: 'text', from: point, to: point, over, note, ...(size ? { size } : {}) }];
 }
 
 const SHAPES: Readonly<Record<MarkTool, (mark: Mark) => string>> = {
@@ -119,7 +127,13 @@ const SHAPES: Readonly<Record<MarkTool, (mark: Mark) => string>> = {
   text: ({ over }) => `Texto sobre ${over}`,
 };
 
-const screenKey = (mark: Mark): string => `${mark.designId}:${mark.path}`;
+const screenKey = (mark: Pick<Mark, 'designId' | 'path' | 'slide'>): string => `${mark.designId}:${mark.path}:${mark.slide?.id ?? ''}`;
+
+/** Whether a mark was made on that screen; a slide of a deck is a screen of its own. */
+export const onScreen = (mark: Mark, screen: Pick<Screen, 'designId' | 'path' | 'slide'>): boolean => screenKey(mark) === screenKey(screen);
+
+/** What a marked screen is called in words. */
+const screenName = ({ path, slide }: Mark): string => (slide ? `diapositiva ${slide.number}` : plain(path, NAME_MAX));
 
 /** Screen by screen, in the order they were first marked, numbered as `numbered` numbers them. */
 export function numbered(marks: readonly Mark[]): readonly (Mark & { readonly number: number })[] {
@@ -135,7 +149,7 @@ export function describeMarks(marks: readonly Mark[]): string {
   let screen = '';
   return numbered(marks)
     .flatMap((mark) => {
-      const heading = screenKey(mark) === screen ? [] : [several ? `${plain(mark.path, NAME_MAX)} de «${plain(mark.title, NAME_MAX)}»` : plain(mark.path, NAME_MAX)];
+      const heading = screenKey(mark) === screen ? [] : [several ? `${screenName(mark)} de «${plain(mark.title, NAME_MAX)}»` : screenName(mark)];
       screen = screenKey(mark);
       return [...heading, `${mark.number}. ${SHAPES[mark.tool](mark)}${mark.note ? `: «${mark.note}»` : ''}.`];
     })
@@ -144,7 +158,7 @@ export function describeMarks(marks: readonly Mark[]): string {
 
 export function annotationLabel(marks: readonly Mark[]): string {
   const screens = new Set(marks.map(screenKey)).size;
-  const where = screens === 1 ? plain(marks[0]!.path, NAME_MAX) : `${screens} pantallas`;
+  const where = screens === 1 ? screenName(marks[0]!) : `${screens} pantallas`;
   return `${where} · ${marks.length === 1 ? '1 anotación' : `${marks.length} anotaciones`}`;
 }
 
@@ -161,10 +175,11 @@ export function annotationTarget(marks: readonly Mark[]): ConstruirTarget | unde
 /** What is drawn for people (WO-1074): one picture per marked screen, numbered as the words number them. */
 export function captureShots(marks: readonly Mark[]): readonly AnnotationCapture[] {
   const shots = new Map<string, AnnotationCapture>();
-  for (const { designId, path, tool, from, to, note, number, size } of numbered(marks)) {
+  for (const mark of numbered(marks)) {
+    const { designId, path, slide, tool, from, to, note, number, size } = mark;
     if (!size) continue;
-    const key = `${designId}:${path}`;
-    const shot = shots.get(key) ?? { designId, path, width: Math.round(size.width), height: Math.round(size.height), marks: [] };
+    const key = screenKey(mark);
+    const shot = shots.get(key) ?? { designId, path, ...(slide ? { slide: slide.id } : {}), width: Math.round(size.width), height: Math.round(size.height), marks: [] };
     shot.marks.push({ number, tool, from, to, ...(note ? { note } : {}) });
     shots.set(key, shot);
   }

@@ -23,7 +23,7 @@ import { DeckSide } from './deck/DeckSide.js';
 import { fileKeyOf, slidePath, splitScreen } from './deck/deck-source.js';
 import { DeckView } from './deck/DeckView.js';
 import { slideScreens, useDecks } from './deck/use-decks.js';
-import { drawn, noted, numbered, NOTE_MAX, type Mark, type MarkTool } from './annotations.js';
+import { drawn, noted, numbered, onScreen, NOTE_MAX, type Mark, type MarkTool } from './annotations.js';
 import { useCompare, type Comparison } from './use-compare.js';
 import { listDesignRevisions } from '../../api/design-revisions.js';
 import { DesignComments } from './DesignComments.js';
@@ -325,15 +325,15 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
         render: (view) => {
           const inScreen = ([elementId, box]: [string, Box]) => ({ elementId, x: (box.x - view.frame.x) / view.scale, y: (box.y - view.frame.y) / view.scale, width: box.width / view.scale, height: box.height / view.scale });
           const size = { width: view.frame.width / view.scale, height: view.frame.height / view.scale };
-          const target = { designId: chosen.id, title: chosen.title, path: selection!.path, layers: markable, rects: [...view.rects].map(inScreen), size };
+          const target = { designId: chosen.id, title: chosen.title, path: selection!.path, ...(chosenSlide ? { slide: { id: chosenSlide.id, number: chosenSlide.number } } : {}), layers: markable, rects: [...view.rects].map(inScreen), size };
           return (
             <AnnotationLayer
               key={active}
-              label={`Marcas sobre ${target.path}`}
+              label={`Marcas sobre ${chosenSlide ? `la diapositiva ${chosenSlide.number}` : target.path}`}
               frame={view.frame}
               scale={view.scale}
               tool={tool}
-              shapes={numbered(marks).filter((mark) => mark.designId === chosen.id && mark.path === target.path)}
+              shapes={numbered(marks).filter((mark) => onScreen(mark, target))}
               noteMax={NOTE_MAX}
               onWheel={view.wheel}
               onDraw={(from, to) => {

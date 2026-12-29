@@ -187,8 +187,8 @@ for (const viewport of VIEWPORTS) {
       await show(page, 'Lienzo');
       await page.getByRole('button', { name: 'Anotar', exact: true }).click();
       await page.getByRole('application').focus();
-      await page.getByRole('button', { name: /index\.html/ }).first().click();
-      const layer = page.getByLabel('Marcas sobre index.html');
+      await page.getByRole('button', { name: /Elegir la diapositiva 1/ }).first().click();
+      const layer = page.getByLabel('Marcas sobre la diapositiva 1');
       await expect(layer).toBeVisible();
       const box = (await layer.boundingBox())!;
       await page.mouse.move(box.x + box.width * 0.2, box.y + box.height * 0.1);

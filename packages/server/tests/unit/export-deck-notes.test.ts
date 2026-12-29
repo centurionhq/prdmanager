@@ -83,6 +83,15 @@ describe('the speaker notes of a deck', () => {
     for (const page of pages) expect(page).not.toContain(SECRET);
   });
 
+  test('an annotated slide is pictured alone, as the board showed it when it was marked', async () => {
+    const { renderer, pages } = recorder();
+    const two = new Map([['index.html', '<!doctype html><html><head></head><body><section class="slide" id="a">Uno</section><section class="slide" id="b">Dos</section></body></html>']]);
+
+    await captureAnnotations(renderer, { design: { kind: 'deck' }, files: two, images, tokensCss: null }, { designId: '00000000-0000-4000-8000-000000000000', path: 'index.html', slide: 'b', width: 1280, height: 720, marks: [] });
+
+    expect(pages[0]).toContain('body > section.slide:not(#b){display:none!important}');
+  });
+
   test('a design that is not a deck keeps what it wrote', () => {
     expect(exportDesignHtml(files, images, null, false).content).toContain(SECRET);
   });

@@ -2,6 +2,7 @@
  * Attaching a file and importing a design from outside (SDD-155; PRD-046 phase 6): the types and sizes
  * admitted, the sources, and why a source can be disabled.
  */
+import { deckSlideIdSchema } from './deck.js';
 import { z } from 'zod';
 import { designPathSchema } from './design.js';
 
@@ -120,6 +121,8 @@ const point = z.strictObject({ x: z.number().min(-10_000).max(20_000), y: z.numb
 export const annotationCaptureSchema = z.strictObject({
   designId: z.uuid(),
   path: designPathSchema,
+  /** The slide of a deck that was marked. */
+  slide: deckSlideIdSchema.optional(),
   width: z.number().int().min(200).max(4_000),
   height: z.number().int().min(100).max(10_000),
   marks: z
