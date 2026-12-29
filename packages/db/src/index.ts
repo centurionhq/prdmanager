@@ -23,6 +23,7 @@ export * from './organizations.js';
 export * from './pagination.js';
 export * from './platform-admins.js';
 export * from './platform-audit.js';
+export * from './connector-repository.js';
 export * from './preferences-repository.js';
 export * from './user-content-repository.js';
 export { PREFERENCE_MAX_LENGTH } from './schema/preferences.js';

@@ -181,6 +181,14 @@ const rawServerEnvSchema = z.object({
   PRDM_IMPORT_FIGMA_TOKEN: z.string().min(1).optional(),
   /** The organizations (slugs) whose imports may use those tokens. */
   PRDM_IMPORT_CREDENTIAL_ORGS: z.string().optional().default(''),
+  // SDD-156 (R18.4): where connectors may read from, and the key their credentials are kept with. Without
+  // hosts no connector goes out; without the key no credential can be saved or used.
+  PRDM_CONNECTOR_ALLOWED_HOSTS: z.string().optional().default(''),
+  PRDM_CONNECTOR_KEY: z
+    .string()
+    .regex(/^[0-9a-fA-F]{64}$/, 'PRDM_CONNECTOR_KEY must be 32 bytes in hexadecimal')
+    .optional()
+    .or(z.literal('').transform(() => undefined)),
   PRDM_AGENT_DAILY_TOKENS_GLOBAL: positiveIntegerSchema(2_000_000, 'PRDM_AGENT_DAILY_TOKENS_GLOBAL'),
   PRDM_AGENT_RPM_PER_USER: positiveIntegerSchema(10, 'PRDM_AGENT_RPM_PER_USER'),
   // WO-1111 (ADR-015 H4): `1` adds a reviewer to Construir's writing turns. Off by default.
@@ -271,6 +279,8 @@ export interface ServerEnv {
   designRenderer?: { browserPath?: string };
   /** Absent, nothing is imported from the network. */
   imports?: { allowedHosts: string[]; githubToken?: string; figmaToken?: string; credentialOrgs: string[] };
+  /** Data connectors (SDD-156). No hosts, the default: nothing is read from outside. No key: no credentials. */
+  connectors?: { allowedHosts: string[]; key?: string };
   /** `false` switches the isolated renderer off. */
   renderer?: boolean;
   /** Absent while designs cannot be previewed. */
@@ -325,6 +335,7 @@ export function resolveServerEnv(env: NodeJS.ProcessEnv): ServerEnv {
       figmaToken: data.PRDM_IMPORT_FIGMA_TOKEN,
       credentialOrgs: list(data.PRDM_IMPORT_CREDENTIAL_ORGS),
     },
+    connectors: { allowedHosts: list(data.PRDM_CONNECTOR_ALLOWED_HOSTS), key: data.PRDM_CONNECTOR_KEY },
     trustProxy: data.PRDM_TRUST_PROXY,
     collabMaxPayloadBytes: Number.parseInt(data.PRDM_COLLAB_MAX_PAYLOAD_BYTES, 10),
     collabLimits: {

@@ -330,6 +330,13 @@
       "when": 1798492000000,
       "tag": "0100_user_content",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1798492001000,
+      "tag": "0101_connectors",
+      "breakpoints": true
     }
   ]
 }

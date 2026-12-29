@@ -18,6 +18,14 @@ describe('resolveServerEnv', () => {
     expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_AGENT_DOCUMENT_REVIEW: 'true' }).documentReview).toBe(false);
   });
 
+  test('reads where connectors may go and their key, and refuses a key of another size', () => {
+    const env = resolveServerEnv({ ...VALID_RAW_ENV, PRDM_CONNECTOR_ALLOWED_HOSTS: 'a.test, b.test', PRDM_CONNECTOR_KEY: 'a1'.repeat(32) });
+
+    expect(env.connectors).toEqual({ allowedHosts: ['a.test', 'b.test'], key: 'a1'.repeat(32) });
+    expect(resolveServerEnv({ ...VALID_RAW_ENV, PRDM_CONNECTOR_KEY: '' }).connectors?.key).toBeUndefined();
+    expect(() => resolveServerEnv({ ...VALID_RAW_ENV, PRDM_CONNECTOR_KEY: 'abc' })).toThrow(/PRDM_CONNECTOR_KEY/);
+  });
+
   test('parses a minimal valid environment with defaults', () => {
     const env = resolveServerEnv(VALID_RAW_ENV);
     expect(env).toEqual({
@@ -31,6 +39,7 @@ describe('resolveServerEnv', () => {
       designJobs: { perDay: 20, concurrency: 1 },
       designCritique: { maxRounds: 2, maxTokens: 200_000 },
       designRenderer: {},
+      connectors: { allowedHosts: [], key: undefined },
       trustProxy: false,
       collabMaxPayloadBytes: 1_048_576,
       collabLimits: {
