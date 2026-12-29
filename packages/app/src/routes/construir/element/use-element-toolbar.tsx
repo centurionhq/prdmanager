@@ -36,6 +36,8 @@ export interface ElementToolbarInput {
 export interface ElementToolbarState {
   readonly layer: ElementLayer | undefined;
   readonly saving: boolean;
+  /** A refused save of what is no longer picked, which the bar cannot say over it. */
+  readonly lost: string | null;
   /** Alt+F10 and Ctrl or Cmd with B, I, U, heard in the app. */
   readonly keyDown: (event: KeyboardEvent) => void;
 }
@@ -67,11 +69,15 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
   const [saving, setSaving] = useState(false);
   const writing = useRef(false);
   const [notice, setNotice] = useState<Notice | null>(null);
+  const [lost, setLost] = useState<string | null>(null);
   const [inspected, setInspected] = useState<{ elementId: string; styles: Styles } | null>(null);
   const [range, setRange] = useState<(Range & { elementId: string }) | null>(null);
 
   const design = target?.design;
   const elementKey = target ? `${target.design.id}:${target.path}:${target.elementId}` : null;
+  /** What is picked now, for an answer that arrives after it was. */
+  const pickedNow = useRef(elementKey);
+  pickedNow.current = elementKey;
   const fileKey = target ? `${target.design.id}:${target.design.revision}:${target.path}:${tick}` : null;
   /** The screen as the server has it, the design's files and the colors it declares. */
   const read = useLoad(fileKey, async () => {
@@ -93,6 +99,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
   useEffect(() => {
     setRange(null);
     setNotice(null);
+    setLost(null);
   }, [elementKey]);
 
   useEffect(() => {
@@ -101,30 +108,35 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
 
   const say = (text: string, problem = false): void => setNotice(elementKey === null ? null : { key: elementKey, text, problem });
 
-  /** Writes the screen: shown first, and taken back if it is not kept. */
-  function write(operations: DesignPatchOperation[], preview?: { styles?: Record<string, string>; runs?: DesignTextRun[] }, then?: () => void): void {
+  /** Writes the screen: shown first, and taken back if it is not kept. `note` is said about what is being done. */
+  function write(operations: DesignPatchOperation[], preview?: { styles?: Record<string, string>; runs?: DesignTextRun[] }, then?: () => void, note?: string): void {
     if (!target || !current) return;
     // Nothing is written over a version that is being read, and it is said rather than swallowed.
     if (!fresh || writing.current) return say('Todavía estamos guardando y leyendo la pantalla. Probá de nuevo en un momento.');
     writing.current = true;
     setSaving(true);
-    setNotice(null);
+    if (note) say(note);
+    else setNotice(null);
+    setLost(null);
     const { design: written, path, elementId } = target;
+    // The frame it was made on, which another screen may have replaced by the time the answer arrives.
+    const send = link.current;
     const shown = preview && {
       ...(preview.runs ? { runs: preview.runs } : {}),
       ...(preview.styles ? { styles: Object.fromEntries(Object.entries(preview.styles).filter(([name]) => PREVIEWED.has(name))) } : {}),
     };
-    if (shown && Object.keys(shown).some((key) => key !== 'styles' || Object.keys(shown.styles!).length > 0)) link.current?.({ type: 'preview', elementId, ...shown });
+    if (shown && Object.keys(shown).some((key) => key !== 'styles' || Object.keys(shown.styles!).length > 0)) send?.({ type: 'preview', elementId, ...shown });
     editDesign(orgSlug, projectSlug, written.id, { path, expectedVersion: current.file.version, operations }).then(
       ({ revision }) => {
         onWritten(written.id, revision);
-        then?.();
+        if (pickedNow.current === elementKey) then?.();
         finish();
       },
       (error: unknown) => {
-        link.current?.({ type: 'revert', elementId });
-        link.current?.({ type: 'inspect', elementId });
-        say(reason(error), true);
+        send?.({ type: 'revert', elementId });
+        send?.({ type: 'inspect', elementId });
+        if (pickedNow.current === elementKey) say(reason(error), true);
+        else setLost(`En ${path} de «${written.title}»: ${reason(error)}`);
         if (error instanceof ApiClientError && error.code === 'element_locked') setLockTick((n) => n + 1);
         finish();
       },
@@ -144,35 +156,34 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
     write([{ kind: 'set-rich-text', id: target!.elementId, runs }], { runs });
   }
 
-  const style = (next: Record<string, string>): void => {
+  const style = (next: Record<string, string>, note?: string): void => {
     setInspected((last) => (last && last.elementId === target?.elementId ? { ...last, styles: { ...last.styles, ...next } } : last));
-    write([{ kind: 'set-style', id: target!.elementId, styles: next }], { styles: next });
+    write([{ kind: 'set-style', id: target!.elementId, styles: next }], { styles: next }, undefined, note);
   };
 
   /** A range can only be formatted where the whole text can be written again. */
   const stretch = (): Range | null => {
-    if (!picked || !element) return null;
-    if (element.runs === null) {
-      say(WHOLE);
-      return null;
-    }
+    if (!picked || !element || element.runs === null) return null;
     const length = element.runs.reduce((total, run) => total + run.text.length, 0);
     return picked.end <= length ? picked : null;
   };
+
+  /** Said when a range was selected and the format goes to the whole element instead. */
+  const whole = picked && element?.runs === null ? WHOLE : undefined;
 
   const actions: ElementActions = {
     style,
     mark: (mark) => {
       const over = stretch();
       if (over) return rewrite({ [mark]: !isAll(element!.runs!, over, mark) }, over);
-      if (mark === 'bold') return style({ 'font-weight': Number(styleNow['font-weight'] ?? 0) >= 600 ? '400' : '700' });
-      if (mark === 'italic') return style({ 'font-style': styleNow['font-style'] === 'italic' ? 'normal' : 'italic' });
-      style({ 'text-decoration': (styleNow['text-decoration'] ?? '').includes('underline') ? 'none' : 'underline' });
+      if (mark === 'bold') return style({ 'font-weight': Number(styleNow['font-weight'] ?? 0) >= 600 ? '400' : '700' }, whole);
+      if (mark === 'italic') return style({ 'font-style': styleNow['font-style'] === 'italic' ? 'normal' : 'italic' }, whole);
+      style({ 'text-decoration': (styleNow['text-decoration'] ?? '').includes('underline') ? 'none' : 'underline' }, whole);
     },
     color: (value) => {
       const over = stretch();
       if (over) return rewrite({ color: value }, over);
-      style({ color: value ?? '' });
+      style({ color: value ?? '' }, whole);
     },
     block: (block: DesignBlock) => {
       if (!element) return;
@@ -309,6 +320,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
 
   return {
     saving,
+    lost,
     keyDown,
     layer: target ? { measure: [...new Set([target.elementId, ...held])], locked: held, link, onMessage: receive, render } : undefined,
   };

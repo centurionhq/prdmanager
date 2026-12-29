@@ -327,6 +327,8 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
   }
 
   function receive(box: FrameBox, message: BridgeMessage, place: HTMLElement): void {
+    // A screen is untrusted: a format it asks for is only heard while the person's keyboard is in it.
+    if (message.type === 'shortcut' && message.shortcut !== 'toolbar' && document.activeElement !== place.querySelector('iframe')) return;
     if (message.type === 'height') {
       const stamp = designs.find((design) => design.id === box.designId)?.screens.find((screen) => screen.path === box.path)?.stamp;
       const height = Math.min(message.height, HEIGHT_MAX);

@@ -107,6 +107,8 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     if (!(event.ctrlKey || event.metaKey) || event.altKey || (key !== 'z' && key !== 'y')) return;
     if (event.target instanceof HTMLElement && ['INPUT', 'SELECT', 'TEXTAREA'].includes(event.target.tagName)) return;
     event.preventDefault();
+    // As with the buttons: not while a change is being saved.
+    if (bar.saving) return;
     step(key === 'y' || event.shiftKey ? 'redo' : 'undo');
   }
 
@@ -136,6 +138,11 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
       {steps.notice && (!selection || selection.designId === steps.notice.designId) ? (
         <p role="alert" className={styles.note}>
           {steps.notice.text}
+        </p>
+      ) : null}
+      {bar.lost !== null ? (
+        <p role="alert" className={styles.note}>
+          {bar.lost}
         </p>
       ) : null}
       <div className={panelStyles.area} data-element-area="" onKeyDown={shortcut}>

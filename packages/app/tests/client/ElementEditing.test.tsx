@@ -18,7 +18,7 @@ vi.mock('../../src/api/design-edit.js', () => ({ editDesign: vi.fn(), listDesign
 
 const DESIGN = { id: 'd1', title: 'Panel', revision: 3, createdAt: '2026-01-01T00:00:00.000Z', docId: null, sectionAnchor: null } as unknown as DesignProject;
 const SOURCE = `<!doctype html><html><head><style>:root{--marca:#1f4fa0}</style></head><body>
-<p data-cn-id="texto">Uno dos tres</p><button data-cn-id="boton">Avisar</button><img data-cn-id="foto" src="a.png" alt="Foto"><p data-cn-id="raro"><span class="x">Raro</span></p></body></html>`;
+<p data-cn-id="texto">Uno dos tres</p><button data-cn-id="boton">Avisar</button><img data-cn-id="foto" src="a.png" alt="Foto"><p data-cn-id="raro"><span class="x">Raro</span></p><ul data-cn-id="lista"><li data-cn-id="item">Punto</li></ul></body></html>`;
 
 const api = { edit: vi.mocked(editApi.editDesign), locks: vi.mocked(editApi.listDesignLocks), lock: vi.mocked(editApi.lockDesignElement), unlock: vi.mocked(editApi.unlockDesignElement), comment: vi.mocked(editApi.commentOnElement) };
 
@@ -48,10 +48,9 @@ function Tab() {
 
 const STYLES = { 'font-size': '16px', 'font-weight': '400' };
 
-/** Renders the tab and picks `elementId` from inside its screen. */
-async function pick(elementId: string) {
-  render(<Tab />);
-  const iframe = (await screen.findByTitle('Vista previa aislada de «Panel» · index.html')) as HTMLIFrameElement;
+/** Plays the frame's end of the bridge for one screen of the board. */
+async function connect(path: string) {
+  const iframe = (await screen.findByTitle(`Vista previa aislada de «Panel» · ${path}`)) as HTMLIFrameElement;
   const post = vi.spyOn(iframe.contentWindow!, 'postMessage').mockImplementation(() => {});
   fireEvent.load(iframe);
   const [init, , transfer] = post.mock.calls[0] as unknown as [{ session: string }, string, MessagePort[]];
@@ -60,12 +59,33 @@ async function pick(elementId: string) {
   port.onmessage = (event) => received.push(event.data);
   const say = (message: object) => act(async () => (port.postMessage({ ...message, session: init.session }), await new Promise((done) => setTimeout(done, 20))));
   await say({ type: 'ready' });
+  return { iframe, received, say };
+}
+
+/** Renders the tab and picks `elementId` from inside its screen. */
+async function pick(elementId: string) {
+  render(<Tab />);
+  const frame = await connect('index.html');
+  const { received, say } = frame;
   await say({ type: 'select', elementId, tag: 'p', text: 'x' });
   await waitFor(() => expect(received).toContainEqual({ type: 'inspect', elementId }));
   await say({ type: 'inspected', elementId, tag: 'p', text: 'x', styles: STYLES, attributes: {}, ancestors: [] });
   await say({ type: 'rects', rects: [{ elementId, x: 10, y: 100, width: 50, height: 20 }] });
   // jsdom lays nothing out: every element is at the origin with no size, which still counts as on the canvas.
-  return { received, say };
+  return frame;
+}
+
+/** A save the test answers when it wants to. */
+function heldSave() {
+  let resolve!: () => void;
+  let reject!: (error: unknown) => void;
+  api.edit.mockReturnValue(
+    new Promise((done, fail) => {
+      resolve = () => done({ file: { version: 8 }, revision: 4 } as never);
+      reject = fail;
+    }),
+  );
+  return { resolve: () => act(async () => resolve()), reject: (error: unknown) => act(async () => reject(error)) };
 }
 
 const toolbar = (name: string) => screen.findByRole('toolbar', { name: `Editar: ${name}` });
@@ -176,5 +196,76 @@ describe('the bar on the board', () => {
     await say({ type: 'range', elementId: 'raro', start: 0, end: 2, marks: { bold: false, italic: false, underline: false, color: null }, rich: false });
     await userEvent.click(button('Negrita'));
     await waitFor(() => expect(operations()[0]!.kind).toBe('set-style'));
+    await waitFor(() => expect(screen.getByText(/el formato se aplica a todo el elemento/)).toBeTruthy());
+  });
+
+  const refused = new ApiClientError(409, 'conflict', 'moved');
+
+  it('takes back and reports a refused save after another element was picked', async () => {
+    const { received, say } = await pick('texto');
+    await toolbar('Texto');
+    const save = heldSave();
+    await userEvent.click(button('Negrita'));
+    await say({ type: 'select', elementId: 'boton', tag: 'button', text: 'x' });
+    await save.reject(refused);
+    await waitFor(() => expect(received).toContainEqual({ type: 'revert', elementId: 'texto' }));
+    expect((await screen.findByText(/La pantalla cambió mientras tanto/)).closest('[role=alert]')!.textContent).toContain('index.html');
+  });
+
+  it('takes back a refused save in the screen it was made on, after another screen was picked', async () => {
+    const first = await pick('texto');
+    await toolbar('Texto');
+    const save = heldSave();
+    await userEvent.click(button('Negrita'));
+    await userEvent.click(screen.getByRole('button', { name: 'Elegir la pantalla detalle.html de «Panel»' }));
+    const second = await connect('detalle.html');
+    await save.reject(refused);
+    await waitFor(() => expect(first.received).toContainEqual({ type: 'revert', elementId: 'texto' }));
+    expect(second.received.filter((message) => message.type === 'revert')).toEqual([]);
+    expect((await screen.findByText(/La pantalla cambió mientras tanto/)).closest('[role=alert]')).toBeTruthy();
+  });
+
+  it('does not undo or redo from the keyboard while a save is in flight', async () => {
+    vi.mocked(designApi.stepDesign).mockResolvedValue({ revision: 5 } as never);
+    await pick('texto');
+    await toolbar('Texto');
+    const save = heldSave();
+    await userEvent.click(button('Negrita'));
+    fireEvent.keyDown(button('Negrita'), { key: 'z', ctrlKey: true });
+    fireEvent.keyDown(button('Negrita'), { key: 'y', ctrlKey: true });
+    expect(designApi.stepDesign).not.toHaveBeenCalled();
+    await save.resolve();
+    fireEvent.keyDown(screen.getByRole('application'), { key: 'z', ctrlKey: true });
+    await waitFor(() => expect(designApi.stepDesign).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps a newer pick when the list it was turned from finishes saving', async () => {
+    const { say } = await pick('item');
+    await toolbar('Texto');
+    const save = heldSave();
+    await userEvent.click(button('Lista'));
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Sin lista' }));
+    await waitFor(() => expect(api.edit).toHaveBeenCalled());
+    await say({ type: 'select', elementId: 'boton', tag: 'button', text: 'x' });
+    await save.resolve();
+    expect(screen.getByTestId('selection').textContent).toBe('boton');
+  });
+
+  it('keeps the list picked after turning it back when nothing else was picked', async () => {
+    await pick('item');
+    await toolbar('Texto');
+    await userEvent.click(button('Lista'));
+    await userEvent.click(screen.getByRole('menuitemradio', { name: 'Sin lista' }));
+    await waitFor(() => expect(screen.getByTestId('selection').textContent).toBe('lista'));
+  });
+
+  it('saves a shortcut told by the screen only when that screen has the keyboard', async () => {
+    const { iframe, say } = await pick('texto');
+    await toolbar('Texto');
+    await say({ type: 'shortcut', elementId: 'texto', shortcut: 'bold' });
+    expect(api.edit).not.toHaveBeenCalled();
+    iframe.focus();
+    await say({ type: 'shortcut', elementId: 'texto', shortcut: 'bold' });
+    await waitFor(() => expect(api.edit).toHaveBeenCalledTimes(1));
   });
 });
