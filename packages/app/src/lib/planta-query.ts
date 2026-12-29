@@ -11,6 +11,8 @@ export interface PlantaQueryResult {
   /** Delivered rows of the view that only the history adds (the ones already on screen are not counted). */
   readonly historyCount: number;
   readonly stationCounts: Readonly<Record<Station, number>>;
+  /** Stopped rows at each station, whatever the Estación and Detenida filters say (SDD-169 D1). */
+  readonly stoppedByStation: Readonly<Record<Station, number>>;
   readonly stoppedCounts: Readonly<Record<PlantaStopped, number>>;
 }
 
@@ -44,6 +46,12 @@ function sortRows(rows: readonly PlantaRow[], sort: SortState<PlantaSortKey> | u
   return sortItems(rows, (row) => compareValue(sort.key, row), sort.direction);
 }
 
+function countByStation(rows: readonly PlantaRow[]): Record<Station, number> {
+  return Object.fromEntries(
+    STATIONS.map((station) => [station, rows.filter((row) => lineStation(row.feature) === station).length]),
+  ) as Record<Station, number>;
+}
+
 export function applyPlantaView(features: readonly FeatureLineDto[], state: PlantaViewState): PlantaQueryResult {
   const viewRows = toPlantaRows(features, state.view);
   const history = state.history || state.stations.includes('entregado');
@@ -62,9 +70,8 @@ export function applyPlantaView(features: readonly FeatureLineDto[], state: Plan
     rows: sortRows(filterItems(found, [inUniverse, inStations, inStopped]), state.sort),
     total: universe.length,
     historyCount: viewRows.filter((row) => isHiddenWithoutHistory(row, state.view)).length,
-    stationCounts: Object.fromEntries(
-      STATIONS.map((station) => [station, forStationCounts.filter((row) => lineStation(row.feature) === station).length]),
-    ) as Record<Station, number>,
+    stationCounts: countByStation(forStationCounts),
+    stoppedByStation: countByStation(filterItems(found, [inUniverse, isStopped])),
     stoppedCounts: { si: stopped, no: forStoppedCounts.length - stopped },
   };
 }

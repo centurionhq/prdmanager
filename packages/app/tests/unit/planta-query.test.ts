@@ -120,6 +120,26 @@ describe('applyPlantaView counts', () => {
     expect(apply('q=entregada').stationCounts).toEqual({ ...zero, producto: 1, entregado: 1 });
   });
 
+  it('counts the stopped rows of each station, ignoring the station and stopped filters (D1)', () => {
+    const expected = { ...zero, producto: 1, diseno_tecnico: 1 };
+
+    expect(apply().stoppedByStation).toEqual(expected);
+    expect(apply('estacion=construccion&detenida=no').stoppedByStation).toEqual(expected);
+    expect(apply('historial=1&estacion=entregado').stoppedByStation).toEqual(expected);
+  });
+
+  it('applies the search and the view to the stopped count of each station', () => {
+    expect(apply('q=alta').stoppedByStation).toEqual({ ...zero, diseno_tecnico: 1 });
+    expect(apply('vista=prd').stoppedByStation).toEqual(zero);
+  });
+
+  it('counts a BC under the station of its stopped child', () => {
+    const parent = line('BC-007', 'Con hijo detenido', { children: [line('PRD-002', 'Hijo', { kind: 'PRD', andonStation: 'planificacion' })] });
+    const result = applyPlantaView([parent], parsePlantaViewState(new URLSearchParams()));
+
+    expect(result.stoppedByStation).toEqual({ ...zero, planificacion: 1 });
+  });
+
   it('counts stopped values ignoring its own filter but applying the others', () => {
     expect(apply('detenida=si').stoppedCounts).toEqual({ si: 2, no: 2 });
     expect(apply('historial=1&detenida=si').stoppedCounts).toEqual({ si: 2, no: 3 });
