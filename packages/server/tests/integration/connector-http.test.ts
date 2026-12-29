@@ -41,7 +41,7 @@ describe('HTTP JSON connector (WO-1102)', () => {
     const { egress, requests } = fakeEgress(answers, ['api.soporte.test']);
     const fetcher = createConnectorFetcher({ pool: pg.appPool, egress, secrets: secrets ?? undefined, now: () => clock.at });
     const read = () => fetcher.read(org.id, project.id, connector);
-    return { read, requests, clock };
+    return { read, requests, clock, repo, projectId: project.id, connector };
   }
 
   test('asks with the credential, keeps the answer and does not ask again within the interval', async () => {
@@ -92,5 +92,33 @@ describe('HTTP JSON connector (WO-1102)', () => {
 
     expect(await read()).toMatchObject({ data: [{ n: 1 }], failed: false });
     expect(requests[0]!.headers).not.toHaveProperty('authorization');
+  });
+
+  test('a change made after the connector was listed is what is asked: never the new credential at the old host', async () => {
+    const moved = 'https://api.soporte.test/v2';
+    const { read, requests, repo, projectId, connector } = await setup({ [URL_]: { type: 'application/json', body: '{}' }, [moved]: { type: 'application/json', body: '{"abiertos":1}' } });
+    await repo.update(projectId, connector.id, { name: 'Tickets', url: moved, minIntervalSeconds: 300, secret: box.seal('tok-new', secretBinding(projectId, connector.id)) });
+
+    await expect(read()).resolves.toMatchObject({ data: { abiertos: 1 } });
+
+    expect(requests.map((request) => [request.url.href, request.headers.authorization])).toEqual([[moved, 'Bearer tok-new']]);
+  });
+
+  test('an answer to what was asked before a change is not kept for what there is now', async () => {
+    const { repo, projectId, connector } = await setup({});
+    const claim = (await repo.claimRefresh(projectId, connector.id, new Date()))!;
+    await repo.update(projectId, connector.id, { name: 'Tickets', url: 'https://api.soporte.test/v2', minIntervalSeconds: 300 });
+
+    await repo.recordSuccess(projectId, connector.id, claim, { abiertos: 9 }, new Date());
+
+    expect(await repo.find(projectId, connector.id)).toMatchObject({ cachedData: null, lastSuccessAt: null });
+  });
+
+  test('a change that keeps the credential is refused if the address is no longer the one it was decided on', async () => {
+    const { repo, projectId, connector } = await setup({});
+    await repo.update(projectId, connector.id, { name: 'Tickets', url: 'https://api.soporte.test/v2', minIntervalSeconds: 300, secret: box.seal('tok-new', secretBinding(projectId, connector.id)) });
+
+    await expect(repo.update(projectId, connector.id, { name: 'Tickets', url: URL_, minIntervalSeconds: 300, keepingCredentialOf: URL_ })).resolves.toBeNull();
+    expect(await repo.find(projectId, connector.id)).toMatchObject({ url: 'https://api.soporte.test/v2' });
   });
 });

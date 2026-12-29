@@ -5,7 +5,7 @@
  * is asked at most once per interval, whoever asks; in between, what it said last is what there is.
  */
 import { DATA_LIMITS } from '@prdm/contracts';
-import { createTenantDb, type ConnectorRecord } from '@prdm/db';
+import { createTenantDb, type ConnectorClaim, type ConnectorRecord } from '@prdm/db';
 import type { Pool } from 'pg';
 import type { ServerEnv } from '../env.js';
 import { createEgress, type Egress, type EgressOptions } from '../net/egress.js';
@@ -35,14 +35,14 @@ export interface ConnectorFetcher {
 export function createConnectorFetcher({ pool, egress, secrets = undefined, now = () => new Date() }: { pool: Pool; egress: Egress; secrets?: SecretBox; now?: () => Date }): ConnectorFetcher {
   const repo = (orgId: string) => createTenantDb(pool).forOrg(orgId).connectors;
 
-  async function ask(orgId: string, projectId: string, connector: ConnectorRecord): Promise<unknown> {
-    const sealed = connector.hasCredential ? await repo(orgId).readSecret(projectId, connector.id) : null;
+  /** Asks what the claim says, not what a record listed earlier said: the two travel together. */
+  async function ask(projectId: string, connectorId: string, { url, secret: sealed }: ConnectorClaim): Promise<unknown> {
     // A source that needs a credential is not asked without it.
-    if (connector.hasCredential && (!sealed || !secrets)) throw new Error('the credential cannot be read');
-    const response = await egress.get(connector.url, {
+    if (sealed && !secrets) throw new Error('the credential cannot be read');
+    const response = await egress.get(url, {
       maxBytes: DATA_LIMITS.maxResponseBytes,
       headers: { accept: 'application/json', 'user-agent': 'centurion-connector' },
-      secretHeaders: sealed ? { authorization: `Bearer ${secrets!.open(sealed, secretBinding(projectId, connector.id))}` } : undefined,
+      secretHeaders: sealed ? { authorization: `Bearer ${secrets!.open(sealed, secretBinding(projectId, connectorId))}` } : undefined,
     });
     const data: unknown = JSON.parse(response.body.toString('utf8'));
     if (typeof data !== 'object' || data === null) throw new Error('the source answered no object');
@@ -60,11 +60,12 @@ export function createConnectorFetcher({ pool, egress, secrets = undefined, now 
     async read(orgId, projectId, connector) {
       const connectors = repo(orgId);
       const at = now();
-      if (!(await connectors.claimRefresh(projectId, connector.id, at))) return reading(await connectors.find(projectId, connector.id), false);
+      const claim = await connectors.claimRefresh(projectId, connector.id, at);
+      if (!claim) return reading(await connectors.find(projectId, connector.id), false);
       try {
-        await connectors.recordSuccess(projectId, connector.id, await ask(orgId, projectId, connector), at);
+        await connectors.recordSuccess(projectId, connector.id, claim, await ask(projectId, connector.id, claim), at);
       } catch {
-        await connectors.recordFailure(projectId, connector.id, at);
+        await connectors.recordFailure(projectId, connector.id, claim, at);
       }
       return reading(await connectors.find(projectId, connector.id), true);
     },

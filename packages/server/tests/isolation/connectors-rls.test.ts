@@ -70,11 +70,12 @@ describe('connectors (WO-1101)', () => {
     const { id } = (await create())!;
     const at = new Date('2026-01-01T10:00:00Z');
 
-    expect(await connectors.claimRefresh(project.id, id, at)).toBe(true);
-    expect(await connectors.claimRefresh(project.id, id, new Date(at.getTime() + 299_000))).toBe(false);
-    expect(await connectors.claimRefresh(project.id, id, new Date(at.getTime() + 300_000))).toBe(true);
-    await connectors.recordSuccess(project.id, id, { total: 4 }, at);
-    await connectors.recordFailure(project.id, id, new Date(at.getTime() + 1000));
+    expect(await connectors.claimRefresh(project.id, id, at)).toMatchObject({ url: expect.any(String) });
+    expect(await connectors.claimRefresh(project.id, id, new Date(at.getTime() + 299_000))).toBeNull();
+    expect(await connectors.claimRefresh(project.id, id, new Date(at.getTime() + 300_000))).not.toBeNull();
+    const claim = (await connectors.claimRefresh(project.id, id, new Date(at.getTime() + 900_000)))!;
+    await connectors.recordSuccess(project.id, id, claim, { total: 4 }, at);
+    await connectors.recordFailure(project.id, id, claim, new Date(at.getTime() + 1000));
     expect(await connectors.find(project.id, id)).toMatchObject({ cachedData: { total: 4 }, lastSuccessAt: at, lastFailureAt: new Date(at.getTime() + 1000) });
 
     const changed = await connectors.update(project.id, id, { name: 'T', url: 'https://api.test/2', minIntervalSeconds: 600 });
@@ -90,7 +91,7 @@ describe('connectors (WO-1101)', () => {
     expect(await b.connectors.list(a.project.id)).toEqual([]);
     expect(await b.connectors.readSecret(a.project.id, id)).toBeNull();
     expect(await b.connectors.update(a.project.id, id, { name: 'x', url: 'https://x.test/', minIntervalSeconds: 60 })).toBeNull();
-    expect(await b.connectors.claimRefresh(a.project.id, id, new Date())).toBe(false);
+    expect(await b.connectors.claimRefresh(a.project.id, id, new Date())).toBeNull();
     expect((await pg.appPool.query(`SELECT * FROM project_connectors`)).rows).toEqual([]);
     await expect(withTenantTx(pg.appPool, a.org.id, (tx) => tx.execute(sql`DELETE FROM project_connectors`))).rejects.toMatchObject({
       cause: expect.objectContaining({ message: expect.stringMatching(/permission denied/) }),

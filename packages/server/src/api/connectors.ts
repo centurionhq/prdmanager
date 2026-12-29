@@ -126,8 +126,9 @@ export function registerConnectorRoutes(app: FastifyInstance, { auth, pool, env,
       throw new ValidationError('credential_required_for_new_host');
     }
     const secret = credential === undefined ? undefined : fetcher.secrets!.seal(credential, secretBinding(context.project.id, record.id));
-    const saved = await connectorsOf(context.org.id).update(context.project.id, record.id, { ...input, secret });
-    if (!saved) throw new NotFoundError();
+    const keepingCredentialOf = secret === undefined ? record.url : undefined;
+    const saved = await connectorsOf(context.org.id).update(context.project.id, record.id, { ...input, secret, keepingCredentialOf });
+    if (!saved) throw new ConflictError('the source changed while you were editing it; open it again');
     await audit(req, context, 'connector.updated', saved.id, { host: new URL(saved.url).hostname, credentialChanged: secret !== undefined });
     return { connector: toConnector(saved, true) };
   });

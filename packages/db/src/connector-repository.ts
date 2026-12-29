@@ -18,22 +18,32 @@ export interface ConnectorInput {
   minIntervalSeconds: number;
 }
 
+/** What a turn to ask a source was taken for: its address and sealed credential as they were then. */
+export interface ConnectorClaim {
+  url: string;
+  secret: string | null;
+}
+
 export interface ConnectorRepository {
   /** `null` when the key is taken or the project already has `max`. `secret` is made from the new id. */
   create(input: ConnectorInput & { projectId: string; key: string; createdBy: string; max: number; secret?: (id: string) => string }): Promise<ConnectorRecord | null>;
-  /** Forgets what was cached. Without `secret` the credential is kept. */
-  update(projectId: string, id: string, input: ConnectorInput & { secret?: string }): Promise<ConnectorRecord | null>;
+  /** Forgets what was cached. Without `secret` the credential is kept; then `keepingCredentialOf` is the address
+   * that was decided on, and nothing changes if there is another by now. */
+  update(projectId: string, id: string, input: ConnectorInput & { secret?: string; keepingCredentialOf?: string }): Promise<ConnectorRecord | null>;
   list(projectId: string): Promise<ConnectorRecord[]>;
   find(projectId: string, id: string): Promise<ConnectorRecord | null>;
   readSecret(projectId: string, id: string): Promise<string | null>;
   /** Takes the turn to ask the source, if its interval has passed. One statement: nothing is held while it is asked. */
-  claimRefresh(projectId: string, id: string, now: Date): Promise<boolean>;
-  recordSuccess(projectId: string, id: string, data: unknown, at: Date): Promise<void>;
-  recordFailure(projectId: string, id: string, at: Date): Promise<void>;
+  claimRefresh(projectId: string, id: string, now: Date): Promise<ConnectorClaim | null>;
+  /** Kept only if the address and credential are still those of the claim. */
+  recordSuccess(projectId: string, id: string, claim: ConnectorClaim, data: unknown, at: Date): Promise<void>;
+  recordFailure(projectId: string, id: string, claim: ConnectorClaim, at: Date): Promise<void>;
 }
 
 export function buildConnectorRepository(pool: Pool, orgId: string): ConnectorRepository {
   const one = (projectId: string, id: string) => and(eq(projectConnectors.id, id), eq(projectConnectors.projectId, projectId));
+  const asClaimed = (projectId: string, id: string, { url, secret }: ConnectorClaim) =>
+    and(one(projectId, id), eq(projectConnectors.url, url), secret === null ? isNull(secretColumn) : eq(secretColumn, secret));
   const tx = <T>(run: Parameters<typeof withTenantTx<T>>[2]) => withTenantTx(pool, orgId, run);
   return {
     create: ({ projectId, key, createdBy, max, secret, name, url, minIntervalSeconds }) =>
@@ -48,12 +58,12 @@ export function buildConnectorRepository(pool: Pool, orgId: string): ConnectorRe
         const [saved] = await db.select(read).from(projectConnectors).where(eq(projectConnectors.id, row.id));
         return saved ?? null;
       }),
-    update: (projectId, id, { secret, name, url, minIntervalSeconds }) =>
+    update: (projectId, id, { secret, keepingCredentialOf, name, url, minIntervalSeconds }) =>
       tx(async (db) => {
         const rows = await db
           .update(projectConnectors)
           .set({ name, url, minIntervalSeconds, ...(secret === undefined ? {} : { secret }), updatedAt: new Date(), attemptedAt: null, lastSuccessAt: null, lastFailureAt: null, cachedData: null })
-          .where(one(projectId, id))
+          .where(and(one(projectId, id), keepingCredentialOf === undefined ? undefined : eq(projectConnectors.url, keepingCredentialOf)))
           .returning({ id: projectConnectors.id });
         if (rows.length === 0) return null;
         const [saved] = await db.select(read).from(projectConnectors).where(one(projectId, id));
@@ -68,16 +78,16 @@ export function buildConnectorRepository(pool: Pool, orgId: string): ConnectorRe
           .update(projectConnectors)
           .set({ attemptedAt: now })
           .where(and(one(projectId, id), or(isNull(projectConnectors.attemptedAt), lte(projectConnectors.attemptedAt, sql`${now.toISOString()}::timestamptz - make_interval(secs => ${projectConnectors.minIntervalSeconds})`))))
-          .returning({ id: projectConnectors.id });
-        return rows.length > 0;
+          .returning({ url: projectConnectors.url, secret: secretColumn });
+        return rows[0] ?? null;
       }),
-    recordSuccess: (projectId, id, data, at) =>
+    recordSuccess: (projectId, id, claim, data, at) =>
       tx(async (db) => {
-        await db.update(projectConnectors).set({ cachedData: data, lastSuccessAt: at, lastFailureAt: null }).where(one(projectId, id));
+        await db.update(projectConnectors).set({ cachedData: data, lastSuccessAt: at, lastFailureAt: null }).where(asClaimed(projectId, id, claim));
       }),
-    recordFailure: (projectId, id, at) =>
+    recordFailure: (projectId, id, claim, at) =>
       tx(async (db) => {
-        await db.update(projectConnectors).set({ lastFailureAt: at }).where(one(projectId, id));
+        await db.update(projectConnectors).set({ lastFailureAt: at }).where(asClaimed(projectId, id, claim));
       }),
   };
 }
