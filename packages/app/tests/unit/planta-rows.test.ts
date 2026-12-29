@@ -63,6 +63,50 @@ describe('toPlantaRows', () => {
   });
 });
 
+describe('the stop of a BC row (SDD-169 D3)', () => {
+  const stopOf = (bc: FeatureLineDto) => toPlantaRows([bc], 'bc')[0]!.feature.andonStation;
+  const stoppedPrd = (id: string, andonStation: FeatureLineDto['andonStation']) => line(id, 'PRD', { andonStation });
+
+  it('takes the stop of a nested child', () => {
+    expect(stopOf(line('BC-001', 'BC', { children: [line('PRD-001', 'PRD'), stoppedPrd('PRD-002', 'diseno_tecnico')] }))).toBe('diseno_tecnico');
+  });
+
+  it('takes the stop of a deeper descendant', () => {
+    const fr = line('FR-001', 'FR', { andonStation: 'producto' });
+
+    expect(stopOf(line('BC-001', 'BC', { children: [line('PRD-001', 'PRD', { children: [fr] })] }))).toBe('producto');
+  });
+
+  it.each([
+    ['its own', 'producto', 'construccion', 'producto'],
+    ["a child's", 'construccion', 'producto', 'producto'],
+  ] as const)('keeps the earliest stop when it is %s', (_, own, child, expected) => {
+    expect(stopOf(line('BC-001', 'BC', { andonStation: own, children: [stoppedPrd('PRD-001', child)] }))).toBe(expected);
+  });
+
+  it('leaves a BC without stops as it was', () => {
+    const bc = line('BC-001', 'BC', { children: [line('PRD-001', 'PRD')] });
+
+    expect(toPlantaRows([bc], 'bc')[0]!.feature).not.toHaveProperty('andonStation');
+  });
+
+  it('keeps a delivered BC with a stopped delivered child on screen without the history', () => {
+    const child = line('PRD-001', 'PRD', { station: 'entregado', andonStation: 'producto' });
+    const [bcRow] = toPlantaRows([line('BC-001', 'BC', { station: 'entregado', children: [child] })], 'bc');
+
+    expect(isHiddenWithoutHistory(bcRow!, 'bc')).toBe(false);
+  });
+
+  it('does not mutate its input', () => {
+    const bc = line('BC-001', 'BC', { children: [stoppedPrd('PRD-001', 'producto')] });
+    const before = structuredClone(bc);
+
+    toPlantaRows([bc], 'bc');
+
+    expect(bc).toEqual(before);
+  });
+});
+
 const row = (feature: FeatureLineDto) => ({ feature, parentIds: [] });
 
 describe('row predicates', () => {

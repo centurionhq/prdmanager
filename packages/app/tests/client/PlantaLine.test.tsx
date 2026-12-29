@@ -54,7 +54,7 @@ describe('PlantaLine: from the URL to the screen', () => {
 
     const section = screen.getByRole('region', { name: 'La línea' });
     expect(within(section).getByRole('heading', { level: 2, name: 'La línea' })).toBeDefined();
-    expect(ids()).toEqual(['BC-001', 'BC-002']);
+    expect(ids()).toEqual(['BC-002', 'BC-001']);
     expect(status()).toBe('2 de 2 iniciativas');
     expect(screen.getByText('1 iniciativa detenida')).toBeDefined();
     expect(screen.getByRole('button', { name: 'Ver historial (1)' })).toBeDefined();
@@ -73,7 +73,7 @@ describe('PlantaLine: from the URL to the screen', () => {
   it('ignores invalid parameters', () => {
     renderLine('?vista=zzz&estacion=nada&orden=x:y&detenida=quizas');
 
-    expect(ids()).toEqual(['BC-001', 'BC-002']);
+    expect(ids()).toEqual(['BC-002', 'BC-001']);
   });
 
   it('keeps naming every stopped initiative whatever is filtered', () => {
@@ -98,7 +98,7 @@ describe('PlantaLine: from the screen to the URL', () => {
 
     await click('Ver historial (1)');
     expect(params(router)).toEqual({ historial: '1' });
-    expect(ids()).toEqual(['BC-001', 'BC-002', 'BC-003']);
+    expect(ids()).toEqual(['BC-002', 'BC-001', 'BC-003']);
     expect(router.state.historyAction).toBe('REPLACE');
 
     await click('Ocultar historial (1)');
@@ -137,12 +137,12 @@ describe('PlantaLine: from the screen to the URL', () => {
   it('filters by station from the column header, adding and removing', async () => {
     const router = renderLine();
 
-    await click('Producto');
-    expect(params(router)).toEqual({ estacion: 'producto' });
+    await click('Diseño técnico');
+    expect(params(router)).toEqual({ estacion: 'diseno_tecnico' });
     expect(ids()).toEqual(['BC-002']);
     await click('Entregado');
-    expect(params(router)).toEqual({ estacion: 'producto,entregado', historial: '1' });
-    await click('Producto');
+    expect(params(router)).toEqual({ estacion: 'diseno_tecnico,entregado', historial: '1' });
+    await click('Diseño técnico');
     expect(params(router)).toEqual({ estacion: 'entregado', historial: '1' });
   });
 
@@ -164,11 +164,11 @@ describe('PlantaLine: from the screen to the URL', () => {
     expect(screen.getByRole('radiogroup', { name: 'Filtro de detenida' })).toBeDefined();
     expect(screen.getByRole('radio', { name: 'Todas' })).toHaveProperty('checked', true);
 
-    await userEvent.click(screen.getByRole('radio', { name: 'No detenidas 2' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'No detenidas 1' }));
     expect(params(router)).toEqual({ detenida: 'no' });
     expect(screen.getByText('Sin las detenidas')).toBeDefined();
 
-    await userEvent.click(screen.getByRole('radio', { name: 'Detenidas 0' }));
+    await userEvent.click(screen.getByRole('radio', { name: 'Detenidas 1' }));
     expect(params(router)).toEqual({ detenida: 'si' });
     expect(screen.getByText('Solo detenidas')).toBeDefined();
 
@@ -177,7 +177,7 @@ describe('PlantaLine: from the screen to the URL', () => {
   });
 
   it('clears search and filters, keeping view and order', async () => {
-    const router = renderLine('?q=bus&estacion=producto&orden=id:asc');
+    const router = renderLine('?q=bus&estacion=diseno_tecnico&orden=id:asc');
 
     await click('Limpiar búsqueda y filtros');
 

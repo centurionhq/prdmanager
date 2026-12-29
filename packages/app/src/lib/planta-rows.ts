@@ -1,5 +1,5 @@
 /** Pure row model of the Planta table (SDD-143 D2/D3): one row per initiative of the chosen view. */
-import type { FeatureLineDto, Station } from '@prdm/contracts';
+import { STATIONS, type FeatureLineDto, type Station } from '@prdm/contracts';
 
 export type PlantaView = 'bc' | 'prd';
 
@@ -26,9 +26,24 @@ function toPrdRows(features: readonly FeatureLineDto[]): PlantaRow[] {
   });
 }
 
+function stopsOf(feature: FeatureLineDto): readonly Station[] {
+  const own = feature.andonStation === undefined ? [] : [feature.andonStation];
+  return [...own, ...feature.children.flatMap(stopsOf)];
+}
+
+/**
+ * Core annotates a stop on the nested PRD/FR, not on its BC, and the BC row is the only one drawn for it
+ * (SDD-169 D3): the row takes the earliest stop of the whole family.
+ */
+function withFamilyStop(feature: FeatureLineDto): FeatureLineDto {
+  const stops = stopsOf(feature);
+  const earliest = STATIONS.find((station) => stops.includes(station));
+  return earliest === undefined ? feature : { ...feature, andonStation: earliest };
+}
+
 export function toPlantaRows(features: readonly FeatureLineDto[], view: PlantaView): PlantaRow[] {
   if (view === 'prd') return toPrdRows(features);
-  return features.filter((feature) => feature.kind === 'BC').map((feature) => ({ feature, parentIds: [] }));
+  return features.filter((feature) => feature.kind === 'BC').map((feature) => ({ feature: withFamilyStop(feature), parentIds: [] }));
 }
 
 /**
