@@ -166,3 +166,5 @@ const deleteTool = designTool(
 );
 
 export const DESIGN_FILE_TOOLS: readonly AgentTool[] = [listTool, readTool, createTool, appendTool, patchTool, deleteTool];
+/** What a conversation reads of a design; it changes a screen only with `edit_design_source` (WO-955). */
+export const DESIGN_SOURCE_READ_TOOLS: readonly AgentTool[] = [listTool, readTool];

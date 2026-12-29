@@ -69,6 +69,7 @@ const DESIGN_TOOL_COPY: Readonly<Record<string, ToolCopy>> = {
   edit_slides: { running: 'Cambiando las diapositivas', done: 'Cambió las diapositivas', infinitive: 'cambiar las diapositivas' },
   present_deck: { running: 'Abriendo la presentación', done: 'Abrió la vista del orador', infinitive: 'abrir la presentación' },
   show_layers: { running: 'Abriendo las capas', done: 'Abrió las capas', infinitive: 'abrir las capas' },
+  edit_design_source: { running: 'Cambiando el código de la pantalla', done: 'Cambió el código de la pantalla', infinitive: 'cambiar el código de la pantalla' },
   set_design_tokens: { running: 'Cambiando los estilos del diseño', done: 'Cambió los estilos del diseño', infinitive: 'cambiar los estilos del diseño' },
 };
 

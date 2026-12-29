@@ -11,6 +11,7 @@ import type { TurnElement } from './element-target.js';
 export const EDIT_DESIGN_ELEMENT_TOOL = 'edit_design_element';
 export const SET_DESIGN_TOKENS_TOOL = 'set_design_tokens';
 export const EDIT_SLIDES_TOOL = 'edit_slides';
+export const EDIT_DESIGN_SOURCE_TOOL = 'edit_design_source';
 
 /** What `edit_design_element` answers, read as data: it has been through the database. */
 function elementEditFrom(result: unknown): ConstruirDesignEdit | null {
@@ -37,15 +38,23 @@ export function slideEditFrom(result: unknown): ConstruirDesignEdit | null {
   return parsed.success ? parsed.data : null;
 }
 
+/** The same for `edit_design_source`. */
+function sourceEditFrom(result: unknown): ConstruirDesignEdit | null {
+  const { designId, path, revision, summary } = (result ?? {}) as Record<string, unknown>;
+  const parsed = construirDesignEditSchema.safeParse({ designId, revision, screens: [path], variables: [], literals: [], source: { path, summary } });
+  return parsed.success ? parsed.data : null;
+}
+
 const READERS: Readonly<Record<string, (result: unknown) => ConstruirDesignEdit | null>> = {
   [EDIT_DESIGN_ELEMENT_TOOL]: elementEditFrom,
   [SET_DESIGN_TOKENS_TOOL]: tokenEditFrom,
   [EDIT_SLIDES_TOOL]: slideEditFrom,
+  [EDIT_DESIGN_SOURCE_TOOL]: sourceEditFrom,
 };
 
-export function designEditEvent(result: unknown): ConstruirEvent | null {
-  const edit = elementEditFrom(result);
-  return edit && { type: 'design_edit', edit };
+export function designEditEvent(result: unknown, tool: string = EDIT_DESIGN_ELEMENT_TOOL): ConstruirEvent | null {
+  const edit = READERS[tool]?.(result);
+  return edit ? { type: 'design_edit', edit } : null;
 }
 
 /** A tool message is the result fenced as data: its third line is the JSON, with `<` and `>` as escapes. */

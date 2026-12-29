@@ -58,7 +58,8 @@ const capital = (text: string): string => text.charAt(0).toUpperCase() + text.sl
 
 const SLIDES_DONE = { move: 'Reordenó las diapositivas', duplicate: 'Duplicó', delete: 'Borró' } as const;
 
-function whatChanged({ element, variables, screens, revision, slides }: ConstruirDesignEdit): string {
+function whatChanged({ element, variables, screens, revision, slides, source }: ConstruirDesignEdit): string {
+  if (source) return `Cambió el código de ${source.path} · versión ${revision}`;
   if (slides) return `${SLIDES_DONE[slides.action]}${slides.action === 'move' ? '' : ` «${slides.title}»`} · versión ${revision}`;
   const what = element ? list([...new Set(element.changes.map((change) => DONE[change]))]) : `${list(variables.map((variable) => variable.name))} en ${screensOf(screens.length)}`;
   return `Cambió ${what} · versión ${revision}`;
@@ -66,6 +67,7 @@ function whatChanged({ element, variables, screens, revision, slides }: Construi
 
 function detail(edit: ConstruirDesignEdit, designs: readonly DesignProject[]): string[] {
   if (edit.element) return [edit.element.summary];
+  if (edit.source) return [edit.source.summary];
   if (edit.slides) {
     const { action, title, number, lostComments } = edit.slides;
     if (action === 'move') return [`«${title}» quedó en el lugar ${number}.`];
@@ -191,13 +193,17 @@ function Locked({ orgSlug, projectSlug, designId, path, elementId, onUnlocked, o
 /** What the tool that tried the change said. */
 function refusalCode(items: ConstruirState['items']): string | undefined {
   // Only what was tried for this message: an earlier turn's refusal is not this one's.
-  const tried = items.slice(items.findLastIndex((item) => item.kind === 'user') + 1).reverse().find((item) => item.kind === 'activity' && (item.toolName === 'edit_design_element' || item.toolName === 'set_design_tokens'));
+  const tried = items.slice(items.findLastIndex((item) => item.kind === 'user') + 1).reverse().find((item) => item.kind === 'activity' && (item.toolName === 'edit_design_element' || item.toolName === 'set_design_tokens' || item.toolName === 'edit_design_source'));
   return tried?.kind === 'activity' ? tried.errorCode : undefined;
 }
+
+/** The server's refusals of markup a design may not hold. */
+const NOT_ALLOWED = new Set(['edit_rejected', 'invalid_replacement', 'invalid_attribute', 'invalid_value', 'unsafe_source']);
 
 /** Why the change was not made. */
 function refusal(code: string | undefined, name: ElementName | null): string {
   const what = name?.the ?? 'los estilos';
+  if (code && NOT_ALLOWED.has(code)) return 'No se guardó: las pantallas no admiten código, manejadores ni direcciones de afuera. No cambió nada en el diseño.';
   if (code === 'version_conflict') return `Alguien está editando ${name ? what : 'el diseño'}.`;
   if (code === 'element_locked') return 'Hay un elemento bloqueado que ese cambio tocaría.';
   if (code === 'design_busy') return 'El diseño se está generando.';
