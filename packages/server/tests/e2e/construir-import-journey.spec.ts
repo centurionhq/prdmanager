@@ -183,7 +183,7 @@ for (const viewport of VIEWPORTS) {
         ['Sistema desde el repositorio acme/web', 'Del repositorio'],
       ] as const) {
         await ask(page, message);
-        await expect(page.getByRole('button', { name: 'Crear borrador', exact: true })).toBeVisible();
+        await expect(page.getByRole('button', { name: 'Crear borrador', exact: true })).toBeInViewport();
         await check(page, `3-sistema-${name === 'Del sitio' ? 'sitio' : 'repositorio'}`);
         await click(page, 'Crear borrador');
         await expect(thread(page)).toContainText(`Sí, creá el borrador «${name}» desde`);
