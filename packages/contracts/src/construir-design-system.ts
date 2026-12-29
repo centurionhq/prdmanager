@@ -4,6 +4,7 @@
  * written until the person confirms the card.
  */
 import { z } from 'zod';
+import { designImportRequestSchema } from './attachment.js';
 import { DESIGN_SYSTEM_LIMITS, designSystemDocumentSchema, designTokensSchema } from './design-system.js';
 
 const id = z.string().min(1).max(100);
@@ -25,6 +26,9 @@ export const designSystemChangesSchema = z.strictObject({
 });
 export type DesignSystemChanges = z.infer<typeof designSystemChangesSchema>;
 
+/** Where a system can be read from outside (R10.5): the same requests as an import, and only these two. */
+const sourceRequest = z.discriminatedUnion('source', [designImportRequestSchema.options[0], designImportRequestSchema.options[1]]);
+
 export const designSystemOperationSchema = z.discriminatedUnion('operation', [
   z.object({ operation: z.literal('create'), from: z.object({ id, name: z.string().max(100) }).optional(), changes: designSystemChangesSchema.optional() }),
   /** An approved system is not written in place: a draft copy of it takes the changes. */
@@ -34,6 +38,7 @@ export const designSystemOperationSchema = z.discriminatedUnion('operation', [
   /** `adminOnly`: the change moves the project to or from a system of its own. */
   z.object({ operation: z.literal('activate'), systemId: id, adminOnly: z.boolean() }),
   z.object({ operation: z.literal('from_files') }),
+  z.object({ operation: z.literal('from_source'), request: sourceRequest }),
   z.object({ operation: z.literal('import') }),
 ]);
 export type DesignSystemOperation = z.infer<typeof designSystemOperationSchema>;

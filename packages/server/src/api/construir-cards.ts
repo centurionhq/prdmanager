@@ -33,7 +33,7 @@ async function resolveAnswer(context: ConfirmContext, catalog: DesignSystemCatal
       if (!exchange) throw new ConflictError('this server does not export or import');
       return resolveExchangeCard(context, exchange, card, answer);
     }
-    return card.action === 'design_system' ? resolveDesignSystemCard(context, catalog, card, answer) : resolveConfirmation(context, card, answer.confirmed, answer.text, answer.variant, answer.name);
+    return card.action === 'design_system' ? resolveDesignSystemCard(context, catalog, card, answer, exchange?.importer) : resolveConfirmation(context, card, answer.confirmed, answer.text, answer.variant, answer.name);
   }
   throw new ValidationError('the answer does not match the card');
 }

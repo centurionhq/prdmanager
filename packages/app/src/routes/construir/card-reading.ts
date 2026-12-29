@@ -53,6 +53,7 @@ function accepted(card: SystemCard, name: string): string {
     approve: `Sí, aprobá «${name}».`,
     activate: `Sí, dejá «${name}» por defecto.`,
     from_files: `Sí, creá «${name}» desde los archivos.`,
+    from_source: `Sí, creá el borrador «${name}» desde esa dirección.`,
     import: 'Sí, importá el .zip.',
   };
   return said[card.change.operation];

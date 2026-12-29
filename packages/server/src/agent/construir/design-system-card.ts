@@ -10,6 +10,8 @@ import { activateProjectSystem, activationNeedsAdmin, approveSystem, blankDocume
 import { unpackSystem } from '../../design/system-archive.js';
 import type { DesignSystemCatalog } from '../../design/system-catalog.js';
 import { documentFromFiles } from '../../design/system-from-files.js';
+import { designSystemFromImport } from '../../import/design-system.js';
+import { ImportError, importFailureMessage, type Importer } from '../../import/importer.js';
 import { ConflictError, ForbiddenError, NotFoundError, RateLimitedError, ValidationError } from '../../errors.js';
 import { reconcileAgentTokens, reserveAgentTokens, todayUsageDate } from '../agent-quota.js';
 import { userAgentOf } from '../../api/projects.js';
@@ -29,6 +31,7 @@ interface Written {
 interface Scope {
   context: ConfirmContext;
   catalog: DesignSystemCatalog;
+  importer?: Importer;
   card: DesignSystemCard;
   answer: Answer;
 }
@@ -73,6 +76,26 @@ async function moved(scope: Scope, id: string, what: string): Promise<Written> {
   };
 }
 
+/**
+ * Reads the site or the repository through the single egress and makes the draft. A refusal or a failure is a
+ * conflict with its reason: nothing is written or charged, and the card stays to be answered.
+ */
+async function fromSource(scope: Scope, { request }: Extract<DesignSystemCard['change'], { operation: 'from_source' }>, name: string): Promise<Written> {
+  const { context, importer } = scope;
+  const { access } = context;
+  const refused = importer ? importer.refusal(request, access.org.slug) : 'Este servidor no importa desde afuera.';
+  if (!importer || refused) throw new ConflictError(refused!);
+  const importContext = { org: access.org, project: access.project, userId: access.userId, repos: access.tenantDb };
+  const read = async () => designSystemFromImport(name, (await importer.gather(importContext, request)).imported).document;
+  const document = await read().catch((error: unknown) => {
+    if (error instanceof ImportError) throw new ConflictError(importFailureMessage(error.code));
+    if (error instanceof ValidationError) throw new ConflictError(error.message);
+    throw error;
+  });
+  const ref = request.source === 'url' ? request.url : request.repository;
+  return create(scope, document, { kind: 'import', ref: ref.slice(0, 200) });
+}
+
 const named = (name: string | undefined, fallback: string): string => (name?.trim() || fallback).slice(0, NAME_MAX);
 
 async function write(scope: Scope): Promise<Written> {
@@ -97,6 +120,8 @@ async function write(scope: Scope): Promise<Written> {
       const { document } = documentFromFiles(named(answer.name, card.title), answer.files!);
       return create(scope, document, { kind: 'files' });
     }
+    case 'from_source':
+      return fromSource(scope, change, named(answer.name, card.title));
     case 'import': {
       // The name the person wrote goes in with the system: a second request for it could leave a copy behind.
       const document = unpackSystem(Buffer.from(answer.archive!, 'base64')) as DesignSystemDocument;
@@ -151,9 +176,9 @@ async function assertAnswerable({ context, catalog, card, answer }: Scope): Prom
   if (change.operation === 'import' && !answer.archive) throw new ValidationError('attach the .zip again');
 }
 
-export async function resolveDesignSystemCard(context: ConfirmContext, catalog: DesignSystemCatalog, card: DesignSystemCard, answer: Answer): Promise<CardCreation> {
+export async function resolveDesignSystemCard(context: ConfirmContext, catalog: DesignSystemCatalog, card: DesignSystemCard, answer: Answer, importer?: Importer): Promise<CardCreation> {
   if (!answer.confirmed) return async () => async () => ({ userMessage: 'No, no lo crees.' });
-  const scope: Scope = { context, catalog, card, answer };
+  const scope: Scope = { context, catalog, importer, card, answer };
   await assertAnswerable(scope);
   return async () => {
     const written = await write(scope);
