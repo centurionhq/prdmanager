@@ -163,6 +163,11 @@ async function produce(renderer: RenderService, repos: OrgRepositories, catalog:
       return markdown(repos, source);
     case 'png':
       return exportDesignPng(renderer, request, source, signal);
+    case 'webm': {
+      const { files, screen } = onlyScreen(source.files, request.screen);
+      const content = await renderer.video({ html: standaloneScreen(files, screen, source.images, source.tokensCss, deck) }, signal);
+      return { fileName: exportFileName(title, 'webm'), mediaType: 'video/webm', content, notes: [`Se grabó ${screen} a 1280×720.`] };
+    }
   }
 }
 

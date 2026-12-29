@@ -23,6 +23,9 @@ export interface ExportJobsProps {
 
 const FAILURES: Readonly<Record<string, string>> = {
   render_timeout: 'La exportación superó el tiempo máximo.',
+  render_too_long: 'La animación dura más que el máximo de 30 s. Pedí en el chat que la acorte.',
+  render_no_animation: 'Esta pantalla no tiene ninguna animación para grabar.',
+  render_output_too_large: 'El archivo supera los 20 MB.',
   isolation_unavailable: 'Este servidor no puede dibujar el diseño de forma aislada.',
   design_too_complex: 'El diseño es demasiado complejo para exportarlo.',
   unsafe_name: 'Un archivo del diseño tiene un nombre que no se puede guardar en un ZIP.',

@@ -16,6 +16,8 @@ const stuck: RenderService = {
   png: (_request, signal) => new Promise((_resolve, reject) => signal?.addEventListener('abort', () => reject(new RenderError('cancelled')), { once: true })),
   pdf: () => Promise.reject(new Error('unused')),
   canReadPdf: async () => false,
+  canRecord: async () => false,
+  video: async () => Buffer.alloc(0),
   pdfText: () => Promise.reject(new Error('unused')),
 };
 

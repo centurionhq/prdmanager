@@ -36,6 +36,8 @@ function recorder(): { renderer: RenderService; pages: string[] } {
     png: async ({ html }) => (keep(html), Buffer.from('png')),
     pdf: async ({ html }) => (keep(html), Buffer.from('pdf')),
     canReadPdf: async () => false,
+    canRecord: async () => false,
+    video: async () => Buffer.alloc(0),
     pdfText: () => Promise.reject(new Error('unused')),
   };
   return { renderer, pages };

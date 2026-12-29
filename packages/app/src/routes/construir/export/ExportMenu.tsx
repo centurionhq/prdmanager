@@ -11,7 +11,7 @@ import { FORMAT_LABELS, shortLabel, VIEWPORT_LABELS } from './formats.js';
 import styles from './Export.module.css';
 
 /** The order the canvas draws them in. */
-const ORDER = ['html', 'zip', 'markdown', 'png', 'pdf', 'pptx', 'react', 'handoff'];
+const ORDER = ['html', 'zip', 'markdown', 'png', 'pdf', 'pptx', 'react', 'webm', 'handoff'];
 
 export interface ExportMenuProps {
   readonly design: DesignProject;

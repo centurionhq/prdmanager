@@ -8,13 +8,14 @@
  * says is read, and the output is not followed if it is a link.
  */
 import { spawn } from 'node:child_process';
-import { constants, existsSync } from 'node:fs';
+import { constants, existsSync, readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { VIDEO_DRIVER, VIDEO_EXIT } from './video-driver.js';
 
-export type RenderErrorCode = 'isolation_unavailable' | 'invalid_request' | 'timeout' | 'cancelled' | 'failed' | 'output_too_large';
+export type RenderErrorCode = 'isolation_unavailable' | 'invalid_request' | 'too_long' | 'no_animation' | 'timeout' | 'cancelled' | 'failed' | 'output_too_large';
 
 export class RenderError extends Error {
   constructor(public readonly code: RenderErrorCode) {
@@ -43,6 +44,10 @@ export interface RenderService {
   dom(request: ViewportRequest, signal?: AbortSignal): Promise<string>;
   /** The page printed, on the paper its own `@page` asks for. */
   pdf(request: PageRequest, signal?: AbortSignal): Promise<Buffer>;
+  /** Whether this machine can record an animated page: isolation, and the encoder. */
+  canRecord(): Promise<boolean>;
+  /** The animations of the page, from start to end, as WebM at 1280×720. */
+  video(request: PageRequest, signal?: AbortSignal): Promise<Buffer>;
   /** Whether this machine can take the text out of a PDF in isolation. */
   canReadPdf(): Promise<boolean>;
   pdfText(pdf: Buffer, signal?: AbortSignal): Promise<PdfText>;
@@ -67,6 +72,8 @@ export interface RenderServiceOptions {
   timeoutMs?: number;
   memoryMb?: number;
   maxPdfChars?: number;
+  /** The encoder; by default the one Playwright installed. */
+  ffmpegPath?: string;
   /** Test-only. */
   exists?: (path: string) => boolean;
   run?: RunSandbox;
@@ -84,6 +91,30 @@ const MAX_SIDE = 10_000;
 const MAX_OUTPUT_BYTES = 20 * 1024 * 1024;
 const MAX_FILE_BYTES = 256 * 1024 * 1024;
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+const WEBM_MAGIC = Buffer.from([0x1a, 0x45, 0xdf, 0xa3]);
+/** Thirty seconds of frames take far longer than one picture. */
+const VIDEO_TIMEOUT_MS = 240_000;
+/** The design has no script after sanitizing; this keeps it so while the page is being driven. */
+const NO_SCRIPTS = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">`;
+
+function withoutScripts(html: string): string {
+  const doctype = /^\s*<!doctype html>/i.exec(html)?.[0] ?? '';
+  return `${doctype || '<!DOCTYPE html>'}${NO_SCRIPTS}${html.slice(doctype.length)}`;
+}
+
+/** The encoder Playwright installs to record its own videos: VP8 and WebM, which is all that is made here. */
+export function playwrightFfmpeg(browsers = process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(homedir(), '.cache', 'ms-playwright')): string | null {
+  if (!existsSync(browsers)) return null;
+  const revision = (name: string) => Number(name.slice(name.lastIndexOf('-') + 1));
+  return (
+    readdirSync(browsers)
+      .filter((name) => /^ffmpeg-\d+$/.test(name))
+      .sort((a, b) => revision(b) - revision(a))
+      .map((name) => join(browsers, name, 'ffmpeg-linux'))
+      .find((path) => existsSync(path)) ?? null
+  );
+}
+
 /** How long a failed probe is believed before trying again. */
 const PROBE_RETRY_MS = 60_000;
 
@@ -185,6 +216,10 @@ export interface SandboxJob {
   readOnly?: readonly string[];
   /** The command, with `/in` and `/out` as the sandbox sees them. */
   command: (browserPath: string) => string[];
+  /** Other files of `/in`. */
+  alongside?: Readonly<Record<string, string>>;
+  /** Exit codes that say why, besides failing. */
+  exitCodes?: Readonly<Record<number, RenderErrorCode>>;
 }
 
 export function createRenderService({
@@ -193,6 +228,7 @@ export function createRenderService({
   timeoutMs = 45_000,
   memoryMb = 1024,
   maxPdfChars = 500_000,
+  ffmpegPath = playwrightFfmpeg() ?? undefined,
   exists = existsSync,
   run = runSandbox,
 }: RenderServiceOptions = {}): RenderService {
@@ -207,13 +243,14 @@ export function createRenderService({
       await mkdir(inDir);
       await mkdir(outDir);
       await writeFile(join(inDir, job.inputName), job.input);
+      for (const [name, content] of Object.entries(job.alongside ?? {})) await writeFile(join(inDir, name), content);
       // Without a browser (a PDF needs none) there is nothing of it to bind.
       const browser = browserPath && exists(browserPath) ? browserPath : PDFTOTEXT;
       const command = sandboxCommand({ browserPath: browser, inDir, outDir, memoryMb, readOnly: job.readOnly, command: job.command(browser) });
       const result = await run(command, { timeoutMs: job.timeoutMs ?? timeoutMs, signal });
       if (signal?.aborted) throw new RenderError('cancelled');
       if (result.timedOut) throw new RenderError('timeout');
-      if (result.code !== 0) throw new RenderError('failed');
+      if (result.code !== 0) throw new RenderError(job.exitCodes?.[result.code ?? -1] ?? 'failed');
       return await readOutput(join(outDir, job.outputName), job.mayBeEmpty);
     } finally {
       await rm(work, { recursive: true, force: true });
@@ -330,9 +367,36 @@ export function createRenderService({
 
   const isSide = (side: number) => Number.isInteger(side) && side > 0 && side <= MAX_SIDE;
 
+  const canRecord = async (): Promise<boolean> => ffmpegPath !== undefined && exists(ffmpegPath) && (await available());
+
+  const record = (ffmpeg: string, html: string, signal?: AbortSignal): Promise<Buffer> =>
+    inSandbox(
+      {
+        inputName: 'page.html',
+        input: withoutScripts(html),
+        alongside: { 'driver.cjs': VIDEO_DRIVER },
+        outputName: 'video.webm',
+        timeoutMs: VIDEO_TIMEOUT_MS,
+        readOnly: [process.execPath, ffmpeg],
+        exitCodes: { [VIDEO_EXIT.tooLong]: 'too_long', [VIDEO_EXIT.noAnimation]: 'no_animation' },
+        command: (browser) => [process.execPath, '/in/driver.cjs', browser, ffmpeg],
+      },
+      signal,
+    );
+
   return {
     available,
     canReadPdf,
+    canRecord,
+    async video({ html }, signal) {
+      if (!(await canRecord())) throw new RenderError('isolation_unavailable');
+      return inTurn(async () => {
+        if (signal?.aborted) throw new RenderError('cancelled');
+        const video = await record(ffmpegPath!, html, signal);
+        if (!video.subarray(0, WEBM_MAGIC.length).equals(WEBM_MAGIC)) throw new RenderError('failed');
+        return video;
+      });
+    },
     async pdfText(pdf, signal) {
       if (!(await canReadPdf())) throw new RenderError('isolation_unavailable');
       return inTurn(async () => {

@@ -504,7 +504,7 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
         handoffUrl={(designId) => handoffUrl(orgSlug, projectSlug, designId)}
         onExport={(request) => {
           // The screen in front is the one exported, where a format takes one.
-          const screen = selection?.designId === front.id && ['html', 'png', 'react'].includes(request.format) ? selection.path : undefined;
+          const screen = selection?.designId === front.id && ['html', 'png', 'react', 'webm'].includes(request.format) ? selection.path : undefined;
           exporting.ask(front.id, screen ? { ...request, screen } : request);
         }}
       />
