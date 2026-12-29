@@ -205,7 +205,7 @@ function main() {
   }
 
   console.log('');
-  console.log('pre-commit runs: typecheck, then vitest related on staged files (checks test services first if any relate to the db project).');
+  console.log('pre-commit runs: typecheck and the unit tests related to the staged files, at once. Tests with databases run on pre-push.');
   console.log('pre-push runs: build, test:unit, test:services:check, test:db, Playwright e2e.');
   console.log('Skip either with PRDM_SKIP_HOOKS=1, or per-command with git commit/push --no-verify.');
   console.log('CI never validates against Neo4j/Postgres -- skipping pre-push means the change ships with no DB validation at all.');

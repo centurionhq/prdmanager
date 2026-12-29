@@ -1,19 +1,19 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { appendFileSync, chmodSync, existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { git, gitInit, makeTmpDir, removeDir, writeFiles } from '@prdm/testkit';
 import { afterEach, describe, expect, test } from 'vitest';
-import { filterRelevantFiles, isRelevantPath, parseDbRelatedCount, parseStagedFiles } from '../../../../scripts/hooks/pre-commit-lib.mjs';
+import { filterRelevantFiles, isRelevantPath, parseStagedFiles, runConcurrently } from '../../../../scripts/hooks/pre-commit-lib.mjs';
 
 // WO-408 / PRD-008 §4.3 (SDD-017 §4.3): `scripts/hooks/pre-commit` itself runs a real typecheck + vitest
-// run (and, when the staged changes have related `db`-project tests, a real `test:services:check` +
-// vitest run against Neo4j/Postgres) -- far too expensive to exercise end to end here, the same reason
-// `pre-push-hook.test.ts` (WO-409) never spawns the real `pre-push` script either. These tests instead
-// cover:
-//   1. the pure staged-file filtering logic in `pre-commit-lib.mjs`, against fakes;
-//   2. the hook's two cheapest observable behaviors, by spawning the *real* `scripts/hooks/pre-commit`
-//      file against an isolated `git init` fixture (never this repo's own index -- `GIT_DIR`/
-//      `GIT_WORK_TREE` env overrides redirect every git call the script makes, regardless of its own
-//      hardcoded `cwd`, so this can never interfere with another agent's concurrent commit in this tree).
+// run -- far too expensive to exercise end to end here, the same reason `pre-push-hook.test.ts` (WO-409)
+// never spawns the real `pre-push` script either. These tests instead cover:
+//   1. the pure pieces of `pre-commit-lib.mjs`, against fakes;
+//   2. what the hook runs and how, by spawning the *real* script with fake `npm`/`npx` first on the PATH;
+//   3. its two cheapest observable behaviors, spawning it the same way against an isolated `git init`
+//      fixture (never this repo's own index -- `GIT_DIR`/`GIT_WORK_TREE` env overrides redirect every git
+//      call the script makes, regardless of its own hardcoded `cwd`, so this can never interfere with
+//      another agent's concurrent commit in this tree).
 
 const PRE_COMMIT_SCRIPT = fileURLToPath(new URL('../../../../scripts/hooks/pre-commit', import.meta.url));
 const NODE = process.execPath;
@@ -53,16 +53,98 @@ describe('parseStagedFiles', () => {
   });
 });
 
-describe('parseDbRelatedCount', () => {
-  test('parses a plain integer', () => {
-    expect(parseDbRelatedCount('0\n')).toBe(0);
-    expect(parseDbRelatedCount('63')).toBe(63);
+describe('runConcurrently', () => {
+  /** A check that finishes only when the test says so. */
+  function held() {
+    let finish: (result: { code: number; output: string }) => void = () => {};
+    const state = { started: false };
+    const run = () => {
+      state.started = true;
+      return new Promise<{ code: number; output: string }>((resolve) => (finish = resolve));
+    };
+    return { run, state, finish: (code: number, output: string) => finish({ code, output }) };
+  }
+
+  test('starts every check before any of them has finished, and passes when all do', async () => {
+    const [a, b] = [held(), held()];
+    const written: string[] = [];
+
+    const done = runConcurrently([a.run, b.run], (text) => written.push(text));
+    expect([a.state.started, b.state.started]).toEqual([true, true]);
+    b.finish(0, 'salida de b\n');
+    a.finish(0, 'salida de a\n');
+
+    await expect(done).resolves.toBe(0);
+    // Each output whole, in the order they finish.
+    expect(written).toEqual(['salida de b\n', 'salida de a\n']);
   });
 
-  test('returns null for anything that is not a bare non-negative integer', () => {
-    expect(parseDbRelatedCount('')).toBeNull();
-    expect(parseDbRelatedCount('not a number')).toBeNull();
-    expect(parseDbRelatedCount('-1')).toBeNull();
+  test.each([
+    [1, 0, 1],
+    [0, 2, 2],
+    [3, 2, 3],
+  ])('exit codes %i and %i give %i, after waiting for both', async (first, second, expected) => {
+    const [a, b] = [held(), held()];
+    const written: string[] = [];
+    const done = runConcurrently([a.run, b.run], (text) => written.push(text));
+    b.finish(second, 'b');
+    a.finish(first, 'a');
+
+    await expect(done).resolves.toBe(expected);
+    expect(written).toEqual(['b', 'a']);
+  });
+});
+
+describe('scripts/hooks/pre-commit (what it runs, with fake npm and npx)', () => {
+  let repo: string;
+
+  afterEach(() => {
+    if (repo) removeDir(repo);
+  });
+
+  /** A repository with one staged source file and a `bin/` whose npm and npx log their arguments. */
+  function fixture(scripts: { npm?: string; npx?: string } = {}) {
+    repo = makeTmpDir('prdm-pre-commit-run-');
+    gitInit(repo);
+    const fake = (name: string, body = '') => `#!/bin/sh\necho "${name} $*" >> "${repo}/calls.log"\n${body}\n`;
+    writeFiles(repo, { 'src/a.ts': 'export const a = 1;\n', 'bin/npm': fake('npm', scripts.npm), 'bin/npx': fake('npx', scripts.npx) });
+    for (const name of ['npm', 'npx']) chmodSync(`${repo}/bin/${name}`, 0o755);
+    git(repo, 'add', 'src/a.ts');
+  }
+
+  const run = () =>
+    spawnSync(NODE, [PRE_COMMIT_SCRIPT], {
+      encoding: 'utf8',
+      timeout: 25_000,
+      env: { ...process.env, PRDM_SKIP_HOOKS: '', GIT_DIR: `${repo}/.git`, GIT_WORK_TREE: repo, PATH: `${repo}/bin:${process.env.PATH}` },
+    });
+
+  const calls = () => (existsSync(`${repo}/calls.log`) ? readFileSync(`${repo}/calls.log`, 'utf8').trim().split('\n').sort() : []);
+
+  /** Fails unless the other fake has started: two checks run one after the other never see each other. */
+  const meet = (own: string, other: string) =>
+    `touch "${repo}/${own}"\ni=0\nwhile [ ! -e "${repo}/${other}" ]; do i=$((i+1)); [ $i -gt 100 ] && exit 9; sleep 0.1; done`;
+
+  test('runs typecheck and the related unit tests at once, and nothing that needs a database', () => {
+    fixture();
+    // `meet` needs the fixture's own directory, so the fakes are completed once it exists.
+    appendFileSync(`${repo}/bin/npm`, meet('npm.started', 'npx.started'));
+    appendFileSync(`${repo}/bin/npx`, meet('npx.started', 'npm.started'));
+
+    const result = run();
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(calls()).toEqual(['npm run typecheck', 'npx vitest related --run --project unit-node --project unit-jsdom src/a.ts']);
+  });
+
+  test.each(['npm', 'npx'] as const)('aborts the commit and shows the output when %s fails', (failing) => {
+    fixture({ [failing]: 'echo "se rompió en stdout"; echo "se rompió en stderr" >&2; exit 3' });
+
+    const result = run();
+
+    expect(result.status).toBe(3);
+    expect(result.stdout).toContain('se rompió en stdout');
+    expect(result.stdout).toContain('se rompió en stderr');
   });
 });
 
