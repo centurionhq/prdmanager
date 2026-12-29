@@ -9,6 +9,9 @@ import { Neo4jGraphDatabase } from '@prdm/core';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { buildServer } from '../../src/build-server.js';
+import { createTenantDb } from '@prdm/db';
+import { createDesignStore } from '../../src/design/store.js';
+import { resolvePgProjectEngine } from '../../src/engine/resolve-pg-project-engine.js';
 import { FakeMailer } from '../../src/mailer.js';
 import { mutationHeaders } from '../helpers/csrf.js';
 import { buildTestServerEnv } from '../helpers/test-env.js';
@@ -113,6 +116,32 @@ describe('GET/POST .../work-orders/:woId/{context,claim,complete} (WO-338)', () 
       [projectId, orgId, sha, trust, refs],
     );
   }
+
+  test('GET context carries the designs of the lineage, fenced, beside the context (WO-1206)', async () => {
+    const app = buildApp();
+    const { owner, org, project } = await setupProjectWithWorkOrder();
+    const cookie = await signIn(app, owner.email);
+    await pg.ownerPool.query(
+      `INSERT INTO "documents" (org_id, project_id, doc_id, kind, title, source_path, origin, workflow_state, published_raw)
+       VALUES ($1, $2, 'PRD-001', 'PRD', 'Alta', 'docs/prd/PRD-001.md', 'generated', 'published', '---\nid: PRD-001\ntype: PRD\ntitle: Alta\nstatus: approved\n---\nx\n')`,
+      [org.id, project.id],
+    );
+    await pg.ownerPool.query('UPDATE projects SET graph_dirty = true WHERE id = $1', [project.id]);
+    const repos = createTenantDb(pg.appPool).forOrg(org.id);
+    await resolvePgProjectEngine(pg.appPool, neo4j, org.id, (await repos.projects.findById(project.id))!).refresh();
+    const get = () => app.inject({ method: 'GET', url: `/api/app/organizations/${org.slug}/projects/${project.slug}/work-orders/WO-001/context`, headers: { ...AUTH_HOST(), cookie } });
+    expect(Object.keys((await get()).json())).toEqual(['context']);
+
+    const document = (await repos.forProject(project.id).documents.findByDocId('PRD-001'))!.document;
+    const design = await repos.designs.create({ projectId: project.id, documentId: document.id, title: 'Alta', kind: 'deck', createdBy: owner.id });
+    await createDesignStore(pg.appPool, org.id).writeFile(design.id, { path: 'index.html', content: '<!doctype html><html><head></head><body>x</body></html>', expectedVersion: null }, { createdBy: owner.id, origin: 'agent', summary: 's' });
+
+    const body = (await get()).json();
+    expect(body.designs).toContain(design.id);
+    expect(body.designs).toContain('sin versión aprobada');
+    expect(JSON.stringify(body.context)).not.toContain(design.id);
+    await app.close();
+  });
 
   test('GET context 404s for an unknown work order', async () => {
     const app = buildApp();
