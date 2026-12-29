@@ -113,3 +113,28 @@ describe('shared styles from the chat (WO-1164)', () => {
     expect(llm.calls).toHaveLength(0);
   });
 });
+
+describe('scale, density and theme from the chat (WO-956)', () => {
+  const styled = '<!doctype html>\n<html><head><style>:root{--escala:100%;--densidad:16px;--fondo:#ffffff;--texto:#111111}</style></head><body><p>x</p></body></html>\n';
+  const compactDark = { changes: [{ name: '--escala', value: '90%' }, { name: '--densidad', value: '8px' }, { name: '--fondo', value: '#111111' }, { name: '--texto', value: '#eeeeee' }] };
+
+  test('they are variables of the design, changed at once as one revision the person can undo', async () => {
+    const { send, conversationId, design, repos, llm, editor, org } = await setup([calls({ name: 'set_design_tokens', args: compactDark }), says('Quedó compacto y oscuro.')]);
+    const id = await design('Uno');
+    const store = createDesignStore(server.pg.appPool, org.id);
+    for (const path of ['index.html', 'login.html']) {
+      const { version } = (await repos.designs.readFile(id, path))!;
+      await store.writeFile(id, { path, content: styled, expectedVersion: version }, { createdBy: editor.id, origin: 'agent', summary: 'con variables' });
+    }
+
+    const events = await send(conversationId, 'ponelo más compacto, con la letra más chica y en tema oscuro');
+
+    expect(events.filter((event) => event.type === 'card')).toEqual([]);
+    expect(toolResults(events)).toMatchObject([{ ok: true, result: { screensChanged: 2 } }]);
+    expect((await repos.designs.readFile(id, 'login.html'))!.content).toContain('--escala:90%;--densidad:8px;--fondo:#111111;--texto:#eeeeee');
+    expect(events.filter((event) => event.type === 'design_edit')).toHaveLength(1);
+    const rules = llm.calls[0]!.messages[0]!.content;
+    expect(rules).toMatch(/text scale, density and light or dark theme/i);
+    expect(rules).toMatch(/declares no variable.*propose_design/i);
+  });
+});
