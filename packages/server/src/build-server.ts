@@ -364,7 +364,8 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerDesignSystemTransferRoutes(app, { auth, pool, env, catalog: designSystems });
       registerMediaRoutes(app, { auth, pool, env, media: createDisabledMediaProvider() });
       const connectorFetcher = deps.connectorFetcher ?? connectorFetcherFrom(pool, env, createConnectorEgress(env, (entry) => app.log.info({ egress: entry }, 'outbound request')));
-      registerConnectorRoutes(app, { auth, pool, env, fetcher: connectorFetcher, projectSource: neo4j && createProjectSource({ pool, neo4j }) });
+      const projectSource = neo4j && createProjectSource({ pool, neo4j });
+      registerConnectorRoutes(app, { auth, pool, env, fetcher: connectorFetcher, projectSource });
       registerDocumentBlameRoute(app, { auth, pool, env, blameCache: createBlameCache() });
       registerDocumentVersionRoutes(app, { auth, pool, env, hocuspocus });
       registerDocumentCommentRoutes(app, { auth, pool, env, hocuspocus, rateLimiter: buildCommentRateLimiter(app) });
@@ -373,7 +374,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
         turnRunner = createAgentTurnRunner({ pool, env, llmClient, model: env.deepseek?.model, clock, agentStreamRevocationHub });
         const agentRateLimiter = buildAgentRateLimiter(app, env.agentQuotas.rpmPerUser);
         registerDocumentAgentRoutes(app, { auth, pool, env, neo4j, hocuspocus, turnRunner, rateLimiter: agentRateLimiter });
-        const construir = { auth, pool, env, neo4j, hocuspocus, turnRunner, rateLimiter: agentRateLimiter, catalog: designSystems, exchange: { exporter, importer } };
+        const construir = { auth, pool, env, neo4j, hocuspocus, turnRunner, rateLimiter: agentRateLimiter, catalog: designSystems, exchange: { exporter, importer }, dataSources: projectSource && { fetcher: connectorFetcher, projectSource } };
         registerConstruirConversationRoutes(app, construir);
         registerConstruirCardRoutes(app, construir);
         registerConstruirUndoRoutes(app, construir);

@@ -35,6 +35,7 @@ import { editDesignSystemTool } from '../tools/edit-design-system.js';
 import { findDesignSystemsTool } from '../tools/find-design-systems.js';
 import { proposeDesignSystemTool } from '../tools/propose-design-system.js';
 import { showDesignSystemTool } from '../tools/show-design-system.js';
+import { listDataSourcesTool, type DataSources } from '../tools/list-data-sources.js';
 import { listApprovedInitiativesTool } from '../tools/list-approved-initiatives.js';
 import { proposeDesignTool } from '../tools/propose-design.js';
 import { proposeVariantChoiceTool, proposeVariantsTool } from '../tools/propose-variants.js';
@@ -60,6 +61,8 @@ export interface ConstruirTurnDeps {
   catalog: DesignSystemCatalog;
   /** SDD-155: without it the conversation neither exports nor imports. */
   exchange?: Exchange;
+  /** SDD-156: without it the conversation knows of no data to build a live board on. */
+  dataSources?: DataSources;
 }
 
 export interface ConstruirTurnInput {
@@ -89,9 +92,10 @@ const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlan
 
 /** `edit_draft` writes through the live collaboration server, and the design system tools read what the server
  * ships: both are built with them. */
-export function construirTools(hocuspocus: Hocuspocus, catalog: DesignSystemCatalog, exchange?: Exchange, orgSlug = ''): readonly AgentTool[] {
+export function construirTools(hocuspocus: Hocuspocus, catalog: DesignSystemCatalog, exchange?: Exchange, orgSlug = '', dataSources?: DataSources): readonly AgentTool[] {
   return [
     ...CONSTRUIR_TOOLS,
+    ...(dataSources ? [listDataSourcesTool(dataSources)] : []),
     proposeOwnContentTool,
     ...(exchange ? [proposeExportTool(exchange.exporter), proposeImportTool(exchange.importer, orgSlug)] : []),
     createEditDraftTool(hocuspocus),
@@ -190,7 +194,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     promptSections: prompt.sections,
     userMessage,
     tools: input.card ? [] : [
-      ...construirTools(deps.hocuspocus, deps.catalog, deps.exchange, access.org.slug),
+      ...construirTools(deps.hocuspocus, deps.catalog, deps.exchange, access.org.slug, deps.dataSources),
       ...(designs.length > 0 ? [...DESIGN_COMMENT_TOOLS, showDesignVersionTool] : []),
       ...(scope.kind === 'design' ? createDesignTokenTools() : []),
       // Looking for something on the canvas: of the one design the turn is about.
