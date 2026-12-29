@@ -303,7 +303,9 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     // that row rather than as its own "estación"-labeled link.
     await page.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Planta' })).toBeVisible();
-    const bcRow = page.getByRole('link', { name: new RegExp(`${bcDocId} .*estación Producto`) });
+    // The approved PRD has no design yet, which stops the line at Diseño técnico, and the BC row takes its
+    // PRD's stop (SDD-169 D3).
+    const bcRow = page.getByRole('link', { name: new RegExp(`${bcDocId} .*estación Diseño técnico, línea detenida en Diseño técnico`) });
     await expect(bcRow).toBeVisible();
     await expect(bcRow).toContainText(prdDocId);
   });

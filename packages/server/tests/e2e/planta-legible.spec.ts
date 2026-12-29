@@ -59,7 +59,7 @@ async function withReportedProject(context: BrowserContext): Promise<void> {
 const rows = (page: Page): Locator => page.getByRole('list', { name: 'Iniciativas' }).getByRole('listitem');
 const rowIds = async (page: Page): Promise<string[]> => {
   const names = await rows(page)
-    .getByRole('link')
+    .locator('a[href*="/arbol/"]')
     .evaluateAll((links) => links.map((link) => link.getAttribute('aria-label') ?? ''));
   return names.map((name) => name.split(' ')[0]!);
 };
