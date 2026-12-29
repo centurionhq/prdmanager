@@ -245,7 +245,8 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
         onMessage: () => {},
         render: (view) => {
           const inScreen = ([elementId, box]: [string, Box]) => ({ elementId, x: (box.x - view.frame.x) / view.scale, y: (box.y - view.frame.y) / view.scale, width: box.width / view.scale, height: box.height / view.scale });
-          const target = { designId: chosen.id, title: chosen.title, path: selection!.path, layers: markable, rects: [...view.rects].map(inScreen) };
+          const size = { width: view.frame.width / view.scale, height: view.frame.height / view.scale };
+          const target = { designId: chosen.id, title: chosen.title, path: selection!.path, layers: markable, rects: [...view.rects].map(inScreen), size };
           return (
             <AnnotationLayer
               key={active}

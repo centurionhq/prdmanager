@@ -335,8 +335,8 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerDesignCommentRoutes(app, { auth, pool, env, rateLimiter: buildCommentRateLimiter(app) });
       registerDesignShareRoutes(app, { auth, pool, env });
       const exporter = createExporter({ pool, renderer });
-      registerExportRoutes(app, { auth, pool, env, exporter });
-      registerAttachmentRoutes(app, { auth, pool, env, renderer });
+      registerExportRoutes(app, { auth, pool, env, exporter, catalog: designSystems });
+      registerAttachmentRoutes(app, { auth, pool, env, renderer, catalog: designSystems });
       const egress = deps.egress ?? createEgress({ allowedHosts: env.imports?.allowedHosts, log: (entry) => app.log.info({ egress: entry }, 'outbound request') });
       const importer = createImporter({ pool, env, egress });
       registerDesignImportRoutes(app, { auth, pool, env, importer });

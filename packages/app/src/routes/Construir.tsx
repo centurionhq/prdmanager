@@ -10,14 +10,14 @@ import { can, construirDocumentKindSchema, type ConstruirDocumentKind } from '@p
 import { AgentChanges, Button, ChatComposer, ChatThread, ErrorState, JobStatus, QuestionCard, Skeleton, Tabs, TaskPlan, ToggleChips, isQuotaExhausted } from '../components/index.js';
 import type { Attachments } from '../components/ChatComposer/ChatComposer.js';
 import { projectBasePath } from '../components/shell/project-nav.js';
-import { exportDownloadUrl } from '../api/export.js';
+import { exportDownloadUrl, handoffUrl } from '../api/export.js';
 import { errorMessage } from '../api/error-message.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { CONSTRUIR_KINDS } from '../lib/construir-kinds.js';
 import { useMediaQuery } from '../lib/use-media-query.js';
 import styles from './Construir.module.css';
 import { CanvasTabs, DESIGN_TAB, DOCUMENT_TAB, SYSTEM_TAB } from './construir/CanvasTabs.js';
-import { annotationLabel, annotationSuffix, annotationTarget, type Mark } from './construir/annotations.js';
+import { annotationLabel, annotationSuffix, annotationTarget, captureShots, type Mark } from './construir/annotations.js';
 import { contextLabel, contextSuffix, contextTarget, type DesignContext } from './construir/design-context.js';
 import { DesignChanges } from './construir/DesignChanges.js';
 import { elementName } from './construir/design-work.js';
@@ -137,6 +137,7 @@ interface ChatProps {
   readonly onClearMarks: () => void;
   /** Uploads the attached files, when there are any, before a message goes. */
   readonly upload: (conversationId: string) => Promise<void>;
+  readonly capture: UseAttachments['capture'];
   /** What could not be attached. */
   readonly notice: ReactElement;
   /** What the canvas asked for that is confirmed here. */
@@ -158,7 +159,7 @@ function DesignJobs({ designs, onOpen }: { readonly designs: UseDesigns; readonl
   );
 }
 
-function Chat({ conversation, designs, studio, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest, attachments, openSystem, onRemoveSystem, designChanges, exportJobs, upload, notice, marks, onClearMarks, versionCard, afterMessage, asked }: ChatProps): ReactElement {
+function Chat({ conversation, designs, studio, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest, attachments, openSystem, onRemoveSystem, designChanges, exportJobs, upload, capture, notice, marks, onClearMarks, versionCard, afterMessage, asked }: ChatProps): ReactElement {
   const { state, send, answer, stop, undo, undoing, undoError } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
   const proposal = state.card?.kind === 'confirm' && state.card.action === 'design_system' ? state.card : null;
@@ -208,7 +209,12 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
           studio.ask(null);
           // What was marked says more than what is merely picked, and takes its place.
           const about = marked ? { suffix: annotationSuffix(marks), target: annotationTarget(marks) } : context ? { suffix: contextSuffix(context), target: contextTarget(context) } : null;
-          send(`${text}${about?.suffix ?? ''}`, null, section, about?.target, messageExtra(about ? undefined : openSystem?.id, attachments.files), upload);
+          const shots = marked ? captureShots(marks) : [];
+          send(`${text}${about?.suffix ?? ''}`, null, section, about?.target, messageExtra(about ? undefined : openSystem?.id, attachments.files), async (id) => {
+            await upload(id);
+            // The picture of what was marked goes with the message, for people (WO-1074).
+            if (shots.length > 0) await capture(id, shots);
+          });
           onClearMarks();
           onSection(null);
         }}
@@ -397,8 +403,16 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
       focusRequest={focusRequest}
       attachments={attachments.field}
       upload={attachments.upload}
+      capture={attachments.capture}
       notice={<AttachmentNotice refused={attachments.refused} unreadable={attachments.unreadable} />}
-      exportJobs={<ExportJobs jobs={exporting.jobs} finished={exporting.finished} onCancel={exporting.cancel} onRetry={exporting.retry} />}
+      exportJobs={<ExportJobs
+          jobs={exporting.jobs}
+          finished={exporting.finished}
+          onCancel={exporting.cancel}
+          onRetry={exporting.retry}
+          downloadUrl={(job) => exportDownloadUrl(orgSlug, projectSlug, job)}
+          handoffUrl={(designId) => handoffUrl(orgSlug, projectSlug, designId)}
+        />}
       openSystem={openSystem}
       onRemoveSystem={() => setRemovedSystem(openSystem?.id ?? null)}
       designChanges={
@@ -442,6 +456,7 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
         state={frontExports}
         error={exporting.error}
         downloadUrl={(job) => exportDownloadUrl(orgSlug, projectSlug, job)}
+        handoffUrl={(designId) => handoffUrl(orgSlug, projectSlug, designId)}
         onExport={(request) => {
           // The screen in front is the one exported, where a format takes one.
           const screen = selection?.designId === front.id && ['html', 'png', 'react'].includes(request.format) ? selection.path : undefined;

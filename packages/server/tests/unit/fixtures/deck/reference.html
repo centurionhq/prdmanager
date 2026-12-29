@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Deck de referencia</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body { background: #f7f7f5; color: #1c1d1f; font-family: sans-serif; display: grid; gap: 24px; padding: 16px; justify-items: center; }
+.slide { width: min(80rem, 100%); aspect-ratio: 16 / 9; background: #ffffff; padding: 64px; display: grid; align-content: center; gap: 24px; overflow: hidden; }
+.slide h1 { font-size: 44px; }
+.slide h2 { font-size: 28px; }
+.slide p, .slide li { font-size: 20px; }
+.dark { background: #16324f; color: #ffffff; }
+ul { padding-left: 24px; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
+.card { border: 2px solid #1d5c96; border-radius: 8px; padding: 16px; }
+.notes { display: none; }
+@page { size: 16in 9in; margin: 0; }
+</style>
+</head>
+<body>
+<section class="slide dark" id="s1"><p>Revisión trimestral</p><h1>Las órdenes se atrasan sin aviso</h1><p>Equipo de planta</p><aside class="notes">Abrir con el número de atrasadas.</aside></section>
+<section class="slide" id="s2"><h2>Tres causas explican el atraso</h2><ul><li>Nadie recibe el aviso</li><li>La revisión espera una semana</li><li>El importador se detiene</li></ul><aside class="notes">Una causa por vez.</aside></section>
+<section class="slide" id="s3"><h2>Seis días sin atender</h2><div class="cols"><div class="card"><p>Antes del aviso</p></div><div class="card"><p>Después del aviso</p></div></div><svg width="640" height="160" aria-label="Días sin atender"><rect x="0" y="0" width="480" height="60" fill="#b8322a"/><rect x="0" y="80" width="120" height="60" fill="#1e7f4f"/></svg></section>
+</body>
+</html>

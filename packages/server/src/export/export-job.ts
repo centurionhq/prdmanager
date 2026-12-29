@@ -8,7 +8,7 @@ import { AgentJobQueueFullError, createTenantDb, DesignBusyError, purgeExpiredEx
 import type { Pool } from 'pg';
 import { resolveVisibleProject } from '../api/projects.js';
 import { loadDesignImages } from '../design/assets.js';
-import { projectTokensCss } from '../design/project-catalog.js';
+import { projectDesignSystem, projectTokensCss } from '../design/project-catalog.js';
 import { createShippedDesignSystems } from '../design/shipped-systems.js';
 import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import { embeddedReferences } from '../design/sanitize.js';
@@ -16,9 +16,13 @@ import { requireMemberOrg } from '../api/require-member-org.js';
 import { ConflictError, HttpError, RateLimitedError } from '../errors.js';
 import { createJobRunner, JobError, type JobHandler, type JobRunner, type JobRunnerOptions } from '../jobs/runner.js';
 import { RenderError, type RenderService } from '../render/service.js';
+import { exportDesignHandoff } from './handoff.js';
 import { entryScreen, exportDesignHtml, ExportError, screensOf, standaloneScreen, type DesignFiles, type DesignImages } from './html.js';
 import { exportDesignMarkdown } from './markdown.js';
+import { exportDesignPdf } from './pdf.js';
+import { exportDesignPptx } from './pptx.js';
 import { exportDesignReact } from './react.js';
+import { exportDesignZip } from './zip.js';
 
 export const EXPORT_LIMITS = {
   perOrgPerDay: 100,
@@ -107,7 +111,22 @@ async function png(renderer: RenderService, request: ExportRequest, source: Expo
   };
 }
 
-async function produce(renderer: RenderService, repos: OrgRepositories, request: ExportRequest, source: ExportSource, signal: AbortSignal): Promise<ExportedFile> {
+/** The package for development of a design as it is now. */
+export async function handoffOf(repos: OrgRepositories, catalog: DesignSystemCatalog, { design, files, images, tokensCss }: ExportSource): Promise<ExportedFile> {
+  const system = await projectDesignSystem(catalog, repos.designSystems, design.projectId);
+  const { content, notes } = await exportDesignHandoff({
+    title: design.title,
+    revision: design.revision,
+    section: design.sectionAnchor,
+    files,
+    images,
+    tokensCss,
+    tokens: system?.document?.tokens ?? null,
+  });
+  return { fileName: exportFileName(design.title, 'zip', '-entrega'), mediaType: 'application/zip', content, notes };
+}
+
+async function produce(renderer: RenderService, repos: OrgRepositories, catalog: DesignSystemCatalog, request: ExportRequest, source: ExportSource, signal: AbortSignal): Promise<ExportedFile> {
   const { title } = source.design;
   switch (request.format) {
     case 'html': {
@@ -118,17 +137,30 @@ async function produce(renderer: RenderService, repos: OrgRepositories, request:
       const { content, notes } = exportDesignReact(onlyScreen(source.files, request.screen).files, title, source.images, source.tokensCss);
       return { fileName: exportFileName(title, 'tsx'), mediaType: 'text/plain; charset=utf-8', content: Buffer.from(content), notes };
     }
+    case 'zip': {
+      const { content, notes } = await exportDesignZip(source.files, source.images, source.tokensCss);
+      return { fileName: exportFileName(title, 'zip'), mediaType: 'application/zip', content, notes };
+    }
+    case 'pdf': {
+      const { content, notes } = await exportDesignPdf(renderer, { ...source, kind: source.design.kind }, signal);
+      return { fileName: exportFileName(title, 'pdf'), mediaType: 'application/pdf', content, notes };
+    }
+    case 'pptx': {
+      if (source.design.kind !== 'deck') throw new JobError('not_a_deck');
+      const { content, notes } = await exportDesignPptx(renderer, { ...source, kind: 'deck' }, title, signal);
+      return { fileName: exportFileName(title, 'pptx'), mediaType: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', content, notes };
+    }
+    case 'handoff':
+      return handoffOf(repos, catalog, source);
     case 'markdown':
       return markdown(repos, source);
     case 'png':
       return png(renderer, request, source, signal);
-    default:
-      throw new JobError('unsupported_format');
   }
 }
 
 /** The design's current files; `null` if it is gone. */
-async function loadSource(repos: OrgRepositories, catalog: DesignSystemCatalog, designId: string): Promise<ExportSource | null> {
+export async function loadSource(repos: OrgRepositories, catalog: DesignSystemCatalog, designId: string): Promise<ExportSource | null> {
   const design = await repos.designs.findById(designId);
   if (!design) return null;
   const files = new Map<string, string>();
@@ -163,7 +195,7 @@ export function createExportJobHandler(pool: Pool, renderer: RenderService, cata
     if (!(await stillSees(pool, repos, orgId, source.design, job.requestedBy))) throw new JobError('access_lost');
     let file: ExportedFile;
     try {
-      file = await produce(renderer, repos, request.data, source, signal);
+      file = await produce(renderer, repos, catalog, request.data, source, signal);
     } catch (error: unknown) {
       if (error instanceof ExportError) throw new JobError(error.code);
       if (error instanceof RenderError) {

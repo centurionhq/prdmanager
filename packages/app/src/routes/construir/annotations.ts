@@ -3,7 +3,7 @@
  * pictures, so each mark is told by the element under it. Those names come from the screen, which is untrusted:
  * nothing in them can close the block or pose as part of it.
  */
-import type { ConstruirTarget } from '@prdm/contracts';
+import type { AnnotationCapture, ConstruirTarget } from '@prdm/contracts';
 import { elementName } from './design-work.js';
 import type { Layer } from './element/design-layers.js';
 
@@ -23,11 +23,18 @@ export interface Mark {
   readonly tool: MarkTool;
   readonly from: Point;
   readonly to: Point;
+  /** How large the screen was when it was marked. */
+  readonly size?: ScreenSize;
   /** The element under it, in words; for an arrow, the one it starts on. */
   readonly over: string;
   /** The one an arrow points at. */
   readonly into?: string;
   readonly note?: string;
+}
+
+export interface ScreenSize {
+  readonly width: number;
+  readonly height: number;
 }
 
 export interface Placed {
@@ -80,14 +87,15 @@ export interface Screen {
   readonly path: string;
   readonly layers: readonly Layer[];
   readonly rects: readonly Placed[];
+  readonly size?: ScreenSize;
 }
 
 /** `null` when what was done is not a mark: a box or an arrow that was not dragged, or too many already. */
 export function drawn(marks: readonly Mark[], screen: Screen, tool: 'rect' | 'arrow', from: Point, to: Point): Mark | null {
   if (marks.length >= MARKS_MAX || Math.hypot(to.x - from.x, to.y - from.y) < DRAG_MIN) return null;
-  const { designId, title, path, rects, layers } = screen;
+  const { designId, title, path, rects, layers, size } = screen;
   const named = (id: string | undefined): string => nameOf(layers.find((layer) => layer.id === id));
-  const base = { id: (marks.at(-1)?.id ?? 0) + 1, designId, title, path, tool, from, to };
+  const base = { id: (marks.at(-1)?.id ?? 0) + 1, designId, title, path, tool, from, to, ...(size ? { size } : {}) };
   return tool === 'rect' ? { ...base, over: named(boxed(rects, from, to)) } : { ...base, over: named(at(rects, from)), into: named(at(rects, to)) };
 }
 
@@ -95,14 +103,14 @@ export function drawn(marks: readonly Mark[], screen: Screen, tool: 'rect' | 'ar
 export function noted(marks: readonly Mark[], screen: Screen, point: Point, text: string): readonly Mark[] {
   const note = plain(text, NOTE_MAX);
   if (note === '') return marks;
-  const { designId, title, path, rects, layers } = screen;
+  const { designId, title, path, rects, layers, size } = screen;
   const holder = marks.findLast(
     (mark) => mark.designId === designId && mark.path === path && mark.tool === 'rect' && contains({ elementId: '', x: Math.min(mark.from.x, mark.to.x), y: Math.min(mark.from.y, mark.to.y), width: Math.abs(mark.to.x - mark.from.x), height: Math.abs(mark.to.y - mark.from.y) }, point),
   );
   if (holder) return marks.map((mark) => (mark === holder ? { ...mark, note } : mark));
   if (marks.length >= MARKS_MAX) return marks;
   const over = nameOf(layers.find((layer) => layer.id === at(rects, point)));
-  return [...marks, { id: (marks.at(-1)?.id ?? 0) + 1, designId, title, path, tool: 'text', from: point, to: point, over, note }];
+  return [...marks, { id: (marks.at(-1)?.id ?? 0) + 1, designId, title, path, tool: 'text', from: point, to: point, over, note, ...(size ? { size } : {}) }];
 }
 
 const SHAPES: Readonly<Record<MarkTool, (mark: Mark) => string>> = {
@@ -148,4 +156,17 @@ export function annotationSuffix(marks: readonly Mark[]): string {
 
 export function annotationTarget(marks: readonly Mark[]): ConstruirTarget | undefined {
   return severalDesigns(marks) ? undefined : { designId: marks[0]!.designId };
+}
+
+/** What is drawn for people (WO-1074): one picture per marked screen, numbered as the words number them. */
+export function captureShots(marks: readonly Mark[]): readonly AnnotationCapture[] {
+  const shots = new Map<string, AnnotationCapture>();
+  for (const { designId, path, tool, from, to, note, number, size } of numbered(marks)) {
+    if (!size) continue;
+    const key = `${designId}:${path}`;
+    const shot = shots.get(key) ?? { designId, path, width: Math.round(size.width), height: Math.round(size.height), marks: [] };
+    shot.marks.push({ number, tool, from, to, ...(note ? { note } : {}) });
+    shots.set(key, shot);
+  }
+  return [...shots.values()];
 }

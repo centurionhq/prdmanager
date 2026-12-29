@@ -96,7 +96,7 @@ const elements = (nodes: readonly Node[], tag: string): Element[] =>
   nodes.filter((node): node is Element => 'tagName' in node && node.tagName === tag);
 
 /** A PascalCase identifier from the design's title. */
-function componentName(title: string): string {
+export function componentName(title: string): string {
   const words = title.normalize('NFD').replace(/\p{M}/gu, '').split(/[^A-Za-z0-9]+/).filter(Boolean);
   const name = words.map((word) => word[0]!.toUpperCase() + word.slice(1)).join('').slice(0, 60);
   return /^[A-Z]/.test(name) ? name : `Design${name}`;

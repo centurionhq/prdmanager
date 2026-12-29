@@ -4,17 +4,21 @@
  * owner reaches it. It is only ever handed back as a download.
  */
 import multipart from '@fastify/multipart';
-import { ATTACHMENT_LIMITS, attachmentKindOf, attachmentMaxBytes, type Attachment, type AttachmentType } from '@prdm/contracts';
+import { annotationCaptureSchema, ATTACHMENT_LIMITS, attachmentKindOf, attachmentMaxBytes, type Attachment, type AttachmentType } from '@prdm/contracts';
 import type { AttachmentMeta } from '@prdm/db';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { Auth } from '../auth/build-auth.js';
+import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import type { ServerEnv } from '../env.js';
+import { captureAnnotations } from '../export/annotation-capture.js';
+import { loadSource } from '../export/export-job.js';
+import { ExportError } from '../export/html.js';
 import { ConflictError, HttpError, NotFoundError, ValidationError } from '../errors.js';
 import { createOrgSlots } from './org-slots.js';
 import { detectFile, safeFileName, type DetectedFile } from '../import/file-type.js';
-import type { RenderService } from '../render/service.js';
+import { RenderError, type RenderService } from '../render/service.js';
 import { CONSTRUIR_ROUTE_PREFIX, requireConstruirAccess, requireOwnConversation, type ConversationRouteParams } from './construir-access.js';
 
 export const ATTACHMENTS_ROUTE = `${CONSTRUIR_ROUTE_PREFIX}/:conversationId/attachments`;
@@ -77,9 +81,10 @@ export interface AttachmentRouteDeps {
   pool: Pool;
   env: ServerEnv;
   renderer: RenderService;
+  catalog: DesignSystemCatalog;
 }
 
-export function registerAttachmentRoutes(app: FastifyInstance, { auth, pool, env, renderer }: AttachmentRouteDeps): void {
+export function registerAttachmentRoutes(app: FastifyInstance, { auth, pool, env, renderer, catalog }: AttachmentRouteDeps): void {
   const config = { access: { kind: 'session' as const } };
 
   async function owned(req: FastifyRequest) {
@@ -136,6 +141,46 @@ export function registerAttachmentRoutes(app: FastifyInstance, { auth, pool, env
       if (added === 'organization_full') throw new ConflictError('this organization already holds as many attached bytes as it may');
       return reply.code(201).send({ attachment: toAttachmentView(added) });
       });
+    });
+  });
+
+  // The marked screen as a picture, for people (WO-1074): the words are what the model is sent.
+  app.post(`${ATTACHMENTS_ROUTE}/captures`, { config }, async (req, reply) => {
+    const { conversation, userId, tenantDb, org, project } = await owned(req);
+    const body = annotationCaptureSchema.safeParse(req.body);
+    if (!body.success) throw new ValidationError('invalid request');
+    return oneOfFew(org.id, async () => {
+      const source = await loadSource(tenantDb, catalog, body.data.designId);
+      if (!source || source.design.projectId !== project.id) throw new NotFoundError();
+      let content: Buffer;
+      try {
+        content = await captureAnnotations(renderer, source, body.data);
+      } catch (error: unknown) {
+        if (error instanceof ExportError) throw new ValidationError('that screen cannot be drawn');
+        if (error instanceof RenderError) throw new ConflictError('this server could not draw the screen in isolation');
+        throw error;
+      }
+      if (content.length > attachmentMaxBytes('image')) throw new HttpError('payload_too_large', TOO_LARGE);
+      const { path, width, height } = body.data;
+      const added = await tenantDb.attachments.add(
+        {
+          conversationId: conversation.id,
+          uploadedBy: userId,
+          name: safeFileName(`captura-${path.replace(/\.html$/, '').replaceAll('/', '-')}.png`),
+          mediaType: 'image/png',
+          content,
+          width,
+          height,
+          extractedText: null,
+          // No path: it is not a resource a design can embed.
+          assetStem: null,
+          assetExtension: null,
+        },
+        ATTACHMENT_LIMITS,
+      );
+      if (added === 'conversation_full') throw new ConflictError(CONVERSATION_FULL);
+      if (added === 'organization_full') throw new ConflictError('this organization already holds as many attached bytes as it may');
+      return reply.code(201).send({ attachment: toAttachmentView(added) });
     });
   });
 

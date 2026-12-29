@@ -4,9 +4,9 @@
  * What a design system card reads (CSS, Markdown, JSON, .zip) stays on the field.
  */
 import { useEffect, useRef, useState } from 'react';
-import { DESIGN_SYSTEM_UPLOAD } from '@prdm/contracts';
+import { DESIGN_SYSTEM_UPLOAD, type AnnotationCapture } from '@prdm/contracts';
 import { ApiClientError } from '../../api/api-client-error.js';
-import { listAttachments, uploadAttachment, type AttachmentView } from '../../api/attachments.js';
+import { listAttachments, requestAnnotationCapture, uploadAttachment, type AttachmentView } from '../../api/attachments.js';
 import { errorMessage } from '../../api/error-message.js';
 import type { Attachments } from '../../components/ChatComposer/ChatComposer.js';
 
@@ -19,6 +19,8 @@ export interface UseAttachments {
   readonly field: Attachments;
   /** Uploads what has not been; never rejects. */
   readonly upload: (conversationId: string) => Promise<void>;
+  /** Attaches the picture of each marked screen; never rejects. */
+  readonly capture: (conversationId: string, shots: readonly AnnotationCapture[]) => Promise<void>;
   readonly uploaded: readonly AttachmentView[];
   readonly refused: readonly Refused[];
   /** PDFs that were kept but whose text could not be read. */
@@ -92,6 +94,19 @@ export function useAttachments(orgSlug: string, projectSlug: string): UseAttachm
     if (pending.length > 0) load(conversationId);
   }
 
+  async function capture(conversationId: string, shots: readonly AnnotationCapture[]): Promise<void> {
+    const started = generation.current;
+    for (const shot of shots) {
+      try {
+        await requestAnnotationCapture(orgSlug, projectSlug, conversationId, shot);
+      } catch (error: unknown) {
+        if (started === generation.current) setRefused((current) => [...current, { name: `Captura de ${shot.path}`, reason: errorMessage(error) }]);
+      }
+      if (started !== generation.current) return;
+    }
+    if (shots.length > 0) load(conversationId);
+  }
+
   function reset(): void {
     generation.current += 1;
     setFiles([]);
@@ -100,5 +115,5 @@ export function useAttachments(orgSlug: string, projectSlug: string): UseAttachm
     setUnreadable([]);
   }
 
-  return { field, upload, uploaded, refused, unreadable, load, reset };
+  return { field, upload, capture, uploaded, refused, unreadable, load, reset };
 }

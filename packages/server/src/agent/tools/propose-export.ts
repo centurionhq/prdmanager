@@ -30,7 +30,7 @@ export function proposeExportTool(exporter: Exporter): AgentTool<Input> {
     maxOutputBytes: TOOL_OUTPUT_MAX_BYTES,
     terminal: true,
     description:
-      'Proposes, with a card the person confirms, exporting a design of this conversation and ends your turn. format: "html", "react", "markdown" or "png" (viewport "desktop", "tablet" or "mobile"). If it cannot be done, the error says why: tell the person.',
+      'Proposes, with a card the person confirms, exporting a design of this conversation and ends your turn. format: "html", "zip" (every file), "react", "markdown", "pdf" (a slide per page for a deck), "pptx" (decks only), "handoff" (the package for development: it gives a link the person adds to the PRD) or "png" (viewport "desktop", "tablet" or "mobile"). If it cannot be done, the error says why: tell the person.',
     inputSchema,
     async execute(ctx, { designId, format, viewport }) {
       const design = await designOf(ctx, designId);
