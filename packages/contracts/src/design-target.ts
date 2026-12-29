@@ -64,6 +64,8 @@ export const construirDesignEditSchema = z.object({
       changes: z.array(designPatchKindSchema).min(1),
     })
     .optional(),
+  /** A change of a screen's source, asked in the chat (WO-955). */
+  source: z.strictObject({ path: screenSchema, summary: z.string().max(500) }).optional(),
   /** A change of a deck's slides (SDD-154 F5-23): what was done, to which, and the comments it left with no place. */
   slides: z.strictObject({ action: z.enum(['move', 'duplicate', 'delete']), title: z.string().max(200), number: z.number().int().positive(), lostComments: countSchema }).optional(),
 });

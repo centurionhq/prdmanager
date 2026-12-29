@@ -165,3 +165,50 @@ queda al centro y el resultado sale a la derecha; a 375 px se alterna «Conversa
 - **V6 · El aviso de quién ve los datos** está en la lista, al agregar y junto al tablero.
 - **V7 · Boceto con descripción obligatoria**, que además es la alternativa de teclado.
 - **V8 · No hay publicar ni enlace público** en ninguna placa (R13.5).
+
+## Entrega de diseños a quien construye (WO-1209, SDD-168, FR-089)
+
+**Aprobado por el usuario (2026-12-29)**: «apruebo las pantallas y las recomendaciones». Placas `Construir-Entrega.dc.html` (1440 x 960) y `-Mobile` (375 x 812), página
+«PRD-046 · Entrega de diseños (SDD-168)». Toda acción se pide en el chat y se confirma con una tarjeta; el lienzo sólo
+muestra el estado.
+
+- **EN-1 · Asociar y desasociar** son tarjetas. La fila del diseño dice a qué documento y sección pertenece.
+- **EN-2 · El estado va en la fila:** «Sin documento», «Sin versión aprobada», «Aprobado: versión N» y «Hay cambios sin
+  aprobar», siempre escrito además del cuadrado. No usa el amarillo andon.
+- **EN-3 · Ver lo aprobado** dibuja la fila en sólo lectura, con «Volver a la actual».
+- **EN-4 · Antes de publicar** se listan diseños, versión, sección y design system: en la tarjeta del chat y en la revisión
+  del editor que ya existe (sin botones nuevos).
+- **EN-5 · Comparar** pone aprobada y actual lado a lado, con la lista de pantallas modificadas, agregadas y quitadas.
+  «Aprobar esta versión» está en la tarjeta y sólo para quien publica; el agente no aprueba.
+- **EN-6 · Lo publicado antes** dice «Sin versión aprobada» y se aprueba con la misma tarjeta.
+
+Decidido con la aprobación (2026-12-29):
+
+- La lista de diseños se muestra en los dos lugares: la tarjeta del chat y la revisión del editor.
+- Un diseño se saca de la publicación sólo desasociándolo.
+- Un diseño aprobado que se desasocia deja de ser visible para quien construye.
+- Con una generación en curso, al publicar se ofrecen las dos opciones: publicar o esperar.
+- Los cambios sin aprobar usan una marca azul.
+
+## Estados que faltaban de fase 3 (WO-951, WO-955, WO-956, WO-963)
+
+**Aprobado por el usuario (2026-12-29)**, con las recomendaciones. Placas `Construir-Pendientes.dc.html` y `-Mobile`, página «PRD-046 ·
+Pendientes de fase 3».
+
+- **PE-1 · HTML, atributos y archivo** (estados 01 a 04): un panel al costado, abierto desde el chat o el inspector, con
+  el rechazo del servidor junto al código.
+- **PE-2 · Mover** (05 a 08): dos variantes a elegir, posición libre con guías (05) u orden entre elementos (06).
+  Teclado y botones (07) y «Deshacer» en el chat (08).
+- **PE-3 · Ajustes** (09 a 11): escala, densidad y tema junto al acento, a mano (09) o por chat (10, se aplica directo
+  como en E-6). Si el diseño no declara la variable, el agente ofrece agregarla (11).
+- **PE-4 · Duplicar** (12 y 13): tarjeta con nombre; la copia queda sin documento y sin versión aprobada.
+
+Decidido con la aprobación (2026-12-29):
+
+- **PE-1:** el HTML se edita sólo pidiéndolo en el chat. No hay panel de código (no se construyen los estados 01 a 04
+  como paneles).
+- **PE-2:** mover es reordenar entre elementos (estado 06), sin posición libre (05 descartado). Por eso las flechas
+  y los botones del estado 07 mueven antes o después, no de a píxeles.
+- **PE-3:** escala, densidad y tema sólo por chat; se aplican directo con «Deshacer». El panel de ajustes a mano (09)
+  queda como está: sólo el acento.
+- **PE-4:** duplicar es una tarjeta con un campo de nombre; la copia queda sin documento y sin versión aprobada.

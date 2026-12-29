@@ -4,7 +4,7 @@
  * is only used to draw: what gets written is built from the screen's source.
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
-import { DESIGN_PREVIEW_STYLE_PROPERTIES, type DesignBlock, type DesignFile, type DesignPatchOperation, type DesignProject, type DesignTextRun } from '@prdm/contracts';
+import { DESIGN_BRIDGE_RECTS_MAX, DESIGN_PREVIEW_STYLE_PROPERTIES, type DesignBlock, type DesignFile, type DesignPatchOperation, type DesignProject, type DesignTextRun } from '@prdm/contracts';
 import { ApiClientError } from '../../../api/api-client-error.js';
 import { commentOnElement, editDesign, listDesignLocks, lockDesignElement, unlockDesignElement } from '../../../api/design-edit.js';
 import { getDesign, getDesignFile } from '../../../api/design.js';
@@ -15,14 +15,23 @@ import type { BridgeMessage } from '../../../components/DesignPreview/preview-pr
 import { CompareBar, type Look } from '../../../components/CompareBar/CompareBar.js';
 import { elementName } from '../design-work.js';
 import { ElementToolbar } from '../../../components/ElementToolbar/ElementToolbar.js';
+import { MoveHandle, moveLabel } from '../../../components/MoveHandle/MoveHandle.js';
 import { ResizeHandles, type Size } from '../../../components/ResizeHandles/ResizeHandles.js';
 import { useLoad } from '../use-load.js';
 import styles from './ElementLayer.module.css';
-import { anchorsOf, colorTokens, formatRuns, isAll, readElement, relativeTo, spliceRuns, type Format, type Range, type SourceElement } from './element-source.js';
+import { anchorsOf, colorTokens, formatRuns, isAll, readElement, relativeTo, siblingsOf, spliceRuns, type Format, type Range, type SourceElement } from './element-source.js';
 import { ICONS } from './icons.js';
 import { lengthTokens } from './design-values.js';
 import { ElementInspector, textOf, type InspectorActions } from './ElementInspector.js';
 import { BLOCK_NAMES, KIND_NAMES, lockedItems, toolbarItems, type ElementActions, type Mark, type Styles } from './toolbar-items.js';
+
+/** A person reordered an element (WO-951): what the chat says of it, and takes back. */
+export interface HandMove {
+  readonly designId: string;
+  readonly path: string;
+  readonly revision: number;
+  readonly text: string;
+}
 
 /** What the agent is doing, or did, to the picked element. */
 export interface ElementMark {
@@ -52,6 +61,8 @@ export interface ElementToolbarInput {
   readonly onInspect?: (open: boolean) => void;
   /** A person's own change to an element was saved; `what` names it, as in «el botón». */
   readonly onHand?: (what: string, revision: number) => void;
+  /** A move was saved: said apart from the other changes by hand, with its own way back. */
+  readonly onMoved?: (move: HandMove) => void;
   /** Takes back the last change of the picked element's design. */
   readonly onUndo?: () => void;
   /** A comment on the picked element was saved. */
@@ -101,7 +112,7 @@ function reason(error: unknown): string {
   return error.code === 'element_locked' ? LOCKED : MOVED_ON;
 }
 
-export function useElementToolbar({ orgSlug, projectSlug, target, compact, onChanged, onWritten, onReselect, onAsk, onGone, mark, inspecting = false, onInspect, onHand, onUndo, onCommented, unlocks = 0 }: ElementToolbarInput): ElementToolbarState {
+export function useElementToolbar({ orgSlug, projectSlug, target, compact, onChanged, onWritten, onReselect, onAsk, onGone, mark, inspecting = false, onInspect, onHand, onMoved, onUndo, onCommented, unlocks = 0 }: ElementToolbarInput): ElementToolbarState {
   const link = useRef<BridgeSend | null>(null);
   const bar = useRef<HTMLDivElement>(null);
   const [tick, setTick] = useState(0);
@@ -147,6 +158,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
   const element: SourceElement | null = current ? readElement(current.file.content, target!.elementId) : null;
   const held = target && locks.data && locks.dataKey?.startsWith(`${target.design.id}:`) ? locks.data.filter((lock) => lock.path === target.path).map((lock) => lock.elementId) : [];
   const lockedBy = element?.lineage.find((id) => held.includes(id)) ?? null;
+  const siblings = current && element && element.tag !== 'body' ? siblingsOf(current.file.content, target!.elementId) : null;
   const styleNow: Styles = inspected && inspected.elementId === target?.elementId ? inspected.styles : {};
   const picked = range && range.elementId === target?.elementId ? { start: range.start, end: range.end } : null;
 
@@ -218,7 +230,8 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
       ({ revision }) => {
         onWritten(written.id, revision);
         const [first] = operations;
-        if (first && onHand) onHand(nameOf(elementId), revision);
+        if (first?.kind === 'move' && onMoved) onMoved({ designId: written.id, path, revision, text: movedText(first) });
+        else if (first && onHand) onHand(nameOf(elementId), revision);
         if (before && first && COMPARED.has(first.kind)) setCompare({ key: writtenKey, before, revision });
         else setCompare(null);
         if (pickedNow.current === writtenKey) then?.();
@@ -244,6 +257,24 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
     if (element === null || target?.elementId !== elementId) return 'el elemento';
     if (/^h[1-6]$/.test(element.tag)) return 'el título';
     return elementName(KIND_NAMES[element.kind].toLowerCase()).the;
+  }
+
+  /** «Avisar», or «el botón» when it shows no words. */
+  function quoted(): string {
+    const words = element?.runs?.map((run) => run.text).join('').trim();
+    return words ? `«${words.slice(0, 40)}»` : nameOf(target!.elementId);
+  }
+
+  function movedText({ targetId, position }: Extract<DesignPatchOperation, { kind: 'move' }>): string {
+    const beside = siblings?.others.find((other) => other.id === targetId)?.name ?? 'otro elemento';
+    return `Moviste ${quoted()} ${position === 'before' ? 'antes de' : 'después de'} ${beside}`.replace(' de el ', ' del ');
+  }
+
+  /** Puts the element with `at` of its siblings before it. */
+  function moveTo(at: number): void {
+    const { others } = siblings!;
+    const anchor = at === 0 ? others[0]! : others[at - 1]!;
+    write([{ kind: 'move', id: target!.elementId, targetId: anchor.id, position: at === 0 ? 'before' : 'after' }]);
   }
 
   function finish(): void {
@@ -481,6 +512,16 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
             onResize={(size) => style(cssSize(size))}
           />
         ) : null}
+        {visible && siblings && siblings.others.length > 0 && lockedBy === null && !writing && mark?.tone !== 'working' ? (
+          <MoveHandle
+            key={`move:${elementKey}:${siblings.at}`}
+            name={quoted()}
+            box={box}
+            others={siblings.others.map((other) => ({ name: other.name, box: rects.get(other.id) }))}
+            at={siblings.at}
+            onMove={moveTo}
+          />
+        ) : null}
         {/* While the agent works on it, its bar is out of the way. */}
         {visible && items && mark?.tone !== 'working' ? (
           <>
@@ -545,6 +586,6 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
     saving,
     lost: gone ?? lost,
     keyDown,
-    layer: target ? { measure: [...new Set([target.elementId, ...held])], locked: held, link, onMessage: receive, render } : undefined,
+    layer: target ? { measure: [...new Set([target.elementId, ...held, ...(siblings?.others.map((other) => other.id) ?? [])])].slice(0, DESIGN_BRIDGE_RECTS_MAX), locked: held, link, onMessage: receive, render } : undefined,
   };
 }

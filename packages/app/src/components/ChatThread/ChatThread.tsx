@@ -52,6 +52,7 @@ const TOOL_COPY: Readonly<Record<ConstruirToolName, ToolCopy>> = {
   read_attachment: { running: 'Leyendo un adjunto', done: 'Leyó un adjunto', infinitive: 'leer el adjunto' },
   propose_export: { running: 'Preparando la exportación', done: 'Propuso exportar el diseño', infinitive: 'proponer la exportación' },
   propose_import: { running: 'Preparando la importación', done: 'Propuso importar un diseño', infinitive: 'proponer la importación' },
+  propose_duplicate: { running: 'Preparando la copia', done: 'Propuso duplicar un diseño', infinitive: 'proponer la copia' },
   propose_preference: { running: 'Preparando una preferencia', done: 'Propuso recordar una preferencia', infinitive: 'proponer la preferencia' },
   propose_forget_preference: { running: 'Buscando la preferencia', done: 'Propuso borrar una preferencia', infinitive: 'proponer el borrado' },
   propose_own_content: { running: 'Preparando tu contenido', done: 'Lo dejó para confirmar', infinitive: 'preparar tu contenido' },
@@ -69,6 +70,7 @@ const DESIGN_TOOL_COPY: Readonly<Record<string, ToolCopy>> = {
   edit_slides: { running: 'Cambiando las diapositivas', done: 'Cambió las diapositivas', infinitive: 'cambiar las diapositivas' },
   present_deck: { running: 'Abriendo la presentación', done: 'Abrió la vista del orador', infinitive: 'abrir la presentación' },
   show_layers: { running: 'Abriendo las capas', done: 'Abrió las capas', infinitive: 'abrir las capas' },
+  edit_design_source: { running: 'Cambiando el código de la pantalla', done: 'Cambió el código de la pantalla', infinitive: 'cambiar el código de la pantalla' },
   set_design_tokens: { running: 'Cambiando los estilos del diseño', done: 'Cambió los estilos del diseño', infinitive: 'cambiar los estilos del diseño' },
 };
 

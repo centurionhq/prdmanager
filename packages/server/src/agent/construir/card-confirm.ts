@@ -3,7 +3,7 @@
  * feedback from a conversation, with their permissions and by the same path as every other surface.
  */
 import { randomUUID } from 'node:crypto';
-import { can, type ConstruirCard, type ConstruirEvent } from '@prdm/contracts';
+import { can, construirTitleSchema, type ConstruirCard, type ConstruirEvent } from '@prdm/contracts';
 import { submitFeedback, type Neo4jGraphDatabase } from '@prdm/core';
 import type { AgentConversationRecord } from '@prdm/db';
 import type { FastifyRequest } from 'fastify';
@@ -16,6 +16,7 @@ import type { ServerEnv } from '../../env.js';
 import { ConflictError, ForbiddenError } from '../../errors.js';
 import { enqueueDesignJob, enqueueNewDesignJob } from '../../jobs/design-jobs.js';
 import { sendCommentsToDesigner } from '../../design/send-comments.js';
+import { copyDesign } from '../../design/copy.js';
 import { chooseVariant, createVariants, discardVariants } from '../../design/variants.js';
 import { safeErrorFields } from '../safe-error.js';
 import { AgentToolError } from '../tools/context.js';
@@ -23,7 +24,7 @@ import { assertDraftAllowed, draftContent } from './draft-rules.js';
 import { checkRequirements } from './requirements.js';
 
 // Design system cards, and those that export and import, have their own modules.
-type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm'; action: 'create_draft' | 'create_feedback' | 'generate_design' | 'generate_variants' | 'choose_variant' | 'send_comments' | 'save_preference' | 'forget_preference' }>;
+type ConfirmCard = Extract<ConstruirCard, { kind: 'confirm'; action: 'create_draft' | 'create_feedback' | 'generate_design' | 'generate_variants' | 'choose_variant' | 'send_comments' | 'save_preference' | 'forget_preference' | 'duplicate_design' }>;
 
 export interface CardEffect {
   userMessage: string;
@@ -164,6 +165,20 @@ async function forgetPreference(context: ConfirmContext, preferenceId: string): 
   };
 }
 
+async function duplicateDesign(context: ConfirmContext, card: Extract<ConfirmCard, { action: 'duplicate_design' }>, name: string | undefined): ReturnType<CardCreation> {
+  const { pool, access, conversation } = context;
+  const source = await ownDesign(context, card.designId);
+  if (!source) throw new ConflictError('Ese diseño ya no es parte de esta conversación.');
+  const title = construirTitleSchema.safeParse(name?.trim() || card.title);
+  if (!title.success) throw new ConflictError('Ese nombre no sirve: una línea de hasta 200 caracteres.');
+  const copy = await copyDesign(pool, access, conversation.id, source, { version: card.version, title: title.data });
+  return async () => {
+    await bestEffort(context, 'audit', () => audit(context, 'design.duplicated', copy.id, { from: source.id, version: card.version, via: 'construir' }));
+    const made: ConstruirEvent = { type: 'design_copy', designId: copy.id, title: title.data, sourceTitle: card.sourceTitle, version: card.version };
+    return { openingEvents: [made], userMessage: `Confirmé: se creó la copia ${copy.id}.` };
+  };
+}
+
 const variantScope = ({ pool, env, access, conversation }: ConfirmContext) => ({ pool, env, access, conversation });
 
 async function generateVariants(context: ConfirmContext, card: Extract<ConfirmCard, { action: 'generate_variants' }>): ReturnType<CardCreation> {
@@ -184,7 +199,7 @@ async function keepVariant(context: ConfirmContext, card: Extract<ConfirmCard, {
 }
 
 /** Checks what can be checked before the card is claimed; what it returns does the work afterwards. */
-export async function resolveConfirmation(context: ConfirmContext, card: ConfirmCard, confirmed: boolean, text?: string, variant?: string): Promise<CardCreation> {
+export async function resolveConfirmation(context: ConfirmContext, card: ConfirmCard, confirmed: boolean, text?: string, variant?: string, name?: string): Promise<CardCreation> {
   if (card.action === 'choose_variant') {
     if (!can(context.access.subject, 'edit_document')) throw new ForbiddenError();
     if (confirmed) return () => keepVariant(context, card, variant);
@@ -202,6 +217,10 @@ export async function resolveConfirmation(context: ConfirmContext, card: Confirm
   if (card.action === 'generate_variants') {
     if (!can(context.access.subject, 'edit_document')) throw new ForbiddenError();
     return () => generateVariants(context, card);
+  }
+  if (card.action === 'duplicate_design') {
+    if (!can(context.access.subject, 'edit_document')) throw new ForbiddenError();
+    return () => duplicateDesign(context, card, name);
   }
   if (card.action === 'save_preference') return () => savePreference(context, card, text ?? card.text);
   if (card.action === 'forget_preference') return () => forgetPreference(context, card.preferenceId);

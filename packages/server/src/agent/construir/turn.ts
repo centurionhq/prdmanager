@@ -27,7 +27,9 @@ import { resolveTurnElement } from './element-target.js';
 import { askUserTool } from '../tools/ask-user.js';
 import { checkRequirementsTool } from '../tools/check-requirements.js';
 import { createDeckTools } from '../tools/deck-slides.js';
+import { DESIGN_SOURCE_READ_TOOLS } from '../tools/design-files.js';
 import { createShowLayersTool } from '../tools/design-layers.js';
+import { createEditDesignSourceTool } from '../tools/edit-design-source.js';
 import { createDesignTokenTools } from '../tools/design-tokens.js';
 import { createEditDesignElementTool } from '../tools/edit-design-element.js';
 import { createEditDraftTool } from '../tools/edit-draft.js';
@@ -39,6 +41,7 @@ import { listApprovedInitiativesTool } from '../tools/list-approved-initiatives.
 import { proposeDesignTool } from '../tools/propose-design.js';
 import { proposeVariantChoiceTool, proposeVariantsTool } from '../tools/propose-variants.js';
 import { proposeDraftTool } from '../tools/propose-draft.js';
+import { proposeDuplicateTool } from '../tools/propose-duplicate.js';
 import { DESIGN_COMMENT_TOOLS } from '../tools/design-comments.js';
 import { showDesignVersionTool } from '../tools/design-versions.js';
 import { proposeExportTool } from '../tools/propose-export.js';
@@ -95,6 +98,7 @@ export function construirTools(hocuspocus: Hocuspocus, catalog: DesignSystemCata
   return [
     ...CONSTRUIR_TOOLS,
     proposeOwnContentTool,
+    proposeDuplicateTool,
     ...(exchange ? [proposeExportTool(exchange.exporter), proposeImportTool(exchange.importer, orgSlug)] : []),
     createEditDraftTool(hocuspocus),
     findDesignSystemsTool(catalog),
@@ -206,7 +210,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     tools: input.card ? [] : [
       ...construirTools(deps.hocuspocus, deps.catalog, deps.exchange, access.org.slug),
       ...(designs.length > 0 ? [...DESIGN_COMMENT_TOOLS, showDesignVersionTool] : []),
-      ...(scope.kind === 'design' ? createDesignTokenTools() : []),
+      ...(scope.kind === 'design' ? [...createDesignTokenTools(), ...DESIGN_SOURCE_READ_TOOLS, createEditDesignSourceTool()] : []),
       // Looking for something on the canvas: of the one design the turn is about.
       ...(scope.kind === 'design' ? [createShowLayersTool(scope.designId)] : element ? [createShowLayersTool(element.designId, element.path)] : []),
       ...(deck ? createDeckTools(deck.id) : []),

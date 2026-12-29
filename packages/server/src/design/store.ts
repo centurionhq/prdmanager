@@ -81,6 +81,13 @@ export interface DesignStep {
   expectedRevision: number;
 }
 
+/** Exact pieces of one screen's source changed by the agent (WO-955). */
+export interface DesignSourceEdit {
+  path: string;
+  expectedVersion: number;
+  changes: readonly Omit<DesignPatch, 'path'>[];
+}
+
 /** New contents for files the design already has. */
 export interface DesignFilesEdit {
   expectedRevision: number;
@@ -93,6 +100,8 @@ export interface DesignStore {
   appendFile(designId: string, input: { path: string; content: string; expectedVersion?: number }, author: DesignAuthor): Promise<DesignWrite>;
   patchFile(designId: string, input: DesignPatch & { expectedVersion?: number }, author: DesignAuthor): Promise<DesignWrite>;
   deleteFile(designId: string, input: { path: string; expectedVersion?: number }, author: DesignAuthor): Promise<{ revision: number }>;
+  /** Patches of one screen as one revision, refused if they bring in what a design may not hold. */
+  editSource(designId: string, input: DesignSourceEdit, author: DesignAuthor): Promise<DesignWrite>;
   /** Puts the files back as revision `number` had them, as a new revision (R12.2). */
   restoreRevision(designId: string, number: number, author: { createdBy: string; expectedRevision?: number }): Promise<{ revision: number }>;
   /** Operations over one screen, all of them or none, as one revision: `manual` for a person (R9.5), unless an author with an origin is given (SDD-161). */
@@ -347,6 +356,18 @@ export function createDesignStore(pool: Pool, orgId: string): DesignStore {
         await currentFile(design, path, expectedVersion);
         await design.deleteFile(path);
         return { revision: await revise(design, author) };
+      });
+    },
+    editSource: async (designId, { path, expectedVersion, changes }, author) => {
+      assertPath(path);
+      return locked(designId, async (design) => {
+        const current = (await currentFile(design, path, expectedVersion)).content;
+        const content = changes.reduce((source, change) => patched(source, { ...change, path }), current);
+        assertContent(content);
+        // Before it is parsed: the limit is also what bounds the parse.
+        await assertFits(design, path, content);
+        await assertNothingNewIsWrong(design, path, content);
+        return save(design, path, content, author);
       });
     },
     restoreRevision: async (designId, number, { createdBy, expectedRevision }) => {
