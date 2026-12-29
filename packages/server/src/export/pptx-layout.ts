@@ -107,6 +107,7 @@ export const LAYOUT_SCRIPT = String.raw`function (nonce, show) {
           y -= lead;
           height += lead * 2;
         }
+        width = Math.min(width, origin.right - x);
         boxes.push({ x: x - origin.left, y: y - origin.top, w: width, h: height, align: align, lineHeight: line, bullet: bullet, number: number, runs: runs });
         return true;
       };
