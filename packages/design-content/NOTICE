@@ -56,14 +56,97 @@ The full text of each license travels beside its files, in upstream/<folder>/LIC
   Copyright (c) 2026 Leonxlnx
 - upstream/skills/web-design-guidelines
   Copyright (c) 2025 Vercel Labs
+- upstream/design-templates/html-ppt-zhangzara-8-bit-orbit
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-biennale-yellow
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-block-frame
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-blue-professional
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-bold-poster
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-broadside
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-capsule
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-cartesian
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-cobalt-grid
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-coral
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-creative-mode
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-daisy-days
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-editorial-tri-tone
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-grove
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-long-table
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-mat
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-monochrome
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-neo-grid-bold
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-peoples-platform
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-pin-and-paper
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-pink-script
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-playful
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-raw-grid
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-retro-windows
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-retro-zine
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-sakura-chroma
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-scatterbrain
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-signal
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-soft-editorial
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-stencil-tablet
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-studio
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/html-ppt-zhangzara-vellum
+  Copyright (c) 2026 Zara Zhang
+- upstream/design-templates/aster-atelier
+  Copyright (c) 2026 Aster Atelier template contributors
+- upstream/skills/gpt-tasteskill
+  Copyright (c) 2026 Leonxlnx
+- upstream/skills/stitch-skill
+  Copyright (c) 2026 Leonxlnx
+- upstream/skills/taste-skill
+  Copyright (c) 2026 Leonxlnx
+- upstream/skills/taste-skill-v1
+  Copyright (c) 2026 Leonxlnx
 
 upstream/design-templates/html-ppt is the license of https://github.com/lewislulu/html-ppt-skill, which
-covers the upstream/design-templates/html-ppt-* folders and therefore the templates made from them
-(pitch, course, incident, launch). The upstream/skills folders animate, emil-design-eng and
+covers the upstream/design-templates/html-ppt-* folders without a license of their own, except the two
+html-ppt-taste-* ones (written by Open Design), and therefore the templates made from them (pitch, course,
+incident, launch). The upstream/skills folders animate, emil-design-eng and
 review-animations come from https://github.com/emilkowalski/skills; the copyright lines above are those of
 the files shipped with each. brutalist-skill, minimalist-skill, redesign-skill and soft-skill come from
 https://github.com/Leonxlnx/taste-skill, and web-design-guidelines from
-https://github.com/vercel-labs/web-interface-guidelines.
+https://github.com/vercel-labs/web-interface-guidelines. gpt-tasteskill, stitch-skill, taste-skill and
+taste-skill-v1 come from https://github.com/Leonxlnx/taste-skill too. The html-ppt-zhangzara-* folders come
+from https://github.com/zarazhangrui/beautiful-html-templates.
+
+Apache-2.0 material of others, under the terms in LICENSE:
+
+- upstream/skills/frontend-design: https://github.com/anthropics/skills (its LICENSE.txt travels beside it).
+- upstream/skills/mockup-device-3d and resume-modern: https://github.com/nexu-io/html-anything. The first
+  says it was inspired by vfx-iphone-device of https://github.com/heygen-com/hyperframes (Apache-2.0).
 
 
 3. Sources the upstream files name, whose license they do not carry along

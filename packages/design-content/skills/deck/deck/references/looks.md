@@ -1,0 +1,50 @@
+# Aspectos
+
+Un aspecto por fila: lee su archivo antes de usarlo.
+
+- `references/looks/8-bit-orbit.md` — Órbita 8 bits: videojuegos, herramientas para desarrolladores, hackatones.
+- `references/looks/biennale-yellow.md` — Bienal amarilla: muestras, programas anuales, conferencias culturales.
+- `references/looks/block-frame.md` — Marco de bloques: lanzamientos indie, revisiones creativas, rediseños.
+- `references/looks/blue-professional.md` — Azul profesional: ventas B2B, consultoría, informes a inversores.
+- `references/looks/bold-poster.md` — Póster rotundo: manifiestos de marca, visión de fundadores, tapas editoriales.
+- `references/looks/broadside.md` — Sábana de diario: titulares, charlas de diseño, propuestas culturales.
+- `references/looks/capsule.md` — Cápsulas: marcas de estilo de vida, portfolios, belleza y bienestar.
+- `references/looks/cartesian.md` — Cartesiano: tesis de inversión, documentos largos, galerías.
+- `references/looks/cobalt-grid.md` — Cuadrícula cobalto: boletines de investigación, informes de tendencias, estudios.
+- `references/looks/coral.md` — Coral: moda, gastronomía, agencias, manifiestos cálidos.
+- `references/looks/creative-mode.md` — Modo creativo: agencias, estudios de diseño, revisiones de marca.
+- `references/looks/daisy-days.md` — Días de margaritas: educación, familias, bienestar, talleres.
+- `references/looks/editorial-tri-tone.md` — Editorial tritono: moda, medios, dirección de arte.
+- `references/looks/grove.md` — Arboleda: sostenibilidad, naturaleza, gastronomía, artes.
+- `references/looks/long-table.md` — Mesa larga: cenas, comunidades, restaurantes, membresías.
+- `references/looks/mat.md` — Paspartú: arquitectura, interiorismo, cerámica, oficios.
+- `references/looks/monochrome.md` — Monocromo: síntesis de investigación, informes, políticas.
+- `references/looks/neo-grid-bold.md` — Neo rejilla: charlas de fundadores, cifras, comparaciones.
+- `references/looks/peoples-platform.md` — Plataforma popular: campañas cívicas, manifiestos, comunidad.
+- `references/looks/pin-and-paper.md` — Alfiler y papel: hallazgos cualitativos, reflexiones, talleres.
+- `references/looks/pink-script.md` — Rosa de medianoche: moda, marcas personales, productos de lujo, noche.
+- `references/looks/playful.md` — Juguetón: lanzamientos indie, comunidades, pequeños negocios.
+- `references/looks/raw-grid.md` — Rejilla cruda: aceleradoras, comparaciones, portfolios.
+- `references/looks/retro-windows.md` — Ventanas retro: nostalgia noventosa, historia de la tecnología.
+- `references/looks/retro-zine.md` — Fanzine: publicaciones, música y artes, lanzamientos artesanales.
+- `references/looks/sakura-chroma.md` — Casete japonés: hardware indie, calendarios de lanzamientos, sellos musicales.
+- `references/looks/scatterbrain.md` — Notas adhesivas: lluvia de ideas, talleres, sesiones de ideación.
+- `references/looks/signal.md` — Señal: directorio, inversores, consultoría, legales.
+- `references/looks/soft-editorial.md` — Editorial suave: historias de marca, galerías, bodas y estilo de vida.
+- `references/looks/stencil-tablet.md` — Tablilla esténcil: museos, patrimonio, arquitectura, investigación.
+- `references/looks/studio.md` — Estudio eléctrico: estudios creativos, marcas urbanas, portfolios.
+- `references/looks/vellum.md` — Vitela: investigación, papers, informes académicos.
+- `references/looks/graphify-dark-graph.md` — Grafo nocturno: arquitecturas, mapas de dependencias, datos conectados.
+- `references/looks/hermes-cyber-terminal.md` — Terminal cibernética: guías prácticas para ingeniería, configuración, costos.
+- `references/looks/knowledge-arch-blueprint.md` — Plano de arquitectura: retrospectivas de incidentes, arquitectura, causas raíz.
+- `references/looks/obsidian-claude-gradient.md` — Obsidiana: adopción de IA, plataformas de desarrollo, retorno.
+- `references/looks/testing-safety-alert.md` — Alerta de seguridad: riesgos, incidentes, cumplimiento, pruebas.
+- `references/looks/xhs-pastel-card.md` — Tarjetas pastel: portadas para redes, guías breves, bienestar.
+- `references/looks/xhs-white-editorial.md` — Blanco de revista: artículos ilustrados, opinión, guías para redes.
+- `references/looks/taste-brutalist.md` — Telemetría brutalista: post mortems, operaciones, tableros técnicos.
+- `references/looks/taste-editorial.md` — Editorial minimalista: estrategia, lanzamientos sobrios, reportes de diseño.
+- `references/looks/after-hours-editorial.md` — Fuera de hora: relatos de moda y lujo en tres actos.
+- `references/looks/digits-fintech.md` — Cifras suizas: métricas financieras, resultados, producto fintech.
+- `references/looks/editorial-burgundy.md` — Principios en borgoña: principios de equipo, valores, manifiestos.
+- `references/looks/field-notes.md` — Notas de campo: informes trimestrales, hallazgos para gerencia.
+- `references/looks/swiss-creative.md` — Suizo creativo: presentaciones de diseño con contraste editorial.

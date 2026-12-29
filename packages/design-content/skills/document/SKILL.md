@@ -20,4 +20,8 @@ Read every page of `seed.html`, `references/layouts.md`, `references/checklist.m
 3. Fill them with the copy of the request and the document. Where a fact is missing write "[dato pendiente]"; do not invent it. Write in the language the person uses.
 4. Go through `references/checklist.md`. Fix every P0 before delivering.
 
+## Guides
+
+For a résumé, read `references/guides/resume.md`.
+
 A design has no scripts and loads nothing from outside: no web fonts, remote images or stylesheets. Draw what you need with CSS and inline SVG.
