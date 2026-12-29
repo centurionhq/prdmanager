@@ -20,7 +20,7 @@ import { userAgentOf } from './projects.js';
 
 export { DESIGNS_ROUTE };
 
-const listQuerySchema = z.strictObject({ conversationId: z.uuid().optional() });
+const listQuerySchema = z.strictObject({ conversationId: z.uuid().optional(), docId: z.string().min(1).max(40).optional() });
 const fileQuerySchema = z.strictObject({ path: z.string().min(1).max(200) });
 const restoreSchema = z.strictObject({ expectedRevision: z.number().int().nonnegative() });
 const revisionNumberSchema = z.coerce.number().int().positive().max(2_147_483_647);
@@ -55,7 +55,10 @@ export function registerDesignRoutes(app: FastifyInstance, { auth, pool, env, ca
     const { project, repos } = await access(req, 'view');
     const query = listQuerySchema.safeParse(req.query);
     if (!query.success) throw new ValidationError('invalid query');
-    const designs = await repos.designs.list({ projectId: project.id, conversationId: query.data.conversationId });
+    const { conversationId, docId } = query.data;
+    const about = docId === undefined ? undefined : await repos.forProject(project.id).documents.findByDocId(docId);
+    if (about === null) throw new NotFoundError();
+    const designs = await repos.designs.list({ projectId: project.id, conversationId, documentId: about?.document.id });
     const pins = await repos.designs.currentPins({ projectId: project.id });
     return { designs: await Promise.all(designs.map((design) => toDesign(repos, design, pins))) };
   });

@@ -17,6 +17,7 @@ import {
 } from '@prdm/contracts';
 import type { AgentConversationRecord, AgentMessageRecord } from '@prdm/db';
 import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
 import type { LlmToolCall } from '../agent/llm-client.js';
 import { persistedDesignEdits } from '../agent/construir/design-events.js';
 import { toDocumentEdits } from '../agent/construir/document-edit.js';
@@ -66,13 +67,20 @@ function toMessage(message: AgentMessageRecord): ConstruirMessage {
   };
 }
 
+const listQuerySchema = z.strictObject({ docId: z.string().min(1).max(40).optional() });
+
 export function registerConstruirConversationRoutes(app: FastifyInstance, opts: RegisterConstruirConversationRoutesOptions): void {
   const { turnRunner, rateLimiter } = opts;
   const config = { access: { kind: 'session' as const } };
 
   app.get<{ Params: ConstruirRouteParams }>(CONSTRUIR_ROUTE_PREFIX, { config }, async (req): Promise<ConstruirConversationList> => {
     const access = await requireConstruirAccess(opts, req, req.params);
-    const conversations = await access.tenantDb.agent.conversations.listForProjectAndOwner(access.project.id, access.userId, undefined, 'construir');
+    const query = listQuerySchema.safeParse(req.query);
+    if (!query.success) throw new ValidationError('invalid query');
+    const { docId } = query.data;
+    const about = docId === undefined ? undefined : await access.documents.findByDocId(docId);
+    if (about === null) return { conversations: [] };
+    const conversations = await access.tenantDb.agent.conversations.listForProjectAndOwner(access.project.id, access.userId, undefined, 'construir', about?.document.id);
     const docIds = await documentIds(access);
     return { conversations: conversations.map((conversation) => toConversation(conversation, docIds)) };
   });
@@ -81,8 +89,11 @@ export function registerConstruirConversationRoutes(app: FastifyInstance, opts: 
     const access = await requireConstruirAccess(opts, req, req.params);
     const parsed = createConstruirConversationInputSchema.safeParse(req.body ?? {});
     if (!parsed.success) throw new ValidationError('invalid body');
-    const conversation = await access.tenantDb.agent.conversations.create({ projectId: access.project.id, ownerId: access.userId, title: parsed.data.title, origin: 'construir' });
-    return { conversation: toConversation(conversation, new Map()) };
+    const { title, docId } = parsed.data;
+    const about = docId === undefined ? undefined : await access.documents.findByDocId(docId);
+    if (about === null) throw new NotFoundError('no such document in this project');
+    const conversation = await access.tenantDb.agent.conversations.create({ projectId: access.project.id, ownerId: access.userId, title: title ?? about?.document.title.slice(0, 200), documentId: about?.document.id, origin: 'construir' });
+    return { conversation: toConversation(conversation, new Map(about ? [[about.document.id, about.document.docId]] : [])) };
   });
 
   app.get<{ Params: ConversationRouteParams }>(`${CONSTRUIR_ROUTE_PREFIX}/:conversationId`, { config }, async (req): Promise<ConstruirConversationDetail> => {

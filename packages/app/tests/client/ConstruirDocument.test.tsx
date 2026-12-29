@@ -94,15 +94,15 @@ describe('Construir — conversation and living document (WO-912)', () => {
     expect(await screen.findByText('Para publicar falta 1 cosa')).toBeTruthy();
     expect(screen.getByText('Faltan secciones: Métrica de éxito.')).toBeTruthy();
     expect(publish().disabled).toBe(true);
-    expect(screen.getByRole('link', { name: 'Abrir editor completo' }).getAttribute('href')).toBe('/o/acme/p/web/documents/BC-014');
+    expect(screen.getByRole('link', { name: 'Abrir editor completo' }).getAttribute('href')).toBe('/o/acme/p/web/construir?conversacion=conv-1&editor=1');
   });
 
   it('with nothing missing, Revisar y publicar lands on the Validación tab of the editor', async () => {
     const { router } = renderSaved({ document: { ...DOCUMENT, lastValidation: [] } });
     await screen.findByText('Listo para publicar');
     await userEvent.click(publish());
-    await waitFor(() => expect(router.state.location.pathname).toBe('/o/acme/p/web/documents/BC-014'));
-    expect(router.state.location.search).toBe('?panel=validacion');
+    await waitFor(() => expect(router.state.location.search).toBe('?conversacion=conv-1&panel=validacion'));
+    expect(router.state.location.pathname).toBe('/o/acme/p/web/construir');
   });
 
   it('warns about required sections left empty, as the text stands, without blocking publishing', async () => {

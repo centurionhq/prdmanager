@@ -1,7 +1,7 @@
 /**
  * `HocuspocusProvider` lifecycle as a React hook (SDD-008 §"Editor"): one provider per `documentName`,
  * torn down and recreated whenever it changes, always destroyed on unmount — never leaked across
- * navigations (`DocumentDetail` unmounting when the user leaves the page must close the socket).
+ * navigations (`DocumentWorkbench` unmounting when the user leaves the page must close the socket).
  *
  * `authorizedScope` (`'read-write' | 'readonly'`) is the server's own per-document authorization result
  * (SDD-008 §"Servidor de tiempo real": viewer/commenter/developer roles, or a `generated`/`archived`

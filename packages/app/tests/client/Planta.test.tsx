@@ -376,7 +376,7 @@ describe('Planta', () => {
     await openMedianDetail();
 
     const link = await screen.findByRole('link', { name: 'WO-001' });
-    expect(link.getAttribute('href')).toBe('/o/acme/p/web/documents/WO-001');
+    expect(link.getAttribute('href')).toBe('/o/acme/p/web/construir?documento=WO-001');
   });
 
   it('reads each reason in Spanish and never invents copy for an unknown one (WO-672)', async () => {

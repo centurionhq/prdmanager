@@ -20,7 +20,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { SignJWT } from 'jose';
 import { expect, request as playwrightRequest, test, type BrowserContext, type Page } from '@playwright/test';
 import { GITHUB_OIDC_ISSUER } from '../../src/auth/github-oidc.js';
-import { createDocument } from './accessibility-helpers.js';
+import { createDocument, openEditor } from './accessibility-helpers.js';
 import { githubOidcClaims, startJourney, stopJourney, OIDC_KID_EXPORT, PASSWORD, type Journey } from './harness.js';
 
 let journey: Journey;
@@ -166,6 +166,7 @@ test('full product journey', async ({ browser }) => {
     await expect(link).toBeVisible();
     prdDocId = (await link.textContent())!.trim();
     await link.click();
+    await openEditor(pageAlice);
     await expect(pageAlice.getByRole('heading', { name: 'Product Vision' })).toBeVisible();
 
     // The live collab document starts empty (see `typeIntoEmptyBody`'s own doc comment) — the frontmatter
@@ -176,7 +177,7 @@ test('full product journey', async ({ browser }) => {
   });
 
   await test.step('Bob opens the same PRD', async () => {
-    await pageBob.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${prdDocId}`);
+    await pageBob.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${prdDocId}&editor=1`);
     await expect(pageBob.getByRole('heading', { name: 'Product Vision' })).toBeVisible();
     await switchToMarkdownTab(pageBob);
     await expect(pageBob.locator('.cm-content')).toBeVisible();
@@ -220,6 +221,7 @@ test('full product journey', async ({ browser }) => {
   });
 
   await test.step('The agent proposes an edit and Alice accepts it', async () => {
+    await pageAlice.getByRole('tab', { name: 'Agente' }).click();
     await pageAlice.getByLabel('Mensaje para el agente').fill('Please tighten the wording of the vision statement.');
     await pageAlice.getByRole('button', { name: 'Enviar' }).click();
 
@@ -239,6 +241,7 @@ test('full product journey', async ({ browser }) => {
     await expect(link).toBeVisible();
     const fbDocId = (await link.textContent())!.trim();
     await link.click();
+    await openEditor(pageAlice);
 
     await frontmatterField(pageAlice, 'Título').fill('Customers ask for real-time collaboration');
     await frontmatterField(pageAlice, 'Título').blur();
@@ -253,7 +256,7 @@ test('full product journey', async ({ browser }) => {
     await pageAlice.getByLabel('Raíz (excepción de ciclo de vida)').check();
     await typeIntoEmptyBody(pageAlice, 'Several customers asked for live multi-user editing.');
 
-    const fbUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${fbDocId}`;
+    const fbUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${fbDocId}&editor=1`;
     const fbProbe = await contextAlice.newPage();
     await fbProbe.goto(fbUrl);
     await expect(fbProbe.getByLabel('Raíz (excepción de ciclo de vida)')).toBeChecked();
@@ -283,13 +286,14 @@ test('full product journey', async ({ browser }) => {
     await expect(link).toBeVisible();
     const bcDocId = (await link.textContent())!.trim();
     await link.click();
+    await openEditor(pageAlice);
     await expect(pageAlice.getByRole('heading', { level: 1, name: 'Caso de negocio: Product Vision' })).toBeVisible();
 
     await frontmatterField(pageAlice, 'Título').fill('Caso de negocio: Product Vision');
     await frontmatterField(pageAlice, 'Título').blur();
     await pageAlice.getByLabel('Justificado por').fill(fbDocIdRef);
     await pageAlice.getByLabel('Justificado por').blur();
-    const bcUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${bcDocId}`;
+    const bcUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${bcDocId}&editor=1`;
     await waitForFieldOnServer(contextAlice, bcUrl, 'Justificado por', fbDocIdRef);
 
     // «Crear a mano» only ever seeds the *editor's local display* from the BC template -- the
@@ -311,7 +315,7 @@ test('full product journey', async ({ browser }) => {
   });
 
   await test.step('Alice publishes the PRD', async () => {
-    await pageAlice.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${prdDocId}`);
+    await pageAlice.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${prdDocId}&editor=1`);
     // SDD-124: publishing a PRD requires its five sections.
     await appendAtEnd(
       pageAlice,
@@ -319,13 +323,13 @@ test('full product journey', async ({ browser }) => {
     );
     await waitForBodyOnServer(
       pageAlice.context(),
-      `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${prdDocId}`,
+      `${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${prdDocId}&editor=1`,
       'Presencia y comentarios.',
     );
     await pageAlice.getByLabel('Justificado por').fill(bcDocIdRef);
     await pageAlice.getByLabel('Justificado por').blur();
 
-    await waitForFieldOnServer(contextAlice, `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${prdDocId}`, 'Justificado por', bcDocIdRef);
+    await waitForFieldOnServer(contextAlice, `${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${prdDocId}&editor=1`, 'Justificado por', bcDocIdRef);
 
     // The live validation panel only refreshes from its own `validation:updated` broadcast (recomputed
     // server-side *after* a change lands) — waiting for the specific "no justification" error to clear
@@ -347,6 +351,7 @@ test('full product journey', async ({ browser }) => {
     await expect(link).toBeVisible();
     const sddDocId = (await link.textContent())!.trim();
     await link.click();
+    await openEditor(pageAlice);
     await expect(pageAlice.getByRole('heading', { name: 'Collaboration System Design' })).toBeVisible();
 
     await frontmatterField(pageAlice, 'Título').fill('Collaboration System Design');
@@ -361,7 +366,7 @@ test('full product journey', async ({ browser }) => {
     // real, present text rather than the template's own empty `- [ ]` placeholder line.
     await typeIntoEmptyBody(pageAlice, '## Tareas\n\n- [ ] Wire the shared vision banner into the dashboard');
 
-    const sddUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/documents/${sddDocId}`;
+    const sddUrl = `${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${sddDocId}&editor=1`;
     await waitForFieldOnServer(contextAlice, sddUrl, 'Arquitecta a', prdDocId);
     await waitForFieldOnServer(contextAlice, sddUrl, 'Rutas impactadas', 'packages/app/src/e2e/vision.ts');
     await waitForBodyOnServer(contextAlice, sddUrl, 'Wire the shared vision banner into the dashboard');

@@ -1,5 +1,5 @@
 /**
- * "Cerrar feature" action on `DocumentDetail` (SDD-007 "Documentos y flujo": "Cierre de feature: admin
+ * "Cerrar feature" action on `DocumentWorkbench` (SDD-007 "Documentos y flujo": "Cierre de feature: admin
  * de proyecto con confirmación explícita"; WO-143): a two-step confirmation — opening it fetches
  * `closureReadiness` so the admin reviews every check *before* confirming, and the confirm button stays
  * disabled unless it is actually ready. Closing a `collab`-origin Feature applies the status flip

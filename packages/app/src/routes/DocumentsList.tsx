@@ -39,6 +39,7 @@ import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useProjectShellContext } from './ProjectShell.js';
 import { NewDocumentModal } from './new-document-modal.js';
 import styles from './DocumentsList.module.css';
+import { documentHref } from '../lib/document-href.js';
 
 const PAGE_SIZE = 10;
 
@@ -70,7 +71,7 @@ function columns(orgSlug: string, projectSlug: string): readonly DataTableColumn
       header: 'Id',
       render: (row) => <IdTag id={row.docId} />,
       sortValue: (row) => row.docId,
-      rowLink: (row) => `/o/${orgSlug}/p/${projectSlug}/documents/${row.docId}`,
+      rowLink: (row) => documentHref(orgSlug, projectSlug, row.docId),
     },
     { key: 'kind', header: 'Tipo', render: (row) => KIND_LABEL[row.kind], sortValue: (row) => KIND_LABEL[row.kind] },
     { key: 'title', header: 'Título', render: (row) => row.title, sortValue: (row) => row.title },
