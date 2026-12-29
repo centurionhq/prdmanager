@@ -29,26 +29,26 @@
     "@fastify/websocket": "11.3.0",
     "@hocuspocus/provider": "4.7.0",
     "@hocuspocus/server": "4.7.0",
-    "@modelcontextprotocol/sdk": "1.30.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
     "@prdm/collab": "0.2.0",
     "@prdm/contracts": "0.2.0",
     "@prdm/core": "0.2.0",
     "@prdm/db": "0.2.0",
     "@prdm/design-content": "0.2.0",
     "@prdm/mcp": "0.2.0",
-    "better-auth": "1.7.4",
+    "better-auth": "1.7.32",
     "fastify": "5.12.4",
     "fflate": "0.8.4",
     "nodemailer": "10.0.9",
     "openai": "7.15.0",
-    "parse5": "8.0.1",
+    "parse5": "8.1.1",
     "pg": "8.23.0",
     "pino": "10.3.1",
     "playwright-core": "1.63.0",
     "pptxgenjs": "4.0.1",
     "y-protocols": "1.0.7",
     "yjs": "13.6.32",
-    "zod": "4.6.3"
+    "zod": "4.6.7"
   },
   "devDependencies": {
     "@axe-core/playwright": "4.13.0",
@@ -56,6 +56,6 @@
     "@prdm/testkit": "0.2.0",
     "@types/pg": "8.23.1",
     "@types/ws": "8.18.1",
-    "ws": "8.21.3"
+    "ws": "8.23.4"
   }
 }
