@@ -170,8 +170,8 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
       ...(element ? [readDesignElementTool, createEditDesignElementTool()] : []),
     ],
     toolCtx,
-    openingEvents: element ? [...(input.openingEvents ?? []), designProgressEvent(element, 'working')] : input.openingEvents,
-    closingEvents: element && ((finishReason) => [designProgressEvent(element, designProgressStatus(element.outcome, finishReason))]),
+    openingEvents: input.openingEvents,
+    closingEvents: element && ((finishReason) => (element.announced ? [designProgressEvent(element, designProgressStatus(element.outcome, finishReason))] : [])),
     drainEvents: () => queued.splice(0),
     preamble: (subTurn) => evidenceNote(subTurn, toolCtx, input.research),
     review: deps.env.documentReview

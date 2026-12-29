@@ -1,9 +1,11 @@
 /**
  * What a turn says about the element it changes (SDD-161, WO-1150): that it is working on it, what changed,
- * and how it ended. The changes are read back from the transcript, so reopening a conversation has them.
+ * and how it ended. A turn that only answers a question about it says none of this. The changes are read back
+ * from the transcript, so reopening a conversation has them.
  */
 import { construirDesignEditSchema, type ConstruirDesignEdit, type ConstruirDesignProgress, type ConstruirEvent, type ConstruirFinishReason } from '@prdm/contracts';
 import type { AgentMessageRecord } from '@prdm/db';
+import type { AgentToolContext } from '../tools/context.js';
 import type { TurnElement } from './element-target.js';
 
 export const EDIT_DESIGN_ELEMENT_TOOL = 'edit_design_element';
@@ -60,4 +62,12 @@ export function designProgressStatus(outcome: TurnElement['outcome'], finishReas
 
 export function designProgressEvent(element: TurnElement, status: ConstruirDesignProgress['status']): ConstruirEvent {
   return { type: 'design_progress', designId: element.designId, status, screens: [element.path], elementId: element.elementId };
+}
+
+/** Said once, when the turn first goes to change the element. */
+export function announceElementWork(ctx: Pick<AgentToolContext, 'element' | 'emit'>): void {
+  const { element } = ctx;
+  if (!element || element.announced) return;
+  element.announced = true;
+  ctx.emit?.(designProgressEvent(element, 'working'));
 }

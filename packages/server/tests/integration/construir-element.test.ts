@@ -112,7 +112,10 @@ describe('what the turn says about the element (WO-1150)', () => {
 
     const working = { type: 'design_progress', designId: design.id, screens: ['index.html'], elementId: 'go' };
     expect(progress(events)).toEqual([{ ...working, status: 'working' }, { ...working, status: 'done' }]);
-    expect(events[0]).toEqual({ ...working, status: 'working' });
+    // Said as soon as the element is read to be changed, while the model is still deciding how.
+    const at = (type: string) => events.findIndex((event) => event.type === type);
+    expect(at('design_progress')).toBeGreaterThan(at('tool_result'));
+    expect(at('design_progress')).toBeLessThan(events.findLastIndex((event) => event.type === 'tool_call'));
     const edit = {
       designId: design.id,
       revision: 2,
@@ -127,7 +130,20 @@ describe('what the turn says about the element (WO-1150)', () => {
   });
 
   test.each([
-    ['the model fails', [[{ type: 'error' as const, message: 'x', code: 'llm_error' }, { type: 'done' as const, finishReason: 'error' as const }]]],
+    ['it is answered from what the turn already tells', [says('Es un enlace que dice Seguir.')]],
+    ['the element is read only to answer', [calls({ name: 'read_design_element', args: { toChange: false } }), says('Usa el color de acento.')]],
+  ])('a question about the element says nothing of a change when %s', async (_name, script) => {
+    const { ask } = await setup(script);
+
+    const events = sseEvents((await ask('¿qué color usa?')).payload);
+
+    expect(progress(events)).toEqual([]);
+    expect(toolResults(events).every((result) => result.ok)).toBe(true);
+  });
+
+  test.each([
+    ['the model fails', [calls({ name: 'read_design_element' }), [{ type: 'error' as const, message: 'x', code: 'llm_error' }, { type: 'done' as const, finishReason: 'error' as const }]]],
+    ['a change is tried without reading first', [calls({ name: 'edit_design_element', args: { readId: 'x', ...RECOLOR } }), says('No pude.')]],
     ['the change is refused', [calls({ name: 'read_design_element' }), editAfterReading({ summary: 'x', operations: [{ kind: 'set-image', src: 'a.svg', alt: '' }] }), says('No pude.')]],
   ])('closes the progress as failed when %s, with nothing written', async (_name, script) => {
     const { ask, read, detail, conversationId } = await setup(script as FakeLlmScript);

@@ -5,7 +5,7 @@
  */
 import { designPatchSchema, type DesignPatchOperation } from '@prdm/contracts';
 import { z } from 'zod';
-import { designEditEvent, EDIT_DESIGN_ELEMENT_TOOL } from '../construir/design-events.js';
+import { announceElementWork, designEditEvent, EDIT_DESIGN_ELEMENT_TOOL } from '../construir/design-events.js';
 import { lintDesign, type DesignLintFinding } from '../../design/lint.js';
 import { SourcePatchError } from '../../design/source-patches.js';
 import { createDesignStore, DesignStoreError, ElementLockedError } from '../../design/store.js';
@@ -79,6 +79,7 @@ export function createEditDesignElementTool(): AgentTool {
       if (conflicts >= MAX_CONFLICTS) throw givenUp();
       const { readId, summary, operations } = input as z.output<typeof inputSchema>;
       const id = ctx.element?.elementId;
+      announceElementWork(ctx);
       try {
         const { element, written, warnings } = await write(ctx, readId, operations.map((operation) => ({ ...operation, id }) as DesignPatchOperation));
         changed = true;

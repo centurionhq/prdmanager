@@ -1,7 +1,7 @@
 /**
  * `read_design_element` (SDD-161, WO-1147): the HTML of the element of the turn, what holds it and the CSS that
- * reaches it, bounded. It takes no argument: the element is the one the person selected. Like every tool result
- * it reaches the model fenced as data.
+ * reaches it, bounded. It names no element: it is the one the person selected. Like every tool result it
+ * reaches the model fenced as data.
  */
 import { randomUUID } from 'node:crypto';
 import type { DefaultTreeAdapterTypes } from 'parse5';
@@ -11,6 +11,7 @@ import { cssReaching, type CssSubjects } from '../../design/element-css.js';
 import { ELEMENT_ID_ATTRIBUTE } from '../../design/element-ids.js';
 import { resolveDesignReference } from '../../design/sanitize.js';
 import { locateElement, SourcePatchError } from '../../design/source-patches.js';
+import { announceElementWork } from '../construir/design-events.js';
 import type { TurnElement } from '../construir/element-target.js';
 import { AgentToolError, type AgentToolContext } from './context.js';
 import type { AgentTool } from './tool.js';
@@ -95,21 +96,25 @@ function located(source: string, id: string) {
   }
 }
 
+/** Unsaid means to change it: that is what an element is usually read for. */
+const inputSchema = z.strictObject({ toChange: z.boolean().optional() });
+
 export const readDesignElementTool: AgentTool = {
   name: 'read_design_element',
-  description: 'Reads the element the person selected: its HTML, the elements that hold it and the CSS rules that reach it. Read it before changing it.',
-  inputSchema: z.strictObject({}),
+  description: 'Reads the element the person selected: its HTML, the elements that hold it and the CSS rules that reach it. Read it before changing it. Pass toChange false when you only read it to answer a question.',
+  inputSchema,
   writes: false,
   permission: 'view',
   /** The bounds below, with room for what escaping adds. */
   maxOutputBytes: 64 * 1024,
   terminal: false,
-  async execute(ctx) {
+  async execute(ctx, input) {
     const { element, file } = await turnElementFile(ctx);
     const { node, html } = located(file.content, element.elementId);
     const ancestors = ancestorsOf(node);
     const root = ancestors.at(-1) ?? node;
     const css = cssReaching(await stylesheetsOf(ctx, element, root), subjectsOf([node, ...ancestors, ...descendants(node)]));
+    if ((input as z.output<typeof inputSchema>).toChange !== false) announceElementWork(ctx);
     const truncated = [...(html.length > HTML_MAX ? ['html'] : []), ...(css.length > CSS_MAX ? ['css'] : [])];
     // Only what was read can be changed. The model learns the id from this result, so it cannot write before seeing it.
     element.read = { id: randomUUID(), version: file.version, truncated: html.length > HTML_MAX };

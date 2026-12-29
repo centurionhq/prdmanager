@@ -16,6 +16,8 @@ export interface TurnElement extends DesignElementTarget {
   text: string;
   /** What the person asked: the summary of the revision. */
   request: string;
+  /** Whether the turn has said it is working on it. */
+  announced?: boolean;
   /** What the turn has done with it, once it has tried to change it. */
   outcome?: 'written' | 'refused';
 }
