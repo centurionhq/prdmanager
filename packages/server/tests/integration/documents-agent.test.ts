@@ -495,5 +495,33 @@ describe('.../documents/:docId/agent/messages (WO-172)', () => {
 
     await app.close();
   });
-});
 
+  test('«Detener» cuts the panel’s turn on the server: what was said is saved as stopped', async () => {
+    let begin!: () => void;
+    const started = new Promise<void>((resolve) => (begin = resolve));
+    const llmClient: LlmClient = {
+      capabilities: TEXT_ONLY_CAPABILITIES,
+      async *streamChat({ signal }) {
+        yield { type: 'token', text: 'Voy' };
+        const aborted = new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve()));
+        begin();
+        await aborted;
+        yield { type: 'done', finishReason: 'aborted' };
+      },
+    };
+    const app = buildApp(llmClient);
+    const { org, project, docId, editorACookie, viewer } = await setupOrgProjectAndDocument(app);
+    const post = async (url: string, payload: Record<string, unknown>, cookie = editorACookie) =>
+      app.inject({ method: 'POST', url, payload, headers: { ...(await mutationHeaders(app, AUTH_HOST(), ORIGIN(), cookie)), 'x-construir-turn': 'turn-1' } });
+    const stopUrl = sseUrl(org, project, docId).replace(/messages$/, 'stop');
+    const turn = post(sseUrl(org, project, docId), { message: 'hola' }).then((res) => res);
+    await started;
+
+    expect((await post(stopUrl, { turnId: 'turn-1' }, await signIn(app, viewer.email))).statusCode).toBe(403);
+    expect((await post(stopUrl, { turnId: 'turn-1' })).json()).toEqual({ stopped: true });
+
+    expect((await turn).payload).toContain(JSON.stringify({ type: 'done', finishReason: 'aborted' }));
+    expect(await countRows('agent_messages', "content = 'Voy' AND finish_reason = $1", ['aborted'])).toBe(1);
+    await app.close();
+  });
+});

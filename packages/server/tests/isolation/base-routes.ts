@@ -176,6 +176,7 @@ export function registerBaseIsolationRoutes(): void {
   for (const [method, path, pathFor, body] of [
     ['GET', `${agent}/conversation`, documentPath, undefined],
     ['POST', `${agent}/messages`, documentPath, { message: 'hi' }],
+    ['POST', `${agent}/stop`, documentPath, { turnId: 'probe' }],
     ['POST', `${agent}/proposals/:proposalId/accept`, documentPath, undefined],
     ['POST', `${agent}/proposals/:proposalId/reject`, documentPath, undefined],
     ['GET', construir, conversationPath, undefined],

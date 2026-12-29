@@ -13,11 +13,10 @@
  * document/project the concurrent request targets — a second request from the same user while the first
  * is still streaming gets 409 `conflict`, never silently queued or left to race the first's writes.
  *
- * Abort: only a session revocation aborts this route's turn (`../agent/run-turn.ts`). A dropped connection
- * does not: the turn ends and is saved. The panel has no stop route of its own.
+ * Abort: «Detener» (`.../agent/stop`), a session revocation or a shutdown abort the turn (`../agent/run-turn.ts`).
+ * A dropped connection does not: the turn ends and is saved.
  */
-import { can } from '@prdm/contracts';
-import { sendAgentMessageInputSchema } from '@prdm/contracts';
+import { can, sendAgentMessageInputSchema, stopConstruirTurnInputSchema } from '@prdm/contracts';
 import { createTenantDb, type AgentMessageRecord, type AgentProposalRecord } from '@prdm/db';
 import type { Neo4jGraphDatabase } from '@prdm/core';
 import type { Hocuspocus } from '@hocuspocus/server';
@@ -35,6 +34,7 @@ import type { ServerEnv } from '../env.js';
 import { ConflictError, ForbiddenError, NotFoundError, RateLimitedError, ValidationError } from '../errors.js';
 import type { AgentRateLimiter } from '../rate-limit/agent-rate-limits.js';
 import { requireAppSession } from './app-session.js';
+import { turnIdOf } from './construir-access.js';
 import { requireMemberOrg } from './require-member-org.js';
 import { resolveVisibleProject } from './projects.js';
 
@@ -162,6 +162,9 @@ export function registerDocumentAgentRoutes(app: FastifyInstance, opts: Register
         reply,
         orgId: org.id,
         userId,
+        // The panel has one conversation per document and person, so the document names the turn to stop.
+        conversationId: existing.document.id,
+        turnId: turnIdOf(req),
         prepare: async (usageDate) => {
           const conversation =
             (await tenantDb.agent.conversations.findForDocumentAndOwner(existing.document.id, userId)) ??
@@ -205,6 +208,23 @@ export function registerDocumentAgentRoutes(app: FastifyInstance, opts: Register
           };
         },
       });
+    },
+  );
+
+  // «Detener». Answers once the turn is saved, so the next message is not refused.
+  app.post<{ Params: DocumentRouteParams; Body: unknown }>(
+    '/api/app/organizations/:orgSlug/projects/:projectSlug/documents/:docId/agent/stop',
+    { config: { access: { kind: 'session' } } },
+    async (req) => {
+      const session = await requireAppSession(auth, req, env.publicUrl);
+      const org = await requireMemberOrg(pool, req.params.orgSlug, session.user.id);
+      const { project, subject } = await resolveVisibleProject(pool, org, req.params.projectSlug, session.user.id);
+      if (!can(subject, 'use_agent')) throw new ForbiddenError();
+      const parsed = stopConstruirTurnInputSchema.safeParse(req.body);
+      if (!parsed.success) throw new ValidationError('invalid body');
+      const existing = await createTenantDb(pool).forOrg(org.id).forProject(project.id).documents.findByDocId(req.params.docId);
+      if (!existing) throw new NotFoundError();
+      return { stopped: await turnRunner.stop({ userId: session.user.id, conversationId: existing.document.id, turnId: parsed.data.turnId }) };
     },
   );
 
