@@ -20,4 +20,13 @@ Read every page of `seed.html`, `references/layouts.md`, `references/checklist.m
 3. Fill them with the copy of the request and the document. Where a fact is missing write "[dato pendiente]"; do not invent it. Write in the language the person uses.
 4. Go through `references/checklist.md`. Fix every P0 before delivering.
 
+## Guides
+
+Read only the one that fits the request:
+
+- Vague or open brief: `references/guides/design-read.md`.
+- A decided result with no questions: `references/guides/high-agency.md`.
+- A long, high-impact page: `references/guides/editorial-motion.md`.
+- A creative or cultural studio: `references/guides/studio-landing.md`.
+
 A design has no scripts and loads nothing from outside: no web fonts, remote images or stylesheets. Draw what you need with CSS and inline SVG.

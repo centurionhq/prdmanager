@@ -26,14 +26,30 @@ export const WITHDRAWN = words('skills/deck-guizang-editorial skills/deck-swiss-
 
 /** Skill of our own -> the upstream ones it covers. */
 export const ADAPTED = {
-  'web-prototype': words('design-templates/web-prototype'),
+  'web-prototype': words('design-templates/web-prototype skills/frontend-design'),
   dashboard: words('design-templates/dashboard skills/data-report'),
   'mobile-app': words('design-templates/mobile-app design-templates/dating-web'),
   wireframe: words('design-templates/wireframe-greybox design-templates/wireframe-sketch design-templates/wireframe-annotated design-templates/wireframe-mobile-flow'),
-  landing: words('design-templates/saas-landing design-templates/kami-landing'),
-  document: words('design-templates/digital-eguide skills/doc-kami-parchment skills/article-magazine'),
-  deck: words('design-templates/simple-deck design-templates/kami-deck'),
-  graphic: words('design-templates/magazine-poster skills/poster-hero'),
+  landing: words('design-templates/saas-landing design-templates/kami-landing design-templates/aster-atelier skills/taste-skill skills/taste-skill-v1 skills/gpt-tasteskill'),
+  document: words('design-templates/digital-eguide skills/doc-kami-parchment skills/article-magazine skills/resume-modern'),
+  deck: words(`design-templates/simple-deck design-templates/kami-deck
+    skills/after-hours-editorial-template skills/digits-fintech-swiss-template skills/editorial-burgundy-principles-template
+    skills/field-notes-editorial-template skills/swiss-creative-mode-template design-templates/html-ppt-graphify-dark-graph
+    design-templates/html-ppt-hermes-cyber-terminal design-templates/html-ppt-knowledge-arch-blueprint design-templates/html-ppt-obsidian-claude-gradient
+    design-templates/html-ppt-taste-brutalist design-templates/html-ppt-taste-editorial design-templates/html-ppt-testing-safety-alert
+    design-templates/html-ppt-xhs-pastel-card design-templates/html-ppt-xhs-white-editorial design-templates/html-ppt-zhangzara-8-bit-orbit
+    design-templates/html-ppt-zhangzara-biennale-yellow design-templates/html-ppt-zhangzara-block-frame design-templates/html-ppt-zhangzara-blue-professional
+    design-templates/html-ppt-zhangzara-bold-poster design-templates/html-ppt-zhangzara-broadside design-templates/html-ppt-zhangzara-capsule
+    design-templates/html-ppt-zhangzara-cartesian design-templates/html-ppt-zhangzara-cobalt-grid design-templates/html-ppt-zhangzara-coral
+    design-templates/html-ppt-zhangzara-creative-mode design-templates/html-ppt-zhangzara-daisy-days design-templates/html-ppt-zhangzara-editorial-tri-tone
+    design-templates/html-ppt-zhangzara-grove design-templates/html-ppt-zhangzara-long-table design-templates/html-ppt-zhangzara-mat
+    design-templates/html-ppt-zhangzara-monochrome design-templates/html-ppt-zhangzara-neo-grid-bold design-templates/html-ppt-zhangzara-peoples-platform
+    design-templates/html-ppt-zhangzara-pin-and-paper design-templates/html-ppt-zhangzara-pink-script design-templates/html-ppt-zhangzara-playful
+    design-templates/html-ppt-zhangzara-raw-grid design-templates/html-ppt-zhangzara-retro-windows design-templates/html-ppt-zhangzara-retro-zine
+    design-templates/html-ppt-zhangzara-sakura-chroma design-templates/html-ppt-zhangzara-scatterbrain design-templates/html-ppt-zhangzara-signal
+    design-templates/html-ppt-zhangzara-soft-editorial design-templates/html-ppt-zhangzara-stencil-tablet design-templates/html-ppt-zhangzara-studio
+    design-templates/html-ppt-zhangzara-vellum`),
+  graphic: words('design-templates/magazine-poster skills/poster-hero skills/mockup-device-3d'),
   email: words('design-templates/email-marketing'),
   article: words('design-templates/blog-post'),
   'docs-page': words('design-templates/docs-page'),
@@ -42,7 +58,7 @@ export const ADAPTED = {
   'login-flow': words('skills/login-flow'),
   waitlist: words('design-templates/waitlist-page design-templates/contact-widget'),
   'kanban-board': words('design-templates/kanban-board design-templates/team-okrs'),
-  report: words('design-templates/finance-report design-templates/clinical-case-report design-templates/dcf-valuation'),
+  report: words('design-templates/finance-report design-templates/clinical-case-report design-templates/dcf-valuation skills/research-decision-room'),
   'team-doc': words('design-templates/pm-spec design-templates/meeting-notes design-templates/eng-runbook'),
   invoice: words('design-templates/invoice'),
   onboarding: words('design-templates/mobile-onboarding design-templates/hr-onboarding'),
@@ -59,6 +75,7 @@ export const ADAPTED = {
   'minimal-style': words('skills/minimalist-skill design-templates/web-prototype-taste-editorial'),
   'brutalist-style': words('skills/brutalist-skill design-templates/web-prototype-taste-brutalist'),
   'soft-style': words('skills/soft-skill design-templates/web-prototype-taste-soft'),
+  'design-contract': words('skills/design-brief skills/reference-design-contract skills/stitch-skill'),
 };
 
 export const REASONS = {
@@ -86,8 +103,6 @@ const BLOCKED = {
     gsap-scrolltrigger gsap-timeline gsap-utils motion-lab huashu-art-motion ui-animation d3-visualization shader-dev threejs flutter-animating-apps
     pptx-html-fidelity-audit open-design-landing open-design-landing-deck webgl-experience worker-visualizer tweaks guizang-ppt html-ppt replit-deck`),
   off: words('output-skill pr-feedback-quality-gate library-curator domain-name-brainstormer marketing-psychology competitive-ads-extractor writing-guidelines'),
-  pending: words(`design-brief stitch-skill reference-design-contract research-decision-room frontend-design gpt-tasteskill taste-skill taste-skill-v1
-    mockup-device-3d resume-modern aster-atelier`),
 };
 
 /** The upstream's own one-paragraph pointers to other repositories, and templates of one look, not yet adapted. */

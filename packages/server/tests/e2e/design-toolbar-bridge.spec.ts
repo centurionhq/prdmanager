@@ -5,7 +5,7 @@
  */
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { designBridgeMessageSchema, type DesignBridgeCommand, type DesignBridgeMessage } from '@prdm/contracts';
+import { designBridgeMessageSchema, designPreviewStylePropertySchema, type DesignBridgeCommand, type DesignBridgeMessage } from '@prdm/contracts';
 import { expect, test, type FrameLocator, type Page } from '@playwright/test';
 import { assignElementIds } from '../../src/design/element-ids.js';
 import { sanitizeDesignHtml } from '../../src/design/sanitize.js';
@@ -19,6 +19,7 @@ const SOURCE = `<!doctype html><html lang="es"><head><meta charset="utf-8"><titl
 <p data-cn-id="raro">Con <span class="chip" data-cn-id="chip">clase</span> adentro</p>
 <p data-cn-id="largo">Párrafo libre</p>
 <button type="button" data-cn-id="accion">Avisar</button>
+<section data-cn-id="seccion"><form data-cn-id="formulario" title="Alta" aria-label="Alta de orden" data-extra="no"><input name="parentNode"><input name="localName"><input name="getAttribute"><input name="textContent">Enviar</form></section>
 </body></html>`;
 
 let app: Server;
@@ -153,6 +154,19 @@ test('answers inspect with what the element looks like', async ({ page }) => {
   await expect.poll(async () => last(page, 'inspected')).toMatchObject({ elementId: 'negrita', tag: 'b', text: 'dos', styles: { 'font-size': '16px', 'font-weight': '700' } });
   const answer = (await last(page, 'inspected'))!;
   expect(answer.ancestors[0]).toEqual({ tag: 'p', elementId: 'texto' });
+  expect(designBridgeMessageSchema.safeParse(answer).success).toBe(true);
+});
+
+test('inspect gives only the listed attributes, the ancestors and is not fooled by names that shadow the DOM (WO-1151)', async ({ page }) => {
+  await open(page);
+  await send(page, { type: 'inspect', elementId: 'formulario' });
+  await expect.poll(async () => (await last(page, 'inspected'))?.elementId).toBe('formulario');
+  const answer = (await last(page, 'inspected'))!;
+  expect(answer.tag).toBe('form');
+  expect(answer.text).toBe('Enviar');
+  expect(answer.attributes).toEqual({ title: 'Alta', 'aria-label': 'Alta de orden' });
+  expect(answer.ancestors.slice(0, 2)).toEqual([{ tag: 'section', elementId: 'seccion' }, { tag: 'body', elementId: expect.anything() }]);
+  expect(Object.keys(answer.styles).sort()).toEqual([...designPreviewStylePropertySchema.options].sort());
   expect(designBridgeMessageSchema.safeParse(answer).success).toBe(true);
 });
 

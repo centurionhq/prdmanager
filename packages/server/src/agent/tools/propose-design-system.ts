@@ -3,10 +3,11 @@
  * set as default a design system. Nothing happens until the person's click, with the person's permissions.
  */
 import { randomUUID } from 'node:crypto';
-import { designSystemChangesSchema, type DesignSystemOperation } from '@prdm/contracts';
+import { designImportRequestSchema, designSystemChangesSchema, type DesignSystemOperation } from '@prdm/contracts';
 import { z } from 'zod';
 import { activationNeedsAdmin, blankDocument } from '../../design/project-systems.js';
 import type { DesignSystemCatalog } from '../../design/system-catalog.js';
+import type { Importer } from '../../import/importer.js';
 import { openCard } from '../construir/open-card.js';
 import { AgentToolError, TOOL_OUTPUT_MAX_BYTES, type AgentToolContext } from './context.js';
 import { assertWritable, requireSystem, systemsOf } from './design-system-shared.js';
@@ -14,10 +15,14 @@ import { withoutBlankOptionals, type AgentTool } from './tool.js';
 
 const inputSchema = withoutBlankOptionals(
   z.object({
-    operation: z.enum(['create', 'duplicate', 'from_files', 'import', 'approve', 'activate']),
+    operation: z.enum(['create', 'duplicate', 'from_files', 'from_source', 'import', 'approve', 'activate']),
     systemId: z.string().max(100).optional(),
     name: z.string().min(1).max(80).optional(),
     changes: designSystemChangesSchema.optional(),
+    source: z.enum(['url', 'repository']).optional(),
+    url: z.string().max(2000).optional(),
+    repository: z.string().max(140).optional(),
+    paths: z.array(z.string().max(300)).max(30).optional(),
   }),
 );
 type Input = z.infer<typeof inputSchema>;
@@ -38,8 +43,28 @@ function requireAttached(ctx: AgentToolContext, wanted: (name: string) => boolea
   }
 }
 
-async function propose(catalog: DesignSystemCatalog, ctx: AgentToolContext, input: Input): Promise<Proposal> {
+/** What importing from outside needs; absent on a server that does not import. */
+export interface Outside {
+  importer: Importer;
+  orgSlug: string;
+}
+
+/** A card for a site or a repository this server can reach: nothing is requested until the click. */
+function proposeFromSource(outside: Outside | undefined, { source, url, repository, paths, name }: Input): Proposal {
+  const title = requireName(name);
+  const request = designImportRequestSchema.safeParse(source === 'repository' ? { source, repository, paths } : { source, url });
+  if (!request.success || (request.data.source !== 'url' && request.data.source !== 'repository')) {
+    throw new AgentToolError('invalid_import', 'source "url" takes an https address without credentials; source "repository" takes "owner/name" and the paths of its files');
+  }
+  if (!outside) throw new AgentToolError('import_unavailable', 'this server does not import from outside');
+  const refused = outside.importer.refusal(request.data, outside.orgSlug);
+  if (refused) throw new AgentToolError('import_unavailable', refused);
+  return { title, change: { operation: 'from_source', request: request.data } };
+}
+
+async function propose(catalog: DesignSystemCatalog, ctx: AgentToolContext, input: Input, outside?: Outside): Promise<Proposal> {
   const { operation, changes } = input;
+  if (operation === 'from_source') return proposeFromSource(outside, input);
   if (operation === 'from_files') {
     requireAttached(ctx, (file) => /\.(css|md|json)$/.test(file), 'CSS variables, a DESIGN.md or a token JSON');
     const title = requireName(input.name);
@@ -75,7 +100,7 @@ async function propose(catalog: DesignSystemCatalog, ctx: AgentToolContext, inpu
   return { title: system.name, change: { operation, systemId: system.id, adminOnly } };
 }
 
-export function proposeDesignSystemTool(catalog: DesignSystemCatalog): AgentTool<Input> {
+export function proposeDesignSystemTool(catalog: DesignSystemCatalog, outside?: Outside): AgentTool<Input> {
   return {
     name: 'propose_design_system',
     writes: false,
@@ -83,10 +108,10 @@ export function proposeDesignSystemTool(catalog: DesignSystemCatalog): AgentTool
     maxOutputBytes: TOOL_OUTPUT_MAX_BYTES,
     terminal: true,
     description:
-      'Proposes, with a card the person confirms, and ends your turn. operation "create" (name; systemId to start from another; changes with the tokens, rules or voice to set), "duplicate" (a draft copy of systemId), "from_files" (name; from the attached CSS, DESIGN.md or token JSON), "import" (the attached .zip), "approve" (the latest version of systemId: only the person approves) or "activate" (make systemId the project default). You do not read attached files; the server does.',
+      'Proposes, with a card the person confirms, and ends your turn. operation "create" (name; systemId to start from another; changes with the tokens, rules or voice to set), "duplicate" (a draft copy of systemId), "from_files" (name; from the attached CSS, DESIGN.md or token JSON), "from_source" (name; source "url" with url, or "repository" with repository and the paths of its CSS, token or DESIGN.md files; only an address the person wrote), "import" (the attached .zip), "approve" (the latest version of systemId: only the person approves) or "activate" (make systemId the project default). You do not read attached files; the server does.',
     inputSchema,
     async execute(ctx, input) {
-      const { title, change } = await propose(catalog, ctx, input);
+      const { title, change } = await propose(catalog, ctx, input, outside);
       await openCard(ctx, { id: randomUUID(), kind: 'confirm', action: 'design_system', title, change });
       return { proposed: change.operation, title, status: 'waiting for the person to confirm' };
     },

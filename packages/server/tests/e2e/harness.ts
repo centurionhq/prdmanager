@@ -22,6 +22,7 @@ import { assertDbAllowed, createMemberFixture, createOrganizationFixture, create
 import { buildServer } from '../../src/build-server.js';
 import { createDesignJobRunner } from '../../src/design/generate-job.js';
 import { createExportJobRunner } from '../../src/export/export-job.js';
+import type { ServerEnv } from '../../src/env.js';
 import type { Egress } from '../../src/net/egress.js';
 import { createRenderService } from '../../src/render/service.js';
 import type { LlmClient } from '../../src/agent/llm-client.js';
@@ -100,7 +101,7 @@ async function signInForm(app: Journey['app'], env: ReturnType<typeof buildTestS
  * `llmScript` replaces the model's turns for a journey that talks to it differently (Construir), and
  * `llmClient` the whole model. `designs` adds the preview listener and the generation job runner.
  */
-export async function startJourney(options: { llmScript?: FakeLlmScript; llmClient?: LlmClient; designs?: boolean; egress?: Egress } = {}): Promise<Journey> {
+export async function startJourney(options: { llmScript?: FakeLlmScript; llmClient?: LlmClient; designs?: boolean; egress?: Egress; imports?: ServerEnv['imports'] } = {}): Promise<Journey> {
   // This harness calls `Neo4jGraphDatabase.connect` directly (it needs the raw driver for `buildServer`,
   // not `openTestDb`'s `GraphStore`), so it can't rely on `openTestPg`'s own internal guard alone —
   // see `assertDbAllowed`'s own doc comment in `@prdm/testkit`.
@@ -122,6 +123,7 @@ export async function startJourney(options: { llmScript?: FakeLlmScript; llmClie
     // A Construir journey sends several messages per viewport from one person.
     agentQuotas: { ...defaults.agentQuotas, dailyTokensPerOrg: 2_000_000, rpmPerUser: 100 },
     neo4j: config.neo4j,
+    ...(options.imports ? { imports: options.imports } : {}),
     publicUrl: E2E_BASE_URL,
     trustedOrigins: [E2E_BASE_URL],
     // WO-152's real per-second update-rate limits (`buildTestServerEnv`'s own defaults: 30/user,

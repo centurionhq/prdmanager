@@ -11,7 +11,7 @@ import { createOrgSlots } from '../api/org-slots.js';
 import { assertStorable, createDesignStore } from '../design/store.js';
 import type { ServerEnv } from '../env.js';
 import { NotFoundError } from '../errors.js';
-import type { Egress } from '../net/egress.js';
+import { createEgress, type Egress, type EgressOptions } from '../net/egress.js';
 import { importFromCapture } from './capture.js';
 import { importFromFigma } from './figma.js';
 import { ImportError, type ImportedDesign, type ImportErrorCode } from './imported.js';
@@ -49,6 +49,11 @@ export function importHost(request: DesignImportRequest): string | null {
 
 /** A literal address or a local name: said apart, because no list of destinations would allow it. */
 const INTERNAL_LOOKING = /^(localhost|\[.*\]|\d+\.\d+\.\d+\.\d+|.*\.(local|internal))$/i;
+
+/** The egress imports go out by: the one that takes `*`, as any public host. */
+export function createImportEgress(env: ServerEnv, log?: EgressOptions['log']): Egress {
+  return createEgress({ allowedHosts: env.imports?.allowedHosts, wildcard: true, log });
+}
 
 export interface ImportContext {
   org: { id: string; slug: string };

@@ -225,6 +225,8 @@ export function ChatThread(props: ChatThreadProps): ReactElement {
   const ending = busy ? undefined : error ? errorEnding(error) : finishReason ? ENDINGS[finishReason] : undefined;
 
   const followRef = useRef(true);
+  /** Where the thread was the last time it was looked at. */
+  const lastTopRef = useRef(0);
   const lastUserId = [...items].reverse().find((item) => item.kind === 'user')?.id;
 
   useEffect(() => {
@@ -233,12 +235,19 @@ export function ChatThread(props: ChatThreadProps): ReactElement {
 
   useEffect(() => {
     const log = logRef.current;
-    if (log && followRef.current) log.scrollTop = log.scrollHeight;
+    if (!log || !followRef.current) return;
+    log.scrollTop = log.scrollHeight;
+    lastTopRef.current = log.scrollTop;
   }, [items, busy, children]);
 
   function handleScroll(): void {
     const log = logRef.current;
-    if (log) followRef.current = log.scrollHeight - log.scrollTop - log.clientHeight < FOLLOW_MARGIN_PX;
+    if (!log) return;
+    // Only going up is leaving. An event of its own scroll that arrives after a card grew the thread, or the
+    // browser holding its place while what is above is drawn again, is not the person.
+    if (log.scrollHeight - log.scrollTop - log.clientHeight < FOLLOW_MARGIN_PX) followRef.current = true;
+    else if (log.scrollTop < lastTopRef.current) followRef.current = false;
+    lastTopRef.current = log.scrollTop;
   }
 
   const refused = conflicts(items);
