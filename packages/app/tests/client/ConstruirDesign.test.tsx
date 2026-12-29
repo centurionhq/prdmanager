@@ -11,6 +11,7 @@ import type { DesignProject } from '@prdm/contracts';
 import * as client from '../../src/api/client.js';
 import * as construir from '../../src/api/construir.js';
 import * as design from '../../src/api/design.js';
+import * as designSystem from '../../src/api/design-system.js';
 import * as revisions from '../../src/api/design-revisions.js';
 import type { DesignJobs } from '../../src/api/design.js';
 import { ApiClientError } from '../../src/api/api-client-error.js';
@@ -65,8 +66,13 @@ function renderConstruir({ designs = [PANEL], jobs = [JOBS], missing = false }: 
     restore: vi.spyOn(revisions, 'restoreDesignRevision').mockResolvedValue({ number: 3, origin: 'restore', summary: 'Vuelve a la 1', createdBy: 'u1', createdAt: AT, files: [] }),
     step: vi.spyOn(design, 'stepDesign').mockResolvedValue({ revision: 3 }),
     cancel: vi.spyOn(design, 'cancelDesignJob').mockResolvedValue(),
-    systems: vi.spyOn(design, 'listDesignSystems').mockResolvedValue({ systems: [{ id: 'plano', name: 'Plano', category: 'Tableros', theme: 'claro', swatches: [] }], activeId: null }),
-    use: vi.spyOn(design, 'setActiveDesignSystem').mockResolvedValue(),
+    systems: vi.spyOn(designSystem, 'listSystems').mockResolvedValue({
+      systems: [{ id: 'plano', name: 'Plano', category: 'Tableros', theme: 'claro', swatches: [], source: 'shipped', status: 'approved', version: 1 }],
+      categories: ['Tableros'],
+      activeId: null,
+    }),
+    use: vi.spyOn(designSystem, 'activateSystem').mockResolvedValue(),
+    systemPreview: vi.spyOn(designSystem, 'previewSystem').mockResolvedValue({ url: 'https://preview.example.test/s/token' }),
     send: vi.spyOn(construir, 'sendConstruirMessage').mockImplementation(async (_o, _p, _c, _i, onEvent) => onEvent({ type: 'done', finishReason: 'stop' })),
   };
   render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/o/acme/p/web/construir?conversacion=conv-1'] })} />);
@@ -233,8 +239,12 @@ describe('Construir — canvas tabs (WO-942)', () => {
   it('changes the design system of the project', async () => {
     const api = renderConstruir();
     await userEvent.click(await tab('Design system'));
-    await userEvent.click(await screen.findByRole('button', { name: 'Usar Plano' }));
+    await press('Fijar por defecto');
+    // Asked in the canvas, confirmed in the conversation.
+    expect(api.use).not.toHaveBeenCalled();
+    await userEvent.click(within(await screen.findByRole('form', { name: 'Fijar «Plano» por defecto' })).getByRole('button', { name: 'Fijar por defecto' }));
     expect(api.use).toHaveBeenCalledWith('acme', 'web', 'plano');
+    expect(await screen.findByText('«Plano» es el sistema por defecto')).toBeTruthy();
   });
 });
 

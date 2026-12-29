@@ -3,24 +3,27 @@
  * screen of every design, the files and the design system.
  */
 import { useState, type ReactElement, type ReactNode } from 'react';
-import { listDesignSystems, setActiveDesignSystem } from '../../api/design.js';
-import { errorMessage } from '../../api/error-message.js';
 import { frameKey } from '../../components/DesignBoard/board-layout.js';
-import { Button, DesignSystemPicker, QuotaMeters, Skeleton, Tabs, type TabDef } from '../../components/index.js';
+import { Button, QuotaMeters, Tabs, type TabDef } from '../../components/index.js';
 import styles from './CanvasTabs.module.css';
+import { useMediaQuery } from '../../lib/use-media-query.js';
 import { DesignFiles } from './DesignFiles.js';
 import { DesignTab, type BoardSelection, type OpenRequest } from './DesignTab.js';
+import { SystemPane } from './system/SystemPane.js';
+import type { SystemStudio } from './system/use-system-studio.js';
 import type { UseDesigns } from './use-designs.js';
-import { useLoad } from './use-load.js';
 
 export const DOCUMENT_TAB = 'document';
 export const DESIGN_TAB = 'design';
+export const SYSTEM_TAB = 'system';
 
 export interface CanvasTabsProps {
   readonly orgSlug: string;
   readonly projectSlug: string;
   readonly document: ReactNode;
   readonly designs: UseDesigns;
+  /** The design system being looked at; its confirmations are in the conversation. */
+  readonly studio: SystemStudio;
   readonly activeTab: string;
   readonly onTab: (tab: string) => void;
   readonly selection: BoardSelection | null;
@@ -32,34 +35,9 @@ export interface CanvasTabsProps {
   readonly onExpanded?: (expanded: boolean) => void;
 }
 
-function Systems({ orgSlug, projectSlug }: { readonly orgSlug: string; readonly projectSlug: string }): ReactElement {
-  const [changes, setChanges] = useState(0);
-  const [failure, setFailure] = useState<string | null>(null);
-  const { data, error } = useLoad(`${orgSlug}/${projectSlug}/${changes}`, () => listDesignSystems(orgSlug, projectSlug));
-
-  function use(id: string): void {
-    setFailure(null);
-    setActiveDesignSystem(orgSlug, projectSlug, id).then(
-      () => setChanges((n) => n + 1),
-      (err: unknown) => setFailure(errorMessage(err)),
-    );
-  }
-
-  const problem = failure ?? (error ? errorMessage(error) : null);
-  return (
-    <>
-      {problem ? (
-        <p role="alert" className={styles.note}>
-          {problem}
-        </p>
-      ) : null}
-      {data ? <DesignSystemPicker systems={data.systems} activeId={data.activeId} onUse={use} /> : problem ? null : <Skeleton rows={4} />}
-    </>
-  );
-}
-
-export function CanvasTabs({ orgSlug, projectSlug, document, designs, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded }: CanvasTabsProps): ReactElement {
+export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded }: CanvasTabsProps): ReactElement {
   const [goTo, setGoTo] = useState<{ key: string; at: number } | null>(null);
+  const narrow = useMediaQuery('(max-width: 767px)');
   const reach = (key: string): void => setGoTo((last) => ({ key, at: (last?.at ?? 0) + 1 }));
 
   const tabs: TabDef[] = [
@@ -91,7 +69,7 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, activeTab,
         />
       ),
     },
-    { id: 'system', label: 'Design system', panel: <Systems orgSlug={orgSlug} projectSlug={projectSlug} /> },
+    { id: SYSTEM_TAB, label: narrow ? 'Sistema' : 'Design system', panel: <SystemPane studio={studio} /> },
   ];
 
   return (

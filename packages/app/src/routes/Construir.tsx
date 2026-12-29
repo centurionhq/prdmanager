@@ -12,11 +12,13 @@ import { projectBasePath } from '../components/shell/project-nav.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useMediaQuery } from '../lib/use-media-query.js';
 import styles from './Construir.module.css';
-import { CanvasTabs, DESIGN_TAB, DOCUMENT_TAB } from './construir/CanvasTabs.js';
+import { CanvasTabs, DESIGN_TAB, DOCUMENT_TAB, SYSTEM_TAB } from './construir/CanvasTabs.js';
 import { contextLabel, contextSuffix, contextTarget, type DesignContext } from './construir/design-context.js';
 import type { BoardSelection } from './construir/DesignTab.js';
 import { DocumentPane } from './construir/DocumentPane.js';
 import { RecentConversations } from './construir/RecentConversations.js';
+import { SystemActions } from './construir/system/SystemActions.js';
+import { useSystemStudio, type SystemStudio } from './construir/system/use-system-studio.js';
 import { useConversation, type UseConversation } from './construir/use-conversation.js';
 import { useDesigns, type UseDesigns } from './construir/use-designs.js';
 import { useProjectShellContext } from './ProjectShell.js';
@@ -80,6 +82,7 @@ function ConversationHeader({ conversation, onNew }: WorkspaceProps): ReactEleme
 interface ChatProps {
   readonly conversation: UseConversation;
   readonly designs: UseDesigns;
+  readonly studio: SystemStudio;
   readonly context: DesignContext | null;
   readonly onRemoveContext: () => void;
   /** The document section the next message is about. */
@@ -102,7 +105,7 @@ function DesignJobs({ designs, onOpen }: { readonly designs: UseDesigns; readonl
   );
 }
 
-function Chat({ conversation, designs, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest }: ChatProps): ReactElement {
+function Chat({ conversation, designs, studio, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest }: ChatProps): ReactElement {
   const { state, send, answer, stop, undo, undoing, undoError } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
   const placeholder = quotaSpent ? 'Sin cupo hasta mañana' : state.busy ? 'Esperá a que termine, o detenelo' : 'Contá qué cambiar o preguntá algo';
@@ -122,6 +125,7 @@ function Chat({ conversation, designs, context, onRemoveContext, section, onSect
         <AgentChanges edits={state.edits} onUndo={undo} error={undoError} disabled={state.busy || undoing} />
         {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         <DesignJobs designs={designs} onOpen={onOpenDesign} />
+        <SystemActions studio={studio} />
       </ChatThread>
       {/* Mounting mid-turn means the person just sent from the empty screen: the focus follows them here. */}
       <ChatComposer
@@ -162,6 +166,7 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
   }, [view, state.edits.length]);
 
   const designs = useDesigns(orgSlug, projectSlug, conversation.conversationId, revision);
+  const studio = useSystemStudio(orgSlug, projectSlug, subject);
   const [activeTab, setActiveTab] = useState(DOCUMENT_TAB);
   const [selection, setSelection] = useState<BoardSelection | null>(null);
   const [contextRemoved, setContextRemoved] = useState(false);
@@ -186,6 +191,19 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
     setActiveTab(DESIGN_TAB);
     setSection(null);
   }, [designs.available, designs.designs.length]);
+
+  // A card about a design system is answered in the chat; what it leaves behind is seen in the canvas.
+  useEffect(() => {
+    if (!studio.request) return;
+    setView('chat');
+    setExpanded(false);
+  }, [studio.requestId]);
+
+  useEffect(() => {
+    if (studio.canvasRequest === 0) return;
+    setActiveTab(SYSTEM_TAB);
+    setView('document');
+  }, [studio.canvasRequest]);
 
   function changeTab(tab: string): void {
     setActiveTab(tab);
@@ -215,6 +233,7 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
     <Chat
       conversation={conversation}
       designs={designs}
+      studio={studio}
       context={context}
       onRemoveContext={() => setContextRemoved(true)}
       section={section}
@@ -239,7 +258,7 @@ function Workspace({ conversation, onNew }: WorkspaceProps): ReactElement {
     />
   );
   const canvas = designs.available ? (
-    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} />
+    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} />
   ) : (
     <>
       {designs.error !== null ? (
