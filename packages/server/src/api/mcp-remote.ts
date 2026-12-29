@@ -39,6 +39,7 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { ErrorCode, McpError, type CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import {
   registerPrdmTools,
+  registerRemoteDesignTools,
   registerRemoteAuthoringTools,
   registerRemoteWriteTools,
   PRDM_INSTRUCTIONS,
@@ -53,6 +54,8 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import type { Neo4jGraphDatabase } from '@prdm/core';
 import { isOrgAdmin } from './projects.js';
+import type { DesignSystemCatalog } from '../design/system-catalog.js';
+import { createMcpDesigns } from './mcp-designs.js';
 import { rejectUntrustedOrigin } from './trusted-origin.js';
 import { buildPrdmConfig } from '../engine/pg-project-settings.js';
 import { resolvePgProjectEngine } from '../engine/resolve-pg-project-engine.js';
@@ -79,6 +82,8 @@ export interface RegisterMcpRemoteRoutesOptions {
   pool: Pool;
   neo4j?: Neo4jGraphDatabase;
   rateLimiter: McpToolRateLimiter;
+  /** The design systems the server ships, for `read_design_system`. */
+  designSystems: DesignSystemCatalog;
 }
 
 /** The one place both remote routes build their server, so `initialize` always returns the working rules (WO-851). */
@@ -308,6 +313,7 @@ async function handleProjectMcpPost(req: FastifyRequest<{ Params: McpRouteParams
   registerPrdmTools(server, deps, { profile: 'remote' });
   registerRemoteWriteTools(server, deps, remoteAuth);
   registerRemoteAuthoringTools(server, deps, remoteAuth);
+  registerRemoteDesignTools(server, createMcpDesigns({ pool, orgId: resolved.orgId, projectId: resolved.projectId, catalog: opts.designSystems }), remoteAuth);
 
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   reply.hijack();
