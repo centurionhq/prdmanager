@@ -131,6 +131,53 @@ describe('Construir — empty screen (WO-908)', () => {
     expect((screen.getByRole('textbox') as HTMLTextAreaElement).disabled).toBe(true);
   });
 
+  describe('when the connection drops while the agent works', () => {
+    const message = (role: 'user' | 'assistant', content: string, finishReason: 'token_budget_exceeded' | null) => ({
+      id: `m-${role}`, role, content, toolCalls: null, toolCallId: null, toolName: null, toolOk: null, finishReason, createdAt: CONVERSATION.createdAt,
+    });
+    const running = { conversation: CONVERSATION, messages: [message('user', 'uno', null)], plan: null, card: null };
+    const ended = { ...running, messages: [message('user', 'uno', null), message('assistant', 'Quedó a medias', 'token_budget_exceeded')] };
+    const drops: Send = () => Promise.reject(new ApiClientError(200, 'stream_interrupted', 'Se cortó la conexión con el servidor.'));
+
+    async function dropped() {
+      const rendered = renderAt(`${PROJECT}/construir`, { send: drops });
+      await heading();
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      return rendered;
+    }
+    const say = async () => {
+      await userEvent.type(screen.getByRole('textbox'), 'uno{Enter}');
+    };
+    const wait = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+
+    afterEach(() => vi.useRealTimers());
+
+    it('waits for the turn to end and shows why it stopped, with one click to go on', async () => {
+      const { sendMessage } = await dropped();
+      vi.mocked(construir.getConstruirConversation).mockResolvedValueOnce(running).mockResolvedValue(ended);
+      await say();
+
+      expect((await screen.findByRole('alert')).textContent).toContain('Se cortó la conexión');
+      await wait(10_000);
+      expect(screen.getByRole('alert').textContent).toContain('El agente se quedó sin presupuesto en este turno');
+      expect(screen.getByRole('log').textContent).toContain('Quedó a medias');
+
+      sendMessage.mockImplementation(streams({ type: 'done', finishReason: 'stop' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Seguir' }));
+      expect(sendMessage.mock.calls[1]?.[3]).toEqual({ message: 'Seguí desde donde quedaste.' });
+    });
+
+    it('gives up after a while on a turn that was never saved, and still offers to go on', async () => {
+      await dropped();
+      vi.mocked(construir.getConstruirConversation).mockResolvedValue(running);
+      await say();
+
+      await wait(11 * 60_000);
+      expect(screen.getByRole('alert').textContent).toContain('El turno se interrumpió');
+      expect(screen.getByRole('button', { name: 'Seguir' })).toBeTruthy();
+    });
+  });
+
   it('goes back to the empty screen with "Nueva conversación"', async () => {
     const { router } = renderAt(`${PROJECT}/construir`);
     await heading();

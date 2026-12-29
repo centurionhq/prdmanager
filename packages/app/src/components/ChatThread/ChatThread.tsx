@@ -127,6 +127,10 @@ function errorEnding(error: NonNullable<ConstruirState['error']>): Ending {
   if (error.code === 'transcript_not_saved') {
     return { title: 'No se pudo guardar este turno', body: 'Lo que ves de este turno puede no estar cuando vuelvas a abrir la conversación. Lo que el agente escribió en el documento sí quedó.' };
   }
+  if (error.code === 'stream_interrupted') {
+    return { title: 'Se cortó la conexión', body: 'El agente puede seguir trabajando. Esperá: cuando termine vas a ver acá cómo quedó.' };
+  }
+  if (error.code === 'turn_lost') return { title: 'El turno se interrumpió', body: `${error.message} Podés pedirle que siga.`, action: 'Seguir' };
   if (error.code === 'rate_limited') return { title: 'Demasiados mensajes seguidos', body: 'Esperá un momento y volvé a intentar.' };
   return { title: 'El turno se interrumpió', body: error.message };
 }

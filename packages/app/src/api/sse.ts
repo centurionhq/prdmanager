@@ -29,7 +29,10 @@ export async function readSseStream(response: Response, onData: (data: unknown) 
   const decoder = new TextDecoder();
   let buffer = '';
   for (;;) {
-    const { done, value } = await reader.read();
+    const { done, value } = await reader.read().catch((error: unknown) => {
+      if (error instanceof DOMException && error.name === 'AbortError') throw error;
+      throw new ApiClientError(response.status, 'stream_interrupted', 'Se cortó la conexión con el servidor.');
+    });
     if (done) break;
     buffer = drainFrames(buffer + decoder.decode(value, { stream: true }), onData);
   }

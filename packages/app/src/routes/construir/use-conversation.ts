@@ -52,6 +52,10 @@ function failureOf(err: unknown): { code: string; message: string } {
   return { code, message: code === 'rate_limited' && err instanceof Error ? err.message : errorMessage(err) };
 }
 
+/** How often, and for how long, a turn whose stream broke is looked for. */
+const RECOVERY_POLL_MS = 3_000;
+const RECOVERY_ATTEMPTS = 200;
+
 /** Cards whose refusal carries its own reason, worded for the person. */
 const saysWhy = (card: ConstruirCard): boolean => isExchangeCard(card) || (card.kind === 'confirm' && card.action === 'save_preference');
 
@@ -141,6 +145,21 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
     setRevision((n) => n + 1);
   }
 
+  /** The server goes on with a turn whose stream broke, and saves it whole when it ends: its last message
+   * then says how, which a reload would show. Gives up on one never saved (the server restarted). */
+  async function recover(id: string, controller: AbortController): Promise<void> {
+    const superseded = (): boolean => controller.signal.aborted || abortRef.current !== controller || idRef.current !== id;
+    for (let attempt = 0; attempt < RECOVERY_ATTEMPTS; attempt += 1) {
+      await new Promise((resolve) => setTimeout(resolve, RECOVERY_POLL_MS));
+      if (superseded()) return;
+      // The connection may still be down: the next attempt reads again.
+      const detail = await getConstruirConversation(orgSlug, projectSlug, id).catch(() => null);
+      if (superseded()) return;
+      if (detail?.messages.at(-1)?.finishReason) return dispatch({ type: 'hydrate', detail });
+    }
+    dispatch({ type: 'failed', code: 'turn_lost', message: 'No supimos cómo terminó.' });
+  }
+
   async function run(turn: (signal: AbortSignal) => Promise<void>, onFailure?: () => void): Promise<void> {
     const controller = new AbortController();
     abortRef.current = controller;
@@ -150,8 +169,11 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
       if (!controller.signal.aborted) dispatch({ type: 'stream_closed' });
     } catch (err) {
       if (!controller.signal.aborted) {
-        dispatch({ type: 'failed', ...failureOf(err) });
-        onFailure?.();
+        const failure = failureOf(err);
+        dispatch({ type: 'failed', ...failure });
+        // A stream that broke had started: the server took the message, or the card.
+        if (failure.code === 'stream_interrupted' && idRef.current !== null) await recover(idRef.current, controller);
+        else onFailure?.();
       }
     }
     if (idRef.current !== null) await refresh(idRef.current);
