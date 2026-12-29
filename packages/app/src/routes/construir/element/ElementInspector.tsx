@@ -17,10 +17,11 @@ import { BASE_COLORS } from './toolbar-items.js';
 export interface InspectorActions {
   /** Shows a text before it is saved; `null` gives the screen back. */
   readonly previewText: (text: string | null) => void;
-  readonly text: (text: string) => void;
+  /** `false` when it could not be sent: what was typed stays to be confirmed again. */
+  readonly text: (text: string) => boolean;
   readonly previewStyle: (styles: Record<string, string> | null) => void;
-  readonly style: (styles: Record<string, string>) => void;
-  readonly alt: (alt: string) => void;
+  readonly style: (styles: Record<string, string>) => boolean;
+  readonly alt: (alt: string) => boolean;
   readonly move: (direction: 'up' | 'down') => void;
   readonly remove: () => void;
 }
@@ -53,7 +54,7 @@ interface FieldProps {
   /** Why what was typed cannot be saved. */
   readonly refused?: (text: string) => string | null;
   readonly onPreview?: (text: string | null) => void;
-  readonly onSave: (text: string) => void;
+  readonly onSave: (text: string) => boolean;
 }
 
 /** A field that previews while it is typed and saves when it is confirmed. What was typed is not overwritten. */
@@ -80,9 +81,9 @@ function Field({ label, value, disabled, multiline, suggestions, refused, onPrev
     if (!dirty.current || draft === sent.current) return;
     const why = refused?.(draft) ?? null;
     if (why !== null) return setError(why);
+    if (!onSave(draft)) return;
     sent.current = draft;
     dirty.current = false;
-    onSave(draft);
   }
 
   function cancel(): void {

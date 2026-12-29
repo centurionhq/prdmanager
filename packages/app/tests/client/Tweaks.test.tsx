@@ -7,6 +7,7 @@ import { ApiClientError } from '../../src/api/api-client-error.js';
 import * as editApi from '../../src/api/design-edit.js';
 import * as designApi from '../../src/api/design.js';
 import { changedElements } from '../../src/routes/construir/element/changed-elements.js';
+import { spliceRuns } from '../../src/routes/construir/element/element-source.js';
 import { Tweaks } from '../../src/routes/construir/Tweaks.js';
 
 vi.mock('../../src/api/design.js', async (original) => ({ ...(await original<object>()), getDesign: vi.fn(), getDesignFile: vi.fn() }));
@@ -65,5 +66,15 @@ describe('changedElements', () => {
 
   it('takes any sheet without failing', () => {
     expect(changedElements(HTML, ['@@{{{ x:var(--accent)}', `${'a'.repeat(200_000)}`], ['--nope'])).toEqual([]);
+  });
+});
+
+describe('hostile input stays bounded (review of WO-950 and WO-956)', () => {
+  it('reads CSS with thousands of comments that never close, and splices thousands of stretches, quickly', () => {
+    const from = performance.now();
+    expect(changedElements('<p data-cn-id="p">x</p>', ['/*a'.repeat(300_000)], ['--accent'])).toEqual([]);
+    const runs = Array.from({ length: 20_000 }, (_, i) => ({ text: 'a', bold: i % 2 === 0 }));
+    expect(spliceRuns(runs, `${'a'.repeat(20_000)}b`).map((run) => run.text).join('').endsWith('ab')).toBe(true);
+    expect(performance.now() - from).toBeLessThan(2000);
   });
 });

@@ -312,7 +312,7 @@ describe('text written over the screen', () => {
     await say({ type: 'editing', elementId: 'texto', on: true });
     await say({ type: 'edited', elementId: 'texto', before: 'Otra cosa', text: 'Nuevo' });
     expect(api.edit).not.toHaveBeenCalled();
-    expect(screen.getByRole('alert').textContent).toContain('La pantalla cambió');
+    expect(screen.getByRole('alert').textContent).toMatch(/la pantalla cambió/i);
   });
 });
 
@@ -431,5 +431,18 @@ describe('after a change by hand', () => {
     await userEvent.click(within(bar).getByRole('button', { name: /^Deshacer en «/ }));
     await waitFor(() => expect(designApi.stepDesign).toHaveBeenCalled());
     expect(screen.queryByRole('group', { name: 'Antes y ahora' })).toBeNull();
+  });
+});
+
+// Review of WO-950: what is typed is never dropped in silence, nor written over another screen.
+describe('text typed on the screen that cannot be written', () => {
+  it('is said back when the element it was written over is another one', async () => {
+    const { say, received } = await pick('boton');
+    await say({ type: 'editing', elementId: 'texto', on: true });
+    await say({ type: 'editing', elementId: 'texto', on: false });
+    await say({ type: 'edited', elementId: 'texto', before: 'x', text: 'lo que escribí' });
+    expect((await screen.findByText(/No se guardó «lo que escribí»/)).getAttribute('role')).toBe('alert');
+    expect(received).toContainEqual({ type: 'revert', elementId: 'texto' });
+    expect(api.edit).not.toHaveBeenCalled();
   });
 });

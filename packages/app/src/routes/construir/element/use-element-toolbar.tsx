@@ -187,11 +187,14 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
   const say = (text: string, problem = false): void => setNotice(elementKey === null ? null : { key: elementKey, text, problem });
 
   /** Writes the screen: shown first, and taken back if it is not kept. `note` is said about what is being done. */
-  function write(operations: DesignPatchOperation[], preview?: { styles?: Record<string, string>; runs?: DesignTextRun[] }, then?: () => void, note?: string, at?: Written, typed?: string): void {
+  function write(operations: DesignPatchOperation[], preview?: { styles?: Record<string, string>; runs?: DesignTextRun[] }, then?: () => void, note?: string, at?: Written, typed?: string): boolean {
     const place = at ?? (target && current ? { ...target, version: current.file.version } : null);
-    if (!place) return;
+    if (!place) return false;
     // Nothing is written over a version that is being read, and it is said rather than swallowed.
-    if ((!at && !fresh) || writing.current) return say('Todavía estamos guardando y leyendo la pantalla. Probá de nuevo en un momento.');
+    if ((!at && !fresh) || writing.current) {
+      say('Todavía estamos guardando y leyendo la pantalla. Probá de nuevo en un momento.');
+      return false;
+    }
     writing.current = true;
     setSaving(true);
     if (note) say(note);
@@ -229,6 +232,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
         finish();
       },
     );
+    return true;
   }
 
   /** As the chat says it: «el título», «el botón». */
@@ -251,34 +255,41 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
     write([{ kind: 'set-rich-text', id: target!.elementId, runs }], { runs });
   }
 
-  const style = (next: Record<string, string>, note?: string): void => {
-    setInspected((last) => (last && last.elementId === target?.elementId ? { ...last, styles: { ...last.styles, ...next } } : last));
-    write([{ kind: 'set-style', id: target!.elementId, styles: next }], { styles: next }, undefined, note);
+  const style = (next: Record<string, string>, note?: string): boolean => {
+    const accepted = write([{ kind: 'set-style', id: target!.elementId, styles: next }], { styles: next }, undefined, note);
+    if (accepted) setInspected((last) => (last && last.elementId === target?.elementId ? { ...last, styles: { ...last.styles, ...next } } : last));
+    return accepted;
   };
 
   /** What was written over the screen. The source is what gets written, so it has to say what the screen said. */
   function retype(elementId: string, before: string, text: string): void {
-    const at = written.current;
-    if (!at || at.elementId !== elementId) return;
+    // Read by now, if it was not when the writing started.
+    const at = written.current?.elementId === elementId ? written.current : target?.elementId === elementId && current && element?.runs && lockedBy === null ? here() : null;
     written.current = null;
-    const { runs } = at;
-    if (textOf(runs) !== before) return say(MOVED_ON, true);
-    writeText(at, text);
+    const problem = !at ? 'este texto no se puede escribir sobre la pantalla, o todavía la estábamos leyendo' : textOf(at.runs) !== before ? 'la pantalla cambió mientras tanto' : writing.current ? 'todavía estábamos guardando' : null;
+    if (problem === null) return void writeText(at!, text);
+    // What was typed is said back, never dropped in silence.
+    link.current?.({ type: 'revert', elementId });
+    say(`No se guardó «${text}»: ${problem}. Volvé a escribirlo.`, true);
   }
 
   /** The element's text, keeping the format of what was not touched. */
-  function writeText(at: Written, text: string, preview = false): void {
+  function writeText(at: Written, text: string, preview = false): boolean {
     const { elementId, runs } = at;
-    setConflict(null);
     const [only] = runs;
     const plain = runs.length <= 1 && !text.includes('\n') && (!only || Object.keys(only).length === 1);
     const next = plain ? [] : spliceRuns(runs, text);
     const operation: DesignPatchOperation = next.length > 0 ? { kind: 'set-rich-text', id: elementId, runs: next } : { kind: 'set-text', id: elementId, value: plain ? text : '' };
-    write([operation], preview && next.length > 0 ? { runs: next } : undefined, undefined, undefined, at, text);
+    const accepted = write([operation], preview && next.length > 0 ? { runs: next } : undefined, undefined, undefined, at, text);
+    // The kept text is only let go of once it is on its way.
+    if (accepted) setConflict(null);
+    return accepted;
   }
 
   function typingOver(elementId: string, on: boolean): void {
     setTyping(on ? elementId : null);
+    // Never what was being written somewhere else: screens that are copies share their ids.
+    if (on) written.current = null;
     if (on && target?.elementId === elementId && current && element?.runs && lockedBy === null) written.current = { ...target, version: current.file.version, runs: element.runs };
   }
 
@@ -356,7 +367,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
       link.current?.(shown && Object.keys(shown).length > 0 ? { type: 'preview', elementId, styles: shown } : { type: 'revert', elementId });
     },
     style,
-    alt: actions.alt,
+    alt: (alt) => write([{ kind: 'set-image', id: target!.elementId, src: element!.src, alt }]),
     move: (direction) => {
       const targetId = direction === 'up' ? element!.previousId! : element!.nextId!;
       write([{ kind: 'move', id: target!.elementId, targetId, position: direction === 'up' ? 'before' : 'after' }]);

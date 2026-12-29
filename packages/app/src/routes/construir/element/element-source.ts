@@ -173,15 +173,17 @@ export function spliceRuns(runs: readonly DesignTextRun[], text: string): Design
   if (start === before.length && start === text.length) return [...runs];
   const pieces = cut(runs, { start, end: before.length - kept });
   const inserted = text.slice(start, text.length - kept);
+  // Where each piece starts, counted once: a hostile screen has thousands of them.
+  const starts: number[] = [];
+  pieces.reduce((total, piece) => (starts.push(total), total + piece.run.text.length), 0);
   // Typed over something, it looks like it; added, like what it follows.
-  const like = pieces.find((piece) => piece.inside && piece.run.text !== '') ?? [...pieces].reverse().find((piece, at, all) => piece.run.text !== '' && startOf(all.length - 1 - at, pieces) < start) ?? pieces.find((piece) => piece.run.text !== '');
-  const at = pieces.findIndex((_, index) => startOf(index, pieces) >= start);
+  const written = (piece: (typeof pieces)[number]): boolean => piece.run.text !== '';
+  const like = pieces.find((piece) => piece.inside && written(piece)) ?? pieces.findLast((piece, index) => written(piece) && starts[index]! < start) ?? pieces.find(written);
+  const at = starts.findIndex((from) => from >= start);
   const head = at === -1 ? pieces : pieces.slice(0, at);
   const tail = at === -1 ? [] : pieces.slice(at).filter((piece) => !piece.inside);
   return joined([...head.map((piece) => piece.run), { ...like?.run, text: inserted }, ...tail.map((piece) => piece.run)]);
 }
-
-const startOf = (index: number, pieces: readonly { run: DesignTextRun }[]): number => pieces.slice(0, index).reduce((total, piece) => total + piece.run.text.length, 0);
 
 export function isAll(runs: readonly DesignTextRun[], range: Range, mark: 'bold' | 'italic' | 'underline'): boolean {
   return cut(runs, range).every(({ run, inside }) => !inside || run[mark] === true);

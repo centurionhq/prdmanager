@@ -43,6 +43,7 @@ export interface BoardFrameProps {
 
 /** How long a new version has to say it is ready before it is shown anyway. */
 export const SWAP_TIMEOUT_MS = 8000;
+const SWAP_AFTER_WRITING_MS = 200;
 
 /**
  * Which address is on screen and which one is loading behind it (SDD-161 D5). What the new one says is kept
@@ -56,9 +57,17 @@ function useSwap(src: string | null, place: RefObject<HTMLDivElement | null>, de
   const kept = useRef<{ readonly src: string; readonly messages: BridgeMessage[] } | null>(null);
   const swapped = useRef(false);
   const hadFocus = useRef(false);
+  /** The shown screen is being written over: the new one waits, or what was typed would be gone. */
+  const busy = useRef(false);
+  const waiting = useRef(false);
 
   function swap(): void {
     if (pending === null) return;
+    if (busy.current) {
+      waiting.current = true;
+      return;
+    }
+    waiting.current = false;
     swapped.current = true;
     hadFocus.current = place.current?.querySelector('iframe') === document.activeElement;
     setHeld(pending);
@@ -69,6 +78,15 @@ function useSwap(src: string | null, place: RefObject<HTMLDivElement | null>, de
     if (kept.current?.src !== pending) kept.current = { src: pending, messages: [] };
     kept.current.messages.push(message);
     if (message.type === 'ready') swap();
+  }
+
+  /** Said by the shown frame. */
+  const latestSwap = useRef(swap);
+  latestSwap.current = swap;
+  function writingOver(on: boolean): void {
+    busy.current = on;
+    // What was written arrives right after the writing ends, from the frame that is about to go.
+    if (!on && waiting.current) setTimeout(() => latestSwap.current(), SWAP_AFTER_WRITING_MS);
   }
 
   useEffect(() => {
@@ -87,7 +105,7 @@ function useSwap(src: string | null, place: RefObject<HTMLDivElement | null>, de
     kept.current = null;
   }, [held]);
 
-  return { shown, pending, hear };
+  return { shown, pending, hear, writingOver };
 }
 
 export function BoardFrame({ box, designTitle, state, active, covered, highlight, measure, locked, link, onActivate, onFocus, onRetry, onMessage, freshHeight = box.height, onSwap, mark, changed }: BoardFrameProps): ReactElement {
@@ -99,7 +117,7 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
   const deliver = (message: BridgeMessage): void => {
     if (place.current) onMessage(message, place.current);
   };
-  const { shown, pending, hear } = useSwap(problem === null && state.kind === 'live' ? state.src : null, place, deliver, onSwap);
+  const { shown, pending, hear, writingOver } = useSwap(problem === null && state.kind === 'live' ? state.src : null, place, deliver, onSwap);
 
   function content(): ReactNode {
     if (problem !== null) {
@@ -125,7 +143,10 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
             locked={locked}
             link={link}
             changed={changed}
-            onMessage={deliver}
+            onMessage={(message) => {
+              if (message.type === 'editing') writingOver(message.on);
+              deliver(message);
+            }}
           />
         ) : (
           <DesignFrame
