@@ -1,6 +1,7 @@
 /** A project's saved preferences (SDD-154, PRD-046 R15; WO-1048). Who may save or delete is the caller's check. */
 import { and, asc, count, eq, sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
+import { user } from './schema/auth.js';
 import { PREFERENCE_MAX_LENGTH, projectPreferences } from './schema/preferences.js';
 import { withTenantTx } from './tenant.js';
 
@@ -13,8 +14,8 @@ export interface PreferencesRepository {
   /** Trims the text; throws when it is empty or longer than {@link PREFERENCE_MAX_LENGTH}, or when the project
    * already has {@link PREFERENCE_MAX_PER_PROJECT}. */
   add(input: { projectId: string; text: string; createdBy: string }): Promise<ProjectPreferenceRecord>;
-  /** Oldest first. */
-  list(projectId: string): Promise<ProjectPreferenceRecord[]>;
+  /** Oldest first, with the name of who saved each. */
+  list(projectId: string): Promise<(ProjectPreferenceRecord & { createdByName: string })[]>;
   /** `false` when the project has no such preference. */
   remove(projectId: string, id: string): Promise<boolean>;
 }
@@ -37,9 +38,15 @@ export function buildPreferencesRepository(pool: Pool, orgId: string): Preferenc
       });
     },
     list: (projectId) =>
-      withTenantTx(pool, orgId, (tx) =>
-        tx.select().from(projectPreferences).where(eq(projectPreferences.projectId, projectId)).orderBy(asc(projectPreferences.createdAt), asc(projectPreferences.id)),
-      ),
+      withTenantTx(pool, orgId, async (tx) => {
+        const rows = await tx
+          .select({ preference: projectPreferences, createdByName: user.name })
+          .from(projectPreferences)
+          .innerJoin(user, eq(user.id, projectPreferences.createdBy))
+          .where(eq(projectPreferences.projectId, projectId))
+          .orderBy(asc(projectPreferences.createdAt), asc(projectPreferences.id));
+        return rows.map(({ preference, createdByName }) => ({ ...preference, createdByName }));
+      }),
     remove: (projectId, id) =>
       withTenantTx(pool, orgId, async (tx) => {
         const rows = await tx

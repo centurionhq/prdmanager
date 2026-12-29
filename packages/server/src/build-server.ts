@@ -62,6 +62,7 @@ import { registerConstruirConversationRoutes } from './api/construir-conversatio
 import { registerConstruirJustificationRoutes } from './api/construir-justification.js';
 import { registerConstruirMetricsRoutes } from './api/construir-metrics.js';
 import { registerConstruirRequirementsRoutes } from './api/construir-requirements.js';
+import { registerPreferenceRoutes } from './api/preferences.js';
 import { registerConstruirUndoRoutes } from './api/construir-undo.js';
 import { createAgentStreamRevocationHub, type AgentStreamRevocationHub } from './agent/agent-stream-revocation.js';
 import { buildCommentRateLimiter } from './rate-limit/comment-rate-limits.js';
@@ -359,6 +360,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
         registerConstruirUndoRoutes(app, construir);
         registerConstruirRequirementsRoutes(app, construir);
         registerConstruirJustificationRoutes(app, construir);
+        registerPreferenceRoutes(app, construir);
         registerConstruirMetricsRoutes(app, construir);
       }
       registerDriftRoutes(app, { auth, pool, env, neo4j });

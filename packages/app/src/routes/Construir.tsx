@@ -11,6 +11,7 @@ import { AgentChanges, Button, ChatComposer, ChatThread, ErrorState, JobStatus, 
 import type { Attachments } from '../components/ChatComposer/ChatComposer.js';
 import { projectBasePath } from '../components/shell/project-nav.js';
 import { exportDownloadUrl } from '../api/export.js';
+import { errorMessage } from '../api/error-message.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { CONSTRUIR_KINDS } from '../lib/construir-kinds.js';
 import { useMediaQuery } from '../lib/use-media-query.js';
@@ -22,6 +23,9 @@ import { DesignChanges } from './construir/DesignChanges.js';
 import { elementName } from './construir/design-work.js';
 import type { BoardSelection } from './construir/DesignTab.js';
 import { DocumentPane } from './construir/DocumentPane.js';
+import { ActionCard } from '../components/ActionCard/ActionCard.js';
+import { deleteConstruirPreference } from '../api/construir.js';
+import { Preferences, type ProjectPreference } from './construir/Preferences.js';
 import { PreferenceCard } from './construir/PreferenceCard.js';
 import { ForkAction, ForkNotice } from './construir/ForkAction.js';
 import { AttachedFiles, AttachmentNotice } from './construir/Attachments.js';
@@ -135,6 +139,8 @@ interface ChatProps {
   readonly upload: (conversationId: string) => Promise<void>;
   /** What could not be attached. */
   readonly notice: ReactElement;
+  /** What the canvas asked for that is confirmed here. */
+  readonly asked: ReactElement | null;
   /** What goes under each saved message of the agent. */
   readonly afterMessage: (messageId: string) => ReactElement | null;
 }
@@ -152,7 +158,7 @@ function DesignJobs({ designs, onOpen }: { readonly designs: UseDesigns; readonl
   );
 }
 
-function Chat({ conversation, designs, studio, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest, attachments, openSystem, onRemoveSystem, designChanges, exportJobs, upload, notice, marks, onClearMarks, versionCard, afterMessage }: ChatProps): ReactElement {
+function Chat({ conversation, designs, studio, context, onRemoveContext, section, onSection, onOpenDesign, focusRequest, attachments, openSystem, onRemoveSystem, designChanges, exportJobs, upload, notice, marks, onClearMarks, versionCard, afterMessage, asked }: ChatProps): ReactElement {
   const { state, send, answer, stop, undo, undoing, undoError } = conversation;
   const quotaSpent = isQuotaExhausted(state.error);
   const proposal = state.card?.kind === 'confirm' && state.card.action === 'design_system' ? state.card : null;
@@ -191,6 +197,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
         {notice}
         {designChanges}
         {versionCard}
+        {asked}
         <SystemActions studio={studio} />
       </ChatThread>
       {/* Mounting mid-turn means the person just sent from the empty screen: the focus follows them here. */}
@@ -258,6 +265,8 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
   const [focusRequest, setFocusRequest] = useState(0);
   const [expanded, setExpanded] = useState(false);
   const [unlocks, setUnlocks] = useState(0);
+  const [forgetting, setForgetting] = useState<ProjectPreference | null>(null);
+  const [forgotten, setForgotten] = useState(0);
   const [marks, setMarks] = useState<readonly Mark[]>([]);
   const [viewing, setViewing] = useState<ViewedRevision | null>(null);
   const [comparing, setComparing] = useState<Comparison | null>(null);
@@ -353,6 +362,27 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
       afterMessage={(messageId) =>
         conversation.conversationId ? <ForkAction orgSlug={orgSlug} projectSlug={projectSlug} conversationId={conversation.conversationId} messageId={messageId} onForked={onOpen} /> : null
       }
+      asked={
+        forgetting ? (
+          <ActionCard
+            key={forgetting.id}
+            title="Borrar preferencia"
+            accept="Borrar"
+            dismiss="Cancelar"
+            onDismiss={() => setForgetting(null)}
+            onAccept={async () => {
+              await deleteConstruirPreference(orgSlug, projectSlug, forgetting.id).catch((error: unknown) => {
+                throw new Error(errorMessage(error));
+              });
+              setForgetting(null);
+              setForgotten((n) => n + 1);
+              conversation.note(`${personName} borró una preferencia`, 'done');
+            }}
+          >
+            <p>«{forgetting.text}» Deja de contar desde el próximo turno.</p>
+          </ActionCard>
+        ) : null
+      }
       versionCard={
         viewed ? (
           <VersionCard key={`${viewed.id}:${viewing!.revision}`} orgSlug={orgSlug} projectSlug={projectSlug} designId={viewed.id} current={viewed.revision} revision={viewing!.revision} onLeave={() => setViewing(null)} onChanged={designs.reload} />
@@ -421,7 +451,18 @@ function Workspace({ conversation, onNew, onOpen, attachments }: WorkspaceProps)
     ) : null;
   const imported = state.card?.kind === 'confirm' && state.card.action === 'create_imported_design' && conversation.conversationId ? state.card : null;
   const board = designs.available ? (
-    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} marks={marks} onMarks={setMarks} viewing={viewing} onViewing={setViewing} comparing={comparing} onComparing={setComparing} version={state.version} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} />
+    <CanvasTabs orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} marks={marks} onMarks={setMarks} viewing={viewing} onViewing={setViewing} comparing={comparing} onComparing={setComparing} version={state.version} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} catalog={
+      <Preferences
+        orgSlug={orgSlug}
+        projectSlug={projectSlug}
+        version={revision + forgotten}
+        onForget={(preference) => {
+          setForgetting(preference);
+          setView('chat');
+          setExpanded(false);
+        }}
+      />
+    } />
   ) : (
     <>
       {designs.error !== null ? (

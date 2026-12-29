@@ -182,6 +182,12 @@ export const construirCardAnswerSchema = z.discriminatedUnion('kind', [
 ]);
 export type ConstruirCardAnswer = z.infer<typeof construirCardAnswerSchema>;
 
+/** `GET .../construir/preferences` (WO-1050), oldest first. */
+export const construirPreferenceListSchema = z.object({
+  preferences: z.array(z.object({ id: z.uuid(), text: z.string(), createdByName: z.string(), createdAt: z.string() })),
+});
+export type ConstruirPreferenceList = z.infer<typeof construirPreferenceListSchema>;
+
 export const construirPlanSchema = z.object({
   tasks: z
     .array(z.object({ id: idSchema, title: construirTitleSchema, status: z.enum(['pending', 'in_progress', 'done']) }))

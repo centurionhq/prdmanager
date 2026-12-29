@@ -22,6 +22,7 @@ import type { UseDesigns } from './use-designs.js';
 export const DOCUMENT_TAB = 'document';
 export const DESIGN_TAB = 'design';
 export const SYSTEM_TAB = 'system';
+export const CATALOG_TAB = 'catalog';
 
 export interface CanvasTabsProps {
   readonly orgSlug: string;
@@ -57,9 +58,11 @@ export interface CanvasTabsProps {
   readonly attached?: ReactNode;
   readonly onHand?: (text: string) => void;
   readonly layers?: LayersRequest | null;
+  /** The catalog tab: what the project keeps for the agent. */
+  readonly catalog?: ReactNode;
 }
 
-export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded, onAsk, work = null, onHand, layers = null, exporting = null, attached = null, unlocks = 0, marks, onMarks, viewing, onViewing, comparing, onComparing, version }: CanvasTabsProps): ReactElement {
+export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded, onAsk, work = null, onHand, layers = null, exporting = null, attached = null, unlocks = 0, marks, onMarks, viewing, onViewing, comparing, onComparing, version, catalog = null }: CanvasTabsProps): ReactElement {
   const [goTo, setGoTo] = useState<{ key: string; at: number } | null>(null);
   const narrow = useMediaQuery('(max-width: 767px)');
   const reach = (key: string): void => setGoTo((last) => ({ key, at: (last?.at ?? 0) + 1 }));
@@ -97,6 +100,7 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, ac
       ),
     },
     { id: SYSTEM_TAB, label: narrow ? 'Sistema' : 'Design system', panel: <SystemPane studio={studio} /> },
+    ...(catalog ? [{ id: CATALOG_TAB, label: 'Catálogo', panel: catalog }] : []),
   ];
 
   return (
