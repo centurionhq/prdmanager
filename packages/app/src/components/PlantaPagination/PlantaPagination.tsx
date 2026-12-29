@@ -23,7 +23,7 @@ export function PlantaPagination({ page, pageSize, total, onPageChange }: Planta
 
   return (
     <nav aria-label="Páginas de la línea" className={styles.pager}>
-      <span className={`num ${styles.range}`}>
+      <span className={`num ${styles.range}`} aria-live="polite" aria-atomic="true">
         {first}–{last} de {total} iniciativas
       </span>
       <span className={styles.buttons}>

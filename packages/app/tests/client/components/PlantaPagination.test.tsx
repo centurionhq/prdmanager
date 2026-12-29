@@ -33,6 +33,20 @@ describe('PlantaPagination (FR-092)', () => {
     expect(screen.getAllByRole('button')).toHaveLength(2);
   });
 
+  it('announces the range when the page changes, without being a second status on the screen', () => {
+    const { rerender } = render(<PlantaPagination page={1} pageSize={25} total={47} onPageChange={vi.fn()} />);
+    const region = screen.getByText('1–25 de 47 iniciativas');
+
+    expect(region.getAttribute('aria-live')).toBe('polite');
+    expect(region.getAttribute('aria-atomic')).toBe('true');
+    expect(screen.queryByRole('status')).toBeNull();
+
+    rerender(<PlantaPagination page={2} pageSize={25} total={47} onPageChange={vi.fn()} />);
+
+    // The same node changes its text: a region that is replaced announces nothing.
+    expect(region.textContent).toBe('26–47 de 47 iniciativas');
+  });
+
   it('disables Anterior on the first page, and Siguiente moves on', async () => {
     const onPageChange = renderPager(1, 47);
 
