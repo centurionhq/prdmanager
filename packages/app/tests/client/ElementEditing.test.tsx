@@ -40,7 +40,7 @@ function Tab() {
   const [selection, setSelection] = useState<BoardSelection | null>(null);
   return (
     <MemoryRouter>
-      <DesignTab orgSlug="o" projectSlug="p" designs={[DESIGN]} jobs={[]} selection={selection} onSelection={setSelection} goTo={null} onGoTo={() => {}} openRequest={null} onChanged={() => {}} onAsk={onAsk} />
+      <DesignTab orgSlug="o" projectSlug="p" designs={[DESIGN]} jobs={[]} selection={selection} onSelection={setSelection} goTo={null} onGoTo={() => {}} openRequest={null} onChanged={() => {}} onAsk={onAsk} viewing={null} onViewing={() => {}} comparing={null} onComparing={() => {}} />
       <output data-testid="selection">{selection?.element?.elementId}</output>
     </MemoryRouter>
   );

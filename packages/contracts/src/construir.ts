@@ -332,6 +332,8 @@ export const construirEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('design_edit'), edit: construirDesignEditSchema }),
   z.object({ type: z.literal('design_system'), view: designSystemViewSchema }),
   /** The agent opens the layers of a screen on the canvas, with an element picked (WO-954). */
+  /** The agent shows an earlier version of a screen, alone or beside the current one (WO-963). */
+  z.object({ type: z.literal('design_version'), designId: z.string(), path: designPathSchema, revision: z.number().int().positive(), compare: z.boolean() }),
   z.object({ type: z.literal('design_layers'), designId: z.string(), path: designPathSchema, elementId: designElementIdSchema.nullable() }),
 ]);
 export type ConstruirEvent = z.infer<typeof construirEventSchema>;

@@ -58,6 +58,7 @@ const DESIGN_TOOL_COPY: Readonly<Record<string, ToolCopy>> = {
   list_design_tokens: { running: 'Mirando los estilos del diseño', done: 'Miró los estilos del diseño', infinitive: 'mirar los estilos del diseño' },
   list_design_comments: { running: 'Leyendo los comentarios', done: 'Leyó los comentarios', infinitive: 'leer los comentarios' },
   propose_send_comments: { running: 'Preparando el envío', done: 'Propuso enviar los comentarios', infinitive: 'proponer el envío' },
+  show_design_version: { running: 'Buscando la versión', done: 'Mostró las versiones', infinitive: 'mostrar la versión' },
   show_layers: { running: 'Abriendo las capas', done: 'Abrió las capas', infinitive: 'abrir las capas' },
   set_design_tokens: { running: 'Cambiando los estilos del diseño', done: 'Cambió los estilos del diseño', infinitive: 'cambiar los estilos del diseño' },
 };

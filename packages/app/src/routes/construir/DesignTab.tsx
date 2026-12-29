@@ -19,13 +19,15 @@ import styles from './CanvasTabs.module.css';
 import { useElementToolbar, type ElementMark } from './element/use-element-toolbar.js';
 import { Annotate } from './Annotate.js';
 import { drawn, noted, numbered, NOTE_MAX, type Mark, type MarkTool } from './annotations.js';
+import { useCompare, type Comparison } from './use-compare.js';
+import { listDesignRevisions } from '../../api/design-revisions.js';
 import { DesignComments } from './DesignComments.js';
 import { DesignPanel, type PanelKind } from './DesignPanel.js';
 import { useDesignComments, type NumberedComment } from './use-design-comments.js';
 import { getDesignFile } from '../../api/design.js';
 import { LayerTree } from '../../components/LayerTree/LayerTree.js';
 import { layersOf, type Layer } from './element/design-layers.js';
-import type { LayersRequest } from './turn-reducer.js';
+import type { LayersRequest, VersionRequest } from './turn-reducer.js';
 import { useLoad } from './use-load.js';
 import { useChangedElements, type StyleChange } from './element/use-changed-elements.js';
 import { Tweaks } from './Tweaks.js';
@@ -77,6 +79,13 @@ export interface DesignTabProps {
   readonly work?: DesignWork | null;
   /** Says in the chat what the person changed here by hand. */
   readonly onHand?: (text: string) => void;
+  /** The earlier version being looked at, and the one beside the current one: the chat speaks of them too. */
+  readonly viewing: ViewedRevision | null;
+  readonly onViewing: (viewing: ViewedRevision | null) => void;
+  readonly comparing: Comparison | null;
+  readonly onComparing: (comparing: Comparison | null) => void;
+  /** The version the agent asked to show. */
+  readonly version?: VersionRequest | null;
   /** What has been marked on the screens and not sent yet. */
   readonly marks?: readonly Mark[];
   readonly onMarks?: (marks: readonly Mark[]) => void;
@@ -110,10 +119,9 @@ function marked(screens: readonly BoardScreen[], { screens: paths, status, revis
   return mark ? screens.map((screen) => (paths.includes(screen.path) && screen.path !== skip ? { ...screen, mark } : screen)) : screens;
 }
 
-export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null, onHand, layers = null, unlocks = 0, marks = [], onMarks = () => {} }: DesignTabProps): ReactElement {
+export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSelection, goTo, onGoTo, openRequest, onChanged, onAsk = () => {}, work = null, onHand, layers = null, unlocks = 0, marks = [], onMarks = () => {}, viewing, onViewing: setViewing, comparing, onComparing, version = null }: DesignTabProps): ReactElement {
   const [live, setLive] = useState<readonly string[]>([]);
   const isMobile = useMediaQuery('(max-width: 767px)');
-  const [viewing, setViewing] = useState<ViewedRevision | null>(null);
   const [panel, setPanel] = useState<PanelKind | null>(null);
   const [mode, setMode] = useState<BoardMode>('select');
   /** The column of the mode itself: the comments, or the marks. */
@@ -276,6 +284,36 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     if (isMobile) setModePanel(false);
   }
 
+  const compared = useCompare(orgSlug, projectSlug, designOf(comparing?.designId), comparing);
+
+  function compare(comparison: Comparison): void {
+    setViewing(null);
+    onComparing(comparison);
+    // On a phone the sheet of versions covers the two frames.
+    if (isMobile) setPanel(null);
+  }
+
+  const shownVersion = useRef(0);
+  useEffect(() => {
+    if (!version || version.at === shownVersion.current) return;
+    if (!frames.designs.find((design) => design.id === version.designId)?.screens.length) return;
+    shownVersion.current = version.at;
+    const { designId, path, revision } = version;
+    if (version.compare) return compare({ designId, path, revision });
+    void listDesignRevisions(orgSlug, projectSlug, designId).then(
+      (revisions) => {
+        const found = revisions.find((candidate) => candidate.number === revision);
+        if (!found) return;
+        onComparing(null);
+        setViewing({ designId, revision, files: found.files });
+        onSelection({ designId, path, element: null });
+        onGoTo(frameKey(designId, path));
+      },
+      // The versions stay in their panel, to be picked by hand.
+      () => openPanel('versions'),
+    );
+  }, [version?.at, frames.designs]);
+
   /** The design whose layers are open (WO-954). */
   const [layered, setLayered] = useState<string | null>(null);
   const layersOpen = chosen !== undefined && layered === chosen.id && viewing?.designId !== chosen.id;
@@ -362,6 +400,26 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
         </Inspector>
       ) : null}
       <div className={panelStyles.main}>
+      {compared ? (
+        <DesignBoard
+          key="compare"
+          designs={compared.designs}
+          active={null}
+          onActive={() => {}}
+          highlight={null}
+          goTo={null}
+          onLive={() => {}}
+          onRetry={compared.retry}
+          onSelectElement={() => {}}
+          onNavigate={() => {}}
+          tools={<ToggleChips label="Modo" options={MODES} value={mode} onChange={changeMode} />}
+          actions={
+            <Button size="sm" onClick={() => onComparing(null)}>
+              Salir de comparar
+            </Button>
+          }
+        />
+      ) : (
       <DesignBoard
         layer={annotation ?? bar.layer}
         tools={<ToggleChips label="Modo" options={MODES} value={mode} onChange={changeMode} />}
@@ -403,6 +461,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
           ) : null
         }
       />
+      )}
       </div>
       {bar.inspector ? (
         <Inspector title={isMobile ? `${bar.inspector.title} · propiedades` : bar.inspector.title} onClose={() => setInspecting(false)}>
@@ -441,7 +500,11 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
           design={panelled}
           path={last.current!.path}
           viewing={viewing}
-          onViewing={setViewing}
+          onViewing={(next) => {
+            onComparing(null);
+            setViewing(next);
+          }}
+          onCompare={(revision) => compare({ designId: panelled.id, path: last.current!.path, revision })}
           onChanged={onChanged}
           onClose={() => setPanel(null)}
         />

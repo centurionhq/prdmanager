@@ -61,6 +61,8 @@ export interface DesignBoardProps {
   readonly overlay?: ReactNode;
   /** The controls on the other side of the devices (the modes). */
   readonly tools?: ReactNode;
+  /** After the devices: what leaves a way of looking at the board. */
+  readonly actions?: ReactNode;
   /** What is drawn over the chosen elements of the active screen (SDD-163). */
   readonly layer?: ElementLayer;
 }
@@ -127,7 +129,7 @@ function usePaneSize(element: HTMLElement | null): Size | null {
   return size;
 }
 
-export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive, onRetry, onSelectElement, onNavigate, overlay = null, tools = null, layer }: DesignBoardProps): ReactElement {
+export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive, onRetry, onSelectElement, onNavigate, overlay = null, tools = null, actions = null, layer }: DesignBoardProps): ReactElement {
   const [device, setDevice] = useState<Device>('desktop');
   const [heights, setHeights] = useState<Readonly<Record<string, Reported>>>({});
   const [pane, setPaneElement] = useState<HTMLDivElement | null>(null);
@@ -448,6 +450,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
             setHeights({});
           }}
         />
+        {actions}
       </div>
       <div className={styles.stage}>
         <div

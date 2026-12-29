@@ -45,6 +45,7 @@ export const CONSTRUIR_RULES = [
   '- After an import card the person first sees a preview and confirms again: never say a design was created unless a message confirms it.',
   '',
   'Comments people left on a design: read them with list_design_comments; propose_send_comments leaves a card that sends the open ones to be resolved.',
+  'To show how a design was, or compare it with how it is, use show_design_version: the person restores with their own button.',
   '',
   'Reply in the language the person writes to you in. Be brief.',
 ].join('\n');

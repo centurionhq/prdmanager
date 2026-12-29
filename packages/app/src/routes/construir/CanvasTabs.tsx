@@ -9,6 +9,9 @@ import styles from './CanvasTabs.module.css';
 import { useMediaQuery } from '../../lib/use-media-query.js';
 import { DesignFiles } from './DesignFiles.js';
 import type { Mark } from './annotations.js';
+import type { VersionRequest } from './turn-reducer.js';
+import type { Comparison } from './use-compare.js';
+import type { ViewedRevision } from './use-board-frames.js';
 import { DesignTab, type BoardSelection, type OpenRequest } from './DesignTab.js';
 import type { DesignWork } from './design-work.js';
 import type { LayersRequest } from './turn-reducer.js';
@@ -37,6 +40,11 @@ export interface CanvasTabsProps {
   readonly expanded?: boolean;
   readonly onExpanded?: (expanded: boolean) => void;
   readonly onAsk?: () => void;
+  readonly viewing: ViewedRevision | null;
+  readonly onViewing: (viewing: ViewedRevision | null) => void;
+  readonly comparing: Comparison | null;
+  readonly onComparing: (comparing: Comparison | null) => void;
+  readonly version?: VersionRequest | null;
   readonly marks?: readonly Mark[];
   readonly onMarks?: (marks: readonly Mark[]) => void;
   /** Grows with each lock taken off from the chat. */
@@ -51,7 +59,7 @@ export interface CanvasTabsProps {
   readonly layers?: LayersRequest | null;
 }
 
-export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded, onAsk, work = null, onHand, layers = null, exporting = null, attached = null, unlocks = 0, marks, onMarks }: CanvasTabsProps): ReactElement {
+export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded, onAsk, work = null, onHand, layers = null, exporting = null, attached = null, unlocks = 0, marks, onMarks, viewing, onViewing, comparing, onComparing, version }: CanvasTabsProps): ReactElement {
   const [goTo, setGoTo] = useState<{ key: string; at: number } | null>(null);
   const narrow = useMediaQuery('(max-width: 767px)');
   const reach = (key: string): void => setGoTo((last) => ({ key, at: (last?.at ?? 0) + 1 }));
@@ -64,7 +72,7 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, ac
       // Stays mounted: coming back must not reload every screen nor lose the view.
       keepMounted: true,
       panel: (
-        <DesignTab orgSlug={orgSlug} projectSlug={projectSlug} designs={designs.designs} jobs={designs.jobs} selection={selection} onSelection={onSelection} goTo={goTo} onGoTo={reach} openRequest={openRequest} onChanged={designs.reload} onAsk={onAsk} work={work} onHand={onHand} layers={layers} unlocks={unlocks} marks={marks} onMarks={onMarks} />
+        <DesignTab orgSlug={orgSlug} projectSlug={projectSlug} designs={designs.designs} jobs={designs.jobs} selection={selection} onSelection={onSelection} goTo={goTo} onGoTo={reach} openRequest={openRequest} onChanged={designs.reload} onAsk={onAsk} work={work} onHand={onHand} layers={layers} unlocks={unlocks} marks={marks} onMarks={onMarks} viewing={viewing} onViewing={onViewing} comparing={comparing} onComparing={onComparing} version={version} />
       ),
     },
     {
