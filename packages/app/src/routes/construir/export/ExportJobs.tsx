@@ -22,6 +22,8 @@ const FAILURES: Readonly<Record<string, string>> = {
   render_timeout: 'La exportación superó el tiempo máximo.',
   isolation_unavailable: 'Este servidor no puede dibujar el diseño de forma aislada.',
   design_too_complex: 'El diseño es demasiado complejo para exportarlo.',
+  unsafe_name: 'Un archivo del diseño tiene un nombre que no se puede guardar en un ZIP.',
+  export_too_large: 'El diseño ocupa demasiado para exportarlo.',
   export_quota: 'La organización ya ocupa todo el espacio para exportaciones.',
   access_lost: 'Ya no tenés acceso a este proyecto.',
 };

@@ -19,6 +19,7 @@ import { RenderError, type RenderService } from '../render/service.js';
 import { entryScreen, exportDesignHtml, ExportError, screensOf, standaloneScreen, type DesignFiles, type DesignImages } from './html.js';
 import { exportDesignMarkdown } from './markdown.js';
 import { exportDesignReact } from './react.js';
+import { exportDesignZip } from './zip.js';
 
 export const EXPORT_LIMITS = {
   perOrgPerDay: 100,
@@ -117,6 +118,10 @@ async function produce(renderer: RenderService, repos: OrgRepositories, request:
     case 'react': {
       const { content, notes } = exportDesignReact(onlyScreen(source.files, request.screen).files, title, source.images, source.tokensCss);
       return { fileName: exportFileName(title, 'tsx'), mediaType: 'text/plain; charset=utf-8', content: Buffer.from(content), notes };
+    }
+    case 'zip': {
+      const { content, notes } = await exportDesignZip(source.files, source.images, source.tokensCss);
+      return { fileName: exportFileName(title, 'zip'), mediaType: 'application/zip', content, notes };
     }
     case 'markdown':
       return markdown(repos, source);

@@ -1,6 +1,7 @@
 /** Exports as jobs of their own kind in the one queue (SDD-155, WO-1062). */
 import { claimAgentJob, createTenantDb } from '@prdm/db';
 import { openTestPg, truncateAll, type PgTestDb } from '@prdm/testkit';
+import { unzipSync } from 'fflate';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { approveSystem, blankDocument, createSystem } from '../../src/design/project-systems.js';
 import { ConflictError } from '../../src/errors.js';
@@ -147,5 +148,18 @@ describe('export jobs (WO-1062)', () => {
 
     expect(await createTenantDb(pg.appPool).forOrg(org.id).jobs.findById(job.id)).toMatchObject({ status: 'failed', errorCode: 'access_lost' });
     expect(await tenant.exports.read(job.id)).toBeNull();
+  });
+});
+
+describe('the ZIP export (WO-1064)', () => {
+  test('runs from the queue and leaves the archive of the design', async () => {
+    const { enqueue, run, tenant } = await setup();
+    const job = await enqueue({ format: 'zip' });
+
+    await run();
+
+    const file = (await tenant.exports.read(job.id))!;
+    expect(file).toMatchObject({ fileName: 'alta.zip', mediaType: 'application/zip' });
+    expect(Object.keys(unzipSync(file.content))).toContain('index.html');
   });
 });
