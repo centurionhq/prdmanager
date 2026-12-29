@@ -83,7 +83,7 @@ test("CodeMirror 6 + y-codemirror.next inject their styles cleanly under style-s
   expect(cspHeader).toMatch(/style-src 'self' 'nonce-[^']+'/);
   expect(cspHeader).not.toContain('unsafe-inline');
 
-  await page.getByRole('button', { name: 'Nuevo documento' }).click();
+  await page.getByRole('button', { name: 'Crear a mano' }).click();
   await page.getByLabel('Tipo de documento').selectOption('PRD');
   await page.getByLabel('Título').fill('WO-085 CSP learning doc');
   await page.getByRole('button', { name: 'Crear' }).click();
