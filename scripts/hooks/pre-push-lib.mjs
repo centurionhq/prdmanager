@@ -102,3 +102,26 @@ export function findChromiumInstallDir(options = {}) {
   const match = readdirSync(browsersDir).find((entry) => entry.startsWith('chromium-'));
   return match ? path.join(browsersDir, match) : null;
 }
+
+/**
+ * Which stages a push runs, given what it changes: only the tests related to that. The whole e2e journey,
+ * and every test, run by hand (`npm test`, `npm run test:e2e`) or with `PRDM_PUSH_FULL=1`.
+ *
+ * @param {string[] | null} changedFiles - `null` when they cannot be known: then everything runs.
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {{ full: boolean, unit: boolean, db: boolean, gateway: boolean, testProjects: boolean }}
+ */
+export function planPush(changedFiles, env = process.env) {
+  if (changedFiles === null || env.PRDM_PUSH_FULL === '1') {
+    return { full: true, unit: true, db: true, gateway: false, testProjects: true };
+  }
+  const code = changedFiles.some((file) => /\.(ts|tsx|js|mjs|json)$/.test(file));
+  return {
+    full: false,
+    unit: code,
+    db: code,
+    // The Rust gateway has no module graph Vitest can follow: its parity suites stand for it.
+    gateway: changedFiles.some((file) => file.startsWith('crates/server/') && !file.endsWith('.md')),
+    testProjects: changedFiles.some((file) => /\.test\.tsx?$/.test(file) || file.endsWith('vitest.config.ts')),
+  };
+}
