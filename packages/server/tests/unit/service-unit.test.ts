@@ -32,10 +32,10 @@ describe('service-unit', () => {
     expect(() => resolveServiceName({ env: {}, templateDir: dir })).toThrow(dir);
   });
 
-  test('la unit arranca con node, el heap acotado y sin el lanzador de tsx', () => {
+  test('la unit arranca el compilado con node, el heap acotado y sin tsx', () => {
     const unit = readFileSync(join(SERVICE_TEMPLATE_DIR, `${SERVICE_NAME}.template`), 'utf8').split('\n');
     expect(unit).toContain(
-      'ExecStart=/usr/bin/env node --max-old-space-size=384 --max-semi-space-size=2 --env-file=.env --conditions=@prdm/source --import tsx REPO_ROOT/packages/server/src/main.ts',
+      'ExecStart=/usr/bin/env node --max-old-space-size=512 --max-semi-space-size=2 --optimize-for-size --env-file=.env REPO_ROOT/packages/server/dist/main.js',
     );
     expect(unit).toContain('Environment=MALLOC_ARENA_MAX=2');
     expect(unit).toContain('Environment=PATH=NODE_BIN:/usr/bin:/bin');
