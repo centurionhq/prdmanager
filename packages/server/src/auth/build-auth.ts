@@ -82,6 +82,9 @@ function hostPrefixedCookies(): Record<string, { name: string; attributes: Recor
     session_token: { name: `${HOST_COOKIE_PREFIX}prdm.session_token`, attributes: secureAttributes },
     session_data: { name: `${HOST_COOKIE_PREFIX}prdm.session_data`, attributes: secureAttributes },
     dont_remember: { name: `${HOST_COOKIE_PREFIX}prdm.dont_remember`, attributes: secureAttributes },
+    // Every cookie the two-factor plugin can set needs its own entry: `useSecureCookies` is off.
+    two_factor: { name: `${HOST_COOKIE_PREFIX}prdm.two_factor`, attributes: secureAttributes },
+    trust_device: { name: `${HOST_COOKIE_PREFIX}prdm.trust_device`, attributes: secureAttributes },
   };
 }
 
@@ -168,3 +171,9 @@ export function buildAuth(deps: BuildAuthDeps) {
 }
 
 export type Auth = ReturnType<typeof buildAuth>;
+
+/** Reads the session without renewing it. A renewal re-issues the cookie, which only `/api/auth/*` sends
+ * back to the browser: renewing anywhere else would leave the browser's cookie to expire. */
+export function readSession(auth: Auth, headers: Headers) {
+  return auth.api.getSession({ headers, query: { disableRefresh: true } });
+}
