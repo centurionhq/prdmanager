@@ -367,18 +367,24 @@ fn range<T: ReadTxn>(txn: &T, start: &str, end: &str) -> Option<(u32, u32)> {
     (to > from).then_some((from, to))
 }
 
-fn quote<T: ReadTxn>(of: Roots<'_>, txn: &T, start: &str, end: &str) -> Option<String> {
+/// The body in the UTF-16 units the positions count.
+fn utf16<T: ReadTxn>(of: Roots<'_>, txn: &T) -> Vec<u16> {
+    of.body.get_string(txn).encode_utf16().collect()
+}
+
+fn quote<T: ReadTxn>(body: &[u16], txn: &T, start: &str, end: &str) -> Option<String> {
     let (from, to) = range(txn, start, end)?;
-    let body: Vec<u16> = of.body.get_string(txn).encode_utf16().collect();
     let covered = body.get(from as usize..to as usize)?;
     Some(String::from_utf16_lossy(covered))
 }
 
 pub(super) fn quotes(of: Roots<'_>, anchors: &[Anchor]) -> Value {
     let txn = of.doc.transact();
+    // Once for them all: a document may hold many threads.
+    let body = utf16(of, &txn);
     let quoted: Vec<_> = anchors
         .iter()
-        .map(|anchor| quote(of, &txn, &anchor.start, &anchor.end))
+        .map(|anchor| quote(&body, &txn, &anchor.start, &anchor.end))
         .collect();
     json!({ "quoted": quoted })
 }
@@ -395,7 +401,7 @@ pub(super) fn anchor(of: Roots<'_>, start: u32, end: u32) -> Value {
     let (Some(start), Some(end)) = (at(start), at(end)) else {
         return json!({"beyondEnd": true});
     };
-    let quoted = quote(of, &txn, &start, &end);
+    let quoted = quote(&utf16(of, &txn), &txn, &start, &end);
     json!({"start": start, "end": end, "quotedText": quoted})
 }
 
@@ -514,10 +520,11 @@ pub(super) fn restore(of: Roots<'_>, snapshot: &str) -> Result<Vec<u8>, Failure>
 pub(super) fn proposal(of: Roots<'_>, proposal: &Proposal) -> Result<Option<Vec<u8>>, Failure> {
     let ranges = {
         let txn = of.doc.transact();
+        let body = utf16(of, &txn);
         let mut ranges = Vec::new();
         for edit in &proposal.edits {
             let (start, end) = (&edit.anchor_start, &edit.anchor_end);
-            if quote(of, &txn, start, end).as_deref() != Some(edit.expected_text.as_str()) {
+            if quote(&body, &txn, start, end).as_deref() != Some(edit.expected_text.as_str()) {
                 return Ok(None);
             }
             let Some(range) = range(&txn, start, end) else {

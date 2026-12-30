@@ -288,4 +288,65 @@ describe.skipIf(!GATEWAY_BIN || !COLLAB_BIN)('gateway parity: the routes of the 
       (await parity.pg.ownerPool.query(`SELECT doc_id, workflow_state, pending_editable_patch FROM documents WHERE project_id = $1 ORDER BY doc_id`, [twins[side].id])).rows;
     expect(await documents('rust')).toEqual(await documents('node'));
   });
+
+  test('nobody reaches a route without a session, a token against forgery, a role or the right project', async () => {
+    await freshTwins();
+    await seed('PRD-010', markdown('PRD-010'), 'draft');
+    await seed('PRD-011', markdown('PRD-011'), 'draft');
+    const other = await parity.organization();
+    const outsider = await parity.user(other.id, 'owner');
+    const stranger = await parity.user(orgId);
+    const opened = await open('PRD-010', owner);
+    await type(opened, (doc) => doc.getText('body').insert(0, 'texto '));
+    const { rust } = await same<{ thread: { id: string } }>('POST', 'documents/PRD-010/comments', 200, { startIndex: 0, endIndex: 5, body: 'x' });
+    const thread = rust.thread.id;
+    const none = '00000000-0000-0000-0000-000000000000';
+    const writes = [
+      ['request-review'],
+      ['archive'],
+      ['versions', { label: 'x' }],
+      ['versions/1/restore'],
+      ['comments', { startIndex: 0, endIndex: 1, body: 'x' }],
+      [`comments/${thread}/replies`, { body: 'x' }],
+      [`comments/${thread}/resolve`],
+      [`comments/${thread}/reopen`],
+      ['close'],
+      ['force-close', { reason: 'x', bypass: ['project_clean'] }],
+      [`agent/proposals/${none}/accept`],
+      [`agent/proposals/${none}/reject`],
+    ] as const;
+    const all = [
+      ...writes.map(([path, body]) => ['POST', path, body] as const),
+      ['DELETE', `comments/${thread}/messages/${none}`, undefined] as const,
+      ['GET', 'blame', undefined] as const,
+      ['GET', 'comments', undefined] as const,
+    ];
+    const url = (path: string) => `${parity.base}/api/app/organizations/${orgSlug}/projects/${twins.rust.slug}/documents/PRD-010/${path}`;
+    for (const [method, path, body] of all) {
+      const anonymous = await fetch(url(path), { method, headers: { 'sec-fetch-site': 'same-origin' } });
+      // Without a token against forgery a write is refused before the session is looked at.
+      expect([path, anonymous.status]).toEqual([path, method === 'GET' ? 401 : 403]);
+      if (method !== 'GET') {
+        const forged = await fetch(url(path), { method, headers: { cookie: owner.cookie, 'sec-fetch-site': 'cross-site' } });
+        expect([path, forged.status]).toEqual([path, 403]);
+        expect([path, (await send('rust', method, `documents/PRD-010/${path}`, body, viewer)).status]).toEqual([path, 403]);
+      }
+      for (const user of [outsider, stranger]) {
+        expect([path, (await send('rust', method, `documents/PRD-010/${path}`, body, user)).status]).toEqual([path, 404]);
+      }
+    }
+    // A thread of another document of the same project, and a document of another project.
+    for (const [method, path, body] of [
+      ['POST', `documents/PRD-011/comments/${thread}/replies`, { body: 'x' }],
+      ['POST', `documents/PRD-011/comments/${thread}/resolve`, undefined],
+      ['DELETE', `documents/PRD-011/comments/${thread}/messages/${none}`, undefined],
+      ['GET', 'documents/FR-001/blame', undefined],
+      ['POST', 'documents/FR-001/versions/1/restore', undefined],
+    ] as const) {
+      expect([path, (await send('rust', method, path, body)).status]).toEqual([path, 404]);
+    }
+    // The internal API answers nobody without the secret.
+    const unsigned = await fetch(`${collab.internal}/internal/operation`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    expect(unsigned.status).toBe(401);
+  });
 });
