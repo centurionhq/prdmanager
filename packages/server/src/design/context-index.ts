@@ -3,7 +3,7 @@
  * approved revision, their screens and how to read them, never their content. Bounded, with what was left
  * out counted, and everything a person wrote inside a fence it cannot close.
  */
-import { escapeFenceChars, fenceTag } from '@prdm/mcp/lib';
+import { escapeFenceChars, fenceTag } from '@prdm/mcp/fence';
 import type { DesignKind } from '@prdm/contracts';
 
 export const DESIGN_INDEX_LIMITS = { bytes: 8 * 1024, designs: 10, screens: 30 } as const;

@@ -3,13 +3,13 @@
  * y feedback entran en bloques cercados con etiqueta aleatoria y `</>` escapados"; WO-170) — the
  * prompt-injection defense for every tool result fed back to the model.
  *
- * Reuses `fenceTag`/`escapeFenceChars` from `@prdm/mcp/lib` (SDD-007's `author_artifact`/
+ * Reuses `fenceTag`/`escapeFenceChars` from `@prdm/mcp/fence` (SDD-007's `author_artifact`/
  * `implement_work_order` prompts already fence untrusted repository content the exact same way) rather
  * than reimplementing the same defense a second time: a per-call random suffix makes the real closing tag
  * unpredictable (so attacker-controlled content can never forge or close it early), and escaping `<`/`>`
  * means even a *predicted* tag name can't be used to fake a boundary.
  */
-import { escapeFenceChars, fenceTag } from '@prdm/mcp/lib';
+import { escapeFenceChars, fenceTag } from '@prdm/mcp/fence';
 import type { LlmMessage, LlmToolCall } from './llm-client.js';
 
 /** Wraps `content` (untrusted — document/graph/tool-result text, never anything the system prompt itself

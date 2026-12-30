@@ -79,7 +79,7 @@ import type { LlmClient } from './agent/llm-client.js';
 import { createBlameCache } from './collab/blame.js';
 import { registerDriftRoutes } from './api/drift.js';
 import { registerForcePushOverrideRoutes } from './api/force-push-overrides.js';
-import { DEFAULT_MCP_TOOL_RATE_LIMIT_PER_MINUTE, registerMcpRemoteRoutes } from './api/mcp-remote.js';
+import { DEFAULT_MCP_TOOL_RATE_LIMIT_PER_MINUTE, registerMcpRemoteRoutes } from './api/mcp-remote-routes.js';
 import { buildMcpToolRateLimiter } from './rate-limit/mcp-tool-rate-limits.js';
 import { registerGovernanceRoutes } from './api/governance.js';
 import { registerImportRoutes } from './api/import.js';

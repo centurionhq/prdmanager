@@ -3,27 +3,27 @@
  * dev, real SMTP in production, both configured from `env.smtp` (see `./env.ts`). `FakeMailer`
  * (`./mailer.ts`) is what tests use instead.
  */
-import nodemailer, { type Transporter } from 'nodemailer';
+import type { Transporter } from 'nodemailer';
 import type { SmtpEnv } from './env.js';
 import type { Mailer, MailMessage } from './mailer.js';
 
 export class NodemailerMailer implements Mailer {
-  private readonly transporter: Transporter;
-  private readonly from: string;
+  private transporter?: Promise<Transporter>;
 
-  constructor(smtp: SmtpEnv) {
-    this.from = smtp.from;
-    this.transporter = nodemailer.createTransport({
-      host: smtp.host,
-      port: smtp.port,
-      secure: smtp.secure,
-      auth: smtp.user && smtp.pass ? { user: smtp.user, pass: smtp.pass } : undefined,
-    });
+  constructor(private readonly smtp: SmtpEnv) {}
+
+  /** nodemailer is loaded by the first mail, not at boot (SDD-177). */
+  private connect(): Promise<Transporter> {
+    const { host, port, secure, user, pass } = this.smtp;
+    return (this.transporter ??= import('nodemailer').then(({ default: nodemailer }) =>
+      nodemailer.createTransport({ host, port, secure, auth: user && pass ? { user, pass } : undefined }),
+    ));
   }
 
   async sendMail(message: MailMessage): Promise<void> {
-    await this.transporter.sendMail({
-      from: this.from,
+    const transporter = await this.connect();
+    await transporter.sendMail({
+      from: this.smtp.from,
       to: message.to,
       subject: message.subject,
       text: message.text,
