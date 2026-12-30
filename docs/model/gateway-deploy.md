@@ -109,20 +109,8 @@ escrito Node.
 
 ## Colaboración en Rust (no habilitada por defecto, PRD-050)
 
-`/collab` puede servirlo un proceso aparte, `prdm-collab` (unit `prdm-collab.service.template`, `127.0.0.1:4612`).
-Condiciones y lo que no está probado: `docs/model/collab-go-no-go.md`. **Todavía no habilitar**: con el dueño en
-`rust`, Node rechaza restaurar versiones y las ediciones del agente, que aún no están en Rust.
-
-Cuando se habilite, en este orden:
-
-1. `cargo build --release -p prdm-server` (construye los dos binarios) e instalar la unit como la de la puerta.
-2. Parar Node (`systemctl --user restart` no basta: tiene que guardar y soltar los documentos abiertos), pasar el
-   dueño con `npm run collab:owner -- rust` y arrancarlo de nuevo.
-3. Arrancar `prdm-collab.service`.
-4. Agregar `Environment=PRDM_GATEWAY_COLLAB_UPSTREAM=http://127.0.0.1:4612` a la unit de la puerta y reiniciarla.
-
-Vuelta atrás: quitar esa variable y reiniciar la puerta, `systemctl --user stop prdm-collab.service` (guarda lo
-abierto), `npm run collab:owner -- node` y reiniciar Node. Lo escrito por Rust son las mismas filas que escribe Node.
+`/collab` puede servirlo un proceso aparte, `prdm-collab`. El corte y la vuelta atrás están en `collab-cutover.md`
+(`scripts/collab-cutover.sh`); las condiciones y lo que no está probado, en `collab-go-no-go.md`.
 
 ## Al actualizar después
 

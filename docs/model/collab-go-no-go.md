@@ -200,8 +200,8 @@ Diferencias con Node, a propósito:
 - Un documento archivado deja de aceptar escrituras en el acto. Quitar un miembro o bajar su rol se nota en la
   revalidación (60 s): Node cierra al momento.
 
-Falta: restaurar versiones, las ediciones del agente y el resto de lo que en Node abre una conexión directa; el
-aviso de Node al proceso para revocar en el acto.
+Las escrituras de Node (restaurar versiones, agente, motor), sus avisos y la revocación en el acto van por una
+API interna (WO-1349): `collab-cutover.md`.
 
 ## Sin verificar
 

@@ -2,8 +2,8 @@
 /**
  * `npm run collab:owner -- [status|node|rust]`: which server writes the collaborative state (WO-1345). The
  * switch needs `DATABASE_MIGRATION_URL` (`prdm_owner`) and waits for the writes under way. A server that
- * keeps documents open is not told: restart it after switching. Rust is not ready to own them yet
- * (`docs/model/collab-go-no-go.md`).
+ * keeps documents open is not told: restart it after switching. To move a live installation use
+ * `scripts/collab-cutover.sh` (`docs/model/collab-cutover.md`).
  */
 import process from 'node:process';
 import { createPool, readCollabOwner, switchCollabOwner } from '@prdm/db';
