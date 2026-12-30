@@ -1,14 +1,13 @@
 /**
- * The exports of a conversation's designs (WO-1073): read after every turn and every action, and every second
- * while one is queued or running. A server that does not export answers with an error and nothing is offered.
+ * The exports of a conversation's designs (WO-1073): read after every turn and every action, and again
+ * while one is queued or running (`use-poll.ts`). A server that does not export answers with an error and nothing is offered.
  */
 import { useEffect, useRef, useState } from 'react';
 import { isExportFinished, type DesignProject, type ExportJob, type ExportRequest } from '@prdm/contracts';
 import { errorMessage } from '../../../api/error-message.js';
 import { actOnExport, listExports, requestExport, type DesignExports } from '../../../api/export.js';
+import { usePoll } from '../use-poll.js';
 import type { TitledJob } from './ExportJobs.js';
-
-const POLL_MS = 1000;
 
 export interface UseExports {
   readonly byDesign: Readonly<Record<string, DesignExports>>;
@@ -25,40 +24,45 @@ export function useExports(orgSlug: string, projectSlug: string, designs: readon
   const [byDesign, setByDesign] = useState<Readonly<Record<string, DesignExports>>>({});
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
-  const [reads, setReads] = useState(0);
+  /** The last read asked for, so an older answer is dropped; and what is on screen, so an equal one is too. */
+  const asked = useRef(0);
+  const shown = useRef('');
   /** What was already over at the first read of each design: anything else that finishes is said in the thread. */
   const before = useRef(new Map<string, ReadonlySet<string>>());
   const ids = designs.map((design) => design.id).join();
 
+  /** Says whether what is on screen changed. */
+  async function load(): Promise<boolean> {
+    if (ids === '') return false;
+    const mine = ++asked.current;
+    try {
+      const read = await Promise.all(ids.split(',').map(async (id) => [id, await listExports(orgSlug, projectSlug, id)] as const));
+      if (mine !== asked.current) return false;
+      for (const [id, { exports }] of read) {
+        if (!before.current.has(id)) before.current.set(id, new Set(exports.filter((job) => isExportFinished(job.status)).map((job) => job.id)));
+      }
+      const next = Object.fromEntries(read);
+      const text = JSON.stringify(next);
+      if (text === shown.current) return false;
+      shown.current = text;
+      setByDesign(next);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   useEffect(() => {
-    if (ids === '') return undefined;
-    let cancelled = false;
-    Promise.all(ids.split(',').map(async (id) => [id, await listExports(orgSlug, projectSlug, id)] as const)).then(
-      (read) => {
-        if (cancelled) return;
-        for (const [id, { exports }] of read) {
-          if (!before.current.has(id)) before.current.set(id, new Set(exports.filter((job) => isExportFinished(job.status)).map((job) => job.id)));
-        }
-        setByDesign(Object.fromEntries(read));
-        setReads((n) => n + 1);
-      },
-      () => {
-        if (!cancelled) setReads((n) => n + 1);
-      },
-    );
+    void load();
     return () => {
-      cancelled = true;
+      asked.current += 1;
     };
   }, [orgSlug, projectSlug, ids, revision, tick]);
 
   const all = designs.flatMap((design) => (byDesign[design.id]?.exports ?? []).map((job) => ({ job, title: design.title })));
   const unfinished = all.some(({ job }) => !isExportFinished(job.status));
 
-  useEffect(() => {
-    if (!unfinished) return undefined;
-    const timer = setTimeout(() => setTick((n) => n + 1), POLL_MS);
-    return () => clearTimeout(timer);
-  }, [unfinished, reads]);
+  usePoll(unfinished, `${ids}:${revision}:${tick}`, load);
 
   const newest = designs.flatMap((design) => all.filter(({ job }) => job.designId === design.id).sort((a, b) => b.job.createdAt.localeCompare(a.job.createdAt)).slice(0, 1));
   const act = (action: Promise<unknown>): void => {
