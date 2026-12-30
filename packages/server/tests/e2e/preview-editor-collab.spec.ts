@@ -71,7 +71,14 @@ async function typeIntoEmptyBody(page: Page, text: string): Promise<void> {
  * enough a body (a handful of short lines) that CodeMirror never virtualizes it away. */
 async function readMarkdownSource(page: Page): Promise<string> {
   await switchToMarkdownTab(page);
-  const lines = await page.locator('.cm-line').allTextContents();
+  // Without the other person's caret, whose name label sits inside the line.
+  const lines = await page.locator('.cm-line').evaluateAll((elements) =>
+    elements.map((element) => {
+      const copy = element.cloneNode(true) as typeof element;
+      copy.querySelectorAll('.cm-ySelectionCaret').forEach((caret) => caret.remove());
+      return copy.textContent ?? '';
+    }),
+  );
   return lines.join('\n');
 }
 
