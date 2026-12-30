@@ -4,11 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use axum::{
-    extract::State,
-    routing::{get, MethodRouter},
-    Json, Router,
-};
+use axum::{extract::State, routing::get, Json, Router};
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{json, Value};
@@ -32,12 +28,6 @@ pub(crate) fn router() -> Router<AppState> {
         )
         .route("/api/app/admin/organizations", get(all_organizations))
         .route("/api/app/organizations/{org_slug}/projects", get(projects))
-        // Node computes it: a route with no method keeps it from reading as a project slug, and
-        // sends it to the proxy.
-        .route(
-            "/api/app/organizations/{org_slug}/projects/overview",
-            MethodRouter::new(),
-        )
         .route(
             "/api/app/organizations/{org_slug}/projects/{project_slug}",
             get(project),
@@ -246,8 +236,8 @@ struct ProjectRow {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ProjectSummary {
-    id: String,
+pub(crate) struct ProjectSummary {
+    pub(crate) id: String,
     slug: String,
     name: String,
     graph_project_id: String,
@@ -276,7 +266,10 @@ impl TryFrom<ProjectRow> for ProjectSummary {
 }
 
 /// Owners and admins see every project of the organization, a member only those with a row for them.
-async fn projects(State(state): State<AppState>, org: OrgAccess) -> Reply {
+pub(crate) async fn visible_projects(
+    state: &AppState,
+    org: &OrgAccess,
+) -> Result<Vec<ProjectSummary>, ApiError> {
     let mut tx = state.tenant(&org.org_id).await?;
     let rows: Vec<ProjectRow> = sqlx::query_as(
         "SELECT id::text, slug, name, graph_project_id, settings, archived_at FROM projects
@@ -288,10 +281,11 @@ async fn projects(State(state): State<AppState>, org: OrgAccess) -> Reply {
     .bind(&org.session.user_id)
     .fetch_all(&mut *tx)
     .await?;
-    let projects = rows
-        .into_iter()
-        .map(ProjectSummary::try_from)
-        .collect::<Result<Vec<_>, _>>()?;
+    rows.into_iter().map(ProjectSummary::try_from).collect()
+}
+
+async fn projects(State(state): State<AppState>, org: OrgAccess) -> Reply {
+    let projects = visible_projects(&state, &org).await?;
     Ok(Json(json!({ "projects": projects })))
 }
 

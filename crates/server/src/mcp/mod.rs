@@ -1,18 +1,20 @@
 //! The remote MCP surface (SDD-178): `POST /mcp` as `packages/server/src/api/mcp-remote.ts` answers it.
 //!
-//! The gateway takes only a single, well-formed `tools/call` of a tool it owns. Everything else (other
-//! tools, other methods, batches, anything malformed, `/mcp/{id}`, which has no tool of its own yet) goes
-//! to Node untouched, which authenticates, limits, audits and refuses it as ever.
+//! The gateway takes only a single, well-formed `tools/call` of a tool it owns: `list_projects` on `/mcp`,
+//! the reads of [`reads`] on `/mcp/{id}`. Everything else (other tools, other methods, batches, anything
+//! malformed or with arguments the tool would refuse) goes to Node untouched, which authenticates, limits,
+//! audits and refuses it as ever. So the input schemas stay those of Node, which also lists the tools.
 //!
 //! The 120 calls a minute of a token are counted here and in Node apart.
 
+mod reads;
 mod tools;
 
 use std::sync::{Arc, Mutex};
 
 use axum::{
     body::{to_bytes, Body},
-    extract::{FromRef, FromRequestParts, Request, State},
+    extract::{FromRef, FromRequestParts, RawPathParams, Request, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::post,
@@ -28,8 +30,9 @@ use tower_http::catch_panic::CatchPanicLayer;
 
 use crate::{
     api::{finish, SecurityHeaders},
-    auth::{BearerAuth, OrgRole, Token, TokenKind, Windows},
+    auth::{BearerAuth, OrgRole, ProjectAccess, Token, TokenKind, Windows},
     error::ApiError,
+    permissions::ProjectRole,
     state::AppState,
 };
 
@@ -56,6 +59,7 @@ pub(crate) fn router(node: Router, headers: SecurityHeaders) -> Router<AppState>
     };
     Router::new()
         .route("/mcp", post(mcp_post))
+        .route("/mcp/{graph_project_id}", post(mcp_post))
         .route_layer(Extension(mcp))
         .route_layer(CatchPanicLayer::custom(|_| {
             ApiError::internal("a handler panicked").into_response()
@@ -68,13 +72,17 @@ async fn mcp_post(
     request: Request,
 ) -> Response {
     let (mut parts, body) = request.into_parts();
+    let graph_project_id = RawPathParams::from_request_parts(&mut parts, &state)
+        .await
+        .ok()
+        .and_then(|params| params.iter().next().map(|(_, value)| value.to_owned()));
     // Node refuses a larger body before it looks at anything else.
     let Ok(body) = to_bytes(body, BODY_LIMIT).await else {
         let message = "request body exceeds the allowed limit for this endpoint";
         let refusal = ApiError::payload_too_large(message).into_response();
         return finish(State(mcp.headers), refusal).await;
     };
-    if !is_own_call(&parts.headers, &body) {
+    if !is_own_call(&parts.headers, &body, graph_project_id.is_some()) {
         let request = Request::from_parts(parts, Body::from(body));
         return match mcp.node.oneshot(request).await {
             Ok(response) => response,
@@ -85,7 +93,14 @@ async fn mcp_post(
         Ok(caller) => caller,
         Err(refusal) => return finish(State(mcp.headers), refusal).await,
     };
-    let handler = tools::Tools::new(state, caller, mcp.calls);
+    let project = match &graph_project_id {
+        Some(id) => match project_of(&state, &caller, id).await {
+            Ok(project) => Some(project),
+            Err(refusal) => return finish(State(mcp.headers), refusal).await,
+        },
+        None => None,
+    };
+    let handler = tools::Tools::new(state, caller, project, mcp.calls);
     let config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
         .with_sse_keep_alive(None)
@@ -149,8 +164,60 @@ async fn caller(
     })
 }
 
+/// The project of the path, if it is of the token's organization and the user can see it. Anything
+/// else is the same empty 404.
+async fn project_of(
+    state: &AppState,
+    caller: &Caller,
+    graph_project_id: &str,
+) -> Result<ProjectAccess, Response> {
+    let failed = |error: sqlx::Error| ApiError::from(error).into_response();
+    let hidden = || StatusCode::NOT_FOUND.into_response();
+    let found: Option<(String, String)> =
+        sqlx::query_as("SELECT org_id, project_id::text FROM resolve_graph_project($1)")
+            .bind(graph_project_id)
+            .fetch_optional(state.pool())
+            .await
+            .map_err(failed)?;
+    let token = &caller.token;
+    let (_, project_id) = found
+        .filter(|(org_id, project_id)| {
+            *org_id == token.org_id
+                && token
+                    .project_ids
+                    .as_ref()
+                    .is_none_or(|ids| ids.contains(project_id))
+        })
+        .ok_or_else(hidden)?;
+    let role = if caller.role.is_admin() {
+        Some(ProjectRole::Admin)
+    } else {
+        let mut tx = state
+            .tenant(&token.org_id)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        let role: Option<String> = sqlx::query_scalar(
+            "SELECT role::text FROM project_members WHERE project_id = $1::uuid AND user_id = $2",
+        )
+        .bind(&project_id)
+        .bind(&caller.user_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(failed)?;
+        role.as_deref().and_then(ProjectRole::parse)
+    };
+    Ok(ProjectAccess {
+        user_id: caller.user_id.clone(),
+        org_id: token.org_id.clone(),
+        org_role: caller.role,
+        project_id,
+        graph_project_id: graph_project_id.to_owned(),
+        role: role.ok_or_else(hidden)?,
+    })
+}
+
 /// Whether this is one plain `tools/call` of a tool served here. Any doubt is Node's.
-fn is_own_call(headers: &HeaderMap, body: &[u8]) -> bool {
+fn is_own_call(headers: &HeaderMap, body: &[u8], of_project: bool) -> bool {
     let text = |name: header::HeaderName| headers.get(name).and_then(|value| value.to_str().ok());
     let accept = text(header::ACCEPT).unwrap_or_default();
     let json = text(header::CONTENT_TYPE).is_some_and(|value| {
@@ -182,11 +249,18 @@ fn is_own_call(headers: &HeaderMap, body: &[u8]) -> bool {
             .is_some_and(|id| id.is_string() || id.is_i64())
         && message.get("method").is_some_and(|v| v == "tools/call")
         && only(params, &["name", "arguments", "_meta"])
+        && params.get("arguments").is_none_or(Value::is_object)
         && params
             .get("name")
             .and_then(Value::as_str)
-            .is_some_and(|name| tools::OWNED.contains(&name))
-        && params.get("arguments").is_none_or(Value::is_object)
+            .is_some_and(|name| {
+                let arguments = params.get("arguments").and_then(Value::as_object);
+                if of_project {
+                    reads::parse(name, arguments).is_some()
+                } else {
+                    name == tools::LIST_PROJECTS
+                }
+            })
         && params.get("_meta").is_none_or(|meta| {
             meta.as_object().is_some_and(|meta| {
                 only(meta, &["progressToken"])
@@ -207,7 +281,7 @@ mod tests {
         let accept = "application/json, text/event-stream";
         headers.insert(header::ACCEPT, accept.parse().unwrap());
         headers.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
-        let taken = |body: &str| is_own_call(&headers, body.as_bytes());
+        let taken = |body: &str| is_own_call(&headers, body.as_bytes(), false);
         let call =
             r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_projects"}}"#;
         assert!(taken(call));
@@ -226,6 +300,28 @@ mod tests {
             assert!(!taken(&other), "{other}");
         }
         headers.insert("mcp-protocol-version", "2026-07-28".parse().unwrap());
-        assert!(!is_own_call(&headers, call.as_bytes()));
+        assert!(!is_own_call(&headers, call.as_bytes(), false));
+        headers.remove("mcp-protocol-version");
+        let of_project = |params: &str| {
+            let body =
+                format!(r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{params}}}"#);
+            is_own_call(&headers, body.as_bytes(), true)
+        };
+        assert!(of_project(
+            r#"{"name":"get_node","arguments":{"id":"PRD-001"}}"#
+        ));
+        for refused_or_not_ported in [
+            r#"{"name":"get_node","arguments":{"id":"nope"}}"#,
+            r#"{"name":"get_node"}"#,
+            r#"{"name":"search_nodes","arguments":{"query":"a","limit":0}}"#,
+            r#"{"name":"list_work_orders","arguments":{"status":null}}"#,
+            r#"{"name":"list_projects","arguments":{}}"#,
+            r#"{"name":"claim_work_order","arguments":{"id":"WO-001"}}"#,
+        ] {
+            assert!(
+                !of_project(refused_or_not_ported),
+                "{refused_or_not_ported}"
+            );
+        }
     }
 }
