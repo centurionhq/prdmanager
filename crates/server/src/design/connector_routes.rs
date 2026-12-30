@@ -566,6 +566,51 @@ pub(super) async fn data(call: &Call, asked_to_refresh: bool) -> Result<Answer, 
     ok(json!({ "sources": sources, "retryAt": retry }))
 }
 
+/// What a conversation may bind a board to, as `(key, name, status)`: never an address or a credential.
+pub(super) async fn sources(call: &Call) -> Result<Vec<(String, String, &'static str)>, Stop> {
+    Ok(records(call)
+        .await?
+        .into_iter()
+        .map(|record| {
+            let status = if record.last_failure_at.is_some() {
+                "down"
+            } else if record.last_success_at.is_some() {
+                "ok"
+            } else {
+                "unknown"
+            };
+            (record.key, record.name, status)
+        })
+        .collect())
+}
+
+/// What a source answers now, asked if its interval allows: `(data, fetched_at, down)`. `None` when the
+/// project has none of that key.
+pub(super) async fn reading(
+    call: &Call,
+    key: &str,
+) -> Result<Option<(Value, Option<String>, bool)>, Stop> {
+    let found = records(call).await?.into_iter().find(|r| r.key == key);
+    let Some(found) = found else {
+        return Ok(None);
+    };
+    refresh(call, found.id).await?;
+    let current = record(call, found.id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let mut tx = call.state.tenant(&call.access.org_id).await?;
+    let data: Option<sqlx::types::Json<Value>> =
+        sqlx::query_scalar("SELECT cached_data FROM project_connectors WHERE id = $1")
+            .bind(found.id)
+            .fetch_one(&mut *tx)
+            .await?;
+    Ok(Some((
+        data.map_or(Value::Null, |data| data.0),
+        current.last_success_at.map(iso),
+        current.last_failure_at.is_some(),
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{bound_sources, open, seal, source_key};

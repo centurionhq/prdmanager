@@ -275,8 +275,8 @@ pub(super) async fn from_files(call: &Call) -> Result<Answer, Stop> {
     Ok(Answer(StatusCode::CREATED, Some(body)))
 }
 
-/// The link of a system's sample, signed with a key of its own (`preview/system-token.ts`).
-fn sample_token(claims: &Value, secret: &str) -> Option<String> {
+/// The token of a preview link, signed with the key of its `purpose` (`preview/*-token.ts`).
+pub(super) fn signed(claims: &Value, purpose: &str, secret: &str) -> Option<String> {
     let mac = |key: &[u8], message: &[u8]| {
         let mut mac = Hmac::<Sha256>::new_from_slice(key).ok()?;
         mac.update(message);
@@ -284,7 +284,7 @@ fn sample_token(claims: &Value, secret: &str) -> Option<String> {
     };
     let url = base64::engine::general_purpose::URL_SAFE_NO_PAD;
     let payload = url.encode(serde_json::to_vec(claims).ok()?);
-    let key = mac(secret.as_bytes(), b"prdm:design-system-preview:v1")?;
+    let key = mac(secret.as_bytes(), purpose.as_bytes())?;
     let signature = url.encode(mac(&key, payload.as_bytes())?);
     Some(format!("{payload}.{signature}"))
 }
@@ -302,7 +302,8 @@ pub(super) async fn preview(call: &Call) -> Result<Answer, Stop> {
         "org": call.param("org_slug"), "project": call.param("project_slug"), "system": id,
         "user": call.access.user_id, "expiresAt": expires_at,
     });
-    let signed = sample_token(&claims, &settings.secret).ok_or(Stop::Node)?;
+    let purpose = "prdm:design-system-preview:v1";
+    let signed = signed(&claims, purpose, &settings.secret).ok_or(Stop::Node)?;
     let expires = chrono::DateTime::from_timestamp_millis(expires_at)
         .map(iso)
         .ok_or_else(|| ApiError::internal("an expiry out of range"))?;

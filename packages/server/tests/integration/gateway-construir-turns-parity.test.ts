@@ -125,6 +125,7 @@ describe.skipIf(!GATEWAY_BIN || !COLLAB_BIN)('gateway parity: the turns of Const
       .replace(UUID, 'uuid')
       .replace(INSTANT, 'instant')
       .replace(/(project)_[0-9a-f]{12}/g, '$1_hash')
+      .replace(/design_data_[0-9a-f]{8}/g, 'design_data_tag')
       .replace(/_[0-9a-f]{8}(>|\\u003e)/g, '_tag$1');
     return JSON.parse(text) as unknown;
   }
@@ -330,6 +331,108 @@ describe.skipIf(!GATEWAY_BIN || !COLLAB_BIN)('gateway parity: the turns of Const
       ],
     );
     expect(await contents('rust')).toEqual(await contents('node'));
+  });
+
+  const designRows = async (side: Side) =>
+    normalized(side, (await parity.pg.ownerPool.query(
+      `SELECT d.title, d.kind::text, d.document_id IS NOT NULL AS linked, d.section_anchor, d.revision,
+              (SELECT count(*)::int FROM design_pins p WHERE p.design_id = d.id) AS pins,
+              (SELECT j.request - 'designId' FROM agent_jobs j WHERE j.design_id = d.id ORDER BY j.created_at LIMIT 1) AS job
+       FROM design_projects d WHERE d.project_id = $1 ORDER BY d.title, d.created_at`,
+      [twins[side].id],
+    )).rows);
+
+  const sameDesigns = async () => expect(await designRows('rust')).toEqual(await designRows('node'));
+
+  async function seed(title: string, kind: 'web_prototype' | 'deck', content: string): Promise<Record<Side, string>> {
+    const ids = {} as Record<Side, string>;
+    for (const side of SIDES) {
+      const design = await createTenantDb(parity.pg.appPool).forOrg(orgId).designs.create({ projectId: twins[side].id, conversationId: conversations[side], title, kind, createdBy: owner.id });
+      ids[side] = design.id;
+      await createDesignStore(parity.pg.appPool, orgId).writeFile(design.id, { path: 'index.html', content, expectedVersion: null }, { createdBy: owner.id, origin: 'agent', summary: 'inicio' });
+    }
+    return ids;
+  }
+
+  test('a deck: its slides, duplicating it, and variants of a new one', async () => {
+    await fresh();
+    const slide = (id: string, title: string) => `<section class="slide" id="${id}" data-cn-id="${id}"><h2 data-cn-id="t-${id}">${title}</h2></section>`;
+    await seed('Presentación', 'deck', `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Deck</title></head><body data-cn-id="pagina">${slide('uno', 'Uno')}${slide('dos', 'Dos')}</body></html>`);
+    await send('Ordená las láminas', [
+      [
+        { name: 'edit_slides', args: { action: 'list' } },
+        { name: 'edit_slides', args: { action: 'move', slide: 2, to: 1 } },
+        { name: 'edit_slides', args: { action: 'delete', slide: 2 } },
+        { name: 'present_deck', args: {} },
+      ],
+      'Listo.',
+    ]);
+    const copy = await send('Duplicalo', [[{ name: 'propose_duplicate', args: { name: 'Otra presentación' } }]]);
+    await answer(copy, { kind: 'confirm', confirmed: true }, ['Copiado.']);
+    await sameDesigns();
+    // The organization takes only so many jobs waiting.
+    await parity.pg.ownerPool.query('DELETE FROM agent_jobs WHERE org_id = $1', [orgId]);
+    const variants = await send('Probá dos variantes', [[{ name: 'propose_variants', args: { title: 'Portada', designKind: 'landing', brief: 'Una portada', variants: [{ name: 'Clara', brief: 'En claro' }, { name: 'Oscura', brief: 'En oscuro' }] } }]]);
+    for (const side of SIDES) {
+      scripts[side] = ['Encoladas.'];
+      const queued = await post(side, 'card', { cardId: card(variants[side]).id, kind: 'confirm', confirmed: true });
+      expect([side, queued.status, queued.status === 200 ? '' : queued.text]).toEqual([side, 200, '']);
+    }
+    await sameDesigns();
+  });
+
+  test('cards of exports and design systems', async () => {
+    await fresh();
+    const designs = await seed('Tablero', 'web_prototype', '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>T</title></head><body><h1>Uno</h1></body></html>');
+    const exporting = await turn('messages', () => ({ message: 'Exportalo' }), (side) => [[{ name: 'propose_export', args: { designId: designs[side], format: 'html' } }]]);
+    await answer(exporting, { kind: 'confirm', confirmed: true }, ['Exportando.']);
+    const system = await send('Armá un design system', [[{ name: 'propose_design_system', args: { operation: 'create', name: 'Taller' } }]]);
+    await answer(system, { kind: 'confirm', confirmed: true }, [[{ name: 'find_design_systems', args: { query: 'Taller' } }], 'Creado.']);
+    const made = async (side: Side) =>
+      normalized(side, (await parity.pg.ownerPool.query("SELECT to_jsonb(s) - 'id' - 'org_id' - 'project_id' - 'created_by' - 'created_at' - 'updated_at' AS system FROM design_systems s WHERE s.project_id = $1 ORDER BY s.name", [twins[side].id])).rows);
+    expect(await made('rust')).toEqual(await made('node'));
+  });
+
+  test('a design is associated, published with its document, approved, cited by a blueprint and dissociated', async () => {
+    // FB-001, which justifies the document, is from the tests above.
+    await fresh();
+    const proposing = await send('Armá el pedido de mercado', [[{ name: 'propose_draft', args: { documentKind: 'MRD', title: 'Exportar a PDF', justifiedBy: ['FB-001'] } }]]);
+    await answer(proposing, { kind: 'confirm', confirmed: true }, [[{ name: 'search_evidence', args: {} }], 'Creado.']);
+    const screen = '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Panel</title></head><body data-cn-id="pagina"><h1 data-cn-id="titulo">Órdenes</h1></body></html>';
+    const designs = await seed('Panel', 'web_prototype', screen);
+    const confirm = async (message: string, name: string, args: (side: Side) => unknown) => {
+      const proposed = await turn('messages', () => ({ message }), (side) => [[{ name, args: args(side) }]]);
+      expect([message, proposed.rust.some((event) => event.type === 'card') || JSON.stringify(proposed.rust)]).toEqual([message, true]);
+      await answer(proposed, { kind: 'confirm', confirmed: true }, ['Hecho.']);
+      await sameDesigns();
+    };
+    await confirm('Asocialo', 'propose_design_link', (side) => ({ designId: designs[side] }));
+    await confirm('Publicá', 'propose_publish', () => ({}));
+    for (const side of SIDES) {
+      await createDesignStore(parity.pg.appPool, orgId).writeFile(designs[side], { path: 'index.html', content: screen.replace('Órdenes', 'Órdenes abiertas'), expectedVersion: 1 }, { createdBy: owner.id, origin: 'agent', summary: 'cambio' });
+    }
+    await confirm('Aprobá la versión nueva', 'propose_design_approval', (side) => ({ designId: designs[side] }));
+    await confirm('Desasocialo', 'propose_design_unlink', (side) => ({ designId: designs[side] }));
+    await confirm('Volvé a asociarlo', 'propose_design_link', (side) => ({ designId: designs[side] }));
+
+    await fresh();
+    // A blueprint only architects a PRD or a FR, so one is copied from the document published above.
+    for (const side of SIDES) {
+      conversations[side] = await conversation(side);
+      await parity.pg.ownerPool.query(
+        `WITH source AS (SELECT * FROM documents WHERE project_id = $1 AND doc_id = 'MRD-001'),
+         copy AS (
+           INSERT INTO documents SELECT (jsonb_populate_record(NULL::documents, to_jsonb(source) || jsonb_build_object('id', gen_random_uuid(), 'doc_id', 'SDD-001', 'kind', 'SDD', 'source_path', 'docs/sdd/SDD-001.md', 'published_version_id', NULL, 'workflow_state', 'draft'))).* FROM source
+           RETURNING id),
+         version AS (
+           INSERT INTO document_versions SELECT (jsonb_populate_record(NULL::document_versions, to_jsonb(v) || jsonb_build_object('id', gen_random_uuid(), 'document_id', copy.id, 'version_no', 1, 'rendered_markdown', $3::text))).*
+           FROM copy, (SELECT v.* FROM document_versions v JOIN source ON source.published_version_id = v.id) v)
+         UPDATE agent_conversations SET document_id = copy.id FROM copy WHERE agent_conversations.id = $2`,
+        [twins[side].id, conversations[side], '---\nid: SDD-001\ntype: SDD\ntitle: Exportación\nstatus: draft\narchitects: [MRD-001]\n---\n\n## Tareas\n\n- [ ] Panel\n'],
+      );
+    }
+    await send('Seguí', ['Sigo.']);
+    expect(JSON.stringify(asked.rust)).toContain('Approved screens of what this document architects');
   });
 
   test('the link of an import card, and undoing a copy', async () => {

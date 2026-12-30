@@ -3,7 +3,7 @@
 //! Scanning and inspecting parse every published document of a project, so only [`LOADS`] requests
 //! hold one at once: the memory of a burst is bounded by that and the size of the projects.
 
-mod board;
+pub(crate) mod board;
 mod code_refs;
 mod drift;
 mod overview;

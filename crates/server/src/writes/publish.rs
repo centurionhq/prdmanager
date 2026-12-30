@@ -1,5 +1,5 @@
 //! Publishing a document in review (`api/documents-publish.ts` and `documents/publish.ts`). One whose
-//! publication pins designs is left to Node: the design systems to pin them with are only there.
+//! publication pins designs is left to Node unless the designs are served here (`PRDM_GATEWAY_DESIGN`).
 //!
 //! Like Node, it writes the published content and leaves the live editor's document as it is: the
 //! fields it changes are the server's, which that document does not hold.
@@ -8,7 +8,9 @@ use serde_json::{json, Map, Value};
 
 use super::{work_orders, Call, Stop};
 use crate::{
+    design::pins,
     engine::{self, EngineTx},
+    error::ApiError,
     permissions::Action,
     rules::{
         frontmatter_document::{parse_document, ParsedDoc},
@@ -19,9 +21,6 @@ use crate::{
     },
     store::{code_state, documents},
 };
-
-/// `DESIGN_PINNING_KINDS`.
-const PINNING_KINDS: [&str; 4] = ["MRD", "BC", "PRD", "FR"];
 
 pub(super) async fn publish(call: &Call) -> Result<Value, Stop> {
     call.require(Action::Publish)?;
@@ -34,8 +33,31 @@ pub(super) async fn publish(call: &Call) -> Result<Value, Stop> {
     let (Some(version_id), Some(content_hash)) = (text("versionId"), text("contentHash")) else {
         return Err(Stop::Node);
     };
+    let designs_here = call.state.settings().design;
+    publish_version(call, version_id, content_hash, None, designs_here).await
+}
+
+/// Publishes the version a person was shown; with `expected`, only if the designs listed to them are
+/// still the ones it pins.
+#[allow(clippy::too_many_lines)] // one publication, in the order it is checked and written
+pub(super) async fn publish_version(
+    call: &Call,
+    version_id: &str,
+    content_hash: &str,
+    expected: Option<&pins::Expected>,
+    designs_here: bool,
+) -> Result<Value, Stop> {
     let user = call.access.user_id.clone();
     let doc_id = call.id.as_str();
+    // Read before the transaction, which holds its connection.
+    let system = if designs_here {
+        let (pool, org) = (call.state.pool(), &call.access.org_id);
+        pins::pinned_design_system(pool, org, call.project)
+            .await
+            .map_err(|error| ApiError::internal(error.to_string()))?
+    } else {
+        None
+    };
 
     let mut tx = call.begin().await?;
     let project = tx.project().clone();
@@ -47,7 +69,8 @@ pub(super) async fn publish(call: &Call) -> Result<Value, Stop> {
         .await?
         .filter(|v| v.id.to_string() == version_id && v.content_hash == content_hash)
         .ok_or(Stop::Node)?;
-    if PINNING_KINDS.contains(&row.kind.as_str()) {
+    let pinning = pins::PINNED_KINDS.contains(&row.kind.as_str());
+    if pinning && !designs_here {
         let designs: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT 1 FROM design_projects WHERE project_id = $1 AND document_id = $2)",
         )
@@ -85,10 +108,39 @@ pub(super) async fn publish(call: &Call) -> Result<Value, Stop> {
     .await?;
     documents::set_content(tx.conn(), row.id, &content, &hash, version).await?;
     documents::transition(tx.conn(), project.id, doc_id, "in_review", "published").await?;
+    let mut pinned = Vec::new();
+    if pinning && designs_here {
+        let asked = pins::Pinning {
+            org: &call.access.org_id,
+            project: project.id,
+            document: row.id,
+            version,
+            system: system.as_ref(),
+            user: &user,
+            only: None,
+            expected,
+        };
+        pinned = pins::pin_document(tx.conn(), &asked)
+            .await?
+            .ok_or_else(|| Stop::Refuse(ApiError::conflict(crate::design::DESIGNS_CHANGED)))?;
+    }
     code_state::mark_graph_dirty(tx.conn(), project.id).await?;
     // The MCP audits the tool once the work orders are counted.
     if call.mcp.is_none() {
-        let metadata = json!({ "versionId": latest.id, "contentHash": hash });
+        let mut metadata = json!({ "versionId": latest.id, "contentHash": hash });
+        let fixed: Vec<Value> = pinned
+            .iter()
+            .filter_map(|design| {
+                let revision = design.revision?;
+                Some(json!({ "designId": design.id, "revision": revision }))
+            })
+            .collect();
+        if !pinned.is_empty() {
+            metadata["designs"] = fixed.into();
+        }
+        if expected.is_some() {
+            metadata["via"] = "construir".into();
+        }
         call.audit(tx.conn(), "document.published", doc_id, metadata)
             .await?;
     }
@@ -96,6 +148,9 @@ pub(super) async fn publish(call: &Call) -> Result<Value, Stop> {
         .await?
         .ok_or(Stop::Node)?;
     let mut answer = json!({ "document": summary(&updated) });
+    if !pinned.is_empty() {
+        answer["designs"] = pinned.iter().map(pins::pinned_view).collect();
+    }
     call.commit(tx).await?;
 
     if blueprint {

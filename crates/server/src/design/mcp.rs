@@ -13,6 +13,7 @@ use super::{
     comments, limits, pins, requests, skills, Author, DesignError, DesignStore, NativeScreens,
     NewDesign, Origin, Patch,
 };
+use crate::designgen::content;
 use crate::{
     auth::ProjectAccess, designs::is_uuid, designs::mcp_summaries, error::ApiError,
     permissions::Action, state::AppState,
@@ -304,9 +305,33 @@ impl Tool<'_> {
         Ok(answer)
     }
 
-    /// Only the tokens a design was approved with: the guide of a system is Node's.
+    /// The system the project designs with, or one component's markup.
+    async fn project_system(&self, component: Option<&str>) -> Result<Value, Stop> {
+        let pool = self.state.pool();
+        let system = content::of_project(pool, &self.access.org_id, self.project)
+            .await?
+            .ok_or(Stop::Node)?;
+        let Some(component) = component else {
+            let names: Vec<&str> = system.components.iter().map(|c| c.0.as_str()).collect();
+            return Ok(json!({
+                "id": system.id, "name": system.name, "guide": system.guide, "components": names,
+            }));
+        };
+        let found = system.components.iter().find(|c| c.0 == component);
+        let (_, markup) = found.ok_or(Stop::Node)?;
+        Ok(json!({ "component": component, "markup": markup }))
+    }
+
+    /// The tokens a design was approved with; without a design, the guide of the project's system.
     async fn approved_tokens(&self, arguments: &Arguments<'_>) -> Result<Value, Stop> {
-        arguments.optional("component", |v| requests::text(v, 1, 100))?;
+        let component = arguments.optional("component", |v| requests::text(v, 1, 100))?;
+        if arguments.optional("design_id", uuid)?.is_none() {
+            // A revision goes with a design.
+            if arguments.optional("revision", revision)?.is_some() {
+                return Err(Stop::Node);
+            }
+            return self.project_system(component).await;
+        }
         let id = arguments.design()?;
         let asked = arguments.optional("revision", revision)?;
         let offset = arguments.optional("offset", |v| unsigned(v, 0, usize::MAX))?;

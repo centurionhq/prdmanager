@@ -82,6 +82,11 @@ fn guide(name: &str, rules: &str, css: &str, index: &[String]) -> String {
     text
 }
 
+/// The stylesheet of a shipped system.
+pub(crate) fn shipped_tokens(id: &str) -> Option<&'static str> {
+    file(&format!("systems/{id}/tokens.css"))
+}
+
 /// One the server ships.
 #[must_use]
 pub fn shipped(id: &str) -> Option<System> {

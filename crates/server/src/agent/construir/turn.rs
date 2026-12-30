@@ -169,6 +169,7 @@ struct Effect {
     opening: Vec<Value>,
     answered_card: Value,
     research: Option<String>,
+    card: Option<Value>,
 }
 
 /// Everything a turn owns.
@@ -238,13 +239,13 @@ pub(super) async fn start(
 /// Claims the card, does what it asked for and says what follows. Nothing created gives the card back,
 /// so the person can try again.
 async fn answer(
-    state: &AppState,
-    access: &ProjectAccess,
+    by: cards::Answering<'_>,
     parts: Parts,
     conversation: &Conversation,
     card: Value,
     answer: Answer,
 ) -> Result<Effect, ApiError> {
+    let (state, access) = (by.state, by.access);
     let mut tx = state.tenant(&access.org_id).await?;
     let claimed = sqlx::query(
         "UPDATE agent_conversations SET card = NULL WHERE id = $1 AND card->>'id' = $2",
@@ -257,7 +258,7 @@ async fn answer(
     if claimed.rows_affected() == 0 {
         return Err(cards::not_pending());
     }
-    let made = cards::apply(state, access, parts, conversation.id, &card, answer).await;
+    let made = cards::apply(by, parts, &card, answer).await;
     match made {
         Ok(made) => Ok(Effect {
             answered_card: made.answered_card.unwrap_or_else(|| card.clone()),
@@ -271,6 +272,7 @@ async fn answer(
             },
             opening: made.opening,
             research: made.research,
+            card: made.card,
         }),
         Err(cards::Failed::NothingMade(error)) => {
             let mut tx = state.tenant(&access.org_id).await?;
@@ -287,7 +289,7 @@ async fn answer(
 }
 
 /// `prepareConstruirTurn`.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 async fn prepare(
     scope: &Scope,
     params: &BTreeMap<String, String>,
@@ -346,7 +348,9 @@ async fn prepare(
 
     let mut document = Value::Null;
     let mut required = Value::Null;
+    let mut screens = None;
     if let Some(doc_id) = doc_id {
+        screens = design::approved::screens(state, access, &doc_id).await?;
         let doc = Doc::find(state.clone(), access.clone(), &doc_id).await?;
         let _ = scope.doc_id.set(doc_id);
         document = json!({
@@ -361,6 +365,10 @@ async fn prepare(
     let design_scope = (info.scope.is_some() || info.ambiguous).then(|| DesignScope {
         design_id: info.scope.map(|id| id.to_string()),
     });
+    let info = design::Info {
+        files: said.files.clone(),
+        ..info
+    };
     let _ = scope.design.info.set(info);
     let param = |name: &str| params.get(name).map_or("", String::as_str);
     let turn = TurnBlock {
@@ -381,6 +389,19 @@ async fn prepare(
             .map(|(id, text)| Preference { id, text })
             .collect(),
     };
+    let mut opening = effect.opening;
+    if let Some(card) = effect.card {
+        // The next card of the errand: the turn only talks about it.
+        let mut tx = state.tenant(&access.org_id).await?;
+        sqlx::query("UPDATE agent_conversations SET card = $2 WHERE id = $1")
+            .bind(scope.conversation)
+            .bind(&card)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        opening.push(json!({ "type": "card", "card": card }));
+        scope.design.talk_only();
+    }
     Ok(Prepared {
         system_prompt: compose::system(&json!({
             "name": project.name,
@@ -389,11 +410,15 @@ async fn prepare(
         })),
         prior: transcript.history().await?,
         user_message: said.message,
-        turn_context: Some(compose::turn_context(&turn)),
-        opening_events: effect.opening,
+        turn_context: Some(match screens {
+            Some(screens) => format!("{}\n\n{screens}", compose::turn_context(&turn)),
+            None => compose::turn_context(&turn),
+        }),
+        opening_events: opening,
     })
 }
 
+#[allow(clippy::too_many_lines)]
 async fn run(
     turn: Turn,
     ready: oneshot::Sender<Result<(), ApiError>>,
@@ -425,7 +450,11 @@ async fn run(
         conversation: conversation.id,
         doc_id: Arc::default(),
         design: Arc::default(),
+        org_slug: params.get("org_slug").cloned().unwrap_or_default(),
     };
+    if shared.settings.design_turns {
+        scope.design.offer_all();
+    }
     let events = Events::default();
     let learned = Arc::new(Learned::default());
     let side = Meter::default();
@@ -463,9 +492,17 @@ async fn run(
                 opening: Vec::new(),
                 answered_card: Value::Null,
                 research: None,
+                card: None,
             },
             Asked::Card { card, answer: with } => {
-                answer(&state, &access, parts, &conversation, card, with).await?
+                let by = cards::Answering {
+                    state: &state,
+                    access: &access,
+                    conversation: conversation.id,
+                    slug: &scope.org_slug,
+                    limits: shared.settings.limits,
+                };
+                answer(by, parts, &conversation, card, with).await?
             }
         };
         let today = day.format("%Y-%m-%d").to_string();

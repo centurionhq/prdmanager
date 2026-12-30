@@ -9,6 +9,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::{
+    chat::{Gathered, Missed},
     imports::{self, Imported},
     requests,
     routes::{Answer, Call, Stop},
@@ -173,26 +174,96 @@ async fn capture(call: &Call, attachment: &str) -> Result<(Imported, Uuid), Stop
     ))
 }
 
+/// Why this server does not bring what `request` asks for, as `importer.refusal`.
+pub(super) fn refusal(call: &Call, request: &Value) -> Option<String> {
+    let egress = egress(call);
+    let source = request["source"].as_str().unwrap_or_default();
+    if let Some((_, message)) = unavailable(call, &egress, source) {
+        return Some(message.to_owned());
+    }
+    let host = match source {
+        "url" | "capture" => request["url"].as_str().and_then(|url| {
+            let url = Url::parse(url).ok()?;
+            url.host_str().map(str::to_owned)
+        }),
+        "repository" => Some("api.github.com".to_owned()),
+        "figma" => Some("api.figma.com".to_owned()),
+        _ => None,
+    }?;
+    if egress.allows(&host) {
+        return None;
+    }
+    let internal = host == "localhost"
+        || host.starts_with('[')
+        || host.parse::<std::net::IpAddr>().is_ok()
+        || [".local", ".internal"]
+            .iter()
+            .any(|end| host.ends_with(end));
+    let code = if internal {
+        "address_not_allowed"
+    } else {
+        "host_not_allowed"
+    };
+    Some(imports::failure_message(code).to_owned())
+}
+
+async fn fetched(call: &Call, asked: Asked<'_>) -> Result<(Imported, Option<Uuid>), Missed> {
+    let egress = egress(call);
+    let _slot = call.env.imports.take(
+        &call.access.org_id,
+        MAX_AT_ONCE,
+        "this organization is already importing as much as it may at once",
+    )?;
+    let told = |code| Missed::Source(imports::failure_message(code).to_owned());
+    Ok(match asked {
+        Asked::Url(url) => (imports::from_url(&egress, url).await.map_err(told)?, None),
+        Asked::Repository(repository, paths) => {
+            let token = credential(call, call.env.github_token.as_ref());
+            let imported = imports::from_repository(&egress, repository, &paths, token).await;
+            (imported.map_err(told)?, None)
+        }
+        Asked::Figma(url) => {
+            let token = credential(call, call.env.figma_token.as_ref())
+                .ok_or_else(|| told("unauthorized"))?;
+            let imported = imports::from_figma(&egress, url, token).await;
+            (imported.map_err(told)?, None)
+        }
+        Asked::Capture(attachment) => {
+            let (imported, conversation) = capture(call, attachment)
+                .await
+                .map_err(|_| ApiError::not_found())?;
+            (imported, Some(conversation))
+        }
+    })
+}
+
+/// What `request` asks for, brought.
+pub(super) async fn gather(call: &Call, request: &Value) -> Result<Gathered, Missed> {
+    let asked = asked(request).ok_or_else(|| ApiError::validation("invalid import"))?;
+    let (imported, _) = fetched(call, asked).await?;
+    Ok(Gathered {
+        title: imported.title,
+        files: imported.files,
+        notes: imported.notes,
+    })
+}
+
 /// The design and its files, or neither: a file the store refuses is found out before it is made.
-async fn create(
+pub(super) async fn keep(
     call: &Call,
-    imported: &Imported,
+    title: &str,
+    files: &[(String, String)],
     conversation: Option<Uuid>,
-) -> Result<Uuid, Stop> {
-    let files: Vec<(&str, &str)> = imported
-        .files
+) -> Result<Uuid, ApiError> {
+    let files: Vec<(&str, &str)> = files
         .iter()
         .map(|(path, content)| (path.as_str(), content.as_str()))
         .collect();
     let store = call.store();
-    let refused = |error: super::DesignError| Stop::from(ApiError::validation(error.to_string()));
+    let refused = |error: super::DesignError| ApiError::validation(error.to_string());
     store.assert_storable(&files).map_err(refused)?;
-    let mut design = NewDesign::new(
-        call.project()?,
-        &imported.title,
-        "landing",
-        &call.access.user_id,
-    );
+    let project = Uuid::parse_str(&call.access.project_id).map_err(ApiError::internal)?;
+    let mut design = NewDesign::new(project, title, "landing", &call.access.user_id);
     design.conversation = conversation;
     // A failure from here on is told, not handed to Node: it would import twice.
     let design = store.create(design).await.map_err(ApiError::internal)?;
@@ -210,36 +281,16 @@ pub(super) async fn import(call: &Call) -> Result<Answer, Stop> {
     call.require(Action::EditDocument)?;
     let body = call.body()?;
     let asked = asked(&body).ok_or(Stop::Node)?;
-    let egress = egress(call);
     let source = body["source"].as_str().unwrap_or_default();
-    if unavailable(call, &egress, source).is_some() {
+    if unavailable(call, &egress(call), source).is_some() {
         return Err(Stop::Node);
     }
-    let _slot = call.env.imports.take(
-        &call.access.org_id,
-        MAX_AT_ONCE,
-        "this organization is already importing as much as it may at once",
-    )?;
     // What the network failed to give is answered here: Node would ask for it again.
-    let told = |code| Stop::from(ApiError::validation(imports::failure_message(code)));
-    let (imported, conversation) = match asked {
-        Asked::Url(url) => (imports::from_url(&egress, url).await.map_err(told)?, None),
-        Asked::Repository(repository, paths) => {
-            let token = credential(call, call.env.github_token.as_ref());
-            let imported = imports::from_repository(&egress, repository, &paths, token).await;
-            (imported.map_err(told)?, None)
-        }
-        Asked::Figma(url) => {
-            let token = credential(call, call.env.figma_token.as_ref()).ok_or(Stop::Node)?;
-            let imported = imports::from_figma(&egress, url, token).await;
-            (imported.map_err(told)?, None)
-        }
-        Asked::Capture(attachment) => {
-            let (imported, conversation) = capture(call, attachment).await?;
-            (imported, Some(conversation))
-        }
-    };
-    let design = create(call, &imported, conversation).await?;
+    let (imported, conversation) = fetched(call, asked).await.map_err(|missed| match missed {
+        Missed::Source(message) => Stop::from(ApiError::validation(message)),
+        Missed::Broken(error) => error.into(),
+    })?;
+    let design = keep(call, &imported.title, &imported.files, conversation).await?;
     Ok(Answer(
         StatusCode::CREATED,
         Some(json!({ "designId": design, "notes": imported.notes })),
