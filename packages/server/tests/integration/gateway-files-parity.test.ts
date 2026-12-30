@@ -9,6 +9,7 @@ const NO_ID = '00000000-0000-4000-8000-000000000000';
 
 describe.skipIf(!GATEWAY_BIN)('gateway parity: files', () => {
   let parity: GatewayParity;
+  let orgId: string;
   let orgSlug: string;
   let projectSlug: string;
   let projectId: string;
@@ -23,6 +24,7 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: files', () => {
     parity = await openGatewayParity();
     const org = await parity.organization();
     const project = await parity.project(org.id);
+    orgId = org.id;
     orgSlug = org.slug;
     projectSlug = project.slug;
     projectId = project.id;
@@ -85,5 +87,46 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: files', () => {
       [content(NO_ID), editor, 404],
     ]);
     expect((await fetch(parity.base + list, { method: 'POST' })).status).toBe(502);
+  });
+
+  const design = (of = projectId) => repos.designs.create({ projectId: of, title: 'Alta', kind: 'landing', createdBy: editor.id });
+
+  test('WO-1266: an export is downloaded', async () => {
+    const own = await design();
+    const another = await design();
+    const foreign = await design((await parity.project(orgId)).id);
+    const newJob = async (designId: string) => {
+      const job = await repos.jobs.createWithinLimit({ designId, kind: 'export', request: { format: 'zip' }, requestedBy: editor.id }, { since: new Date(0), max: 100 });
+      return job!;
+    };
+    const exported = async (designId: string, fileName: string, mediaType: string, ttlSeconds = 600) => {
+      const job = await newJob(designId);
+      const content = Buffer.from(`${fileName} `.repeat(200));
+      await repos.exports.save({ designId, jobId: job.id, format: 'zip', fileName, mediaType, content, notes: [], requestedBy: editor.id, ttlSeconds, maxBytesPerOrg: 10_000_000 });
+      return job.id;
+    };
+    const download = (job: string, of = own.id) => `${root}/designs/${of}/exports/${job}/download`;
+
+    const jobs = [
+      await exported(own.id, 'alta.zip', 'application/zip'),
+      await exported(own.id, 'alta.md', 'text/markdown; charset=utf-8'),
+      await exported(own.id, 'alta.html', 'text/html; charset=utf-8'),
+      await exported(own.id, 'alta.pdf', 'application/pdf'),
+    ];
+    const expired = await exported(own.id, 'vieja.zip', 'application/zip', -1);
+    const pending = await newJob(own.id);
+    const elsewhere = await exported(foreign.id, 'otra.zip', 'application/zip');
+
+    await check([
+      ...jobs.map((job): [string, ParityUser, number] => [download(job), viewer, 200]),
+      [download(jobs[0]!), undefined, 401],
+      [download(jobs[0]!), outsider, 404],
+      [download(jobs[0]!, another.id), editor, 404],
+      [download(elsewhere, foreign.id), editor, 404],
+      [download(expired), editor, 404],
+      [download(pending.id), editor, 404],
+      [download('nope'), editor, 404],
+      [download(jobs[0]!, 'nope'), editor, 404],
+    ]);
   });
 });

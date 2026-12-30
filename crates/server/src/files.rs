@@ -47,6 +47,10 @@ pub(crate) fn router() -> Router<AppState> {
             ),
             get(attachment_content),
         )
+        .route(
+            project!("/designs/{design_id}/exports/{job_id}/download"),
+            get(export_download),
+        )
 }
 
 /// The id a path names. Only the hyphenated form, as `z.uuid()`; anything else is not found.
@@ -169,6 +173,54 @@ async fn attachment_content(
     download(
         &media_type,
         &format!("attachment; filename*=UTF-8''{name}"),
+        content,
+    )
+}
+
+/// A design of this project; anything else is not found.
+async fn find_design(
+    state: &AppState,
+    access: &ProjectAccess,
+    params: &HashMap<String, String>,
+) -> Result<Uuid, ApiError> {
+    access.require(Action::View)?;
+    let design = id(params, "design_id")?;
+    let mut tx = state.tenant(&access.org_id).await?;
+    sqlx::query_scalar(
+        "SELECT id FROM design_projects WHERE org_id = $1 AND project_id = $2::uuid AND id = $3",
+    )
+    .bind(&access.org_id)
+    .bind(&access.project_id)
+    .bind(design)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(ApiError::not_found)
+}
+
+async fn export_download(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+    Path(params): Params,
+) -> Result<Response, ApiError> {
+    let design = find_design(&state, &access, &params).await?;
+    let job = id(&params, "job_id")?;
+    let mut tx = state.tenant(&access.org_id).await?;
+    let (file_name, media_type, content): (String, String, Vec<u8>) = sqlx::query_as(
+        "SELECT e.file_name, e.media_type, e.content FROM design_exports e
+         JOIN agent_jobs j ON j.id = e.job_id AND j.org_id = e.org_id
+         WHERE e.org_id = $1 AND j.id = $2 AND j.kind = 'export' AND j.design_id = $3
+           AND e.expires_at > now()",
+    )
+    .bind(&access.org_id)
+    .bind(job)
+    .bind(design)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(ApiError::not_found)?;
+    // The name is one the server made: letters, digits, `-`, `_` and `.`.
+    download(
+        &media_type,
+        &format!("attachment; filename=\"{file_name}\""),
         content,
     )
 }
