@@ -308,3 +308,16 @@ pub(super) async fn preview(call: &Call) -> Result<Answer, Stop> {
         .ok_or_else(|| ApiError::internal("an expiry out of range"))?;
     ok(json!({ "url": format!("{origin}{SAMPLE_PREFIX}{signed}"), "expiresAt": expires }))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_shipped_system_has_its_name_and_document() {
+        assert!(!shipped::ids().is_empty());
+        for id in shipped::ids() {
+            assert!(shipped_document(id).is_some(), "{id}");
+        }
+    }
+}

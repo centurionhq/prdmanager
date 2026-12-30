@@ -31,7 +31,7 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: designs', () => {
   ];
 
   beforeAll(async () => {
-    parity = await openGatewayParity();
+    parity = await openGatewayParity({ vars: { PRDM_GATEWAY_DESIGN: '1' } });
     const org = await parity.organization();
     const otherOrg = await parity.organization();
     project = await parity.project(org.id);
@@ -146,5 +146,28 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: designs', () => {
     expect([listed.items.map((item) => item.name), listed.canReview]).toEqual([['Acta', 'Zurcir'], true]);
     const detail = (await parity.same(`${own}/${skill.id}`, { cookie: viewer.cookie, status: 200 })) as { files: unknown[] };
     expect(detail.files).toHaveLength(3);
+  });
+
+  test('the design systems of the picker, and their tokens taken out', async () => {
+    // Of the other project: the first holds a system no schema takes.
+    const list = `${emptyBase}/design-systems`;
+    const document = { name: 'Ópalo', category: 'Propios', rules: '', voice: '', imageRules: '', components: [], tokens: { color: { light: { '--bg': '#ffffff', '--accent': '#336699' }, dark: { '--bg': '#000000' } }, typography: { '--font-body': 'Inter, sans-serif' }, spacing: { '--space-2': '8px' }, radius: {}, shadow: {} } };
+    const own = await repos.designSystems.create((await repos.designs.findById(foreignDesignId))!.projectId, {
+      document,
+      origin: { kind: 'manual' },
+      createdBy: owner.id,
+    });
+    await check([
+      [list, owner, 200],
+      [list, outsider, 404],
+      [`${list}/default`, owner, 200],
+    ]);
+    await check([
+      [`${list}?q=op&category=Propios`, owner, 200],
+      [`${list}?limit=2&offset=1`, owner, 200],
+    ]);
+    for (const id of ['centurion', own.id]) {
+      for (const format of ['json', 'css', 'tailwind']) await check([[`${list}/${id}/export?format=${format}`, owner, 200]]);
+    }
   });
 });

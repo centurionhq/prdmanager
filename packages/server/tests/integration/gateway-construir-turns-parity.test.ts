@@ -269,6 +269,25 @@ describe.skipIf(!GATEWAY_BIN || !COLLAB_BIN)('gateway parity: the turns of Const
     expect(bodies[1]).toContain('Los clientes no pueden exportar.');
   });
 
+  test('a new design is proposed and its confirmation queues the job', async () => {
+    await fresh();
+    const proposing = await send('Diseñá la lista de órdenes', [[{ name: 'propose_design', args: { title: 'Órdenes', designKind: 'web_prototype', brief: 'Una lista de órdenes' } }]]);
+    const jobs = {} as Record<Side, unknown>;
+    for (const side of SIDES) {
+      // Only the rows are compared: Node's next turn already holds the design tools.
+      scripts[side] = ['Encolado.'];
+      asked[side] = [];
+      expect((await post(side, 'card', { cardId: card(proposing[side]).id, kind: 'confirm', confirmed: true })).status).toBe(200);
+      const { rows } = await parity.pg.ownerPool.query(
+        `SELECT d.title, d.kind::text, d.section_anchor, j.status::text, j.request FROM design_projects d JOIN agent_jobs j ON j.design_id = d.id WHERE d.conversation_id = $1`,
+        [conversations[side]],
+      );
+      jobs[side] = rows;
+    }
+    expect(jobs.rust).toEqual(jobs.node);
+    expect(jobs.rust).toHaveLength(1);
+  });
+
   test('the link of an import card, and undoing a copy', async () => {
     await fresh();
     const links = {} as Record<Side, { status: number; claims: unknown }>;

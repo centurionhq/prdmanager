@@ -2,8 +2,8 @@
 //! The model creates nothing: what would is a card that waits for the person's click. Only `edit_draft`
 //! writes, into the conversation's own draft, and what it writes can be undone.
 //!
-//! Not here: the tools of designs, design systems, export, import and data sources. A turn that needs
-//! them is Node's (see [`super::turn`]).
+//! Of designs only the proposal of a new one is here; the other tools of designs, design systems,
+//! export, import and data sources are Node's, and so is a turn about a design (see [`super::turn`]).
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -106,9 +106,11 @@ fn kind_of(doc: &ParsedDoc) -> &str {
 fn action_of(name: &str) -> Action {
     match name {
         "set_plan" | "ask_user" => Action::UseAgent,
-        "propose_draft" | "propose_preference" | "propose_forget_preference" | "edit_draft" => {
-            Action::EditDocument
-        }
+        "propose_design"
+        | "propose_draft"
+        | "propose_preference"
+        | "propose_forget_preference"
+        | "edit_draft" => Action::EditDocument,
         "propose_feedback" => Action::SubmitFeedback,
         _ => Action::View,
     }
@@ -321,6 +323,20 @@ impl ConstruirTools {
             .map_err(|(code, message)| refused(code, message))?;
         self.confirm("create_draft", input.clone()).await?;
         Ok(json!({ "proposed": kind, "status": "waiting for the person to confirm" }))
+    }
+
+    /// Only a new design: a conversation that already has one is answered by Node.
+    async fn propose_design(&self, input: &Value) -> Result<Value, ToolError> {
+        if !input["designId"].is_null() {
+            return Err(refused(
+                "unknown_design",
+                "this conversation has no design with that id; omit designId to make a new one",
+            ));
+        }
+        self.confirm("generate_design", input.clone()).await?;
+        Ok(
+            json!({ "proposed": input["designKind"], "status": "waiting for the person to confirm" }),
+        )
     }
 
     async fn saved_preference(&self, id: &str) -> Result<Option<String>, ToolError> {
@@ -617,6 +633,7 @@ impl ConstruirTools {
             "set_plan" => self.set_plan(input).await,
             "ask_user" => self.ask_user(input).await,
             "propose_draft" => self.propose_draft(input).await,
+            "propose_design" => self.propose_design(input).await,
             "propose_feedback" => {
                 self.confirm("create_feedback", input.clone()).await?;
                 Ok(proposed("FB"))
@@ -659,7 +676,7 @@ impl Tools for ConstruirTools {
         let spec = self.specs.iter().find(|s| s.definition.name == name);
         let spec = spec.ok_or_else(|| failed("unknown tool"))?;
         let schema = &spec.definition.parameters;
-        let arguments = if matches!(name, "propose_draft") {
+        let arguments = if matches!(name, "propose_draft" | "propose_design") {
             without_blanks(schema, arguments)
         } else {
             arguments
