@@ -1,3 +1,5 @@
+use std::net::SocketAddr;
+
 use prdm_server::config::Config;
 use tracing_subscriber::EnvFilter;
 
@@ -9,8 +11,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
-    tracing::info!(address = %listener.local_addr()?, "listening");
+    tracing::info!(address = %listener.local_addr()?, upstream = %config.upstream, "listening");
     // The process runs until it is told to stop: it never exits on its own for being idle.
-    axum::serve(listener, prdm_server::app()).await?;
+    let service = prdm_server::app(&config).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, service).await?;
     Ok(())
 }
