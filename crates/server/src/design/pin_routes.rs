@@ -1,9 +1,6 @@
 //! `.../documents/{docId}/design-pins` and `.../designs/{designId}/document` (`api/designs.ts`).
 
-use std::net::SocketAddr;
-
-use axum::{extract::ConnectInfo, http::header};
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -15,41 +12,11 @@ use super::{
 use crate::{
     designs::{design_dto, shipped_system_name},
     error::ApiError,
-    forwarded,
     permissions::Action,
-    store::audit,
 };
 
 fn project(call: &Call) -> Result<Uuid, Stop> {
     Ok(Uuid::parse_str(&call.access.project_id).map_err(ApiError::internal)?)
-}
-
-/// One audit entry of the person who asked, in the transaction of what it records.
-async fn record(
-    call: &Call,
-    conn: &mut PgConnection,
-    action: &str,
-    target: Uuid,
-    metadata: Value,
-) -> Result<(), Stop> {
-    let peer = call.parts.extensions.get::<ConnectInfo<SocketAddr>>();
-    let trust = call.state.trust_proxy();
-    let ip = peer.map(|peer| forwarded::client_ip(&call.parts.headers, peer.0.ip(), trust));
-    let agent = call.parts.headers.get(header::USER_AGENT);
-    let entry = audit::Entry {
-        project_id: Some(project(call)?),
-        actor_type: "user".into(),
-        actor_id: call.access.user_id.clone(),
-        action: action.into(),
-        target: target.to_string(),
-        metadata: metadata.as_object().cloned().unwrap_or_else(Map::new),
-        ip: ip.map(|ip| ip.to_string()),
-        user_agent: agent.and_then(|v| v.to_str().ok()).map(str::to_owned),
-    };
-    audit::record(conn, &entry)
-        .await
-        .map_err(ApiError::internal)?;
-    Ok(())
 }
 
 #[derive(sqlx::FromRow)]
@@ -124,7 +91,8 @@ pub(super) async fn link(call: &Call) -> Result<Answer, Stop> {
         "design.document_unlinked"
     };
     let named = doc_id.map(str::to_owned).or(previous);
-    record(call, &mut tx, action, design.id, json!({ "docId": named })).await?;
+    call.audit(&mut tx, action, design.id, json!({ "docId": named }))
+        .await?;
     let id = design.id.to_string();
     let dto = design_dto(&mut tx, &call.access, &id)
         .await?
@@ -243,14 +211,8 @@ pub(super) async fn approve(call: &Call) -> Result<Answer, Stop> {
         .execute(&mut *tx)
         .await?;
         let metadata = json!({ "docId": doc_id, "revision": revision });
-        record(
-            call,
-            &mut tx,
-            "design.version_approved",
-            design.id,
-            metadata,
-        )
-        .await?;
+        call.audit(&mut tx, "design.version_approved", design.id, metadata)
+            .await?;
     }
     tx.commit().await?;
     ok(json!({ "designs": approved }))

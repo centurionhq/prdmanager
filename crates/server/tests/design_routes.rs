@@ -424,8 +424,12 @@ async fn what_the_gateway_writes_is_what_node_would() {
     let validated = tool(gateway, "validate_design", of.clone()).await;
     let commented = tool(gateway, "list_design_comments", of.clone()).await;
     let tokens = tool(gateway, "read_design_system", of.clone()).await;
-    let skill = tool(gateway, "load_design_skill", json!({})).await;
-    assert_eq!(skill, "node");
+    let skills = tool(gateway, "load_design_skill", json!({})).await;
+    let skill = tool(gateway, "load_design_skill", json!({ "skill": "deck" })).await;
+    let seed_of = json!({ "skill": "deck", "path": "seed.html" });
+    let seed = tool(gateway, "read_design_skill_file", seed_of).await;
+    let unknown = json!({ "skill": "nope" });
+    assert_eq!(tool(gateway, "load_design_skill", unknown).await, "node");
     let missing = json!({ "design_id": Uuid::from_u128(9) });
     assert_eq!(tool(gateway, "get_design", missing).await, "node");
     let created = tool(
@@ -466,6 +470,11 @@ async fn what_the_gateway_writes_is_what_node_would() {
         json!(["ok", "element_locked", "wrong_element", "ok", "ok"])
     );
     let (_, listed) = ana.get(&at("comments")).await;
+    assert_eq!(skills, theirs["mcp"]["skills"]);
+    assert_eq!(skill, theirs["mcp"]["skill"]);
+    assert_eq!(seed, theirs["mcp"]["seed"]);
+    let (_, catalog) = ana.get("catalog").await;
+    assert_eq!(catalog["entries"], theirs["catalog"]);
     assert_eq!(listed["comments"], theirs["comments"]);
     assert_eq!(listed_designs["designs"], theirs["mcp"]["list"]);
     assert_eq!(got, theirs["mcp"]["get"]);
@@ -484,4 +493,132 @@ async fn what_the_gateway_writes_is_what_node_would() {
         Some("project".into())
     );
     assert_eq!(detail, theirs["system"]);
+}
+
+const DOC: &str =
+    "<!doctype html>\n<html><head><title>T</title></head><body><h1>Hola</h1></body></html>\n";
+
+#[tokio::test]
+#[ignore = "needs a throwaway Postgres, see the top of this file"]
+#[allow(clippy::too_many_lines)] // one story, told in order
+async fn the_catalog_and_the_design_jobs() {
+    let (pool, database) = postgres::database_with_url(SEED).await;
+    let gateway = gateway(&database, true).await;
+    let ana = Client { gateway, user: "u" };
+    let vero = Client { gateway, user: "v" };
+
+    let skill = json!({ "type": "skill", "name": "Mi skill", "when": "Siempre",
+        "files": [{ "path": "SKILL.md", "content": "---\nname: x\n---\nHacelo azul" }] });
+    let (status, saved) = ana.post("catalog/own", skill.clone()).await;
+    assert_eq!((status, &saved["version"]), (201, &json!(1)), "{saved}");
+    assert_eq!(vero.post("catalog/own", skill).await.0, 403);
+    let bad = json!({ "type": "skill", "name": "Otra", "when": "x",
+        "files": [{ "path": "SKILL.md", "content": "a" }, { "path": "run.sh", "content": "b" }] });
+    assert_eq!(ana.post("catalog/own", bad).await, node());
+    let id = saved["id"].as_str().unwrap();
+    let review = format!("catalog/own/{id}/review");
+    let approve = json!({ "version": 1, "decision": "approved" });
+    assert_eq!(ana.post(&review, approve.clone()).await.0, 200);
+    assert_eq!(ana.post(&review, approve).await, node());
+    let (status, card) = vero.get(&format!("catalog/skill/{id}")).await;
+    assert_eq!((status, &card["entry"]["origin"]), (200, &json!("user")));
+    let loaded = tool(
+        gateway,
+        "load_design_skill",
+        json!({ "skill": format!("own-{id}") }),
+    )
+    .await;
+    assert!(loaded["instructions"]
+        .as_str()
+        .unwrap()
+        .contains("Hacelo azul"));
+
+    let template = json!({ "type": "template", "name": "Mía", "when": "Siempre",
+        "files": [{ "path": "index.html", "content": DOC }] });
+    let (status, saved) = ana.post("catalog/own", template).await;
+    assert_eq!(status, 201, "{saved}");
+    let start = format!("catalog/template/{}/designs", saved["id"].as_str().unwrap());
+    // Pending: not offered yet.
+    assert_eq!(ana.post(&start, json!({})).await, node());
+    let (_, shipped) = ana.get("catalog?type=template&status=ready").await;
+    let shipped = shipped["entries"][0]["id"].as_str().unwrap().to_owned();
+    let (status, used) = ana
+        .post(&format!("catalog/template/{shipped}/designs"), json!({}))
+        .await;
+    assert_eq!(status, 201, "{used}");
+    let design = used["designId"].as_str().unwrap();
+    let keep = format!("designs/{design}/template");
+    let (status, kept) = ana.post(&keep, json!({ "name": "Copia" })).await;
+    assert_eq!(
+        (status, &kept["status"]),
+        (201, &json!("pending")),
+        "{kept}"
+    );
+
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.org_id', 'o1', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO agent_jobs (id, org_id, design_id, kind, status, request, requested_by) \
+         VALUES ($2, 'o1', $1::uuid, 'design', 'succeeded', '{}', 'u')",
+    )
+    .bind(design)
+    .bind(Uuid::from_u128(0x1111_1111_1111_4111_8111_1111_1111_1111))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let (status, jobs) = vero.get("design-jobs").await;
+    assert_eq!(
+        (
+            status,
+            &jobs["jobs"][0]["status"],
+            &jobs["availability"]["enabled"]
+        ),
+        (200, &json!("succeeded"), &json!(false)),
+        "{jobs}"
+    );
+    assert_eq!(
+        jobs["quota"]["design"],
+        json!({ "used": 0, "limit": 1_000_000 })
+    );
+    let events = format!(
+        "design-jobs/{}/events",
+        Uuid::from_u128(0x1111_1111_1111_4111_8111_1111_1111_1111)
+    );
+    let (status, stream) = ana.get(&events).await;
+    let stream = stream
+        .as_str()
+        .unwrap_or_else(|| panic!("{status} {stream}"));
+    assert!(
+        status == 200 && stream.starts_with("event: done\ndata: {"),
+        "{stream}"
+    );
+
+    // Sources, imports and their refusals. Nothing is allowed out in this server.
+    let (status, found) = vero.get("connectors").await;
+    assert_eq!(
+        (status, &found["canManage"], &found["connectors"][0]["key"]),
+        (200, &json!(false), &json!("proyecto")),
+        "{found}"
+    );
+    let source = json!({ "name": "Ventas", "url": "https://x.test/a", "minIntervalSeconds": 60 });
+    assert_eq!(ana.post("connectors", source.clone()).await, node());
+    assert_eq!(vero.post("connectors", source).await.0, 403);
+    let (status, data) = vero.get(&format!("designs/{design}/data")).await;
+    assert_eq!((status, &data["sources"]), (200, &json!([])), "{data}");
+    let (status, sources) = ana.get("design-import").await;
+    assert_eq!(
+        (
+            status,
+            &sources["capabilities"][0]["reason"],
+            &sources["capabilities"][2]["available"]
+        ),
+        (200, &json!("network_disabled"), &json!(true)),
+        "{sources}"
+    );
+    let asked = json!({ "source": "url", "url": "https://x.test/" });
+    assert_eq!(ana.post("design-import", asked).await, node());
 }
