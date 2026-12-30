@@ -79,6 +79,16 @@ impl std::fmt::Debug for Settings {
     }
 }
 
+/// A preview on the app's own origin would put a design next to the session (ADR-013 D2).
+fn own_origin(preview: Option<&str>, public_url: &Url, trusted: &[String]) -> Result<(), String> {
+    let trusted = trusted.iter().filter_map(|origin| Url::parse(origin).ok());
+    let mut taken = std::iter::once(public_url.clone()).chain(trusted);
+    if taken.any(|url| preview == Some(url.origin().ascii_serialization().as_str())) {
+        return Err("PRDM_PREVIEW_URL must be an origin of its own".into());
+    }
+    Ok(())
+}
+
 /// A switch that is off unless it says `1`.
 fn flag(name: &str, value: Option<&str>) -> Result<bool, String> {
     match value {
@@ -158,6 +168,7 @@ impl Settings {
                 .collect::<Vec<_>>()
         };
         let trusted_origins = list("PRDM_TRUSTED_ORIGINS");
+        own_origin(preview_origin.as_deref(), &public_url, &trusted_origins)?;
         let auth = match var("PRDM_GATEWAY_AUTH").as_deref() {
             None | Some("0") => None,
             Some("1") => Some(AuthRoutes {

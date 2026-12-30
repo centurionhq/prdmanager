@@ -252,4 +252,18 @@ mod tests {
         let off = settings(&[]);
         assert!(!off.design && !off.routes && off.agent.is_none() && off.auth.is_none());
     }
+
+    #[test]
+    fn a_preview_on_the_origin_of_the_app_is_refused() {
+        let refused = Settings::from_vars(|name| {
+            Some(match name {
+                "DATABASE_URL" => "postgres://prdm_app:unused@127.0.0.1:1/unused".to_owned(),
+                "BETTER_AUTH_SECRET" => "0123456789abcdef0123456789abcdef".to_owned(),
+                "PRDM_PUBLIC_URL" | "PRDM_PREVIEW_URL" => "http://127.0.0.1:1".to_owned(),
+                "FALKORDB_PASSWORD" => "unused".to_owned(),
+                _ => return None,
+            })
+        });
+        assert!(refused.is_err());
+    }
 }
