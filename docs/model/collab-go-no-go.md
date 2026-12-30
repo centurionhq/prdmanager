@@ -185,18 +185,33 @@ no se han subido. El clippy nuevo obligó a retoques mecánicos en la puerta, a 
 Las cifras de carga incluyen el validador. `memory_budget` pasa (puerta en reposo: 14 MiB en depuración, 10 MiB en release, presupuesto 20). La puerta todavía
 no usa `yrs`, así que esto no mide la colaboración.
 
+## Construido después (WO-1348, 2026-12-30)
+
+El proceso `prdm-collab` (`crates/server/src/collab`, unit en `crates/server/deploy`): actor y persistencia sobre
+el `yrs` parcheado, con la puerta reenviándole `/collab` solo si tiene `PRDM_GATEWAY_COLLAB_UPSTREAM`. No está
+habilitado. `tests/collab_process.rs` lo mata sin aviso y lo para con SIGTERM sin perder nada confirmado.
+
+Diferencias con Node, a propósito:
+
+- Un update se aplica a la copia en memoria antes de guardarlo (se confirma y difunde después): así no queda
+  guardado uno que `yrs` no pueda aplicar, que impediría volver a cargar el documento.
+- Un update sin estructuras ni borrados no deja fila.
+- El parche pendiente queda como fila de `system`, en la misma transacción que lo borra.
+- Un documento archivado deja de aceptar escrituras en el acto. Quitar un miembro o bajar su rol se nota en la
+  revalidación (60 s): Node cierra al momento.
+
+Falta: restaurar versiones, las ediciones del agente y el resto de lo que en Node abre una conexión directa; el
+aviso de Node al proceso para revocar en el acto.
+
 ## Sin verificar
 
 - Navegador, CodeMirror y el editor de vista previa: los clientes son el proveedor en Node.
-- El prototipo no implementa límites (tamaño, tasa, conexiones), revalidación, versiones, restauración, blame ni
-  validación en vivo, y guarda en ficheros, no en Postgres. Su autenticación es un sustituto (`role=`).
 - Node y Rust a la vez sobre el mismo documento.
 - Carga con muchos documentos y clientes.
 - Si la corrupción se puede aprovechar más allá de tumbar el proceso.
 - Que no queden fallos: el fuzzing fue de unas horas (ver `crates/yrs-patched/fuzz`).
 - El validador no limita las longitudes declaradas (un borrado de 2^32 elementos en pocos bytes). `yrs` ya no
   reserva memoria por ellas.
-- El proceso aparte no está construido: ni su protocolo con la puerta ni su memoria con carga.
 - La suite `db` de Vitest (paridad con la puerta) y las e2e con el toolchain nuevo.
 
 ## Cómo repetirlo

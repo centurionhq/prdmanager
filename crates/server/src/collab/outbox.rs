@@ -62,6 +62,12 @@ impl Outbox {
         self.send(protocol::sync_status(&self.address, saved))
     }
 
+    /// Drops the whole socket, so that the client connects again and sends what was not saved. A
+    /// closed document it would not ask for again.
+    pub(crate) fn disconnect(&self) {
+        self.overflow.notify_one();
+    }
+
     pub fn close(&self, reason: &str) -> bool {
         self.send(protocol::close(&self.address, reason))
     }

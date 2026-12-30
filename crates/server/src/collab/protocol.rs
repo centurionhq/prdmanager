@@ -178,19 +178,34 @@ pub fn sync_status(address: &str, saved: bool) -> Bytes {
     frame(address, SYNC_STATUS, |out| put_var(out, u64::from(saved)))
 }
 
-/// `awareness.ts`: the one entry of a client, with only its `cursor` and `selection`, and the name and
-/// color the server says. `None` drops the message: not exactly one entry, not an object, or too big.
-#[must_use]
-pub fn sanitize_awareness(update: &[u8], name: &str, color: &str) -> Option<Vec<u8>> {
+/// An awareness update of `(client, clock, state)` entries.
+pub(crate) fn awareness_entries(entries: &[(u64, u64, &str)]) -> Vec<u8> {
+    let mut out = Vec::new();
+    put_var(&mut out, entries.len() as u64);
+    for (client, clock, state) in entries {
+        put_var(&mut out, *client);
+        put_var(&mut out, *clock);
+        put_bytes(&mut out, state.as_bytes());
+    }
+    out
+}
+
+/// The `(client, clock, state)` of an update of one entry.
+pub(crate) fn awareness_entry(update: &[u8]) -> Option<(u64, u64, &str)> {
     let mut reader = Reader(update);
     if reader.var()? != 1 {
         return None;
     }
-    let (client, clock) = (reader.var()?, reader.var()?);
-    let sent: serde_json::Value = serde_json::from_str(reader.text()?).ok()?;
-    if !reader.0.is_empty() {
-        return None;
-    }
+    let entry = (reader.var()?, reader.var()?, reader.text()?);
+    reader.0.is_empty().then_some(entry)
+}
+
+/// `awareness.ts`: the one entry of a client, with only its `cursor` and `selection`, and the name and
+/// color the server says. `None` drops the message: not exactly one entry, not an object, or too big.
+#[must_use]
+pub fn sanitize_awareness(update: &[u8], name: &str, color: &str) -> Option<Vec<u8>> {
+    let (client, clock, sent) = awareness_entry(update)?;
+    let sent: serde_json::Value = serde_json::from_str(sent).ok()?;
     // `null` is a client leaving.
     let state = if sent.is_null() {
         sent
@@ -212,12 +227,7 @@ pub fn sanitize_awareness(update: &[u8], name: &str, color: &str) -> Option<Vec<
         );
         kept.into()
     };
-    let mut out = Vec::new();
-    put_var(&mut out, 1);
-    put_var(&mut out, client);
-    put_var(&mut out, clock);
-    put_bytes(&mut out, state.to_string().as_bytes());
-    Some(out)
+    Some(awareness_entries(&[(client, clock, &state.to_string())]))
 }
 
 #[cfg(test)]

@@ -13,12 +13,7 @@
 //!
 //! `collab_proto <port> <state dir> <trusted origin>` prints the port it listens on.
 
-#[path = "../tests/support/collab_guard.rs"]
-#[allow(dead_code)]
-mod collab_guard;
-#[path = "../tests/support/collab_yrs.rs"]
-#[allow(dead_code)]
-mod collab_yrs;
+use prdm_server::collab::{guard as collab_guard, ydoc as collab_yrs};
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write as _;

@@ -239,13 +239,24 @@ impl<P: Permissions, R: Rooms> Socket<P, R> {
         self.authenticated = true;
         let read_only = grant.access == Access::ReadOnly;
         outbox.send(protocol::authenticated(address, read_only));
-        let Some(seat) =
+        let seat =
             self.shared
                 .usage
-                .seat(&self.identity.user_id, grant.name.document, self.limits())
-        else {
-            outbox.close(CLOSED);
-            return Ok(());
+                .seat(&self.identity.user_id, grant.name.document, self.limits());
+        let seat = match seat {
+            Ok(seat) => seat,
+            Err((action, reason)) => {
+                let user_id = self.identity.user_id.clone();
+                let refused = RoomMessage::Refused {
+                    user_id,
+                    action,
+                    reason,
+                };
+                // Losing the entry of the audit log must not keep the connection open.
+                let _ = room.send(refused).await;
+                outbox.close(CLOSED);
+                return Ok(());
+            }
         };
         let open = Open {
             id: self.shared.connections.fetch_add(1, Ordering::Relaxed),
@@ -300,12 +311,22 @@ impl<P: Permissions, R: Rooms> Socket<P, R> {
                 None
             }
             ClientMessage::SyncStep2(payload) | ClientMessage::Update(payload) => {
-                if open.seat.update(&self.shared.collab.limits) {
-                    let update = slice(payload);
-                    let message = RoomMessage::Update { connection, update };
-                    (!open.tell(message).await).then_some(CLOSED)
-                } else {
-                    Some(RESET.1)
+                match open.seat.update(&self.shared.collab.limits) {
+                    Ok(()) => {
+                        let update = slice(payload);
+                        let message = RoomMessage::Update { connection, update };
+                        (!open.tell(message).await).then_some(CLOSED)
+                    }
+                    Err((action, reason)) => {
+                        let user_id = self.identity.user_id.clone();
+                        open.tell(RoomMessage::Refused {
+                            user_id,
+                            action,
+                            reason,
+                        })
+                        .await;
+                        Some(RESET.1)
+                    }
                 }
             }
             ClientMessage::Awareness(payload) => {
@@ -325,7 +346,16 @@ impl<P: Permissions, R: Rooms> Socket<P, R> {
                 (!open.tell(message).await).then_some(CLOSED)
             }
             // The channel only goes from the server to the client.
-            ClientMessage::Stateless => Some(CLOSED),
+            ClientMessage::Stateless => {
+                let user_id = self.identity.user_id.clone();
+                open.tell(RoomMessage::Refused {
+                    user_id,
+                    action: "collab.stateless_rejected",
+                    reason: String::new(),
+                })
+                .await;
+                Some(CLOSED)
+            }
             ClientMessage::Close => Some("provider_initiated"),
         };
         if let Some(reason) = close {

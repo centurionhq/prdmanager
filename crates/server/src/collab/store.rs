@@ -1,13 +1,13 @@
 //! What a live document reads and writes. Every write runs under the owner of migration 0113: the
 //! Node server writes the same columns, and only one of the two may.
 
-use std::future::Future;
+use std::collections::HashMap;
 
 use serde_json::{Map, Value};
-use sqlx::PgConnection;
+use sqlx::{types::Json, PgConnection, PgPool, Postgres, Transaction};
 
 use super::permissions::Grant;
-use crate::store::StoreError;
+use crate::store::{audit, lock_document, tenant, StoreError};
 
 /// Fails the transaction unless the Rust server owns the collaboration; the owner cannot change until
 /// it ends. Call it first in a transaction that writes `doc_updates`, `working_state`,
@@ -41,8 +41,17 @@ pub struct Stored {
     pub snapshot: Option<Vec<u8>>,
     /// The updates after the snapshot, in order.
     pub tail: Vec<Vec<u8>>,
+    /// The highest `seq` of the document.
+    pub seq: i32,
     pub pending_patch: Option<Map<String, Value>>,
+    /// The latest version and the path it is parsed with, only for a document nobody ever wrote to.
+    pub seed: Option<(String, String)>,
+    /// `doc_client_bindings`: the user each client id belongs to.
+    pub bindings: HashMap<u64, String>,
 }
+
+/// `working_state`, `snapshot_seq`, `pending_editable_patch` and `source_path`.
+type Row = (Option<Vec<u8>>, i32, Option<Json<Value>>, String);
 
 /// A row of `doc_updates`, before it has a `seq`.
 #[derive(Debug)]
@@ -51,30 +60,294 @@ pub struct NewUpdate {
     pub user_id: Option<String>,
     pub connection_id: Option<String>,
     pub update: Vec<u8>,
-    pub struct_ranges: Value,
-    pub delete_ranges: Value,
+    /// `(client, from, to)`.
+    pub structs: Vec<(u64, u32, u32)>,
+    /// `(client, clock, len)`.
+    pub deletes: Vec<(u64, u32, u32)>,
 }
 
-pub trait CollabStore: Send + Sync + 'static {
-    fn load(&self, document: &Grant) -> impl Future<Output = Result<Stored, StoreError>> + Send;
-    /// Durable before it returns: nothing is broadcast until then.
-    fn append(
+impl NewUpdate {
+    fn struct_ranges(&self) -> Value {
+        self.structs
+            .iter()
+            .map(
+                |&(client, from, to)| serde_json::json!({"client": client, "from": from, "to": to}),
+            )
+            .collect()
+    }
+
+    fn delete_ranges(&self) -> Value {
+        self.deletes
+            .iter()
+            .map(|&(client, clock, len)| {
+                serde_json::json!({"client": client, "clock": clock, "len": len})
+            })
+            .collect()
+    }
+}
+
+/// The transaction of [`PgStore::load`]: what the load writes commits with it.
+pub struct Loading(Transaction<'static, Postgres>);
+
+#[derive(Debug, Clone)]
+pub struct PgStore {
+    pool: PgPool,
+}
+
+impl PgStore {
+    /// `pool` must connect as `prdm_app`.
+    #[must_use]
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    #[must_use]
+    pub fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
+    /// Reads a document and keeps its row and its updates still until [`PgStore::loaded`].
+    ///
+    /// # Errors
+    /// If the document is gone, Node owns the collaboration or the database fails.
+    pub async fn load(&self, grant: &Grant) -> Result<(Loading, Stored), StoreError> {
+        let document = grant.name.document;
+        let mut tx = tenant(&self.pool, &grant.org_id).await?;
+        assert_rust_owner(&mut tx).await?;
+        lock_document(&mut tx, document).await?;
+        let (snapshot, snapshot_seq, patch, source_path): Row = sqlx::query_as(
+            "SELECT working_state, snapshot_seq, pending_editable_patch, source_path \
+             FROM documents WHERE id = $1 AND project_id = $2 FOR UPDATE",
+        )
+        .bind(document)
+        .bind(grant.name.project)
+        .fetch_one(&mut *tx)
+        .await?;
+        let tail: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT \"update\" FROM doc_updates WHERE document_id = $1 AND seq > $2 ORDER BY seq",
+        )
+        .bind(document)
+        .bind(snapshot_seq)
+        .fetch_all(&mut *tx)
+        .await?;
+        let seq = last_seq(&mut tx, grant).await?;
+        let bindings: Vec<(String, String)> = sqlx::query_as(
+            "SELECT client_id, user_id FROM doc_client_bindings WHERE document_id = $1",
+        )
+        .bind(document)
+        .fetch_all(&mut *tx)
+        .await?;
+        let seed = if snapshot.is_none() && tail.is_empty() {
+            sqlx::query_scalar::<_, String>(
+                "SELECT rendered_markdown FROM document_versions WHERE document_id = $1 \
+                 ORDER BY version_no DESC LIMIT 1",
+            )
+            .bind(document)
+            .fetch_optional(&mut *tx)
+            .await?
+            .map(|markdown| (markdown, source_path))
+        } else {
+            None
+        };
+        let stored = Stored {
+            snapshot,
+            tail,
+            seq,
+            pending_patch: match patch {
+                Some(Json(Value::Object(patch))) => Some(patch),
+                _ => None,
+            },
+            seed,
+            bindings: bindings
+                .into_iter()
+                .filter_map(|(client, user)| Some((client.parse().ok()?, user)))
+                .collect(),
+        };
+        Ok((Loading(tx), stored))
+    }
+
+    /// Stores what the server itself changed while loading, and clears the pending patch it applied.
+    /// Returns the new highest `seq`.
+    ///
+    /// # Errors
+    /// If the database fails.
+    pub async fn loaded(
         &self,
-        document: &Grant,
-        updates: Vec<NewUpdate>,
-    ) -> impl Future<Output = Result<(), StoreError>> + Send;
-    fn save_snapshot(
+        loading: Loading,
+        grant: &Grant,
+        seq: i32,
+        updates: &[NewUpdate],
+        clear_patch: bool,
+    ) -> Result<i32, StoreError> {
+        let Loading(mut tx) = loading;
+        let seq = insert(&mut tx, grant, seq, updates).await?;
+        if clear_patch {
+            sqlx::query("UPDATE documents SET pending_editable_patch = NULL WHERE id = $1")
+                .bind(grant.name.document)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(seq)
+    }
+
+    /// Durable before it returns. `applied` is the highest `seq` the caller's copy holds. Returns the
+    /// new one.
+    ///
+    /// # Errors
+    /// If the document no longer takes writes, someone else wrote to it, Node owns the collaboration
+    /// or the database fails. Nothing was stored.
+    pub async fn append(
         &self,
-        document: &Grant,
-        state: Vec<u8>,
-    ) -> impl Future<Output = Result<(), StoreError>> + Send;
-    fn save_validation(
+        grant: &Grant,
+        applied: i32,
+        updates: &[NewUpdate],
+    ) -> Result<i32, StoreError> {
+        let mut tx = tenant(&self.pool, &grant.org_id).await?;
+        assert_rust_owner(&mut tx).await?;
+        lock_document(&mut tx, grant.name.document).await?;
+        // The permission of a socket is looked at again only now and then: an archive is at once.
+        let open: bool = sqlx::query_scalar(
+            "SELECT origin <> 'generated' AND workflow_state <> 'archived' FROM documents \
+             WHERE id = $1",
+        )
+        .bind(grant.name.document)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !open {
+            return Err(StoreError::Refused("the document is read only".into()));
+        }
+        if last_seq(&mut tx, grant).await? != applied {
+            return Err(StoreError::Refused(
+                "the document was written to from elsewhere".into(),
+            ));
+        }
+        let seq = insert(&mut tx, grant, applied, updates).await?;
+        tx.commit().await?;
+        Ok(seq)
+    }
+
+    /// `seq` is the last update `state` holds.
+    ///
+    /// # Errors
+    /// If Node owns the collaboration or the database fails.
+    pub async fn save_snapshot(
         &self,
-        document: &Grant,
-        issues: Value,
-    ) -> impl Future<Output = Result<(), StoreError>> + Send;
-    fn clear_pending_patch(
+        grant: &Grant,
+        state: &[u8],
+        seq: i32,
+    ) -> Result<(), StoreError> {
+        let mut tx = tenant(&self.pool, &grant.org_id).await?;
+        assert_rust_owner(&mut tx).await?;
+        sqlx::query(
+            "UPDATE documents SET working_state = $2, snapshot_seq = $3, updated_at = now() \
+             WHERE id = $1",
+        )
+        .bind(grant.name.document)
+        .bind(state)
+        .bind(seq)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// # Errors
+    /// If Node owns the collaboration or the database fails.
+    pub async fn save_validation(&self, grant: &Grant, issues: &Value) -> Result<(), StoreError> {
+        let mut tx = tenant(&self.pool, &grant.org_id).await?;
+        assert_rust_owner(&mut tx).await?;
+        sqlx::query("UPDATE documents SET last_validation = $2 WHERE id = $1")
+            .bind(grant.name.document)
+            .bind(Json(issues))
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// One entry of the audit log about what a user sent.
+    ///
+    /// # Errors
+    /// If the database fails.
+    pub async fn audit(
         &self,
-        document: &Grant,
-    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+        grant: &Grant,
+        user_id: &str,
+        action: &str,
+        metadata: Map<String, Value>,
+    ) -> Result<(), StoreError> {
+        let mut tx = tenant(&self.pool, &grant.org_id).await?;
+        audit::record(
+            &mut tx,
+            &audit::Entry {
+                project_id: Some(grant.name.project),
+                actor_type: "user".into(),
+                actor_id: user_id.into(),
+                action: action.into(),
+                target: grant.name.document.to_string(),
+                metadata,
+                ..audit::Entry::default()
+            },
+        )
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+async fn last_seq(conn: &mut PgConnection, grant: &Grant) -> Result<i32, sqlx::Error> {
+    sqlx::query_scalar("SELECT coalesce(max(seq), 0) FROM doc_updates WHERE document_id = $1")
+        .bind(grant.name.document)
+        .fetch_one(conn)
+        .await
+}
+
+/// The rows of `doc-update-writer.ts`, and the bindings of the users that wrote them.
+async fn insert(
+    conn: &mut PgConnection,
+    grant: &Grant,
+    mut seq: i32,
+    updates: &[NewUpdate],
+) -> Result<i32, sqlx::Error> {
+    for row in updates {
+        seq += 1;
+        let actor = if row.user_id.is_some() {
+            "user"
+        } else {
+            "system"
+        };
+        sqlx::query(
+            "INSERT INTO doc_updates (org_id, document_id, seq, actor_kind, user_id, connection_id, \
+             \"update\", struct_ranges, delete_ranges) \
+             VALUES ($1, $2, $3, $4::doc_update_actor_kind, $5, $6, $7, $8, $9)",
+        )
+        .bind(&grant.org_id)
+        .bind(grant.name.document)
+        .bind(seq)
+        .bind(actor)
+        .bind(&row.user_id)
+        .bind(&row.connection_id)
+        .bind(&row.update)
+        .bind(Json(row.struct_ranges()))
+        .bind(Json(row.delete_ranges()))
+        .execute(&mut *conn)
+        .await?;
+        let Some(user) = &row.user_id else {
+            continue;
+        };
+        for (client, _, _) in &row.structs {
+            sqlx::query(
+                "INSERT INTO doc_client_bindings (document_id, org_id, client_id, user_id, actor_kind) \
+                 VALUES ($1, $2, $3, $4, 'user') ON CONFLICT (document_id, client_id) DO NOTHING",
+            )
+            .bind(grant.name.document)
+            .bind(&grant.org_id)
+            .bind(client.to_string())
+            .bind(user)
+            .execute(&mut *conn)
+            .await?;
+        }
+    }
+    Ok(seq)
 }

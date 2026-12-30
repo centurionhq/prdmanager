@@ -104,19 +104,32 @@ impl Usage {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// `None` when the user or the document has no room for another connection.
-    #[must_use]
-    pub fn seat(&self, user: &str, document: Uuid, limits: &Limits) -> Option<Seat> {
+    /// Counts one more open document.
+    ///
+    /// # Errors
+    /// When the user or the document has no room for it: the audit action and reason.
+    pub fn seat(
+        &self,
+        user: &str,
+        document: Uuid,
+        limits: &Limits,
+    ) -> Result<Seat, (&'static str, String)> {
         let mut counts = self.counts();
         let of_user = counts.users.get(user).copied().unwrap_or(0);
         let of_document = counts.documents.get(&document).copied().unwrap_or(0);
-        if of_user >= limits.connections_per_user || of_document >= limits.connections_per_document
-        {
-            return None;
+        let max = limits.connections_per_document;
+        if of_document >= max {
+            let reason = format!("{} > {max}", of_document + 1);
+            return Err(("collab.limit_connections_per_document", reason));
+        }
+        let max = limits.connections_per_user;
+        if of_user >= max {
+            let reason = format!("{} > {max}", of_user + 1);
+            return Err(("collab.limit_connections_per_user", reason));
         }
         counts.users.insert(user.to_owned(), of_user + 1);
         counts.documents.insert(document, of_document + 1);
-        Some(Seat {
+        Ok(Seat {
             usage: self.clone(),
             user: user.to_owned(),
             document,
@@ -125,19 +138,22 @@ impl Usage {
 }
 
 impl Seat {
-    /// Counts one update; `false` when the user or the document is past its rate.
-    #[must_use]
-    pub fn update(&self, limits: &Limits) -> bool {
+    /// Counts one update.
+    ///
+    /// # Errors
+    /// When the user or the document is past its rate: the audit action and reason.
+    pub fn update(&self, limits: &Limits) -> Result<(), (&'static str, String)> {
         let now = Instant::now();
         let mut counts = self.usage.counts();
-        counts
-            .user_updates
-            .take(self.user.clone(), limits.updates_per_second_per_user, now)
-            && counts.document_updates.take(
-                self.document,
-                limits.updates_per_second_per_document,
-                now,
-            )
+        let max = limits.updates_per_second_per_user;
+        if !counts.user_updates.take(self.user.clone(), max, now) {
+            return Err(("collab.limit_update_rate_user", format!("> {max}/s")));
+        }
+        let max = limits.updates_per_second_per_document;
+        if !counts.document_updates.take(self.document, max, now) {
+            return Err(("collab.limit_update_rate_document", format!("> {max}/s")));
+        }
+        Ok(())
     }
 }
 
@@ -172,13 +188,13 @@ mod tests {
         };
         let (usage, document) = (Usage::default(), Uuid::from_u128(1));
         let ana = usage.seat("ana", document, &limits).unwrap();
-        assert!(usage.seat("ana", Uuid::from_u128(2), &limits).is_none());
+        assert!(usage.seat("ana", Uuid::from_u128(2), &limits).is_err());
         let _bea = usage.seat("bea", document, &limits).unwrap();
-        assert!(usage.seat("eva", document, &limits).is_none());
+        assert!(usage.seat("eva", document, &limits).is_err());
 
-        assert!(ana.update(&limits) && ana.update(&limits));
-        assert!(!ana.update(&limits));
+        assert!(ana.update(&limits).is_ok() && ana.update(&limits).is_ok());
+        assert!(ana.update(&limits).is_err());
         drop(ana);
-        assert!(usage.seat("eva", document, &limits).is_some());
+        assert!(usage.seat("eva", document, &limits).is_ok());
     }
 }

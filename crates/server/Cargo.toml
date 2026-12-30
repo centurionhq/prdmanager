@@ -4,6 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+default-run = "prdm-server"
 
 [dependencies]
 base64 = "0.22"
@@ -33,7 +34,7 @@ sha2 = "0.10"
 subtle = "2"
 sqlx = { version = "=0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "derive", "chrono", "uuid", "json"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "json", "ws"] }
-tokio = { version = "=1.55.1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "=1.55.1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
 reqwest = { version = "=0.13.6", default-features = false, features = ["stream", "rustls"] }
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["service", "tokio"] }
@@ -44,7 +45,7 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 # Frontmatter. Safe Rust, unlike the libyaml ports.
 yaml-rust2 = { version = "=0.13.2", default-features = false }
-# The collaborative document in Rust (SDD-175), see docs/model/collab-go-no-go.md. Patched in
+# The collaborative document of the `prdm-collab` process (SDD-179). The gateway never runs it. Patched in
 # crates/yrs-patched (`[patch.crates-io]` of the workspace).
 yrs = "=0.28.2"
 

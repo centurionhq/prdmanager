@@ -1,7 +1,7 @@
-//! What the collaboration prototype and the cross corpus share: the document as the Node server creates
+//! The document as the Node server creates
 //! it, and `decodeUpdateRanges` of `@prdm/collab` written over `yrs`.
 
-use crate::collab_guard::{self, Rejected};
+use super::guard::{self, Rejected};
 use yrs::{ClientID, Doc, MapRef, OffsetKind, Options, ReadTxn, TextRef, Update};
 
 /// Explicit and 32-bit, as Yjs: `yrs` picks 53-bit identifiers on its own.
@@ -49,13 +49,12 @@ pub fn update_ranges(update: &Update) -> (Vec<(u64, u32, u32)>, Vec<(u64, u32, u
 /// # Errors
 /// When the guard rejects the bytes: not a v1 update of the document schema.
 pub fn decode(bytes: &[u8]) -> Result<Update, Rejected> {
-    collab_guard::update(bytes)
+    guard::update(bytes)
 }
 
 /// Whether applying `update` would change nothing: `Y.snapshotContainsUpdate`, which the server uses to
 /// acknowledge the second sync step of a read-only connection.
 #[must_use]
-#[allow(dead_code)]
 pub fn contains<T: ReadTxn>(txn: &T, update: &Update) -> bool {
     let known = txn.state_vector();
     let removed = txn.snapshot().delete_set;

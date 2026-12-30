@@ -1,10 +1,8 @@
-//! `support/collab_guard.rs` against hostile bytes: every way the v1 wire format can nest. Real Yjs updates
+//! `collab::guard` against hostile bytes: every way the v1 wire format can nest. Real Yjs updates
 //! are in `collab_corpus.rs`, as is what the guard cannot stop.
 
-#[path = "support/collab_guard.rs"]
-mod guard;
-
 use guard::{Rejected, MAX_DEPTH};
+use prdm_server::collab::guard;
 use yrs::encoding::write::Write;
 use yrs::{ClientID, Doc, Options, Text, Transact};
 

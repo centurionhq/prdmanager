@@ -1,37 +1,28 @@
 //! WO-1346: the websocket of `/collab` against the app's own `@hocuspocus/provider`. Needs a throwaway
 //! Postgres (see `tests/auth.rs`), `node` and the repository's `node_modules` (`npm ci`).
-//!
-//! The actor here is a stand-in with no CRDT: it keeps the updates it is given and replays them all.
-//! The real one is not written; see `docs/model/collab-go-no-go.md`.
 
 mod support;
 
 #[path = "support/postgres.rs"]
 mod postgres;
 
-use std::{collections::HashMap, process::Stdio, sync::Arc, sync::Mutex, time::Duration};
+use std::{process::Stdio, time::Duration};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
-use bytes::Bytes;
 use hmac::{Hmac, Mac};
 use prdm_server::{
     auth::{session_cookie_name, SessionAuth},
     collab::{
-        actor::{ConnectionId, RoomMessage, Rooms},
         limits::Limits,
-        outbox::Outbox,
-        permissions::{Grant, PgPermissions},
+        permissions::PgPermissions,
+        room::{DocumentLimits, DocumentRooms},
         socket::{router, Collab},
     },
 };
 use serde_json::json;
 use sha2::Sha256;
 use sqlx::PgPool;
-use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    sync::mpsc,
-};
-use uuid::Uuid;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 const SECRET: &str = "test-secret-test-secret-test-secret-0001";
 const ORIGIN: &str = "https://app.example.test";
@@ -59,84 +50,8 @@ INSERT INTO documents (id, org_id, project_id, doc_id, kind, title, source_path,
          '00000000-0000-4000-8000-000000000001', 'PRD-00' || n, 'PRD', 'T',
          'docs/prd/PRD-00' || n || '.md', o::document_origin, 'draft'
   FROM (VALUES ('a', 'collab'), ('b', 'generated'), ('c', 'collab')) v(n, o);
+SELECT collab_switch_owner('rust');
 "#;
-
-#[derive(Default)]
-struct Room {
-    updates: Vec<Bytes>,
-    peers: HashMap<ConnectionId, Outbox>,
-}
-
-#[derive(Default, Clone)]
-struct Replay(Arc<Mutex<HashMap<Uuid, mpsc::Sender<RoomMessage>>>>);
-
-async fn room(mut mailbox: mpsc::Receiver<RoomMessage>) {
-    let mut room = Room::default();
-    while let Some(message) = mailbox.recv().await {
-        match message {
-            RoomMessage::Join {
-                connection, outbox, ..
-            } => {
-                room.peers.insert(connection, outbox);
-            }
-            RoomMessage::SyncStep1 { connection, .. } => {
-                let Some(peer) = room.peers.get(&connection) else {
-                    continue;
-                };
-                for update in &room.updates {
-                    peer.update(update);
-                }
-                // An empty update and an empty state vector.
-                peer.sync_step2(&[0, 0]);
-                peer.sync_step1(&[0]);
-            }
-            RoomMessage::Update { connection, update } => {
-                if let Some(peer) = room.peers.get(&connection) {
-                    peer.sync_status(true);
-                }
-                // What a client with nothing to say sends.
-                if update[..] == [0, 0] {
-                    continue;
-                }
-                for (id, peer) in &room.peers {
-                    if *id != connection {
-                        peer.update(&update);
-                    }
-                }
-                room.updates.push(update);
-            }
-            RoomMessage::Offered { connection, update } => {
-                if let Some(peer) = room.peers.get(&connection) {
-                    peer.sync_status(update[..] == [0, 0]);
-                }
-            }
-            RoomMessage::Awareness { update, .. } => {
-                for peer in room.peers.values() {
-                    peer.awareness(&update);
-                }
-            }
-            RoomMessage::QueryAwareness { .. } => {}
-            RoomMessage::Leave { connection } => {
-                room.peers.remove(&connection);
-            }
-        }
-    }
-}
-
-impl Rooms for Replay {
-    fn open(
-        &self,
-        grant: &Grant,
-    ) -> impl std::future::Future<Output = Option<mpsc::Sender<RoomMessage>>> + Send {
-        let mut rooms = self.0.lock().unwrap();
-        let sender = rooms.entry(grant.name.document).or_insert_with(|| {
-            let (sender, mailbox) = mpsc::channel(64);
-            tokio::spawn(room(mailbox));
-            sender
-        });
-        std::future::ready(Some(sender.clone()))
-    }
-}
 
 fn cookie(user: &str) -> String {
     let token = format!("token-{user}");
@@ -153,7 +68,7 @@ async fn serve(pool: &PgPool, limits: Limits) -> String {
         auth: SessionAuth::new(pool.clone(), SECRET, name),
         trusted_origins: vec![ORIGIN.to_owned()],
         permissions: PgPermissions::new(pool.clone()),
-        rooms: Replay::default(),
+        rooms: DocumentRooms::new(pool.clone(), DocumentLimits::default()),
         limits,
     });
     format!("ws://{}/collab", support::serve(app).await)
@@ -173,6 +88,7 @@ async fn the_real_provider_is_let_in_and_kept_to_its_permissions() {
         revalidate: Duration::from_millis(300),
         ..Limits::default()
     };
+    // Its own server, and so its own copy of each document: documents the others do not touch.
     let small = Limits {
         connections_per_user: 1,
         queued_messages: 5,

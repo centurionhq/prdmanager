@@ -5,11 +5,7 @@
 //! The memory of large documents is measured apart, because it reads the resident size of the process:
 //! `cargo test -p prdm-server --test collab_corpus memory -- --ignored --nocapture`.
 
-#[path = "support/collab_guard.rs"]
-#[allow(dead_code)]
-mod collab_guard;
-#[path = "support/collab_yrs.rs"]
-mod collab_yrs;
+use prdm_server::collab::{guard as collab_guard, ydoc as collab_yrs};
 
 use std::collections::BTreeMap;
 use std::io::Write as _;

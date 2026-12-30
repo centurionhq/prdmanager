@@ -4,7 +4,7 @@
 use std::future::Future;
 
 use bytes::Bytes;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use super::{outbox::Outbox, permissions::Grant};
 
@@ -47,6 +47,14 @@ pub enum RoomMessage {
     Leave {
         connection: ConnectionId,
     },
+    /// Something the socket turned away, for the audit log.
+    Refused {
+        user_id: String,
+        action: &'static str,
+        reason: String,
+    },
+    /// The process is stopping: store what is held, answer, and take nothing else.
+    Shutdown(oneshot::Sender<()>),
 }
 
 pub trait Rooms: Send + Sync + 'static {

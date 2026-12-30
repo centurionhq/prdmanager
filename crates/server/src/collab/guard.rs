@@ -1,5 +1,4 @@
-//! SDD-179, go/no-go: what can be checked of the bytes of a client before `yrs` sees them. It is not part
-//! of the gateway.
+//! What can be checked of the bytes of a client before `yrs` sees them (SDD-179).
 //!
 //! `yrs` 0.28.2 recurses without a limit when it decodes `Any` and when it deletes nested shared types: a
 //! small message overflows the stack and ends the process, which `catch_unwind` cannot stop. This walks the
