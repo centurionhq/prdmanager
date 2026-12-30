@@ -24,7 +24,7 @@ use crate::{
     forwarded,
     permissions::Action,
     state::AppState,
-    store::{self, audit, StoreError},
+    store::{audit, StoreError},
 };
 
 /// The default body limit of Fastify.
@@ -143,7 +143,7 @@ async fn acknowledge(
         .and_then(|value| value.to_str().ok());
     match apply(state, ctx, &actor, &input, ip, user_agent).await {
         Ok(Some(report)) => Json(json!({ "report": report })).into_response(),
-        // What the engine refuses, Node refuses with its own answer; nothing was written.
+        // What the engine or the audit refuses, Node answers itself; nothing was written.
         Ok(None) | Err(StoreError::Refused(_)) => forward(ctx, parts, body).await,
         Err(error) => ApiError::internal(error).into_response(),
     }
@@ -167,8 +167,8 @@ async fn apply(
     if tx.has_live_doc_syncs() {
         return Ok(None);
     }
-    tx.commit(ctx.graph.as_ref()).await?;
-
+    // In the write's own transaction: a refusal of the row (a reason that looks like a secret) must undo
+    // the write before the request is handed to Node.
     let mut metadata = Map::new();
     if let Some(reason) = &input.reason {
         metadata.insert("reason".to_owned(), reason.clone().into());
@@ -178,7 +178,6 @@ async fn apply(
         "hasBlockingIssues".to_owned(),
         report.has_blocking_issues.into(),
     );
-    let mut tx = store::tenant(state.pool(), actor.org_id).await?;
     let entry = audit::Entry {
         project_id: Some(actor.project),
         actor_type: actor.kind.to_owned(),
@@ -189,8 +188,8 @@ async fn apply(
         ip: Some(ip),
         user_agent: user_agent.map(str::to_owned),
     };
-    audit::record(&mut tx, &entry).await?;
-    tx.commit().await?;
+    audit::record(tx.conn(), &entry).await?;
+    tx.commit(ctx.graph.as_ref()).await?;
     let report = serde_json::to_value(report)
         .map_err(|error| StoreError::Database(sqlx::Error::Encode(error.into())))?;
     Ok(Some(report))

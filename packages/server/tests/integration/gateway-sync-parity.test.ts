@@ -310,6 +310,10 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: sync', () => {
     const url = (project: Project) => `/api/v1/projects/${project.graphProjectId}/drift/acknowledge`;
     const [a, b] = [await ci(ofNode), await ci(ofRust)];
     const byToken = JSON.stringify({ target: 'WO-002', reason: 'revisado' });
+    // A reason the audit refuses is refused before the commit: nothing is written when Node gets it.
+    const untouched = await written(ofRust);
+    expect((await onRust('POST', url(ofRust), json(b.headers), JSON.stringify({ target: 'WO-002', reason: 'Bearer abc' }))).status).toBe(FORWARDED);
+    expect(await written(ofRust)).toEqual(untouched);
     const node = await onNode('POST', url(ofNode), json(a.headers), byToken);
     const rust = await onRust('POST', url(ofRust), json(b.headers), byToken);
     expect(rust).toEqual(node);
