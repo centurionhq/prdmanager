@@ -90,5 +90,8 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: derived reads', () => {
     expect(all.refs.every((ref) => ref.verdict !== null)).toBe(true);
     for (const blueprints of ['SDD-001,SDD-999', 'SDD-999', '']) await parity.same(`${base}/code-refs?blueprints=${blueprints}`, { cookie: owner, status: 200 });
     await parity.same(`${base}/code-refs?blueprints=a&blueprints=b`, { cookie: owner, status: 400 });
+    const bare = (await parity.same(`${base}/code-refs?verdicts=0`, { cookie: owner, status: 200 })) as typeof all;
+    expect(bare.refs.map((ref) => ref.verdict)).toEqual([null, null]);
+    for (const query of ['verdicts=1', 'verdicts=', 'verdicts=0&verdicts=0']) await parity.same(`${base}/code-refs?${query}`, { cookie: owner, status: 400 });
   });
 });

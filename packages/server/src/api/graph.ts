@@ -39,7 +39,11 @@ interface NodeRouteParams extends ProjectRouteParams {
   nodeId: string;
 }
 
-const treeQuerySchema = z.object({ root: docId.optional() });
+const treeQuerySchema = z.object({ root: docId.optional(), scope: z.enum(['features']).optional() });
+const branchQuerySchema = z.object({ scope: z.enum(['orders']).optional() });
+
+/** `?scope=features`: the features-only tree has no work orders, code or commits. */
+const FEATURE_TREE_LABELS = new Set(['Feature', 'Blueprint', 'Artifact', 'Feedback']);
 const workOrdersQuerySchema = z.object({
   status: z.enum(WORK_ORDER_STATUSES).optional(),
   blueprint: docId.optional(),
@@ -94,7 +98,9 @@ export function registerGraphRoutes(app: FastifyInstance, opts: RegisterGraphRou
       const parsedQuery = treeQuerySchema.safeParse(req.query);
       if (!parsedQuery.success) throw new ValidationError('invalid query');
       const graph = await loadTreeGraph(store, parsedQuery.data.root);
-      return { forest: buildForest(graph) };
+      // `buildForest` drops the edges that lose an end.
+      const nodes = parsedQuery.data.scope ? graph.nodes.filter((node) => FEATURE_TREE_LABELS.has(node.label)) : graph.nodes;
+      return { forest: buildForest({ nodes, edges: graph.edges }) };
     },
   );
 
@@ -123,15 +129,19 @@ export function registerGraphRoutes(app: FastifyInstance, opts: RegisterGraphRou
     },
   );
 
-  app.get<{ Params: NodeRouteParams }>(
+  app.get<{ Params: NodeRouteParams; Querystring: Record<string, unknown> }>(
     '/api/app/organizations/:orgSlug/projects/:projectSlug/graph/branch/:nodeId',
     { config: { access: { kind: 'session' } } },
     async (req) => {
       const session = await requireAppSession(auth, req, env.publicUrl);
       const store = await resolveStore(req.params.orgSlug, req.params.projectSlug, session.user.id);
+      const parsedQuery = branchQuerySchema.safeParse(req.query);
+      if (!parsedQuery.success) throw new ValidationError('invalid query');
       const subgraph = await store.branch(req.params.nodeId);
       if (subgraph.nodes.length === 0) throw new NotFoundError(`${req.params.nodeId} not found`);
-      return { nodes: subgraph.nodes, edges: subgraph.edges };
+      // `?scope=orders`: without the governed code, which `/code-refs` serves.
+      if (!parsedQuery.data.scope) return { nodes: subgraph.nodes, edges: subgraph.edges };
+      return { nodes: subgraph.nodes.filter((node) => node.label !== 'CodeRef'), edges: subgraph.edges.filter((edge) => edge.type !== 'GOVERNED_BY') };
     },
   );
 
