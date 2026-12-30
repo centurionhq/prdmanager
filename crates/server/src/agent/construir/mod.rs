@@ -3,6 +3,7 @@
 
 mod cards;
 mod compose;
+mod design;
 mod draft_rules;
 mod justification;
 mod offboard;

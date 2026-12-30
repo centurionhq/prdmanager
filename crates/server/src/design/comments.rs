@@ -47,7 +47,7 @@ fn anchor_of(anchor: &Value) -> Anchor<'_> {
 }
 
 /// Oldest first, or the one of `only`.
-pub(super) async fn read(
+pub(crate) async fn read(
     state: &AppState,
     store: &DesignStore,
     org: &str,

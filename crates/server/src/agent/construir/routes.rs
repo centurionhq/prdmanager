@@ -14,7 +14,7 @@ use axum::{
 use serde_json::{json, Value};
 
 use super::{
-    cards, require_construir,
+    cards, design, require_construir,
     turn::{self, Asked, Conversation, Said},
     uuid_param,
 };
@@ -138,12 +138,22 @@ fn said(body: &[u8]) -> Result<(Said, bool), ApiError> {
             .and_then(|files| files.iter().map(file).collect::<Option<Vec<_>>>())
             .ok_or_else(invalid_body)?,
     };
+    let pointed = match body.get("target") {
+        None => None,
+        Some(value) => Some(design::target(value).ok_or_else(invalid_body)?),
+    };
+    let design_system = optional("designSystemId")?;
+    if design_system.is_some_and(|id| !within(id, 100)) {
+        return Err(invalid_body());
+    }
     let design = body.contains_key("target") || body.contains_key("designSystemId");
     let said = Said {
         message: message.to_owned(),
         preferred_kind: preferred_kind.map(str::to_owned),
         section: section.map(str::to_owned),
         files,
+        target: pointed,
+        design_system: design_system.map(str::to_owned),
     };
     Ok((said, design))
 }

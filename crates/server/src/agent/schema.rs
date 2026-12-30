@@ -81,6 +81,18 @@ fn check(schema: &Value, value: Option<&Value>, path: &str, issues: &mut Vec<Str
         let path = if path.is_empty() { "(root)" } else { path };
         issues.push(format!("{path}: {message}"));
     };
+    // A union told apart by a constant property, as the operations over an element are.
+    if let Some(options) = schema["oneOf"].as_array() {
+        let chosen = options.iter().find(|option| {
+            let kind = value.and_then(|value| value["kind"].as_str());
+            kind.is_some() && option["properties"]["kind"]["const"].as_str() == kind
+        });
+        match chosen {
+            Some(option) => check(option, value, path, issues),
+            None => issue("Invalid input".into()),
+        }
+        return;
+    }
     if let Some(options) = schema["anyOf"].as_array() {
         let holds = options.iter().any(|option| {
             let mut found = Vec::new();

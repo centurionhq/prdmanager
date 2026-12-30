@@ -114,7 +114,7 @@ pub struct Written {
     pub revision: i32,
 }
 
-fn patched(content: &str, patch: &Patch) -> Result<String, DesignError> {
+pub(super) fn patched(content: &str, patch: &Patch) -> Result<String, DesignError> {
     let Patch {
         path,
         expected_text,
