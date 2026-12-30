@@ -653,7 +653,7 @@ Hay un solo juego de servicios de test: `falkordb-test` (`127.0.0.1:6380`) y `po
 
 El e2e usa como mucho 4 workers. `npm run coverage` (y cualquier `vitest` que no sea solo `--project db`) corre los tests con BD en serie, porque los workers sin BD y con BD compartirían bases.
 
-`test:services` nunca recrea un contenedor en marcha (puede estar usándolo otra corrida). Las bases Postgres se comparten entre checkouts: dos corridas con BD a la vez se pisan.
+Los dos contenedores de test son de todos los checkouts y quedan siempre encendidos (`restart: unless-stopped`): nada los apaga solo ni levanta instancias de más, y `npm run test:db` y el e2e borran sus grafos al terminar. Postgres de test vive en memoria: tras reiniciar la máquina, `npm run test:services` vuelve a crear las bases por worker (sin ellas los tests corren en serie). `test:services` nunca recrea un contenedor en marcha. Las bases Postgres se comparten entre checkouts: dos corridas con BD a la vez se pisan.
 
 Los tests de integración nunca usan BD de desarrollo (el helper lo rechaza si el puerto coincide).
 

@@ -50,7 +50,6 @@ services:
     <<: *falkordb-common
     container_name: ${PRDM_TEST_CONTAINER_PREFIX:-prdmanager}-falkordb-test
     profiles: ["test"]
-    restart: "no"
     ports:
       - "127.0.0.1:${PRDM_FALKORDB_TEST_PORT:-6380}:6379"
     tmpfs:
@@ -71,7 +70,6 @@ services:
     <<: *postgres-common
     container_name: ${PRDM_TEST_CONTAINER_PREFIX:-prdmanager}-postgres-test
     profiles: ["test"]
-    restart: "no"
     ports:
       - "127.0.0.1:${PRDM_POSTGRES_TEST_PORT:-5433}:5432"
     volumes:

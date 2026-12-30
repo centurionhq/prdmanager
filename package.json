@@ -28,7 +28,6 @@
     "test:e2e": "node scripts/run-db-tests.mjs e2e",
     "check:test-projects": "node scripts/check-test-projects.mjs",
     "test:services": "node scripts/test-services.mjs",
-    "test:services:stop": "node scripts/test-services.mjs stop",
     "test:services:check": "node scripts/check-test-services.mjs",
     "hooks:install": "node scripts/hooks/install.mjs",
     "coverage": "vitest run --coverage",

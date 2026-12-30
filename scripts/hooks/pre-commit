@@ -11,7 +11,7 @@
  *   - `npm run typecheck`
  *   - `npx vitest related --run --project unit-node --project unit-jsdom <staged files>`
  *
- * No test that needs Neo4j or Postgres runs here: `pre-push` runs the whole `db` project and the e2e
+ * No test that needs FalkorDB or Postgres runs here: `pre-push` runs the whole `db` project and the e2e
  * journey before anything leaves the machine, so a commit needs no database at all.
  *
  * Skipped entirely (exits 0 immediately, runs nothing) when `PRDM_SKIP_HOOKS=1` is set; `git commit

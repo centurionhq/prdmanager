@@ -5,10 +5,8 @@
  * how many).
  *
  * Idempotent, and never recreates a running container (`--no-recreate`): another checkout's test run may be
- * using it. Postgres lives on `tmpfs`: this script recreates what a restart of the container loses.
- *
- * Usage: node scripts/test-services.mjs        start
- *        node scripts/test-services.mjs stop   remove the two containers
+ * using it. The two containers are shared by every checkout and stay on (`restart: unless-stopped`). Postgres lives
+ * on `tmpfs`: running this again recreates the worker databases a restart of its container loses.
  */
 import { spawnSync } from 'node:child_process';
 import { availableParallelism } from 'node:os';
@@ -73,5 +71,4 @@ async function start() {
   console.log(`test:services: up and healthy, ${workers} databases for parallel runs.`);
 }
 
-if (process.argv[2] === 'stop') process.exit(compose(['rm', '--stop', '--force', ...SERVICES]));
 await start();

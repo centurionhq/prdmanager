@@ -47,3 +47,7 @@ test('the development instance is always on and keeps its data', () => {
   expect(service.restart).toBe('unless-stopped');
   expect(service.volumes).toContain('falkordb-data:/var/lib/falkordb/data');
 });
+
+test.each(['falkordb-test', 'postgres-test'])('the shared test service %s is always on', (name) => {
+  expect(compose.services[name]!.restart).toBe('unless-stopped');
+});

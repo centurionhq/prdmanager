@@ -3,6 +3,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { FalkorDB } from 'falkordb';
 import pg from 'pg';
 import { detectDbWorkers, repoEnv } from './test-workers-lib.mjs';
 
@@ -46,4 +47,23 @@ export async function availableDbWorkers() {
     listDatabases: () =>
       withTestPostgres(env, testDatabaseName(env), async (client) => (await client.query('SELECT datname FROM pg_database')).rows.map((row) => row.datname)),
   });
+}
+
+/**
+ * Deletes the graphs one test run wrote into the shared `falkordb-test` (its namespaces are `<run>_<slot>`).
+ * @param {NodeJS.ProcessEnv} env
+ * @param {string} run
+ */
+export async function dropRunGraphs(env, run) {
+  const db = await FalkorDB.connect({
+    password: env.FALKORDB_PASSWORD,
+    socket: { host: '127.0.0.1', port: Number(env.PRDM_FALKORDB_TEST_PORT || 6380), reconnectStrategy: false },
+  });
+  try {
+    for (const key of await db.list()) {
+      if (key.startsWith(`prdm:${run}_`)) await db.selectGraph(key).delete();
+    }
+  } finally {
+    await db.close();
+  }
 }
