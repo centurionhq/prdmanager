@@ -141,6 +141,9 @@ export interface BuildServerDeps {
    * omitted, `/api/auth/*` simply 404s like any other unmatched route. */
   pool?: Pool;
   mailer?: Mailer;
+  /** Where the sessions deleted outside this process are heard of (`./auth/session-revocation-listener.js`);
+   * returns how to stop. Only used with `pool` and `mailer`. */
+  sessionRevocations?: (onRevoked: (userId: string) => void) => () => Promise<void>;
   /** The design systems offered; the ones the package ships unless a test says otherwise. */
   designSystems?: DesignSystemCatalog;
   /** The isolated renderer; one that draws only if this machine can isolate it, unless a test says otherwise. */
@@ -305,6 +308,12 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
     // databaseHooks.session.delete.after hook needs both hubs to exist before it's constructed.
     const agentStreamRevocationHub: AgentStreamRevocationHub = createAgentStreamRevocationHub();
     const auth = buildAuth({ env, pool, mailer, clock, collabRevocationHub, agentStreamRevocationHub });
+    // WO-1352: the same two, for the sessions the Rust server deletes.
+    const stopSessionRevocations = deps.sessionRevocations?.((userId) => {
+      collabRevocationHub.revokeUser(userId);
+      agentStreamRevocationHub.revokeUser(userId);
+    });
+    if (stopSessionRevocations) app.addHook('onClose', stopSessionRevocations);
     app.decorate('auth', auth);
     // `global: false`: no route is rate-limited unless it opts in explicitly (register-auth.ts does,
     // per-path, via the exported keyed helper) — this plugin only ever supplies `app.createRateLimit`.

@@ -7,19 +7,24 @@
 //! `{org_slug}` of the path) or [`ProjectAccess`] (sees the `{project_slug}` of that organization).
 //! A `POST`, `PUT`, `PATCH` or `DELETE` passes the CSRF and origin check of Node before the session
 //! is looked at; other methods than these, `GET` and `HEAD` are refused. The session is not renewed.
+//!
+//! What `/api/auth/*` will need once it is served here, in the formats of better-auth: [`Cookies`],
+//! [`issue_csrf`], [`sessions`], [`password`], [`RateLimits`] and [`mail`]. No route uses them yet.
 
 mod bearer;
+mod cookies;
 mod csrf;
+mod limits;
+pub mod mail;
+pub mod password;
+pub mod sessions;
 
-use std::{borrow::Cow, sync::Arc};
+use std::{borrow::Cow, fmt::Write, sync::Arc};
 
 use axum::{
     extract::{FromRef, FromRequestParts, RawPathParams},
     http::{header, request::Parts, HeaderMap, Method},
 };
-use base64::{engine::general_purpose::STANDARD, Engine};
-use hmac::{Hmac, Mac};
-use sha2::Sha256;
 use sqlx::PgPool;
 
 pub use crate::permissions::ProjectRole;
@@ -29,6 +34,9 @@ use crate::{
 };
 pub(crate) use bearer::Windows;
 pub use bearer::{BearerAuth, Scope, Token, TokenKind};
+pub use cookies::{Cookie, CookieMode, Cookies};
+pub use csrf::{issue as issue_csrf, Csrf};
+pub use limits::{Attempt, RateLimits};
 
 /// The name better-auth gives the session cookie (`buildAuth` in `packages/server`), from the
 /// server's `NODE_ENV` and `PRDM_PUBLIC_URL`.
@@ -41,6 +49,36 @@ pub fn session_cookie_name(node_env: Option<&str>, public_url: &str) -> &'static
     } else {
         "better-auth.session_token"
     }
+}
+
+/// # Panics
+/// If the system gives no randomness.
+fn random_bytes<const N: usize>() -> [u8; N] {
+    let mut bytes = [0; N];
+    getrandom::fill(&mut bytes).expect("the system gives randomness");
+    bytes
+}
+
+/// The ids and tokens of better-auth: 32 characters, uniform over `[a-zA-Z0-9]`.
+fn random_id() -> String {
+    const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    // Rejection sampling: the bytes above the last whole alphabet would favour its start.
+    let limit = 256 - 256 % ALPHABET.len();
+    let mut id = String::with_capacity(32);
+    while id.len() < 32 {
+        let byte = usize::from(random_bytes::<1>()[0]);
+        if byte < limit {
+            id.push(char::from(ALPHABET[byte % ALPHABET.len()]));
+        }
+    }
+    id
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut out, byte| {
+        let _ = write!(out, "{byte:02x}");
+        out
+    })
 }
 
 /// What it takes to check a session. Cheap to clone.
@@ -93,16 +131,7 @@ impl SessionAuth {
 
     /// The session token of the request's cookie, only if its signature is ours.
     fn signed_token(&self, headers: &HeaderMap) -> Option<String> {
-        let value = cookie(headers, self.cookie_name)?;
-        // better-call quotes nothing, but reads a quoted value.
-        let value = value.strip_prefix('"').map_or(value.as_str(), |quoted| {
-            quoted.strip_suffix('"').unwrap_or(quoted)
-        });
-        let (token, signature) = value.rsplit_once('.')?;
-        let mut mac = Hmac::<Sha256>::new_from_slice(&self.secret).ok()?;
-        mac.update(token.as_bytes());
-        mac.verify_slice(&STANDARD.decode(signature).ok()?).ok()?;
-        (!token.is_empty()).then(|| token.to_owned())
+        cookies::verified(&self.secret, &cookie(headers, self.cookie_name)?)
     }
 
     async fn session(&self, token: &str) -> Result<Session, ApiError> {
