@@ -19,7 +19,7 @@ use tower_http::{
 };
 
 use crate::{
-    construir, designs, documents,
+    construir, derived, designs, documents,
     error::ApiError,
     files, graph_reads, history, mcp, orgs,
     state::{AppState, Settings},
@@ -36,6 +36,7 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
         .merge(designs::router())
         .merge(orgs::router())
         .merge(construir::router())
+        .merge(derived::router())
         .route_layer(CatchPanicLayer::custom(|_| {
             ApiError::internal("a handler panicked").into_response()
         }))

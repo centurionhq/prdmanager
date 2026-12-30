@@ -1,0 +1,65 @@
+/**
+ * WO-1317, WO-1318 (SDD-178 phase 3): the Rust gateway computes what is derived from the documents as this
+ * server does.
+ */
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { seedDerived } from '../helpers/derived-fixture.js';
+import { GATEWAY_BIN, openGatewayParity, type GatewayParity } from '../helpers/gateway-parity.js';
+
+describe.skipIf(!GATEWAY_BIN)('gateway parity: derived reads', () => {
+  let parity: GatewayParity;
+  let viewer: string;
+  let owner: string;
+  let outsider: string;
+  let org: string;
+  let base: string;
+  let emptyBase: string;
+  let reportId: string;
+
+  beforeAll(async () => {
+    parity = await openGatewayParity();
+    const organization = await parity.organization();
+    const project = await parity.project(organization.id);
+    const empty = await parity.project(organization.id);
+    const viewerUser = await parity.user(organization.id);
+    await parity.projectRole(project, viewerUser.id, 'viewer');
+    viewer = viewerUser.cookie;
+    const ownerUser = await parity.user(organization.id, 'owner');
+    owner = ownerUser.cookie;
+    outsider = (await parity.user((await parity.organization()).id, 'owner')).cookie;
+    ({ reportId } = await seedDerived(parity, organization, project, ownerUser.id));
+    org = `/api/app/organizations/${organization.slug}`;
+    base = `${org}/projects/${project.slug}`;
+    emptyBase = `${org}/projects/${empty.slug}`;
+  });
+  afterAll(() => parity?.close());
+
+  /** Who may ask, the same for every route of a project. */
+  async function access(path: string): Promise<void> {
+    await parity.same(`${base}${path}`, { cookie: viewer, status: 200 });
+    await parity.same(`${base}${path}`, { cookie: outsider, status: 404 });
+    await parity.same(`${base}${path}`, { status: 401 });
+    await parity.same(`${emptyBase}${path}`, { cookie: viewer, status: 404 });
+  }
+
+  /** For answers that carry the time of the request. */
+  async function sameIssues(url: string): Promise<unknown[]> {
+    const headers = { host: new URL(parity.env.publicUrl).host, cookie: owner };
+    const node = (await parity.app.inject({ method: 'GET', url, headers })).json<{ issues: Record<string, unknown>[] }>();
+    const rust = (await (await fetch(parity.base + url, { headers: { cookie: owner } })).json()) as typeof node;
+    const timeless = (body: typeof node) => body.issues.map((issue) => ({ ...issue, detectedAt: typeof issue.detectedAt }));
+    expect(timeless(rust)).toEqual(timeless(node));
+    return rust.issues;
+  }
+
+  test('drift, its issues and the detail of a report', async () => {
+    await access('/drift');
+    await parity.same(`${emptyBase}/drift`, { cookie: owner, status: 200 });
+    expect((await sameIssues(`${base}/drift/issues`)).length).toBeGreaterThan(2);
+    await access(`/drift/reports/${reportId}`);
+    const report = (await parity.same(`${base}/drift/reports/${reportId}`, { cookie: owner, status: 200 })) as { issues: unknown[] };
+    expect(report.issues).toHaveLength(2);
+    await parity.same(`${emptyBase}/drift/reports/${reportId}`, { cookie: owner, status: 404 });
+    await parity.same(`${base}/drift/reports/00000000-0000-0000-0000-000000000000`, { cookie: owner, status: 404 });
+  });
+});

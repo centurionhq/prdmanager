@@ -473,12 +473,12 @@ async fn commits(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[allow(dead_code)]
-struct ReportResult {
+pub(crate) struct ReportResult {
     mode: ReportMode,
     report_id: String,
     head_sha: String,
-    issues: Vec<ReportIssue>,
-    has_blocking_issues: bool,
+    pub(crate) issues: Vec<ReportIssue>,
+    pub(crate) has_blocking_issues: bool,
 }
 
 #[derive(Deserialize)]
@@ -491,19 +491,19 @@ enum ReportMode {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[allow(dead_code)]
-struct ReportIssue {
-    kind: String,
-    severity: Severity,
-    node_id: String,
+pub(crate) struct ReportIssue {
+    pub(crate) kind: String,
+    pub(crate) severity: Severity,
+    pub(crate) node_id: String,
     /// Optional, never `null`.
     #[serde(default, deserialize_with = "present")]
-    target: Option<String>,
-    message: String,
+    pub(crate) target: Option<String>,
+    pub(crate) message: String,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
-enum Severity {
+pub(crate) enum Severity {
     Error,
     Warning,
 }
@@ -512,17 +512,21 @@ fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>,
     String::deserialize(deserializer).map(Some)
 }
 
-/// Issue count and whether any blocks.
-fn verdict(result: Value) -> (usize, bool) {
+/// The stored result of a report, or `None` if it does not fit.
+pub(crate) fn report_result(result: Value) -> Option<ReportResult> {
     let is_sha = |sha: &str| {
         (7..=40).contains(&sha.len()) && sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
     };
     serde_json::from_value::<ReportResult>(result)
         .ok()
         .filter(|result| is_sha(&result.head_sha))
-        .map_or((0, false), |result| {
-            (result.issues.len(), result.has_blocking_issues)
-        })
+}
+
+/// Issue count and whether any blocks.
+fn verdict(result: Value) -> (usize, bool) {
+    report_result(result).map_or((0, false), |result| {
+        (result.issues.len(), result.has_blocking_issues)
+    })
 }
 
 #[derive(sqlx::FromRow)]
@@ -563,8 +567,8 @@ fn dashboard(history: &[ReportSummary]) -> Value {
     json!({ "official": official, "previews": previews, "history": history })
 }
 
-/// The stored reports only. The detail of one report and the live drift scan the documents, which
-/// Node does.
+/// The stored reports only. The detail of one report and the live drift scan the documents: they are
+/// in [`crate::derived`].
 async fn drift_reports(
     State(state): State<AppState>,
     access: ProjectAccess,
