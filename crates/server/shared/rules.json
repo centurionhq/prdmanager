@@ -1,0 +1,119 @@
+{
+ "docKinds": [
+  "MRD",
+  "PRD",
+  "FR",
+  "BC",
+  "SDD",
+  "ADR",
+  "WO",
+  "ART",
+  "FB"
+ ],
+ "labelByKind": {
+  "MRD": "Feature",
+  "PRD": "Feature",
+  "FR": "Feature",
+  "BC": "Feature",
+  "SDD": "Blueprint",
+  "ADR": "Blueprint",
+  "WO": "WorkOrder",
+  "ART": "Artifact",
+  "FB": "Feedback"
+ },
+ "nodeLabels": [
+  "Feature",
+  "Blueprint",
+  "WorkOrder",
+  "Artifact",
+  "Feedback"
+ ],
+ "docRelTypes": [
+  "EVOLVES_FROM",
+  "ARCHITECTS",
+  "IMPLEMENTS",
+  "PROVIDES_CONTEXT_FOR",
+  "INFORMS",
+  "JUSTIFIED_BY"
+ ],
+ "artifactSources": [
+  "meeting",
+  "email",
+  "slack",
+  "call",
+  "doc",
+  "other"
+ ],
+ "workOrderStatuses": [
+  "pending",
+  "in_progress",
+  "done",
+  "out_of_sync",
+  "archived"
+ ],
+ "fieldKeyPattern": "^[a-z][a-z0-9_]*$",
+ "templates": {
+  "MRD": "---\nid: MRD-?\ntype: MRD\ntitle: \"\"\nstatus: draft\njustified_by: []\ntags: []\n---\n\n## Problema\n\n## Mercado\n\n## Oportunidad\n",
+  "PRD": "---\nid: PRD-?\ntype: PRD\ntitle: \"\"\nstatus: draft\nimplements: []\njustified_by: []\ntags: []\n---\n\n## Problema\n\n## Alcance\n\n## Personas y trabajos\n\n## Métrica de éxito\n\n## Features derivadas\n",
+  "FR": "---\nid: FR-?\ntype: FR\ntitle: \"\"\nstatus: draft\nimplements: []\njustified_by: []\ntags: []\n---\n\n## Alcance\n\n## Criterio de aceptación\n\n- [ ]\n",
+  "BC": "---\nid: BC-?\ntype: BC\ntitle: \"\"\nstatus: draft\njustified_by: []\ntags: []\n---\n\n## Problema\n\n## Impacto esperado\n\n## Métrica de éxito\n\n## Costo estimado\n",
+  "SDD": "---\nid: SDD-?\ntype: SDD\ntitle: \"\"\nstatus: active\narchitects: []\nimpacts_paths: []\ntags: []\n---\n\n## Contexto\n\n## Arquitectura\n\n## Seguridad\n\n## Tareas\n\n- [ ]\n",
+  "ADR": "---\nid: ADR-?\ntype: ADR\ntitle: \"\"\nstatus: active\narchitects: []\nimpacts_paths: []\ntags: []\n---\n\n## Contexto\n\n## Decisiones\n\n## Tareas\n\n- [ ]\n",
+  "FB": "---\nid: FB-?\ntype: FB\ntitle: \"\"\nstatus: new\nsource: other\ninforms: []\nroot: true\ntags: []\n---\n\n## Feedback\n",
+  "ART": "---\nid: ART-?\ntype: ART\ntitle: \"\"\nstatus: active\nsource: other\nprovides_context_for: []\nroot: true\ntags: []\n---\n\n## Contexto\n"
+ },
+ "requiredSections": {
+  "BC": [
+   "## Problema",
+   "## Impacto esperado",
+   "## Métrica de éxito",
+   "## Costo estimado"
+  ],
+  "PRD": [
+   "## Problema",
+   "## Alcance",
+   "## Personas y trabajos",
+   "## Métrica de éxito",
+   "## Features derivadas"
+  ],
+  "FR": [
+   "## Alcance",
+   "## Criterio de aceptación"
+  ],
+  "SDD": [
+   "## Tareas"
+  ],
+  "ADR": [
+   "## Tareas"
+  ],
+  "MRD": [],
+  "WO": [],
+  "FB": [],
+  "ART": []
+ },
+ "forbiddenStaticFields": [
+  "id",
+  "type",
+  "closed_at",
+  "closed_by",
+  "resolved_by",
+  "commit_evidence",
+  "blueprint_hashes",
+  "assigned_to",
+  "claimed_at",
+  "completed_at",
+  "source_task",
+  "archived_at",
+  "archived_by",
+  "archive_category",
+  "archive_reason",
+  "close_reason",
+  "closed_forced"
+ ],
+ "forbiddenTerminalStatus": [
+  "closed",
+  "done",
+  "out_of_sync",
+  "archived"
+ ]
+}
