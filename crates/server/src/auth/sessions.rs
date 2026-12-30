@@ -111,6 +111,20 @@ pub async fn renew(pool: &PgPool, token: &str, dont_remember: bool) -> sqlx::Res
     }))
 }
 
+/// Announces that what `user_id` has open must be closed: a membership or a role was taken from
+/// them. Their sessions stay. Inside a transaction, it waits for the commit.
+///
+/// # Errors
+/// If the database fails.
+pub async fn announce_revoked(db: impl PgExecutor<'_>, user_id: &str) -> sqlx::Result<()> {
+    sqlx::query("SELECT pg_notify($1, $2)")
+        .bind(REVOKED_CHANNEL)
+        .bind(user_id)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 /// Ends one session. Inside a transaction, the announcement waits for the commit.
 ///
 /// # Errors

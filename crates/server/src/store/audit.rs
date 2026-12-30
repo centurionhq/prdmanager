@@ -64,11 +64,7 @@ fn secret_in_map(map: &Map<String, Value>, path: &str) -> Option<String> {
 /// # Errors
 /// If the metadata looks like it holds a secret, or the database fails.
 pub async fn record(conn: &mut PgConnection, entry: &Entry) -> Result<(), StoreError> {
-    if let Some(path) = secret_in_map(&entry.metadata, "") {
-        return Err(StoreError::Refused(format!(
-            "audit metadata at \"{path}\" looks like a secret and must not be logged"
-        )));
-    }
+    refuse_secrets(&entry.metadata)?;
     sqlx::query(
         "INSERT INTO audit_log \
          (org_id, project_id, actor_type, actor_id, action, target, metadata, ip, user_agent) \
@@ -85,6 +81,53 @@ pub async fn record(conn: &mut PgConnection, entry: &Entry) -> Result<(), StoreE
     .execute(conn)
     .await?;
     Ok(())
+}
+
+/// A row of `platform_audit_log`, which has no organization.
+#[derive(Debug)]
+pub struct PlatformEntry<'a> {
+    pub actor_type: &'a str,
+    pub actor_id: &'a str,
+    pub action: &'a str,
+    pub target: &'a str,
+    pub metadata: Map<String, Value>,
+    pub ip: Option<String>,
+    pub user_agent: Option<String>,
+}
+
+/// Appends one platform entry. No `RETURNING`: `prdm_app` may only insert.
+///
+/// # Errors
+/// As [`record`].
+pub async fn record_platform(
+    db: impl sqlx::PgExecutor<'_>,
+    entry: &PlatformEntry<'_>,
+) -> Result<(), StoreError> {
+    refuse_secrets(&entry.metadata)?;
+    sqlx::query(
+        "INSERT INTO platform_audit_log \
+         (actor_type, actor_id, action, target, metadata, ip, user_agent) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(entry.actor_type)
+    .bind(entry.actor_id)
+    .bind(entry.action)
+    .bind(entry.target)
+    .bind(sqlx::types::Json(&entry.metadata))
+    .bind(&entry.ip)
+    .bind(&entry.user_agent)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+fn refuse_secrets(metadata: &Map<String, Value>) -> Result<(), StoreError> {
+    match secret_in_map(metadata, "") {
+        Some(path) => Err(StoreError::Refused(format!(
+            "audit metadata at \"{path}\" looks like a secret and must not be logged"
+        ))),
+        None => Ok(()),
+    }
 }
 
 #[cfg(test)]

@@ -1,4 +1,4 @@
-//! `/api/auth/*` is served here only with `PRDM_GATEWAY_AUTH=1`; by default it is forwarded to Node.
+//! `/api/auth/*` and the writes of accounts are served here only with `PRDM_GATEWAY_AUTH=1`; by default it is forwarded to Node.
 
 mod support;
 
@@ -6,7 +6,7 @@ use std::net::SocketAddr;
 
 use prdm_server::config::Config;
 
-async fn sign_out(flag: Option<&str>) -> u16 {
+async fn post(flag: Option<&str>, path: &str) -> u16 {
     let config = Config::from_vars(|name| {
         Some(
             match name {
@@ -28,7 +28,7 @@ async fn sign_out(flag: Option<&str>) -> u16 {
     .unwrap();
     let address: SocketAddr = support::serve(prdm_server::app(&config)).await;
     let answer = reqwest::Client::new()
-        .post(format!("http://{address}/api/auth/sign-out"))
+        .post(format!("http://{address}{path}"))
         .header("host", "app.example.test")
         .header("content-type", "application/json")
         .body("{}")
@@ -40,8 +40,21 @@ async fn sign_out(flag: Option<&str>) -> u16 {
 
 #[tokio::test]
 async fn auth_is_forwarded_unless_the_flag_asks_for_it() {
-    assert_eq!(sign_out(None).await, 502);
-    assert_eq!(sign_out(Some("0")).await, 502);
+    let sign_out = "/api/auth/sign-out";
+    assert_eq!(post(None, sign_out).await, 502);
+    assert_eq!(post(Some("0"), sign_out).await, 502);
     // Signed out here, with no database needed for a request without a cookie.
-    assert_eq!(sign_out(Some("1")).await, 200);
+    assert_eq!(post(Some("1"), sign_out).await, 200);
+}
+
+#[tokio::test]
+async fn the_account_writes_are_forwarded_unless_the_flag_asks_for_them() {
+    for path in [
+        "/api/app/admin/organizations",
+        "/api/app/invitations/x/accept",
+    ] {
+        assert_eq!(post(None, path).await, 502, "{path}");
+        // Refused here by the CSRF check, before anything needs the database.
+        assert_eq!(post(Some("1"), path).await, 403, "{path}");
+    }
 }

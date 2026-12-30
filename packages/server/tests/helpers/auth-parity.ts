@@ -46,7 +46,7 @@ export function cookiesOf(answer: Answer): string {
     .join('; ');
 }
 
-function viaNetwork(base: string, method: string, path: string, headers: Record<string, string>, body: string | undefined): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; text: string }> {
+export function viaNetwork(base: string, method: string, path: string, headers: Record<string, string>, body: string | undefined): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; text: string }> {
   return new Promise((resolve, reject) => {
     const req = request(new URL(base + path), { method, headers: { ...headers, ...(body === undefined ? {} : { 'content-length': String(Buffer.byteLength(body)) }) } }, (res) => {
       const chunks: Buffer[] = [];

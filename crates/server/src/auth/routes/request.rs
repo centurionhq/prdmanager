@@ -96,7 +96,7 @@ fn type_name(value: Option<&Value>) -> &'static str {
 }
 
 /// `z.email()`; it refuses a leading dot and two dots in a row as well.
-pub(super) fn is_email(value: &str) -> bool {
+pub(crate) fn is_email(value: &str) -> bool {
     static EMAIL: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(
             r"^[A-Za-z0-9_'+\-.]*[A-Za-z0-9_+\-]@([A-Za-z0-9][A-Za-z0-9\-]*\.)+[A-Za-z]{2,}$",

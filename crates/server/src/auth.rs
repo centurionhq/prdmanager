@@ -38,6 +38,7 @@ pub use bearer::{BearerAuth, Scope, Token, TokenKind};
 pub use cookies::{Cookie, CookieMode, Cookies};
 pub use csrf::{issue as issue_csrf, Csrf};
 pub use limits::{Attempt, RateLimits};
+pub(crate) use routes::is_email;
 
 /// The name better-auth gives the session cookie (`buildAuth` in `packages/server`), from the
 /// server's `NODE_ENV` and `PRDM_PUBLIC_URL`.
@@ -54,14 +55,14 @@ pub fn session_cookie_name(node_env: Option<&str>, public_url: &str) -> &'static
 
 /// # Panics
 /// If the system gives no randomness.
-fn random_bytes<const N: usize>() -> [u8; N] {
+pub(crate) fn random_bytes<const N: usize>() -> [u8; N] {
     let mut bytes = [0; N];
     getrandom::fill(&mut bytes).expect("the system gives randomness");
     bytes
 }
 
 /// The ids and tokens of better-auth: 32 characters, uniform over `[a-zA-Z0-9]`.
-fn random_id() -> String {
+pub(crate) fn random_id() -> String {
     const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
     random_string(32, ALPHABET)
 }
@@ -80,7 +81,7 @@ fn random_string(length: usize, alphabet: &[u8]) -> String {
     text
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub(crate) fn hex(bytes: &[u8]) -> String {
     bytes.iter().fold(String::new(), |mut out, byte| {
         let _ = write!(out, "{byte:02x}");
         out
@@ -157,6 +158,28 @@ impl SessionAuth {
             name,
             two_factor_enabled,
         })
+    }
+
+    /// The session state of an [`crate::state::AppState`].
+    pub(crate) fn from_ref_state(state: &crate::state::AppState) -> Self {
+        Self::from_ref(state)
+    }
+
+    /// The CSRF and origin check of a request that writes.
+    pub(crate) fn check_csrf(&self, headers: &HeaderMap) -> Result<(), ApiError> {
+        csrf::check(headers, &self.trusted_origins)
+    }
+
+    /// The session, for a route that does not require one.
+    pub(crate) async fn optional(&self, headers: &HeaderMap) -> Result<Option<Session>, ApiError> {
+        let Some(token) = self.signed_token(headers) else {
+            return Ok(None);
+        };
+        match self.session(&token).await {
+            Ok(session) => Ok(Some(session)),
+            Err(error) if error.message() == "unauthorized" => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     async fn is_platform_admin(&self, user_id: &str) -> Result<bool, ApiError> {

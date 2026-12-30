@@ -18,6 +18,8 @@ mod two_factor;
 mod two_factor_verify;
 mod verification;
 
+pub(crate) use request::is_email;
+
 use std::{net::SocketAddr, sync::Arc};
 
 use axum::{
