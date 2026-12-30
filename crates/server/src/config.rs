@@ -4,6 +4,8 @@ use std::net::{IpAddr, SocketAddr};
 
 use reqwest::Url;
 
+use crate::graph;
+
 /// Where the gateway listens when `PRDM_GATEWAY_LISTEN` is unset. Loopback, and not the Node port.
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:4611";
 
@@ -21,6 +23,8 @@ pub struct Config {
     pub upstream: Url,
     /// `PRDM_GATEWAY_TRUST_PROXY=1`: a front proxy on this machine says who the client is.
     pub trust_proxy: bool,
+    /// What the graph route needs, from the variables the Node server reads. `None` leaves it proxied.
+    pub graph: Option<graph::Settings>,
 }
 
 impl Config {
@@ -47,11 +51,13 @@ impl Config {
                 ))
             }
         };
+        let graph = graph::Settings::from_vars(&var)?;
         Ok(Self {
             listen,
             log_filter,
             upstream,
             trust_proxy,
+            graph,
         })
     }
 }
