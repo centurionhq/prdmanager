@@ -3,6 +3,7 @@
 use chrono::Utc;
 use serde_json::{Map, Value};
 use sqlx::PgConnection;
+use uuid::Uuid;
 
 use super::{not_committed, Call, Stop};
 use crate::{
@@ -86,21 +87,34 @@ pub(super) async fn draft(
     title: &str,
     justified_by: Option<Vec<String>>,
 ) -> Result<String, Stop> {
-    let (Some(template), Some(folder)) = (RULES.templates.get(kind), folder(kind)) else {
-        return Err(Stop::Node);
-    };
-    let user = call.access.user_id.as_str();
     for id in justified_by.iter().flatten() {
         if documents::find(conn, call.project, id).await?.is_none() {
             return Err(Stop::Node);
         }
     }
-    let doc_id = counters::next_doc_id(conn, call.project, kind).await?;
-
-    let mut fields = Map::new();
+    let mut seeded = Map::new();
     if let Some(ids) = justified_by {
-        fields.insert("justified_by".to_owned(), ids.into());
+        seeded.insert("justified_by".to_owned(), ids.into());
     }
+    let user = call.access.user_id.as_str();
+    seeded_draft(conn, call.project, user, kind, title, seeded, None).await
+}
+
+/// A draft born with `fields` in its frontmatter and `appendix` after the body of its template.
+pub(super) async fn seeded_draft(
+    conn: &mut PgConnection,
+    project: Uuid,
+    user: &str,
+    kind: &str,
+    title: &str,
+    mut fields: Map<String, Value>,
+    appendix: Option<&str>,
+) -> Result<String, Stop> {
+    let (Some(template), Some(folder)) = (RULES.templates.get(kind), folder(kind)) else {
+        return Err(Stop::Node);
+    };
+    let doc_id = counters::next_doc_id(conn, project, kind).await?;
+
     for (key, value) in [
         ("id", doc_id.as_str()),
         ("type", kind),
@@ -110,13 +124,16 @@ pub(super) async fn draft(
     ] {
         fields.insert(key.to_owned(), value.into());
     }
-    let content = set_frontmatter_fields(template, &fields).map_err(|_| Stop::Node)?;
+    let mut content = set_frontmatter_fields(template, &fields).map_err(|_| Stop::Node)?;
+    if let Some(appendix) = appendix {
+        content = format!("{}\n\n{appendix}\n", content.trim_end());
+    }
     let hash = sha256_hex(&content);
     let path = format!("{folder}/{doc_id}-{}.md", slugify(title));
     let row = documents::insert(
         conn,
         documents::NewDocument {
-            project: call.project,
+            project,
             doc_id: &doc_id,
             kind,
             title,

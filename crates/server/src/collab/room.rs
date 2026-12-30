@@ -33,7 +33,7 @@ use yrs::{
 
 use super::{
     actor::{Author, ConnectionId, Disconnect, RoomMessage, Rooms, ServerWrite, Written},
-    guard,
+    draft_edit, guard,
     operations::{self, frontmatter_value, json_value, Failure, Operation, Roots, AGENT_ACTOR_ID},
     outbox::Outbox,
     permissions::{Access, DocumentName, Grant},
@@ -930,6 +930,40 @@ impl Room {
                     self.apply_own(update, author).await?
                 }
                 Ok(update) => Ok(json!({"applied": update.is_some()})),
+                Err(failure) => Err(failure),
+            },
+            Operation::Draft {
+                edits,
+                set,
+                unset,
+                kind,
+                on_behalf_of,
+            } => match draft_edit::draft(self.roots(), &edits, &set, &unset, &kind) {
+                Ok((Some(update), written)) => {
+                    let author = Author::Agent {
+                        agent_id: AGENT_ACTOR_ID.into(),
+                        on_behalf_of,
+                    };
+                    self.apply_own(update, author).await?.map(|_| written)
+                }
+                Ok((None, refused)) => Ok(refused),
+                Err(failure) => Err(failure),
+            },
+            Operation::Revert { edits, user_id } => {
+                match draft_edit::revert(self.roots(), &edits) {
+                    Ok(Some(update)) => self
+                        .apply_own(update, Author::User { user_id })
+                        .await?
+                        .map(|_| json!({"reverted": true})),
+                    Ok(None) => Ok(json!({"reverted": false})),
+                    Err(failure) => Err(failure),
+                }
+            }
+            Operation::Justify { ids, user_id } => match draft_edit::justify(self.roots(), &ids) {
+                Ok((update, linked)) => self
+                    .apply_own(update, Author::User { user_id })
+                    .await?
+                    .map(|_| json!({"justifiedBy": linked})),
                 Err(failure) => Err(failure),
             },
         })

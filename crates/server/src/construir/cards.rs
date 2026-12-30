@@ -30,8 +30,8 @@ const DESIGN_KINDS: &[&str] = &[
     "email",
 ];
 
-pub(super) static CARD: LazyLock<Rule> = LazyLock::new(card);
-pub(super) static PLAN: LazyLock<Rule> = LazyLock::new(plan);
+pub(crate) static CARD: LazyLock<Rule> = LazyLock::new(card);
+pub(crate) static PLAN: LazyLock<Rule> = LazyLock::new(plan);
 pub(super) static DESIGN_EDIT: LazyLock<Rule> = LazyLock::new(design_edit);
 
 fn id() -> Rule {
@@ -209,23 +209,23 @@ fn confirm(action: &'static [&'static str], title: Rule, more: Vec<Field>) -> Ru
 fn draft_card() -> Rule {
     let doc_ids = || array(text(1, 20), 1, 20);
     let path = matching(1, 300, r"^[^\n\r]*$");
-    confirm(
-        &["create_draft"],
-        title(),
-        vec![
-            req(
-                "documentKind",
-                one_of(&["BC", "PRD", "MRD", "FR", "SDD", "ADR", "ART"]),
-            ),
-            opt("initiativeId", id()),
-            opt("prdId", id()),
-            opt("passageException", trimmed(text(1, 500))),
-            opt("architects", doc_ids()),
-            opt("impactsPaths", array(trimmed(path), 1, 20)),
-            opt("justifiedBy", doc_ids()),
-            opt("providesContextFor", doc_ids()),
-        ],
-    )
+    object(vec![
+        req("id", id()),
+        req("kind", one_of(&["confirm"])),
+        req("action", one_of(&["create_draft"])),
+        req(
+            "documentKind",
+            one_of(&["BC", "PRD", "MRD", "FR", "SDD", "ADR", "ART"]),
+        ),
+        req("title", title()),
+        opt("initiativeId", id()),
+        opt("prdId", id()),
+        opt("passageException", trimmed(text(1, 500))),
+        opt("architects", doc_ids()),
+        opt("impactsPaths", array(trimmed(path), 1, 20)),
+        opt("justifiedBy", doc_ids()),
+        opt("providesContextFor", doc_ids()),
+    ])
 }
 
 fn design_cards() -> Vec<Rule> {
