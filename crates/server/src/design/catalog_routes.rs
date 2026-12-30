@@ -239,6 +239,10 @@ fn refused(skill: bool, path: &str, content: &str) -> bool {
         || (skill && content.len() > MAX_FILE_BYTES)
 }
 
+pub(super) fn accepts(skill: bool, files: &[(String, String)], deck: bool) -> bool {
+    checked(skill, files, deck).is_some()
+}
+
 /// `path → content` to keep, or `None` if anything is refused: none is taken then.
 fn checked(
     skill: bool,

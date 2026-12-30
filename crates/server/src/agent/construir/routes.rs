@@ -216,7 +216,12 @@ impl Gate {
         let (conversation, designs) = conversation(state, &access, &params).await?;
         let card = conversation.card.clone();
         let relayed = designs.cites || (designs.own && !self.shared.settings.design_turns);
-        if card.as_ref().is_some_and(|card| !cards::ours(card)) || relayed {
+        let answers_designs = self.shared.settings.design_turns;
+        if card
+            .as_ref()
+            .is_some_and(|card| !cards::ours(card, answers_designs))
+            || relayed
+        {
             return Ok(Outcome::Node(parts, body));
         }
         if let Some(limited) = routes::limited(&self.shared, &access.user_id) {

@@ -46,7 +46,7 @@ const BODY_LIMIT: usize = 1_048_576;
 pub(super) type CommentRates = Arc<Mutex<Windows<(bool, String)>>>;
 
 #[derive(Debug, Clone, Copy)]
-pub(super) enum Route {
+pub(crate) enum Route {
     Restore,
     Edit,
     Slides,
@@ -314,6 +314,8 @@ pub(super) struct Call {
     params: Vec<(String, String)>,
     pub rates: CommentRates,
     pub env: Arc<Env>,
+    /// What a card of Construir showed, which an approval asked from it must still find.
+    pub expected: Option<super::pins::Expected>,
 }
 
 /// A design of the project.
@@ -339,6 +341,7 @@ impl Call {
             params,
             rates,
             env,
+            expected: None,
         }
     }
 
@@ -642,61 +645,90 @@ async fn run(
         .iter()
         .map(|(name, value)| (name.to_owned(), value.to_owned()))
         .collect();
-    let call = Call {
-        state,
-        access,
-        parts,
-        body,
-        params,
-        rates,
-        env,
-    };
+    let call = Call::new(state, access, parts, body, params, rates, env);
+    dispatch(route, &call).await
+}
+
+/// A route of this module asked for by a confirmed card of Construir, with its body and parameters.
+/// `None` when it would not do it: the card says so in its own words.
+///
+/// # Errors
+/// The refusal of a route that has one, or a failure of the database.
+pub(crate) async fn invoke(
+    state: &AppState,
+    access: &ProjectAccess,
+    mut parts: Parts,
+    route: Route,
+    params: &[(&str, &str)],
+    body: &Value,
+    expected: Option<super::pins::Expected>,
+) -> Result<Option<Value>, ApiError> {
+    let kind = HeaderValue::from_static("application/json");
+    parts.headers.insert(header::CONTENT_TYPE, kind);
+    let params = params
+        .iter()
+        .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+        .collect();
+    let env = Arc::new(state.settings().design_env.clone());
+    let (state, access) = (state.clone(), access.clone());
+    let body = Bytes::from(body.to_string());
+    let rates = CommentRates::default();
+    let mut call = Call::new(state, access, parts, body, params, rates, env);
+    call.expected = expected;
+    match dispatch(route, &call).await {
+        Ok(Answer(_, answer)) => Ok(Some(answer.unwrap_or(Value::Null))),
+        Err(Stop::Refuse(error)) => Err(error),
+        Err(_) => Ok(None),
+    }
+}
+
+async fn dispatch(route: Route, call: &Call) -> Result<Answer, Stop> {
     match route {
-        Route::Restore => restore(&call).await,
-        Route::Edit => edit(&call).await,
-        Route::Slides => slides(&call).await,
-        Route::Tweaks => tweaks(&call).await,
-        Route::Undo => step(&call, false).await,
-        Route::Redo => step(&call, true).await,
-        Route::Lock => lock(&call).await,
-        Route::Unlock => unlock(&call).await,
-        Route::Comments => comments::list(&call).await,
-        Route::NewComment => comments::create(&call).await,
-        Route::CommentStatus => comments::set_status(&call).await,
-        Route::System => system_routes::detail(&call).await,
-        Route::NewSystem => system_routes::create(&call).await,
-        Route::EditSystem => system_routes::edit(&call).await,
-        Route::SystemVersions => system_routes::versions(&call).await,
-        Route::UndoSystem => system_routes::undo(&call).await,
-        Route::ApproveSystem => system_routes::approve(&call).await,
-        Route::ActivateSystem => system_routes::activate(&call).await,
-        Route::Systems => system_library::list(&call).await,
-        Route::ExportSystem => system_library::export(&call).await,
-        Route::ImportSystem => system_library::import(&call).await,
-        Route::SystemFromFiles => system_library::from_files(&call).await,
-        Route::SystemPreview => system_library::preview(&call).await,
-        Route::Link => pin_routes::link(&call).await,
-        Route::PinPreview => pin_routes::preview(&call).await,
-        Route::Approve => pin_routes::approve(&call).await,
-        Route::SendComments => job_routes::send_comments(&call).await,
-        Route::Jobs => job_routes::list(&call).await,
-        Route::Job => job_routes::detail(&call).await,
-        Route::CancelJob => job_routes::cancel(&call).await,
-        Route::RetryJob => job_routes::retry(&call).await,
-        Route::Catalog => catalog_routes::list(&call).await,
-        Route::Card => catalog_routes::detail(&call).await,
-        Route::Upload => catalog_routes::upload(&call).await,
-        Route::Review => catalog_routes::review(&call).await,
-        Route::UseTemplate => catalog_routes::use_template(&call).await,
-        Route::SaveTemplate => catalog_routes::save_template(&call).await,
-        Route::Connectors => connector_routes::list(&call).await,
-        Route::NewConnector => connector_routes::create(&call).await,
-        Route::EditConnector => connector_routes::update(&call).await,
-        Route::TestConnector => connector_routes::test(&call).await,
-        Route::Data => connector_routes::data(&call, false).await,
-        Route::RefreshData => connector_routes::data(&call, true).await,
-        Route::ImportSources => import_routes::capabilities(&call).await,
-        Route::Import => import_routes::import(&call).await,
+        Route::Restore => restore(call).await,
+        Route::Edit => edit(call).await,
+        Route::Slides => slides(call).await,
+        Route::Tweaks => tweaks(call).await,
+        Route::Undo => step(call, false).await,
+        Route::Redo => step(call, true).await,
+        Route::Lock => lock(call).await,
+        Route::Unlock => unlock(call).await,
+        Route::Comments => comments::list(call).await,
+        Route::NewComment => comments::create(call).await,
+        Route::CommentStatus => comments::set_status(call).await,
+        Route::System => system_routes::detail(call).await,
+        Route::NewSystem => system_routes::create(call).await,
+        Route::EditSystem => system_routes::edit(call).await,
+        Route::SystemVersions => system_routes::versions(call).await,
+        Route::UndoSystem => system_routes::undo(call).await,
+        Route::ApproveSystem => system_routes::approve(call).await,
+        Route::ActivateSystem => system_routes::activate(call).await,
+        Route::Systems => system_library::list(call).await,
+        Route::ExportSystem => system_library::export(call).await,
+        Route::ImportSystem => system_library::import(call).await,
+        Route::SystemFromFiles => system_library::from_files(call).await,
+        Route::SystemPreview => system_library::preview(call).await,
+        Route::Link => pin_routes::link(call).await,
+        Route::PinPreview => pin_routes::preview(call).await,
+        Route::Approve => pin_routes::approve(call).await,
+        Route::SendComments => job_routes::send_comments(call).await,
+        Route::Jobs => job_routes::list(call).await,
+        Route::Job => job_routes::detail(call).await,
+        Route::CancelJob => job_routes::cancel(call).await,
+        Route::RetryJob => job_routes::retry(call).await,
+        Route::Catalog => catalog_routes::list(call).await,
+        Route::Card => catalog_routes::detail(call).await,
+        Route::Upload => catalog_routes::upload(call).await,
+        Route::Review => catalog_routes::review(call).await,
+        Route::UseTemplate => catalog_routes::use_template(call).await,
+        Route::SaveTemplate => catalog_routes::save_template(call).await,
+        Route::Connectors => connector_routes::list(call).await,
+        Route::NewConnector => connector_routes::create(call).await,
+        Route::EditConnector => connector_routes::update(call).await,
+        Route::TestConnector => connector_routes::test(call).await,
+        Route::Data => connector_routes::data(call, false).await,
+        Route::RefreshData => connector_routes::data(call, true).await,
+        Route::ImportSources => import_routes::capabilities(call).await,
+        Route::Import => import_routes::import(call).await,
     }
 }
 

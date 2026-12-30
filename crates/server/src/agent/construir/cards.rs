@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::{draft_rules, requirements, tools::scan};
+use super::{design, draft_rules, requirements, tools::scan};
 use crate::{
     auth::ProjectAccess,
     design::NewDesign,
@@ -18,6 +18,7 @@ use crate::{
     jobs::{JobsError, Limit, Queue},
     livedoc::{Doc, Origin},
     permissions::Action,
+    quotas::Limits,
     state::AppState,
     store::audit,
     writes,
@@ -39,9 +40,10 @@ pub(super) fn not_pending() -> ApiError {
 /// `MAX_QUEUED_DESIGN_JOBS`.
 const MAX_QUEUED_JOBS: i64 = 5;
 
-/// The cards this server's tools leave; the rest are Node's to answer.
-pub(super) fn ours(card: &Value) -> bool {
-    card["kind"] == "questions"
+/// The cards this server answers: those its tools leave, and with the turns over designs all of them.
+pub(super) fn ours(card: &Value, designs: bool) -> bool {
+    designs
+        || card["kind"] == "questions"
         || matches!(
             card["action"].as_str(),
             Some("create_draft" | "create_feedback" | "save_preference" | "forget_preference")
@@ -158,6 +160,8 @@ pub(super) enum Answer {
     SavePreference(String),
     ForgetPreference,
     Design,
+    /// A card of designs, design systems, export, import or delivery, with what came with the click.
+    Designs(Map<String, Value>),
 }
 
 fn escaped(text: &str) -> String {
@@ -243,6 +247,11 @@ pub(super) async fn resolve(
     if card["kind"] != "confirm" || kind != Some("confirm") {
         return Err(ApiError::validation("the answer does not match the card"));
     }
+    let action = card["action"].as_str().unwrap_or_default();
+    if design::cards::handles(action) {
+        design::cards::check(state, access, card, &given.body).await?;
+        return Ok(Answer::Designs(given.body.clone()));
+    }
     if given.body.get("confirmed") != Some(&Value::Bool(true)) {
         return Ok(Answer::Declined);
     }
@@ -280,6 +289,8 @@ pub(super) struct Made {
     pub(super) answered_card: Option<Value>,
     /// A question for the server to research before the turn.
     pub(super) research: Option<String>,
+    /// The next card of the same errand, which the turn only has to talk about.
+    pub(super) card: Option<Value>,
 }
 
 pub(super) enum Failed {
@@ -288,17 +299,20 @@ pub(super) enum Failed {
     Made(ApiError),
 }
 
-struct Applying<'a> {
-    state: &'a AppState,
-    access: &'a ProjectAccess,
-    parts: Parts,
-    conversation: Uuid,
-    project: Uuid,
+pub(super) struct Applying<'a> {
+    pub(super) state: &'a AppState,
+    pub(super) access: &'a ProjectAccess,
+    pub(super) parts: Parts,
+    pub(super) conversation: Uuid,
+    pub(super) project: Uuid,
+    pub(super) slug: &'a str,
+    /// What the design quota of the day is judged against.
+    pub(super) limits: Limits,
 }
 
 impl Applying<'_> {
     /// For what follows a creation that already happened: it is logged, never fatal.
-    async fn audit(&mut self, action: &str, target: &str, metadata: Value) {
+    pub(super) async fn audit(&mut self, action: &str, target: &str, metadata: Value) {
         let recorded = async {
             let origin = Origin::from_request_parts(&mut self.parts, self.state).await?;
             let mut tx = self.state.tenant(&self.access.org_id).await?;
@@ -366,6 +380,7 @@ impl Applying<'_> {
             opening,
             research: Some(format!("¿Qué hay en este proyecto que sustente, acote o contradiga el {kind} «{title}»{from}?")),
             answered_card: None,
+            card: None,
         })
     }
 
@@ -431,6 +446,9 @@ impl Applying<'_> {
         }
         .await;
         let document = found.map_err(Failed::NothingMade)?;
+        if let Some(existing) = card["designId"].as_str() {
+            return design::cards::change_design(self, card, existing).await;
+        }
         let kind = card["designKind"].as_str().unwrap_or_default();
         let design = NewDesign {
             conversation: Some(self.conversation),
@@ -581,15 +599,31 @@ async fn record(
     .map_err(ApiError::internal)
 }
 
+/// Who is answering and how.
+pub(super) struct Answering<'a> {
+    pub(super) state: &'a AppState,
+    pub(super) access: &'a ProjectAccess,
+    pub(super) conversation: Uuid,
+    /// The organization of the path.
+    pub(super) slug: &'a str,
+    /// What the design quota of the day is judged against.
+    pub(super) limits: Limits,
+}
+
 /// Does what a claimed card asked for.
 pub(super) async fn apply(
-    state: &AppState,
-    access: &ProjectAccess,
+    by: Answering<'_>,
     parts: Parts,
-    conversation: Uuid,
     card: &Value,
     answer: Answer,
 ) -> Result<Made, Failed> {
+    let Answering {
+        state,
+        access,
+        conversation,
+        slug,
+        limits,
+    } = by;
     let project = access
         .project_id
         .parse()
@@ -600,6 +634,8 @@ pub(super) async fn apply(
         parts,
         conversation,
         project,
+        slug,
+        limits,
     };
     match answer {
         Answer::Said {
@@ -619,5 +655,6 @@ pub(super) async fn apply(
         Answer::SavePreference(text) => applying.save_preference(card, text).await,
         Answer::ForgetPreference => applying.forget_preference(card).await,
         Answer::Design => applying.design(card).await,
+        Answer::Designs(click) => design::cards::apply(&mut applying, card, &click).await,
     }
 }

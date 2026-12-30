@@ -2,8 +2,8 @@
 //! The model creates nothing: what would is a card that waits for the person's click. Only `edit_draft`
 //! writes, into the conversation's own draft, and what it writes can be undone.
 //!
-//! Of designs only the proposal of a new one is here; the other tools of designs, design systems,
-//! export, import and data sources are Node's, and so is a turn about a design (see [`super::turn`]).
+//! Without `PRDM_RUST_DESIGN_TURNS` only the proposal of a new design is offered of all that has to do
+//! with designs, and a turn about one is Node's (see [`super::turn`]).
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -54,6 +54,14 @@ pub(super) struct Scope {
     pub(super) doc_id: Arc<OnceLock<String>>,
     /// The designs the turn is about, known once it is prepared.
     pub(super) design: Arc<design::DesignTurn>,
+    /// The organization of the path.
+    pub(super) org_slug: String,
+}
+
+impl Scope {
+    pub(super) fn org_slug(&self) -> String {
+        self.org_slug.clone()
+    }
 }
 
 const ATTACHMENT_PAGE_CHARS: usize = 8_000;
@@ -116,7 +124,14 @@ fn action_of(name: &str) -> Action {
         | "set_design_tokens"
         | "edit_design_source"
         | "edit_design_element"
-        | "edit_slides" => Action::EditDocument,
+        | "edit_slides"
+        | "propose_variants"
+        | "propose_variant_choice"
+        | "propose_own_content"
+        | "propose_duplicate"
+        | "propose_import"
+        | "propose_design_system"
+        | "edit_design_system" => Action::EditDocument,
         "propose_feedback" => Action::SubmitFeedback,
         _ => Action::View,
     }
@@ -134,7 +149,8 @@ fn spec(definition: &prdm_agent::ToolDefinition) -> ToolSpec {
                 | "edit_design_element"
                 | "edit_slides"
         ),
-        terminal: matches!(name, "ask_user" | "record_evidence") || name.starts_with("propose_"),
+        terminal: matches!(name, "ask_user" | "record_evidence" | "edit_design_system")
+            || name.starts_with("propose_"),
         max_output_bytes: match name {
             // A page at its worst, every character escaped.
             "read_attachment" | "read_design_file" => 100 * 1024,
@@ -346,13 +362,18 @@ impl ConstruirTools {
 
     /// Only a new design: a conversation that already has one is answered by Node.
     async fn propose_design(&self, input: &Value) -> Result<Value, ToolError> {
+        let mut card = input.clone();
         if !input["designId"].is_null() {
-            return Err(refused(
-                "unknown_design",
-                "this conversation has no design with that id; omit designId to make a new one",
-            ));
+            // A change is confirmed against the real name of the design.
+            let design = self.listed_one(&input["designId"]).await.map_err(|_| {
+                refused(
+                    "unknown_design",
+                    "this conversation has no design with that id; omit designId to make a new one",
+                )
+            })?;
+            card["title"] = design.title.into();
         }
-        self.confirm("generate_design", input.clone()).await?;
+        self.confirm("generate_design", card).await?;
         Ok(
             json!({ "proposed": input["designKind"], "status": "waiting for the person to confirm" }),
         )
@@ -691,8 +712,12 @@ impl ConstruirTools {
 
 impl Tools for ConstruirTools {
     fn specs(&self) -> &[ToolSpec] {
+        if self.scope.design.talks_only() {
+            return &[];
+        }
         self.offered.get_or_init(|| {
             let mut offered = self.specs.clone();
+            offered.retain(|spec| self.scope.design.offers(&spec.definition.name));
             if self.designs {
                 offered.extend(design::specs(&self.scope.design, spec));
             }
@@ -711,6 +736,9 @@ impl Tools for ConstruirTools {
                 | "propose_send_comments"
                 | "propose_design_link"
                 | "propose_design_approval"
+                | "propose_design_system"
+                | "propose_export"
+                | "propose_import"
         ) {
             without_blanks(schema, arguments)
         } else {

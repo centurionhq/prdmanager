@@ -2,11 +2,8 @@
 //! Associating, publishing and approving only leave a card: the person's click does it. Looking at the
 //! approved revision changes nothing.
 
-use std::fmt::Write as _;
-
 use prdm_agent::ToolError;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -38,19 +35,6 @@ struct Document {
     doc_id: String,
     kind: String,
     state: String,
-}
-
-/// Which design system, and with which tokens, the card's designs were seen with.
-fn stamp(system: Option<&PinnedSystem>) -> String {
-    let seen = system.map_or(Value::Null, |system| {
-        json!([system.id, system.version, system.tokens_css])
-    });
-    Sha256::digest(seen.to_string().as_bytes())
-        .iter()
-        .fold(String::new(), |mut hex, byte| {
-            let _ = write!(hex, "{byte:02x}");
-            hex
-        })
 }
 
 /// The screens that differ between two revisions, by each file's own version.
@@ -341,7 +325,7 @@ impl ConstruirTools {
             json!({
                 "title": document.doc_id, "docId": document.doc_id, "versionId": version,
                 "contentHash": hash, "designs": designs, "skipped": skipped,
-                "systemStamp": stamp(system.as_ref()),
+                "systemStamp": pins::system_stamp(system.as_ref()),
             }),
         )
         .await?;
@@ -416,7 +400,7 @@ impl ConstruirTools {
             "approve_designs",
             json!({
                 "title": document.doc_id, "docId": document.doc_id, "designs": designs,
-                "systemStamp": stamp(system.as_ref()),
+                "systemStamp": pins::system_stamp(system.as_ref()),
             }),
         )
         .await?;

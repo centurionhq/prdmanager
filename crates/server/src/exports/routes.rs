@@ -510,3 +510,39 @@ async fn preview(
         json!({ "url": first, "revision": number, "expiresAt": expires })
     }))
 }
+
+/// Why this format of the design cannot be had here, as the person reads it (`exporter.refusal`).
+pub(super) async fn refusal(
+    state: &AppState,
+    access: &ProjectAccess,
+    renderer: Arc<Renderer>,
+    design: Uuid,
+    format: &str,
+) -> Result<Option<String>, ApiError> {
+    let params = HashMap::from([("design_id".to_owned(), design.to_string())]);
+    let (_, head) = find_design(state, access, &params).await?;
+    let abilities = abilities(renderer).await?;
+    Ok(unavailable(format, &head, access, abilities).map(|(_, message)| message.to_owned()))
+}
+
+/// Queues an export of the design, as the app's own route: the id of its job.
+pub(super) async fn queue(
+    state: &AppState,
+    access: &ProjectAccess,
+    renderer: Arc<Renderer>,
+    design: Uuid,
+    request: &serde_json::Value,
+) -> Result<String, ApiError> {
+    let params = HashMap::from([("design_id".to_owned(), design.to_string())]);
+    let (_, head) = find_design(state, access, &params).await?;
+    let request =
+        ExportRequest::parse(request).ok_or_else(|| ApiError::validation("invalid request"))?;
+    let answer = ask(state, access, renderer, design, &head, &request).await?;
+    let body = axum::body::to_bytes(answer.into_body(), MAX_ANSWER)
+        .await
+        .map_err(ApiError::internal)?;
+    let body: serde_json::Value = serde_json::from_slice(&body).map_err(ApiError::internal)?;
+    Ok(body["export"]["id"].as_str().unwrap_or_default().to_owned())
+}
+
+const MAX_ANSWER: usize = 64 * 1024;

@@ -2,6 +2,7 @@
 //! `design-repository.ts`.
 
 use prdm_design_html::system::{tokens_to_css, SystemDocument};
+use sha2::Digest as _;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -239,4 +240,143 @@ pub(crate) async fn publication_preview(
 pub(crate) fn is_screen(path: &str) -> bool {
     let extension = path.rsplit_once('.').map(|(_, extension)| extension);
     matches!(extension, Some("html" | "svg"))
+}
+
+/// Which design system, and with which tokens, designs were seen with (`designSystemStamp`).
+pub(crate) fn system_stamp(system: Option<&PinnedSystem>) -> String {
+    use std::fmt::Write as _;
+    let seen = system.map_or(serde_json::Value::Null, |system| {
+        serde_json::json!([system.id, system.version, system.tokens_css])
+    });
+    sha2::Sha256::digest(seen.to_string().as_bytes())
+        .iter()
+        .fold(String::new(), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
+}
+
+/// The designs a person was shown when they confirmed on a list of them.
+#[derive(Debug, Clone)]
+pub(crate) struct Expected {
+    pub designs: Vec<(Uuid, i32)>,
+    /// A publication pins every design of the document, so none may be there beyond the listed; an
+    /// approval, only those.
+    pub exact: bool,
+    pub stamp: String,
+}
+
+impl Expected {
+    /// What a card of the conversation listed.
+    pub(crate) fn of_card(card: &serde_json::Value, exact: bool) -> Self {
+        let designs = card["designs"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|design| {
+                let id = Uuid::parse_str(design["designId"].as_str()?).ok()?;
+                Some((id, i32::try_from(design["revision"].as_i64()?).ok()?))
+            })
+            .collect();
+        Self {
+            designs,
+            exact,
+            stamp: card["systemStamp"].as_str().unwrap_or_default().to_owned(),
+        }
+    }
+}
+
+/// What a pinning fixes and over what.
+pub(crate) struct Pinning<'a> {
+    pub org: &'a str,
+    pub project: Uuid,
+    pub document: Uuid,
+    pub version: Uuid,
+    pub system: Option<&'a PinnedSystem>,
+    pub user: &'a str,
+    pub only: Option<Uuid>,
+    pub expected: Option<&'a Expected>,
+}
+
+/// Pins the designs of a document, on the transaction the caller publishes or approves in. Answers
+/// every design with something finished or being made, or `None` when they are not what was shown:
+/// the caller rolls back then.
+pub(crate) async fn pin_document(
+    conn: &mut PgConnection,
+    pinning: &Pinning<'_>,
+) -> sqlx::Result<Option<Vec<Pinnable>>> {
+    let expected = pinning.expected;
+    if expected.is_some_and(|expected| expected.stamp != system_stamp(pinning.system)) {
+        return Ok(None);
+    }
+    if expected.is_some() {
+        // Locked so that no design moves on between being compared and being pinned.
+        sqlx::query(
+            "SELECT id FROM design_projects WHERE project_id = $1 AND document_id = $2 \
+             FOR NO KEY UPDATE",
+        )
+        .bind(pinning.project)
+        .bind(pinning.document)
+        .execute(&mut *conn)
+        .await?;
+    }
+    let listed = |id: Uuid| {
+        expected.and_then(|expected| {
+            let found = expected.designs.iter().find(|(design, _)| *design == id);
+            found.map(|(_, revision)| *revision)
+        })
+    };
+    let system = pinning.system;
+    let mut pinned = Vec::new();
+    for design in pinnable(&mut *conn, pinning.project, pinning.document, pinning.only).await? {
+        if expected.is_some_and(|expected| !expected.exact) && listed(design.id).is_none() {
+            continue;
+        }
+        if design.revision.is_none() && !design.generating {
+            continue;
+        }
+        if let Some(revision) = design.revision {
+            sqlx::query(
+                "INSERT INTO design_pins (org_id, project_id, document_id, document_version_id, \
+                 design_id, revision, section_anchor, design_system_id, design_system_version, \
+                 tokens_css, pinned_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
+            )
+            .bind(pinning.org)
+            .bind(pinning.project)
+            .bind(pinning.document)
+            .bind(pinning.version)
+            .bind(design.id)
+            .bind(revision)
+            .bind(&design.section_anchor)
+            .bind(system.map(|system| &system.id))
+            .bind(system.and_then(|system| system.version))
+            .bind(system.map_or("", |system| system.tokens_css.as_str()))
+            .bind(pinning.user)
+            .execute(&mut *conn)
+            .await?;
+        }
+        pinned.push(design);
+    }
+    if let Some(expected) = expected {
+        let fixed: Vec<(Uuid, i32)> = pinned
+            .iter()
+            .filter_map(|design| Some((design.id, design.revision?)))
+            .collect();
+        let unchanged = fixed.len() == expected.designs.len()
+            && fixed
+                .iter()
+                .all(|(id, revision)| listed(*id) == Some(*revision));
+        if !unchanged {
+            return Ok(None);
+        }
+    }
+    Ok(Some(pinned))
+}
+
+/// A pinned design as the app reads it.
+pub(crate) fn pinned_view(design: &Pinnable) -> serde_json::Value {
+    serde_json::json!({
+        "designId": design.id, "title": design.title, "revision": design.revision,
+        "generating": design.generating,
+    })
 }

@@ -143,44 +143,30 @@ pub(super) async fn approve(call: &Call) -> Result<Answer, Stop> {
     let Some(version) = version.filter(|_| PINNED_KINDS.contains(&found.kind.as_str())) else {
         return Err(Stop::Node);
     };
-    let designs = pins::pinnable(&mut tx, project, found.id, only).await?;
+    let pinning = pins::Pinning {
+        org,
+        project,
+        document: found.id,
+        version,
+        system: system.as_ref(),
+        user: &call.access.user_id,
+        only,
+        expected: call.expected.as_ref(),
+    };
+    let designs = pins::pin_document(&mut tx, &pinning)
+        .await?
+        .ok_or(Stop::Node)?;
     if designs.iter().all(|design| design.revision.is_none()) {
         return Err(Stop::Node);
     }
-    let mut approved = Vec::new();
-    for design in designs {
-        if design.revision.is_none() && !design.generating {
-            continue;
+    for design in &designs {
+        if let Some(revision) = design.revision {
+            let metadata = json!({ "docId": doc_id, "revision": revision });
+            call.audit(&mut tx, "design.version_approved", design.id, metadata)
+                .await?;
         }
-        approved.push(json!({
-            "designId": design.id, "title": design.title, "revision": design.revision,
-            "generating": design.generating,
-        }));
-        let Some(revision) = design.revision else {
-            continue;
-        };
-        sqlx::query(
-            "INSERT INTO design_pins (org_id, project_id, document_id, document_version_id, design_id, \
-             revision, section_anchor, design_system_id, design_system_version, tokens_css, pinned_by) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)",
-        )
-        .bind(org)
-        .bind(project)
-        .bind(found.id)
-        .bind(version)
-        .bind(design.id)
-        .bind(revision)
-        .bind(&design.section_anchor)
-        .bind(system.as_ref().map(|system| &system.id))
-        .bind(system.as_ref().and_then(|system| system.version))
-        .bind(system.as_ref().map_or("", |system| system.tokens_css.as_str()))
-        .bind(&call.access.user_id)
-        .execute(&mut *tx)
-        .await?;
-        let metadata = json!({ "docId": doc_id, "revision": revision });
-        call.audit(&mut tx, "design.version_approved", design.id, metadata)
-            .await?;
     }
+    let approved: Vec<Value> = designs.iter().map(pins::pinned_view).collect();
     tx.commit().await?;
     ok(json!({ "designs": approved }))
 }

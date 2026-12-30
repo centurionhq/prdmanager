@@ -3,9 +3,12 @@
 //! or the element it changes.
 
 mod canvas;
+pub(super) mod cards;
 mod comments;
 mod delivery;
 mod element;
+mod offers;
+mod systems;
 
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
@@ -111,6 +114,8 @@ pub(super) struct Info {
     pub(super) element: Option<Element>,
     /// What the person asked: the summary of the revisions.
     pub(super) request: String,
+    /// The names of the files the person attached to this message.
+    pub(super) files: Vec<String>,
 }
 
 impl Info {
@@ -194,11 +199,45 @@ pub(super) struct Done {
 pub(super) struct DesignTurn {
     pub(super) info: OnceLock<Info>,
     done: Mutex<Done>,
+    talk_only: OnceLock<()>,
+    all: OnceLock<()>,
 }
 
 impl DesignTurn {
     pub(super) fn done(&self) -> MutexGuard<'_, Done> {
         self.done.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// With the turns over designs on, the tools of design systems, export, import, data sources and
+    /// own content are offered too.
+    pub(super) fn offer_all(&self) {
+        let _ = self.all.set(());
+    }
+
+    pub(super) fn offers(&self, name: &str) -> bool {
+        const ONLY_WITH_DESIGNS: [&str; 11] = [
+            "propose_variants",
+            "propose_variant_choice",
+            "list_data_sources",
+            "propose_own_content",
+            "propose_duplicate",
+            "propose_export",
+            "propose_import",
+            "find_design_systems",
+            "show_design_system",
+            "propose_design_system",
+            "edit_design_system",
+        ];
+        self.all.get().is_some() || !ONLY_WITH_DESIGNS.contains(&name)
+    }
+
+    /// The turn that follows a card with another card: it has nothing to do but say so.
+    pub(super) fn talk_only(&self) {
+        let _ = self.talk_only.set(());
+    }
+
+    pub(super) fn talks_only(&self) -> bool {
+        self.talk_only.get().is_some()
     }
 
     pub(super) fn specs(&self) -> impl Iterator<Item = &'static prdm_agent::ToolDefinition> {
@@ -472,6 +511,17 @@ impl ConstruirTools {
             "present_deck" => self.present_deck().await,
             "read_design_element" => self.read_design_element(input).await,
             "edit_design_element" => self.edit_design_element(input).await,
+            "propose_variants" => self.propose_variants(input).await,
+            "propose_variant_choice" => self.propose_variant_choice(input).await,
+            "propose_duplicate" => self.propose_duplicate(input).await,
+            "propose_export" => self.propose_export(input).await,
+            "propose_import" => self.propose_import(input).await,
+            "propose_own_content" => self.propose_own_content(input).await,
+            "list_data_sources" => self.list_data_sources(input).await,
+            "find_design_systems" => self.find_design_systems(input).await,
+            "show_design_system" => self.show_design_system(input).await,
+            "propose_design_system" => self.propose_design_system(input).await,
+            "edit_design_system" => self.edit_design_system(input).await,
             _ => return None,
         })
     }

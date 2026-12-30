@@ -27,6 +27,16 @@ import { proposeForgetPreferenceTool, proposePreferenceTool } from '../../src/ag
 import { readAttachmentTool } from '../../src/agent/tools/read-attachment.js';
 import { searchEvidenceTool } from '../../src/agent/tools/search-evidence.js';
 import { setPlanTool } from '../../src/agent/tools/set-plan.js';
+import { editDesignSystemTool } from '../../src/agent/tools/edit-design-system.js';
+import { findDesignSystemsTool } from '../../src/agent/tools/find-design-systems.js';
+import { listDataSourcesTool } from '../../src/agent/tools/list-data-sources.js';
+import { proposeDesignSystemTool } from '../../src/agent/tools/propose-design-system.js';
+import { proposeDuplicateTool } from '../../src/agent/tools/propose-duplicate.js';
+import { proposeExportTool } from '../../src/agent/tools/propose-export.js';
+import { proposeImportTool } from '../../src/agent/tools/propose-import.js';
+import { proposeOwnContentTool } from '../../src/agent/tools/propose-own-content.js';
+import { proposeVariantChoiceTool, proposeVariantsTool } from '../../src/agent/tools/propose-variants.js';
+import { showDesignSystemTool } from '../../src/agent/tools/show-design-system.js';
 import { createDeckTools } from '../../src/agent/tools/deck-slides.js';
 import { DESIGN_COMMENT_TOOLS } from '../../src/agent/tools/design-comments.js';
 import { createDesignDeliveryTools } from '../../src/agent/tools/design-delivery.js';
@@ -80,12 +90,23 @@ const CONSTRUIR_TOOLS = [
   searchEvidenceTool,
   proposeFeedbackTool,
   proposeDesignTool,
+  proposeVariantsTool,
+  proposeVariantChoiceTool,
   checkRequirementsTool,
   readAttachmentTool,
   proposePreferenceTool,
   proposeForgetPreferenceTool,
+  listDataSourcesTool({} as never),
   openSketchTool,
+  proposeOwnContentTool,
+  proposeDuplicateTool,
+  proposeExportTool({} as never),
+  proposeImportTool({} as never, 'x'),
   createEditDraftTool({} as never),
+  findDesignSystemsTool({} as never),
+  showDesignSystemTool({} as never),
+  proposeDesignSystemTool({} as never),
+  editDesignSystemTool({} as never),
 ];
 /** The tools a turn adds for the designs it is about (`prepareConstruirTurn`), in its order. */
 const DESIGN_TOOLS = [

@@ -395,6 +395,35 @@ pub(crate) async fn submit_construir_feedback(
     })
 }
 
+/// The publication a person confirmed on a card of Construir, over the designs it listed to them.
+pub(crate) async fn publish_construir(
+    state: AppState,
+    access: ProjectAccess,
+    parts: Parts,
+    doc_id: &str,
+    version_id: &str,
+    content_hash: &str,
+    expected: &crate::design::pins::Expected,
+) -> Result<Value, ApiError> {
+    let call = Call {
+        project: Uuid::parse_str(&access.project_id).map_err(ApiError::internal)?,
+        state,
+        access,
+        parts,
+        body: Bytes::new(),
+        id: doc_id.to_owned(),
+        mcp: None,
+    };
+    let published =
+        publish::publish_version(&call, version_id, content_hash, Some(expected), true).await;
+    published.map_err(|stop| match stop {
+        Stop::Refuse(error) | Stop::Failed(error) => error,
+        Stop::Node => ApiError::conflict(format!(
+            "cannot publish {doc_id}: revisá lo que marca check_requirements y pedí publicar de nuevo"
+        )),
+    })
+}
+
 /// The draft a confirmed card of Construir asks for; answers its id.
 pub(crate) async fn create_construir_draft(
     conn: &mut PgConnection,

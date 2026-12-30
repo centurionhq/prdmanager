@@ -1,7 +1,8 @@
 //! The exports and previews of designs (WO-1362): the routes, the job lanes `export` and `video`,
 //! and the preview listener, over `crates/export`. All of it is off by default:
 //!
-//! - `PRDM_GATEWAY_EXPORTS=1`: the export, handoff and preview-link routes are served here.
+//! - `PRDM_GATEWAY_EXPORTS=1` or `PRDM_GATEWAY_DESIGN=1`: the export, handoff and preview-link routes
+//!   are served here.
 //! - `PRDM_RUST_JOB_LANES`: the lanes run here; the Node server reads it too and leaves them alone.
 //! - `PRDM_GATEWAY_PREVIEW_LISTEN=ip:port`: the preview origin is served here. What this does not
 //!   serve (samples of systems, templates and imports, and screens that bind live data) is asked to
@@ -25,6 +26,8 @@ use prdm_export::{
 use reqwest::Url;
 
 use crate::{
+    auth::ProjectAccess,
+    error::ApiError,
     jobs::{rust_lanes, Lane, LaneOwner, Runner, RunnerOptions, RUST_LANES_VAR},
     state::{AppState, Settings},
 };
@@ -145,7 +148,8 @@ fn without_scripts(html: &str) -> String {
 
 /// The routes, empty unless the flag asks for them.
 pub(crate) fn router(settings: &Settings) -> Router<AppState> {
-    if settings.exports.routes {
+    // A design served here has its preview link and its exports served here too.
+    if settings.exports.routes || settings.design {
         routes::router(renderer(settings.exports.renderer))
     } else {
         Router::new()
@@ -188,4 +192,26 @@ pub(crate) async fn start(settings: &Settings) {
         }
         Err(error) => tracing::error!(%error, "the preview listener could not start"),
     }
+}
+
+/// Why a design cannot be exported as `format` on this server; `None` when it can.
+pub(crate) async fn refusal(
+    state: &AppState,
+    access: &ProjectAccess,
+    design: uuid::Uuid,
+    format: &str,
+) -> Result<Option<String>, ApiError> {
+    let renderer = renderer(state.settings().exports.renderer);
+    routes::refusal(state, access, renderer, design, format).await
+}
+
+/// Queues an export a person confirmed in a conversation: the id of its job.
+pub(crate) async fn queue(
+    state: &AppState,
+    access: &ProjectAccess,
+    design: uuid::Uuid,
+    request: &serde_json::Value,
+) -> Result<String, ApiError> {
+    let renderer = renderer(state.settings().exports.renderer);
+    routes::queue(state, access, renderer, design, request).await
 }
