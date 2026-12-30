@@ -43,7 +43,7 @@ pub fn app(config: &Config) -> Router {
     let proxy = proxy::router(config);
     let mut router = Router::new();
     if let Some(settings) = &config.api {
-        router = router.merge(api::router(settings, proxy.clone()));
+        router = router.merge(api::router(settings, config.trust_proxy, proxy.clone()));
     }
     router
         .route(

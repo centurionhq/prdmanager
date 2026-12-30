@@ -34,7 +34,7 @@ pub(super) fn check(headers: &HeaderMap, trusted_origins: &[String]) -> Result<(
 }
 
 /// A repeated header reaches a Node handler as one value, joined with commas.
-fn joined(headers: &HeaderMap, name: &str) -> Option<String> {
+pub(super) fn joined(headers: &HeaderMap, name: &str) -> Option<String> {
     let values: Vec<_> = headers
         .get_all(name)
         .iter()

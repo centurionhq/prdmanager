@@ -14,19 +14,25 @@ const OTHER_IDENTITY: [&str; 5] = [
     "cf-connecting-ip",
 ];
 
+fn last<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+    let value = headers.get_all(name).iter().next_back()?.to_str().ok()?;
+    value.rsplit(',').next().map(str::trim)
+}
+
+/// The address of the client: the peer, or what the front proxy on this machine says.
+pub fn client_ip(headers: &HeaderMap, peer: IpAddr, trust_proxy: bool) -> IpAddr {
+    last(headers, "x-forwarded-for")
+        .filter(|_| trust_proxy && peer.is_loopback())
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(peer)
+}
+
 /// Replaces every client-identity header. With `trust_proxy`, a peer on this machine is the front
 /// proxy: the last `X-Forwarded-For` entry is the one it added, and the only one that is kept.
 pub fn set_client_headers(headers: &mut HeaderMap, peer: IpAddr, trust_proxy: bool) {
     let trusted = trust_proxy && peer.is_loopback();
-    let last = |name: &str| {
-        let value = headers.get_all(name).iter().next_back()?.to_str().ok()?;
-        value.rsplit(',').next().map(str::trim)
-    };
-    let client = last("x-forwarded-for")
-        .filter(|_| trusted)
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(peer);
-    let proto = match last("x-forwarded-proto") {
+    let client = client_ip(headers, peer, trust_proxy);
+    let proto = match last(headers, "x-forwarded-proto") {
         Some("https") if trusted => "https",
         _ => "http",
     };

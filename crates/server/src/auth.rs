@@ -8,6 +8,7 @@
 //! A `POST`, `PUT`, `PATCH` or `DELETE` passes the CSRF and origin check of Node before the session
 //! is looked at; other methods than these, `GET` and `HEAD` are refused. The session is not renewed.
 
+mod bearer;
 mod csrf;
 
 use std::{borrow::Cow, sync::Arc};
@@ -26,6 +27,7 @@ use crate::{
     error::ApiError,
     permissions::{can, Action},
 };
+pub use bearer::{BearerAuth, Scope, Token, TokenKind};
 
 /// The name better-auth gives the session cookie (`buildAuth` in `packages/server`), from the
 /// server's `NODE_ENV` and `PRDM_PUBLIC_URL`.

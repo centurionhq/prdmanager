@@ -18,7 +18,7 @@ use sqlx::{
 use tokio::sync::OnceCell;
 
 use crate::{
-    auth::{session_cookie_name, SessionAuth},
+    auth::{session_cookie_name, BearerAuth, SessionAuth},
     error::ApiError,
 };
 
@@ -121,6 +121,7 @@ impl Settings {
 pub struct AppState {
     pool: PgPool,
     auth: SessionAuth,
+    bearer: BearerAuth,
     /// Connects on the first read, and again on the next one if that fails.
     falkor: Arc<OnceCell<FalkorAsyncClient>>,
     settings: Arc<Settings>,
@@ -132,8 +133,14 @@ impl FromRef<AppState> for SessionAuth {
     }
 }
 
+impl FromRef<AppState> for BearerAuth {
+    fn from_ref(state: &AppState) -> Self {
+        state.bearer.clone()
+    }
+}
+
 impl AppState {
-    pub(crate) fn new(settings: &Settings) -> Self {
+    pub(crate) fn new(settings: &Settings, trust_proxy: bool) -> Self {
         let pool = PgPoolOptions::new()
             .max_connections(10)
             .acquire_timeout(Duration::from_secs(5))
@@ -143,6 +150,7 @@ impl AppState {
         Self {
             auth: SessionAuth::new(pool.clone(), &settings.secret, cookie)
                 .with_trusted_origins(&settings.trusted_origins),
+            bearer: BearerAuth::new(pool.clone(), trust_proxy, &settings.trusted_origins),
             pool,
             falkor: Arc::default(),
             settings: Arc::new(settings.clone()),

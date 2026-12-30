@@ -26,7 +26,7 @@ use crate::{
 };
 
 /// Every module's routes. A method a route does not serve goes to `proxy`, like every other path.
-pub(crate) fn router(settings: &Settings, proxy: Router) -> Router {
+pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> Router {
     let headers = SecurityHeaders::new(settings);
     Router::new()
         .merge(files::router())
@@ -49,7 +49,7 @@ pub(crate) fn router(settings: &Settings, proxy: Router) -> Router {
         .route_layer(middleware::map_response_with_state(headers, finish))
         // After the layers, so that proxied answers keep the headers of Node.
         .method_not_allowed_fallback(move |request: Request| proxy.clone().oneshot(request))
-        .with_state(AppState::new(settings))
+        .with_state(AppState::new(settings, trust_proxy))
 }
 
 fn compressible(
