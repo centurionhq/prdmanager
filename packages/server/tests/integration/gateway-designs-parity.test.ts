@@ -74,4 +74,55 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: designs', () => {
     const totals = (await parity.same(metrics, { cookie: viewer.cookie, status: 200 })) as { totals: unknown };
     expect(totals.totals).toEqual({ manualEdits: 2, undos: 1, redos: 0 });
   });
+
+  test('the list and the detail of designs, with what is approved of each', async () => {
+    const list = `${base}/designs`;
+    const scope = repos.forProject(project.id);
+    const own = await repos.designSystems.create(project.id, {
+      document: { name: 'Propio', category: '' },
+      origin: { kind: 'manual' },
+      createdBy: owner.id,
+    });
+    // One approved design per source of a name: shipped, of the project, gone and none.
+    const systems = ['default', own.id, 'retirado', null];
+    let docId = '';
+    for (const [n, system] of systems.entries()) {
+      const { document } = await scope.documents.createDraft({
+        kind: 'PRD',
+        title: `Aviso ${n}`,
+        createdBy: owner.id,
+        buildContent: (id) => ({ sourcePath: `docs/prd/${id}.md`, renderedMarkdown: 'x', contentHash: 'x' }),
+      });
+      docId = document.docId;
+      await parity.pg.ownerPool.query(
+        `UPDATE documents SET workflow_state = 'published', published_version_id = (SELECT id FROM document_versions WHERE document_id = $1) WHERE id = $1`,
+        [document.id],
+      );
+      const design = n === 0 ? designId : (await repos.designs.create({ projectId: project.id, title: `Pantalla ${n}`, kind: 'landing', createdBy: owner.id })).id;
+      if (n > 0) await repos.designs.withLockedDesign(design, (locked) => locked.addRevision({ origin: 'manual', summary: 'x', createdBy: owner.id }));
+      await repos.designs.setDocument(design, document.id, n === 0 ? 'alcance' : null);
+      await repos.designs.approveDocumentDesigns({
+        projectId: project.id,
+        documentId: document.id,
+        designSystem: system === null ? null : { id: system, version: null, tokensCss: '' },
+        pinnedBy: owner.id,
+      });
+    }
+    await repos.designs.create({ projectId: project.id, title: 'Sin documento', kind: 'deck', createdBy: owner.id });
+
+    await check([...access(list), ...access(`${list}/${designId}`), ...access(`${list}?docId=${docId}`)]);
+    await check([
+      [`${emptyBase}/designs`, owner, 200],
+      [`${list}?conversationId=6f1b2c3d-1111-4222-8333-444455556666`, viewer, 200],
+      [`${list}?docId=PRD-999`, viewer, 404],
+      [`${list}?docId=`, viewer, 400],
+      [`${list}?conversationId=nope`, viewer, 400],
+      [`${list}?other=1`, viewer, 400],
+      [`${list}?other=1`, outsider, 404],
+      [`${list}/${foreignDesignId}`, owner, 404],
+      [`${list}/nope`, owner, 404],
+    ]);
+    const all = (await parity.same(list, { cookie: viewer.cookie, status: 200 })) as { designs: { approval: { designSystem: string | null } | null }[] };
+    expect(all.designs.map((design) => design.approval && design.approval.designSystem)).toEqual(['Neutral Modern', 'Propio', null, null, null]);
+  });
 });
