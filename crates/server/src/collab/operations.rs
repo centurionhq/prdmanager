@@ -18,7 +18,10 @@ use yrs::{
     StateVector, StickyIndex, Text, TextRef, Transact, Update,
 };
 
-use super::ydoc;
+use super::{
+    draft_edit::{TextEdit, Undone},
+    ydoc,
+};
 use crate::rules::validate_forbidden::injection_issues;
 
 /// The actor of what an accepted proposal writes.
@@ -44,6 +47,18 @@ pub enum Operation {
         on_behalf_of: String,
         apply: bool,
     },
+    /// What `edit_draft` of Construir writes, for a person.
+    Draft {
+        edits: Vec<TextEdit>,
+        set: Map<String, Value>,
+        unset: Vec<String>,
+        kind: String,
+        on_behalf_of: String,
+    },
+    /// Undoes the rows of one `edit_draft` call, as the person's own edit.
+    Revert { edits: Vec<Undone>, user_id: String },
+    /// Adds to `justified_by`, as the person's own edit.
+    Justify { ids: Vec<String>, user_id: String },
 }
 
 /// Base64 of two encoded relative positions.
@@ -115,7 +130,7 @@ impl Scratch {
         Ok(Self { doc, fm, body })
     }
 
-    fn copy(of: Roots<'_>) -> Result<Self, Failure> {
+    pub(super) fn copy(of: Roots<'_>) -> Result<Self, Failure> {
         let state = of
             .doc
             .transact()
@@ -441,7 +456,7 @@ pub(super) fn frontmatter_value(value: &Value) -> Option<Any> {
     }
 }
 
-fn fields<T: ReadTxn>(of: Roots<'_>, txn: &T) -> HashMap<String, Value> {
+pub(super) fn fields<T: ReadTxn>(of: Roots<'_>, txn: &T) -> HashMap<String, Value> {
     of.fm
         .iter(txn)
         .filter_map(|(key, value)| match value {

@@ -3,6 +3,7 @@
 //! Construir conversation. Off unless `PRDM_GATEWAY_AGENT=1`. What writes the collaborative document
 //! (accepting a proposal, the turns of Construir) stays in Node.
 
+mod construir;
 mod conversations;
 pub(crate) mod document;
 mod prompt;
@@ -12,6 +13,8 @@ pub(crate) mod schema;
 mod store;
 mod tools;
 mod uploads;
+
+pub(crate) use document::sections;
 
 use std::{
     sync::{Arc, Mutex},
@@ -32,6 +35,8 @@ pub(crate) struct Settings {
     limits: Limits,
     reservation_tokens: i64,
     requests_per_minute: u32,
+    /// `PRDM_AGENT_DOCUMENT_REVIEW=1`: a second reader after what Construir writes.
+    document_review: bool,
     /// One turn per person in this process, whichever chat asks.
     turns: Turns,
 }
@@ -87,6 +92,7 @@ impl Settings {
             limits,
             reservation_tokens: positive(&var, "PRDM_AGENT_CHAT_RESERVATION_TOKENS", 160_000)?,
             requests_per_minute: positive(&var, "PRDM_AGENT_RPM_PER_USER", 10)?,
+            document_review: var("PRDM_AGENT_DOCUMENT_REVIEW").as_deref() == Some("1"),
             turns: Turns::default(),
         })))
     }
@@ -97,6 +103,7 @@ struct Shared {
     llm: deepseek::DeepSeek,
     settings: Arc<Settings>,
     rate: Mutex<Windows<String>>,
+    remembered: construir::Remembered,
 }
 
 const RATE_WINDOW: Duration = Duration::from_secs(60);
@@ -126,6 +133,7 @@ pub(crate) fn router(
 ) -> (Router<AppState>, Router<AppState>) {
     let off = || (Router::new(), Router::new());
     let exports_renderer = settings.exports.renderer;
+    let live_routes = settings.live_routes;
     let Some(settings) = settings.agent.clone() else {
         return off();
     };
@@ -148,29 +156,39 @@ pub(crate) fn router(
         llm,
         settings,
         rate: Mutex::default(),
+        remembered: construir::Remembered::default(),
     });
     let agent =
         "/api/app/organizations/{org_slug}/projects/{project_slug}/documents/{doc_id}/agent";
-    let construir =
+    let construir_base =
         "/api/app/organizations/{org_slug}/projects/{project_slug}/construir/conversations";
-    let relayed = Router::new()
-        .route(
-            &format!("{construir}/{{conversation_id}}/messages"),
-            post(relay::construir_turn),
-        )
-        .layer(Extension(relay::Upstream(upstream)))
-        .layer(Extension(headers))
-        .layer(Extension(shared.clone()));
+    // Construir reads and writes the live document, so it needs Rust to own the collaboration.
+    // Construir reads and writes the live document, so it is answered here only when Rust owns the
+    // collaboration; without it its turns are relayed to Node.
+    let turn = format!("{construir_base}/{{conversation_id}}");
+    let (construir, relayed) = if live_routes {
+        let upstream = relay::Upstream(upstream);
+        let relayed = construir::turns(shared.clone(), upstream, headers, &turn);
+        (construir::router(shared.clone()), relayed)
+    } else {
+        let relayed = Router::new()
+            .route(&format!("{turn}/messages"), post(relay::construir_turn))
+            .layer(Extension(relay::Upstream(upstream)))
+            .layer(Extension(headers))
+            .layer(Extension(shared.clone()));
+        (Router::new(), relayed)
+    };
     let routes = Router::new()
-        .route(construir, post(conversations::create))
+        .route(construir_base, post(conversations::create))
         .route(
-            &format!("{construir}/{{conversation_id}}/fork"),
+            &format!("{construir_base}/{{conversation_id}}/fork"),
             post(conversations::fork),
         )
         .route(&format!("{agent}/messages"), post(routes::message))
         .route(&format!("{agent}/stop"), post(routes::stop))
         .layer(Extension(shared))
-        .merge(uploads::router(renderer));
+        .merge(uploads::router(renderer))
+        .merge(construir);
     (routes, relayed)
 }
 

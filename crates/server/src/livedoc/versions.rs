@@ -25,7 +25,7 @@ use crate::{
 #[derive(Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 #[allow(clippy::struct_field_names)] // the names of the wire
-pub(super) struct Version {
+pub(crate) struct Version {
     id: String,
     pub(super) version_no: i32,
     label: Option<String>,
@@ -38,15 +38,8 @@ pub(super) struct Version {
     created_at: DateTime<Utc>,
 }
 
-/// `captureDocumentVersion`: the live document as its next version. `None` when it was never written to.
-pub(super) async fn capture(
-    doc: &Doc,
-    reason: &str,
-    label: Option<&str>,
-) -> Result<Option<Version>, ApiError> {
-    if !doc.has_history().await? {
-        return Ok(None);
-    }
+/// The working copy rendered as a version of it would be, and what `prdm-collab` captured of it.
+pub(crate) async fn rendered(doc: &Doc) -> Result<(String, Map<String, Value>, Value), ApiError> {
     let mut tx = doc.state.tenant(&doc.access.org_id).await?;
     let latest = documents::latest_version(&mut tx, doc.row.id).await?;
     drop(tx);
@@ -73,6 +66,20 @@ pub(super) async fn capture(
     }
     fields.extend(held);
     let markdown = render_document(&fields, text("body")).map_err(ApiError::internal)?;
+    Ok((markdown, fields, captured))
+}
+
+/// `captureDocumentVersion`: the live document as its next version. `None` when it was never written to.
+pub(crate) async fn capture(
+    doc: &Doc,
+    reason: &str,
+    label: Option<&str>,
+) -> Result<Option<Version>, ApiError> {
+    if !doc.has_history().await? {
+        return Ok(None);
+    }
+    let (markdown, fields, captured) = rendered(doc).await?;
+    let text = |key: &str| captured[key].as_str().unwrap_or_default();
     let snapshot =
         base64::Engine::decode(&base64::engine::general_purpose::STANDARD, text("snapshot"))
             .map_err(ApiError::internal)?;

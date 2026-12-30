@@ -6,7 +6,7 @@ use serde_json::{Map, Value};
 
 use crate::designs::is_uuid;
 
-pub(super) type Rule = Box<dyn Fn(&Value) -> Option<Value> + Send + Sync>;
+pub(crate) type Rule = Box<dyn Fn(&Value) -> Option<Value> + Send + Sync>;
 
 /// A key of an object. One that is not required may be absent, not `null`.
 pub(super) struct Field(&'static str, bool, Rule);
@@ -50,7 +50,7 @@ pub(super) fn strict(fields: Vec<Field>) -> Rule {
 }
 
 /// `String.prototype.trim`.
-pub(super) fn js_trim(text: &str) -> &str {
+pub(crate) fn js_trim(text: &str) -> &str {
     text.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
 

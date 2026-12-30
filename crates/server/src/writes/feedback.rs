@@ -278,6 +278,11 @@ fn optional<'a>(
 
 /// `submit_feedback`: a new FB, triaged as it is born.
 pub(super) async fn submit(call: &Call) -> Result<Value, Stop> {
+    submit_via(call, None).await
+}
+
+/// [`submit`], saying in the app's audit row where it was asked for.
+pub(super) async fn submit_via(call: &Call, via: Option<&str>) -> Result<Value, Stop> {
     call.require(Action::SubmitFeedback)?;
     let body = call.body()?;
     let text = optional(&body, "text", 1, 20_000)?.ok_or(Stop::Node)?;
@@ -330,7 +335,10 @@ pub(super) async fn submit(call: &Call) -> Result<Value, Stop> {
     let (action, metadata) = if call.mcp.is_some() {
         ("mcp.submit_feedback", json!({}))
     } else {
-        let metadata = json!({ "reason": decision.reason, "linkedTo": decision.auto_link_to });
+        let mut metadata = json!({ "reason": decision.reason, "linkedTo": decision.auto_link_to });
+        if let Some(via) = via {
+            metadata["via"] = via.into();
+        }
         ("feedback.submitted", metadata)
     };
     call.audit(tx.conn(), action, &id, metadata).await?;

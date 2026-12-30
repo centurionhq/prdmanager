@@ -158,16 +158,16 @@ fn pick(value: &Value, keys: &[&str]) -> Map<String, Value> {
 }
 
 #[derive(sqlx::FromRow)]
-struct EditRow {
-    id: String,
-    document_id: String,
-    doc_id: Option<String>,
+pub(crate) struct EditRow {
+    pub(crate) id: String,
+    pub(crate) document_id: String,
+    pub(crate) doc_id: Option<String>,
     text_before: Option<String>,
     text_after: Option<String>,
-    summary: Option<String>,
+    pub(crate) summary: Option<String>,
     fields: Option<Value>,
-    created_at: DateTime<Utc>,
-    undone_at: Option<DateTime<Utc>>,
+    pub(crate) created_at: DateTime<Utc>,
+    pub(crate) undone_at: Option<DateTime<Utc>>,
 }
 
 /// The keys of a `jsonb` object in the order Postgres keeps them, which is the order Node reads.
@@ -196,7 +196,7 @@ fn stringify(value: &Value) -> String {
 }
 
 /// One edit as the API shows it, from the rows one call of the agent wrote.
-fn document_edit(mut rows: Vec<&EditRow>) -> Value {
+pub(crate) fn document_edit(mut rows: Vec<&EditRow>) -> Value {
     rows.sort_by(|a, b| a.id.cmp(&b.id));
     // Each field once, where it first appeared, with what was last said of it.
     let mut fields: Vec<(&String, &Value)> = Vec::new();
