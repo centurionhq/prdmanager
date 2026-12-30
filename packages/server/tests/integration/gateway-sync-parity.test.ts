@@ -391,4 +391,74 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: sync', () => {
     await sql(`UPDATE documents SET origin = 'collab' WHERE project_id = $1 AND doc_id = 'SDD-002'`, [ofRust.id]);
     expect((await onRust('POST', `${base(ofRust, 'SDD-002')}/sync`, headers, JSON.stringify(input))).status).toBe(FORWARDED);
   });
+
+  const PRDM_YAML = (id: string, extra = '') => `version: 1\nproject:\n  id: ${id}\n  name: Imported\n${extra}`;
+
+  const imported = () => {
+    const doc = (kind: string, folder: string, fields: string) => ({ sourcePath: `docs/${folder}/${kind}-007-x.md`, content: markdown(`${kind}-007`, kind, fields) });
+    return [
+      doc('FR', 'fr', 'status: approved'),
+      doc('SDD', 'sdd', 'status: active\narchitects: [FR-007]\nimpacts_paths: ["src/**"]\ncreated_at: 2026-01-02'),
+      doc('WO', 'work-orders', `status: done\nimplements: [SDD-007]\nsource_task: s\nresolved_by: [abcdef1, abcdef2]\nblueprint_hashes: {SDD-007: "${'0'.repeat(64)}"}`),
+    ];
+  };
+
+  async function importedRows(project: Project) {
+    const rows = async (text: string) => (await sql(text, [project.id])).map((row) => row.row);
+    return {
+      documents: await rows(`SELECT jsonb_build_array(d.doc_id, d.kind, d.title, d.source_path, d.origin, d.workflow_state, d.published_raw, d.published_content_hash, d.created_by, v.id = d.published_version_id, v.version_no, v.reason, v.rendered_markdown, v.frontmatter, v.content_hash, v.contributors, v.created_by) AS row FROM documents d JOIN document_versions v ON v.document_id = d.id WHERE d.project_id = $1 ORDER BY d.doc_id`),
+      counters: await rows('SELECT jsonb_build_array(kind, last_seq) AS row FROM id_counters WHERE project_id = $1 ORDER BY kind'),
+      commits: await rows(`SELECT to_jsonb(c) - 'project_id' - 'date' - 'first_seen_at' AS row FROM commits c WHERE project_id = $1 ORDER BY sha`),
+      project: await rows('SELECT jsonb_build_array(settings, graph_version, graph_dirty) AS row FROM projects WHERE id = $1'),
+      baseline: await rows('SELECT baseline AS row FROM project_baselines WHERE project_id = $1'),
+      audit: await rows(`SELECT jsonb_build_array(actor_type, actor_id, action, metadata, ip) AS row FROM audit_log WHERE project_id = $1`),
+    };
+  }
+
+  test('import: the same documents, counters, commits, settings, baseline and audit', async () => {
+    const [ofNode, ofRust] = [await parity.project(org.id), await parity.project(org.id)];
+    for (const project of [ofNode, ofRust]) await sql(`UPDATE projects SET settings = '{"default_branch":"trunk"}' WHERE id = $1`, [project.id]);
+    const token = await personalToken(owner.id, ['import:write']);
+    const url = (project: Project) => `/api/v1/projects/${project.graphProjectId}/import`;
+    const request = (project: Project, extra: Record<string, unknown> = {}) =>
+      JSON.stringify({
+        schema_version: 1,
+        prdmYaml: PRDM_YAML(project.graphProjectId, `lifecycle:\n  grandfathered:\n    - { id: FR-007, hash: "${'a'.repeat(64)}" }\n`),
+        documents: imported(),
+        baselineJson: '{"version":1,"docs":{"a":"b"},"governs":{"SDD-007":{"src/a.ts":null}},"other":1}',
+        ...extra,
+      });
+
+    const member = await parity.user(org.id);
+    for (const [headers, status] of [
+      [(await personalToken(member.id, ['import:write'])).headers, 404],
+      [(await personalToken(owner.id, ['mcp:read'])).headers, 403],
+    ] as [Record<string, string>, number][]) {
+      const refused = await onRust('POST', url(ofRust), json(headers), request(ofRust));
+      expect(refused).toEqual(await onNode('POST', url(ofRust), json(headers), request(ofRust)));
+      expect(refused.status).toBe(status);
+    }
+    const [first] = imported();
+    for (const bad of [
+      { prdmYaml: 'version: 2' },
+      { prdmYaml: PRDM_YAML(ofRust.graphProjectId, 'password: x\n') },
+      { prdmYaml: PRDM_YAML(ofRust.graphProjectId, 'folders:\n  FR: ../fr\n') },
+      { documents: [{ ...first!, sourcePath: 'docs/sdd/FR-007.md' }] },
+      { documents: [{ ...first!, sourcePath: 'docs/fr/../FR-007.md' }] },
+      { documents: [first, first] },
+      { documents: [{ sourcePath: 'docs/fr/x.md', content: 'no frontmatter' }] },
+      { baselineJson: '[1,{},{}]' },
+    ]) {
+      expect([bad, (await onRust('POST', url(ofRust), json(token.headers), request(ofRust, bad))).status]).toEqual([bad, FORWARDED]);
+    }
+    expect((await importedRows(ofRust)).documents).toEqual([]);
+
+    const node = await onNode('POST', url(ofNode), json(token.headers), request(ofNode));
+    const rust = await onRust('POST', url(ofRust), json(token.headers), request(ofRust));
+    expect(rust).toEqual(node);
+    expect(rust.status).toBe(200);
+    expect(await importedRows(ofRust)).toEqual(await importedRows(ofNode));
+    // A project with documents is Node's to refuse.
+    expect((await onRust('POST', url(ofRust), json(token.headers), request(ofRust))).status).toBe(FORWARDED);
+  });
 });

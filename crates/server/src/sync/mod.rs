@@ -9,7 +9,9 @@ mod acknowledge;
 mod baseline;
 mod governance;
 mod impacts;
+mod import;
 mod oidc;
+mod prdm_yaml;
 mod reports;
 
 use std::{
@@ -49,6 +51,7 @@ struct Ctx {
     trust_proxy: bool,
     /// Calls per token. Node counts apart the ones forwarded to it.
     reports: Calls,
+    imports: Calls,
 }
 
 type Calls = Arc<Mutex<Windows<String>>>;
@@ -75,6 +78,7 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, node: Router) -> Ro
         .merge(acknowledge::router())
         .merge(governance::router())
         .merge(impacts::router())
+        .merge(import::router())
         .merge(reports::router())
         .merge(baseline::router())
         .route_layer(Extension(Ctx {
@@ -84,6 +88,7 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, node: Router) -> Ro
             jwks: Arc::new(oidc::Jwks::new()),
             trust_proxy,
             reports: Calls::default(),
+            imports: Calls::default(),
         }))
 }
 
