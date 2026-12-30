@@ -1,6 +1,6 @@
 //! The session and project role of a request, resolved the way the Node server does it
 //! (`requireAppSession`, `requireMemberOrg` and `resolveVisibleProject` in `packages/server`).
-//! Every doubt is a refusal. No route of the gateway uses it yet.
+//! Every doubt is a refusal.
 //!
 //! A handler takes [`ProjectAccess`] as an argument, on a path with `{org_slug}` and `{project_slug}`,
 //! in a router whose state gives a [`SessionAuth`]. It only reads: the session is not renewed, and
@@ -110,18 +110,19 @@ impl SessionAuth {
             .execute(&mut *tx)
             .await?;
         // `org_id` is filtered here too: a slug is only unique within its organization.
-        let (project_id, project_role): (String, Option<String>) = sqlx::query_as(
-            "SELECT p.id::text, pm.role::text FROM projects p
+        let (project_id, graph_project_id, project_role): (String, String, Option<String>) =
+            sqlx::query_as(
+                "SELECT p.id::text, p.graph_project_id, pm.role::text FROM projects p
              LEFT JOIN project_members pm
                ON pm.project_id = p.id AND pm.org_id = p.org_id AND pm.user_id = $3
              WHERE p.org_id = $1 AND p.slug = $2",
-        )
-        .bind(&org_id)
-        .bind(project_slug)
-        .bind(&user_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(AuthError::NotFound)?;
+            )
+            .bind(&org_id)
+            .bind(project_slug)
+            .bind(&user_id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or(AuthError::NotFound)?;
         tx.commit().await?;
 
         // Owners and admins of the organization are admins of all its projects.
@@ -137,6 +138,7 @@ impl SessionAuth {
             user_id,
             org_id,
             project_id,
+            graph_project_id,
             role,
         })
     }
@@ -171,6 +173,8 @@ pub struct ProjectAccess {
     pub user_id: String,
     pub org_id: String,
     pub project_id: String,
+    /// The name of the project in the graph store.
+    pub graph_project_id: String,
     pub role: ProjectRole,
 }
 
