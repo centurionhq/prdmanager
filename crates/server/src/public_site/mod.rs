@@ -38,6 +38,8 @@ pub struct Settings {
     plugins_dir: PathBuf,
     /// The port of `PRDM_GATEWAY_LISTEN`, which names the directory the plugin repository is built in.
     port: u16,
+    /// `PRDM_GATEWAY_HEALTH=1`: `/api/health` no longer asks Node.
+    own_health: bool,
 }
 
 impl Settings {
@@ -54,6 +56,11 @@ impl Settings {
                 return Err(format!("PRDM_GATEWAY_STATIC must be 0 or 1, got {other:?}"))
             }
         }
+        let own_health = match var("PRDM_GATEWAY_HEALTH").as_deref() {
+            None | Some("0") => false,
+            Some("1") => true,
+            Some(_) => return Err("PRDM_GATEWAY_HEALTH must be 0 or 1".into()),
+        };
         let directory =
             |name: &str, default: &str| PathBuf::from(var(name).unwrap_or_else(|| default.into()));
         let app_dist = directory("PRDM_GATEWAY_APP_DIST", APP_DIST);
@@ -70,6 +77,7 @@ impl Settings {
             app_dist,
             plugins_dir: directory("PRDM_GATEWAY_PLUGINS_DIR", PLUGINS_DIR),
             port,
+            own_health,
         }))
     }
 }
@@ -79,6 +87,7 @@ struct Dispatch {
     site: Router,
     node: Router,
     has_plugins: bool,
+    own_health: bool,
 }
 
 /// The fallback of the gateway with the flag on: what is served here, and `node` for the rest.
@@ -94,12 +103,15 @@ pub(crate) fn router(
         .map_err(|error| tracing::error!(%error, "the plugin repository is left to Node"))
         .ok();
     let has_plugins = repo.is_some();
-    let mut site = Router::new()
-        .route(health::PATH, get(health::health).with_state(node.clone()))
-        .fallback_service(spa::router(Arc::new(spa::Spa::new(
-            settings.app_dist.clone(),
-            headers.clone(),
-        ))));
+    let health = if settings.own_health {
+        health::own(api.agent.clone())
+    } else {
+        Router::new().route(health::PATH, get(health::health).with_state(node.clone()))
+    };
+    let mut site = health.fallback_service(spa::router(Arc::new(spa::Spa::new(
+        settings.app_dist.clone(),
+        headers.clone(),
+    ))));
     if let Some(repo) = repo {
         site = site.merge(plugin_git::router(repo, trust_proxy));
     }
@@ -114,11 +126,16 @@ pub(crate) fn router(
         site,
         node,
         has_plugins,
+        own_health: settings.own_health,
     })
 }
 
 async fn dispatch(State(state): State<Dispatch>, request: Request) -> Response {
-    let target = if serves(request.method(), request.uri().path(), state.has_plugins) {
+    let path = request.uri().path();
+    let health_turns = state.own_health && path == health::TURNS_PATH;
+    let target = if (health_turns && *request.method() == Method::GET)
+        || serves(request.method(), path, state.has_plugins)
+    {
         state.site
     } else {
         state.node

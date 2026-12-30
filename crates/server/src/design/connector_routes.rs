@@ -1,7 +1,7 @@
 //! The data sources of a project's designs (`api/connectors.ts`, `connectors/`, SDD-156): anyone who sees
 //! the project sees which there are and how fresh a board is; only an administrator saves or tries one. A
-//! credential goes in and never comes back, and it is never sent to a host it was not entered for. A board
-//! that reads the project's own metrics is Node's.
+//! credential goes in and never comes back, and it is never sent to a host it was not entered for. The
+//! project's own metrics are a source every project has.
 
 use std::time::Duration;
 
@@ -11,14 +11,12 @@ use aes_gcm::{
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use chrono::{DateTime, Utc};
-use prdm_design_html::{dom::ROOT, parse::parse_document};
-use regex::Regex;
 use reqwest::Url;
 use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::{
-    requests,
+    bind, requests,
     routes::{ok, Answer, Call, Stop},
 };
 use crate::{
@@ -437,59 +435,6 @@ pub(super) async fn test(call: &Call) -> Result<Answer, Stop> {
     ok(json!({ "connector": saved.dto(true), "asked": asked, "retryAt": retry }))
 }
 
-/// The source of a binding `source:field.path`.
-fn source_of(text: &str) -> Option<&str> {
-    let text = requests::trimmed(text);
-    if text.encode_utf16().count() > 200 {
-        return None;
-    }
-    let (source, field) = text.split_once(':')?;
-    let shape = Regex::new(
-        r"\A[a-z][a-z0-9-]{0,39}:(?:[A-Za-z_][A-Za-z0-9_]{0,63}|[0-9]{1,4})(?:\.(?:[A-Za-z_][A-Za-z0-9_]{0,63}|[0-9]{1,4})){0,5}\z",
-    )
-    .ok()?;
-    let forbidden = |name| matches!(name, "__proto__" | "prototype" | "constructor");
-    (shape.is_match(text) && !field.split('.').any(forbidden)).then_some(source)
-}
-
-const BOUND: [&str; 8] = [
-    "data-cn-bind",
-    "data-cn-bind-title",
-    "data-cn-bind-aria-label",
-    "data-cn-bind-alt",
-    "data-cn-bind-value",
-    "data-cn-bind-max",
-    "data-cn-bind-min",
-    "data-cn-bind-datetime",
-];
-
-/// Adds the sources `html` binds, in the order they are written. `None` is a page too complex to read.
-fn bound_sources(html: &str, into: &mut Vec<String>) -> Option<()> {
-    if !html.contains(BOUND[0]) {
-        return Some(());
-    }
-    let document = parse_document(html).ok()?;
-    let mut found: Vec<String> = Vec::new();
-    for at in document.descendants(ROOT) {
-        for attr in document.attrs(at) {
-            let binding = BOUND
-                .contains(&attr.name.as_str())
-                .then(|| source_of(&attr.value));
-            if let Some(source) = binding.flatten() {
-                if found.len() < MAX_SOURCES && !found.iter().any(|known| known == source) {
-                    found.push(source.to_owned());
-                }
-            }
-        }
-    }
-    for source in found {
-        if !into.contains(&source) {
-            into.push(source);
-        }
-    }
-    Some(())
-}
-
 fn freshness(record: &Record) -> &'static str {
     if record.last_failure_at.is_some() {
         return "down";
@@ -522,17 +467,24 @@ pub(super) async fn data(call: &Call, asked_to_refresh: bool) -> Result<Answer, 
     drop(tx);
     let mut wanted = Vec::new();
     for screen in &screens {
-        bound_sources(screen, &mut wanted).ok_or(Stop::Node)?;
+        bind::sources(screen, &mut wanted).ok_or(Stop::Node)?;
     }
-    if wanted.iter().any(|source| source == PROJECT_KEY) {
-        return Err(Stop::Node);
+    let mut sources = Vec::new();
+    if let Some(at) = wanted.iter().position(|source| source == PROJECT_KEY) {
+        wanted.remove(at);
+        let reading = crate::derived::project_reading(&call.state, &call.access).await;
+        let fetched_at = reading.as_ref().ok().map(|(_, at)| iso(*at));
+        sources.push(json!({
+            "key": PROJECT_KEY, "name": PROJECT_NAME,
+            "freshness": if reading.is_ok() { "updated" } else { "down" },
+            "fetchedAt": fetched_at,
+        }));
     }
     let known = if wanted.is_empty() {
         Vec::new()
     } else {
         records(call).await?
     };
-    let mut sources = Vec::new();
     let mut asked = false;
     let mut next: Option<String> = None;
     for key in wanted.iter().take(MAX_SOURCES) {
@@ -613,7 +565,7 @@ pub(super) async fn reading(
 
 #[cfg(test)]
 mod tests {
-    use super::{bound_sources, open, seal, source_key};
+    use super::{open, seal, source_key};
 
     #[test]
     fn a_secret_opens_only_where_it_was_sealed() {
@@ -625,13 +577,8 @@ mod tests {
     }
 
     #[test]
-    fn keys_and_bindings_are_read_as_node_reads_them() {
+    fn keys_are_made_as_node_makes_them() {
         assert_eq!(source_key("  Ventás 2026!"), Some("ventas-2026".into()));
         assert_eq!(source_key("123"), None);
-        let mut found = Vec::new();
-        let html = r#"<p data-cn-bind="ventas:total.a">x</p><i data-cn-bind-title="proyecto:nombre"></i>
-            <i data-cn-bind="x:__proto__"></i><i data-cn-bind-href="y:z"></i>"#;
-        bound_sources(html, &mut found).unwrap();
-        assert_eq!(found, ["ventas", "proyecto"]);
     }
 }

@@ -4,11 +4,16 @@
 import { once } from 'node:events';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { connectorFetcherFrom } from '../../src/connectors/http-json.js';
+import { createProjectSource } from '../../src/connectors/project-source.js';
+import { createDataResolver } from '../../src/connectors/resolver.js';
+import { createDesignStore } from '../../src/design/store.js';
 import { signImportPreviewToken } from '../../src/preview/import-token.js';
 import { createPreviewServer } from '../../src/preview/listener.js';
 import { createTenantDb } from '@prdm/db';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { mutationHeaders } from '../helpers/csrf.js';
+import { publishGraph, seedDerived } from '../helpers/derived-fixture.js';
 import { GATEWAY_BIN, openGatewayParity, type GatewayParity, type ParityUser } from '../helpers/gateway-parity.js';
 
 type Case = [string, ParityUser | undefined, number];
@@ -203,6 +208,53 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: designs', () => {
     const { token } = signImportPreviewToken({ org, project, conversation, card: 'c1', user: owner.id }, parity.env.betterAuthSecret);
     await same(`/i/${token}`, 200);
     node.close();
+  });
+
+  test('a screen with live data: the preview writes it, and the board says how fresh it is', async () => {
+    const orgId = (await parity.pg.ownerPool.query<{ org_id: string }>('SELECT org_id FROM design_projects WHERE id = $1', [designId])).rows[0]!.org_id;
+    const live = await parity.project(orgId);
+    await seedDerived(parity, { id: orgId }, live, owner.id);
+    await publishGraph(parity, live);
+    const bind = (binding: string) => `<p data-cn-bind="${binding}">0</p>`;
+    const screen = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Vivo</title></head><body>${['proyecto:nombre', 'proyecto:ordenes.total', 'proyecto:ordenes.hechas', 'proyecto:metricas.traceability.featurePercent', 'proyecto:metricas.agentHumanEfficiency.avgResolutionHours', 'ventas:total', 'ventas:nombre', 'ventas:items.length', 'ventas:falta', 'nada:x'].map(bind).join('')}<i data-cn-bind-title="ventas:items.0">t</i></body></html>`;
+    const { id } = await repos.designs.create({ projectId: live.id, title: 'Vivo', kind: 'dashboard', createdBy: owner.id });
+    await createDesignStore(parity.pg.appPool, orgId).writeFile(id, { path: 'index.html', content: screen, expectedVersion: null }, { createdBy: owner.id, origin: 'agent', summary: 'inicio' });
+    // Asked just now, so that neither server asks again.
+    await parity.pg.ownerPool.query(
+      `INSERT INTO project_connectors (org_id, project_id, key, created_by, name, url, min_interval_seconds, attempted_at, last_success_at, cached_data)
+       VALUES ($1, $2, 'ventas', $3, 'Ventas', 'https://example.invalid/', 3600, now(), now(), $4)`,
+      [orgId, live.id, owner.id, JSON.stringify({ total: 1234.5, nombre: '<b> & "ñ"', items: ['uno', 2] })],
+    );
+    const liveBase = `/api/app/organizations/${base.split('/organizations/')[1]!.split('/')[0]}/projects/${live.slug}`;
+    const host = new URL(parity.env.publicUrl).host;
+    const headers: Record<string, string> = { ...(await mutationHeaders(parity.app, { host }, parity.env.publicUrl, owner.cookie)), 'sec-fetch-site': 'same-origin' };
+    const linked = await fetch(`${parity.base}${liveBase}/designs/${id}/preview`, { method: 'POST', headers });
+    expect(linked.status).toBe(200);
+    const path = new URL(((await linked.json()) as { url: string }).url).pathname;
+
+    const node = createPreviewServer({
+      pool: parity.pg.appPool,
+      secret: parity.env.betterAuthSecret,
+      appOrigin: new URL(parity.env.publicUrl).origin,
+      data: createDataResolver({ pool: parity.pg.appPool, projectSource: createProjectSource({ pool: parity.pg.appPool, graphDb: parity.graphDb }), fetcher: connectorFetcherFrom(parity.pg.appPool, parity.env) }),
+    });
+    node.listen(0, '127.0.0.1');
+    await once(node, 'listening');
+    const [was, is] = await Promise.all([(node.address() as AddressInfo).port, previewPort].map(async (port) => {
+      const res = await fetch(`http://127.0.0.1:${port}${path}`);
+      const nonce = /'nonce-([^']+)'/.exec(res.headers.get('content-security-policy') ?? '')?.[1] ?? 'none';
+      return [res.status, (await res.text()).replaceAll(nonce, 'n')] as const;
+    }));
+    node.close();
+    expect(is).toEqual(was);
+    expect(is![1]).toContain('1234.5');
+    expect(is![1]).toContain('Sin dato');
+
+    const data = async (answer: Response | { body: string }) =>
+      JSON.parse(('text' in answer ? await answer.text() : answer.body).replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, '<time>')) as unknown;
+    const url = `${liveBase}/designs/${id}/data`;
+    const board = await data(await parity.app.inject({ method: 'GET', url, headers: { host, cookie: owner.cookie } }));
+    expect(await data(await fetch(parity.base + url, { headers: { cookie: owner.cookie } }))).toEqual(board);
   });
 
   test('the design systems of the picker, and their tokens taken out', async () => {

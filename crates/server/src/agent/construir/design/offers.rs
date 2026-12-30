@@ -7,7 +7,7 @@ use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 use super::{
-    super::tools::{cut, failed, scan, ConstruirTools},
+    super::tools::{cut, failed, ConstruirTools},
     refused,
 };
 use crate::{
@@ -498,36 +498,6 @@ impl ConstruirTools {
         Ok(json!({ "proposed": operation, "title": title, "status": WAITING }))
     }
 
-    /// The project's own work orders and metrics, as a live board reads them.
-    async fn project_reading(&self) -> Result<Value, ToolError> {
-        let (state, access) = (&self.scope.state, &self.scope.access);
-        let project = crate::derived::project(state, &access.org_id, &access.project_id)
-            .await
-            .map_err(failed)?;
-        let metrics = crate::derived::board::metrics(state, &project)
-            .await
-            .map_err(failed)?;
-        let docs = scan(state, access).await?;
-        let statuses: Vec<&str> = docs
-            .iter()
-            .filter(|doc| doc.frontmatter.get("type").and_then(Value::as_str) == Some("WO"))
-            .filter_map(|doc| doc.frontmatter.get("status").and_then(Value::as_str))
-            .collect();
-        let count = |wanted: &[&str]| statuses.iter().filter(|s| wanted.contains(*s)).count();
-        Ok(json!({
-            "nombre": project.name,
-            "ordenes": {
-                "total": count(&["pending", "in_progress", "done", "out_of_sync"]),
-                "abiertas": count(&["pending", "in_progress", "out_of_sync"]),
-                "pendientes": count(&["pending"]),
-                "en_curso": count(&["in_progress"]),
-                "hechas": count(&["done"]),
-                "desactualizadas": count(&["out_of_sync"]),
-            },
-            "metricas": metrics,
-        }))
-    }
-
     pub(super) async fn list_data_sources(&self, input: &Value) -> Result<Value, ToolError> {
         let (state, access) = (&self.scope.state, &self.scope.access);
         let Some(source) = input["source"].as_str() else {
@@ -543,9 +513,11 @@ impl ConstruirTools {
             return Ok(json!({ "sources": sources, "howToBind": HOW_TO_BIND }));
         };
         if source == PROJECT_SOURCE {
-            let data = self.project_reading().await?;
+            let (data, read_at) = crate::derived::project_reading(state, access)
+                .await
+                .map_err(failed)?;
             return Ok(json!({
-                "source": source, "fetchedAt": crate::designs::iso(chrono::Utc::now()),
+                "source": source, "fetchedAt": crate::designs::iso(read_at),
                 "fields": fields(source, &data), "howToBind": HOW_TO_BIND,
             }));
         }
