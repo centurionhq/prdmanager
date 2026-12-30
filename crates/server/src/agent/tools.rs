@@ -285,8 +285,8 @@ pub(super) struct DocTools<'a> {
     state: AppState,
     access: ProjectAccess,
     slug: String,
-    doc_id: String,
-    transcript: &'a Transcript,
+    doc_id: Option<String>,
+    transcript: Option<&'a Transcript>,
     specs: Vec<ToolSpec>,
 }
 
@@ -313,12 +313,36 @@ impl<'a> DocTools<'a> {
             state,
             access,
             slug: param("project_slug"),
-            doc_id: document.doc_id.clone(),
-            transcript,
+            doc_id: Some(document.doc_id.clone()),
+            transcript: Some(transcript),
             specs,
         }
     }
 
+    /// The reads alone, for a turn of Construir: its conversation may have no document yet.
+    pub(super) fn reader(
+        state: AppState,
+        access: ProjectAccess,
+        slug: String,
+        doc_id: Option<String>,
+    ) -> Self {
+        Self {
+            state,
+            access,
+            slug,
+            doc_id,
+            transcript: None,
+            specs: Vec::new(),
+        }
+    }
+
+    /// What one of the read tools answers; its arguments and permission are the caller's to check.
+    pub(super) async fn read(&self, name: &str, input: &Value) -> Result<Value, ToolError> {
+        self.answer(name, input).await
+    }
+}
+
+impl DocTools<'_> {
     async fn document(&self) -> Result<documents::Document, ToolError> {
         let project = self.access.project_id.parse().map_err(failed)?;
         let mut tx = self
@@ -326,7 +350,11 @@ impl<'a> DocTools<'a> {
             .tenant(&self.access.org_id)
             .await
             .map_err(failed)?;
-        documents::find(&mut tx, project, &self.doc_id)
+        let doc_id = self
+            .doc_id
+            .as_deref()
+            .ok_or_else(|| refused("no_document", "this conversation has no document yet"))?;
+        documents::find(&mut tx, project, doc_id)
             .await
             .map_err(failed)?
             .ok_or_else(|| failed("the document is gone"))
@@ -466,7 +494,7 @@ impl<'a> DocTools<'a> {
              fields_unset, requested_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
         )
         .bind(&self.access.org_id)
-        .bind(self.transcript.conversation())
+        .bind(self.transcript.and_then(Transcript::conversation))
         .bind(document.id)
         .bind(text(input, "summary"))
         .bind(Json(edits))

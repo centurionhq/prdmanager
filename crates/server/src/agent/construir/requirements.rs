@@ -38,7 +38,7 @@ pub(super) async fn get(
 }
 
 /// The document as a version of it would read right now, and the hash of its latest version.
-async fn current(doc: &Doc) -> Result<Option<(String, String)>, ApiError> {
+pub(super) async fn current(doc: &Doc) -> Result<Option<(String, String)>, ApiError> {
     let mut tx = doc.state.tenant(&doc.access.org_id).await?;
     let latest = documents::latest_version(&mut tx, doc.row.id).await?;
     drop(tx);

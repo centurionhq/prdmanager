@@ -152,7 +152,8 @@ async fn write(doc: Doc, given: Given, origin: Origin, parts: Parts) -> Result<V
         Given::Text(text) => {
             doc.access.require(Action::SubmitFeedback)?;
             let (state, access) = (doc.state.clone(), doc.access.clone());
-            let submitted = writes::submit_construir_feedback(state, access, parts, &text).await?;
+            let submitted =
+                writes::submit_construir_feedback(state, access, parts, &text, None).await?;
             vec![submitted["id"].as_str().unwrap_or_default().to_owned()]
         }
         Given::Ids(ids) => {

@@ -368,8 +368,12 @@ pub(crate) async fn submit_construir_feedback(
     access: ProjectAccess,
     parts: Parts,
     text: &str,
+    title: Option<&str>,
 ) -> Result<Value, ApiError> {
-    let body = serde_json::json!({ "text": text, "source": "construir" });
+    let mut body = serde_json::json!({ "text": text, "source": "construir" });
+    if let Some(title) = title {
+        body["title"] = title.into();
+    }
     let call = Call {
         project: Uuid::parse_str(&access.project_id).map_err(ApiError::internal)?,
         state,
@@ -388,6 +392,23 @@ pub(crate) async fn submit_construir_feedback(
     done.map_err(|stop| match stop {
         Stop::Refuse(error) | Stop::Failed(error) => error,
         Stop::Node => ApiError::internal("the feedback could not be registered"),
+    })
+}
+
+/// The draft a confirmed card of Construir asks for; answers its id.
+pub(crate) async fn create_construir_draft(
+    conn: &mut PgConnection,
+    project: Uuid,
+    user: &str,
+    kind: &str,
+    title: &str,
+    fields: Map<String, Value>,
+    appendix: Option<&str>,
+) -> Result<String, ApiError> {
+    let done = documents::seeded_draft(conn, project, user, kind, title, fields, appendix).await;
+    done.map_err(|stop| match stop {
+        Stop::Refuse(error) | Stop::Failed(error) => error,
+        Stop::Node => ApiError::internal("the draft could not be created"),
     })
 }
 

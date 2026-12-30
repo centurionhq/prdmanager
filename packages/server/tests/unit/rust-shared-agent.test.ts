@@ -11,6 +11,21 @@ import { DRAFT_KINDS, templateFor } from '@prdm/core';
 import { documentView } from '../../src/agent/tools/sections.js';
 import { ALL_AGENT_TOOLS, buildToolDefinitions, executeAgentTool, type AgentToolContext } from '../../src/agent/tools/index.js';
 import { buildAgentSystemPrompt } from '../../src/agent/system-prompt.js';
+import { CONSTRUIR_RULES } from '../../src/agent/construir-prompt.js';
+import { composePrompt, type TurnBlock } from '../../src/agent/prompt/compose.js';
+import { createRecordEvidenceTool } from '../../src/agent/research/evidence.js';
+import { askUserTool } from '../../src/agent/tools/ask-user.js';
+import { checkRequirementsTool } from '../../src/agent/tools/check-requirements.js';
+import { createEditDraftTool } from '../../src/agent/tools/edit-draft.js';
+import { READ_ONLY_AGENT_TOOLS } from '../../src/agent/tools/index.js';
+import { listApprovedInitiativesTool } from '../../src/agent/tools/list-approved-initiatives.js';
+import { openSketchTool } from '../../src/agent/tools/open-sketch.js';
+import { proposeDraftTool } from '../../src/agent/tools/propose-draft.js';
+import { proposeFeedbackTool } from '../../src/agent/tools/propose-feedback.js';
+import { proposeForgetPreferenceTool, proposePreferenceTool } from '../../src/agent/tools/propose-preference.js';
+import { readAttachmentTool } from '../../src/agent/tools/read-attachment.js';
+import { searchEvidenceTool } from '../../src/agent/tools/search-evidence.js';
+import { setPlanTool } from '../../src/agent/tools/set-plan.js';
 
 /** The definitions are built into the gateway; the cases are only for its tests. */
 const TOOLS = new URL('../../../../crates/server/shared/agent-tools.json', import.meta.url);
@@ -42,6 +57,42 @@ const REFUSED: readonly [string, unknown][] = [
   ['propose_edit', { summary: 's', edits: [{ expectedText: 'a', replacement: 'b' }], fields: { set: [] } }],
   ['propose_edit', { summary: 's', edits: [{ expectedText: 'a', replacement: 'b' }], fields: 'x' }],
   ['propose_edit', { summary: 's', edits: Array.from({ length: 21 }, () => ({ expectedText: 'a', replacement: 'b' })) }],
+];
+
+/** The tools of a Construir turn that the gateway has, in the order this server offers them. */
+const CONSTRUIR_TOOLS = [
+  ...READ_ONLY_AGENT_TOOLS,
+  setPlanTool,
+  askUserTool,
+  proposeDraftTool,
+  listApprovedInitiativesTool,
+  searchEvidenceTool,
+  proposeFeedbackTool,
+  checkRequirementsTool,
+  readAttachmentTool,
+  proposePreferenceTool,
+  proposeForgetPreferenceTool,
+  openSketchTool,
+  createEditDraftTool({} as never),
+];
+const CONSTRUIR_SHARED = new URL('../../../../crates/server/shared/construir-agent.json', import.meta.url);
+
+const TURNS: readonly TurnBlock[] = [
+  { today: '2026-12-30', document: null },
+  {
+    today: '2026-12-30',
+    preferredKind: 'PRD',
+    plan: { tasks: [{ id: 'a', title: 'uno <b>', status: 'done' }] },
+    document: { docId: 'BC-001', kind: 'BC', workflowState: 'draft', title: 'Un <título> "raro" & 😀' },
+    requirements: { docId: 'BC-001', publishable: false, issues: [] },
+    section: 'Problema',
+    attachedFiles: ['a.md'],
+    preferences: [
+      { id: 'viejo', text: 'x'.repeat(3_990) },
+      { id: 'nuevo', text: 'en español, siempre' },
+    ],
+    answeredCard: { kind: 'questions' },
+  },
 ];
 
 const PROMPT = {
@@ -95,6 +146,19 @@ test('what the Rust agent copies is still what Node says', async () => {
   for (const [file, value] of [
     [TOOLS, { tools: buildToolDefinitions(ALL_AGENT_TOOLS), templates: Object.fromEntries(DRAFT_KINDS.map((kind) => [kind, templateFor(kind)])) }],
     [CASES, await build()],
+    [
+      CONSTRUIR_SHARED,
+      {
+        rules: CONSTRUIR_RULES,
+        tools: buildToolDefinitions(CONSTRUIR_TOOLS),
+        recordEvidence: buildToolDefinitions([createRecordEvidenceTool(async () => null, () => undefined)])[0],
+        prompts: TURNS.map((turn) => {
+          const project = { name: 'Un <proyecto>', slug: 'p', orgSlug: 'one' };
+          const { systemPrompt, turnContext } = composePrompt({ rules: CONSTRUIR_RULES, project }, turn);
+          return { project, turn, systemPrompt, turnContext: turnContext.replace(/_[0-9a-f]{8}>/g, '_TAG>') };
+        }),
+      },
+    ],
   ] as const) {
     const text = `${JSON.stringify(value)}\n`;
     if (process.env.UPDATE_RUST_SHARED === '1') writeFileSync(file, text);

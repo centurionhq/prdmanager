@@ -34,7 +34,7 @@ mod turns;
 
 pub use agent_loop::{run_agent_loop, Limits, LoopInput, LoopResult, WrapUp};
 pub use event::{sse_frame, Event, FinishReason};
-pub use fence::{fence_design_context, fence_untrusted};
+pub use fence::{fence_design_context, fence_untrusted, tool_result};
 pub use hooks::{Checkpoint, Hooks};
 pub use llm::{ChatRequest, Llm, LlmEvent, LlmFinish, Meter, Metered, ReasoningEffort};
 pub use message::{Image, Message, Role, ToolCall, ToolDefinition, Usage};

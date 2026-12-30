@@ -120,6 +120,15 @@ impl Transcript {
         }
     }
 
+    /// The transcript of a conversation already found.
+    pub(super) fn of(pool: PgPool, org: String, conversation: Uuid) -> Self {
+        Self {
+            pool,
+            org,
+            conversation: OnceLock::from(conversation),
+        }
+    }
+
     /// The conversation, once [`Transcript::open`] found it.
     pub(super) fn conversation(&self) -> Option<Uuid> {
         self.conversation.get().copied()
@@ -156,6 +165,17 @@ impl Transcript {
                 .fetch_one(&mut *tx)
                 .await?,
             };
+        tx.commit().await?;
+        let _ = self.conversation.set(id);
+        self.history().await
+    }
+
+    /// What was said in the conversation, oldest first.
+    pub(super) async fn history(&self) -> Result<Vec<Message>, ApiError> {
+        let id = self
+            .conversation()
+            .ok_or_else(|| ApiError::internal("no conversation"))?;
+        let mut tx = tenant(&self.pool, &self.org).await?;
         let rows: Vec<Row> = sqlx::query_as(
             "SELECT role::text, content, tool_calls, tool_call_id, tool_name, reasoning_content \
              FROM agent_messages WHERE conversation_id = $1 ORDER BY seq DESC LIMIT $2",
@@ -165,7 +185,6 @@ impl Transcript {
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
-        let _ = self.conversation.set(id);
         rows.into_iter()
             .rev()
             .map(|row| {

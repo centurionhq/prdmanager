@@ -29,30 +29,44 @@ pub(super) struct Upstream(pub(super) Router);
 pub(super) async fn construir_turn(
     State(state): State<AppState>,
     Extension(shared): Extension<Arc<Shared>>,
-    Extension(Upstream(upstream)): Extension<Upstream>,
+    Extension(upstream): Extension<Upstream>,
     Extension(headers): Extension<SecurityHeaders>,
     Path(params): Path<std::collections::BTreeMap<String, String>>,
     request: Request,
 ) -> Response {
-    let session = SessionAuth::from_ref_state(&state)
+    turn(&state, &shared, upstream, &headers, &params, request).await
+}
+
+/// Relays a turn while holding the person's place.
+pub(super) async fn turn(
+    state: &AppState,
+    shared: &Shared,
+    upstream: Upstream,
+    headers: &SecurityHeaders,
+    params: &std::collections::BTreeMap<String, String>,
+    request: Request,
+) -> Response {
+    let session = SessionAuth::from_ref_state(state)
         .optional(request.headers())
         .await;
     // Without a session there is nobody to count: Node refuses it.
     let user = match session {
         Ok(Some(session)) => session.user_id,
-        Ok(None) => return relay(upstream, request).await,
+        Ok(None) => return send(upstream, request).await,
         Err(error) => return error.into_response(),
     };
     // Node counts its own requests too; here they count with those of the document chat.
-    if let Some(refusal) = limited(&shared, &user) {
-        return finish(State(headers), refusal).await;
+    if let Some(refusal) = limited(shared, &user) {
+        return finish(State(headers.clone()), refusal).await;
     }
     let conversation = params.get("conversation_id").map_or("", String::as_str);
     let guard = match shared.settings.turns.begin(&user, conversation, "") {
         Ok(guard) => guard,
-        Err(refusal) => return finish(State(headers), refused(&refusal).into_response()).await,
+        Err(refusal) => {
+            return finish(State(headers.clone()), refused(&refusal).into_response()).await
+        }
     };
-    let response = relay(upstream, request).await;
+    let response = send(upstream, request).await;
     let signal = guard.signal.clone();
     // The guard lives as long as the stream; a shutdown that runs out of patience cuts it.
     let (parts, body) = response.into_parts();
@@ -65,8 +79,8 @@ pub(super) async fn construir_turn(
     Response::from_parts(parts, Body::from_stream(body))
 }
 
-async fn relay(upstream: Router, request: Request) -> Response {
-    match upstream.oneshot(request).await {
+pub(super) async fn send(upstream: Upstream, request: Request) -> Response {
+    match upstream.0.oneshot(request).await {
         Ok(response) => response,
         Err(never) => match never {},
     }

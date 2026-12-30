@@ -61,6 +61,21 @@ fn size(schema: &Value, keys: [&str; 2], length: usize, what: &str, unit: &str) 
     Some(format!("Too big: expected {what} to have <={max} {unit}"))
 }
 
+/// The words of zod for a string its `pattern` refuses.
+fn unmatched(schema: &Value, text: &str) -> Option<String> {
+    let pattern = schema["pattern"].as_str()?;
+    if regex::Regex::new(pattern).ok()?.is_match(text) {
+        return None;
+    }
+    Some(if schema["format"] == "uuid" {
+        "Invalid UUID".into()
+    } else if pattern == r"^[^\x00-\x1f\x7f]+$" {
+        "title must not contain control characters or newlines".into()
+    } else {
+        format!("Invalid string: must match pattern /{pattern}/")
+    })
+}
+
 fn check(schema: &Value, value: Option<&Value>, path: &str, issues: &mut Vec<String>) {
     let mut issue = |message: String| {
         let path = if path.is_empty() { "(root)" } else { path };
@@ -92,6 +107,9 @@ fn check(schema: &Value, value: Option<&Value>, path: &str, issues: &mut Vec<Str
             let length = text.encode_utf16().count();
             let keys = ["minLength", "maxLength"];
             if let Some(message) = size(schema, keys, length, "string", "characters") {
+                issue(message);
+            }
+            if let Some(message) = unmatched(schema, text) {
                 issue(message);
             }
         }

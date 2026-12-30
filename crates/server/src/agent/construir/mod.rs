@@ -1,9 +1,18 @@
 //! Construir (WO-1363): what the person does with a conversation outside its turns. Registered only with
 //! `PRDM_GATEWAY_AGENT=1` and `PRDM_GATEWAY_LIVEDOC=1`.
 
+mod cards;
+mod compose;
+mod draft_rules;
 mod justification;
 mod requirements;
+mod research;
+mod routes;
+mod tools;
+mod turn;
 mod undo;
+
+pub(super) use research::Remembered;
 
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -13,10 +22,10 @@ use axum::{
 };
 use uuid::Uuid;
 
-use super::Shared;
+use super::{relay, Shared};
 use crate::{
-    auth::ProjectAccess, error::ApiError, livedoc::Doc, permissions::Action, state::AppState,
-    store::audit,
+    api::SecurityHeaders, auth::ProjectAccess, error::ApiError, livedoc::Doc, permissions::Action,
+    state::AppState, store::audit,
 };
 
 type Params = axum::extract::Path<BTreeMap<String, String>>;
@@ -43,6 +52,21 @@ pub(super) fn router(shared: Arc<Shared>) -> Router<AppState> {
             post(undo::undo),
         )
         .layer(Extension(shared))
+}
+
+/// The turns of a conversation, under `conversation`. They finish their own answers.
+pub(super) fn turns(
+    shared: Arc<Shared>,
+    upstream: relay::Upstream,
+    headers: SecurityHeaders,
+    conversation: &str,
+) -> Router<AppState> {
+    let gate = routes::Gate::new(shared, upstream, headers);
+    Router::new()
+        .route(&format!("{conversation}/messages"), post(routes::message))
+        .route(&format!("{conversation}/card"), post(routes::card))
+        .route(&format!("{conversation}/stop"), post(routes::stop))
+        .layer(Extension(gate))
 }
 
 /// Both permissions of Construir.
