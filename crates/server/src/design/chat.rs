@@ -264,7 +264,7 @@ pub(crate) fn cleaned(document: Value) -> Result<Value, String> {
 
 /// A system read from attached or fetched text files.
 pub(crate) fn from_files(name: &str, uploaded: &[(String, String)]) -> Option<Value> {
-    let (document, _) = files::from_files(name, uploaded)?;
+    let (document, _) = files::from_files(name, uploaded).ok()?;
     serde_json::to_value(document).ok()
 }
 

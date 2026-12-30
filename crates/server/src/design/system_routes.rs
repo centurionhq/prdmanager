@@ -28,21 +28,97 @@ const DOCUMENT_KEYS: [&str; 7] = [
     "components",
 ];
 
+/// `parseBody`: the first issue of the schema, by its path.
+pub(super) fn invalid(path: &str, message: impl std::fmt::Display) -> ApiError {
+    ApiError::validation(format!("invalid request body: {path}: {message}"))
+}
+
+fn expected(path: &str, kind: &str, value: Option<&Value>) -> ApiError {
+    let received = match value {
+        None => "undefined",
+        Some(Value::Null) => "null",
+        Some(Value::Bool(_)) => "boolean",
+        Some(Value::Number(_)) => "number",
+        Some(Value::String(_)) => "string",
+        Some(Value::Array(_)) => "array",
+        Some(Value::Object(_)) => "object",
+    };
+    invalid(
+        path,
+        format!("Invalid input: expected {kind}, received {received}"),
+    )
+}
+
+/// The body of a `z.strictObject` with `keys`; its fields are checked by whoever reads them first.
+pub(super) fn strict<'v>(
+    path: &str,
+    value: &'v Value,
+    keys: &[&str],
+) -> Result<&'v serde_json::Map<String, Value>, ApiError> {
+    let object = value
+        .as_object()
+        .ok_or_else(|| expected(path, "object", Some(value)))?;
+    match object.keys().find(|key| !keys.contains(&key.as_str())) {
+        Some(key) => Err(invalid(path, format!("Unrecognized key: \"{key}\""))),
+        None => Ok(object),
+    }
+}
+
+/// A string of `min..=max` UTF-16 units.
+pub(super) fn string<'v>(
+    path: &str,
+    value: Option<&'v Value>,
+    (min, max): (usize, usize),
+) -> Result<&'v str, ApiError> {
+    let Some(text) = value.and_then(Value::as_str) else {
+        return Err(expected(path, "string", value));
+    };
+    let length = text.encode_utf16().count();
+    if length < min {
+        let message = format!("Too small: expected string to have >={min} characters");
+        return Err(invalid(path, message));
+    }
+    if length > max {
+        let message = format!("Too big: expected string to have <={max} characters");
+        return Err(invalid(path, message));
+    }
+    Ok(text)
+}
+
+/// `z.number().int().positive()`.
+fn version(path: &str, value: Option<&Value>) -> Result<i32, ApiError> {
+    let Some(number) = value.and_then(Value::as_f64) else {
+        return Err(expected(path, "number", value));
+    };
+    if number.fract() != 0.0 {
+        return Err(invalid(
+            path,
+            "Invalid input: expected int, received number",
+        ));
+    }
+    if number <= 0.0 {
+        return Err(invalid(path, "Too small: expected number to be >0"));
+    }
+    value
+        .and_then(|value| requests::integer(value, 1))
+        .ok_or_else(|| invalid(path, "Too big: expected number to be <=2147483647"))
+}
+
 fn project(call: &Call) -> Result<Uuid, Stop> {
     Ok(Uuid::parse_str(&call.access.project_id).map_err(ApiError::internal)?)
 }
 
 async fn find(call: &Call, id: &str) -> Result<System, Stop> {
-    let id = Uuid::parse_str(id).map_err(|_| Stop::Node)?;
+    let id = Uuid::parse_str(id).map_err(|_| ApiError::not_found())?;
     let pool = call.state.pool();
     let found = systems::find(pool, &call.access.org_id, project(call)?, id).await?;
-    found.ok_or(Stop::Node)
+    Ok(found.ok_or_else(ApiError::not_found)?)
 }
 
 async fn document(call: &Call, id: Uuid, version: i32) -> Result<Value, Stop> {
     let pool = call.state.pool();
     let found = systems::document(pool, &call.access.org_id, project(call)?, id, version).await?;
-    found.ok_or(Stop::Node)
+    Ok(found.ok_or_else(ApiError::not_found)?)
 }
 
 async fn record(call: &Call, system: &System) -> Result<Value, Stop> {
@@ -59,10 +135,17 @@ async fn record(call: &Call, system: &System) -> Result<Value, Stop> {
     }))
 }
 
-/// A document as it may be stored; anything else is Node's to refuse.
+/// `cleanDocument`.
+pub(super) fn cleaned(value: Value) -> Result<SystemDocument, ApiError> {
+    let refused = |error: String| ApiError::validation(format!("invalid design system: {error}"));
+    let document: SystemDocument =
+        serde_json::from_value(value).map_err(|error| refused(format!(": {error}")))?;
+    document.cleaned().map_err(refused)
+}
+
+/// A document as it may be stored.
 fn draft(value: Value) -> Result<SystemDraft, Stop> {
-    let document: SystemDocument = serde_json::from_value(value).map_err(|_| Stop::Node)?;
-    let document = document.cleaned().map_err(|_| Stop::Node)?;
+    let document = cleaned(value)?;
     Ok(SystemDraft {
         name: document.name.clone(),
         category: document.category.clone(),
@@ -85,8 +168,12 @@ pub(super) async fn detail(call: &Call) -> Result<Answer, Stop> {
 pub(super) async fn create(call: &Call) -> Result<Answer, Stop> {
     call.require(Action::EditDocument)?;
     let body = call.body()?;
-    let body = requests::object(&body, &["name"], &["from"]).ok_or(Stop::Node)?;
-    let name = requests::text(&body["name"], 1, 80).ok_or(Stop::Node)?;
+    let body = strict("", &body, &["name", "from"])?;
+    let name = string("name", body.get("name"), (1, 80))?;
+    let from = body.get("from");
+    let from = from
+        .map(|from| string("from", Some(from), (1, 100)))
+        .transpose()?;
     let mut source = json!({
         "name": name, "category": "", "rules": "", "voice": "", "imageRules": "",
         "tokens": { "color": { "light": {}, "dark": {} }, "typography": {}, "spacing": {},
@@ -94,10 +181,10 @@ pub(super) async fn create(call: &Call) -> Result<Answer, Stop> {
         "components": [],
     });
     let mut origin = json!({ "kind": "manual" });
-    if let Some(from) = body.get("from") {
-        let from = requests::text(from, 1, 100).ok_or(Stop::Node)?;
+    if let Some(from) = from {
         source = if is_shipped_system(from) {
-            system_library::shipped_document(from).ok_or(Stop::Node)?.1
+            let shipped = system_library::shipped_document(from);
+            shipped.ok_or_else(ApiError::not_found)?.1
         } else {
             let system = find(call, from).await?;
             document(call, system.id, system.version).await?
@@ -116,10 +203,13 @@ pub(super) async fn create(call: &Call) -> Result<Answer, Stop> {
 pub(super) async fn edit(call: &Call) -> Result<Answer, Stop> {
     call.require(Action::EditDocument)?;
     let body = call.body()?;
-    let changes = requests::object(&body, &["expectedVersion"], &DOCUMENT_KEYS)
-        .filter(|changes| changes.len() > 1)
-        .ok_or(Stop::Node)?;
-    let expected = requests::integer(&changes["expectedVersion"], 1).ok_or(Stop::Node)?;
+    let mut keys = vec!["expectedVersion"];
+    keys.extend(DOCUMENT_KEYS);
+    let changes = strict("", &body, &keys)?;
+    let expected = version("expectedVersion", changes.get("expectedVersion"))?;
+    if changes.len() < 2 {
+        return Err(invalid("", "nothing to change").into());
+    }
     let current = find(call, call.param("system_id")).await?;
     let mut merged = document(call, current.id, current.version).await?;
     for key in DOCUMENT_KEYS {
@@ -134,21 +224,35 @@ pub(super) async fn edit(call: &Call) -> Result<Answer, Stop> {
 async fn write(call: &Call, id: Uuid, expected: i32, draft: &SystemDraft) -> Result<Answer, Stop> {
     let (pool, org, user) = (call.state.pool(), &call.access.org_id, &call.access.user_id);
     let saved = systems::save(pool, org, project(call)?, id, expected, draft, user).await?;
-    ok(record(call, &saved.ok_or(Stop::Node)?).await?)
+    let Some(saved) = saved else {
+        return Err(moved(call, id).await?);
+    };
+    ok(record(call, &saved).await?)
+}
+
+/// Why a write at a version wrote nothing.
+async fn moved(call: &Call, id: Uuid) -> Result<Stop, Stop> {
+    let current = find(call, &id.to_string()).await?;
+    let message = format!(
+        "the design system is at version {}: read it again",
+        current.version
+    );
+    Ok(ApiError::conflict(message).into())
 }
 
 /// Writes an earlier version again as the newest one; by default, the one before the head.
 pub(super) async fn undo(call: &Call) -> Result<Answer, Stop> {
     call.require(Action::EditDocument)?;
     let body = call.body()?;
-    let body = requests::object(&body, &["expectedVersion"], &["version"]).ok_or(Stop::Node)?;
-    let expected = requests::integer(&body["expectedVersion"], 1).ok_or(Stop::Node)?;
+    let body = strict("", &body, &["expectedVersion", "version"])?;
+    let expected = version("expectedVersion", body.get("expectedVersion"))?;
     let target = match body.get("version") {
-        Some(version) => requests::integer(version, 1).ok_or(Stop::Node)?,
+        Some(given) => version("version", Some(given))?,
         None => expected - 1,
     };
     if target < 1 || target >= expected {
-        return Err(Stop::Node);
+        let message = "there is no earlier version to go back to";
+        return Err(ApiError::validation(message).into());
     }
     let current = find(call, call.param("system_id")).await?;
     let written = document(call, current.id, target).await?;
@@ -199,12 +303,15 @@ pub(super) async fn versions(call: &Call) -> Result<Answer, Stop> {
 pub(super) async fn approve(call: &Call) -> Result<Answer, Stop> {
     call.require(Action::ManageProjectSettings)?;
     let body = call.body()?;
-    let body = requests::object(&body, &["version"], &[]).ok_or(Stop::Node)?;
-    let version = requests::integer(&body["version"], 1).ok_or(Stop::Node)?;
-    let id = Uuid::parse_str(call.param("system_id")).map_err(|_| Stop::Node)?;
+    let body = strict("", &body, &["version"])?;
+    let version = version("version", body.get("version"))?;
+    let id = Uuid::parse_str(call.param("system_id")).map_err(|_| ApiError::not_found())?;
     let (pool, org, user) = (call.state.pool(), &call.access.org_id, &call.access.user_id);
     let approved = systems::approve(pool, org, project(call)?, id, version, user).await?;
-    ok(record(call, &approved.ok_or(Stop::Node)?).await?)
+    let Some(approved) = approved else {
+        return Err(moved(call, id).await?);
+    };
+    ok(record(call, &approved).await?)
 }
 
 /// Whoever designs chooses what with; a project's own system is its default, and taking it or leaving it
@@ -212,8 +319,9 @@ pub(super) async fn approve(call: &Call) -> Result<Answer, Stop> {
 pub(super) async fn activate(call: &Call) -> Result<Answer, Stop> {
     call.require(Action::EditDocument)?;
     let body = call.body()?;
-    let body = requests::object(&body, &["id"], &[]).ok_or(Stop::Node)?;
-    let id = requests::text(&body["id"], 1, 100).ok_or(Stop::Node)?;
+    let id = requests::object(&body, &["id"], &[])
+        .and_then(|body| requests::text(&body["id"], 1, 100))
+        .ok_or_else(|| ApiError::validation("invalid request body"))?;
     let (pool, org) = (call.state.pool(), &call.access.org_id);
     let project = project(call)?;
     let chosen = if is_shipped_system(id) {
@@ -234,7 +342,8 @@ pub(super) async fn activate(call: &Call) -> Result<Answer, Stop> {
         }
     }
     if chosen.is_some_and(|system| system.approved_version.is_none()) {
-        return Err(Stop::Node);
+        let message = "only an approved design system can be the project default";
+        return Err(ApiError::conflict(message).into());
     }
     systems::set_active(pool, org, project, id, &call.access.user_id).await?;
     ok(json!({ "activeId": id }))

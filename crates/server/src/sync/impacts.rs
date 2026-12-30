@@ -14,12 +14,12 @@ use axum::{
     routing::{get, post},
     Extension, Json, Router,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Map, Value};
 use sqlx::{types::Json as Stored, PgConnection};
 use uuid::Uuid;
 
-use super::{forward, length, read, strict, Ctx};
+use super::{forward, length, object, read, Ctx};
 use crate::{
     auth::ProjectAccess,
     engine::{self, EngineTx, Project},
@@ -312,12 +312,9 @@ async fn drift(
     }
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
 #[allow(clippy::struct_field_names)] // the names of the request
 pub(crate) struct Expected {
     expected_suggestion: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     expected_removals: Option<Vec<String>>,
     reason: String,
 }
@@ -333,6 +330,24 @@ impl Expected {
         expected.holds().then_some(expected)
     }
 
+    /// `syncImpactsPathsInputSchema`.
+    fn from(body: &Map<String, Value>) -> Option<Self> {
+        let list = |value: &Value| -> Option<Vec<String>> {
+            let items = value.as_array()?.iter();
+            items.map(|item| item.as_str().map(str::to_owned)).collect()
+        };
+        let removals = match body.get("expectedRemovals") {
+            Some(value) => Some(list(value)?),
+            None => None,
+        };
+        let expected = Self {
+            expected_suggestion: list(body.get("expectedSuggestion")?)?,
+            expected_removals: removals,
+            reason: body.get("reason")?.as_str()?.to_owned(),
+        };
+        expected.holds().then_some(expected)
+    }
+
     fn holds(&self) -> bool {
         let patterns = |list: &[String]| list.iter().all(|p| !p.is_empty());
         patterns(&self.expected_suggestion)
@@ -343,22 +358,32 @@ impl Expected {
 
 enum Outcome {
     Applied(Vec<String>),
-    Refused(ApiError),
+    /// With the code the tool answers it with.
+    Refused(&'static str, ApiError),
     /// Only Node can write a blueprint open in an editor.
     Node,
     /// The commit was tried and failed: it may have happened.
     Failed(StoreError),
 }
 
+/// What became of the sync of the tool.
+pub(crate) enum Synced {
+    Applied(Vec<String>),
+    /// Nothing was written: the code and message of the tool's refusal.
+    Refused(&'static str, String),
+    /// Nothing was written and Node has to answer.
+    Node,
+}
+
 /// The sync of the MCP tool: the write of the route, with `also` audited in the same transaction.
-/// `None` when nothing was written and Node has to answer; `Err` when the write may have happened.
+/// `Err` when the write may have happened.
 pub(crate) async fn sync_impacts_paths(
     state: &AppState,
     access: &ProjectAccess,
     doc_id: &str,
     expected: &Expected,
     also: Vec<audit::Entry>,
-) -> Result<Option<Vec<String>>, ApiError> {
+) -> Result<Synced, ApiError> {
     let entry = audit::Entry {
         actor_type: "user".to_owned(),
         actor_id: access.user_id.clone(),
@@ -376,13 +401,17 @@ pub(crate) async fn sync_impacts_paths(
     )
     .await
     {
-        Ok(Outcome::Applied(paths)) => Ok(Some(paths)),
-        Ok(Outcome::Failed(error)) => Err(ApiError::internal(error)),
-        Ok(Outcome::Refused(_) | Outcome::Node) => Ok(None),
-        Err(error) => {
-            tracing::debug!(%error, "sync of impacts_paths left to Node");
-            Ok(None)
+        Ok(Outcome::Applied(paths)) => Ok(Synced::Applied(paths)),
+        Ok(Outcome::Failed(error)) | Err(error) => Err(ApiError::internal(error)),
+        Ok(Outcome::Refused(code, error)) => {
+            let message = if code == "not_found" {
+                format!("{doc_id} is not a published Blueprint of this project")
+            } else {
+                error.message().to_owned()
+            };
+            Ok(Synced::Refused(code, message))
         }
+        Ok(Outcome::Node) => Ok(Synced::Node),
     }
 }
 
@@ -402,8 +431,12 @@ async fn sync(
         Ok(body) => body,
         Err(refused) => return refused,
     };
-    let Some(expected) = strict::<Expected>(&parts.headers, &body).filter(Expected::holds) else {
-        return forward(&ctx, parts, body).await;
+    let expected = match object(&parts.headers, &body, "invalid body") {
+        Ok(object) => Expected::from(&object),
+        Err(refused) => return refused,
+    };
+    let Some(expected) = expected else {
+        return ApiError::validation("invalid body").into_response();
     };
     let ip = forwarded::client_ip(&parts.headers, peer.ip(), ctx.trust_proxy).to_string();
     let user_agent = parts
@@ -421,7 +454,7 @@ async fn sync(
     };
     match apply(&state, ctx.graph.as_ref(), &access, &expected, entry, &[]).await {
         Ok(Outcome::Applied(paths)) => Json(json!({ "impactsPaths": paths })).into_response(),
-        Ok(Outcome::Refused(refused)) => refused.into_response(),
+        Ok(Outcome::Refused(_, refused)) => refused.into_response(),
         Ok(Outcome::Node) => forward(&ctx, parts, body).await,
         Ok(Outcome::Failed(error)) | Err(error) => ApiError::internal(error).into_response(),
     }
@@ -454,12 +487,15 @@ async fn apply(
         return Ok(Outcome::Node);
     }
     let Some((drift, narrowing)) = suggestion(tx.conn(), &project, &id).await? else {
-        return Ok(Outcome::Refused(ApiError::not_found()));
+        return Ok(Outcome::Refused("not_found", ApiError::not_found()));
     };
     let removals = expected.expected_removals.as_deref().unwrap_or_default();
     let changed = |what: &str| {
         let message = format!("{id}'s suggested impacts_paths {what} changed since you last fetched them; reload and try again");
-        Ok(Outcome::Refused(ApiError::conflict(message)))
+        Ok(Outcome::Refused(
+            "suggestion_changed",
+            ApiError::conflict(message),
+        ))
     };
     let added = drift.suggested_additions;
     if !same(added.iter().cloned(), &expected.expected_suggestion) {
@@ -471,7 +507,10 @@ async fn apply(
     }
     if added.is_empty() && removals.is_empty() {
         let message = format!("{id} has no suggested impacts_paths additions to apply");
-        return Ok(Outcome::Refused(ApiError::conflict(message)));
+        return Ok(Outcome::Refused(
+            "nothing_to_apply",
+            ApiError::conflict(message),
+        ));
     }
     let mut next: BTreeSet<String> = drift.current_patterns.into_iter().collect();
     next.extend(added.iter().cloned());

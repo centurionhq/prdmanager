@@ -5,9 +5,10 @@ use serde_json::{Map, Value};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::{not_committed, Call, Stop};
+use super::{invalid, not_committed, Call, Stop};
 use crate::{
     documents::detail_of,
+    error::ApiError,
     permissions::Action,
     rules::{
         frontmatter_edit::set_frontmatter_fields,
@@ -50,9 +51,10 @@ struct Input {
     justified_by: Option<Vec<String>>,
 }
 
-/// `createDocumentInputSchema`; `None` for what it refuses.
+/// `createDocumentInputSchema`; `None` for what it refuses. Which kinds may have `fields` comes after.
 fn input(body: &Map<String, Value>) -> Option<Input> {
     let kind = body.get("kind")?.as_str()?;
+    folder(kind)?;
     let title = body.get("title")?.as_str()?;
     if !(1..=300).contains(&title.encode_utf16().count()) {
         return None;
@@ -66,7 +68,7 @@ fn input(body: &Map<String, Value>) -> Option<Input> {
                 .iter()
                 .map(|id| id.as_str().filter(|id| is_doc_id(id)).map(str::to_owned))
                 .collect::<Option<_>>()?;
-            if !(1..=20).contains(&ids.len()) || !JUSTIFIABLE.contains(&kind) {
+            if !(1..=20).contains(&ids.len()) {
                 return None;
             }
             Some(ids)
@@ -89,7 +91,8 @@ pub(super) async fn draft(
 ) -> Result<String, Stop> {
     for id in justified_by.iter().flatten() {
         if documents::find(conn, call.project, id).await?.is_none() {
-            return Err(Stop::Node);
+            let message = format!("{id} does not exist in this project");
+            return Err(Stop::Refuse(ApiError::not_found_because(message)));
         }
     }
     let mut seeded = Map::new();
@@ -111,7 +114,7 @@ pub(super) async fn seeded_draft(
     appendix: Option<&str>,
 ) -> Result<String, Stop> {
     let (Some(template), Some(folder)) = (RULES.templates.get(kind), folder(kind)) else {
-        return Err(Stop::Node);
+        return Err(invalid("invalid body"));
     };
     let doc_id = counters::next_doc_id(conn, project, kind).await?;
 
@@ -124,7 +127,8 @@ pub(super) async fn seeded_draft(
     ] {
         fields.insert(key.to_owned(), value.into());
     }
-    let mut content = set_frontmatter_fields(template, &fields).map_err(|_| Stop::Node)?;
+    let mut content = set_frontmatter_fields(template, &fields)
+        .map_err(|error| Stop::Refuse(ApiError::internal(error)))?;
     if let Some(appendix) = appendix {
         content = format!("{}\n\n{appendix}\n", content.trim_end());
     }
@@ -167,7 +171,12 @@ pub(super) async fn create(call: &Call) -> Result<Value, Stop> {
         kind,
         title,
         justified_by,
-    } = input(&call.body()?).ok_or(Stop::Node)?;
+    } = input(&call.body()?).ok_or_else(|| invalid("invalid body"))?;
+    if justified_by.is_some() && !JUSTIFIABLE.contains(&kind.as_str()) {
+        return Err(invalid(format!(
+            "{kind} cannot be created with justified_by"
+        )));
+    }
     let mut tx = call.state.tenant(&call.access.org_id).await?;
     let doc_id = draft(&mut tx, call, &kind, &title, justified_by).await?;
     let metadata = serde_json::json!({ "kind": kind });

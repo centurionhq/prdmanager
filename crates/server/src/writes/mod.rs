@@ -1,6 +1,6 @@
-//! The routes that write (SDD-178). Only what Rust finishes as Node would is answered here: whatever
-//! it would refuse, or does not do, is rolled back and forwarded to Node untouched, which then gives
-//! its own answer. Nothing is forwarded once a commit was tried.
+//! The routes that write (SDD-178). What Node would refuse is rolled back and refused here with its
+//! status and body. Only what this setup cannot do (a live editor or the graph in Node's hands) is
+//! forwarded to Node untouched, and nothing is forwarded once a commit was tried.
 
 mod app;
 mod authoring;
@@ -141,6 +141,8 @@ fn serve(method: MethodFilter, route: Route) -> MethodRouter<AppState> {
 /// Why a request is not answered with a success from here.
 enum Stop {
     Refuse(ApiError),
+    /// A refusal with a code of its own: 409 `{error, message}` in the app, `toolErrorResult` in the MCP.
+    Code(&'static str, String),
     /// Node answers it. Only before anything is committed.
     Node,
     /// A commit was tried and failed: it may have happened, so nothing else may run it.
@@ -153,11 +155,32 @@ impl From<ApiError> for Stop {
     }
 }
 
+/// What the engine refuses is a conflict with Node's message; anything else is a failure.
 impl From<StoreError> for Stop {
     fn from(error: StoreError) -> Self {
-        tracing::debug!(%error, "write left to Node");
-        Self::Node
+        match error {
+            StoreError::Refused(message) => Self::Refuse(ApiError::conflict(message)),
+            error => Self::Failed(ApiError::internal(error)),
+        }
     }
+}
+
+/// What a rule of the core refuses (`ConflictError` in Node).
+fn conflict(message: impl Into<std::borrow::Cow<'static, str>>) -> Stop {
+    Stop::Refuse(ApiError::conflict(message))
+}
+
+fn invalid(message: impl Into<std::borrow::Cow<'static, str>>) -> Stop {
+    Stop::Refuse(ApiError::validation(message))
+}
+
+fn not_found() -> Stop {
+    Stop::Refuse(ApiError::not_found())
+}
+
+fn code_body(code: &str, message: &str) -> Response {
+    let body = serde_json::json!({ "error": code, "message": message });
+    (axum::http::StatusCode::CONFLICT, Json(body)).into_response()
 }
 
 impl From<sqlx::Error> for Stop {
@@ -269,22 +292,26 @@ impl Call {
         Ok(())
     }
 
-    /// The body as an object; `{}` when there is none. Anything else is for Node to judge.
+    /// The body as an object; `{}` when there is none. A body Fastify cannot parse is its 500.
     fn body(&self) -> Result<Map<String, Value>, Stop> {
+        let unparsed = |cause: &str| Stop::Refuse(ApiError::internal(cause));
         let kind = self.parts.headers.get(header::CONTENT_TYPE);
-        let Some(kind) = kind else {
-            return if self.body.is_empty() {
-                Ok(Map::new())
-            } else {
-                Err(Stop::Node)
-            };
-        };
-        let kind = kind.to_str().map_err(|_| Stop::Node)?;
+        let kind = kind.and_then(|kind| kind.to_str().ok()).unwrap_or_default();
         let essence = kind.split(';').next().unwrap_or_default().trim();
-        if !essence.eq_ignore_ascii_case("application/json") {
-            return Err(Stop::Node);
+        let value = if kind.is_empty() && self.body.is_empty() {
+            return Ok(Map::new());
+        } else if essence.eq_ignore_ascii_case("application/json") {
+            serde_json::from_slice(&self.body).map_err(|_| unparsed("invalid JSON body"))?
+        } else if essence.eq_ignore_ascii_case("text/plain") {
+            Value::String(String::new())
+        } else {
+            return Err(unparsed("unsupported media type"));
+        };
+        match value {
+            Value::Object(body) => Ok(body),
+            Value::Null => Ok(Map::new()),
+            _ => Err(invalid("invalid body")),
         }
-        serde_json::from_slice(&self.body).map_err(|_| Stop::Node)
     }
 
     fn require(&self, action: Action) -> Result<(), Stop> {
@@ -391,6 +418,7 @@ pub(crate) async fn submit_construir_feedback(
     let done = feedback::submit_via(&call, Some("construir")).await;
     done.map_err(|stop| match stop {
         Stop::Refuse(error) | Stop::Failed(error) => error,
+        Stop::Code(_, message) => ApiError::conflict(message),
         Stop::Node => ApiError::internal("the feedback could not be registered"),
     })
 }
@@ -418,6 +446,7 @@ pub(crate) async fn publish_construir(
         publish::publish_version(&call, version_id, content_hash, Some(expected), true).await;
     published.map_err(|stop| match stop {
         Stop::Refuse(error) | Stop::Failed(error) => error,
+        Stop::Code(_, message) => ApiError::conflict(message),
         Stop::Node => ApiError::conflict(format!(
             "cannot publish {doc_id}: revisá lo que marca check_requirements y pedí publicar de nuevo"
         )),
@@ -437,6 +466,7 @@ pub(crate) async fn create_construir_draft(
     let done = documents::seeded_draft(conn, project, user, kind, title, fields, appendix).await;
     done.map_err(|stop| match stop {
         Stop::Refuse(error) | Stop::Failed(error) => error,
+        Stop::Code(_, message) => ApiError::conflict(message),
         Stop::Node => ApiError::internal("the draft could not be created"),
     })
 }
@@ -472,6 +502,7 @@ async fn handle(route: Route, state: AppState, node: Router, request: Request) -
     match tokio::spawn(run(route, state, parts, body)).await {
         Ok(Ok(answer)) => Json(answer).into_response(),
         Ok(Err(Stop::Refuse(refusal) | Stop::Failed(refusal))) => refusal.into_response(),
+        Ok(Err(Stop::Code(code, message))) => code_body(code, &message),
         Ok(Err(Stop::Node)) => match node.oneshot(again).await {
             Ok(response) => response,
             Err(never) => match never {},

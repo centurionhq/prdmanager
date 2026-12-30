@@ -1,9 +1,8 @@
 //! Code reports and drift (SDD-178): the routes of `packages/server/src/api` that CI and `prdm sync`
 //! call.
 //!
-//! Only what these handlers can fully check is answered here. Anything else (a body that does not fit,
-//! a write that only Node can apply to an open document) goes to Node untouched, before anything is
-//! written, and Node answers it as ever.
+//! A refusal is answered here, as Node words it. Only a write that nothing but Node can apply (to a
+//! document open in its editor) goes there untouched, before anything is written.
 
 mod acknowledge;
 mod baseline;
@@ -14,7 +13,7 @@ mod oidc;
 mod prdm_yaml;
 mod reports;
 
-pub(crate) use impacts::{impacts_paths_drift, sync_impacts_paths, Expected};
+pub(crate) use impacts::{impacts_paths_drift, sync_impacts_paths, Expected, Synced};
 
 use std::{
     sync::{Arc, Mutex, PoisonError},
@@ -29,7 +28,7 @@ use axum::{
     Extension, Router,
 };
 use serde::{de::DeserializeOwned, Serialize};
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -121,6 +120,39 @@ fn strict<T: Serialize + DeserializeOwned>(headers: &HeaderMap, body: &[u8]) -> 
     let value: Value = serde_json::from_slice(body).ok()?;
     let parsed = T::deserialize(&value).ok()?;
     (serde_json::to_value(&parsed).ok()? == value).then_some(parsed)
+}
+
+/// What Node answers to a body its route does not take: Fastify's own failure to parse it, or else
+/// the `invalid` of the route's schema.
+fn refusal(headers: &HeaderMap, body: &[u8], invalid: &str) -> Response {
+    let kind = headers.get(header::CONTENT_TYPE);
+    let kind = kind.and_then(|kind| kind.to_str().ok()).unwrap_or_default();
+    let essence = kind.split(';').next().unwrap_or_default().trim();
+    let unparsed = if kind.is_empty() && body.is_empty() {
+        None
+    } else if essence.eq_ignore_ascii_case("application/json") {
+        let json = serde_json::from_slice::<Value>(body);
+        json.is_err().then_some("invalid JSON body")
+    } else {
+        (!essence.eq_ignore_ascii_case("text/plain")).then_some("unsupported media type")
+    };
+    match unparsed {
+        Some(cause) => ApiError::internal(cause).into_response(),
+        None => ApiError::validation(invalid.to_owned()).into_response(),
+    }
+}
+
+/// The body of a `z.object`, which drops the keys it does not know.
+fn object(headers: &HeaderMap, body: &[u8], invalid: &str) -> Result<Map<String, Value>, Response> {
+    let kind = headers.get(header::CONTENT_TYPE);
+    let kind = kind.and_then(|kind| kind.to_str().ok()).unwrap_or_default();
+    let essence = kind.split(';').next().unwrap_or_default().trim();
+    if essence.eq_ignore_ascii_case("application/json") {
+        if let Ok(Value::Object(object)) = serde_json::from_slice(body) {
+            return Ok(object);
+        }
+    }
+    Err(refusal(headers, body, invalid))
 }
 
 /// The role the user of a personal token has in the project right now.

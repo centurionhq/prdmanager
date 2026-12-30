@@ -20,9 +20,8 @@ use sqlx::{types::Json as Stored, PgConnection};
 use uuid::Uuid;
 
 use super::{
-    forward,
     governance::is_sha,
-    oidc, read,
+    oidc, read, refusal,
     reports::{result, upsert_commits, Report},
     strict, Ctx,
 };
@@ -281,7 +280,7 @@ async fn authorize(
     let Some(Override { head_sha }) =
         strict::<Override>(&parts.headers, &body).filter(|body| is_sha(&body.head_sha))
     else {
-        return forward(&ctx, parts, body).await;
+        return refusal(&parts.headers, &body, "invalid body");
     };
     let ip = forwarded::client_ip(&parts.headers, peer.ip(), ctx.trust_proxy);
     let user_agent = parts

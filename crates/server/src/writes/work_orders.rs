@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
-use super::{Call, Stop};
+use super::{conflict, documents::is_doc_id, invalid, not_found, Call, Stop};
 use crate::{
     auth::ProjectAccess,
     collab::live::{takes_over, LiveDocs},
@@ -22,7 +22,7 @@ use crate::{
         frontmatter_document::ParsedDoc,
         frontmatter_hash::{js_regex, section, TASKS_HEADING},
         frontmatter_ids::today_iso,
-        frontmatter_js::js_trim,
+        frontmatter_js::{is_js_space, js_trim},
         frontmatter_render::render_document,
         workorders::{generate_work_orders, Generation},
     },
@@ -116,9 +116,19 @@ pub(super) async fn generate_route(call: &Call) -> Result<Value, Stop> {
     .fetch_one(tx.conn())
     .await?;
     if !published {
-        return Err(Stop::Node);
+        let exists = crate::store::documents::find(tx.conn(), project, &call.id).await?;
+        return Err(match exists {
+            None => not_found(),
+            Some(_) => conflict(format!("{} is not a published SDD/ADR", call.id)),
+        });
     }
-    let created = generate(&mut tx, &call.id).await?.0.created.len();
+    let created = generate(&mut tx, &call.id).await.map_err(|error| {
+        conflict(format!(
+            "could not generate work orders for {}: {error}",
+            call.id
+        ))
+    })?;
+    let created = created.0.created.len();
     let metadata = json!({ "created": created });
     call.audit(
         tx.conn(),
@@ -156,24 +166,27 @@ pub(super) async fn generate_tool(call: &Call) -> Result<Value, Stop> {
 pub(super) async fn add_task(call: &Call) -> Result<Value, Stop> {
     call.require(Action::GenerateWorkOrders)?;
     let body = call.body()?;
-    let raw = body
-        .get("task")
-        .and_then(Value::as_str)
-        .filter(|task| (1..=500).contains(&task.encode_utf16().count()))
-        .ok_or(Stop::Node)?;
+    let raw = body.get("task").and_then(Value::as_str).unwrap_or_default();
     let task = js_trim(raw);
     if task.is_empty() {
-        return Err(Stop::Node);
+        return Err(conflict("task text must not be empty"));
+    }
+    if task.encode_utf16().count() > 500 {
+        return Err(conflict("task text must be at most 500 characters"));
     }
     let mut tx = call.begin().await?;
     let project = tx.project().clone();
     let docs = engine::scan(tx.conn(), &project).await?.docs;
     let blueprint = docs
         .iter()
-        .find(|d| d.id() == call.id && matches!(d.kind(), "SDD" | "ADR"))
-        .ok_or(Stop::Node)?;
-    let next = with_task(&blueprint.node.body, task).ok_or(Stop::Node)?;
-    let content = render_document(&blueprint.frontmatter, &next).map_err(|_| Stop::Node)?;
+        .find(|d| d.id() == call.id)
+        .ok_or_else(|| conflict(format!("blueprint {} not found", call.id)))?;
+    if !matches!(blueprint.kind(), "SDD" | "ADR") {
+        return Err(conflict(format!("{} is not a blueprint", call.id)));
+    }
+    let next = with_task(&blueprint.node.body, task);
+    let content =
+        render_document(&blueprint.frontmatter, &next).map_err(|error| conflict(error.clone()))?;
     tx.replace_document(&call.id, &content).await?;
     let metadata = json!({ "task": raw });
     call.audit(tx.conn(), "mcp.add_blueprint_task", &call.id, metadata)
@@ -182,21 +195,19 @@ pub(super) async fn add_task(call: &Call) -> Result<Value, Stop> {
     Ok(json!({ "blueprint_id": call.id, "task": task }))
 }
 
-/// The body with the line last in its tasks, or in a new section at the end. `None` for a body whose
-/// white space Rust and JavaScript would not trim alike.
-fn with_task(body: &str, task: &str) -> Option<String> {
-    if body.contains(['\r', '\u{85}', '\u{feff}']) {
-        return None;
-    }
+/// The body with the line last in its tasks, or in a new section at the end. Trimmed as JavaScript.
+fn with_task(body: &str, task: &str) -> String {
+    let end = |text: &str| text.trim_end_matches(is_js_space).to_owned();
     let line = format!("- [ ] {task}");
-    Some(match section(body, &TASKS_HEADING) {
+    match section(body, &TASKS_HEADING) {
         Some((_, _, after)) => {
             let (head, tail) = body.split_at(body.len() - after.len());
-            let joined = format!("{}\n{line}\n\n{}", head.trim_end(), tail.trim_start());
-            format!("{}\n", joined.trim_end())
+            let tail = tail.trim_start_matches(is_js_space);
+            let joined = format!("{}\n{line}\n\n{tail}", end(head));
+            format!("{}\n", end(&joined))
         }
-        None => format!("{}\n\n## Tareas\n\n{line}\n", body.trim_end()),
-    })
+        None => format!("{}\n\n## Tareas\n\n{line}\n", end(body)),
+    }
 }
 
 /// The write of one work order, begun, with the published documents.
@@ -207,21 +218,30 @@ async fn open(call: &Call) -> Result<(EngineTx, Vec<ParsedDoc>, ParsedDoc), Stop
         return Err(Stop::Node);
     }
     let docs = engine::scan(tx.conn(), &project).await?.docs;
-    let order = docs
-        .iter()
-        .find(|d| d.id() == call.id && d.is_work_order())
-        .cloned()
-        .ok_or(Stop::Node)?;
+    let order = docs.iter().find(|d| d.id() == call.id);
+    if !is_doc_id(&call.id) {
+        return Err(conflict(format!("invalid work order id: {}", call.id)));
+    }
+    let order = order.ok_or_else(|| conflict(format!("work order {} not found", call.id)))?;
+    if !order.is_work_order() {
+        return Err(conflict(format!("{} is not a work order", call.id)));
+    }
+    let order = order.clone();
     Ok((tx, docs, order))
 }
 
-fn status_in(order: &ParsedDoc, allowed: &[&str]) -> Result<(), Stop> {
+/// `claim`, `complete` and `archive` only take an order in one of `allowed`.
+fn status_in(order: &ParsedDoc, verb: &str, allowed: &[&str]) -> Result<(), Stop> {
     let status = order.text("status").unwrap_or_default();
     if allowed.contains(&status) {
-        Ok(())
-    } else {
-        Err(Stop::Node)
+        return Ok(());
     }
+    let (last, first) = allowed.split_last().expect("some status");
+    Err(conflict(format!(
+        "cannot {verb} {}: status is {status}, expected {} or {last}",
+        order.id(),
+        first.join(", ")
+    )))
 }
 
 fn fields<const N: usize>(entries: [(&str, Value); N]) -> Map<String, Value> {
@@ -231,8 +251,8 @@ fn fields<const N: usize>(entries: [(&str, Value); N]) -> Map<String, Value> {
         .collect()
 }
 
-/// `agent:<name>` or the caller's own `dev:<handle>`, which is the default.
-async fn assignee(call: &Call, requested: Option<&str>) -> Result<String, Stop> {
+/// `resolveClaimAssignee`: `agent:<name>` or the caller's own `dev:<handle>`, which is the default.
+pub(super) async fn assignee(call: &Call, requested: Option<&str>) -> Result<String, Stop> {
     if let Some(agent) = requested.filter(|r| r.starts_with("agent:")) {
         return Ok(agent.to_owned());
     }
@@ -241,9 +261,21 @@ async fn assignee(call: &Call, requested: Option<&str>) -> Result<String, Stop> 
             .bind(&call.access.user_id)
             .fetch_optional(call.state.pool())
             .await?;
-    let own = format!("dev:{}", handle.ok_or(Stop::Node)?);
+    let Some(handle) = handle else {
+        return Err(Stop::Refuse(match requested {
+            None => ApiError::conflict(
+                "no user_profile handle for this account; cannot build an assignee",
+            ),
+            Some(_) => ApiError::forbidden_because(
+                "assignee must be agent:<name> or your own dev:<handle>",
+            ),
+        }));
+    };
+    let own = format!("dev:{handle}");
     match requested {
-        Some(other) if other != own => Err(Stop::Node),
+        Some(other) if other != own => Err(Stop::Refuse(ApiError::forbidden_because(format!(
+            "cannot assign {other}: assignee must be agent:<name> or your own {own}"
+        )))),
         _ => Ok(own),
     }
 }
@@ -256,18 +288,21 @@ pub(super) async fn claim(call: &Call) -> Result<Value, Stop> {
         Some(value) => Some(
             value
                 .as_str()
-                .filter(|a| ACTOR.is_match(a))
-                .ok_or(Stop::Node)?,
+                // The tool's argument is checked by the core instead, below.
+                .filter(|a| call.mcp.is_some() || ACTOR.is_match(a))
+                .ok_or_else(|| invalid("invalid body"))?,
         ),
     };
     let assignee = assignee(call, requested).await?;
-    // The assignee becomes part of the documents: what is not an actor is Node's to refuse.
+    // The assignee becomes part of the documents.
     if !ACTOR.is_match(&assignee) {
-        return Err(Stop::Node);
+        return Err(conflict(format!(
+            "invalid assignee: {assignee} (expected agent:name or dev:name)"
+        )));
     }
 
     let (mut tx, _, order) = open(call).await?;
-    status_in(&order, &["pending", "out_of_sync"])?;
+    status_in(&order, "claim", &["pending", "out_of_sync"])?;
     let claimed_at = code_state::iso(Utc::now());
     let update = fields([
         ("status", "in_progress".into()),
@@ -291,14 +326,18 @@ pub(super) async fn complete(call: &Call) -> Result<Value, Stop> {
     let sha = body
         .get("commitSha")
         .and_then(Value::as_str)
-        .filter(|sha| {
-            (7..=40).contains(&sha.len())
-                && sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
-        })
-        .ok_or(Stop::Node)?;
+        .ok_or_else(|| {
+            invalid("commitSha is required: the sha of the commit that resolves the work order")
+        })?;
+    let hex = sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    if !(7..=40).contains(&sha.len()) || !hex {
+        return Err(invalid(
+            "commitSha must be a commit sha of 7 to 40 lowercase hex characters",
+        ));
+    }
 
     let (mut tx, docs, order) = open(call).await?;
-    status_in(&order, &["in_progress", "out_of_sync"])?;
+    status_in(&order, "complete", &["in_progress", "out_of_sync"])?;
     // A commit known here must name the order; an unknown one is only declared, by its whole sha.
     let (resolving, evidence) = match tx.read_commit(sha).await? {
         Some(commit) if commit.refs.contains(&call.id) => {
@@ -307,7 +346,15 @@ pub(super) async fn complete(call: &Call) -> Result<Value, Stop> {
             (commit.sha, evidence)
         }
         None if sha.len() == 40 => (sha.to_owned(), "declarada"),
-        _ => return Err(Stop::Node),
+        found => {
+            let message = if found.is_none() {
+                format!("commit {sha} was not found; to declare a commit unknown here, send the full 40-character sha")
+            } else {
+                let id = &call.id;
+                format!("commit {sha} does not reference {id}; add the trailer \"Refs: {id}\" to its message")
+            };
+            return Err(Stop::Code("commit_rejected", message));
+        }
     };
     let completed_at = code_state::iso(Utc::now());
     let mut seen = HashSet::new();
@@ -319,7 +366,12 @@ pub(super) async fn complete(call: &Call) -> Result<Value, Stop> {
         .collect();
     let mut hashes = Map::new();
     for id in order.list("implements") {
-        let blueprint = docs.iter().find(|d| d.id() == id).ok_or(Stop::Node)?;
+        let blueprint = docs.iter().find(|d| d.id() == id).ok_or_else(|| {
+            conflict(format!(
+                "work order {} implements missing blueprint {id}",
+                call.id
+            ))
+        })?;
         hashes.insert(id.to_owned(), blueprint.node.content_hash.clone().into());
     }
     let update = fields([
@@ -351,28 +403,49 @@ pub(super) async fn complete(call: &Call) -> Result<Value, Stop> {
     Ok(answer)
 }
 
+/// `archiveWorkOrderInputSchema`, with its messages.
+fn cancellation(body: &Map<String, Value>) -> Result<(&str, &str), Stop> {
+    let category = body
+        .get("category")
+        .and_then(Value::as_str)
+        .filter(|c| ["resuelto_sin_commit", "descartada", "duplicada"].contains(c));
+    let reason = body.get("reason").and_then(Value::as_str).map(js_trim);
+    let wrong = match reason {
+        None => Some("reason is required"),
+        Some("") => Some("reason must not be empty"),
+        Some(reason) if reason.encode_utf16().count() > 2000 => {
+            Some("reason must be at most 2000 characters")
+        }
+        Some(_) => None,
+    };
+    if let (Some(category), Some(reason), None) = (category, reason, wrong) {
+        return Ok((category, reason));
+    }
+    let category = category
+        .is_none()
+        .then_some("category is required, one of: resuelto_sin_commit, descartada, duplicada");
+    let messages: Vec<&str> = category.into_iter().chain(wrong).collect();
+    Err(invalid(messages.join("; ")))
+}
+
 /// `cancel`: the archive of a work order without a commit.
 pub(super) async fn archive(call: &Call) -> Result<Value, Stop> {
     call.require(Action::ArchiveWorkOrder)?;
     let body = call.body()?;
-    let category = body
-        .get("category")
-        .and_then(Value::as_str)
-        .filter(|c| ["resuelto_sin_commit", "descartada", "duplicada"].contains(c))
-        .ok_or(Stop::Node)?;
-    let reason = body
-        .get("reason")
-        .and_then(Value::as_str)
-        .map(js_trim)
-        .filter(|r| (1..=2000).contains(&r.encode_utf16().count()))
-        .ok_or(Stop::Node)?;
+    let (category, reason) = cancellation(&body)?;
     let by = call.actor();
     if !ACTOR.is_match(&by) {
-        return Err(Stop::Node);
+        return Err(conflict(format!(
+            "invalid actor: {by} (expected agent:name or dev:name)"
+        )));
     }
 
     let (mut tx, _, order) = open(call).await?;
-    status_in(&order, &["pending", "in_progress", "out_of_sync"])?;
+    status_in(
+        &order,
+        "archive",
+        &["pending", "in_progress", "out_of_sync"],
+    )?;
     let archived_at = code_state::iso(Utc::now());
     let update = fields([
         ("status", "archived".into()),
@@ -431,7 +504,7 @@ pub(super) async fn context(call: &Call) -> Result<Value, Stop> {
     call.require(Action::View)?;
     let (context, lineage) = work_order_context(&call.state, &call.access, &call.id)
         .await?
-        .ok_or(Stop::Node)?;
+        .ok_or_else(not_found)?;
     let designs = designs_of(&call.state, &call.access, &context, &lineage).await?;
     let mut answer = json!({ "context": context });
     if let Some(designs) = designs {

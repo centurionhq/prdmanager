@@ -22,8 +22,8 @@ use sqlx::{types::Json as Stored, PgConnection};
 use uuid::Uuid;
 
 use super::{
-    baseline, forward, governance::is_sha, is_doc_id, length, limit, read, strict, token_project,
-    Ctx,
+    baseline, forward, governance::is_sha, is_doc_id, length, limit, read, refusal, strict,
+    token_project, Ctx,
 };
 use crate::{
     auth::{BearerAuth, Scope, Token},
@@ -249,9 +249,7 @@ async fn code_report(
         Ok(body) => body,
         Err(refused) => return refused,
     };
-    let Some(key) = joined(&parts.headers, "idempotency-key") else {
-        return forward(&ctx, parts, body).await;
-    };
+    let key = joined(&parts.headers, "idempotency-key");
     if key.is_empty() {
         return ApiError::validation("missing Idempotency-Key header").into_response();
     }
@@ -262,14 +260,17 @@ async fn code_report(
     }
 }
 
-/// As Node reads a header it does not know: repeated ones are joined. `None` if it is not text.
-fn joined(headers: &HeaderMap, name: &str) -> Option<String> {
-    let values: Result<Vec<&str>, _> = headers
-        .get_all(name)
-        .iter()
-        .map(axum::http::HeaderValue::to_str)
-        .collect();
-    Some(values.ok()?.join(", "))
+/// As Node reads a header it does not know: bytes as latin1, repeated ones joined.
+fn joined(headers: &HeaderMap, name: &str) -> String {
+    let latin1 = |value: &axum::http::HeaderValue| -> String {
+        value
+            .as_bytes()
+            .iter()
+            .map(|byte| char::from(*byte))
+            .collect()
+    };
+    let values: Vec<String> = headers.get_all(name).iter().map(latin1).collect();
+    values.join(", ")
 }
 
 fn mismatch() -> Response {
@@ -312,9 +313,9 @@ async fn answer(
     headers: &HeaderMap,
     body: &[u8],
 ) -> Result<Option<Response>, StoreError> {
-    if std::str::from_utf8(body).is_err() {
-        return Ok(None);
-    }
+    // Node reads the body as text before anything, replacing what is not UTF-8.
+    let body = String::from_utf8_lossy(body);
+    let body = body.as_bytes();
     let mut sha = String::new();
     for byte in Sha256::digest(body) {
         let _ = write!(sha, "{byte:02x}");
@@ -324,7 +325,7 @@ async fn answer(
         return Ok(Some(replay(&sha, found)));
     }
     let Some(report) = strict::<Report>(headers, body).filter(Report::holds) else {
-        return Ok(None);
+        return Ok(Some(refusal(headers, body, "invalid code report body")));
     };
     let (version, Stored(settings)): (i64, Stored<Value>) =
         sqlx::query_as("SELECT graph_version, settings FROM projects WHERE id = $1")
@@ -335,11 +336,10 @@ async fn answer(
         let body = json!({ "error": "docs_outdated", "currentGraphVersion": version.to_string() });
         return Ok(Some((StatusCode::CONFLICT, Json(body)).into_response()));
     }
-    let Ok(settings) = Settings::deserialize(settings) else {
-        return Ok(None);
-    };
+    let settings = Settings::deserialize(settings)
+        .map_err(|error| StoreError::Refused(format!("invalid project settings: {error}")))?;
 
-    let oidc = joined(headers, OIDC_HEADER.as_str()).unwrap_or_default();
+    let oidc = joined(headers, OIDC_HEADER.as_str());
     let ci = (!oidc.is_empty()).then(|| baseline::candidate(token, &settings, &report));
     let ci = ci.flatten();
     if ci.is_some()

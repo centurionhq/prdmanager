@@ -15,9 +15,9 @@ use serde_json::{json, Value};
 use sha2::Sha256;
 
 use super::{
-    requests,
     routes::{ok, Answer, Call, Download, Stop},
     system_files as files,
+    system_routes::{cleaned, invalid, strict, string},
     systems::{self, SystemDraft},
 };
 use crate::{
@@ -58,7 +58,7 @@ pub(crate) fn shipped_document(id: &str) -> Option<(String, Value)> {
 }
 
 pub(super) fn shipped_detail(id: &str) -> Result<Answer, Stop> {
-    let (name, document) = shipped_document(id).ok_or(Stop::Node)?;
+    let (name, document) = shipped_document(id).ok_or_else(ApiError::not_found)?;
     ok(json!({
         "id": id, "name": name, "category": document["category"], "source": "shipped",
         "status": "approved", "version": 1, "approvedVersion": 1, "document": document,
@@ -68,7 +68,7 @@ pub(super) fn shipped_detail(id: &str) -> Result<Answer, Stop> {
 async fn all(call: &Call) -> Result<Vec<Value>, Stop> {
     let mut all = Vec::new();
     for id in shipped::ids() {
-        let (name, document) = shipped_document(id).ok_or(Stop::Node)?;
+        let (name, document) = shipped_document(id).ok_or_else(ApiError::not_found)?;
         let css = shipped::file(&format!("systems/{id}/tokens.css")).unwrap_or_default();
         let category = document["category"].as_str().unwrap_or_default();
         all.push(entry(id, &name, category, &swatches(css)));
@@ -78,7 +78,7 @@ async fn all(call: &Call) -> Result<Vec<Value>, Stop> {
         let stored = systems::document(pool, org, project, system.id, system.version).await?;
         let document: SystemDocument = stored
             .and_then(|value| serde_json::from_value(value).ok())
-            .ok_or(Stop::Node)?;
+            .ok_or_else(ApiError::not_found)?;
         let status = if system.approved_version == Some(system.version) {
             "approved"
         } else {
@@ -93,23 +93,27 @@ async fn all(call: &Call) -> Result<Vec<Value>, Stop> {
     Ok(all)
 }
 
+fn unfit_query() -> Stop {
+    ApiError::validation("invalid query").into()
+}
+
 pub(super) async fn list(call: &Call) -> Result<Answer, Stop> {
     call.require(Action::View)?;
     let query = call.query();
     let text = |name: &'static str, max: usize| {
-        let value = query.string(name, 0, max).map_err(|_| Stop::Node)?;
+        let value = query.string(name, 0, max)?;
         Ok::<_, Stop>(value.map(str::to_owned))
     };
     let number = |name: &'static str, default: usize| {
         text(name, 20)?.map_or(Ok(default), |value| {
-            value.parse::<usize>().map_err(|_| Stop::Node)
+            value.parse::<usize>().map_err(|_| unfit_query())
         })
     };
     let needle = text("q", 100)?.unwrap_or_default().to_lowercase();
     let category = text("category", 60)?;
     let (limit, offset) = (number("limit", 100)?, number("offset", 0)?);
     if !(1..=100).contains(&limit) {
-        return Err(Stop::Node);
+        return Err(unfit_query());
     }
     let all = all(call).await?;
     let matching: Vec<&Value> = all
@@ -136,17 +140,17 @@ pub(super) async fn list(call: &Call) -> Result<Answer, Stop> {
 /// The document of a shipped system or of the head of one of the project's.
 async fn document_of(call: &Call, id: &str) -> Result<SystemDocument, Stop> {
     let value = if is_shipped_system(id) {
-        shipped_document(id).ok_or(Stop::Node)?.1
+        shipped_document(id).ok_or_else(ApiError::not_found)?.1
     } else {
         let (pool, org, project) = (call.state.pool(), &call.access.org_id, call.project()?);
-        let id = uuid::Uuid::parse_str(id).map_err(|_| Stop::Node)?;
+        let id = uuid::Uuid::parse_str(id).map_err(|_| ApiError::not_found())?;
         let system = systems::find(pool, org, project, id)
             .await?
-            .ok_or(Stop::Node)?;
+            .ok_or_else(ApiError::not_found)?;
         let stored = systems::document(pool, org, project, id, system.version).await?;
-        stored.ok_or(Stop::Node)?
+        stored.ok_or_else(ApiError::not_found)?
     };
-    serde_json::from_value(value).map_err(|_| Stop::Node)
+    Ok(serde_json::from_value(value).map_err(ApiError::internal)?)
 }
 
 fn slug(name: &str) -> String {
@@ -166,14 +170,18 @@ fn slug(name: &str) -> String {
 pub(super) async fn export(call: &Call) -> Result<Answer, Stop> {
     call.require(Action::View)?;
     let query = call.query();
-    let format = query.string("format", 0, 20).map_err(|_| Stop::Node)?;
-    let format = format.ok_or(Stop::Node)?.to_owned();
+    let format = query.string("format", 0, 20).ok().flatten();
+    let format = format
+        .filter(|format| matches!(*format, "zip" | "json" | "css" | "tailwind"))
+        .ok_or_else(|| ApiError::validation("format must be zip, json, css or tailwind"))?
+        .to_owned();
     let document = document_of(call, call.param("system_id")).await?;
     let (content_type, suffix, content) = match format.as_str() {
         "zip" => (
             "application/zip",
             "design-system.zip",
-            files::pack(&document).ok_or(Stop::Node)?,
+            files::pack(&document)
+                .ok_or_else(|| ApiError::internal("the archive could not be written"))?,
         ),
         "json" => (
             "application/json; charset=utf-8",
@@ -185,12 +193,11 @@ pub(super) async fn export(call: &Call) -> Result<Answer, Stop> {
             "tokens.css",
             tokens_to_css(&document.tokens).into_bytes(),
         ),
-        "tailwind" => (
+        _ => (
             "text/javascript; charset=utf-8",
             "tailwind.config.js",
             files::tokens_to_tailwind(&document.tokens).into_bytes(),
         ),
-        _ => return Err(Stop::Node),
     };
     Err(Stop::Download(Download {
         content_type,
@@ -216,24 +223,31 @@ async fn store(call: &Call, document: SystemDocument, origin: &str) -> Result<Va
 }
 
 fn dry_run(body: &serde_json::Map<String, Value>) -> Result<bool, Stop> {
-    body.get("dryRun")
-        .map_or(Ok(false), |value| value.as_bool().ok_or(Stop::Node))
+    match body.get("dryRun") {
+        None => Ok(false),
+        Some(value) => Ok(value
+            .as_bool()
+            .ok_or_else(|| invalid("dryRun", "Invalid input: expected boolean"))?),
+    }
 }
 
 pub(super) async fn import(call: &Call) -> Result<Answer, Stop> {
     call.require(Action::EditDocument)?;
     let body = call.body()?;
-    let body = requests::object(&body, &["archive"], &["dryRun"]).ok_or(Stop::Node)?;
+    let body = strict("", &body, &["archive", "dryRun"])?;
+    let archive = string("archive", body.get("archive"), (0, usize::MAX))?;
     let preview = dry_run(body)?;
-    let archive = body["archive"].as_str().ok_or(Stop::Node)?;
-    let archive = STANDARD.decode(archive).map_err(|_| Stop::Node)?;
-    let value = files::unpack(&archive).ok_or(Stop::Node)?;
-    let document: SystemDocument = serde_json::from_value(value).map_err(|_| Stop::Node)?;
-    let document = document.cleaned().map_err(|_| Stop::Node)?;
-    if preview {
-        return ok(json!({ "document": document }));
+    let refused = |message: &'static str| Stop::from(ApiError::validation(message));
+    let unreadable = || refused("not a design system archive");
+    let archive = STANDARD.decode(archive).map_err(|_| unreadable())?;
+    if archive.len() > files::MAX_ARCHIVE_BYTES {
+        return Err(refused("the archive is too large"));
     }
-    let created = store(call, document, "import").await?;
+    let value = files::unpack(&archive).ok_or_else(unreadable)?;
+    if preview {
+        return ok(json!({ "document": cleaned(value)? }));
+    }
+    let created = store(call, cleaned(value)?, "import").await?;
     Ok(Answer(StatusCode::CREATED, Some(created)))
 }
 
@@ -248,25 +262,40 @@ fn is_file_name(name: &str) -> bool {
 pub(super) async fn from_files(call: &Call) -> Result<Answer, Stop> {
     call.require(Action::EditDocument)?;
     let body = call.body()?;
-    let body = requests::object(&body, &["name", "files"], &["dryRun"]).ok_or(Stop::Node)?;
-    let preview = dry_run(body)?;
-    let name = requests::text(&body["name"], 1, 80).ok_or(Stop::Node)?;
-    let given = body["files"].as_array().ok_or(Stop::Node)?;
-    if !(1..=5).contains(&given.len()) {
-        return Err(Stop::Node);
+    let body = strict("", &body, &["name", "files", "dryRun"])?;
+    let name = string("name", body.get("name"), (1, 80))?;
+    let given = body.get("files").and_then(Value::as_array);
+    let given = given.ok_or_else(|| invalid("files", "Invalid input: expected array"))?;
+    if given.is_empty() {
+        let message = "Too small: expected array to have >=1 items";
+        return Err(invalid("files", message).into());
+    }
+    if given.len() > 5 {
+        let message = "Too big: expected array to have <=5 items";
+        return Err(invalid("files", message).into());
     }
     let mut uploaded = Vec::new();
-    for file in given {
-        let file = requests::object(file, &["name", "content"], &[]).ok_or(Stop::Node)?;
-        let file_name = file["name"].as_str().filter(|name| is_file_name(name));
-        let content = requests::text(&file["content"], 0, 100_000);
-        uploaded.push((
-            file_name.ok_or(Stop::Node)?.to_owned(),
-            content.ok_or(Stop::Node)?.to_owned(),
-        ));
+    for (at, file) in given.iter().enumerate() {
+        let path = format!("files.{at}");
+        let file = strict(&path, file, &["name", "content"])?;
+        let named = format!("{path}.name");
+        let file_name = string(&named, file.get("name"), (1, 100))?;
+        if !is_file_name(file_name) {
+            return Err(invalid(&named, "Invalid string: must match pattern").into());
+        }
+        let content = string(
+            &format!("{path}.content"),
+            file.get("content"),
+            (0, 100_000),
+        )?;
+        uploaded.push((file_name.to_owned(), content.to_owned()));
     }
-    let (document, unrecognized) = files::from_files(name, &uploaded).ok_or(Stop::Node)?;
-    let document = document.cleaned().map_err(|_| Stop::Node)?;
+    let preview = dry_run(body)?;
+    let (document, unrecognized) =
+        files::from_files(name, &uploaded).map_err(ApiError::validation)?;
+    let document = document
+        .cleaned()
+        .map_err(|error| ApiError::validation(format!("invalid design system: {error}")))?;
     if preview {
         return ok(json!({ "files": files::describe(&uploaded), "document": document }));
     }
@@ -296,14 +325,17 @@ pub(super) async fn preview(call: &Call) -> Result<Answer, Stop> {
         document_of(call, id).await?;
     }
     let settings = call.state.settings();
-    let origin = settings.preview_origin.as_deref().ok_or(Stop::Node)?;
+    let origin = settings.preview_origin.as_deref().ok_or_else(|| {
+        ApiError::conflict("design previews are not configured on this server (PRDM_PREVIEW_URL)")
+    })?;
     let expires_at = token::expiry(chrono::Utc::now().timestamp_millis());
     let claims = json!({
         "org": call.param("org_slug"), "project": call.param("project_slug"), "system": id,
         "user": call.access.user_id, "expiresAt": expires_at,
     });
     let purpose = "prdm:design-system-preview:v1";
-    let signed = signed(&claims, purpose, &settings.secret).ok_or(Stop::Node)?;
+    let signed = signed(&claims, purpose, &settings.secret)
+        .ok_or_else(|| ApiError::internal("the link could not be signed"))?;
     let expires = chrono::DateTime::from_timestamp_millis(expires_at)
         .map(iso)
         .ok_or_else(|| ApiError::internal("an expiry out of range"))?;

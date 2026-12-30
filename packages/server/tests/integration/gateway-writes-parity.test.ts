@@ -1,7 +1,7 @@
 /**
  * SDD-178 phase 3: what the Rust gateway writes leaves the database and the graph as this server does. Each
- * operation runs here on one project and there on its twin, and both projects are compared. The gateway has
- * no upstream, so a 502 is a request it left to Node without writing.
+ * operation runs here on one project and there on its twin, and both projects are compared, refusals too. The
+ * gateway has no upstream, so a 502 is a request it left to Node without writing.
  */
 import { createHash } from 'node:crypto';
 import { createPersonalToken } from '@prdm/db';
@@ -67,6 +67,13 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
   async function left(path: string, body?: unknown, user?: ParityUser): Promise<void> {
     const before = await state('rust');
     expect([path, (await send('rust', 'POST', path, body, user)).status]).toEqual([path, 502]);
+    expect(await state('rust')).toEqual(before);
+  }
+
+  /** Refused alike on both, and neither writes anything. */
+  async function refused(path: string, body: unknown, status: number, user?: ParityUser): Promise<void> {
+    const before = await state('rust');
+    await both('POST', path, body, status, user);
     expect(await state('rust')).toEqual(before);
   }
 
@@ -173,14 +180,16 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
     return rust.result!.structuredContent;
   }
 
-  async function toolLeft(name: string, args: Record<string, unknown>, userId = owner.id): Promise<void> {
-    const before = await state('rust');
-    expect([name, args, (await mcp('rust', name, args, userId)).status]).toEqual([name, args, 502]);
-    expect(await state('rust')).toEqual(before);
+  /** The same refused call on both: the same result, and nothing but its audit row written. */
+  async function toolRefused(name: string, args: Record<string, unknown>, userId = owner.id): Promise<void> {
+    const node = await mcp('node', name, args, userId);
+    const rust = await mcp('rust', name, args, userId);
+    expect([name, args, rust.status, rust.result]).toEqual([name, args, node.status, node.result]);
+    expect(rust.result?.isError).toBe(true);
   }
 
   beforeAll(async () => {
-    parity = await openGatewayParity();
+    parity = await openGatewayParity({ vars: { PRDM_GATEWAY_ROUTES: '1' } });
     nodeUrl = await parity.app.listen({ port: 0, host: '127.0.0.1' });
     host = new URL(parity.env.publicUrl).host;
     const org = await parity.organization();
@@ -202,10 +211,11 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
     await both('POST', 'documents', { kind: 'PRD', title: 'Con cadena', fields: { justified_by: ['BC-001'] } });
     await both('POST', 'documents', { kind: 'FB', title: 'Opinión' });
     await both('POST', 'documents', { kind: 'BC', title: 'no' }, 403, viewer);
-    await same();
-    for (const body of [{ kind: 'WO', title: 'x' }, { kind: 'BC', title: '' }, { kind: 'BC', title: 'x', fields: null }, { kind: 'SDD', title: 'x', fields: { justified_by: ['BC-001'] } }, { kind: 'PRD', title: 'x', fields: { justified_by: ['BC-999'] } }]) {
-      await left('documents', body);
+    for (const body of [{ kind: 'WO', title: 'x' }, { kind: 'BC', title: '' }, { kind: 'BC', title: 'x', fields: null }, { kind: 'SDD', title: 'x', fields: { justified_by: ['BC-001'] } }]) {
+      await refused('documents', body, 400);
     }
+    await refused('documents', { kind: 'PRD', title: 'x', fields: { justified_by: ['BC-999'] } }, 404);
+    await same();
   });
 
   test('publish, with the work orders of a blueprint', async () => {
@@ -220,10 +230,17 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
     expect(await publish('SDD-001')).toMatchObject({ workOrders: { generated: true, created: 2 } });
     await same();
 
-    await left('documents/PRD-002/publish', await versionOf('PRD-002'));
-    await left('documents/SDD-001/publish', await versionOf('SDD-001'));
-    await left('documents/PRD-002/publish', { versionId: 'x', contentHash: 'y' });
-    await left('documents/PRD-002/publish', {});
+    // Each side has its own version ids.
+    for (const id of ['PRD-002', 'SDD-001']) {
+      const node = await send('node', 'POST', `documents/${id}/publish`, await versionOf(id, 'node'));
+      const rust = await send('rust', 'POST', `documents/${id}/publish`, await versionOf(id, 'rust'));
+      expect([id, rust.status, rust.body]).toEqual([id, 409, node.body]);
+    }
+    await refused('documents/PRD-002/publish', { versionId: 'x', contentHash: 'y' }, 409);
+    await refused('documents/PRD-002/publish', {}, 400);
+    await refused('documents/PRD-999/publish', { versionId: 'x', contentHash: 'y' }, 404);
+    await refused('documents/PRD-002/generate-work-orders', undefined, 409);
+    await refused('documents/PRD-999/generate-work-orders', undefined, 404);
     expect((await send('rust', 'POST', 'documents/PRD-002/publish', {}, viewer)).status).toBe(403);
   });
 
@@ -263,12 +280,22 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
     await both('GET', 'work-orders/WO-003/context', undefined, 200, viewer);
     await same();
 
-    await left('work-orders/WO-001/claim', { assignee: 'agent:uno' });
-    await left('work-orders/WO-999/claim', { assignee: 'agent:uno' });
-    await left('work-orders/WO-001/claim', { assignee: 'dev:ajeno' });
-    await left('work-orders/WO-001/complete', { commitSha: 'b'.repeat(40) });
-    await left('work-orders/WO-003/archive', { category: 'descartada' });
-    await left('documents/PRD-001/generate-work-orders');
+    await refused('work-orders/WO-001/claim', { assignee: 'agent:uno' }, 409);
+    await refused('work-orders/WO-999/claim', { assignee: 'agent:uno' }, 409);
+    await refused('work-orders/nada/claim', {}, 409);
+    await refused('work-orders/SDD-001/claim', {}, 409);
+    await refused('work-orders/WO-001/claim', { assignee: 'dev:ajeno' }, 403);
+    await refused('work-orders/WO-001/claim', { assignee: 'nadie' }, 400);
+    await refused('work-orders/WO-001/complete', { commitSha: 'b'.repeat(40) }, 409);
+    await refused('work-orders/WO-001/complete', {}, 400);
+    await refused('work-orders/WO-001/complete', { commitSha: 'XYZ' }, 400);
+    await refused('work-orders/WO-003/archive', { category: 'descartada' }, 400);
+    await refused('work-orders/WO-003/archive', {}, 400);
+    await refused('work-orders/WO-003/archive', { category: 'descartada', reason: 'x' }, 409);
+    await refused('documents/PRD-001/generate-work-orders', undefined, 409);
+    await both('GET', 'work-orders/WO-999/context', undefined, 404);
+    // A commit known here that does not name the order.
+    await both('POST', 'work-orders/WO-002/claim', { assignee: 'agent:dos' }, 409);
     expect((await send('rust', 'POST', 'work-orders/WO-001/claim', {}, viewer)).status).toBe(403);
   });
 
@@ -291,17 +318,27 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
     await tool('link_feedback', { id: 'FB-002', root: true });
     await same();
 
-    await toolLeft('claim_work_order', { id: 'WO-001', assignee: 'agent:uno' });
-    await toolLeft('claim_work_order', { id: 'WO-003', assignee: 'dev:ajeno' });
-    await toolLeft('claim_work_order', { id: 'WO-003' });
-    await toolLeft('claim_work_order', { id: 'WO-003', assignee: 'agent:uno' }, viewer.id);
-    await toolLeft('complete_work_order', { id: 'WO-003', commit_sha: 'c'.repeat(40) });
-    await toolLeft('archive_work_order', { id: 'WO-003', category: 'descartada', reason: '   ' });
-    await toolLeft('submit_feedback', { text: 'x', source: '' });
-    await toolLeft('dismiss_feedback', { id: 'FB-003', reason: 'falso' });
-    await toolLeft('link_feedback', { id: 'FB-001' });
-    await toolLeft('add_blueprint_task', { blueprint_id: 'PRD-001', task: 'x' });
-    await toolLeft('generate_work_orders', { blueprint_id: 'PRD-001' });
+    await toolRefused('claim_work_order', { id: 'WO-001', assignee: 'agent:uno' });
+    await toolRefused('claim_work_order', { id: 'WO-003', assignee: 'dev:ajeno' });
+    await toolRefused('claim_work_order', { id: 'WO-003' });
+    await toolRefused('claim_work_order', { id: 'nada', assignee: '' });
+    await toolRefused('claim_work_order', { id: 'WO-003', assignee: 'agent:uno' }, viewer.id);
+    await toolRefused('complete_work_order', { id: 'WO-003', commit_sha: 'c'.repeat(40) });
+    await toolRefused('complete_work_order', { id: 'WO-003', commit_sha: 'no' });
+    await toolRefused('archive_work_order', { id: 'WO-003', category: 'descartada', reason: '   ' });
+    await toolRefused('archive_work_order', { id: 'WO-003', category: 'otra' });
+    await toolRefused('submit_feedback', { text: 'x', source: '' });
+    await toolRefused('submit_feedback', { text: 5, customer: null });
+    await toolRefused('dismiss_feedback', { id: 'FB-003', reason: 'falso' });
+    await toolRefused('dismiss_feedback', { id: 'FB-999', reason: 'falso' });
+    await toolRefused('close_feedback', { id: 'FB-003', reason: 'falso', resolved_by: ['', 'x'.repeat(301)] });
+    await toolRefused('link_feedback', { id: 'FB-001' });
+    await toolRefused('link_feedback', { id: 'FB-001', informs: ['BC-999', 'x'], root: 'si' });
+    await toolRefused('add_blueprint_task', { blueprint_id: 'PRD-001', task: 'x' });
+    await toolRefused('add_blueprint_task', { blueprint_id: 'SDD-001', task: '   ' });
+    await toolRefused('generate_work_orders', { blueprint_id: 'PRD-001' });
+    await toolRefused('generate_work_orders', {});
+    await same();
   });
 
   test('the MCP authoring tools and sync_impacts_paths', async () => {
@@ -340,13 +377,24 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
     await tool('sync_impacts_paths', { blueprint_id: 'SDD-001', expectedSuggestion: ['src/nuevo.ts'], reason: '  ahora también  ' });
     await same();
 
-    await toolLeft('create_document', { kind: 'WO', title: 'x' });
-    await toolLeft('create_document', { kind: 'BC', title: 'x', fields: { a: null } });
-    await toolLeft('update_document', { id: 'PRD-001', body: 'x' });
-    await toolLeft('publish_document', { id: 'BC-002', version_id: 'x', content_hash: 'y' });
-    await toolLeft('sync_impacts_paths', { blueprint_id: 'SDD-001', expectedSuggestion: ['src/otro.ts'], reason: 'x' });
-    await toolLeft('sync_impacts_paths', { blueprint_id: 'SDD-001', expectedSuggestion: [], reason: 'x' });
-    await toolLeft('create_document', { kind: 'BC', title: 'no' }, viewer.id);
+    await toolRefused('create_document', { kind: 'WO', title: 'x' });
+    await toolRefused('create_document', { title: '', fields: [] });
+    await toolRefused('update_document', { id: 'PRD-001', body: 'x' });
+    await toolRefused('update_document', { id: 'PRD-999', body: 'x' });
+    await toolRefused('publish_document', { id: 'BC-001', version_id: 'x', content_hash: 'y' });
+    await toolRefused('publish_document', { id: 'BC-999', version_id: 'x', content_hash: 'y' });
+    await toolRefused('publish_document', { id: 'BC-001', version_id: '' });
+    await toolRefused('sync_impacts_paths', { blueprint_id: 'SDD-001', expectedSuggestion: ['src/otro.ts'], reason: 'x' });
+    await toolRefused('sync_impacts_paths', { blueprint_id: 'SDD-001', expectedSuggestion: [], reason: 'x' });
+    await toolRefused('sync_impacts_paths', { blueprint_id: 'SDD-999', expectedSuggestion: [], reason: 'x' });
+    await toolRefused('sync_impacts_paths', { blueprint_id: 'SDD-001', expectedSuggestion: [''], reason: '  ' });
+    await toolRefused('create_document', { kind: 'BC', title: 'no' }, viewer.id);
+    await same();
+
+    // Fields that are not text, lists of text, booleans or integers are written as JSON.
+    await tool('create_document', { kind: 'ART', title: 'Campos raros', fields: { peso: 1.5, extra: { a: [1, null] }, nada: null } });
+    await tool('update_document', { id: 'ART-001', fields: { peso: 1e21, lista: [{ b: 2 }] } });
+    await same();
   });
 
   test('inbox, candidates and triage of feedback', async () => {
@@ -371,25 +419,32 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
     await both('POST', 'feedback/triage-batch', { action: 'duplicate', ids: ['FB-006', 'FB-003'], duplicateOf: 'FB-003' });
     await same();
 
-    await left('feedback/FB-008/triage', { root: true });
-    await left('feedback/FB-008/close', { reason: 'falso' });
-    await left('feedback/FB-008/duplicate', { duplicateOf: 'FB-003' });
-    await left('feedback/triage-batch', { action: 'dismiss', ids: ['FB-001', 'FB-008'] });
-    await left('feedback/FB-002/triage', { root: true });
-    await left('feedback/FB-006/triage', {});
-    await left('feedback/triage-batch', { action: 'duplicate', ids: ['FB-001'] });
+    await refused('feedback/FB-008/triage', { root: true }, 409);
+    await refused('feedback/FB-008/close', { reason: 'falso' }, 409);
+    await refused('feedback/FB-008/duplicate', { duplicateOf: 'FB-003' }, 409);
+    await refused('feedback/FB-999/close', { reason: 'falso' }, 404);
+    await refused('feedback/FB-002/triage', { root: true }, 409);
+    await refused('feedback/FB-006/triage', {}, 409);
+    await refused('feedback/FB-006/triage', { informs: 'x' }, 400);
+    await refused('feedback/FB-006/close', {}, 400);
+    await refused('feedback/triage-batch', { action: 'duplicate', ids: ['FB-001'] }, 400);
+    await both('GET', 'feedback/FB-999/candidates', undefined, 404);
+    await both('GET', 'inbox?kind=WO', undefined, 400);
+    await both('POST', 'feedback/triage-batch', { action: 'dismiss', ids: ['FB-001', 'FB-008'] });
+    await both('POST', 'feedback/triage-batch', { action: 'duplicate', ids: ['FB-008'], duplicateOf: 'FB-999' });
     expect((await send('rust', 'POST', 'feedback/FB-006/close', { reason: 'falso' }, viewer)).status).toBe(403);
+    await same();
   });
 });
 
-describe.skipIf(!GATEWAY_BIN)('gateway writes: what is left to Node', () => {
+describe.skipIf(!GATEWAY_BIN)('gateway writes: with an upstream', () => {
   let parity: GatewayParity;
   beforeAll(async () => {
     parity = await openGatewayParity({ upstream: true });
   });
   afterAll(() => parity?.close());
 
-  test('reaches it with its body, and Node answers', async () => {
+  test('a refusal is answered by the gateway, not forwarded', async () => {
     const org = await parity.organization();
     const project = await parity.project(org.id);
     const owner = await parity.user(org.id, 'owner');
