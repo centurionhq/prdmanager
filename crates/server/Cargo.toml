@@ -31,6 +31,8 @@ percent-encoding = "2"
 prdm-design-html = { path = "../design-html" }
 # The design exports and their isolated renderer (WO-1362).
 prdm-export = { path = "../export" }
+# The loop of the agent and its DeepSeek client (SDD-183).
+prdm-agent = { path = "../agent" }
 # The graph publication needs WATCH and MULTI, which `falkordb` does not offer. Already one of its dependencies.
 redis = { version = "=1.8.6", default-features = false, features = ["tokio-comp"] }
 regex = "1"

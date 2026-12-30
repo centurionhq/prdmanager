@@ -39,12 +39,29 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     prdm_server::startup(&config).await;
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     tracing::info!(address = %listener.local_addr()?, upstream = %config.upstream, "listening");
-    // The process runs until it is told to stop: it never exits on its own for being idle.
-    prdm_server::serve(
+    // The process runs until it is told to stop: it never exits on its own for being idle. It keeps
+    // listening while the turns end, so that a new one is told why it is refused.
+    let now = stop_signals()?;
+    let server = tokio::spawn(prdm_server::serve(
         listener,
         prdm_server::app(&config),
         prdm_server::HEADER_READ_TIMEOUT,
-    )
-    .await;
+    ));
+    let now = now.await;
+    prdm_server::drain_turns(&config, now).await;
+    server.abort();
     Ok(())
+}
+
+/// Resolves on the first SIGINT (`true`: whoever pressed Ctrl-C does not wait) or SIGTERM.
+fn stop_signals() -> std::io::Result<impl std::future::Future<Output = bool>> {
+    use tokio::signal::unix::{signal, SignalKind};
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+    Ok(async move {
+        tokio::select! {
+            _ = interrupt.recv() => true,
+            _ = terminate.recv() => false,
+        }
+    })
 }

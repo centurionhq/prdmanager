@@ -19,7 +19,7 @@ use tower_http::{
 };
 
 use crate::{
-    accounts, auth, construir, derived, designs, documents,
+    accounts, agent, auth, construir, derived, designs, documents,
     error::ApiError,
     exports, files, graph_reads, history, left_to_node, mcp, orgs,
     state::{AppState, Settings},
@@ -49,6 +49,7 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
     } else {
         Router::new()
     };
+    let (agent_routes, agent_relay) = agent::router(settings, proxy.clone(), headers.clone());
     Router::new()
         .merge(files::router())
         .merge(graph_reads::router())
@@ -58,6 +59,7 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
         .merge(design)
         .merge(orgs::router())
         .merge(construir::router())
+        .merge(agent_routes)
         .merge(writes::router(proxy.clone(), settings.routes))
         .merge(left_to_node::router(settings))
         .merge(sync::router(settings, trust_proxy, proxy.clone()))
@@ -71,6 +73,7 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
         .route_layer(compression())
         .route_layer(middleware::map_response_with_state(headers.clone(), finish))
         // After the layers: what MCP forwards must come back as Node sent it. It finishes its own answers.
+        .merge(agent_relay)
         .merge(mcp::router(
             proxy.clone(),
             headers,

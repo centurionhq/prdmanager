@@ -23,8 +23,10 @@ pub mod history;
 mod hooks;
 mod llm;
 mod message;
+mod review;
 mod signal;
 mod sse;
+mod sub_turn;
 mod surrogates;
 mod tools;
 mod turn;
@@ -36,7 +38,12 @@ pub use fence::{fence_design_context, fence_untrusted};
 pub use hooks::{Checkpoint, Hooks};
 pub use llm::{ChatRequest, Llm, LlmEvent, LlmFinish, Meter, Metered, ReasoningEffort};
 pub use message::{Image, Message, Role, ToolCall, ToolDefinition, Usage};
+pub use review::{review_document, Finding, Review, ReviewRule, REVIEW_MAX_TOKENS};
 pub use signal::{Abort, AbortReason, Signal};
+pub use sub_turn::{
+    run_sub_turn, SubTurn, SubTurnFinish, SubTurnResult, TerminalTool,
+    SUB_TURN_DEFAULT_COMPLETION_TOKENS, SUB_TURN_DEFAULT_ITERATIONS,
+};
 pub use tools::{dispatch, Dispatched, ToolError, ToolSpec, Tools, DEFAULT_MAX_OUTPUT_BYTES};
 pub use turn::{
     begin_turn, BeginError, Prepared, Quota, QuotaError, ReadyTurn, StoreError, TokenBreakdown,
