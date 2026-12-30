@@ -110,7 +110,7 @@ import {
   type TransactionOptions,
   type WorkOrderUpdate,
 } from '@prdm/core';
-import { createTenantDb, pinDocumentDesigns, type ExpectedPins, type PinnedDesign, formatDocId, readLatestBaselineWindow, readProjectLastReport, schema, seedIdCounterAtLeast, withTenantTx, writeProjectLastReport, type PgDatabase } from '@prdm/db';
+import { assertNodeOwnsCollab, createTenantDb, lockCollabOwner, pinDocumentDesigns, type ExpectedPins, type PinnedDesign, formatDocId, readLatestBaselineWindow, readProjectLastReport, schema, seedIdCounterAtLeast, withTenantTx, writeProjectLastReport, type PgDatabase } from '@prdm/db';
 import { assertValidRoot, createDocumentYDoc, decodeUpdateRanges, FRONTMATTER_ROOT, InvalidDocumentRootError, type FrontmatterValue } from '@prdm/collab';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import type { Hocuspocus } from '@hocuspocus/server';
@@ -711,6 +711,7 @@ export class PgProjectEngine implements ProjectEngine {
 
       const { structRanges, deleteRanges } = decodeUpdateRanges(update);
       await withTenantTx(this.pool, this.orgId, async (writeTx) => {
+        await assertNodeOwnsCollab(writeTx);
         await writeTx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${documentId}::text, ${DOC_UPDATES_LOCK_SALT}))`);
         const [latest] = await writeTx
           .select({ seq: schema.docUpdates.seq })
@@ -754,6 +755,7 @@ export class PgProjectEngine implements ProjectEngine {
   private async queuePendingEditablePatch(tx: PgDatabase, row: DocumentRow, fields: Record<string, FieldValue>): Promise<ParsedDoc> {
     const existingPatch = (row.pendingEditablePatch as Record<string, FieldValue> | null) ?? {};
     const mergedPatch = { ...existingPatch, ...fields };
+    await lockCollabOwner(tx);
     await tx.update(schema.documents).set({ pendingEditablePatch: mergedPatch, updatedAt: new Date() }).where(eq(schema.documents.id, row.id));
 
     const currentContent = row.publishedRaw ?? (await this.latestVersionContent(tx, row.id));

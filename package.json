@@ -22,6 +22,7 @@
     "dev": "node packages/server/scripts/dev.mjs",
     "graph:rebuild": "node --env-file=.env --import tsx --conditions=@prdm/source packages/server/src/cli/run-rebuild-graph.ts",
     "db:migrate": "npm run db:migrate --workspace=@prdm/db",
+    "collab:owner": "node --env-file=.env --import tsx --conditions=@prdm/source packages/server/src/cli/run-collab-owner.ts",
     "test": "npm run test:unit && npm run test:db",
     "test:unit": "vitest run --project unit-node --project unit-jsdom",
     "test:db": "node scripts/run-db-tests.mjs",

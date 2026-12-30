@@ -45,7 +45,7 @@ import * as Y from 'yjs';
 import type { Hocuspocus } from '@hocuspocus/server';
 import type { Pool } from 'pg';
 import { applyProjection, createDocumentYDoc, decodeUpdateRanges, projectDoc } from '@prdm/collab';
-import { schema, withTenantTx, type DocumentVersionRecord } from '@prdm/db';
+import { assertNodeOwnsCollab, schema, withTenantTx, type DocumentVersionRecord } from '@prdm/db';
 import { captureUpdate } from './capture-update.js';
 import { formatDocumentName } from './document-name.js';
 import { captureDocumentVersion } from './versions.js';
@@ -113,6 +113,7 @@ export async function restoreDocumentVersion(pool: Pool, hocuspocus: Hocuspocus,
       // "durable write gates broadcast" invariant `./attribution.js`'s `beforeSync` already enforces for
       // a normal client edit, just done explicitly here since a direct connection has no such hook.
       await withTenantTx(pool, orgId, async (tx) => {
+        await assertNodeOwnsCollab(tx);
         await tx.execute(withAdvisoryLockSql(documentId));
         const [latest] = await tx.select({ seq: schema.docUpdates.seq }).from(schema.docUpdates).where(eq(schema.docUpdates.documentId, documentId)).orderBy(desc(schema.docUpdates.seq)).limit(1);
         const seq = (latest?.seq ?? 0) + 1;

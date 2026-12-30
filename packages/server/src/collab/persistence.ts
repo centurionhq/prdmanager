@@ -50,7 +50,7 @@ import { and, desc, eq, gt } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import * as Y from 'yjs';
 import { parseDocument } from '@prdm/core';
-import { resolveDocumentById, schema, withTenantTx, type PgDatabase } from '@prdm/db';
+import { assertNodeOwnsCollab, resolveDocumentById, schema, withTenantTx, type PgDatabase } from '@prdm/db';
 import { assertValidRoot, BODY_ROOT, decodeUpdateRanges, FRONTMATTER_ROOT, InvalidDocumentRootError, type FrontmatterValue } from '@prdm/collab';
 import { parseDocumentName } from './document-name.js';
 import { writeDocUpdateBatch } from './doc-update-writer.js';
@@ -223,6 +223,7 @@ export function createCollabPersistenceExtension(deps: CollabPersistenceDeps): C
 
       if (pendingPatch) {
         await withTenantTx(pool, resolved.orgId, async (tx) => {
+          await assertNodeOwnsCollab(tx);
           await tx.update(schema.documents).set({ pendingEditablePatch: null }).where(eq(schema.documents.id, parsed.documentId));
         });
       }
@@ -253,6 +254,7 @@ export function createCollabPersistenceExtension(deps: CollabPersistenceDeps): C
 
       const state = Buffer.from(Y.encodeStateAsUpdate(document));
       await withTenantTx(pool, resolved.orgId, async (tx) => {
+        await assertNodeOwnsCollab(tx);
         // Touch `documents` before `doc_updates` (see WO-244): `truncateAll` (`packages/testkit/src/
         // pg.ts`) truncates every `public` table in one statement, listed in ascending `pg_class.oid`
         // (creation order), and `documents` (oid 16935 in this schema) was created strictly before

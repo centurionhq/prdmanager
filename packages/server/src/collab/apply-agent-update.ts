@@ -15,7 +15,7 @@ import * as Y from 'yjs';
 import type { Hocuspocus } from '@hocuspocus/server';
 import type { Pool } from 'pg';
 import { createDocumentYDoc, decodeUpdateRanges } from '@prdm/collab';
-import { schema, withTenantTx } from '@prdm/db';
+import { assertNodeOwnsCollab, schema, withTenantTx } from '@prdm/db';
 import { captureUpdate } from './capture-update.js';
 import { formatDocumentName } from './document-name.js';
 
@@ -48,6 +48,7 @@ async function logAgentUpdate(pool: Pool, input: ApplyAgentUpdateInput, update: 
   const attribution = actor === 'user' ? { userId: onBehalfOf, onBehalfOf: null, agentId: null } : { userId: null, onBehalfOf, agentId: AGENT_ACTOR_ID };
   const { structRanges, deleteRanges } = decodeUpdateRanges(update);
   await withTenantTx(pool, orgId, async (tx) => {
+    await assertNodeOwnsCollab(tx);
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${documentId}::text, ${DOC_UPDATES_LOCK_SALT}))`);
     const [latest] = await tx.select({ seq: schema.docUpdates.seq }).from(schema.docUpdates).where(eq(schema.docUpdates.documentId, documentId)).orderBy(desc(schema.docUpdates.seq)).limit(1);
 

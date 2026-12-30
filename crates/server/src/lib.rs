@@ -2,6 +2,7 @@
 
 mod api;
 pub mod auth;
+pub mod collab;
 pub mod config;
 mod construir;
 pub mod derived;
