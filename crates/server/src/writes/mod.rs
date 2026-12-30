@@ -38,6 +38,11 @@ const BODY_LIMIT: usize = 1_048_576;
 enum Route {
     CreateDocument,
     Publish,
+    GenerateWorkOrders,
+    Claim,
+    Complete,
+    Archive,
+    Context,
 }
 
 macro_rules! project {
@@ -59,6 +64,26 @@ pub(crate) fn router(node: Router) -> Router<AppState> {
         .route(
             project!("documents/{doc_id}/publish"),
             serve(MethodFilter::POST, Route::Publish),
+        )
+        .route(
+            project!("documents/{doc_id}/generate-work-orders"),
+            serve(MethodFilter::POST, Route::GenerateWorkOrders),
+        )
+        .route(
+            project!("work-orders/{wo_id}/claim"),
+            serve(MethodFilter::POST, Route::Claim),
+        )
+        .route(
+            project!("work-orders/{wo_id}/complete"),
+            serve(MethodFilter::POST, Route::Complete),
+        )
+        .route(
+            project!("work-orders/{wo_id}/archive"),
+            serve(MethodFilter::POST, Route::Archive),
+        )
+        .route(
+            project!("work-orders/{wo_id}/context"),
+            serve(MethodFilter::GET, Route::Context),
         )
         .route_layer(Extension(node))
 }
@@ -215,6 +240,11 @@ async fn run(route: Route, state: AppState, mut parts: Parts, body: Bytes) -> Re
     match route {
         Route::CreateDocument => documents::create(&call).await,
         Route::Publish => publish::publish(&call).await,
+        Route::GenerateWorkOrders => work_orders::generate_route(&call).await,
+        Route::Claim => work_orders::claim(&call).await,
+        Route::Complete => work_orders::complete(&call).await,
+        Route::Archive => work_orders::archive(&call).await,
+        Route::Context => work_orders::context(&call).await,
     }
 }
 

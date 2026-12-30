@@ -193,4 +193,38 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
     );
     await left('documents/BC-001/publish', await versionOf('BC-001'));
   });
+
+  test('generate, claim, complete, cancel and context of work orders', async () => {
+    await seed('FB-001', doc('FB-001', ['status: new', 'source: web'], '## Feedback\n\nAlgo'), 'published', 'generated');
+    await seed('PRD-001', doc('PRD-001', ['status: approved', 'justified_by: [FB-001]'], 'Objetivo'), 'published');
+    await seed('SDD-001', doc('SDD-001', ['status: active', 'architects: [PRD-001]', 'impacts_paths: [src/a.ts]'], '## Tareas\n\n- [ ] Una\n- [ ] Dos\n- [ ] Tres'), 'published');
+    for (const project of Object.values(twins)) {
+      await parity.pg.ownerPool.query(
+        `INSERT INTO commits (org_id, project_id, sha, parents, author, date, subject, refs, files, trust)
+         VALUES ($1, $2, $3, '{}', 'a', '2026-02-03T04:05:06Z', 's', '{WO-001}', '{src/a.ts}', 'baseline')`,
+        [project.orgId, project.id, 'a'.repeat(40)],
+      );
+    }
+
+    await both('POST', 'documents/SDD-001/generate-work-orders');
+    await both('POST', 'documents/SDD-001/generate-work-orders');
+    await both('POST', 'work-orders/WO-001/claim', { assignee: 'agent:uno' });
+    await both('POST', 'work-orders/WO-002/claim', { assignee: 'agent:dos' });
+    await same();
+    await both('GET', 'work-orders/WO-001/context');
+    await both('POST', 'work-orders/WO-001/complete', { commitSha: 'a'.repeat(40) });
+    await both('POST', 'work-orders/WO-002/complete', { commitSha: 'b'.repeat(40) });
+    await both('POST', 'work-orders/WO-003/archive', { category: 'descartada', reason: '  ya no  ' });
+    await both('GET', 'work-orders/WO-001/context');
+    await both('GET', 'work-orders/WO-003/context', undefined, 200, viewer);
+    await same();
+
+    await left('work-orders/WO-001/claim', { assignee: 'agent:uno' });
+    await left('work-orders/WO-999/claim', { assignee: 'agent:uno' });
+    await left('work-orders/WO-001/claim', { assignee: 'dev:ajeno' });
+    await left('work-orders/WO-001/complete', { commitSha: 'b'.repeat(40) });
+    await left('work-orders/WO-003/archive', { category: 'descartada' });
+    await left('documents/PRD-001/generate-work-orders');
+    expect((await send('rust', 'POST', 'work-orders/WO-001/claim', {}, viewer)).status).toBe(403);
+  });
 });
