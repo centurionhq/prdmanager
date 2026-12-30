@@ -3,12 +3,14 @@
 //! its own answer. Nothing is forwarded once a commit was tried.
 
 mod documents;
+mod publish;
+mod work_orders;
 
 use std::net::SocketAddr;
 
 use axum::{
     body::{to_bytes, Body, Bytes},
-    extract::{ConnectInfo, FromRequestParts, Request, State},
+    extract::{ConnectInfo, FromRequestParts, RawPathParams, Request, State},
     http::{header, request::Parts},
     response::{IntoResponse, Response},
     routing::{on, MethodFilter, MethodRouter},
@@ -21,6 +23,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::ProjectAccess,
+    engine::{EngineTx, Project},
     error::ApiError,
     forwarded,
     permissions::Action,
@@ -34,6 +37,7 @@ const BODY_LIMIT: usize = 1_048_576;
 #[derive(Debug, Clone, Copy)]
 enum Route {
     CreateDocument,
+    Publish,
 }
 
 macro_rules! project {
@@ -51,6 +55,10 @@ pub(crate) fn router(node: Router) -> Router<AppState> {
         .route(
             project!("documents"),
             serve(MethodFilter::POST, Route::CreateDocument),
+        )
+        .route(
+            project!("documents/{doc_id}/publish"),
+            serve(MethodFilter::POST, Route::Publish),
         )
         .route_layer(Extension(node))
 }
@@ -98,9 +106,30 @@ struct Call {
     project: Uuid,
     parts: Parts,
     body: Bytes,
+    /// The parameter after the two of the project; empty in the routes without one.
+    id: String,
 }
 
 impl Call {
+    /// A write of the project, under its lock.
+    async fn begin(&self) -> Result<EngineTx, Stop> {
+        let pool = self.state.pool();
+        let project = Project::load(pool, &self.access.org_id, self.project).await?;
+        Ok(EngineTx::begin(pool, project).await?)
+    }
+
+    /// Commits and publishes the graph, unless it cannot be done whole from here.
+    async fn commit(&self, tx: EngineTx) -> Result<(), Stop> {
+        let Some(graph) = self.state.graph_publisher() else {
+            return Err(Stop::Node);
+        };
+        if tx.has_live_doc_syncs() {
+            return Err(Stop::Node);
+        }
+        tx.commit(Some(graph)).await.map_err(not_committed)?;
+        Ok(())
+    }
+
     /// The body as an object; `{}` when there is none. Anything else is for Node to judge.
     fn body(&self) -> Result<Map<String, Value>, Stop> {
         let kind = self.parts.headers.get(header::CONTENT_TYPE);
@@ -167,15 +196,25 @@ fn not_committed(error: impl std::fmt::Display) -> Stop {
 async fn run(route: Route, state: AppState, mut parts: Parts, body: Bytes) -> Result<Value, Stop> {
     let access = ProjectAccess::from_request_parts(&mut parts, &state).await?;
     let project = Uuid::parse_str(&access.project_id).map_err(ApiError::internal)?;
+    let params = RawPathParams::from_request_parts(&mut parts, &state)
+        .await
+        .map_err(|_| ApiError::not_found())?;
+    let id = params
+        .iter()
+        .nth(2)
+        .map(|(_, value)| value.to_owned())
+        .unwrap_or_default();
     let call = Call {
         state,
         access,
         project,
         parts,
         body,
+        id,
     };
     match route {
         Route::CreateDocument => documents::create(&call).await,
+        Route::Publish => publish::publish(&call).await,
     }
 }
 

@@ -4,7 +4,7 @@
  * no upstream, so a 502 is a request it left to Node without writing.
  */
 import { createHash } from 'node:crypto';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { mutationHeaders } from '../helpers/csrf.js';
 import { GATEWAY_BIN, openGatewayParity, type GatewayParity, type ParityUser } from '../helpers/gateway-parity.js';
 
@@ -21,9 +21,13 @@ function normalized(value: unknown): unknown {
   ) as unknown;
 }
 
+const doc = (id: string, fields: string[], body: string) => ['---', `id: ${id}`, `type: ${id.split('-')[0]}`, `title: ${id}`, ...fields, 'created_at: 2026-01-01', '---', '', body, ''].join('\n');
+const sections = (...names: string[]) => names.map((name) => `## ${name}\n\nAlgo concreto.\n`).join('\n');
+
 describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
   let parity: GatewayParity;
   let orgSlug: string;
+  let orgId: string;
   let twins: Record<Side, Project>;
   let owner: ParityUser;
   let viewer: ParityUser;
@@ -59,6 +63,44 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
     const before = await state('rust');
     expect([path, (await send('rust', 'POST', path, body, user)).status]).toEqual([path, 502]);
     expect(await state('rust')).toEqual(before);
+  }
+
+  /** A document with one version, the same on both projects. */
+  async function seed(docId: string, markdown: string, workflowState: 'in_review' | 'published', origin: 'collab' | 'generated' = 'collab'): Promise<void> {
+    const kind = docId.split('-')[0]!;
+    const hash = createHash('sha256').update(markdown).digest('hex');
+    for (const project of Object.values(twins)) {
+      const { rows: inserted } = await parity.pg.ownerPool.query<{ id: string }>(
+        `INSERT INTO documents (org_id, project_id, doc_id, kind, title, source_path, origin, workflow_state, published_raw, published_content_hash)
+         VALUES ($1, $2, $3, $4, $3, $5, $6, $7, $8, $9) RETURNING id`,
+        [project.orgId, project.id, docId, kind, `docs/${docId}.md`, origin, workflowState, workflowState === 'published' ? markdown : null, workflowState === 'published' ? hash : null],
+      );
+      await parity.pg.ownerPool.query(
+        `INSERT INTO document_versions (org_id, document_id, version_no, reason, rendered_markdown, content_hash) VALUES ($1, $2, 1, 'manual', $3, $4)`,
+        [project.orgId, inserted[0]!.id, markdown, hash],
+      );
+    }
+  }
+
+  /** Publishes on both, each with the version of its own project. */
+  async function publish(docId: string): Promise<unknown> {
+    const answers: unknown[] = [];
+    for (const side of ['node', 'rust'] as const) {
+      const res = await send(side, 'POST', `documents/${docId}/publish`, await versionOf(docId, side));
+      expect([side, docId, res.status, res.body]).toEqual([side, docId, 200, expect.anything()]);
+      answers.push(res.body);
+    }
+    expect(normalized(answers[1])).toEqual(normalized(answers[0]));
+    return answers[1];
+  }
+
+  async function versionOf(docId: string, side: Side = 'rust'): Promise<unknown> {
+    const { rows: found } = await parity.pg.ownerPool.query(
+      `SELECT v.id AS "versionId", v.content_hash AS "contentHash" FROM document_versions v JOIN documents d ON d.id = v.document_id
+       WHERE d.project_id = $1 AND d.doc_id = $2 ORDER BY v.version_no DESC LIMIT 1`,
+      [twins[side].id, docId],
+    );
+    return found[0];
   }
 
   async function rows(sql: string, side: Side): Promise<unknown[]> {
@@ -100,12 +142,16 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
     host = new URL(parity.env.publicUrl).host;
     const org = await parity.organization();
     orgSlug = org.slug;
-    twins = { node: await parity.project(org.id), rust: await parity.project(org.id) };
+    orgId = org.id;
     owner = await parity.user(org.id, 'owner');
     viewer = await parity.user(org.id);
-    for (const project of Object.values(twins)) await parity.projectRole(project, viewer.id, 'viewer');
   });
   afterAll(() => parity?.close());
+
+  beforeEach(async () => {
+    twins = { node: await parity.project(orgId), rust: await parity.project(orgId) };
+    for (const project of Object.values(twins)) await parity.projectRole(project, viewer.id, 'viewer');
+  });
 
   test('create document', async () => {
     await both('POST', 'documents', { kind: 'BC', title: 'Caso «ñ»: "uno"', ignored: true });
@@ -116,5 +162,35 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
     for (const body of [{ kind: 'WO', title: 'x' }, { kind: 'BC', title: '' }, { kind: 'BC', title: 'x', fields: null }, { kind: 'SDD', title: 'x', fields: { justified_by: ['BC-001'] } }, { kind: 'PRD', title: 'x', fields: { justified_by: ['BC-999'] } }]) {
       await left('documents', body);
     }
+  });
+
+  test('publish, with the work orders of a blueprint', async () => {
+    await seed('FB-001', doc('FB-001', ['status: new', 'source: web'], '## Feedback\n\nAlgo'), 'published', 'generated');
+    await seed('BC-001', doc('BC-001', ['status: draft', 'justified_by: [FB-001]'], sections('Problema', 'Impacto esperado', 'Métrica de éxito', 'Costo estimado')), 'in_review');
+    await seed('PRD-001', doc('PRD-001', ['status: draft', 'justified_by: [BC-001]'], sections('Problema', 'Alcance', 'Personas y trabajos', 'Métrica de éxito', 'Features derivadas')), 'in_review');
+    await seed('SDD-001', doc('SDD-001', ['status: draft', 'architects: [PRD-001]', 'impacts_paths: [src/a.ts, src/b.ts]'], '## Tareas\n\n- [ ] Cambiar a.ts\n- [ ] Otra cosa'), 'in_review');
+    await seed('PRD-002', doc('PRD-002', ['status: draft'], 'sin secciones'), 'in_review');
+
+    await publish('BC-001');
+    await publish('PRD-001');
+    expect(await publish('SDD-001')).toMatchObject({ workOrders: { generated: true, created: 2 } });
+    await same();
+
+    await left('documents/PRD-002/publish', await versionOf('PRD-002'));
+    await left('documents/SDD-001/publish', await versionOf('SDD-001'));
+    await left('documents/PRD-002/publish', { versionId: 'x', contentHash: 'y' });
+    await left('documents/PRD-002/publish', {});
+    expect((await send('rust', 'POST', 'documents/PRD-002/publish', {}, viewer)).status).toBe(403);
+  });
+
+  test('publishing what has designs stays in Node', async () => {
+    await seed('FB-001', doc('FB-001', ['status: new', 'source: web'], '## Feedback\n\nAlgo'), 'published', 'generated');
+    await seed('BC-001', doc('BC-001', ['status: draft', 'justified_by: [FB-001]'], sections('Problema', 'Impacto esperado', 'Métrica de éxito', 'Costo estimado')), 'in_review');
+    await parity.pg.ownerPool.query(
+      `INSERT INTO design_projects (org_id, project_id, title, kind, document_id, created_by)
+       SELECT org_id, project_id, 'Pantalla', 'web_prototype', id, $2 FROM documents WHERE project_id = $1 AND doc_id = 'BC-001'`,
+      [twins.rust.id, owner.id],
+    );
+    await left('documents/BC-001/publish', await versionOf('BC-001'));
   });
 });
