@@ -1,12 +1,22 @@
 //! The always-on Rust front of the prdm server (SDD-175 phase 1).
 
+mod api;
 pub mod auth;
 pub mod config;
+mod construir;
+mod designs;
+mod documents;
+pub mod error;
+mod files;
 mod forwarded;
-pub mod graph;
+mod graph;
+mod graph_reads;
+mod history;
+mod orgs;
 pub mod permissions;
 mod proxy;
 mod server;
+pub mod state;
 
 use axum::{extract::Request, routing::get, Json, Router};
 use config::Config;
@@ -25,8 +35,8 @@ pub const HEALTH_PATH: &str = "/_gateway/health";
 pub fn app(config: &Config) -> Router {
     let proxy = proxy::router(config);
     let mut router = Router::new();
-    if let Some(settings) = &config.graph {
-        router = router.merge(graph::router(settings, proxy.clone()));
+    if let Some(settings) = &config.api {
+        router = router.merge(api::router(settings, proxy.clone()));
     }
     router
         .route(

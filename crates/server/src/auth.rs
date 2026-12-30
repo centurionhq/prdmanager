@@ -12,8 +12,7 @@ use std::sync::Arc;
 
 use axum::{
     extract::{FromRef, FromRequestParts, RawPathParams},
-    http::{header, request::Parts, HeaderMap, Method, StatusCode},
-    response::{IntoResponse, Response},
+    http::{header, request::Parts, HeaderMap, Method},
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
 use hmac::{Hmac, Mac};
@@ -21,7 +20,10 @@ use sha2::Sha256;
 use sqlx::PgPool;
 
 pub use crate::permissions::ProjectRole;
-use crate::permissions::{can, Action};
+use crate::{
+    error::ApiError,
+    permissions::{can, Action},
+};
 
 /// The name better-auth gives the session cookie (`buildAuth` in `packages/server`), from the
 /// server's `NODE_ENV` and `PRDM_PUBLIC_URL`.
@@ -82,7 +84,7 @@ impl SessionAuth {
         (!token.is_empty()).then(|| token.to_owned())
     }
 
-    async fn session(&self, token: &str) -> Result<Session, AuthError> {
+    async fn session(&self, token: &str) -> Result<Session, ApiError> {
         let (user_id, email, name, two_factor_enabled): (String, String, String, bool) =
             sqlx::query_as(
                 r#"SELECT u."id", u."email", u."name", COALESCE(u."twoFactorEnabled", false)
@@ -92,7 +94,7 @@ impl SessionAuth {
             .bind(token)
             .fetch_optional(&self.pool)
             .await?
-            .ok_or(AuthError::Unauthorized)?;
+            .ok_or(ApiError::unauthorized())?;
         Ok(Session {
             user_id,
             email,
@@ -101,7 +103,7 @@ impl SessionAuth {
         })
     }
 
-    async fn is_platform_admin(&self, user_id: &str) -> Result<bool, AuthError> {
+    async fn is_platform_admin(&self, user_id: &str) -> Result<bool, ApiError> {
         Ok(
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admins WHERE user_id = $1)")
                 .bind(user_id)
@@ -111,7 +113,7 @@ impl SessionAuth {
     }
 
     /// A wrong slug and a user who is not a member are the same 404.
-    async fn organization(&self, session: Session, slug: &str) -> Result<OrgAccess, AuthError> {
+    async fn organization(&self, session: Session, slug: &str) -> Result<OrgAccess, ApiError> {
         let (org_id, org_name, role): (String, String, String) = sqlx::query_as(
             r#"SELECT o."id", o."name", m."role" FROM "organization" o
                JOIN "member" m ON m."organizationId" = o."id" AND m."userId" = $2
@@ -121,7 +123,7 @@ impl SessionAuth {
         .bind(&session.user_id)
         .fetch_optional(&self.pool)
         .await?
-        .ok_or(AuthError::NotFound)?;
+        .ok_or(ApiError::not_found())?;
         Ok(OrgAccess {
             session,
             org_id,
@@ -136,7 +138,7 @@ impl SessionAuth {
         })
     }
 
-    async fn project(&self, org: OrgAccess, slug: &str) -> Result<ProjectAccess, AuthError> {
+    async fn project(&self, org: OrgAccess, slug: &str) -> Result<ProjectAccess, ApiError> {
         // Dropping the transaction rolls it back, and `app.org_id` goes with it.
         let mut tx = self.pool.begin().await?;
         sqlx::query("SELECT set_config('app.org_id', $1, true)")
@@ -156,7 +158,7 @@ impl SessionAuth {
             .bind(&org.session.user_id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or(AuthError::NotFound)?;
+            .ok_or(ApiError::not_found())?;
         tx.commit().await?;
 
         // Owners and admins of the organization are admins of all its projects.
@@ -166,7 +168,7 @@ impl SessionAuth {
             project_role
                 .as_deref()
                 .and_then(ProjectRole::parse)
-                .ok_or(AuthError::NotFound)?
+                .ok_or(ApiError::not_found())?
         };
         Ok(ProjectAccess {
             user_id: org.session.user_id,
@@ -232,72 +234,28 @@ pub struct ProjectAccess {
 
 impl ProjectAccess {
     /// # Errors
-    /// [`AuthError::Forbidden`] unless the role may do `action`.
-    pub fn require(&self, action: Action) -> Result<(), AuthError> {
+    /// 403 unless the role may do `action`.
+    pub fn require(&self, action: Action) -> Result<(), ApiError> {
         if can(self.role, action) {
             Ok(())
         } else {
-            Err(AuthError::Forbidden)
+            Err(ApiError::forbidden())
         }
     }
 }
 
-/// A refusal, answered with the status and error envelope of the Node server.
-#[derive(Debug)]
-pub enum AuthError {
-    /// No valid session.
-    Unauthorized,
-    /// Not allowed, or a method that would need the CSRF check.
-    Forbidden,
-    /// A platform admin who has not turned 2FA on.
-    TwoFactorRequired,
-    /// No such organization or project, or not one this user can see: never told apart.
-    NotFound,
-    /// The check could not be made.
-    Internal,
-}
-
-impl From<sqlx::Error> for AuthError {
-    fn from(error: sqlx::Error) -> Self {
-        tracing::error!(%error, "session check failed");
-        Self::Internal
-    }
-}
-
-impl IntoResponse for AuthError {
-    fn into_response(self) -> Response {
-        let (status, code, message) = match self {
-            Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized", "unauthorized"),
-            Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden", "forbidden"),
-            Self::TwoFactorRequired => (
-                StatusCode::FORBIDDEN,
-                "forbidden",
-                "two-factor authentication required",
-            ),
-            Self::NotFound => (StatusCode::NOT_FOUND, "not_found", "not found"),
-            Self::Internal => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "internal_error",
-                "internal error",
-            ),
-        };
-        let body = format!(r#"{{"error":{{"code":"{code}","message":"{message}"}}}}"#);
-        (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
-    }
-}
-
 /// The first step of every extractor: a method that only reads, and a live session.
-async fn signed_in<S>(parts: &Parts, state: &S) -> Result<(SessionAuth, Session), AuthError>
+async fn signed_in<S>(parts: &Parts, state: &S) -> Result<(SessionAuth, Session), ApiError>
 where
     SessionAuth: FromRef<S>,
 {
     if parts.method != Method::GET && parts.method != Method::HEAD {
-        return Err(AuthError::Forbidden);
+        return Err(ApiError::forbidden());
     }
     let auth = SessionAuth::from_ref(state);
     let token = auth
         .signed_token(&parts.headers)
-        .ok_or(AuthError::Unauthorized)?;
+        .ok_or(ApiError::unauthorized())?;
     let session = auth.session(&token).await?;
     Ok((auth, session))
 }
@@ -307,14 +265,14 @@ async fn path_param<S: Send + Sync>(
     parts: &mut Parts,
     state: &S,
     wanted: &str,
-) -> Result<String, AuthError> {
+) -> Result<String, ApiError> {
     let params = RawPathParams::from_request_parts(parts, state)
         .await
-        .map_err(|_| AuthError::NotFound)?;
+        .map_err(|_| ApiError::not_found())?;
     params
         .iter()
         .find_map(|(name, value)| (name == wanted).then(|| value.to_owned()))
-        .ok_or(AuthError::Internal)
+        .ok_or_else(|| ApiError::internal("the route lacks a path parameter"))
 }
 
 impl<S> FromRequestParts<S> for Session
@@ -322,7 +280,7 @@ where
     SessionAuth: FromRef<S>,
     S: Send + Sync,
 {
-    type Rejection = AuthError;
+    type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         Ok(signed_in(parts, state).await?.1)
@@ -334,16 +292,18 @@ where
     SessionAuth: FromRef<S>,
     S: Send + Sync,
 {
-    type Rejection = AuthError;
+    type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let (auth, session) = signed_in(parts, state).await?;
         if !auth.is_platform_admin(&session.user_id).await? {
-            return Err(AuthError::Forbidden);
+            return Err(ApiError::forbidden());
         }
         // Better-auth only creates the session of a 2FA user once the code is verified.
         if !session.two_factor_enabled {
-            return Err(AuthError::TwoFactorRequired);
+            return Err(ApiError::forbidden_because(
+                "two-factor authentication required",
+            ));
         }
         Ok(Self(session))
     }
@@ -354,7 +314,7 @@ where
     SessionAuth: FromRef<S>,
     S: Send + Sync,
 {
-    type Rejection = AuthError;
+    type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let (auth, session) = signed_in(parts, state).await?;
@@ -368,7 +328,7 @@ where
     SessionAuth: FromRef<S>,
     S: Send + Sync,
 {
-    type Rejection = AuthError;
+    type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let org = OrgAccess::from_request_parts(parts, state).await?;
