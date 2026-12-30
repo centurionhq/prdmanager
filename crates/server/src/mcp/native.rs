@@ -3,13 +3,9 @@
 
 use std::sync::LazyLock;
 
-use axum::{
-    http::{header, HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
-};
 use serde_json::{json, Map, Value};
 
-use super::{accepted_headers, reads, tools::Tools};
+use super::{reads, tools::Tools};
 use crate::{
     auth::{ProjectAccess, Scope},
     error::ApiError,
@@ -30,22 +26,6 @@ const SUPPORTED: [&str; 5] = [
     "2024-10-07",
 ];
 
-/// A message served here. `id` is `None` in a notification.
-pub(super) struct Message {
-    id: Option<Value>,
-    method: Method,
-}
-
-enum Method {
-    Notification,
-    Initialize(String),
-    Ping,
-    /// A list of `shared/mcp.json`, by its method.
-    List(&'static str),
-    Read(Resource),
-    Prompt(String),
-}
-
 enum Resource {
     Project(String),
     Template(String, String),
@@ -58,122 +38,86 @@ impl Resource {
             return Some(Self::Project(uri.to_owned()));
         }
         if let Some(kind) = uri.strip_prefix("prdm://templates/") {
-            return SHARED["templates"]
-                .get(kind)
-                .map(|_| Self::Template(uri.to_owned(), kind.to_owned()));
+            return Some(Self::Template(uri.to_owned(), kind.to_owned()));
         }
         let id = uri.strip_prefix("graph://node/")?;
-        reads::is_doc_id(id).then(|| Self::Node(uri.to_owned(), id.to_owned()))
+        (!id.is_empty() && !id.contains('/')).then(|| Self::Node(uri.to_owned(), id.to_owned()))
     }
 }
 
-/// `None` for what is not served here: `tools/call`, batches and anything unusual.
-pub(super) fn parse(headers: &HeaderMap, body: &[u8], of_project: bool) -> Option<Message> {
-    if !accepted_headers(headers) {
-        return None;
-    }
-    let Ok(Value::Object(message)) = serde_json::from_slice(body) else {
-        return None;
-    };
-    let known = |key: &String| ["jsonrpc", "id", "method", "params"].contains(&key.as_str());
-    if !message.keys().all(known) || message.get("jsonrpc")? != "2.0" {
-        return None;
-    }
-    let method = message.get("method")?.as_str()?;
-    let empty = Map::new();
-    let params = match message.get("params") {
-        None => &empty,
-        Some(params) => params.as_object()?,
-    };
-    let Some(id) = message.get("id") else {
-        return (method == "notifications/initialized").then_some(Message {
-            id: None,
-            method: Method::Notification,
-        });
-    };
-    if !(id.is_string() || id.is_i64()) {
-        return None;
-    }
-    let text = |name: &str| params.get(name).and_then(Value::as_str);
-    let method = match method {
-        "initialize" => {
-            let info = params.get("clientInfo")?;
-            info.get("name")?.as_str()?;
-            info.get("version")?.as_str()?;
-            params.get("capabilities")?.as_object()?;
-            Method::Initialize(text("protocolVersion")?.to_owned())
-        }
-        "ping" => Method::Ping,
-        "tools/list" => Method::List("tools/list"),
-        "resources/list" if of_project => Method::List("resources/list"),
-        "resources/templates/list" if of_project => Method::List("resources/templates/list"),
-        "prompts/list" if of_project => Method::List("prompts/list"),
-        "resources/read" if of_project => Method::Read(Resource::parse(text("uri")?)?),
-        "prompts/get" if of_project && text("name")? == "implement_work_order" => {
-            let id = params.get("arguments")?.get("id")?.as_str()?;
-            Method::Prompt(Some(id).filter(|id| reads::is_doc_id(id))?.to_owned())
-        }
-        _ => return None,
-    };
-    Some(Message {
-        id: Some(id.clone()),
-        method,
-    })
-}
-
-/// The SDK answers a request as one event of a stream.
-fn event(mut message: Value, id: Value) -> Response {
-    message["jsonrpc"] = "2.0".into();
-    message["id"] = id;
-    let headers = [
-        (header::CONTENT_TYPE, "text/event-stream"),
-        (header::CACHE_CONTROL, "no-cache"),
-    ];
-    (headers, format!("event: message\ndata: {message}\n\n")).into_response()
-}
-
-fn failure(code: i32, message: &str) -> Value {
+pub(super) fn failure(code: i32, message: &str) -> Value {
     json!({ "error": { "code": code, "message": message } })
 }
 
+/// The `result` or `error` of a request that is not `tools/call`.
 pub(super) async fn answer(
     state: &AppState,
     tools: &Tools,
     project: Option<&ProjectAccess>,
-    message: Message,
-) -> Response {
-    let Some(id) = message.id else {
-        return StatusCode::ACCEPTED.into_response();
-    };
+    method: &str,
+    params: &Map<String, Value>,
+) -> Value {
     let served = &SHARED[if project.is_some() { "project" } else { "bare" }];
-    let result = match message.method {
-        Method::Notification => return StatusCode::ACCEPTED.into_response(),
-        Method::Initialize(version) => {
-            let version = SUPPORTED.into_iter().find(|known| *known == version);
-            let mut result = json!({
-                "protocolVersion": version.unwrap_or(SUPPORTED[0]),
-                "capabilities": served["capabilities"],
-                "serverInfo": served["serverInfo"],
-                "instructions": SHARED["instructions"],
-            });
-            result["capabilities"] = served["capabilities"].clone();
-            Ok(json!({ "result": result }))
+    let text = |name: &str| params.get(name).and_then(Value::as_str);
+    let invalid = || Ok(failure(-32602, &format!("Invalid {method} request")));
+    let result = match method {
+        "initialize" => {
+            let info = |key: &str| params.get("clientInfo").and_then(|info| info[key].as_str());
+            let capabilities = params.get("capabilities").is_some_and(Value::is_object);
+            match text("protocolVersion") {
+                Some(version)
+                    if capabilities && info("name").is_some() && info("version").is_some() =>
+                {
+                    let version = SUPPORTED.into_iter().find(|known| *known == version);
+                    Ok(json!({ "result": {
+                        "protocolVersion": version.unwrap_or(SUPPORTED[0]),
+                        "capabilities": served["capabilities"],
+                        "serverInfo": served["serverInfo"],
+                        "instructions": SHARED["instructions"],
+                    } }))
+                }
+                _ => invalid(),
+            }
         }
-        Method::Ping => Ok(json!({ "result": {} })),
-        Method::List(method) => Ok(json!({ "result": served[method] })),
-        Method::Read(resource) => match project {
-            Some(project) => read(state, tools, project, resource).await,
-            None => Err(ApiError::internal("a resource without a project")),
+        "ping" => Ok(json!({ "result": {} })),
+        "tools/list" => Ok(json!({ "result": served[method] })),
+        "resources/list" | "resources/templates/list" | "prompts/list" if project.is_some() => {
+            Ok(json!({ "result": served[method] }))
+        }
+        "resources/read" if project.is_some() => match (project, text("uri")) {
+            (Some(project), Some(uri)) => match Resource::parse(uri) {
+                Some(resource) => read(state, tools, project, resource).await,
+                None => Ok(failure(
+                    -32602,
+                    &format!("MCP error -32602: Resource {uri} not found"),
+                )),
+            },
+            _ => invalid(),
         },
-        Method::Prompt(order) => match project {
-            Some(project) => prompt(state, tools, project, &order).await,
-            None => Err(ApiError::internal("a prompt without a project")),
+        "prompts/get" if project.is_some() => match (project, text("name")) {
+            (Some(project), Some("implement_work_order")) => {
+                let id = params.get("arguments").and_then(|a| a["id"].as_str());
+                if let Some(id) = id.filter(|id| reads::is_doc_id(id)) {
+                    prompt(state, tools, project, id).await
+                } else {
+                    let issue = if id.is_some() {
+                        "invalid document id (expected e.g. PRD-001)"
+                    } else {
+                        "Invalid input: expected string, received undefined"
+                    };
+                    let message = format!("MCP error -32602: Invalid arguments for prompt implement_work_order: {issue} at id");
+                    Ok(failure(-32602, &message))
+                }
+            }
+            (_, Some(name)) => Ok(failure(
+                -32602,
+                &format!("MCP error -32602: Prompt {name} not found"),
+            )),
+            _ => invalid(),
         },
+        _ => Ok(failure(-32601, "Method not found")),
     };
-    match result {
-        Ok(message) => event(message, id),
-        Err(error) => event(failure(-32603, error.message()), id),
-    }
+    result.unwrap_or_else(|error: ApiError| failure(-32603, error.message()))
 }
 
 /// The checks of `instrumentMcpCalls` for what is not a tool; `Some` is the refusal.
@@ -206,7 +150,9 @@ async fn read(
     let pretty = |data: &Value| serde_json::to_string_pretty(data).map_err(ApiError::internal);
     let (uri, kind, text) = match resource {
         Resource::Template(uri, kind) => {
-            let text = SHARED["templates"][&kind].as_str().unwrap_or_default();
+            let Some(text) = SHARED["templates"][&kind].as_str() else {
+                return Ok(failure(-32603, &format!("unknown template kind: {kind}")));
+            };
             (uri, "text/markdown", text.to_owned())
         }
         Resource::Project(uri) => {
@@ -214,6 +160,9 @@ async fn read(
             (uri, "application/json", pretty(&summary)?)
         }
         Resource::Node(uri, id) => {
+            if !reads::is_doc_id(&id) {
+                return Ok(failure(-32603, &format!("invalid node id: {id}")));
+            }
             let Some(node) = reads::stored_node(state, access, &id).await? else {
                 return Ok(failure(-32603, &format!("node {id} not found")));
             };

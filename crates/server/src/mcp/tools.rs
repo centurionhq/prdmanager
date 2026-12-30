@@ -145,14 +145,13 @@ impl Tools {
         Ok(json!({ "projects": projects }))
     }
 
-    async fn run(
+    pub(super) async fn run(
         &self,
         tool: &str,
         arguments: Option<&Map<String, Value>>,
     ) -> Result<CallToolResult, ApiError> {
         if self.caller.token.require(Scope::McpRead).is_err() {
-            let message = "this token does not carry the mcp:read scope";
-            return Ok(refusal("missing_scope", message));
+            return Ok(missing_scope(Scope::McpRead));
         }
         if !self.count() {
             return Ok(rate_limited());
@@ -185,7 +184,18 @@ pub(super) fn rate_limited() -> CallToolResult {
     refusal("rate_limited", "too many tool calls for this token")
 }
 
-fn refusal(error: &str, message: &str) -> CallToolResult {
+/// `errorResult`.
+pub(super) fn failed(message: String) -> CallToolResult {
+    CallToolResult::error(vec![ContentBlock::text(message)])
+}
+
+pub(super) fn missing_scope(scope: Scope) -> CallToolResult {
+    let message = format!("this token does not carry the {} scope", scope.as_str());
+    refusal("missing_scope", &message)
+}
+
+/// `toolErrorResult`.
+pub(super) fn refusal(error: &str, message: &str) -> CallToolResult {
     let data = json!({ "error": error, "message": message });
     let mut result = CallToolResult::error(vec![ContentBlock::text(data.to_string())]);
     result.structured_content = Some(data);

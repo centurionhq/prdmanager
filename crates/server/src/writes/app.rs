@@ -1,10 +1,8 @@
-//! With `PRDM_GATEWAY_ROUTES=1` (WO-1364): routes of the app that were not ported. Unlike the other
-//! writes, what they refuse is answered here, with the status and message of Node.
+//! With `PRDM_GATEWAY_ROUTES=1` (WO-1364): routes of the app that were not ported.
 
 use axum::{
     body::{to_bytes, Bytes},
     extract::{Request, State},
-    http::StatusCode,
     response::{IntoResponse, Response},
     routing::post,
     Extension, Json, Router,
@@ -71,6 +69,7 @@ async fn handle(route: Route, state: AppState, node: Router, request: Request) -
     match tokio::spawn(task).await {
         Ok(Ok(response)) => response,
         Ok(Err(Stop::Refuse(refusal) | Stop::Failed(refusal))) => refusal.into_response(),
+        Ok(Err(Stop::Code(code, message))) => super::code_body(code, &message),
         Ok(Err(Stop::Node)) => match tower::ServiceExt::oneshot(node, again).await {
             Ok(response) => response,
             Err(never) => match never {},
@@ -80,12 +79,7 @@ async fn handle(route: Route, state: AppState, node: Router, request: Request) -
 }
 
 fn invalid() -> Stop {
-    ApiError::validation("invalid body").into()
-}
-
-/// The body as an object; `{}` when there is none.
-fn object(call: &Call) -> Result<Map<String, Value>, Stop> {
-    call.body().map_err(|_| invalid())
+    super::invalid("invalid body")
 }
 
 /// A string of `min` to `max` UTF-16 units, or nothing.
@@ -104,7 +98,7 @@ fn text<'a>(
 /// `POST work-orders/batch`: the single route of each item, one after another. A failing item is
 /// reported and does not stop the rest.
 async fn batch(call: Call) -> Result<Response, Stop> {
-    let body = object(&call)?;
+    let body = call.body()?;
     let action = body
         .get("action")
         .and_then(Value::as_str)
@@ -161,7 +155,7 @@ async fn batch(call: Call) -> Result<Response, Stop> {
     let item = if archive {
         json!({ "category": category, "reason": reason })
     } else {
-        json!({ "assignee": claim_assignee(&call, requested).await? })
+        json!({ "assignee": work_orders::assignee(&call, requested).await? })
     };
     // A project whose orders have a live copy is written by Node; known before anything is.
     let mut tx = call.state.tenant(&call.access.org_id).await?;
@@ -188,9 +182,10 @@ async fn batch(call: Call) -> Result<Response, Stop> {
                 json!({ "id": id, "ok": true })
             }
             Err(Stop::Failed(error)) => return Err(Stop::Failed(error)),
-            Err(_) => {
-                json!({ "id": id, "ok": false, "error": refusal(&call, &id, archive).await? })
+            Err(Stop::Refuse(error)) => {
+                json!({ "id": id, "ok": false, "error": error.message() })
             }
+            Err(other) => return Err(other),
         });
     }
     let (archived, claimed) = if archive { (applied, 0) } else { (0, applied) };
@@ -198,65 +193,10 @@ async fn batch(call: Call) -> Result<Response, Stop> {
     Ok(Json(answer).into_response())
 }
 
-/// `resolveClaimAssignee`.
-async fn claim_assignee(call: &Call, requested: Option<&str>) -> Result<String, Stop> {
-    if let Some(agent) = requested.filter(|r| r.starts_with("agent:")) {
-        return Ok(agent.to_owned());
-    }
-    let handle: Option<String> =
-        sqlx::query_scalar("SELECT handle FROM user_profile WHERE user_id = $1")
-            .bind(&call.access.user_id)
-            .fetch_optional(call.state.pool())
-            .await?;
-    let Some(handle) = handle else {
-        return Err(match requested {
-            None => ApiError::conflict(
-                "no user_profile handle for this account; cannot build an assignee",
-            ),
-            Some(_) => ApiError::forbidden_because(
-                "assignee must be agent:<name> or your own dev:<handle>",
-            ),
-        }
-        .into());
-    };
-    let own = format!("dev:{handle}");
-    match requested {
-        Some(other) if other != own => Err(ApiError::forbidden_because(format!(
-            "cannot assign {other}: assignee must be agent:<name> or your own {own}"
-        ))
-        .into()),
-        _ => Ok(own),
-    }
-}
-
-/// Why an item was not applied, in the words of `core/workorders/lifecycle.ts`.
-async fn refusal(call: &Call, id: &str, archive: bool) -> Result<String, Stop> {
-    if !super::documents::is_doc_id(id) {
-        return Ok(format!("invalid work order id: {id}"));
-    }
-    let mut tx = call.begin().await?;
-    let project = tx.project().clone();
-    let docs = engine::scan(tx.conn(), &project).await?.docs;
-    let Some(doc) = docs.iter().find(|d| d.id() == id) else {
-        return Ok(format!("work order {id} not found"));
-    };
-    if !doc.is_work_order() {
-        return Ok(format!("{id} is not a work order"));
-    }
-    let status = doc.text("status").unwrap_or_default();
-    Ok(if archive {
-        format!(
-            "cannot archive {id}: status is {status}, expected pending, in_progress or out_of_sync"
-        )
-    } else {
-        format!("cannot claim {id}: status is {status}, expected pending or out_of_sync")
-    })
-}
-
 /// `POST feedback`: as `submit_feedback`, wrapped in `result`.
 async fn submit(call: &Call) -> Result<Response, Stop> {
     call.require(Action::SubmitFeedback)?;
-    let body = object(call)?;
+    let body = call.body()?;
     text(&body, "text", 1, 20_000)?.ok_or_else(invalid)?;
     text(&body, "source", 1, 60)?.ok_or_else(invalid)?;
     text(&body, "title", 1, 300)?;
@@ -268,20 +208,16 @@ async fn submit(call: &Call) -> Result<Response, Stop> {
 /// `POST feedback/{id}/dismiss`: the reason is free text, unlike the tool's.
 async fn dismiss(call: &Call) -> Result<Response, Stop> {
     call.require(Action::EditDocument)?;
-    let body = object(call)?;
+    let body = call.body()?;
     let reason = text(&body, "reason", 0, MAX_REASON)?;
     let id = &call.id;
     let mut tx = call.begin().await?;
     let project = tx.project().clone();
     let Some(row) = documents::find(tx.conn(), project.id, id).await? else {
-        return Err(ApiError::not_found().into());
+        return Err(super::not_found());
     };
     if row.origin == "collab" {
-        let body = json!({
-            "error": "pending_republish",
-            "message": format!("{id} has a live working copy; the change will apply once it is republished"),
-        });
-        return Ok((StatusCode::CONFLICT, Json(body)).into_response());
+        return Err(feedback::pending_republish(id, "change"));
     }
     if work_orders::needs_node_for_work_orders(tx.conn(), project.id, call.state.live_docs())
         .await?
@@ -289,7 +225,7 @@ async fn dismiss(call: &Call) -> Result<Response, Stop> {
         return Err(Stop::Node);
     }
     let docs = engine::scan(tx.conn(), &project).await?.docs;
-    triage::dismiss(&docs, id).map_err(ApiError::conflict)?;
+    triage::dismiss(&docs, id).map_err(super::conflict)?;
     let mut update = Map::from_iter([("status".to_owned(), "dismissed".into())]);
     if let Some(reason) = reason {
         update.insert("dismiss_reason".to_owned(), reason.into());

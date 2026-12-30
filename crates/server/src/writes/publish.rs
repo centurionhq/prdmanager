@@ -6,7 +6,7 @@
 
 use serde_json::{json, Map, Value};
 
-use super::{work_orders, Call, Stop};
+use super::{conflict, invalid, not_found, work_orders, Call, Stop};
 use crate::{
     design::pins,
     engine::{self, EngineTx},
@@ -31,7 +31,7 @@ pub(super) async fn publish(call: &Call) -> Result<Value, Stop> {
             .filter(|v| !v.is_empty())
     };
     let (Some(version_id), Some(content_hash)) = (text("versionId"), text("contentHash")) else {
-        return Err(Stop::Node);
+        return Err(invalid("invalid body"));
     };
     let designs_here = call.state.settings().design;
     publish_version(call, version_id, content_hash, None, designs_here).await
@@ -63,12 +63,21 @@ pub(super) async fn publish_version(
     let project = tx.project().clone();
     let row = documents::find(tx.conn(), project.id, doc_id)
         .await?
-        .filter(|row| row.workflow_state == "in_review")
-        .ok_or(Stop::Node)?;
+        .ok_or_else(not_found)?;
+    if row.workflow_state != "in_review" {
+        let state = &row.workflow_state;
+        return Err(conflict(format!(
+            "{doc_id} is not in_review (currently {state})"
+        )));
+    }
     let latest = documents::latest_version(tx.conn(), row.id)
         .await?
-        .filter(|v| v.id.to_string() == version_id && v.content_hash == content_hash)
-        .ok_or(Stop::Node)?;
+        .ok_or_else(|| conflict(format!("{doc_id} has no version to publish")))?;
+    if latest.id.to_string() != version_id || latest.content_hash != content_hash {
+        return Err(conflict(format!(
+            "{doc_id} has a newer version than the one being published; reload and try again"
+        )));
+    }
     let pinning = pins::PINNED_KINDS.contains(&row.kind.as_str());
     if pinning && !designs_here {
         let designs: bool = sqlx::query_scalar(
@@ -91,7 +100,11 @@ pub(super) async fn publish_version(
     }
 
     let content = validated(&mut tx, &row, &latest.rendered_markdown, content_hash).await?;
-    let published = parse(&content, &row.source_path)?;
+    let published = parse(&content, &row.source_path).map_err(|error| {
+        conflict(format!(
+            "cannot publish {doc_id}: rendered content is invalid ({error})"
+        ))
+    })?;
     let hash = sha256_hex(&content);
     let (version, _) = documents::add_version(
         tx.conn(),
@@ -146,7 +159,7 @@ pub(super) async fn publish_version(
     }
     let updated = documents::find(tx.conn(), project.id, doc_id)
         .await?
-        .ok_or(Stop::Node)?;
+        .ok_or_else(not_found)?;
     let mut answer = json!({ "document": summary(&updated) });
     if !pinned.is_empty() {
         answer["designs"] = pinned.iter().map(pins::pinned_view).collect();
@@ -173,10 +186,11 @@ async fn generate_after(call: &Call, blueprint: &str) -> Result<usize, String> {
     Ok(generation.created.len())
 }
 
-fn parse(content: &str, path: &str) -> Result<ParsedDoc, Stop> {
+fn parse(content: &str, path: &str) -> Result<ParsedDoc, String> {
     match parse_document(content, path) {
         Some(Ok(doc)) => Ok(doc),
-        _ => Err(Stop::Node),
+        Some(Err(failure)) => Err(failure.error),
+        None => Err("no frontmatter".to_owned()),
     }
 }
 
@@ -187,7 +201,12 @@ async fn validated(
     draft: &str,
     content_hash: &str,
 ) -> Result<String, Stop> {
-    let draft = parse(draft, &row.source_path)?;
+    let doc_id = &row.doc_id;
+    let draft = parse(draft, &row.source_path).map_err(|error| {
+        conflict(format!(
+            "cannot publish {doc_id}: content is not valid ({error})"
+        ))
+    })?;
     let mut fields: Map<String, Value> = draft
         .frontmatter
         .iter()
@@ -215,9 +234,18 @@ async fn validated(
             grandfathered: &project.grandfathered,
         },
     )
-    .map_err(|_| Stop::Node)?;
-    if outcome.issues.iter().any(|i| i.severity == Severity::Error) {
-        return Err(Stop::Node);
+    .map_err(|error| conflict(error.clone()))?;
+    let errors: Vec<&str> = outcome
+        .issues
+        .iter()
+        .filter(|i| i.severity == Severity::Error)
+        .map(|i| i.message.as_str())
+        .collect();
+    if !errors.is_empty() {
+        return Err(conflict(format!(
+            "cannot publish {doc_id}: {}",
+            errors.join("; ")
+        )));
     }
     Ok(outcome.rendered)
 }

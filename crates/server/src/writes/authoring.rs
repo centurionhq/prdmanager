@@ -2,7 +2,7 @@
 
 use serde_json::{json, Map, Value};
 
-use super::{documents, not_committed, publish, Call, Stop};
+use super::{conflict, documents, not_committed, not_found, publish, Call, Stop};
 use crate::{
     permissions::Action,
     rules::{
@@ -15,40 +15,14 @@ use crate::{
     sync,
 };
 
-/// `AUTHORABLE_KINDS`.
-const KINDS: [&str; 8] = ["MRD", "PRD", "FR", "BC", "SDD", "ADR", "ART", "FB"];
-const MAX_BODY: usize = 50_000;
-
-/// A string of `min` to `max` UTF-16 units, or nothing.
-fn optional<'a>(
-    body: &'a Map<String, Value>,
-    name: &str,
-    min: usize,
-    max: usize,
-) -> Result<Option<&'a str>, Stop> {
-    let fits = |text: &&str| (min..=max).contains(&text.encode_utf16().count());
-    body.get(name)
-        .map(|value| value.as_str().filter(fits).ok_or(Stop::Node))
-        .transpose()
+/// The tool's schema already judged the arguments.
+fn text<'a>(body: &'a Map<String, Value>, name: &str) -> Option<&'a str> {
+    body.get(name).and_then(Value::as_str)
 }
 
-/// The fields a draft can be seeded with here: strings, booleans, integers and lists of strings.
-/// Anything else is written as JavaScript would, which is Node's.
-fn draft_fields(body: &Map<String, Value>) -> Result<Option<Map<String, Value>>, Stop> {
-    let Some(fields) = body.get("fields") else {
-        return Ok(None);
-    };
-    let plain = |value: &Value| match value {
-        Value::String(_) | Value::Bool(_) => true,
-        Value::Number(number) => number.is_i64(),
-        Value::Array(items) => items.iter().all(Value::is_string),
-        _ => false,
-    };
-    let fields = fields
-        .as_object()
-        .filter(|fields| fields.values().all(plain))
-        .ok_or(Stop::Node)?;
-    Ok(Some(fields.clone()))
+/// Any JSON value: it is written to the frontmatter as `JSON.stringify` does.
+fn draft_fields(body: &Map<String, Value>) -> Option<Map<String, Value>> {
+    body.get("fields").and_then(Value::as_object).cloned()
 }
 
 /// Writes the next version of a draft or a document in review, as `saveDraftVersion`; answers it.
@@ -62,21 +36,28 @@ async fn save(
 ) -> Result<Value, Stop> {
     let row = store::find(conn, call.project, doc_id)
         .await?
-        .filter(|row| matches!(row.workflow_state.as_str(), "draft" | "in_review"))
-        .ok_or(Stop::Node)?;
+        .ok_or_else(not_found)?;
+    if !matches!(row.workflow_state.as_str(), "draft" | "in_review") {
+        let state = &row.workflow_state;
+        return Err(conflict(format!(
+            "{doc_id} is not editable (currently {state})"
+        )));
+    }
     let latest = store::latest_version(conn, row.id)
         .await?
-        .ok_or(Stop::Node)?;
+        .ok_or_else(|| conflict(format!("{doc_id} has no version to update")))?;
     if let Some(title) = title {
         fields.insert("title".to_owned(), title.into());
     }
     let mut content = latest.rendered_markdown;
     if !fields.is_empty() {
-        content = set_frontmatter_fields(&content, &fields).map_err(|_| Stop::Node)?;
+        content = set_frontmatter_fields(&content, &fields).map_err(conflict)?;
     }
     if let Some(body) = body {
         let block = js_regex(r"^---\n(?s:.)*?\n---\n?");
-        let found = block.find(&content).ok_or(Stop::Node)?;
+        let found = block
+            .find(&content)
+            .ok_or_else(|| conflict("document has no frontmatter block"))?;
         content = format!("{}\n{}\n", found.as_str(), js_trim(body));
     }
     let hash = sha256_hex(&content);
@@ -122,19 +103,20 @@ fn answer(
 pub(super) async fn create(call: &Call) -> Result<Value, Stop> {
     call.require(Action::EditDocument)?;
     let args = call.body()?;
-    let kind = args
-        .get("kind")
-        .and_then(Value::as_str)
-        .filter(|kind| KINDS.contains(kind))
-        .ok_or(Stop::Node)?;
-    let title = optional(&args, "title", 1, 300)?.ok_or(Stop::Node)?;
-    let fields = draft_fields(&args)?;
-    let body = optional(&args, "body", 0, MAX_BODY)?;
+    let kind = text(&args, "kind").unwrap_or_default();
+    let title = text(&args, "title").unwrap_or_default();
+    let fields = draft_fields(&args);
+    let body = text(&args, "body");
 
     let mut tx = call.state.tenant(&call.access.org_id).await?;
     let doc_id = documents::draft(&mut tx, call, kind, title, None).await?;
+    let failed = || {
+        conflict(format!(
+            "failed to submit {doc_id} for review immediately after creating it"
+        ))
+    };
     if !store::transition(&mut tx, call.project, &doc_id, "draft", "in_review").await? {
-        return Err(Stop::Node);
+        return Err(failed());
     }
     let seeded = fields.is_some() || body.is_some_and(|body| !body.is_empty());
     let result = if seeded {
@@ -150,10 +132,10 @@ pub(super) async fn create(call: &Call) -> Result<Value, Stop> {
     } else {
         let row = store::find(&mut tx, call.project, &doc_id)
             .await?
-            .ok_or(Stop::Node)?;
+            .ok_or_else(failed)?;
         let latest = store::latest_version(&mut tx, row.id)
             .await?
-            .ok_or(Stop::Node)?;
+            .ok_or_else(failed)?;
         let state = &row.workflow_state;
         answer(
             &row,
@@ -174,9 +156,8 @@ pub(super) async fn create(call: &Call) -> Result<Value, Stop> {
 pub(super) async fn update(call: &Call) -> Result<Value, Stop> {
     call.require(Action::EditDocument)?;
     let args = call.body()?;
-    let fields = draft_fields(&args)?.unwrap_or_default();
-    let body = optional(&args, "body", 0, MAX_BODY)?;
-    let title = optional(&args, "title", 1, 300)?;
+    let fields = draft_fields(&args).unwrap_or_default();
+    let (body, title) = (text(&args, "body"), text(&args, "title"));
     let mut tx = call.state.tenant(&call.access.org_id).await?;
     let result = save(&mut tx, call, &call.id, fields, body, title).await?;
     call.audit(&mut tx, "mcp.update_document", &call.id, json!({}))
@@ -212,28 +193,25 @@ pub(super) async fn publish_document(call: &Call) -> Result<Value, Stop> {
 pub(super) async fn sync_impacts_paths(call: &Call) -> Result<Value, Stop> {
     call.require(Action::SyncImpactsPaths)?;
     let args = call.body()?;
-    let patterns = |name: &str| -> Result<Option<Vec<String>>, Stop> {
-        args.get(name)
-            .map(|value| {
-                serde_json::from_value::<Vec<String>>(value.clone()).map_err(|_| Stop::Node)
-            })
-            .transpose()
+    let patterns = |name: &str| -> Vec<String> {
+        let value = args.get(name).cloned().unwrap_or_default();
+        serde_json::from_value(value).unwrap_or_default()
     };
-    let additions = patterns("expectedSuggestion")?.ok_or(Stop::Node)?;
-    let removals = patterns("expectedRemovals")?.unwrap_or_default();
-    let reason = args
-        .get("reason")
-        .and_then(Value::as_str)
-        .map(js_trim)
-        .ok_or(Stop::Node)?;
+    let additions = patterns("expectedSuggestion");
+    let removals = patterns("expectedRemovals");
+    let reason = js_trim(text(&args, "reason").unwrap_or_default());
     let entries = call.tool_entries(
         &call.id,
         json!({ "added": additions, "removed": removals, "reason": reason }),
     )?;
-    let expected = sync::Expected::new(additions, removals, reason).ok_or(Stop::Node)?;
-    let paths = sync::sync_impacts_paths(&call.state, &call.access, &call.id, &expected, entries)
+    let expected = sync::Expected::new(additions, removals, reason)
+        .ok_or_else(|| conflict("invalid arguments"))?;
+    let synced = sync::sync_impacts_paths(&call.state, &call.access, &call.id, &expected, entries)
         .await
-        .map_err(Stop::Failed)?
-        .ok_or(Stop::Node)?;
-    Ok(json!({ "impactsPaths": paths }))
+        .map_err(Stop::Failed)?;
+    match synced {
+        sync::Synced::Applied(paths) => Ok(json!({ "impactsPaths": paths })),
+        sync::Synced::Refused(code, message) => Err(Stop::Code(code, message)),
+        sync::Synced::Node => Err(Stop::Node),
+    }
 }

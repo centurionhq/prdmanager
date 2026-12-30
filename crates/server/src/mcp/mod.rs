@@ -1,14 +1,15 @@
 //! The remote MCP surface (SDD-178): `POST /mcp` as `packages/server/src/api/mcp-remote.ts` answers it.
 //!
-//! The gateway takes only a single, well-formed `tools/call` of a tool it owns: `list_projects` on `/mcp`,
-//! the reads of [`reads`] and the writes of [`crate::writes`] on `/mcp/{id}`. Everything else (other tools, other methods, batches, anything
-//! malformed or with arguments the tool would refuse) goes to Node untouched, which authenticates, limits,
-//! audits and refuses it as ever. So the input schemas stay those of Node, which also lists the tools.
+//! With `PRDM_GATEWAY_ROUTES=1` every message is answered by [`protocol`], refusals included. Without
+//! it the gateway takes only a single, well-formed `tools/call` of a tool it owns, and everything else
+//! goes to Node untouched.
 //!
 //! The 120 calls a minute of a token are counted here and in Node apart.
 
 mod native;
+mod protocol;
 mod reads;
+mod schema;
 mod tools;
 
 use std::sync::{Arc, Mutex};
@@ -104,17 +105,10 @@ async fn mcp_post(
         return finish(State(mcp.headers), refusal).await;
     };
     let of_project = graph_project_id.is_some();
-    let message = mcp
-        .native
-        .then(|| native::parse(&parts.headers, &body, of_project))
-        .flatten();
     let design_call = (mcp.design && of_project && accepted_headers(&parts.headers))
         .then(|| design_call(&body))
         .flatten();
-    if message.is_none()
-        && design_call.is_none()
-        && !is_own_call(&parts.headers, &body, of_project, mcp.native)
-    {
+    if !mcp.native && design_call.is_none() && !is_own_call(&parts.headers, &body, of_project) {
         return forward(mcp.node, parts, body).await;
     }
     let caller = match caller(&state, &mut parts).await {
@@ -128,10 +122,22 @@ async fn mcp_post(
         },
         None => None,
     };
-    let mut handler = tools::Tools::new(state.clone(), caller.clone(), project.clone(), mcp.calls);
+    let mut handler = tools::Tools::new(
+        state.clone(),
+        caller.clone(),
+        project.clone(),
+        mcp.calls.clone(),
+    );
     handler.native = mcp.native;
-    if let Some(message) = message {
-        return native::answer(&state, &handler, project.as_ref(), message).await;
+    if mcp.native {
+        let request = protocol::Request {
+            state,
+            mcp,
+            tools: handler,
+            caller,
+            project,
+        };
+        return protocol::serve(request, parts, body).await;
     }
     if let (Some(access), Some((tool, arguments))) = (&project, design_call) {
         match design_result(&state, &handler, access, &tool, &arguments).await {
@@ -141,8 +147,9 @@ async fn mcp_post(
         }
     }
     if let (Some(access), Some((tool, arguments))) = (project, write_call(&body)) {
-        // Node answers a token without the scope, and audits nothing for it.
-        if caller.token.require(Scope::McpWrite).is_err() {
+        // Without the flag every refusal is Node's: a token without the scope, and arguments the
+        // tool would not take, which the writes below trust.
+        if caller.token.require(Scope::McpWrite).is_err() || !schema::holds(&tool, &arguments) {
             return forward(mcp.node, parts, body).await;
         }
         let result = if handler.count() {
@@ -150,7 +157,9 @@ async fn mcp_post(
             let call = parts.clone();
             match writes::Outcome::of(state, access, call, token, tool, arguments).await {
                 writes::Outcome::Done(value) => tools::json_result(value),
-                writes::Outcome::Forward => return forward(mcp.node, parts, body).await,
+                writes::Outcome::Rejected(..) | writes::Outcome::Forward => {
+                    return forward(mcp.node, parts, body).await
+                }
                 writes::Outcome::Failed(error) => Err(error),
             }
         } else {
@@ -197,14 +206,13 @@ async fn design_result(
     name: &str,
     arguments: &Map<String, Value>,
 ) -> Result<Option<CallToolResult>, ApiError> {
-    let write = design::mcp::is_write(name);
-    let scope = if write {
+    let scope = if design::mcp::is_write(name) {
         Scope::McpWrite
     } else {
         Scope::McpRead
     };
-    if tools.require(Scope::McpRead).is_err() || tools.require(scope).is_err() {
-        return Ok(None);
+    if tools.require(scope).is_err() {
+        return Ok(Some(tools::missing_scope(scope)));
     }
     // Before a write: over its budget, nothing is written.
     if !tools.count() {
@@ -220,6 +228,20 @@ async fn design_result(
             .await?;
     }
     Ok(Some(tools::text_result(reply.text)))
+}
+
+/// A write that was refused: Node audits the call before the tool runs.
+async fn rejected(
+    tools: &tools::Tools,
+    name: &str,
+    code: Option<&'static str>,
+    message: String,
+) -> Result<CallToolResult, ApiError> {
+    tools.audit(name).await?;
+    Ok(match code {
+        Some(code) => tools::refusal(code, &message),
+        None => tools::failed(message),
+    })
 }
 
 /// `GET` and `DELETE`, which never reach the transport of Node.
@@ -382,7 +404,7 @@ fn accepted_headers(headers: &HeaderMap) -> bool {
 }
 
 /// Whether this is one plain `tools/call` of a tool served here. Any doubt is Node's.
-fn is_own_call(headers: &HeaderMap, body: &[u8], of_project: bool, native: bool) -> bool {
+fn is_own_call(headers: &HeaderMap, body: &[u8], of_project: bool) -> bool {
     if !accepted_headers(headers) {
         return false;
     }
@@ -409,7 +431,7 @@ fn is_own_call(headers: &HeaderMap, body: &[u8], of_project: bool, native: bool)
             .is_some_and(|name| {
                 let arguments = params.get("arguments").and_then(Value::as_object);
                 if of_project {
-                    reads::parse(name, arguments, native).is_some()
+                    reads::parse(name, arguments, false).is_some()
                         || arguments.is_some() && writes::is_tool(name)
                 } else {
                     name == tools::LIST_PROJECTS
@@ -435,7 +457,7 @@ mod tests {
         let accept = "application/json, text/event-stream";
         headers.insert(header::ACCEPT, accept.parse().unwrap());
         headers.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
-        let taken = |body: &str| is_own_call(&headers, body.as_bytes(), false, false);
+        let taken = |body: &str| is_own_call(&headers, body.as_bytes(), false);
         let call =
             r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_projects"}}"#;
         assert!(taken(call));
@@ -454,12 +476,12 @@ mod tests {
             assert!(!taken(&other), "{other}");
         }
         headers.insert("mcp-protocol-version", "2026-07-28".parse().unwrap());
-        assert!(!is_own_call(&headers, call.as_bytes(), false, false));
+        assert!(!is_own_call(&headers, call.as_bytes(), false));
         headers.remove("mcp-protocol-version");
         let of_project = |params: &str| {
             let body =
                 format!(r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{params}}}"#);
-            is_own_call(&headers, body.as_bytes(), true, false)
+            is_own_call(&headers, body.as_bytes(), true)
         };
         assert!(of_project(
             r#"{"name":"get_node","arguments":{"id":"PRD-001"}}"#

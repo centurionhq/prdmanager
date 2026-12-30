@@ -1,5 +1,5 @@
-//! The inbox and the triage of feedback (`api/project-feedback.ts` and `core/feedback`). A feedback
-//! with a working copy is left to Node, which refuses to write it.
+//! The inbox and the triage of feedback (`api/project-feedback.ts` and `core/feedback`). The routes
+//! of the app refuse to write a feedback with a working copy; the tools queue the change for it.
 
 use std::collections::HashSet;
 
@@ -9,7 +9,9 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 
 use super::{
+    conflict,
     documents::is_doc_id,
+    invalid, not_found,
     work_orders::{is_actor, needs_node_for_work_orders},
     Call, Stop,
 };
@@ -139,7 +141,9 @@ async fn settings(state: &AppState, access: &ProjectAccess) -> Result<(Settings,
             .fetch_one(&mut *tx)
             .await?;
     let stored = stored.map(serde_json::from_value::<Triage>).transpose();
-    let stored = stored.map_err(|_| Stop::Node)?.unwrap_or_default();
+    let stored = stored
+        .map_err(|error| Stop::Failed(ApiError::internal(error)))?
+        .unwrap_or_default();
     let settings = Settings {
         auto_link_margin: stored.auto_link_margin,
         auto_link_min_score: stored.auto_link_min_score,
@@ -219,7 +223,7 @@ pub(super) async fn candidates(call: &Call) -> Result<Value, Stop> {
     let doc = docs
         .iter()
         .find(|d| d.id() == call.id && matches!(d.kind(), "FB" | "ART"))
-        .ok_or(Stop::Node)?;
+        .ok_or_else(not_found)?;
     let (mentions, hits, decision) = rank(&call.state, &call.access, &doc.node.body).await?;
     let candidates: Vec<Value> = hits
         .iter()
@@ -263,6 +267,16 @@ pub(crate) async fn triage_text(
     }))
 }
 
+fn actor(call: &Call) -> Result<String, Stop> {
+    let by = call.actor();
+    if is_actor(&by) {
+        return Ok(by);
+    }
+    Err(conflict(format!(
+        "invalid actor: {by} (expected agent:name or dev:name)"
+    )))
+}
+
 /// A string of `min` to `max` UTF-16 units, or nothing.
 fn optional<'a>(
     body: &'a Map<String, Value>,
@@ -272,7 +286,7 @@ fn optional<'a>(
 ) -> Result<Option<&'a str>, Stop> {
     let fits = |text: &&str| (min..=max).contains(&text.encode_utf16().count());
     body.get(name)
-        .map(|value| value.as_str().filter(fits).ok_or(Stop::Node))
+        .map(|value| value.as_str().filter(fits).ok_or_else(invalid_body))
         .transpose()
 }
 
@@ -285,8 +299,8 @@ pub(super) async fn submit(call: &Call) -> Result<Value, Stop> {
 pub(super) async fn submit_via(call: &Call, via: Option<&str>) -> Result<Value, Stop> {
     call.require(Action::SubmitFeedback)?;
     let body = call.body()?;
-    let text = optional(&body, "text", 1, 20_000)?.ok_or(Stop::Node)?;
-    let source = optional(&body, "source", 1, 60)?.ok_or(Stop::Node)?;
+    let text = optional(&body, "text", 1, 20_000)?.ok_or_else(invalid_body)?;
+    let source = optional(&body, "source", 1, 60)?.ok_or_else(invalid_body)?;
     let customer = optional(&body, "customer", 0, 120)?;
     let title = optional(&body, "title", 1, 300)?;
 
@@ -326,8 +340,8 @@ pub(super) async fn submit_via(call: &Call, via: Option<&str>) -> Result<Value, 
         front.insert("customer".to_owned(), customer.into());
     }
     front.insert("informs".to_owned(), decision.auto_link_to.clone().into());
-    let content =
-        render_document(&front, &format!("## Feedback\n\n{text}")).map_err(|_| Stop::Node)?;
+    let content = render_document(&front, &format!("## Feedback\n\n{text}"))
+        .map_err(|error| conflict(error.clone()))?;
     let path = format!("{folder}/{id}-{}.md", slugify(&title));
     tx.create_document(&path, &content).await?;
     engine::refresh(&mut tx).await?;
@@ -353,36 +367,62 @@ pub(super) async fn submit_via(call: &Call, via: Option<&str>) -> Result<Value, 
     }))
 }
 
-/// The write of some feedback, begun, with the published documents. Any of `ids` with a working copy,
-/// or that is not there, leaves the request to Node.
-async fn open(call: &Call, ids: &[String]) -> Result<(EngineTx, Vec<ParsedDoc>), Stop> {
+fn invalid_body() -> Stop {
+    invalid("invalid body")
+}
+
+/// The 409 of the app for a feedback with a working copy.
+pub(super) fn pending_republish(id: &str, what: &str) -> Stop {
+    Stop::Code(
+        "pending_republish",
+        format!("{id} has a live working copy; the {what} will apply once it is republished"),
+    )
+}
+
+/// The write of some feedback, begun, with the published documents.
+async fn open(call: &Call) -> Result<(EngineTx, Vec<ParsedDoc>), Stop> {
     let mut tx = call.begin().await?;
     let project = tx.project().clone();
     if needs_node_for_work_orders(tx.conn(), project.id, call.state.live_docs()).await? {
         return Err(Stop::Node);
     }
-    for id in ids {
-        let row = documents::find(tx.conn(), project.id, id).await?;
-        if row.is_some_and(|row| row.origin == "collab") {
-            return Err(Stop::Node);
-        }
-    }
     let docs = engine::scan(tx.conn(), &project).await?.docs;
     Ok((tx, docs))
 }
 
-/// Writes the fields, refreshes, audits and commits.
+/// `isTriageable`: the routes of the app refuse what is not there or has a working copy.
+async fn triageable(call: &Call, what: &str) -> Result<(), Stop> {
+    if call.mcp.is_some() {
+        return Ok(());
+    }
+    let mut tx = call.state.tenant(&call.access.org_id).await?;
+    match documents::find(&mut tx, call.project, &call.id).await? {
+        None => Err(not_found()),
+        Some(row) if row.origin == "collab" => Err(pending_republish(&call.id, what)),
+        Some(_) => Ok(()),
+    }
+}
+
+/// Writes the fields, refreshes, audits and commits. Answers `applied`: `deferred` when the status
+/// waits for the live editor.
 async fn write(
     call: &Call,
     mut tx: EngineTx,
     fields: Map<String, Value>,
     action: &str,
     metadata: Value,
-) -> Result<(), Stop> {
-    tx.update_document(&call.id, &fields).await?;
+) -> Result<&'static str, Stop> {
+    let written = tx.update_document(&call.id, &fields).await?;
+    let now = |wanted: &Value| written.text("status") == wanted.as_str();
+    let applied = if fields.get("status").is_none_or(now) {
+        "immediate"
+    } else {
+        "deferred"
+    };
     engine::refresh(&mut tx).await?;
     call.audit(tx.conn(), action, &call.id, metadata).await?;
-    call.commit(tx).await
+    call.commit(tx).await?;
+    Ok(applied)
 }
 
 fn fields<const N: usize>(entries: [(&str, Value); N]) -> Map<String, Value> {
@@ -394,18 +434,18 @@ fn fields<const N: usize>(entries: [(&str, Value); N]) -> Map<String, Value> {
 
 /// A list of document ids.
 fn doc_ids(value: &Value) -> Result<Vec<String>, Stop> {
-    let ids = value.as_array().ok_or(Stop::Node)?;
+    let ids = value.as_array().ok_or_else(invalid_body)?;
     ids.iter()
         .map(|id| id.as_str().filter(|id| is_doc_id(id)).map(str::to_owned))
         .collect::<Option<_>>()
-        .ok_or(Stop::Node)
+        .ok_or_else(invalid_body)
 }
 
 fn doc_id(value: Option<&Value>) -> Result<&str, Stop> {
     value
         .and_then(Value::as_str)
         .filter(|id| is_doc_id(id))
-        .ok_or(Stop::Node)
+        .ok_or_else(invalid_body)
 }
 
 pub(super) async fn triage(call: &Call) -> Result<Value, Stop> {
@@ -418,7 +458,7 @@ pub(super) async fn triage(call: &Call) -> Result<Value, Stop> {
         .unwrap_or_default();
     let root = match body.get("root") {
         None => None,
-        Some(root) => Some(root.as_bool().ok_or(Stop::Node)?),
+        Some(root) => Some(root.as_bool().ok_or_else(invalid_body)?),
     };
     let mut seen = HashSet::new();
     let informs: Vec<String> = informs
@@ -426,8 +466,9 @@ pub(super) async fn triage(call: &Call) -> Result<Value, Stop> {
         .filter(|id| seen.insert(id.clone()))
         .collect();
 
-    let (tx, docs) = open(call, std::slice::from_ref(&call.id)).await?;
-    let linked = triage::triage(&docs, &call.id, &informs, root).map_err(|_| Stop::Node)?;
+    triageable(call, "link").await?;
+    let (tx, docs) = open(call).await?;
+    let linked = triage::triage(&docs, &call.id, &informs, root).map_err(conflict)?;
     let mut update = fields([
         ("informs", linked.clone().into()),
         ("status", "triaged".into()),
@@ -437,9 +478,9 @@ pub(super) async fn triage(call: &Call) -> Result<Value, Stop> {
     }
     let root = root.unwrap_or(false);
     let metadata = json!({ "linkedTo": linked, "root": root });
-    write(call, tx, update, "feedback.triaged", metadata).await?;
+    let applied = write(call, tx, update, "feedback.triaged", metadata).await?;
     Ok(json!({ "result": {
-        "id": call.id, "linkedTo": linked, "root": root, "applied": "immediate",
+        "id": call.id, "linkedTo": linked, "root": root, "applied": applied,
     } }))
 }
 
@@ -450,7 +491,7 @@ pub(super) async fn close(call: &Call) -> Result<Value, Stop> {
         .get("reason")
         .and_then(Value::as_str)
         .filter(|reason| CLOSE_REASONS.contains(reason))
-        .ok_or(Stop::Node)?;
+        .ok_or_else(invalid_body)?;
     let resolved_by: Vec<&str> = match body.get("resolvedBy") {
         None => Vec::new(),
         Some(list) => list
@@ -460,16 +501,13 @@ pub(super) async fn close(call: &Call) -> Result<Value, Stop> {
                 let fits = |r: &&str| (1..=300).contains(&r.encode_utf16().count());
                 list.iter().map(|r| r.as_str().filter(fits)).collect()
             })
-            .ok_or(Stop::Node)?,
+            .ok_or_else(invalid_body)?,
     };
-    // A user id that is not an actor is Node's to refuse.
-    let by = call.actor();
-    if !is_actor(&by) {
-        return Err(Stop::Node);
-    }
+    triageable(call, "change").await?;
+    let by = actor(call)?;
 
-    let (tx, docs) = open(call, std::slice::from_ref(&call.id)).await?;
-    triage::close(&docs, &call.id).map_err(|_| Stop::Node)?;
+    let (tx, docs) = open(call).await?;
+    triage::close(&docs, &call.id).map_err(conflict)?;
     let closed_at = code_state::iso(Utc::now());
     let mut update = fields([
         ("status", "closed".into()),
@@ -481,10 +519,10 @@ pub(super) async fn close(call: &Call) -> Result<Value, Stop> {
         update.insert("resolved_by".to_owned(), resolved_by.clone().into());
     }
     let metadata = json!({ "reason": reason, "resolvedBy": resolved_by });
-    write(call, tx, update, "feedback.closed", metadata).await?;
+    let applied = write(call, tx, update, "feedback.closed", metadata).await?;
     Ok(json!({ "result": {
         "id": call.id, "status": "closed", "reason": reason, "resolvedBy": resolved_by,
-        "closedAt": closed_at, "applied": "immediate",
+        "closedAt": closed_at, "applied": applied,
     } }))
 }
 
@@ -496,17 +534,17 @@ pub(super) async fn dismiss(call: &Call) -> Result<Value, Stop> {
         .get("reason")
         .and_then(Value::as_str)
         .filter(|reason| CLOSE_REASONS.contains(reason))
-        .ok_or(Stop::Node)?;
-    let (tx, docs) = open(call, std::slice::from_ref(&call.id)).await?;
-    triage::dismiss(&docs, &call.id).map_err(|_| Stop::Node)?;
+        .ok_or_else(invalid_body)?;
+    let (tx, docs) = open(call).await?;
+    triage::dismiss(&docs, &call.id).map_err(conflict)?;
     let update = fields([
         ("status", "dismissed".into()),
         ("dismiss_reason", reason.into()),
     ]);
     let metadata = json!({ "reason": reason });
-    write(call, tx, update, "mcp.dismiss_feedback", metadata).await?;
+    let applied = write(call, tx, update, "mcp.dismiss_feedback", metadata).await?;
     Ok(json!({
-        "id": call.id, "status": "dismissed", "reason": reason, "applied": "immediate",
+        "id": call.id, "status": "dismissed", "reason": reason, "applied": applied,
     }))
 }
 
@@ -521,12 +559,9 @@ pub(super) async fn link(call: &Call) -> Result<Value, Stop> {
         .unwrap_or_default();
     let root = match body.get("root") {
         None => None,
-        Some(root) => Some(root.as_bool().ok_or(Stop::Node)?),
+        Some(root) => Some(root.as_bool().ok_or_else(invalid_body)?),
     };
-    let by = call.actor();
-    if !is_actor(&by) {
-        return Err(Stop::Node);
-    }
+    let by = actor(call)?;
     let mut seen = HashSet::new();
     let requested: Vec<String> = informs
         .iter()
@@ -534,9 +569,12 @@ pub(super) async fn link(call: &Call) -> Result<Value, Stop> {
         .cloned()
         .collect();
 
-    let (tx, docs) = open(call, std::slice::from_ref(&call.id)).await?;
-    let linked = triage::link(&docs, &call.id, &requested, root).map_err(|_| Stop::Node)?;
-    let old = docs.iter().find(|d| d.id() == call.id).ok_or(Stop::Node)?;
+    let (tx, docs) = open(call).await?;
+    let linked = triage::link(&docs, &call.id, &requested, root).map_err(conflict)?;
+    let old = docs
+        .iter()
+        .find(|d| d.id() == call.id)
+        .ok_or_else(not_found)?;
     let status = old.text("status").unwrap_or("new").to_owned();
     let is_root = root.unwrap_or_else(|| old.flag("root"));
     let mut update = fields([("informs", linked.clone().into())]);
@@ -544,10 +582,10 @@ pub(super) async fn link(call: &Call) -> Result<Value, Stop> {
         update.insert("root".to_owned(), root.into());
     }
     let metadata = json!({ "informs": informs, "root": root });
-    write(call, tx, update, "mcp.link_feedback", metadata).await?;
+    let applied = write(call, tx, update, "mcp.link_feedback", metadata).await?;
     Ok(json!({
         "id": call.id, "status": status, "linkedTo": linked, "root": is_root,
-        "linkedBy": by, "applied": "immediate",
+        "linkedBy": by, "applied": applied,
     }))
 }
 
@@ -555,13 +593,14 @@ pub(super) async fn duplicate(call: &Call) -> Result<Value, Stop> {
     call.require(Action::EditDocument)?;
     let body = call.body()?;
     let of = doc_id(body.get("duplicateOf"))?;
-    let (tx, docs) = open(call, std::slice::from_ref(&call.id)).await?;
-    triage::duplicate(&docs, &call.id, of).map_err(|_| Stop::Node)?;
+    triageable(call, "change").await?;
+    let (tx, docs) = open(call).await?;
+    triage::duplicate(&docs, &call.id, of).map_err(conflict)?;
     let update = fields([("status", "duplicate".into()), ("duplicate_of", of.into())]);
     let metadata = json!({ "duplicateOf": of });
-    write(call, tx, update, "feedback.marked_duplicate", metadata).await?;
+    let applied = write(call, tx, update, "feedback.marked_duplicate", metadata).await?;
     Ok(json!({ "result": {
-        "id": call.id, "status": "duplicate", "duplicateOf": of, "applied": "immediate",
+        "id": call.id, "status": "duplicate", "duplicateOf": of, "applied": applied,
     } }))
 }
 
@@ -578,15 +617,15 @@ fn batch(body: &Map<String, Value>) -> Result<Batch<'_>, Stop> {
         .get("action")
         .and_then(Value::as_str)
         .filter(|a| matches!(*a, "dismiss" | "duplicate"))
-        .ok_or(Stop::Node)?;
-    let ids = doc_ids(body.get("ids").ok_or(Stop::Node)?)?;
+        .ok_or_else(invalid_body)?;
+    let ids = doc_ids(body.get("ids").ok_or_else(invalid_body)?)?;
     let reason = match body.get("reason") {
         None => None,
         Some(reason) => Some(
             reason
                 .as_str()
                 .filter(|r| r.encode_utf16().count() <= 2000)
-                .ok_or(Stop::Node)?,
+                .ok_or_else(invalid_body)?,
         ),
     };
     let duplicate_of = match body.get("duplicateOf") {
@@ -594,7 +633,7 @@ fn batch(body: &Map<String, Value>) -> Result<Batch<'_>, Stop> {
         of => Some(doc_id(of)?),
     };
     if !(1..=200).contains(&ids.len()) || (action == "duplicate" && duplicate_of.is_none()) {
-        return Err(Stop::Node);
+        return Err(invalid_body());
     }
     Ok(Batch {
         action,
@@ -638,15 +677,30 @@ pub(super) async fn triage_batch(call: &Call) -> Result<Value, Stop> {
         .cloned()
         .collect();
 
-    let (mut tx, docs) = open(call, &unique).await?;
+    let (mut tx, docs) = open(call).await?;
+    let mut live = HashSet::new();
+    for id in &unique {
+        let row = documents::find(tx.conn(), call.project, id).await?;
+        if row.is_some_and(|row| row.origin == "collab") {
+            live.insert(id.as_str());
+        }
+    }
+    // The core judges the target only when some item reaches it.
     if let Some(of) = batch.duplicate_of.filter(|_| batch.action == "duplicate") {
-        triage::duplicate_target(&docs, of).map_err(|_| Stop::Node)?;
+        if live.len() < unique.len() {
+            triage::duplicate_target(&docs, of).map_err(conflict)?;
+        }
     }
     let mut results = Vec::new();
     let mut ok = 0;
     for id in &unique {
         // Every item is judged on the documents as they were before the batch.
-        let outcome = match item_fields(&batch, &docs, id) {
+        let fields = if live.contains(id.as_str()) {
+            Err("pending_republish".to_owned())
+        } else {
+            item_fields(&batch, &docs, id)
+        };
+        let outcome = match fields {
             Ok(update) => match tx.update_document(id, &update).await {
                 Ok(_) => Ok(()),
                 Err(StoreError::Refused(message)) => Err(message),

@@ -1,13 +1,18 @@
 //! The write tools of the remote MCP (`tools-remote.ts`), on the same code as the routes of the app.
-//! Whatever Node would refuse, or only Node can do, is rolled back and left to it, which answers and
-//! audits the call as ever.
+//! What Node would refuse is answered with its tool result; only what this setup cannot do is left to
+//! Node.
 
 use axum::{body::Bytes, http::request::Parts};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
 use super::{authoring, feedback, work_orders, Call, McpCall, Stop};
-use crate::{auth::ProjectAccess, error::ApiError, state::AppState};
+use crate::{
+    auth::ProjectAccess,
+    error::ApiError,
+    permissions::{can, Action},
+    state::AppState,
+};
 
 /// The tools served here.
 const TOOLS: [&str; 13] = [
@@ -33,6 +38,8 @@ pub(crate) fn is_tool(name: &str) -> bool {
 /// What became of a call.
 pub(crate) enum Outcome {
     Done(Value),
+    /// Nothing was written: `errorResult` without a code, `toolErrorResult` with one.
+    Rejected(Option<&'static str>, String),
     /// Nothing was written: Node takes the request as it came.
     Forward,
     /// The write may have happened: never forwarded.
@@ -53,7 +60,9 @@ impl Outcome {
         let task = async move { run(state, access, parts, token_id, &tool, arguments).await };
         match tokio::spawn(task).await {
             Ok(Ok(value)) => Self::Done(value),
-            Ok(Err(Stop::Node | Stop::Refuse(_))) => Self::Forward,
+            Ok(Err(Stop::Node)) => Self::Forward,
+            Ok(Err(Stop::Refuse(error))) => Self::Rejected(None, error.message().to_owned()),
+            Ok(Err(Stop::Code(code, message))) => Self::Rejected(Some(code), message),
             Ok(Err(Stop::Failed(error))) => Self::Failed(error),
             Err(error) => Self::Failed(ApiError::internal(error)),
         }
@@ -71,7 +80,12 @@ async fn run(
     let tool = TOOLS
         .into_iter()
         .find(|known| *known == tool)
-        .ok_or(Stop::Node)?;
+        .ok_or_else(|| ApiError::internal("not a write tool"))?;
+    let (action, name) = permission(tool);
+    if !can(access.role, action) {
+        let message = format!("your role does not permit {name}");
+        return Err(Stop::Code("insufficient_role", message));
+    }
     let project = Uuid::parse_str(&access.project_id).map_err(ApiError::internal)?;
     let handle: Option<String> =
         sqlx::query_scalar("SELECT handle FROM user_profile WHERE user_id = $1")
@@ -110,19 +124,31 @@ async fn run(
         "update_document" => authoring::update(&call).await?,
         "publish_document" => authoring::publish_document(&call).await?,
         "sync_impacts_paths" => authoring::sync_impacts_paths(&call).await?,
-        _ => return Err(Stop::Node),
+        _ => return Err(ApiError::internal("not a write tool").into()),
     })
+}
+
+/// The permission a tool asks for, and its name in Node.
+fn permission(tool: &str) -> (Action, &'static str) {
+    match tool {
+        "claim_work_order" => (Action::ClaimWorkOrder, "claim_work_order"),
+        "complete_work_order" => (Action::CompleteWorkOrder, "complete_work_order"),
+        "archive_work_order" => (Action::ArchiveWorkOrder, "archive_work_order"),
+        "submit_feedback" => (Action::SubmitFeedback, "submit_feedback"),
+        "generate_work_orders" | "add_blueprint_task" => {
+            (Action::GenerateWorkOrders, "generate_work_orders")
+        }
+        "publish_document" => (Action::Publish, "publish"),
+        "sync_impacts_paths" => (Action::SyncImpactsPaths, "sync_impacts_paths"),
+        _ => (Action::EditDocument, "edit_document"),
+    }
 }
 
 /// The argument that names the document of the call, and the body the route would have had.
 fn input(tool: &str, actor: &str, arguments: &Map<String, Value>) -> Result<(String, Bytes), Stop> {
     let text = |name: &str| arguments.get(name).and_then(Value::as_str);
-    let id_of = |name: &str| {
-        text(name)
-            .filter(|id| super::documents::is_doc_id(id))
-            .map(str::to_owned)
-            .ok_or(Stop::Node)
-    };
+    // The arguments passed the tool's schema.
+    let id_of = |name: &str| Ok::<_, Stop>(text(name).unwrap_or_default().to_owned());
     let pick = |names: &[(&str, &str)]| {
         let fields: Map<String, Value> = names
             .iter()
@@ -132,9 +158,12 @@ fn input(tool: &str, actor: &str, arguments: &Map<String, Value>) -> Result<(Str
     };
     Ok(match tool {
         "claim_work_order" => {
-            let assignee = text("assignee").ok_or(Stop::Node)?;
+            let assignee = text("assignee").unwrap_or_default();
             if assignee != actor && !is_agent(assignee) {
-                return Err(Stop::Node);
+                return Err(Stop::Code(
+                    "assignee_not_self",
+                    format!("assignee must be \"{actor}\" (this token's own handle) or \"agent:<name>\", not \"{assignee}\""),
+                ));
             }
             (id_of("id")?, pick(&[("assignee", "assignee")]))
         }
@@ -191,12 +220,11 @@ fn input(tool: &str, actor: &str, arguments: &Map<String, Value>) -> Result<(Str
     })
 }
 
-/// `AGENT_ACTOR_PATTERN`, within the 64 of `ACTOR_PATTERN`.
+/// `AGENT_ACTOR_PATTERN`.
 fn is_agent(actor: &str) -> bool {
     let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
     actor.strip_prefix("agent:").is_some_and(|name| {
-        name.len() <= 64
-            && name.starts_with(plain)
+        name.starts_with(plain)
             && name.ends_with(plain)
             && name.chars().all(|c| plain(c) || c == '-')
     })

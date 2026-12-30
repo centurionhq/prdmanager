@@ -92,6 +92,66 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: MCP without this server', () => {
     await same('prompts/list');
   });
 
+  /** JSON with its keys in order: two servers may write them in another. */
+  const canonical = (value: unknown): string =>
+    JSON.stringify(value, (key, v: unknown) => {
+      if (key === 'text' && typeof v === 'string' && v.startsWith('{')) return canonical(JSON.parse(v) as unknown);
+      return v !== null && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b))) : v;
+    });
+
+  /** The raw request on both: status and every message of the answer, whatever their order. */
+  async function sameRaw(body: unknown, sent: Record<string, string> = {}, as = headers, path = `/mcp/${project.graphProjectId}`) {
+    const raw = async (base: string) => {
+      const res = await fetch(base + path, { method: 'POST', headers: { accept: 'application/json, text/event-stream', 'content-type': 'application/json', ...as, ...sent }, body: typeof body === 'string' ? body : JSON.stringify(body) });
+      const text = await res.text();
+      const events = text.split('\n').filter((line) => line.startsWith('data: {')).map((line) => line.slice(6));
+      const messages = (events.length > 0 ? events : [text]).map((one) => (one.startsWith('{') ? (JSON.parse(one) as unknown) : one));
+      return [res.status, normalized(messages.map(canonical).sort())];
+    };
+    const expected = await raw(node);
+    expect([body, sent, path, ...(await raw(parity.base))]).toEqual([body, sent, path, ...expected]);
+  }
+
+  test('what the transport refuses, and batches', async () => {
+    const ping = (id: unknown = 1) => ({ jsonrpc: '2.0', id, method: 'ping' });
+    for (const path of ['/mcp', `/mcp/${project.graphProjectId}`]) {
+      await sameRaw(ping(), {}, {}, path);
+      await sameRaw({ jsonrpc: '2.0', id: 1, method: 'tools/list' }, {}, {}, path);
+      await sameRaw('not json', {}, headers, path);
+      await sameRaw(ping(), { accept: 'application/json' }, headers, path);
+      await sameRaw(ping(), { 'content-type': 'text/plain' }, headers, path);
+      await sameRaw(ping(), { 'mcp-protocol-version': '1999-01-01' }, headers, path);
+      await sameRaw({ jsonrpc: '1.0', id: 1, method: 'ping' }, {}, headers, path);
+      await sameRaw({ ...ping(), extra: 1 }, {}, headers, path);
+      await sameRaw(ping(1.5), {}, headers, path);
+      await sameRaw([ping(1), ping('b'), { jsonrpc: '2.0', method: 'notifications/initialized' }], {}, headers, path);
+      await sameRaw([{ jsonrpc: '2.0', method: 'notifications/initialized' }], {}, headers, path);
+      await sameRaw([], {}, headers, path);
+      await sameRaw({ jsonrpc: '2.0', id: 3, result: {} }, {}, headers, path);
+      await sameRaw([ping(1), { jsonrpc: '2.0', id: 2, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'c', version: '1' } } }], {}, headers, path);
+      await sameRaw(Array.from({ length: 101 }, (_, id) => ping(id)), {}, headers, path);
+      for (const method of ['logging/setLevel', 'sampling/createMessage', 'resources/subscribe', 'nada', 'tools/call/x']) await sameRaw({ jsonrpc: '2.0', id: 1, method }, {}, headers, path);
+    }
+    await sameRaw({ jsonrpc: '2.0', id: 1, method: 'resources/list' }, {}, headers, '/mcp');
+    for (const uri of ['prdm://templates/NADA', 'graph://node/nope', 'prdm://nada']) await sameRaw({ jsonrpc: '2.0', id: 1, method: 'resources/read', params: { uri } });
+    for (const params of [{ name: 'nada' }, { name: 'implement_work_order', arguments: { id: 'x' } }, { name: 'implement_work_order', arguments: {} }]) await sameRaw({ jsonrpc: '2.0', id: 1, method: 'prompts/get', params });
+  });
+
+  test('tool arguments and scopes that are refused', async () => {
+    const tool = (name: string, args?: unknown, id = 1) => ({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, ...(args === undefined ? {} : { arguments: args }) } });
+    for (const [name, args] of [
+      ['nada', {}], ['get_node', undefined], ['get_node', { id: 'nope' }], ['get_node', { id: 7 }], ['search_nodes', { query: '', label: 'x', limit: 0 }],
+      ['search_nodes', { query: 'a', limit: 1.5 }], ['search_nodes', { query: 'a', limit: 101 }], ['get_feature_tree', { format: null }], ['list_work_orders', { status: 'x', blueprint_id: 'y' }],
+      ['get_drift_report', { limit: '1', offset: -1 }], ['triage_feedback', {}], ['get_design', { design_id: 'x', revision: 0 }], ['claim_work_order', {}],
+      ['link_feedback', { id: 'FB-001', informs: ['x', 2], root: 1 }], ['close_feedback', { id: 'FB-001', reason: 'x', resolved_by: Array(21).fill('a') }],
+    ] as [string, unknown][]) await sameRaw(tool(name, args));
+    await sameRaw(tool('get_node', { id: 'PRD-001' }), {}, writeOnly);
+    await sameRaw(tool('claim_work_order', { id: 'WO-001', assignee: 'agent:a' }));
+    await sameRaw(tool('list_projects', {}), {}, writeOnly, '/mcp');
+    await sameRaw(tool('get_node', { id: 'PRD-001' }), {}, headers, '/mcp');
+    await sameRaw([tool('get_node', { id: 'PRD-001' }, 1), tool('nada', {}, 2), tool('get_node', {}, 3)]);
+  });
+
   test('resources and the prompt, with their scope', async () => {
     for (const uri of ['prdm://project', 'prdm://templates/PRD', 'graph://node/PRD-001', 'graph://node/PRD-999']) await same('resources/read', { uri });
     for (const id of ['WO-001', 'WO-999']) await same('prompts/get', { name: 'implement_work_order', arguments: { id } });
