@@ -174,3 +174,13 @@ fn a_huge_declared_count_is_not_reserved() {
         Err(Error::EndOfBuffer(_))
     ));
 }
+
+/// A client id over 53 bits panicked in debug builds; release keeps the low 53.
+#[test]
+fn a_client_id_past_53_bits() {
+    let update = [
+        1, 1, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x7f, 0, 4, 1, 4, b'b', b'o', b'd',
+        b'y', 1, b'a', 0,
+    ];
+    assert!(Update::decode_v1(&update).is_ok());
+}

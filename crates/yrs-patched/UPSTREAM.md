@@ -30,3 +30,4 @@ copied here, and fail.
   pending forever and never be applied.
 - **Declared counts** (`update.rs`, `any.rs`, `block.rs`, `state_vector.rs`, `awareness.rs`). A few bytes
   declaring billions of entries reserved them up front; the reservation is now capped and grows as read.
+- **Client ids over 53 bits** (`block.rs`). A debug assertion on a value read from the wire; removed.

@@ -91,7 +91,8 @@ impl ClientID {
         #[cfg(not(feature = "small-client"))]
         {
             // client ID should be 53bit: assert that we don't run over it
-            debug_assert!(value & Self::MASK == 0);
+            // prdm: it comes from the wire, so more bits are not a bug of the caller: they are dropped,
+            // as `get` does in release.
             return ClientID(unsafe { std::num::NonZeroU64::new_unchecked(value | Self::MASK) });
         }
 
