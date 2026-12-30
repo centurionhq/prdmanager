@@ -13,11 +13,12 @@ copied here, and fail.
 
 ## Changes
 
-- **Neighbours from another list** (`block.rs`, `integrate_item`). The origins of an item could point into
-  other lists than its own; it was linked to them anyway. A later squash then freed a block that a map entry
-  still pointed to (use-after-free), and lengths and cycles went wrong. Such an item is now discarded. The
-  `parent_sub` of an item is no longer overwritten with a neighbour's. `integrity.rs` adds
-  `check_integrity`, used by the tests.
+- **Items linked across lists** (`block.rs`, `integrate_item`). The `parent_sub` of an item was overwritten
+  with that of its right neighbour, taken from its right origin, which may point into another list (Yjs does
+  not do this). A block split on integration can also name one parent and an origin in another. Either way
+  items of two lists were linked, and a later squash freed a block that a map entry still pointed to
+  (use-after-free); lengths went wrong too. `parent_sub` is no longer overwritten, and an item whose left
+  neighbour is from another list is discarded. `integrity.rs` adds `check_integrity`.
 - **Repeated or wrapping clocks** (`update.rs`, `block_store.rs`, `id_set.rs`). A client listed twice in an
   update overwrote integrated blocks that were still linked (use-after-free); clocks past `u32::MAX` wrapped
   in release. Both are rejected on decode, and integration only writes over holes.
@@ -25,3 +26,5 @@ copied here, and fail.
   stack, which aborts the process. Past 128 levels it is now an error.
 - **Recursion over nested types** (`transaction.rs`, `block.rs`). Deleting or collecting a type went one
   stack level down per type inside it. Both now use a work list.
+- **Backport** of upstream `463a71f` and `7891c79` (after 0.28.2): updates delivered out of order could stay
+  pending forever and never be applied.
