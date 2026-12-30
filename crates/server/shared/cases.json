@@ -783,6 +783,11 @@
    "text": "ñ\t \n",
    "normalized": "ñ",
    "sha256": "a229599b09c90d0d7f2a1a3cfc20e4c9d8874f443e4dbafc3149a9880f33fa33"
+  },
+  {
+   "text": "﻿ a \n  ",
+   "normalized": "a",
+   "sha256": "1baec57289c01430bb29ace076a6ba755ffd6bb9a9e4a3d859e296dad6dae4f4"
   }
  ],
  "sections": [
@@ -1139,6 +1144,21 @@
    },
    "body": "\n\n cuerpo \n\n",
    "rendered": "---\nid: \"BC-001\"\ntitle: \"A \\\"b\\\": ñ \"\ntags: [\"x\"]\nmap: {\"k\":\"v\"}\nn: 1.5\nroot: false\n---\n\ncuerpo\n"
+  },
+  {
+   "fields": {
+    "a_1": 1e+21,
+    "b": 1e-7,
+    "c": -2,
+    "map": {
+     "2": "\u0001\t",
+     "10": "a",
+     "z": "z"
+    },
+    "empty": []
+   },
+   "body": "﻿ x ",
+   "rendered": "---\na_1: 1e+21\nb: 1e-7\nc: -2\nmap: {\"2\":\"\\u0001\\t\",\"10\":\"a\",\"z\":\"z\"}\nempty: []\n---\n\nx \n"
   }
  ],
  "setFields": [
@@ -1151,6 +1171,25 @@
     "status": "done"
    },
    "result": "---\nid: WO-001\nblueprint_hashes: {\"SDD-001\":\"def\"}\n\ntitle: x\nstatus: \"done\"\n---\n\n## Alcance\n\ntexto  \n"
+  },
+  {
+   "content": "---\r\n\"status\": a\r\n  # c\r\n\r\n  - b\r\n\r\ntags : [x]\r\n---",
+   "fields": {
+    "status": "b",
+    "tags": [
+     "y"
+    ],
+    "closed_at": "z"
+   },
+   "result": "---\nstatus: \"b\"\n\ntags: [\"y\"]\nclosed_at: \"z\"\n---"
+  },
+  {
+   "content": "---\n'title': >-\n  uno\n\n  dos\n\n\nid: x\n----\n---\nfin",
+   "fields": {
+    "title": "n",
+    "_x": true
+   },
+   "result": "---\ntitle: \"n\"\n\n\nid: x\n----\n_x: true\n---\nfin"
   }
  ],
  "corpus": {

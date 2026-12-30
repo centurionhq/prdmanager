@@ -109,12 +109,15 @@ const built = {
   },
   'cases.json': {
     parse: Object.entries(PARSE_CASES).map(([name, content]) => ({ name, content, result: parseDocument(content, `docs/${name}.md`) })),
-    hash: ['', ' a \r\nb  \r c\n\n', 'ñ\t\u00a0\n'].map((text) => ({ text, normalized: normalizeText(text), sha256: sha256(text) })),
+    hash: ['', ' a \r\nb  \r c\n\n', 'ñ\t\u00a0\n', '\ufeff a\u0085 \n\u2028 '].map((text) => ({ text, normalized: normalizeText(text), sha256: sha256(text) })),
     sections: DOC_KINDS.flatMap((kind) => BODIES.map((body) => ({ kind, body, missing: missingSections(kind, body), empty: emptySections(kind, body) }))),
     missingSectionsMessage: MISSING_SECTIONS_MESSAGE('BC-001', ['## Problema', '## Costo estimado']),
     forbiddenFields: FIELD_CASES.map((fields) => ({ fields, issues: forbiddenFieldIssues(fields) })),
-    render: [{ fields: { id: 'BC-001', title: 'A "b": ñ\u2028', tags: ['x'], map: { k: 'v' }, n: 1.5, root: false, none: null }, body: '\n\n cuerpo \n\n' }].map((c) => ({ ...c, rendered: renderDocument(c.fields, c.body) })),
-    setFields: [{ content: doc(['id: WO-001', 'blueprint_hashes:', '  SDD-001: abc', '', 'title: x']), fields: { blueprint_hashes: { 'SDD-001': 'def' }, status: 'done' } }].map((c) => ({ ...c, result: setFrontmatterFields(c.content, c.fields) })),
+    render: ([{ fields: { id: 'BC-001', title: 'A "b": ñ\u2028', tags: ['x'], map: { k: 'v' }, n: 1.5, root: false, none: null }, body: '\n\n cuerpo \n\n' }, { fields: { a_1: 1e21, b: 1e-7, c: -2.0, map: { z: 'z', '10': 'a', '2': '\u0001\t' }, empty: [] }, body: '\ufeff x \u0085' }] as { fields: Record<string, FieldValue | null>; body: string }[]).map((c) => ({ ...c, rendered: renderDocument(c.fields, c.body) })),
+    setFields: ([{ content: doc(['id: WO-001', 'blueprint_hashes:', '  SDD-001: abc', '', 'title: x']), fields: { blueprint_hashes: { 'SDD-001': 'def' }, status: 'done' } },
+      { content: '---\r\n"status": a\r\n  # c\r\n\r\n  - b\r\n\r\ntags : [x]\r\n---', fields: { status: 'b', tags: ['y'], closed_at: 'z' } },
+      { content: "---\n'title': >-\n  uno\n\n  dos\n\n\nid: x\n----\n---\nfin", fields: { title: 'n', _x: true } },
+    ] as { content: string; fields: Record<string, FieldValue> }[]).map((c) => ({ ...c, result: setFrontmatterFields(c.content, c.fields) })),
     corpus: CORPUS,
     validate: Object.entries(VALIDATE_CASES).map(([name, input]) => {
       const { issues, rendered, cleanFields } = validateDocument(input, { scan, grandfathered: [] });
