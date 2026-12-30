@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/design-html", "crates/server"]
+members = ["crates/design-html", "crates/export", "crates/server"]
 # The vendored parser is a dependency, not a package of the workspace.
 exclude = ["crates/design-html/vendor"]
 resolver = "2"
