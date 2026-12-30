@@ -144,7 +144,7 @@ export function setNotFoundHandler(app: FastifyInstance, options: NotFoundHandle
       const pathname = request.url.split('?')[0]!;
       const status = matchesAppRoute(pathname) ? 200 : 404;
       const html = readFileSync(join(options.staticDir, 'index.html'), 'utf8');
-      void reply.code(status).type('text/html').send(injectCspNonce(html, request.cspNonce));
+      void reply.code(status).header('cache-control', 'no-cache').type('text/html').send(injectCspNonce(html, request.cspNonce));
       return;
     }
     sendError(reply, 'not_found', 'route not found');

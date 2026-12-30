@@ -7,6 +7,9 @@
   "engines": {
     "node": ">=24"
   },
+  "sideEffects": [
+    "*.css"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./styles/tokens.css": "./src/styles/tokens.css"

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import compressPlugin from '@fastify/compress';
 import rateLimitPlugin, { type FastifyRateLimitStoreCtor } from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import type { Neo4jGraphDatabase } from '@prdm/core';
@@ -243,6 +244,11 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
   app.decorate('drainAgentTurns', async (options?: DrainOptions) => turnRunner?.drain(options));
   registerHealthRoute(app, () => turnRunner?.busy() ?? false);
 
+  // WO-1242. Compression hooks only the routes added once the plugin has loaded, hence the `app.after` around
+  // every route below. Hijacked replies (the chat and job event streams, MCP) never reach it, and the plugin
+  // leaves `text/event-stream` alone by itself. Request bodies are not decompressed.
+  void app.register(compressPlugin, { encodings: ['br', 'gzip'], globalDecompression: false });
+
   if (staticDir) {
     // `serve: false`: this plugin would otherwise auto-register its own route(s) (a single `GET /*` by default,
     // or one route per file under `wildcard: false`) with no `config.access`, which `installRouteAccessRegistry`
@@ -257,31 +263,36 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
     // handler sent an empty 200 body every time). A plain sync handler keeps the reply open until
     // `reply.send()` fires further down inside `sendFile`, exactly like `@fastify/static`'s own README example
     // and this same package's `setNotFoundHandler` below.
-    app.get('/*', { config: { access: { public: true } } }, (request, reply) => {
-      const rawUrl = request.raw.url ?? '/';
-      const questionMark = rawUrl.indexOf('?');
-      const rawPathname = questionMark === -1 ? rawUrl : rawUrl.slice(0, questionMark);
-      let pathname: string;
-      try {
-        // `decodeURI` (not Fastify's own `request.params['*']`, which fully `decodeURIComponent`s): it
-        // deliberately leaves `%2f`/`%5c` encoded, matching `@fastify/static`'s own `getPathnameForSend`. The
-        // traversal guards inside `reply.sendFile` only recognize a `..` segment bounded by a *real* `/` — fully
-        // decoding `%2f` to `/` first would let `/assets/..%2f..%2f../etc/passwd` slip right past them
-        // (verified empirically: an earlier version of this handler used `request.params['*']` for exactly that
-        // reason and leaked a 500 instead of falling through to the SPA shell).
-        pathname = decodeURI(rawPathname);
-      } catch {
-        void reply.code(400).send();
-        return;
-      }
-      if (pathname === '/') {
-        // Read + inject rather than `reply.sendFile('/index.html')`: the CSP nonce (SDD-008 §"Editor")
-        // is per-request, and `sendFile` streams the static bytes unchanged.
-        const html = readFileSync(join(staticDir, 'index.html'), 'utf8');
-        void reply.type('text/html').send(injectCspNonce(html, request.cspNonce));
-        return;
-      }
-      void reply.sendFile(pathname);
+    app.after((err) => {
+      if (err) throw err;
+      app.get('/*', { config: { access: { public: true } } }, (request, reply) => {
+        const rawUrl = request.raw.url ?? '/';
+        const questionMark = rawUrl.indexOf('?');
+        const rawPathname = questionMark === -1 ? rawUrl : rawUrl.slice(0, questionMark);
+        let pathname: string;
+        try {
+          // `decodeURI` (not Fastify's own `request.params['*']`, which fully `decodeURIComponent`s): it
+          // deliberately leaves `%2f`/`%5c` encoded, matching `@fastify/static`'s own `getPathnameForSend`. The
+          // traversal guards inside `reply.sendFile` only recognize a `..` segment bounded by a *real* `/` — fully
+          // decoding `%2f` to `/` first would let `/assets/..%2f..%2f../etc/passwd` slip right past them
+          // (verified empirically: an earlier version of this handler used `request.params['*']` for exactly that
+          // reason and leaked a 500 instead of falling through to the SPA shell).
+          pathname = decodeURI(rawPathname);
+        } catch {
+          void reply.code(400).send();
+          return;
+        }
+        if (pathname === '/') {
+          // Read + inject rather than `reply.sendFile('/index.html')`: the CSP nonce (SDD-008 §"Editor")
+          // is per-request, and `sendFile` streams the static bytes unchanged.
+          const html = readFileSync(join(staticDir, 'index.html'), 'utf8');
+          void reply.header('cache-control', 'no-cache').type('text/html').send(injectCspNonce(html, request.cspNonce));
+          return;
+        }
+        // Vite puts a content hash in every name under `/assets/`: a given URL never changes its bytes.
+        if (pathname.startsWith('/assets/')) void reply.sendFile(pathname, { maxAge: '365d', immutable: true });
+        else void reply.sendFile(pathname);
+      });
     });
   }
 
