@@ -11,6 +11,7 @@ pub async fn serve(app: Router) -> SocketAddr {
     address
 }
 
+#[allow(dead_code)] // not every test binary starts one
 pub async fn gateway(upstream: SocketAddr, trust_proxy: bool) -> SocketAddr {
     let upstream = format!("http://{upstream}");
     let config = prdm_server::config::Config::from_vars(|name| match name {

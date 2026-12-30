@@ -1,5 +1,6 @@
 //! The always-on Rust front of the prdm server (SDD-175 phase 1).
 
+pub mod auth;
 pub mod config;
 mod forwarded;
 mod proxy;
