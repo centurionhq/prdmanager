@@ -24,5 +24,9 @@ tower-http = { version = "=0.7.1", features = ["compression-br", "compression-gz
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
+[dev-dependencies]
+# The collaborative document in Rust (SDD-175, proof before phase 2). Only tests use it so far.
+yrs = "=0.26.0"
+
 [lints]
 workspace = true
