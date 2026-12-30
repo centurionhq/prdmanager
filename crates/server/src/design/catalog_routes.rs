@@ -177,7 +177,7 @@ async fn cards(call: &Call) -> Result<Vec<Value>, Stop> {
 pub(super) async fn list(call: &Call) -> Result<Answer, Stop> {
     call.require(Action::View)?;
     let query = call.query();
-    let choice = |name, among: &'static [&str]| query.choice(name, among).map_err(|_| Stop::Node);
+    let choice = |name, among: &'static [&str]| query.choice(name, among).map_err(Stop::from);
     let kind = choice("type", &TYPES)?;
     let status = choice("status", &STATUSES)?;
     let entries: Vec<Value> = cards(call)
@@ -197,7 +197,7 @@ pub(super) async fn detail(call: &Call) -> Result<Answer, Stop> {
         .await?
         .into_iter()
         .find(|card| card["entry"]["type"] == kind && card["entry"]["id"] == id);
-    ok(found.ok_or(Stop::Node)?)
+    ok(found.ok_or_else(ApiError::not_found)?)
 }
 
 /// Bidirectional overrides and isolates, the invisible tag block and the supplementary variation
@@ -208,8 +208,8 @@ fn hidden(text: &str) -> bool {
     })
 }
 
-/// Why a file is not taken.
-fn refused(skill: bool, path: &str, content: &str) -> bool {
+/// Why a file is not taken, in the words of `problemOf`.
+fn problem(skill: bool, path: &str, content: &str) -> Option<&'static str> {
     let segments: Vec<&str> = path.split('/').collect();
     let plain = |c: char| c.is_ascii_alphanumeric() || c == '_';
     let named = |segment: &&str| {
@@ -224,54 +224,97 @@ fn refused(skill: bool, path: &str, content: &str) -> bool {
         &["html", "css", "svg", "md", "txt"]
     };
     let binary = |c: char| matches!(c, '\0'..='\u{8}' | '\u{b}' | '\u{c}' | '\u{e}'..='\u{1f}' | '\u{7f}' | '\u{fffd}');
-    path.contains('\\')
-        || segments.iter().any(|s| s.is_empty() || *s == "..")
-        || EXECUTABLE.contains(&extension.as_str())
+    let executable = EXECUTABLE.contains(&extension.as_str())
         || extension == "command"
         || extension == "desktop"
-        || content.starts_with("#!")
-        || content.chars().any(binary)
-        || hidden(content)
-        || segments.len() > 3
-        || path.encode_utf16().count() > 100
-        || !segments.iter().all(named)
-        || !allowed.contains(&extension.as_str())
-        || (skill && content.len() > MAX_FILE_BYTES)
+        || content.starts_with("#!");
+    Some(
+        if path.contains('\\') || segments.iter().any(|s| s.is_empty() || *s == "..") {
+            "sale de la carpeta"
+        } else if executable {
+            "es ejecutable"
+        } else if content.chars().any(binary) {
+            "es binario"
+        } else if hidden(content) {
+            "tiene caracteres ocultos"
+        } else if segments.len() > 3
+            || path.encode_utf16().count() > 100
+            || !segments.iter().all(named)
+        {
+            "tiene un nombre no admitido"
+        } else if !allowed.contains(&extension.as_str()) {
+            "no es un archivo de texto admitido"
+        } else if skill && content.len() > MAX_FILE_BYTES {
+            "pesa más de 64 KB"
+        } else {
+            return None;
+        },
+    )
 }
 
 pub(super) fn accepts(skill: bool, files: &[(String, String)], deck: bool) -> bool {
-    checked(skill, files, deck).is_some()
+    checked(skill, files, deck).is_ok()
 }
 
-/// `path → content` to keep, or `None` if anything is refused: none is taken then.
+/// `checkedFiles`: `path → content` to keep, or why none is taken.
 fn checked(
     skill: bool,
     files: &[(String, String)],
     deck: bool,
-) -> Option<BTreeMap<String, String>> {
+) -> Result<BTreeMap<String, String>, String> {
+    if files.len() > MAX_FILES {
+        return Err(format!("son más de {MAX_FILES} archivos"));
+    }
+    let problems: Vec<String> = files
+        .iter()
+        .filter_map(|(path, content)| {
+            let problem = problem(skill, path, content)?;
+            let name: String = path.chars().filter(|c| !c.is_control()).take(100).collect();
+            Some(format!("{name} {problem}"))
+        })
+        .collect();
+    let nothing = |why: &str| format!("No se cargó nada: {why}");
+    if !problems.is_empty() {
+        let problems = problems.join("; ");
+        return Err(nothing(&format!("{problems}. Mandá sólo texto.")));
+    }
     let by_path: BTreeMap<String, String> = files.iter().cloned().collect();
+    if by_path.len() != files.len() {
+        return Err(nothing("hay dos archivos con el mismo nombre."));
+    }
     let required = if skill { "SKILL.md" } else { "index.html" };
+    if !by_path.contains_key(required) {
+        return Err(nothing(&format!("falta {required}.")));
+    }
     let total: usize = files.iter().map(|(_, content)| content.len()).sum();
-    let bad = files.len() > MAX_FILES
-        || files.iter().any(|(path, text)| refused(skill, path, text))
-        || by_path.len() != files.len()
-        || !by_path.contains_key(required)
-        || total > MAX_TOTAL_BYTES;
-    if bad {
-        return None;
+    if total > MAX_TOTAL_BYTES {
+        return Err(nothing("en total pesan más de 256 KB."));
     }
     if skill {
-        return Some(by_path);
+        return Ok(by_path);
     }
     // One screen, its stylesheets embedded and nothing that runs or fetches.
     let mut resources = by_path.clone();
-    let source = resources.remove("index.html")?;
+    let source = resources.remove("index.html").unwrap_or_default();
     let html = sanitize_html(&source, "index.html", &resources, &BTreeMap::new());
-    let kept = html != prdm_design_html::sanitize::TOO_COMPLEX
-        && !hidden(&html)
-        && html.len() <= MAX_TOTAL_BYTES
-        && validate_design(&[("index.html", &html)], deck).is_empty();
-    kept.then(|| BTreeMap::from([("index.html".to_owned(), html)]))
+    if html == prdm_design_html::sanitize::TOO_COMPLEX {
+        return Err("index.html es demasiado complejo".to_owned());
+    }
+    if hidden(&html) {
+        return Err(nothing("index.html tiene caracteres ocultos."));
+    }
+    if html.len() > MAX_TOTAL_BYTES {
+        return Err("la plantilla pesa más de 256 KB".to_owned());
+    }
+    let issues = validate_design(&[("index.html", &html)], deck);
+    if !issues.is_empty() {
+        let issues: Vec<&str> = issues.iter().take(3).map(|i| i.message.as_str()).collect();
+        let issues = issues.join("; ");
+        return Err(format!(
+            "index.html no se puede usar de plantilla: {issues}"
+        ));
+    }
+    Ok(BTreeMap::from([("index.html".to_owned(), html)]))
 }
 
 /// One trimmed line of `1..=max` UTF-16 units.
@@ -279,6 +322,10 @@ fn line(value: &Value, max: usize) -> Option<&str> {
     let line = requests::trimmed(value.as_str()?);
     let fits = (1..=max).contains(&line.encode_utf16().count());
     (fits && !line.chars().any(char::is_control)).then_some(line)
+}
+
+fn unfit() -> ApiError {
+    ApiError::validation("invalid request body")
 }
 
 struct Upload<'a> {
@@ -289,11 +336,11 @@ struct Upload<'a> {
     files: Vec<(String, String)>,
 }
 
-/// Saves it as pending; one of the same type and name is replaced by a new version. `None` when the
-/// project already holds all it may.
-async fn save(call: &Call, upload: &Upload<'_>) -> Result<Option<(String, i32)>, Stop> {
+/// Saves it as pending; one of the same type and name is replaced by a new version.
+async fn save(call: &Call, upload: &Upload<'_>) -> Result<(String, i32), Stop> {
     if hidden(upload.name) || hidden(upload.when) {
-        return Ok(None);
+        let message = "el nombre o cuándo usarla tienen caracteres ocultos";
+        return Err(ApiError::validation(message).into());
     }
     let kinds = if upload.kinds.is_empty() {
         vec!["web_prototype"]
@@ -301,9 +348,7 @@ async fn save(call: &Call, upload: &Upload<'_>) -> Result<Option<(String, i32)>,
         upload.kinds.clone()
     };
     let deck = kinds.first() == Some(&"deck");
-    let Some(files) = checked(upload.skill, &upload.files, deck) else {
-        return Ok(None);
-    };
+    let files = checked(upload.skill, &upload.files, deck).map_err(ApiError::validation)?;
     let kind = if upload.skill { "skill" } else { "template" };
     let project = call.project()?;
     let mut tx = call.state.tenant(&call.access.org_id).await?;
@@ -336,7 +381,9 @@ async fn save(call: &Call, upload: &Upload<'_>) -> Result<Option<(String, i32)>,
                 .fetch_one(&mut *tx)
                 .await?;
         if total >= MAX_PER_PROJECT {
-            return Ok(None);
+            let message =
+                format!("El proyecto ya guarda {MAX_PER_PROJECT} skills y plantillas propias.");
+            return Err(ApiError::conflict(message).into());
         }
         sqlx::query_as(
             "INSERT INTO user_content (org_id, project_id, type, name, when_to_use, kinds, files, created_by) \
@@ -357,7 +404,7 @@ async fn save(call: &Call, upload: &Upload<'_>) -> Result<Option<(String, i32)>,
     call.audit(&mut tx, "catalog.submitted", &saved.0, metadata)
         .await?;
     tx.commit().await?;
-    Ok(Some(saved))
+    Ok(saved)
 }
 
 #[allow(clippy::unnecessary_wraps)] // the tail of every handler
@@ -407,32 +454,43 @@ fn upload_of(body: &Value) -> Option<Upload<'_>> {
 pub(super) async fn upload(call: &Call) -> Result<Answer, Stop> {
     call.require(Action::EditDocument)?;
     if call.body_len() > UPLOAD_LIMIT {
-        return Err(Stop::Node);
+        let message = "request body exceeds the allowed limit for this endpoint";
+        return Err(ApiError::payload_too_large(message).into());
     }
     let body = call.body()?;
-    let upload = upload_of(&body).ok_or(Stop::Node)?;
-    pending(save(call, &upload).await?.ok_or(Stop::Node)?)
+    let upload = upload_of(&body).ok_or_else(unfit)?;
+    pending(save(call, &upload).await?)
 }
 
 pub(super) async fn review(call: &Call) -> Result<Answer, Stop> {
     call.require(Action::ManageProjectSettings)?;
     let body = call.body()?;
-    let body = requests::object(&body, &["version", "decision"], &["reason"]).ok_or(Stop::Node)?;
-    let version = requests::integer(&body["version"], 1).ok_or(Stop::Node)?;
+    let body = requests::object(&body, &["version", "decision"], &["reason"]).ok_or_else(unfit)?;
+    let version = requests::integer(&body["version"], 1).ok_or_else(unfit)?;
     let decision = body["decision"]
         .as_str()
         .filter(|d| matches!(*d, "approved" | "rejected"))
-        .ok_or(Stop::Node)?;
+        .ok_or_else(unfit)?;
     let reason = match body.get("reason") {
         None => None,
         Some(reason) => Some(
-            Some(requests::trimmed(reason.as_str().ok_or(Stop::Node)?))
+            Some(requests::trimmed(reason.as_str().ok_or_else(unfit)?))
                 .filter(|r| r.encode_utf16().count() <= 500 && !r.contains('\0'))
-                .ok_or(Stop::Node)?,
+                .ok_or_else(unfit)?,
         ),
     };
     let id = call.id("content_id")?;
     let mut tx = call.state.tenant(&call.access.org_id).await?;
+    let found: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM user_content WHERE id = $1 AND project_id = $2)",
+    )
+    .bind(id)
+    .bind(call.project()?)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !found {
+        return Err(ApiError::not_found().into());
+    }
     let reviewed: Option<i32> = sqlx::query_scalar(
         "UPDATE user_content SET status = $4, reviewed_by = $5, reviewed_at = now(), reason = $6 \
          WHERE id = $1 AND project_id = $2 AND version = $3 AND status = 'pending' RETURNING version",
@@ -445,7 +503,8 @@ pub(super) async fn review(call: &Call) -> Result<Answer, Stop> {
     .bind(reason.filter(|_| decision == "rejected"))
     .fetch_optional(&mut *tx)
     .await?;
-    let version = reviewed.ok_or(Stop::Node)?;
+    let version =
+        reviewed.ok_or_else(|| ApiError::conflict("Cambió o ya se revisó: volvé a leerla."))?;
     let action = format!("catalog.{decision}");
     call.audit(&mut tx, &action, id, json!({ "version": version }))
         .await?;
@@ -457,11 +516,11 @@ pub(super) async fn review(call: &Call) -> Result<Answer, Stop> {
 pub(super) async fn save_template(call: &Call) -> Result<Answer, Stop> {
     let design = call.design(Action::EditDocument).await?;
     let body = call.body()?;
-    let body = requests::object(&body, &["name"], &["when"]).ok_or(Stop::Node)?;
-    let name = line(&body["name"], 100).ok_or(Stop::Node)?;
+    let body = requests::object(&body, &["name"], &["when"]).ok_or_else(unfit)?;
+    let name = line(&body["name"], 100).ok_or_else(unfit)?;
     let when = match body.get("when") {
         None => None,
-        Some(when) => Some(line(when, 300).ok_or(Stop::Node)?),
+        Some(when) => Some(line(when, 300).ok_or_else(unfit)?),
     };
     let mut tx = call.state.tenant(&call.access.org_id).await?;
     let (title, kind): (String, String) =
@@ -484,14 +543,17 @@ pub(super) async fn save_template(call: &Call) -> Result<Answer, Stop> {
     .await?;
     drop(tx);
     if !files.iter().any(|(path, _)| path == "index.html") {
-        return Err(Stop::Node);
+        let message = "Este diseño todavía no tiene una pantalla index.html.";
+        return Err(ApiError::conflict(message).into());
     }
     // A deck's speaker notes are its author's, not the template's.
     let files = files
         .into_iter()
         .map(|(path, content)| {
             if kind == "deck" && path == "index.html" {
-                let clean = without_notes(&content).map_err(|_| Stop::Node)?;
+                let clean = without_notes(&content).map_err(|_| {
+                    ApiError::internal("the notes of a deck could not be taken off")
+                })?;
                 Ok((path, clean))
             } else {
                 Ok((path, content))
@@ -508,8 +570,7 @@ pub(super) async fn save_template(call: &Call) -> Result<Answer, Stop> {
         kinds: vec![&kind],
         files,
     };
-    // Node records the design too.
-    pending(save(call, &upload).await?.ok_or(Stop::Node)?)
+    pending(save(call, &upload).await?)
 }
 
 /// The link of a template's example, on the preview origin (`preview/template-token.ts`): signed with a
@@ -528,18 +589,20 @@ pub(super) async fn preview_template(call: &Call) -> Result<Answer, Stop> {
         .fetch_one(&mut *tx)
         .await?;
         if !own {
-            return Err(Stop::Node);
+            return Err(ApiError::not_found().into());
         }
     }
     let settings = call.state.settings();
-    let origin = settings.preview_origin.as_deref().ok_or(Stop::Node)?;
+    let origin = settings.preview_origin.as_deref().ok_or_else(|| {
+        ApiError::conflict("design previews are not configured on this server (PRDM_PREVIEW_URL)")
+    })?;
     let expires_at = token::expiry(chrono::Utc::now().timestamp_millis());
     let claims = json!({
         "org": call.param("org_slug"), "project": call.param("project_slug"), "template": id,
         "user": call.access.user_id, "expiresAt": expires_at,
     });
     let signed = system_library::signed(&claims, "prdm:template-preview:v1", &settings.secret)
-        .ok_or(Stop::Node)?;
+        .ok_or_else(|| ApiError::internal("the link could not be signed"))?;
     ok(json!({ "url": format!("{origin}/t/{signed}") }))
 }
 
@@ -547,12 +610,31 @@ pub(super) async fn preview_template(call: &Call) -> Result<Answer, Stop> {
 pub(super) async fn use_template(call: &Call) -> Result<Answer, Stop> {
     call.require(Action::EditDocument)?;
     let id = call.param("template_id");
-    let conversation = if call.has_body() {
-        let body = call.body()?;
-        if body.is_null() {
-            None
-        } else {
-            let body = requests::object(&body, &[], &["conversationId"]).ok_or(Stop::Node)?;
+    let mut tx = call.state.tenant(&call.access.org_id).await?;
+    let template = match content::templates().iter().find(|t| t.id == id) {
+        Some(found) => (
+            found.name.clone(),
+            found
+                .kinds
+                .first()
+                .cloned()
+                .ok_or_else(ApiError::not_found)?,
+            found.html.to_owned(),
+        ),
+        None => sqlx::query_as::<_, (String, String, String)>(
+            "SELECT name, kinds->>0, files->>'index.html' FROM user_content \
+             WHERE id = $1 AND project_id = $2 AND type = 'template' AND status = 'approved'",
+        )
+        .bind(Uuid::parse_str(id).map_err(|_| ApiError::not_found())?)
+        .bind(call.project()?)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(ApiError::not_found)?,
+    };
+    let conversation = match call.body()? {
+        Value::Null => None,
+        body => {
+            let body = requests::object(&body, &[], &["conversationId"]).ok_or_else(unfit)?;
             match body.get("conversationId") {
                 None => None,
                 Some(value) => Some(
@@ -560,29 +642,10 @@ pub(super) async fn use_template(call: &Call) -> Result<Answer, Stop> {
                         .as_str()
                         .filter(|id| is_uuid(id))
                         .and_then(|id| Uuid::parse_str(id).ok())
-                        .ok_or(Stop::Node)?,
+                        .ok_or_else(unfit)?,
                 ),
             }
         }
-    } else {
-        None
-    };
-    let mut tx = call.state.tenant(&call.access.org_id).await?;
-    let template = match content::templates().iter().find(|t| t.id == id) {
-        Some(found) => (
-            found.name.clone(),
-            found.kinds.first().cloned().ok_or(Stop::Node)?,
-            found.html.to_owned(),
-        ),
-        None => sqlx::query_as::<_, (String, String, String)>(
-            "SELECT name, kinds->>0, files->>'index.html' FROM user_content \
-             WHERE id = $1 AND project_id = $2 AND type = 'template' AND status = 'approved'",
-        )
-        .bind(Uuid::parse_str(id).map_err(|_| Stop::Node)?)
-        .bind(call.project()?)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(Stop::Node)?,
     };
     let (name, kind, html) = template;
     if let Some(conversation) = conversation {

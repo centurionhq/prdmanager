@@ -145,6 +145,84 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: designs', () => {
     expect(all.designs.map((design) => design.approval && design.approval.designSystem)).toEqual(['Neutral Modern', 'Propio', null, null, null]);
   });
 
+  test('what the writes of designs, systems, the catalog and the connectors refuse', async () => {
+    const host = new URL(parity.env.publicUrl).host;
+    /** The same request to both; each refuses it with the same status and body. */
+    const refused = async (method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, body: unknown, status: number, user = owner) => {
+      const headers: Record<string, string> = { ...(await mutationHeaders(parity.app, { host }, parity.env.publicUrl, user.cookie)), 'sec-fetch-site': 'same-origin' };
+      const payload = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body);
+      if (payload !== undefined) headers['content-type'] = 'application/json';
+      const node = await parity.app.inject({ method, url, headers: { ...headers, host }, payload });
+      const rust = await fetch(parity.base + url, { method, headers, body: payload });
+      const is = [method, url, body, rust.status, (await rust.json()) as unknown];
+      expect(is).toEqual([method, url, body, node.statusCode, node.json()]);
+      expect([url, body, rust.status]).toEqual([url, body, status]);
+    };
+    const missing = '6f1b2c3d-1111-4222-8333-444455556666';
+    const designs = `${base}/designs`;
+    const pins = (doc: string) => `${base}/documents/${doc}/design-pins`;
+
+    await refused('POST', pins('PRD-999'), {}, 404);
+    await refused('POST', pins('PRD-999'), { designId: 'x' }, 400);
+    await refused('GET', pins('PRD-999'), undefined, 404);
+    await refused('POST', pins('PRD-999'), {}, 403, viewer);
+    await refused('PUT', `${designs}/${designId}/document`, { docId: 'PRD-999' }, 404);
+    await refused('PUT', `${designs}/${designId}/document`, { docId: 'x' }, 400);
+    await refused('PUT', `${designs}/${missing}/document`, { docId: null }, 404);
+
+    const catalog = `${base}/catalog`;
+    await refused('GET', `${catalog}?type=x`, undefined, 400);
+    await refused('GET', `${catalog}/skill/nada`, undefined, 404);
+    await refused('POST', `${catalog}/template/nada/preview`, undefined, 404);
+    await refused('POST', `${catalog}/template/nada/designs`, { x: 1 }, 404);
+    const upload = (files: { path: string; content: string }[], extra: Record<string, unknown> = {}) => ({ type: 'skill', name: 'S', when: 'w', files, ...extra });
+    await refused('POST', `${catalog}/own`, {}, 400);
+    await refused('POST', `${catalog}/own`, '{', 500);
+    await refused('POST', `${catalog}/own`, upload([{ path: 'a.sh', content: 'x' }, { path: '../b.md', content: 'x' }]), 400);
+    await refused('POST', `${catalog}/own`, upload([{ path: 'a.md', content: 'x' }]), 400);
+    await refused('POST', `${catalog}/own`, upload([{ path: 'SKILL.md', content: 'x' }, { path: 'SKILL.md', content: 'y' }]), 400);
+    await refused('POST', `${catalog}/own`, upload([{ path: 'SKILL.md', content: 'x' }], { name: 'a\u202eb' }), 400);
+    await refused('POST', `${catalog}/own/${missing}/review`, { version: 1, decision: 'approved' }, 404);
+    await refused('POST', `${catalog}/own/${missing}/review`, { version: 0, decision: 'x' }, 400);
+    await refused('POST', `${designs}/${foreignDesignId}/template`, { name: 'n' }, 404);
+    await refused('POST', `${designs}/${designId}/template`, {}, 400);
+
+    const connectors = `${base}/connectors`;
+    await refused('POST', connectors, { name: '', url: 'x', minIntervalSeconds: 1 }, 400);
+    await refused('POST', connectors, { name: 'n', url: 'https://nadie.example.test/x', minIntervalSeconds: 60 }, 400);
+    await refused('PUT', `${connectors}/${missing}`, {}, 404);
+    await refused('POST', `${connectors}/nope/test`, undefined, 404);
+
+    const systems = `${emptyBase}/design-systems`;
+    const seco = { name: 'Seco', category: '', rules: '', voice: '', imageRules: '', components: [], tokens: { color: { light: {}, dark: {} }, typography: {}, spacing: {}, radius: {}, shadow: {} } };
+    const made = await repos.designSystems.create((await repos.designs.findById(foreignDesignId))!.projectId, {
+      document: seco,
+      origin: { kind: 'manual' },
+      createdBy: owner.id,
+    });
+    await refused('POST', systems, {}, 400);
+    await refused('POST', systems, { name: 'x', extra: 1 }, 400);
+    await refused('POST', systems, { name: 'x', from: missing }, 404);
+    await refused('PATCH', `${systems}/${made.id}`, { expectedVersion: 1 }, 400);
+    await refused('PATCH', `${systems}/${made.id}`, { expectedVersion: 7, name: 'Otro' }, 409);
+    await refused('PATCH', `${systems}/${missing}`, { expectedVersion: 1, name: 'Otro' }, 404);
+    await refused('POST', `${systems}/${made.id}/undo`, { expectedVersion: 1 }, 400);
+    await refused('POST', `${systems}/${made.id}/approve`, { version: 7 }, 409);
+    await refused('POST', `${systems}/${made.id}/approve`, { version: 'x' }, 400);
+    await refused('PUT', `${systems}/active`, { id: made.id }, 409);
+    await refused('PUT', `${systems}/active`, {}, 400);
+    await refused('GET', `${systems}/${missing}`, undefined, 404);
+    await refused('GET', `${systems}/nope/versions`, undefined, 404);
+    await refused('GET', `${systems}/${made.id}/export?format=pdf`, undefined, 400);
+    await refused('GET', `${systems}?limit=0`, undefined, 400);
+    await refused('POST', `${systems}/import`, { archive: 'bm8=' }, 400);
+    await refused('POST', `${systems}/from-files`, { name: 'x', files: [] }, 400);
+    await refused('POST', `${systems}/from-files`, { name: 'x', files: [{ name: 'a.txt', content: 'nada' }] }, 400);
+
+    await refused('POST', `${base}/design-import`, {}, 400);
+    await refused('POST', `${base}/design-import`, { source: 'url', url: 'https://nadie.example.test' }, 409);
+  });
+
   test('the skills and templates of the project itself', async () => {
     const own = `${base}/catalog/own`;
     const save = (type: 'skill' | 'template', name: string, files: Record<string, string>) =>

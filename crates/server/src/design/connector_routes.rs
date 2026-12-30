@@ -140,6 +140,14 @@ struct Input {
     interval: i32,
 }
 
+fn unfit() -> ApiError {
+    ApiError::validation("invalid connector: an https address, a name and how often to ask")
+}
+
+fn taken() -> ApiError {
+    ApiError::conflict("there is already a source with that name, or the project has too many")
+}
+
 fn input(call: &Call) -> Result<Input, Stop> {
     let body = call.body()?;
     let body = requests::object(
@@ -147,20 +155,20 @@ fn input(call: &Call) -> Result<Input, Stop> {
         &["name", "url", "minIntervalSeconds"],
         &["credential"],
     )
-    .ok_or(Stop::Node)?;
+    .ok_or_else(unfit)?;
     let name = body["name"].as_str().map(requests::trimmed);
     let name = name
         .filter(|name| (1..=80).contains(&name.encode_utf16().count()) && !name.contains('\0'))
-        .ok_or(Stop::Node)?;
-    let url = requests::text(&body["url"], 1, 2000).ok_or(Stop::Node)?;
-    let parsed = Url::parse(url).map_err(|_| Stop::Node)?;
+        .ok_or_else(unfit)?;
+    let url = requests::text(&body["url"], 1, 2000).ok_or_else(unfit)?;
+    let parsed = Url::parse(url).map_err(|_| unfit())?;
     let plain = parsed.scheme() == "https"
         && parsed.username().is_empty()
         && parsed.password().is_none()
         && parsed.fragment().is_none_or(str::is_empty);
     let interval = requests::integer(&body["minIntervalSeconds"], 60)
         .filter(|seconds| *seconds <= 86_400)
-        .ok_or(Stop::Node)?;
+        .ok_or_else(unfit)?;
     // Printable ASCII: it goes in a header.
     let credential = match body.get("credential") {
         None => None,
@@ -170,7 +178,7 @@ fn input(call: &Call) -> Result<Input, Stop> {
                 .filter(|c| {
                     (1..=2000).contains(&c.len()) && c.bytes().all(|b| b.is_ascii_graphic())
                 })
-                .ok_or(Stop::Node)?
+                .ok_or_else(unfit)?
                 .to_owned(),
         ),
     };
@@ -178,8 +186,15 @@ fn input(call: &Call) -> Result<Input, Stop> {
         .host_str()
         .is_some_and(|host| egress(call).allows(host));
     let keyless = credential.is_some() && call.env.connector_key.is_none();
-    if !plain || !allowed || keyless {
-        return Err(Stop::Node);
+    let refused = |message: &'static str| Err(ApiError::validation(message).into());
+    if !plain {
+        return Err(unfit().into());
+    }
+    if !allowed {
+        return refused("destination_not_allowed");
+    }
+    if keyless {
+        return refused("credentials_disabled");
     }
     Ok(Input {
         name: name.to_owned(),
@@ -238,7 +253,9 @@ async fn record(call: &Call, id: Uuid) -> Result<Option<Record>, Stop> {
 async fn owned(call: &Call) -> Result<Record, Stop> {
     call.require(Action::ManageProjectSettings)?;
     let id = call.id("connector_id")?;
-    record(call, id).await?.ok_or(Stop::Node)
+    record(call, id)
+        .await?
+        .ok_or_else(|| ApiError::not_found().into())
 }
 
 async fn audit(call: &Call, action: &str, target: Uuid, metadata: Value) -> Result<(), Stop> {
@@ -271,7 +288,7 @@ pub(super) async fn create(call: &Call) -> Result<Answer, Stop> {
     let input = input(call)?;
     let key = source_key(&input.name)
         .filter(|key| key != PROJECT_KEY)
-        .ok_or(Stop::Node)?;
+        .ok_or_else(|| ApiError::validation("that name cannot be used"))?;
     let project = call.project()?;
     let mut tx = call.state.tenant(&call.access.org_id).await?;
     // One at a time per project, so two cannot both take the last place.
@@ -285,7 +302,7 @@ pub(super) async fn create(call: &Call) -> Result<Answer, Stop> {
             .fetch_one(&mut *tx)
             .await?;
     if total >= MAX_CONNECTORS {
-        return Err(Stop::Node);
+        return Err(taken().into());
     }
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO project_connectors (org_id, project_id, key, created_by, name, url, min_interval_seconds) \
@@ -300,7 +317,7 @@ pub(super) async fn create(call: &Call) -> Result<Answer, Stop> {
     .bind(input.interval)
     .fetch_optional(&mut *tx)
     .await?
-    .ok_or(Stop::Node)?;
+    .ok_or_else(taken)?;
     if let (Some(credential), Some(secret)) = (&input.credential, &call.env.connector_key) {
         sqlx::query("UPDATE project_connectors SET secret = $2 WHERE id = $1")
             .bind(id)
@@ -327,7 +344,7 @@ pub(super) async fn update(call: &Call) -> Result<Answer, Stop> {
         .and_then(|url| url.host_str().map(str::to_owned))
         .unwrap_or_default();
     if input.credential.is_none() && current.has_credential && host != current.host() {
-        return Err(Stop::Node);
+        return Err(ApiError::validation("credential_required_for_new_host").into());
     }
     let project = call.project()?;
     let secret = match (&input.credential, &call.env.connector_key) {
@@ -354,7 +371,9 @@ pub(super) async fn update(call: &Call) -> Result<Answer, Stop> {
     .bind(keeping)
     .fetch_optional(&mut *tx)
     .await?;
-    let id = saved.ok_or(Stop::Node)?;
+    let id = saved.ok_or_else(|| {
+        ApiError::conflict("the source changed while you were editing it; open it again")
+    })?;
     let metadata = json!({ "host": host, "credentialChanged": secret.is_some() });
     call.audit(&mut tx, "connector.updated", id, metadata)
         .await?;
@@ -467,7 +486,8 @@ pub(super) async fn data(call: &Call, asked_to_refresh: bool) -> Result<Answer, 
     drop(tx);
     let mut wanted = Vec::new();
     for screen in &screens {
-        bind::sources(screen, &mut wanted).ok_or(Stop::Node)?;
+        bind::sources(screen, &mut wanted)
+            .ok_or_else(|| ApiError::internal("a screen could not be read"))?;
     }
     let mut sources = Vec::new();
     if let Some(at) = wanted.iter().position(|source| source == PROJECT_KEY) {

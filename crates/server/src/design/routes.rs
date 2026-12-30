@@ -25,8 +25,8 @@ use uuid::Uuid;
 
 use super::{
     catalog_routes, comments, connector_routes, import_routes, job_events, job_routes, pin_routes,
-    requests, system_library, system_routes, Author, DesignError, DesignStore, Env, NativeScreens,
-    Origin,
+    requests, system_library, system_routes, Author, DesignError, DesignErrorCode, DesignStore,
+    Env, NativeScreens, Origin,
 };
 use crate::{
     auth::{ProjectAccess, Windows},
@@ -266,11 +266,20 @@ impl From<ApiError> for Stop {
     }
 }
 
-/// A refusal of the store wrote nothing. A failure of the database may have been a commit that happened.
+/// The refusals of the store as `toDesignHttpError` answers them. A failure of the database may have been a commit that happened.
 impl From<DesignError> for Stop {
     fn from(error: DesignError) -> Self {
         match error {
-            DesignError::Refused(..) => Self::Node,
+            DesignError::Refused(code, message) => Self::Refuse(match code {
+                DesignErrorCode::ElementLocked => ApiError::element_locked(message),
+                DesignErrorCode::VersionConflict
+                | DesignErrorCode::NothingToUndo
+                | DesignErrorCode::NothingToRedo => ApiError::conflict(message),
+                DesignErrorCode::NotFound
+                | DesignErrorCode::FileNotFound
+                | DesignErrorCode::RevisionNotFound => ApiError::not_found(),
+                _ => ApiError::validation(message),
+            }),
             DesignError::Database(error) => error.into(),
         }
     }
@@ -356,12 +365,12 @@ impl Call {
         found.map_or("", |(_, value)| value)
     }
 
-    /// The id of a parameter that is one; anything else is Node's to refuse.
+    /// The id of a parameter that is one; anything else is not found.
     pub fn id(&self, name: &str) -> Result<Uuid, Stop> {
         Some(self.param(name))
             .filter(|id| is_uuid(id))
             .and_then(|id| Uuid::parse_str(id).ok())
-            .ok_or(Stop::Node)
+            .ok_or_else(|| ApiError::not_found().into())
     }
 
     pub fn project(&self) -> Result<Uuid, Stop> {
@@ -400,23 +409,27 @@ impl Call {
         Ok(self.access.require(action)?)
     }
 
-    pub fn has_body(&self) -> bool {
-        !self.body.is_empty()
-    }
-
     pub fn body_len(&self) -> usize {
         self.body.len()
     }
 
-    /// The body as JSON; anything else is for Node to judge.
+    /// The body as Fastify parses it: what is not JSON at all is a failure, what is text stays text.
     pub fn body(&self) -> Result<Value, Stop> {
+        let unparsed = |cause: &str| Stop::Refuse(ApiError::internal(cause));
         let kind = self.parts.headers.get(header::CONTENT_TYPE);
-        let kind = kind.and_then(|kind| kind.to_str().ok()).ok_or(Stop::Node)?;
+        let kind = kind.and_then(|kind| kind.to_str().ok()).unwrap_or_default();
         let essence = kind.split(';').next().unwrap_or_default().trim();
-        if !essence.eq_ignore_ascii_case("application/json") {
-            return Err(Stop::Node);
+        if kind.is_empty() && self.body.is_empty() {
+            Ok(Value::Null)
+        } else if essence.eq_ignore_ascii_case("application/json") {
+            serde_json::from_slice(&self.body).map_err(|_| unparsed("invalid JSON body"))
+        } else if essence.eq_ignore_ascii_case("text/plain") {
+            Ok(Value::String(
+                String::from_utf8_lossy(&self.body).into_owned(),
+            ))
+        } else {
+            Err(unparsed("unsupported media type"))
         }
-        serde_json::from_slice(&self.body).map_err(|_| Stop::Node)
     }
 
     pub fn query(&self) -> Query {

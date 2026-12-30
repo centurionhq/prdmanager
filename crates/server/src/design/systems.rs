@@ -110,7 +110,8 @@ pub async fn create(
     if held >= MAX_PROJECT_DESIGN_SYSTEMS {
         let max = MAX_PROJECT_DESIGN_SYSTEMS;
         let message = format!("a project holds at most {max} design systems");
-        return Err(DesignError::new(Code::EditRejected, message));
+        // A 409 of the routes.
+        return Err(DesignError::new(Code::VersionConflict, message));
     }
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO design_systems (org_id, project_id, name, category, origin, version, created_by) \

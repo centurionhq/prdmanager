@@ -205,12 +205,11 @@ fn tokens_from_json(text: &str) -> Option<Tokens> {
     Some(tokens)
 }
 
-/// The document of the files and what of them was not understood. `None` if nothing in them is a design
-/// system.
+/// The document of the files and what of them was not understood, or why they make no design system.
 pub(super) fn from_files(
     name: &str,
     files: &[(String, String)],
-) -> Option<(SystemDocument, Vec<String>)> {
+) -> Result<(SystemDocument, Vec<String>), String> {
     let mut document = blank(name);
     let mut unrecognized = Vec::new();
     let mut used = 0;
@@ -224,12 +223,12 @@ pub(super) fn from_files(
         } else if extension == "md" {
             // Before reading it: the size is what bounds the work.
             if content.encode_utf16().count() > TEXT_CHARS {
-                return None;
+                return Err(format!("{file} is too long"));
             }
             document.rules = plain_prose(content);
             document.voice = plain_prose(&voice(content));
             if document.voice.encode_utf16().count() > NOTES_CHARS {
-                return None;
+                return Err(format!("the voice section of {file} is too long"));
             }
             used += 1;
         } else if let Some(tokens) = (extension == "json")
@@ -243,7 +242,10 @@ pub(super) fn from_files(
         }
     }
     unrecognized.truncate(MAX_REPORTED);
-    (used > 0).then_some((document, unrecognized))
+    if used == 0 {
+        return Err("nothing in those files is a design system: send CSS variables, a DESIGN.md or a token JSON".to_owned());
+    }
+    Ok((document, unrecognized))
 }
 
 /// What each file gives, so a person can see it before anything is created.
@@ -252,7 +254,7 @@ pub(super) fn describe(files: &[(String, String)]) -> Vec<Value> {
         .iter()
         .map(|file| {
             let read = from_files("x", std::slice::from_ref(file));
-            let Some((document, unrecognized)) = read else {
+            let Ok((document, unrecognized)) = read else {
                 return json!({ "name": file.0, "recognized": false, "colors": 0, "typography": 0,
                     "spacing": 0, "radius": 0, "shadow": 0, "prose": false, "ignored": [] });
             };
@@ -420,6 +422,6 @@ mod tests {
         assert!(
             tokens_to_tailwind(&document.tokens).contains("\"spacing\": {\n        \"1\": \"4px\"")
         );
-        assert!(from_files("x", &[("a.txt".to_owned(), String::new())]).is_none());
+        assert!(from_files("x", &[("a.txt".to_owned(), String::new())]).is_err());
     }
 }

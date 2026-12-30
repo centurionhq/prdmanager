@@ -154,7 +154,7 @@ async fn capture(call: &Call, attachment: &str) -> Result<(Imported, Uuid), Stop
     let id = Some(attachment)
         .filter(|id| is_uuid(id))
         .and_then(|id| Uuid::parse_str(id).ok())
-        .ok_or(Stop::Node)?;
+        .ok_or_else(ApiError::not_found)?;
     let mut tx = call.state.tenant(&call.access.org_id).await?;
     let found: Option<Attached> = sqlx::query_as(
         "SELECT a.name, a.path, a.width, a.height, c.id FROM attachments a \
@@ -166,8 +166,8 @@ async fn capture(call: &Call, attachment: &str) -> Result<(Imported, Uuid), Stop
     .bind(call.project()?)
     .fetch_optional(&mut *tx)
     .await?;
-    let (name, path, width, height, conversation) = found.ok_or(Stop::Node)?;
-    let path = path.ok_or(Stop::Node)?;
+    let (name, path, width, height, conversation) = found.ok_or_else(ApiError::not_found)?;
+    let path = path.ok_or_else(ApiError::not_found)?;
     Ok((
         imports::from_capture(&name, &path, width, height),
         conversation,
@@ -280,12 +280,11 @@ pub(super) async fn keep(
 pub(super) async fn import(call: &Call) -> Result<Answer, Stop> {
     call.require(Action::EditDocument)?;
     let body = call.body()?;
-    let asked = asked(&body).ok_or(Stop::Node)?;
+    let asked = asked(&body).ok_or_else(|| ApiError::validation("invalid request"))?;
     let source = body["source"].as_str().unwrap_or_default();
-    if unavailable(call, &egress(call), source).is_some() {
-        return Err(Stop::Node);
+    if let Some((_, message)) = unavailable(call, &egress(call), source) {
+        return Err(ApiError::conflict(message).into());
     }
-    // What the network failed to give is answered here: Node would ask for it again.
     let (imported, conversation) = fetched(call, asked).await.map_err(|missed| match missed {
         Missed::Source(message) => Stop::from(ApiError::validation(message)),
         Missed::Broken(error) => error.into(),
