@@ -91,9 +91,9 @@ async function main(): Promise<void> {
 
   // ADR-012 D7: design generation runs in this process, and only when there is a model to run it.
   const screenRenderer = env.designRenderer && createScreenRenderer({ browserPath: env.designRenderer.browserPath, log: app.log });
-  const designJobs = llmClient && createDesignJobRunner({ pool, graphDb, llmClient, env, renderer: screenRenderer, model: env.deepseek!.model, concurrency: env.designJobs.concurrency, logger: app.log });
+  const designJobs = llmClient && !env.rustJobLanes?.includes('design') ? createDesignJobRunner({ pool, graphDb, llmClient, env, renderer: screenRenderer, model: env.deepseek!.model, concurrency: env.designJobs.concurrency, logger: app.log }) : undefined;
 
-  const exportJobs = createExportJobRunner({ pool, renderer, logger: app.log });
+  const exportJobs = createExportJobRunner({ pool, renderer, logger: app.log, except: env.rustJobLanes });
 
   installShutdown({
     run: async (signal) => {
