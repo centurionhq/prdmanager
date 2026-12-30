@@ -24,6 +24,7 @@ La unit carga el mismo `.env` que Node, así que los valores son los mismos:
 | `DATABASE_URL` | Postgres, con el rol `prdm_app` (nunca `prdm_owner`: se saltaría la seguridad por fila) |
 | `BETTER_AUTH_SECRET` | verificar la cookie de sesión |
 | `PRDM_PUBLIC_URL` | nombre de la cookie y cabeceras de seguridad |
+| `PRDM_TRUSTED_ORIGINS` | chequeo de origen de los pedidos que escriben |
 | `FALKORDB_PASSWORD` (y `FALKORDB_HOST`, `PRDM_FALKORDB_PORT`, `FALKORDB_GRAPH_NAMESPACE`) | leer el grafo |
 | `DEEPSEEK_API_KEY` | que las lecturas de Construir existan, igual que en Node |
 | `NODE_ENV`, `PRDM_PREVIEW_URL` | nombre de la cookie, HSTS y `frame-src` |

@@ -39,6 +39,8 @@ pub struct Settings {
     /// `PRDM_PREVIEW_URL`, as an origin.
     pub(crate) preview_origin: Option<String>,
     falkor_url: String,
+    /// `PRDM_TRUSTED_ORIGINS`: who may send a request that writes.
+    trusted_origins: Vec<String>,
     namespace: Option<String>,
     pub(crate) node_env: Option<String>,
 }
@@ -101,6 +103,13 @@ impl Settings {
             public_url,
             preview_origin,
             falkor_url: format!("falkor://:{password}@{host}:{port}"),
+            trusted_origins: var("PRDM_TRUSTED_ORIGINS")
+                .unwrap_or_default()
+                .split(',')
+                .map(str::trim)
+                .filter(|origin| !origin.is_empty())
+                .map(str::to_owned)
+                .collect(),
             namespace: var("FALKORDB_GRAPH_NAMESPACE"),
             node_env: var("NODE_ENV"),
         }))
@@ -132,7 +141,8 @@ impl AppState {
         let cookie =
             session_cookie_name(settings.node_env.as_deref(), settings.public_url.as_str());
         Self {
-            auth: SessionAuth::new(pool.clone(), &settings.secret, cookie),
+            auth: SessionAuth::new(pool.clone(), &settings.secret, cookie)
+                .with_trusted_origins(&settings.trusted_origins),
             pool,
             falkor: Arc::default(),
             settings: Arc::new(settings.clone()),

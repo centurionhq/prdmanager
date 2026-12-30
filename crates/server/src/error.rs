@@ -28,6 +28,12 @@ impl ApiError {
         }
     }
 
+    /// The message of the envelope.
+    #[must_use]
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
     /// 400 `validation_error`.
     pub fn validation(message: impl Into<Message>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, "validation_error", message)
