@@ -113,4 +113,25 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: history', () => {
     await parity.same(`${project}/audit-log/facets`, { cookie: admin.cookie, status: 200 });
     await parity.same(`${org}/audit-log/facets`, { cookie: admin.cookie, status: 403 });
   });
+
+  test('project commits', async () => {
+    const commits: [string, string, string[], string][] = [
+      ['a'.repeat(40), '2026-01-01T00:00:00Z', ['main'], 'baseline'],
+      ['b'.repeat(40), '2026-01-02T00:00:00Z', ['main', 'feat/ñ'], 'preview'],
+      ['c'.repeat(40), '2026-01-02T00:00:00Z', ['feat/ñ'], 'import'],
+    ];
+    for (const [sha, date, branches, trust] of commits) {
+      await parity.pg.ownerPool.query(
+        `INSERT INTO commits (org_id, project_id, sha, trust, author, date, subject, refs, files, branches)
+         VALUES ($1, $2, $3, $4, 'Ana', $5, 'feat: «algo»', '{WO-001}', '{src/a.ts}', $6)`,
+        [orgId, projectId, sha, trust, date, branches],
+      );
+    }
+    const url = `${project}/commits`;
+    for (const query of ['', '?ref=main', '?ref=feat%2F%C3%B1&limit=1', '?ref=nope', '?limit=200&other=1']) await parity.same(url + query, { cookie: viewer.cookie, status: 200 });
+    for (const query of ['?ref=', '?limit=x', '?cursor=zz', '?ref=a&ref=b']) await parity.same(url + query, { cookie: viewer.cookie, status: 400 });
+    expect(await pages(`${url}?limit=1`, viewer)).toBe(3);
+    await parity.same(url, { status: 401 });
+    await parity.same(url, { cookie: outsider.cookie, status: 404 });
+  });
 });

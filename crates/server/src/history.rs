@@ -22,6 +22,7 @@ use crate::{
 const ORGANIZATION: &str = "/api/app/organizations/{org_slug}";
 const PROJECT: &str = "/api/app/organizations/{org_slug}/projects/{project_slug}";
 const DEFAULT_AUDIT_LIMIT: i64 = 50;
+const DEFAULT_COMMITS_LIMIT: i64 = 50;
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
@@ -29,6 +30,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route(&format!("{ORGANIZATION}/audit-log"), get(org_audit_log))
         .route(&format!("{PROJECT}/audit-log/facets"), get(project_facets))
         .route(&format!("{ORGANIZATION}/audit-log/facets"), get(org_facets))
+        .route(&format!("{PROJECT}/commits"), get(commits))
 }
 
 /// An ISO-8601 instant as `auditLogQuerySchema` takes it and as `new Date` reads it: a day past the
@@ -401,4 +403,63 @@ async fn org_facets(
         return Err(ApiError::forbidden());
     }
     facets(&state, &access.org_id, None).await
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct Commit {
+    sha: String,
+    subject: String,
+    author: String,
+    #[serde(serialize_with = "iso")]
+    date: DateTime<Utc>,
+    refs: Vec<String>,
+    files: Vec<String>,
+    trust: String,
+}
+
+async fn commit_rows(
+    state: &AppState,
+    access: &ProjectAccess,
+    branch: Option<&str>,
+    cursor: Option<&Cursor>,
+    limit: i64,
+) -> Result<Vec<Commit>, ApiError> {
+    let mut tx = state.tenant(&access.org_id).await?;
+    Ok(sqlx::query_as(
+        "SELECT sha, subject, author, date, refs, files, trust::text AS trust FROM commits \
+         WHERE project_id = $1::uuid AND org_id = $2 \
+           AND ($3::text IS NULL OR branches @> ARRAY[$3]::text[]) \
+           AND ($4::timestamptz IS NULL OR date < $4 OR (date = $4 AND sha < $5)) \
+         ORDER BY date DESC, sha DESC LIMIT $6",
+    )
+    .bind(&access.project_id)
+    .bind(&access.org_id)
+    .bind(branch)
+    .bind(cursor.map(|cursor| cursor.timestamp))
+    .bind(cursor.map(|cursor| cursor.id.as_str()))
+    .bind(limit + 1)
+    .fetch_all(&mut *tx)
+    .await?)
+}
+
+async fn commits(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+    query: Query,
+) -> Result<Json<Value>, ApiError> {
+    access.require(Action::View)?;
+    let branch = query.string("ref", 1, usize::MAX)?;
+    let page = PageRequest::read(&query)?;
+    let limit = page.limit.unwrap_or(DEFAULT_COMMITS_LIMIT);
+    let rows = commit_rows(&state, &access, branch, page.cursor.as_ref(), limit)
+        .await
+        .map_err(|_| invalid_cursor())?;
+    let (commits, next_cursor) =
+        paginate(rows, usize::try_from(limit).unwrap_or(0), |row| Cursor {
+            timestamp: row.date,
+            id: row.sha.clone(),
+        });
+    Ok(Json(
+        json!({ "commits": commits, "nextCursor": next_cursor }),
+    ))
 }
