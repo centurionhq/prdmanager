@@ -140,7 +140,7 @@ async fn all_organizations(State(state): State<AppState>, _: Superadmin) -> Repl
 /// `projectSettingsSchema` of `packages/contracts`: its fields and defaults, and no other field.
 #[derive(Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-struct Settings {
+pub(crate) struct Settings {
     folders: BTreeMap<DocKind, String>,
     ignore: Vec<String>,
     git: Git,
