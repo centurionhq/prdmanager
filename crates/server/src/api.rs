@@ -118,8 +118,11 @@ async fn finish(State(policy): State<SecurityHeaders>, mut response: Response) -
         policy.after_nonce
     );
     let headers = response.headers_mut();
+    // A handler that names its own policy keeps it: downloads are sandboxed.
     if let Ok(csp) = HeaderValue::from_str(&csp) {
-        headers.insert(header::CONTENT_SECURITY_POLICY, csp);
+        headers
+            .entry(header::CONTENT_SECURITY_POLICY)
+            .or_insert(csp);
     }
     let mut set = |name: HeaderName, value| headers.insert(name, HeaderValue::from_static(value));
     set(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
@@ -130,10 +133,11 @@ async fn finish(State(policy): State<SecurityHeaders>, mut response: Response) -
             "max-age=63072000; includeSubDomains; preload",
         );
     }
-    // Fastify names the charset, axum's `Json` does not.
-    if headers
-        .get(header::CONTENT_TYPE)
-        .is_some_and(|value| value == "application/json")
+    // Fastify names the charset, axum's `Json` does not. A download keeps its stored type.
+    if !headers.contains_key(header::CONTENT_DISPOSITION)
+        && headers
+            .get(header::CONTENT_TYPE)
+            .is_some_and(|value| value == "application/json")
     {
         headers.insert(
             header::CONTENT_TYPE,
