@@ -1,5 +1,5 @@
 //! `POST .../import` (`import.ts` and `import-repository.ts`): the one bootstrap of an empty project
-//! from a local repository. The gateway imports what holds; every refusal is Node's to word.
+//! from a local repository.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -20,9 +20,9 @@ use sqlx::{types::Json as Stored, PgConnection};
 use uuid::Uuid;
 
 use super::{
-    forward, length, limit,
+    length, limit,
     prdm_yaml::{self, safe_path, ProjectFile},
-    read, strict, token_project, Ctx,
+    read, refusal, strict, token_project, Ctx,
 };
 use crate::{
     auth::{BearerAuth, Scope, Token},
@@ -92,37 +92,83 @@ struct Baseline {
     governs: BTreeMap<String, BTreeMap<String, Option<String>>>,
 }
 
-fn baseline(text: &str) -> Option<Baseline> {
-    let value: Value = serde_json::from_str(text).ok()?;
+fn baseline(text: &str) -> Result<Baseline, String> {
+    let invalid = |what: &str| {
+        format!("invalid .prdm/baseline.json: .prdm/baseline.json {what}; restore it from git or delete it to re-baseline")
+    };
+    let value: Value = serde_json::from_str(text).map_err(|_| invalid("is not valid JSON"))?;
     // An array would deserialize too.
-    let value = value.is_object().then_some(value)?;
-    Baseline::deserialize(value)
-        .ok()
+    let value = value.is_object().then_some(value);
+    value
+        .and_then(|value| Baseline::deserialize(value).ok())
         .filter(|baseline| baseline.version == 1)
+        .ok_or_else(|| invalid("has an invalid baseline format"))
 }
 
-/// The documents, only if every one holds and sits directly in the folder of its kind, named after
-/// its id.
-fn parsed(sources: &[Source], file: &ProjectFile) -> Option<Vec<ParsedDoc>> {
+/// `assertSafeImportSourcePath`: the document sits directly in the folder of its kind, named after its
+/// id.
+fn placed(doc: &ParsedDoc, file: &ProjectFile) -> Result<(), String> {
+    let (id, path) = (doc.id(), doc.node.source_path.as_str());
+    let folder = file.folders.get(doc.kind()).map_or("", String::as_str);
+    let name = path
+        .strip_prefix(folder)
+        .and_then(|rest| rest.strip_prefix('/'));
+    let wrong = if path.contains('\0') {
+        "source_path must not contain NUL bytes".to_owned()
+    } else if path.contains('\\') {
+        "source_path must use forward slashes".to_owned()
+    } else if path.starts_with('/') {
+        "source_path must be a relative path".to_owned()
+    } else if !safe_path(path) {
+        "source_path must not contain \".\" or \"..\" segments".to_owned()
+    } else {
+        match name {
+            None => format!(
+                "source_path must be inside \"{folder}\" (its kind's folder), got \"{path}\""
+            ),
+            Some(name) if name.is_empty() || name.contains('/') => {
+                format!("source_path must be directly inside \"{folder}\" (no subdirectories)")
+            }
+            Some(name) if !name.starts_with(id) => {
+                format!("source_path's file name must start with \"{id}\", got \"{name}\"")
+            }
+            Some(name) if name.strip_suffix(".md").is_none() => {
+                "source_path must end with \".md\"".to_owned()
+            }
+            Some(_) => return Ok(()),
+        }
+    };
+    Err(format!("{id}: {wrong}"))
+}
+
+fn parsed(sources: &[Source], file: &ProjectFile) -> Result<Vec<ParsedDoc>, String> {
     let scan = scan_contents(
         sources
             .iter()
             .map(|s| (s.source_path.as_str(), s.content.as_str())),
     );
-    let placed = |doc: &ParsedDoc| {
-        let path = &doc.node.source_path;
-        let folder = file.folders.get(doc.kind())?;
-        let name = path.strip_prefix(folder.as_str())?.strip_prefix('/')?;
-        let fits = safe_path(path)
-            && !name.contains('/')
-            && name.starts_with(doc.id())
-            && name.strip_suffix(".md").is_some();
-        fits.then_some(())
-    };
-    let holds = scan.errors.is_empty()
-        && scan.docs.len() == sources.len()
-        && scan.docs.iter().all(|doc| placed(doc).is_some());
-    holds.then_some(scan.docs)
+    if !scan.errors.is_empty() {
+        let errors: Vec<String> = scan
+            .errors
+            .iter()
+            .map(|e| format!("{}: {}", e.path, e.error))
+            .collect();
+        return Err(format!("invalid document(s): {}", errors.join("; ")));
+    }
+    if scan.docs.len() != sources.len() {
+        return Err("one or more documents could not be parsed as prdm documents (missing id/type frontmatter)".to_owned());
+    }
+    scan.docs.iter().try_for_each(|doc| placed(doc, file))?;
+    Ok(scan.docs)
+}
+
+/// What the request brings, or why it is refused, in the order of `import.ts`.
+fn checked(input: &Import) -> Result<(ProjectFile, Vec<ParsedDoc>, Option<Baseline>), String> {
+    let file = prdm_yaml::parse(&input.prdm_yaml)
+        .map_err(|error| format!("invalid .prdm.yaml: .prdm.yaml is invalid: {error}"))?;
+    let docs = parsed(&input.documents, &file)?;
+    let baseline = input.baseline_json.as_deref().map(baseline).transpose()?;
+    Ok((file, docs, baseline))
 }
 
 async fn import(
@@ -159,19 +205,12 @@ async fn import(
         Ok(body) => body,
         Err(refused) => return refused,
     };
-    let checked = strict::<Import>(&parts.headers, &body)
-        .filter(Import::holds)
-        .and_then(|request| {
-            let file = prdm_yaml::parse(&request.prdm_yaml)?;
-            let docs = parsed(&request.documents, &file)?;
-            let baseline = match &request.baseline_json {
-                Some(text) => Some(baseline(text)?),
-                None => None,
-            };
-            Some((request, file, docs, baseline))
-        });
-    let Some((input, file, docs, baseline)) = checked else {
-        return forward(&ctx, parts, body).await;
+    let Some(input) = strict::<Import>(&parts.headers, &body).filter(Import::holds) else {
+        return refusal(&parts.headers, &body, "invalid import request body");
+    };
+    let (file, docs, baseline) = match checked(&input) {
+        Ok(checked) => checked,
+        Err(message) => return ApiError::validation(message).into_response(),
     };
     let ip = forwarded::client_ip(&parts.headers, peer.ip(), ctx.trust_proxy).to_string();
     let user_agent = parts
@@ -203,8 +242,10 @@ async fn import(
                 .collect();
             Json(json!({ "imported": documents.len(), "documents": documents })).into_response()
         }
-        // The project is not empty.
-        Ok(false) => forward(&ctx, parts, body).await,
+        Ok(false) => ApiError::conflict(
+            "the target project already has documents; import requires an empty project",
+        )
+        .into_response(),
         Err(error) => ApiError::internal(error).into_response(),
     }
 }

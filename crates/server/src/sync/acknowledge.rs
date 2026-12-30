@@ -10,12 +10,11 @@ use axum::{
     routing::post,
     Extension, Json, Router,
 };
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 use super::{
-    baseline::open_work_order, forward, is_doc_id, length, read, strict, token_project, Ctx,
+    baseline::open_work_order, forward, is_doc_id, length, object, read, token_project, Ctx,
 };
 use crate::{
     auth::{BearerAuth, ProjectAccess, Scope, Token},
@@ -42,12 +41,25 @@ pub(super) fn router() -> Router<AppState> {
         )
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Acknowledge {
     target: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    /// Only a token gives one.
     reason: Option<String>,
+}
+
+impl Acknowledge {
+    fn from(body: &Map<String, Value>, kind: &str) -> Option<Self> {
+        let text = |key: &str| body.get(key).and_then(Value::as_str);
+        let target = text("target").filter(|target| *target == "all" || is_doc_id(target))?;
+        let reason = match kind {
+            "token" => Some(text("reason").filter(|reason| length(reason, 1, 500))?),
+            _ => None,
+        };
+        Some(Self {
+            target: target.to_owned(),
+            reason: reason.map(str::to_owned),
+        })
+    }
 }
 
 /// Who acknowledges, for the audit.
@@ -125,16 +137,12 @@ async fn acknowledge(
         Ok(body) => body,
         Err(refused) => return refused,
     };
-    // A token has to say why; a session does not send it.
-    let fits = |body: &Acknowledge| {
-        (body.target == "all" || is_doc_id(&body.target))
-            && match &body.reason {
-                Some(reason) => actor.kind == "token" && length(reason, 1, 500),
-                None => actor.kind == "user",
-            }
+    let input = match object(&parts.headers, &body, "invalid body") {
+        Ok(object) => Acknowledge::from(&object, actor.kind),
+        Err(refused) => return refused,
     };
-    let Some(input) = strict::<Acknowledge>(&parts.headers, &body).filter(fits) else {
-        return forward(ctx, parts, body).await;
+    let Some(input) = input else {
+        return ApiError::validation("invalid body").into_response();
     };
     let ip = forwarded::client_ip(&parts.headers, peer.ip(), ctx.trust_proxy).to_string();
     let user_agent = parts
@@ -143,8 +151,7 @@ async fn acknowledge(
         .and_then(|value| value.to_str().ok());
     match apply(state, ctx, &actor, &input, ip, user_agent).await {
         Ok(Some(report)) => Json(json!({ "report": report })).into_response(),
-        // What the engine or the audit refuses, Node answers itself; nothing was written.
-        Ok(None) | Err(StoreError::Refused(_)) => forward(ctx, parts, body).await,
+        Ok(None) => forward(ctx, parts, body).await,
         Err(error) => ApiError::internal(error).into_response(),
     }
 }

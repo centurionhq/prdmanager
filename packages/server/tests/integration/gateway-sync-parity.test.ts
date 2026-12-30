@@ -57,6 +57,15 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: sync', () => {
 
   const json = (headers: Record<string, string>) => ({ 'content-type': 'application/json', ...headers });
 
+  /** The gateway refuses `body` with the status and the body Node does, without forwarding it. */
+  async function refused(url: string, headers: Record<string, string>, body: string, status: number, node = { url, headers }) {
+    const { host: _, ...own } = node.headers;
+    const expected = await onNode('POST', node.url, own, body);
+    const actual = await onRust('POST', url, headers, body);
+    expect([body, actual.status, actual.body]).toEqual([body, expected.status, expected.body]);
+    expect([body, actual.status]).toEqual([body, status]);
+  }
+
   async function ciToken(project: Project, scopes: TokenScope[]) {
     const created = await createCiToken(parity.pg.appPool, { orgId: org.id, projectIds: [project.id], name: 'ci', scopes, createdBy: owner.id, expiresAt: new Date(Date.now() + HOUR_MS) });
     return { id: created.record.id, headers: { authorization: `Bearer ${created.token}` } };
@@ -125,8 +134,10 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: sync', () => {
     });
     expect(comparable(await onRust('POST', url, headers, body))).toEqual(comparable(await onNode('POST', url, headers, body)));
     for (const bad of ['{}', '{"shas":[]}', '{"shas":["xyz"]}', '{"shas":["abcdef1"],"x":1}', '[["abcdef1"]]']) {
-      expect([bad, (await onRust('POST', url, headers, bad)).status]).toEqual([bad, FORWARDED]);
+      await refused(url, headers, bad, 400);
     }
+    await refused(url, headers, '{', 500);
+    await refused(url, { ...headers, 'content-type': 'text/plain' }, body, 400);
   });
 
   const HEAD = 'a'.repeat(40);
@@ -199,7 +210,7 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: sync', () => {
     expect(await onRust('POST', reportUrl(ofRust), keyed(b.headers, 'k2'), stale)).toEqual(await onNode('POST', reportUrl(ofNode), keyed(a.headers, 'k2'), stale));
     expect(await onRust('POST', reportUrl(ofRust), json(b.headers), report())).toEqual(await onNode('POST', reportUrl(ofNode), json(a.headers), report()));
     for (const bad of [report(HEAD, { extra: 1 }), report('XYZ'), report(HEAD, { dirty: [''] }), '{', report().replace('"symbol":null,', '')]) {
-      expect((await onRust('POST', reportUrl(ofRust), keyed(b.headers, 'k3'), bad)).status).toBe(FORWARDED);
+      await refused(reportUrl(ofRust), keyed(b.headers, 'k3'), bad, bad === '{' ? 500 : 400, { url: reportUrl(ofNode), headers: keyed(a.headers, 'k3') });
     }
     expect(await written(ofRust)).toEqual(await written(ofNode));
   });
@@ -310,9 +321,9 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: sync', () => {
     const url = (project: Project) => `/api/v1/projects/${project.graphProjectId}/drift/acknowledge`;
     const [a, b] = [await ci(ofNode), await ci(ofRust)];
     const byToken = JSON.stringify({ target: 'WO-002', reason: 'revisado' });
-    // A reason the audit refuses is refused before the commit: nothing is written when Node gets it.
+    // A reason the audit refuses is refused before the commit: nothing is written.
     const untouched = await written(ofRust);
-    expect((await onRust('POST', url(ofRust), json(b.headers), JSON.stringify({ target: 'WO-002', reason: 'Bearer abc' }))).status).toBe(FORWARDED);
+    expect((await onRust('POST', url(ofRust), json(b.headers), JSON.stringify({ target: 'WO-002', reason: 'Bearer abc' }))).status).toBe(500);
     expect(await written(ofRust)).toEqual(untouched);
     const node = await onNode('POST', url(ofNode), json(a.headers), byToken);
     const rust = await onRust('POST', url(ofRust), json(b.headers), byToken);
@@ -337,10 +348,13 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: sync', () => {
     const { host: __, ...asViewer } = await mutationHeaders(parity.app, { host }, parity.env.publicUrl, viewer.cookie);
     expect((await onRust('POST', session(ofRust), json({ ...asViewer, 'sec-fetch-site': 'same-origin' }), all)).status).toBe(403);
     expect((await onRust('POST', url(ofRust), json((await ciToken(ofRust, ['reports:write'])).headers), byToken)).status).toBe(403);
-    // What cannot be acknowledged, or does not fit, is Node's to answer; nothing is written.
-    for (const bad of [JSON.stringify({ target: 'WO-999', reason: 'r' }), JSON.stringify({ target: 'all' }), JSON.stringify({ target: 'x', reason: 'r' })]) {
-      expect((await onRust('POST', url(ofRust), json(b.headers), bad)).status).toBe(FORWARDED);
+    // What does not fit is refused; nothing is written.
+    for (const bad of [{ target: 'all' }, { target: 'x', reason: 'r' }, { target: 'all', reason: '' }, [], null]) {
+      await refused(url(ofRust), json(b.headers), JSON.stringify(bad), 400, { url: url(ofNode), headers: json(a.headers) });
     }
+    // Keys the schema does not know are dropped, as `z.object` does.
+    const extra = JSON.stringify({ target: 'WO-002', reason: 'otra vez', extra: 1 });
+    expect(await onRust('POST', url(ofRust), json(b.headers), extra)).toEqual(await onNode('POST', url(ofNode), json(a.headers), extra));
     await sql(`UPDATE documents SET origin = 'collab' WHERE project_id = $1 AND doc_id = 'WO-002'`, [ofRust.id]);
     expect((await onRust('POST', url(ofRust), json(b.headers), byToken)).status).toBe(FORWARDED);
   });
@@ -391,6 +405,12 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: sync', () => {
     const audit = (project: Project) => sql(`SELECT actor_type, actor_id, action, target, metadata, ip FROM audit_log WHERE project_id = $1`, [project.id]);
     expect(await audit(ofRust)).toEqual(await audit(ofNode));
     expect(await audit(ofRust)).toHaveLength(1);
+
+    for (const bad of [{ expectedSuggestion: 'x', reason: 'r' }, { expectedSuggestion: [''], reason: 'r' }, { expectedSuggestion: [], reason: '  ' }, { expectedSuggestion: [], expectedRemovals: null, reason: 'r' }]) {
+      await refused(`${base(ofRust, 'SDD-001')}/sync`, headers, JSON.stringify(bad), 400, { url: `${base(ofNode, 'SDD-001')}/sync`, headers: json(browser) });
+    }
+    // Without removals and with a key of more, both are taken as they are.
+    await refused(`${base(ofRust, 'SDD-001')}/sync`, headers, JSON.stringify({ expectedSuggestion: [], reason: 'r', extra: 1 }), 409, { url: `${base(ofNode, 'SDD-001')}/sync`, headers: json(browser) });
 
     await sql(`UPDATE documents SET origin = 'collab' WHERE project_id = $1 AND doc_id = 'SDD-002'`, [ofRust.id]);
     expect((await onRust('POST', `${base(ofRust, 'SDD-002')}/sync`, headers, JSON.stringify(input))).status).toBe(FORWARDED);
@@ -445,6 +465,11 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: sync', () => {
     const [first] = imported();
     for (const bad of [
       { prdmYaml: 'version: 2' },
+      { prdmYaml: '[1]' },
+      { prdmYaml: 'version: 1\nproject: { id: x, name: "" }\ngit: { max_commits: 0.5, enforce_refs: 1 }\nextra: 1\n' },
+      { prdmYaml: PRDM_YAML(ofRust.graphProjectId, 'ignore: &a [x]\n') },
+      { baselineJson: 'nope' },
+      { schema_version: 2 },
       { prdmYaml: PRDM_YAML(ofRust.graphProjectId, 'password: x\n') },
       { prdmYaml: PRDM_YAML(ofRust.graphProjectId, 'folders:\n  FR: ../fr\n') },
       { documents: [{ ...first!, sourcePath: 'docs/sdd/FR-007.md' }] },
@@ -453,7 +478,9 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: sync', () => {
       { documents: [{ sourcePath: 'docs/fr/x.md', content: 'no frontmatter' }] },
       { baselineJson: '[1,{},{}]' },
     ]) {
-      expect([bad, (await onRust('POST', url(ofRust), json(token.headers), request(ofRust, bad))).status]).toEqual([bad, FORWARDED]);
+      // A token of its own each: ten imports a minute.
+      const headers = json((await personalToken(owner.id, ['import:write'])).headers);
+      await refused(url(ofRust), headers, request(ofRust, bad), 400, { url: url(ofNode), headers });
     }
     expect((await importedRows(ofRust)).documents).toEqual([]);
 
@@ -464,7 +491,6 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: sync', () => {
     expect(await importedRows(ofRust)).toEqual(await importedRows(ofNode));
     // Published to the graph, not only stored.
     expect((await importedRows(ofRust)).project[0].slice(1)).toEqual([1, false]);
-    // A project with documents is Node's to refuse.
-    expect((await onRust('POST', url(ofRust), json(token.headers), request(ofRust))).status).toBe(FORWARDED);
+    await refused(url(ofRust), json(token.headers), request(ofRust), 409);
   });
 });

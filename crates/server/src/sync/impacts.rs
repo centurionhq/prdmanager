@@ -14,12 +14,12 @@ use axum::{
     routing::{get, post},
     Extension, Json, Router,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use serde_json::{json, Map, Value};
 use sqlx::{types::Json as Stored, PgConnection};
 use uuid::Uuid;
 
-use super::{forward, length, read, strict, Ctx};
+use super::{forward, length, object, read, Ctx};
 use crate::{
     auth::ProjectAccess,
     engine::{self, EngineTx, Project},
@@ -312,12 +312,9 @@ async fn drift(
     }
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
 #[allow(clippy::struct_field_names)] // the names of the request
 pub(crate) struct Expected {
     expected_suggestion: Vec<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     expected_removals: Option<Vec<String>>,
     reason: String,
 }
@@ -329,6 +326,24 @@ impl Expected {
             expected_suggestion: additions,
             expected_removals: Some(removals),
             reason: reason.to_owned(),
+        };
+        expected.holds().then_some(expected)
+    }
+
+    /// `syncImpactsPathsInputSchema`.
+    fn from(body: &Map<String, Value>) -> Option<Self> {
+        let list = |value: &Value| -> Option<Vec<String>> {
+            let items = value.as_array()?.iter();
+            items.map(|item| item.as_str().map(str::to_owned)).collect()
+        };
+        let removals = match body.get("expectedRemovals") {
+            Some(value) => Some(list(value)?),
+            None => None,
+        };
+        let expected = Self {
+            expected_suggestion: list(body.get("expectedSuggestion")?)?,
+            expected_removals: removals,
+            reason: body.get("reason")?.as_str()?.to_owned(),
         };
         expected.holds().then_some(expected)
     }
@@ -416,8 +431,12 @@ async fn sync(
         Ok(body) => body,
         Err(refused) => return refused,
     };
-    let Some(expected) = strict::<Expected>(&parts.headers, &body).filter(Expected::holds) else {
-        return forward(&ctx, parts, body).await;
+    let expected = match object(&parts.headers, &body, "invalid body") {
+        Ok(object) => Expected::from(&object),
+        Err(refused) => return refused,
+    };
+    let Some(expected) = expected else {
+        return ApiError::validation("invalid body").into_response();
     };
     let ip = forwarded::client_ip(&parts.headers, peer.ip(), ctx.trust_proxy).to_string();
     let user_agent = parts

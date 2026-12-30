@@ -9,7 +9,7 @@ use axum::{
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::{get, post},
-    Extension, Json, Router,
+    Json, Router,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -17,7 +17,7 @@ use serde_json::{json, Value};
 use sqlx::types::Json as Stored;
 use uuid::Uuid;
 
-use super::{forward, read, strict, token_project, Ctx};
+use super::{read, refusal, strict, token_project};
 use crate::{
     auth::{BearerAuth, Scope, Token},
     error::ApiError,
@@ -125,7 +125,6 @@ pub(super) fn is_sha(text: &str) -> bool {
 async fn policy_docs(
     State(state): State<AppState>,
     State(auth): State<BearerAuth>,
-    Extension(ctx): Extension<Ctx>,
     token: Token,
     Path(graph_project_id): Path<String>,
     request: Request<Body>,
@@ -152,7 +151,7 @@ async fn policy_docs(
         .map(|body| body.shas)
         .filter(|shas| (1..=MAX_SHAS).contains(&shas.len()) && shas.iter().all(|s| is_sha(s)));
     let Some(shas) = shas else {
-        return forward(&ctx, parts, body).await;
+        return refusal(&parts.headers, &body, "invalid body");
     };
     documents_at(&state, &token.org_id, project, &shas)
         .await
