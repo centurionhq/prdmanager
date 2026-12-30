@@ -224,17 +224,20 @@ describe('evaluateTargets', () => {
   const statuses = (...args: Parameters<typeof evaluateTargets>) =>
     Object.fromEntries(evaluateTargets(...args).map((target) => [target.id, target.status]));
 
-  it('idle: app estrictamente menor de 150 MiB y 0 contenedores de prueba', () => {
+  it('idle: app estrictamente menor de 150 MiB', () => {
     expect(statuses('idle', measured(149, 9000), { activeCopies: 0, unmet: false })).toEqual({
       'app-memory': 'ok',
-      'test-containers': 'ok',
       'active-copies': 'no aplica',
       'shared-memory': 'no aplica',
     });
-    expect(statuses('idle', measured(150, 0, 2), { activeCopies: 0, unmet: false })).toMatchObject({
-      'app-memory': 'excede',
-      'test-containers': 'excede',
-    });
+    expect(statuses('idle', measured(150, 0), { activeCopies: 0, unmet: false })).toMatchObject({ 'app-memory': 'excede' });
+  });
+
+  it('los contenedores de prueba son solo información: quedan encendidos y compartidos', () => {
+    const targets = evaluateTargets('idle', measured(1, 9000, 4), { activeCopies: 0, unmet: false });
+
+    expect(targets.map((target) => target.id)).not.toContain('test-containers');
+    expect(targets.map((target) => target.status)).not.toContain('excede');
   });
 
   it('idle con una precondición incumplida no da la app por buena', () => {
@@ -245,7 +248,6 @@ describe('evaluateTargets', () => {
   it('copies: 1,5 GiB o menos con 10 copias o más', () => {
     expect(statuses('copies', measured(900, 1536), { activeCopies: 10, unmet: false })).toEqual({
       'app-memory': 'no aplica',
-      'test-containers': 'no aplica',
       'active-copies': 'ok',
       'shared-memory': 'ok',
     });

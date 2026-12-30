@@ -192,8 +192,7 @@ export const MIN_ACTIVE_COPIES = 10;
  * @param {{ totals: { app: number, shared: number }, components: Array<{ component: string, instances: number }> }} measured
  * @param {{ activeCopies: number, unmet: boolean }} context
  */
-export function evaluateTargets(scenario, { totals, components }, { activeCopies, unmet }) {
-  const testContainers = components.find((c) => c.component === 'test-services')?.instances ?? 0;
+export function evaluateTargets(scenario, { totals }, { activeCopies, unmet }) {
   const status = (applies, passes, certifiable = true) => {
     if (!applies) return 'no aplica';
     if (!passes) return 'excede';
@@ -203,7 +202,6 @@ export function evaluateTargets(scenario, { totals, components }, { activeCopies
   const copies = scenario === 'copies';
   return [
     { id: 'app-memory', label: 'app menos de 150 MiB', status: status(idle, totals.app < APP_LIMIT, !unmet), value: totals.app, limit: APP_LIMIT },
-    { id: 'test-containers', label: '0 contenedores de prueba', status: status(idle, testContainers === 0), value: testContainers, limit: 0 },
     {
       id: 'active-copies',
       label: '10 copias activas o más',
