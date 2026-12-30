@@ -5,7 +5,7 @@
  * `/api/auth/sign-in/email` is understood identically here — there is no separate session mechanism.
  */
 import type { FastifyRequest } from 'fastify';
-import type { Auth } from '../auth/build-auth.js';
+import { readSession, type Auth } from '../auth/build-auth.js';
 import { toFetchRequest } from '../auth/to-fetch-request.js';
 import { ForbiddenError, UnauthorizedError } from '../errors.js';
 
@@ -27,7 +27,7 @@ export interface AppSessionContext {
  * run unauthenticated. */
 export async function requireAppSession(auth: Auth, req: FastifyRequest, publicUrl: string): Promise<AppSessionContext> {
   const headers = toFetchRequest(req, publicUrl).headers;
-  const result = await auth.api.getSession({ headers });
+  const result = await readSession(auth, headers);
   if (!result?.user) throw new UnauthorizedError();
   return {
     user: {

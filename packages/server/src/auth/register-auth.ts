@@ -5,9 +5,14 @@
 import { errorEnvelope } from '@prdm/contracts';
 import type { FastifyInstance } from 'fastify';
 import type { ServerEnv } from '../env.js';
-import { isRateLimitedAuthPath, resolveAuthRateLimitAccountKey, type AuthRateLimiters } from '../rate-limit/auth-rate-limits.js';
+import {
+  isRateLimitedAuthPath,
+  isSessionPasswordPath,
+  resolveAuthRateLimitAccountKey,
+  type AuthRateLimiters,
+} from '../rate-limit/auth-rate-limits.js';
 import { isAllowedAuthPath } from './allowlist.js';
-import type { Auth } from './build-auth.js';
+import { readSession, type Auth } from './build-auth.js';
 import { createHostGuardHook } from './host-guard.js';
 import { sendFetchResponse, toFetchRequest } from './to-fetch-request.js';
 
@@ -43,7 +48,9 @@ export function registerAuth(app: FastifyInstance, opts: RegisterAuthOptions): v
       }
 
       if (isRateLimitedAuthPath(pathname)) {
-        const accountKey = resolveAuthRateLimitAccountKey(pathname, req);
+        const accountKey = isSessionPasswordPath(pathname)
+          ? (await readSession(auth, toFetchRequest(req, env.publicUrl).headers))?.user.id
+          : resolveAuthRateLimitAccountKey(pathname, req);
         const result = await rateLimiters[pathname].check(req, accountKey);
         if (!result.allowed) {
           reply.header('retry-after', String(result.retryAfterSeconds));

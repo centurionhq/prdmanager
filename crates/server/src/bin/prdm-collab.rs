@@ -7,6 +7,7 @@ use prdm_server::collab::{
     config::CollabConfig,
     internal,
     permissions::PgPermissions,
+    revocations,
     room::DocumentRooms,
     socket::{router, Collab},
 };
@@ -30,6 +31,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .connect_lazy_with(config.database.clone());
     let cookie = session_cookie_name(config.node_env.as_deref(), &config.public_url);
     let rooms = DocumentRooms::new(pool.clone(), config.documents.clone());
+    revocations::spawn(pool.clone(), rooms.clone());
     let app = router(Collab {
         auth: SessionAuth::new(pool.clone(), &config.secret, cookie),
         trusted_origins: config.trusted_origins.clone(),

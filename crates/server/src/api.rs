@@ -19,7 +19,7 @@ use tower_http::{
 };
 
 use crate::{
-    construir, derived, designs, documents,
+    accounts, auth, construir, derived, designs, documents,
     error::ApiError,
     files, graph_reads, history, mcp, orgs,
     state::{AppState, Settings},
@@ -29,6 +29,21 @@ use crate::{
 /// Every module's routes. A method a route does not serve goes to `proxy`, like every other path.
 pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> Router {
     let headers = SecurityHeaders::new(settings);
+    let state = AppState::new(settings, trust_proxy);
+    // Off by default; without it these paths are forwarded with everything else.
+    let auth = auth::routes::router(settings, state.pool().clone(), trust_proxy).map_or_default(
+        |routes| {
+            routes
+                .route_layer(CatchPanicLayer::custom(|_| {
+                    ApiError::internal("a handler panicked").into_response()
+                }))
+                .route_layer(compression())
+                .route_layer(middleware::map_response_with_state(
+                    headers.clone(),
+                    finish_auth,
+                ))
+        },
+    );
     Router::new()
         .merge(files::router())
         .merge(graph_reads::router())
@@ -40,25 +55,40 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
         .merge(writes::router(proxy.clone()))
         .merge(sync::router(settings, trust_proxy, proxy.clone()))
         .merge(derived::router())
+        .merge(accounts::router(settings, &state))
         .route_layer(CatchPanicLayer::custom(|_| {
             ApiError::internal("a handler panicked").into_response()
         }))
-        // As @fastify/compress: from 1024 bytes, and only what is worth it.
-        .route_layer(
-            CompressionLayer::new()
-                // Brotli's default, 11, takes seconds and tens of MB on a large graph.
-                .quality(CompressionLevel::Precise(4))
-                .compress_when(SizeAbove::new(1024).and(compressible)),
-        )
+        .route_layer(compression())
         .route_layer(middleware::map_response_with_state(headers.clone(), finish))
         // After the layers: what MCP forwards must come back as Node sent it. It finishes its own answers.
         .merge(mcp::router(proxy.clone(), headers))
+        // With its own layers: better-auth names no charset.
+        .merge(auth)
         // After the layers, so that proxied answers keep the headers of Node.
         .method_not_allowed_fallback(move |request: Request| proxy.clone().oneshot(request))
-        .with_state(AppState::new(settings, trust_proxy))
+        .with_state(state)
 }
 
-fn compressible(
+/// As @fastify/compress: from 1024 bytes, and only what is worth it.
+fn compression() -> CompressionLayer<impl Predicate> {
+    CompressionLayer::new()
+        // Brotli's default, 11, takes seconds and tens of MB on a large graph.
+        .quality(CompressionLevel::Precise(4))
+        .compress_when(SizeAbove::new(1024).and(compressible))
+}
+
+/// [`finish`], leaving the `content-type` of better-auth as it is.
+async fn finish_auth(policy: State<SecurityHeaders>, response: Response) -> Response {
+    let kind = response.headers().get(header::CONTENT_TYPE).cloned();
+    let mut response = finish(policy, response).await;
+    if let Some(kind) = kind {
+        response.headers_mut().insert(header::CONTENT_TYPE, kind);
+    }
+    response
+}
+
+pub(crate) fn compressible(
     _: axum::http::StatusCode,
     _: axum::http::Version,
     headers: &HeaderMap,
@@ -90,7 +120,7 @@ pub(crate) struct SecurityHeaders {
 }
 
 impl SecurityHeaders {
-    fn new(settings: &Settings) -> Self {
+    pub(crate) fn new(settings: &Settings) -> Self {
         let public = &settings.public_url;
         let scheme = if public.scheme() == "https" {
             "wss"
@@ -116,27 +146,31 @@ impl SecurityHeaders {
     }
 }
 
+impl SecurityHeaders {
+    /// A new style nonce and the policy that allows it: what is served with a nonce in it names both.
+    pub(crate) fn fresh(&self) -> Result<(String, HeaderValue), ApiError> {
+        let mut nonce = [0_u8; 16];
+        getrandom::fill(&mut nonce).map_err(ApiError::internal)?;
+        let nonce = STANDARD.encode(nonce);
+        let csp = format!("{}{nonce}{}", self.before_nonce, self.after_nonce);
+        let csp = HeaderValue::from_str(&csp).map_err(ApiError::internal)?;
+        Ok((nonce, csp))
+    }
+}
+
 pub(crate) async fn finish(
     State(policy): State<SecurityHeaders>,
     mut response: Response,
 ) -> Response {
-    let mut nonce = [0_u8; 16];
-    if let Err(error) = getrandom::fill(&mut nonce) {
-        return ApiError::internal(error).into_response();
-    }
-    let csp = format!(
-        "{}{}{}",
-        policy.before_nonce,
-        STANDARD.encode(nonce),
-        policy.after_nonce
-    );
+    let csp = match policy.fresh() {
+        Ok((_, csp)) => csp,
+        Err(error) => return error.into_response(),
+    };
     let headers = response.headers_mut();
     // A handler that names its own policy keeps it: downloads are sandboxed.
-    if let Ok(csp) = HeaderValue::from_str(&csp) {
-        headers
-            .entry(header::CONTENT_SECURITY_POLICY)
-            .or_insert(csp);
-    }
+    headers
+        .entry(header::CONTENT_SECURITY_POLICY)
+        .or_insert(csp);
     let mut set = |name: HeaderName, value| headers.insert(name, HeaderValue::from_static(value));
     set(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
     set(header::REFERRER_POLICY, "no-referrer");

@@ -1,7 +1,8 @@
 # WO-587 / SDD-057: systemd --user unit template that supervises `packages/server`.
 #
 # SDD-174 / PRD-050: runs the compiled server (`tsc -b`, `packages/*/dist`) with plain `node` -- no tsx and no
-# esbuild service process -- with the heap bounded, V8 favouring size over speed and at most two malloc arenas.
+# esbuild service process -- with the heap bounded, V8 favouring size over speed, one malloc arena and glibc
+# returning freed memory early (fixed 128 KiB trim and mmap thresholds; about 5 MiB after use).
 # `npm run build` must run before every (re)start, as `scripts/deploy.mjs` does. Before installing the heap limit,
 # try a real export and a real design generation under it. How to install and roll back: docs/model/memory-deploy.md.
 #
@@ -24,7 +25,8 @@ After=network.target
 Type=simple
 WorkingDirectory=REPO_ROOT
 Environment=PATH=NODE_BIN:/usr/bin:/bin
-Environment=MALLOC_ARENA_MAX=2
+Environment=MALLOC_ARENA_MAX=1
+Environment=GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072
 ExecStart=/usr/bin/env node --max-old-space-size=512 --max-semi-space-size=2 --optimize-for-size --env-file=.env REPO_ROOT/packages/server/dist/main.js
 Restart=on-failure
 RestartSec=5

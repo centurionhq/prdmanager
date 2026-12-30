@@ -18,7 +18,7 @@ use sqlx::{
 use tokio::sync::OnceCell;
 
 use crate::{
-    auth::{session_cookie_name, BearerAuth, SessionAuth},
+    auth::{mail::Mailer, session_cookie_name, BearerAuth, SessionAuth},
     collab::live::LiveDocs,
     error::ApiError,
     store::graph::GraphPublisher,
@@ -36,7 +36,7 @@ const GRAPH_ATTEMPTS: u32 = 10;
 #[derive(Clone)]
 pub struct Settings {
     database: PgConnectOptions,
-    secret: String,
+    pub(crate) secret: String,
     pub(crate) public_url: Url,
     /// `PRDM_PUBLIC_URL` as it was written: the audience of the OIDC tokens.
     pub(crate) audience: String,
@@ -50,6 +50,16 @@ pub struct Settings {
     /// that reaches an open document is left to Node.
     pub(crate) live_docs: Option<LiveDocs>,
     pub(crate) node_env: Option<String>,
+    /// `/api/auth/*`, served here. `None`, the default, forwards it to Node.
+    pub(crate) auth: Option<AuthRoutes>,
+}
+
+/// What `/api/auth/*` needs besides the rest.
+#[derive(Clone)]
+pub(crate) struct AuthRoutes {
+    pub(crate) mailer: Mailer,
+    /// `PRDM_TRUSTED_ORIGINS` and `BETTER_AUTH_TRUSTED_ORIGINS`.
+    pub(crate) trusted_origins: Vec<String>,
 }
 
 impl std::fmt::Debug for Settings {
@@ -118,6 +128,25 @@ impl Settings {
             host
         };
         let password = utf8_percent_encode(&password, NON_ALPHANUMERIC);
+        let list = |name: &str| {
+            var(name)
+                .unwrap_or_default()
+                .split(',')
+                .map(str::trim)
+                .filter(|origin| !origin.is_empty())
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        };
+        let trusted_origins = list("PRDM_TRUSTED_ORIGINS");
+        let auth = match var("PRDM_GATEWAY_AUTH").as_deref() {
+            None | Some("0") => None,
+            Some("1") => Some(AuthRoutes {
+                mailer: Mailer::from_vars(var).map_err(|error| error.to_string())?,
+                trusted_origins: [trusted_origins.clone(), list("BETTER_AUTH_TRUSTED_ORIGINS")]
+                    .concat(),
+            }),
+            Some(_) => return Err("PRDM_GATEWAY_AUTH must be 0 or 1".into()),
+        };
         Ok(Some(Self {
             database,
             secret,
@@ -125,13 +154,8 @@ impl Settings {
             audience,
             preview_origin,
             falkor_url: format!("falkor://:{password}@{host}:{port}"),
-            trusted_origins: var("PRDM_TRUSTED_ORIGINS")
-                .unwrap_or_default()
-                .split(',')
-                .map(str::trim)
-                .filter(|origin| !origin.is_empty())
-                .map(str::to_owned)
-                .collect(),
+            trusted_origins,
+            auth,
             namespace: var("FALKORDB_GRAPH_NAMESPACE"),
             live_docs,
             node_env: var("NODE_ENV"),

@@ -33,9 +33,19 @@ systemctl --user status prdm-server.service
 Comprobar, porque el límite de heap y `--optimize-for-size` no se probaron con estas tareas: un export a PowerPoint,
 una generación de diseño, el Árbol de un proyecto grande y `journalctl --user -u prdm-server.service -n 50`.
 
+## FalkorDB con 2 hilos
+
+El servicio `falkordb` corre `THREAD_COUNT 2` (unos 5 MiB menos). Toma efecto al recrear el contenedor; el volumen
+se conserva y el grafo se corta unos segundos:
+
+```bash
+docker compose up -d --wait falkordb
+```
+
 ## Medir en reposo
 
-Sin usuarios, sin pruebas corriendo y unos minutos después del reinicio:
+Sin usuarios, sin pruebas corriendo y unos minutos después del reinicio (y otra vez después de usar la app: Node
+carga bibliotecas con el primer uso y no las suelta):
 
 ```bash
 npm run measure:memory -- --scenario idle --check   # sale con 1 si la app pasa de 150 MiB
@@ -63,6 +73,7 @@ Se instala y se quita aparte: `gateway-deploy.md`.
 ```bash
 cp ~/.config/systemd/user/prdm-server.service.bak ~/.config/systemd/user/prdm-server.service
 systemctl --user daemon-reload
+# FalkorDB: volver a `THREAD_COUNT 6` en el servicio `falkordb` y `docker compose up -d --wait falkordb`.
 # Postgres: quitar `command:` del servicio `postgres` en docker-compose.yml (o volver al commit anotado) y
 docker compose up -d --wait postgres
 systemctl --user restart prdm-server.service

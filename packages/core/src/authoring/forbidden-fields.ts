@@ -46,10 +46,12 @@ export function assertValidFieldKeys(fields: Record<string, unknown> | undefined
   }
 }
 
-export function forbiddenFieldIssues(fields: Record<string, FieldValue> | undefined): ValidationIssue[] {
+/** `base` is the frontmatter already published: a field that keeps its value there was written by the lifecycle, not by the draft. */
+export function forbiddenFieldIssues(fields: Record<string, FieldValue> | undefined, base?: Record<string, FieldValue>): ValidationIssue[] {
   if (!fields) return [];
   const issues: ValidationIssue[] = [];
   for (const [key, value] of Object.entries(fields)) {
+    if (base && sameFieldValue(value, base[key])) continue;
     if (FORBIDDEN_STATIC_FIELDS.has(key)) {
       issues.push({ severity: 'error', code: 'forbidden_field', field: key, message: `"${key}" cannot be set from a draft; it is lifecycle-managed` });
       continue;

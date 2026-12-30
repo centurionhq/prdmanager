@@ -24,8 +24,8 @@ import type { Auth } from '../auth/build-auth.js';
 import type { ServerEnv } from '../env.js';
 import { ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
 import { requireAppSession } from './app-session.js';
-import { resolveVisibleProject } from './projects.js';
-import { requireMemberOrg } from './require-member-org.js';
+import { isOrgAdmin, resolveVisibleProject } from './projects.js';
+import { requireMemberOrg, type MemberOrg } from './require-member-org.js';
 
 export interface RegisterCiTokenRoutesOptions {
   auth: Auth;
@@ -63,6 +63,16 @@ function userAgentOf(req: FastifyRequest): string | undefined {
   return typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined;
 }
 
+/** The token acts on every project it names, so each one asks what the project of the URL asks. */
+async function assertCanManageCiTokensOfAll(pool: Pool, org: MemberOrg, userId: string, projectIds: readonly string[]): Promise<void> {
+  if (isOrgAdmin(org.role)) return;
+  const tenantProjects = createTenantDb(pool).forOrg(org.id);
+  for (const projectId of projectIds) {
+    const membership = await tenantProjects.forProject(projectId).members.findForUser(userId);
+    if (!membership || !can({ orgRole: org.role, projectRole: membership.role }, 'manage_ci_tokens')) throw new ForbiddenError();
+  }
+}
+
 export function registerCiTokenRoutes(app: FastifyInstance, opts: RegisterCiTokenRoutesOptions): void {
   const { auth, pool, env, clock } = opts;
 
@@ -93,6 +103,7 @@ export function registerCiTokenRoutes(app: FastifyInstance, opts: RegisterCiToke
       if (!parsed.success) throw new ValidationError('invalid body');
 
       const projectIds = Array.from(new Set([project.id, ...parsed.data.projectIds]));
+      await assertCanManageCiTokensOfAll(pool, org, session.user.id, projectIds.slice(1));
       const now = clock();
       let created;
       try {

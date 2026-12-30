@@ -138,7 +138,25 @@ describe.skipIf(!COLLAB_BIN)('cutover of the collaboration to Rust and back (WO-
     const removed = await second.app.inject({ method: 'DELETE', url: `/api/app/organizations/${org.slug}/projects/${project.slug}/members/${editor.id}`, headers: await headers() });
     expect(removed.statusCode).toBe(200);
     await closed;
+
+    // So does removing someone from the organization.
+    const colleague = await seedUser(ISOLATION_TEST_ENV, pg.appPool);
+    await createMemberFixture(pg, { organizationId: org.id, userId: colleague.id, role: 'admin' });
+    const colleagueCookie = await signIn(second.app, colleague.email);
+    const leaving = connectTo(rust.url, name, colleagueCookie);
+    await onceSynced(leaving);
+    const left = new Promise<void>((resolve) => leaving.on('close', () => resolve()));
+    const gone = await second.app.inject({ method: 'DELETE', url: `/api/app/organizations/${org.slug}/members/${colleague.id}`, headers: await headers() });
+    expect(gone.statusCode, gone.body).toBe(200);
+    await left;
     expect(failures).toEqual([]);
+
+    // And what the Rust gateway announces when it removes someone itself: nothing here passes it on.
+    const announced = connectTo(rust.url, name, ownerCookie);
+    await onceSynced(announced);
+    const dropped = new Promise<void>((resolve) => announced.on('close', () => resolve()));
+    await pg.ownerPool.query(`SELECT pg_notify('prdm_session_revoked', $1)`, [owner.id]);
+    await dropped;
 
     for (const provider of providers.splice(0)) provider.destroy();
     await second.app.close();

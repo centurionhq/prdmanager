@@ -62,6 +62,27 @@ Node: la vuelta atrás no toca datos.
 - **Claves de prueba**: `PRDM_TEST_GITHUB_OIDC_JWKS` solo existe en los binarios de desarrollo; el `release` no la
   lee.
 
+## La SPA, la salud y el marketplace de plugins (WO-1365, apagado por defecto)
+
+Con `PRDM_GATEWAY_STATIC=1` (un `Environment=` de la unit o una línea del `.env`) la puerta sirve ella, sin Node:
+
+- la SPA de `packages/app/dist`: archivos, el `index.html` con el nonce de CSP y 404 real en lo que no es ruta;
+- `GET /api/health`: `200` si Node responde que está bien, `503` si no (`/api/health/turns` sigue siendo de Node);
+- `/plugins/centurion.git`, de solo lectura, construido al arrancar con lo commiteado en `plugins/` y
+  `PRDM_PUBLIC_URL`. El commit es el mismo que construye Node.
+
+`/api/`, `/collab`, `/mcp` y todo lo que no es `GET`/`HEAD` sigue yendo a Node. Sin la variable, todo se reenvía
+como antes. Las rutas son relativas al `WorkingDirectory`; se cambian con `PRDM_GATEWAY_APP_DIST` y
+`PRDM_GATEWAY_PLUGINS_DIR`. Si falta `index.html` la puerta no arranca. Si el repositorio de plugins no se puede
+construir, se registra el error y esas rutas van a Node.
+
+- El `dist` se lee en cada pedido: un build nuevo se ve sin reiniciar. Un cambio en `plugins/` o en el mapa de
+  rutas (`packages/contracts/src/app-route-map.ts`) necesita recompilar o reiniciar la puerta.
+- El límite de 300 pedidos cada 15 minutos por IP del repositorio lo cuenta la puerta.
+- Diferencias con Node: no atiende `Range`, y una ruta que intenta salir del `dist` con `%2e%2e` es un 404 (Node
+  da 500).
+- Comparación con Node: `npm run typecheck && cargo test --test public_site -- --ignored`.
+
 ## Desplegar
 
 ```bash

@@ -125,4 +125,38 @@ describe('/api/app/organizations/:orgSlug/projects/:projectSlug/ci-tokens (WO-10
 
     await app.close();
   });
+
+  test('a project admin can include another project only when they manage its CI tokens too', async () => {
+    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false });
+    const user = await seedUser(env, pg.appPool, PASSWORD);
+    const org = await createOrganizationFixture(pg);
+    await createMemberFixture(pg, { organizationId: org.id, userId: user.id, role: 'member' });
+    const own = await createProjectFixture(pg, { orgId: org.id });
+    const alsoAdmin = await createProjectFixture(pg, { orgId: org.id });
+    const editorOnly = await createProjectFixture(pg, { orgId: org.id });
+    const unrelated = await createProjectFixture(pg, { orgId: org.id });
+    for (const [projectId, role] of [[own.id, 'admin'], [alsoAdmin.id, 'admin'], [editorOnly.id, 'editor']]) {
+      await pg.ownerPool.query(`INSERT INTO project_members (project_id, user_id, org_id, role) VALUES ($1, $2, $3, $4)`, [projectId, user.id, org.id, role]);
+    }
+    const cookie = await signIn(app, user.email);
+    const create = async (projectIds: string[]) =>
+      app.inject({
+        method: 'POST',
+        url: `/api/app/organizations/${org.slug}/projects/${own.slug}/ci-tokens`,
+        headers: await mutationHeaders(app, AUTH_HOST, ORIGIN, cookie),
+        payload: { name: 'ci', scopes: ['reports:write'], projectIds, expiresAt: new Date(Date.now() + DAY_MS).toISOString() },
+      });
+
+    expect((await create([unrelated.id])).statusCode).toBe(403);
+    expect((await create([editorOnly.id])).statusCode).toBe(403);
+    expect((await create([alsoAdmin.id, unrelated.id])).statusCode).toBe(403);
+    const { rows } = await pg.ownerPool.query(`SELECT count(*)::int AS n FROM api_tokens`);
+    expect(rows[0].n).toBe(0);
+
+    const allowed = await create([alsoAdmin.id]);
+    expect(allowed.statusCode).toBe(200);
+    expect(allowed.json().token.projectIds).toEqual([own.id, alsoAdmin.id]);
+
+    await app.close();
+  });
 });

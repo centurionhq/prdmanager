@@ -26,12 +26,14 @@ use super::{
 };
 use crate::{
     auth::{BearerAuth, Scope, Token},
+    derived,
+    engine::project_if_dirty,
     error::ApiError,
     forwarded,
     permissions::Action,
     rules::{frontmatter_document::ParsedDoc, scan::scan_contents},
     state::AppState,
-    store::{self, audit, counters, documents, StoreError},
+    store::{self, audit, code_state, counters, documents, StoreError},
 };
 
 /// `MAX_IMPORT_BODY_BYTES`, `MAX_IMPORT_DOCUMENTS` and `MAX_IMPORT_DOCUMENT_BYTES`.
@@ -194,6 +196,7 @@ async fn import(
     };
     match write.run(&state, &token.org_id, entry).await {
         Ok(true) => {
+            publish_graph(&state, &token.org_id, project).await;
             let documents: Vec<Value> = docs
                 .iter()
                 .map(|d| json!({ "id": d.id(), "sourcePath": d.node.source_path }))
@@ -203,6 +206,21 @@ async fn import(
         // The project is not empty.
         Ok(false) => forward(&ctx, parts, body).await,
         Err(error) => ApiError::internal(error).into_response(),
+    }
+}
+
+/// Publishes what was just imported. A failure is logged: the project stays dirty and a later read
+/// or write retries.
+async fn publish_graph(state: &AppState, org_id: &str, project: Uuid) {
+    let published = async {
+        let graph = state.publisher()?;
+        let project = derived::project(state, org_id, &project.to_string()).await?;
+        project_if_dirty(state.pool(), &graph, &project)
+            .await
+            .map_err(ApiError::internal)
+    };
+    if published.await.is_err() {
+        tracing::error!("graph projection failed after import, will retry");
     }
 }
 
@@ -287,6 +305,8 @@ impl Write<'_> {
             .execute(&mut *tx)
             .await?;
         }
+        // Without this the graph stays empty until the next write.
+        code_state::mark_graph_dirty(&mut tx, project).await?;
         if let Some(baseline) = &self.baseline {
             sqlx::query(
                 "INSERT INTO project_baselines (project_id, org_id, baseline) VALUES ($1, $2, $3) \

@@ -4,7 +4,8 @@
 //! `/collab` to it when told to (see `docs/model/collab-go-no-go.md`). [`permissions`] says who may open
 //! a document, [`socket`] serves the websocket, [`room`] is the live copy of one document behind the
 //! interface of [`actor`], and [`store`] is what it reads and writes. [`internal`] is what the Node
-//! server and the gateway ask of it, and [`live`] the gateway's side of that.
+//! server and the gateway ask of it, [`live`] the gateway's side of that, and [`revocations`] what closes
+//! the sockets of a user who lost access.
 
 pub mod actor;
 pub mod config;
@@ -15,6 +16,7 @@ pub mod live;
 pub mod outbox;
 pub mod permissions;
 pub mod protocol;
+pub mod revocations;
 pub mod room;
 pub mod socket;
 pub mod store;

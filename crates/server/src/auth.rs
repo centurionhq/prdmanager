@@ -7,19 +7,25 @@
 //! `{org_slug}` of the path) or [`ProjectAccess`] (sees the `{project_slug}` of that organization).
 //! A `POST`, `PUT`, `PATCH` or `DELETE` passes the CSRF and origin check of Node before the session
 //! is looked at; other methods than these, `GET` and `HEAD` are refused. The session is not renewed.
+//!
+//! `/api/auth/*`, in the formats of better-auth, is built on [`Cookies`], [`sessions`], [`password`],
+//! [`RateLimits`] and [`mail`]; its routes are off unless `PRDM_GATEWAY_AUTH=1`.
 
 mod bearer;
+mod cookies;
 mod csrf;
+mod limits;
+pub mod mail;
+pub mod password;
+pub(crate) mod routes;
+pub mod sessions;
 
-use std::{borrow::Cow, sync::Arc};
+use std::{borrow::Cow, fmt::Write, sync::Arc};
 
 use axum::{
     extract::{FromRef, FromRequestParts, RawPathParams},
     http::{header, request::Parts, HeaderMap, Method},
 };
-use base64::{engine::general_purpose::STANDARD, Engine};
-use hmac::{Hmac, Mac};
-use sha2::Sha256;
 use sqlx::PgPool;
 
 pub use crate::permissions::ProjectRole;
@@ -29,6 +35,11 @@ use crate::{
 };
 pub(crate) use bearer::Windows;
 pub use bearer::{BearerAuth, Scope, Token, TokenKind};
+pub use cookies::{Cookie, CookieMode, Cookies};
+pub use csrf::{issue as issue_csrf, Csrf};
+pub use limits::{Attempt, RateLimits};
+pub use routes::bootstrap;
+pub(crate) use routes::is_email;
 
 /// The name better-auth gives the session cookie (`buildAuth` in `packages/server`), from the
 /// server's `NODE_ENV` and `PRDM_PUBLIC_URL`.
@@ -41,6 +52,41 @@ pub fn session_cookie_name(node_env: Option<&str>, public_url: &str) -> &'static
     } else {
         "better-auth.session_token"
     }
+}
+
+/// # Panics
+/// If the system gives no randomness.
+pub(crate) fn random_bytes<const N: usize>() -> [u8; N] {
+    let mut bytes = [0; N];
+    getrandom::fill(&mut bytes).expect("the system gives randomness");
+    bytes
+}
+
+/// The ids and tokens of better-auth: 32 characters, uniform over `[a-zA-Z0-9]`.
+pub(crate) fn random_id() -> String {
+    const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    random_string(32, ALPHABET)
+}
+
+/// Uniform over `alphabet`.
+fn random_string(length: usize, alphabet: &[u8]) -> String {
+    // Rejection sampling: the bytes above the last whole alphabet would favour its start.
+    let limit = 256 - 256 % alphabet.len();
+    let mut text = String::with_capacity(length);
+    while text.len() < length {
+        let byte = usize::from(random_bytes::<1>()[0]);
+        if byte < limit {
+            text.push(char::from(alphabet[byte % alphabet.len()]));
+        }
+    }
+    text
+}
+
+pub(crate) fn hex(bytes: &[u8]) -> String {
+    bytes.iter().fold(String::new(), |mut out, byte| {
+        let _ = write!(out, "{byte:02x}");
+        out
+    })
 }
 
 /// What it takes to check a session. Cheap to clone.
@@ -93,16 +139,7 @@ impl SessionAuth {
 
     /// The session token of the request's cookie, only if its signature is ours.
     fn signed_token(&self, headers: &HeaderMap) -> Option<String> {
-        let value = cookie(headers, self.cookie_name)?;
-        // better-call quotes nothing, but reads a quoted value.
-        let value = value.strip_prefix('"').map_or(value.as_str(), |quoted| {
-            quoted.strip_suffix('"').unwrap_or(quoted)
-        });
-        let (token, signature) = value.rsplit_once('.')?;
-        let mut mac = Hmac::<Sha256>::new_from_slice(&self.secret).ok()?;
-        mac.update(token.as_bytes());
-        mac.verify_slice(&STANDARD.decode(signature).ok()?).ok()?;
-        (!token.is_empty()).then(|| token.to_owned())
+        cookies::verified(&self.secret, &cookie(headers, self.cookie_name)?)
     }
 
     async fn session(&self, token: &str) -> Result<Session, ApiError> {
@@ -138,6 +175,28 @@ impl SessionAuth {
     /// Whose session `token` is, while it lasts.
     pub(crate) async fn session_user(&self, token: &str) -> Result<String, ApiError> {
         Ok(self.session(token).await?.user_id)
+    }
+
+    /// The session state of an [`crate::state::AppState`].
+    pub(crate) fn from_ref_state(state: &crate::state::AppState) -> Self {
+        Self::from_ref(state)
+    }
+
+    /// The CSRF and origin check of a request that writes.
+    pub(crate) fn check_csrf(&self, headers: &HeaderMap) -> Result<(), ApiError> {
+        csrf::check(headers, &self.trusted_origins)
+    }
+
+    /// The session, for a route that does not require one.
+    pub(crate) async fn optional(&self, headers: &HeaderMap) -> Result<Option<Session>, ApiError> {
+        let Some(token) = self.signed_token(headers) else {
+            return Ok(None);
+        };
+        match self.session(&token).await {
+            Ok(session) => Ok(Some(session)),
+            Err(error) if error.message() == "unauthorized" => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     async fn is_platform_admin(&self, user_id: &str) -> Result<bool, ApiError> {

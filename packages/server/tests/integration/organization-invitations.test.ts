@@ -126,4 +126,35 @@ describe('/api/app/organizations/:orgSlug/invitations (WO-105)', () => {
 
     await app.close();
   });
+
+  test('revoking through one organization leaves the invitation of another organization untouched', async () => {
+    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false });
+    const admin = await seedUser(env, pg.appPool, PASSWORD);
+    const otherAdmin = await seedUser(env, pg.appPool, PASSWORD);
+    const org = await createOrganizationFixture(pg);
+    const otherOrg = await createOrganizationFixture(pg);
+    await createMemberFixture(pg, { organizationId: org.id, userId: admin.id, role: 'admin' });
+    await createMemberFixture(pg, { organizationId: otherOrg.id, userId: otherAdmin.id, role: 'admin' });
+    const cookie = await signIn(app, admin.email);
+    const otherCookie = await signIn(app, otherAdmin.email);
+
+    const create = await app.inject({
+      method: 'POST',
+      url: `/api/app/organizations/${otherOrg.slug}/invitations`,
+      headers: await mutationHeaders(app, AUTH_HOST, ORIGIN, otherCookie),
+      payload: { email: 'invitee@example.test', role: 'member' },
+    });
+    const invitationId = create.json().invitationId as string;
+
+    await app.inject({
+      method: 'POST',
+      url: `/api/app/organizations/${org.slug}/invitations/${invitationId}/revoke`,
+      headers: await mutationHeaders(app, AUTH_HOST, ORIGIN, cookie),
+    });
+
+    const list = await app.inject({ method: 'GET', url: `/api/app/organizations/${otherOrg.slug}/invitations`, headers: { ...AUTH_HOST, cookie: otherCookie } });
+    expect(list.json().invitations).toEqual([expect.objectContaining({ id: invitationId, status: 'pending' })]);
+
+    await app.close();
+  });
 });

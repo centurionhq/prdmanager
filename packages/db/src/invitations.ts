@@ -166,6 +166,18 @@ async function applyProjectGrants(tx: PgDatabase, orgId: string, userId: string,
   }
 }
 
+/** `member` has no unique key on (organization, user), so concurrent accepts of different invitations are
+ * serialized by an advisory lock before looking for the row. An existing member keeps their role. */
+async function addMemberOnce(tx: PgDatabase, orgId: string, userId: string, role: string, now: Date): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`member:${orgId}:${userId}`}, 0))`);
+  const existing = await tx
+    .select({ id: member.id })
+    .from(member)
+    .where(and(eq(member.organizationId, orgId), eq(member.userId, userId)))
+    .limit(1);
+  if (existing.length === 0) await tx.insert(member).values({ id: randomUUID(), organizationId: orgId, userId, role, createdAt: now });
+}
+
 async function markInvitationAccepted(tx: PgDatabase, invitationId: string): Promise<void> {
   await tx.update(invitation).set({ status: 'accepted' }).where(eq(invitation.id, invitationId));
 }
@@ -187,7 +199,7 @@ export interface AcceptInvitationResult {
 }
 
 /** New-user acceptance path (SDD-006 §Autenticación): creates the user with the invitation's own email
- * and `emailVerified: true`, sets the password, and accepts membership + grants — atomically, in the
+ * (lowercased, as sign-in looks it up) and `emailVerified: true`, sets the password, and accepts membership + grants — atomically, in the
  * same transaction that consumes the secret. The account row's shape (`providerId: 'credential'`,
  * `accountId` = the new user's id, `password` = `hashPassword(...)` from `better-auth/crypto`) mirrors
  * exactly what `/sign-up/email` itself writes, so the resulting user can sign in normally afterward. */
@@ -198,7 +210,7 @@ export async function acceptInvitationAsNewUser(pool: Pool, input: AcceptInvitat
 
     const passwordHash = await hashPassword(input.password);
     const userId = `user_${randomUUID()}`;
-    await tx.insert(user).values({ id: userId, name: input.name, email: input.email, emailVerified: true, createdAt: now, updatedAt: now });
+    await tx.insert(user).values({ id: userId, name: input.name, email: input.email.toLowerCase(), emailVerified: true, createdAt: now, updatedAt: now });
     await tx.insert(account).values({
       id: randomUUID(),
       accountId: userId,
@@ -233,10 +245,7 @@ export async function acceptInvitationForExistingUser(pool: Pool, input: AcceptI
   return withTenantTx(pool, input.orgId, async (tx) => {
     await claimInvitationSecret(tx, input.invitationId, now);
 
-    await tx
-      .insert(member)
-      .values({ id: randomUUID(), organizationId: input.orgId, userId: input.userId, role: input.orgRole, createdAt: now })
-      .onConflictDoNothing();
+    await addMemberOnce(tx, input.orgId, input.userId, input.orgRole, now);
     await applyProjectGrants(tx, input.orgId, input.userId, input.grants);
     await markInvitationAccepted(tx, input.invitationId);
 
@@ -329,6 +338,10 @@ export async function revokeInvitation(pool: Pool, input: RevokeInvitationInput)
       .update(invitationSecrets)
       .set({ consumedAt: now })
       .where(and(eq(invitationSecrets.invitationId, input.invitationId), sql`${invitationSecrets.consumedAt} IS NULL`));
-    await tx.update(invitation).set({ status: 'canceled' }).where(eq(invitation.id, input.invitationId));
+    // `invitation` has no RLS: the organization has to be filtered here.
+    await tx
+      .update(invitation)
+      .set({ status: 'canceled' })
+      .where(and(eq(invitation.id, input.invitationId), eq(invitation.organizationId, input.orgId)));
   });
 }

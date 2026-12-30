@@ -20,7 +20,7 @@ import {
 } from '@prdm/db';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
-import type { Auth } from '../auth/build-auth.js';
+import { readSession, type Auth } from '../auth/build-auth.js';
 import { toFetchRequest } from '../auth/to-fetch-request.js';
 import type { ServerEnv } from '../env.js';
 import { ConflictError, ForbiddenError, NotFoundError, RateLimitedError, ValidationError } from '../errors.js';
@@ -78,7 +78,7 @@ export function registerInvitationAcceptRoute(app: FastifyInstance, opts: Regist
     // Existing-user path (SDD-006: "usuario existente: exige sesión con ese email más el secreto") —
     // resolved purely from whatever session cookie the caller already presents, never from the body.
     const headers = toFetchRequest(req, env.publicUrl).headers;
-    const session = await auth.api.getSession({ headers });
+    const session = await readSession(auth, headers);
 
     try {
       const result = session?.user

@@ -404,4 +404,30 @@ describe('/api/app/organizations/:orgSlug/projects/* (WO-107)', () => {
       await ctx.app.close();
     });
   });
+
+  test('only a member of the organization can be added to a project', async () => {
+    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false });
+    const owner = await seedUser(env, pg.appPool, PASSWORD);
+    const outsider = await seedUser(env, pg.appPool, PASSWORD);
+    const org = await createOrganizationFixture(pg);
+    const otherOrg = await createOrganizationFixture(pg);
+    await createMemberFixture(pg, { organizationId: org.id, userId: owner.id, role: 'owner' });
+    await createMemberFixture(pg, { organizationId: otherOrg.id, userId: outsider.id, role: 'member' });
+    const project = await createProjectFixture(pg, { orgId: org.id });
+    const cookie = await signIn(app, owner.email);
+
+    for (const userId of [outsider.id, 'user_does_not_exist']) {
+      const res = await app.inject({
+        method: 'POST',
+        url: `/api/app/organizations/${org.slug}/projects/${project.slug}/members`,
+        headers: await mutationHeaders(app, AUTH_HOST, ORIGIN, cookie),
+        payload: { userId, role: 'viewer' },
+      });
+      expect(res.statusCode).toBe(400);
+    }
+    const { rows } = await pg.ownerPool.query(`SELECT count(*)::int AS n FROM project_members`);
+    expect(rows[0].n).toBe(0);
+
+    await app.close();
+  });
 });

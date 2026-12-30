@@ -139,6 +139,14 @@ async function lockOrgMembers(client: PoolClient, organizationId: string): Promi
   return rows;
 }
 
+/** The target's role and the number of owners, by user: a user may hold more than one `member` row. */
+function targetAndOwnerCount(rows: readonly LockedMemberRow[], targetUserId: string): { targetRole: OrgRole; ownerCount: number } {
+  const targetRows = rows.filter((row) => row.user_id === targetUserId);
+  if (targetRows.length === 0) throw new MembershipNotFoundError();
+  const owners = new Set(rows.filter((row) => row.role === 'owner').map((row) => row.user_id));
+  return { targetRole: owners.has(targetUserId) ? 'owner' : targetRows[0]!.role, ownerCount: owners.size };
+}
+
 function assertRoleMutationAllowed(actorRole: OrgRole, targetRole: OrgRole, newRole: OrgRole | undefined, ownerCount: number): void {
   if (actorRole === 'admin' && (targetRole === 'owner' || newRole === 'owner')) {
     throw new OrgRoleRuleError('an admin cannot grant, remove or demote an owner');
@@ -157,10 +165,8 @@ export async function setMemberRole(pool: Pool, organizationId: string, actorRol
   try {
     await client.query('BEGIN');
     const rows = await lockOrgMembers(client, organizationId);
-    const target = rows.find((row) => row.user_id === targetUserId);
-    if (!target) throw new MembershipNotFoundError();
-    const ownerCount = rows.filter((row) => row.role === 'owner').length;
-    assertRoleMutationAllowed(actorRole, target.role, newRole, ownerCount);
+    const { targetRole, ownerCount } = targetAndOwnerCount(rows, targetUserId);
+    assertRoleMutationAllowed(actorRole, targetRole, newRole, ownerCount);
     await client.query(`UPDATE "member" SET "role" = $1 WHERE "organizationId" = $2 AND "userId" = $3`, [newRole, organizationId, targetUserId]);
     await client.query('COMMIT');
     return newRole;
@@ -172,18 +178,19 @@ export async function setMemberRole(pool: Pool, organizationId: string, actorRol
   }
 }
 
-/** Removes `targetUserId` from `organizationId`, enforcing the same last-owner rule as `setMemberRole`
- * (removal is treated as "demoting to no role" for that purpose). */
+/** Removes `targetUserId` from `organizationId` and from its projects, enforcing the same last-owner rule as
+ * `setMemberRole` (removal is treated as "demoting to no role" for that purpose). */
 export async function removeOrganizationMember(pool: Pool, organizationId: string, actorRole: OrgRole, targetUserId: string): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const rows = await lockOrgMembers(client, organizationId);
-    const target = rows.find((row) => row.user_id === targetUserId);
-    if (!target) throw new MembershipNotFoundError();
-    const ownerCount = rows.filter((row) => row.role === 'owner').length;
-    assertRoleMutationAllowed(actorRole, target.role, undefined, ownerCount);
+    const { targetRole, ownerCount } = targetAndOwnerCount(rows, targetUserId);
+    assertRoleMutationAllowed(actorRole, targetRole, undefined, ownerCount);
     await client.query(`DELETE FROM "member" WHERE "organizationId" = $1 AND "userId" = $2`, [organizationId, targetUserId]);
+    // `project_members` is under row level security: the organization of this transaction has to be named.
+    await client.query(`SELECT set_config('app.org_id', $1, true)`, [organizationId]);
+    await client.query(`DELETE FROM project_members WHERE org_id = $1 AND user_id = $2`, [organizationId, targetUserId]);
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK');

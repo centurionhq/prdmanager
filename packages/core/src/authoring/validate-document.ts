@@ -40,14 +40,14 @@ export interface ValidateDocumentContext {
  * mode, where every link must resolve against what will actually ship.
  */
 export function validateDocument(input: ValidateDocumentInput, ctx: ValidateDocumentContext): ValidationOutcome {
-  const issues: ValidationIssue[] = [...forbiddenFieldIssues(input.fields)];
+  const current = ctx.scan.docs.find((d) => d.node.id === input.id);
+  const issues: ValidationIssue[] = [...forbiddenFieldIssues(input.fields, current?.frontmatter as unknown as Record<string, FieldValue> | undefined)];
   const cleanFields: Record<string, FieldValue> = { ...input.fields, id: input.id, type: input.kind, title: input.title };
 
   // A real-id document already exists the moment it's created (id_counters assigns it up front, SDD-007), but
   // `scan.docs` may only carry fully parsed PUBLISHED content (PgProjectEngine.scan(): "published_raw" +
   // `scan().ids` for every doc_id in any state) — so an as-yet-unpublished draft is a real, existing document
   // whose full content just isn't in `docs`. Existence is checked against `ids`, never solely against `docs`.
-  const current = ctx.scan.docs.find((d) => d.node.id === input.id);
   const exists = current !== undefined || ctx.scan.ids.includes(input.id);
   const targetPath = current?.node.sourcePath ?? null;
 

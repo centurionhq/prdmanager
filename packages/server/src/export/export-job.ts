@@ -246,15 +246,17 @@ export function createExportJobHandler(pool: Pool, renderer: RenderService, cata
 export interface ExportJobRunnerOptions extends Omit<JobRunnerOptions, 'handler' | 'owner' | 'kind' | 'concurrency'> {
   renderer: RenderService;
   owner?: string;
+  /** Lanes another server owns: none of their jobs is taken here. */
+  except?: readonly string[];
 }
 
 /**
  * Two lanes of one at a time each, so a recording, which takes minutes, keeps no picture, PDF or deck
  * waiting. Both take jobs of the `export` kind; the queue tells them apart by the format.
  */
-export function createExportJobRunner({ renderer, owner = `exports-${process.pid}`, ...options }: ExportJobRunnerOptions): JobRunner {
+export function createExportJobRunner({ renderer, owner = `exports-${process.pid}`, except = [], ...options }: ExportJobRunnerOptions): JobRunner {
   const handlerFor = createExportJobHandler(options.pool, renderer);
-  const lanes = (['export', 'video'] as const).map((kind) =>
+  const lanes = (['export', 'video'] as const).filter((kind) => !except.includes(kind)).map((kind) =>
     createJobRunner({ ...options, owner, kind, concurrency: 1, handler: (job, context) => handlerFor(job.orgId)(job, context) }),
   );
   return {

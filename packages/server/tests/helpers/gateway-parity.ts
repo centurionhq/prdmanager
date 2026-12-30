@@ -41,6 +41,8 @@ export interface GatewayParity {
   pg: PgTestDb;
   app: FastifyInstance;
   env: ServerEnv;
+  /** What this server mailed. */
+  mailer: FakeMailer;
   graphDb: FalkorGraphDatabase;
   /** The gateway, for requests that only make sense against it. */
   base: string;
@@ -82,13 +84,14 @@ function comparable(headers: (name: string) => unknown): Record<string, unknown>
  * gateway reaches the graph store through this local port, not directly. `upstream`: this server listens and is
  * the gateway's upstream, for what the gateway forwards. `vars`: more variables for the gateway.
  */
-export async function openGatewayParity({ model = false, falkorPort, upstream = false, vars = {}, githubOidcJwks }: { model?: boolean; falkorPort?: number; upstream?: boolean; vars?: Record<string, string>; githubOidcJwks?: JSONWebKeySet } = {}): Promise<GatewayParity> {
+export async function openGatewayParity({ model = false, falkorPort, upstream = false, vars = {}, githubOidcJwks, serverEnv = {} }: { model?: boolean; falkorPort?: number; upstream?: boolean; vars?: Record<string, string>; githubOidcJwks?: JSONWebKeySet; serverEnv?: Partial<ServerEnv> } = {}): Promise<GatewayParity> {
   const pg = await openTestPg();
   const tmpRoot = makeTmpDir();
   const { falkor } = testConfig(tmpRoot);
   const graphDb = FalkorGraphDatabase.connect(falkor);
-  const env = buildTestServerEnv({ falkor });
-  const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, graphDb, ...(model ? { llmClient: createFakeLlmClient([]) } : {}), ...(githubOidcJwks ? { githubOidcJwks: createLocalJWKSet(githubOidcJwks) } : {}) });
+  const env = buildTestServerEnv({ falkor, ...serverEnv });
+  const mailer = new FakeMailer();
+  const app = buildServer({ env, pool: pg.appPool, mailer, logger: false, graphDb, ...(model ? { llmClient: createFakeLlmClient([]) } : {}), ...(githubOidcJwks ? { githubOidcJwks: createLocalJWKSet(githubOidcJwks) } : {}) });
   const upstreamUrl = upstream ? await app.listen({ port: 0, host: '127.0.0.1' }) : 'http://127.0.0.1:1';
   const port = await freePort();
   const gateway = spawn(GATEWAY_BIN!, [], {
@@ -134,6 +137,7 @@ export async function openGatewayParity({ model = false, falkorPort, upstream = 
     pg,
     app,
     env,
+    mailer,
     graphDb,
     base,
     close,
