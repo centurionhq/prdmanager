@@ -22,6 +22,8 @@ import { Hocuspocus, type Extension } from '@hocuspocus/server';
 import type { GraphDatabase } from '@prdm/core';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
+import type { CollabDocuments } from './collab-documents.js';
+import { createHocuspocusCollabDocuments } from './hocuspocus-collab-documents.js';
 import type { Auth } from '../auth/build-auth.js';
 import type { ServerEnv } from '../env.js';
 import { requireAppSession } from '../api/app-session.js';
@@ -143,10 +145,10 @@ export function registerCollabWebsocketPlugin(app: FastifyInstance, env: ServerE
 
 /** Declares `GET /collab` itself — must run after {@link registerCollabWebsocketPlugin}'s plugin has
  * finished registering (see that function's own doc comment), i.e. inside the same `app.after` callback
- * every other `auth`/`pool`-dependent route is registered from. Returns the embedded `Hocuspocus`
- * instance so a server-side route (WO-157's version restore) can `openDirectConnection` against the exact
- * same in-memory documents real clients are editing — never a second, disconnected `Hocuspocus`. */
-export function registerCollabRoute(app: FastifyInstance, opts: RegisterCollabRouteOptions): Hocuspocus {
+ * every other `auth`/`pool`-dependent route is registered from. Returns the {@link CollabDocuments} over the
+ * embedded `Hocuspocus`, so that server-side writes reach the exact same in-memory documents real clients are
+ * editing — never a second, disconnected `Hocuspocus`. */
+export function registerCollabRoute(app: FastifyInstance, opts: RegisterCollabRouteOptions): CollabDocuments {
   const {
     auth,
     pool,
@@ -164,7 +166,8 @@ export function registerCollabRoute(app: FastifyInstance, opts: RegisterCollabRo
     ...persistDebounce,
     extensions: buildCollabExtensions({ auth, pool, scheduler, batchScheduler, clock, limits: env.collabLimits, graphDb }),
   });
-  revocationHub.attach(hocuspocus);
+  const collab = createHocuspocusCollabDocuments(pool, hocuspocus);
+  revocationHub.attach(collab);
 
   app.get(
     '/collab',
@@ -201,5 +204,5 @@ export function registerCollabRoute(app: FastifyInstance, opts: RegisterCollabRo
     },
   );
 
-  return hocuspocus;
+  return collab;
 }

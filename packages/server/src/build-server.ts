@@ -340,7 +340,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerProjectRoutes(app, { auth, pool, env, collabRevocationHub });
       registerProjectOverviewRoutes(app, { auth, pool, env, graphDb });
       registerDocumentRoutes(app, { auth, pool, env, collabRevocationHub });
-      const hocuspocus = registerCollabRoute(app, {
+      const collab = registerCollabRoute(app, {
         auth,
         pool,
         env,
@@ -378,14 +378,14 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       const projectSource = graphDb && createProjectSource({ pool, graphDb });
       registerConnectorRoutes(app, { auth, pool, env, fetcher: connectorFetcher, projectSource });
       registerDocumentBlameRoute(app, { auth, pool, env, blameCache: createBlameCache() });
-      registerDocumentVersionRoutes(app, { auth, pool, env, hocuspocus });
-      registerDocumentCommentRoutes(app, { auth, pool, env, hocuspocus, rateLimiter: buildCommentRateLimiter(app) });
+      registerDocumentVersionRoutes(app, { auth, pool, env, collab });
+      registerDocumentCommentRoutes(app, { auth, pool, env, collab, rateLimiter: buildCommentRateLimiter(app) });
       if (llmClient) {
         // One runner and one rate limiter for every agent route family: both limits are per user.
         turnRunner = createAgentTurnRunner({ pool, env, llmClient, model: env.deepseek?.model, clock, agentStreamRevocationHub });
         const agentRateLimiter = buildAgentRateLimiter(app, env.agentQuotas.rpmPerUser);
-        registerDocumentAgentRoutes(app, { auth, pool, env, graphDb, hocuspocus, turnRunner, rateLimiter: agentRateLimiter });
-        const construir = { auth, pool, env, graphDb, hocuspocus, turnRunner, rateLimiter: agentRateLimiter, catalog: designSystems, exchange: { exporter, importer }, dataSources: projectSource && { fetcher: connectorFetcher, projectSource } };
+        registerDocumentAgentRoutes(app, { auth, pool, env, graphDb, collab, turnRunner, rateLimiter: agentRateLimiter });
+        const construir = { auth, pool, env, graphDb, collab, turnRunner, rateLimiter: agentRateLimiter, catalog: designSystems, exchange: { exporter, importer }, dataSources: projectSource && { fetcher: connectorFetcher, projectSource } };
         registerConstruirConversationRoutes(app, construir);
         registerConstruirCardRoutes(app, construir);
         registerConstruirUndoRoutes(app, construir);
@@ -404,7 +404,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerProjectDriftIssueRoutes(app, { auth, pool, env, graphDb });
       registerProjectCodeHistoryRoutes(app, { auth, pool, env, graphDb });
       registerAuditLogRoutes(app, { auth, pool, env });
-      registerCloseFeatureRoutes(app, { auth, pool, env, graphDb, hocuspocus });
+      registerCloseFeatureRoutes(app, { auth, pool, env, graphDb, collab });
       registerImpactsPathsSyncRoutes(app, { auth, pool, env, graphDb });
       registerProfileRoutes(app, { auth, pool, env });
       registerInvitationAcceptRoute(app, { auth, pool, env, rateLimiter: buildInvitationAcceptRateLimiter(app) });

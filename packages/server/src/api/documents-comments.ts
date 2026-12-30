@@ -18,7 +18,7 @@
 import { can, createCommentThreadInputSchema, replyToCommentThreadInputSchema, type CommentSummary, type CommentThreadSummary } from '@prdm/contracts';
 import { createTenantDb, type DocCommentRecord, type DocCommentThreadRecord } from '@prdm/db';
 import { resolveCommentAnchor, createCommentAnchor } from '@prdm/collab';
-import type { Hocuspocus } from '@hocuspocus/server';
+import type { CollabDocuments } from '../collab/collab-documents.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
@@ -35,7 +35,7 @@ export interface RegisterDocumentCommentRoutesOptions {
   auth: Auth;
   pool: Pool;
   env: ServerEnv;
-  hocuspocus: Hocuspocus;
+  collab: CollabDocuments;
   rateLimiter: CommentRateLimiter;
 }
 
@@ -83,10 +83,10 @@ function toThreadSummary(thread: DocCommentThreadRecord, comments: DocCommentRec
 }
 
 export function registerDocumentCommentRoutes(app: FastifyInstance, opts: RegisterDocumentCommentRoutesOptions): void {
-  const { auth, pool, env, hocuspocus, rateLimiter } = opts;
+  const { auth, pool, env, collab, rateLimiter } = opts;
 
   function notifyDocument(projectId: string, documentId: string): void {
-    hocuspocus.documents.get(formatDocumentName(projectId, documentId))?.broadcastStateless(JSON.stringify({ type: COMMENT_EVENT_MESSAGE }));
+    collab.broadcast({ projectId, documentId }, JSON.stringify({ type: COMMENT_EVENT_MESSAGE }));
   }
 
   /** Throws `RateLimitedError` (429) once `userId` or `documentId` exceeds `../rate-limit/comment-rate-
