@@ -1,0 +1,5425 @@
+{
+ "docs": [
+  {
+   "node": {
+    "id": "FB-001",
+    "label": "Feedback",
+    "kind": "FB",
+    "title": "Título de FB-001",
+    "body": "",
+    "status": "new",
+    "tags": [],
+    "sourcePath": "docs/0.md",
+    "createdAt": null,
+    "contentHash": "7e9627ad85803245758f899e09bf4984ebe2d6968a6f0d5b71f2c40c8c33ff7b",
+    "props": {
+     "source": "call",
+     "customer": null,
+     "root": false,
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "resolved_by": []
+    }
+   },
+   "edges": [
+    {
+     "from": "FB-001",
+     "to": "BC-001",
+     "type": "INFORMS"
+    },
+    {
+     "from": "BC-001",
+     "to": "FB-001",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "FB-001",
+    "title": "Título de FB-001",
+    "tags": [],
+    "type": "FB",
+    "source": "call",
+    "informs": [
+     "BC-001"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "FB-002",
+    "label": "Feedback",
+    "kind": "FB",
+    "title": "Título de FB-002",
+    "body": "",
+    "status": "new",
+    "tags": [],
+    "sourcePath": "docs/1.md",
+    "createdAt": null,
+    "contentHash": "af07bf24fe16a3eaee1bfb057c932286fa74c06410257eabae47b8efc1da9473",
+    "props": {
+     "source": "call",
+     "customer": null,
+     "root": false,
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "resolved_by": []
+    }
+   },
+   "edges": [],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "FB-002",
+    "title": "Título de FB-002",
+    "tags": [],
+    "type": "FB",
+    "source": "call",
+    "informs": []
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "FB-003",
+    "label": "Feedback",
+    "kind": "FB",
+    "title": "Título de FB-003",
+    "body": "",
+    "status": "triaged",
+    "tags": [],
+    "sourcePath": "docs/2.md",
+    "createdAt": null,
+    "contentHash": "63ce39ef54704ce261a5cb9cedd0d6728c57a616afb45c449a158e44c7766600",
+    "props": {
+     "source": "call",
+     "customer": null,
+     "root": false,
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "resolved_by": []
+    }
+   },
+   "edges": [],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "FB-003",
+    "title": "Título de FB-003",
+    "status": "triaged",
+    "tags": [],
+    "type": "FB",
+    "source": "call",
+    "informs": []
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "FB-004",
+    "label": "Feedback",
+    "kind": "FB",
+    "title": "Título de FB-004",
+    "body": "",
+    "status": "new",
+    "tags": [],
+    "sourcePath": "docs/3.md",
+    "createdAt": null,
+    "contentHash": "14d318581e1cb6decc773abdac62fda9caebdfae326eeaf648ed96584a059cc6",
+    "props": {
+     "source": "call",
+     "customer": null,
+     "root": false,
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "resolved_by": []
+    }
+   },
+   "edges": [],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "FB-004",
+    "title": "Título de FB-004",
+    "status": "new",
+    "tags": [],
+    "type": "FB",
+    "source": "call",
+    "informs": []
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "FB-005",
+    "label": "Feedback",
+    "kind": "FB",
+    "title": "Título de FB-005",
+    "body": "",
+    "status": "closed",
+    "tags": [],
+    "sourcePath": "docs/4.md",
+    "createdAt": null,
+    "contentHash": "3fd3de21e103088a31bb40f371eeb64555fad2637edf128cb908dffb46933782",
+    "props": {
+     "source": "call",
+     "customer": null,
+     "root": false,
+     "closed_at": null,
+     "closed_by": "dev:ana",
+     "close_reason": "hecho",
+     "resolved_by": []
+    }
+   },
+   "edges": [],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "FB-005",
+    "title": "Título de FB-005",
+    "status": "closed",
+    "tags": [],
+    "type": "FB",
+    "source": "call",
+    "informs": [],
+    "close_reason": "hecho",
+    "closed_by": "dev:ana"
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "FB-006",
+    "label": "Feedback",
+    "kind": "FB",
+    "title": "Título de FB-006",
+    "body": "",
+    "status": "closed",
+    "tags": [],
+    "sourcePath": "docs/5.md",
+    "createdAt": null,
+    "contentHash": "2029bbe24921a731fdbfad043dd10f0595de740fc238256ecb4610ac253eff10",
+    "props": {
+     "source": "call",
+     "customer": null,
+     "root": false,
+     "closed_at": null,
+     "closed_by": "dev:ana",
+     "close_reason": "",
+     "resolved_by": []
+    }
+   },
+   "edges": [],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "FB-006",
+    "title": "Título de FB-006",
+    "status": "closed",
+    "tags": [],
+    "type": "FB",
+    "source": "call",
+    "informs": [],
+    "close_reason": "",
+    "closed_by": "dev:ana"
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "FB-007",
+    "label": "Feedback",
+    "kind": "FB",
+    "title": "Título de FB-007",
+    "body": "",
+    "status": "duplicate",
+    "tags": [],
+    "sourcePath": "docs/6.md",
+    "createdAt": null,
+    "contentHash": "0c62465896c921141c9b9e6db1224199962d06842107d61017f7247679b37435",
+    "props": {
+     "source": "call",
+     "customer": null,
+     "root": false,
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "resolved_by": []
+    }
+   },
+   "edges": [],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "FB-007",
+    "title": "Título de FB-007",
+    "status": "duplicate",
+    "tags": [],
+    "type": "FB",
+    "source": "call",
+    "informs": [],
+    "duplicate_of": "FB-001"
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "FB-008",
+    "label": "Feedback",
+    "kind": "FB",
+    "title": "Título de FB-008",
+    "body": "",
+    "status": "dismissed",
+    "tags": [],
+    "sourcePath": "docs/7.md",
+    "createdAt": null,
+    "contentHash": "0de86cc3e607e0ab6d5c6439d332c5392898d725b08ff5e43f665d6184fc55f2",
+    "props": {
+     "source": "call",
+     "customer": null,
+     "root": false,
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "resolved_by": []
+    }
+   },
+   "edges": [],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "FB-008",
+    "title": "Título de FB-008",
+    "status": "dismissed",
+    "tags": [],
+    "type": "FB",
+    "source": "call",
+    "informs": [],
+    "dismiss_reason": "no"
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "FB-009",
+    "label": "Feedback",
+    "kind": "FB",
+    "title": "Título de FB-009",
+    "body": "",
+    "status": "triaged",
+    "tags": [],
+    "sourcePath": "docs/8.md",
+    "createdAt": null,
+    "contentHash": "7300842df42a5d0ba0903aad8d5d4298e0e85db02a503b8273adb7f055b89b8c",
+    "props": {
+     "source": "call",
+     "customer": null,
+     "root": false,
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "resolved_by": []
+    }
+   },
+   "edges": [
+    {
+     "from": "FB-009",
+     "to": "FR-001",
+     "type": "INFORMS"
+    },
+    {
+     "from": "FR-001",
+     "to": "FB-009",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "FB-009",
+    "title": "Título de FB-009",
+    "status": "triaged",
+    "tags": [],
+    "type": "FB",
+    "source": "call",
+    "informs": [
+     "FR-001"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "FB-010",
+    "label": "Feedback",
+    "kind": "FB",
+    "title": "Título de FB-010",
+    "body": "",
+    "status": "new",
+    "tags": [],
+    "sourcePath": "docs/9.md",
+    "createdAt": null,
+    "contentHash": "a953cd8f5436d2d1ff7c82ffe24c15d41e75bb46827dcbd14e7a86cd9399072a",
+    "props": {
+     "source": "call",
+     "customer": null,
+     "root": true,
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "resolved_by": []
+    }
+   },
+   "edges": [],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "FB-010",
+    "title": "Título de FB-010",
+    "tags": [],
+    "type": "FB",
+    "source": "call",
+    "informs": [],
+    "root": true
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "ART-001",
+    "label": "Artifact",
+    "kind": "ART",
+    "title": "Título de ART-001",
+    "body": "",
+    "status": "active",
+    "tags": [],
+    "sourcePath": "docs/10.md",
+    "createdAt": null,
+    "contentHash": "3c158300dd8cf265075c8b11c87c9222df225fb84253516faeca12af12f1cb8f",
+    "props": {
+     "source": "other",
+     "root": false
+    }
+   },
+   "edges": [
+    {
+     "from": "ART-001",
+     "to": "MRD-001",
+     "type": "PROVIDES_CONTEXT_FOR"
+    },
+    {
+     "from": "MRD-001",
+     "to": "ART-001",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "ART-001",
+    "title": "Título de ART-001",
+    "tags": [],
+    "type": "ART",
+    "source": "other",
+    "provides_context_for": [
+     "MRD-001"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "ART-002",
+    "label": "Artifact",
+    "kind": "ART",
+    "title": "Título de ART-002",
+    "body": "",
+    "status": "active",
+    "tags": [],
+    "sourcePath": "docs/11.md",
+    "createdAt": null,
+    "contentHash": "6ab86c2b2243bddcb3ef1645440556f274d3e8de9992417f6cb13ce6a3b3080f",
+    "props": {
+     "source": "other",
+     "root": false
+    }
+   },
+   "edges": [],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "ART-002",
+    "title": "Título de ART-002",
+    "tags": [],
+    "type": "ART",
+    "source": "other",
+    "provides_context_for": []
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "BC-001",
+    "label": "Feature",
+    "kind": "BC",
+    "title": "Título de BC-001",
+    "body": "## Problema\n\n## Impacto esperado\n\n## Métrica de éxito\n\n## Costo estimado",
+    "status": "approved",
+    "tags": [],
+    "sourcePath": "docs/12.md",
+    "createdAt": "2026-03-10",
+    "contentHash": "620a5c326d7bd9191357cb2446c703d8f7e596262d8edb4c6eb1e9b90a97d894",
+    "props": {
+     "justified_by": [
+      "FB-001"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "BC-001",
+     "to": "FB-001",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "BC-001",
+    "title": "Título de BC-001",
+    "status": "approved",
+    "created_at": "2026-03-10",
+    "tags": [],
+    "type": "BC",
+    "justified_by": [
+     "FB-001"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "BC-002",
+    "label": "Feature",
+    "kind": "BC",
+    "title": "Título de BC-002",
+    "body": "## Problema\n\n## Impacto esperado\n\n## Métrica de éxito\n\n## Costo estimado",
+    "status": "approved",
+    "tags": [],
+    "sourcePath": "docs/13.md",
+    "createdAt": null,
+    "contentHash": "7ac12b8b9ea037c14d67a7e688269d556d2fc9c7a66312bf2110b3ce036a72dd",
+    "props": {
+     "justified_by": [],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "BC-002",
+    "title": "Título de BC-002",
+    "status": "approved",
+    "tags": [],
+    "type": "BC"
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "BC-003",
+    "label": "Feature",
+    "kind": "BC",
+    "title": "Título de BC-003",
+    "body": "## Problema",
+    "status": "draft",
+    "tags": [],
+    "sourcePath": "docs/14.md",
+    "createdAt": null,
+    "contentHash": "e16b34054551337d82cd2e033b9748254fe4a5cb2a07d4809963ecc833b8359e",
+    "props": {
+     "justified_by": [
+      "FB-002"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "BC-003",
+     "to": "FB-002",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "BC-003",
+    "title": "Título de BC-003",
+    "status": "draft",
+    "tags": [],
+    "type": "BC",
+    "justified_by": [
+     "FB-002"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "BC-004",
+    "label": "Feature",
+    "kind": "BC",
+    "title": "Título de BC-004",
+    "body": "",
+    "status": "draft",
+    "tags": [],
+    "sourcePath": "docs/15.md",
+    "createdAt": null,
+    "contentHash": "74698d08b2adef8067164a1791ea5fc3bd89aa1f739655758b58a8ee706b636d",
+    "props": {
+     "justified_by": [],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "BC-004",
+    "title": "Título de BC-004",
+    "tags": [],
+    "type": "BC"
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "BC-005",
+    "label": "Feature",
+    "kind": "BC",
+    "title": "Título de BC-005",
+    "body": "## Problema\n\n## Impacto esperado\n\n## Métrica de éxito\n\n## Costo estimado",
+    "status": "approved",
+    "tags": [],
+    "sourcePath": "docs/16.md",
+    "createdAt": null,
+    "contentHash": "296318da7947c9459205894af2a31c36c336e2ddd88b53d4199758df82f07d6c",
+    "props": {
+     "justified_by": [
+      "FB-002"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "BC-005",
+     "to": "FB-002",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "BC-005",
+    "title": "Título de BC-005",
+    "status": "approved",
+    "tags": [],
+    "type": "BC",
+    "justified_by": [
+     "FB-002"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "BC-006",
+    "label": "Feature",
+    "kind": "BC",
+    "title": "Título de BC-006",
+    "body": "## Problema\n\n## Impacto esperado\n\n## Métrica de éxito\n\n## Costo estimado",
+    "status": "approved",
+    "tags": [],
+    "sourcePath": "docs/17.md",
+    "createdAt": null,
+    "contentHash": "50dcf44033af843484a668378c6e6b1afbc8f8306b923a4407b50ec6c32b3037",
+    "props": {
+     "justified_by": [
+      "FB-002"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "BC-006",
+     "to": "FB-002",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "BC-006",
+    "title": "Título de BC-006",
+    "status": "approved",
+    "tags": [],
+    "type": "BC",
+    "justified_by": [
+     "FB-002"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "BC-007",
+    "label": "Feature",
+    "kind": "BC",
+    "title": "Título de BC-007",
+    "body": "## Problema\n\n## Impacto esperado\n\n## Métrica de éxito\n\n## Costo estimado",
+    "status": "closed",
+    "tags": [],
+    "sourcePath": "docs/18.md",
+    "createdAt": null,
+    "contentHash": "29997a206633b1d5b7b1ee7a1f14d8602e934ac77a605cb6d3da0fe29e6a05f0",
+    "props": {
+     "justified_by": [
+      "FB-002"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "BC-007",
+     "to": "FB-002",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "BC-007",
+    "title": "Título de BC-007",
+    "status": "closed",
+    "tags": [],
+    "type": "BC",
+    "justified_by": [
+     "FB-002"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "BC-008",
+    "label": "Feature",
+    "kind": "BC",
+    "title": "Título de BC-008",
+    "body": "## Problema\n\n## Impacto esperado\n\n## Métrica de éxito\n\n## Costo estimado",
+    "status": "approved",
+    "tags": [],
+    "sourcePath": "docs/19.md",
+    "createdAt": null,
+    "contentHash": "ff063051aca28b285ed1e6faf1d64bfdd573fa499c26952af71e38f9c81d2058",
+    "props": {
+     "justified_by": [
+      "FB-002"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "BC-008",
+     "to": "FB-002",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "BC-008",
+    "title": "Título de BC-008",
+    "status": "approved",
+    "tags": [],
+    "type": "BC",
+    "justified_by": [
+     "FB-002"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "BC-009",
+    "label": "Feature",
+    "kind": "BC",
+    "title": "Título de BC-009",
+    "body": "## Problema\n\n## Impacto esperado\n\n## Métrica de éxito\n\n## Costo estimado",
+    "status": "approved",
+    "tags": [],
+    "sourcePath": "docs/20.md",
+    "createdAt": null,
+    "contentHash": "2da43a3b5de79e39d73d3dd63d6484d7103ae7368bc5b47aca2babc30ec7bf07",
+    "props": {
+     "justified_by": [
+      "FB-002"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "BC-009",
+     "to": "FB-002",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "BC-009",
+    "title": "Título de BC-009",
+    "status": "approved",
+    "tags": [],
+    "type": "BC",
+    "justified_by": [
+     "FB-002"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "PRD-001",
+    "label": "Feature",
+    "kind": "PRD",
+    "title": "Título de PRD-001",
+    "body": "## Problema\n\n## Alcance\n\n## Personas y trabajos\n\n## Métrica de éxito\n\n## Features derivadas",
+    "status": "approved",
+    "tags": [],
+    "sourcePath": "docs/21.md",
+    "createdAt": "2026-03-15",
+    "contentHash": "28d836d6aed02b453a650861bcb50b4162c5f2b808a9dc66ca7822043aa511db",
+    "props": {
+     "justified_by": [
+      "BC-001"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "PRD-001",
+     "to": "BC-001",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "PRD-001",
+    "title": "Título de PRD-001",
+    "status": "approved",
+    "created_at": "2026-03-15",
+    "tags": [],
+    "type": "PRD",
+    "implements": [],
+    "evolves_from": [],
+    "justified_by": [
+     "BC-001"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "PRD-005",
+    "label": "Feature",
+    "kind": "PRD",
+    "title": "Título de PRD-005",
+    "body": "## Problema\n\n## Alcance\n\n## Personas y trabajos\n\n## Métrica de éxito\n\n## Features derivadas",
+    "status": "approved",
+    "tags": [],
+    "sourcePath": "docs/22.md",
+    "createdAt": null,
+    "contentHash": "2cb6fa69f5329db48e7658c004ef7c9f901c1ba4d77017f551daed50d959d839",
+    "props": {
+     "justified_by": [
+      "BC-005"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "PRD-005",
+     "to": "BC-005",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "PRD-005",
+    "title": "Título de PRD-005",
+    "status": "approved",
+    "tags": [],
+    "type": "PRD",
+    "implements": [],
+    "evolves_from": [],
+    "justified_by": [
+     "BC-005"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "PRD-006",
+    "label": "Feature",
+    "kind": "PRD",
+    "title": "Título de PRD-006",
+    "body": "## Problema",
+    "status": "draft",
+    "tags": [],
+    "sourcePath": "docs/23.md",
+    "createdAt": null,
+    "contentHash": "65afaf761defaf6836af29aa1b519444db5769c101b50e6c7ed49a71a2473445",
+    "props": {
+     "justified_by": [
+      "BC-006"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "PRD-006",
+     "to": "BC-006",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "PRD-006",
+    "title": "Título de PRD-006",
+    "status": "draft",
+    "tags": [],
+    "type": "PRD",
+    "implements": [],
+    "evolves_from": [],
+    "justified_by": [
+     "BC-006"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "PRD-008",
+    "label": "Feature",
+    "kind": "PRD",
+    "title": "Título de PRD-008",
+    "body": "## Problema\n\n## Alcance\n\n## Personas y trabajos\n\n## Métrica de éxito\n\n## Features derivadas",
+    "status": "approved",
+    "tags": [],
+    "sourcePath": "docs/24.md",
+    "createdAt": null,
+    "contentHash": "11fc685c93c10a91b7715c484327a960d5bd86bdf0393d398350c91f42737755",
+    "props": {
+     "justified_by": [
+      "BC-008"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "PRD-008",
+     "to": "BC-008",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "PRD-008",
+    "title": "Título de PRD-008",
+    "status": "approved",
+    "tags": [],
+    "type": "PRD",
+    "implements": [],
+    "evolves_from": [],
+    "justified_by": [
+     "BC-008"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "PRD-009",
+    "label": "Feature",
+    "kind": "PRD",
+    "title": "Título de PRD-009",
+    "body": "## Problema\n\n## Alcance\n\n## Personas y trabajos\n\n## Métrica de éxito\n\n## Features derivadas",
+    "status": "approved",
+    "tags": [],
+    "sourcePath": "docs/25.md",
+    "createdAt": null,
+    "contentHash": "baf9806a0d6d6ebe4e52b9f5c2d2e196cb8618167db23ad23e806d2c544b5217",
+    "props": {
+     "justified_by": [
+      "BC-009"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "PRD-009",
+     "to": "BC-009",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "PRD-009",
+    "title": "Título de PRD-009",
+    "status": "approved",
+    "tags": [],
+    "type": "PRD",
+    "implements": [],
+    "evolves_from": [],
+    "justified_by": [
+     "BC-009"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "MRD-001",
+    "label": "Feature",
+    "kind": "MRD",
+    "title": "Título de MRD-001",
+    "body": "",
+    "status": "draft",
+    "tags": [],
+    "sourcePath": "docs/26.md",
+    "createdAt": null,
+    "contentHash": "381e880dfeb36d3842e0bfe189fd1ad124e1bc0cee86ceb3602ad249b5b33ae4",
+    "props": {
+     "justified_by": [],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "MRD-001",
+    "title": "Título de MRD-001",
+    "status": "draft",
+    "tags": [],
+    "type": "MRD",
+    "implements": [],
+    "evolves_from": []
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "MRD-002",
+    "label": "Feature",
+    "kind": "MRD",
+    "title": "Título de MRD-002",
+    "body": "",
+    "status": "draft",
+    "tags": [],
+    "sourcePath": "docs/27.md",
+    "createdAt": null,
+    "contentHash": "26e969baa1fbbe1bfdfc9fbac0be41c04e377d4552bc8ea67a882c993f8d649f",
+    "props": {
+     "justified_by": [],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "MRD-002",
+    "title": "Título de MRD-002",
+    "tags": [],
+    "type": "MRD",
+    "implements": [],
+    "evolves_from": []
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "MRD-003",
+    "label": "Feature",
+    "kind": "MRD",
+    "title": "Título de MRD-003",
+    "body": "",
+    "status": "draft",
+    "tags": [],
+    "sourcePath": "docs/28.md",
+    "createdAt": null,
+    "contentHash": "e9b8b2123774d03aa80f1cbfd72c25088b4805689e2bcc2994cd57e9049197c6",
+    "props": {
+     "justified_by": [
+      "FB-002"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "MRD-003",
+     "to": "FB-002",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "MRD-003",
+    "title": "Título de MRD-003",
+    "tags": [],
+    "type": "MRD",
+    "implements": [],
+    "evolves_from": [],
+    "justified_by": [
+     "FB-002"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "PRD-002",
+    "label": "Feature",
+    "kind": "PRD",
+    "title": "Título de PRD-002",
+    "body": "## Problema\n\n## Alcance\n\n## Personas y trabajos\n\n## Métrica de éxito\n\n## Features derivadas",
+    "status": "draft",
+    "tags": [],
+    "sourcePath": "docs/29.md",
+    "createdAt": null,
+    "contentHash": "6cc9edf348a079263674542add7db4996cea91e5722f56487a27b24f143a2240",
+    "props": {
+     "justified_by": [
+      "FB-002"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "PRD-002",
+     "to": "FB-002",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "PRD-002",
+    "title": "Título de PRD-002",
+    "tags": [],
+    "type": "PRD",
+    "implements": [],
+    "evolves_from": [],
+    "justified_by": [
+     "FB-002"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "PRD-003",
+    "label": "Feature",
+    "kind": "PRD",
+    "title": "Título de PRD-003",
+    "body": "## Problema\n\n## Alcance\n\n## Personas y trabajos\n\n## Métrica de éxito\n\n## Features derivadas",
+    "status": "approved",
+    "tags": [],
+    "sourcePath": "docs/30.md",
+    "createdAt": null,
+    "contentHash": "1093c96ff7a3414cc5b386c5792ee0c826af9f27535b83af1ca9f48cbc39e3a4",
+    "props": {
+     "justified_by": [
+      "BC-003"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "PRD-003",
+     "to": "BC-003",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "PRD-003",
+    "title": "Título de PRD-003",
+    "status": "approved",
+    "tags": [],
+    "type": "PRD",
+    "implements": [],
+    "evolves_from": [],
+    "justified_by": [
+     "BC-003"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "FR-001",
+    "label": "Feature",
+    "kind": "FR",
+    "title": "Título de FR-001",
+    "body": "## Alcance\n\n## Criterio de aceptación\n\n- [ ] algo",
+    "status": "approved",
+    "tags": [],
+    "sourcePath": "docs/31.md",
+    "createdAt": "2026-03-14",
+    "contentHash": "4ff678e63a559fd8e90eb82f990181f2fc12d9d4eb565839c6b6a2fcb792b664",
+    "props": {
+     "justified_by": [
+      "BC-001",
+      "PRD-001"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "FR-001",
+     "to": "BC-001",
+     "type": "JUSTIFIED_BY"
+    },
+    {
+     "from": "FR-001",
+     "to": "PRD-001",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "FR-001",
+    "title": "Título de FR-001",
+    "status": "approved",
+    "created_at": "2026-03-14",
+    "tags": [],
+    "type": "FR",
+    "implements": [],
+    "evolves_from": [],
+    "justified_by": [
+     "BC-001",
+     "PRD-001"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "FR-002",
+    "label": "Feature",
+    "kind": "FR",
+    "title": "Título de FR-002",
+    "body": "## Alcance\n\n## Criterio de aceptación\n\n- [ ] algo",
+    "status": "approved",
+    "tags": [],
+    "sourcePath": "docs/32.md",
+    "createdAt": "2026-03-01",
+    "contentHash": "57a25949e8b4002fbe79534d3e18646ee05ba55aaf4291ece1faf7e75e7c157f",
+    "props": {
+     "justified_by": [
+      "BC-001"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "FR-002",
+     "to": "BC-001",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "FR-002",
+    "title": "Título de FR-002",
+    "status": "approved",
+    "created_at": "2026-03-01",
+    "tags": [],
+    "type": "FR",
+    "implements": [],
+    "evolves_from": [],
+    "justified_by": [
+     "BC-001"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "FR-003",
+    "label": "Feature",
+    "kind": "FR",
+    "title": "Título de FR-003",
+    "body": "## Alcance\n\n## Criterio de aceptación\n\n- [ ] algo\n\n## Excepción de pasaje\n\n- > Es un solo cambio\n\n## Otra",
+    "status": "draft",
+    "tags": [],
+    "sourcePath": "docs/33.md",
+    "createdAt": null,
+    "contentHash": "2d9edcd1ce54407f8777a88bcd234c217e287a34bea7ec921c2afcce9ce1f996",
+    "props": {
+     "justified_by": [
+      "BC-001"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "FR-003",
+     "to": "BC-001",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "FR-003",
+    "title": "Título de FR-003",
+    "tags": [],
+    "type": "FR",
+    "implements": [],
+    "evolves_from": [],
+    "justified_by": [
+     "BC-001"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "FR-004",
+    "label": "Feature",
+    "kind": "FR",
+    "title": "Título de FR-004",
+    "body": "## Alcance\n\n## Criterio de aceptación\n\n- [ ] algo\n\n## EXCEPCIÓN DE PASAJE\n\n## Otra\nx",
+    "status": "draft",
+    "tags": [],
+    "sourcePath": "docs/34.md",
+    "createdAt": "2026-03-15",
+    "contentHash": "44eae02d9d13350db4e749a7b1dfb3fabc9c89408e8ed57f38d970c1d43ef134",
+    "props": {
+     "justified_by": [
+      "BC-001"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "FR-004",
+     "to": "BC-001",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "FR-004",
+    "title": "Título de FR-004",
+    "created_at": "2026-03-15",
+    "tags": [],
+    "type": "FR",
+    "implements": [],
+    "evolves_from": [],
+    "justified_by": [
+     "BC-001"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "FR-005",
+    "label": "Feature",
+    "kind": "FR",
+    "title": "Título de FR-005",
+    "body": "## Alcance\n\n## Criterio de aceptación\n\ntexto\n\n## Fin\n- [ ] tarde",
+    "status": "draft",
+    "tags": [],
+    "sourcePath": "docs/35.md",
+    "createdAt": null,
+    "contentHash": "1f1527c28973fb095336a5cdb03dc9c74e5093650f9186c54242f540cd7268cb",
+    "props": {
+     "justified_by": [
+      "BC-001",
+      "PRD-002"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [
+    {
+     "from": "FR-005",
+     "to": "BC-001",
+     "type": "JUSTIFIED_BY"
+    },
+    {
+     "from": "FR-005",
+     "to": "PRD-002",
+     "type": "JUSTIFIED_BY"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "FR-005",
+    "title": "Título de FR-005",
+    "tags": [],
+    "type": "FR",
+    "implements": [],
+    "evolves_from": [],
+    "justified_by": [
+     "BC-001",
+     "PRD-002"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "FR-006",
+    "label": "Feature",
+    "kind": "FR",
+    "title": "Título de FR-006",
+    "body": "",
+    "status": "draft",
+    "tags": [],
+    "sourcePath": "docs/36.md",
+    "createdAt": null,
+    "contentHash": "996c65bd2acb4f5623ca4205c66f93273fbac8982e42a90c7194617d6e84e7e9",
+    "props": {
+     "justified_by": [],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false
+    }
+   },
+   "edges": [],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "FR-006",
+    "title": "Título de FR-006",
+    "tags": [],
+    "type": "FR",
+    "implements": [],
+    "evolves_from": []
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "SDD-001",
+    "label": "Blueprint",
+    "kind": "SDD",
+    "title": "Título de SDD-001",
+    "body": "## Tareas\n\n- [ ] una",
+    "status": "active",
+    "tags": [],
+    "sourcePath": "docs/37.md",
+    "createdAt": "2026-03-15",
+    "contentHash": "1611831a18f639d2d859e9ea2ea8362e1ad82cbe4987c159e4466bab8804100d",
+    "props": {
+     "impacts_paths": [
+      "src/**"
+     ]
+    }
+   },
+   "edges": [
+    {
+     "from": "SDD-001",
+     "to": "PRD-001",
+     "type": "ARCHITECTS"
+    },
+    {
+     "from": "SDD-001",
+     "to": "FR-001",
+     "type": "ARCHITECTS"
+    }
+   ],
+   "impactsPaths": [
+    "src/**"
+   ],
+   "actor": null,
+   "frontmatter": {
+    "id": "SDD-001",
+    "title": "Título de SDD-001",
+    "created_at": "2026-03-15",
+    "tags": [],
+    "type": "SDD",
+    "architects": [
+     "PRD-001",
+     "FR-001"
+    ],
+    "impacts_paths": [
+     "src/**"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "SDD-002",
+    "label": "Blueprint",
+    "kind": "SDD",
+    "title": "Título de SDD-002",
+    "body": "## Tareas\n\nnada\n\n## Fin\n- [ ] fuera",
+    "status": "active",
+    "tags": [],
+    "sourcePath": "docs/38.md",
+    "createdAt": null,
+    "contentHash": "685b7cba4f0d574c0ce09719ded039ec3429033242001bc39507b80eda767ddf",
+    "props": {
+     "impacts_paths": []
+    }
+   },
+   "edges": [
+    {
+     "from": "SDD-002",
+     "to": "PRD-006",
+     "type": "ARCHITECTS"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "SDD-002",
+    "title": "Título de SDD-002",
+    "tags": [],
+    "type": "SDD",
+    "architects": [
+     "PRD-006"
+    ],
+    "impacts_paths": []
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "SDD-005",
+    "label": "Blueprint",
+    "kind": "SDD",
+    "title": "Título de SDD-005",
+    "body": "##  tasks\n* [X]hecha",
+    "status": "active",
+    "tags": [],
+    "sourcePath": "docs/39.md",
+    "createdAt": null,
+    "contentHash": "40e962fef71eef116ff64b77cd2c495514308e70fd6f8b00a5db13ac30263c0c",
+    "props": {
+     "impacts_paths": [
+      "a"
+     ]
+    }
+   },
+   "edges": [
+    {
+     "from": "SDD-005",
+     "to": "PRD-005",
+     "type": "ARCHITECTS"
+    }
+   ],
+   "impactsPaths": [
+    "a"
+   ],
+   "actor": null,
+   "frontmatter": {
+    "id": "SDD-005",
+    "title": "Título de SDD-005",
+    "tags": [],
+    "type": "SDD",
+    "architects": [
+     "PRD-005"
+    ],
+    "impacts_paths": [
+     "a"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "SDD-008",
+    "label": "Blueprint",
+    "kind": "SDD",
+    "title": "Título de SDD-008",
+    "body": "## Tareas\n\n- [ ] una",
+    "status": "active",
+    "tags": [],
+    "sourcePath": "docs/40.md",
+    "createdAt": null,
+    "contentHash": "47c1c3ef56b9b822912eaaa37c82d33d42344e7988f6feab96eaa076a2389484",
+    "props": {
+     "impacts_paths": [
+      "a"
+     ]
+    }
+   },
+   "edges": [
+    {
+     "from": "SDD-008",
+     "to": "PRD-008",
+     "type": "ARCHITECTS"
+    }
+   ],
+   "impactsPaths": [
+    "a"
+   ],
+   "actor": null,
+   "frontmatter": {
+    "id": "SDD-008",
+    "title": "Título de SDD-008",
+    "tags": [],
+    "type": "SDD",
+    "architects": [
+     "PRD-008"
+    ],
+    "impacts_paths": [
+     "a"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "SDD-009",
+    "label": "Blueprint",
+    "kind": "SDD",
+    "title": "Título de SDD-009",
+    "body": "## Tareas\n\n- [ ] una",
+    "status": "active",
+    "tags": [],
+    "sourcePath": "docs/41.md",
+    "createdAt": null,
+    "contentHash": "520f271111feb507d96d0db629c5c3d59072759ea276dcc97dc69111a8ff3115",
+    "props": {
+     "impacts_paths": [
+      "a"
+     ]
+    }
+   },
+   "edges": [
+    {
+     "from": "SDD-009",
+     "to": "PRD-009",
+     "type": "ARCHITECTS"
+    }
+   ],
+   "impactsPaths": [
+    "a"
+   ],
+   "actor": null,
+   "frontmatter": {
+    "id": "SDD-009",
+    "title": "Título de SDD-009",
+    "tags": [],
+    "type": "SDD",
+    "architects": [
+     "PRD-009"
+    ],
+    "impacts_paths": [
+     "a"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "ADR-001",
+    "label": "Blueprint",
+    "kind": "ADR",
+    "title": "Título de ADR-001",
+    "body": "sin tareas",
+    "status": "active",
+    "tags": [],
+    "sourcePath": "docs/42.md",
+    "createdAt": null,
+    "contentHash": "51a0ad89fea264eb86e60fe214f48219f737cbc66248c6553129f69e2a26bb71",
+    "props": {
+     "impacts_paths": [
+      "a"
+     ]
+    }
+   },
+   "edges": [
+    {
+     "from": "ADR-001",
+     "to": "FR-002",
+     "type": "ARCHITECTS"
+    },
+    {
+     "from": "ADR-001",
+     "to": "PRD-002",
+     "type": "ARCHITECTS"
+    }
+   ],
+   "impactsPaths": [
+    "a"
+   ],
+   "actor": null,
+   "frontmatter": {
+    "id": "ADR-001",
+    "title": "Título de ADR-001",
+    "tags": [],
+    "type": "ADR",
+    "architects": [
+     "FR-002",
+     "PRD-002"
+    ],
+    "impacts_paths": [
+     "a"
+    ]
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "ADR-002",
+    "label": "Blueprint",
+    "kind": "ADR",
+    "title": "Título de ADR-002",
+    "body": "",
+    "status": "active",
+    "tags": [],
+    "sourcePath": "docs/43.md",
+    "createdAt": null,
+    "contentHash": "33ca0dd0171e76d4dcbbef1e6a3ea457ec98c4c7247348646c236b504c3cd707",
+    "props": {
+     "impacts_paths": []
+    }
+   },
+   "edges": [
+    {
+     "from": "ADR-002",
+     "to": "MRD-002",
+     "type": "ARCHITECTS"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "ADR-002",
+    "title": "Título de ADR-002",
+    "tags": [],
+    "type": "ADR",
+    "architects": [
+     "MRD-002"
+    ],
+    "impacts_paths": []
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "WO-001",
+    "label": "WorkOrder",
+    "kind": "WO",
+    "title": "Título de WO-001",
+    "body": "",
+    "status": "done",
+    "tags": [],
+    "sourcePath": "docs/44.md",
+    "createdAt": null,
+    "contentHash": "70cff7ce606160b5014a2e6cf390c32899560e5628dbde866f167364579e0d2d",
+    "props": {
+     "assigned_to": null,
+     "claimed_at": null,
+     "completed_at": null,
+     "resolved_by": [
+      "abcdef1"
+     ],
+     "commit_evidence": null,
+     "impacts_paths": [],
+     "source_task": "a",
+     "archived_at": null,
+     "archived_by": null,
+     "archive_category": null,
+     "archive_reason": null
+    }
+   },
+   "edges": [
+    {
+     "from": "WO-001",
+     "to": "SDD-001",
+     "type": "IMPLEMENTS"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "WO-001",
+    "title": "Título de WO-001",
+    "status": "done",
+    "tags": [],
+    "type": "WO",
+    "implements": [
+     "SDD-001"
+    ],
+    "resolved_by": [
+     "abcdef1"
+    ],
+    "impacts_paths": [],
+    "source_task": "a",
+    "blueprint_hashes": {}
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "WO-002",
+    "label": "WorkOrder",
+    "kind": "WO",
+    "title": "Título de WO-002",
+    "body": "",
+    "status": "archived",
+    "tags": [],
+    "sourcePath": "docs/45.md",
+    "createdAt": "2026-03-15",
+    "contentHash": "2ddc9c7908cba3674f2d0519079dc4432a0f780b65e149056b43f16fd2766669",
+    "props": {
+     "assigned_to": null,
+     "claimed_at": null,
+     "completed_at": null,
+     "resolved_by": [],
+     "commit_evidence": null,
+     "impacts_paths": [],
+     "source_task": "b",
+     "archived_at": null,
+     "archived_by": null,
+     "archive_category": null,
+     "archive_reason": null
+    }
+   },
+   "edges": [
+    {
+     "from": "WO-002",
+     "to": "SDD-001",
+     "type": "IMPLEMENTS"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "WO-002",
+    "title": "Título de WO-002",
+    "status": "archived",
+    "created_at": "2026-03-15",
+    "tags": [],
+    "type": "WO",
+    "implements": [
+     "SDD-001"
+    ],
+    "resolved_by": [],
+    "impacts_paths": [],
+    "source_task": "b",
+    "blueprint_hashes": {}
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "WO-003",
+    "label": "WorkOrder",
+    "kind": "WO",
+    "title": "Título de WO-003",
+    "body": "",
+    "status": "pending",
+    "tags": [],
+    "sourcePath": "docs/46.md",
+    "createdAt": null,
+    "contentHash": "8e9a05cd3b9b288d7f259612687bf16d391079312abf6153cf019ea91bc412e5",
+    "props": {
+     "assigned_to": null,
+     "claimed_at": null,
+     "completed_at": null,
+     "resolved_by": [],
+     "commit_evidence": null,
+     "impacts_paths": [],
+     "source_task": "c",
+     "archived_at": null,
+     "archived_by": null,
+     "archive_category": null,
+     "archive_reason": null
+    }
+   },
+   "edges": [
+    {
+     "from": "WO-003",
+     "to": "SDD-005",
+     "type": "IMPLEMENTS"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "WO-003",
+    "title": "Título de WO-003",
+    "status": "pending",
+    "tags": [],
+    "type": "WO",
+    "implements": [
+     "SDD-005"
+    ],
+    "resolved_by": [],
+    "impacts_paths": [],
+    "source_task": "c",
+    "blueprint_hashes": {}
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "WO-004",
+    "label": "WorkOrder",
+    "kind": "WO",
+    "title": "Título de WO-004",
+    "body": "",
+    "status": "in_progress",
+    "tags": [],
+    "sourcePath": "docs/47.md",
+    "createdAt": null,
+    "contentHash": "80db9a06ff6889c5a7fc4b7645f767d80406be47fbded80164b90450bf19c173",
+    "props": {
+     "assigned_to": null,
+     "claimed_at": null,
+     "completed_at": null,
+     "resolved_by": [],
+     "commit_evidence": null,
+     "impacts_paths": [],
+     "source_task": null,
+     "archived_at": null,
+     "archived_by": null,
+     "archive_category": null,
+     "archive_reason": null
+    }
+   },
+   "edges": [
+    {
+     "from": "WO-004",
+     "to": "SDD-008",
+     "type": "IMPLEMENTS"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "WO-004",
+    "title": "Título de WO-004",
+    "status": "in_progress",
+    "tags": [],
+    "type": "WO",
+    "implements": [
+     "SDD-008"
+    ],
+    "resolved_by": [],
+    "impacts_paths": [],
+    "blueprint_hashes": {}
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "WO-005",
+    "label": "WorkOrder",
+    "kind": "WO",
+    "title": "Título de WO-005",
+    "body": "",
+    "status": "done",
+    "tags": [],
+    "sourcePath": "docs/48.md",
+    "createdAt": null,
+    "contentHash": "c9de059c2b907a11a4bdced105d6764ba3f27e17da814d0e8edf4880eccae81e",
+    "props": {
+     "assigned_to": null,
+     "claimed_at": null,
+     "completed_at": null,
+     "resolved_by": [
+      "abcdef1"
+     ],
+     "commit_evidence": null,
+     "impacts_paths": [],
+     "source_task": "",
+     "archived_at": null,
+     "archived_by": null,
+     "archive_category": null,
+     "archive_reason": null
+    }
+   },
+   "edges": [
+    {
+     "from": "WO-005",
+     "to": "SDD-008",
+     "type": "IMPLEMENTS"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "WO-005",
+    "title": "Título de WO-005",
+    "status": "done",
+    "tags": [],
+    "type": "WO",
+    "implements": [
+     "SDD-008"
+    ],
+    "resolved_by": [
+     "abcdef1"
+    ],
+    "impacts_paths": [],
+    "source_task": "",
+    "blueprint_hashes": {}
+   },
+   "deprecations": []
+  },
+  {
+   "node": {
+    "id": "WO-006",
+    "label": "WorkOrder",
+    "kind": "WO",
+    "title": "Título de WO-006",
+    "body": "",
+    "status": "out_of_sync",
+    "tags": [],
+    "sourcePath": "docs/49.md",
+    "createdAt": null,
+    "contentHash": "d05419a47d6dd0e519ff721c45ab4436070bfd35c564f92b892e301514c0826a",
+    "props": {
+     "assigned_to": null,
+     "claimed_at": null,
+     "completed_at": null,
+     "resolved_by": [],
+     "commit_evidence": null,
+     "impacts_paths": [],
+     "source_task": "d",
+     "archived_at": null,
+     "archived_by": null,
+     "archive_category": null,
+     "archive_reason": null
+    }
+   },
+   "edges": [
+    {
+     "from": "WO-006",
+     "to": "SDD-009",
+     "type": "IMPLEMENTS"
+    }
+   ],
+   "impactsPaths": [],
+   "actor": null,
+   "frontmatter": {
+    "id": "WO-006",
+    "title": "Título de WO-006",
+    "status": "out_of_sync",
+    "tags": [],
+    "type": "WO",
+    "implements": [
+     "SDD-009"
+    ],
+    "resolved_by": [],
+    "impacts_paths": [],
+    "source_task": "d",
+    "blueprint_hashes": {}
+   },
+   "deprecations": []
+  }
+ ],
+ "grandfathered": [
+  {
+   "id": "ART-002",
+   "hash": "6ab86c2b2243bddcb3ef1645440556f274d3e8de9992417f6cb13ce6a3b3080f"
+  },
+  {
+   "id": "FR-006",
+   "hash": "otro"
+  }
+ ],
+ "edit": [
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "FB-003",
+   "message": "FB-003 must link to a feature via \"informs\" (or: mark \"root: true\", get cited in a \"justified_by\", close it with a \"close_reason\", or mark it a duplicate via \"duplicate_of\")"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "warning",
+   "nodeId": "FB-004",
+   "message": "FB-004 is still untriaged: link it via \"informs\", mark \"root: true\", get cited in a \"justified_by\", close it with a \"close_reason\", or mark it a duplicate via \"duplicate_of\" before it can justify a feature"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "FB-006",
+   "message": "FB-006 must link to a feature via \"informs\" (or: mark \"root: true\", get cited in a \"justified_by\", close it with a \"close_reason\", or mark it a duplicate via \"duplicate_of\")"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "warning",
+   "nodeId": "FB-009",
+   "message": "FB-009 is linked to delivered work (WO-001) but is still \"triaged\": close it with a reason"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "BC-002",
+   "message": "BC-002 has no justification: link an existing Feedback or Artifact via \"justified_by\" (or have one point back to it via \"informs\"/\"provides_context_for\")"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "BC-003",
+   "message": "BC-003 is missing required section(s): ## Impacto esperado, ## Métrica de éxito, ## Costo estimado"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "BC-004",
+   "message": "BC-004 has no justification: link an existing Feedback or Artifact via \"justified_by\" (or have one point back to it via \"informs\"/\"provides_context_for\")"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "BC-004",
+   "message": "BC-004 is missing required section(s): ## Problema, ## Impacto esperado, ## Métrica de éxito, ## Costo estimado"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "warning",
+   "nodeId": "PRD-006",
+   "message": "PRD-006 is missing required section(s): ## Alcance, ## Personas y trabajos, ## Métrica de éxito, ## Features derivadas"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "MRD-002",
+   "message": "MRD-002 has no justification: link an existing Feedback or Artifact via \"justified_by\" (or have one point back to it via \"informs\"/\"provides_context_for\")"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "PRD-002",
+   "message": "PRD-002 is justified, but not by a BC (Caso de Negocio): link one via \"justified_by\""
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "PRD-003",
+   "message": "PRD-003's business case BC-003 is not yet \"approved\"/\"closed\" (currently \"draft\")"
+  },
+  {
+   "kind": "feature_without_blueprint",
+   "severity": "warning",
+   "nodeId": "PRD-003",
+   "message": "PRD-003 is approved but has no blueprint architecting it: it needs a design (SDD/ADR) that declares it in \"architects\" before it can reach planning"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "warning",
+   "nodeId": "FR-002",
+   "message": "FR-002 is justified, but not by a PRD: link one via \"justified_by\" (or declare \"## Excepción de pasaje\" when its whole scope is a single change)"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "warning",
+   "nodeId": "FR-004",
+   "message": "FR-004 is justified, but not by a PRD: link one via \"justified_by\" (or declare \"## Excepción de pasaje\" when its whole scope is a single change)"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "warning",
+   "nodeId": "FR-005",
+   "message": "FR-005's PRD PRD-002 is not yet \"approved\"/\"closed\" (currently \"draft\")"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "warning",
+   "nodeId": "FR-005",
+   "message": "FR-005 needs at least one verifiable item (a \"- [ ]\" or \"- [x]\" line) under \"## Criterio de aceptación\""
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "warning",
+   "nodeId": "FR-006",
+   "message": "FR-006 grandfathering lapsed (its content changed since it was exempted); lifecycle rules now apply"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "FR-006",
+   "message": "FR-006 needs a \"justified_by\" link to an approved (or closed) BC (Caso de Negocio) before it can generate work orders"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "warning",
+   "nodeId": "FR-006",
+   "message": "FR-006 is missing required section(s): ## Alcance, ## Criterio de aceptación"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "SDD-002",
+   "message": "SDD-002 needs a non-empty \"impacts_paths\": a blueprint must declare the code it governs"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "SDD-002",
+   "message": "SDD-002 needs a \"## Tareas\"/\"## Tasks\" checklist with at least one item before work orders can be generated from it"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "warning",
+   "nodeId": "SDD-002",
+   "message": "SDD-002 (design_before_approval) architects PRD-006, which is not yet \"approved\"/\"closed\""
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "ADR-001",
+   "message": "ADR-001 needs a \"## Tareas\"/\"## Tasks\" checklist with at least one item before work orders can be generated from it"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "warning",
+   "nodeId": "ADR-001",
+   "message": "ADR-001 (design_before_approval) architects PRD-002, which is not yet \"approved\"/\"closed\""
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "ADR-002",
+   "message": "ADR-002 needs a non-empty \"impacts_paths\": a blueprint must declare the code it governs"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "ADR-002",
+   "message": "ADR-002 needs a \"## Tareas\"/\"## Tasks\" checklist with at least one item before work orders can be generated from it"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "warning",
+   "nodeId": "ADR-002",
+   "message": "ADR-002 (design_before_approval) architects MRD-002, which is not yet \"approved\"/\"closed\""
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "WO-004",
+   "message": "WO-004 has no \"source_task\": work orders must come from `prdm wo generate` against a blueprint checklist"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "WO-005",
+   "message": "WO-005 has no \"source_task\": work orders must come from `prdm wo generate` against a blueprint checklist"
+  }
+ ],
+ "publish": [
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "FB-003",
+   "message": "FB-003 must link to a feature via \"informs\" (or: mark \"root: true\", get cited in a \"justified_by\", close it with a \"close_reason\", or mark it a duplicate via \"duplicate_of\")"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "warning",
+   "nodeId": "FB-004",
+   "message": "FB-004 is still untriaged: link it via \"informs\", mark \"root: true\", get cited in a \"justified_by\", close it with a \"close_reason\", or mark it a duplicate via \"duplicate_of\" before it can justify a feature"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "FB-006",
+   "message": "FB-006 must link to a feature via \"informs\" (or: mark \"root: true\", get cited in a \"justified_by\", close it with a \"close_reason\", or mark it a duplicate via \"duplicate_of\")"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "warning",
+   "nodeId": "FB-009",
+   "message": "FB-009 is linked to delivered work (WO-001) but is still \"triaged\": close it with a reason"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "BC-002",
+   "message": "BC-002 has no justification: link an existing Feedback or Artifact via \"justified_by\" (or have one point back to it via \"informs\"/\"provides_context_for\")"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "BC-003",
+   "message": "BC-003 is missing required section(s): ## Impacto esperado, ## Métrica de éxito, ## Costo estimado"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "BC-004",
+   "message": "BC-004 has no justification: link an existing Feedback or Artifact via \"justified_by\" (or have one point back to it via \"informs\"/\"provides_context_for\")"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "BC-004",
+   "message": "BC-004 is missing required section(s): ## Problema, ## Impacto esperado, ## Métrica de éxito, ## Costo estimado"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "PRD-006",
+   "message": "PRD-006 is missing required section(s): ## Alcance, ## Personas y trabajos, ## Métrica de éxito, ## Features derivadas"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "MRD-002",
+   "message": "MRD-002 has no justification: link an existing Feedback or Artifact via \"justified_by\" (or have one point back to it via \"informs\"/\"provides_context_for\")"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "PRD-002",
+   "message": "PRD-002 is justified, but not by a BC (Caso de Negocio): link one via \"justified_by\""
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "PRD-003",
+   "message": "PRD-003's business case BC-003 is not yet \"approved\"/\"closed\" (currently \"draft\")"
+  },
+  {
+   "kind": "feature_without_blueprint",
+   "severity": "warning",
+   "nodeId": "PRD-003",
+   "message": "PRD-003 is approved but has no blueprint architecting it: it needs a design (SDD/ADR) that declares it in \"architects\" before it can reach planning"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "FR-002",
+   "message": "FR-002 is justified, but not by a PRD: link one via \"justified_by\" (or declare \"## Excepción de pasaje\" when its whole scope is a single change)"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "FR-004",
+   "message": "FR-004 is justified, but not by a PRD: link one via \"justified_by\" (or declare \"## Excepción de pasaje\" when its whole scope is a single change)"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "FR-005",
+   "message": "FR-005's PRD PRD-002 is not yet \"approved\"/\"closed\" (currently \"draft\")"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "FR-005",
+   "message": "FR-005 needs at least one verifiable item (a \"- [ ]\" or \"- [x]\" line) under \"## Criterio de aceptación\""
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "warning",
+   "nodeId": "FR-006",
+   "message": "FR-006 grandfathering lapsed (its content changed since it was exempted); lifecycle rules now apply"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "FR-006",
+   "message": "FR-006 needs a \"justified_by\" link to an approved (or closed) BC (Caso de Negocio) before it can generate work orders"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "FR-006",
+   "message": "FR-006 is missing required section(s): ## Alcance, ## Criterio de aceptación"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "SDD-002",
+   "message": "SDD-002 needs a non-empty \"impacts_paths\": a blueprint must declare the code it governs"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "SDD-002",
+   "message": "SDD-002 needs a \"## Tareas\"/\"## Tasks\" checklist with at least one item before work orders can be generated from it"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "warning",
+   "nodeId": "SDD-002",
+   "message": "SDD-002 (design_before_approval) architects PRD-006, which is not yet \"approved\"/\"closed\""
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "ADR-001",
+   "message": "ADR-001 needs a \"## Tareas\"/\"## Tasks\" checklist with at least one item before work orders can be generated from it"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "warning",
+   "nodeId": "ADR-001",
+   "message": "ADR-001 (design_before_approval) architects PRD-002, which is not yet \"approved\"/\"closed\""
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "ADR-002",
+   "message": "ADR-002 needs a non-empty \"impacts_paths\": a blueprint must declare the code it governs"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "ADR-002",
+   "message": "ADR-002 needs a \"## Tareas\"/\"## Tasks\" checklist with at least one item before work orders can be generated from it"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "warning",
+   "nodeId": "ADR-002",
+   "message": "ADR-002 (design_before_approval) architects MRD-002, which is not yet \"approved\"/\"closed\""
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "WO-004",
+   "message": "WO-004 has no \"source_task\": work orders must come from `prdm wo generate` against a blueprint checklist"
+  },
+  {
+   "kind": "lifecycle_violation",
+   "severity": "error",
+   "nodeId": "WO-005",
+   "message": "WO-005 has no \"source_task\": work orders must come from `prdm wo generate` against a blueprint checklist"
+  }
+ ],
+ "passageExceptions": [
+  {
+   "kind": "passage_exception",
+   "severity": "info",
+   "nodeId": "FR-003",
+   "reason": "Es un solo cambio",
+   "message": "FR-003 declares a passage exception (R3): \"Es un solo cambio\""
+  }
+ ],
+ "now": "2026-03-15T23:59:59.000Z",
+ "capacities": {
+  "windows": [
+   {
+    "days": 7,
+    "createdByKind": [
+     {
+      "kind": "PRD",
+      "total": 1
+     },
+     {
+      "kind": "FR",
+      "total": 2
+     },
+     {
+      "kind": "SDD",
+      "total": 1
+     },
+     {
+      "kind": "ADR",
+      "total": 0
+     },
+     {
+      "kind": "WO",
+      "total": 1
+     },
+     {
+      "kind": "BC",
+      "total": 1
+     },
+     {
+      "kind": "FB",
+      "total": 0
+     }
+    ],
+    "features": [
+     {
+      "kind": "PRD",
+      "created": 1,
+      "withDesign": 1,
+      "withWorkOrders": 1,
+      "delivered": 0
+     },
+     {
+      "kind": "FR",
+      "created": 2,
+      "withDesign": 1,
+      "withWorkOrders": 1,
+      "delivered": 0
+     }
+    ],
+    "feedback": {
+     "created": 0,
+     "new": 0,
+     "triaged": 0,
+     "closed": 0,
+     "pendingClose": 1
+    },
+    "passageExceptions": 0
+   },
+   {
+    "days": 30,
+    "createdByKind": [
+     {
+      "kind": "PRD",
+      "total": 1
+     },
+     {
+      "kind": "FR",
+      "total": 3
+     },
+     {
+      "kind": "SDD",
+      "total": 1
+     },
+     {
+      "kind": "ADR",
+      "total": 0
+     },
+     {
+      "kind": "WO",
+      "total": 1
+     },
+     {
+      "kind": "BC",
+      "total": 1
+     },
+     {
+      "kind": "FB",
+      "total": 0
+     }
+    ],
+    "features": [
+     {
+      "kind": "PRD",
+      "created": 1,
+      "withDesign": 1,
+      "withWorkOrders": 1,
+      "delivered": 0
+     },
+     {
+      "kind": "FR",
+      "created": 3,
+      "withDesign": 2,
+      "withWorkOrders": 1,
+      "delivered": 0
+     }
+    ],
+    "feedback": {
+     "created": 0,
+     "new": 0,
+     "triaged": 0,
+     "closed": 0,
+     "pendingClose": 1
+    },
+    "passageExceptions": 0
+   }
+  ]
+ },
+ "lineBoard": {
+  "features": [
+   {
+    "id": "BC-001",
+    "kind": "BC",
+    "title": "Título de BC-001",
+    "status": "approved",
+    "station": "entregado",
+    "progress": {
+     "done": 4,
+     "total": 4,
+     "stopped": 0
+    },
+    "children": [
+     {
+      "id": "PRD-001",
+      "kind": "PRD",
+      "title": "Título de PRD-001",
+      "status": "approved",
+      "station": "entregado",
+      "progress": {
+       "done": 2,
+       "total": 2,
+       "stopped": 0
+      },
+      "children": []
+     },
+     {
+      "id": "FR-001",
+      "kind": "FR",
+      "title": "Título de FR-001",
+      "status": "approved",
+      "station": "entregado",
+      "progress": {
+       "done": 2,
+       "total": 2,
+       "stopped": 0
+      },
+      "children": []
+     },
+     {
+      "id": "FR-002",
+      "kind": "FR",
+      "title": "Título de FR-002",
+      "status": "approved",
+      "station": "diseno_tecnico",
+      "progress": {
+       "done": 0,
+       "total": 0,
+       "stopped": 0
+      },
+      "children": []
+     },
+     {
+      "id": "FR-003",
+      "kind": "FR",
+      "title": "Título de FR-003",
+      "status": "draft",
+      "station": "producto",
+      "progress": {
+       "done": 0,
+       "total": 0,
+       "stopped": 0
+      },
+      "children": []
+     },
+     {
+      "id": "FR-004",
+      "kind": "FR",
+      "title": "Título de FR-004",
+      "status": "draft",
+      "station": "producto",
+      "progress": {
+       "done": 0,
+       "total": 0,
+       "stopped": 0
+      },
+      "children": []
+     },
+     {
+      "id": "FR-005",
+      "kind": "FR",
+      "title": "Título de FR-005",
+      "status": "draft",
+      "station": "producto",
+      "progress": {
+       "done": 0,
+       "total": 0,
+       "stopped": 0
+      },
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "BC-002",
+    "kind": "BC",
+    "title": "Título de BC-002",
+    "status": "approved",
+    "station": "caso_negocio",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "BC-003",
+    "kind": "BC",
+    "title": "Título de BC-003",
+    "status": "draft",
+    "station": "producto",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": [
+     {
+      "id": "PRD-003",
+      "kind": "PRD",
+      "title": "Título de PRD-003",
+      "status": "approved",
+      "station": "diseno_tecnico",
+      "progress": {
+       "done": 0,
+       "total": 0,
+       "stopped": 0
+      },
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "BC-004",
+    "kind": "BC",
+    "title": "Título de BC-004",
+    "status": "draft",
+    "station": "entrada",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "BC-005",
+    "kind": "BC",
+    "title": "Título de BC-005",
+    "status": "approved",
+    "station": "planificacion",
+    "progress": {
+     "done": 0,
+     "total": 1,
+     "stopped": 0
+    },
+    "children": [
+     {
+      "id": "PRD-005",
+      "kind": "PRD",
+      "title": "Título de PRD-005",
+      "status": "approved",
+      "station": "planificacion",
+      "progress": {
+       "done": 0,
+       "total": 1,
+       "stopped": 0
+      },
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "BC-006",
+    "kind": "BC",
+    "title": "Título de BC-006",
+    "status": "approved",
+    "station": "diseno_tecnico",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": [
+     {
+      "id": "PRD-006",
+      "kind": "PRD",
+      "title": "Título de PRD-006",
+      "status": "draft",
+      "station": "diseno_tecnico",
+      "progress": {
+       "done": 0,
+       "total": 0,
+       "stopped": 0
+      },
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "BC-007",
+    "kind": "BC",
+    "title": "Título de BC-007",
+    "status": "closed",
+    "station": "entregado",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "BC-008",
+    "kind": "BC",
+    "title": "Título de BC-008",
+    "status": "approved",
+    "station": "construccion",
+    "progress": {
+     "done": 1,
+     "total": 2,
+     "stopped": 0
+    },
+    "children": [
+     {
+      "id": "PRD-008",
+      "kind": "PRD",
+      "title": "Título de PRD-008",
+      "status": "approved",
+      "station": "construccion",
+      "progress": {
+       "done": 1,
+       "total": 2,
+       "stopped": 0
+      },
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "BC-009",
+    "kind": "BC",
+    "title": "Título de BC-009",
+    "status": "approved",
+    "station": "construccion",
+    "progress": {
+     "done": 0,
+     "total": 1,
+     "stopped": 1
+    },
+    "children": [
+     {
+      "id": "PRD-009",
+      "kind": "PRD",
+      "title": "Título de PRD-009",
+      "status": "approved",
+      "station": "construccion",
+      "progress": {
+       "done": 0,
+       "total": 1,
+       "stopped": 1
+      },
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "MRD-001",
+    "kind": "MRD",
+    "title": "Título de MRD-001",
+    "status": "draft",
+    "station": "producto",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "MRD-002",
+    "kind": "MRD",
+    "title": "Título de MRD-002",
+    "status": "draft",
+    "station": "diseno_tecnico",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "MRD-003",
+    "kind": "MRD",
+    "title": "Título de MRD-003",
+    "status": "draft",
+    "station": "producto",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "PRD-002",
+    "kind": "PRD",
+    "title": "Título de PRD-002",
+    "status": "draft",
+    "station": "diseno_tecnico",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "FR-006",
+    "kind": "FR",
+    "title": "Título de FR-006",
+    "status": "draft",
+    "station": "entrada",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   }
+  ],
+  "andon": null
+ },
+ "attributions": [
+  {
+   "issue": {
+    "kind": "broken_link",
+    "severity": "error",
+    "nodeId": "FB-001",
+    "message": "broken_link FB-001"
+   },
+   "attribution": {
+    "featureIds": [
+     "BC-001"
+    ],
+    "blueprintId": null,
+    "station": "entrada"
+   }
+  },
+  {
+   "issue": {
+    "kind": "broken_link",
+    "severity": "warning",
+    "nodeId": "ART-001",
+    "message": "broken_link ART-001"
+   },
+   "attribution": {
+    "featureIds": [
+     "MRD-001"
+    ],
+    "blueprintId": null,
+    "station": "entrada"
+   }
+  },
+  {
+   "issue": {
+    "kind": "broken_link",
+    "severity": "error",
+    "nodeId": "PRD-001",
+    "message": "broken_link PRD-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "broken_link",
+    "severity": "warning",
+    "nodeId": "BC-005",
+    "message": "broken_link BC-005"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "broken_link",
+    "severity": "error",
+    "nodeId": "SDD-001",
+    "message": "broken_link SDD-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "broken_link",
+    "severity": "warning",
+    "nodeId": "WO-006",
+    "message": "broken_link WO-006"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "broken_link",
+    "severity": "error",
+    "nodeId": "NADA-1",
+    "message": "broken_link NADA-1"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "invalid_link_target",
+    "severity": "warning",
+    "nodeId": "FB-001",
+    "message": "invalid_link_target FB-001"
+   },
+   "attribution": {
+    "featureIds": [
+     "BC-001"
+    ],
+    "blueprintId": null,
+    "station": "entrada"
+   }
+  },
+  {
+   "issue": {
+    "kind": "invalid_link_target",
+    "severity": "error",
+    "nodeId": "ART-001",
+    "message": "invalid_link_target ART-001"
+   },
+   "attribution": {
+    "featureIds": [
+     "MRD-001"
+    ],
+    "blueprintId": null,
+    "station": "entrada"
+   }
+  },
+  {
+   "issue": {
+    "kind": "invalid_link_target",
+    "severity": "warning",
+    "nodeId": "PRD-001",
+    "message": "invalid_link_target PRD-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "invalid_link_target",
+    "severity": "error",
+    "nodeId": "BC-005",
+    "message": "invalid_link_target BC-005"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "invalid_link_target",
+    "severity": "warning",
+    "nodeId": "SDD-001",
+    "message": "invalid_link_target SDD-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "invalid_link_target",
+    "severity": "error",
+    "nodeId": "WO-006",
+    "message": "invalid_link_target WO-006"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "invalid_link_target",
+    "severity": "warning",
+    "nodeId": "NADA-1",
+    "message": "invalid_link_target NADA-1"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "feature_without_blueprint",
+    "severity": "error",
+    "nodeId": "FB-001",
+    "message": "feature_without_blueprint FB-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "feature_without_blueprint",
+    "severity": "warning",
+    "nodeId": "ART-001",
+    "message": "feature_without_blueprint ART-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "feature_without_blueprint",
+    "severity": "error",
+    "nodeId": "PRD-001",
+    "message": "feature_without_blueprint PRD-001"
+   },
+   "attribution": {
+    "featureIds": [
+     "PRD-001"
+    ],
+    "blueprintId": null,
+    "station": "diseno_tecnico",
+    "stopsLine": true
+   }
+  },
+  {
+   "issue": {
+    "kind": "feature_without_blueprint",
+    "severity": "warning",
+    "nodeId": "BC-005",
+    "message": "feature_without_blueprint BC-005"
+   },
+   "attribution": {
+    "featureIds": [
+     "BC-005"
+    ],
+    "blueprintId": null,
+    "station": "diseno_tecnico",
+    "stopsLine": true
+   }
+  },
+  {
+   "issue": {
+    "kind": "feature_without_blueprint",
+    "severity": "error",
+    "nodeId": "SDD-001",
+    "message": "feature_without_blueprint SDD-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "feature_without_blueprint",
+    "severity": "warning",
+    "nodeId": "WO-006",
+    "message": "feature_without_blueprint WO-006"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "feature_without_blueprint",
+    "severity": "error",
+    "nodeId": "NADA-1",
+    "message": "feature_without_blueprint NADA-1"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "blueprint_without_feature",
+    "severity": "warning",
+    "nodeId": "FB-001",
+    "message": "blueprint_without_feature FB-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "FB-001",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "blueprint_without_feature",
+    "severity": "error",
+    "nodeId": "ART-001",
+    "message": "blueprint_without_feature ART-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "ART-001",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "blueprint_without_feature",
+    "severity": "warning",
+    "nodeId": "PRD-001",
+    "message": "blueprint_without_feature PRD-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "PRD-001",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "blueprint_without_feature",
+    "severity": "error",
+    "nodeId": "BC-005",
+    "message": "blueprint_without_feature BC-005"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "BC-005",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "blueprint_without_feature",
+    "severity": "warning",
+    "nodeId": "SDD-001",
+    "message": "blueprint_without_feature SDD-001"
+   },
+   "attribution": {
+    "featureIds": [
+     "PRD-001",
+     "FR-001"
+    ],
+    "blueprintId": "SDD-001",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "blueprint_without_feature",
+    "severity": "error",
+    "nodeId": "WO-006",
+    "message": "blueprint_without_feature WO-006"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "WO-006",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "blueprint_without_feature",
+    "severity": "warning",
+    "nodeId": "NADA-1",
+    "message": "blueprint_without_feature NADA-1"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "NADA-1",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "feature_changed",
+    "severity": "error",
+    "nodeId": "FB-001",
+    "message": "feature_changed FB-001"
+   },
+   "attribution": {
+    "featureIds": [
+     "FB-001"
+    ],
+    "blueprintId": null,
+    "station": "producto"
+   }
+  },
+  {
+   "issue": {
+    "kind": "feature_changed",
+    "severity": "warning",
+    "nodeId": "ART-001",
+    "message": "feature_changed ART-001"
+   },
+   "attribution": {
+    "featureIds": [
+     "ART-001"
+    ],
+    "blueprintId": null,
+    "station": "producto"
+   }
+  },
+  {
+   "issue": {
+    "kind": "feature_changed",
+    "severity": "error",
+    "nodeId": "PRD-001",
+    "message": "feature_changed PRD-001"
+   },
+   "attribution": {
+    "featureIds": [
+     "PRD-001"
+    ],
+    "blueprintId": null,
+    "station": "producto"
+   }
+  },
+  {
+   "issue": {
+    "kind": "feature_changed",
+    "severity": "warning",
+    "nodeId": "BC-005",
+    "message": "feature_changed BC-005"
+   },
+   "attribution": {
+    "featureIds": [
+     "BC-005"
+    ],
+    "blueprintId": null,
+    "station": "producto"
+   }
+  },
+  {
+   "issue": {
+    "kind": "feature_changed",
+    "severity": "error",
+    "nodeId": "SDD-001",
+    "message": "feature_changed SDD-001"
+   },
+   "attribution": {
+    "featureIds": [
+     "SDD-001"
+    ],
+    "blueprintId": null,
+    "station": "producto"
+   }
+  },
+  {
+   "issue": {
+    "kind": "feature_changed",
+    "severity": "warning",
+    "nodeId": "WO-006",
+    "message": "feature_changed WO-006"
+   },
+   "attribution": {
+    "featureIds": [
+     "WO-006"
+    ],
+    "blueprintId": null,
+    "station": "producto"
+   }
+  },
+  {
+   "issue": {
+    "kind": "feature_changed",
+    "severity": "error",
+    "nodeId": "NADA-1",
+    "message": "feature_changed NADA-1"
+   },
+   "attribution": {
+    "featureIds": [
+     "NADA-1"
+    ],
+    "blueprintId": null,
+    "station": "producto"
+   }
+  },
+  {
+   "issue": {
+    "kind": "lifecycle_violation",
+    "severity": "warning",
+    "nodeId": "FB-001",
+    "message": "lifecycle_violation FB-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "lifecycle_violation",
+    "severity": "error",
+    "nodeId": "ART-001",
+    "message": "lifecycle_violation ART-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "lifecycle_violation",
+    "severity": "warning",
+    "nodeId": "PRD-001",
+    "message": "lifecycle_violation PRD-001"
+   },
+   "attribution": {
+    "featureIds": [
+     "PRD-001"
+    ],
+    "blueprintId": null,
+    "station": "producto"
+   }
+  },
+  {
+   "issue": {
+    "kind": "lifecycle_violation",
+    "severity": "error",
+    "nodeId": "BC-005",
+    "message": "lifecycle_violation BC-005"
+   },
+   "attribution": {
+    "featureIds": [
+     "BC-005"
+    ],
+    "blueprintId": null,
+    "station": "producto"
+   }
+  },
+  {
+   "issue": {
+    "kind": "lifecycle_violation",
+    "severity": "warning",
+    "nodeId": "SDD-001",
+    "message": "lifecycle_violation SDD-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "lifecycle_violation",
+    "severity": "error",
+    "nodeId": "WO-006",
+    "message": "lifecycle_violation WO-006"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "lifecycle_violation",
+    "severity": "warning",
+    "nodeId": "NADA-1",
+    "message": "lifecycle_violation NADA-1"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "blueprint_changed",
+    "severity": "error",
+    "nodeId": "FB-001",
+    "message": "blueprint_changed FB-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "FB-001",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "blueprint_changed",
+    "severity": "warning",
+    "nodeId": "ART-001",
+    "message": "blueprint_changed ART-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "ART-001",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "blueprint_changed",
+    "severity": "error",
+    "nodeId": "PRD-001",
+    "message": "blueprint_changed PRD-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "PRD-001",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "blueprint_changed",
+    "severity": "warning",
+    "nodeId": "BC-005",
+    "message": "blueprint_changed BC-005"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "BC-005",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "blueprint_changed",
+    "severity": "error",
+    "nodeId": "SDD-001",
+    "message": "blueprint_changed SDD-001"
+   },
+   "attribution": {
+    "featureIds": [
+     "PRD-001",
+     "FR-001"
+    ],
+    "blueprintId": "SDD-001",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "blueprint_changed",
+    "severity": "warning",
+    "nodeId": "WO-006",
+    "message": "blueprint_changed WO-006"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "WO-006",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "blueprint_changed",
+    "severity": "error",
+    "nodeId": "NADA-1",
+    "message": "blueprint_changed NADA-1"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "NADA-1",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "impacts_warning",
+    "severity": "warning",
+    "nodeId": "FB-001",
+    "message": "impacts_warning FB-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "FB-001",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "impacts_warning",
+    "severity": "error",
+    "nodeId": "ART-001",
+    "message": "impacts_warning ART-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "ART-001",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "impacts_warning",
+    "severity": "warning",
+    "nodeId": "PRD-001",
+    "message": "impacts_warning PRD-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "PRD-001",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "impacts_warning",
+    "severity": "error",
+    "nodeId": "BC-005",
+    "message": "impacts_warning BC-005"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "BC-005",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "impacts_warning",
+    "severity": "warning",
+    "nodeId": "SDD-001",
+    "message": "impacts_warning SDD-001"
+   },
+   "attribution": {
+    "featureIds": [
+     "PRD-001",
+     "FR-001"
+    ],
+    "blueprintId": "SDD-001",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "impacts_warning",
+    "severity": "error",
+    "nodeId": "WO-006",
+    "message": "impacts_warning WO-006"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "WO-006",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "impacts_warning",
+    "severity": "warning",
+    "nodeId": "NADA-1",
+    "message": "impacts_warning NADA-1"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "NADA-1",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "awaiting_ci_report",
+    "severity": "error",
+    "nodeId": "FB-001",
+    "message": "awaiting_ci_report FB-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "FB-001",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "awaiting_ci_report",
+    "severity": "warning",
+    "nodeId": "ART-001",
+    "message": "awaiting_ci_report ART-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "ART-001",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "awaiting_ci_report",
+    "severity": "error",
+    "nodeId": "PRD-001",
+    "message": "awaiting_ci_report PRD-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "PRD-001",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "awaiting_ci_report",
+    "severity": "warning",
+    "nodeId": "BC-005",
+    "message": "awaiting_ci_report BC-005"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "BC-005",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "awaiting_ci_report",
+    "severity": "error",
+    "nodeId": "SDD-001",
+    "message": "awaiting_ci_report SDD-001"
+   },
+   "attribution": {
+    "featureIds": [
+     "PRD-001",
+     "FR-001"
+    ],
+    "blueprintId": "SDD-001",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "awaiting_ci_report",
+    "severity": "warning",
+    "nodeId": "WO-006",
+    "message": "awaiting_ci_report WO-006"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "WO-006",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "awaiting_ci_report",
+    "severity": "error",
+    "nodeId": "NADA-1",
+    "message": "awaiting_ci_report NADA-1"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "NADA-1",
+    "station": "diseno_tecnico"
+   }
+  },
+  {
+   "issue": {
+    "kind": "code_out_of_sync",
+    "severity": "warning",
+    "nodeId": "FB-001",
+    "message": "code_out_of_sync FB-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "FB-001",
+    "station": "construccion"
+   }
+  },
+  {
+   "issue": {
+    "kind": "code_out_of_sync",
+    "severity": "error",
+    "nodeId": "ART-001",
+    "message": "code_out_of_sync ART-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "ART-001",
+    "station": "construccion"
+   }
+  },
+  {
+   "issue": {
+    "kind": "code_out_of_sync",
+    "severity": "warning",
+    "nodeId": "PRD-001",
+    "message": "code_out_of_sync PRD-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "PRD-001",
+    "station": "construccion"
+   }
+  },
+  {
+   "issue": {
+    "kind": "code_out_of_sync",
+    "severity": "error",
+    "nodeId": "BC-005",
+    "message": "code_out_of_sync BC-005"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "BC-005",
+    "station": "construccion"
+   }
+  },
+  {
+   "issue": {
+    "kind": "code_out_of_sync",
+    "severity": "warning",
+    "nodeId": "SDD-001",
+    "message": "code_out_of_sync SDD-001"
+   },
+   "attribution": {
+    "featureIds": [
+     "PRD-001",
+     "FR-001"
+    ],
+    "blueprintId": "SDD-001",
+    "station": "construccion"
+   }
+  },
+  {
+   "issue": {
+    "kind": "code_out_of_sync",
+    "severity": "error",
+    "nodeId": "WO-006",
+    "message": "code_out_of_sync WO-006"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "WO-006",
+    "station": "construccion"
+   }
+  },
+  {
+   "issue": {
+    "kind": "code_out_of_sync",
+    "severity": "warning",
+    "nodeId": "NADA-1",
+    "message": "code_out_of_sync NADA-1"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": "NADA-1",
+    "station": "construccion"
+   }
+  },
+  {
+   "issue": {
+    "kind": "work_order_out_of_sync",
+    "severity": "error",
+    "nodeId": "FB-001",
+    "message": "work_order_out_of_sync FB-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": "construccion"
+   }
+  },
+  {
+   "issue": {
+    "kind": "work_order_out_of_sync",
+    "severity": "warning",
+    "nodeId": "ART-001",
+    "message": "work_order_out_of_sync ART-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": "construccion"
+   }
+  },
+  {
+   "issue": {
+    "kind": "work_order_out_of_sync",
+    "severity": "error",
+    "nodeId": "PRD-001",
+    "message": "work_order_out_of_sync PRD-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": "construccion"
+   }
+  },
+  {
+   "issue": {
+    "kind": "work_order_out_of_sync",
+    "severity": "warning",
+    "nodeId": "BC-005",
+    "message": "work_order_out_of_sync BC-005"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": "construccion"
+   }
+  },
+  {
+   "issue": {
+    "kind": "work_order_out_of_sync",
+    "severity": "error",
+    "nodeId": "SDD-001",
+    "message": "work_order_out_of_sync SDD-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": "construccion"
+   }
+  },
+  {
+   "issue": {
+    "kind": "work_order_out_of_sync",
+    "severity": "warning",
+    "nodeId": "WO-006",
+    "message": "work_order_out_of_sync WO-006"
+   },
+   "attribution": {
+    "featureIds": [
+     "PRD-009"
+    ],
+    "blueprintId": "SDD-009",
+    "station": "construccion"
+   }
+  },
+  {
+   "issue": {
+    "kind": "work_order_out_of_sync",
+    "severity": "error",
+    "nodeId": "NADA-1",
+    "message": "work_order_out_of_sync NADA-1"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": "construccion"
+   }
+  },
+  {
+   "issue": {
+    "kind": "unknown_kind",
+    "severity": "warning",
+    "nodeId": "FB-001",
+    "message": "unknown_kind FB-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "unknown_kind",
+    "severity": "error",
+    "nodeId": "ART-001",
+    "message": "unknown_kind ART-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "unknown_kind",
+    "severity": "warning",
+    "nodeId": "PRD-001",
+    "message": "unknown_kind PRD-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "unknown_kind",
+    "severity": "error",
+    "nodeId": "BC-005",
+    "message": "unknown_kind BC-005"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "unknown_kind",
+    "severity": "warning",
+    "nodeId": "SDD-001",
+    "message": "unknown_kind SDD-001"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "unknown_kind",
+    "severity": "error",
+    "nodeId": "WO-006",
+    "message": "unknown_kind WO-006"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  },
+  {
+   "issue": {
+    "kind": "unknown_kind",
+    "severity": "warning",
+    "nodeId": "NADA-1",
+    "message": "unknown_kind NADA-1"
+   },
+   "attribution": {
+    "featureIds": [],
+    "blueprintId": null,
+    "station": null
+   }
+  }
+ ],
+ "andon": {
+  "features": [
+   {
+    "id": "BC-001",
+    "kind": "BC",
+    "title": "Título de BC-001",
+    "status": "approved",
+    "station": "entregado",
+    "progress": {
+     "done": 4,
+     "total": 4,
+     "stopped": 0
+    },
+    "children": [
+     {
+      "id": "PRD-001",
+      "kind": "PRD",
+      "title": "Título de PRD-001",
+      "status": "approved",
+      "station": "entregado",
+      "progress": {
+       "done": 2,
+       "total": 2,
+       "stopped": 0
+      },
+      "children": [],
+      "andonStation": "producto"
+     },
+     {
+      "id": "FR-001",
+      "kind": "FR",
+      "title": "Título de FR-001",
+      "status": "approved",
+      "station": "entregado",
+      "progress": {
+       "done": 2,
+       "total": 2,
+       "stopped": 0
+      },
+      "children": [],
+      "andonStation": "diseno_tecnico"
+     },
+     {
+      "id": "FR-002",
+      "kind": "FR",
+      "title": "Título de FR-002",
+      "status": "approved",
+      "station": "diseno_tecnico",
+      "progress": {
+       "done": 0,
+       "total": 0,
+       "stopped": 0
+      },
+      "children": []
+     },
+     {
+      "id": "FR-003",
+      "kind": "FR",
+      "title": "Título de FR-003",
+      "status": "draft",
+      "station": "producto",
+      "progress": {
+       "done": 0,
+       "total": 0,
+       "stopped": 0
+      },
+      "children": []
+     },
+     {
+      "id": "FR-004",
+      "kind": "FR",
+      "title": "Título de FR-004",
+      "status": "draft",
+      "station": "producto",
+      "progress": {
+       "done": 0,
+       "total": 0,
+       "stopped": 0
+      },
+      "children": []
+     },
+     {
+      "id": "FR-005",
+      "kind": "FR",
+      "title": "Título de FR-005",
+      "status": "draft",
+      "station": "producto",
+      "progress": {
+       "done": 0,
+       "total": 0,
+       "stopped": 0
+      },
+      "children": []
+     }
+    ],
+    "andonStation": "entrada"
+   },
+   {
+    "id": "BC-002",
+    "kind": "BC",
+    "title": "Título de BC-002",
+    "status": "approved",
+    "station": "caso_negocio",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "BC-003",
+    "kind": "BC",
+    "title": "Título de BC-003",
+    "status": "draft",
+    "station": "producto",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": [
+     {
+      "id": "PRD-003",
+      "kind": "PRD",
+      "title": "Título de PRD-003",
+      "status": "approved",
+      "station": "diseno_tecnico",
+      "progress": {
+       "done": 0,
+       "total": 0,
+       "stopped": 0
+      },
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "BC-004",
+    "kind": "BC",
+    "title": "Título de BC-004",
+    "status": "draft",
+    "station": "entrada",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "BC-005",
+    "kind": "BC",
+    "title": "Título de BC-005",
+    "status": "approved",
+    "station": "planificacion",
+    "progress": {
+     "done": 0,
+     "total": 1,
+     "stopped": 0
+    },
+    "children": [
+     {
+      "id": "PRD-005",
+      "kind": "PRD",
+      "title": "Título de PRD-005",
+      "status": "approved",
+      "station": "planificacion",
+      "progress": {
+       "done": 0,
+       "total": 1,
+       "stopped": 0
+      },
+      "children": []
+     }
+    ],
+    "andonStation": "producto"
+   },
+   {
+    "id": "BC-006",
+    "kind": "BC",
+    "title": "Título de BC-006",
+    "status": "approved",
+    "station": "diseno_tecnico",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": [
+     {
+      "id": "PRD-006",
+      "kind": "PRD",
+      "title": "Título de PRD-006",
+      "status": "draft",
+      "station": "diseno_tecnico",
+      "progress": {
+       "done": 0,
+       "total": 0,
+       "stopped": 0
+      },
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "BC-007",
+    "kind": "BC",
+    "title": "Título de BC-007",
+    "status": "closed",
+    "station": "entregado",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "BC-008",
+    "kind": "BC",
+    "title": "Título de BC-008",
+    "status": "approved",
+    "station": "construccion",
+    "progress": {
+     "done": 1,
+     "total": 2,
+     "stopped": 0
+    },
+    "children": [
+     {
+      "id": "PRD-008",
+      "kind": "PRD",
+      "title": "Título de PRD-008",
+      "status": "approved",
+      "station": "construccion",
+      "progress": {
+       "done": 1,
+       "total": 2,
+       "stopped": 0
+      },
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "BC-009",
+    "kind": "BC",
+    "title": "Título de BC-009",
+    "status": "approved",
+    "station": "construccion",
+    "progress": {
+     "done": 0,
+     "total": 1,
+     "stopped": 1
+    },
+    "children": [
+     {
+      "id": "PRD-009",
+      "kind": "PRD",
+      "title": "Título de PRD-009",
+      "status": "approved",
+      "station": "construccion",
+      "progress": {
+       "done": 0,
+       "total": 1,
+       "stopped": 1
+      },
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "MRD-001",
+    "kind": "MRD",
+    "title": "Título de MRD-001",
+    "status": "draft",
+    "station": "producto",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": [],
+    "andonStation": "entrada"
+   },
+   {
+    "id": "MRD-002",
+    "kind": "MRD",
+    "title": "Título de MRD-002",
+    "status": "draft",
+    "station": "diseno_tecnico",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "MRD-003",
+    "kind": "MRD",
+    "title": "Título de MRD-003",
+    "status": "draft",
+    "station": "producto",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "PRD-002",
+    "kind": "PRD",
+    "title": "Título de PRD-002",
+    "status": "draft",
+    "station": "diseno_tecnico",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "FR-006",
+    "kind": "FR",
+    "title": "Título de FR-006",
+    "status": "draft",
+    "station": "entrada",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   }
+  ],
+  "andon": {
+   "featureId": "BC-001",
+   "station": "entrada"
+  }
+ },
+ "andonFromWarnings": {
+  "features": [
+   {
+    "id": "BC-001",
+    "kind": "BC",
+    "title": "Título de BC-001",
+    "status": "approved",
+    "station": "entregado",
+    "progress": {
+     "done": 4,
+     "total": 4,
+     "stopped": 0
+    },
+    "children": [
+     {
+      "id": "PRD-001",
+      "kind": "PRD",
+      "title": "Título de PRD-001",
+      "status": "approved",
+      "station": "entregado",
+      "progress": {
+       "done": 2,
+       "total": 2,
+       "stopped": 0
+      },
+      "children": []
+     },
+     {
+      "id": "FR-001",
+      "kind": "FR",
+      "title": "Título de FR-001",
+      "status": "approved",
+      "station": "entregado",
+      "progress": {
+       "done": 2,
+       "total": 2,
+       "stopped": 0
+      },
+      "children": []
+     },
+     {
+      "id": "FR-002",
+      "kind": "FR",
+      "title": "Título de FR-002",
+      "status": "approved",
+      "station": "diseno_tecnico",
+      "progress": {
+       "done": 0,
+       "total": 0,
+       "stopped": 0
+      },
+      "children": []
+     },
+     {
+      "id": "FR-003",
+      "kind": "FR",
+      "title": "Título de FR-003",
+      "status": "draft",
+      "station": "producto",
+      "progress": {
+       "done": 0,
+       "total": 0,
+       "stopped": 0
+      },
+      "children": []
+     },
+     {
+      "id": "FR-004",
+      "kind": "FR",
+      "title": "Título de FR-004",
+      "status": "draft",
+      "station": "producto",
+      "progress": {
+       "done": 0,
+       "total": 0,
+       "stopped": 0
+      },
+      "children": []
+     },
+     {
+      "id": "FR-005",
+      "kind": "FR",
+      "title": "Título de FR-005",
+      "status": "draft",
+      "station": "producto",
+      "progress": {
+       "done": 0,
+       "total": 0,
+       "stopped": 0
+      },
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "BC-002",
+    "kind": "BC",
+    "title": "Título de BC-002",
+    "status": "approved",
+    "station": "caso_negocio",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "BC-003",
+    "kind": "BC",
+    "title": "Título de BC-003",
+    "status": "draft",
+    "station": "producto",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": [
+     {
+      "id": "PRD-003",
+      "kind": "PRD",
+      "title": "Título de PRD-003",
+      "status": "approved",
+      "station": "diseno_tecnico",
+      "progress": {
+       "done": 0,
+       "total": 0,
+       "stopped": 0
+      },
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "BC-004",
+    "kind": "BC",
+    "title": "Título de BC-004",
+    "status": "draft",
+    "station": "entrada",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "BC-005",
+    "kind": "BC",
+    "title": "Título de BC-005",
+    "status": "approved",
+    "station": "planificacion",
+    "progress": {
+     "done": 0,
+     "total": 1,
+     "stopped": 0
+    },
+    "children": [
+     {
+      "id": "PRD-005",
+      "kind": "PRD",
+      "title": "Título de PRD-005",
+      "status": "approved",
+      "station": "planificacion",
+      "progress": {
+       "done": 0,
+       "total": 1,
+       "stopped": 0
+      },
+      "children": []
+     }
+    ],
+    "andonStation": "diseno_tecnico"
+   },
+   {
+    "id": "BC-006",
+    "kind": "BC",
+    "title": "Título de BC-006",
+    "status": "approved",
+    "station": "diseno_tecnico",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": [
+     {
+      "id": "PRD-006",
+      "kind": "PRD",
+      "title": "Título de PRD-006",
+      "status": "draft",
+      "station": "diseno_tecnico",
+      "progress": {
+       "done": 0,
+       "total": 0,
+       "stopped": 0
+      },
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "BC-007",
+    "kind": "BC",
+    "title": "Título de BC-007",
+    "status": "closed",
+    "station": "entregado",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "BC-008",
+    "kind": "BC",
+    "title": "Título de BC-008",
+    "status": "approved",
+    "station": "construccion",
+    "progress": {
+     "done": 1,
+     "total": 2,
+     "stopped": 0
+    },
+    "children": [
+     {
+      "id": "PRD-008",
+      "kind": "PRD",
+      "title": "Título de PRD-008",
+      "status": "approved",
+      "station": "construccion",
+      "progress": {
+       "done": 1,
+       "total": 2,
+       "stopped": 0
+      },
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "BC-009",
+    "kind": "BC",
+    "title": "Título de BC-009",
+    "status": "approved",
+    "station": "construccion",
+    "progress": {
+     "done": 0,
+     "total": 1,
+     "stopped": 1
+    },
+    "children": [
+     {
+      "id": "PRD-009",
+      "kind": "PRD",
+      "title": "Título de PRD-009",
+      "status": "approved",
+      "station": "construccion",
+      "progress": {
+       "done": 0,
+       "total": 1,
+       "stopped": 1
+      },
+      "children": []
+     }
+    ]
+   },
+   {
+    "id": "MRD-001",
+    "kind": "MRD",
+    "title": "Título de MRD-001",
+    "status": "draft",
+    "station": "producto",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "MRD-002",
+    "kind": "MRD",
+    "title": "Título de MRD-002",
+    "status": "draft",
+    "station": "diseno_tecnico",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "MRD-003",
+    "kind": "MRD",
+    "title": "Título de MRD-003",
+    "status": "draft",
+    "station": "producto",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "PRD-002",
+    "kind": "PRD",
+    "title": "Título de PRD-002",
+    "status": "draft",
+    "station": "diseno_tecnico",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   },
+   {
+    "id": "FR-006",
+    "kind": "FR",
+    "title": "Título de FR-006",
+    "status": "draft",
+    "station": "entrada",
+    "progress": {
+     "done": 0,
+     "total": 0,
+     "stopped": 0
+    },
+    "children": []
+   }
+  ],
+  "andon": {
+   "featureId": "BC-005",
+   "station": "diseno_tecnico"
+  }
+ },
+ "readiness": [
+  {
+   "errorCount": 0,
+   "result": {
+    "featureId": "BC-001",
+    "ready": true,
+    "checks": [
+     {
+      "name": "feature_exists",
+      "ok": true,
+      "detail": "BC-001 is a Feature"
+     },
+     {
+      "name": "feature_approved",
+      "ok": true,
+      "detail": "BC-001 is approved"
+     },
+     {
+      "name": "blueprints_have_work_orders",
+      "ok": true,
+      "detail": "every blueprint architecting it has at least one work order"
+     },
+     {
+      "name": "work_orders_done",
+      "ok": true,
+      "detail": "all work orders implementing its blueprints are done"
+     },
+     {
+      "name": "project_clean",
+      "ok": true,
+      "detail": "refresh reports 0 error-level issues"
+     }
+    ]
+   }
+  },
+  {
+   "errorCount": 2,
+   "result": {
+    "featureId": "BC-001",
+    "ready": false,
+    "checks": [
+     {
+      "name": "feature_exists",
+      "ok": true,
+      "detail": "BC-001 is a Feature"
+     },
+     {
+      "name": "feature_approved",
+      "ok": true,
+      "detail": "BC-001 is approved"
+     },
+     {
+      "name": "blueprints_have_work_orders",
+      "ok": true,
+      "detail": "every blueprint architecting it has at least one work order"
+     },
+     {
+      "name": "work_orders_done",
+      "ok": true,
+      "detail": "all work orders implementing its blueprints are done"
+     },
+     {
+      "name": "project_clean",
+      "ok": false,
+      "detail": "refresh reports 2 error-level issue(s)/invalid document(s)"
+     }
+    ]
+   }
+  },
+  {
+   "errorCount": 0,
+   "result": {
+    "featureId": "PRD-001",
+    "ready": true,
+    "checks": [
+     {
+      "name": "feature_exists",
+      "ok": true,
+      "detail": "PRD-001 is a Feature"
+     },
+     {
+      "name": "feature_approved",
+      "ok": true,
+      "detail": "PRD-001 is approved"
+     },
+     {
+      "name": "blueprints_have_work_orders",
+      "ok": true,
+      "detail": "every blueprint architecting it has at least one work order"
+     },
+     {
+      "name": "work_orders_done",
+      "ok": true,
+      "detail": "all work orders implementing its blueprints are done"
+     },
+     {
+      "name": "project_clean",
+      "ok": true,
+      "detail": "refresh reports 0 error-level issues"
+     }
+    ]
+   }
+  },
+  {
+   "errorCount": 2,
+   "result": {
+    "featureId": "PRD-001",
+    "ready": false,
+    "checks": [
+     {
+      "name": "feature_exists",
+      "ok": true,
+      "detail": "PRD-001 is a Feature"
+     },
+     {
+      "name": "feature_approved",
+      "ok": true,
+      "detail": "PRD-001 is approved"
+     },
+     {
+      "name": "blueprints_have_work_orders",
+      "ok": true,
+      "detail": "every blueprint architecting it has at least one work order"
+     },
+     {
+      "name": "work_orders_done",
+      "ok": true,
+      "detail": "all work orders implementing its blueprints are done"
+     },
+     {
+      "name": "project_clean",
+      "ok": false,
+      "detail": "refresh reports 2 error-level issue(s)/invalid document(s)"
+     }
+    ]
+   }
+  },
+  {
+   "errorCount": 0,
+   "result": {
+    "featureId": "PRD-005",
+    "ready": false,
+    "checks": [
+     {
+      "name": "feature_exists",
+      "ok": true,
+      "detail": "PRD-005 is a Feature"
+     },
+     {
+      "name": "feature_approved",
+      "ok": true,
+      "detail": "PRD-005 is approved"
+     },
+     {
+      "name": "blueprints_have_work_orders",
+      "ok": true,
+      "detail": "every blueprint architecting it has at least one work order"
+     },
+     {
+      "name": "work_orders_done",
+      "ok": false,
+      "detail": "pending work order(s): WO-003"
+     },
+     {
+      "name": "project_clean",
+      "ok": true,
+      "detail": "refresh reports 0 error-level issues"
+     }
+    ]
+   }
+  },
+  {
+   "errorCount": 2,
+   "result": {
+    "featureId": "PRD-005",
+    "ready": false,
+    "checks": [
+     {
+      "name": "feature_exists",
+      "ok": true,
+      "detail": "PRD-005 is a Feature"
+     },
+     {
+      "name": "feature_approved",
+      "ok": true,
+      "detail": "PRD-005 is approved"
+     },
+     {
+      "name": "blueprints_have_work_orders",
+      "ok": true,
+      "detail": "every blueprint architecting it has at least one work order"
+     },
+     {
+      "name": "work_orders_done",
+      "ok": false,
+      "detail": "pending work order(s): WO-003"
+     },
+     {
+      "name": "project_clean",
+      "ok": false,
+      "detail": "refresh reports 2 error-level issue(s)/invalid document(s)"
+     }
+    ]
+   }
+  },
+  {
+   "errorCount": 0,
+   "result": {
+    "featureId": "PRD-009",
+    "ready": false,
+    "checks": [
+     {
+      "name": "feature_exists",
+      "ok": true,
+      "detail": "PRD-009 is a Feature"
+     },
+     {
+      "name": "feature_approved",
+      "ok": true,
+      "detail": "PRD-009 is approved"
+     },
+     {
+      "name": "blueprints_have_work_orders",
+      "ok": true,
+      "detail": "every blueprint architecting it has at least one work order"
+     },
+     {
+      "name": "work_orders_done",
+      "ok": false,
+      "detail": "pending work order(s): WO-006"
+     },
+     {
+      "name": "project_clean",
+      "ok": true,
+      "detail": "refresh reports 0 error-level issues"
+     }
+    ]
+   }
+  },
+  {
+   "errorCount": 2,
+   "result": {
+    "featureId": "PRD-009",
+    "ready": false,
+    "checks": [
+     {
+      "name": "feature_exists",
+      "ok": true,
+      "detail": "PRD-009 is a Feature"
+     },
+     {
+      "name": "feature_approved",
+      "ok": true,
+      "detail": "PRD-009 is approved"
+     },
+     {
+      "name": "blueprints_have_work_orders",
+      "ok": true,
+      "detail": "every blueprint architecting it has at least one work order"
+     },
+     {
+      "name": "work_orders_done",
+      "ok": false,
+      "detail": "pending work order(s): WO-006"
+     },
+     {
+      "name": "project_clean",
+      "ok": false,
+      "detail": "refresh reports 2 error-level issue(s)/invalid document(s)"
+     }
+    ]
+   }
+  },
+  {
+   "errorCount": 0,
+   "result": {
+    "featureId": "FR-001",
+    "ready": true,
+    "checks": [
+     {
+      "name": "feature_exists",
+      "ok": true,
+      "detail": "FR-001 is a Feature"
+     },
+     {
+      "name": "feature_approved",
+      "ok": true,
+      "detail": "FR-001 is approved"
+     },
+     {
+      "name": "blueprints_have_work_orders",
+      "ok": true,
+      "detail": "every blueprint architecting it has at least one work order"
+     },
+     {
+      "name": "work_orders_done",
+      "ok": true,
+      "detail": "all work orders implementing its blueprints are done"
+     },
+     {
+      "name": "project_clean",
+      "ok": true,
+      "detail": "refresh reports 0 error-level issues"
+     }
+    ]
+   }
+  },
+  {
+   "errorCount": 2,
+   "result": {
+    "featureId": "FR-001",
+    "ready": false,
+    "checks": [
+     {
+      "name": "feature_exists",
+      "ok": true,
+      "detail": "FR-001 is a Feature"
+     },
+     {
+      "name": "feature_approved",
+      "ok": true,
+      "detail": "FR-001 is approved"
+     },
+     {
+      "name": "blueprints_have_work_orders",
+      "ok": true,
+      "detail": "every blueprint architecting it has at least one work order"
+     },
+     {
+      "name": "work_orders_done",
+      "ok": true,
+      "detail": "all work orders implementing its blueprints are done"
+     },
+     {
+      "name": "project_clean",
+      "ok": false,
+      "detail": "refresh reports 2 error-level issue(s)/invalid document(s)"
+     }
+    ]
+   }
+  },
+  {
+   "errorCount": 0,
+   "result": {
+    "featureId": "FR-006",
+    "ready": false,
+    "checks": [
+     {
+      "name": "feature_exists",
+      "ok": true,
+      "detail": "FR-006 is a Feature"
+     },
+     {
+      "name": "feature_approved",
+      "ok": false,
+      "detail": "FR-006 must be status \"approved\" (is \"draft\")"
+     },
+     {
+      "name": "blueprints_have_work_orders",
+      "ok": true,
+      "detail": "every blueprint architecting it has at least one work order"
+     },
+     {
+      "name": "work_orders_done",
+      "ok": true,
+      "detail": "all work orders implementing its blueprints are done"
+     },
+     {
+      "name": "project_clean",
+      "ok": true,
+      "detail": "refresh reports 0 error-level issues"
+     }
+    ]
+   }
+  },
+  {
+   "errorCount": 2,
+   "result": {
+    "featureId": "FR-006",
+    "ready": false,
+    "checks": [
+     {
+      "name": "feature_exists",
+      "ok": true,
+      "detail": "FR-006 is a Feature"
+     },
+     {
+      "name": "feature_approved",
+      "ok": false,
+      "detail": "FR-006 must be status \"approved\" (is \"draft\")"
+     },
+     {
+      "name": "blueprints_have_work_orders",
+      "ok": true,
+      "detail": "every blueprint architecting it has at least one work order"
+     },
+     {
+      "name": "work_orders_done",
+      "ok": true,
+      "detail": "all work orders implementing its blueprints are done"
+     },
+     {
+      "name": "project_clean",
+      "ok": false,
+      "detail": "refresh reports 2 error-level issue(s)/invalid document(s)"
+     }
+    ]
+   }
+  },
+  {
+   "errorCount": 0,
+   "result": {
+    "featureId": "BC-004",
+    "ready": false,
+    "checks": [
+     {
+      "name": "feature_exists",
+      "ok": true,
+      "detail": "BC-004 is a Feature"
+     },
+     {
+      "name": "feature_approved",
+      "ok": false,
+      "detail": "BC-004 must be status \"approved\" (is \"draft\")"
+     },
+     {
+      "name": "blueprints_have_work_orders",
+      "ok": true,
+      "detail": "every blueprint architecting it has at least one work order"
+     },
+     {
+      "name": "work_orders_done",
+      "ok": true,
+      "detail": "all work orders implementing its blueprints are done"
+     },
+     {
+      "name": "project_clean",
+      "ok": true,
+      "detail": "refresh reports 0 error-level issues"
+     }
+    ]
+   }
+  },
+  {
+   "errorCount": 2,
+   "result": {
+    "featureId": "BC-004",
+    "ready": false,
+    "checks": [
+     {
+      "name": "feature_exists",
+      "ok": true,
+      "detail": "BC-004 is a Feature"
+     },
+     {
+      "name": "feature_approved",
+      "ok": false,
+      "detail": "BC-004 must be status \"approved\" (is \"draft\")"
+     },
+     {
+      "name": "blueprints_have_work_orders",
+      "ok": true,
+      "detail": "every blueprint architecting it has at least one work order"
+     },
+     {
+      "name": "work_orders_done",
+      "ok": true,
+      "detail": "all work orders implementing its blueprints are done"
+     },
+     {
+      "name": "project_clean",
+      "ok": false,
+      "detail": "refresh reports 2 error-level issue(s)/invalid document(s)"
+     }
+    ]
+   }
+  },
+  {
+   "errorCount": 0,
+   "result": {
+    "featureId": "SDD-001",
+    "ready": false,
+    "checks": [
+     {
+      "name": "feature_exists",
+      "ok": false,
+      "detail": "SDD-001 was not found or is not a Feature"
+     },
+     {
+      "name": "feature_approved",
+      "ok": false,
+      "detail": "SDD-001 must be status \"approved\" (is \"active\")"
+     },
+     {
+      "name": "blueprints_have_work_orders",
+      "ok": true,
+      "detail": "every blueprint architecting it has at least one work order"
+     },
+     {
+      "name": "work_orders_done",
+      "ok": true,
+      "detail": "all work orders implementing its blueprints are done"
+     },
+     {
+      "name": "project_clean",
+      "ok": true,
+      "detail": "refresh reports 0 error-level issues"
+     }
+    ]
+   }
+  },
+  {
+   "errorCount": 2,
+   "result": {
+    "featureId": "SDD-001",
+    "ready": false,
+    "checks": [
+     {
+      "name": "feature_exists",
+      "ok": false,
+      "detail": "SDD-001 was not found or is not a Feature"
+     },
+     {
+      "name": "feature_approved",
+      "ok": false,
+      "detail": "SDD-001 must be status \"approved\" (is \"active\")"
+     },
+     {
+      "name": "blueprints_have_work_orders",
+      "ok": true,
+      "detail": "every blueprint architecting it has at least one work order"
+     },
+     {
+      "name": "work_orders_done",
+      "ok": true,
+      "detail": "all work orders implementing its blueprints are done"
+     },
+     {
+      "name": "project_clean",
+      "ok": false,
+      "detail": "refresh reports 2 error-level issue(s)/invalid document(s)"
+     }
+    ]
+   }
+  },
+  {
+   "errorCount": 0,
+   "result": {
+    "featureId": "NADA-1",
+    "ready": false,
+    "checks": [
+     {
+      "name": "feature_exists",
+      "ok": false,
+      "detail": "NADA-1 was not found or is not a Feature"
+     },
+     {
+      "name": "feature_approved",
+      "ok": false,
+      "detail": "NADA-1 must be status \"approved\" (is \"unknown\")"
+     },
+     {
+      "name": "blueprints_have_work_orders",
+      "ok": true,
+      "detail": "every blueprint architecting it has at least one work order"
+     },
+     {
+      "name": "work_orders_done",
+      "ok": true,
+      "detail": "all work orders implementing its blueprints are done"
+     },
+     {
+      "name": "project_clean",
+      "ok": true,
+      "detail": "refresh reports 0 error-level issues"
+     }
+    ]
+   }
+  },
+  {
+   "errorCount": 2,
+   "result": {
+    "featureId": "NADA-1",
+    "ready": false,
+    "checks": [
+     {
+      "name": "feature_exists",
+      "ok": false,
+      "detail": "NADA-1 was not found or is not a Feature"
+     },
+     {
+      "name": "feature_approved",
+      "ok": false,
+      "detail": "NADA-1 must be status \"approved\" (is \"unknown\")"
+     },
+     {
+      "name": "blueprints_have_work_orders",
+      "ok": true,
+      "detail": "every blueprint architecting it has at least one work order"
+     },
+     {
+      "name": "work_orders_done",
+      "ok": true,
+      "detail": "all work orders implementing its blueprints are done"
+     },
+     {
+      "name": "project_clean",
+      "ok": false,
+      "detail": "refresh reports 2 error-level issue(s)/invalid document(s)"
+     }
+    ]
+   }
+  }
+ ]
+}
