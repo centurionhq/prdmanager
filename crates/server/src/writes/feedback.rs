@@ -195,10 +195,7 @@ async fn rank(call: &Call, body: &str) -> Result<(Vec<String>, Vec<Value>, Decis
         .collect();
     // Only the top one can be linked by its score.
     if let Some(top) = found.first_mut() {
-        top.text = node(call, &top.id)
-            .await?
-            .map(|(_, text)| text)
-            .unwrap_or_default();
+        top.text = node(call, &top.id).await?.map_or_default(|(_, text)| text);
     }
     let decision = triage::decide(body, &mentions, &found, settings);
     Ok((mentions, hits, decision))

@@ -103,9 +103,7 @@ fn to_json(any: &Any) -> Value {
     match any {
         Any::Bool(value) => json!(value),
         Any::String(value) => json!(value.as_ref()),
-        #[allow(clippy::cast_possible_truncation)]
-        Any::Number(value) if value.fract() == 0.0 => json!(*value as i64),
-        Any::Number(value) => json!(value),
+        Any::Number(n) => n.as_i64().map_or_else(|| json!(n.as_f64()), |i| json!(i)),
         Any::Array(items) => items.iter().map(to_json).collect(),
         other => panic!("not a frontmatter value: {other:?}"),
     }

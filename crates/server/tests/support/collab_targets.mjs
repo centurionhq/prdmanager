@@ -92,6 +92,8 @@ export function rustTarget() {
   let child, port;
 
   async function stop() {
+    // A scenario can take the process down.
+    if (child.exitCode !== null || child.signalCode !== null) return;
     child.kill('SIGKILL');
     await once(child, 'exit');
   }

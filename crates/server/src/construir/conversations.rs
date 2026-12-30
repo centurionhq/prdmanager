@@ -221,7 +221,7 @@ fn document_edit(mut rows: Vec<&EditRow>) -> Value {
             let lines: Vec<String> = fields
                 .iter()
                 .map(|(key, change)| {
-                    let value = change.get(name).map(stringify).unwrap_or_default();
+                    let value = change.get(name).map_or_default(stringify);
                     format!("{key}: {value}")
                 })
                 .collect();

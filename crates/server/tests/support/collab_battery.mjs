@@ -8,6 +8,7 @@
 //
 // The Node target truncates the database it is given.
 import { HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
+import * as encoding from 'lib0/encoding';
 import WebSocket from 'ws';
 import * as Y from 'yjs';
 import { nodeTarget, rustTarget } from './collab_targets.mjs';
@@ -327,6 +328,31 @@ const scenarios = {
     await a.synced();
     await sleep(45_000);
     return { face: a.face(), authentications: a.of('authenticated').length, closes: a.of('close').length };
+  },
+
+  /** Last: it can end the server. A 20 KB update with 10 000 nested arrays, sent to one document. */
+  async nestedUpdate(target) {
+    const first = await target.newDocument();
+    const second = await target.newDocument();
+    const a = client(target, first, 'editorA');
+    const b = client(target, second, 'editorB');
+    await a.synced();
+    await b.synced();
+    const doc = new Y.Doc();
+    doc.getMap('fm').set('k', [null]);
+    const small = Buffer.from(Y.encodeStateAsUpdate(doc));
+    const at = small.indexOf(Buffer.from([117, 1, 126]));
+    const deep = Buffer.concat([small.subarray(0, at), Buffer.from(Array(10_000).fill([117, 1]).flat()), small.subarray(at + 2)]);
+    const frame = encoding.createEncoder();
+    encoding.writeVarString(frame, first);
+    encoding.writeVarUint(frame, 0); // sync
+    encoding.writeVarUint(frame, 2); // update
+    encoding.writeVarUint8Array(frame, deep);
+    a.provider.configuration.websocketProvider.send(encoding.toUint8Array(frame));
+    await until(() => a.of('close').length > 0);
+    await sleep(500);
+    b.type('sigue');
+    return { closeReason: a.of('close')[0]?.detail ?? null, otherSaved: await b.saved(), otherServer: (await serverView(target, second)).body };
   },
 };
 

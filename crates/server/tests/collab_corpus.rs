@@ -19,8 +19,8 @@ use serde_json::{json, Value};
 use yrs::types::text::{ChangeKind, YChange};
 use yrs::updates::{decoder::Decode, encoder::Encode};
 use yrs::{
-    Any, Assoc, Doc, GetString, IdSet, IndexScope, IndexedSequence, Map, MapRef, Out, ReadTxn,
-    Snapshot, StateVector, StickyIndex, Text, TextRef, Transact, Update,
+    Any, Assoc, Doc, GetString, IdSet, IndexedSequence, Map, MapRef, Out, ReadTxn, Snapshot,
+    StateVector, StickyIndex, Text, TextRef, Transact, Update,
 };
 
 const SEEDS: u32 = 120;
@@ -205,10 +205,7 @@ fn to_json(any: &Any) -> Value {
     match any {
         Any::Bool(value) => json!(value),
         Any::String(value) => json!(value.as_ref()),
-        #[allow(clippy::cast_possible_truncation)]
-        Any::Number(value) if value.fract() == 0.0 => json!(*value as i64),
-        Any::Number(value) => json!(value),
-        Any::BigInt(value) => json!(value),
+        Any::Number(n) => n.as_i64().map_or_else(|| json!(n.as_f64()), |i| json!(i)),
         Any::Array(items) => items.iter().map(to_json).collect(),
         other => panic!("not a frontmatter value: {other:?}"),
     }
@@ -335,11 +332,6 @@ fn cross(history: &Value, tally: &mut Tally) -> Value {
             let txn = copy.doc.transact();
             let made = copy.body.sticky_index(&txn, index, Assoc::After);
             tally.check("anchor: yrs has one at this index", made.is_some());
-            // At the end of the text `yrs` answers `None`; Yjs anchors to the type itself.
-            let made = made.or_else(|| {
-                (index == copy.body.len(&txn))
-                    .then(|| StickyIndex::new(IndexScope::Root("body".into()), Assoc::After))
-            });
             let encoded = made.map(|m| m.encode_v1());
             drop(txn);
             tally.check(
@@ -442,18 +434,7 @@ fn random_histories_cross_both_ways() {
     assert!(failures.is_empty(), "{failures:?}");
     for name in tally.0.keys() {
         // Same content, other bytes: `yrs` orders the clients of a delete set and a state vector its own way.
-        // Known: no anchor at the end of the text, and divergence under out of order delivery.
-        if !matches!(
-            *name,
-            "snapshot bytes"
-                | "state bytes"
-                | "anchor: yrs has one at this index"
-                | "applied in reverse order"
-                | "reverse order: frontmatter"
-                | "reverse order: body"
-                | "reverse order: nothing left pending"
-                | "reverse order: healed by a full sync"
-        ) {
+        if !matches!(*name, "snapshot bytes" | "state bytes") {
             assert_eq!(tally.different(name), 0, "{name}");
         }
     }
@@ -485,21 +466,20 @@ fn surrogate_pairs_cut_in_half() {
         }
     }
     println!("different: {different:?}");
-    // Known difference, pinned: all three. `agent undo` can produce such an update (see the report).
-    assert_eq!(different.len(), 3, "{different:?}");
+    assert!(different.is_empty(), "{different:?}");
 }
 
-/// Bytes a client can send. Damaged updates must be an error: Yjs throws and the server closes that
-/// connection. The loop runs in a child process because `yrs` 0.26.0 can take the whole process with it.
+/// Bytes a client can send. Each case runs in a child process because a failure can take the process.
 #[test]
 fn damaged_updates() {
     match std::env::var("DAMAGED_CHILD").as_deref() {
         Ok("fuzz") => return damage(),
         Ok("utf8") => return not_utf8(),
+        Ok("nested") => return deeply_nested(),
         _ => {}
     }
     let mut survived = Vec::new();
-    for mode in ["fuzz", "utf8"] {
+    for mode in ["fuzz", "utf8", "nested"] {
         let child = Command::new(std::env::current_exe().expect("the test binary"))
             .args(["damaged_updates", "--exact", "--nocapture"])
             .env("DAMAGED_CHILD", mode)
@@ -512,17 +492,41 @@ fn damaged_updates() {
         println!("{mode}: the child ended with {}", child.status);
         survived.push(child.status.success());
     }
-    // Pinned: both take the process down. What has to change for a GO. The abort comes from the checks of
-    // a debug build; a release build carries on with undefined behaviour, so nothing is asserted there.
-    #[cfg(debug_assertions)]
+    // Pinned defect: the nested update overflows the stack, which `catch_unwind` cannot stop.
     assert_eq!(
         survived,
-        [false, false],
-        "yrs survives now: revisit docs/model/collab-go-no-go.md"
+        [true, true, false],
+        "revisit docs/model/collab-go-no-go.md"
     );
 }
 
-/// One well-formed update whose text is not UTF-8: `yrs` 0.26.0 reads strings without checking them.
+/// A 20 KB update holding 10 000 arrays one inside the other: `Any::decode` of `yrs` 0.28.2 recurses
+/// without a limit. On 2 MiB of stack, as a tokio worker.
+fn deeply_nested() {
+    let copy = Copy::new(15);
+    copy.fm.insert(
+        &mut copy.doc.transact_mut(),
+        "k",
+        Any::from(vec![Any::Null]),
+    );
+    let update = copy.state();
+    // An array of one item (117, 1), then null (126).
+    let at = update
+        .windows(3)
+        .position(|w| w == [117, 1, 126])
+        .expect("the array");
+    let mut deep = update[..at].to_vec();
+    deep.extend([117, 1].repeat(10_000));
+    deep.extend_from_slice(&update[at + 2..]);
+    std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(move || Update::decode_v1(&deep).is_ok())
+        .expect("a thread")
+        .join()
+        .expect("no panic");
+}
+
+/// One well-formed update whose text is not UTF-8.
 fn not_utf8() {
     let copy = Copy::new(13);
     copy.body
@@ -533,12 +537,7 @@ fn not_utf8() {
         .position(|w| w == b"AAAAAAAA")
         .expect("the text");
     update[at..at + 8].fill(0xff);
-    let target = Copy::new(14);
-    if let Ok(update) = Update::decode_v1(&update) {
-        let _ = target.doc.transact_mut().apply_update(update);
-    }
-    let body = target.body.get_string(&target.doc.transact());
-    assert!(std::str::from_utf8(body.as_bytes()).is_ok(), "not UTF-8");
+    assert!(Update::decode_v1(&update).is_err(), "accepted non UTF-8");
 }
 
 fn damage() {
@@ -556,6 +555,12 @@ fn damage() {
     };
     std::panic::set_hook(Box::new(|_| {}));
     let (mut panics, mut errors, mut accepted) = (0, 0, 0);
+    // Another document of the same process, to see that a panic stays in its own.
+    let neighbour = Copy::new(16);
+    for update in &updates {
+        neighbour.apply(update);
+    }
+    let before = neighbour.projection();
     for i in 0..20_000 {
         let mut damaged = updates[i % updates.len()].clone();
         for _ in 0..=below(3) {
@@ -567,9 +572,13 @@ fn damage() {
         }
         match catch_unwind(|| {
             let copy = Copy::new(12);
-            Update::decode_v1(&damaged)
-                .ok()
-                .is_some_and(|u| copy.doc.transact_mut().apply_update(u).is_ok())
+            let applied = Update::decode_v1(&damaged)
+                .is_ok_and(|u| copy.doc.transact_mut().apply_update(u).is_ok());
+            // What the server does next with an accepted update.
+            if applied {
+                assert_ne!(copy.state(), [] as [u8; 0]);
+            }
+            applied
         }) {
             Ok(true) => accepted += 1,
             Ok(false) => errors += 1,
@@ -582,6 +591,14 @@ fn damage() {
             );
         }
     }
+    // Only the checks of a debug build panic on these; a release build answers or errs.
+    #[cfg(debug_assertions)]
+    assert!(panics > 0, "nothing to contain");
+    assert_eq!(neighbour.projection(), before);
+    neighbour
+        .body
+        .insert(&mut neighbour.doc.transact_mut(), 0, "still alive");
+    assert_ne!(neighbour.state(), [] as [u8; 0]);
 }
 
 fn resident() -> u64 {

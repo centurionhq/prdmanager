@@ -125,7 +125,7 @@ fn feedback_actions_accept_and_refuse_as_node_does() {
     for case in list(&cases["triage"]["actions"]) {
         let id = text(&case["id"]);
         let asked = |input: &Value| -> (Vec<String>, Option<bool>) {
-            let informs = input.get("informs").map(read).unwrap_or_default();
+            let informs = input.get("informs").map_or_default(read);
             (informs, input["root"].as_bool())
         };
         for step in list(&case["triage"]) {

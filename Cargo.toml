@@ -4,7 +4,7 @@ resolver = "2"
 
 [workspace.package]
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.101"
 publish = false
 
 [workspace.lints.rust]
@@ -12,6 +12,8 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
+# `assert!(x.is_empty())` says it well; the suggested `assert_eq!` needs a typed empty array.
+assert_is_empty = "allow"
 
 [profile.release]
 lto = true

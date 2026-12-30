@@ -29,7 +29,7 @@ use super::csrf::joined;
 use crate::{error::ApiError, forwarded};
 
 const MAX_FAILURES: u32 = 20;
-const WINDOW: Duration = Duration::from_secs(15 * 60);
+const WINDOW: Duration = Duration::from_mins(15);
 /// Keys remembered at once, as the store of `@fastify/rate-limit`.
 const MAX_KEYS: usize = 5000;
 
@@ -351,7 +351,7 @@ mod tests {
         let start = Instant::now();
         let mut count = |key: IpAddr, at| failures.count(key, at, MAX_FAILURES, WINDOW);
         assert!((0..20).all(|_| count(one, start)));
-        assert!(!count(one, start + Duration::from_secs(14 * 60)));
+        assert!(!count(one, start + Duration::from_mins(14)));
         assert!(count(other, start));
         assert!(count(one, start + WINDOW));
     }

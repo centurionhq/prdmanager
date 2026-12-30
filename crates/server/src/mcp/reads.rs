@@ -288,7 +288,7 @@ async fn unpublished(
             "kind": document.kind,
             "title": document.title,
             "status": document.workflow_state,
-            "body": version.map(|v| v.rendered_markdown).unwrap_or_default(),
+            "body": version.map_or_default(|v| v.rendered_markdown),
             "tags": [],
             "source_path": document.source_path,
             "mirrorPath": format!(".prdm/remote/docs/{}.md", document.doc_id),

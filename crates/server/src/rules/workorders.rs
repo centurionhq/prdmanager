@@ -76,13 +76,12 @@ fn tasks_of(body: &str) -> Vec<Task<'_>> {
             let paths = lines
                 .get(i + 1)
                 .and_then(|next| capture(&PATHS_LINE, next))
-                .map(|list| {
+                .map_or_default(|list| {
                     list.split(',')
                         .map(js_trim)
                         .filter(|p| !p.is_empty())
                         .collect()
-                })
-                .unwrap_or_default();
+                });
             Some(Task { text, paths })
         })
         .collect()

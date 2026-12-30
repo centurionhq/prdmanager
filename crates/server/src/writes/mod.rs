@@ -327,8 +327,7 @@ async fn run(route: Route, state: AppState, mut parts: Parts, body: Bytes) -> Re
     let id = params
         .iter()
         .nth(2)
-        .map(|(_, value)| value.to_owned())
-        .unwrap_or_default();
+        .map_or_default(|(_, value)| value.to_owned());
     let call = Call {
         state,
         access,

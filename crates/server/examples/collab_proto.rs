@@ -7,6 +7,9 @@
 //! `role=` cookie, updates are kept in one file per document, and every name is `Test User`. Not done:
 //! the size, rate and connection limits, revalidation, versions, blame and live validation.
 //!
+//! A panic of `yrs` discards that document, which is loaded again from its file. A stack overflow on a
+//! deeply nested update still ends the process.
+//!
 //! `collab_proto <port> <state dir> <trusted origin>` prints the port it listens on.
 
 #[path = "../tests/support/collab_yrs.rs"]
@@ -15,6 +18,7 @@ mod collab_yrs;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Write as _;
+use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -76,7 +80,7 @@ fn frame(name: &str, kind: u8, body: impl FnOnce(&mut Vec<u8>)) -> Vec<u8> {
     out
 }
 
-/// `read_string` of `yrs` does not check UTF-8, and these bytes come from a client.
+/// A string borrowed from the message, not from the cursor.
 fn text<'a>(cursor: &mut Cursor<'a>) -> Option<&'a str> {
     let len: u32 = cursor.read_var().ok()?;
     let end = cursor.next.checked_add(len as usize)?;
@@ -154,30 +158,26 @@ impl Room {
         }
     }
 
-    /// Written before it is applied or sent to anyone, as `attribution.ts` does.
-    fn apply(
-        &mut self,
-        name: &str,
-        update: Update,
-        bytes: &[u8],
-        user: &str,
-    ) -> std::io::Result<()> {
+    /// Written before it is sent to anyone, and only once it applied: a stored update that panics would
+    /// make the document impossible to load.
+    fn apply(&mut self, name: &str, update: Update, bytes: &[u8], user: &str) {
+        self.bind(&update, user);
+        let diff = {
+            let mut txn = self.doc.transact_mut();
+            if txn.apply_update(update).is_err() {
+                return;
+            }
+            txn.encode_update_v1()
+        };
         let mut record = Vec::new();
         record.write_string(user);
         record.write_buf(bytes);
         std::fs::OpenOptions::new()
             .create(true)
             .append(true)
-            .open(&self.log)?
-            .write_all(&record)?;
-        self.bind(&update, user);
-        let diff = {
-            let mut txn = self.doc.transact_mut();
-            if txn.apply_update(update).is_err() {
-                return Ok(());
-            }
-            txn.encode_update_v1()
-        };
+            .open(&self.log)
+            .and_then(|mut log| log.write_all(&record))
+            .expect("the update is stored");
         // Two zero counts: the update added nothing.
         if diff != [0, 0] {
             self.broadcast(&frame(name, SYNC, |out| {
@@ -188,7 +188,6 @@ impl Room {
                 out.write_string(r#"{"type":"blame:stale"}"#);
             }));
         }
-        Ok(())
     }
 
     /// Closes one document of a socket, not the socket.
@@ -305,7 +304,8 @@ impl Room {
                 } else if !self.accepts(&update, &user) {
                     self.close(name, id, RESET);
                     return false;
-                } else if self.apply(name, update, payload, &user).is_ok() {
+                } else {
+                    self.apply(name, update, payload, &user);
                     ack(true);
                 }
                 true
@@ -383,8 +383,21 @@ impl Server {
                     drop(rooms);
                     return self.receive(data, id, role, tx, slots);
                 }
-                if !room.handle(name, id, kind, &mut cursor) {
-                    slots.remove(name);
+                match catch_unwind(AssertUnwindSafe(|| {
+                    room.handle(name, id, kind, &mut cursor)
+                })) {
+                    Ok(true) => {}
+                    Ok(false) => {
+                        slots.remove(name);
+                    }
+                    Err(_) => {
+                        if let Some(mut broken) = rooms.remove(name) {
+                            for peer in broken.peers.keys().copied().collect::<Vec<_>>() {
+                                broken.close(name, peer, RESET);
+                            }
+                        }
+                        slots.remove(name);
+                    }
                 }
             }
             Slot::Pending(queue) if kind != AUTH => {
