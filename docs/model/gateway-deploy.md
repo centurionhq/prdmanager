@@ -1,0 +1,118 @@
+# Poner la puerta de entrada en Rust delante de Node, y volver atrás (WO-1290, PRD-050)
+
+La puerta (`prdm-server`) sirve ella las lecturas migradas y reenvía a Node todo lo demás: escrituras, login,
+colaboración, agente y MCP. Los pasos los corre una persona, en el checkout que ejecuta `prdm-server.service`
+(`$LIVE`). No hay cambios de datos ni de esquema.
+
+## Puertos
+
+| | Antes | Después |
+|---|---|---|
+| `127.0.0.1:4601` (lo que usan `tailscale serve`, ngrok, la CLI y el MCP) | Node | puerta |
+| `127.0.0.1:4610` | libre | Node |
+| `127.0.0.1:4602` (vista previa de diseños) | Node | Node, sin cambios |
+
+Como la puerta toma el puerto de Node, no se toca `tailscale serve`, ni el `.env`, ni la configuración de los
+clientes. Node escucha solo en `127.0.0.1`: nadie de fuera de la máquina puede saltarse la puerta.
+
+## Qué lee la puerta
+
+La unit carga el mismo `.env` que Node, así que los valores son los mismos:
+
+| Variable | Para qué |
+|---|---|
+| `DATABASE_URL` | Postgres, con el rol `prdm_app` (nunca `prdm_owner`: se saltaría la seguridad por fila) |
+| `BETTER_AUTH_SECRET` | verificar la cookie de sesión |
+| `PRDM_PUBLIC_URL` | nombre de la cookie y cabeceras de seguridad |
+| `FALKORDB_PASSWORD` (y `FALKORDB_HOST`, `PRDM_FALKORDB_PORT`, `FALKORDB_GRAPH_NAMESPACE`) | leer el grafo |
+| `DEEPSEEK_API_KEY` | que las lecturas de Construir existan, igual que en Node |
+| `NODE_ENV`, `PRDM_PREVIEW_URL` | nombre de la cookie, HSTS y `frame-src` |
+| `TZ` | las fechas sin zona de los filtros de auditoría. Si se define para uno, definirla para los dos |
+
+Si falta una de las cuatro primeras, la puerta arranca, avisa en el log y reenvía todo a Node.
+
+La unit agrega `PRDM_GATEWAY_LISTEN`, `PRDM_GATEWAY_UPSTREAM` y `PRDM_GATEWAY_TRUST_PROXY=1`. Node necesita
+`PRDM_TRUST_PROXY=1` y `PRDM_SERVER_PORT=4610`, que pone su drop-in.
+
+systemd no lee el `.env` exactamente como Node: no acepta `export` ni comentarios al final de una línea. Revisarlo
+antes (no tiene que imprimir nada):
+
+```bash
+grep -nE '^[[:space:]]*export |^[A-Za-z_]+=[^"'"'"']*[[:space:]]#' .env | cut -d= -f1
+```
+
+## Desplegar
+
+```bash
+LIVE=$(systemctl --user show -p WorkingDirectory --value prdm-server.service)
+cd "$LIVE"
+git rev-parse HEAD                      # anotar
+git pull --ff-only
+npm ci
+npm run build && npm run build --workspace=@prdm/app
+cargo build --release -p prdm-server
+
+sed "s#REPO_ROOT#$LIVE#g" crates/server/deploy/prdm-gateway.service.template > ~/.config/systemd/user/prdm-gateway.service
+mkdir -p ~/.config/systemd/user/prdm-server.service.d
+cp crates/server/deploy/prdm-server-behind-gateway.conf.template ~/.config/systemd/user/prdm-server.service.d/gateway.conf
+systemctl --user daemon-reload
+systemctl --user restart prdm-server.service          # Node pasa a 4610; unos segundos sin servicio
+systemctl --user enable --now prdm-gateway.service    # la puerta toma 4601
+```
+
+## Comprobar
+
+```bash
+curl -fs http://127.0.0.1:4601/_gateway/health        # la puerta
+curl -fs http://127.0.0.1:4601/api/health             # Node, a través de la puerta
+ss -ltn | grep -E ':(4601|4610) '                     # los dos solo en 127.0.0.1
+journalctl --user -u prdm-gateway.service -n 30       # sin "everything is proxied" ni "request failed"
+```
+
+Y en el navegador, por la URL de siempre: iniciar sesión, abrir el Árbol, editar un documento (colaboración) y
+mandar un mensaje en Construir (respuesta en vivo).
+
+## Vuelta atrás
+
+```bash
+systemctl --user disable --now prdm-gateway.service
+rm ~/.config/systemd/user/prdm-server.service.d/gateway.conf
+systemctl --user daemon-reload
+systemctl --user restart prdm-server.service          # Node vuelve a 4601
+```
+
+Node conserva todas sus rutas: no hace falta volver de commit.
+
+## Al actualizar después
+
+`packages/server/scripts/deploy.mjs` reconstruye y reinicia solo Node. Si cambió `crates/`, la matriz de permisos,
+los sistemas de diseño incluidos o el `.env`:
+
+```bash
+cargo build --release -p prdm-server && systemctl --user restart prdm-gateway.service
+```
+
+Un cambio en una lectura migrada hay que hacerlo en Node y en la puerta: las pruebas de paridad (`test:db`) las
+comparan.
+
+## Memoria medida (2026-12-30)
+
+Servicios aislados, datos sintéticos (500 documentos, 2500 nodos, 1000 commits, 3000 entradas de auditoría),
+binario `release`, Node compilado con los límites de su unit, 8 pedidos a la vez durante 60 s sobre 23 lecturas.
+RSS en MiB (PSS entre paréntesis).
+
+| | Node | Puerta | Pedidos/s |
+|---|---|---|---|
+| Sin puerta, en reposo | 140 (99) | — | — |
+| Sin puerta, leyendo (pico) | 194 (151) | — | 138 |
+| Con puerta, en reposo | 138 (97) | 8 (5) | — |
+| Con puerta, leyendo (pico) | 155 (112) | 135 (132) | 465 |
+| Sin puerta, solo `graph/full` y `graph/tree` | 205 (162) | — | 25 |
+| Con puerta, solo `graph/full` y `graph/tree` (90 s) | 150 (107) | 160 (158) | 45 |
+
+La puerta no devuelve al sistema casi nada de lo que usó (queda en 130 a 150 MiB después de la carga), pero no
+sigue creciendo. En reposo la app gana unos 8 MiB; bajo carga, la suma de los dos procesos supera a la de Node
+solo, a cambio de atender unas tres veces más. El ahorro de memoria llega cuando Node se apague.
+
+El pico lo ponen las lecturas del grafo completo hechas a la vez. `MemoryMax=512M` deja lugar para eso y para una
+comparación de versiones grande (la tabla puede llegar a 128 MB, y se calcula de a una).
