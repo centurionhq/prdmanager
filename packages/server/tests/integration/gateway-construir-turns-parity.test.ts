@@ -84,7 +84,7 @@ describe.skipIf(!GATEWAY_BIN || !COLLAB_BIN)('gateway parity: the turns of Const
       model: true,
       serverEnv: { agentQuotas: { ...buildTestServerEnv().agentQuotas, rpmPerUser: 1_000 }, preview: { url: 'http://preview.localhost:4301', port: 4301 } },
       llm: createDeepSeekClient({ apiKey: 'not-a-real-key', baseUrl: `${llmUrl}/node` }),
-      vars: { PRDM_GATEWAY_COLLAB_INTERNAL_URL: internal, PRDM_COLLAB_INTERNAL_SECRET: COLLAB_SECRET, PRDM_GATEWAY_LIVEDOC: '1', PRDM_GATEWAY_AGENT: '1', DEEPSEEK_BASE_URL: `${llmUrl}/rust`, PRDM_AGENT_RPM_PER_USER: '1000', PRDM_RUST_DESIGN_TURNS: '1' },
+      vars: { PRDM_GATEWAY_COLLAB_INTERNAL_URL: internal, PRDM_COLLAB_INTERNAL_SECRET: COLLAB_SECRET, PRDM_GATEWAY_LIVEDOC: '1', PRDM_GATEWAY_AGENT: '1', DEEPSEEK_BASE_URL: `${llmUrl}/rust`, PRDM_AGENT_RPM_PER_USER: '1000', PRDM_RUST_DESIGN_TURNS: '1', PRDM_GATEWAY_DESIGN: '1' },
       remoteCollab: createRemoteCollabDocuments({ url: internal, secret: COLLAB_SECRET, onError: () => undefined }),
     });
     await switchCollabOwner(parity.pg.ownerPool, 'rust');
@@ -126,7 +126,9 @@ describe.skipIf(!GATEWAY_BIN || !COLLAB_BIN)('gateway parity: the turns of Const
       .replace(INSTANT, 'instant')
       .replace(/(project)_[0-9a-f]{12}/g, '$1_hash')
       .replace(/design_data_[0-9a-f]{8}/g, 'design_data_tag')
-      .replace(/_[0-9a-f]{8}(>|\\u003e)/g, '_tag$1');
+      .replace(/_[0-9a-f]{8}(>|\\u003e)/g, '_tag$1')
+      // Element ids are random.
+      .replace(/cn-[0-9a-f]{12}/g, 'cn-id');
     return JSON.parse(text) as unknown;
   }
 
@@ -465,6 +467,157 @@ describe.skipIf(!GATEWAY_BIN || !COLLAB_BIN)('gateway parity: the turns of Const
     expect([links.rust.status, links.rust.claims !== null]).toEqual([200, true]);
     expect(copies.rust).toEqual(copies.node);
     expect(copies.rust.map((copy) => copy.status)).toEqual([409, 200, 404, 404]);
+  });
+
+  const designsUrl = (side: Side) => `/api/app/organizations/${orgSlug}/projects/${twins[side].slug}`;
+
+  /** A route of the app, asked of Node or of the gateway as the owner. */
+  async function api(side: Side, method: 'GET' | 'POST', path: string, body?: unknown): Promise<{ status: number; body: Buffer }> {
+    const host = new URL(parity.env.publicUrl).host;
+    const headers: Record<string, string> = { ...(await mutationHeaders(parity.app, { host }, parity.env.publicUrl, owner.cookie)), 'sec-fetch-site': 'same-origin', ...(body ? { 'content-type': 'application/json' } : {}) };
+    if (side === 'node') {
+      const res = await parity.app.inject({ method, url: designsUrl(side) + path, headers: { ...headers, host }, ...(body ? { payload: JSON.stringify(body) } : {}) });
+      return { status: res.statusCode, body: res.rawPayload };
+    }
+    const res = await fetch(parity.base + designsUrl(side) + path, { method, headers, ...(body ? { body: JSON.stringify(body) } : {}) });
+    return { status: res.status, body: Buffer.from(await res.arrayBuffer()) };
+  }
+
+  /** The turn that leaves a card, its confirmation, and the designs both are left with. */
+  async function confirmed(tool: string, args: (side: Side) => unknown, fields: (side: Side) => Record<string, unknown> = () => ({}), files?: string[]) {
+    const proposed = await turn('messages', () => ({ message: tool, ...(files && { files }) }), (side) => [[{ name: tool, args: args(side) }]]);
+    expect([tool, proposed.rust.some((event) => event.type === 'card') || JSON.stringify(proposed.rust)]).toEqual([tool, true]);
+    const done = await turn('card', (side) => ({ cardId: card(proposed[side]).id, kind: 'confirm', confirmed: true, ...fields(side) }), () => ['Hecho.']);
+    await sameDesigns();
+    return done;
+  }
+
+  const both = async (sql: string, params: (side: Side) => unknown[]) => {
+    const found = {} as Record<Side, unknown>;
+    for (const side of SIDES) found[side] = normalized(side, (await parity.pg.ownerPool.query(sql, params(side))).rows);
+    expect(found.rust).toEqual(found.node);
+    return found.rust as Record<string, unknown>[];
+  };
+
+  const jobs = () => both('SELECT d.title, j.status::text, j.request - \'designId\' - \'commentIds\' AS request FROM agent_jobs j JOIN design_projects d ON d.id = j.design_id WHERE d.project_id = $1 ORDER BY d.title, j.created_at', (side) => [twins[side].id]);
+  // The organization takes only so many jobs waiting.
+  const emptyQueue = () => parity.pg.ownerPool.query('DELETE FROM agent_jobs WHERE org_id = $1', [orgId]);
+
+  async function attach(name: string, mediaType: string, content: Buffer, extra: { extractedText?: string; assetStem?: string; assetExtension?: string } = {}): Promise<Record<Side, string>> {
+    const ids = {} as Record<Side, string>;
+    for (const side of SIDES) {
+      const added = await createTenantDb(parity.pg.appPool).forOrg(orgId).attachments.add(
+        { conversationId: conversations[side], uploadedBy: owner.id, name, mediaType, content, width: extra.assetStem ? 1 : null, height: extra.assetStem ? 1 : null, extractedText: extra.extractedText ?? null, assetStem: extra.assetStem ?? null, assetExtension: extra.assetExtension ?? null },
+        { maxPerConversation: 20, maxBytesPerConversation: 1_000_000, maxBytesPerOrg: 10_000_000 },
+      );
+      if (typeof added === 'string') throw new Error(added);
+      ids[side] = added.id;
+    }
+    return ids;
+  }
+
+  const SCREEN = '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>P</title></head><body data-cn-id="pagina"><h1 data-cn-id="titulo">Órdenes</h1></body></html>';
+
+  test('a change to a design and its comments sent together are queued', async () => {
+    await fresh();
+    await emptyQueue();
+    const designs = await seed('Cambios', 'web_prototype', SCREEN);
+    await confirmed('propose_design', (side) => ({ designId: designs[side], title: 'Cambios', designKind: 'web_prototype', brief: 'Más aire' }));
+    await jobs();
+    await emptyQueue();
+    for (const side of SIDES) {
+      const made = await api(side, 'POST', `/designs/${designs[side]}/comments`, { path: 'index.html', anchor: { type: 'element', elementId: 'titulo' }, body: 'Más grande' });
+      expect([side, made.status]).toEqual([side, 200]);
+    }
+    await confirmed('propose_send_comments', (side) => ({ designId: designs[side] }));
+    expect(await jobs()).toHaveLength(1);
+    await both('SELECT c.body, c.status::text FROM design_comments c JOIN design_projects d ON d.id = c.design_id WHERE d.project_id = $1 AND d.title = \'Cambios\'', (side) => [twins[side].id]);
+  });
+
+  test('a variant is chosen, and the variants are discarded', async () => {
+    await fresh();
+    for (const chosen of [true, false]) {
+      await emptyQueue();
+      const title = chosen ? 'Elegida' : 'Descartada';
+      await confirmed('propose_variants', () => ({ title, designKind: 'landing', brief: 'Una portada', variants: [{ name: 'Clara', brief: 'En claro' }, { name: 'Oscura', brief: 'En oscuro' }] }));
+      const ids = {} as Record<Side, string[]>;
+      for (const side of SIDES) {
+        const { rows } = await parity.pg.ownerPool.query<{ id: string; title: string }>('SELECT id, title FROM design_projects WHERE project_id = $1 AND title LIKE $2 ORDER BY title', [twins[side].id, `${title} · %`]);
+        ids[side] = rows.map((row) => row.id);
+        for (const row of rows) await createDesignStore(parity.pg.appPool, orgId).writeFile(row.id, { path: 'index.html', content: SCREEN.replace('Órdenes', row.title), expectedVersion: null }, { createdBy: owner.id, origin: 'agent', summary: 'generado' });
+      }
+      await parity.pg.ownerPool.query("UPDATE agent_jobs SET status = 'succeeded' WHERE org_id = $1", [orgId]);
+      const proposed = await turn('messages', () => ({ message: 'Cuál' }), (side) => [[{ name: 'propose_variant_choice', args: { designIds: ids[side] } }]]);
+      await turn('card', (side) => ({ cardId: card(proposed[side]).id, kind: 'confirm', confirmed: chosen, ...(chosen && { variant: ids[side][1] }) }), () => ['Hecho.']);
+      await sameDesigns();
+      await both('SELECT d.title, d.conversation_id IS NULL AS gone, v.content, r.summary FROM design_projects d JOIN design_files f ON f.design_id = d.id JOIN design_file_versions v ON v.design_id = d.id AND v.path = f.path AND v.version = f.version JOIN design_revisions r ON r.design_id = d.id AND r.number = d.revision WHERE d.project_id = $1 AND d.title LIKE $2 ORDER BY d.title', (side) => [twins[side].id, `${title}%`]);
+    }
+    await emptyQueue();
+  });
+
+  test('a capture is imported, and so is what an import card holds', async () => {
+    await fresh();
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+    const captures = await attach('pantalla.png', 'image/png', png, { assetStem: 'pantalla', assetExtension: 'png' });
+    await confirmed('propose_import', (side) => ({ source: 'capture', attachmentId: captures[side] }));
+    // A host this server does not reach is refused to the model, the same on both.
+    await turn('messages', () => ({ message: 'Traé el sitio' }), () => [[{ name: 'propose_import', args: { source: 'url', url: 'https://example.invalid/' } }], 'No pude.']);
+    for (const side of SIDES) {
+      await parity.pg.ownerPool.query('UPDATE agent_conversations SET card = $2 WHERE id = $1', [conversations[side], JSON.stringify({ id: '8b0f7f4e-6c1d-4b7a-9a51-2d9b6f0e2c12', kind: 'confirm', action: 'create_imported_design', title: 'Traído', source: 'url', notes: [], files: [{ path: 'index.html', content: SCREEN }] })]);
+    }
+    await turn('card', () => ({ cardId: '8b0f7f4e-6c1d-4b7a-9a51-2d9b6f0e2c12', kind: 'confirm', confirmed: true }), () => ['Hecho.']);
+    await sameDesigns();
+    await both('SELECT d.title, f.path, v.content FROM design_projects d JOIN design_files f ON f.design_id = d.id JOIN design_file_versions v ON v.design_id = d.id AND v.path = f.path AND v.version = f.version WHERE d.project_id = $1 AND (d.title = \'Traído\' OR d.title LIKE \'pantalla%\') ORDER BY d.title, f.path', (side) => [twins[side].id]);
+  });
+
+  test('own content: a skill added, a template from a design, and their review', async () => {
+    await fresh();
+    const text = '---\nname: resumir\ndescription: Resume.\n---\n\nResumí en tres líneas.\n';
+    const files = await attach('SKILL.md', 'text/markdown', Buffer.from(text), { extractedText: text });
+    const designs = await seed('Molde', 'web_prototype', SCREEN);
+    const content = () => both("SELECT type, name, when_to_use, kinds, files, status, version, reason, reviewed_by IS NOT NULL AS reviewed FROM user_content WHERE project_id = $1 ORDER BY type, name", (side) => [twins[side].id]);
+    await confirmed('propose_own_content', (side) => ({ operation: 'add', type: 'skill', name: 'Resumir', when: 'Al resumir', kinds: ['document'], attachmentIds: [files[side]] }));
+    await confirmed('propose_own_content', (side) => ({ operation: 'from_design', designId: designs[side], name: 'Molde base' }), () => ({ when: 'Para empezar' }));
+    expect(await content()).toHaveLength(2);
+    await confirmed('propose_own_content', () => ({ operation: 'review', name: 'Resumir' }));
+    const rejecting = await turn('messages', () => ({ message: 'Revisá el molde' }), () => [[{ name: 'propose_own_content', args: { operation: 'review', name: 'Molde base' } }]]);
+    await answer(rejecting, { kind: 'confirm', confirmed: false, reason: ' No sirve ' }, ['Hecho.']);
+    expect((await content()).map((row) => row.status)).toEqual(['approved', 'rejected']);
+  });
+
+  test('design systems: duplicate, edit, approve, activate, from files and from an archive', async () => {
+    await fresh();
+    await attach('marca.css', 'text/css', Buffer.from(':root { --color-bg: #ffffff; --color-fg: #111111; --color-primary: #0055ff; }'), { extractedText: ':root {}' });
+    await attach('marca.zip', 'application/zip', Buffer.from('PK'));
+    const system = async (name: string) => {
+      const ids = {} as Record<Side, string>;
+      for (const side of SIDES) ids[side] = (await parity.pg.ownerPool.query<{ id: string }>('SELECT id FROM design_systems WHERE project_id = $1 AND name = $2', [twins[side].id, name])).rows[0]?.id ?? '';
+      expect([name, ids.node !== '', ids.rust !== '']).toEqual([name, true, true]);
+      return ids;
+    };
+    const systems = async () => {
+      await both('SELECT s.name, v.version, v.document, v.approved_by IS NOT NULL AS approved FROM design_systems s JOIN design_system_versions v ON v.system_id = s.id WHERE s.project_id = $1 ORDER BY s.name, v.version', (side) => [twins[side].id]);
+      await both('SELECT s.name FROM project_design_systems p JOIN design_systems s ON s.id::text = p.system_id WHERE p.project_id = $1', (side) => [twins[side].id]);
+    };
+    await confirmed('propose_design_system', () => ({ operation: 'create', name: 'Base' }));
+    const base = await system('Base');
+    await confirmed('edit_design_system', (side) => ({ systemId: base[side], changes: { name: 'Base dos' } }));
+    const edited = await system('Base dos');
+    // A name written on the card is not taken for a copy, on either.
+    await confirmed('propose_design_system', (side) => ({ operation: 'duplicate', systemId: edited[side] }), () => ({ name: 'Copia' }));
+    await confirmed('propose_design_system', (side) => ({ operation: 'approve', systemId: edited[side] }));
+    await confirmed('propose_design_system', (side) => ({ operation: 'activate', systemId: edited[side] }));
+    const uploaded = [{ name: 'marca.css', content: ':root { --color-bg: #ffffff; --color-fg: #111111; --color-primary: #0055ff; }' }];
+    await confirmed('propose_design_system', () => ({ operation: 'from_files', name: 'De archivos' }), () => ({ files: uploaded }), ['marca.css']);
+    const archives = {} as Record<Side, string>;
+    for (const side of SIDES) {
+      const exported = await api(side, 'GET', `/design-systems/${edited[side]}/export?format=zip`);
+      expect([side, exported.status]).toEqual([side, 200]);
+      archives[side] = exported.body.toString('base64');
+    }
+    await confirmed('propose_design_system', () => ({ operation: 'import', name: 'Importado' }), (side) => ({ archive: archives[side] }), ['marca.zip']);
+    await turn('messages', () => ({ message: 'Desde el sitio' }), () => [[{ name: 'propose_design_system', args: { operation: 'from_source', name: 'Sitio', source: 'url', url: 'https://example.invalid/' } }], 'No pude.']);
+    await systems();
   });
 
   test('a turn is stopped, and the next one runs', async () => {

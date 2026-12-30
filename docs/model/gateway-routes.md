@@ -11,7 +11,7 @@ Sin la variable, todo esto se reenvía como antes. Se agrega con un `Environment
 |---|---|
 | Métodos | `initialize`, `notifications/initialized`, `ping`, `tools/list`, `resources/list`, `resources/templates/list`, `resources/read`, `prompts/list`, `prompts/get` |
 | `GET` y `DELETE` | el 405 de `/mcp` y `/mcp/{id}` |
-| Herramientas | `get_project`, `get_work_order_context` (sin diseños en el linaje), `triage_feedback`, `get_impacts_paths_drift` |
+| Herramientas | `get_project`, `get_work_order_context` (con el índice de diseños del linaje), `triage_feedback`, `get_impacts_paths_drift` |
 
 | HTTP | |
 |---|---|
@@ -33,69 +33,27 @@ de zod (salvo los de `category` y `reason` obligatorios).
 
 ## Lo que sigue en Node
 
-### Colaboración (necesitan el documento vivo)
+Comprobado sobre las rutas de Node con todas las banderas encendidas y un upstream que anota lo que recibe: en el
+camino de éxito la puerta contesta todo. Las banderas: `PRDM_GATEWAY_AUTH`, `_STATIC`, `_HEALTH`, `_ROUTES`,
+`_DESIGN`, `_EXPORTS`, `_LIVEDOC` (con `PRDM_GATEWAY_COLLAB_INTERNAL_URL` y `PRDM_COLLAB_INTERNAL_SECRET`),
+`_AGENT`, `_PREVIEW_LISTEN`, `_COLLAB_UPSTREAM`, `PRDM_RUST_DESIGN_TURNS=1` y
+`PRDM_RUST_JOB_LANES=design,export,video`.
 
-La rama `feat/prd-050-collab-rs` porta el WebSocket `/collab` y su API interna, **no estas rutas HTTP**: hay que
-asignarlas.
+`PRDM_GATEWAY_HEALTH=1` (necesita `PRDM_GATEWAY_STATIC=1`): la puerta contesta `GET /api/health` y
+`/api/health/turns` por sí misma. Sin la variable, la salud sigue siendo la de Node.
 
-- `POST documents/{id}/request-review` y `/archive`
-- `POST documents/{id}/versions` y `/versions/{n}/restore`
-- `GET documents/{id}/blame`
-- `GET` y `POST documents/{id}/comments`, `/{hilo}/replies`, `/resolve`, `/reopen`, `DELETE .../messages/{id}`
-- `POST documents/{id}/close` y `/force-close`: escriben `status` en el editor vivo de la feature
-
-### Diseño
-
-Con `PRDM_GATEWAY_DESIGN=1` (apagado por defecto) la puerta sirve (WO-1361):
-
-- Herramientas MCP: `list_designs`, `get_design`, `read_design_file`, `diff_design`, `list_design_comments`,
-  `validate_design`, `create_design`, `write_design_file`, `patch_design_file` y `read_design_system` con `design_id`.
-- Edición, diapositivas, ajustes, deshacer, rehacer, restaurar, candados, comentarios, vincular a documento,
-  `documents/{id}/design-pins` y los sistemas de diseño propios.
-- `comments/send` y los trabajos de diseño: lista (con disponibilidad y cuota), ver, cancelar, reintentar y el flujo
-  de eventos. El trabajo queda en la cola que toma el worker de Node, con el límite de `PRDM_DESIGN_JOBS_PER_DAY`.
-- `load_design_skill` y `read_design_skill_file`.
-- El catálogo: tarjetas y detalle, carga y revisión de skills y plantillas propias, guardar como plantilla y hacer uno
-  igual.
-- Conectores (`connectors` y `designs/{id}/data`; una pantalla que lee las métricas del proyecto va a Node).
-- `design-import` (página, repositorio, Figma y captura), con las variables `PRDM_IMPORT_*`. Las credenciales de
-  conectores usan `PRDM_CONNECTOR_KEY`, en el mismo formato que Node.
-
-Sigue en Node: **la generación de diseños** (el worker de trabajos, su verificación y crítica, variantes y las
-herramientas de diseño del chat), `read_design_system` sin `design_id`, la lista y vista previa de sistemas, exportar,
-importar y crear un sistema desde archivos, la vista previa de una plantilla, la vista previa y copiar un diseño (que
-solo lo hacen las tarjetas del chat). Los adjuntos van con las rutas del chat.
-
-### Exportación (otro agente)
-
-Trabajos de exportación y `designs/{id}/handoff`. La descarga y el archivo del diseño ya son de la puerta.
-
-### Chat y agente (otro agente)
-
-Conversaciones de Construir (`POST`, `fork`, `messages`, `stop`, `card`, `import-preview`, `discard-copy`, deshacer,
-`requirements`, `justification`), `DELETE construir/preferences/{id}`, adjuntos (subir, capturar, borrar), rutas
-`documents/{id}/agent*` salvo `GET .../agent/conversation`, y `GET /api/health/turns`.
-
-Con `PRDM_GATEWAY_AGENT=1` y `PRDM_GATEWAY_LIVEDOC=1` la puerta contesta las de Construir. Siguen yendo a Node, aun
-con las dos variables, los turnos de diseño: mensajes con un diseño como destino o con un sistema de diseño, los de
-una conversación con diseños o sobre un SDD/ADR de un proyecto con diseños, y las respuestas a tarjetas de diseño.
-
-### Con su propia bandera
-
-`/api/auth/*` (`PRDM_GATEWAY_AUTH`); la SPA, `/api/health` y el repositorio de plugins (`PRDM_GATEWAY_STATIC`).
-
-### Reenvíos de respaldo de lo ya portado (sin cambios)
+### Reenvíos de respaldo de lo ya portado
 
 Estas rutas y herramientas son de la puerta, pero todavía dependen de Node en casos puntuales, siempre antes de
-escribir nada. Para apagar Node hay que darles respuesta en Rust.
+escribir nada. Con Node apagado responden `502` en lugar del error que daba Node.
 
-- **Rechazos**: las escrituras de documentos, Work Orders y feedback, sus herramientas MCP, `drift/acknowledge`,
-  `impacts-paths/sync`, `governance`, `code-reports`, `import` (proyecto no vacío) y `force-push-overrides`
-  devuelven a Node el pedido que rechazarían, para que dé él el error.
-- **Documento vivo**: proyectos con Work Orders en colaboración, feedback en colaboración y escrituras que dejan
-  campos pendientes en un editor. Las tres rutas nuevas de Work Orders y feedback heredan el primer caso.
-- **Diseños**: el contexto de una Work Order con diseños en su linaje (ruta y herramienta MCP).
-- **MCP**: lotes JSON-RPC, argumentos o cabeceras fuera de esquema, métodos que Node no declara y una herramienta de
-  escritura pedida sin `mcp:write`.
+- **Rechazos**: las escrituras de documentos, Work Orders y feedback y sus herramientas MCP, `design-pins`,
+  `design-import`, `design-systems`, el catálogo, los conectores, `drift/acknowledge`, `impacts-paths/sync`,
+  `governance`, `code-reports`, `import` (proyecto no vacío) y `force-push-overrides` devuelven a Node el pedido que
+  rechazarían, para que dé él el error. También la sincronización y sus rechazos.
+- **MCP**: un pedido sin credenciales, lotes JSON-RPC, argumentos o cabeceras fuera de esquema, métodos que Node no
+  declara y una herramienta de escritura pedida sin `mcp:write`.
+- **Casos raros**: campos de borrador con números no enteros u objetos, YAML inusual en `import` y escrituras sobre
+  el documento vivo sin la URL interna de colaboración.
 
 Los límites por minuto se cuentan en cada proceso.

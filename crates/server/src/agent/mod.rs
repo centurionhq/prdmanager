@@ -44,6 +44,13 @@ pub(crate) struct Settings {
     turns: Turns,
 }
 
+impl Settings {
+    /// Whether a chat turn is running here.
+    pub(crate) fn busy(&self) -> bool {
+        self.turns.busy()
+    }
+}
+
 /// A positive integer of `name`, or its default when unset.
 fn positive<T: std::str::FromStr + Default + PartialOrd>(
     var: &impl Fn(&str) -> Option<String>,
