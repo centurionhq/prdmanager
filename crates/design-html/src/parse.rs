@@ -484,7 +484,12 @@ impl ForwardingEmitter for Positions<'_> {
         self.unfinished = false;
         let mut builder = self.builder.borrow_mut();
         builder.comment_at(self.opened, self.position);
-        builder.feed(Token::CommentToken(StrTendril::new()));
+        // A bogus comment to HTML: what is between `<` and `>`.
+        let written = builder.input.text.get(self.opened + 1..self.position);
+        let written = written.unwrap_or_default();
+        let data = written.strip_suffix('>').unwrap_or(written);
+        let data = StrTendril::from_slice(&data.replace('\0', "\u{fffd}"));
+        builder.feed(Token::CommentToken(data));
     }
 
     fn emit_current_doctype(&mut self) {

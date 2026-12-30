@@ -157,7 +157,7 @@ function compareDesigns(amount: number): void {
   const cases = Array.from({ length: amount }, (): DesignCase => {
     const variables = () => Array.from({ length: random(4) }, () => `${pick(['--x', '--accent', '--y'])}: ${pick(VALUES_OF_TOKENS)}`).join(';');
     const files = [
-      { path: 'index.html', content: `<link rel="stylesheet" href="s.css"><style>:root{${variables()}}${cssSoup()}</style><p style="color:${pick(VALUES_OF_TOKENS)}" fill="${pick(VALUES_OF_TOKENS)}">x</p>${lintScreen()}` },
+      { path: 'index.html', content: `<link rel="stylesheet" href="s.css"><style>:root{${variables()}}.a{color:var(--x);font-size:${pick(['12px', '2em', '150%', '1.2.3px'])}}div p{background:${pick(VALUES_OF_TOKENS)}}${cssSoup()}</style><p style="color:${pick(VALUES_OF_TOKENS)}" fill="${pick(VALUES_OF_TOKENS)}">x</p><h2 class="a" data-cn-id="h">t<div style="background:var(--accent, #777)"><p style="color:#888;font-weight:${pick(['bold', '700', '100', ''])}">y</p></div></h2>${lintScreen()}` },
       { path: 's.css', content: random(2) === 0 ? `:root { ${variables()} } ${cssSoup()}` : cssSoup() },
       { path: 'a/b.html', content: lintScreen() },
     ];
@@ -165,6 +165,7 @@ function compareDesigns(amount: number): void {
       files,
       changes: random(4) === 0 ? [] : [{ name: pick(['--x', '--accent', '--y', '--none']), value: pick(VALUES_OF_TOKENS) }],
       allowed: pick([[], ['255,255,255', '0,0,0'], ['99,102,241']]),
+      values: Array.from({ length: 6 }, () => pick([...VALUES_OF_TOKENS, 'calc(1px + var(--a))', 'clamp(1rem, 2vw, 3rem)', "'A B', serif", 'color-mix(in oklab, red 10%, #fff)', 'color-mix(in srgb, red, blue, red)', 'rgb(0 0 0 / 50%)', 'inset 0 0 0 1px var(--c)', '-.5em', 'min(1px,(2px))'])),
       subjects: { tags: ['html', 'body', 'p', 'div'], classes: ['a'], ids: ['b'] },
     };
   });

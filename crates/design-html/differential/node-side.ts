@@ -2,6 +2,10 @@
  * What the product's TypeScript answers to the cases of the differential, in the shape the Rust harness writes.
  */
 import { type DefaultTreeAdapterTypes } from 'parse5';
+import { isTokenValue } from '../../../packages/contracts/src/design-token-grammar.js';
+import { createAnchorReader } from '../../../packages/server/src/design/comment-anchors.js';
+import { checkContrast } from '../../../packages/server/src/design/contrast.js';
+import { validateDesign } from '../../../packages/server/src/design/validate.js';
 import { checkDeck, readDeck, withoutNotes } from '../../../packages/server/src/design/deck.js';
 import { cssReaching } from '../../../packages/server/src/design/element-css.js';
 import { assignElementIds, indexElements } from '../../../packages/server/src/design/element-ids.js';
@@ -159,8 +163,12 @@ export function screenCase(c: Case) {
   const known = assigned ? [...assigned.html.matchAll(/data-cn-id="([\w-]+)"/g)].map((match) => match[1]!) : [];
   const locate = known.length > 0 ? pick(known) : null;
   const operations = operationsFor(c.source);
+  const anchored = assigned?.html ?? c.source;
+  const slides = orNull(() => readDeck(anchored)) ?? [];
+  const anchors = [{}, ...known.slice(0, 5).map((elementId) => ({ elementId })), ...slides.slice(0, 3).map((slide) => ({ slideId: slide.id })), { elementId: 'cn-none' }];
+  const reader = createAnchorReader(anchored);
   return {
-    request: { ...c, patches, locate, operations },
+    request: { ...c, patches, locate, operations, anchored, anchors },
     patches,
     expected: {
       tree: dump(c.source),
@@ -171,6 +179,7 @@ export function screenCase(c: Case) {
       embedded: [...embeddedReferences(c.source, c.path)],
       locate: locate === null ? null : outcome(() => ({ html: locateElement(assigned!.html, locate).html })),
       deck: deckAnswer(c.source, operations),
+      anchors: anchors.map((anchor) => reader.snapshot({ type: 'point', x: 0, y: 0, ...anchor })),
     },
   };
 }
@@ -179,15 +188,19 @@ export interface DesignCase {
   files: { path: string; content: string }[];
   changes: { name: string; value: string }[];
   allowed: string[];
+  values: string[];
   subjects: { tags: string[]; classes: string[]; ids: string[] };
 }
 
-export function designExpected({ files, changes, allowed, subjects }: DesignCase) {
+export function designExpected({ files, changes, allowed, values, subjects }: DesignCase) {
   const findings = lintDesign(files, { allowedColors: allowed });
   return {
     listed: listDesignVariables(files),
     replaced: changes.length === 0 ? null : outcome(() => replaceDesignVariables(files, changes)),
     lint: findings,
+    validated: validateDesign(files, { max: Number.POSITIVE_INFINITY }),
+    contrast: checkContrast(files),
+    tokenValues: values.map((value) => (['color', 'typography', 'spacing', 'radius', 'shadow'] as const).map((kind) => isTokenValue(kind, value))),
     rendered: renderFindingsForModel(findings),
     colors: files.map((file) => colorsIn(file.content)),
     reaching: cssReaching(
