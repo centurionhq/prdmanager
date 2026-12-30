@@ -25,6 +25,21 @@ reenvían lo que no se les había confirmado.
 Comprobar: abrir un documento en dos navegadores y escribir; comentar; guardar y restaurar una versión; pedir un
 cambio al agente; quitar a un miembro de prueba y ver que se le cierra el documento.
 
+## Rutas que necesitan el documento vivo (WO-1364)
+
+Después del corte, y apagado por defecto: pedir revisión, archivar, crear y restaurar versiones, blame,
+comentarios, cerrar y forzar el cierre de una feature y aceptar o rechazar propuestas pueden responderse en la
+puerta, sin Node. Se activa añadiendo al drop-in que escribe el corte
+(`prdm-gateway.service.d/collab.conf`) y reiniciando la puerta:
+
+```ini
+Environment=PRDM_GATEWAY_LIVEDOC=1
+```
+
+Va en ese drop-in y no en `.env`: la vuelta atrás lo borra, y con Node de dueño estas rutas fallarían (no se
+reenvían). Exige `PRDM_GATEWAY_COLLAB_INTERNAL_URL` y `PRDM_COLLAB_INTERNAL_SECRET`, y un `prdm-collab` del mismo
+build. El límite de comentarios por minuto se cuenta en la puerta.
+
 ## Vuelta atrás
 
 ```sh

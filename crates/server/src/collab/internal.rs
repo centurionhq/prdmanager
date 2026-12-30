@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 use super::{
     actor::{Author, Disconnect, ServerWrite, Written},
+    operations::{Failure, Operation},
     permissions::DocumentName,
     room::{DocumentRooms, Unavailable},
 };
@@ -42,6 +43,7 @@ pub fn router(rooms: DocumentRooms, secret: &str) -> Router {
         .route("/internal/read", post(read))
         .route("/internal/write", post(write))
         .route("/internal/apply-patch", post(apply_patch))
+        .route("/internal/operation", post(operation))
         .route("/internal/broadcast", post(broadcast))
         .route("/internal/close", post(close))
         .layer(DefaultBodyLimit::max(BODY_BYTES))
@@ -145,6 +147,26 @@ async fn apply_patch(State(internal): State<Internal>, Json(target): Json<Target
     {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(error) => unavailable(error),
+    }
+}
+
+#[derive(Deserialize)]
+struct OperationBody {
+    #[serde(flatten)]
+    target: Target,
+    operation: Operation,
+}
+
+async fn operation(State(internal): State<Internal>, Json(body): Json<OperationBody>) -> Response {
+    let target = body.target;
+    let answer = internal
+        .rooms
+        .operate(&target.org_id, target.name(), body.operation)
+        .await;
+    match answer {
+        Ok(answer) => Json(answer).into_response(),
+        Err(Failure::Invalid) => StatusCode::UNPROCESSABLE_ENTITY.into_response(),
+        Err(Failure::Failed) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
     }
 }
 

@@ -3,10 +3,11 @@
 
 use std::collections::HashMap;
 
+use chrono::{DateTime, Utc};
 use serde_json::{Map, Value};
 use sqlx::{types::Json, PgConnection, PgPool, Postgres, Transaction};
 
-use super::permissions::Grant;
+use super::{operations::Recorded, permissions::Grant};
 use crate::store::{audit, lock_document, tenant, StoreError};
 
 /// Fails the transaction unless the Rust server owns the collaboration; the owner cannot change until
@@ -323,6 +324,22 @@ impl PgStore {
         Ok(())
     }
 
+    /// Every row of `doc_updates`, oldest first, without the updates themselves.
+    ///
+    /// # Errors
+    /// If the database fails.
+    pub async fn recorded(&self, grant: &Grant) -> Result<Vec<Recorded>, StoreError> {
+        let mut tx = tenant(&self.pool, &grant.org_id).await?;
+        let rows: Vec<RecordedRow> = sqlx::query_as(
+            "SELECT struct_ranges, delete_ranges, actor_kind::text, user_id, on_behalf_of, \
+             agent_id, received_at FROM doc_updates WHERE document_id = $1 ORDER BY seq",
+        )
+        .bind(grant.name.document)
+        .fetch_all(&mut *tx)
+        .await?;
+        Ok(rows.into_iter().map(recorded).collect())
+    }
+
     /// One entry of the audit log about what a user sent.
     ///
     /// # Errors
@@ -351,6 +368,47 @@ impl PgStore {
         tx.commit().await?;
         Ok(())
     }
+}
+
+type RecordedRow = (
+    Json<Value>,
+    Json<Value>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    DateTime<Utc>,
+);
+
+fn recorded(row: RecordedRow) -> Recorded {
+    let (Json(structs), Json(deletes), actor_kind, user_id, on_behalf_of, agent_id, received_at) =
+        row;
+    Recorded {
+        structs: ranges(&structs, ["client", "from", "to"]),
+        deletes: ranges(&deletes, ["client", "clock", "len"]),
+        actor_kind,
+        user_id,
+        on_behalf_of,
+        agent_id,
+        received_at,
+    }
+}
+
+fn ranges(value: &Value, [client, first, second]: [&str; 3]) -> Vec<(u64, u32, u32)> {
+    let number = |range: &Value, key| range.get(key)?.as_u64();
+    let clock = |range: &Value, key| u32::try_from(number(range, key)?).ok();
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|range| {
+            Some((
+                number(range, client)?,
+                clock(range, first)?,
+                clock(range, second)?,
+            ))
+        })
+        .collect()
 }
 
 fn written_elsewhere() -> StoreError {
