@@ -2,6 +2,7 @@
 
 mod cards;
 mod conversations;
+mod document_agent;
 mod schema;
 mod token_value;
 
@@ -32,6 +33,10 @@ pub(crate) fn router() -> Router<AppState> {
         .route(
             &format!("{CONSTRUIR}/conversations/{{conversation_id}}"),
             get(conversations::detail),
+        )
+        .route(
+            "/api/app/organizations/{org_slug}/projects/{project_slug}/documents/{doc_id}/agent/conversation",
+            get(document_agent::conversation),
         )
 }
 

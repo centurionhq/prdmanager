@@ -239,6 +239,25 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: construir', () => {
       expect(await read('plan', plan)).toBeNull();
     }
   });
+
+  test("a document's conversation with the agent in its editor", async () => {
+    const document = await draft('Panel');
+    const other = await draft('Sin charla');
+    const url = (docId: string) => `${base}/documents/${docId}/agent/conversation`;
+    const { id } = await repos.agent.conversations.create({ documentId: document.id, ownerId: editor.id });
+    await conversation(editor.id, document.id);
+    await repos.agent.messages.append({ conversationId: id, role: 'user', content: 'hola' });
+    await repos.agent.messages.append({ conversationId: id, role: 'assistant', content: 'chau', model: 'm', finishReason: 'stop', toolCalls: [{ id: 'c', name: 'n', argumentsJson: '{}' }] });
+    const propose = (summary: string, extra: object = {}) =>
+      repos.agent.proposals.create({ conversationId: id, documentId: document.id, requestedBy: editor.id, summary, edits: [{ before: 'a', after: 'b' }], ...extra });
+    const first = await propose('uno');
+    await propose('dos', { fieldsSet: { title: 'x' }, fieldsUnset: ['tags'] });
+    await repos.agent.proposals.markRejected(first.id, owner.id);
+
+    await check([...access(url(document.docId)), [url(other.docId), editor, 200], [url('PRD-999'), editor, 404], [url('PRD-999'), viewer, 403]]);
+    const read = (await parity.same(url(document.docId), { cookie: editor.cookie, status: 200 })) as { conversationId: string; messages: unknown[]; proposals: unknown[] };
+    expect([read.conversationId, read.messages.length, read.proposals.length]).toEqual([id, 2, 2]);
+  });
 });
 
 describe.skipIf(!GATEWAY_BIN)('gateway parity: construir without a model', () => {
@@ -250,7 +269,7 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: construir without a model', () =>
 
   test('the gateway leaves the routes of the agent to this server', async () => {
     const base = `${parity.base}/api/app/organizations/a/projects/b`;
-    for (const path of ['construir/preferences', 'construir/metrics', 'construir/conversations', `construir/conversations/${UUID}`]) {
+    for (const path of ['construir/preferences', 'construir/metrics', 'construir/conversations', `construir/conversations/${UUID}`, 'documents/PRD-001/agent/conversation']) {
       // Nobody listens upstream.
       expect((await fetch(`${base}/${path}`)).status).toBe(502);
     }
