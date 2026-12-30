@@ -1,3 +1,4 @@
+use crate::encoding::read::MAX_RESERVE;
 use crate::encoding::read::{MalformedKind, Error, Read};
 use crate::encoding::write::Write;
 use serde::de::Visitor;
@@ -79,7 +80,7 @@ impl Any {
                 // `len` is attacker-controlled; a fallible reservation avoids an allocation bomb
                 // (see `Update::decode`'s `try_reserve`).
                 let mut map = HashMap::new();
-                map.try_reserve(len)?;
+                map.try_reserve(len.min(MAX_RESERVE))?;
                 for _ in 0..len {
                     let key = decoder.read_string()?;
                     map.insert(key.to_owned(), Any::decode_nested(decoder, deeper(depth)?)?);
@@ -92,7 +93,7 @@ impl Any {
                 // `len` is attacker-controlled; a fallible reservation avoids an allocation bomb
                 // (see `Update::decode`'s `try_reserve`).
                 let mut arr = Vec::new();
-                arr.try_reserve(len)?;
+                arr.try_reserve(len.min(MAX_RESERVE))?;
                 for _ in 0..len {
                     arr.push(Any::decode_nested(decoder, deeper(depth)?)?);
                 }

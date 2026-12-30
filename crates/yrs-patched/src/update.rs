@@ -1,3 +1,4 @@
+use crate::encoding::read::MAX_RESERVE;
 use crate::block::{
     Block, BlockRange, ClientID, Item, ItemContent, BLOCK_GC_REF_NUMBER, BLOCK_SKIP_REF_NUMBER,
     HAS_ORIGIN, HAS_PARENT_SUB, HAS_RIGHT_ORIGIN,
@@ -848,7 +849,7 @@ impl Decode for Update {
         // read blocks
         let clients_len: u32 = decoder.read_var()?;
         let mut clients = HashMap::with_hasher(BuildHasherDefault::default());
-        clients.try_reserve(clients_len as usize)?;
+        clients.try_reserve((clients_len as usize).min(MAX_RESERVE))?;
 
         let mut blocks = BlockSet { clients };
         for _ in 0..clients_len {
@@ -866,7 +867,7 @@ impl Decode for Update {
             }
             // Attempt to pre-allocate memory for the blocks. If the capacity overflows and
             // allocation fails, return an error.
-            blocks.try_reserve(blocks_len)?;
+            blocks.try_reserve(blocks_len.min(MAX_RESERVE))?;
 
             for _ in 0..blocks_len {
                 let id = ID::new(client, clock);

@@ -58,6 +58,10 @@ impl Display for MalformedKind {
     }
 }
 
+/// prdm: what is set aside for a declared count before reading it. A few bytes can declare billions, and
+/// reserving them (a hash map writes its control bytes) costs memory and time; past this it grows as read.
+pub(crate) const MAX_RESERVE: usize = 1024;
+
 #[derive(Default)]
 pub struct Cursor<'a> {
     pub buf: &'a [u8],

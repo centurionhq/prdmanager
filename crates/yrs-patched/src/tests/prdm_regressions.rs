@@ -162,3 +162,15 @@ fn a_split_block_that_names_another_list() {
         ],
     ]);
 }
+
+/// A few bytes declaring billions of entries made the decoder reserve them before reading any.
+#[test]
+fn a_huge_declared_count_is_not_reserved() {
+    use crate::encoding::read::Error;
+    // One client with `u32::MAX` blocks, and nothing after.
+    let update = [1, 0xff, 0xff, 0xff, 0xff, 0x0f, 1, 0];
+    assert!(matches!(
+        Update::decode_v1(&update),
+        Err(Error::EndOfBuffer(_))
+    ));
+}

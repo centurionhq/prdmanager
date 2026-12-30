@@ -20,4 +20,10 @@ path = "fuzz_targets/updates.rs"
 test = false
 doc = false
 
+[[bin]]
+name = "raw"
+path = "fuzz_targets/raw.rs"
+test = false
+doc = false
+
 [workspace]

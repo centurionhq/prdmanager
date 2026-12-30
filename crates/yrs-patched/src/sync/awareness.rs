@@ -1,3 +1,4 @@
+use crate::encoding::read::MAX_RESERVE;
 use dashmap::{DashMap, Entry};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -528,7 +529,7 @@ impl Decode for AwarenessUpdate {
         // `len` is attacker-controlled (awareness updates arrive over the network); a fallible
         // reservation avoids an allocation bomb (see `Update::decode`'s `try_reserve`).
         let mut clients = HashMap::new();
-        clients.try_reserve(len)?;
+        clients.try_reserve(len.min(MAX_RESERVE))?;
         for _ in 0..len {
             let client_id = ClientID::new(decoder.read_var::<u64>()?);
             let clock: u32 = decoder.read_var()?;

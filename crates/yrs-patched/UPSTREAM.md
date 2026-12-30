@@ -28,3 +28,5 @@ copied here, and fail.
   stack level down per type inside it. Both now use a work list.
 - **Backport** of upstream `463a71f` and `7891c79` (after 0.28.2): updates delivered out of order could stay
   pending forever and never be applied.
+- **Declared counts** (`update.rs`, `any.rs`, `block.rs`, `state_vector.rs`, `awareness.rs`). A few bytes
+  declaring billions of entries reserved them up front; the reservation is now capped and grows as read.

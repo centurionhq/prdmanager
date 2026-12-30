@@ -1,3 +1,4 @@
+use crate::encoding::read::MAX_RESERVE;
 use crate::block::ClientID;
 use crate::encoding::read::Error;
 use crate::updates::decoder::{Decode, Decoder};
@@ -122,7 +123,7 @@ impl Decode for StateVector {
         // allocation bomb into a recoverable decode error instead of an abort. Mirrors the
         // `try_reserve` pattern already used for blocks in `Update::decode`.
         let mut sv = HashMap::with_hasher(BuildHasherDefault::default());
-        sv.try_reserve(len)?;
+        sv.try_reserve(len.min(MAX_RESERVE))?;
         let mut i = 0;
         while i < len {
             let client: u64 = decoder.read_var()?;
