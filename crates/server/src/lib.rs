@@ -5,17 +5,19 @@ pub mod config;
 mod forwarded;
 pub mod graph;
 mod proxy;
+mod server;
 
 use axum::{extract::Request, routing::get, Json, Router};
 use config::Config;
+pub use server::{serve, HEADER_READ_TIMEOUT};
 use tower_http::trace::TraceLayer;
 
 /// Liveness of the gateway itself. Under its own prefix so it never hides a route of the Node server.
 pub const HEALTH_PATH: &str = "/_gateway/health";
 
 /// The gateway's router: its own health, the reads it serves itself, and everything else to the Node
-/// server. Serve it with
-/// `into_make_service_with_connect_info::<SocketAddr>()`: the proxy needs the peer's address.
+/// server. Run it with [`serve`], or give it the
+/// peer's address some other way: the proxy needs it.
 ///
 /// # Panics
 /// If the HTTP client cannot be built.
