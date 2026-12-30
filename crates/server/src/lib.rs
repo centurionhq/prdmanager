@@ -18,6 +18,7 @@ mod orgs;
 pub mod pagination;
 pub mod permissions;
 mod proxy;
+mod public_site;
 pub mod query;
 pub mod rules;
 mod server;
@@ -46,12 +47,17 @@ pub fn app(config: &Config) -> Router {
     if let Some(settings) = &config.api {
         router = router.merge(api::router(settings, config.trust_proxy, proxy.clone()));
     }
+    // What no route above takes: to Node, unless the flag says some of it is served here.
+    let rest = match (&config.site, &config.api) {
+        (Some(site), Some(api)) => public_site::router(site, api, config.trust_proxy, proxy),
+        _ => proxy,
+    };
     router
         .route(
             HEALTH_PATH,
             get(|| async { Json(std::collections::BTreeMap::from([("status", "ok")])) }),
         )
-        .fallback_service(proxy)
+        .fallback_service(rest)
         .layer(
             // The query string stays out of the logs: it can carry tokens.
             TraceLayer::new_for_http().make_span_with(|request: &Request| {
