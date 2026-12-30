@@ -2,13 +2,19 @@
 //!
 //! Each struct is the field allow-list of its Node route: a column that is not selected here cannot leak.
 
-use axum::{extract::State, routing::get, Json, Router};
+use std::collections::BTreeMap;
+
+use axum::{
+    extract::State,
+    routing::{get, MethodRouter},
+    Json, Router,
+};
 use chrono::{DateTime, SecondsFormat, Utc};
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::{json, Value};
 
 use crate::{
-    auth::{OrgAccess, Session, Superadmin},
+    auth::{OrgAccess, ProjectAccess, Session, Superadmin},
     error::ApiError,
     state::AppState,
 };
@@ -23,6 +29,21 @@ pub(crate) fn router() -> Router<AppState> {
             get(organization_members),
         )
         .route("/api/app/admin/organizations", get(all_organizations))
+        .route("/api/app/organizations/{org_slug}/projects", get(projects))
+        // Node computes it: a route with no method keeps it from reading as a project slug, and
+        // sends it to the proxy.
+        .route(
+            "/api/app/organizations/{org_slug}/projects/overview",
+            MethodRouter::new(),
+        )
+        .route(
+            "/api/app/organizations/{org_slug}/projects/{project_slug}",
+            get(project),
+        )
+        .route(
+            "/api/app/organizations/{org_slug}/projects/{project_slug}/members",
+            get(project_members),
+        )
 }
 
 /// `Date.prototype.toISOString`, or `null`.
@@ -98,4 +119,191 @@ async fn all_organizations(State(state): State<AppState>, _: Superadmin) -> Repl
             .fetch_all(state.pool())
             .await?;
     Ok(Json(json!({ "organizations": organizations })))
+}
+
+/// `projectSettingsSchema` of `packages/contracts`: its fields and defaults, and no other field.
+#[derive(Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Settings {
+    folders: BTreeMap<DocKind, String>,
+    ignore: Vec<String>,
+    git: Git,
+    triage: Triage,
+    lifecycle: Lifecycle,
+    default_branch: String,
+    github_repository: Option<String>,
+    github_repository_id: Option<u64>,
+    github_owner_id: Option<u64>,
+    hash_algo_version: u64,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            folders: BTreeMap::new(),
+            ignore: Vec::new(),
+            git: Git::default(),
+            triage: Triage::default(),
+            lifecycle: Lifecycle::default(),
+            default_branch: "main".into(),
+            github_repository: None,
+            github_repository_id: None,
+            github_owner_id: None,
+            hash_algo_version: 1,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
+#[allow(clippy::upper_case_acronyms)] // the names of the documents
+enum DocKind {
+    MRD,
+    PRD,
+    FR,
+    SDD,
+    ADR,
+    WO,
+    ART,
+    FB,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Git {
+    max_commits: u64,
+    enforce_refs: bool,
+    enforce_refs_since: Option<String>,
+}
+
+impl Default for Git {
+    fn default() -> Self {
+        Self {
+            max_commits: 500,
+            enforce_refs: true,
+            enforce_refs_since: None,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct Triage {
+    auto_link_min_score: f64,
+    auto_link_margin: f64,
+    max_candidates: u64,
+    min_matched_terms: u64,
+}
+
+impl Default for Triage {
+    fn default() -> Self {
+        Self {
+            auto_link_min_score: 0.5,
+            auto_link_margin: 1.05,
+            max_candidates: 5,
+            min_matched_terms: 2,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct Lifecycle {
+    grandfathered: Vec<Grandfathered>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Grandfathered {
+    id: String,
+    hash: String,
+}
+
+#[derive(sqlx::FromRow)]
+struct ProjectRow {
+    id: String,
+    slug: String,
+    name: String,
+    graph_project_id: String,
+    settings: sqlx::types::Json<Value>,
+    archived_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ProjectSummary {
+    id: String,
+    slug: String,
+    name: String,
+    graph_project_id: String,
+    settings: Settings,
+    #[serde(serialize_with = "iso_or_null")]
+    archived_at: Option<DateTime<Utc>>,
+}
+
+impl TryFrom<ProjectRow> for ProjectSummary {
+    type Error = ApiError;
+
+    fn try_from(row: ProjectRow) -> Result<Self, Self::Error> {
+        let settings = match row.settings.0 {
+            Value::Null => Settings::default(),
+            stored => serde_json::from_value(stored).map_err(ApiError::internal)?,
+        };
+        Ok(Self {
+            id: row.id,
+            slug: row.slug,
+            name: row.name,
+            graph_project_id: row.graph_project_id,
+            settings,
+            archived_at: row.archived_at,
+        })
+    }
+}
+
+/// Owners and admins see every project of the organization, a member only those with a row for them.
+async fn projects(State(state): State<AppState>, org: OrgAccess) -> Reply {
+    let mut tx = state.tenant(&org.org_id).await?;
+    let rows: Vec<ProjectRow> = sqlx::query_as(
+        "SELECT id::text, slug, name, graph_project_id, settings, archived_at FROM projects
+         WHERE org_id = $1 AND ($2 OR id IN
+           (SELECT project_id FROM project_members WHERE org_id = $1 AND user_id = $3))",
+    )
+    .bind(&org.org_id)
+    .bind(org.role.is_admin())
+    .bind(&org.session.user_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let projects = rows
+        .into_iter()
+        .map(ProjectSummary::try_from)
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Json(json!({ "projects": projects })))
+}
+
+async fn project(State(state): State<AppState>, access: ProjectAccess) -> Reply {
+    let mut tx = state.tenant(&access.org_id).await?;
+    let row: ProjectRow = sqlx::query_as(
+        "SELECT id::text, slug, name, graph_project_id, settings, archived_at FROM projects
+         WHERE org_id = $1 AND id = $2::uuid",
+    )
+    .bind(&access.org_id)
+    .bind(&access.project_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or(ApiError::not_found())?;
+    Ok(Json(json!({ "project": ProjectSummary::try_from(row)? })))
+}
+
+async fn project_members(State(state): State<AppState>, access: ProjectAccess) -> Reply {
+    let mut tx = state.tenant(&access.org_id).await?;
+    let members: Vec<Member> = sqlx::query_as(
+        r#"SELECT pm.user_id AS "userId", u."email", u."name", pm.role::text AS "role",
+             (SELECT MAX(s."updatedAt") FROM "session" s WHERE s."userId" = pm.user_id) AS "lastActiveAt"
+           FROM project_members pm JOIN "user" u ON u."id" = pm.user_id
+           WHERE pm.org_id = $1 AND pm.project_id = $2::uuid"#,
+    )
+    .bind(&access.org_id)
+    .bind(&access.project_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    Ok(Json(json!({ "members": members })))
 }
