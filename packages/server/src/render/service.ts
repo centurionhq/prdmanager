@@ -238,9 +238,10 @@ export function createRenderService({
   run = runSandbox,
 }: RenderServiceOptions = {}): RenderService {
   const has = (paths: string[]) => enabled && [BWRAP, SYSTEMD_RUN, PRLIMIT, ...paths].every(exists);
-  // Asking Playwright for it starts a process: not before something is to be drawn (SDD-174).
-  let found: { path: string | undefined } | undefined;
-  const headlessShell = () => (found ??= { path: givenBrowser ?? playwrightHeadlessShell() ?? undefined }).path;
+  // Asking Playwright for it starts a process: not before something is to be drawn (SDD-174). Only an answer
+  // is kept, so a lookup that failed once is tried again.
+  let found: string | undefined;
+  const headlessShell = () => (found ??= givenBrowser ?? playwrightHeadlessShell() ?? undefined);
   const equipped = () => {
     const browser = headlessShell();
     return browser !== undefined && has([browser]);
