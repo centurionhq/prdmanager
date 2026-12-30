@@ -528,11 +528,11 @@ fn damaged_updates() {
         println!("{mode}: the child ended with {}", child.status);
         survived.push(child.status.success());
     }
-    // Pinned defects of `yrs`. Without the guard the nested update overflows the stack, which `catch_unwind`
-    // cannot stop. The last one passes the guard and reads freed memory: it is why this is still a NO-GO.
+    // Pinned defect of `yrs`: without the guard the nested update overflows the stack, which
+    // `catch_unwind` cannot stop. The last one read freed memory until `crates/yrs-patched`.
     assert_eq!(
         survived,
-        [true, true, true, false, false],
+        [true, true, true, false, true],
         "revisit docs/model/collab-go-no-go.md"
     );
 }
@@ -572,8 +572,9 @@ fn deeply_nested(guarded: bool) {
 /// Three updates one editor can send: the guard passes them and so does `checkUpdateAgainstBindings` (no
 /// clock past what the server has). The roots and contents are those of the schema; the origins reach into
 /// parts of the document they should not, and the second rewrites clocks of the first. `yrs` 0.28.2 then
-/// reads freed memory. Shrunk from random updates; without `MALLOC_PERTURB_` it usually goes unnoticed,
-/// which is worse. The same bytes are in `collab_battery.mjs`.
+/// read freed memory; `crates/yrs-patched` discards the items that cross lists. Shrunk from random updates;
+/// without `MALLOC_PERTURB_` it usually went unnoticed, which is worse. The same bytes are in
+/// `collab_battery.mjs`.
 fn crossed_origins() {
     let updates: [&[u8]; 3] = [
         &[
