@@ -15,7 +15,7 @@ import {
 } from './queries.js';
 import type { GraphSnapshot } from './types.js';
 
-function groupActors(docs: GraphSnapshot['docs']): { id: string; kind: string; workOrders: string[] }[] {
+export function groupActors(docs: GraphSnapshot['docs']): { id: string; kind: string; workOrders: string[] }[] {
   const assigned = docs.flatMap((d) => (d.actor ? [{ actor: d.actor, workOrder: d.node.id }] : []));
   const ids = [...new Set(assigned.map((a) => a.actor.id))];
   return ids.map((id) => {
@@ -32,7 +32,7 @@ export class ProjectFingerprintMismatch extends Error {
 }
 
 /** Builds the row shape `MERGE_NODES` expects; `project_id` lives inside `props` so `SET n = row.props` keeps it. */
-function buildNodeRows(project: ProjectRef, docs: GraphSnapshot['docs']) {
+export function buildNodeRows(project: ProjectRef, docs: GraphSnapshot['docs']) {
   return docs.map((d) => ({
     id: d.node.id,
     label: d.node.label,
@@ -54,7 +54,7 @@ function buildNodeRows(project: ProjectRef, docs: GraphSnapshot['docs']) {
   }));
 }
 
-function buildEdgeRows(docs: GraphSnapshot['docs'], reviewNeeded: GraphSnapshot['reviewNeeded']) {
+export function buildEdgeRows(docs: GraphSnapshot['docs'], reviewNeeded: GraphSnapshot['reviewNeeded']) {
   const review = new Set(reviewNeeded.map((r) => `${r.blueprintId}>${r.featureId}`));
   return docs.flatMap((d) =>
     d.edges.map((e) => ({ from: e.from, to: e.to, type: e.type, props: e.type === 'ARCHITECTS' ? { review_needed: review.has(`${e.from}>${e.to}`) } : {} })),

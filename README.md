@@ -654,7 +654,7 @@ npm run coverage
 
 ### Corridas en paralelo
 
-Los tests con BD vacían las bases que usan, así que solo corren en paralelo con un Neo4j y una base Postgres por worker. `npm run test:services` los deja listos (es idempotente): `neo4j-test` para el primero, `neo4j-test-2`… en `127.0.0.1:7702`…`7708` para el resto, y las bases `<nombre>_w<n>` en `postgres-test`. `npm run test:db`, `npm run test:e2e` y el pre-push los usan solos; si no están, corren en serie, siempre todos los tests.
+Los tests con BD vacían las bases que usan, así que solo corren en paralelo con un Neo4j y una base Postgres por worker. `npm run test:services` los deja listos (es idempotente): `neo4j-test` para el primero, `neo4j-test-2`… en `127.0.0.1:7702`…`7708` para el resto, y las bases `<nombre>_w<n>` en `postgres-test`. También levanta `falkordb-test` (`127.0.0.1:6380`, uno solo para todos los workers; necesita `FALKORDB_PASSWORD` en `.env`). `npm run test:db`, `npm run test:e2e` y el pre-push los usan solos; si no están, corren en serie, siempre todos los tests.
 
 | Variable | Efecto | Por defecto |
 |---|---|---|

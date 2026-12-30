@@ -10,6 +10,7 @@ import { glob } from 'tinyglobby';
 import { describe, expect, test } from 'vitest';
 import { DOC_KINDS, DOC_REL_TYPES, LABEL_BY_KIND, NODE_LABELS, kindOfId, type ParsedDoc } from '../../src/domain/schema.js';
 import { MIGRATIONS } from '../../src/graph/migrations.js';
+import * as falkorQueries from '../../src/graph/falkor/queries.js';
 import * as queries from '../../src/graph/queries.js';
 import { writeSnapshot } from '../../src/graph/store-write.js';
 import { parseDocument } from '../../src/parser/frontmatter.js';
@@ -77,7 +78,7 @@ interface Usage {
 const INPUT_ROW_FIELDS = new Set(['row.label', 'row.props', 'e.from', 'e.to', 'e.type', 'e.props', 'a.workOrders', 'g.blueprintId', 'c.parents']);
 
 function cypherUsage(cypher: string): Usage {
-  const text = cypher.replace(/'(?:\\.|[^'\\])*'/g, "''").replace(/\b(?:db|apoc)(?:\.\w+)+/g, '');
+  const text = cypher.replace(/'(?:\\.|[^'\\])*'/g, "''").replace(/\b(?:db|apoc|algo)(?:\.\w+)+/g, '');
   const labels = new Set<string>();
   const relationships = new Set<string>();
   const bindings = new Map<string, Set<string>>();
@@ -103,8 +104,10 @@ function cypherUsage(cypher: string): Usage {
   }
   // `startNode(r).ref` and map projections (`c {.sha, .subject}`).
   for (const [, name = ''] of text.matchAll(/(?:\)|[{,]\s*)\.([A-Za-z_]\w*)/g)) properties.push({ name, owners: [] });
-  // Pattern maps: `(p:Project {id: $projectId})`. A bare `({...})` is a map argument (`collect({...})`), not a pattern.
+  // Pattern maps: `(p:Project {id: $projectId})`. A bare `({...})` is a map argument (`collect({...})`), not a pattern,
+  // and `collect(bp {.*, label: ''})` a map projection.
   for (const [, label, map = ''] of text.matchAll(/[([]\s*(?:\w*\s*:(\w+)|\w+)\s*\{([^{}]*)\}/g)) {
+    if (map.startsWith('.')) continue;
     for (const [, name = ''] of map.matchAll(/(\w+)\s*:/g)) properties.push({ name, owners: label ? [label] : [] });
   }
   return { labels, relationships, properties };
@@ -136,16 +139,36 @@ function undefinedTerms(vocab: Vocabulary, cypher: string): string[] {
 const stripComments = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 const CYPHER_HINT = /\b(?:MATCH|MERGE)\s*\(|\bCREATE\s*\(\s*\w*:|\bCREATE (?:CONSTRAINT|INDEX|FULLTEXT)\b/;
 /** Every source file allowed to hold Cypher: the first two are read through their exports, `database.ts` by its literals. */
-const CYPHER_FILES = ['core/src/graph/migrations.ts', 'core/src/graph/queries.ts', 'core/src/graph/database.ts'];
+const CYPHER_FILES = [
+  'core/src/graph/migrations.ts',
+  'core/src/graph/queries.ts',
+  'core/src/graph/database.ts',
+  'core/src/graph/falkor/queries.ts',
+  'core/src/graph/falkor/database.ts',
+];
 
 function inlineCypher(path: string): string[] {
   const source = stripComments(readFileSync(resolve(REPO_ROOT, path), 'utf8'));
   return [...source.matchAll(/`([^`]*)`|'((?:\\.|[^'\\\n])*)'/g)].map((m) => m[1] ?? m[2] ?? '').filter((literal) => CYPHER_HINT.test(literal));
 }
 
+/** The FalkorDB statements built by a function, with every branch of it taken. */
+const falkorBuilt = (): string[] => [
+  ...(['unassigned', 'agent', 'dev'] as const).map((actorKind) => falkorQueries.queryWorkOrdersCypher({ actorKind, blueprint: 'x', assignedTo: 'x', q: 'x' })),
+  falkorQueries.queryWorkOrdersCypher({ status: 'done' }),
+  ...NODE_LABELS.map(falkorQueries.mergeNodes),
+  ...DOC_REL_TYPES.map(falkorQueries.mergeEdges),
+  ...[...falkorQueries.BRANCH_LEVELS, ...falkorQueries.INDEXES],
+];
+
 function allCypher(): string[] {
-  const exported = Object.values(queries).filter((value): value is string => typeof value === 'string');
-  return [...exported, ...MIGRATIONS.flatMap((m) => m.statements), ...inlineCypher('packages/core/src/graph/database.ts')];
+  const exported = [queries, falkorQueries].flatMap((module) => Object.values(module).filter((value): value is string => typeof value === 'string'));
+  return [
+    ...exported,
+    ...falkorBuilt(),
+    ...MIGRATIONS.flatMap((m) => m.statements),
+    ...['database.ts', 'falkor/database.ts'].flatMap((file) => inlineCypher(`packages/core/src/graph/${file}`)),
+  ];
 }
 
 const SAMPLES: Record<(typeof DOC_KINDS)[number], string> = {

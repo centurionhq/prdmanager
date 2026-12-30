@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { parseEnv } from 'node:util';
-import { loadConfig, loadNeo4jConfig, Neo4jGraphDatabase, type GraphStore, type PrdmConfig } from '@prdm/core';
+import { loadConfig, loadNeo4jConfig, Neo4jGraphDatabase, type FalkorConfig, type GraphStore, type PrdmConfig } from '@prdm/core';
 import { assertDbAllowed } from './guard.js';
 
 const PROJECT_ROOT = resolve(import.meta.dirname, '../../..');
@@ -50,4 +50,14 @@ export async function openTestDb(config: PrdmConfig): Promise<TestDb> {
   const store = db.forProject(config.project);
   await store.clear();
   return { db, store };
+}
+
+/** The `falkordb-test` instance. Tests share it: each one works on projects of its own and drops them. */
+export function testFalkorConfig(env: NodeJS.ProcessEnv = process.env, envFile: string = join(PROJECT_ROOT, '.env')): FalkorConfig {
+  assertDbAllowed();
+  const all = { ...(existsSync(envFile) ? parseEnv(readFileSync(envFile, 'utf8')) : {}), ...env };
+  if (!all.FALKORDB_PASSWORD) throw new Error('FALKORDB_PASSWORD is not set (see .env.example)');
+  const port = Number(all.PRDM_FALKORDB_TEST_PORT ?? 6380);
+  if (port === Number(all.PRDM_FALKORDB_PORT ?? 6379)) throw new Error('refusing to run destructive tests against the development FalkorDB instance');
+  return { host: '127.0.0.1', port, password: all.FALKORDB_PASSWORD };
 }

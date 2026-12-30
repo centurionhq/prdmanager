@@ -10,6 +10,8 @@ export * from './parser/frontmatter.js';
 export * from './parser/frontmatter-edit.js';
 export * from './parser/scan.js';
 export * from './graph/database.js';
+export { FalkorGraphDatabase } from './graph/falkor/database.js';
+export type { FalkorConfig } from './graph/falkor/client.js';
 export * from './graph/lucene.js';
 export * from './graph/migrations.js';
 export * from './graph/store.js';

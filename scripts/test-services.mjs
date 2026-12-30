@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * PRD-008 §4.2 (WO-401): `npm run test:services`. Brings up the local test containers and waits for their
- * healthchecks: `neo4j-test` and `postgres-test`, plus one extra Neo4j (`neo4j-test-2`...) and one Postgres
+ * healthchecks: `neo4j-test`, `falkordb-test` and `postgres-test`, plus one extra Neo4j (`neo4j-test-2`...) and one Postgres
  * database per parallel worker, as many as the available memory allows (`PRDM_TEST_DB_WORKERS` overrides).
  *
  * Idempotent, and never recreates a running container (`--no-recreate`): another checkout's test run may be
@@ -18,7 +18,7 @@ import { freemem } from 'node:os';
 import { probeNeo4j, ROOT, testDatabaseName, testEnv, withTestPostgres } from './test-workers.mjs';
 import { defaultDbWorkers, MAX_DB_WORKERS, workerDatabaseName, workerNeo4jUri } from './test-workers-lib.mjs';
 
-const BASE_SERVICES = ['neo4j-test', 'postgres-test'];
+const BASE_SERVICES = ['neo4j-test', 'falkordb-test', 'postgres-test'];
 // docker compose reads .env by itself; this copy is for the probes and the database setup.
 const env = testEnv();
 
@@ -62,14 +62,14 @@ async function createWorkerDatabases(count) {
 async function start() {
   const status = up(BASE_SERVICES);
   if (status !== 0) {
-    console.error('test:services: neo4j-test and/or postgres-test did not become healthy in time.');
+    console.error('test:services: neo4j-test, falkordb-test and/or postgres-test did not become healthy in time.');
     process.exit(status);
   }
 
   const running = (await Promise.all(extraServices(MAX_DB_WORKERS).map((_, i) => probeNeo4j(workerNeo4jUri(env, i + 2), env)))).filter(Boolean).length;
   const workers = defaultDbWorkers({ env, availableBytes: freemem(), running });
   if (workers < 2) {
-    console.log('test:services: neo4j-test and postgres-test are up and healthy; tests with databases will run serially.');
+    console.log('test:services: neo4j-test, falkordb-test and postgres-test are up and healthy; tests with databases will run serially.');
     return;
   }
 
