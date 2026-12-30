@@ -1,7 +1,7 @@
 /** A design system as the catalog shows it, whether the server ships it or the project owns it (WO-1006). */
 import { DESIGN_SYSTEM_LIMITS, designSystemDocumentSchema, type DesignSystemDocument } from '@prdm/contracts';
 import type { DesignSystemsRepository } from '@prdm/db';
-import { escapeFenceChars, fenceTag } from '@prdm/mcp/lib';
+import { escapeFenceChars, fenceTag } from '@prdm/mcp/fence';
 import { escapeHtml } from '../email/sanitize.js';
 import { colorsIn } from './lint.js';
 import { activeDesignSystem, type DesignSystemCatalog, type DesignSystemEntry } from './system-catalog.js';

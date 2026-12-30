@@ -28,9 +28,8 @@
  * `registerPrdmTools`/`registerRemoteWriteTools`, so neither of those (nor any individual tool file)
  * needs to know this is happening.
  *
- * `GET`/`DELETE` on either path answer `405` by hand, never reaching the transport (which would
- * otherwise open an SSE stream for `GET`) — same as the learning test's own confirmed shape.
- * `/mcp` with no project id exposes only `list_projects`.
+ * The routes are registered by `./mcp-remote-routes.js`, which loads this module on the first request: the
+ * MCP SDK and the tools are not loaded at boot (SDD-177). `/mcp` with no project id exposes only `list_projects`.
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -51,7 +50,7 @@ import {
 } from '@prdm/mcp/lib';
 import { can, type PermissionSubject } from '@prdm/contracts';
 import { createTenantDb, findMembership, findUserProfile, resolveProjectByGraphProjectId, type OrgRole, type ProjectRecord } from '@prdm/db';
-import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import type { GraphDatabase } from '@prdm/core';
 import { isOrgAdmin } from './projects.js';
@@ -64,12 +63,6 @@ import { designIndexFor } from '../design/context-source.js';
 import { buildRemoteDocumentsPort } from '../documents/remote-documents-port.js';
 import type { RequestToken } from '../auth/bearer-auth.js';
 import type { McpToolRateLimiter } from '../rate-limit/mcp-tool-rate-limits.js';
-
-const METHOD_NOT_ALLOWED_BODY = { jsonrpc: '2.0' as const, error: { code: -32000, message: 'Method not allowed.' }, id: null };
-
-/** SDD-010 doesn't pin an exact number here — a judgment call, generous enough for a normal
- * implement-a-work-order session, tight enough to bound abuse of a single leaked token. */
-export const DEFAULT_MCP_TOOL_RATE_LIMIT_PER_MINUTE = 120;
 
 function readServerVersion(): string {
   const pkgPath = fileURLToPath(new URL('../../package.json', import.meta.url));
@@ -93,12 +86,8 @@ export function createRemoteMcpServer(): McpServer {
   return new McpServer({ name: 'prdm-graph-remote', version: SERVER_VERSION }, { instructions: PRDM_INSTRUCTIONS });
 }
 
-interface McpRouteParams {
+export interface McpRouteParams {
   graphProjectId: string;
-}
-
-function sendMethodNotAllowed(reply: FastifyReply): void {
-  void reply.code(405).send(METHOD_NOT_ALLOWED_BODY);
 }
 
 /**
@@ -237,7 +226,7 @@ async function buildRemoteDeps(pool: Pool, graphDb: GraphDatabase, orgId: string
   return { config: buildPrdmConfig(project), store: engine.store, engine, documents, designsForDocuments };
 }
 
-async function handleProjectMcpPost(req: FastifyRequest<{ Params: McpRouteParams }>, reply: FastifyReply, opts: RegisterMcpRemoteRoutesOptions): Promise<void> {
+export async function handleProjectMcpPost(req: FastifyRequest<{ Params: McpRouteParams }>, reply: FastifyReply, opts: RegisterMcpRemoteRoutesOptions): Promise<void> {
   const { pool, graphDb, rateLimiter } = opts;
   const token = req.token!;
 
@@ -347,7 +336,7 @@ function registerListProjectsTool(server: McpServer, pool: Pool, auth: McpAuthCo
   );
 }
 
-async function handleBareMcpPost(req: FastifyRequest, reply: FastifyReply, opts: RegisterMcpRemoteRoutesOptions): Promise<void> {
+export async function handleBareMcpPost(req: FastifyRequest, reply: FastifyReply, opts: RegisterMcpRemoteRoutesOptions): Promise<void> {
   const { pool, rateLimiter } = opts;
   const token = req.token!;
 
@@ -381,16 +370,4 @@ async function handleBareMcpPost(req: FastifyRequest, reply: FastifyReply, opts:
     void transport.close();
     void server.close();
   });
-}
-
-export function registerMcpRemoteRoutes(app: FastifyInstance, opts: RegisterMcpRemoteRoutesOptions): void {
-  app.post<{ Params: McpRouteParams }>('/mcp/:graphProjectId', { config: { access: { kind: 'bearer', scope: 'any' } } }, (req, reply) =>
-    handleProjectMcpPost(req, reply, opts),
-  );
-  app.get('/mcp/:graphProjectId', { config: { access: { kind: 'bearer', scope: 'any' } } }, (_req, reply) => sendMethodNotAllowed(reply));
-  app.delete('/mcp/:graphProjectId', { config: { access: { kind: 'bearer', scope: 'any' } } }, (_req, reply) => sendMethodNotAllowed(reply));
-
-  app.post('/mcp', { config: { access: { kind: 'bearer', scope: 'any' } } }, (req, reply) => handleBareMcpPost(req, reply, opts));
-  app.get('/mcp', { config: { access: { kind: 'bearer', scope: 'any' } } }, (_req, reply) => sendMethodNotAllowed(reply));
-  app.delete('/mcp', { config: { access: { kind: 'bearer', scope: 'any' } } }, (_req, reply) => sendMethodNotAllowed(reply));
 }

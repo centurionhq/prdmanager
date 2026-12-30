@@ -10,6 +10,11 @@
     "prdm-graph": "dist/server.js"
   },
   "exports": {
+    "./fence": {
+      "@prdm/source": "./src/fence.ts",
+      "types": "./dist/fence.d.ts",
+      "import": "./dist/fence.js"
+    },
     "./lib": {
       "@prdm/source": "./src/lib.ts",
       "types": "./dist/lib.d.ts",

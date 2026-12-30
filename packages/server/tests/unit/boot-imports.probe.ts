@@ -18,6 +18,7 @@ const { createRenderService } = await import('../../src/render/service.js');
 // The rest of what `main.ts` imports that reaches those libraries.
 const { createDeepSeekClient } = await import('../../src/agent/deepseek-client.js');
 await import('../../src/export/export-job.js');
+const { NodemailerMailer } = await import('../../src/nodemailer-mailer.js');
 
 const env = resolveServerEnv({
   PRDM_PUBLIC_URL: 'http://localhost:4999',
@@ -32,11 +33,11 @@ const env = resolveServerEnv({
 });
 const pool = createPool({ connectionString: env.databaseUrl });
 const graphDb = FalkorGraphDatabase.connect(env.falkor);
-const app = buildServer({ env, pool, graphDb, mailer: {} as never, renderer: createRenderService(), llmClient: createDeepSeekClient({ apiKey: 'dummy' }) });
+const app = buildServer({ env, pool, graphDb, mailer: new NodemailerMailer(env.smtp), renderer: createRenderService(), llmClient: createDeepSeekClient({ apiKey: 'dummy' }) });
 await app.ready();
 
 // The hook does not see every `require`; its cache does.
 const files = [...urls, ...Object.keys(createRequire(import.meta.url).cache)];
-const loaded = new Set(files.flatMap((file) => /node_modules\/(playwright-core|pptxgenjs|openai)\//.exec(file)?.[1] ?? []));
+const loaded = new Set(files.flatMap((file) => /node_modules\/(playwright-core|pptxgenjs|openai|nodemailer|@modelcontextprotocol\/sdk)\//.exec(file)?.[1] ?? []));
 console.log(`LOADED ${JSON.stringify([...loaded].sort())}`);
 process.exit(0);

@@ -4,7 +4,7 @@
  * reading of those choices with the model's own prompts and labels, which travels fenced as data.
  */
 import type { ConstruirCard, ConstruirCardAnswer, ConstruirQuestion } from '@prdm/contracts';
-import { escapeFenceChars } from '@prdm/mcp/lib';
+import { escapeFenceChars } from '@prdm/mcp/fence';
 import { ValidationError } from '../../errors.js';
 
 type QuestionsCard = Extract<ConstruirCard, { kind: 'questions' }>;

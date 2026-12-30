@@ -5,7 +5,7 @@
  * the prefix (and the cache misses it causes) can be traced to the layer that moved.
  */
 import { createHash } from 'node:crypto';
-import { escapeFenceChars } from '@prdm/mcp/lib';
+import { escapeFenceChars } from '@prdm/mcp/fence';
 import { fenceUntrustedContent } from '../fence.js';
 
 export interface StableLayers {

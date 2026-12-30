@@ -10,7 +10,7 @@ import { FalkorGraphDatabase, type GraphDatabase } from '@prdm/core';
 import { PRDM_INSTRUCTIONS } from '@prdm/mcp/lib';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
-import { DEFAULT_MCP_TOOL_RATE_LIMIT_PER_MINUTE } from '../../src/api/mcp-remote.js';
+import { DEFAULT_MCP_TOOL_RATE_LIMIT_PER_MINUTE } from '../../src/api/mcp-remote-routes.js';
 import { buildServer } from '../../src/build-server.js';
 import { FakeMailer } from '../../src/mailer.js';
 import { mutationHeaders } from '../helpers/csrf.js';
