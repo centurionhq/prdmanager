@@ -438,6 +438,12 @@ test.describe('the bridge and the view', () => {
 
   inChrome('forwards the space bar and Escape, and leaves what is typed in a field alone', async (page) => {
     const frame = await open(page, view(app.origin));
+    // A frame just loaded may not take input yet: as above, the wheel is turned until it arrives.
+    await frame.locator('[data-cn-id="boton"]').hover();
+    await expect(async () => {
+      await page.mouse.wheel(0, 10);
+      expect((await said(page)).at(-1)).toMatchObject({ type: 'wheel' });
+    }).toPass();
     await frame.locator('[data-cn-id="boton"]').click();
     await page.keyboard.down(' ');
     await page.keyboard.down(' ');
