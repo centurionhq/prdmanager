@@ -246,4 +246,49 @@ describe('POST /api/app/invitations/:id/accept (WO-105)', () => {
 
     await app.close();
   });
+
+  async function memberRows(organizationId: string, userId: string): Promise<{ role: string }[]> {
+    const { rows } = await pg.ownerPool.query(`SELECT "role" FROM "member" WHERE "organizationId" = $1 AND "userId" = $2`, [organizationId, userId]);
+    return rows;
+  }
+
+  test('a member who accepts another invitation keeps a single membership and their role', async () => {
+    const mailer = new FakeMailer();
+    const app = buildServer({ env, pool: pg.appPool, mailer, logger: false });
+    const org = await createOrganizationFixture(pg);
+    const existing = await seedUser(env, pg.appPool, PASSWORD);
+    await createMemberFixture(pg, { organizationId: org.id, userId: existing.id, role: 'owner' });
+    const { id, secret } = await createInvitationViaAdmin(app, mailer, org, { email: existing.email, role: 'member' });
+    const cookie = await signIn(app, existing.email);
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/app/invitations/${id}/accept`,
+      headers: await mutationHeaders(app, AUTH_HOST, ORIGIN, cookie),
+      payload: { secret },
+    });
+
+    expect(res.statusCode).toBe(200);
+    expect(await memberRows(org.id, existing.id)).toEqual([{ role: 'owner' }]);
+    await app.close();
+  });
+
+  test('two invitations accepted at once by the same user leave a single membership', async () => {
+    const mailer = new FakeMailer();
+    const app = buildServer({ env, pool: pg.appPool, mailer, logger: false });
+    const org = await createOrganizationFixture(pg);
+    const existing = await seedUser(env, pg.appPool, PASSWORD);
+    const invitations = [];
+    for (let i = 0; i < 4; i += 1) invitations.push(await createInvitationViaAdmin(app, mailer, org, { email: existing.email, role: 'member' }));
+    const cookie = await signIn(app, existing.email);
+    const headers = await mutationHeaders(app, AUTH_HOST, ORIGIN, cookie);
+
+    const results = await Promise.all(
+      invitations.map(({ id, secret }) => app.inject({ method: 'POST', url: `/api/app/invitations/${id}/accept`, headers, payload: { secret } })),
+    );
+
+    expect(results.map((r) => r.statusCode)).toEqual([200, 200, 200, 200]);
+    expect(await memberRows(org.id, existing.id)).toHaveLength(1);
+    await app.close();
+  });
 });

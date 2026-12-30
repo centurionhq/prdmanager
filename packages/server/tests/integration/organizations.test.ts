@@ -2,6 +2,7 @@
  * WO-104 — `/api/app/organizations/*`: listing, setting the active organization, and role/removal
  * mutations with the SDD-006 §Permisos last-owner and admin-vs-owner rules, over HTTP.
  */
+import { removeOrganizationMember, setMemberRole } from '@prdm/db';
 import { createMemberFixture, createOrganizationFixture, openTestPg, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { buildServer } from '../../src/build-server.js';
@@ -196,6 +197,20 @@ describe('/api/app/organizations/* (WO-104)', () => {
 
     const { rows } = await pg.ownerPool.query(`SELECT revoked_at FROM api_tokens WHERE id = $1`, [tokenId]);
     expect(rows[0].revoked_at).not.toBeNull();
+
+    await app.close();
+  });
+
+  test('duplicate membership rows of the only owner do not count as two owners', async () => {
+    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false });
+    const owner = await seedUser(env, pg.appPool, PASSWORD);
+    const org = await createOrganizationFixture(pg);
+    await createMemberFixture(pg, { organizationId: org.id, userId: owner.id, role: 'member' });
+    await createMemberFixture(pg, { organizationId: org.id, userId: owner.id, role: 'owner' });
+    await createMemberFixture(pg, { organizationId: org.id, userId: owner.id, role: 'owner' });
+
+    await expect(removeOrganizationMember(pg.appPool, org.id, 'owner', owner.id)).rejects.toThrow('last owner');
+    await expect(setMemberRole(pg.appPool, org.id, 'owner', owner.id, 'member')).rejects.toThrow('last owner');
 
     await app.close();
   });

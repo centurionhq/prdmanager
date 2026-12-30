@@ -25,7 +25,7 @@ import {
   type PermissionSubject,
   type ProjectSummary,
 } from '@prdm/contracts';
-import { assertNoSecretsInAuditMetadata, createTenantDb, revokeUserTokensForProject, type OrgRole, type ProjectRecord } from '@prdm/db';
+import { assertNoSecretsInAuditMetadata, createTenantDb, findMembership, revokeUserTokensForProject, type OrgRole, type ProjectRecord } from '@prdm/db';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
@@ -258,6 +258,8 @@ export function registerProjectRoutes(app: FastifyInstance, opts: RegisterProjec
 
     const parsed = addProjectMemberInputSchema.safeParse(req.body);
     if (!parsed.success) throw new ValidationError('invalid body');
+
+    if (!(await findMembership(pool, org.id, parsed.data.userId))) throw new ValidationError('the user is not a member of this organization');
 
     const scope = createTenantDb(pool).forOrg(org.id).forProject(project.id);
     const member = await scope.members.upsert({ userId: parsed.data.userId, role: parsed.data.role });
