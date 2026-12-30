@@ -60,4 +60,14 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: documents', () => {
     // Writing stays in Node (here: nobody).
     expect((await fetch(parity.base + base, { method: 'POST' })).status).toBe(502);
   });
+
+  test('version list', async () => {
+    const path = '/PRD-001/versions';
+    for (const query of ['', '?limit=1', '?limit=1&offset=1', '?limit=0&offset=-1', '?limit=500', '?limit=abc&offset=2x', '?limit=1&limit=2', '?offset=9']) {
+      await parity.same(base + path + query, { cookie: viewer.cookie, status: 200 });
+    }
+    await parity.same(`${base}/FR-001/versions`, { cookie: owner.cookie, status: 200 });
+    await parity.same(`${base}/PRD-002/versions`, { cookie: owner.cookie, status: 404 });
+    await denied(path);
+  });
 });

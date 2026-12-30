@@ -21,6 +21,10 @@ const DOCUMENTS: &str = "/api/app/organizations/{org_slug}/projects/{project_slu
 const KINDS: &[&str] = &["MRD", "PRD", "FR", "BC", "SDD", "ADR", "WO", "ART", "FB"];
 const WORKFLOW_STATES: &[&str] = &["draft", "in_review", "published", "archived"];
 
+/// Page of the version list: default and largest `limit`.
+const DEFAULT_VERSIONS: i64 = 20;
+const MAX_VERSIONS: i64 = 100;
+
 const SUMMARY: &str =
     "SELECT id::text AS id, doc_id, kind::text AS kind, title, origin::text AS origin, \
      workflow_state::text AS workflow_state, source_path, updated_at";
@@ -29,6 +33,7 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route(DOCUMENTS, get(list))
         .route(&format!("{DOCUMENTS}/{{doc_id}}"), get(detail))
+        .route(&format!("{DOCUMENTS}/{{doc_id}}/versions"), get(versions))
 }
 
 /// `Date.prototype.toISOString`.
@@ -150,4 +155,42 @@ async fn detail(
         .fetch_optional(&mut *tx)
         .await?;
     Ok(Json(json!({ "document": document })))
+}
+
+/// Never refuses the query: a `limit` or `offset` that makes no sense falls back to the default.
+async fn versions(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+    Path((_, _, doc_id)): Path<(String, String, String)>,
+    query: Query,
+) -> Result<Json<Value>, ApiError> {
+    access.require(Action::View)?;
+    let mut tx = state.tenant(&access.org_id).await?;
+    let document = find(&mut tx, &access, &doc_id).await?;
+    let limit = query
+        .parse_int("limit")
+        .filter(|limit| *limit > 0)
+        .map_or(DEFAULT_VERSIONS, |limit| limit.min(MAX_VERSIONS));
+    let offset = query
+        .parse_int("offset")
+        .filter(|offset| *offset >= 0)
+        .unwrap_or(0);
+    let sql = versions_sql("NULL::text", "ORDER BY version_no DESC LIMIT $3 OFFSET $4");
+    let versions: Vec<Version> = sqlx::query_as(&sql)
+        .bind(&document.summary.id)
+        .bind(&access.org_id)
+        .bind(limit)
+        .bind(offset)
+        .fetch_all(&mut *tx)
+        .await?;
+    let total: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM document_versions WHERE document_id = $1::uuid AND org_id = $2",
+    )
+    .bind(&document.summary.id)
+    .bind(&access.org_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    Ok(Json(
+        json!({ "versions": versions, "total": total, "limit": limit, "offset": offset }),
+    ))
 }
