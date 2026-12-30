@@ -846,8 +846,17 @@ impl<'doc> TransactionMut<'doc> {
                         ptr = item.right.clone();
                     }
 
-                    for ptr in branch_ptr.map.values() {
-                        pending.push(ptr.clone());
+                    for &entry in branch_ptr.map.values() {
+                        pending.push(entry);
+                        // prdm: and the older values still alive. Only a split of an item longer than one
+                        // leaves them, and collecting the type would free their neighbours under them.
+                        let mut older = entry.left;
+                        while let Some(item) = older {
+                            if !item.is_deleted() {
+                                pending.push(item);
+                            }
+                            older = item.left;
+                        }
                     }
                 }
                 _ => { /* nothing to do for other content types */ }

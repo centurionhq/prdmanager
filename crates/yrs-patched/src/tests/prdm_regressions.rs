@@ -209,3 +209,12 @@ fn pending_json_content() {
         .encode_state_as_update_v1(&StateVector::default());
     assert!(Update::decode_v1(&state).is_ok());
 }
+
+/// An item longer than one split in a map leaves an older value alive. Deleting and collecting the type
+/// that holds the map freed its neighbours under it. Only with garbage collection and nested types.
+#[test]
+fn collecting_a_type_with_a_live_older_value() {
+    apply_checked(&[&[
+        3, 3, 4, 0, 39, 0, 1, 0, 1, 107, 0, 0, 1, 0, 2, 3, 1, 0, 39, 1, 4, 98, 111, 100, 121, 4, 98, 111, 100, 121, 1, 228, 4, 0, 4, 3, 8, 240, 159, 152, 128, 240, 159, 152, 128, 0, 1, 4, 2, 0, 168, 1, 1, 1, 119, 1, 97, 232, 1, 0, 1, 0, 1, 119, 1, 97, 0, 1, 0, 1, 0,
+    ]]);
+}

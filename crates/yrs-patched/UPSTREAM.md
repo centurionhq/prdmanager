@@ -36,3 +36,6 @@ copied here, and fail.
 - **Clocks past 2^31** (`update.rs`, `varint.rs`). The offset of a block was computed in `i32`: the hole
   before it was skipped and later searches underflowed. A debug-only shift overflow in the signed varint
   reader now wraps as in release.
+- **Live older values in a map** (`transaction.rs`). A map item longer than one (only a hostile update
+  makes it) is split leaving an older value alive; collecting the type around the map then freed blocks it
+  still pointed to. Deleting a type now deletes those too. Needs garbage collection and nested types.
