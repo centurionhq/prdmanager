@@ -3,13 +3,8 @@
  * Y.createDocFromSnapshot y aplica la diferencia como transacción de servidor atribuida al usuario que
  * restaura (no se reescribe la historia)").
  *
- * `Hocuspocus.openDirectConnection`'s `DirectConnection.transact` mutates the *live* `Document` directly
- * (`document.transact(fn, {source: 'local', ...})`, confirmed by reading the installed 4.7.0 source) —
- * it never goes through `readSyncMessage`, so `beforeSync` (this batch's `./attribution.js`/
- * `./anti-spoofing.js`, WO-149/150) never runs for it. A direct connection is therefore the one case in
- * this codebase that must durably write its own `doc_updates`/`doc_client_bindings` row itself, rather
- * than relying on the live-connection hook pipeline — there is no incoming wire message here for that
- * pipeline to have intercepted in the first place.
+ * A server-side write never goes through `beforeSync` (`./attribution.js`/`./anti-spoofing.js`, WO-149/150),
+ * so `CollabDocuments.write` logs its own `doc_updates`/`doc_client_bindings` row.
  *
  * WO-218 (security review #2, HIGH): that durable write must happen *before* the content ever reaches
  * the live `Document` and gets broadcast, not after — otherwise a crash between the two steps leaves
@@ -40,18 +35,15 @@
  * seems to be using it"` whenever a non-local transaction (which `Y.applyUpdate` always forces) touches
  * the doc's own current client id.
  */
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import * as Y from 'yjs';
-import type { Hocuspocus } from '@hocuspocus/server';
+import type { CollabDocuments } from './collab-documents.js';
 import type { Pool } from 'pg';
 import { applyProjection, createDocumentYDoc, decodeUpdateRanges, projectDoc } from '@prdm/collab';
-import { assertNodeOwnsCollab, schema, withTenantTx, type DocumentVersionRecord } from '@prdm/db';
+import { schema, withTenantTx, type DocumentVersionRecord } from '@prdm/db';
 import { captureUpdate } from './capture-update.js';
-import { formatDocumentName } from './document-name.js';
 import { captureDocumentVersion } from './versions.js';
 import { reconstructLiveYDoc } from './reconstruct-ydoc.js';
-
-const DOC_UPDATES_LOCK_SALT = 0x5044_5530; // 'PDU0' — same salt as ./doc-update-writer.ts (same keyspace).
 
 /** A fresh, unregistered 32-bit Yjs client id — same generation shape `yjs` itself uses internally
  * (`Math.floor(Math.random() * 2**32)`; `generateNewClientId` isn't part of `yjs`'s public API surface). */
@@ -70,7 +62,7 @@ export interface RestoreDocumentVersionInput {
 export class VersionNotFoundError extends Error {}
 export class VersionHasNoSnapshotError extends Error {}
 
-export async function restoreDocumentVersion(pool: Pool, hocuspocus: Hocuspocus, input: RestoreDocumentVersionInput): Promise<DocumentVersionRecord> {
+export async function restoreDocumentVersion(pool: Pool, collab: CollabDocuments, input: RestoreDocumentVersionInput): Promise<DocumentVersionRecord> {
   const { orgId, projectId, documentId, versionNo, restoringUserId } = input;
 
   const targetVersion = await withTenantTx(pool, orgId, async (tx) => {
@@ -89,69 +81,22 @@ export async function restoreDocumentVersion(pool: Pool, hocuspocus: Hocuspocus,
   const restoredDoc = Y.createDocFromSnapshot(historicalDoc, snapshot);
   const restoredProjection = projectDoc(restoredDoc);
 
-  const documentName = formatDocumentName(projectId, documentId);
-  const direct = await hocuspocus.openDirectConnection(documentName, {});
-  try {
-    const liveDocument = direct.document;
-    if (!liveDocument) throw new Error(`direct connection to ${documentName} has no document`);
-
+  await collab.open({ orgId, projectId, documentId }, async (document) => {
     const clientId = freshClientId();
 
     // Compute the update against a scratch clone of the live document's *current* state — never the
     // live document itself — so nothing here can broadcast anything yet (WO-218's own module doc
-    // comment explains why this has to be a clone rather than applying to `liveDocument` up front).
+    // comment explains why this has to be a clone).
     const scratch = createDocumentYDoc();
-    Y.applyUpdate(scratch, Y.encodeStateAsUpdate(liveDocument));
+    Y.applyUpdate(scratch, (await document.read()).state);
     scratch.clientID = clientId;
     const update = captureUpdate(scratch, () => applyProjection(scratch, restoredProjection, 'system:restore'));
     scratch.destroy();
 
-    if (update) {
-      const { structRanges, deleteRanges } = decodeUpdateRanges(update);
-
-      // Durably write the attribution row *before* the live document ever changes — mirrors the
-      // "durable write gates broadcast" invariant `./attribution.js`'s `beforeSync` already enforces for
-      // a normal client edit, just done explicitly here since a direct connection has no such hook.
-      await withTenantTx(pool, orgId, async (tx) => {
-        await assertNodeOwnsCollab(tx);
-        await tx.execute(withAdvisoryLockSql(documentId));
-        const [latest] = await tx.select({ seq: schema.docUpdates.seq }).from(schema.docUpdates).where(eq(schema.docUpdates.documentId, documentId)).orderBy(desc(schema.docUpdates.seq)).limit(1);
-        const seq = (latest?.seq ?? 0) + 1;
-
-        await tx.insert(schema.docUpdates).values({
-          orgId,
-          documentId,
-          seq,
-          actorKind: 'user',
-          userId: restoringUserId,
-          onBehalfOf: null,
-          agentId: null,
-          connectionId: null,
-          update: Buffer.from(update),
-          structRanges,
-          deleteRanges,
-        });
-        await tx
-          .insert(schema.docClientBindings)
-          .values({ documentId, orgId, clientId: String(clientId), userId: restoringUserId, actorKind: 'user' })
-          .onConflictDoNothing({ target: [schema.docClientBindings.documentId, schema.docClientBindings.clientId] });
-      });
-
-      // Only now — after the attribution row is durably committed — does the content actually reach the
-      // live `Document` and get broadcast to connected clients.
-      await direct.transact((doc) => Y.applyUpdate(doc, update, 'system:restore'));
-    }
-  } finally {
-    await direct.disconnect();
-  }
+    if (update) await document.write({ update, clientId, author: { kind: 'user', userId: restoringUserId } });
+  });
 
   const version = await captureDocumentVersion(pool, orgId, { documentId, reason: 'restore', createdBy: restoringUserId });
   if (!version) throw new Error(`restore of document ${documentId} unexpectedly produced no live collab history to capture`);
   return version;
-}
-
-// Kept as a tiny helper (rather than inlined `sql` template) only so the lock's own reasoning — matching
-// `./doc-update-writer.js`'s exact salt/keyspace — reads as one sentence at the call site above.
-function withAdvisoryLockSql(documentId: string) {
-  return sql`select pg_advisory_xact_lock(hashtextextended(${documentId}::text, ${DOC_UPDATES_LOCK_SALT}))`;
 }

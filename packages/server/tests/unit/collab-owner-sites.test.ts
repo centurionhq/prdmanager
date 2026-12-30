@@ -14,6 +14,6 @@ test('every file that writes the collaborative state guards each of its writes',
     .map(({ file, text }) => ({ file, writes: text.match(WRITE)?.length ?? 0, guards: text.match(GUARD)?.length ?? 0 }))
     .filter(({ writes }) => writes > 0);
 
-  expect(counts.length).toBeGreaterThanOrEqual(6);
+  expect(counts.length).toBeGreaterThanOrEqual(5);
   expect(counts.filter(({ writes, guards }) => guards < writes)).toEqual([]);
 });

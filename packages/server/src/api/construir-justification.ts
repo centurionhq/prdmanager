@@ -49,7 +49,7 @@ async function requireJustifiable(access: ConstruirAccess, conversationId: strin
 }
 
 export function registerConstruirJustificationRoutes(app: FastifyInstance, opts: RegisterConstruirConversationRoutesOptions): void {
-  const { pool, hocuspocus, rateLimiter } = opts;
+  const { pool, collab, rateLimiter } = opts;
   const path = `${CONSTRUIR_ROUTE_PREFIX}/:conversationId/justification`;
   const config = { access: { kind: 'session' as const } };
   const scopeOf = (access: ConstruirAccess): ProjectScope => ({ pool, graphDb: requireGraphDb(opts.graphDb), orgId: access.org.id, project: access.project });
@@ -110,7 +110,7 @@ export function registerConstruirJustificationRoutes(app: FastifyInstance, opts:
     }
 
     let justifiedBy: string[] = [];
-    await applyAgentUpdate(pool, hocuspocus, {
+    await applyAgentUpdate(collab, {
       orgId: access.org.id,
       projectId: access.project.id,
       documentId: document.id,

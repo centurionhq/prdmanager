@@ -63,11 +63,10 @@
  *   already uses), which is what makes the change visible to `scan()`/drift/graph/MCP immediately, with no
  *   dependency on anyone ever opening this document's editor (WO-250: this is exactly what was missing —
  *   `closeFeature` used to only ever reach `pending_editable_patch`, invisible to all of those until, and
- *   unless, someone happened to open the live editor). If a Hocuspocus instance is wired up
- *   (`PgProjectEngineOptions.hocuspocus`), the equivalent change is additionally queued in
+ *   unless, someone happened to open the live editor). If the live documents are wired up
+ *   (`PgProjectEngineOptions.collab`), the equivalent change is additionally queued in
  *   `pendingLiveDocSyncs` and applied to the document's live `Y.Doc` as a real, `system:engine`-attributed
- *   transaction (same `openDirectConnection` + scratch-doc-diffed-against-the-live-state-vector pattern as
- *   `../collab/restore.ts`/`../collab/accept-agent-proposal.ts`) — but only once `withTx`'s surrounding
+ *   write (same scratch-clone pattern as `../collab/restore.ts`/`../collab/apply-agent-update.ts`) — but only once `withTx`'s surrounding
  *   Postgres transaction has actually committed, never before: a change already broadcast to a live `Y.Doc`
  *   can't be undone if that transaction later rolls back, the same invariant WO-139 was protecting.
  * - **Genuinely Y.Doc-editable fields** (`createFeatureRequest`'s `informs` link-back today — anything not
@@ -110,15 +109,14 @@ import {
   type TransactionOptions,
   type WorkOrderUpdate,
 } from '@prdm/core';
-import { assertNodeOwnsCollab, createTenantDb, lockCollabOwner, pinDocumentDesigns, type ExpectedPins, type PinnedDesign, formatDocId, readLatestBaselineWindow, readProjectLastReport, schema, seedIdCounterAtLeast, withTenantTx, writeProjectLastReport, type PgDatabase } from '@prdm/db';
-import { assertValidRoot, createDocumentYDoc, decodeUpdateRanges, FRONTMATTER_ROOT, InvalidDocumentRootError, type FrontmatterValue } from '@prdm/collab';
-import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import type { Hocuspocus } from '@hocuspocus/server';
+import { createTenantDb, lockCollabOwner, pinDocumentDesigns, type ExpectedPins, type PinnedDesign, formatDocId, readLatestBaselineWindow, readProjectLastReport, schema, seedIdCounterAtLeast, withTenantTx, writeProjectLastReport, type PgDatabase } from '@prdm/db';
+import { assertValidRoot, createDocumentYDoc, FRONTMATTER_ROOT, InvalidDocumentRootError, type FrontmatterValue } from '@prdm/collab';
+import { and, eq, inArray, sql } from 'drizzle-orm';
+import type { CollabDocuments } from '../collab/collab-documents.js';
 import type { Pool, PoolClient } from 'pg';
 import * as Y from 'yjs';
 import { captureUpdate } from '../collab/capture-update.js';
 import { coalescePerKey } from './coalesce-per-key.js';
-import { formatDocumentName } from '../collab/document-name.js';
 import { saasProjectRoot } from './pg-project-settings.js';
 import { computeImpactsPathsDriftInTx } from './impacts-paths-drift.js';
 import { pinnedDesignSystem, pinsDesigns } from '../design/pins.js';
@@ -141,20 +139,12 @@ type DocumentKindValue = (typeof schema.documentKind.enumValues)[number];
  * `WRITE_LOCK_SALT`'s literal value (0) is duplicated in `@prdm/db`'s
  * `project-code-state-repository.ts` (WO-233: `recordBaselineHead`'s read-modify-write takes this exact
  * same lock so it can never race a concurrent baseline report's own `impacts_hashes` merge) — keep both
- * in sync by hand, same cross-package convention already used for `collab/`'s `DOC_UPDATES_LOCK_SALT`. */
+ * in sync by hand. */
 const WRITE_LOCK_SALT = 0;
 const PROJECTION_LOCK_SALT = 1;
 
-/** WO-250: same salt/keyspace as `../collab/doc-update-writer.ts`/`../collab/restore.ts`/
- * `../collab/accept-agent-proposal.ts`'s own `DOC_UPDATES_LOCK_SALT` ('PDU0') — `applyServerManagedFieldsToLiveDoc`
- * durably writes its own `doc_updates` row the same way those do (a direct Hocuspocus connection has no
- * `beforeSync` hook to do it for them), so it must take the exact same per-document advisory lock they do
- * to serialize against a concurrent live edit's own `doc_updates.seq` allocation. Duplicated by hand
- * across files/packages, same convention as `WRITE_LOCK_SALT` above. */
-const DOC_UPDATES_LOCK_SALT = 0x5044_5530; // 'PDU0'
-
 /** A fresh, unregistered 32-bit Yjs client id (WO-250) — same generation shape used by
- * `../collab/restore.ts`/`../collab/accept-agent-proposal.ts` (each file keeps its own tiny copy rather
+ * `../collab/restore.ts`/`../collab/apply-agent-update.ts` (each file keeps its own tiny copy rather
  * than sharing one; `generateNewClientId` isn't part of `yjs`'s public API surface). */
 function freshClientId(): number {
   return Math.floor(Math.random() * 2 ** 32);
@@ -249,7 +239,7 @@ export interface PgProjectEngineOptions {
    * touches a real-time collab server (CLI/MCP-remote read paths, most tests) — `published_raw` is always
    * written directly either way, so `scan()`/drift/graph/MCP see a server-managed write immediately
    * regardless; only an already-open live editor stays stale (until reload) without this wired up. */
-  hocuspocus?: Hocuspocus;
+  collab?: CollabDocuments;
   /** The design systems the server ships, for what a publication pins (SDD-168); without it, the shipped ones. */
   designSystems?: DesignSystemCatalog;
   /** Called when the post-commit outbox projection fails (SDD-007's outbox never fails the caller's
@@ -321,7 +311,7 @@ export class PgProjectEngine implements ProjectEngine {
   private readonly config: PrdmConfig;
   private readonly onProjectionError: (err: unknown) => void;
   private readonly onLiveDocSyncError: (err: unknown) => void;
-  private readonly hocuspocus: Hocuspocus | undefined;
+  private readonly collab: CollabDocuments | undefined;
   private readonly designSystems: DesignSystemCatalog;
   private readonly hashAlgoVersion: number;
   /** WO-250: server-managed collab-field writes queued by `writeServerManagedCollabFields` during the
@@ -338,7 +328,7 @@ export class PgProjectEngine implements ProjectEngine {
     this.projectId = opts.projectId;
     this.settings = opts.settings;
     this.store = opts.store;
-    this.hocuspocus = opts.hocuspocus;
+    this.collab = opts.collab;
     this.designSystems = opts.designSystems ?? shippedDesignSystems();
     this.hashAlgoVersion = opts.hashAlgoVersion ?? 1;
     this.onProjectionError = opts.onProjectionError ?? defaultProjectionErrorHandler;
@@ -419,7 +409,7 @@ export class PgProjectEngine implements ProjectEngine {
       // WO-250: only now that the transaction above has actually committed can any server-managed
       // collab-field write queued during it safely reach its document's live Y.Doc — never before, the
       // same "a broadcast change can't be undone by a later rollback" invariant `writeServerManagedCollabFields`'s
-      // own doc comment explains. A failure here (e.g. Hocuspocus temporarily unreachable) never undoes or
+      // own doc comment explains. A failure here (e.g. the live documents temporarily unreachable) never undoes or
       // fails the caller's already-committed `published_raw` write — `scan()`/drift/graph/MCP already see
       // it; only a currently-open live editor stays stale until it reloads.
       const liveDocSyncs = this.pendingLiveDocSyncs;
@@ -667,28 +657,16 @@ export class PgProjectEngine implements ProjectEngine {
 
   /**
    * WO-250: applies `fields` to document `documentId`'s live `Y.Doc` as a real, `system:engine`-attributed
-   * transaction — same "open a direct connection, capture the update of a transaction on a scratch clone
-   * (carrying a fresh client id), durably write the `doc_updates` row *before* the
-   * diff ever reaches the live document and gets broadcast, only then `applyUpdate` the live document"
-   * pattern as `../collab/restore.ts`/`../collab/accept-agent-proposal.ts` (their own module doc comments
-   * explain why a direct connection has to do this itself: it never goes through the normal `beforeSync`
-   * attribution hook). `Hocuspocus.openDirectConnection` loads the document on demand via
-   * `../collab/persistence.ts`'s `onLoadDocument` regardless of whether a live session is already open for
-   * it, so this reaches the document's true current state either way. A no-op (returns immediately) when
-   * this `PgProjectEngine` was constructed without a `hocuspocus` instance.
+   * write through {@link CollabDocuments}, which loads the document whether or not a live session is open for
+   * it. A no-op when this `PgProjectEngine` was constructed without `collab`.
    */
   private async applyServerManagedFieldsToLiveDoc(documentId: string, fields: Record<string, FieldValue>): Promise<void> {
-    if (!this.hocuspocus) return;
+    if (!this.collab) return;
 
-    const documentName = formatDocumentName(this.projectId, documentId);
-    const direct = await this.hocuspocus.openDirectConnection(documentName, {});
-    try {
-      const liveDocument = direct.document;
-      if (!liveDocument) throw new Error(`direct connection to ${documentName} has no document`);
-
+    await this.collab.open({ orgId: this.orgId, projectId: this.projectId, documentId }, async (document) => {
       const clientId = freshClientId();
       const scratch = createDocumentYDoc();
-      Y.applyUpdate(scratch, Y.encodeStateAsUpdate(liveDocument));
+      Y.applyUpdate(scratch, (await document.read()).state);
       scratch.clientID = clientId;
       const update = captureUpdate(scratch, () => scratch.transact(() => {
         const fm = scratch.getMap<FrontmatterValue>(FRONTMATTER_ROOT);
@@ -707,42 +685,8 @@ export class PgProjectEngine implements ProjectEngine {
       }, ENGINE_WRITE_ORIGIN));
       scratch.destroy();
 
-      if (!update) return;
-
-      const { structRanges, deleteRanges } = decodeUpdateRanges(update);
-      await withTenantTx(this.pool, this.orgId, async (writeTx) => {
-        await assertNodeOwnsCollab(writeTx);
-        await writeTx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${documentId}::text, ${DOC_UPDATES_LOCK_SALT}))`);
-        const [latest] = await writeTx
-          .select({ seq: schema.docUpdates.seq })
-          .from(schema.docUpdates)
-          .where(eq(schema.docUpdates.documentId, documentId))
-          .orderBy(desc(schema.docUpdates.seq))
-          .limit(1);
-        const seq = (latest?.seq ?? 0) + 1;
-
-        // No `doc_client_bindings` row, matching `../collab/accept-agent-proposal.ts`'s own note: bindings
-        // only ever bind a *user's* client id to look up who's typing live — a `system:engine`-attributed
-        // server transaction is never itself a live connection.
-        await writeTx.insert(schema.docUpdates).values({
-          orgId: this.orgId,
-          documentId,
-          seq,
-          actorKind: 'system',
-          userId: null,
-          onBehalfOf: null,
-          agentId: null,
-          connectionId: null,
-          update: Buffer.from(update),
-          structRanges,
-          deleteRanges,
-        });
-      });
-
-      await direct.transact((doc) => Y.applyUpdate(doc, update, ENGINE_WRITE_ORIGIN));
-    } finally {
-      await direct.disconnect();
-    }
+      if (update) await document.write({ update, clientId, author: { kind: 'system' } });
+    });
   }
 
   /** Merges `fields` into `documents.pending_editable_patch` (a plain shallow merge: the latest write

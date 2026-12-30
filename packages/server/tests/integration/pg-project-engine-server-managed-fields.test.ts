@@ -16,6 +16,7 @@ import { createTenantDb } from '@prdm/db';
 import { createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { formatDocumentName } from '../../src/collab/document-name.js';
+import { createHocuspocusCollabDocuments } from '../../src/collab/hocuspocus-collab-documents.js';
 import { createCollabPersistenceExtension } from '../../src/collab/persistence.js';
 import { createPgProjectEngine, type PgProjectEngine } from '../../src/engine/pg-project-engine.js';
 import { buildProjectSettings, saasProjectRoot } from '../../src/engine/pg-project-settings.js';
@@ -51,7 +52,7 @@ describe('PgProjectEngine server-managed collab-field writes (WO-250)', () => {
     if (!project) throw new Error('project fixture not found');
     const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: saasProjectRoot(project.id) });
     await store.clear();
-    // Deliberately no `hocuspocus` option: proves the `published_raw` write (the CRITICAL part of this
+    // Deliberately no `collab` option: proves the `published_raw` write (the CRITICAL part of this
     // WO) needs no collab server/live editor involvement whatsoever, not even the machinery a real editor
     // would use.
     const engine = createPgProjectEngine({ pool: pg.appPool, orgId: org.id, projectId: project.id, settings: buildProjectSettings(project), store });
@@ -171,7 +172,7 @@ describe('PgProjectEngine server-managed collab-field writes (WO-250)', () => {
       yDocOptions: { gc: false, gcFilter: () => true },
       extensions: [createCollabPersistenceExtension({ pool: pg.appPool }) as unknown as Extension],
     });
-    const engine = createPgProjectEngine({ pool: pg.appPool, orgId, projectId, settings: buildProjectSettings(project!), store, hocuspocus });
+    const engine = createPgProjectEngine({ pool: pg.appPool, orgId, projectId, settings: buildProjectSettings(project!), store, collab: createHocuspocusCollabDocuments(pg.appPool, hocuspocus) });
     const direct = await hocuspocus.openDirectConnection(formatDocumentName(projectId, documentId), {});
     await direct.transact((doc) => doc.getText(BODY_ROOT).insert(0, 'typed and erased'));
     await direct.transact((doc) => doc.getText(BODY_ROOT).delete(0, 6));

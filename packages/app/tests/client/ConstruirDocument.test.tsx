@@ -20,7 +20,7 @@ import { makeOrgSummary, makeProjectOverview } from './fixtures.js';
 
 const collab = vi.hoisted(() => ({ doc: null as unknown, synced: true }));
 vi.mock('../../src/collab/use-collab-provider.js', () => ({
-  useCollabProvider: () => ({ provider: { document: collab.doc }, state: { status: 'connected', synced: collab.synced, scope: 'read-write', presence: [] } }),
+  useCollabProvider: () => ({ provider: { document: collab.doc }, state: { status: 'connected', synced: collab.synced, saved: true, closedByServer: false, scope: 'read-write', presence: [] } }),
 }));
 
 const PATH = '/o/acme/p/web/construir';

@@ -8,8 +8,9 @@
  * *before* the switch that applies SyncStep2/Update, so a thrown error here means `Y.applyUpdate` never
  * runs at all — and `Connection.processMessages`'s own `catch` block (confirmed against the installed
  * `@hocuspocus/server` 4.7.0 source) closes the connection itself once any hook throws, with no extra
- * `connection.close()` call needed here. The client's own provider then reconnects with a brand-new
- * `Y.Doc`/client id, per SDD-008's own note on this exact recovery path.
+ * `connection.close()` call needed here. Only the document is closed, not the socket, and the provider does
+ * not recover by itself: it would resend the same update from the same `Y.Doc`. The app ends the session
+ * there and tells the user (`packages/app/src/collab/collab-provider.ts`).
  *
  * Skips (never checks, never throws) for `SyncStep1` (a bare state-vector exchange, no update bytes)
  * and for a read-only connection's attempted edit — same reasoning as `./attribution.js`: Hocuspocus

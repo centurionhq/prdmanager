@@ -3,21 +3,15 @@
  * conexiones afectadas (índice por usuario y documento)") — an in-process hub, no Redis/pub-sub (SDD-008
  * "Una sola instancia en el MVP"). Built once in `build-server.ts`, before either `/collab` or the
  * `/api/app/*` routes that mutate membership/documents exist, and threaded into both: `attach()` gives it
- * the live `Hocuspocus` instance once `register-collab-route.js` constructs one; `revokeUserProjectAccess`/
+ * the live {@link CollabDocuments} once `register-collab-route.js` constructs it; `revokeUserProjectAccess`/
  * `revokeDocument` are called directly from `projects.ts`'s member routes and `documents.ts`'s archive
  * route right after their own write commits.
- *
- * Deliberately walks `Hocuspocus.documents`/`Document.connections` (its own real connection registry,
- * confirmed against `@hocuspocus/server` 4.7.0's `dist/index.d.ts`) rather than maintaining a second,
- * hand-rolled index that could drift from it — the only bookkeeping this module owns is which
- * `Hocuspocus` instance to walk.
  */
-import type { Connection, Hocuspocus } from '@hocuspocus/server';
-import type { CollabDocumentContext } from './authenticate.js';
+import type { CollabDocuments } from './collab-documents.js';
 
 export interface CollabRevocationHub {
-  /** Called once, right after `register-collab-route.js` constructs the `Hocuspocus` instance. */
-  attach(instance: Hocuspocus): void;
+  /** Called once, right after `register-collab-route.js` constructs the live documents. */
+  attach(collab: CollabDocuments): void;
   /** Closes every open `/collab` connection this user holds for this specific project (member removed,
    * or their role changed) — never every connection they hold everywhere, so losing access to one
    * project doesn't disconnect them from an unrelated one they still belong to. */
@@ -30,40 +24,26 @@ export interface CollabRevocationHub {
   revokeUser(userId: string): void;
 }
 
-type CollabConnection = Connection<Partial<CollabDocumentContext>>;
-
-function forEachCollabConnection(instance: Hocuspocus | undefined, predicate: (context: Partial<CollabDocumentContext>) => boolean): void {
-  if (!instance) return;
-  instance.documents.forEach((document) => {
-    document.connections.forEach((_meta, connection) => {
-      const collabConnection = connection as CollabConnection;
-      if (predicate(collabConnection.context ?? {})) {
-        collabConnection.close();
-      }
-    });
-  });
-}
-
 export function createCollabRevocationHub(): CollabRevocationHub {
-  let instance: Hocuspocus | undefined;
+  let collab: CollabDocuments | undefined;
 
   return {
     attach(next) {
-      instance = next;
+      collab = next;
     },
     revokeUserProjectAccess(userId, projectId) {
-      forEachCollabConnection(instance, (ctx) => ctx.userId === userId && ctx.projectId === projectId);
+      collab?.closeConnections({ userId, projectId });
     },
     revokeDocument(documentId) {
-      forEachCollabConnection(instance, (ctx) => ctx.documentId === documentId);
+      collab?.closeConnections({ documentId });
     },
     revokeUser(userId) {
-      forEachCollabConnection(instance, (ctx) => ctx.userId === userId);
+      collab?.closeConnections({ userId });
     },
   };
 }
 
-/** A hub that never attaches to a real `Hocuspocus` instance — the default for any route registration
+/** A hub that never attaches to any live documents — the default for any route registration
  * that doesn't pass one explicitly, so every existing call site keeps working unchanged. */
 export function createNoopCollabRevocationHub(): CollabRevocationHub {
   return createCollabRevocationHub();

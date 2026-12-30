@@ -8,6 +8,7 @@ import { createOrganizationFixture, createProjectFixture, openTestPg, truncateAl
 import * as Y from 'yjs';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { applyAgentUpdate } from '../../src/collab/apply-agent-update.js';
+import { createHocuspocusCollabDocuments } from '../../src/collab/hocuspocus-collab-documents.js';
 import { writeDocUpdateBatch } from '../../src/collab/doc-update-writer.js';
 import { createCollabPersistenceExtension } from '../../src/collab/persistence.js';
 import { insertCollabDocumentFixture } from './document-fixture.js';
@@ -79,7 +80,7 @@ describe('collaboration owner (WO-1345)', () => {
     const hocuspocus = new Hocuspocus({});
 
     const input = { orgId, projectId, documentId, onBehalfOf: 'u', prepare: async () => (doc: Y.Doc) => void doc.getText('body').insert(0, 'agent') };
-    await expect(applyAgentUpdate(pg.appPool, hocuspocus, input)).rejects.toThrow();
+    await expect(applyAgentUpdate(createHocuspocusCollabDocuments(pg.appPool, hocuspocus), input)).rejects.toThrow();
 
     expect((await stored(documentId)).updates).toBe(0);
   });

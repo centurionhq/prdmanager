@@ -19,7 +19,7 @@ function mockContext(overrides: Partial<CollabConnectionState> = {}, body = 'hel
   ydoc.getText('body').insert(0, body);
   vi.spyOn(collabContext, 'useCollabDocumentContext').mockReturnValue({
     provider: { document: ydoc, awareness: null, on: () => {}, off: () => {} } as never,
-    state: { status: 'connected', synced: true, scope: 'read-write', presence: [], ...overrides },
+    state: { status: 'connected', synced: true, saved: true, closedByServer: false, scope: 'read-write', presence: [], ...overrides },
     orgSlug: 'acme',
     projectSlug: 'web',
     docId: 'PRD-001',
@@ -66,6 +66,22 @@ describe('CollabEditor tabs and state banners (WO-358)', () => {
     await userEvent.click(await screen.findByRole('tab', { name: 'Markdown' }));
 
     expect(screen.getByRole('textbox', { name: 'Cuerpo del documento (Markdown)' })).toBeTruthy();
+  });
+
+  it('says "Sincronizado" only while everything typed is saved', () => {
+    mockContext({ saved: false });
+    render(<CollabEditor subject={editorSubject} />);
+
+    expect(screen.queryByText('Sincronizado')).toBeNull();
+    expect(screen.getByText('Sin sincronizar')).toBeTruthy();
+  });
+
+  it('tells the user when the server closed the document, keeping the text on screen', () => {
+    mockContext({ status: 'disconnected', saved: false, closedByServer: true });
+    render(<CollabEditor subject={editorSubject} />);
+
+    expect(screen.getByRole('alert').textContent).toContain('El servidor cerró este documento');
+    expect(screen.getByTestId('preview-editor').textContent).toContain('hello world');
   });
 
   it('shows no banner for a normal, connected, editable document', () => {

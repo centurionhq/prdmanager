@@ -30,7 +30,7 @@
  */
 import { eq } from 'drizzle-orm';
 import * as Y from 'yjs';
-import type { Hocuspocus } from '@hocuspocus/server';
+import type { CollabDocuments } from './collab-documents.js';
 import type { Pool } from 'pg';
 import {
   BODY_ROOT,
@@ -131,7 +131,7 @@ function applyProposal(doc: Y.Doc, edits: readonly ResolvedProposalEdit[], propo
   }
 }
 
-export async function acceptAgentProposal(pool: Pool, hocuspocus: Hocuspocus, input: AcceptAgentProposalInput): Promise<AcceptAgentProposalResult> {
+export async function acceptAgentProposal(pool: Pool, collab: CollabDocuments, input: AcceptAgentProposalInput): Promise<AcceptAgentProposalResult> {
   const { orgId, projectId, documentId, proposalId, acceptingUserId } = input;
   const tenantDb = createTenantDb(pool).forOrg(orgId);
 
@@ -159,7 +159,7 @@ export async function acceptAgentProposal(pool: Pool, hocuspocus: Hocuspocus, in
   const claimed = await tenantDb.agent.proposals.markAccepted(proposalId, acceptingUserId);
   if (!claimed) throw new ProposalNotPendingError();
 
-  const applied = await applyAgentUpdate(pool, hocuspocus, {
+  const applied = await applyAgentUpdate(collab, {
     orgId,
     projectId,
     documentId,

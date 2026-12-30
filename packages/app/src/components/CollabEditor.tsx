@@ -206,14 +206,16 @@ export function CollabEditor({ subject, archived = false }: CollabEditorProps): 
     return () => body.unobserve(sync);
   }, [provider, showPreview, commentThreads]);
 
-  const banner = previewReadOnlyBanner(previewReadOnlyInputs);
+  // A closed document also reads as disconnected, but nothing is going to reconnect or be resent.
+  const banner = state.closedByServer ? 'cerrado' : previewReadOnlyBanner(previewReadOnlyInputs);
 
   return (
     <div className={styles.editorShell}>
       <div className={styles.statusBar} role="status">
         <span className={styles.statusDot} data-status={state.status} aria-hidden="true" />
         <span>{STATUS_LABEL[state.status] ?? state.status}</span>
-        {state.synced && <span className={styles.synced}>Sincronizado</span>}
+        {state.saved && <span className={styles.synced}>Sincronizado</span>}
+        {!state.saved && state.synced && <span>Sin sincronizar</span>}
         {codeMirrorReadOnly && (
           <span className={styles.readOnlyBadge} role="alert">
             Solo lectura

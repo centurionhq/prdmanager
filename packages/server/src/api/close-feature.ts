@@ -16,7 +16,7 @@
  * Feature (MRD/PRD/FR) is always `collab`-origin in this product, `status`/`closed_at`/`closed_by` are
  * exactly the "server-managed" fields `PgProjectEngine.writeGeneratedFields` (WO-250) now writes straight
  * to `published_raw` — visible to `scan()`/drift/graph/MCP the instant this request's transaction
- * commits, never dependent on anyone opening `PRD-001`'s editor. `hocuspocus` (passed to
+ * commits, never dependent on anyone opening `PRD-001`'s editor. `collab` (passed to
  * `resolvePgProjectEngine`) is what additionally lets that same write reach an already-open live editor
  * immediately instead of only on its next reload (WO-250; see `PgProjectEngine.
  * applyServerManagedFieldsToLiveDoc`).
@@ -25,7 +25,7 @@ import { closeFeature, closureReadiness, forceCloseFeature, type ForceCloseBypas
 import { can, forceCloseFeatureInputSchema } from '@prdm/contracts';
 import type { GraphDatabase } from '@prdm/core';
 import { createTenantDb } from '@prdm/db';
-import type { Hocuspocus } from '@hocuspocus/server';
+import type { CollabDocuments } from '../collab/collab-documents.js';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
@@ -41,7 +41,7 @@ export interface RegisterCloseFeatureRoutesOptions {
   pool: Pool;
   env: ServerEnv;
   graphDb?: GraphDatabase;
-  hocuspocus?: Hocuspocus;
+  collab?: CollabDocuments;
 }
 
 interface DocumentRouteParams {
@@ -51,7 +51,7 @@ interface DocumentRouteParams {
 }
 
 export function registerCloseFeatureRoutes(app: FastifyInstance, opts: RegisterCloseFeatureRoutesOptions): void {
-  const { auth, pool, env, hocuspocus } = opts;
+  const { auth, pool, env, collab } = opts;
 
   app.get<{ Params: DocumentRouteParams }>(
     '/api/app/organizations/:orgSlug/projects/:projectSlug/documents/:docId/closure-readiness',
@@ -79,7 +79,7 @@ export function registerCloseFeatureRoutes(app: FastifyInstance, opts: RegisterC
       if (!can(subject, 'close_feature')) throw new ForbiddenError();
 
       const graphDb = requireGraphDb(opts.graphDb);
-      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project, hocuspocus);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project, collab);
       let result;
       try {
         result = await closeFeature(engine, req.params.docId, { by: `dev:${session.user.id}` });
@@ -127,7 +127,7 @@ export function registerCloseFeatureRoutes(app: FastifyInstance, opts: RegisterC
       if (!parsed.success) throw new ValidationError('invalid body');
 
       const graphDb = requireGraphDb(opts.graphDb);
-      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project, hocuspocus);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project, collab);
       let result;
       try {
         result = await forceCloseFeature(engine, req.params.docId, {

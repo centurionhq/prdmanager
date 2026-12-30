@@ -5,7 +5,7 @@
 import type { ConstruirCard, ConstruirDocumentKind, ConstruirEvent, ConstruirTarget } from '@prdm/contracts';
 import type { GraphDatabase } from '@prdm/core';
 import type { AgentConversationRecord, DesignRecord, DesignsRepository } from '@prdm/db';
-import type { Hocuspocus } from '@hocuspocus/server';
+import type { CollabDocuments } from '../../collab/collab-documents.js';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Pool } from 'pg';
 import type { ConstruirAccess } from '../../api/construir-access.js';
@@ -63,7 +63,7 @@ import { approvedScreensFor, type DesignSourceScope } from '../../design/context
 export interface ConstruirTurnDeps {
   pool: Pool;
   graphDb?: GraphDatabase;
-  hocuspocus: Hocuspocus;
+  collab: CollabDocuments;
   env: Pick<ServerEnv, 'documentReview'>;
   catalog: DesignSystemCatalog;
   /** SDD-155: without it the conversation neither exports nor imports. */
@@ -99,7 +99,7 @@ const CONSTRUIR_TOOLS: readonly AgentTool[] = [...READ_ONLY_AGENT_TOOLS, setPlan
 
 /** `edit_draft` writes through the live collaboration server, and the design system tools read what the server
  * ships: both are built with them. */
-export function construirTools(hocuspocus: Hocuspocus, catalog: DesignSystemCatalog, exchange?: Exchange, orgSlug = '', dataSources?: DataSources): readonly AgentTool[] {
+export function construirTools(collab: CollabDocuments, catalog: DesignSystemCatalog, exchange?: Exchange, orgSlug = '', dataSources?: DataSources): readonly AgentTool[] {
   return [
     ...CONSTRUIR_TOOLS,
     ...(dataSources ? [listDataSourcesTool(dataSources)] : []),
@@ -107,7 +107,7 @@ export function construirTools(hocuspocus: Hocuspocus, catalog: DesignSystemCata
     proposeOwnContentTool,
     proposeDuplicateTool,
     ...(exchange ? [proposeExportTool(exchange.exporter), proposeImportTool(exchange.importer, orgSlug)] : []),
-    createEditDraftTool(hocuspocus),
+    createEditDraftTool(collab),
     findDesignSystemsTool(catalog),
     showDesignSystemTool(catalog),
     proposeDesignSystemTool(catalog, exchange && { importer: exchange.importer, orgSlug }),
@@ -215,7 +215,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
     promptSections: prompt.sections,
     userMessage,
     tools: input.card ? [] : [
-      ...construirTools(deps.hocuspocus, deps.catalog, deps.exchange, access.org.slug, deps.dataSources),
+      ...construirTools(deps.collab, deps.catalog, deps.exchange, access.org.slug, deps.dataSources),
       ...(designs.length > 0 ? [...DESIGN_COMMENT_TOOLS, showDesignVersionTool, ...createDesignDeliveryTools(deps.catalog)] : []),
       ...(scope.kind === 'design' ? [...createDesignTokenTools(), ...DESIGN_SOURCE_READ_TOOLS, createEditDesignSourceTool()] : []),
       // Looking for something on the canvas: of the one design the turn is about.
