@@ -4,6 +4,7 @@
 
 mod canvas;
 mod comments;
+mod delivery;
 mod element;
 
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
@@ -138,6 +139,12 @@ impl Info {
                 "list_design_comments",
                 "propose_send_comments",
                 "show_design_version",
+                "propose_design_link",
+                "propose_design_unlink",
+                "propose_publish",
+                "propose_design_approval",
+                "show_approved_design",
+                "compare_with_approved",
             ]);
         }
         if self.scope.is_some() {
@@ -449,6 +456,12 @@ impl ConstruirTools {
             "list_design_comments" => self.list_design_comments().await,
             "propose_send_comments" => self.propose_send_comments(input).await,
             "show_design_version" => self.show_design_version(input).await,
+            "propose_design_link" => self.propose_design_link(input).await,
+            "propose_design_unlink" => self.propose_design_unlink(input).await,
+            "propose_publish" => self.propose_publish().await,
+            "propose_design_approval" => self.propose_design_approval(input).await,
+            "show_approved_design" => self.show_approved_design(input).await,
+            "compare_with_approved" => self.compare_with_approved(input).await,
             "list_design_tokens" => self.list_design_tokens().await,
             "set_design_tokens" => self.set_design_tokens(input).await,
             "list_design_files" => self.list_design_files().await,

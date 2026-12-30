@@ -9,11 +9,7 @@ use super::{
     requests,
     routes::{ok, Answer, Call, Stop},
 };
-use crate::{
-    designs::{design_dto, shipped_system_name},
-    error::ApiError,
-    permissions::Action,
-};
+use crate::{designs::design_dto, error::ApiError, permissions::Action};
 
 fn project(call: &Call) -> Result<Uuid, Stop> {
     Ok(Uuid::parse_str(&call.access.project_id).map_err(ApiError::internal)?)
@@ -110,38 +106,9 @@ pub(super) async fn preview(call: &Call) -> Result<Answer, Stop> {
     let found = document(call, &mut tx, call.param("doc_id"), false).await?;
     let (mut designs, mut skipped) = (Vec::new(), Vec::new());
     if PINNED_KINDS.contains(&found.kind.as_str()) {
-        let name = match &system {
-            Some(system) => match shipped_system_name(&system.id) {
-                Some(name) => Some(name.to_owned()),
-                None => {
-                    sqlx::query_scalar("SELECT name FROM design_systems WHERE id::text = $1")
-                        .bind(&system.id)
-                        .fetch_optional(&mut *tx)
-                        .await?
-                }
-            },
-            None => None,
-        };
-        for design in pins::pinnable(&mut tx, project(call)?, found.id, None).await? {
-            let Some(revision) = design.revision else {
-                skipped.push(design.title);
-                continue;
-            };
-            let files = pins::revision_files(&mut tx, design.id, revision).await?;
-            let screens = files
-                .unwrap_or_default()
-                .iter()
-                .filter(|file| {
-                    let extension = file.path.rsplit_once('.').map(|(_, extension)| extension);
-                    matches!(extension, Some("html" | "svg"))
-                })
-                .count();
-            designs.push(json!({
-                "designId": design.id, "title": design.title, "revision": revision,
-                "generating": design.generating, "screens": screens,
-                "sectionAnchor": design.section_anchor, "designSystem": name,
-            }));
-        }
+        let system = system.as_ref().map(|system| system.id.as_str());
+        (designs, skipped) =
+            pins::publication_preview(&mut tx, project(call)?, found.id, system).await?;
     }
     ok(json!({ "designs": designs, "skipped": skipped }))
 }

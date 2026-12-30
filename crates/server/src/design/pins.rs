@@ -190,3 +190,53 @@ pub(crate) async fn pin_of_revision(
     .fetch_optional(conn)
     .await
 }
+
+/// The name of the design system, shipped or of the project.
+pub(crate) async fn system_name(conn: &mut PgConnection, id: &str) -> sqlx::Result<Option<String>> {
+    if let Some(name) = crate::designs::shipped_system_name(id) {
+        return Ok(Some(name.to_owned()));
+    }
+    sqlx::query_scalar("SELECT name FROM design_systems WHERE id::text = $1")
+        .bind(id)
+        .fetch_optional(conn)
+        .await
+}
+
+/// What publishing the document would approve: its designs, and the titles of those with nothing
+/// finished to fix.
+pub(crate) async fn publication_preview(
+    conn: &mut PgConnection,
+    project: Uuid,
+    document: Uuid,
+    system: Option<&str>,
+) -> sqlx::Result<(Vec<serde_json::Value>, Vec<String>)> {
+    let name = match system {
+        Some(id) => system_name(&mut *conn, id).await?,
+        None => None,
+    };
+    let (mut designs, mut skipped) = (Vec::new(), Vec::new());
+    for design in pinnable(&mut *conn, project, document, None).await? {
+        let Some(revision) = design.revision else {
+            skipped.push(design.title);
+            continue;
+        };
+        let files = revision_files(&mut *conn, design.id, revision).await?;
+        let screens = files
+            .unwrap_or_default()
+            .iter()
+            .filter(|file| is_screen(&file.path))
+            .count();
+        designs.push(serde_json::json!({
+            "designId": design.id, "title": design.title, "revision": revision,
+            "generating": design.generating, "screens": screens,
+            "sectionAnchor": design.section_anchor, "designSystem": name,
+        }));
+    }
+    Ok((designs, skipped))
+}
+
+/// What is counted and compared as a screen.
+pub(crate) fn is_screen(path: &str) -> bool {
+    let extension = path.rsplit_once('.').map(|(_, extension)| extension);
+    matches!(extension, Some("html" | "svg"))
+}
