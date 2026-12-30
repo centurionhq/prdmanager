@@ -1,5 +1,7 @@
 [workspace]
 members = ["crates/server"]
+# Our patched copy of `yrs`, not a member: see crates/yrs-patched/UPSTREAM.md.
+exclude = ["crates/yrs-patched"]
 resolver = "2"
 
 [workspace.package]
@@ -14,6 +16,9 @@ unsafe_code = "forbid"
 pedantic = { level = "warn", priority = -1 }
 # `assert!(x.is_empty())` says it well; the suggested `assert_eq!` needs a typed empty array.
 assert_is_empty = "allow"
+
+[patch.crates-io]
+yrs = { path = "crates/yrs-patched" }
 
 [profile.release]
 lto = true
