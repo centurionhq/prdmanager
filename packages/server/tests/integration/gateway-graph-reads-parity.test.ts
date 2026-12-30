@@ -1,0 +1,84 @@
+/**
+ * WO-1269..1272 (SDD-176 phase 2): the Rust gateway answers the graph reads as this server does.
+ */
+import { parseDocument, type ParsedDoc } from '@prdm/core';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { GATEWAY_BIN, openGatewayParity, type GatewayParity } from '../helpers/gateway-parity.js';
+
+function doc(frontmatter: string, path: string, body = '## Resumen\n'): ParsedDoc {
+  const parsed = parseDocument(`---\n${frontmatter}\n---\n\n${body}`, path);
+  if (!parsed?.ok) throw new Error(`bad fixture ${path}`);
+  return parsed.doc;
+}
+
+const commit = (digit: string, refs: string[]) => ({ sha: digit.repeat(40), author: 'ana', date: `2026-01-0${digit}T10:00:00Z`, subject: `feat: cambio ${digit}`, refs, files: ['src/a.ts'], parents: [] });
+
+describe.skipIf(!GATEWAY_BIN)('gateway parity: graph reads', () => {
+  let parity: GatewayParity;
+  let viewer: string;
+  let owner: string;
+  let outsider: string;
+  let base: string;
+  let emptyBase: string;
+
+  beforeAll(async () => {
+    parity = await openGatewayParity();
+    const org = await parity.organization();
+    const otherOrg = await parity.organization();
+    const project = await parity.project(org.id);
+    const empty = await parity.project(org.id);
+    const viewerUser = await parity.user(org.id);
+    await parity.projectRole(project, viewerUser.id, 'viewer');
+    viewer = viewerUser.cookie;
+    owner = (await parity.user(org.id, 'owner')).cookie;
+    outsider = (await parity.user(otherOrg.id, 'owner')).cookie;
+    base = `/api/app/organizations/${org.slug}/projects/${project.slug}/graph`;
+    emptyBase = `/api/app/organizations/${org.slug}/projects/${empty.slug}/graph`;
+    await parity.graphDb.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` }).writeSnapshot({
+      docs: [
+        doc('id: PRD-001\ntype: PRD\ntitle: "Ñandú \\"quoted\\" búsqueda"\nstatus: approved\ntags: [alfa, beta]\ncreated_at: 2026-01-02', 'docs/prd/PRD-001.md', '## Resumen\nLa canción del árbol: búsqueda de grafos.\n'),
+        doc('id: PRD-002\ntype: PRD\ntitle: Hija búsqueda\nstatus: draft\nevolves_from: [PRD-001]', 'docs/prd/PRD-002.md'),
+        doc('id: SDD-001\ntype: SDD\ntitle: Diseño de búsqueda\nstatus: active\narchitects: [PRD-001, PRD-002]', 'docs/sdd/SDD-001.md'),
+        doc('id: ADR-001\ntype: ADR\ntitle: Decisión\nstatus: active\narchitects: [PRD-001]', 'docs/adr/ADR-001.md'),
+        doc('id: WO-001\ntype: WO\ntitle: Primera búsqueda\nstatus: done\nimplements: [SDD-001, ADR-001]\nassigned_to: "agent:rsi"\ncreated_at: 2026-01-03', 'docs/wo/WO-001.md'),
+        doc('id: WO-002\ntype: WO\ntitle: Segunda\nstatus: pending\nimplements: [SDD-001]', 'docs/wo/WO-002.md'),
+        doc('id: WO-003\ntype: WO\ntitle: Tercera Ñ\nstatus: in_progress\nimplements: [ADR-001]\nassigned_to: "dev:ana"', 'docs/wo/WO-003.md'),
+        doc('id: WO-004\ntype: WO\ntitle: Archivada\nstatus: archived\nimplements: [SDD-001]', 'docs/wo/WO-004.md'),
+        doc('id: ART-001\ntype: ART\ntitle: Nota de reunión\nprovides_context_for: [PRD-001]', 'docs/art/ART-001.md'),
+        doc('id: FB-001\ntype: FB\ntitle: Comentario suelto\nstatus: new\nroot: true', 'docs/fb/FB-001.md'),
+      ],
+      // Mixed case and punctuation: the tree sorts these as `localeCompare` does.
+      governed: ['src/b.ts', 'src/B.ts', 'src/a_b.ts', 'src/a-b.ts', 'src/a.ts', 'src/a1.ts', 'src/Á.ts', 'src/z/ñ.ts', '.env.example'].map((path, index) => ({
+        blueprintId: 'SDD-001', key: path, path, symbol: index === 0 ? 'fn' : null, status: index % 2 ? ('out_of_sync' as const) : ('synced' as const), reason: 'unchanged' as const, hash: 'x',
+      })),
+      reviewNeeded: [{ blueprintId: 'SDD-001', featureId: 'PRD-001' }],
+      commits: [commit('1', ['WO-001']), commit('2', ['WO-001', 'WO-002'])],
+    });
+  });
+  afterAll(() => parity?.close());
+
+  /** Who may ask, the same for every route. */
+  async function access(path: string): Promise<void> {
+    await parity.same(`${base}${path}`, { cookie: viewer, status: 200 });
+    await parity.same(`${base}${path}`, { cookie: outsider, status: 404 });
+    await parity.same(`${base}${path}`, { status: 401 });
+    await parity.same(`${emptyBase}${path}`, { cookie: viewer, status: 404 });
+  }
+
+  test('node detail and branch', async () => {
+    await access('/node/PRD-001');
+    await access('/branch/PRD-001');
+    for (const id of ['PRD-001', 'PRD-002', 'SDD-001', 'ADR-001', 'WO-001', 'WO-002', 'ART-001', 'FB-001']) {
+      await parity.same(`${base}/node/${id}`, { cookie: owner, status: 200 });
+      await parity.same(`${base}/branch/${id}`, { cookie: owner, status: 200 });
+    }
+    for (const id of ['PRD-999', '%C3%B1%27%22%5C%24x', 'code%3Asrc%2Fa.ts', 'a%00b']) {
+      await parity.same(`${base}/node/${id}`, { cookie: owner, status: 404 });
+      await parity.same(`${base}/branch/${id}`, { cookie: owner, status: 404 });
+    }
+    await parity.same(`${emptyBase}/node/PRD-001`, { cookie: owner, status: 404 });
+    await parity.same(`${emptyBase}/branch/PRD-001`, { cookie: owner, status: 404 });
+    const branch = (await parity.same(`${base}/branch/PRD-001`, { cookie: owner, status: 200 })) as { nodes: unknown[] };
+    expect(branch.nodes.length).toBeGreaterThan(15);
+  });
+});
