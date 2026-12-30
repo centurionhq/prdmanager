@@ -1031,18 +1031,17 @@ impl<'doc> TransactionMut<'doc> {
             }
         };
 
-        // prdm: an item joins only neighbours of its own list. An update whose origins point into another
-        // one would link them, and a block freed by a later squash would stay reachable. No Yjs client
-        // writes such an item: it is discarded, as one whose parent is gone.
-        let foreign = |neighbour: Option<ItemPtr>| {
-            neighbour.is_some_and(|n| {
-                !matches!(&n.parent, TypePtr::Branch(p) if std::ptr::eq::<Branch>(&**p, &*parent))
-                    || n.parent_sub != item.parent_sub
-            })
-        };
-        if foreign(item.left) || foreign(item.right) {
-            self.integrate_gc(item.range(), offset);
-            return None;
+        // prdm: an item is only linked after one of its own list. It can name another when it says both its
+        // parent and its origin, which a block split because part of it was already known does (`fm` was
+        // at those clocks, the update says `body`). Linked across lists, a later squash frees a block
+        // that stays reachable. Such an item is discarded, as one whose parent is gone.
+        if let Some(left) = item.left {
+            if !matches!(&left.parent, TypePtr::Branch(p) if std::ptr::eq::<Branch>(&**p, &*parent))
+                || left.parent_sub != item.parent_sub
+            {
+                self.integrate_gc(item.range(), offset);
+                return None;
+            }
         }
 
         if item.detect_conflict() {

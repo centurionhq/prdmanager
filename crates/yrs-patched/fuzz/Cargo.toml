@@ -1,0 +1,23 @@
+# prdm: hostile updates against this copy of `yrs`. Needs a nightly toolchain and `cargo install cargo-fuzz`:
+# cargo +nightly fuzz run updates --fuzz-dir crates/yrs-patched/fuzz -- -timeout=10
+[package]
+name = "yrs-fuzz"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+arbitrary = "1"
+libfuzzer-sys = "0.4"
+yrs = { path = "..", features = ["weak"] }
+
+[[bin]]
+name = "updates"
+path = "fuzz_targets/updates.rs"
+test = false
+doc = false
+
+[workspace]

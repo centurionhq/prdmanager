@@ -149,3 +149,16 @@ fn deleting_deeply_nested_types() {
             .expect("no panic");
     }
 }
+
+/// A block split because part of it was already known says both its parent and its origin, and they can
+/// disagree: `fm` had those clocks and the update says `body`. Found by `fuzz/`.
+#[test]
+fn a_split_block_that_names_another_list() {
+    apply_checked(&[
+        &[1, 1, 4, 3, 4, 1, 2, 102, 109, 1, 97, 0],
+        &[
+            3, 4, 4, 2, 1, 1, 4, 98, 111, 100, 121, 4, 0, 1, 0, 1, 0, 1, 1, 1, 0, 0, 1, 1, 2, 0, 0,
+            1, 0,
+        ],
+    ]);
+}
