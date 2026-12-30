@@ -44,6 +44,7 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
                 ))
         })
         .unwrap_or_default();
+    let (agent_routes, agent_relay) = agent::router(settings, proxy.clone(), headers.clone());
     Router::new()
         .merge(files::router())
         .merge(graph_reads::router())
@@ -52,7 +53,7 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
         .merge(designs::router())
         .merge(orgs::router())
         .merge(construir::router())
-        .merge(agent::router(settings))
+        .merge(agent_routes)
         .merge(writes::router(proxy.clone()))
         .merge(sync::router(settings, trust_proxy, proxy.clone()))
         .merge(derived::router())
@@ -63,6 +64,7 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
         .route_layer(compression())
         .route_layer(middleware::map_response_with_state(headers.clone(), finish))
         // After the layers: what MCP forwards must come back as Node sent it. It finishes its own answers.
+        .merge(agent_relay)
         .merge(mcp::router(proxy.clone(), headers))
         // With its own layers: better-auth names no charset.
         .merge(auth)

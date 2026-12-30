@@ -105,12 +105,22 @@ async fn complete(State(model): State<Model>, body: Bytes) -> Body {
     Body::from_stream(futures_util::stream::iter(chunks.map(Ok::<_, Infallible>)))
 }
 
+/// Node running a turn of Construir: says a word and, unless told to end, nothing more.
+async fn node_turn(body: String) -> Body {
+    let first = futures_util::stream::iter([Ok::<_, Infallible>(Bytes::from_static(b"a medias"))]);
+    if body.contains("fin") {
+        return Body::from_stream(first);
+    }
+    Body::from_stream(first.chain(futures_util::stream::pending()))
+}
+
 struct Setup {
     gateway: SocketAddr,
     pool: PgPool,
     model: Model,
     cookie: String,
     csrf: String,
+    config: prdm_server::config::Config,
 }
 
 async fn setup(extra: &[(&str, &str)]) -> Setup {
@@ -140,7 +150,15 @@ async fn setup(extra: &[(&str, &str)]) -> Setup {
             .with_state(model.clone()),
     )
     .await;
-    let node = support::serve(Router::new().fallback(any(|| async { "node" }))).await;
+    let node = support::serve(
+        Router::new()
+            .route(
+                "/api/app/organizations/{org}/projects/{project}/construir/conversations/{id}/messages",
+                post(node_turn),
+            )
+            .fallback(any(|| async { "node" })),
+    )
+    .await;
     let vars: Vec<(String, String)> = [
         ("PRDM_GATEWAY_UPSTREAM", format!("http://{node}")),
         ("DATABASE_URL", database),
@@ -182,6 +200,7 @@ async fn setup(extra: &[(&str, &str)]) -> Setup {
             secret.split(';').next().unwrap()
         ),
         csrf: csrf.token,
+        config,
     }
 }
 
@@ -229,6 +248,27 @@ impl Setup {
             .header("x-csrf-token", &self.csrf)
             .header("x-construir-turn", "t1")
             .body(body.to_string())
+    }
+
+    /// A request to Construir's conversations; `path` is what follows that prefix.
+    fn construir(&self, path: &str, body: &Value) -> reqwest::RequestBuilder {
+        let url = format!(
+            "http://{}/api/app/organizations/one/projects/p/construir/conversations{path}",
+            self.gateway
+        );
+        reqwest::Client::new()
+            .post(url)
+            .header("cookie", &self.cookie)
+            .header("sec-fetch-site", "same-origin")
+            .header("x-csrf-token", &self.csrf)
+            .body(body.to_string())
+    }
+
+    async fn made(&self, path: &str, body: &Value) -> (u16, Value) {
+        let response = self.construir(path, body).send().await.unwrap();
+        let status = response.status().as_u16();
+        let text = response.text().await.unwrap();
+        (status, serde_json::from_str(&text).unwrap_or(json!(text)))
     }
 
     fn say(&self, replies: Vec<Reply>) {
@@ -509,4 +549,117 @@ async fn what_stops_a_message_before_the_model_is_asked() {
     assert!(limited.headers().contains_key("retry-after"));
     assert!(setup.saved().await.is_empty());
     assert!(setup.model.asked.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres, FalkorDB and node"]
+async fn a_conversation_of_construir_is_created_and_forked() {
+    let setup = setup(&[]).await;
+    let (status, created) = setup.made("", &json!({ "docId": "FR-001" })).await;
+    assert_eq!(status, 200, "{created}");
+    let conversation = &created["conversation"];
+    assert_eq!(conversation["docId"], "FR-001");
+    assert!(conversation["title"].is_string());
+    assert_eq!(setup.made("", &json!({ "docId": "FR-999" })).await.0, 404);
+    assert_eq!(setup.made("", &json!({ "title": "a\nb" })).await.0, 400);
+    assert_eq!(setup.made("", &json!({ "other": 1 })).await.0, 400);
+
+    let id = conversation["id"].as_str().unwrap().to_owned();
+    sqlx::query(
+        "INSERT INTO agent_messages (org_id, conversation_id, seq, role, content, tool_calls, tool_call_id, total_tokens) \
+         VALUES ('o1', $1::uuid, 1, 'user', 'hola', NULL, NULL, NULL), \
+                ('o1', $1::uuid, 2, 'assistant', '', '[{\"id\":\"c\",\"name\":\"t\",\"argumentsJson\":\"{}\"}]', NULL, 7), \
+                ('o1', $1::uuid, 3, 'tool', '{}', NULL, 'c', NULL), \
+                ('o1', $1::uuid, 4, 'assistant', 'listo', NULL, NULL, 9)",
+    )
+    .bind(&id)
+    .execute(&setup.pool)
+    .await
+    .unwrap();
+    let message = |seq: i32| {
+        let pool = setup.pool.clone();
+        let id = id.clone();
+        async move {
+            sqlx::query_scalar::<_, String>(
+                "SELECT id::text FROM agent_messages WHERE conversation_id = $1::uuid AND seq = $2",
+            )
+            .bind(id)
+            .bind(seq)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+
+    let fork = format!("/{id}/fork");
+    // Cut at the call: its result comes along.
+    let asked = json!({ "messageId": message(2).await });
+    let (status, forked) = setup.made(&fork, &asked).await;
+    assert_eq!(status, 200, "{forked}");
+    assert_eq!(forked["conversation"]["forkedFromId"], id.as_str());
+    assert_eq!(forked["conversation"]["docId"], "FR-001");
+    let copied: Vec<(i32, String, Option<i32>)> = sqlx::query_as(
+        "SELECT seq, role::text, total_tokens FROM agent_messages WHERE conversation_id = $1::uuid ORDER BY seq",
+    )
+    .bind(forked["conversation"]["id"].as_str().unwrap())
+    .fetch_all(&setup.pool)
+    .await
+    .unwrap();
+    let expected = [(1, "user"), (2, "assistant"), (3, "tool")];
+    assert_eq!(copied.len(), expected.len());
+    for (row, (seq, role)) in copied.iter().zip(expected) {
+        assert_eq!((row.0, row.1.as_str(), row.2), (seq, role, None));
+    }
+    let unknown = json!({ "messageId": "00000000-0000-0000-0000-000000000000" });
+    assert_eq!(setup.made(&fork, &unknown).await.0, 404);
+    assert_eq!(setup.made("/nada/fork", &unknown).await.0, 404);
+    assert_eq!(setup.made(&fork, &json!({})).await.0, 400);
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres, FalkorDB and node"]
+async fn both_chats_share_one_turn_per_person_and_a_shutdown_ends_it() {
+    let setup = setup(&[]).await;
+    let turn = "/00000000-0000-0000-0000-000000000000/messages";
+    let message = json!({ "message": "hola" });
+    let over = json!({ "message": "fin" });
+
+    // A turn of Construir holds the place while Node streams it.
+    let relayed = setup.construir(turn, &message).send().await.unwrap();
+    let (_, stream) = until_said(relayed).await;
+    let busy = setup.post("messages", &message).send().await.unwrap();
+    assert_eq!(busy.status(), 409);
+    drop(stream);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let ended = setup.construir(turn, &over).send().await.unwrap();
+    assert_eq!(ended.text().await.unwrap(), "a medias");
+
+    // And a turn of the document chat holds it against Construir.
+    setup.say(vec![Reply::Hang]);
+    let response = setup.post("messages", &message).send().await.unwrap();
+    let (read, stream) = until_said(response).await;
+    let busy = setup.construir(turn, &over).send().await.unwrap();
+    assert_eq!(busy.status(), 409);
+
+    let (events, ()) = tokio::join!(
+        rest(read, stream),
+        prdm_server::drain_turns(&setup.config, true)
+    );
+    assert_eq!(
+        events.last(),
+        Some(&json!({ "type": "done", "finishReason": "interrupted" }))
+    );
+    let saved = setup.saved().await;
+    assert_eq!(saved.last().unwrap().3.as_deref(), Some("interrupted"));
+    // What was reserved and not spent is given back.
+    let spent = setup.spent().await;
+    assert!((1..10_000).contains(&spent), "{spent}");
+    for refused in [
+        setup.post("messages", &message),
+        setup.construir(turn, &over),
+    ] {
+        let response = refused.send().await.unwrap();
+        assert_eq!(response.status(), 409);
+        assert!(response.text().await.unwrap().contains("reiniciando"));
+    }
 }

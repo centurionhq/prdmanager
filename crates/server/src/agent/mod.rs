@@ -1,9 +1,12 @@
 //! The chat of the document agent (SDD-009, SDD-183; `api/documents-agent.ts` in Node), over the loop
-//! of `prdm-agent`: messages as server-sent events and «Detener». Off unless `PRDM_GATEWAY_AGENT=1`.
-//! Accepting or rejecting a proposal writes the collaborative document and stays in Node.
+//! of `prdm-agent`: messages as server-sent events and «Detener»; and the start and the fork of a
+//! Construir conversation. Off unless `PRDM_GATEWAY_AGENT=1`. What writes the collaborative document
+//! (accepting a proposal, the turns of Construir) stays in Node.
 
+mod conversations;
 mod document;
 mod prompt;
+mod relay;
 mod routes;
 mod schema;
 mod store;
@@ -17,6 +20,7 @@ use std::{
 use axum::{routing::post, Extension, Router};
 use prdm_agent::{deepseek, Turns};
 
+use crate::api::SecurityHeaders;
 use crate::{auth::Windows, quotas::Limits, state, state::AppState};
 
 /// What the chat reads from the environment, with the names of Node. It holds the provider's key.
@@ -27,6 +31,8 @@ pub(crate) struct Settings {
     limits: Limits,
     reservation_tokens: i64,
     requests_per_minute: u32,
+    /// One turn per person in this process, whichever chat asks.
+    turns: Turns,
 }
 
 /// A positive integer of `name`, or its default when unset.
@@ -80,6 +86,7 @@ impl Settings {
             limits,
             reservation_tokens: positive(&var, "PRDM_AGENT_CHAT_RESERVATION_TOKENS", 160_000)?,
             requests_per_minute: positive(&var, "PRDM_AGENT_RPM_PER_USER", 10)?,
+            turns: Turns::default(),
         })))
     }
 }
@@ -88,16 +95,37 @@ impl Settings {
 struct Shared {
     llm: deepseek::DeepSeek,
     settings: Arc<Settings>,
-    /// One turn per person, in this process.
-    turns: Turns,
     rate: Mutex<Windows<String>>,
 }
 
 const RATE_WINDOW: Duration = Duration::from_secs(60);
+/// How long a shutdown waits for the turns to end, and then for the ones it cut to be saved.
+const DRAIN_GRACE: Duration = Duration::from_secs(45);
+const DRAIN_SAVE: Duration = Duration::from_secs(10);
 
-pub(crate) fn router(settings: &state::Settings) -> Router<AppState> {
+/// Takes no new turns and waits for those running; `now` cuts them without waiting. A turn that is cut is
+/// saved as `interrupted` and gives back what it did not spend of its reservation.
+pub(crate) async fn drain(settings: &Settings, now: bool) {
+    let turns = &settings.turns;
+    let running = turns.busy();
+    let grace = if now { Duration::ZERO } else { DRAIN_GRACE };
+    turns.drain(grace, DRAIN_SAVE).await;
+    if running {
+        // For the end of their streams to reach the browser before the process exits.
+        tokio::time::sleep(Duration::from_millis(250)).await;
+    }
+}
+
+/// The agent's routes, and apart the relay of Construir's turns to `upstream`, which goes after the
+/// gateway's layers: what Node answers comes back as it sent it.
+pub(crate) fn router(
+    settings: &state::Settings,
+    upstream: axum::Router,
+    headers: SecurityHeaders,
+) -> (Router<AppState>, Router<AppState>) {
+    let off = || (Router::new(), Router::new());
     let Some(settings) = settings.agent.clone() else {
-        return Router::new();
+        return off();
     };
     let mut config = deepseek::Config::new(settings.api_key.clone());
     if let Some(url) = &settings.base_url {
@@ -110,21 +138,36 @@ pub(crate) fn router(settings: &state::Settings) -> Router<AppState> {
         Ok(llm) => llm,
         Err(error) => {
             tracing::error!(%error, "the agent chat is left to Node");
-            return Router::new();
+            return off();
         }
     };
     let shared = Arc::new(Shared {
         llm,
         settings,
-        turns: Turns::default(),
         rate: Mutex::default(),
     });
     let agent =
         "/api/app/organizations/{org_slug}/projects/{project_slug}/documents/{doc_id}/agent";
-    Router::new()
+    let construir =
+        "/api/app/organizations/{org_slug}/projects/{project_slug}/construir/conversations";
+    let relayed = Router::new()
+        .route(
+            &format!("{construir}/{{conversation_id}}/messages"),
+            post(relay::construir_turn),
+        )
+        .layer(Extension(relay::Upstream(upstream)))
+        .layer(Extension(headers))
+        .layer(Extension(shared.clone()));
+    let routes = Router::new()
+        .route(construir, post(conversations::create))
+        .route(
+            &format!("{construir}/{{conversation_id}}/fork"),
+            post(conversations::fork),
+        )
         .route(&format!("{agent}/messages"), post(routes::message))
         .route(&format!("{agent}/stop"), post(routes::stop))
-        .layer(Extension(shared))
+        .layer(Extension(shared));
+    (routes, relayed)
 }
 
 #[cfg(test)]

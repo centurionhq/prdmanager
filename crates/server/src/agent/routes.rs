@@ -88,6 +88,7 @@ pub(super) async fn stop(
         .ok_or_else(invalid_body)?;
     let document = document(&state, &access, &params).await?;
     let stopped = shared
+        .settings
         .turns
         .stop(&access.user_id, &document.id.to_string(), turn)
         .await;
@@ -95,7 +96,7 @@ pub(super) async fn stop(
 }
 
 /// `429` with `retry-after` once a person asks more often than the minute allows.
-fn limited(shared: &Shared, user: &str) -> Option<Response> {
+pub(super) fn limited(shared: &Shared, user: &str) -> Option<Response> {
     let now = Instant::now();
     let mut rate = shared.rate.lock().unwrap_or_else(PoisonError::into_inner);
     let key = user.to_owned();
@@ -109,6 +110,14 @@ fn limited(shared: &Shared, user: &str) -> Option<Response> {
         .headers_mut()
         .insert(header::RETRY_AFTER, HeaderValue::from(seconds));
     Some(response)
+}
+
+/// The `409` of a turn that may not start.
+pub(super) fn refused(refusal: &Refused) -> ApiError {
+    ApiError::conflict(match refusal {
+        Refused::Busy => "an agent conversation is already streaming for this user",
+        Refused::Draining => "El servidor se está reiniciando. Probá de nuevo en un minuto.",
+    })
 }
 
 /// Everything a turn owns.
@@ -152,16 +161,10 @@ pub(super) async fn message(
         .filter(|id| turn_id(id))
         .unwrap_or_default();
     let guard = shared
+        .settings
         .turns
         .begin(&access.user_id, &document.id.to_string(), asked)
-        .map_err(|refused| {
-            ApiError::conflict(match refused {
-                Refused::Busy => "an agent conversation is already streaming for this user",
-                Refused::Draining => {
-                    "El servidor se está reiniciando. Probá de nuevo en un minuto."
-                }
-            })
-        })?;
+        .map_err(|refusal| refused(&refusal))?;
 
     let (ready, started) = oneshot::channel();
     let (frames, mut stream) = mpsc::unbounded_channel::<String>();
@@ -206,7 +209,7 @@ async fn watch_session(
         tokio::time::sleep(SESSION_CHECK).await;
         // A database that fails to answer says nothing about the session.
         if matches!(auth.optional(headers).await, Ok(None)) {
-            shared.turns.abort_user(user);
+            shared.settings.turns.abort_user(user);
         }
     }
 }

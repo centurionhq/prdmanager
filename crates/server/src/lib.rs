@@ -1,5 +1,8 @@
 //! The always-on Rust front of the prdm server (SDD-175 phase 1).
 
+// The `Send` proof of a spawned turn goes through every query of its tools.
+#![recursion_limit = "256"]
+
 mod accounts;
 mod agent;
 mod api;
@@ -61,6 +64,14 @@ pub async fn startup(config: &Config) {
             tracing::warn!(removed, "removed stray superadmin organization memberships");
         }
         Err(error) => tracing::error!(message = error.message(), "startup cleanup failed"),
+    }
+}
+
+/// Ends the agent's turns before the process does: no new ones, and those running are waited for, or cut
+/// right away with `now`. Without the agent here there is nothing to wait for.
+pub async fn drain_turns(config: &Config, now: bool) {
+    if let Some(settings) = config.api.as_ref().and_then(|api| api.agent.as_ref()) {
+        agent::drain(settings, now).await;
     }
 }
 
