@@ -666,7 +666,7 @@ PRD-008 separa la suite en tests sin BD y tests con BD, y mueve casi toda la val
 | Etapa | Qué corre | BD |
 |---|---|---|
 | **pre-commit** | A la vez: `npm run typecheck` y `vitest related --run` sobre los archivos staged (proyectos `unit-node`/`unit-jsdom`). Los tests con BD no corren acá, ni los relacionados con el cambio: los corre pre-push | **No** |
-| **pre-push** | `npm run build` y solo las pruebas relacionadas con lo que la rama cambia desde `origin/main` (unitarias, con BD y, si cambia `crates/server`, la paridad de la puerta). El e2e se corre a mano al cerrar un cuerpo de trabajo (`npm run test:e2e`); `PRDM_PUSH_FULL=1 git push` corre todo | Sí, las relacionadas |
+| **pre-push** | `npm run build` y solo las pruebas relacionadas con lo que la rama cambia desde `origin/main` (unitarias, con BD; las de `packages/db` si cambian las migraciones o los servicios; la paridad de la puerta si cambia `crates/server`). El e2e se corre a mano al cerrar un cuerpo de trabajo (`npm run test:e2e`); `PRDM_PUSH_FULL=1 git push` corre todo | Sí, las relacionadas |
 | **CI (GitHub Actions)** | solo `npm audit` | **No** |
 
 Comandos:

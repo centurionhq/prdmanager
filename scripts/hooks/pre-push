@@ -11,7 +11,8 @@
  *   2. the unit tests Vitest relates to the change (`--changed`)
  *   3. npm run check:test-projects, when a test file or the Vitest config changes
  *   4. npm run test:services:check, then the `db` tests related to the change
- *   5. the gateway parity suites, when `crates/server` changes
+ *   5. the `packages/db` suites, when the migrations or the test services change (nothing imports them)
+ *   6. the gateway parity suites, when `crates/server` changes
  *
  * The e2e journey is not part of a push: run `npm run test:e2e` once a body of work is complete.
  * `PRDM_PUSH_FULL=1 git push` runs every test and the e2e journey.
@@ -97,8 +98,9 @@ const stages = [
     ? [{ name: 'test:unit', run: commandStage('npx', ['vitest', 'run', '--project', 'unit-node', '--project', 'unit-jsdom', ...scope]) }]
     : []),
   ...(plan.testProjects ? [{ name: 'check:test-projects', run: npmStage('check:test-projects') }] : []),
-  ...(plan.db || plan.gateway ? [{ name: 'test:services:check', run: npmStage('test:services:check') }] : []),
+  ...(plan.db || plan.schema || plan.gateway ? [{ name: 'test:services:check', run: npmStage('test:services:check') }] : []),
   ...(plan.db ? [{ name: 'test:db', run: commandStage(process.execPath, [dbTests, ...scope]) }] : []),
+  ...(plan.schema ? [{ name: 'test:db schema', run: commandStage(process.execPath, [dbTests, 'packages/db/']) }] : []),
   ...(plan.gateway ? [{ name: 'test:db gateway', run: commandStage(process.execPath, [dbTests, 'gateway']) }] : []),
   ...(plan.full ? [{ name: 'e2e', run: e2eStage }] : []),
 ];

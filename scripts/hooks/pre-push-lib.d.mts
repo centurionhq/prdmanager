@@ -38,4 +38,4 @@ export declare function findChromiumInstallDir(options?: FindChromiumInstallDirO
 export declare function planPush(
   changedFiles: string[] | null,
   env?: NodeJS.ProcessEnv,
-): { full: boolean; unit: boolean; db: boolean; gateway: boolean; testProjects: boolean };
+): { full: boolean; unit: boolean; db: boolean; schema: boolean; gateway: boolean; testProjects: boolean };

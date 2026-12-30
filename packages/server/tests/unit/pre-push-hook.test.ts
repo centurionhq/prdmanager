@@ -157,9 +157,16 @@ test('the real PLAYWRIGHT_BROWSERS_PATH default matches this machine (sanity che
 
 describe('planPush', () => {
   test('runs only what the change calls for, and no e2e', () => {
-    expect(planPush(['docs/a.md'], {})).toEqual({ full: false, unit: false, db: false, gateway: false, testProjects: false });
+    expect(planPush(['docs/a.md'], {})).toEqual({ full: false, unit: false, db: false, schema: false, gateway: false, testProjects: false });
     expect(planPush(['packages/db/src/pool.ts'], {})).toMatchObject({ unit: true, db: true, gateway: false, full: false });
     expect(planPush(['crates/server/src/lib.rs'], {})).toMatchObject({ unit: false, db: false, gateway: true });
+  });
+
+  // Vitest's `--changed` follows imports only: nothing imports a migration or the Postgres init script.
+  test('runs the database package suites when the schema or the test services change', () => {
+    for (const file of ['packages/db/migrations/0099_x.sql', 'docker/postgres/init/01-roles.sh', 'docker-compose.yml']) {
+      expect(planPush([file], {}).schema, file).toBe(true);
+    }
   });
 
   test('runs everything when asked, or when the change cannot be known', () => {
