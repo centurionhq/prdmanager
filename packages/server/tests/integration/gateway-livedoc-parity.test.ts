@@ -224,6 +224,10 @@ describe.skipIf(!GATEWAY_BIN || !COLLAB_BIN)('gateway parity: the routes of the 
     await same('POST', 'documents/PRD-001/archive', 409);
     await same('POST', 'documents/ADR-002/archive', 403, undefined, editor);
     await same('POST', 'documents/ADR-002/archive', 200);
+    // No version is restored into an archived or generated document.
+    await same('POST', 'documents/ADR-002/versions/1/restore', 409);
+    await seed('ART-009', markdown('ART-009'), 'published', 'generated');
+    await same('POST', 'documents/ART-009/versions/1/restore', 409);
   });
 
   test('an agent proposal is accepted, goes stale or is rejected', async () => {
