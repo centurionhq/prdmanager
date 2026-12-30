@@ -38,6 +38,7 @@ pub use bearer::{BearerAuth, Scope, Token, TokenKind};
 pub use cookies::{Cookie, CookieMode, Cookies};
 pub use csrf::{issue as issue_csrf, Csrf};
 pub use limits::{Attempt, RateLimits};
+pub use routes::bootstrap;
 pub(crate) use routes::is_email;
 
 /// The name better-auth gives the session cookie (`buildAuth` in `packages/server`), from the

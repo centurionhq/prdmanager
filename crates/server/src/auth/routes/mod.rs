@@ -5,6 +5,7 @@
 //! A request passes, in this order: the `Host` guard, the body parser, the list of routes, the
 //! attempt limits, the origin check and the route.
 
+pub mod bootstrap;
 mod call;
 mod origin;
 mod password_routes;

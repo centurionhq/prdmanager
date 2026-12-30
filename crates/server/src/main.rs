@@ -7,6 +7,16 @@ static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut arguments = std::env::args().skip(1);
+    if arguments.next().as_deref() == Some("bootstrap-superadmin") {
+        let additional = arguments.any(|argument| argument == "--additional");
+        let var = |name: &str| std::env::var(name).ok();
+        if let Err(error) = prdm_server::bootstrap_superadmin_command(additional, var).await {
+            eprintln!("[bootstrap-superadmin] {error}");
+            std::process::exit(1);
+        }
+        return Ok(());
+    }
     let config = Config::from_vars(|name| std::env::var(name).ok())?;
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_new(&config.log_filter)?)

@@ -16,6 +16,8 @@ export interface Send {
   raw?: string;
   cookie?: string;
   headers?: Record<string, string>;
+  /** No cookie and no CSRF token: what a program with an API token sends. */
+  bare?: boolean;
 }
 
 export interface Answer {
@@ -117,19 +119,17 @@ export function accountsSides(parity: GatewayParity, sink: SmtpSink) {
         alias(project.graphProjectId, `${label}-graph`);
         return project;
       },
-      async send(label, method, url, { json, raw, cookie, headers = {} } = {}) {
+      async send(label, method, url, { json, raw, cookie, headers = {}, bare = false } = {}) {
         step += 1;
         csrf ??= (await csrfHandshake(parity.app, { host }, parity.env.publicUrl)).headers;
         const body = raw ?? (json === undefined ? undefined : JSON.stringify(json));
         const all: Record<string, string> = {
           host,
-          origin: csrf['origin']!,
-          'x-csrf-token': csrf['x-csrf-token']!,
+          ...(bare ? {} : { origin: csrf['origin']!, 'x-csrf-token': csrf['x-csrf-token']!, cookie: [cookie, csrf['cookie']].filter(Boolean).join('; ') }),
           // One address per step, the same on both sides: the limits count by address.
           'x-forwarded-for': `10.${network}.0.${step}`,
           'user-agent': 'parity',
           ...(json === undefined ? {} : { 'content-type': 'application/json' }),
-          cookie: [cookie, csrf['cookie']].filter(Boolean).join('; '),
           ...headers,
         };
         let status: number;

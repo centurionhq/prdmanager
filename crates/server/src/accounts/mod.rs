@@ -1,5 +1,5 @@
-//! The writes of accounts (SDD-176 phase 5): organizations, their members, invitations and access
-//! requests, as the `/api/app` routes of Node answer them. Only with `PRDM_GATEWAY_AUTH=1`; without
+//! The writes of accounts (SDD-176 phase 5): organizations, their members, invitations, access
+//! requests, projects, tokens and the profile, and `GET /api/v1/me`, as the `/api/app` routes of Node answer them. Only with `PRDM_GATEWAY_AUTH=1`; without
 //! it these paths are forwarded.
 //!
 //! A request that writes passes, in Node's order, the CSRF check and the body parser ([`gate`]) and
@@ -9,6 +9,9 @@ mod access_requests;
 mod input;
 mod invitations;
 mod organizations;
+mod profile;
+mod projects;
+mod tokens;
 
 use std::{net::SocketAddr, sync::Arc};
 
@@ -16,11 +19,12 @@ use axum::{
     extract::{ConnectInfo, FromRequestParts},
     http::{header, request::Parts},
     middleware,
-    routing::{delete, post},
+    routing::{delete, get, patch, post},
     Router,
 };
 use serde_json::{Map, Value};
 use sqlx::{PgConnection, PgPool};
+use uuid::Uuid;
 
 use crate::{
     auth::{mail::Mailer, CookieMode, Cookies, RateLimits},
@@ -67,7 +71,40 @@ fn routes() -> Router<AppState> {
             concat!("/api/app/organizations/{org_slug}/", $rest)
         };
     }
+    macro_rules! project {
+        ($rest:literal) => {
+            concat!(
+                "/api/app/organizations/{org_slug}/projects/{project_slug}",
+                $rest
+            )
+        };
+    }
     Router::new()
+        .route(org!("projects"), post(projects::create))
+        .route(project!("/settings"), patch(projects::update_settings))
+        .route(project!("/archive"), post(projects::archive))
+        .route(project!("/unarchive"), post(projects::unarchive))
+        .route(project!("/members"), post(projects::add_member))
+        .route(
+            project!("/members/{user_id}"),
+            delete(projects::remove_member).patch(projects::change_member),
+        )
+        .route(project!("/ci-tokens"), post(tokens::create_ci))
+        .route(
+            project!("/ci-tokens/{token_id}/revoke"),
+            post(tokens::revoke_ci),
+        )
+        .route("/api/app/tokens", post(tokens::create_personal))
+        .route(
+            "/api/app/tokens/{token_id}/revoke",
+            post(tokens::revoke_personal),
+        )
+        .route("/api/app/profile/handle", post(profile::set_handle))
+        .route(
+            "/api/app/profile/work-profile",
+            post(profile::set_work_profile),
+        )
+        .route("/api/v1/me", get(tokens::me))
         .route("/api/app/admin/organizations", post(organizations::create))
         .route(
             "/api/app/organizations/active",
@@ -139,8 +176,35 @@ impl Caller {
         target: &str,
         metadata: Value,
     ) -> Result<(), ApiError> {
+        self.record(conn, None, actor, action, target, metadata)
+            .await
+    }
+
+    /// The same, for something of one project.
+    async fn audit_project(
+        &self,
+        conn: &mut PgConnection,
+        project: Uuid,
+        actor: &str,
+        action: &str,
+        target: &str,
+        metadata: Value,
+    ) -> Result<(), ApiError> {
+        self.record(conn, Some(project), actor, action, target, metadata)
+            .await
+    }
+
+    async fn record(
+        &self,
+        conn: &mut PgConnection,
+        project_id: Option<Uuid>,
+        actor: &str,
+        action: &str,
+        target: &str,
+        metadata: Value,
+    ) -> Result<(), ApiError> {
         let entry = audit::Entry {
-            project_id: None,
+            project_id,
             actor_type: "user".into(),
             actor_id: actor.into(),
             action: action.into(),

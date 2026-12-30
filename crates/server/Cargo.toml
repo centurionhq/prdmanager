@@ -31,6 +31,8 @@ regex = "1"
 # The password hashes of better-auth, over the NFKC form of the password.
 scrypt = { version = "0.11", default-features = false }
 unicode-normalization = "0.1"
+# The hidden password prompt of `bootstrap-superadmin`.
+rpassword = "7"
 # The MCP of the gateway: server side, streamable HTTP. rust-version 1.88.
 rmcp = { version = "=3.17.1", default-features = false, features = ["server", "transport-streamable-http-server"] }
 serde = { version = "1", features = ["derive"] }

@@ -3,6 +3,7 @@
 mod accounts;
 mod api;
 pub mod auth;
+mod cli;
 pub mod config;
 mod construir;
 pub mod derived;
@@ -28,6 +29,7 @@ pub mod sync;
 pub mod writes;
 
 use axum::{extract::Request, routing::get, Json, Router};
+pub use cli::bootstrap_superadmin_command;
 use config::Config;
 pub use server::{serve, HEADER_READ_TIMEOUT};
 use tower_http::trace::TraceLayer;
