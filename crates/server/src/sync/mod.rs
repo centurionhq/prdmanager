@@ -8,6 +8,7 @@
 mod acknowledge;
 mod baseline;
 mod governance;
+mod impacts;
 mod oidc;
 mod reports;
 
@@ -73,6 +74,7 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, node: Router) -> Ro
     Router::new()
         .merge(acknowledge::router())
         .merge(governance::router())
+        .merge(impacts::router())
         .merge(reports::router())
         .merge(baseline::router())
         .route_layer(Extension(Ctx {

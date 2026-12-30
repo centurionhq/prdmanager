@@ -340,4 +340,55 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: sync', () => {
     await sql(`UPDATE documents SET origin = 'collab' WHERE project_id = $1 AND doc_id = 'WO-002'`, [ofRust.id]);
     expect((await onRust('POST', url(ofRust), json(b.headers), byToken)).status).toBe(FORWARDED);
   });
+
+  /** SDD-001 declares a path only others touch, and its own work touched a file it does not declare. */
+  async function drifted() {
+    const project = await parity.project(org.id);
+    const blueprint = (id: string, paths: string[]) => publish(project, id, 'SDD', markdown(id, 'SDD', `status: active\narchitects: [FR-001]\nimpacts_paths: ${JSON.stringify(paths)}`, '## Tareas\n\n- [ ] una'));
+    const order = (id: string, of: string) => publish(project, id, 'WO', markdown(id, 'WO', `status: pending\nimplements: [${of}]\nsource_task: s`));
+    await blueprint('SDD-001', ['src/**', 'shared/x.ts', 'unused.ts']);
+    await blueprint('SDD-002', ['shared/x.ts', 'lib/owned.ts']);
+    await order('WO-001', 'SDD-001');
+    await order('WO-002', 'SDD-002');
+    const commits: [string, string, string[]][] = [['1', 'WO-001', ['src/a.ts', 'docs/new.md', 'lib/owned.ts']], ['2', 'WO-002', ['shared/x.ts']], ['3', 'WO-002', ['shared/x.ts']], ['4', 'WO-002', ['shared/x.ts']]];
+    for (const [digit, wo, files] of commits) {
+      await sql(`INSERT INTO commits (project_id, sha, org_id, trust, author, date, subject, refs, files) VALUES ($1, $2, $3, 'preview', 'a', '2026-02-01', 's', $4, $5)`, [project.id, digit.repeat(40), org.id, [wo], files]);
+    }
+    const token = await ci(project);
+    const issues = [{ kind: 'code_out_of_sync', severity: 'error', nodeId: 'SDD-001', target: 'shared/x.ts', message: 'm' }];
+    await sql(`INSERT INTO code_reports (project_id, org_id, token_id, idempotency_key, body_sha256, mode, head_sha, result) VALUES ($1, $2, $3, 'k', 'h', 'baseline', 'abcdef1', $4)`, [project.id, org.id, token.id, JSON.stringify({ mode: 'baseline', reportId: crypto.randomUUID(), headSha: 'abcdef1', issues, hasBlockingIssues: true })]);
+    return project;
+  }
+
+  test('impacts_paths: the same suggestion, and applying it leaves the same document and audit', async () => {
+    const [ofNode, ofRust] = [await drifted(), await drifted()];
+    const base = (project: Project, id: string) => `/api/app/organizations/${org.slug}/projects/${project.slug}/documents/${id}/impacts-paths`;
+    const node = await onNode('GET', `${base(ofNode, 'SDD-001')}/drift`, { cookie: owner.cookie });
+    const rust = await onRust('GET', `${base(ofRust, 'SDD-001')}/drift`, { cookie: owner.cookie });
+    expect(rust.body).toEqual(node.body);
+    expect(rust.body.drift.suggestedAdditions).toEqual(['docs/new.md']);
+    expect(rust.body.narrowing.suggestedRemovals).toHaveLength(1);
+    for (const id of ['SDD-009', 'WO-001']) {
+      expect((await onRust('GET', `${base(ofRust, id)}/drift`, { cookie: owner.cookie })).body).toEqual((await onNode('GET', `${base(ofNode, id)}/drift`, { cookie: owner.cookie })).body);
+    }
+
+    const { host: _, ...browser } = await mutationHeaders(parity.app, { host }, parity.env.publicUrl, owner.cookie);
+    const headers = json({ ...browser, 'sec-fetch-site': 'same-origin' });
+    const input = { expectedSuggestion: ['docs/new.md'], expectedRemovals: ['shared/x.ts'], reason: ' del CI ' };
+    for (const stale of [{ ...input, expectedSuggestion: [] }, { ...input, expectedRemovals: [] }]) {
+      const refused = await onRust('POST', `${base(ofRust, 'SDD-001')}/sync`, headers, JSON.stringify(stale));
+      expect(refused).toEqual(await onNode('POST', `${base(ofNode, 'SDD-001')}/sync`, json(browser), JSON.stringify(stale)));
+      expect(refused.status).toBe(409);
+    }
+    const applied = await onRust('POST', `${base(ofRust, 'SDD-001')}/sync`, headers, JSON.stringify(input));
+    expect(applied).toEqual(await onNode('POST', `${base(ofNode, 'SDD-001')}/sync`, json(browser), JSON.stringify(input)));
+    expect(applied.status).toBe(200);
+    expect(await written(ofRust)).toEqual(await written(ofNode));
+    const audit = (project: Project) => sql(`SELECT actor_type, actor_id, action, target, metadata, ip FROM audit_log WHERE project_id = $1`, [project.id]);
+    expect(await audit(ofRust)).toEqual(await audit(ofNode));
+    expect(await audit(ofRust)).toHaveLength(1);
+
+    await sql(`UPDATE documents SET origin = 'collab' WHERE project_id = $1 AND doc_id = 'SDD-002'`, [ofRust.id]);
+    expect((await onRust('POST', `${base(ofRust, 'SDD-002')}/sync`, headers, JSON.stringify(input))).status).toBe(FORWARDED);
+  });
 });
