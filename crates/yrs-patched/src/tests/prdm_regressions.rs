@@ -124,3 +124,28 @@ fn any_nested_past_the_limit() {
     assert!(!decode(nested(129)));
     assert!(!decode(nested(1_000_000)));
 }
+
+/// Deleting (and collecting) a type recursed once per level of the types inside it.
+#[test]
+fn deleting_deeply_nested_types() {
+    use crate::{Array, ArrayPrelim};
+    for gc in [false, true] {
+        std::thread::Builder::new()
+            .stack_size(2 << 20) // as a tokio worker
+            .spawn(move || {
+                let doc = document(gc);
+                let root = doc.get_or_insert_array("a");
+                let mut txn = doc.transact_mut();
+                let mut inner = root.push_back(&mut txn, ArrayPrelim::default());
+                for _ in 0..30_000 {
+                    inner = inner.push_back(&mut txn, ArrayPrelim::default());
+                }
+                drop(txn);
+                root.remove(&mut doc.transact_mut(), 0);
+                doc.transact_mut().check_integrity().expect("sound");
+            })
+            .expect("a thread")
+            .join()
+            .expect("no panic");
+    }
+}

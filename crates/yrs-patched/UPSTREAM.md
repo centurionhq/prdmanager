@@ -23,3 +23,5 @@ copied here, and fail.
   in release. Both are rejected on decode, and integration only writes over holes.
 - **Unbounded `Any` depth** (`any.rs`). Decoding recursed once per level of the input and could overflow the
   stack, which aborts the process. Past 128 levels it is now an error.
+- **Recursion over nested types** (`transaction.rs`, `block.rs`). Deleting or collecting a type went one
+  stack level down per type inside it. Both now use a work list.

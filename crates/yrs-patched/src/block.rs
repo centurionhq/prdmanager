@@ -2151,25 +2151,34 @@ impl ItemContent {
         }
     }
 
+    /// prdm: with a work list; the upstream version recursed once per level of nested types.
     pub(crate) fn gc(&mut self, collector: &mut GCCollector) {
-        match self {
-            ItemContent::Type(branch) => {
-                let mut curr = branch.start.take();
-                while let Some(mut item) = curr {
-                    curr = item.right.clone();
-                    item.gc(collector, true);
-                }
+        let mut pending = Vec::new();
+        self.take_children(&mut pending);
+        while let Some(mut item) = pending.pop() {
+            if item.is_deleted() {
+                item.content.take_children(&mut pending);
+                collector.mark(&item.id);
+            }
+        }
+    }
 
-                for (_, ptr) in branch.map.drain() {
-                    curr = Some(ptr);
-                    while let Some(mut item) = curr {
-                        curr = item.left.clone();
-                        item.gc(collector, true);
-                        continue;
-                    }
+    /// Detaches from a nested type the items it holds, adding them to `pending`.
+    fn take_children(&mut self, pending: &mut Vec<ItemPtr>) {
+        if let ItemContent::Type(branch) = self {
+            let mut curr = branch.start.take();
+            while let Some(item) = curr {
+                curr = item.right;
+                pending.push(item);
+            }
+
+            for (_, ptr) in branch.map.drain() {
+                curr = Some(ptr);
+                while let Some(item) = curr {
+                    curr = item.left;
+                    pending.push(item);
                 }
             }
-            _ => {}
         }
     }
 }

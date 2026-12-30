@@ -782,8 +782,25 @@ impl<'doc> TransactionMut<'doc> {
 
     /// Delete item under given pointer.
     /// Returns true if block was successfully deleted, false if it was already deleted in the past.
-    pub(crate) fn delete(&mut self, mut item: ItemPtr) -> bool {
-        let mut recurse = Vec::new();
+    pub(crate) fn delete(&mut self, item: ItemPtr) -> bool {
+        // prdm: a work list instead of recursion, which went one level down per nested type.
+        let mut pending = Vec::new();
+        let result = self.delete_one(item, &mut pending);
+        while let Some(ptr) = pending.pop() {
+            if !self.delete_one(ptr, &mut pending) {
+                // Whis will be gc'd later and we want to merge it if possible
+                // We try to merge all deleted items after each transaction,
+                // but we have no knowledge about that this needs to be merged
+                // since it is not in transaction.ds. Hence we add it to transaction._mergeStructs
+                self.merge_blocks.push(*ptr.id());
+            }
+        }
+        result
+    }
+
+    /// Deletes `item` alone, leaving in `pending` (last one first) what its type holds.
+    fn delete_one(&mut self, mut item: ItemPtr, pending: &mut Vec<ItemPtr>) -> bool {
+        let first_child = pending.len();
         let mut result = false;
 
         let ptr = item.clone();
@@ -823,14 +840,14 @@ impl<'doc> TransactionMut<'doc> {
 
                     while let Some(item) = ptr.as_deref() {
                         if !item.is_deleted() {
-                            recurse.push(ptr.unwrap());
+                            pending.push(ptr.unwrap());
                         }
 
                         ptr = item.right.clone();
                     }
 
                     for ptr in branch_ptr.map.values() {
-                        recurse.push(ptr.clone());
+                        pending.push(ptr.clone());
                     }
                 }
                 _ => { /* nothing to do for other content types */ }
@@ -846,16 +863,7 @@ impl<'doc> TransactionMut<'doc> {
             result = true;
         }
 
-        for &ptr in recurse.iter() {
-            let id = *ptr.id();
-            if !self.delete(ptr) {
-                // Whis will be gc'd later and we want to merge it if possible
-                // We try to merge all deleted items after each transaction,
-                // but we have no knowledge about that this needs to be merged
-                // since it is not in transaction.ds. Hence we add it to transaction._mergeStructs
-                self.merge_blocks.push(id);
-            }
-        }
+        pending[first_child..].reverse();
 
         result
     }
