@@ -76,8 +76,11 @@ function comparable(headers: (name: string) => unknown): Record<string, unknown>
   return Object.fromEntries(COMPARED_HEADERS.map((name) => [name, headers(name)?.toString().replace(/'nonce-[^']+'/, "'nonce-*'")]));
 }
 
-/** `model`: both servers have a model configured, so both register the routes of the agent. */
-export async function openGatewayParity({ model = false }: { model?: boolean } = {}): Promise<GatewayParity> {
+/**
+ * `model`: both servers have a model configured, so both register the routes of the agent. `falkorPort`: the
+ * gateway reaches the graph store through this local port, not directly.
+ */
+export async function openGatewayParity({ model = false, falkorPort }: { model?: boolean; falkorPort?: number } = {}): Promise<GatewayParity> {
   const pg = await openTestPg();
   const tmpRoot = makeTmpDir();
   const { falkor } = testConfig(tmpRoot);
@@ -97,7 +100,7 @@ export async function openGatewayParity({ model = false }: { model?: boolean } =
       BETTER_AUTH_SECRET: env.betterAuthSecret,
       DATABASE_URL: testPgConfig().appUrl,
       FALKORDB_HOST: falkor.host,
-      PRDM_FALKORDB_PORT: String(falkor.port),
+      PRDM_FALKORDB_PORT: String(falkorPort ?? falkor.port),
       FALKORDB_PASSWORD: falkor.password,
       FALKORDB_GRAPH_NAMESPACE: falkor.namespace ?? '',
       ...(model ? { DEEPSEEK_API_KEY: 'not-a-real-key' } : {}),

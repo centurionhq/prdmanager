@@ -4,7 +4,9 @@
 use std::{net::IpAddr, str::FromStr, sync::Arc, time::Duration};
 
 use axum::extract::FromRef;
-use falkordb::{FalkorAsyncClient, FalkorClientBuilder, FalkorConnectionInfo, FalkorValue};
+use falkordb::{
+    FalkorAsyncClient, FalkorClientBuilder, FalkorConnectionInfo, FalkorValue, RetryPolicy,
+};
 use futures_util::StreamExt;
 use percent_encoding::{utf8_percent_encode, NON_ALPHANUMERIC};
 use reqwest::Url;
@@ -25,6 +27,8 @@ pub use falkordb::IntoFalkorParams;
 
 /// Longer than the longest query the server lets run, so only a mute server reaches it.
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(65);
+/// Attempts of a graph read that meets dropped connections: more than the pool holds.
+const GRAPH_ATTEMPTS: u32 = 10;
 
 /// What the routes served here read from the environment. It holds secrets: its `Debug` shows none.
 #[derive(Clone)]
@@ -175,6 +179,9 @@ impl AppState {
                 FalkorClientBuilder::new_async()
                     .with_connection_info(info)
                     .with_response_timeout(Some(RESPONSE_TIMEOUT))
+                    // A dropped connection is replaced on the query that finds it, which fails: after a
+                    // restart of the store that is one per connection of the pool (8).
+                    .with_retry_policy(RetryPolicy::read_only().max_attempts(GRAPH_ATTEMPTS))
                     .build()
                     .await
             })
