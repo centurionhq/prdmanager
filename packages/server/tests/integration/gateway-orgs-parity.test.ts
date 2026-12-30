@@ -110,4 +110,38 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: organizations', () => {
     await sql(`UPDATE projects SET settings = '{"surprise": "value"}' WHERE id = $1`, [bare.id]);
     await all([[`${list}/${bare.slug}`, owner.cookie, 500]]);
   });
+
+  test('WO-1285: invitations and access requests, for owners and admins only, without secrets', async () => {
+    for (const orgId of [org.id, other.id]) {
+      await sql(
+        `INSERT INTO "invitation" (id, "organizationId", email, role, status, "expiresAt", "createdAt", "inviterId")
+         VALUES ($1, $2, 'guest@example.test', NULL, 'pending', '2030-01-02T03:04:05.6789Z', now(), $3)`,
+        [`inv-${orgId}`, orgId, owner.id],
+      );
+      await sql(`INSERT INTO invitation_secrets (invitation_id, org_id, secret_hash, expires_at) VALUES ($1, $2, $3, now())`, [`inv-${orgId}`, orgId, `hash-${orgId}`]);
+      await sql(
+        `INSERT INTO access_request (org_id, email, name, message, status, created_at, resolved_at, resolved_by) VALUES
+           ($1, 'late@example.test', 'Late', 'hi', 'pending', now(), NULL, NULL),
+           ($1, 'early@example.test', NULL, NULL, 'pending', now() - interval '1 day', NULL, NULL),
+           ($1, 'done@example.test', NULL, NULL, 'approved', now(), now(), 'dev:someone')`,
+        [orgId],
+      );
+    }
+
+    for (const route of ['invitations', 'access-requests']) {
+      const url = `${api}/${org.slug}/${route}`;
+      await all([
+        [url, member.cookie, 403],
+        [url, outsider.cookie, 404],
+        [url, undefined, 401],
+        [`${api}/${other.slug}/${route}`, owner.cookie, 404],
+        [url, owner.cookie, 200],
+      ]);
+      const body = await parity.same(url, { cookie: admin.cookie, status: 200 });
+      expect(JSON.stringify(body)).not.toContain(`hash-${org.id}`);
+      await proxied(url, owner);
+    }
+    const listed = (await parity.same(`${api}/${org.slug}/access-requests`, { cookie: admin.cookie, status: 200 })) as { requests: { email: string }[] };
+    expect(listed.requests.map((r) => r.email)).toEqual(['early@example.test', 'late@example.test']);
+  });
 });

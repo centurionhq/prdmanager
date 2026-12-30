@@ -44,6 +44,14 @@ pub(crate) fn router() -> Router<AppState> {
             "/api/app/organizations/{org_slug}/projects/{project_slug}/members",
             get(project_members),
         )
+        .route(
+            "/api/app/organizations/{org_slug}/invitations",
+            get(invitations),
+        )
+        .route(
+            "/api/app/organizations/{org_slug}/access-requests",
+            get(access_requests),
+        )
 }
 
 /// `Date.prototype.toISOString`, or `null`.
@@ -306,4 +314,68 @@ async fn project_members(State(state): State<AppState>, access: ProjectAccess) -
     .fetch_all(&mut *tx)
     .await?;
     Ok(Json(json!({ "members": members })))
+}
+
+/// Owners and admins of the organization.
+fn require_org_admin(org: &OrgAccess) -> Result<(), ApiError> {
+    if org.role.is_admin() {
+        Ok(())
+    } else {
+        Err(ApiError::forbidden())
+    }
+}
+
+/// Without the secret, which lives in another table.
+#[derive(Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+#[sqlx(rename_all = "camelCase")]
+struct Invitation {
+    id: String,
+    email: String,
+    role: Option<String>,
+    status: String,
+    #[serde(serialize_with = "iso_or_null")]
+    expires_at: Option<DateTime<Utc>>,
+}
+
+async fn invitations(State(state): State<AppState>, org: OrgAccess) -> Reply {
+    require_org_admin(&org)?;
+    let invitations: Vec<Invitation> = sqlx::query_as(
+        r#"SELECT "id", "email", "role", "status", "expiresAt" FROM "invitation"
+           WHERE "organizationId" = $1"#,
+    )
+    .bind(&org.org_id)
+    .fetch_all(state.pool())
+    .await?;
+    Ok(Json(json!({ "invitations": invitations })))
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+struct AccessRequest {
+    id: String,
+    email: String,
+    name: Option<String>,
+    message: Option<String>,
+    status: String,
+    #[serde(serialize_with = "iso_or_null")]
+    created_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "iso_or_null")]
+    resolved_at: Option<DateTime<Utc>>,
+    resolved_by: Option<String>,
+}
+
+/// The pending ones, oldest first.
+async fn access_requests(State(state): State<AppState>, org: OrgAccess) -> Reply {
+    require_org_admin(&org)?;
+    let mut tx = state.tenant(&org.org_id).await?;
+    let requests: Vec<AccessRequest> = sqlx::query_as(
+        "SELECT id::text, email, name, message, status::text AS status, created_at, resolved_at,
+           resolved_by FROM access_request
+         WHERE org_id = $1 AND status = 'pending' ORDER BY created_at, access_request.id",
+    )
+    .bind(&org.org_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    Ok(Json(json!({ "requests": requests })))
 }
