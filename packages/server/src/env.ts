@@ -214,6 +214,8 @@ const rawServerEnvSchema = z.object({
   // Unlike the CLI's `loadConfig` (`assertLocalFalkor`), the server has no "accidentally overwrote my
   // local dev graph" risk to guard against — it is always expected to reach a real, possibly remote,
   // operator-configured instance.
+  // PRD-050: `ported` switches off the routes the Rust gateway serves (`./node-off.ts`).
+  PRDM_NODE_OFF: z.enum(['', 'ported']).optional(),
   FALKORDB_HOST: z.string().min(1).optional().default('127.0.0.1'),
   PRDM_FALKORDB_PORT: positiveIntegerSchema(6379, 'PRDM_FALKORDB_PORT'),
   FALKORDB_PASSWORD: z.string().min(1, 'FALKORDB_PASSWORD is required'),
@@ -297,6 +299,8 @@ export interface ServerEnv {
   /** Absent while designs cannot be previewed. */
   preview?: { url: string; port: number };
   trustProxy: boolean;
+  /** `PRDM_NODE_OFF=ported`: what the Rust gateway serves answers 501 here. */
+  nodeOff?: boolean;
   collabMaxPayloadBytes: number;
   /** Absent without the secret of `prdm-collab`'s internal API. */
   collabInternal?: { url: string; secret: string };
@@ -351,6 +355,7 @@ export function resolveServerEnv(env: NodeJS.ProcessEnv): ServerEnv {
     },
     connectors: { allowedHosts: list(data.PRDM_CONNECTOR_ALLOWED_HOSTS), key: data.PRDM_CONNECTOR_KEY },
     trustProxy: data.PRDM_TRUST_PROXY,
+    nodeOff: data.PRDM_NODE_OFF === 'ported',
     collabInternal: data.PRDM_COLLAB_INTERNAL_SECRET ? { url: data.PRDM_COLLAB_INTERNAL_URL, secret: data.PRDM_COLLAB_INTERNAL_SECRET } : undefined,
     collabMaxPayloadBytes: Number.parseInt(data.PRDM_COLLAB_MAX_PAYLOAD_BYTES, 10),
     collabLimits: {
