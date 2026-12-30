@@ -306,19 +306,25 @@ export interface RotateInvitationSecretInput {
  * never a second insert. The old secret stops resolving the instant this commits (its hash is gone), so
  * a stale copy of the previous accept link can never be replayed after a resend. Extends the
  * invitation's own `expiresAt` to match in the same transaction, so a caller never observes one moved
- * without the other. Callers are responsible for only resending a still-`pending` invitation (checked
- * against a fresh `findInvitationById` read before calling this).
+ * without the other. `null` if the invitation is not `pending` any more: a revoke or an accept that ran
+ * first must not have its secret brought back. The secret's row is locked first, the order those take.
  */
-export async function rotateInvitationSecret(pool: Pool, input: RotateInvitationSecretInput): Promise<GeneratedInvitationSecret> {
+export async function rotateInvitationSecret(pool: Pool, input: RotateInvitationSecretInput): Promise<GeneratedInvitationSecret | null> {
   const generated = generateInvitationSecret();
-  await withTenantTx(pool, input.orgId, async (tx) => {
+  return withTenantTx(pool, input.orgId, async (tx) => {
+    await tx.select({ id: invitationSecrets.invitationId }).from(invitationSecrets).where(eq(invitationSecrets.invitationId, input.invitationId)).for('update');
+    const pending = await tx
+      .update(invitation)
+      .set({ expiresAt: input.expiresAt })
+      .where(and(eq(invitation.id, input.invitationId), eq(invitation.status, 'pending')))
+      .returning({ id: invitation.id });
+    if (pending.length === 0) return null;
     await tx
       .update(invitationSecrets)
       .set({ secretHash: generated.hash, expiresAt: input.expiresAt, consumedAt: null })
       .where(eq(invitationSecrets.invitationId, input.invitationId));
-    await tx.update(invitation).set({ expiresAt: input.expiresAt }).where(eq(invitation.id, input.invitationId));
+    return generated;
   });
-  return generated;
 }
 
 export interface RevokeInvitationInput {

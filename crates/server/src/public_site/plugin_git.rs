@@ -203,9 +203,11 @@ async fn advertise(State(repo): State<Arc<Repo>>, request: Request) -> Response 
     )
 }
 
-async fn read_body(body: Body) -> Result<Bytes, ApiError> {
-    axum::body::to_bytes(body, MAX_REQUEST_BYTES)
+/// The whole body, if it arrives within `within`: anyone can ask, so nobody may trickle it forever.
+async fn read_body(body: Body, within: Duration) -> Result<Bytes, ApiError> {
+    tokio::time::timeout(within, axum::body::to_bytes(body, MAX_REQUEST_BYTES))
         .await
+        .map_err(|_| ApiError::request_timeout())?
         .map_err(|_| too_large())
 }
 
@@ -240,7 +242,7 @@ async fn upload(State(repo): State<Arc<Repo>>, request: Request) -> Response {
     }
     let (parts, body) = request.into_parts();
     let run = async {
-        let body = read_body(body).await?;
+        let body = read_body(body, TIMEOUT).await?;
         let kind = parts.headers.get(header::CONTENT_TYPE);
         if kind.is_none_or(|kind| kind != "application/x-git-upload-pack-request") {
             return Err(ApiError::validation("unsupported content-type"));
@@ -258,8 +260,25 @@ async fn receive(State(repo): State<Arc<Repo>>, request: Request) -> Response {
     if let Err(refused) = limit(&repo, &request) {
         return refused;
     }
-    match read_body(request.into_body()).await {
+    match read_body(request.into_body(), TIMEOUT).await {
         Ok(_) => ApiError::forbidden_because(READ_ONLY).into_response(),
         Err(error) => error.into_response(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_body_that_never_ends_is_given_up_on() {
+        let never = futures_util::stream::pending::<Result<Bytes, std::io::Error>>();
+        let read = read_body(Body::from_stream(never), Duration::from_millis(20));
+        let refused = tokio::time::timeout(Duration::from_secs(5), read)
+            .await
+            .expect("the read ends by itself")
+            .unwrap_err()
+            .into_response();
+        assert_eq!(refused.status(), axum::http::StatusCode::REQUEST_TIMEOUT);
     }
 }
