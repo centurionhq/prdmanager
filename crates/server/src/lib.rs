@@ -9,7 +9,6 @@ mod documents;
 pub mod error;
 mod files;
 mod forwarded;
-mod graph;
 mod graph_reads;
 mod history;
 mod orgs;

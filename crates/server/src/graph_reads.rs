@@ -37,6 +37,7 @@ macro_rules! route {
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
+        .route(route!("full"), get(full))
         .route(route!("tree"), get(tree))
         .route(route!("search"), get(search))
         .route(route!("work-orders"), get(work_orders))
@@ -136,7 +137,7 @@ const BRANCH_LEVELS: [&str; 2] = [
 
 const PROJECT_VERSION: &str = "MATCH (p:Project {id: $projectId}) RETURN p.updated_at AS version";
 
-/// The `FULL_GRAPH` of `queries.ts`, as `crate::graph` answers it.
+/// `FULL_GRAPH` of `packages/core/src/graph/falkor/queries.ts`, with its projection written out.
 const FULL_GRAPH: &str = concat!(
     "CALL { MATCH (n) WHERE (n:Node OR n:CodeRef OR n:Commit) AND n.project_id = $projectId RETURN collect(n) AS ns }
   CALL {
@@ -504,6 +505,16 @@ async fn full_graph(state: &AppState, access: &ProjectAccess) -> Result<Subgraph
         }
     }
     Ok(graph)
+}
+
+/// `GET .../graph/full`.
+async fn full(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+) -> Result<Json<Value>, ApiError> {
+    access.require(Action::View)?;
+    let graph = full_graph(&state, &access).await?;
+    Ok(Json(json!({ "nodes": graph.nodes, "edges": graph.edges })))
 }
 
 async fn tree(

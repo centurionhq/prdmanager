@@ -36,6 +36,12 @@ async fn a_served_route_answers_like_node_and_its_other_methods_are_proxied() {
         r#"{"error":{"code":"unauthorized","message":"unauthorized"}}"#
     );
 
+    // Node computes the overview: it must not be read as the slug of a project.
+    let overview = format!("http://{gateway}/api/app/organizations/o/projects/overview");
+    let overview = reqwest::get(&overview).await.unwrap();
+    assert!(!overview.headers().contains_key("content-security-policy"));
+    assert_eq!(overview.text().await.unwrap(), "node");
+
     let proxied = reqwest::Client::new().post(&url).send().await.unwrap();
     assert!(!proxied.headers().contains_key("content-security-policy"));
     assert_eq!(proxied.text().await.unwrap(), "node");

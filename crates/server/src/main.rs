@@ -8,6 +8,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .with_env_filter(EnvFilter::try_new(&config.log_filter)?)
         .init();
 
+    if config.api.is_none() {
+        tracing::warn!("DATABASE_URL, BETTER_AUTH_SECRET, PRDM_PUBLIC_URL or FALKORDB_PASSWORD is unset: everything is proxied");
+    }
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     tracing::info!(address = %listener.local_addr()?, upstream = %config.upstream, "listening");
     // The process runs until it is told to stop: it never exits on its own for being idle.

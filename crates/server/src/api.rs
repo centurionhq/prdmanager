@@ -14,14 +14,14 @@ use tower_http::{
     catch_panic::CatchPanicLayer,
     compression::{
         predicate::{Predicate, SizeAbove},
-        CompressionLayer,
+        CompressionLayer, CompressionLevel,
     },
 };
 
 use crate::{
     construir, designs, documents,
     error::ApiError,
-    files, graph, graph_reads, history, orgs,
+    files, graph_reads, history, orgs,
     state::{AppState, Settings},
 };
 
@@ -29,7 +29,6 @@ use crate::{
 pub(crate) fn router(settings: &Settings, proxy: Router) -> Router {
     let headers = SecurityHeaders::new(settings);
     Router::new()
-        .merge(graph::router())
         .merge(files::router())
         .merge(graph_reads::router())
         .merge(documents::router())
@@ -41,7 +40,12 @@ pub(crate) fn router(settings: &Settings, proxy: Router) -> Router {
             ApiError::internal("a handler panicked").into_response()
         }))
         // As @fastify/compress: from 1024 bytes, and only what is worth it.
-        .route_layer(CompressionLayer::new().compress_when(SizeAbove::new(1024).and(compressible)))
+        .route_layer(
+            CompressionLayer::new()
+                // Brotli's default, 11, takes seconds and tens of MB on a large graph.
+                .quality(CompressionLevel::Precise(4))
+                .compress_when(SizeAbove::new(1024).and(compressible)),
+        )
         .route_layer(middleware::map_response_with_state(headers, finish))
         // After the layers, so that proxied answers keep the headers of Node.
         .method_not_allowed_fallback(move |request: Request| proxy.clone().oneshot(request))

@@ -10,6 +10,7 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Serialize, Serializer};
 use serde_json::{json, Value};
 use sqlx::{Postgres, Transaction};
+use tokio::sync::Semaphore;
 
 use crate::{
     auth::ProjectAccess, error::ApiError, permissions::Action, query::Query, state::AppState,
@@ -27,6 +28,9 @@ const MAX_VERSIONS: i64 = 100;
 
 /// Cells of the table a diff may need, 4 bytes each. Node has no limit and runs out of memory.
 const MAX_DIFF_CELLS: usize = 32_000_000;
+
+/// One table at a time, so that requests sent together cannot add up to any amount of memory.
+static DIFFS: Semaphore = Semaphore::const_new(1);
 
 const SUMMARY: &str =
     "SELECT id::text AS id, doc_id, kind::text AS kind, title, origin::text AS origin, \
@@ -238,11 +242,15 @@ async fn diff(
     };
     let text = |version: &Version| version.rendered_markdown.clone().unwrap_or_default();
     let (before, after) = (text(from), text(to));
-    let diff =
-        tokio::task::spawn_blocking(move || diff_lines(&before, &after).map(|ops| json!(ops)))
-            .await
-            .map_err(ApiError::internal)?
-            .ok_or_else(|| ApiError::payload_too_large("the versions are too large to compare"))?;
+    let permit = DIFFS.acquire().await.map_err(ApiError::internal)?;
+    let diff = tokio::task::spawn_blocking(move || {
+        // Held by the computation itself: it goes on even if the client leaves.
+        let _permit = permit;
+        diff_lines(&before, &after).map(|ops| json!(ops))
+    })
+    .await
+    .map_err(ApiError::internal)?
+    .ok_or_else(|| ApiError::payload_too_large("the versions are too large to compare"))?;
     Ok(Json(json!({ "from": from, "to": to, "diff": diff })))
 }
 
