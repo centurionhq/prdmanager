@@ -47,6 +47,10 @@ yaml-rust2 = { version = "=0.13.2", default-features = false }
 # The collaborative document in Rust (SDD-175). 0.27 and later do not build with rustc 1.91.
 yrs = "=0.26.0"
 
+# SDD-179 go/no-go only: `examples/collab_proto.rs`. The gateway does not get this feature.
+[dev-dependencies]
+axum = { version = "=0.8.9", default-features = false, features = ["ws"] }
+
 # The system allocator keeps what a burst of reads took; jemalloc's background thread gives it back.
 [target.'cfg(target_os = "linux")'.dependencies]
 tikv-jemallocator = { version = "=0.6.1", features = ["background_threads"] }
