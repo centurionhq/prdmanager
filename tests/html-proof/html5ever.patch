@@ -1,0 +1,239 @@
+diff --color -ru a/html5ever-0.36.1/src/tokenizer/interface.rs b/html5ever-0.36.1/src/tokenizer/interface.rs
+--- a/html5ever-0.36.1/src/tokenizer/interface.rs	2006-07-23 22:21:28.000000000 -0300
++++ b/html5ever-0.36.1/src/tokenizer/interface.rs	2026-12-30 11:14:45.634958591 -0300
+@@ -40,6 +40,8 @@
+     pub name: LocalName,
+     pub self_closing: bool,
+     pub attrs: Vec<Attribute>,
++    /// PATCH(prdm): the driver's number for the source token of a start tag; 0 for none.
++    pub origin: u32,
+ }
+ 
+ impl Tag {
+diff --color -ru a/html5ever-0.36.1/src/tokenizer/mod.rs b/html5ever-0.36.1/src/tokenizer/mod.rs
+--- a/html5ever-0.36.1/src/tokenizer/mod.rs	2006-07-23 22:21:28.000000000 -0300
++++ b/html5ever-0.36.1/src/tokenizer/mod.rs	2026-12-30 11:14:45.635958602 -0300
+@@ -440,6 +440,7 @@
+             name,
+             self_closing: self.current_tag_self_closing.get(),
+             attrs: std::mem::take(&mut self.current_tag_attrs.borrow_mut()),
++            origin: 0,
+         });
+ 
+         match self.process_token(token) {
+@@ -2217,6 +2218,7 @@
+             name,
+             self_closing: false,
+             attrs: vec![],
++            origin: 0,
+         })
+     }
+ 
+diff --color -ru a/html5ever-0.36.1/src/tree_builder/mod.rs b/html5ever-0.36.1/src/tree_builder/mod.rs
+--- a/html5ever-0.36.1/src/tree_builder/mod.rs	2006-07-23 22:21:28.000000000 -0300
++++ b/html5ever-0.36.1/src/tree_builder/mod.rs	2026-12-30 11:14:45.640958659 -0300
+@@ -733,6 +733,7 @@
+                     name: subject,
+                     self_closing: false,
+                     attrs: vec![],
++                    origin: 0,
+                 });
+             };
+ 
+@@ -773,7 +774,7 @@
+ 
+             let Some((furthest_block_index, furthest_block)) = maybe_furthest_block else {
+                 // 10.
+-                self.open_elems.borrow_mut().truncate(fmt_elem_stack_index);
++                self.truncate_open(fmt_elem_stack_index);
+                 self.active_formatting.borrow_mut().remove(fmt_elem_index);
+                 return;
+             };
+@@ -808,13 +809,15 @@
+                 if inner_counter > 3 {
+                     self.position_in_active_formatting(&node)
+                         .map(|position| self.active_formatting.borrow_mut().remove(position));
+-                    self.open_elems.borrow_mut().remove(node_index);
++                    let gone = self.open_elems.borrow_mut().remove(node_index);
++                    self.sink.pop(&gone);
+                     continue;
+                 }
+ 
+                 let Some(node_formatting_index) = self.position_in_active_formatting(&node) else {
+                     // 13.6.
+-                    self.open_elems.borrow_mut().remove(node_index);
++                    let gone = self.open_elems.borrow_mut().remove(node_index);
++                    self.sink.pop(&gone);
+                     continue;
+                 };
+ 
+@@ -927,6 +930,13 @@
+         elem
+     }
+ 
++    /// PATCH(prdm): `truncate`, telling the sink of each element that leaves.
++    fn truncate_open(&self, len: usize) {
++        while self.open_elems.borrow().len() > len {
++            self.pop();
++        }
++    }
++
+     fn remove_from_stack(&self, elem: &Handle) {
+         let position = self
+             .open_elems
+@@ -1005,6 +1015,7 @@
+ 
+             // FIXME: Is there a way to avoid cloning the attributes twice here (once on their own,
+             // once as part of t.clone() above)?
++            self.sink.set_current_line(u64::from(tag.origin));
+             let new_element = self.insert_element(
+                 PushFlag::Push,
+                 ns!(html),
+@@ -1158,7 +1169,7 @@
+         TagSet: Fn(ExpandedName) -> bool,
+     {
+         while !self.current_node_in(&tag_set) {
+-            self.open_elems.borrow_mut().pop();
++            self.pop();
+         }
+     }
+ 
+@@ -1171,9 +1182,11 @@
+         let mut n = 0;
+         loop {
+             n += 1;
+-            match self.open_elems.borrow_mut().pop() {
++            let popped = self.open_elems.borrow_mut().pop();
++            match popped {
+                 None => break,
+                 Some(elem) => {
++                    self.sink.pop(&elem);
+                     if pred(self.sink.elem_name(&elem).expanded()) {
+                         break;
+                     }
+@@ -1410,10 +1423,12 @@
+     }
+ 
+     fn insert_element_for(&self, tag: Tag) -> Handle {
++        self.sink.set_current_line(u64::from(tag.origin));
+         self.insert_element(PushFlag::Push, ns!(html), tag.name, tag.attrs)
+     }
+ 
+     fn insert_and_pop_element_for(&self, tag: Tag) -> Handle {
++        self.sink.set_current_line(u64::from(tag.origin));
+         self.insert_element(PushFlag::NoPush, ns!(html), tag.name, tag.attrs)
+     }
+ 
+@@ -1428,6 +1443,7 @@
+         ns: Namespace,
+         only_add_to_element_stack: bool,
+     ) -> Handle {
++        self.sink.set_current_line(u64::from(tag.origin));
+         let adjusted_insertion_location = self.appropriate_place_for_insertion(None);
+         let qname = QualName::new(None, ns, tag.name);
+         let elem = create_element(&self.sink, qname.clone(), tag.attrs.clone());
+@@ -1515,6 +1531,7 @@
+                 .remove(first_match.expect("matches with no index"));
+         }
+ 
++        self.sink.set_current_line(u64::from(tag.origin));
+         let elem = self.insert_element(
+             PushFlag::Push,
+             ns!(html),
+@@ -1565,7 +1582,7 @@
+             // mis-nested tags
+             self.unexpected(&tag);
+         }
+-        self.open_elems.borrow_mut().truncate(match_idx);
++        self.truncate_open(match_idx);
+     }
+ 
+     fn handle_misnested_a_tags(&self, tag: &Tag) {
+@@ -1653,6 +1670,7 @@
+             _ => (),
+         }
+         self.adjust_foreign_attributes(&mut tag);
++        self.sink.set_current_line(u64::from(tag.origin));
+ 
+         if tag.self_closing {
+             self.insert_element(PushFlag::NoPush, ns, tag.name, tag.attrs);
+@@ -1821,6 +1839,7 @@
+             _ => (),
+         }
+         self.adjust_foreign_attributes(&mut tag);
++        self.sink.set_current_line(u64::from(tag.origin));
+         if tag.self_closing {
+             // FIXME(#118): <script /> in SVG
+             self.insert_element(PushFlag::NoPush, current_ns, tag.name, tag.attrs);
+diff --color -ru a/html5ever-0.36.1/src/tree_builder/rules.rs b/html5ever-0.36.1/src/tree_builder/rules.rs
+--- a/html5ever-0.36.1/src/tree_builder/rules.rs	2006-07-23 22:21:28.000000000 -0300
++++ b/html5ever-0.36.1/src/tree_builder/rules.rs	2026-12-30 11:14:45.641958671 -0300
+@@ -129,6 +129,7 @@
+ 
+                     Token::Characters(SplitStatus::Whitespace, _) => ProcessResult::Done,
+                     Token::Tag(tag @ tag!(<html>)) => {
++                        self.sink.set_current_line(u64::from(tag.origin));
+                         self.create_root(tag.attrs);
+                         self.mode.set(InsertionMode::BeforeHead);
+                         ProcessResult::Done
+@@ -207,6 +208,7 @@
+                     },
+ 
+                     Token::Tag(tag @ tag!(<script>)) => {
++                        self.sink.set_current_line(u64::from(tag.origin));
+                         let elem = create_element(
+                             &self.sink,
+                             QualName::new(None, ns!(html), local_name!("script")),
+@@ -442,7 +444,7 @@
+ 
+                     // FIXME: can we get here in the fragment case?
+                     // What to do with the first element then?
+-                    self.open_elems.borrow_mut().truncate(1);
++                    self.truncate_open(1);
+                     self.insert_element_for(tag);
+                     self.mode.set(InsertionMode::InFrameset);
+                     ProcessResult::Done
+@@ -460,6 +462,7 @@
+                 Token::Tag(tag!(</body>)) => {
+                     if self.in_scope_named(default_scope, local_name!("body")) {
+                         self.check_body_end();
++                        self.sink.set_current_line(u64::MAX);
+                         self.mode.set(InsertionMode::AfterBody);
+                     } else {
+                         self.sink
+@@ -748,6 +751,7 @@
+                         Token::Tag(Tag {
+                             kind: StartTag,
+                             attrs: vec![],
++                            origin: 0,
+                             ..tag
+                         }),
+                     )
+@@ -1007,7 +1011,9 @@
+                     if !self.in_html_elem_named(local_name!("template"))
+                         && self.form_elem.borrow().is_none()
+                     {
+-                        *self.form_elem.borrow_mut() = Some(self.insert_and_pop_element_for(tag));
++                        let form = self.insert_and_pop_element_for(tag);
++                        self.sink.pop(&form);
++                        *self.form_elem.borrow_mut() = Some(form);
+                     }
+                     ProcessResult::Done
+                 },
+@@ -1493,6 +1499,7 @@
+                     if self.is_fragment() {
+                         self.unexpected(&token);
+                     } else {
++                        self.sink.set_current_line(u64::MAX - 1);
+                         self.mode.set(InsertionMode::AfterAfterBody);
+                     }
+                     ProcessResult::Done
+@@ -1686,7 +1693,7 @@
+                     }
+ 
+                     if eq {
+-                        self.open_elems.borrow_mut().truncate(stack_idx);
++                        self.truncate_open(stack_idx);
+                         return ProcessResult::Done;
+                     }
+ 
