@@ -6,6 +6,7 @@
 //! advisory locks.
 
 pub mod audit;
+pub mod code_state;
 pub mod counters;
 pub mod documents;
 

@@ -159,11 +159,11 @@ pub async fn add_version(
     .await
 }
 
-/// Makes `version` the published content of the document.
+/// Makes `version` the content of the document; its state stays.
 ///
 /// # Errors
 /// If the database fails.
-pub async fn set_published(
+pub async fn set_content(
     conn: &mut PgConnection,
     document: Uuid,
     raw: &str,
@@ -171,7 +171,7 @@ pub async fn set_published(
     version: Uuid,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "UPDATE documents SET workflow_state = 'published', published_raw = $2, \
+        "UPDATE documents SET published_raw = $2, \
          published_content_hash = $3, published_version_id = $4, \
          updated_at = date_trunc('milliseconds', clock_timestamp()) WHERE id = $1",
     )

@@ -24,11 +24,20 @@ pub struct Baseline {
     pub governs: BTreeMap<String, BTreeMap<String, Option<String>>>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+/// A `CommitInfo`: drift reads the sha, the refs and the files; the graph gets it whole.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Commit {
     pub sha: String,
+    pub parents: Vec<String>,
+    pub author: String,
+    pub date: String,
+    pub subject: String,
     pub refs: Vec<String>,
     pub files: Vec<String>,
+    /// `baseline` or `preview`, when the commit is asked for by its sha.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trust: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

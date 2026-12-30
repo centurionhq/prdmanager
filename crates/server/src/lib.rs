@@ -7,6 +7,7 @@ mod construir;
 pub mod derived;
 mod designs;
 mod documents;
+pub mod engine;
 pub mod error;
 mod files;
 mod forwarded;

@@ -106,7 +106,12 @@ async fn documents_versions_and_counters_hold_together() {
             .await
             .unwrap()
     );
-    documents::set_published(&mut tx, row, "b", "h", version)
+    assert!(
+        documents::transition(&mut tx, ONE, &id, "draft", "published")
+            .await
+            .unwrap()
+    );
+    documents::set_content(&mut tx, row, "b", "h", version)
         .await
         .unwrap();
     let patch = json!({"informs": ["BC-001"]});
