@@ -27,6 +27,8 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route(&format!("{PROJECT}/audit-log"), get(project_audit_log))
         .route(&format!("{ORGANIZATION}/audit-log"), get(org_audit_log))
+        .route(&format!("{PROJECT}/audit-log/facets"), get(project_facets))
+        .route(&format!("{ORGANIZATION}/audit-log/facets"), get(org_facets))
 }
 
 /// An ISO-8601 instant as `auditLogQuerySchema` takes it and as `new Date` reads it: a day past the
@@ -330,4 +332,73 @@ async fn org_audit_log(
         return Err(ApiError::forbidden());
     }
     audit_log(&state, &access.org_id, None, &query).await
+}
+
+/// The distinct actions and actors of the scope, the most frequent first.
+async fn facets(
+    state: &AppState,
+    org_id: &str,
+    project_id: Option<&str>,
+) -> Result<Json<Value>, ApiError> {
+    const SCOPE: &str =
+        "FROM audit_log WHERE org_id = $1 AND ($2::text IS NULL OR project_id = $2::text::uuid)";
+    let mut tx = state.tenant(org_id).await?;
+    let actions: Vec<(String, i64)> = sqlx::query_as(&format!(
+        "SELECT action, count(*) {SCOPE} GROUP BY action ORDER BY count(*) DESC, action"
+    ))
+    .bind(org_id)
+    .bind(project_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let actors: Vec<(String, String, i64)> = sqlx::query_as(&format!(
+        "SELECT actor_type, actor_id, count(*) {SCOPE} GROUP BY actor_type, actor_id \
+         ORDER BY count(*) DESC, actor_type, actor_id"
+    ))
+    .bind(org_id)
+    .bind(project_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let total: i64 = sqlx::query_scalar(&format!("SELECT count(*) {SCOPE}"))
+        .bind(org_id)
+        .bind(project_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    drop(tx);
+    let refs: Vec<_> = actors
+        .iter()
+        .map(|(kind, id, _)| (kind.as_str(), id.as_str()))
+        .collect();
+    let names = actor_names(state, org_id, &refs).await?;
+    let actions: Vec<_> = actions
+        .into_iter()
+        .map(|(action, count)| json!({ "action": action, "count": count }))
+        .collect();
+    let actors: Vec<_> = actors
+        .into_iter()
+        .map(|(kind, id, count)| {
+            let name = names.get(&(kind.clone(), id.clone()));
+            json!({ "type": kind, "id": id, "name": name, "count": count })
+        })
+        .collect();
+    Ok(Json(
+        json!({ "actions": actions, "actors": actors, "total": total }),
+    ))
+}
+
+async fn project_facets(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+) -> Result<Json<Value>, ApiError> {
+    access.require(Action::ManageProjectSettings)?;
+    facets(&state, &access.org_id, Some(&access.project_id)).await
+}
+
+async fn org_facets(
+    State(state): State<AppState>,
+    access: OrgAccess,
+) -> Result<Json<Value>, ApiError> {
+    if !access.role.is_admin() {
+        return Err(ApiError::forbidden());
+    }
+    facets(&state, &access.org_id, None).await
 }

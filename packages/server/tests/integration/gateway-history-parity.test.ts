@@ -102,4 +102,15 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: history', () => {
     expect(await pages(`${project}/audit-log?limit=2`, admin)).toBe(3);
     await parity.same(`${org}/audit-log`, { cookie: admin.cookie, status: 403 });
   });
+
+  test('audit facets', async () => {
+    for (const url of [`${project}/audit-log/facets`, `${org}/audit-log/facets`]) {
+      await parity.same(url, { cookie: owner.cookie, status: 200 });
+      await parity.same(url, { status: 401 });
+      await parity.same(url, { cookie: outsider.cookie, status: 404 });
+      await parity.same(url, { cookie: viewer.cookie, status: 403 });
+    }
+    await parity.same(`${project}/audit-log/facets`, { cookie: admin.cookie, status: 200 });
+    await parity.same(`${org}/audit-log/facets`, { cookie: admin.cookie, status: 403 });
+  });
 });
