@@ -2,7 +2,9 @@
 
 use serde::Serialize;
 
-use super::lifecycle::{by_id, ById, Doc, Issue, Severity};
+use super::drift::{Issue, IssueKind, Severity};
+use super::frontmatter_document::ParsedDoc;
+use super::lifecycle::{by_id, ById};
 use super::lifecycle_station::{Andon, FeatureLine, LineBoard, Station};
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -16,17 +18,17 @@ pub struct Attribution {
     pub stops_line: bool,
 }
 
-fn architected_by(docs: &[Doc], blueprint: &str) -> Vec<String> {
+fn architected_by(docs: &[ParsedDoc], blueprint: &str) -> Vec<String> {
     docs.iter()
         .find(|d| d.node.id == blueprint && d.node.label == "Blueprint")
         .into_iter()
         .flat_map(|d| &d.edges)
-        .filter(|e| e.kind == "ARCHITECTS")
+        .filter(|e| e.rel == "ARCHITECTS")
         .map(|e| e.to.clone())
         .collect()
 }
 
-fn informed_by(doc: &Doc) -> Vec<String> {
+fn informed_by(doc: &ParsedDoc) -> Vec<String> {
     let field = match doc.kind() {
         "FB" => "informs",
         "ART" => "provides_context_for",
@@ -35,7 +37,7 @@ fn informed_by(doc: &Doc) -> Vec<String> {
     doc.list(field).map(str::to_owned).collect()
 }
 
-fn of_work_order(target: Option<&Doc>, docs: &[Doc], by_id: &ById) -> Attribution {
+fn of_work_order(target: Option<&ParsedDoc>, docs: &[ParsedDoc], by_id: &ById) -> Attribution {
     let blueprints: Vec<&str> = target
         .filter(|wo| wo.kind() == "WO")
         .into_iter()
@@ -58,7 +60,7 @@ fn of_work_order(target: Option<&Doc>, docs: &[Doc], by_id: &ById) -> Attributio
 
 /// An unknown kind, or a target that no longer resolves, attributes to nothing.
 #[must_use]
-pub fn attribute_issue(issue: &Issue, docs: &[Doc]) -> Attribution {
+pub fn attribute_issue(issue: &Issue, docs: &[ParsedDoc]) -> Attribution {
     let by_id = by_id(docs);
     let target = by_id.get(issue.node_id.as_str()).copied();
     let label = target.map(|d| d.node.label.as_str());
@@ -73,26 +75,28 @@ pub fn attribute_issue(issue: &Issue, docs: &[Doc]) -> Attribution {
         station: Some(station),
         stops_line: false,
     };
-    match issue.kind.as_str() {
-        "broken_link" | "invalid_link_target" if matches!(label, Some("Feedback" | "Artifact")) => {
+    match issue.kind {
+        IssueKind::BrokenLink | IssueKind::InvalidLinkTarget
+            if matches!(label, Some("Feedback" | "Artifact")) =>
+        {
             Attribution {
                 feature_ids: target.map(informed_by).unwrap_or_default(),
                 station: Some(Station::Entrada),
                 ..Attribution::default()
             }
         }
-        "feature_without_blueprint" if label == Some("Feature") => Attribution {
+        IssueKind::FeatureWithoutBlueprint if label == Some("Feature") => Attribution {
             stops_line: true,
             ..own(Station::DisenoTecnico)
         },
-        "blueprint_without_feature"
-        | "blueprint_changed"
-        | "impacts_warning"
-        | "awaiting_ci_report" => of_blueprint(Station::DisenoTecnico),
-        "feature_changed" => own(Station::Producto),
-        "lifecycle_violation" if label == Some("Feature") => own(Station::Producto),
-        "code_out_of_sync" => of_blueprint(Station::Construccion),
-        "work_order_out_of_sync" => of_work_order(target, docs, &by_id),
+        IssueKind::BlueprintWithoutFeature
+        | IssueKind::BlueprintChanged
+        | IssueKind::ImpactsWarning
+        | IssueKind::AwaitingCiReport => of_blueprint(Station::DisenoTecnico),
+        IssueKind::FeatureChanged => own(Station::Producto),
+        IssueKind::LifecycleViolation if label == Some("Feature") => own(Station::Producto),
+        IssueKind::CodeOutOfSync => of_blueprint(Station::Construccion),
+        IssueKind::WorkOrderOutOfSync => of_work_order(target, docs, &by_id),
         _ => Attribution::default(),
     }
 }

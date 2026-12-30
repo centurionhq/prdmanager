@@ -6,18 +6,14 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use super::drift::Issue;
 use super::frontmatter_document::{parse_document, ParsedDoc};
 use super::frontmatter_render::render_document;
+use super::lifecycle::{check_lifecycle, Grandfathered};
 use super::validate_forbidden::{forbidden_field_issues, injection_issues};
 use super::validate_issue::{Severity, ValidationIssue};
-use super::validate_lifecycle::{check_lifecycle, DriftIssue, GrandfatheredDoc};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Mode {
-    Edit,
-    Publish,
-}
+pub use super::lifecycle::Mode;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -39,7 +35,7 @@ pub struct ValidationContext<'a> {
     pub docs: &'a [ParsedDoc],
     /// Every id there is, published or not.
     pub ids: &'a [String],
-    pub grandfathered: &'a [GrandfatheredDoc],
+    pub grandfathered: &'a [Grandfathered],
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -62,11 +58,11 @@ fn allowed_targets(rel: &str) -> &'static [&'static str] {
 
 fn link_issues(
     doc: &ParsedDoc,
-    overlaid: &[&ParsedDoc],
+    overlaid: &[ParsedDoc],
     severity: Severity,
 ) -> Vec<ValidationIssue> {
     let by_id: HashMap<&str, &ParsedDoc> =
-        overlaid.iter().map(|d| (d.node.id.as_str(), *d)).collect();
+        overlaid.iter().map(|d| (d.node.id.as_str(), d)).collect();
     let issue = |code, rel: &str, message| ValidationIssue {
         severity,
         ..ValidationIssue::error(code, message).on(rel)
@@ -74,12 +70,12 @@ fn link_issues(
     doc.edges
         .iter()
         .filter_map(|edge| {
-            let (rel, to) = (edge.rel, &edge.to);
+            let (rel, to) = (edge.rel.as_str(), &edge.to);
             let Some(target) = by_id.get(to.as_str()) else {
                 let message = format!("{rel} links to missing {to}");
                 return Some(issue("broken_link", rel, message));
             };
-            let label = target.node.label;
+            let label = target.node.label.as_str();
             let allowed = allowed_targets(rel);
             (!allowed.contains(&label)).then(|| {
                 let expected = allowed.join(" or ");
@@ -92,24 +88,24 @@ fn link_issues(
 
 /// The violations the document brings, on any document, plus its own when it is being published.
 fn new_lifecycle_issues(
-    before: &[&ParsedDoc],
-    after: &[&ParsedDoc],
+    before: &[ParsedDoc],
+    after: &[ParsedDoc],
     input: &ValidateDocumentInput,
-    grandfathered: &[GrandfatheredDoc],
-) -> Vec<DriftIssue> {
+    grandfathered: &[Grandfathered],
+) -> Vec<Issue> {
     let publishing = input.mode == Mode::Publish;
-    let key = |issue: &DriftIssue| {
+    let key = |issue: &Issue| {
         (
             issue.node_id.clone(),
             issue.severity == Severity::Error,
             issue.message.clone(),
         )
     };
-    let known: HashSet<_> = check_lifecycle(before, grandfathered, publishing)
+    let known: HashSet<_> = check_lifecycle(before, grandfathered, input.mode)
         .iter()
         .map(key)
         .collect();
-    let mut issues = check_lifecycle(after, grandfathered, publishing);
+    let mut issues = check_lifecycle(after, grandfathered, input.mode);
     issues
         .retain(|issue| (publishing && issue.node_id == input.id) || !known.contains(&key(issue)));
     issues
@@ -189,15 +185,19 @@ pub fn validate_document(
         current.map(|d| &d.frontmatter),
     ));
 
-    let before: Vec<&ParsedDoc> = ctx.docs.iter().collect();
-    let mut overlaid: Vec<&ParsedDoc> = ctx.docs.iter().filter(|d| d.node.id != *id).collect();
-    overlaid.push(&parsed);
+    let mut overlaid: Vec<ParsedDoc> = ctx
+        .docs
+        .iter()
+        .filter(|d| d.node.id != *id)
+        .cloned()
+        .collect();
+    overlaid.push(parsed.clone());
     let severity = match input.mode {
         Mode::Publish => Severity::Error,
         Mode::Edit => Severity::Warning,
     };
     issues.extend(link_issues(&parsed, &overlaid, severity));
-    let lifecycle = new_lifecycle_issues(&before, &overlaid, input, ctx.grandfathered);
+    let lifecycle = new_lifecycle_issues(ctx.docs, &overlaid, input, ctx.grandfathered);
     issues.extend(lifecycle.into_iter().map(|issue| ValidationIssue {
         severity: issue.severity,
         ..ValidationIssue::error("lifecycle", issue.message)

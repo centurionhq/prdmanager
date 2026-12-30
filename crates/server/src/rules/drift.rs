@@ -1,9 +1,10 @@
 //! `detectDrift` and `acknowledge` of `sync/monitor.ts`, ported (SDD-178). Pure.
 //!
-//! The lifecycle violations (`checkLifecycle`) are not computed here: the caller passes them in
-//! [`Input::lifecycle`] and they keep their place in the report.
+//! The lifecycle violations of the report are those of [`check_lifecycle`] over [`Input::docs`].
 
-use super::drift_doc::Doc;
+use super::frontmatter_document::ParsedDoc;
+use super::lifecycle::{check_lifecycle, Grandfathered, Mode};
+pub use super::validate_issue::Severity;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -40,15 +41,15 @@ pub struct GovernWarning {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Input {
-    pub docs: Vec<Doc>,
+    pub docs: Vec<ParsedDoc>,
     /// Per blueprint, in the order the report lists them.
     pub governed: Vec<(String, Vec<CodeRef>)>,
     pub govern_warnings: Vec<GovernWarning>,
     pub baseline: Baseline,
     pub commits: Vec<Commit>,
     pub dirty: HashSet<String>,
-    /// What `checkLifecycle` says about `docs`.
-    pub lifecycle: Vec<Issue>,
+    /// The documents exempt from the lifecycle rules.
+    pub grandfathered: Vec<Grandfathered>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -68,13 +69,9 @@ pub enum IssueKind {
     LandedButOpen,
     FeatureWithoutBlueprint,
     BlueprintWithoutFeature,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Severity {
-    Error,
-    Warning,
+    /// A kind this code does not know: it attributes to nothing.
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -91,7 +88,7 @@ pub struct Issue {
 }
 
 impl Issue {
-    fn new(kind: IssueKind, severity: Severity, node_id: &str, message: String) -> Self {
+    pub(crate) fn new(kind: IssueKind, severity: Severity, node_id: &str, message: String) -> Self {
         Self {
             kind,
             severity,
@@ -187,13 +184,31 @@ fn expected_target(rel: &str) -> &'static [&'static str] {
     }
 }
 
-fn is_finished(wo: &Doc) -> bool {
+/// The hash of a blueprint a work order was completed against.
+fn blueprint_hash<'a>(wo: &'a ParsedDoc, blueprint_id: &str) -> Option<&'a str> {
+    wo.frontmatter
+        .get("blueprint_hashes")?
+        .get(blueprint_id)?
+        .as_str()
+}
+
+fn blueprint_hashes(wo: &ParsedDoc) -> BTreeMap<String, String> {
+    let recorded = wo.frontmatter.get("blueprint_hashes");
+    recorded
+        .and_then(serde_json::Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(id, hash)| Some((id.clone(), hash.as_str()?.to_owned())))
+        .collect()
+}
+
+fn is_finished(wo: &ParsedDoc) -> bool {
     matches!(wo.node.status.as_str(), "done" | "out_of_sync")
 }
 
 struct Context<'a> {
     input: &'a Input,
-    by_id: HashMap<&'a str, &'a Doc>,
+    by_id: HashMap<&'a str, &'a ParsedDoc>,
     /// Current refs plus those only the baseline remembers, so vanished code is reported.
     governed: Vec<(&'a str, Vec<CodeRef>)>,
 }
@@ -253,30 +268,26 @@ impl<'a> Context<'a> {
             .is_some_and(|d| d.node.label == "Blueprint")
     }
 
-    fn work_orders(&self) -> impl Iterator<Item = &'a Doc> {
+    fn work_orders(&self) -> impl Iterator<Item = &'a ParsedDoc> {
         self.input.docs.iter().filter(|d| d.is_work_order())
     }
 
-    fn current_for(&self, wo: &Doc, blueprint_id: &str) -> bool {
-        match wo.frontmatter.blueprint_hashes.get(blueprint_id) {
-            Some(recorded) => Some(recorded.as_str()) == self.hash_of(blueprint_id),
+    fn current_for(&self, wo: &ParsedDoc, blueprint_id: &str) -> bool {
+        match blueprint_hash(wo, blueprint_id) {
+            Some(recorded) => Some(recorded) == self.hash_of(blueprint_id),
             None => !self.changed(blueprint_id),
         }
     }
 
     /// An `out_of_sync` work order only recovers with the current hashes recorded.
-    fn recorded_current(&self, wo: &Doc) -> bool {
-        let fm = &wo.frontmatter;
-        fm.implements
-            .iter()
+    fn recorded_current(&self, wo: &ParsedDoc) -> bool {
+        wo.list("implements")
             .filter(|bp| self.is_blueprint(bp))
-            .all(|bp| fm.blueprint_hashes.get(bp).map(String::as_str) == self.hash_of(bp))
+            .all(|bp| blueprint_hash(wo, bp) == self.hash_of(bp))
     }
 
-    fn is_stale(&self, wo: &Doc) -> bool {
-        wo.frontmatter
-            .implements
-            .iter()
+    fn is_stale(&self, wo: &ParsedDoc) -> bool {
+        wo.list("implements")
             .any(|bp| self.is_blueprint(bp) && !self.current_for(wo, bp))
     }
 
@@ -290,17 +301,15 @@ impl<'a> Context<'a> {
             .find(|c| c.files.iter().any(|f| f == path))
     }
 
-    fn referenced_by(wo: &Doc, latest: &Commit) -> bool {
+    fn referenced_by(wo: &ParsedDoc, latest: &Commit) -> bool {
         if latest.refs.iter().any(|r| r == wo.id()) {
             return true;
         }
-        if wo.frontmatter.commit_evidence.is_some() {
+        if wo.text("commit_evidence").is_some() {
             return false;
         }
-        wo.frontmatter
-            .resolved_by
-            .iter()
-            .any(|sha| latest.sha.starts_with(sha.as_str()) || sha.starts_with(&latest.sha))
+        wo.list("resolved_by")
+            .any(|sha| latest.sha.starts_with(sha) || sha.starts_with(&latest.sha))
     }
 
     /// Only a current work order of this very blueprint: what a change of its design needs.
@@ -308,11 +317,7 @@ impl<'a> Context<'a> {
         self.commit_covering(path).is_some_and(|latest| {
             self.work_orders().any(|wo| {
                 is_finished(wo)
-                    && wo
-                        .frontmatter
-                        .implements
-                        .iter()
-                        .any(|bp| bp == blueprint_id)
+                    && wo.list("implements").any(|bp| bp == blueprint_id)
                     && self.current_for(wo, blueprint_id)
                     && Self::referenced_by(wo, latest)
             })
@@ -325,12 +330,12 @@ impl<'a> Context<'a> {
             self.work_orders().any(|wo| {
                 is_finished(wo)
                     && Self::referenced_by(wo, latest)
-                    && wo.frontmatter.implements.iter().any(|bp| {
+                    && wo.list("implements").any(|bp| {
                         self.current_for(wo, bp)
                             && self
                                 .governed
                                 .iter()
-                                .any(|(id, refs)| id == bp && refs.iter().any(|r| r.path == path))
+                                .any(|(id, refs)| *id == bp && refs.iter().any(|r| r.path == path))
                     })
             })
         })
@@ -346,7 +351,7 @@ pub fn detect(input: &Input) -> Drift {
         .docs
         .iter()
         .filter(|d| d.node.label == "Feature" && ctx.changed(d.id()))
-        .map(Doc::id)
+        .map(ParsedDoc::id)
         .collect();
     let review_needed = input
         .docs
@@ -388,7 +393,7 @@ fn evaluate_governed(ctx: &Context) -> Vec<Governed> {
                         .is_some_and(|f| f.node.label == "Feature")
             })
         })
-        .map(Doc::id)
+        .map(ParsedDoc::id)
         .collect();
     let mut verdicts = Vec::new();
     for (blueprint_id, refs) in &ctx.governed {
@@ -524,7 +529,7 @@ fn collect_issues(
             Issue::new(Kind::DeprecatedField, Warning, doc.id(), message)
         }));
     }
-    issues.extend(ctx.input.lifecycle.iter().cloned());
+    issues.extend(check_lifecycle(docs, &ctx.input.grandfathered, Mode::Edit));
     issues.extend(landed_but_open(ctx));
     issues
 }
@@ -671,7 +676,7 @@ pub fn acknowledge(input: &Input, target: &str) -> Result<Acknowledged, String> 
 
     let mut baseline = detect(input).baseline;
     let doc_ids: Vec<&str> = if all {
-        input.docs.iter().map(Doc::id).collect()
+        input.docs.iter().map(ParsedDoc::id).collect()
     } else {
         vec![target]
     };
@@ -694,7 +699,7 @@ pub fn acknowledge(input: &Input, target: &str) -> Result<Acknowledged, String> 
         baseline.governs.insert((*bp).to_owned(), entries);
     }
 
-    let work_orders: Vec<&Doc> = if all {
+    let work_orders: Vec<&ParsedDoc> = if all {
         ctx.work_orders().filter(|wo| is_finished(wo)).collect()
     } else {
         target_doc
@@ -705,19 +710,17 @@ pub fn acknowledge(input: &Input, target: &str) -> Result<Acknowledged, String> 
     let work_order_hash_updates = work_orders
         .into_iter()
         .filter_map(|wo| {
-            let fm = &wo.frontmatter;
-            let blueprints: Vec<_> = fm
-                .implements
-                .iter()
+            let blueprints: Vec<_> = wo
+                .list("implements")
                 .filter(|bp| ctx.is_blueprint(bp))
                 .collect();
             if blueprints.is_empty() {
                 return None;
             }
-            let mut blueprint_hashes = fm.blueprint_hashes.clone();
+            let mut blueprint_hashes = blueprint_hashes(wo);
             for bp in blueprints {
                 let hash = ctx.hash_of(bp).unwrap_or_default();
-                blueprint_hashes.insert(bp.clone(), hash.to_owned());
+                blueprint_hashes.insert(bp.to_owned(), hash.to_owned());
             }
             Some(WorkOrderHashUpdate {
                 id: wo.id().to_owned(),

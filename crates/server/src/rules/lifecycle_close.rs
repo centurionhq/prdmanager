@@ -1,8 +1,9 @@
 //! Whether a Feature can be closed (`lifecycle/close.ts`).
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use super::lifecycle::{Doc, Issue, Severity};
+use super::drift::{Issue, Severity};
+use super::frontmatter_document::ParsedDoc;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Check {
@@ -20,7 +21,8 @@ pub struct Readiness {
 }
 
 /// The checks a forced close may skip. The other two can never be named.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Bypassable {
     BlueprintsHaveWorkOrders,
     WorkOrdersDone,
@@ -47,7 +49,7 @@ fn check(name: &'static str, ok: bool, pass: String, fail: impl FnOnce() -> Stri
 /// could not read.
 #[must_use]
 pub fn evaluate_readiness(
-    docs: &[Doc],
+    docs: &[ParsedDoc],
     feature_id: &str,
     issues: &[Issue],
     invalid_documents: usize,
@@ -57,7 +59,7 @@ pub fn evaluate_readiness(
     let status = feature.map_or("unknown", |f| f.node.status.as_str());
     let approved = exists && matches!(status, "approved" | "closed");
 
-    let mut blueprints: Vec<(&str, Vec<&Doc>)> = Vec::new();
+    let mut blueprints: Vec<(&str, Vec<&ParsedDoc>)> = Vec::new();
     for blueprint in docs
         .iter()
         .filter(|d| exists && d.node.label == "Blueprint" && d.points_to("ARCHITECTS", feature_id))

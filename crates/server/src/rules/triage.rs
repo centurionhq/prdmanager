@@ -2,7 +2,7 @@
 //! what each lifecycle action accepts (`feedback/link.ts`, `feedback/ingest.ts`). Pure: the search
 //! and the writes are the caller's.
 
-use super::drift_doc::Doc;
+use super::frontmatter_document::ParsedDoc;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
@@ -175,7 +175,7 @@ pub fn feedback_title(text: &str) -> &str {
         .map_or("", |line| truncate(line, FEEDBACK_TITLE_MAX))
 }
 
-fn feedback<'a>(docs: &'a [Doc], id: &str) -> Result<&'a Doc, String> {
+fn feedback<'a>(docs: &'a [ParsedDoc], id: &str) -> Result<&'a ParsedDoc, String> {
     let doc = docs
         .iter()
         .find(|d| d.id() == id)
@@ -186,11 +186,11 @@ fn feedback<'a>(docs: &'a [Doc], id: &str) -> Result<&'a Doc, String> {
     Ok(doc)
 }
 
-fn status(doc: &Doc) -> &str {
-    doc.frontmatter.status.as_deref().unwrap_or("undefined")
+fn status(doc: &ParsedDoc) -> &str {
+    doc.text("status").unwrap_or("undefined")
 }
 
-fn informs_targets(docs: &[Doc], informs: &[String]) -> Result<(), String> {
+fn informs_targets(docs: &[ParsedDoc], informs: &[String]) -> Result<(), String> {
     for id in informs {
         let target = docs
             .iter()
@@ -207,11 +207,11 @@ fn informs_targets(docs: &[Doc], informs: &[String]) -> Result<(), String> {
 }
 
 /// What the feedback informs plus what is asked, without repeats.
-fn merged(current: &[String], requested: &[String]) -> Vec<String> {
+fn merged<'a>(current: impl Iterator<Item = &'a str>, requested: &'a [String]) -> Vec<String> {
     let mut all: Vec<String> = Vec::new();
-    for id in current.iter().chain(requested) {
-        if !all.contains(id) {
-            all.push(id.clone());
+    for id in current.chain(requested.iter().map(String::as_str)) {
+        if !all.iter().any(|known| known == id) {
+            all.push(id.to_owned());
         }
     }
     all
@@ -222,7 +222,7 @@ fn merged(current: &[String], requested: &[String]) -> Vec<String> {
 /// # Errors
 /// With the message Node gives when the request or the documents do not allow it.
 pub fn triage(
-    docs: &[Doc],
+    docs: &[ParsedDoc],
     id: &str,
     informs: &[String],
     root: Option<bool>,
@@ -241,7 +241,7 @@ pub fn triage(
         ));
     }
     informs_targets(docs, informs)?;
-    Ok(merged(&doc.frontmatter.informs, informs))
+    Ok(merged(doc.list("informs"), informs))
 }
 
 /// `link_feedback`: any status; the `informs` to write.
@@ -249,7 +249,7 @@ pub fn triage(
 /// # Errors
 /// With the message Node gives; with nothing to link, it lists the links the feedback has.
 pub fn link(
-    docs: &[Doc],
+    docs: &[ParsedDoc],
     id: &str,
     informs: &[String],
     root: Option<bool>,
@@ -259,42 +259,39 @@ pub fn link(
         return Err(empty_link_message(docs, doc));
     }
     informs_targets(docs, informs)?;
-    Ok(merged(&doc.frontmatter.informs, informs))
+    Ok(merged(doc.list("informs"), informs))
 }
 
-fn empty_link_message(docs: &[Doc], doc: &Doc) -> String {
-    let (id, fm) = (doc.id(), &doc.frontmatter);
+fn empty_link_message(docs: &[ParsedDoc], doc: &ParsedDoc) -> String {
+    let id = doc.id();
     let header = "link_feedback requires \"informs\" (one or more feature ids) or \"root: true\"";
     let mut lines = Vec::new();
-    if !fm.informs.is_empty() {
-        lines.push(format!("informs: [{}]", fm.informs.join(", ")));
+    let listed = |field| doc.list(field).collect::<Vec<_>>();
+    let informs = listed("informs");
+    if !informs.is_empty() {
+        lines.push(format!("informs: [{}]", informs.join(", ")));
     }
-    if fm.root == Some(true) {
+    if doc.flag("root") {
         lines.push("root: true".to_owned());
     }
     let mut cited: Vec<&str> = docs
         .iter()
-        .filter(|d| d.frontmatter.justified_by.iter().flatten().any(|j| j == id))
-        .map(Doc::id)
+        .filter(|d| d.list("justified_by").any(|j| j == id))
+        .map(ParsedDoc::id)
         .collect();
     cited.sort_unstable();
     if !cited.is_empty() {
         lines.push(format!("cited by: [{}] (justified_by)", cited.join(", ")));
     }
-    let quoted =
-        |field: &str, value: &Option<String>| value.as_ref().map(|v| format!("{field}: \"{v}\""));
-    let plain =
-        |field: &str, value: &Option<String>| value.as_ref().map(|v| format!("{field}: {v}"));
-    let resolved = (!fm.resolved_by.is_empty())
-        .then(|| format!("resolved_by: [{}]", fm.resolved_by.join(", ")));
+    let quoted = |field| doc.text(field).map(|v| format!("{field}: \"{v}\""));
+    let plain = |field| doc.text(field).map(|v| format!("{field}: {v}"));
+    let resolved_by = listed("resolved_by");
+    let resolved =
+        (!resolved_by.is_empty()).then(|| format!("resolved_by: [{}]", resolved_by.join(", ")));
     let trace = match status(doc) {
-        "closed" => Some(vec![
-            quoted("close_reason", &fm.close_reason),
-            plain("closed_by", &fm.closed_by),
-            resolved,
-        ]),
-        "dismissed" => Some(vec![quoted("dismiss_reason", &fm.dismiss_reason)]),
-        "duplicate" => Some(vec![plain("duplicate_of", &fm.duplicate_of)]),
+        "closed" => Some(vec![quoted("close_reason"), plain("closed_by"), resolved]),
+        "dismissed" => Some(vec![quoted("dismiss_reason")]),
+        "duplicate" => Some(vec![plain("duplicate_of")]),
         _ => None,
     };
     if let Some(trace) = trace {
@@ -313,11 +310,11 @@ fn empty_link_message(docs: &[Doc], doc: &Doc) -> String {
     format!("{header}. {id} already has:\n{}", lines.join("\n"))
 }
 
-fn is_open(doc: &Doc) -> bool {
+fn is_open(doc: &ParsedDoc) -> bool {
     matches!(status(doc), "new" | "triaged")
 }
 
-fn open_feedback(docs: &[Doc], id: &str, verb: &str) -> Result<(), String> {
+fn open_feedback(docs: &[ParsedDoc], id: &str, verb: &str) -> Result<(), String> {
     let doc = feedback(docs, id)?;
     if is_open(doc) {
         return Ok(());
@@ -332,7 +329,7 @@ fn open_feedback(docs: &[Doc], id: &str, verb: &str) -> Result<(), String> {
 ///
 /// # Errors
 /// If the feedback does not exist or is already terminal.
-pub fn dismiss(docs: &[Doc], id: &str) -> Result<(), String> {
+pub fn dismiss(docs: &[ParsedDoc], id: &str) -> Result<(), String> {
     open_feedback(docs, id, "dismissed")
 }
 
@@ -340,7 +337,7 @@ pub fn dismiss(docs: &[Doc], id: &str) -> Result<(), String> {
 ///
 /// # Errors
 /// If it does not exist or is not feedback.
-pub fn duplicate_target(docs: &[Doc], duplicate_of: &str) -> Result<(), String> {
+pub fn duplicate_target(docs: &[ParsedDoc], duplicate_of: &str) -> Result<(), String> {
     let target = docs
         .iter()
         .find(|d| d.id() == duplicate_of)
@@ -355,7 +352,7 @@ pub fn duplicate_target(docs: &[Doc], duplicate_of: &str) -> Result<(), String> 
 ///
 /// # Errors
 /// If either end does not allow it.
-pub fn duplicate(docs: &[Doc], id: &str, duplicate_of: &str) -> Result<(), String> {
+pub fn duplicate(docs: &[ParsedDoc], id: &str, duplicate_of: &str) -> Result<(), String> {
     open_feedback(docs, id, "marked as duplicate")?;
     if duplicate_of == id {
         return Err(format!("feedback {id} cannot be a duplicate of itself"));
@@ -367,7 +364,7 @@ pub fn duplicate(docs: &[Doc], id: &str, duplicate_of: &str) -> Result<(), Strin
 ///
 /// # Errors
 /// If the feedback does not exist or is already terminal.
-pub fn close(docs: &[Doc], id: &str) -> Result<(), String> {
+pub fn close(docs: &[ParsedDoc], id: &str) -> Result<(), String> {
     let doc = feedback(docs, id)?;
     if is_open(doc) {
         return Ok(());

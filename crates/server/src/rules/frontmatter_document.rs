@@ -1,6 +1,6 @@
 //! `parseDocument` of `parser/frontmatter.ts`: from the text of a file to its node and edges.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use super::frontmatter::read_frontmatter;
@@ -9,12 +9,14 @@ use super::frontmatter_ids::kind_of_id;
 use super::frontmatter_yaml::Yaml;
 use super::validate_schema::parse_frontmatter;
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct GraphNode {
     pub id: String,
-    pub label: &'static str,
-    pub kind: &'static str,
+    /// `Feature`, `Blueprint`, `WorkOrder`, `Artifact` or `Feedback`.
+    pub label: String,
+    /// `MRD`, `PRD`, `FR`, `BC`, `SDD`, `ADR`, `WO`, `ART` or `FB`.
+    pub kind: String,
     pub title: String,
     pub body: String,
     pub status: String,
@@ -25,28 +27,31 @@ pub struct GraphNode {
     pub props: Map<String, Value>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct GraphEdge {
     pub from: String,
     pub to: String,
     #[serde(rename = "type")]
-    pub rel: &'static str,
+    pub rel: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Actor {
     pub id: String,
-    pub kind: &'static str,
+    pub kind: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Deprecation {
-    pub field: &'static str,
-    pub replacement: &'static str,
+    pub field: String,
+    pub replacement: String,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+/// The one document type of the rules: what the parser makes and what lifecycle, work orders, drift,
+/// metrics and triage read. It deserializes from the JSON of Node's `ParsedDoc`.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
 pub struct ParsedDoc {
     pub node: GraphNode,
     pub edges: Vec<GraphEdge>,
@@ -71,6 +76,39 @@ impl ParsedDoc {
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
+    }
+
+    /// Whether the field of the frontmatter is `true`.
+    #[must_use]
+    pub fn flag(&self, key: &str) -> bool {
+        self.frontmatter.get(key).and_then(Value::as_bool) == Some(true)
+    }
+
+    #[must_use]
+    pub fn id(&self) -> &str {
+        &self.node.id
+    }
+
+    #[must_use]
+    pub fn kind(&self) -> &str {
+        &self.node.kind
+    }
+
+    #[must_use]
+    pub fn is_work_order(&self) -> bool {
+        self.node.kind == "WO"
+    }
+
+    /// Whether this document has an edge of type `rel` towards `id`.
+    #[must_use]
+    pub fn points_to(&self, rel: &str, id: &str) -> bool {
+        self.edges.iter().any(|e| e.rel == rel && e.to == id)
+    }
+
+    /// Whether this is a blueprint that architects `feature_id`.
+    #[must_use]
+    pub fn architects(&self, feature_id: &str) -> bool {
+        self.node.label == "Blueprint" && self.points_to("ARCHITECTS", feature_id)
     }
 }
 
@@ -111,14 +149,14 @@ pub fn parse_document(content: &str, source_path: &str) -> Option<Result<ParsedD
     let mut deprecations = Vec::new();
     if aliasable && has("governs") {
         deprecations.push(Deprecation {
-            field: "governs",
-            replacement: "impacts_paths",
+            field: "governs".to_string(),
+            replacement: "impacts_paths".to_string(),
         });
     }
     if kind == "WO" && data.get("status").and_then(Yaml::as_str) == Some("todo") {
         deprecations.push(Deprecation {
-            field: "status: todo",
-            replacement: "status: pending",
+            field: "status: todo".to_string(),
+            replacement: "status: pending".to_string(),
         });
     }
 
@@ -151,8 +189,8 @@ fn document(
     let mut doc = ParsedDoc {
         node: GraphNode {
             id: String::new(),
-            label: "Feature",
-            kind,
+            label: String::new(),
+            kind: kind.to_string(),
             title: String::new(),
             body,
             status: String::new(),
@@ -176,7 +214,7 @@ fn document(
         _ => ("Feature", "draft"),
     };
     let owned = |value: Option<&str>| value.unwrap_or_default().to_string();
-    doc.node.label = label;
+    doc.node.label = label.to_string();
     doc.node.id = owned(doc.text("id"));
     doc.node.title = owned(doc.text("title"));
     doc.node.status = owned(doc.text("status").or(Some(default_status)));
@@ -194,7 +232,8 @@ fn document(
                 "ai_agent"
             } else {
                 "developer"
-            },
+            }
+            .to_string(),
         });
     }
     doc
@@ -208,12 +247,12 @@ fn unique<'a>(ids: impl Iterator<Item = &'a str>) -> Vec<&'a str> {
 /// An FB or ART also yields the reverse `JUSTIFIED_BY` of the features it points at.
 fn edges_of(doc: &ParsedDoc) -> Vec<GraphEdge> {
     let id = doc.node.id.as_str();
-    let to = |ids: Vec<&str>, rel| {
+    let to = |ids: Vec<&str>, rel: &str| {
         ids.into_iter()
             .map(|to| GraphEdge {
                 from: id.to_string(),
                 to: to.to_string(),
-                rel,
+                rel: String::from(rel),
             })
             .collect::<Vec<_>>()
     };
@@ -222,14 +261,14 @@ fn edges_of(doc: &ParsedDoc) -> Vec<GraphEdge> {
         let reverse = targets.iter().map(|from| GraphEdge {
             from: (*from).to_string(),
             to: id.to_string(),
-            rel: "JUSTIFIED_BY",
+            rel: "JUSTIFIED_BY".to_string(),
         });
         let reverse: Vec<_> = reverse.collect();
         let mut edges = to(targets, rel);
         edges.extend(reverse);
         edges
     };
-    match doc.node.kind {
+    match doc.node.kind.as_str() {
         "MRD" | "PRD" | "FR" => {
             let parents = doc.list("implements").chain(doc.list("evolves_from"));
             let mut edges = to(unique(parents), "EVOLVES_FROM");
@@ -253,7 +292,7 @@ fn extra_props(doc: &ParsedDoc) -> Map<String, Value> {
     let null = |key| get(key, Value::Null);
     let empty = |key| get(key, json!([]));
     let off = |key| get(key, Value::Bool(false));
-    match doc.node.kind {
+    match doc.node.kind.as_str() {
         "MRD" | "PRD" | "FR" | "BC" => Map::from_iter([
             empty("justified_by"),
             null("closed_at"),

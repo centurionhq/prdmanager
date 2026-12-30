@@ -2,7 +2,11 @@
 //! generated from TypeScript.
 
 use chrono::{DateTime, Utc};
-use prdm_server::rules::{closure, drift_doc::Doc, metrics, triage};
+use prdm_server::rules::{
+    frontmatter_document::ParsedDoc as Doc,
+    lifecycle_close::{describe_failures, evaluate_readiness, split_failures, Bypassable},
+    metrics, triage,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -29,16 +33,16 @@ fn closure_answers_as_node_does() {
     for case in list(&cases["closure"]) {
         let feature = text(&case["feature"]);
         let errors = usize::try_from(case["errors"].as_u64().unwrap()).unwrap();
-        let readiness = closure::evaluate(&docs, feature, errors);
+        let readiness = evaluate_readiness(&docs, feature, &[], errors);
         assert_eq!(serde_json::to_value(&readiness).unwrap(), case["readiness"]);
         for forced in list(&case["forced"]) {
-            let bypass: Vec<closure::Bypassable> = read(&forced["bypass"]);
-            let result = closure::force(&readiness, &bypass);
-            if result.blocking.is_empty() {
-                let names: Vec<&str> = result.bypassed.iter().map(|c| c.name).collect();
+            let bypass: Vec<Bypassable> = read(&forced["bypass"]);
+            let (blocking, bypassed) = split_failures(&readiness, &bypass);
+            if blocking.is_empty() {
+                let names: Vec<&str> = bypassed.iter().map(|c| c.name).collect();
                 assert_eq!(json!(names), forced["ok"], "{feature} {bypass:?}");
             } else {
-                let blocking = closure::describe(&result.blocking);
+                let blocking = describe_failures(&blocking);
                 let message = format!("{feature} is not ready to force-close: {blocking}");
                 assert_eq!(forced["error"], message);
             }

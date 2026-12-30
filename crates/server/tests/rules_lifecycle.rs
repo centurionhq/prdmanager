@@ -1,9 +1,9 @@
 //! The lifecycle, station and line rules answer what Node answers (`shared/lifecycle.json`).
 
 use chrono::NaiveDate;
-use prdm_server::rules::lifecycle::{
-    check_lifecycle, passage_exceptions, Doc, Grandfathered, Issue, Mode, Severity,
-};
+use prdm_server::rules::drift::{Issue, Severity};
+use prdm_server::rules::frontmatter_document::ParsedDoc as Doc;
+use prdm_server::rules::lifecycle::{check_lifecycle, passage_exceptions, Grandfathered, Mode};
 use prdm_server::rules::lifecycle_attribution::{attribute_issue, compute_andon};
 use prdm_server::rules::lifecycle_capacities::compute_capacities;
 use prdm_server::rules::lifecycle_close::{

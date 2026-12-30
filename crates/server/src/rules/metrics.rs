@@ -1,8 +1,8 @@
 //! `computeMetrics` of `metrics/metrics.ts`, and which features are traced (`graph/falkor/store.ts`).
 //! Pure: the graph rows and the clock come from the caller.
 
-use super::drift_doc::Doc;
-use super::metrics_capacities::{capacities, Capacities};
+use super::frontmatter_document::ParsedDoc;
+use super::lifecycle_capacities::{compute_capacities, Capacities};
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
@@ -391,7 +391,7 @@ fn pending_queue(work_orders: &[WorkOrder], now: DateTime<Utc>) -> PendingQueue 
 
 /// `untraced` is the graph's own answer, passed through.
 #[must_use]
-pub fn compute(raw: &Raw, untraced: Value, docs: &[Doc], now: DateTime<Utc>) -> Metrics {
+pub fn compute(raw: &Raw, untraced: Value, docs: &[ParsedDoc], now: DateTime<Utc>) -> Metrics {
     let tree = |f: &&Feature| matches!(f.kind.as_str(), "MRD" | "PRD" | "FR");
     let features_total = raw.features.iter().filter(tree).count();
     let orphans: Vec<Feature> = raw
@@ -441,6 +441,6 @@ pub fn compute(raw: &Raw, untraced: Value, docs: &[Doc], now: DateTime<Utc>) -> 
             untraced_commits: untraced,
         },
         pending_queue: pending_queue(&raw.work_orders, now),
-        capacities: capacities(docs, now),
+        capacities: compute_capacities(docs, now.date_naive()),
     }
 }

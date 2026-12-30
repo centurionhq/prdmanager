@@ -8,101 +8,13 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
 
-/// One parsed document: what these rules read of `ParsedDoc`.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Doc {
-    pub node: Node,
-    #[serde(default)]
-    pub edges: Vec<Edge>,
-    #[serde(default)]
-    pub impacts_paths: Vec<String>,
-    pub frontmatter: Map<String, Value>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Node {
-    pub id: String,
-    pub label: String,
-    pub title: String,
-    #[serde(default)]
-    pub body: String,
-    pub status: String,
-    #[serde(default)]
-    pub tags: Vec<String>,
-    #[serde(default)]
-    pub created_at: Option<String>,
-    #[serde(default)]
-    pub content_hash: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Edge {
-    pub from: String,
-    pub to: String,
-    #[serde(rename = "type")]
-    pub kind: String,
-}
-
-impl Doc {
-    /// The frontmatter `type`.
-    #[must_use]
-    pub fn kind(&self) -> &str {
-        self.text("type").unwrap_or_default()
-    }
-
-    /// A frontmatter string, `None` when the field is absent.
-    #[must_use]
-    pub fn text(&self, field: &str) -> Option<&str> {
-        self.frontmatter.get(field).and_then(Value::as_str)
-    }
-
-    /// The strings of a frontmatter list, empty when the field is absent.
-    pub fn list<'a>(&'a self, field: &str) -> impl Iterator<Item = &'a str> {
-        let values = self.frontmatter.get(field).and_then(Value::as_array);
-        values.into_iter().flatten().filter_map(Value::as_str)
-    }
-
-    fn lists(&self, field: &str, id: &str) -> bool {
-        self.list(field).any(|item| item == id)
-    }
-
-    fn flag(&self, field: &str) -> bool {
-        self.frontmatter.get(field).and_then(Value::as_bool) == Some(true)
-    }
-
-    /// Whether this document has an edge of `kind` towards `id`.
-    #[must_use]
-    pub fn points_to(&self, kind: &str, id: &str) -> bool {
-        self.edges.iter().any(|e| e.kind == kind && e.to == id)
-    }
-
-    fn is_approved(&self) -> bool {
-        matches!(self.node.status.as_str(), "approved" | "closed")
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Severity {
-    Error,
-    Warning,
-}
-
-/// A `DriftIssue`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Issue {
-    pub kind: String,
-    pub severity: Severity,
-    pub node_id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub target: Option<String>,
-    pub message: String,
-}
+use super::drift::{Issue, IssueKind};
+use super::frontmatter_document::ParsedDoc;
+use super::frontmatter_hash::{js_regex, section, tasks_section};
+use super::frontmatter_js::{is_js_space, js_trim};
+use super::validate_issue::Severity;
+use super::validate_sections::{missing_sections, missing_sections_message};
 
 /// A document from before these rules, exempt while its content hash stays the same.
 #[derive(Debug, Clone, Deserialize)]
@@ -112,57 +24,19 @@ pub struct Grandfathered {
 }
 
 /// `Publish` turns the section rules into errors; `Edit` only warns.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Mode {
     #[default]
     Edit,
     Publish,
 }
 
-/// JavaScript's `\s`, which `String.prototype.trim` also uses.
-pub(crate) const WS: &str = r"[\t\n\x0B\x0C\r \u{a0}\u{1680}\u{2000}-\u{200a}\u{2028}\u{2029}\u{202f}\u{205f}\u{3000}\u{feff}]";
-
-pub(crate) fn is_js_space(c: char) -> bool {
-    matches!(
-        c,
-        '\t' | '\n' | '\u{b}' | '\u{c}' | '\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'
-            ..='\u{200a}'
-                | '\u{2028}'
-                | '\u{2029}'
-                | '\u{202f}'
-                | '\u{205f}'
-                | '\u{3000}'
-                | '\u{feff}'
-    )
-}
-
-pub(crate) fn js_trim(text: &str) -> &str {
-    text.trim_matches(is_js_space)
-}
-
-pub(crate) fn pattern(source: &str) -> Regex {
-    Regex::new(&source.replace("{WS}", WS)).expect("a fixed pattern")
-}
-
-pub(crate) static TASKS_HEADING: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"(?m)^##{WS}+(?i-u:Tareas|Tasks){WS}*$"));
-pub(crate) static NEXT_HEADING: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"(?m)^##{WS}+[^\n\r\u{2028}\u{2029}]+$"));
-static CHECKLIST_LINE: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[-*]{WS}*\[[ xX]\]"));
+static CHECKLIST_LINE: LazyLock<Regex> = LazyLock::new(|| js_regex(r"^[-*][{s}]*\[[ xX]\]"));
+static NEXT_HEADING_LINE: LazyLock<Regex> =
+    LazyLock::new(|| js_regex(r"^##[{s}]+[^\x{2028}\x{2029}]+"));
 static PASSAGE_HEADING: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"(?m)^##{WS}+(?i-u:Excepci)(?i:ó)(?i-u:n de pasaje){WS}*$"));
-static LIST_MARKER: LazyLock<Regex> = LazyLock::new(|| pattern(r"^[-*]{WS}+"));
-static QUOTE_MARKER: LazyLock<Regex> = LazyLock::new(|| pattern(r"^>{WS}*"));
-
-/// What follows `heading` in `body`, up to the next `##` heading.
-pub(crate) fn section<'a>(body: &'a str, heading: &Regex) -> Option<&'a str> {
-    let rest = &body[heading.find(body)?.end()..];
-    Some(
-        NEXT_HEADING
-            .find(rest)
-            .map_or(rest, |next| &rest[..next.start()]),
-    )
-}
+    LazyLock::new(|| js_regex(r"(?m)^##[{s}]+(?i-u:Excepci)(?i:ó)(?i-u:n de pasaje)[{s}]*$"));
 
 /// The declared passage exception of a Feature Request (R3).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -176,16 +50,23 @@ pub struct PassageException {
 }
 
 #[must_use]
-pub fn passage_exception(doc: &Doc) -> Option<PassageException> {
+pub fn passage_exception(doc: &ParsedDoc) -> Option<PassageException> {
     if doc.kind() != "FR" {
         return None;
     }
-    let line = section(&doc.node.body, &PASSAGE_HEADING)?
+    let (_, text, _) = section(&doc.node.body, &PASSAGE_HEADING)?;
+    let line = text
         .split('\n')
         .map(js_trim)
         .find(|line| !line.is_empty())?;
-    let line = LIST_MARKER.replace(line, "");
-    let reason = js_trim(&QUOTE_MARKER.replace(&line, "")).to_owned();
+    let unlisted = line
+        .strip_prefix(['-', '*'])
+        .filter(|rest| rest.starts_with(is_js_space))
+        .map_or(line, |rest| rest.trim_start_matches(is_js_space));
+    let unquoted = unlisted
+        .strip_prefix('>')
+        .map_or(unlisted, |rest| rest.trim_start_matches(is_js_space));
+    let reason = js_trim(unquoted).to_owned();
     if reason.is_empty() {
         return None;
     }
@@ -202,26 +83,29 @@ pub fn passage_exception(doc: &Doc) -> Option<PassageException> {
 }
 
 #[must_use]
-pub fn passage_exceptions(docs: &[Doc]) -> Vec<PassageException> {
+pub fn passage_exceptions(docs: &[ParsedDoc]) -> Vec<PassageException> {
     docs.iter().filter_map(passage_exception).collect()
 }
 
-fn blueprints_of<'a>(docs: &'a [Doc], features: &HashSet<&str>) -> HashSet<&'a str> {
+fn blueprints_of<'a>(docs: &'a [ParsedDoc], features: &HashSet<&str>) -> HashSet<&'a str> {
     docs.iter()
         .filter(|d| d.node.label == "Blueprint")
         .filter(|d| {
             d.edges
                 .iter()
-                .any(|e| e.kind == "ARCHITECTS" && features.contains(e.to.as_str()))
+                .any(|e| e.rel == "ARCHITECTS" && features.contains(e.to.as_str()))
         })
         .map(|d| d.node.id.as_str())
         .collect()
 }
 
 /// Every work order of the features, in any state, by id.
-pub(crate) fn work_orders_of<'a>(features: &HashSet<&str>, docs: &'a [Doc]) -> Vec<&'a Doc> {
+pub(crate) fn work_orders_of<'a>(
+    features: &HashSet<&str>,
+    docs: &'a [ParsedDoc],
+) -> Vec<&'a ParsedDoc> {
     let blueprints = blueprints_of(docs, features);
-    let mut found: Vec<&Doc> = docs
+    let mut found: Vec<&ParsedDoc> = docs
         .iter()
         .filter(|d| d.kind() == "WO" && d.list("implements").any(|id| blueprints.contains(id)))
         .collect();
@@ -232,29 +116,36 @@ pub(crate) fn work_orders_of<'a>(features: &HashSet<&str>, docs: &'a [Doc]) -> V
 /// The `done` work orders, with a commit, that delivered work for any of the features.
 pub(crate) fn delivered_work_orders_of<'a>(
     features: &HashSet<&str>,
-    docs: &'a [Doc],
-) -> Vec<&'a Doc> {
+    docs: &'a [ParsedDoc],
+) -> Vec<&'a ParsedDoc> {
     let mut found = work_orders_of(features, docs);
     found.retain(|d| d.text("status") == Some("done") && d.list("resolved_by").next().is_some());
     found
 }
 
-fn issue(doc: &Doc, severity: Severity, message: String) -> Issue {
-    Issue {
-        kind: "lifecycle_violation".to_owned(),
+fn issue(doc: &ParsedDoc, severity: Severity, message: String) -> Issue {
+    Issue::new(
+        IssueKind::LifecycleViolation,
         severity,
-        node_id: doc.node.id.clone(),
-        target: None,
+        &doc.node.id,
         message,
-    }
+    )
 }
 
-fn error(doc: &Doc, message: String) -> Issue {
+fn error(doc: &ParsedDoc, message: String) -> Issue {
     issue(doc, Severity::Error, message)
 }
 
-fn warning(doc: &Doc, message: String) -> Issue {
+fn warning(doc: &ParsedDoc, message: String) -> Issue {
     issue(doc, Severity::Warning, message)
+}
+
+fn is_approved(doc: &ParsedDoc) -> bool {
+    matches!(doc.node.status.as_str(), "approved" | "closed")
+}
+
+fn lists(doc: &ParsedDoc, field: &str, id: &str) -> bool {
+    doc.list(field).any(|item| item == id)
 }
 
 fn is_feature_kind(kind: &str) -> bool {
@@ -263,7 +154,7 @@ fn is_feature_kind(kind: &str) -> bool {
 
 /// Regla `feedback_resolved_pending_close`: an open Feedback whose lineage already delivered work.
 #[must_use]
-pub fn feedback_resolved_pending_close(doc: &Doc, docs: &[Doc]) -> Option<Issue> {
+pub fn feedback_resolved_pending_close(doc: &ParsedDoc, docs: &[ParsedDoc]) -> Option<Issue> {
     let status = doc.text("status")?;
     if status != "new" && status != "triaged" {
         return None;
@@ -273,7 +164,7 @@ pub fn feedback_resolved_pending_close(doc: &Doc, docs: &[Doc]) -> Option<Issue>
     features.extend(
         docs.iter()
             .filter(|d| is_feature_kind(d.kind()) && d.node.label == "Feature")
-            .filter(|d| d.lists("justified_by", id))
+            .filter(|d| lists(d, "justified_by", id))
             .map(|d| d.node.id.as_str()),
     );
     let delivered = delivered_work_orders_of(&features, docs);
@@ -287,7 +178,7 @@ pub fn feedback_resolved_pending_close(doc: &Doc, docs: &[Doc]) -> Option<Issue>
     ))
 }
 
-fn has_terminal_outcome(doc: &Doc) -> bool {
+fn has_terminal_outcome(doc: &ParsedDoc) -> bool {
     let filled = |field| doc.text(field).is_some_and(|value| !value.is_empty());
     match doc.text("status") {
         Some("closed") => filled("close_reason") && doc.text("closed_by").is_some(),
@@ -297,11 +188,11 @@ fn has_terminal_outcome(doc: &Doc) -> bool {
     }
 }
 
-fn check_feedback(doc: &Doc, docs: &[Doc]) -> Vec<Issue> {
+fn check_feedback(doc: &ParsedDoc, docs: &[ParsedDoc]) -> Vec<Issue> {
     let id = doc.node.id.as_str();
     let cited = || {
         docs.iter()
-            .any(|d| is_feature_kind(d.kind()) && d.lists("justified_by", id))
+            .any(|d| is_feature_kind(d.kind()) && lists(d, "justified_by", id))
     };
     let linked = doc.list("informs").next().is_some() || doc.flag("root");
     let mut issues = Vec::new();
@@ -316,7 +207,7 @@ fn check_feedback(doc: &Doc, docs: &[Doc]) -> Vec<Issue> {
     issues
 }
 
-fn check_artifact(doc: &Doc) -> Vec<Issue> {
+fn check_artifact(doc: &ParsedDoc) -> Vec<Issue> {
     if doc.list("provides_context_for").next().is_some() || doc.flag("root") {
         return Vec::new();
     }
@@ -328,30 +219,34 @@ fn check_artifact(doc: &Doc) -> Vec<Issue> {
 }
 
 /// Justified by its own `justified_by`, or by a Feedback or Artifact that points back to it.
-pub(crate) fn has_justification(doc: &Doc, docs: &[Doc]) -> bool {
+pub(crate) fn has_justification(doc: &ParsedDoc, docs: &[ParsedDoc]) -> bool {
     let id = doc.node.id.as_str();
     doc.list("justified_by").next().is_some()
         || docs.iter().any(|d| match d.kind() {
-            "FB" => d.lists("informs", id),
-            "ART" => d.lists("provides_context_for", id),
+            "FB" => lists(d, "informs", id),
+            "ART" => lists(d, "provides_context_for", id),
             _ => false,
         })
 }
 
-pub(crate) type ById<'a> = HashMap<&'a str, &'a Doc>;
+pub(crate) type ById<'a> = HashMap<&'a str, &'a ParsedDoc>;
 
-pub(crate) fn by_id(docs: &[Doc]) -> ById<'_> {
+pub(crate) fn by_id(docs: &[ParsedDoc]) -> ById<'_> {
     docs.iter().map(|d| (d.node.id.as_str(), d)).collect()
 }
 
 /// The first document of `kind` that `justified_by` resolves to.
-pub(crate) fn justifying<'a>(doc: &Doc, kind: &str, by_id: &ById<'a>) -> Option<&'a Doc> {
+pub(crate) fn justifying<'a>(
+    doc: &ParsedDoc,
+    kind: &str,
+    by_id: &ById<'a>,
+) -> Option<&'a ParsedDoc> {
     doc.list("justified_by")
         .filter_map(|id| by_id.get(id).copied())
         .find(|candidate| candidate.kind() == kind)
 }
 
-fn no_justification(doc: &Doc) -> Issue {
+fn no_justification(doc: &ParsedDoc) -> Issue {
     let message = format!(
         "{} has no justification: link an existing Feedback or Artifact via \"justified_by\" (or have one point back to it via \"informs\"/\"provides_context_for\")",
         doc.node.id
@@ -360,7 +255,12 @@ fn no_justification(doc: &Doc) -> Issue {
 }
 
 /// PRD and FR are justified by an approved BC; an FR also declares its approved PRD (R3).
-fn check_business_case_gate(doc: &Doc, docs: &[Doc], by_id: &ById, mode: Mode) -> Option<Issue> {
+fn check_business_case_gate(
+    doc: &ParsedDoc,
+    docs: &[ParsedDoc],
+    by_id: &ById,
+    mode: Mode,
+) -> Option<Issue> {
     let id = &doc.node.id;
     let Some(bc) = justifying(doc, "BC", by_id) else {
         return Some(error(
@@ -372,7 +272,7 @@ fn check_business_case_gate(doc: &Doc, docs: &[Doc], by_id: &ById, mode: Mode) -
             },
         ));
     };
-    if !bc.is_approved() {
+    if !is_approved(bc) {
         let message = format!(
             "{id}'s business case {} is not yet \"approved\"/\"closed\" (currently \"{}\")",
             bc.node.id, bc.node.status
@@ -390,7 +290,7 @@ fn check_business_case_gate(doc: &Doc, docs: &[Doc], by_id: &ById, mode: Mode) -
         let message = format!("{id} is justified, but not by a PRD: link one via \"justified_by\" (or declare \"## Excepción de pasaje\" when its whole scope is a single change)");
         return Some(issue(doc, severity, message));
     };
-    (!prd.is_approved()).then(|| {
+    (!is_approved(prd)).then(|| {
         let message = format!(
             "{id}'s PRD {} is not yet \"approved\"/\"closed\" (currently \"{}\")",
             prd.node.id, prd.node.status
@@ -406,56 +306,23 @@ fn section_severity(mode: Mode) -> Severity {
     }
 }
 
-/// The headings a BC, PRD or FR must carry (`domain/required-sections.ts`).
-fn required_sections(kind: &str) -> &'static [&'static str] {
-    match kind {
-        "BC" => &[
-            "## Problema",
-            "## Impacto esperado",
-            "## Métrica de éxito",
-            "## Costo estimado",
-        ],
-        "PRD" => &[
-            "## Problema",
-            "## Alcance",
-            "## Personas y trabajos",
-            "## Métrica de éxito",
-            "## Features derivadas",
-        ],
-        "FR" => &["## Alcance", "## Criterio de aceptación"],
-        _ => &[],
-    }
-}
-
-fn missing_sections_message(doc: &Doc) -> Option<String> {
-    let lines: HashSet<&str> = doc.node.body.split('\n').map(js_trim).collect();
-    let missing: Vec<&str> = required_sections(doc.kind())
-        .iter()
-        .copied()
-        .filter(|heading| !lines.contains(heading))
-        .collect();
-    (!missing.is_empty()).then(|| {
-        format!(
-            "{} is missing required section(s): {}",
-            doc.node.id,
-            missing.join(", ")
-        )
-    })
+fn missing_sections_of(doc: &ParsedDoc) -> Option<String> {
+    let missing = missing_sections(doc.kind(), &doc.node.body);
+    (!missing.is_empty()).then(|| missing_sections_message(&doc.node.id, &missing))
 }
 
 const ACCEPTANCE_HEADING: &str = "## Criterio de aceptación";
 
 fn has_acceptance_item(body: &str) -> bool {
-    body.split('\n')
-        .map(js_trim)
-        .skip_while(|line| *line != ACCEPTANCE_HEADING)
-        .skip(1)
-        .take_while(|line| !NEXT_HEADING.is_match(line))
-        .any(|line| CHECKLIST_LINE.is_match(line))
+    let mut lines = body.split('\n').map(js_trim);
+    lines.any(|line| line == ACCEPTANCE_HEADING)
+        && lines
+            .take_while(|line| !NEXT_HEADING_LINE.is_match(line))
+            .any(|line| CHECKLIST_LINE.is_match(line))
 }
 
-fn check_feature_body(doc: &Doc, severity: Severity) -> Option<Issue> {
-    if let Some(message) = missing_sections_message(doc) {
+fn check_feature_body(doc: &ParsedDoc, severity: Severity) -> Option<Issue> {
+    if let Some(message) = missing_sections_of(doc) {
         return Some(issue(doc, severity, message));
     }
     (doc.kind() == "FR" && !has_acceptance_item(&doc.node.body)).then(|| {
@@ -467,14 +334,14 @@ fn check_feature_body(doc: &Doc, severity: Severity) -> Option<Issue> {
     })
 }
 
-pub(crate) fn is_architected(docs: &[Doc], id: &str) -> bool {
+pub(crate) fn is_architected(docs: &[ParsedDoc], id: &str) -> bool {
     docs.iter()
         .any(|d| d.node.label == "Blueprint" && d.points_to("ARCHITECTS", id))
 }
 
 /// R4: an approved PRD or FR needs a blueprint that architects it.
-fn check_feature_design(doc: &Doc, docs: &[Doc]) -> Option<Issue> {
-    if !doc.is_approved() || is_architected(docs, &doc.node.id) {
+fn check_feature_design(doc: &ParsedDoc, docs: &[ParsedDoc]) -> Option<Issue> {
+    if !is_approved(doc) || is_architected(docs, &doc.node.id) {
         return None;
     }
     let message = format!(
@@ -482,12 +349,12 @@ fn check_feature_design(doc: &Doc, docs: &[Doc]) -> Option<Issue> {
         doc.node.id
     );
     Some(Issue {
-        kind: "feature_without_blueprint".to_owned(),
+        kind: IssueKind::FeatureWithoutBlueprint,
         ..warning(doc, message)
     })
 }
 
-fn check_feature(doc: &Doc, docs: &[Doc], by_id: &ById, mode: Mode) -> Vec<Issue> {
+fn check_feature(doc: &ParsedDoc, docs: &[ParsedDoc], by_id: &ById, mode: Mode) -> Vec<Issue> {
     if doc.kind() == "MRD" {
         return if has_justification(doc, docs) {
             Vec::new()
@@ -505,26 +372,26 @@ fn check_feature(doc: &Doc, docs: &[Doc], by_id: &ById, mode: Mode) -> Vec<Issue
     .collect()
 }
 
-fn check_business_case(doc: &Doc, docs: &[Doc]) -> Vec<Issue> {
+fn check_business_case(doc: &ParsedDoc, docs: &[ParsedDoc]) -> Vec<Issue> {
     let justification = (!has_justification(doc, docs)).then(|| no_justification(doc));
-    let sections = missing_sections_message(doc).map(|message| error(doc, message));
+    let sections = missing_sections_of(doc).map(|message| error(doc, message));
     justification.into_iter().chain(sections).collect()
 }
 
 fn has_tasks_checklist(body: &str) -> bool {
-    section(body, &TASKS_HEADING).is_some_and(|tasks| {
+    tasks_section(body).is_some_and(|tasks| {
         tasks
             .split('\n')
             .any(|line| CHECKLIST_LINE.is_match(js_trim(line)))
     })
 }
 
-fn check_blueprint(doc: &Doc, by_id: &ById) -> Vec<Issue> {
+fn check_blueprint(doc: &ParsedDoc, by_id: &ById) -> Vec<Issue> {
     let id = &doc.node.id;
     let mut issues = Vec::new();
     if doc.list("architects").next().is_none() {
         issues.push(Issue {
-            kind: "blueprint_without_feature".to_owned(),
+            kind: IssueKind::BlueprintWithoutFeature,
             ..error(doc, format!("{id} needs a non-empty \"architects\": a blueprint must say which PRD/FR it designs"))
         });
     }
@@ -539,7 +406,7 @@ fn check_blueprint(doc: &Doc, by_id: &ById) -> Vec<Issue> {
         .filter(|feature| {
             by_id
                 .get(feature)
-                .is_some_and(|f| f.node.label == "Feature" && !f.is_approved())
+                .is_some_and(|f| f.node.label == "Feature" && !is_approved(f))
         })
         .collect();
     if !unapproved.is_empty() {
@@ -552,7 +419,7 @@ fn check_blueprint(doc: &Doc, by_id: &ById) -> Vec<Issue> {
     issues
 }
 
-fn check_work_order(doc: &Doc) -> Vec<Issue> {
+fn check_work_order(doc: &ParsedDoc) -> Vec<Issue> {
     if doc.text("source_task").is_some_and(|task| !task.is_empty()) {
         return Vec::new();
     }
@@ -565,7 +432,11 @@ fn check_work_order(doc: &Doc) -> Vec<Issue> {
 
 /// The lifecycle invariants of every document, in document order.
 #[must_use]
-pub fn check_lifecycle(docs: &[Doc], grandfathered: &[Grandfathered], mode: Mode) -> Vec<Issue> {
+pub fn check_lifecycle(
+    docs: &[ParsedDoc],
+    grandfathered: &[Grandfathered],
+    mode: Mode,
+) -> Vec<Issue> {
     let by_id = by_id(docs);
     let mut issues = Vec::new();
     for doc in docs {
@@ -590,4 +461,19 @@ pub fn check_lifecycle(docs: &[Doc], grandfathered: &[Grandfathered], mode: Mode
         });
     }
     issues
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_heading_at_the_first_column_declares_an_exception() {
+        let mut doc = ParsedDoc::default();
+        doc.node.kind = "FR".to_owned();
+        doc.node.body = "  ## Excepción de pasaje\nmotivo".to_owned();
+        assert_eq!(passage_exception(&doc), None);
+        doc.node.body = "## Excepción de pasaje\n\n- motivo".to_owned();
+        assert_eq!(passage_exception(&doc).unwrap().reason, "motivo");
+    }
 }

@@ -5,21 +5,22 @@ use std::collections::HashSet;
 use chrono::{Days, NaiveDate};
 use serde::Serialize;
 
+use super::frontmatter_document::ParsedDoc;
 use super::lifecycle::{
     delivered_work_orders_of, feedback_resolved_pending_close, is_architected, passage_exception,
-    work_orders_of, Doc,
+    work_orders_of,
 };
 
 const CAPACITY_DAYS: [u64; 2] = [7, 30];
 const KINDS: [&str; 7] = ["PRD", "FR", "SDD", "ADR", "WO", "BC", "FB"];
 const FEATURE_KINDS: [&str; 2] = ["PRD", "FR"];
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct Capacities {
     pub windows: Vec<CapacityWindow>,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CapacityWindow {
     pub days: u64,
@@ -29,13 +30,13 @@ pub struct CapacityWindow {
     pub passage_exceptions: usize,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 pub struct KindCount {
     pub kind: &'static str,
     pub total: usize,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FeatureCount {
     pub kind: &'static str,
@@ -45,7 +46,7 @@ pub struct FeatureCount {
     pub delivered: usize,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FeedbackCount {
     pub created: usize,
@@ -55,8 +56,8 @@ pub struct FeedbackCount {
     pub pending_close: usize,
 }
 
-fn feature_count(kind: &'static str, created: &[&Doc], docs: &[Doc]) -> FeatureCount {
-    let of_kind: Vec<&&Doc> = created.iter().filter(|d| d.kind() == kind).collect();
+fn feature_count(kind: &'static str, created: &[&ParsedDoc], docs: &[ParsedDoc]) -> FeatureCount {
+    let of_kind: Vec<&&ParsedDoc> = created.iter().filter(|d| d.kind() == kind).collect();
     let mut count = FeatureCount {
         kind,
         created: of_kind.len(),
@@ -79,12 +80,12 @@ fn feature_count(kind: &'static str, created: &[&Doc], docs: &[Doc]) -> FeatureC
     count
 }
 
-fn window(days: u64, docs: &[Doc], today: NaiveDate) -> CapacityWindow {
+fn window(days: u64, docs: &[ParsedDoc], today: NaiveDate) -> CapacityWindow {
     let since = today
         .checked_sub_days(Days::new(days - 1))
         .unwrap_or(NaiveDate::MIN);
     let (since, today) = (since.to_string(), today.to_string());
-    let created: Vec<&Doc> = docs
+    let created: Vec<&ParsedDoc> = docs
         .iter()
         .filter(|d| {
             d.node.created_at.as_ref().is_some_and(|at| {
@@ -93,7 +94,7 @@ fn window(days: u64, docs: &[Doc], today: NaiveDate) -> CapacityWindow {
             })
         })
         .collect();
-    let feedback: Vec<&&Doc> = created.iter().filter(|d| d.kind() == "FB").collect();
+    let feedback: Vec<&&ParsedDoc> = created.iter().filter(|d| d.kind() == "FB").collect();
     let by_status = |statuses: &[&str]| {
         feedback
             .iter()
@@ -133,7 +134,7 @@ fn window(days: u64, docs: &[Doc], today: NaiveDate) -> CapacityWindow {
 
 /// `today` is the current UTC date.
 #[must_use]
-pub fn compute_capacities(docs: &[Doc], today: NaiveDate) -> Capacities {
+pub fn compute_capacities(docs: &[ParsedDoc], today: NaiveDate) -> Capacities {
     Capacities {
         windows: CAPACITY_DAYS
             .into_iter()

@@ -1,8 +1,9 @@
 //! Work order generation and publishing statuses answer what Node answers (`shared/workorders.json`).
 
-use prdm_server::rules::lifecycle::{Doc, Grandfathered};
+use prdm_server::rules::frontmatter_document::ParsedDoc as Doc;
+use prdm_server::rules::frontmatter_ids::slugify;
+use prdm_server::rules::lifecycle::Grandfathered;
 use prdm_server::rules::workorders::{generate_work_orders, published_status};
-use prdm_server::rules::workorders_slug::slugify;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 

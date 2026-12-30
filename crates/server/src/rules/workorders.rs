@@ -10,19 +10,21 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
-use super::lifecycle::{
-    check_lifecycle, is_js_space, js_trim, pattern, section, Doc, Grandfathered, Mode, Severity,
-    TASKS_HEADING,
-};
-use super::workorders_slug::slugify;
+use super::drift::Severity;
+use super::frontmatter_document::ParsedDoc;
+use super::frontmatter_hash::{js_regex, normalize_text, tasks_section};
+use super::frontmatter_ids::{next_id, slugify};
+use super::frontmatter_js::js_trim;
+use super::frontmatter_render::render_document;
+use super::lifecycle::{check_lifecycle, Grandfathered, Mode};
 
 const MAX_TITLE: usize = 300;
 const INHERITED_PATHS_DECLARATION: &str = "heredados del blueprint (el ítem no nombra archivos)";
 
 static TASK_LINE: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"^[-*]{WS}*\[[ xX]\]{WS}*([^\n\r\u{2028}\u{2029}]+)$"));
+    LazyLock::new(|| js_regex(r"^[-*][{s}]*\[[ xX]\][{s}]*([^\n\r\x{2028}\x{2029}]+)$"));
 static PATHS_LINE: LazyLock<Regex> =
-    LazyLock::new(|| pattern(r"^(?i-u:paths):{WS}*([^\n\r\u{2028}\u{2029}]+)$"));
+    LazyLock::new(|| js_regex(r"^(?i-u:paths):[{s}]*([^\n\r\x{2028}\x{2029}]+)$"));
 
 /// The status a document takes on publishing; Feedback keeps the one it had.
 #[must_use]
@@ -61,7 +63,7 @@ struct Task<'a> {
 }
 
 fn tasks_of(body: &str) -> Vec<Task<'_>> {
-    let Some(tasks) = section(body, &TASKS_HEADING) else {
+    let Some(tasks) = tasks_section(body) else {
         return Vec::new();
     };
     let lines: Vec<&str> = tasks.split('\n').map(js_trim).collect();
@@ -133,29 +135,11 @@ fn impact_paths(task: &Task, blueprint: &[String]) -> (Vec<String>, bool) {
     }
 }
 
-/// `normalizeText` of `util/hash.ts`.
-fn normalize(text: &str) -> String {
-    let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    let lines: Vec<&str> = text
-        .split('\n')
-        .map(|line| line.trim_end_matches(is_js_space))
-        .collect();
-    js_trim(&lines.join("\n")).to_owned()
-}
-
 /// What tells that a task already has its work order.
 fn source_task(blueprint: &str, text: &str) -> String {
-    let digest = Sha256::digest(format!("{blueprint}\n{}", normalize(text)));
+    let digest = Sha256::digest(format!("{blueprint}\n{}", normalize_text(text)));
     let head: [u8; 8] = std::array::from_fn(|i| digest[i]);
     format!("{:016x}", u64::from_be_bytes(head))
-}
-
-fn last_number<'a>(ids: impl Iterator<Item = &'a str>) -> u64 {
-    ids.filter_map(|id| id.strip_prefix("WO-"))
-        .filter(|n| n.bytes().all(|b| b.is_ascii_digit()))
-        .filter_map(|n| n.parse().ok())
-        .max()
-        .unwrap_or(0)
 }
 
 /// The title limit counts UTF-16 units, as `slice` does.
@@ -168,7 +152,13 @@ fn title_of(text: &str) -> &str {
     end.map_or(text, |(at, _)| &text[..at])
 }
 
-fn content(blueprint: &Doc, task: &Task, id: &str, source_task: &str, today: &str) -> String {
+fn content(
+    blueprint: &ParsedDoc,
+    task: &Task,
+    id: &str,
+    source_task: &str,
+    today: &str,
+) -> Result<String, String> {
     let (paths, inherited) = impact_paths(task, &blueprint.impacts_paths);
     let declaration = if inherited {
         INHERITED_PATHS_DECLARATION.to_owned()
@@ -187,10 +177,6 @@ fn content(blueprint: &Doc, task: &Task, id: &str, source_task: &str, today: &st
         ("source_task", json!(source_task)),
         ("tags", json!(node.tags)),
     ];
-    let frontmatter: Vec<String> = fields
-        .iter()
-        .map(|(key, value)| format!("{key}: {value}"))
-        .collect();
     let body = format!(
         "## Objetivo\n{}\n\n## Contexto\n{} — {}; features: {}\n\npaths: {declaration}\n\n## Criterios de aceptación\n- [ ] Implementación realizada dentro del código gobernado por {}\n- [ ] Tests que cubren el cambio\n- [ ] Commit realizado con el trailer `Refs: {id}`",
         task.text,
@@ -199,11 +185,11 @@ fn content(blueprint: &Doc, task: &Task, id: &str, source_task: &str, today: &st
         blueprint.list("architects").collect::<Vec<_>>().join(", "),
         node.id,
     );
-    format!(
-        "---\n{}\n---\n\n{}\n",
-        frontmatter.join("\n"),
-        js_trim(&body)
-    )
+    let fields = fields
+        .into_iter()
+        .map(|(key, value)| (key.to_owned(), value))
+        .collect();
+    render_document(&fields, &body)
 }
 
 /// The work orders still missing for a blueprint. `reserved_ids` are ids taken by documents that are
@@ -212,7 +198,7 @@ fn content(blueprint: &Doc, task: &Task, id: &str, source_task: &str, today: &st
 /// # Errors
 /// With Node's message, when the blueprint is missing, is not one or fails its lifecycle design rule.
 pub fn generate_work_orders(
-    docs: &[Doc],
+    docs: &[ParsedDoc],
     blueprint_id: &str,
     grandfathered: &[Grandfathered],
     reserved_ids: &[String],
@@ -246,7 +232,10 @@ pub fn generate_work_orders(
         .map(str::to_owned)
         .collect();
     let ids = docs.iter().map(|d| d.node.id.as_str());
-    let mut number = last_number(ids.chain(reserved_ids.iter().map(String::as_str)));
+    let mut taken: Vec<String> = ids
+        .map(str::to_owned)
+        .chain(reserved_ids.iter().cloned())
+        .collect();
 
     let mut created = Vec::new();
     for task in &tasks {
@@ -254,13 +243,13 @@ pub fn generate_work_orders(
         if !known.insert(source.clone()) {
             continue;
         }
-        number += 1;
-        let id = format!("WO-{number:03}");
+        let id = next_id("WO", taken.iter().map(String::as_str));
+        taken.push(id.clone());
         created.push(PlannedWorkOrder {
             path: format!("{folder}/{id}-{}.md", slugify(task.text)),
             title: title_of(task.text).to_owned(),
             status: "pending",
-            content: content(blueprint, task, &id, &source, today),
+            content: content(blueprint, task, &id, &source, today)?,
             id,
         });
     }

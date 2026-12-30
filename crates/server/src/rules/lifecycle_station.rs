@@ -4,7 +4,8 @@ use std::collections::HashMap;
 
 use serde::Serialize;
 
-use super::lifecycle::{by_id, has_justification, is_architected, justifying, Doc};
+use super::frontmatter_document::ParsedDoc;
+use super::lifecycle::{by_id, has_justification, is_architected, justifying};
 
 /// In line order: an earlier station compares as smaller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -53,7 +54,10 @@ pub struct LineBoard {
     pub andon: Option<Andon>,
 }
 
-fn reachable_work_orders<'a>(docs: &'a [Doc], feature: &'a str) -> impl Iterator<Item = &'a Doc> {
+fn reachable_work_orders<'a>(
+    docs: &'a [ParsedDoc],
+    feature: &'a str,
+) -> impl Iterator<Item = &'a ParsedDoc> {
     docs.iter()
         .filter(move |d| d.node.label == "Blueprint" && d.points_to("ARCHITECTS", feature))
         .flat_map(move |blueprint| {
@@ -63,7 +67,7 @@ fn reachable_work_orders<'a>(docs: &'a [Doc], feature: &'a str) -> impl Iterator
         })
 }
 
-fn progress_of(work_orders: &[&Doc]) -> Progress {
+fn progress_of(work_orders: &[&ParsedDoc]) -> Progress {
     let count = |statuses: &[&str]| {
         work_orders
             .iter()
@@ -78,8 +82,13 @@ fn progress_of(work_orders: &[&Doc]) -> Progress {
 }
 
 /// The stations that the work orders decide, common to every row.
-fn built_station(doc: &Doc, work_orders: &[&Doc], progress: Progress) -> Option<Station> {
-    let status_in = |wo: &&Doc, statuses: &[&str]| statuses.contains(&wo.node.status.as_str());
+fn built_station(
+    doc: &ParsedDoc,
+    work_orders: &[&ParsedDoc],
+    progress: Progress,
+) -> Option<Station> {
+    let status_in =
+        |wo: &&ParsedDoc, statuses: &[&str]| statuses.contains(&wo.node.status.as_str());
     if doc.node.status == "closed" || (progress.total > 0 && progress.done == progress.total) {
         Some(Station::Entregado)
     } else if work_orders
@@ -95,7 +104,7 @@ fn built_station(doc: &Doc, work_orders: &[&Doc], progress: Progress) -> Option<
 }
 
 fn line(
-    doc: &Doc,
+    doc: &ParsedDoc,
     station: Station,
     progress: Progress,
     children: Vec<FeatureLine>,
@@ -112,8 +121,8 @@ fn line(
     }
 }
 
-fn feature_line(doc: &Doc, docs: &[Doc]) -> FeatureLine {
-    let work_orders: Vec<&Doc> = reachable_work_orders(docs, &doc.node.id).collect();
+fn feature_line(doc: &ParsedDoc, docs: &[ParsedDoc]) -> FeatureLine {
+    let work_orders: Vec<&ParsedDoc> = reachable_work_orders(docs, &doc.node.id).collect();
     let progress = progress_of(&work_orders);
     let station = built_station(doc, &work_orders, progress).unwrap_or_else(|| {
         if doc.node.status == "approved" || is_architected(docs, &doc.node.id) {
@@ -130,8 +139,8 @@ fn feature_line(doc: &Doc, docs: &[Doc]) -> FeatureLine {
 }
 
 /// A BC row moves with the PRDs and FRs it justifies.
-fn business_case_line(bc: &Doc, prds: &[&Doc], docs: &[Doc]) -> FeatureLine {
-    let work_orders: Vec<&Doc> = prds
+fn business_case_line(bc: &ParsedDoc, prds: &[&ParsedDoc], docs: &[ParsedDoc]) -> FeatureLine {
+    let work_orders: Vec<&ParsedDoc> = prds
         .iter()
         .flat_map(|prd| reachable_work_orders(docs, &prd.node.id))
         .collect();
@@ -153,15 +162,15 @@ fn business_case_line(bc: &Doc, prds: &[&Doc], docs: &[Doc]) -> FeatureLine {
 
 /// One row per initiative: a PRD or FR justified by a BC nests under it. The andon is not computed here.
 #[must_use]
-pub fn derive_line_board(docs: &[Doc]) -> LineBoard {
+pub fn derive_line_board(docs: &[ParsedDoc]) -> LineBoard {
     let by_id = by_id(docs);
     let features = || docs.iter().filter(|d| d.node.label == "Feature");
-    let parent = |doc: &Doc| {
+    let parent = |doc: &ParsedDoc| {
         matches!(doc.kind(), "PRD" | "FR")
             .then(|| justifying(doc, "BC", &by_id))
             .flatten()
     };
-    let mut nested: HashMap<&str, Vec<&Doc>> = HashMap::new();
+    let mut nested: HashMap<&str, Vec<&ParsedDoc>> = HashMap::new();
     for doc in features() {
         if let Some(bc) = parent(doc) {
             nested.entry(&bc.node.id).or_default().push(doc);
