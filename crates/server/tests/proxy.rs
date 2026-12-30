@@ -162,3 +162,24 @@ async fn an_unreachable_upstream_is_a_bad_gateway() {
 
     assert_eq!(response.status(), 502);
 }
+
+#[tokio::test]
+async fn a_path_node_would_read_as_another_one_is_not_forwarded() {
+    let gateway = start(false).await;
+    for path in [
+        "/api/x/%2e%2e/auth/sign-up/email",
+        "/api/x/%2E./auth/sign-up/email",
+        "/api/x/../auth/sign-up/email",
+        "/api/x\\..\\auth/sign-up/email",
+        "/api/%61uth/sign-up/email",
+    ] {
+        let request = format!("GET {path} HTTP/1.1\r\nhost: h\r\nconnection: close\r\n\r\n");
+        let (_, answer) = raw(gateway, &request).await;
+        assert!(answer.starts_with("HTTP/1.1 400"), "{path}: {answer}");
+    }
+    // Escapes that change nothing about the route still go through, as they were written.
+    let request =
+        "GET /api/x%20y/a%2Fb/.well..known HTTP/1.1\r\nhost: h\r\nconnection: close\r\n\r\n";
+    let (_, answer) = raw(gateway, request).await;
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+}
