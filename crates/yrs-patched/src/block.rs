@@ -431,6 +431,11 @@ unsafe impl Send for ItemPtr {}
 unsafe impl Sync for ItemPtr {}
 
 impl ItemPtr {
+    /// Where the item lives, to compare identities without reading it.
+    pub(crate) fn addr(self) -> *const Item {
+        self.0.as_ptr()
+    }
+
     pub(crate) fn redo<M>(
         &mut self,
         txn: &mut TransactionMut,
@@ -1007,14 +1012,6 @@ impl<'doc> TransactionMut<'doc> {
             item.trim(offset, store);
         }
 
-        // always try to copy over parent_sub from neighbor - this way we can reuse Arc<str> instead
-        // of allocating new one every time
-        item.parent_sub = match item.left.as_ref().and_then(|left| left.parent_sub.clone()) {
-            None => item.right.as_ref().and_then(|left| left.parent_sub.clone()),
-            parent_sub => parent_sub,
-        }
-        .or(item.parent_sub);
-
         let mut parent = match &item.parent {
             TypePtr::Branch(branch) => *branch,
             TypePtr::Named(name) => {
@@ -1033,6 +1030,20 @@ impl<'doc> TransactionMut<'doc> {
                 return None;
             }
         };
+
+        // prdm: an item joins only neighbours of its own list. An update whose origins point into another
+        // one would link them, and a block freed by a later squash would stay reachable. No Yjs client
+        // writes such an item: it is discarded, as one whose parent is gone.
+        let foreign = |neighbour: Option<ItemPtr>| {
+            neighbour.is_some_and(|n| {
+                !matches!(&n.parent, TypePtr::Branch(p) if std::ptr::eq::<Branch>(&**p, &*parent))
+                    || n.parent_sub != item.parent_sub
+            })
+        };
+        if foreign(item.left) || foreign(item.right) {
+            self.integrate_gc(item.range(), offset);
+            return None;
+        }
 
         if item.detect_conflict() {
             item.resolve_conflict(&mut store.blocks);

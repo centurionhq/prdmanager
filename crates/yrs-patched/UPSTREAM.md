@@ -12,3 +12,9 @@ Seven of them (`edit_trace_*`, `*_data_set`) need data files from the upstream r
 copied here, and fail.
 
 ## Changes
+
+- **Neighbours from another list** (`block.rs`, `integrate_item`). The origins of an item could point into
+  other lists than its own; it was linked to them anyway. A later squash then freed a block that a map entry
+  still pointed to (use-after-free), and lengths and cycles went wrong. Such an item is now discarded. The
+  `parent_sub` of an item is no longer overwritten with a neighbour's. `integrity.rs` adds
+  `check_integrity`, used by the tests.
