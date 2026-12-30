@@ -232,7 +232,17 @@ pub(super) async fn run(
         Read::Drift(options) => drift_report(state, access, options).await,
         Read::Project => json_result(project_summary_of(state, access, &project).await?),
         Read::Context(id) => match work_order_context(state, access, id).await? {
-            Some((context, _)) => json_result(context),
+            Some((context, lineage)) => {
+                let designs = writes::designs_of(state, access, &context, &lineage).await?;
+                let mut result = json_result(context)?;
+                // A block of their own: titles of designs never go in the JSON, where nothing would
+                // fence them. And no `structuredContent` then: a client may show that instead of both.
+                if let Some(designs) = designs {
+                    result.content.push(ContentBlock::text(designs));
+                    result.structured_content = None;
+                }
+                Ok(result)
+            }
             None => Ok(failed(format!("work order {id} not found"))),
         },
         Read::Triage(text) => json_result(writes::triage_text(state, access, text).await?),
@@ -251,26 +261,6 @@ pub(super) async fn work_order_context(
     id: &str,
 ) -> Result<Option<(Value, Vec<String>)>, ApiError> {
     writes::work_order_context(state, access, id).await
-}
-
-/// Whether this call is of the context of a work order with designs to index.
-pub(super) async fn needs_designs(
-    state: &AppState,
-    access: &ProjectAccess,
-    body: &[u8],
-) -> Result<bool, ApiError> {
-    let message: Value = serde_json::from_slice(body).unwrap_or_default();
-    let params = &message["params"];
-    let order = params["arguments"]["id"]
-        .as_str()
-        .filter(|id| is_doc_id(id));
-    let (Some("get_work_order_context"), Some(id)) = (params["name"].as_str(), order) else {
-        return Ok(false);
-    };
-    match work_order_context(state, access, id).await? {
-        Some((_, lineage)) => writes::has_designs(state, access, &lineage).await,
-        None => Ok(false),
-    }
 }
 
 /// `getNode` of the store, for the resource of a node.

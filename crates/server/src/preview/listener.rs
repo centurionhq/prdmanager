@@ -7,63 +7,55 @@ use std::{
 };
 
 use axum::{
-    body::Body,
     extract::State,
     http::{header, HeaderName, Method, StatusCode, Uri},
     response::{IntoResponse, Response},
     Router,
 };
 use prdm_export::{preview, Design};
-use reqwest::Url;
 use sqlx::{types::Json, PgPool};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use super::{page, samples, token, PATH_PREFIX};
 use crate::{
-    design::{source, FileMeta},
+    auth::{OrgRole, ProjectAccess},
+    derived,
+    design::{bind, chat, source, FileMeta},
+    permissions::ProjectRole,
+    state::AppState,
     store::tenant,
 };
 
 const REQUESTS_PER_MINUTE: u32 = 120;
 /// Each render is a parse of a whole screen.
 const CONCURRENT_RENDERS: usize = 4;
-/// `DATA_BIND_ATTRIBUTE`: live data is written by Node.
-const DATA_BIND: &str = "data-cn-bind";
+/// `PROJECT_SOURCE_KEY`.
+const PROJECT_KEY: &str = "proyecto";
 
 pub(super) type Failure = Box<dyn std::error::Error + Send + Sync>;
 
 pub(super) struct Preview {
     pub(super) pool: PgPool,
+    state: AppState,
     secret: String,
     app_origin: String,
-    upstream: Url,
-    client: reqwest::Client,
     renders: Semaphore,
     /// Requests of each person since the window of a minute began.
     window: Mutex<(Instant, HashMap<String, u32>)>,
 }
 
 /// The preview origin, for [`crate::serve`].
-pub(crate) fn listener(pool: PgPool, secret: &str, app_origin: &str, upstream: Url) -> Router {
-    let client = reqwest::Client::builder()
-        .no_proxy()
-        .redirect(reqwest::redirect::Policy::none())
-        .http1_only()
-        .tls_certs_only([])
-        .timeout(Duration::from_secs(30))
-        .build()
-        .unwrap_or_default();
-    let state = Arc::new(Preview {
-        pool,
+pub(crate) fn listener(state: AppState, secret: &str, app_origin: &str) -> Router {
+    let shared = Arc::new(Preview {
+        pool: state.pool().clone(),
+        state,
         secret: secret.into(),
         app_origin: app_origin.into(),
-        upstream,
-        client,
         renders: Semaphore::new(CONCURRENT_RENDERS),
         window: Mutex::new((Instant::now(), HashMap::new())),
     });
-    Router::new().fallback(handle).with_state(state)
+    Router::new().fallback(handle).with_state(shared)
 }
 
 impl Preview {
@@ -128,21 +120,60 @@ impl Preview {
         }
     }
 
-    /// The same request, to the listener of Node, which checks the link again.
-    async fn forward(&self, uri: &Uri) -> Result<Response, Failure> {
-        let mut url = self.upstream.clone();
-        url.set_path(uri.path());
-        url.set_query(uri.query());
-        let answer = self.client.get(url).send().await?;
-        let mut response = Response::builder().status(answer.status());
-        for (name, value) in answer.headers() {
-            if ![header::CONNECTION, header::TRANSFER_ENCODING].contains(name)
-                && name.as_str() != "keep-alive"
-            {
-                response = response.header(name, value);
+    /// The screen with the data its viewer may see written in, read on every request. A source that
+    /// fails is left out: its numbers say they have no data, and the others are shown.
+    async fn live(&self, claims: &token::Claims, html: String) -> Result<String, Failure> {
+        let mut wanted = Vec::new();
+        bind::sources(&html, &mut wanted).ok_or("the screen is too complex")?;
+        let mut data = HashMap::new();
+        if !wanted.is_empty() {
+            if let Some(access) = self.access(claims).await? {
+                for source in &wanted {
+                    if source == PROJECT_KEY {
+                        if let Ok((reading, _)) =
+                            derived::project_reading(&self.state, &access).await
+                        {
+                            data.insert(source.clone(), reading);
+                        } else {
+                            tracing::error!("the data of a preview failed");
+                        }
+                        continue;
+                    }
+                    match chat::data_reading(&self.state, &access, source).await {
+                        Ok(Some((reading, _, false))) if !reading.is_null() => {
+                            data.insert(source.clone(), reading);
+                        }
+                        Ok(_) => {}
+                        Err(_) => tracing::error!("the data of a preview failed"),
+                    }
+                }
             }
         }
-        Ok(response.body(Body::from(answer.bytes().await?))?)
+        Ok(bind::bind(&html, &data).ok_or("the screen is too complex")?)
+    }
+
+    /// Who the link was made for, with the least a reader may have.
+    async fn access(&self, claims: &token::Claims) -> Result<Option<ProjectAccess>, Failure> {
+        let found = self
+            .project(&claims.org, &claims.project, &claims.user)
+            .await?;
+        let Some((org_id, project)) = found else {
+            return Ok(None);
+        };
+        let mut tx = tenant(&self.pool, &org_id).await?;
+        let graph_project_id =
+            sqlx::query_scalar("SELECT graph_project_id FROM projects WHERE id = $1")
+                .bind(project)
+                .fetch_one(&mut *tx)
+                .await?;
+        Ok(Some(ProjectAccess {
+            user_id: claims.user.clone(),
+            org_id,
+            org_role: OrgRole::Member,
+            project_id: project.to_string(),
+            graph_project_id,
+            role: ProjectRole::Viewer,
+        }))
     }
 
     /// The organization and project `user` can view, if they still can.
@@ -288,7 +319,7 @@ impl Preview {
         Ok(self.answer(StatusCode::OK, "text/html; charset=utf-8", &nonce, body))
     }
 
-    async fn design(&self, uri: &Uri, token: &str, path: &str) -> Result<Response, Failure> {
+    async fn design(&self, token: &str, path: &str) -> Result<Response, Failure> {
         let now = chrono::Utc::now().timestamp_millis();
         let Some(claims) = token::verify(token, &self.secret, now) else {
             return Ok(self.not_found());
@@ -310,9 +341,7 @@ impl Preview {
         })
         .await?;
         let (html, tokens_css) = rendered?;
-        if html.contains(DATA_BIND) {
-            return self.forward(uri).await;
-        }
+        let html = self.live(&claims, html).await?;
         let nonce = page::nonce().map_err(|error| error.to_string())?;
         let body = page::screen(&html, tokens_css.as_deref(), &nonce, &self.app_origin)
             .ok_or("the page has no head")?;
@@ -339,7 +368,7 @@ async fn handle(State(state): State<Arc<Preview>>, method: Method, uri: Uri) -> 
         .strip_prefix(PATH_PREFIX)
         .and_then(|rest| rest.split_once('/'))
     {
-        state.design(&uri, token, file).await
+        state.design(token, file).await
     } else if let Some((kind, token)) = samples::Sample::of(path) {
         state.shown(kind, token).await
     } else {

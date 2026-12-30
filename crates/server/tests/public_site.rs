@@ -83,6 +83,10 @@ impl Drop for Node {
 
 /// The gateway with the flag on, in front of `node`. Nothing here connects to a database.
 async fn gateway(node: SocketAddr, dist: &Path) -> SocketAddr {
+    gateway_with(node, dist, &[]).await
+}
+
+async fn gateway_with(node: SocketAddr, dist: &Path, extra: &'static [(&str, &str)]) -> SocketAddr {
     let dist = dist.to_str().unwrap().to_owned();
     let config = prdm_server::config::Config::from_vars(|name| {
         Some(match name {
@@ -96,7 +100,12 @@ async fn gateway(node: SocketAddr, dist: &Path) -> SocketAddr {
             "PRDM_PUBLIC_URL" => PUBLIC_URL.into(),
             "FALKORDB_PASSWORD" => "x".into(),
             "NODE_ENV" => "production".into(),
-            _ => return None,
+            _ => {
+                return extra
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| (*value).into())
+            }
         })
     })
     .unwrap();
@@ -377,5 +386,28 @@ async fn without_the_flag_everything_is_forwarded() {
     for path in ["/", "/api/health", "/plugins/centurion.git/info/refs"] {
         let answer = ask(gateway, Method::GET, path, &[]).await;
         assert_eq!(answer.body, b"node", "{path}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn with_its_own_health_the_gateway_answers_without_node() {
+    let dist = Dist::new("own-health");
+    // Nothing listens there.
+    let gone: SocketAddr = "127.0.0.1:1".parse().unwrap();
+    let asking = gateway(gone, &dist.0).await;
+    assert_eq!(
+        ask(asking, Method::GET, "/api/health", &[]).await.status,
+        503
+    );
+    let own = gateway_with(gone, &dist.0, &[("PRDM_GATEWAY_HEALTH", "1")]).await;
+    for (path, body) in [
+        ("/api/health", r#"{"status":"ok"}"#),
+        ("/api/health/turns", r#"{"busy":false}"#),
+    ] {
+        let answer = ask(own, Method::GET, path, &[]).await;
+        assert_eq!(
+            (answer.status, answer.body.as_slice()),
+            (200, body.as_bytes())
+        );
     }
 }

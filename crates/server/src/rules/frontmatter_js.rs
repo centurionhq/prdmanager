@@ -28,7 +28,7 @@ pub(crate) fn js_trim(text: &str) -> &str {
 }
 
 /// `Number.prototype.toString`.
-fn number(value: f64) -> String {
+pub(crate) fn number(value: f64) -> String {
     if value == 0.0 {
         return "0".to_string();
     }

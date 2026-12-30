@@ -14,6 +14,7 @@ use super::{Call, Stop};
 use crate::{
     auth::ProjectAccess,
     collab::live::{takes_over, LiveDocs},
+    design::context_index,
     engine::{self, EngineTx, RefreshReport},
     error::ApiError,
     permissions::Action,
@@ -426,33 +427,29 @@ pub(crate) async fn work_order_context(
     Ok(Some((context, lineage)))
 }
 
-/// Whether any of these features has a design, which only Node indexes.
-pub(crate) async fn has_designs(
-    state: &AppState,
-    access: &ProjectAccess,
-    lineage: &[String],
-) -> Result<bool, ApiError> {
-    let mut tx = state.tenant(&access.org_id).await?;
-    Ok(sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM design_projects p JOIN documents d ON d.id = p.document_id \
-         WHERE p.project_id = $1::uuid AND d.doc_id = ANY($2))",
-    )
-    .bind(&access.project_id)
-    .bind(lineage)
-    .fetch_one(&mut *tx)
-    .await?)
-}
-
-/// With a design to index for it, the whole answer is Node's.
 pub(super) async fn context(call: &Call) -> Result<Value, Stop> {
     call.require(Action::View)?;
     let (context, lineage) = work_order_context(&call.state, &call.access, &call.id)
         .await?
         .ok_or(Stop::Node)?;
-    if has_designs(&call.state, &call.access, &lineage).await? {
-        return Err(Stop::Node);
+    let designs = designs_of(&call.state, &call.access, &context, &lineage).await?;
+    let mut answer = json!({ "context": context });
+    if let Some(designs) = designs {
+        answer["designs"] = designs.into();
     }
-    Ok(json!({ "context": context }))
+    Ok(answer)
+}
+
+/// The block that indexes the designs of the features above an order, if they have any.
+pub(crate) async fn designs_of(
+    state: &AppState,
+    access: &ProjectAccess,
+    context: &Value,
+    lineage: &[String],
+) -> Result<Option<String>, ApiError> {
+    let text = |key: &str| context["workOrder"][key].as_str().unwrap_or_default();
+    let order = format!("{}\n{}", text("title"), text("body"));
+    context_index::of_order(state, access, lineage, &order).await
 }
 
 fn list(value: &Value) -> impl Iterator<Item = &Value> {

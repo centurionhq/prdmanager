@@ -27,7 +27,7 @@ use uuid::Uuid;
 
 pub(crate) use feedback::triage_text;
 pub(crate) use mcp::{is_tool, Outcome};
-pub(crate) use work_orders::{has_designs, work_order_context};
+pub(crate) use work_orders::{designs_of, work_order_context};
 
 use crate::{
     auth::ProjectAccess,

@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import { createPersonalToken, createTenantDb, type TokenScope } from '@prdm/db';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { createDesignStore } from '../../src/design/store.js';
 import { resolvePgProjectEngine } from '../../src/engine/resolve-pg-project-engine.js';
 import { mutationHeaders } from '../helpers/csrf.js';
 import { publishGraph, seedDerived } from '../helpers/derived-fixture.js';
@@ -26,6 +27,7 @@ const normalized = (value: unknown): unknown =>
       .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+(Z|\+00:00)/g, '<time>')
       .replace(/\b[0-9a-f]{64}\b/g, '<hash>')
       .replace(/context_bundle_[0-9a-f]{8}/g, 'context_bundle_<x>')
+      .replace(/design_data_[0-9a-f]{8}/g, 'design_data_<x>')
       .replace(/"score":[0-9.]+/g, '"score":0'),
   ) as unknown;
 
@@ -94,6 +96,38 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: MCP without this server', () => {
     for (const uri of ['prdm://project', 'prdm://templates/PRD', 'graph://node/PRD-001', 'graph://node/PRD-999']) await same('resources/read', { uri });
     for (const id of ['WO-001', 'WO-999']) await same('prompts/get', { name: 'implement_work_order', arguments: { id } });
     await same('resources/read', { uri: 'prdm://project' }, undefined, writeOnly);
+  });
+
+  test('the context of an order whose feature has designs, over MCP and in the app', async () => {
+    const owner = await parity.user(project.orgId, 'owner');
+    const designs = createTenantDb(parity.pg.appPool).forOrg(project.orgId).designs;
+    const written = async (title: string) => {
+      const { id } = await designs.create({ projectId: project.id, title, kind: 'web_prototype', createdBy: owner.id });
+      await createDesignStore(parity.pg.appPool, project.orgId).writeFile(id, { path: 'index.html', content: '<p>x</p>', expectedVersion: null }, { createdBy: owner.id, origin: 'agent', summary: 'inicio' });
+      await parity.pg.ownerPool.query("UPDATE design_projects SET document_id = (SELECT id FROM documents WHERE project_id = $2 AND doc_id = 'PRD-001') WHERE id = $1", [id, project.id]);
+      return id;
+    };
+    const approved = await written('Panel <aprobado>');
+    await written('Borrador');
+    await parity.pg.ownerPool.query(
+      `WITH document AS (SELECT id, org_id FROM documents WHERE project_id = $1 AND doc_id = 'PRD-001'),
+       version AS (INSERT INTO document_versions (org_id, document_id, version_no, reason, rendered_markdown, content_hash) SELECT org_id, id, 7, 'import', 'x', 'h' FROM document RETURNING id, document_id),
+       published AS (UPDATE documents SET published_version_id = version.id FROM version WHERE documents.id = version.document_id)
+       INSERT INTO design_pins (org_id, project_id, document_id, document_version_id, design_id, revision, tokens_css, pinned_by)
+       SELECT d.org_id, $1, d.id, v.id, $2, 1, '', $3 FROM document d JOIN version v ON v.document_id = d.id`,
+      [project.id, approved, owner.id],
+    );
+
+    const answer = await same('tools/call', { name: 'get_work_order_context', arguments: { id: 'WO-001' } });
+    expect(JSON.stringify(answer.result)).toContain('sin versión aprobada');
+    expect(answer.result).not.toHaveProperty('structuredContent');
+
+    const slug = (await parity.pg.ownerPool.query<{ slug: string }>('SELECT slug FROM organization WHERE id = $1', [project.orgId])).rows[0]!.slug;
+    const url = `/api/app/organizations/${slug}/projects/${project.slug}/work-orders/WO-001/context`;
+    const was = await parity.app.inject({ method: 'GET', url, headers: { host: new URL(parity.env.publicUrl).host, cookie: owner.cookie } });
+    const is = await fetch(parity.base + url, { headers: { cookie: owner.cookie } });
+    expect([is.status, was.statusCode]).toEqual([200, 200]);
+    expect(normalized(await is.json())).toEqual(normalized(was.json()));
   });
 
   test('the tools that were left', async () => {

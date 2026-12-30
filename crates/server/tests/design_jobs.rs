@@ -161,7 +161,10 @@ async fn run(
             ..RunnerOptions::default()
         },
     );
-    let running = tokio::spawn(runner.run(std::future::pending()));
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let running = tokio::spawn(runner.run(async {
+        let _ = stopped.await;
+    }));
     let mut cancel_after = cancel_after;
     let mut status = String::new();
     for _ in 0..200 {
@@ -175,9 +178,9 @@ async fn run(
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
-    // The lane is given up with its connection.
-    running.abort();
-    let _ = running.await;
+    // Stopped, not aborted: the claim of an aborted tick still runs, and takes the next job for nobody.
+    drop(stop);
+    running.await.unwrap();
     let events = queue.events_after(job, 0, 200).await.unwrap();
     (status, events.into_iter().map(|(_, data)| data).collect())
 }
