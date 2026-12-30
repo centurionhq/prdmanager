@@ -48,6 +48,8 @@ pub struct Settings {
     pub(crate) node_env: Option<String>,
     /// `/api/auth/*`, served here. `None`, the default, forwards it to Node.
     pub(crate) auth: Option<AuthRoutes>,
+    /// `PRDM_GATEWAY_DESIGN=1`: the design routes are served here. Off by default.
+    pub(crate) design: bool,
 }
 
 /// What `/api/auth/*` needs besides the rest.
@@ -130,6 +132,11 @@ impl Settings {
             }),
             Some(_) => return Err("PRDM_GATEWAY_AUTH must be 0 or 1".into()),
         };
+        let design = match var("PRDM_GATEWAY_DESIGN").as_deref() {
+            None | Some("0") => false,
+            Some("1") => true,
+            Some(_) => return Err("PRDM_GATEWAY_DESIGN must be 0 or 1".into()),
+        };
         Ok(Some(Self {
             database,
             secret,
@@ -139,6 +146,7 @@ impl Settings {
             falkor_url: format!("falkor://:{password}@{host}:{port}"),
             trusted_origins,
             auth,
+            design,
             namespace: var("FALKORDB_GRAPH_NAMESPACE"),
             node_env: var("NODE_ENV"),
         }))

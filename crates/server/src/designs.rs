@@ -42,6 +42,11 @@ pub(crate) fn router() -> Router<AppState> {
 }
 
 /// `z.uuid()`: what is not one is not found.
+/// A design system the server ships, as opposed to one of a project.
+pub(crate) fn is_shipped_system(id: &str) -> bool {
+    SHIPPED_SYSTEMS.iter().any(|(shipped, _)| *shipped == id)
+}
+
 pub(crate) fn is_uuid(value: &str) -> bool {
     static UUID: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(

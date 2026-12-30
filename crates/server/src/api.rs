@@ -44,12 +44,18 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
                 ))
         })
         .unwrap_or_default();
+    let design = if settings.design {
+        crate::design::routes::router(proxy.clone())
+    } else {
+        Router::new()
+    };
     Router::new()
         .merge(files::router())
         .merge(graph_reads::router())
         .merge(documents::router())
         .merge(history::router())
         .merge(designs::router())
+        .merge(design)
         .merge(orgs::router())
         .merge(construir::router())
         .merge(writes::router(proxy.clone()))

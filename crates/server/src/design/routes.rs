@@ -1,0 +1,508 @@
+//! The design routes of the app served here (`PRDM_GATEWAY_DESIGN=1`, off by default). As the writes of
+//! `crate::writes`, only what Rust finishes is answered: whatever it would refuse is rolled back and
+//! forwarded to Node untouched, which gives its own answer. What is refused here is who may not: the
+//! session, the CSRF check, the role, the design of the project and the rate of comments.
+
+use std::sync::{Arc, Mutex};
+
+use axum::{
+    body::{to_bytes, Body, Bytes},
+    extract::{FromRequestParts, RawPathParams, Request, State},
+    http::{header, request::Parts, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+    routing::{on, MethodFilter, MethodRouter},
+    Extension, Json, Router,
+};
+use chrono::{DateTime, Utc};
+use prdm_design_html::tokens::{replace_variables, SourceFile};
+use serde_json::{json, Value};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+use super::{
+    comments, requests, system_routes, Author, DesignError, DesignStore, NativeScreens, Origin,
+};
+use crate::{
+    auth::{ProjectAccess, Windows},
+    designs::{is_uuid, iso},
+    error::ApiError,
+    permissions::Action,
+    query::Query,
+    state::AppState,
+};
+
+/// Fastify's `bodyLimit`.
+const BODY_LIMIT: usize = 1_048_576;
+
+/// The comments counted in the current minute, by person and by design.
+pub(super) type CommentRates = Arc<Mutex<Windows<(bool, String)>>>;
+
+#[derive(Debug, Clone, Copy)]
+pub(super) enum Route {
+    Restore,
+    Edit,
+    Slides,
+    Tweaks,
+    Undo,
+    Redo,
+    Lock,
+    Unlock,
+    Comments,
+    NewComment,
+    CommentStatus,
+    System,
+    NewSystem,
+    EditSystem,
+    SystemVersions,
+    UndoSystem,
+    ApproveSystem,
+    ActivateSystem,
+}
+
+macro_rules! project {
+    ($rest:literal) => {
+        concat!(
+            "/api/app/organizations/{org_slug}/projects/{project_slug}/",
+            $rest
+        )
+    };
+}
+
+/// `node` is the proxy, for what is not finished here.
+pub(crate) fn router(node: Router) -> Router<AppState> {
+    let get = |route| serve(MethodFilter::GET, route);
+    let post = |route| serve(MethodFilter::POST, route);
+    Router::new()
+        .route(
+            project!("designs/{design_id}/revisions/{number}/restore"),
+            post(Route::Restore),
+        )
+        .route(project!("designs/{design_id}/edit"), post(Route::Edit))
+        .route(project!("designs/{design_id}/slides"), post(Route::Slides))
+        .route(project!("designs/{design_id}/tweaks"), post(Route::Tweaks))
+        .route(project!("designs/{design_id}/undo"), post(Route::Undo))
+        .route(project!("designs/{design_id}/redo"), post(Route::Redo))
+        .route(
+            project!("designs/{design_id}/locks"),
+            post(Route::Lock).merge(serve(MethodFilter::DELETE, Route::Unlock)),
+        )
+        .route(
+            project!("designs/{design_id}/comments"),
+            get(Route::Comments).merge(post(Route::NewComment)),
+        )
+        // `comments/send` queues a job of the designer: Node's, by the method it does not have here.
+        .route(
+            project!("designs/{design_id}/comments/{comment_id}"),
+            serve(MethodFilter::PATCH, Route::CommentStatus),
+        )
+        .route(project!("design-systems"), post(Route::NewSystem))
+        .route(
+            project!("design-systems/active"),
+            serve(MethodFilter::PUT, Route::ActivateSystem),
+        )
+        .route(
+            project!("design-systems/{system_id}"),
+            get(Route::System).merge(serve(MethodFilter::PATCH, Route::EditSystem)),
+        )
+        .route(
+            project!("design-systems/{system_id}/versions"),
+            get(Route::SystemVersions),
+        )
+        .route(
+            project!("design-systems/{system_id}/undo"),
+            post(Route::UndoSystem),
+        )
+        .route(
+            project!("design-systems/{system_id}/approve"),
+            post(Route::ApproveSystem),
+        )
+        .route_layer(Extension(node))
+        .route_layer(Extension(CommentRates::default()))
+}
+
+fn serve(method: MethodFilter, route: Route) -> MethodRouter<AppState> {
+    on(
+        method,
+        move |State(state): State<AppState>,
+              Extension(node): Extension<Router>,
+              Extension(rates): Extension<CommentRates>,
+              request: Request| handle(route, state, node, rates, request),
+    )
+}
+
+/// Why a request is not answered with a success from here.
+pub(super) enum Stop {
+    Refuse(ApiError),
+    /// Node answers it. Only before anything is committed.
+    Node,
+    /// Too many comments: the seconds to wait.
+    Slow(u64),
+}
+
+impl From<ApiError> for Stop {
+    fn from(error: ApiError) -> Self {
+        Self::Refuse(error)
+    }
+}
+
+/// A refusal of the store wrote nothing. A failure of the database may have been a commit that happened.
+impl From<DesignError> for Stop {
+    fn from(error: DesignError) -> Self {
+        match error {
+            DesignError::Refused(..) => Self::Node,
+            DesignError::Database(error) => error.into(),
+        }
+    }
+}
+
+impl From<sqlx::Error> for Stop {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Refuse(error.into())
+    }
+}
+
+/// A success: `200` with a body, unless said otherwise.
+pub(super) struct Answer(pub StatusCode, pub Option<Value>);
+
+#[allow(clippy::unnecessary_wraps)] // the tail of every handler
+pub(super) fn ok(body: Value) -> Result<Answer, Stop> {
+    Ok(Answer(StatusCode::OK, Some(body)))
+}
+
+/// A request of someone who can see the project.
+pub(super) struct Call {
+    pub state: AppState,
+    pub access: ProjectAccess,
+    pub parts: Parts,
+    body: Bytes,
+    params: Vec<(String, String)>,
+    pub rates: CommentRates,
+}
+
+/// A design of the project.
+pub(super) struct Found {
+    pub id: Uuid,
+}
+
+impl Call {
+    /// A parameter of the path.
+    pub fn param(&self, name: &str) -> &str {
+        let found = self.params.iter().find(|(key, _)| key == name);
+        found.map_or("", |(_, value)| value)
+    }
+
+    /// The id of a parameter that is one; anything else is Node's to refuse.
+    pub fn id(&self, name: &str) -> Result<Uuid, Stop> {
+        Some(self.param(name))
+            .filter(|id| is_uuid(id))
+            .and_then(|id| Uuid::parse_str(id).ok())
+            .ok_or(Stop::Node)
+    }
+
+    pub fn require(&self, action: Action) -> Result<(), Stop> {
+        Ok(self.access.require(action)?)
+    }
+
+    /// The body as JSON; anything else is for Node to judge.
+    pub fn body(&self) -> Result<Value, Stop> {
+        let kind = self.parts.headers.get(header::CONTENT_TYPE);
+        let kind = kind.and_then(|kind| kind.to_str().ok()).ok_or(Stop::Node)?;
+        let essence = kind.split(';').next().unwrap_or_default().trim();
+        if !essence.eq_ignore_ascii_case("application/json") {
+            return Err(Stop::Node);
+        }
+        serde_json::from_slice(&self.body).map_err(|_| Stop::Node)
+    }
+
+    pub fn query(&self) -> Query {
+        Query::parse(self.parts.uri.query().unwrap_or_default())
+    }
+
+    pub fn store(&self) -> DesignStore {
+        let pool = self.state.pool().clone();
+        DesignStore::new(pool, &self.access.org_id, Arc::new(NativeScreens))
+    }
+
+    /// A design of this project that the caller may do `action` on; anything else is not found.
+    pub async fn design(&self, action: Action) -> Result<Found, Stop> {
+        self.require(action)?;
+        let id = self.id("design_id").map_err(|_| ApiError::not_found())?;
+        let mut tx = self.state.tenant(&self.access.org_id).await?;
+        let found: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM design_projects \
+             WHERE id = $1 AND org_id = $2 AND project_id = $3::uuid)",
+        )
+        .bind(id)
+        .bind(&self.access.org_id)
+        .bind(&self.access.project_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !found {
+            return Err(ApiError::not_found().into());
+        }
+        Ok(Found { id })
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct Revision {
+    number: i32,
+    origin: String,
+    summary: String,
+    created_by: String,
+    created_at: DateTime<Utc>,
+    files: sqlx::types::Json<Vec<super::FileMeta>>,
+}
+
+impl Revision {
+    fn dto(&self) -> Value {
+        json!({
+            "number": self.number, "origin": self.origin, "summary": self.summary,
+            "createdBy": self.created_by, "createdAt": iso(self.created_at), "files": self.files.0,
+        })
+    }
+}
+
+async fn read_revision(call: &Call, design: Uuid, number: i32) -> Result<Revision, Stop> {
+    let mut tx = call.state.tenant(&call.access.org_id).await?;
+    Ok(sqlx::query_as(
+        "SELECT number, origin::text AS origin, summary, created_by, created_at, files \
+         FROM design_revisions WHERE design_id = $1 AND number = $2",
+    )
+    .bind(design)
+    .bind(number)
+    .fetch_one(&mut *tx)
+    .await?)
+}
+
+async fn restore(call: &Call) -> Result<Answer, Stop> {
+    let design = call.design(Action::RestoreVersion).await?;
+    let expected = requests::step(&call.body()?).ok_or(Stop::Node)?;
+    let number = call.param("number");
+    let number: i32 = number
+        .bytes()
+        .all(|b| b.is_ascii_digit())
+        .then(|| number.parse().ok())
+        .flatten()
+        .filter(|number| *number > 0)
+        .ok_or(Stop::Node)?;
+    let store = call.store();
+    let user = &call.access.user_id;
+    let made = store
+        .restore_revision(design.id, number, user, Some(expected))
+        .await?;
+    let revision = read_revision(call, design.id, made).await?;
+    ok(json!({ "revision": revision.dto() }))
+}
+
+async fn edit(call: &Call) -> Result<Answer, Stop> {
+    let design = call.design(Action::EditDocument).await?;
+    let asked = requests::edit(&call.body()?).ok_or(Stop::Node)?;
+    let author = Author::new(&call.access.user_id, Origin::Manual, &asked.summary);
+    let written = call
+        .store()
+        .edit_screen(
+            design.id,
+            &asked.path,
+            asked.expected_version,
+            &asked.operations,
+            &author,
+        )
+        .await?;
+    ok(json!({ "file": written.file, "revision": written.revision }))
+}
+
+async fn slides(call: &Call) -> Result<Answer, Stop> {
+    let design = call.design(Action::EditDocument).await?;
+    let body = call.body()?;
+    let (expected, operation, kind) = requests::slides(&body).ok_or(Stop::Node)?;
+    let summary = format!("manual edit: slide {kind}");
+    let author = Author::new(&call.access.user_id, Origin::Manual, &summary);
+    let (revision, slide) = call
+        .store()
+        .edit_slides(design.id, expected, &operation, &author)
+        .await?;
+    ok(json!({ "revision": revision, "slide": slide }))
+}
+
+/// The shared styles changed by a person, as one revision over the one they were looking at.
+async fn tweaks(call: &Call) -> Result<Answer, Stop> {
+    let design = call.design(Action::EditDocument).await?;
+    let (expected, changes) = requests::tweaks(&call.body()?).ok_or(Stop::Node)?;
+    let mut tx = call.state.tenant(&call.access.org_id).await?;
+    // A generation job writes the whole design: a change made meanwhile would be lost under it.
+    let generating: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM agent_jobs WHERE design_id = $1 AND status IN ('queued', 'running'))",
+    )
+    .bind(design.id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if generating {
+        return Err(Stop::Node);
+    }
+    let files: Vec<(String, String)> = sqlx::query_as(
+        r#"SELECT path, content FROM design_files
+           WHERE design_id = $1 AND (path LIKE '%.html' OR path LIKE '%.css') ORDER BY path COLLATE "C""#,
+    )
+    .bind(design.id)
+    .fetch_all(&mut *tx)
+    .await?;
+    drop(tx);
+    let files: Vec<SourceFile> = files
+        .into_iter()
+        .map(|(path, content)| SourceFile { path, content })
+        .collect();
+    let replaced = replace_variables(&files, &changes).map_err(|_| Stop::Node)?;
+    if replaced.files.is_empty() {
+        let mut tx = call.state.tenant(&call.access.org_id).await?;
+        let revision: i32 =
+            sqlx::query_scalar("SELECT revision FROM design_projects WHERE id = $1")
+                .bind(design.id)
+                .fetch_one(&mut *tx)
+                .await?;
+        return ok(json!({ "revision": revision, "screens": [], "files": [] }));
+    }
+    let names: Vec<&str> = changes.iter().map(|change| change.name.as_str()).collect();
+    let summary = format!("manual edit: {}", names.join(", "));
+    let author = Author::new(&call.access.user_id, Origin::Manual, &summary);
+    let written: Vec<(&str, &str)> = replaced
+        .files
+        .iter()
+        .map(|file| (file.path.as_str(), file.content.as_str()))
+        .collect();
+    // Over another revision than the one read, it is refused.
+    let (revision, _) = call
+        .store()
+        .edit_files(design.id, expected, &written, &author)
+        .await?;
+    let paths: Vec<&str> = written.iter().map(|(path, _)| *path).collect();
+    ok(json!({ "revision": revision, "screens": replaced.screens, "files": paths }))
+}
+
+async fn step(call: &Call, redo: bool) -> Result<Answer, Stop> {
+    let design = call.design(Action::EditDocument).await?;
+    let expected = requests::step(&call.body()?).ok_or(Stop::Node)?;
+    let (store, user) = (call.store(), &call.access.user_id);
+    let revision = if redo {
+        store.redo(design.id, user, expected).await?
+    } else {
+        store.undo(design.id, user, expected).await?
+    };
+    ok(json!({ "revision": revision }))
+}
+
+async fn lock(call: &Call) -> Result<Answer, Stop> {
+    let design = call.design(Action::EditDocument).await?;
+    let body = call.body()?;
+    let (path, element) = requests::lock_target(&body).ok_or(Stop::Node)?;
+    let user = &call.access.user_id;
+    call.store().lock(design.id, path, element, user).await?;
+    let mut tx = call.state.tenant(&call.access.org_id).await?;
+    let (locked_by, name, at): (String, String, DateTime<Utc>) = sqlx::query_as(
+        r#"SELECT l.locked_by, u.name, l.locked_at FROM design_element_locks l
+           JOIN "user" u ON u.id = l.locked_by
+           WHERE l.design_id = $1 AND l.path = $2 AND l.element_id = $3"#,
+    )
+    .bind(design.id)
+    .bind(path)
+    .bind(element)
+    .fetch_one(&mut *tx)
+    .await?;
+    ok(json!({ "lock": {
+        "path": path, "elementId": element, "lockedBy": locked_by,
+        "lockedByName": name, "lockedAt": iso(at),
+    } }))
+}
+
+async fn unlock(call: &Call) -> Result<Answer, Stop> {
+    let design = call.design(Action::EditDocument).await?;
+    let query = call.query();
+    query.only(&["path", "elementId"]).map_err(|_| Stop::Node)?;
+    let value = |name| {
+        let found = query.string(name, 0, 200).map_err(|_| Stop::Node)?;
+        Ok::<Value, Stop>(found.ok_or(Stop::Node)?.into())
+    };
+    let (path, element) = (value("path")?, value("elementId")?);
+    let path = requests::screen(&path).ok_or(Stop::Node)?;
+    let element = requests::element_id(&element).ok_or(Stop::Node)?;
+    call.store().unlock(design.id, path, element).await?;
+    Ok(Answer(StatusCode::NO_CONTENT, None))
+}
+
+async fn run(
+    route: Route,
+    state: AppState,
+    mut parts: Parts,
+    body: Bytes,
+    rates: CommentRates,
+) -> Result<Answer, Stop> {
+    let access = ProjectAccess::from_request_parts(&mut parts, &state).await?;
+    let params = RawPathParams::from_request_parts(&mut parts, &state)
+        .await
+        .map_err(|_| ApiError::not_found())?;
+    let params = params
+        .iter()
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect();
+    let call = Call {
+        state,
+        access,
+        parts,
+        body,
+        params,
+        rates,
+    };
+    match route {
+        Route::Restore => restore(&call).await,
+        Route::Edit => edit(&call).await,
+        Route::Slides => slides(&call).await,
+        Route::Tweaks => tweaks(&call).await,
+        Route::Undo => step(&call, false).await,
+        Route::Redo => step(&call, true).await,
+        Route::Lock => lock(&call).await,
+        Route::Unlock => unlock(&call).await,
+        Route::Comments => comments::list(&call).await,
+        Route::NewComment => comments::create(&call).await,
+        Route::CommentStatus => comments::set_status(&call).await,
+        Route::System => system_routes::detail(&call).await,
+        Route::NewSystem => system_routes::create(&call).await,
+        Route::EditSystem => system_routes::edit(&call).await,
+        Route::SystemVersions => system_routes::versions(&call).await,
+        Route::UndoSystem => system_routes::undo(&call).await,
+        Route::ApproveSystem => system_routes::approve(&call).await,
+        Route::ActivateSystem => system_routes::activate(&call).await,
+    }
+}
+
+async fn handle(
+    route: Route,
+    state: AppState,
+    node: Router,
+    rates: CommentRates,
+    request: Request,
+) -> Response {
+    let (parts, body) = request.into_parts();
+    // Node refuses a larger body before it looks at anything else.
+    let Ok(body) = to_bytes(body, BODY_LIMIT).await else {
+        let message = "request body exceeds the allowed limit for this endpoint";
+        return ApiError::payload_too_large(message).into_response();
+    };
+    let again = Request::from_parts(parts.clone(), Body::from(body.clone()));
+    // In its own task: a client that goes away does not stop a write half way, as in Node.
+    match tokio::spawn(run(route, state, parts, body, rates)).await {
+        Ok(Ok(Answer(status, Some(body)))) => (status, Json(body)).into_response(),
+        Ok(Ok(Answer(status, None))) => status.into_response(),
+        Ok(Err(Stop::Refuse(refusal))) => refusal.into_response(),
+        Ok(Err(Stop::Slow(seconds))) => {
+            let mut response = ApiError::rate_limited().into_response();
+            let seconds = HeaderValue::from(seconds);
+            response.headers_mut().insert(header::RETRY_AFTER, seconds);
+            response
+        }
+        Ok(Err(Stop::Node)) => match node.oneshot(again).await {
+            Ok(response) => response,
+            Err(never) => match never {},
+        },
+        Err(error) => ApiError::internal(error).into_response(),
+    }
+}
