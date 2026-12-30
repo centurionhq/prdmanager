@@ -9,8 +9,9 @@
  * re-derived from the caller's own guess at the project role, since only the server actually knows.
  */
 import { useEffect, useRef, useState } from 'react';
-import { HocuspocusProvider } from '@hocuspocus/provider';
+import type { HocuspocusProvider } from '@hocuspocus/provider';
 import * as Y from 'yjs';
+import { createCollabProvider, type CollabSaveState } from './collab-provider.js';
 
 export type CollabConnectionStatus = 'connecting' | 'connected' | 'disconnected';
 export type CollabAuthorizedScope = 'read-write' | 'readonly';
@@ -23,7 +24,11 @@ export interface CollabPresenceEntry {
 
 export interface CollabConnectionState {
   status: CollabConnectionStatus;
+  /** The first sync happened: the local copy is the document's, and editors may mount on it. */
   synced: boolean;
+  /** See `CollabSaveState`. */
+  saved: boolean;
+  closedByServer: boolean;
   scope: CollabAuthorizedScope | null;
   presence: CollabPresenceEntry[];
 }
@@ -54,7 +59,7 @@ function readPresence(provider: HocuspocusProvider): CollabPresenceEntry[] {
  * is created at all. */
 export function useCollabProvider(documentName: string | null): UseCollabProviderResult {
   const [provider, setProvider] = useState<HocuspocusProvider | null>(null);
-  const [state, setState] = useState<CollabConnectionState>({ status: 'connecting', synced: false, scope: null, presence: [] });
+  const [state, setState] = useState<CollabConnectionState>({ status: 'connecting', synced: false, saved: false, closedByServer: false, scope: null, presence: [] });
   // Guards against a stale async callback (e.g. `onAuthenticated` firing after `documentName` already
   // changed and a new provider was created) ever updating state for a provider this hook has moved on
   // from.
@@ -66,15 +71,13 @@ export function useCollabProvider(documentName: string | null): UseCollabProvide
       return;
     }
     currentDocumentName.current = documentName;
-    setState({ status: 'connecting', synced: false, scope: null, presence: [] });
-
-    const instance = new HocuspocusProvider({
-      url: collabWebsocketUrl(),
-      name: documentName,
-      document: new Y.Doc({ gc: false }),
-    });
+    setState({ status: 'connecting', synced: false, saved: false, closedByServer: false, scope: null, presence: [] });
 
     const isStale = () => currentDocumentName.current !== documentName;
+    const instance = createCollabProvider({ url: collabWebsocketUrl(), name: documentName, document: new Y.Doc({ gc: false }) }, (save: CollabSaveState) => {
+      if (isStale()) return;
+      setState((prev) => (prev.saved === save.saved && prev.closedByServer === save.closedByServer ? prev : { ...prev, ...save }));
+    });
 
     const updatePresence = () => {
       if (isStale()) return;

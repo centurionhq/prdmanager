@@ -9,6 +9,7 @@ import { emptySections } from '@prdm/core/domain';
 import { can, type ConstruirJustifyInput, type ConstruirRequirements, type DocumentDetail, type PermissionSubject } from '@prdm/contracts';
 import { getDocument } from '../../api/client.js';
 import { errorMessage } from '../../api/error-message.js';
+import { DocumentStateBanner } from '../../components/DocumentStateBanner/DocumentStateBanner.js';
 import { CollabDocumentProvider, useCollabDocumentContext } from '../../collab/collab-document-context.js';
 import { formatCollabDocumentName } from '../../collab/document-name.js';
 import { Button, ErrorState, IdTag, Skeleton, StatusBadge } from '../../components/index.js';
@@ -81,8 +82,9 @@ function LiveBody({ stored, editable, onShown, onUseAsContext, changes }: BodyPr
   return (
     <>
       <p role="status" className={styles.muted}>
-        {connected ? 'En vivo' : 'Conectando…'}
+        {state.closedByServer ? 'Sin conexión con el documento' : connected ? 'En vivo' : 'Conectando…'}
       </p>
+      {state.closedByServer && <DocumentStateBanner variant="cerrado" />}
       <DocumentBody markdown={shown} changes={changes} onUseAsContext={onUseAsContext} onWrite={editable && connected && state.scope === 'read-write' ? write : undefined} />
     </>
   );

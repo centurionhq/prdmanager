@@ -19,7 +19,7 @@ import { makeOrgSummary, makeProjectOverview } from './fixtures.js';
 
 const collab = vi.hoisted(() => ({ doc: null as unknown }));
 vi.mock('../../src/collab/use-collab-provider.js', () => ({
-  useCollabProvider: () => ({ provider: { document: collab.doc }, state: { status: 'connected', synced: true, scope: 'read-write', presence: [] } }),
+  useCollabProvider: () => ({ provider: { document: collab.doc }, state: { status: 'connected', synced: true, saved: true, closedByServer: false, scope: 'read-write', presence: [] } }),
 }));
 
 const AT = '2026-12-28T00:00:00Z';

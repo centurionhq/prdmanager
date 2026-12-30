@@ -14,7 +14,7 @@ function renderWithLocalDoc(ydoc: Y.Doc, scope: 'read-write' | 'readonly' = 'rea
   const provider = { document: ydoc, awareness: null };
   vi.spyOn(collabContext, 'useCollabDocumentContext').mockReturnValue({
     provider: provider as never,
-    state: { status: 'connected', synced: true, scope, presence: [] },
+    state: { status: 'connected', synced: true, saved: true, closedByServer: false, scope, presence: [] },
     orgSlug: 'acme',
     projectSlug: 'web',
     docId: 'PRD-001',
