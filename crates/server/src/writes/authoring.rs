@@ -194,7 +194,8 @@ pub(super) async fn publish_document(call: &Call) -> Result<Value, Stop> {
         "workflowState": full["workflowState"], "sourcePath": full["sourcePath"],
     });
     // The tool names a pinned design by its id only, without the title the app shows.
-    for design in published["designs"].as_array_mut().into_iter().flatten() {
+    let designs = published.get_mut("designs").and_then(Value::as_array_mut);
+    for design in designs.into_iter().flatten() {
         if let Some(design) = design.as_object_mut() {
             design.remove("title");
         }
