@@ -18,7 +18,6 @@ Environment=PRDM_GATEWAY_LISTEN=127.0.0.1:4601
 Environment=PRDM_GATEWAY_UPSTREAM=http://127.0.0.1:4610
 # `tailscale serve` (or ngrok) on this machine says who the client is.
 Environment=PRDM_GATEWAY_TRUST_PROXY=1
-Environment=MALLOC_ARENA_MAX=2
 ExecStart=REPO_ROOT/target/release/prdm-server
 MemoryMax=512M
 Restart=always

@@ -76,4 +76,12 @@ fn the_idle_gateway_stays_within_its_memory_budget() {
     let budget = number(BUDGET, "\"gatewayIdleMiB\"");
     println!("idle gateway: {resident} MiB, budget {budget} MiB");
     assert!(resident <= budget, "{resident} MiB over {budget} MiB");
+
+    // What a burst of reads took goes back to the system (`.cargo/config.toml`): without this thread
+    // an idle gateway never purges it.
+    let purges = std::fs::read_dir(format!("/proc/{}/task", gateway.0.id()))
+        .unwrap()
+        .filter_map(|task| std::fs::read_to_string(task.unwrap().path().join("comm")).ok())
+        .any(|name| name.starts_with("jemalloc_bg"));
+    assert!(purges, "jemalloc's background thread is not running");
 }

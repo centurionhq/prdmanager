@@ -1,6 +1,10 @@
 use prdm_server::config::Config;
 use tracing_subscriber::EnvFilter;
 
+#[cfg(target_os = "linux")]
+#[global_allocator]
+static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config::from_vars(|name| std::env::var(name).ok())?;
