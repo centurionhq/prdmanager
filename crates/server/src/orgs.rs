@@ -16,6 +16,8 @@ use serde_json::{json, Value};
 use crate::{
     auth::{OrgAccess, ProjectAccess, Session, Superadmin},
     error::ApiError,
+    permissions::Action,
+    query::Query,
     state::AppState,
 };
 
@@ -51,6 +53,12 @@ pub(crate) fn router() -> Router<AppState> {
         .route(
             "/api/app/organizations/{org_slug}/access-requests",
             get(access_requests),
+        )
+        .route("/api/app/profile", get(profile))
+        .route("/api/app/tokens", get(personal_tokens))
+        .route(
+            "/api/app/organizations/{org_slug}/projects/{project_slug}/ci-tokens",
+            get(ci_tokens),
         )
 }
 
@@ -378,4 +386,100 @@ async fn access_requests(State(state): State<AppState>, org: OrgAccess) -> Reply
     .fetch_all(&mut *tx)
     .await?;
     Ok(Json(json!({ "requests": requests })))
+}
+
+async fn profile(State(state): State<AppState>, session: Session) -> Reply {
+    let handle: Option<String> =
+        sqlx::query_scalar("SELECT handle FROM user_profile WHERE user_id = $1")
+            .bind(&session.user_id)
+            .fetch_optional(state.pool())
+            .await?;
+    let work_profile: Option<String> =
+        sqlx::query_scalar("SELECT profile FROM user_work_profile WHERE user_id = $1")
+            .bind(&session.user_id)
+            .fetch_optional(state.pool())
+            .await?;
+    Ok(Json(
+        json!({ "handle": handle, "workProfile": work_profile }),
+    ))
+}
+
+/// A token as listed: never its hash, nor the organization or user it belongs to.
+#[derive(Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+#[sqlx(rename_all = "snake_case")]
+struct Token {
+    id: String,
+    kind: String,
+    name: String,
+    prefix: String,
+    scopes: Vec<String>,
+    project_ids: Vec<String>,
+    #[serde(serialize_with = "iso_or_null")]
+    expires_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "iso_or_null")]
+    last_used_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "iso_or_null")]
+    revoked_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "iso_or_null")]
+    created_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+struct CiToken {
+    #[sqlx(flatten)]
+    #[serde(flatten)]
+    token: Token,
+    #[sqlx(rename = "created_by_name")]
+    created_by_name: Option<String>,
+}
+
+/// The caller's own tokens in the organization of `?orgSlug=`.
+async fn personal_tokens(State(state): State<AppState>, session: Session, query: Query) -> Reply {
+    // Given twice it is an array for Node, which no organization has as its slug.
+    let slug = query
+        .text("orgSlug")
+        .map_err(|_| ApiError::not_found())?
+        .filter(|slug| !slug.is_empty())
+        .ok_or_else(|| ApiError::validation("orgSlug is required"))?;
+    let org_id: String = sqlx::query_scalar(
+        r#"SELECT o."id" FROM "organization" o
+           JOIN "member" m ON m."organizationId" = o."id" AND m."userId" = $2
+           WHERE o."slug" = $1"#,
+    )
+    .bind(slug)
+    .bind(&session.user_id)
+    .fetch_optional(state.pool())
+    .await?
+    .ok_or(ApiError::not_found())?;
+    let mut tx = state.tenant(&org_id).await?;
+    let tokens: Vec<Token> = sqlx::query_as(
+        "SELECT id::text, kind::text AS kind, name, prefix, scopes,
+           COALESCE(project_ids::text[], '{}') AS project_ids,
+           expires_at, last_used_at, revoked_at, created_at
+         FROM api_tokens WHERE org_id = $1 AND kind = 'personal' AND user_id = $2",
+    )
+    .bind(&org_id)
+    .bind(&session.user_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    Ok(Json(json!({ "tokens": tokens })))
+}
+
+async fn ci_tokens(State(state): State<AppState>, access: ProjectAccess) -> Reply {
+    access.require(Action::ManageCiTokens)?;
+    let mut tx = state.tenant(&access.org_id).await?;
+    let tokens: Vec<CiToken> = sqlx::query_as(
+        r#"SELECT t.id::text, t.kind::text AS kind, t.name, t.prefix, t.scopes,
+             COALESCE(t.project_ids::text[], '{}') AS project_ids,
+             t.expires_at, t.last_used_at, t.revoked_at, t.created_at, u."name" AS created_by_name
+           FROM api_tokens t LEFT JOIN "user" u ON u."id" = t.created_by
+           WHERE t.org_id = $1 AND t.kind = 'project_ci' AND t.project_ids @> ARRAY[$2::uuid]"#,
+    )
+    .bind(&access.org_id)
+    .bind(&access.project_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    Ok(Json(json!({ "tokens": tokens })))
 }
