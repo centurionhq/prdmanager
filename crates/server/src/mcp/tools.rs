@@ -33,6 +33,8 @@ pub(super) struct Tools {
     /// The project of `/mcp/{id}`; `None` on `/mcp`.
     project: Option<ProjectAccess>,
     calls: Calls,
+    /// `PRDM_GATEWAY_ROUTES`: the reads that were left to Node are served too.
+    pub(super) native: bool,
     /// What a write tool already answered: it runs before the server sees the request.
     written: Option<Result<CallToolResult, ApiError>>,
 }
@@ -49,6 +51,7 @@ impl Tools {
             caller,
             project,
             calls,
+            native: false,
             written: None,
         }
     }
@@ -71,7 +74,11 @@ impl Tools {
             )
     }
 
-    async fn audit(&self, tool: &str) -> Result<(), ApiError> {
+    pub(super) fn require(&self, scope: Scope) -> Result<(), ApiError> {
+        self.caller.token.require(scope)
+    }
+
+    pub(super) async fn audit(&self, tool: &str) -> Result<(), ApiError> {
         let token = &self.caller.token;
         let mut tx = self.state.tenant(&token.org_id).await?;
         sqlx::query(
@@ -129,7 +136,7 @@ impl Tools {
         let Some(project) = &self.project else {
             return json_result(self.list_projects().await?);
         };
-        let read = reads::parse(tool, arguments)
+        let read = reads::parse(tool, arguments, self.native)
             .ok_or_else(|| ApiError::internal("a call was taken that does not parse"))?;
         reads::run(&self.state, project, read).await
     }
