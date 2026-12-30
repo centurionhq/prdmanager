@@ -38,7 +38,8 @@ struct CodeRef {
     verdict: Option<Value>,
 }
 
-/// `blueprints` is a comma-separated list of ids; without it, everything.
+/// `blueprints` is a comma-separated list of ids; without it, everything. `verdicts=0` skips the
+/// report, which parses every document: every verdict is then `null`.
 async fn code_refs(
     State(state): State<AppState>,
     access: ProjectAccess,
@@ -48,16 +49,22 @@ async fn code_refs(
     let wanted: Option<HashSet<&str>> = query
         .text("blueprints")?
         .map(|ids| ids.split(',').collect());
-    let project = super::project(&state, &access.org_id, &access.project_id).await?;
-    let _permit = super::permit().await?;
-    let report = super::inspect(&state, &project).await?;
+    let skip_verdicts = query.choice("verdicts", &["0"])?.is_some();
+    // The permit is held for as long as the report is alive.
+    let report = if skip_verdicts {
+        None
+    } else {
+        let project = super::project(&state, &access.org_id, &access.project_id).await?;
+        let permit = super::permit().await?;
+        Some((super::inspect(&state, &project).await?, permit))
+    };
     let mut tx = state.tenant(&access.org_id).await?;
     let mut refs: Vec<CodeRef> = sqlx::query_as(
         "SELECT project_id::text AS project_id, org_id, blueprint_id, ref_key, path, symbol, hash, \
          hash_algo_version, report_id::text AS report_id, head_sha, updated_at \
-         FROM project_code_refs WHERE project_id = $1",
+         FROM project_code_refs WHERE project_id = $1::uuid",
     )
-    .bind(project.id)
+    .bind(&access.project_id)
     .fetch_all(&mut *tx)
     .await?;
     drop(tx);
@@ -65,8 +72,8 @@ async fn code_refs(
         refs.retain(|code| wanted.contains(code.blueprint_id.as_str()));
     }
     let verdicts: HashMap<(&str, &str), Value> = report
-        .governed
         .iter()
+        .flat_map(|(report, _)| &report.governed)
         .map(|entry| {
             let governed = &entry.governed;
             (
