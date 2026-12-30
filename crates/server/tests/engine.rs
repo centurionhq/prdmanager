@@ -49,7 +49,7 @@ async fn inspect_and_refresh_answer_and_write_what_node_does() {
 
     let mut tx = EngineTx::begin(&ours, seeded).await.unwrap();
     let report = json!(engine::refresh(&mut tx).await.unwrap());
-    assert!(tx.commit().await.unwrap().is_empty());
+    assert!(tx.commit(None).await.unwrap().is_empty());
     assert_eq!(report, node("refresh", &theirs_url));
     assert_eq!(report["workOrderUpdates"][0]["to"], "out_of_sync");
     assert_eq!(written(&ours).await, written(&theirs).await);
@@ -93,7 +93,7 @@ async fn a_write_that_is_not_committed_leaves_nothing_and_a_collab_one_waits() {
         .await
         .unwrap_err();
     assert_eq!(taken.to_string(), "document BC-001 already exists");
-    let syncs = tx.commit().await.unwrap();
+    let syncs = tx.commit(None).await.unwrap();
     assert_eq!(json!(syncs[0].fields), json!({"closed_by": "dev:ana"}));
 
     let mut tx = store::tenant(&pool, "o1").await.unwrap();

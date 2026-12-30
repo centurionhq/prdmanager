@@ -1,6 +1,7 @@
 //! The project engine over Postgres (SDD-178), as `engine/pg-project-engine.ts`: scan, drift input,
 //! and the transaction every write runs in.
 
+mod projection;
 mod refresh;
 mod writes;
 
@@ -17,9 +18,10 @@ use uuid::Uuid;
 
 use crate::{
     rules::lifecycle::Grandfathered,
-    store::{self, StoreError},
+    store::{self, graph::GraphPublisher, StoreError},
 };
 
+pub use projection::{project_if_dirty, republish, snapshot};
 pub use refresh::{acknowledge, drift_input, inspect, refresh, scan, GovernedRef, RefreshReport};
 
 /// A project has no folder on disk: its documents always live under this.
@@ -77,13 +79,11 @@ impl Project {
     }
 }
 
-/// One write of a project at a time in this process: without it, those waiting for the advisory lock
-/// would each hold a connection of the pool.
-static QUEUES: LazyLock<Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>> =
-    LazyLock::new(Mutex::default);
+/// A lock per project.
+type Queues = LazyLock<Mutex<HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>>>;
 
-async fn queue(project: Uuid) -> OwnedMutexGuard<()> {
-    let queue = QUEUES
+async fn queue_in(queues: &Queues, project: Uuid) -> OwnedMutexGuard<()> {
+    let queue = queues
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .entry(project)
@@ -91,6 +91,10 @@ async fn queue(project: Uuid) -> OwnedMutexGuard<()> {
         .clone();
     queue.lock_owned().await
 }
+
+/// One write of a project at a time in this process: without it, those waiting for the advisory lock
+/// would each hold a connection of the pool.
+static WRITES: Queues = LazyLock::new(Mutex::default);
 
 /// Server-managed fields written to a `collab` document: whoever holds the live editor applies them
 /// to it after the commit.
@@ -103,6 +107,7 @@ pub struct LiveDocSync {
 /// A transaction that writes a project, under the advisory lock Node takes too. Dropping it rolls
 /// everything back.
 pub struct EngineTx {
+    pool: PgPool,
     tx: Transaction<'static, Postgres>,
     project: Project,
     live_doc_syncs: Vec<LiveDocSync>,
@@ -113,10 +118,11 @@ impl EngineTx {
     /// # Errors
     /// If the database fails.
     pub async fn begin(pool: &PgPool, project: Project) -> Result<Self, StoreError> {
-        let turn = queue(project.id).await;
+        let turn = queue_in(&WRITES, project.id).await;
         let mut tx = store::tenant(pool, &project.org_id).await?;
         store::lock_project(&mut tx, project.id).await?;
         Ok(Self {
+            pool: pool.clone(),
             tx,
             project,
             live_doc_syncs: Vec::new(),
@@ -134,12 +140,29 @@ impl EngineTx {
         &mut self.tx
     }
 
-    /// Commits, and returns what is left to apply to the live documents.
+    /// Commits, publishes the graph if the writes left it behind, and returns what is left to apply
+    /// to the live documents. A publication that fails is logged: the write stands, the project stays
+    /// dirty and the next one retries. `graph` is only `None` where there is no `FalkorDB`.
     ///
     /// # Errors
-    /// If the database fails; nothing was written then.
-    pub async fn commit(self) -> Result<Vec<LiveDocSync>, StoreError> {
-        self.tx.commit().await?;
-        Ok(self.live_doc_syncs)
+    /// If the database fails to commit; nothing was written then.
+    pub async fn commit(
+        self,
+        graph: Option<&GraphPublisher>,
+    ) -> Result<Vec<LiveDocSync>, StoreError> {
+        let Self {
+            pool,
+            tx,
+            project,
+            live_doc_syncs,
+            _turn,
+        } = self;
+        tx.commit().await?;
+        if let Some(graph) = graph {
+            if let Err(error) = project_if_dirty(&pool, graph, &project).await {
+                tracing::error!(%error, "graph projection failed, will retry");
+            }
+        }
+        Ok(live_doc_syncs)
     }
 }

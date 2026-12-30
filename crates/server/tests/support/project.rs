@@ -44,7 +44,7 @@ pub async fn seed(pool: &PgPool) -> Project {
             .await
             .unwrap();
     }
-    tx.commit().await.unwrap();
+    tx.commit(None).await.unwrap();
 
     let mut tx = store::tenant(pool, "o1").await.unwrap();
     let paths_hash = sha256_hex(r#"["src/**"]"#);

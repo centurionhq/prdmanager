@@ -9,6 +9,7 @@ pub mod audit;
 pub mod code_state;
 pub mod counters;
 pub mod documents;
+pub mod graph;
 
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
@@ -21,6 +22,7 @@ const DOC_UPDATES_LOCK_SALT: i64 = 0x5044_5530;
 #[derive(Debug)]
 pub enum StoreError {
     Database(sqlx::Error),
+    Graph(redis::RedisError),
     /// The write does not hold: the message is the one Node gives.
     Refused(String),
 }
@@ -29,6 +31,7 @@ impl std::fmt::Display for StoreError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Database(error) => error.fmt(f),
+            Self::Graph(error) => error.fmt(f),
             Self::Refused(message) => f.write_str(message),
         }
     }
@@ -39,6 +42,12 @@ impl std::error::Error for StoreError {}
 impl From<sqlx::Error> for StoreError {
     fn from(error: sqlx::Error) -> Self {
         Self::Database(error)
+    }
+}
+
+impl From<redis::RedisError> for StoreError {
+    fn from(error: redis::RedisError) -> Self {
+        Self::Graph(error)
     }
 }
 

@@ -145,6 +145,23 @@ async fn awaiting_report(
     Ok((warnings, stale))
 }
 
+/// `buildRefreshReport`: each governed ref with the hash it was judged by.
+pub(super) fn with_hashes(governed: Vec<Governed>, input: &Input) -> Vec<GovernedRef> {
+    governed
+        .into_iter()
+        .map(|governed| {
+            let hash = input
+                .governed
+                .iter()
+                .filter(|(blueprint, _)| *blueprint == governed.blueprint_id)
+                .flat_map(|(_, refs)| refs)
+                .find(|code| code.key == governed.key)
+                .and_then(|code| code.hash.clone());
+            GovernedRef { governed, hash }
+        })
+        .collect()
+}
+
 struct Judged {
     report: RefreshReport,
     baseline: drift::Baseline,
@@ -159,20 +176,7 @@ async fn judge(conn: &mut PgConnection, project: &Project) -> Result<Judged, Sto
     let input = drift_input(conn, project, scan.docs, &stale).await?;
     let drift = drift::detect(&input);
 
-    let governed = drift
-        .governed
-        .into_iter()
-        .map(|governed| {
-            let hash = input
-                .governed
-                .iter()
-                .filter(|(blueprint, _)| *blueprint == governed.blueprint_id)
-                .flat_map(|(_, refs)| refs)
-                .find(|code| code.key == governed.key)
-                .and_then(|code| code.hash.clone());
-            GovernedRef { governed, hash }
-        })
-        .collect();
+    let governed = with_hashes(drift.governed, &input);
     // What a stale blueprint had recorded stays until a report covers it again.
     let mut baseline = drift.baseline;
     for id in &stale {
