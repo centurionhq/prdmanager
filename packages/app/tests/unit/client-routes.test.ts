@@ -333,6 +333,14 @@ describe('listCodeRefs', () => {
     await expect(listCodeRefs('acme', 'factory')).resolves.toEqual(refs);
     expect(spy).toHaveBeenCalledWith('/api/app/organizations/acme/projects/factory/code-refs');
   });
+
+  it('asks only for the blueprints it is given, and not at all for none (WO-1247)', async () => {
+    const spy = spyOnRequest().mockResolvedValue({ refs: [] });
+
+    await listCodeRefs('acme', 'factory', ['SDD-001', 'ADR-002']);
+    await expect(listCodeRefs('acme', 'factory', [])).resolves.toEqual([]);
+    expect(spy.mock.calls).toEqual([['/api/app/organizations/acme/projects/factory/code-refs?blueprints=SDD-001%2CADR-002']]);
+  });
 });
 
 /** What the server really answers (`packages/server/src/api/audit-log.ts`, pinned by its own integration test):

@@ -765,10 +765,13 @@ export function ProjectGraph(): ReactElement {
   // WO-458: a Feature's own code refs/commits aren't fetched by id -- they're these same project-wide
   // lists, narrowed in `TraceabilityPanel` to the feature's blueprints (from `branch`).
   const wantsCodeAndCommits = isBlueprint || isFeature;
+  // Only the code refs the panel shows are asked for (WO-1247): a Feature's wait for its branch.
+  const shownBlueprints = isBlueprint && selectedRef ? [selectedRef] : isFeature ? branchQuery.data?.nodes.filter((node) => node.label === 'Blueprint').map((node) => node.ref) : undefined;
+  const shownKey = shownBlueprints?.join();
   const codeRefsQuery = useApiQuery<readonly CodeRefDto[] | null>(
-    wantsCodeAndCommits ? `code-refs:${orgSlug}:${projectSlug}` : 'code-refs:none',
-    () => (wantsCodeAndCommits ? listCodeRefs(orgSlug, projectSlug) : Promise.resolve(null)),
-    [orgSlug, projectSlug, wantsCodeAndCommits],
+    shownKey === undefined ? 'code-refs:none' : `code-refs:${orgSlug}:${projectSlug}:${shownKey}`,
+    () => (shownBlueprints ? listCodeRefs(orgSlug, projectSlug, shownBlueprints) : Promise.resolve(null)),
+    [orgSlug, projectSlug, shownKey],
     (data) => !data || data.length === 0,
   );
   const commitsQuery = useApiQuery<CommitsPage | null>(
