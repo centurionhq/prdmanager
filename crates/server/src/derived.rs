@@ -4,6 +4,7 @@
 //! hold one at once: the memory of a burst is bounded by that and the size of the projects.
 
 mod board;
+mod code_refs;
 mod drift;
 mod overview;
 
@@ -26,6 +27,7 @@ pub(crate) fn router() -> Router<AppState> {
     drift::router()
         .merge(board::router())
         .merge(overview::router())
+        .merge(code_refs::router())
 }
 
 /// Hold it for as long as what was loaded is alive.

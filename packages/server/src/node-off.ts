@@ -33,6 +33,8 @@ export const PORTED_ROUTES: ReadonlySet<string> = new Set([
   `GET ${ORG}/audit-log/facets`,
   `GET ${PROJECT}/commits`,
   `GET ${PROJECT}/drift/reports`,
+  // derived/code_refs.rs
+  `GET ${PROJECT}/code-refs`,
   // designs.rs
   `GET ${PROJECT}/designs`,
   `GET ${PROJECT}/designs/:`,
@@ -96,6 +98,18 @@ export const PORTED_ROUTES: ReadonlySet<string> = new Set([
   'POST /plugins/centurion.git/git-receive-pack',
 ]);
 
+const DOCUMENT = `${PROJECT}/documents/:`;
+
+/** livedoc/: the gateway serves them only with `PRDM_GATEWAY_LIVEDOC=1`; without it, it forwards them here. */
+export const LIVEDOC_ROUTES: ReadonlySet<string> = new Set([
+  ...['request-review', 'archive', 'versions', 'versions/:/restore', 'comments', 'close', 'force-close'].map((path) => `POST ${DOCUMENT}/${path}`),
+  ...['replies', 'resolve', 'reopen'].map((path) => `POST ${DOCUMENT}/comments/:/${path}`),
+  ...['accept', 'reject'].map((path) => `POST ${DOCUMENT}/agent/proposals/:/${path}`),
+  `GET ${DOCUMENT}/blame`,
+  `GET ${DOCUMENT}/comments`,
+  `DELETE ${DOCUMENT}/comments/:/messages/:`,
+]);
+
 /** As `serves` of `public_site/mod.rs`: what is under these stays with Node, its 404 included. */
 function isPlatformPath(url: string): boolean {
   const path = url.split('?')[0]!;
@@ -108,21 +122,22 @@ function isPlatformPath(url: string): boolean {
   return [path, decoded].some((each) => each.startsWith('/api/') || each.startsWith('/collab') || each.startsWith('/mcp'));
 }
 
-function isPorted(request: FastifyRequest): boolean {
+function isPorted(request: FastifyRequest, liveDoc: boolean): boolean {
   const pattern = request.routeOptions.url;
   const method = request.method === 'HEAD' ? 'GET' : request.method;
   // auth/routes: every method.
   if (pattern === '/api/auth/*') return true;
   // public_site/spa.rs
   if (pattern === '/*') return method === 'GET' && !isPlatformPath(request.url);
-  return PORTED_ROUTES.has(`${method} ${pattern?.replace(/:[^/]+/g, ':')}`);
+  const route = `${method} ${pattern?.replace(/:[^/]+/g, ':')}`;
+  return PORTED_ROUTES.has(route) || (liveDoc && LIVEDOC_ROUTES.has(route));
 }
 
 /** Must run before the routes are registered. Logs carry the route pattern, never the URL. */
-export function installNodeOff(app: FastifyInstance): void {
+export function installNodeOff(app: FastifyInstance, { liveDoc }: { liveDoc: boolean }): void {
   const off = new WeakSet<FastifyRequest>();
   app.addHook('onRequest', async (request, reply) => {
-    if (!isPorted(request)) return;
+    if (!isPorted(request, liveDoc)) return;
     off.add(request);
     request.log.warn(`[node-off] ${request.method} ${request.routeOptions.url} 501`);
     const message = 'Node no longer serves this route (PRDM_NODE_OFF=ported): the Rust gateway does';

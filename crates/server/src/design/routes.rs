@@ -3,11 +3,14 @@
 //! forwarded to Node untouched, which gives its own answer. What is refused here is who may not: the
 //! session, the CSRF check, the role, the design of the project and the rate of comments.
 
-use std::sync::{Arc, Mutex};
+use std::{
+    net::SocketAddr,
+    sync::{Arc, Mutex},
+};
 
 use axum::{
     body::{to_bytes, Body, Bytes},
-    extract::{FromRequestParts, RawPathParams, Request, State},
+    extract::{ConnectInfo, FromRequestParts, RawPathParams, Request, State},
     http::{header, request::Parts, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     routing::{on, MethodFilter, MethodRouter},
@@ -15,21 +18,24 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use prdm_design_html::tokens::{replace_variables, SourceFile};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
+use sqlx::PgConnection;
 use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::{
-    comments, job_routes, pin_routes, requests, system_routes, Author, DesignError, DesignStore,
-    NativeScreens, Origin,
+    catalog_routes, comments, connector_routes, import_routes, job_events, job_routes, pin_routes,
+    requests, system_routes, Author, DesignError, DesignStore, Env, NativeScreens, Origin,
 };
 use crate::{
     auth::{ProjectAccess, Windows},
     designs::{is_uuid, iso},
     error::ApiError,
+    forwarded,
     permissions::Action,
     query::Query,
     state::AppState,
+    store::audit,
 };
 
 /// Fastify's `bodyLimit`.
@@ -37,9 +43,6 @@ const BODY_LIMIT: usize = 1_048_576;
 
 /// The comments counted in the current minute, by person and by design.
 pub(super) type CommentRates = Arc<Mutex<Windows<(bool, String)>>>;
-
-#[derive(Debug, Clone, Copy)]
-struct JobsPerDay(i64);
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Route {
@@ -65,9 +68,24 @@ pub(super) enum Route {
     PinPreview,
     Approve,
     SendComments,
+    Jobs,
     Job,
     CancelJob,
     RetryJob,
+    Catalog,
+    Card,
+    Upload,
+    Review,
+    UseTemplate,
+    SaveTemplate,
+    Connectors,
+    NewConnector,
+    EditConnector,
+    TestConnector,
+    Data,
+    RefreshData,
+    ImportSources,
+    Import,
 }
 
 macro_rules! project {
@@ -80,8 +98,8 @@ macro_rules! project {
 }
 
 /// `node` is the proxy, for what is not finished here.
-/// `jobs_per_day` is `PRDM_DESIGN_JOBS_PER_DAY`.
-pub(crate) fn router(node: Router, jobs_per_day: i64) -> Router<AppState> {
+#[allow(clippy::too_many_lines)] // one entry per route
+pub(crate) fn router(node: Router, env: Env) -> Router<AppState> {
     let get = |route| serve(MethodFilter::GET, route);
     let post = |route| serve(MethodFilter::POST, route);
     Router::new()
@@ -106,7 +124,12 @@ pub(crate) fn router(node: Router, jobs_per_day: i64) -> Router<AppState> {
             project!("designs/{design_id}/comments/send"),
             post(Route::SendComments),
         )
+        .route(project!("design-jobs"), get(Route::Jobs))
         .route(project!("design-jobs/{job_id}"), get(Route::Job))
+        .route(
+            project!("design-jobs/{job_id}/events"),
+            axum::routing::get(job_events::events),
+        )
         .route(
             project!("design-jobs/{job_id}/cancel"),
             post(Route::CancelJob),
@@ -148,9 +171,44 @@ pub(crate) fn router(node: Router, jobs_per_day: i64) -> Router<AppState> {
             project!("design-systems/{system_id}/approve"),
             post(Route::ApproveSystem),
         )
+        .route(project!("catalog"), get(Route::Catalog))
+        .route(project!("catalog/{type}/{card_id}"), get(Route::Card))
+        .route(project!("catalog/own"), post(Route::Upload))
+        .route(
+            project!("catalog/own/{content_id}/review"),
+            post(Route::Review),
+        )
+        .route(
+            project!("catalog/template/{template_id}/designs"),
+            post(Route::UseTemplate),
+        )
+        .route(
+            project!("designs/{design_id}/template"),
+            post(Route::SaveTemplate),
+        )
+        .route(
+            project!("connectors"),
+            get(Route::Connectors).merge(post(Route::NewConnector)),
+        )
+        .route(
+            project!("connectors/{connector_id}"),
+            serve(MethodFilter::PUT, Route::EditConnector),
+        )
+        .route(
+            project!("connectors/{connector_id}/test"),
+            post(Route::TestConnector),
+        )
+        .route(
+            project!("designs/{design_id}/data"),
+            get(Route::Data).merge(post(Route::RefreshData)),
+        )
+        .route(
+            project!("design-import"),
+            get(Route::ImportSources).merge(post(Route::Import)),
+        )
         .route_layer(Extension(node))
         .route_layer(Extension(CommentRates::default()))
-        .route_layer(Extension(JobsPerDay(jobs_per_day)))
+        .route_layer(Extension(Arc::new(env)))
 }
 
 fn serve(method: MethodFilter, route: Route) -> MethodRouter<AppState> {
@@ -159,8 +217,8 @@ fn serve(method: MethodFilter, route: Route) -> MethodRouter<AppState> {
         move |State(state): State<AppState>,
               Extension(node): Extension<Router>,
               Extension(rates): Extension<CommentRates>,
-              Extension(JobsPerDay(per_day)): Extension<JobsPerDay>,
-              request: Request| handle(route, state, node, rates, per_day, request),
+              Extension(env): Extension<Arc<Env>>,
+              request: Request| handle(route, state, node, rates, env, request),
     )
 }
 
@@ -211,6 +269,7 @@ pub(super) struct Call {
     body: Bytes,
     params: Vec<(String, String)>,
     pub rates: CommentRates,
+    pub env: Arc<Env>,
 }
 
 /// A design of the project.
@@ -219,6 +278,26 @@ pub(super) struct Found {
 }
 
 impl Call {
+    pub fn new(
+        state: AppState,
+        access: ProjectAccess,
+        parts: Parts,
+        body: Bytes,
+        params: Vec<(String, String)>,
+        rates: CommentRates,
+        env: Arc<Env>,
+    ) -> Self {
+        Self {
+            state,
+            access,
+            parts,
+            body,
+            params,
+            rates,
+            env,
+        }
+    }
+
     /// A parameter of the path.
     pub fn param(&self, name: &str) -> &str {
         let found = self.params.iter().find(|(key, _)| key == name);
@@ -233,12 +312,48 @@ impl Call {
             .ok_or(Stop::Node)
     }
 
+    pub fn project(&self) -> Result<Uuid, Stop> {
+        Ok(Uuid::parse_str(&self.access.project_id).map_err(ApiError::internal)?)
+    }
+
+    /// One audit entry of the person who asked, in the transaction of what it records.
+    pub async fn audit(
+        &self,
+        conn: &mut PgConnection,
+        action: &str,
+        target: impl ToString + Send,
+        metadata: Value,
+    ) -> Result<(), Stop> {
+        let peer = self.parts.extensions.get::<ConnectInfo<SocketAddr>>();
+        let trust = self.state.trust_proxy();
+        let ip = peer.map(|peer| forwarded::client_ip(&self.parts.headers, peer.0.ip(), trust));
+        let agent = self.parts.headers.get(header::USER_AGENT);
+        let entry = audit::Entry {
+            project_id: Some(self.project()?),
+            actor_type: "user".into(),
+            actor_id: self.access.user_id.clone(),
+            action: action.into(),
+            target: target.to_string(),
+            metadata: metadata.as_object().cloned().unwrap_or_else(Map::new),
+            ip: ip.map(|ip| ip.to_string()),
+            user_agent: agent.and_then(|v| v.to_str().ok()).map(str::to_owned),
+        };
+        audit::record(conn, &entry)
+            .await
+            .map_err(ApiError::internal)?;
+        Ok(())
+    }
+
     pub fn require(&self, action: Action) -> Result<(), Stop> {
         Ok(self.access.require(action)?)
     }
 
     pub fn has_body(&self) -> bool {
         !self.body.is_empty()
+    }
+
+    pub fn body_len(&self) -> usize {
+        self.body.len()
     }
 
     /// The body as JSON; anything else is for Node to judge.
@@ -473,7 +588,7 @@ async fn run(
     mut parts: Parts,
     body: Bytes,
     rates: CommentRates,
-    per_day: i64,
+    env: Arc<Env>,
 ) -> Result<Answer, Stop> {
     let access = ProjectAccess::from_request_parts(&mut parts, &state).await?;
     let params = RawPathParams::from_request_parts(&mut parts, &state)
@@ -490,6 +605,7 @@ async fn run(
         body,
         params,
         rates,
+        env,
     };
     match route {
         Route::Restore => restore(&call).await,
@@ -513,10 +629,25 @@ async fn run(
         Route::Link => pin_routes::link(&call).await,
         Route::PinPreview => pin_routes::preview(&call).await,
         Route::Approve => pin_routes::approve(&call).await,
-        Route::SendComments => job_routes::send_comments(&call, per_day).await,
+        Route::SendComments => job_routes::send_comments(&call).await,
+        Route::Jobs => job_routes::list(&call).await,
         Route::Job => job_routes::detail(&call).await,
         Route::CancelJob => job_routes::cancel(&call).await,
-        Route::RetryJob => job_routes::retry(&call, per_day).await,
+        Route::RetryJob => job_routes::retry(&call).await,
+        Route::Catalog => catalog_routes::list(&call).await,
+        Route::Card => catalog_routes::detail(&call).await,
+        Route::Upload => catalog_routes::upload(&call).await,
+        Route::Review => catalog_routes::review(&call).await,
+        Route::UseTemplate => catalog_routes::use_template(&call).await,
+        Route::SaveTemplate => catalog_routes::save_template(&call).await,
+        Route::Connectors => connector_routes::list(&call).await,
+        Route::NewConnector => connector_routes::create(&call).await,
+        Route::EditConnector => connector_routes::update(&call).await,
+        Route::TestConnector => connector_routes::test(&call).await,
+        Route::Data => connector_routes::data(&call, false).await,
+        Route::RefreshData => connector_routes::data(&call, true).await,
+        Route::ImportSources => import_routes::capabilities(&call).await,
+        Route::Import => import_routes::import(&call).await,
     }
 }
 
@@ -525,7 +656,7 @@ async fn handle(
     state: AppState,
     node: Router,
     rates: CommentRates,
-    per_day: i64,
+    env: Arc<Env>,
     request: Request,
 ) -> Response {
     let (parts, body) = request.into_parts();
@@ -536,7 +667,7 @@ async fn handle(
     };
     let again = Request::from_parts(parts.clone(), Body::from(body.clone()));
     // In its own task: a client that goes away does not stop a write half way, as in Node.
-    match tokio::spawn(run(route, state, parts, body, rates, per_day)).await {
+    match tokio::spawn(run(route, state, parts, body, rates, env)).await {
         Ok(Ok(Answer(status, Some(body)))) => (status, Json(body)).into_response(),
         Ok(Ok(Answer(status, None))) => status.into_response(),
         Ok(Err(Stop::Refuse(refusal))) => refusal.into_response(),

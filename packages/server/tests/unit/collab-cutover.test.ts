@@ -70,6 +70,20 @@ test('a switch that fails stops there, without starting Node on a half done cuto
   expect(existsSync(dropin)).toBe(false);
 });
 
+test('the live document routes are switched on for the gateway and Node together, and the rollback removes both', () => {
+  expect(run('livedoc')).toMatchObject({ status: 1, calls: [] });
+  run('rust');
+  const on = run('livedoc');
+  const files = ['prdm-gateway', 'prdm-server'].map((unit) => join(dir, `units/${unit}.service.d/livedoc.conf`));
+
+  expect(on.status).toBe(0);
+  for (const file of files) expect(readFileSync(file, 'utf8')).toContain('Environment=PRDM_GATEWAY_LIVEDOC=1');
+  expect(on.calls.slice(-3)).toEqual(['systemctl daemon-reload', 'systemctl restart prdm-gateway.service', 'systemctl restart prdm-server.service']);
+
+  expect(run('node').status).toBe(0);
+  for (const file of files) expect(existsSync(file)).toBe(false);
+});
+
 test('without the shared secret nothing is touched', () => {
   writeFileSync(join(dir, '.env'), '');
 

@@ -80,4 +80,15 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: derived reads', () => {
     await parity.same(`${org}/projects/overview`, { cookie: outsider, status: 404 });
     await parity.same(`${org}/projects/overview`, { status: 401 });
   });
+
+  test('code refs with their verdict', async () => {
+    // The fixture stores a hash that the contract of the answer does not take.
+    await parity.pg.ownerPool.query(`UPDATE project_code_refs SET hash = repeat('a', 64) WHERE hash = 'x'`);
+    await access('/code-refs');
+    const all = (await parity.same(`${base}/code-refs`, { cookie: owner, status: 200 })) as { refs: { verdict: unknown }[] };
+    expect(all.refs).toHaveLength(2);
+    expect(all.refs.every((ref) => ref.verdict !== null)).toBe(true);
+    for (const blueprints of ['SDD-001,SDD-999', 'SDD-999', '']) await parity.same(`${base}/code-refs?blueprints=${blueprints}`, { cookie: owner, status: 200 });
+    await parity.same(`${base}/code-refs?blueprints=a&blueprints=b`, { cookie: owner, status: 400 });
+  });
 });

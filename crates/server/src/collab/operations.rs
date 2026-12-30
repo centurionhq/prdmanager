@@ -564,3 +564,24 @@ pub(super) fn proposal(of: Roots<'_>, proposal: &Proposal) -> Result<Option<Vec<
     }
     Ok(Some(txn.encode_update_v1()))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_anchor_inside_a_surrogate_pair_does_not_panic() {
+        let (doc, fm, body) = ydoc::document(1);
+        body.insert(&mut doc.transact_mut(), 0, "a😀b");
+        let of = Roots {
+            doc: &doc,
+            fm: &fm,
+            body: &body,
+        };
+        for (start, end) in [(0, 2), (2, 4), (2, 3), (1, 2)] {
+            let made = anchor(of, start, end);
+            assert!(made["start"].is_string(), "{start}..{end}: {made}");
+        }
+        assert_eq!(body.get_string(&doc.transact()), "a😀b");
+    }
+}

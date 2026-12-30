@@ -29,16 +29,20 @@ cambio al agente; quitar a un miembro de prueba y ver que se le cierra el docume
 
 Después del corte, y apagado por defecto: pedir revisión, archivar, crear y restaurar versiones, blame,
 comentarios, cerrar y forzar el cierre de una feature y aceptar o rechazar propuestas pueden responderse en la
-puerta, sin Node. Se activa añadiendo al drop-in que escribe el corte
-(`prdm-gateway.service.d/collab.conf`) y reiniciando la puerta:
+puerta, sin Node. Con `cargo build --release` del mismo commit y el código de Node al día en `$LIVE`:
 
-```ini
-Environment=PRDM_GATEWAY_LIVEDOC=1
+```sh
+scripts/collab-cutover.sh livedoc
 ```
 
-Va en ese drop-in y no en `.env`: la vuelta atrás lo borra, y con Node de dueño estas rutas fallarían (no se
-reenvían). Exige `PRDM_GATEWAY_COLLAB_INTERNAL_URL` y `PRDM_COLLAB_INTERNAL_SECRET`, y un `prdm-collab` del mismo
-build. El límite de comentarios por minuto se cuenta en la puerta.
+Escribe `PRDM_GATEWAY_LIVEDOC=1` en `prdm-gateway.service.d/livedoc.conf` y en
+`prdm-server.service.d/livedoc.conf`, y reinicia `prdm-collab`, la puerta y Node. La puerta pasa a responder esas
+rutas y no las reenvía; Node, con `PRDM_NODE_OFF=ported`, les contesta 501. No va en `.env`: la vuelta atrás borra
+los dos archivos, y con Node de dueño estas rutas fallarían en la puerta. El límite de comentarios por minuto se
+cuenta en la puerta.
+
+Para apagarlo sin volver a Node: borrar los dos `livedoc.conf`, `systemctl --user daemon-reload` y reiniciar
+`prdm-gateway.service` y `prdm-server.service`.
 
 ## Vuelta atrás
 
