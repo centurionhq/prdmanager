@@ -216,7 +216,7 @@ async fn versions(
 }
 
 /// `Number.parseInt(value, 10)`.
-fn parse_int(value: &str) -> Option<i64> {
+pub(crate) fn parse_int(value: &str) -> Option<i64> {
     let pair = form_urlencoded::Serializer::new(String::new())
         .append_pair("v", value)
         .finish();

@@ -22,6 +22,7 @@ import { createLocalJWKSet, type JSONWebKeySet } from 'jose';
 import { expect, vi } from 'vitest';
 import { createFakeLlmClient } from '../../src/agent/fake-llm-client.js';
 import { buildServer } from '../../src/build-server.js';
+import type { CollabDocuments } from '../../src/collab/collab-documents.js';
 import type { ServerEnv } from '../../src/env.js';
 import { FakeMailer } from '../../src/mailer.js';
 import { seedUser } from './seed-auth.js';
@@ -84,14 +85,14 @@ function comparable(headers: (name: string) => unknown): Record<string, unknown>
  * gateway reaches the graph store through this local port, not directly. `upstream`: this server listens and is
  * the gateway's upstream, for what the gateway forwards. `vars`: more variables for the gateway.
  */
-export async function openGatewayParity({ model = false, falkorPort, upstream = false, vars = {}, githubOidcJwks, serverEnv = {} }: { model?: boolean; falkorPort?: number; upstream?: boolean; vars?: Record<string, string>; githubOidcJwks?: JSONWebKeySet; serverEnv?: Partial<ServerEnv> } = {}): Promise<GatewayParity> {
+export async function openGatewayParity({ model = false, falkorPort, upstream = false, vars = {}, githubOidcJwks, serverEnv = {}, remoteCollab }: { model?: boolean; falkorPort?: number; upstream?: boolean; vars?: Record<string, string>; githubOidcJwks?: JSONWebKeySet; serverEnv?: Partial<ServerEnv>; remoteCollab?: CollabDocuments } = {}): Promise<GatewayParity> {
   const pg = await openTestPg();
   const tmpRoot = makeTmpDir();
   const { falkor } = testConfig(tmpRoot);
   const graphDb = FalkorGraphDatabase.connect(falkor);
   const env = buildTestServerEnv({ falkor, ...serverEnv });
   const mailer = new FakeMailer();
-  const app = buildServer({ env, pool: pg.appPool, mailer, logger: false, graphDb, ...(model ? { llmClient: createFakeLlmClient([]) } : {}), ...(githubOidcJwks ? { githubOidcJwks: createLocalJWKSet(githubOidcJwks) } : {}) });
+  const app = buildServer({ env, pool: pg.appPool, mailer, logger: false, graphDb, ...(remoteCollab ? { remoteCollab } : {}), ...(model ? { llmClient: createFakeLlmClient([]) } : {}), ...(githubOidcJwks ? { githubOidcJwks: createLocalJWKSet(githubOidcJwks) } : {}) });
   const upstreamUrl = upstream ? await app.listen({ port: 0, host: '127.0.0.1' }) : 'http://127.0.0.1:1';
   const port = await freePort();
   const gateway = spawn(GATEWAY_BIN!, [], {

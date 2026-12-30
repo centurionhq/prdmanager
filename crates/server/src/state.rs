@@ -49,6 +49,9 @@ pub struct Settings {
     /// `PRDM_GATEWAY_COLLAB_INTERNAL_URL` and `PRDM_COLLAB_INTERNAL_SECRET`: without both, a write
     /// that reaches an open document is left to Node.
     pub(crate) live_docs: Option<LiveDocs>,
+    /// `PRDM_GATEWAY_LIVEDOC=1`: the routes that need the live document are served here, never by
+    /// Node. Only with `live_docs`, once Rust owns the collaboration.
+    pub(crate) live_routes: bool,
     pub(crate) node_env: Option<String>,
     /// `/api/auth/*`, served here. `None`, the default, forwards it to Node.
     pub(crate) auth: Option<AuthRoutes>,
@@ -101,6 +104,12 @@ impl Settings {
                     )?,
             ),
             _ => None,
+        };
+        let live_routes = match var("PRDM_GATEWAY_LIVEDOC").as_deref() {
+            None | Some("0") => false,
+            Some("1") if live_docs.is_some() => true,
+            Some("1") => return Err("PRDM_GATEWAY_LIVEDOC=1 needs PRDM_GATEWAY_COLLAB_INTERNAL_URL and PRDM_COLLAB_INTERNAL_SECRET".into()),
+            Some(_) => return Err("PRDM_GATEWAY_LIVEDOC must be 0 or 1".into()),
         };
         let audience = public_url.clone();
         let public_url = Url::parse(&public_url).map_err(|_| "PRDM_PUBLIC_URL is not a URL")?;
@@ -158,6 +167,7 @@ impl Settings {
             auth,
             namespace: var("FALKORDB_GRAPH_NAMESPACE"),
             live_docs,
+            live_routes,
             node_env: var("NODE_ENV"),
         }))
     }

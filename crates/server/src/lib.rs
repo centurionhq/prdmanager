@@ -19,6 +19,7 @@ mod forwarded;
 mod graph_reads;
 mod history;
 pub mod jobs;
+mod livedoc;
 pub mod mcp;
 mod orgs;
 pub mod pagination;
