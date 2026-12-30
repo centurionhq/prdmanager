@@ -18,7 +18,7 @@ use std::{
 
 use bytes::Bytes;
 use futures_util::FutureExt;
-use serde_json::{Map, Number, Value};
+use serde_json::{json, Map, Value};
 use sqlx::PgPool;
 use tokio::{
     sync::{mpsc, oneshot},
@@ -27,13 +27,14 @@ use tokio::{
 use uuid::Uuid;
 use yrs::{
     updates::{decoder::Decode, encoder::Encode},
-    Any, ClientID, Doc, GetString, Map as _, MapRef, Out, ReadTxn, StateVector, Text, TextRef,
-    Transact, Update,
+    ClientID, Doc, GetString, Map as _, MapRef, Out, ReadTxn, StateVector, Text, TextRef, Transact,
+    Update,
 };
 
 use super::{
     actor::{Author, ConnectionId, Disconnect, RoomMessage, Rooms, ServerWrite, Written},
     guard,
+    operations::{self, frontmatter_value, json_value, Failure, Operation, Roots, AGENT_ACTOR_ID},
     outbox::Outbox,
     permissions::{Access, DocumentName, Grant},
     protocol,
@@ -186,6 +187,21 @@ impl DocumentRooms {
     }
 
     /// # Errors
+    /// If the document cannot be loaded, or the operation cannot be done on it.
+    pub async fn operate(
+        &self,
+        org_id: &str,
+        name: DocumentName,
+        operation: Operation,
+    ) -> Result<Value, Failure> {
+        self.ask(org_id, name, |reply| {
+            RoomMessage::Operation(operation, reply)
+        })
+        .await
+        .map_err(|_| Failure::Failed)?
+    }
+
+    /// # Errors
     /// If the document cannot be loaded or the patch stored: it stays waiting.
     pub async fn apply_patch(&self, org_id: &str, name: DocumentName) -> Result<(), Unavailable> {
         self.ask(org_id, name, RoomMessage::ApplyPatch).await
@@ -291,6 +307,8 @@ struct Room {
     peers: HashMap<ConnectionId, Peer>,
     /// Client id to clock, state and the connection it came from.
     presence: BTreeMap<u64, (u64, String, ConnectionId)>,
+    /// The blame at a `seq`: every client asks again after each snapshot.
+    blame: Option<(i32, Value)>,
     /// Roughly the size of the encoded state.
     state_bytes: usize,
     /// When the first and the last change not yet in a snapshot were made.
@@ -337,6 +355,7 @@ impl Room {
             bindings: HashMap::new(),
             peers: HashMap::new(),
             presence: BTreeMap::new(),
+            blame: None,
             state_bytes: 0,
             dirty: None,
         }
@@ -513,7 +532,7 @@ impl Room {
                 .fm
                 .iter(&txn)
                 .filter_map(|(key, value)| match value {
-                    Out::Any(value) => Some((key.to_owned(), json(&value)?)),
+                    Out::Any(value) => Some((key.to_owned(), json_value(&value)?)),
                     _ => None,
                 })
                 .collect();
@@ -529,7 +548,7 @@ impl Room {
             .store
             .save_validation(&self.grant, &issues)
             .await?;
-        let message = serde_json::json!({"type": "validation:updated", "issues": issues});
+        let message = json!({"type": "validation:updated", "issues": issues});
         self.broadcast(|peer| peer.stateless(&message.to_string()));
         Ok(())
     }
@@ -632,6 +651,9 @@ impl Room {
             RoomMessage::ApplyPatch(reply) => {
                 self.apply_patch().await?;
                 let _ = reply.send(());
+            }
+            RoomMessage::Operation(operation, reply) => {
+                let _ = reply.send(self.operate(operation).await?);
             }
             RoomMessage::Stateless(payload) => self.broadcast(|peer| peer.stateless(&payload)),
             RoomMessage::Disconnect(filter) => self.disconnect(&filter),
@@ -871,6 +893,79 @@ impl Room {
         Ok(Written::Applied)
     }
 
+    fn roots(&self) -> Roots<'_> {
+        Roots {
+            doc: &self.doc,
+            fm: &self.fm,
+            body: &self.body,
+        }
+    }
+
+    /// The outer error costs the copy in memory, as a write that fails does.
+    async fn operate(&mut self, operation: Operation) -> Result<Result<Value, Failure>, Broken> {
+        Ok(match operation {
+            Operation::Blame => self.blame().await,
+            Operation::Quotes { anchors } => Ok(operations::quotes(self.roots(), &anchors)),
+            Operation::Anchor {
+                start_index,
+                end_index,
+            } => Ok(operations::anchor(self.roots(), start_index, end_index)),
+            Operation::Capture { order } => operations::capture(self.roots(), &order),
+            Operation::Restore { snapshot, user_id } => {
+                match operations::restore(self.roots(), &snapshot) {
+                    Ok(update) => self.apply_own(update, Author::User { user_id }).await?,
+                    Err(failure) => Err(failure),
+                }
+            }
+            Operation::Proposal {
+                proposal,
+                on_behalf_of,
+                apply,
+            } => match operations::proposal(self.roots(), &proposal) {
+                Ok(Some(update)) if apply => {
+                    let author = Author::Agent {
+                        agent_id: AGENT_ACTOR_ID.into(),
+                        on_behalf_of,
+                    };
+                    self.apply_own(update, author).await?
+                }
+                Ok(update) => Ok(json!({"applied": update.is_some()})),
+                Err(failure) => Err(failure),
+            },
+        })
+    }
+
+    async fn blame(&mut self) -> Result<Value, Failure> {
+        if let Some((_, known)) = self.blame.as_ref().filter(|(seq, _)| *seq == self.seq) {
+            return Ok(known.clone());
+        }
+        let rows = self.shared.store.recorded(&self.grant).await;
+        let rows = rows.map_err(|error| {
+            tracing::error!(%error, "blame");
+            Failure::Failed
+        })?;
+        let blame = operations::blame(self.roots(), &rows)?;
+        self.blame = Some((self.seq, blame.clone()));
+        Ok(blame)
+    }
+
+    /// Writes what an operation computed from the copy as it is now.
+    async fn apply_own(
+        &mut self,
+        update: Vec<u8>,
+        author: Author,
+    ) -> Result<Result<Value, Failure>, Broken> {
+        let write = ServerWrite {
+            update,
+            author,
+            if_seq: Some(self.seq),
+        };
+        Ok(match self.server_write(write).await? {
+            Written::Applied => Ok(json!({"applied": true})),
+            Written::Moved | Written::Refused => Err(Failure::Invalid),
+        })
+    }
+
     async fn apply_patch(&mut self) -> Result<(), Broken> {
         let Some((loading, patch)) = self
             .shared
@@ -978,39 +1073,5 @@ impl Room {
         let entries: Vec<_> = gone.iter().map(|&(c, clock)| (c, clock, "null")).collect();
         let update = protocol::awareness_entries(&entries);
         self.broadcast(|peer| peer.awareness(&update));
-    }
-}
-
-/// `assertValidRoot`: a string, a number, a boolean or a list of strings.
-fn frontmatter_value(value: &Value) -> Option<Any> {
-    match value {
-        Value::String(text) => Some(Any::from(text.as_str())),
-        Value::Bool(flag) => Some(Any::Bool(*flag)),
-        Value::Number(number) => match number.as_i64() {
-            Some(whole) => Some(Any::Number(yrs::Number::Int(whole))),
-            None => number.as_f64().map(|n| Any::Number(yrs::Number::Float(n))),
-        },
-        Value::Array(items) => items
-            .iter()
-            .map(|item| item.as_str().map(Any::from))
-            .collect::<Option<Vec<_>>>()
-            .map(|items| Any::Array(items.into())),
-        Value::Null | Value::Object(_) => None,
-    }
-}
-
-/// A value of the frontmatter as JSON, with whole numbers written as JavaScript writes them.
-fn json(value: &Any) -> Option<Value> {
-    match value {
-        Any::String(text) => Some(Value::from(text.as_ref())),
-        Any::Bool(flag) => Some(Value::Bool(*flag)),
-        Any::Number(yrs::Number::Int(number)) => Some(Value::from(*number)),
-        #[allow(clippy::cast_possible_truncation)]
-        Any::Number(yrs::Number::Float(number)) if number.fract() == 0.0 && number.abs() < 9e15 => {
-            Some(Value::from(*number as i64))
-        }
-        Any::Number(yrs::Number::Float(number)) => Number::from_f64(*number).map(Value::Number),
-        Any::Array(items) => items.iter().map(json).collect(),
-        _ => None,
     }
 }

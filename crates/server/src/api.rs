@@ -21,7 +21,7 @@ use tower_http::{
 use crate::{
     accounts, agent, auth, construir, derived, designs, documents,
     error::ApiError,
-    exports, files, graph_reads, history, left_to_node, mcp, orgs,
+    exports, files, graph_reads, history, left_to_node, livedoc, mcp, orgs,
     state::{AppState, Settings},
     sync, writes,
 };
@@ -64,6 +64,7 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
         .merge(left_to_node::router(settings))
         .merge(sync::router(settings, trust_proxy, proxy.clone()))
         .merge(derived::router())
+        .merge(livedoc::router(settings))
         // Behind `PRDM_GATEWAY_EXPORTS` (WO-1362).
         .merge(exports::router(settings))
         .merge(accounts::router(settings, &state))
@@ -219,8 +220,10 @@ mod tests {
         Settings::from_vars(|name| {
             let value = match name {
                 "DATABASE_URL" => "postgres://prdm_app:unused@127.0.0.1:1/unused",
-                "BETTER_AUTH_SECRET" => "0123456789abcdef0123456789abcdef",
-                "PRDM_PUBLIC_URL" => "http://127.0.0.1:1",
+                "BETTER_AUTH_SECRET" | "PRDM_COLLAB_INTERNAL_SECRET" => {
+                    "0123456789abcdef0123456789abcdef"
+                }
+                "PRDM_PUBLIC_URL" | "PRDM_GATEWAY_COLLAB_INTERNAL_URL" => "http://127.0.0.1:1",
                 "FALKORDB_PASSWORD" | "DEEPSEEK_API_KEY" => "unused",
                 "SMTP_HOST" => "127.0.0.1",
                 "SMTP_PORT" => "1",
@@ -242,6 +245,7 @@ mod tests {
             "PRDM_GATEWAY_AUTH",
             "PRDM_GATEWAY_DESIGN",
             "PRDM_GATEWAY_EXPORTS",
+            "PRDM_GATEWAY_LIVEDOC",
             "PRDM_GATEWAY_ROUTES",
         ];
         let _ = router(&settings(&all), false, Router::new());
@@ -250,7 +254,8 @@ mod tests {
     #[tokio::test]
     async fn what_was_added_is_off_unless_asked_for() {
         let off = settings(&[]);
-        assert!(!off.design && !off.routes && off.agent.is_none() && off.auth.is_none());
+        assert!(!off.design && !off.routes && !off.live_routes);
+        assert!(off.agent.is_none() && off.auth.is_none());
     }
 
     #[test]

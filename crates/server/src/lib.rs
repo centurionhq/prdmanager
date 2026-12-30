@@ -25,6 +25,7 @@ mod graph_reads;
 mod history;
 pub mod jobs;
 mod left_to_node;
+mod livedoc;
 pub mod mcp;
 mod orgs;
 pub mod pagination;
