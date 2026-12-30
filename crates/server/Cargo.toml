@@ -7,6 +7,8 @@ publish.workspace = true
 default-run = "prdm-server"
 
 [dependencies]
+# Connector credentials at rest (SDD-156): AES-256-GCM, as Node writes them.
+aes-gcm = "0.10"
 base64 = "0.22"
 bytes = "1"
 # `twoFactor.secret` and the backup codes, encrypted as better-auth's `symmetricEncrypt` does.

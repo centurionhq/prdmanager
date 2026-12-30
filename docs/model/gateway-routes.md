@@ -52,13 +52,19 @@ Con `PRDM_GATEWAY_DESIGN=1` (apagado por defecto) la puerta sirve (WO-1361):
   `validate_design`, `create_design`, `write_design_file`, `patch_design_file` y `read_design_system` con `design_id`.
 - Edición, diapositivas, ajustes, deshacer, rehacer, restaurar, candados, comentarios, vincular a documento,
   `documents/{id}/design-pins` y los sistemas de diseño propios.
-- `comments/send` y `design-jobs/{id}` (ver, cancelar y reintentar). El trabajo queda en la cola que toma el worker de
-  Node, con el límite diario de `PRDM_DESIGN_JOBS_PER_DAY`.
+- `comments/send` y los trabajos de diseño: lista (con disponibilidad y cuota), ver, cancelar, reintentar y el flujo
+  de eventos. El trabajo queda en la cola que toma el worker de Node, con el límite de `PRDM_DESIGN_JOBS_PER_DAY`.
+- `load_design_skill` y `read_design_skill_file`.
+- El catálogo: tarjetas y detalle, carga y revisión de skills y plantillas propias, guardar como plantilla y hacer uno
+  igual.
+- Conectores (`connectors` y `designs/{id}/data`; una pantalla que lee las métricas del proyecto va a Node).
+- `design-import` (página, repositorio, Figma y captura), con las variables `PRDM_IMPORT_*`. Las credenciales de
+  conectores usan `PRDM_CONNECTOR_KEY`, en el mismo formato que Node.
 
-Sigue en Node: `load_design_skill`, `read_design_skill_file`, `read_design_system` sin `design_id`, la lista y vista
-previa de sistemas, el catálogo (salvo los `GET` ya portados), importación, exportar un sistema como zip, conectores y
-datos en vivo (`connectors`, `designs/{id}/data`), la vista previa, la lista de trabajos y sus eventos, y
-copiar un diseño (que solo lo hacen las tarjetas del chat).
+Sigue en Node: **la generación de diseños** (el worker de trabajos, su verificación y crítica, variantes y las
+herramientas de diseño del chat), `read_design_system` sin `design_id`, la lista y vista previa de sistemas, exportar,
+importar y crear un sistema desde archivos, la vista previa de una plantilla, la vista previa y copiar un diseño (que
+solo lo hacen las tarjetas del chat). Los adjuntos van con las rutas del chat.
 
 ### Exportación (otro agente)
 

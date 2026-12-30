@@ -1,6 +1,6 @@
 //! Sending comments to the designer (`design/send-comments.ts`) and one design job by its id
-//! (`api/design-jobs.ts`). The job is queued where Node's worker takes it. The list of jobs, which says
-//! what the model and the quotas allow, and the stream of events stay in Node.
+//! (`api/design-jobs.ts`). The job is queued where Node's worker takes it. The list says what the model
+//! and the quotas allow; the stream of events is [`super::job_events`].
 
 use std::collections::{HashMap, HashSet};
 
@@ -18,6 +18,7 @@ use crate::{
     error::ApiError,
     jobs::{queue_position, Job, JobKind, JobsError, Limit, NewJob, Queue},
     permissions::Action,
+    quotas::{today, usage},
 };
 
 /// `MAX_QUEUED_DESIGN_JOBS`: the queue is one for every organization.
@@ -28,7 +29,7 @@ fn queue(call: &Call) -> Queue {
     Queue::new(call.state.pool().clone(), &call.access.org_id)
 }
 
-async fn view(call: &Call, job: &Job) -> Result<Value, Stop> {
+pub(super) async fn view(call: &Call, job: &Job) -> Result<Value, Stop> {
     let position = match job.status.as_str() {
         "queued" => queue_position(call.state.pool(), job.id).await?,
         _ => None,
@@ -56,10 +57,10 @@ fn progress(event: &Value) -> Option<Value> {
 }
 
 /// Queues a design job, within the day's and the queue's limits; over them, Node says so.
-async fn enqueue(call: &Call, design: Uuid, request: Value, per_day: i64) -> Result<Value, Stop> {
+async fn enqueue(call: &Call, design: Uuid, request: Value) -> Result<Value, Stop> {
     let limit = Limit {
         since: Utc::now().date_naive().and_time(NaiveTime::MIN).and_utc(),
-        max: per_day,
+        max: call.env.jobs_per_day,
         max_queued: Some(MAX_QUEUED),
         one_active_per_design: true,
         request_format: None,
@@ -75,7 +76,7 @@ async fn enqueue(call: &Call, design: Uuid, request: Value, per_day: i64) -> Res
 }
 
 /// Comments sent together to the designer: all of them or none, and none it could not act on.
-pub(super) async fn send_comments(call: &Call, per_day: i64) -> Result<Answer, Stop> {
+pub(super) async fn send_comments(call: &Call) -> Result<Answer, Stop> {
     let design = call.design(Action::UseAgent).await?;
     // The job writes the design: it asks the same of whoever starts it.
     call.require(Action::EditDocument)?;
@@ -141,11 +142,11 @@ pub(super) async fn send_comments(call: &Call, per_day: i64) -> Result<Answer, S
         "brief": "Resolver los comentarios enviados", "change": true,
         "baseRevision": revision, "commentIds": ids,
     });
-    ok(json!({ "job": enqueue(call, design.id, request, per_day).await? }))
+    ok(json!({ "job": enqueue(call, design.id, request).await? }))
 }
 
 /// A design job of one of this project's designs; anything else is not found.
-async fn find(call: &Call, action: Action) -> Result<Job, Stop> {
+pub(super) async fn find(call: &Call, action: Action) -> Result<Job, Stop> {
     call.require(action)?;
     let id = call.id("job_id").map_err(|_| ApiError::not_found())?;
     let job = queue(call).find(id).await?;
@@ -179,10 +180,52 @@ pub(super) async fn cancel(call: &Call) -> Result<Answer, Stop> {
     ok(json!({ "job": view(call, &cancelled).await? }))
 }
 
-pub(super) async fn retry(call: &Call, per_day: i64) -> Result<Answer, Stop> {
+pub(super) async fn retry(call: &Call) -> Result<Answer, Stop> {
     let job = find(call, Action::UseAgent).await?;
     if !matches!(job.status.as_str(), "failed" | "cancelled") {
         return Err(Stop::Node);
     }
-    ok(json!({ "job": enqueue(call, job.design_id, job.request, per_day).await? }))
+    ok(json!({ "job": enqueue(call, job.design_id, job.request).await? }))
+}
+
+const NO_MODEL: &str =
+    "La generación de diseños no está disponible: este servidor no tiene un modelo configurado.";
+
+/// The design jobs of the project, the last 20, with what the model and the quotas allow.
+pub(super) async fn list(call: &Call) -> Result<Answer, Stop> {
+    call.require(Action::View)?;
+    let query = call.query();
+    query.only(&["conversationId"]).map_err(|_| Stop::Node)?;
+    let conversation = query.uuid("conversationId").map_err(|_| Stop::Node)?;
+    let mut tx = call.state.tenant(&call.access.org_id).await?;
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT j.id FROM agent_jobs j JOIN design_projects d ON d.id = j.design_id \
+         WHERE j.kind = $1 AND d.org_id = $2 AND d.project_id = $3::uuid \
+         AND ($4::uuid IS NULL OR d.conversation_id = $4::uuid) \
+         ORDER BY j.created_at DESC, j.id DESC LIMIT 20",
+    )
+    .bind(JobKind::Design.as_str())
+    .bind(&call.access.org_id)
+    .bind(&call.access.project_id)
+    .bind(conversation)
+    .fetch_all(&mut *tx)
+    .await?;
+    drop(tx);
+    let queue = queue(call);
+    let mut jobs = Vec::with_capacity(ids.len());
+    for id in ids {
+        if let Some(job) = queue.find(id).await? {
+            jobs.push(view(call, &job).await?);
+        }
+    }
+    let (chat, design) = usage(call.state.pool(), &call.access.org_id, today()).await?;
+    let enabled = call.env.model;
+    ok(json!({
+        "jobs": jobs,
+        "availability": { "enabled": enabled, "reason": (!enabled).then_some(NO_MODEL) },
+        "quota": {
+            "chat": { "used": chat, "limit": call.env.chat_tokens },
+            "design": { "used": design, "limit": call.env.design_tokens },
+        },
+    }))
 }

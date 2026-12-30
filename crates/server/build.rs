@@ -31,6 +31,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     names.push(']');
     tokens.push(']');
+    content()?;
     fs::write(
         Path::new(&env::var("OUT_DIR")?).join("shipped_tokens.rs"),
         tokens,
@@ -60,5 +61,45 @@ fn main() -> Result<(), Box<dyn Error>> {
         Path::new(&env::var("OUT_DIR")?).join("shipped_systems.rs"),
         names,
     )?;
+    Ok(())
+}
+
+/// The skills, craft references, templates and cards of `@prdm/design-content`, by path inside it.
+fn content() -> Result<(), Box<dyn Error>> {
+    let root = fs::canonicalize("../../packages/design-content")?;
+    let mut files = Vec::new();
+    for folder in ["skills", "craft", "templates", "prompts"] {
+        println!("cargo::rerun-if-changed={}", root.join(folder).display());
+        walk(&root.join(folder), folder, &mut files)?;
+    }
+    // Folder by folder, as the catalog of Node reads them.
+    files.sort_by(|a, b| a.0.split('/').cmp(b.0.split('/')));
+    let mut out = String::from("&[\n");
+    for (path, file) in files {
+        writeln!(out, "    ({path:?}, include_str!({:?})),", file.display())?;
+    }
+    out.push(']');
+    fs::write(
+        Path::new(&env::var("OUT_DIR")?).join("design_content.rs"),
+        out,
+    )?;
+    Ok(())
+}
+
+/// Every file under `dir`; links are not followed.
+fn walk(
+    dir: &Path,
+    name: &str,
+    into: &mut Vec<(String, std::path::PathBuf)>,
+) -> Result<(), Box<dyn Error>> {
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = format!("{name}/{}", entry.file_name().to_string_lossy());
+        if entry.file_type()?.is_dir() {
+            walk(&entry.path(), &path, into)?;
+        } else if entry.file_type()?.is_file() {
+            into.push((path, entry.path()));
+        }
+    }
     Ok(())
 }
