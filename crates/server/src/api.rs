@@ -21,7 +21,7 @@ use tower_http::{
 use crate::{
     accounts, auth, construir, derived, designs, documents,
     error::ApiError,
-    files, graph_reads, history, mcp, orgs,
+    files, graph_reads, history, left_to_node, mcp, orgs,
     state::{AppState, Settings},
     sync, writes,
 };
@@ -52,7 +52,8 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
         .merge(designs::router())
         .merge(orgs::router())
         .merge(construir::router())
-        .merge(writes::router(proxy.clone()))
+        .merge(writes::router(proxy.clone(), settings.routes))
+        .merge(left_to_node::router(settings))
         .merge(sync::router(settings, trust_proxy, proxy.clone()))
         .merge(derived::router())
         .merge(accounts::router(settings, &state))
@@ -62,7 +63,7 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
         .route_layer(compression())
         .route_layer(middleware::map_response_with_state(headers.clone(), finish))
         // After the layers: what MCP forwards must come back as Node sent it. It finishes its own answers.
-        .merge(mcp::router(proxy.clone(), headers))
+        .merge(mcp::router(proxy.clone(), headers, settings.routes))
         // With its own layers: better-auth names no charset.
         .merge(auth)
         // After the layers, so that proxied answers keep the headers of Node.

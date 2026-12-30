@@ -7,6 +7,7 @@
 //!
 //! The 120 calls a minute of a token are counted here and in Node apart.
 
+mod native;
 mod reads;
 mod tools;
 
@@ -49,18 +50,25 @@ struct Mcp {
     node: Router,
     headers: SecurityHeaders,
     calls: Calls,
+    /// `PRDM_GATEWAY_ROUTES`.
+    native: bool,
 }
 
 /// `node` takes what is not answered here.
-pub(crate) fn router(node: Router, headers: SecurityHeaders) -> Router<AppState> {
+pub(crate) fn router(node: Router, headers: SecurityHeaders, native: bool) -> Router<AppState> {
     let mcp = Mcp {
         node,
         headers,
         calls: Arc::default(),
+        native,
     };
+    let mut methods = post(mcp_post);
+    if native {
+        methods = methods.get(not_allowed).delete(not_allowed);
+    }
     Router::new()
-        .route("/mcp", post(mcp_post))
-        .route("/mcp/{graph_project_id}", post(mcp_post))
+        .route("/mcp", methods.clone())
+        .route("/mcp/{graph_project_id}", methods)
         .route_layer(Extension(mcp))
         .route_layer(CatchPanicLayer::custom(|_| {
             ApiError::internal("a handler panicked").into_response()
@@ -83,7 +91,12 @@ async fn mcp_post(
         let refusal = ApiError::payload_too_large(message).into_response();
         return finish(State(mcp.headers), refusal).await;
     };
-    if !is_own_call(&parts.headers, &body, graph_project_id.is_some()) {
+    let of_project = graph_project_id.is_some();
+    let message = mcp
+        .native
+        .then(|| native::parse(&parts.headers, &body, of_project))
+        .flatten();
+    if message.is_none() && !is_own_call(&parts.headers, &body, of_project, mcp.native) {
         return forward(mcp.node, parts, body).await;
     }
     let caller = match caller(&state, &mut parts).await {
@@ -98,6 +111,20 @@ async fn mcp_post(
         None => None,
     };
     let mut handler = tools::Tools::new(state.clone(), caller.clone(), project.clone(), mcp.calls);
+    handler.native = mcp.native;
+    if let Some(message) = message {
+        return native::answer(&state, &handler, project.as_ref(), message).await;
+    }
+    if let Some(access) = &project {
+        // The index of the designs of a work order is Node's.
+        if mcp.native {
+            match reads::needs_designs(&state, access, &body).await {
+                Ok(false) => {}
+                Ok(true) => return forward(mcp.node, parts, body).await,
+                Err(error) => return finish(State(mcp.headers), error.into_response()).await,
+            }
+        }
+    }
     if let (Some(access), Some((tool, arguments))) = (project, write_call(&body)) {
         // Node answers a token without the scope, and audits nothing for it.
         if caller.token.require(Scope::McpWrite).is_err() {
@@ -129,6 +156,27 @@ async fn mcp_post(
     );
     let request = Request::from_parts(parts, Body::from(body));
     service.handle(request).await.map(Body::new)
+}
+
+/// `GET` and `DELETE`, which never reach the transport of Node.
+async fn not_allowed(
+    State(state): State<AppState>,
+    Extension(mcp): Extension<Mcp>,
+    request: Request,
+) -> Response {
+    let (mut parts, _) = request.into_parts();
+    let refusal = match Token::from_request_parts(&mut parts, &state).await {
+        Ok(_) => {
+            let body = serde_json::json!({
+                "jsonrpc": "2.0",
+                "error": { "code": -32000, "message": "Method not allowed." },
+                "id": null,
+            });
+            (StatusCode::METHOD_NOT_ALLOWED, Json(body)).into_response()
+        }
+        Err(refused) => refused.into_response(),
+    };
+    finish(State(mcp.headers), refusal).await
 }
 
 /// Hands the request to Node as it came.
@@ -252,8 +300,8 @@ async fn project_of(
     })
 }
 
-/// Whether this is one plain `tools/call` of a tool served here. Any doubt is Node's.
-fn is_own_call(headers: &HeaderMap, body: &[u8], of_project: bool) -> bool {
+/// The headers the transport of Node takes a message with.
+fn accepted_headers(headers: &HeaderMap) -> bool {
     let text = |name: header::HeaderName| headers.get(name).and_then(|value| value.to_str().ok());
     let accept = text(header::ACCEPT).unwrap_or_default();
     let json = text(header::CONTENT_TYPE).is_some_and(|value| {
@@ -266,7 +314,12 @@ fn is_own_call(headers: &HeaderMap, body: &[u8], of_project: bool) -> bool {
     let accepts = ["application/json", "text/event-stream"]
         .iter()
         .all(|kind| accept.contains(kind));
-    if !(json && version && accepts) {
+    json && version && accepts
+}
+
+/// Whether this is one plain `tools/call` of a tool served here. Any doubt is Node's.
+fn is_own_call(headers: &HeaderMap, body: &[u8], of_project: bool, native: bool) -> bool {
+    if !accepted_headers(headers) {
         return false;
     }
     let Ok(Value::Object(message)) = serde_json::from_slice(body) else {
@@ -292,7 +345,7 @@ fn is_own_call(headers: &HeaderMap, body: &[u8], of_project: bool) -> bool {
             .is_some_and(|name| {
                 let arguments = params.get("arguments").and_then(Value::as_object);
                 if of_project {
-                    reads::parse(name, arguments).is_some()
+                    reads::parse(name, arguments, native).is_some()
                         || arguments.is_some() && writes::is_tool(name)
                 } else {
                     name == tools::LIST_PROJECTS
@@ -318,7 +371,7 @@ mod tests {
         let accept = "application/json, text/event-stream";
         headers.insert(header::ACCEPT, accept.parse().unwrap());
         headers.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
-        let taken = |body: &str| is_own_call(&headers, body.as_bytes(), false);
+        let taken = |body: &str| is_own_call(&headers, body.as_bytes(), false, false);
         let call =
             r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_projects"}}"#;
         assert!(taken(call));
@@ -337,12 +390,12 @@ mod tests {
             assert!(!taken(&other), "{other}");
         }
         headers.insert("mcp-protocol-version", "2026-07-28".parse().unwrap());
-        assert!(!is_own_call(&headers, call.as_bytes(), false));
+        assert!(!is_own_call(&headers, call.as_bytes(), false, false));
         headers.remove("mcp-protocol-version");
         let of_project = |params: &str| {
             let body =
                 format!(r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{params}}}"#);
-            is_own_call(&headers, body.as_bytes(), true)
+            is_own_call(&headers, body.as_bytes(), true, false)
         };
         assert!(of_project(
             r#"{"name":"get_node","arguments":{"id":"PRD-001"}}"#

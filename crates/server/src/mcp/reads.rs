@@ -5,7 +5,10 @@ use chrono::Utc;
 use rmcp::model::{CallToolResult, ContentBlock};
 use serde_json::{json, Map, Value};
 
-use super::tools::{json_result, text_result};
+use super::{
+    native,
+    tools::{json_result, text_result},
+};
 use crate::{
     auth::ProjectAccess,
     derived,
@@ -22,6 +25,7 @@ use crate::{
     },
     state::AppState,
     store::documents,
+    sync, writes,
 };
 
 #[derive(Clone, Copy)]
@@ -48,6 +52,11 @@ pub(super) enum Read<'a> {
     Metrics,
     Closure(&'a str),
     Drift(Options),
+    // Served only with `PRDM_GATEWAY_ROUTES`.
+    Project,
+    Context(&'a str),
+    Triage(&'a str),
+    ImpactsDrift(&'a str),
 }
 
 /// The value of an argument: `Ok(None)` if absent, `Err` if the schema would refuse it.
@@ -62,7 +71,7 @@ fn optional<'a, T>(
         .transpose()
 }
 
-fn is_doc_id(value: &str) -> bool {
+pub(super) fn is_doc_id(value: &str) -> bool {
     value.split_once('-').is_some_and(|(kind, digits)| {
         ["MRD", "PRD", "FR", "BC", "SDD", "ADR", "WO", "ART", "FB"].contains(&kind)
             && (3..=9).contains(&digits.len())
@@ -118,7 +127,11 @@ fn drift_options(arguments: &Map<String, Value>) -> Result<Options, ()> {
 }
 
 /// `None` for a tool not served here, or arguments it would refuse: Node answers those.
-pub(super) fn parse<'a>(name: &str, arguments: Option<&'a Map<String, Value>>) -> Option<Read<'a>> {
+pub(super) fn parse<'a>(
+    name: &str,
+    arguments: Option<&'a Map<String, Value>>,
+    native: bool,
+) -> Option<Read<'a>> {
     let arguments = arguments?;
     let required = |name: &str| arguments.get(name);
     let read = || -> Result<Option<Read<'a>>, ()> {
@@ -148,6 +161,16 @@ pub(super) fn parse<'a>(name: &str, arguments: Option<&'a Map<String, Value>>) -
             "get_metrics" => Some(Read::Metrics),
             "get_closure_readiness" => required("feature_id").and_then(doc_id).map(Read::Closure),
             "get_drift_report" => Some(Read::Drift(drift_options(arguments)?)),
+            "get_project" if native => Some(Read::Project),
+            "get_work_order_context" if native => {
+                required("id").and_then(doc_id).map(Read::Context)
+            }
+            "triage_feedback" if native => required("text")
+                .and_then(|v| bounded(v, 20_000))
+                .map(Read::Triage),
+            "get_impacts_paths_drift" if native => required("blueprint_id")
+                .and_then(doc_id)
+                .map(Read::ImpactsDrift),
             _ => None,
         })
     };
@@ -207,7 +230,123 @@ pub(super) async fn run(
             json_result(serde_json::to_value(readiness).map_err(ApiError::internal)?)
         }
         Read::Drift(options) => drift_report(state, access, options).await,
+        Read::Project => json_result(project_summary_of(state, access, &project).await?),
+        Read::Context(id) => match work_order_context(state, access, id).await? {
+            Some((context, _)) => json_result(context),
+            None => Ok(failed(format!("work order {id} not found"))),
+        },
+        Read::Triage(text) => json_result(writes::triage_text(state, access, text).await?),
+        Read::ImpactsDrift(id) => json_result(
+            sync::impacts_paths_drift(state, access, id)
+                .await?
+                .unwrap_or_else(|| json!({ "found": false })),
+        ),
     }
+}
+
+/// The context of a work order and the ids of the features above it.
+pub(super) async fn work_order_context(
+    state: &AppState,
+    access: &ProjectAccess,
+    id: &str,
+) -> Result<Option<(Value, Vec<String>)>, ApiError> {
+    writes::work_order_context(state, access, id).await
+}
+
+/// Whether this call is of the context of a work order with designs to index.
+pub(super) async fn needs_designs(
+    state: &AppState,
+    access: &ProjectAccess,
+    body: &[u8],
+) -> Result<bool, ApiError> {
+    let message: Value = serde_json::from_slice(body).unwrap_or_default();
+    let params = &message["params"];
+    let order = params["arguments"]["id"]
+        .as_str()
+        .filter(|id| is_doc_id(id));
+    let (Some("get_work_order_context"), Some(id)) = (params["name"].as_str(), order) else {
+        return Ok(false);
+    };
+    match work_order_context(state, access, id).await? {
+        Some((_, lineage)) => writes::has_designs(state, access, &lineage).await,
+        None => Ok(false),
+    }
+}
+
+/// `getNode` of the store, for the resource of a node.
+pub(super) async fn stored_node(
+    state: &AppState,
+    access: &ProjectAccess,
+    id: &str,
+) -> Result<Option<Value>, ApiError> {
+    let project = derived::project(state, &access.org_id, &access.project_id).await?;
+    recover(state, &project).await?;
+    graph_reads::node_detail(state, access, id).await
+}
+
+pub(super) async fn project_summary(
+    state: &AppState,
+    access: &ProjectAccess,
+) -> Result<Value, ApiError> {
+    let project = derived::project(state, &access.org_id, &access.project_id).await?;
+    recover(state, &project).await?;
+    project_summary_of(state, access, &project).await
+}
+
+/// `buildProjectSummary`.
+async fn project_summary_of(
+    state: &AppState,
+    access: &ProjectAccess,
+    project: &Project,
+) -> Result<Value, ApiError> {
+    let shared = &*native::SHARED;
+    let _permit = derived::permit().await?;
+    let docs = derived::scan(state, project).await?.docs;
+    let mut counts: Map<String, Value> = shared["docKinds"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|kind| Some((kind.as_str()?.to_owned(), json!(0))))
+        .collect();
+    for doc in &docs {
+        if let Some(count) = counts.get_mut(doc.kind()) {
+            *count = json!(count.as_u64().unwrap_or_default() + 1);
+        }
+    }
+    let mut tx = state.tenant(&project.org_id).await?;
+    let mut by_state = json!({ "draft": 0, "in_review": 0, "published": 0, "archived": 0 });
+    for document in documents::list(&mut tx, project.id).await? {
+        let slot = &mut by_state[document.workflow_state.as_str()];
+        *slot = json!(slot.as_u64().unwrap_or_default() + 1);
+    }
+    let set: Option<Value> =
+        sqlx::query_scalar("SELECT settings->'folders' FROM projects WHERE id = $1")
+            .bind(project.id)
+            .fetch_one(&mut *tx)
+            .await?;
+    let mut folders = shared["defaultFolders"].clone();
+    for (kind, folder) in set
+        .as_ref()
+        .and_then(Value::as_object)
+        .into_iter()
+        .flatten()
+    {
+        if folders.get(kind).is_some() {
+            folders[kind] = folder.clone();
+        }
+    }
+    let open = by_state["draft"].as_u64().unwrap_or_default()
+        + by_state["in_review"].as_u64().unwrap_or_default();
+    Ok(json!({
+        "id": access.graph_project_id,
+        "name": project.name,
+        "folders": folders,
+        "lifecycle": shared["lifecycle"],
+        "counts": counts,
+        "openDrafts": open,
+        "byWorkflowState": by_state,
+        "draftableKinds": shared["draftableKinds"],
+    }))
 }
 
 async fn drift_report(

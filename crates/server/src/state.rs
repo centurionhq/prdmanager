@@ -48,6 +48,9 @@ pub struct Settings {
     pub(crate) node_env: Option<String>,
     /// `/api/auth/*`, served here. `None`, the default, forwards it to Node.
     pub(crate) auth: Option<AuthRoutes>,
+    /// `PRDM_GATEWAY_ROUTES=1`: the MCP methods and routes of the app that were left to Node
+    /// (WO-1364). Off by default.
+    pub(crate) routes: bool,
 }
 
 /// What `/api/auth/*` needs besides the rest.
@@ -130,7 +133,13 @@ impl Settings {
             }),
             Some(_) => return Err("PRDM_GATEWAY_AUTH must be 0 or 1".into()),
         };
+        let routes = match var("PRDM_GATEWAY_ROUTES").as_deref() {
+            None | Some("0") => false,
+            Some("1") => true,
+            Some(_) => return Err("PRDM_GATEWAY_ROUTES must be 0 or 1".into()),
+        };
         Ok(Some(Self {
+            routes,
             database,
             secret,
             public_url,

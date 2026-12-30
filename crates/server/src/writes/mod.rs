@@ -2,6 +2,7 @@
 //! it would refuse, or does not do, is rolled back and forwarded to Node untouched, which then gives
 //! its own answer. Nothing is forwarded once a commit was tried.
 
+mod app;
 mod authoring;
 mod documents;
 mod feedback;
@@ -24,7 +25,9 @@ use sqlx::PgConnection;
 use tower::ServiceExt;
 use uuid::Uuid;
 
+pub(crate) use feedback::triage_text;
 pub(crate) use mcp::{is_tool, Outcome};
+pub(crate) use work_orders::{has_designs, work_order_context};
 
 use crate::{
     auth::ProjectAccess,
@@ -66,8 +69,14 @@ macro_rules! project {
 }
 
 /// `node` is the proxy, for what is not finished here.
-pub(crate) fn router(node: Router) -> Router<AppState> {
+pub(crate) fn router(node: Router, routes: bool) -> Router<AppState> {
+    let added = if routes {
+        app::router(node.clone())
+    } else {
+        Router::new()
+    };
     Router::new()
+        .merge(added)
         .route(
             project!("documents"),
             serve(MethodFilter::POST, Route::CreateDocument),
@@ -180,6 +189,19 @@ struct Call {
 }
 
 impl Call {
+    /// The same request about another document, with another body.
+    fn of(&self, id: String, body: Bytes) -> Self {
+        Self {
+            state: self.state.clone(),
+            access: self.access.clone(),
+            project: self.project,
+            parts: self.parts.clone(),
+            body,
+            id,
+            mcp: None,
+        }
+    }
+
     /// Who the frontmatter says did it.
     fn actor(&self) -> String {
         match &self.mcp {
@@ -318,7 +340,8 @@ fn not_committed(error: impl std::fmt::Display) -> Stop {
     Stop::Failed(ApiError::internal(error))
 }
 
-async fn run(route: Route, state: AppState, mut parts: Parts, body: Bytes) -> Result<Value, Stop> {
+/// A request of the app, of a member of its project.
+async fn call(state: AppState, mut parts: Parts, body: Bytes) -> Result<Call, Stop> {
     let access = ProjectAccess::from_request_parts(&mut parts, &state).await?;
     let project = Uuid::parse_str(&access.project_id).map_err(ApiError::internal)?;
     let params = RawPathParams::from_request_parts(&mut parts, &state)
@@ -329,7 +352,7 @@ async fn run(route: Route, state: AppState, mut parts: Parts, body: Bytes) -> Re
         .nth(2)
         .map(|(_, value)| value.to_owned())
         .unwrap_or_default();
-    let call = Call {
+    Ok(Call {
         state,
         access,
         project,
@@ -337,7 +360,11 @@ async fn run(route: Route, state: AppState, mut parts: Parts, body: Bytes) -> Re
         body,
         id,
         mcp: None,
-    };
+    })
+}
+
+async fn run(route: Route, state: AppState, parts: Parts, body: Bytes) -> Result<Value, Stop> {
+    let call = call(state, parts, body).await?;
     match route {
         Route::CreateDocument => documents::create(&call).await,
         Route::Publish => publish::publish(&call).await,
