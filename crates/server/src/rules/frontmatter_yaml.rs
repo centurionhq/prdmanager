@@ -210,6 +210,11 @@ impl Events<'_> {
             _ => Ok(()),
         };
         match event {
+            Event::Scalar(text, style, ..)
+                if style != TScalarStyle::DoubleQuoted && text.contains(is_non_printable) =>
+            {
+                Err("the stream contains non-printable characters".to_string())
+            }
             Event::Scalar(text, style, _, tag) => match tag {
                 Some(tag) => tagged(text, &tag),
                 None if style == TScalarStyle::Plain => Ok(plain(text)),
@@ -252,7 +257,7 @@ impl Events<'_> {
     }
 }
 
-/// js-yaml refuses these anywhere in the document.
+/// js-yaml refuses these outside double quotes and comments.
 fn is_non_printable(c: char) -> bool {
     matches!(c, '\0'..='\u{8}' | '\u{b}' | '\u{c}' | '\u{e}'..='\u{1f}' | '\u{7f}'..='\u{84}' | '\u{86}'..='\u{9f}' | '\u{fffe}' | '\u{ffff}')
 }
@@ -263,7 +268,7 @@ fn is_non_printable(c: char) -> bool {
 /// On invalid YAML, a second document, an alias, a merge key, a repeated key or an unknown tag. The
 /// wording is not that of js-yaml.
 pub fn load(text: &str) -> Result<Yaml, String> {
-    if text.contains(is_non_printable) {
+    if text.contains('\0') {
         return Err("the stream contains non-printable characters".to_string());
     }
     let mut events = Events(Parser::new_from_str(text));

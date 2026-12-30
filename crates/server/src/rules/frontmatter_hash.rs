@@ -72,6 +72,11 @@ pub(crate) fn section<'a>(
     Some((&body[..found.start()], &rest[..end], &rest[end..]))
 }
 
+/// The `## Tareas`/`## Tasks` section of a body.
+pub(crate) fn tasks_section(body: &str) -> Option<&str> {
+    section(body, &TASKS_HEADING).map(|(_, tasks, _)| tasks)
+}
+
 /// The hash of a parsed frontmatter and its normalized body. A blueprint leaves its tasks out, so
 /// checking them off does not invalidate its work orders.
 #[must_use]

@@ -56,6 +56,14 @@ const PARSE_CASES: Record<string, string> = {
   'broken yaml': doc(['id: BC-002', 'type: [BC']),
   'invalid link id': doc(head('BC-002', 'BC', 'justified_by: [nada]')),
   'null tags': doc(head('BC-002', 'BC', 'tags:')),
+  'every field wrong': doc(['id: WO-002', 'type: WO', 'title: -.inf', 'status: nada', 'created_at: 5', `tags: [${'a'.repeat(61)}, 1]`, 'implements: []', 'assigned_to: uno', 'resolved_by: zz', 'commit_evidence: x', 'blueprint_hashes: {x: 1, SDD-001: 2}', 'claimed_at: [1]']),
+  'lengths of what is not a string': doc(['id: FB-002', 'type: FB', 'title: []', `resolved_by: [${Array(21).fill('""').join(', ')}]`, 'source: {length: 0}', 'customer: null']),
+  'unknown type': doc(['id: XX-001', 'type: XX']),
+  'empty title': doc(['id: BC-002', 'type: BC', 'title: ""']),
+  'typed scalars': doc(head('WO-002', 'WO', 'implements: [SDD-001]', 'claimed_at: 2026-1-2 3:04:05.6789 -03:30', 'completed_at: 2026-13-45t00:00:00Z', 'source_task: !!str 12', 'blueprint_hashes: {}', 'otro: [0x1F, 1:30, .nan]')),
+  'control characters inside double quotes': doc(head('FB-002', 'FB', 'customer: "a\x7f\x9fb"', 'source: call')),
+  'control characters outside quotes': doc(head('FB-002', 'FB', 'customer: a\x7fb')),
+  'blueprint with tasks in the middle': doc(head('SDD-002', 'SDD', 'architects: [FR-001]'), '## Contexto\n\n##  tareas \n\n- [ ] a\n\n### sub\n\n## Seguridad\n\ny'),
 };
 
 const validation = (id: string, over: Partial<ValidateDocumentInput> = {}): ValidateDocumentInput => {
@@ -78,6 +86,10 @@ const VALIDATE_CASES: Record<string, ValidateDocumentInput> = {
   'invalid field value': validation('BC-001', { fields: { tags: 'uno' } }),
   'changed since opened': validation('BC-001', { baseHash: 'a', currentRawHash: 'b' }),
   'does not exist': validation('BC-009', { body: sections('BC'), fields: { justified_by: ['FB-001'] } }),
+  'FR with a passage exception': validation('FR-001', { fields: { status: 'approved', justified_by: ['BC-001'] }, body: `${sections('FR')}\n\n## Excepción de pasaje\n\n- > un solo cambio` }),
+  'blueprint without paths or tasks': validation('SDD-001', { fields: { architects: ['MRD-001'] }, body: '## Contexto' }),
+  'feedback left unlinked': validation('FB-001', { fields: { status: 'triaged', source: 'call' } }),
+  'artifact left unlinked': validation('ART-001', { fields: { source: 'doc' }, mode: 'edit' }),
 };
 
 const FIELD_CASES: Record<string, FieldValue>[] = [{ id: 'x', title: 'y' }, { status: 'closed' }, { status: 'draft', tags: [] }, { type: 'PRD', archived_by: 'z' }];
