@@ -72,8 +72,7 @@ async fn read(
 struct Designs {
     /// It has some of its own.
     own: bool,
-    /// It writes a blueprint of a project that has, whose approved screens the turn cites: only Node
-    /// does that.
+    /// It writes a blueprint of a project that has, whose approved screens the turn cites.
     cites: bool,
 }
 
@@ -189,7 +188,7 @@ impl Gate {
         let (parts, body, access) = read(state, request, MAX_BODY).await?;
         let (message, design) = said(&body)?;
         let (conversation, designs) = conversation(state, &access, &params).await?;
-        if designs.cites || ((design || designs.own) && !self.shared.settings.design_turns) {
+        if (design || designs.own || designs.cites) && !self.shared.settings.design_turns {
             return Ok(Outcome::Node(parts, body));
         }
         if let Some(limited) = routes::limited(&self.shared, &access.user_id) {
@@ -215,7 +214,7 @@ impl Gate {
             .ok_or_else(invalid_body)?;
         let (conversation, designs) = conversation(state, &access, &params).await?;
         let card = conversation.card.clone();
-        let relayed = designs.cites || (designs.own && !self.shared.settings.design_turns);
+        let relayed = (designs.own || designs.cites) && !self.shared.settings.design_turns;
         let answers_designs = self.shared.settings.design_turns;
         if card
             .as_ref()

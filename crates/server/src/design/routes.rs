@@ -83,6 +83,7 @@ pub(crate) enum Route {
     Upload,
     Review,
     UseTemplate,
+    PreviewTemplate,
     SaveTemplate,
     Connectors,
     NewConnector,
@@ -203,6 +204,10 @@ pub(crate) fn router(node: Router, env: Env) -> Router<AppState> {
         .route(
             project!("catalog/template/{template_id}/designs"),
             post(Route::UseTemplate),
+        )
+        .route(
+            project!("catalog/template/{template_id}/preview"),
+            post(Route::PreviewTemplate),
         )
         .route(
             project!("designs/{design_id}/template"),
@@ -720,6 +725,7 @@ async fn dispatch(route: Route, call: &Call) -> Result<Answer, Stop> {
         Route::Upload => catalog_routes::upload(call).await,
         Route::Review => catalog_routes::review(call).await,
         Route::UseTemplate => catalog_routes::use_template(call).await,
+        Route::PreviewTemplate => catalog_routes::preview_template(call).await,
         Route::SaveTemplate => catalog_routes::save_template(call).await,
         Route::Connectors => connector_routes::list(call).await,
         Route::NewConnector => connector_routes::create(call).await,

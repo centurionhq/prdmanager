@@ -1,6 +1,11 @@
 /**
  * SDD-176: the Rust gateway answers the reads of designs as this server does.
  */
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { signImportPreviewToken } from '../../src/preview/import-token.js';
+import { createPreviewServer } from '../../src/preview/listener.js';
 import { createTenantDb } from '@prdm/db';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { mutationHeaders } from '../helpers/csrf.js';
@@ -18,6 +23,7 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: designs', () => {
   let project: Awaited<ReturnType<GatewayParity['project']>>;
   let repos: ReturnType<ReturnType<typeof createTenantDb>['forOrg']>;
   let designId: string;
+  let previewPort: number;
   let foreignDesignId: string;
 
   const check = async (cases: Case[]) => {
@@ -32,7 +38,14 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: designs', () => {
   ];
 
   beforeAll(async () => {
-    parity = await openGatewayParity({ vars: { PRDM_GATEWAY_DESIGN: '1' } });
+    const reserved = createServer().listen(0, '127.0.0.1');
+    await once(reserved, 'listening');
+    previewPort = (reserved.address() as AddressInfo).port;
+    reserved.close();
+    parity = await openGatewayParity({
+      serverEnv: { preview: { url: 'http://preview.localhost:4301', port: 4301 } },
+      vars: { PRDM_GATEWAY_DESIGN: '1', PRDM_GATEWAY_PREVIEW_LISTEN: `127.0.0.1:${previewPort}` },
+    });
     const org = await parity.organization();
     const otherOrg = await parity.organization();
     project = await parity.project(org.id);
@@ -147,6 +160,49 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: designs', () => {
     expect([listed.items.map((item) => item.name), listed.canReview]).toEqual([['Acta', 'Zurcir'], true]);
     const detail = (await parity.same(`${own}/${skill.id}`, { cookie: viewer.cookie, status: 200 })) as { files: unknown[] };
     expect(detail.files).toHaveLength(3);
+  });
+
+  test('the samples of a template, of a design system and of an import card', async () => {
+    const host = new URL(parity.env.publicUrl).host;
+    const node = createPreviewServer({ pool: parity.pg.appPool, secret: parity.env.betterAuthSecret, appOrigin: new URL(parity.env.publicUrl).origin });
+    node.listen(0, '127.0.0.1');
+    await once(node, 'listening');
+    const nodePort = (node.address() as AddressInfo).port;
+
+    /** The same page from both listeners, but for the nonce each answer carries. */
+    const same = async (path: string, status: number) => {
+      const [was, is] = await Promise.all([nodePort, previewPort].map(async (port) => {
+        const res = await fetch(`http://127.0.0.1:${port}${path}`);
+        const nonce = /'nonce-([^']+)'/.exec(res.headers.get('content-security-policy') ?? '')?.[1] ?? 'none';
+        return [res.status, res.headers.get('content-security-policy')?.replaceAll(nonce, 'n'), (await res.text()).replaceAll(nonce, 'n')] as const;
+      }));
+      expect(is).toEqual(was);
+      expect(is![0]).toBe(status);
+    };
+    /** The link each server makes; only their expiry differs. */
+    const linked = async (url: string) => {
+      const headers: Record<string, string> = { ...(await mutationHeaders(parity.app, { host }, parity.env.publicUrl, viewer.cookie)), 'sec-fetch-site': 'same-origin' };
+      const was = await parity.app.inject({ method: 'POST', url, headers: { ...headers, host } });
+      const is = await fetch(parity.base + url, { method: 'POST', headers });
+      expect([url, was.statusCode, is.status]).toEqual([url, 200, 200]);
+      return new URL(((await is.json()) as { url: string }).url).pathname;
+    };
+
+    const catalog = (await parity.same(`${base}/catalog`, { cookie: owner.cookie, status: 200 })) as { entries: { id: string; type: string; status: string }[] };
+    const template = catalog.entries.find((entry) => entry.type === 'template' && entry.status === 'ready')!.id;
+    const sample = await linked(`${base}/catalog/template/${template}/preview`);
+    await same(sample, 200);
+    await same(`${sample}x`, 404);
+    await same(await linked(`${base}/design-systems/centurion/preview`), 200);
+
+    const project = base.split('/projects/')[1]!;
+    const org = base.split('/organizations/')[1]!.split('/')[0]!;
+    const conversation = (await repos.agent.conversations.create({ projectId: (await repos.designs.findById(designId))!.projectId, ownerId: owner.id, origin: 'construir' })).id;
+    const card = { id: 'c1', kind: 'confirm', title: 'Importado', action: 'create_imported_design', source: 'url', notes: [], files: [{ path: 'index.html', content: '<link rel="stylesheet" href="a.css"><p onclick="x()">traído</p>' }, { path: 'a.css', content: 'p { color: red }' }] };
+    await parity.pg.ownerPool.query('UPDATE agent_conversations SET card = $2 WHERE id = $1', [conversation, JSON.stringify(card)]);
+    const { token } = signImportPreviewToken({ org, project, conversation, card: 'c1', user: owner.id }, parity.env.betterAuthSecret);
+    await same(`/i/${token}`, 200);
+    node.close();
   });
 
   test('the design systems of the picker, and their tokens taken out', async () => {

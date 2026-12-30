@@ -19,7 +19,7 @@ use sqlx::{types::Json, PgPool};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use super::{page, token, PATH_PREFIX};
+use super::{page, samples, token, PATH_PREFIX};
 use crate::{
     design::{source, FileMeta},
     store::tenant,
@@ -31,10 +31,10 @@ const CONCURRENT_RENDERS: usize = 4;
 /// `DATA_BIND_ATTRIBUTE`: live data is written by Node.
 const DATA_BIND: &str = "data-cn-bind";
 
-type Failure = Box<dyn std::error::Error + Send + Sync>;
+pub(super) type Failure = Box<dyn std::error::Error + Send + Sync>;
 
-struct Preview {
-    pool: PgPool,
+pub(super) struct Preview {
+    pub(super) pool: PgPool,
     secret: String,
     app_origin: String,
     upstream: Url,
@@ -145,21 +145,23 @@ impl Preview {
         Ok(response.body(Body::from(answer.bytes().await?))?)
     }
 
-    /// The screen the link names, if the person it was made for can still see it.
-    async fn find(&self, claims: &token::Claims, path: &str) -> Result<Option<Screen>, Failure> {
-        if !is_screen(path) {
-            return Ok(None);
-        }
+    /// The organization and project `user` can view, if they still can.
+    pub(super) async fn project(
+        &self,
+        org_slug: &str,
+        project_slug: &str,
+        user: &str,
+    ) -> Result<Option<(String, Uuid)>, Failure> {
         let member: Option<(String, String)> = sqlx::query_as(
             r#"SELECT o."id", m."role" FROM "organization" o
                JOIN "member" m ON m."organizationId" = o."id" AND m."userId" = $2
                WHERE o."slug" = $1"#,
         )
-        .bind(&claims.org)
-        .bind(&claims.user)
+        .bind(org_slug)
+        .bind(user)
         .fetch_optional(&self.pool)
         .await?;
-        let (Some((org, role)), Ok(design)) = (member, Uuid::parse_str(&claims.design)) else {
+        let Some((org, role)) = member else {
             return Ok(None);
         };
         let mut tx = tenant(&self.pool, &org).await?;
@@ -169,14 +171,29 @@ impl Preview {
              (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.org_id = p.org_id AND m.user_id = $4))",
         )
         .bind(&org)
-        .bind(&claims.project)
+        .bind(project_slug)
         .bind(role == "owner" || role == "admin")
-        .bind(&claims.user)
+        .bind(user)
         .fetch_optional(&mut *tx)
         .await?;
+        Ok(project.map(|project| (org, project)))
+    }
+
+    /// The screen the link names, if the person it was made for can still see it.
+    async fn find(&self, claims: &token::Claims, path: &str) -> Result<Option<Screen>, Failure> {
+        if !is_screen(path) {
+            return Ok(None);
+        }
+        let found = self
+            .project(&claims.org, &claims.project, &claims.user)
+            .await?;
+        let (Some((org, project)), Ok(design)) = (found, Uuid::parse_str(&claims.design)) else {
+            return Ok(None);
+        };
+        let mut tx = tenant(&self.pool, &org).await?;
         let Some(head) = source::head(&mut tx, design)
             .await?
-            .filter(|head| Some(head.project_id) == project)
+            .filter(|head| head.project_id == project)
         else {
             return Ok(None);
         };
@@ -249,6 +266,28 @@ impl Preview {
         Ok(Some(Screen { screen, tokens_css }))
     }
 
+    async fn shown(&self, kind: samples::Sample, token: &str) -> Result<Response, Failure> {
+        let now = chrono::Utc::now().timestamp_millis();
+        let claims = token::verify_claims(token, kind.purpose(), &self.secret, now);
+        let Some(claims) = claims else {
+            return Ok(self.not_found());
+        };
+        let wait = self.wait(claims["user"].as_str().unwrap_or_default());
+        if wait > 0 {
+            return Ok(self.too_many(wait));
+        }
+        let Ok(_turn) = self.renders.try_acquire() else {
+            return Ok(self.too_many(1));
+        };
+        let Some(html) = self.sample(kind, &claims).await? else {
+            return Ok(self.not_found());
+        };
+        let nonce = page::nonce().map_err(|error| error.to_string())?;
+        let body =
+            page::screen(&html, None, &nonce, &self.app_origin).ok_or("the page has no head")?;
+        Ok(self.answer(StatusCode::OK, "text/html; charset=utf-8", &nonce, body))
+    }
+
     async fn design(&self, uri: &Uri, token: &str, path: &str) -> Result<Response, Failure> {
         let now = chrono::Utc::now().timestamp_millis();
         let Some(claims) = token::verify(token, &self.secret, now) else {
@@ -281,7 +320,7 @@ impl Preview {
     }
 }
 
-fn is_screen(path: &str) -> bool {
+pub(super) fn is_screen(path: &str) -> bool {
     // Node compares the extension by its exact case.
     path.rsplit_once('.').is_some_and(|(_, end)| end == "html")
 }
@@ -301,11 +340,8 @@ async fn handle(State(state): State<Arc<Preview>>, method: Method, uri: Uri) -> 
         .and_then(|rest| rest.split_once('/'))
     {
         state.design(&uri, token, file).await
-    } else if ["/s/", "/t/", "/i/"]
-        .iter()
-        .any(|prefix| path.starts_with(prefix))
-    {
-        state.forward(&uri).await
+    } else if let Some((kind, token)) = samples::Sample::of(path) {
+        state.shown(kind, token).await
     } else {
         Ok(state.not_found())
     };

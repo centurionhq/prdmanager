@@ -348,7 +348,9 @@ async fn prepare(
 
     let mut document = Value::Null;
     let mut required = Value::Null;
+    let mut screens = None;
     if let Some(doc_id) = doc_id {
+        screens = design::approved::screens(state, access, &doc_id).await?;
         let doc = Doc::find(state.clone(), access.clone(), &doc_id).await?;
         let _ = scope.doc_id.set(doc_id);
         document = json!({
@@ -408,7 +410,10 @@ async fn prepare(
         })),
         prior: transcript.history().await?,
         user_message: said.message,
-        turn_context: Some(compose::turn_context(&turn)),
+        turn_context: Some(match screens {
+            Some(screens) => format!("{}\n\n{screens}", compose::turn_context(&turn)),
+            None => compose::turn_context(&turn),
+        }),
         opening_events: opening,
     })
 }

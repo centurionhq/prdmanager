@@ -43,7 +43,7 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: MCP, what the gateway owns', () =
   let owner: string;
   let member: string;
   beforeAll(async () => {
-    parity = await openGatewayParity();
+    parity = await openGatewayParity({ vars: { PRDM_GATEWAY_DESIGN: '1' } });
     node = await parity.app.listen({ port: 0, host: '127.0.0.1' });
     org = await parity.organization();
     first = await parity.project(org.id);
@@ -164,7 +164,7 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: MCP, the reads of a project', () 
   let tokenId: string;
   let member: Record<string, string>;
   beforeAll(async () => {
-    parity = await openGatewayParity();
+    parity = await openGatewayParity({ vars: { PRDM_GATEWAY_DESIGN: '1' } });
     node = await parity.app.listen({ port: 0, host: '127.0.0.1' });
     const org = await parity.organization();
     project = await parity.project(org.id);
@@ -191,7 +191,8 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: MCP, the reads of a project', () 
     const data = (answer: unknown) => {
       const { result } = answer as Partial<Answer>;
       if (!result) return answer;
-      const content = result.content.map(({ text }) => (text.startsWith('{') ? (JSON.parse(text) as unknown) : text));
+      // The tag of a fence is random on each server.
+      const content = result.content.map(({ text }) => (text.startsWith('{') ? (JSON.parse(text) as unknown) : text.replace(/design_data_[0-9a-f]{8}/g, 'design_data')));
       return { ...result, content };
     };
     expect([name, args, data(actual.body)]).toEqual([name, args, data(expected.body)]);
@@ -218,6 +219,11 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: MCP, the reads of a project', () 
     await sameRead('get_metrics', {});
     await sameRead('get_metrics', {}, empty);
     await sameRead('get_closure_readiness', { feature_id: 'PRD-001' });
+  });
+
+  test('the design system of the project, without a design', async () => {
+    await sameRead('read_design_system', {});
+    await sameRead('read_design_system', { component: 'button' });
   });
 
   test('a read publishes the graph a write left behind', async () => {

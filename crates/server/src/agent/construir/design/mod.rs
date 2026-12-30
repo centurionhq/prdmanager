@@ -2,6 +2,7 @@
 //! `element-target.ts`) and the tools it gets for them. The model never chooses the design, the screen
 //! or the element it changes.
 
+pub(super) mod approved;
 mod canvas;
 pub(super) mod cards;
 mod comments;

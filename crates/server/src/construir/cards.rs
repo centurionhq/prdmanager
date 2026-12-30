@@ -206,6 +206,19 @@ fn confirm(action: &'static [&'static str], title: Rule, more: Vec<Field>) -> Ru
     object(fields)
 }
 
+/// A card whose schema names its title before its action (the contracts of delivery, exchange and own
+/// content): the order the keys are written in.
+fn titled(action: &'static [&'static str], title: Rule, more: Vec<Field>) -> Rule {
+    let mut fields = vec![
+        req("id", id()),
+        req("kind", one_of(&["confirm"])),
+        req("title", title),
+        req("action", one_of(action)),
+    ];
+    fields.extend(more);
+    object(fields)
+}
+
 fn draft_card() -> Rule {
     let doc_ids = || array(text(1, 20), 1, 20);
     let path = matching(1, 300, r"^[^\n\r]*$");
@@ -294,7 +307,7 @@ fn content_cards() -> Vec<Rule> {
     let unseen = pattern(r"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]");
     let preference = trimmed(text_that(1, 500, move |text| !unseen(text)));
     vec![
-        confirm(
+        titled(
             &["save_user_content"],
             text(1, 100),
             vec![
@@ -306,7 +319,7 @@ fn content_cards() -> Vec<Rule> {
                 opt("designId", uuid()),
             ],
         ),
-        confirm(
+        titled(
             &["review_user_content"],
             text(1, 100),
             vec![
@@ -452,7 +465,7 @@ fn exchange_cards() -> Vec<Rule> {
         req("content", text(0, 1024 * 1024)),
     ]);
     vec![
-        confirm(
+        titled(
             &["export_design"],
             title(),
             vec![
@@ -461,7 +474,7 @@ fn exchange_cards() -> Vec<Rule> {
                 opt("viewport", one_of(&["desktop", "tablet", "mobile"])),
             ],
         ),
-        confirm(
+        titled(
             &["import_design"],
             title(),
             vec![
@@ -469,7 +482,7 @@ fn exchange_cards() -> Vec<Rule> {
                 opt("failure", text(0, 500)),
             ],
         ),
-        confirm(
+        titled(
             &["create_imported_design"],
             title(),
             vec![
@@ -497,7 +510,7 @@ fn candidate(more: Vec<Field>) -> Rule {
 }
 
 fn delivery_cards() -> Vec<Rule> {
-    let card = |action, more| confirm(action, text(1, 200), more);
+    let card = |action, more| titled(action, text(1, 200), more);
     let design = || req("designId", uuid());
     let document = || req("docId", doc_id());
     let stamp = || req("systemStamp", text(1, 100));

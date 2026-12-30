@@ -13,9 +13,9 @@ use uuid::Uuid;
 use super::{
     content, requests,
     routes::{ok, Answer, Call, Stop},
-    Author, NewDesign, Origin,
+    system_library, Author, NewDesign, Origin,
 };
-use crate::{designs::is_uuid, error::ApiError, permissions::Action};
+use crate::{designs::is_uuid, error::ApiError, permissions::Action, preview::token};
 
 const TYPES: [&str; 3] = ["skill", "template", "prompt"];
 const STATUSES: [&str; 4] = ["ready", "needs_provider", "needs_code", "no_content"];
@@ -510,6 +510,37 @@ pub(super) async fn save_template(call: &Call) -> Result<Answer, Stop> {
     };
     // Node records the design too.
     pending(save(call, &upload).await?.ok_or(Stop::Node)?)
+}
+
+/// The link of a template's example, on the preview origin (`preview/template-token.ts`): signed with a
+/// key of its own, so no other kind of link stands for it.
+pub(super) async fn preview_template(call: &Call) -> Result<Answer, Stop> {
+    call.require(Action::View)?;
+    let id = call.param("template_id");
+    if !content::templates().iter().any(|t| t.id == id) {
+        let mut tx = call.state.tenant(&call.access.org_id).await?;
+        let own: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM user_content \
+             WHERE id::text = $1 AND project_id = $2 AND type = 'template' AND status = 'approved')",
+        )
+        .bind(id)
+        .bind(call.project()?)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !own {
+            return Err(Stop::Node);
+        }
+    }
+    let settings = call.state.settings();
+    let origin = settings.preview_origin.as_deref().ok_or(Stop::Node)?;
+    let expires_at = token::expiry(chrono::Utc::now().timestamp_millis());
+    let claims = json!({
+        "org": call.param("org_slug"), "project": call.param("project_slug"), "template": id,
+        "user": call.access.user_id, "expiresAt": expires_at,
+    });
+    let signed = system_library::signed(&claims, "prdm:template-preview:v1", &settings.secret)
+        .ok_or(Stop::Node)?;
+    ok(json!({ "url": format!("{origin}/t/{signed}") }))
 }
 
 /// A new design whose first screen is the template's: a shipped one, or an approved one of the project.
