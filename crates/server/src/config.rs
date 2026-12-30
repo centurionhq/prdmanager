@@ -111,6 +111,37 @@ mod tests {
     }
 
     #[test]
+    fn the_live_document_routes_are_off_unless_asked_and_need_prdm_collab() {
+        let config = |extra: &'static [(&str, &str)]| {
+            let base = [
+                ("DATABASE_URL", "postgres://u@127.0.0.1/db"),
+                ("BETTER_AUTH_SECRET", "0123456789012345678901234567890123"),
+                ("PRDM_PUBLIC_URL", "http://localhost:4601"),
+                ("FALKORDB_PASSWORD", "p"),
+            ];
+            Config::from_vars(move |name| {
+                let found = base.iter().chain(extra).find(|(key, _)| *key == name);
+                found.map(|(_, value)| (*value).to_owned())
+            })
+        };
+        let live = |config: Config| config.api.is_some_and(|api| api.live_routes);
+        assert!(!live(config(&[]).unwrap()));
+        let on: &[(&str, &str)] = &[
+            ("PRDM_GATEWAY_LIVEDOC", "1"),
+            ("PRDM_GATEWAY_COLLAB_INTERNAL_URL", "http://127.0.0.1:4613"),
+            ("PRDM_COLLAB_INTERNAL_SECRET", "s"),
+        ];
+        assert!(live(config(on).unwrap()));
+        for bad in [
+            &[("PRDM_GATEWAY_LIVEDOC", "1")],
+            &[("PRDM_GATEWAY_LIVEDOC", "yes")],
+        ] {
+            let error = config(bad).unwrap_err();
+            assert!(error.contains("PRDM_GATEWAY_LIVEDOC"), "{error}");
+        }
+    }
+
+    #[test]
     fn the_upstream_can_only_be_on_loopback() {
         let upstream = |value: &str| {
             let value = value.to_owned();

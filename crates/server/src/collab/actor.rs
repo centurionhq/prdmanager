@@ -7,7 +7,11 @@ use bytes::Bytes;
 use tokio::sync::{mpsc, oneshot};
 use uuid::Uuid;
 
-use super::{outbox::Outbox, permissions::Grant};
+use super::{
+    operations::{Failure, Operation},
+    outbox::Outbox,
+    permissions::Grant,
+};
 
 /// One document of one socket.
 pub type ConnectionId = u64;
@@ -60,6 +64,11 @@ pub enum RoomMessage {
     Write(ServerWrite, oneshot::Sender<Written>),
     /// The engine left a patch in the database: take it now.
     ApplyPatch(oneshot::Sender<()>),
+    /// What a route asks about the document, or does to it.
+    Operation(
+        Operation,
+        oneshot::Sender<Result<serde_json::Value, Failure>>,
+    ),
     /// To whoever has the document open.
     Stateless(String),
     Disconnect(Disconnect),
