@@ -140,6 +140,13 @@ impl EngineTx {
         &mut self.tx
     }
 
+    /// Whether the commit would leave something for the live editor of a document, which only Node
+    /// can apply: a write served by the gateway must not be committed then.
+    #[must_use]
+    pub fn has_live_doc_syncs(&self) -> bool {
+        !self.live_doc_syncs.is_empty()
+    }
+
     /// Commits, publishes the graph if the writes left it behind, and returns what is left to apply
     /// to the live documents. A publication that fails is logged: the write stands, the project stays
     /// dirty and the next one retries. `graph` is only `None` where there is no `FalkorDB`.

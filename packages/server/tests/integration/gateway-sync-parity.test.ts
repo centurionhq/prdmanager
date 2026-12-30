@@ -4,7 +4,10 @@
  * Node and anything else it answered itself.
  */
 import { createCiToken, createPersonalToken, type TokenScope } from '@prdm/db';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { GITHUB_OIDC_ISSUER } from '../../src/auth/github-oidc.js';
+import { mutationHeaders } from '../helpers/csrf.js';
 import { GATEWAY_BIN, openGatewayParity, type GatewayParity, type ParityUser } from '../helpers/gateway-parity.js';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -23,8 +26,16 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: sync', () => {
   let owner: ParityUser;
   let host: string;
 
+  let signingKey: Awaited<ReturnType<typeof generateKeyPair>>['privateKey'];
+
   beforeAll(async () => {
-    parity = await openGatewayParity({ vars: { PRDM_TRUSTED_ORIGINS: 'https://app.example.test' } });
+    const { publicKey, privateKey } = await generateKeyPair('RS256');
+    signingKey = privateKey;
+    const jwks = { keys: [{ ...(await exportJWK(publicKey)), kid: 'k', alg: 'RS256', use: 'sig' }] };
+    parity = await openGatewayParity({
+      githubOidcJwks: jwks,
+      vars: { PRDM_TRUSTED_ORIGINS: 'https://app.example.test', PRDM_TEST_GITHUB_OIDC_JWKS: JSON.stringify(jwks) },
+    });
     host = new URL(parity.env.publicUrl).host;
     org = await parity.organization();
     owner = await parity.user(org.id, 'owner');
@@ -203,5 +214,91 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: sync', () => {
     const res = await fetch(parity.base + reportUrl(project), { method: 'POST', headers: keyed(token.headers, 'k'), body: report() });
     expect(res.status).toBe(429);
     expect(Number(res.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
+
+  const settings = { default_branch: 'main', github_repository: 'acme/widgets', github_repository_id: 555, github_owner_id: 777, hash_algo_version: 1 };
+
+  async function oidc(head: string, claims: Record<string, unknown> = {}, { key = signingKey, audience = parity.env.publicUrl, issuer = GITHUB_OIDC_ISSUER, issuedAt = 0, expires = 300 } = {}) {
+    const now = Math.floor(Date.now() / 1000);
+    return new SignJWT({ repository_id: '555', repository_owner_id: '777', ref: 'refs/heads/main', event_name: 'push', sha: head, jti: crypto.randomUUID(), ...claims })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k' })
+      .setIssuer(issuer)
+      .setAudience(audience)
+      .setIssuedAt(now + issuedAt)
+      .setExpirationTime(now + expires)
+      .sign(key);
+  }
+
+  const ci = (project: Project) => ciToken(project, ['reports:write', 'reports:baseline']);
+  const attested = (headers: Record<string, string>, key: string, token: string) => ({ ...keyed(headers, key), 'x-prdm-github-oidc-token': token });
+
+  test('a verified CI report on the default branch: baseline, and the same rows and graph flags', async () => {
+    const [ofNode, ofRust] = [await governed(settings), await governed(settings)];
+    const [a, b] = [await ci(ofNode), await ci(ofRust)];
+    const node = await onNode('POST', reportUrl(ofNode), attested(a.headers, 'k1', await oidc(HEAD)), report());
+    const jwt = await oidc(HEAD);
+    const rust = await onRust('POST', reportUrl(ofRust), attested(b.headers, 'k1', jwt), report());
+    expect(withoutId(rust)).toEqual(withoutId(node));
+    expect(rust.body.mode).toBe('baseline');
+    expect(await written(ofRust)).toEqual(await written(ofNode));
+
+    // The same token again is a replay: preview.
+    expect((await onRust('POST', reportUrl(ofRust), attested(b.headers, 'k2', jwt), report())).body.mode).toBe('preview');
+
+    // A head that does not descend from the registered one needs an admin, once.
+    const next = 'd'.repeat(40);
+    const refused = await onRust('POST', reportUrl(ofRust), attested(b.headers, 'k3', await oidc(next)), report(next));
+    expect([refused.status, refused.body]).toEqual([409, { error: 'force_push_requires_admin_override' }]);
+    expect(refused.body).toEqual((await onNode('POST', reportUrl(ofNode), attested(a.headers, 'k3', await oidc(next)), report(next))).body);
+
+    const overrides = `/api/app/organizations/${org.slug}/projects/${ofRust.slug}/code-reports/force-push-overrides`;
+    const session = await mutationHeaders(parity.app, { host }, parity.env.publicUrl, owner.cookie);
+    const { host: _, ...browser } = session;
+    const granted = await onRust('POST', overrides, json({ ...browser, 'sec-fetch-site': 'same-origin' }), JSON.stringify({ headSha: next }));
+    expect([granted.status, granted.body]).toEqual([200, { headSha: next }]);
+    expect((await onRust('POST', reportUrl(ofRust), attested(b.headers, 'k4', await oidc(next)), report(next))).body.mode).toBe('baseline');
+    expect(await sql('SELECT 1 FROM force_push_overrides WHERE project_id = $1', [ofRust.id])).toEqual([]);
+
+    const nodeOverrides = overrides.replace(ofRust.slug, ofNode.slug);
+    await onNode('POST', nodeOverrides, json(browser), JSON.stringify({ headSha: next }));
+    const audit = (project: Project) =>
+      sql(`SELECT actor_type, actor_id, action, target, metadata, ip FROM audit_log WHERE project_id = $1 AND action LIKE 'code_report.%'`, [project.id]);
+    expect(await audit(ofRust)).toEqual(await audit(ofNode));
+  });
+
+  test('anything short of a proven push of this repository is only a preview, as in Node', async () => {
+    const [ofNode, ofRust] = [await governed(settings), await governed(settings)];
+    const [a, b] = [await ci(ofNode), await ci(ofRust)];
+    const stranger = (await generateKeyPair('RS256')).privateKey;
+    const cases: [string, () => Promise<string>][] = [
+      ['signature', () => oidc(HEAD, {}, { key: stranger })],
+      ['audience', () => oidc(HEAD, {}, { audience: 'https://other.example.test' })],
+      ['issuer', () => oidc(HEAD, {}, { issuer: 'https://evil.example.test' })],
+      ['expired', () => oidc(HEAD, {}, { issuedAt: -600, expires: -300 })],
+      ['issued in the future', () => oidc(HEAD, {}, { issuedAt: 600, expires: 900 })],
+      ['repository', () => oidc(HEAD, { repository_id: '556' })],
+      ['owner', () => oidc(HEAD, { repository_owner_id: '778' })],
+      ['ref', () => oidc(HEAD, { ref: 'refs/heads/feature' })],
+      ['event', () => oidc(HEAD, { event_name: 'pull_request' })],
+      ['sha', () => oidc('e'.repeat(40))],
+      ['jti', () => oidc(HEAD, { jti: '' })],
+      ['not a token', async () => 'x.y.z'],
+    ];
+    for (const [name, token] of cases) {
+      const node = await onNode('POST', reportUrl(ofNode), attested(a.headers, name, await token()), report());
+      const rust = await onRust('POST', reportUrl(ofRust), attested(b.headers, name, await token()), report());
+      expect([name, rust.body.mode, node.body.mode]).toEqual([name, 'preview', 'preview']);
+    }
+    expect((await written(ofRust)).state).toEqual([]);
+  });
+
+  test('a project with a work order open in an editor is left to Node', async () => {
+    const project = await governed(settings);
+    await sql(`UPDATE documents SET origin = 'collab' WHERE project_id = $1 AND doc_id = 'WO-001'`, [project.id]);
+    const token = await ci(project);
+    const jwt = await oidc(HEAD);
+    expect((await onRust('POST', reportUrl(project), attested(token.headers, 'k', jwt), report())).status).toBe(FORWARDED);
+    // Nothing was spent: Node accepts that same token.
+    expect((await onNode('POST', reportUrl(project), attested(token.headers, 'k', jwt), report())).body.mode).toBe('baseline');
   });
 });

@@ -22,7 +22,8 @@ use sqlx::{types::Json as Stored, PgConnection};
 use uuid::Uuid;
 
 use super::{
-    forward, governance::is_sha, is_doc_id, length, limit, read, strict, token_project, Ctx,
+    baseline, forward, governance::is_sha, is_doc_id, length, limit, read, strict, token_project,
+    Ctx,
 };
 use crate::{
     auth::{BearerAuth, Scope, Token},
@@ -55,54 +56,54 @@ pub(super) fn router() -> Router<AppState> {
 /// `codeReportRequestSchema`.
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Report {
+pub(super) struct Report {
     schema_version: u64,
-    client: Client,
-    branch: String,
-    head_sha: String,
+    pub(super) client: Client,
+    pub(super) branch: String,
+    pub(super) head_sha: String,
     docs_graph_version: String,
-    impacts_hashes: BTreeMap<String, String>,
-    governed: Vec<Entry>,
-    governed_warnings: Vec<Warning>,
-    commits: Vec<ReportedCommit>,
+    pub(super) impacts_hashes: BTreeMap<String, String>,
+    pub(super) governed: Vec<Entry>,
+    pub(super) governed_warnings: Vec<Warning>,
+    pub(super) commits: Vec<ReportedCommit>,
     dirty: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Client {
+pub(super) struct Client {
     prdm_version: String,
-    hash_algo_version: u64,
+    pub(super) hash_algo_version: u64,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Entry {
-    blueprint_id: String,
-    refs: Vec<Ref>,
+pub(super) struct Entry {
+    pub(super) blueprint_id: String,
+    pub(super) refs: Vec<Ref>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Ref {
-    key: String,
-    path: String,
-    symbol: Option<String>,
-    hash: Option<String>,
+pub(super) struct Ref {
+    pub(super) key: String,
+    pub(super) path: String,
+    pub(super) symbol: Option<String>,
+    pub(super) hash: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-struct Warning {
+pub(super) struct Warning {
     blueprint_id: String,
     message: String,
 }
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ReportedCommit {
-    sha: String,
-    parents: Vec<String>,
+pub(super) struct ReportedCommit {
+    pub(super) sha: String,
+    pub(super) parents: Vec<String>,
     author: String,
     date: String,
     subject: String,
@@ -248,27 +249,27 @@ async fn code_report(
         Ok(body) => body,
         Err(refused) => return refused,
     };
-    let Ok(key) = idempotency_key(&parts.headers) else {
+    let Some(key) = joined(&parts.headers, "idempotency-key") else {
         return forward(&ctx, parts, body).await;
     };
     if key.is_empty() {
         return ApiError::validation("missing Idempotency-Key header").into_response();
     }
-    match answer(&state, &token, project, &key, &parts.headers, &body).await {
+    match answer(&state, &ctx, &token, project, &key, &parts.headers, &body).await {
         Ok(Some(response)) => response,
         Ok(None) => forward(&ctx, parts, body).await,
         Err(error) => ApiError::internal(error).into_response(),
     }
 }
 
-/// As Node reads a header it does not know: repeated ones are joined.
-fn idempotency_key(headers: &HeaderMap) -> Result<String, ()> {
+/// As Node reads a header it does not know: repeated ones are joined. `None` if it is not text.
+fn joined(headers: &HeaderMap, name: &str) -> Option<String> {
     let values: Result<Vec<&str>, _> = headers
-        .get_all("idempotency-key")
+        .get_all(name)
         .iter()
         .map(axum::http::HeaderValue::to_str)
         .collect();
-    Ok(values.map_err(|_| ())?.join(", "))
+    Some(values.ok()?.join(", "))
 }
 
 fn mismatch() -> Response {
@@ -304,6 +305,7 @@ fn replay(sha: &str, (stored_sha, Stored(result)): (String, Stored<Value>)) -> R
 /// `None`: Node has to answer it, and nothing has been written.
 async fn answer(
     state: &AppState,
+    ctx: &Ctx,
     token: &Token,
     project: Uuid,
     key: &str,
@@ -336,38 +338,56 @@ async fn answer(
     let Ok(settings) = Settings::deserialize(settings) else {
         return Ok(None);
     };
-    drop(tx);
 
-    // Who may earn baseline trust is left to Node.
-    if token.kind == crate::auth::TokenKind::ProjectCi
-        && token.require(Scope::ReportsBaseline).is_ok()
-        && settings.github_repository_id.is_some()
-        && settings.github_owner_id.is_some()
-        && report.client.hash_algo_version == settings.hash_algo_version
-        && headers.contains_key(OIDC_HEADER)
-    {
+    let oidc = joined(headers, OIDC_HEADER.as_str()).unwrap_or_default();
+    let ci = (!oidc.is_empty()).then(|| baseline::candidate(token, &settings, &report));
+    let ci = ci.flatten();
+    if ci.is_some() && (ctx.graph.is_none() || baseline::open_work_order(&mut tx, project).await?) {
         return Ok(None);
     }
+    drop(tx);
 
     let project = Project::load(state.pool(), &token.org_id, project).await?;
-    let mut tx = store::tenant(state.pool(), &token.org_id).await?;
-    let mut input = preview_input(&mut tx, &project).await?;
+    let trusted = match ci {
+        Some(ci) => baseline::verified(state, ctx, &ci, &oidc, &report).await?,
+        None => false,
+    };
+    let done = if trusted {
+        baseline::write(state, ctx, &token.token_id, &project, &report).await?
+    } else {
+        let mut tx = store::tenant(state.pool(), &token.org_id).await?;
+        let result = result(&mut tx, &project, "preview", &report).await?;
+        upsert_commits(&mut tx, project.id, &token.token_id, "preview", &report).await?;
+        tx.commit().await?;
+        Some(result)
+    };
+    let Some(result) = done else {
+        let body = json!({ "error": "force_push_requires_admin_override" });
+        return Ok(Some((StatusCode::CONFLICT, Json(body)).into_response()));
+    };
+    let mode = if trusted { "baseline" } else { "preview" };
+    record(state, token, project.id, key, &sha, mode, &report, result)
+        .await
+        .map(Some)
+}
+
+/// What the report finds against the published documents and the baseline as they are now.
+pub(super) async fn result(
+    conn: &mut PgConnection,
+    project: &Project,
+    mode: &str,
+    report: &Report,
+) -> Result<Value, StoreError> {
+    let mut input = preview_input(conn, project).await?;
     report.drift_input(&mut input);
     let issues = drift::detect(&input).issues;
-    let result = json!({
-        "mode": "preview",
+    Ok(json!({
+        "mode": mode,
         "reportId": Uuid::new_v4(),
         "headSha": report.head_sha,
         "hasBlockingIssues": issues.iter().any(|i| i.severity == Severity::Error),
         "issues": issues,
-    });
-    upsert_commits(&mut tx, project.id, &token.token_id, "preview", &report).await?;
-    tx.commit().await?;
-    record(
-        state, token, project.id, key, &sha, "preview", &report, result,
-    )
-    .await
-    .map(Some)
+    }))
 }
 
 /// The published documents and the stored baseline.
@@ -386,7 +406,7 @@ async fn preview_input(conn: &mut PgConnection, project: &Project) -> Result<Inp
 }
 
 /// The reported commits with their trust: a preview never touches what a baseline said.
-async fn upsert_commits(
+pub(super) async fn upsert_commits(
     conn: &mut PgConnection,
     project: Uuid,
     token: &str,

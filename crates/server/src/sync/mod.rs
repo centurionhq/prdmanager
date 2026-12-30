@@ -5,7 +5,9 @@
 //! a write that only Node can apply to an open document) goes to Node untouched, before anything is
 //! written, and Node answers it as ever.
 
+mod baseline;
 mod governance;
+mod oidc;
 mod reports;
 
 use std::{
@@ -29,13 +31,20 @@ use crate::{
     auth::{BearerAuth, ProjectRole, Scope, Token, Windows},
     error::ApiError,
     permissions::{can, Action},
-    state::AppState,
+    state::{AppState, Settings},
+    store::graph::GraphPublisher,
 };
 
 /// What the handlers need besides the state.
 #[derive(Clone)]
 struct Ctx {
     node: Router,
+    /// Where a write publishes the graph.
+    graph: Option<GraphPublisher>,
+    /// Who the OIDC tokens must be for.
+    audience: Arc<str>,
+    jwks: Arc<oidc::Jwks>,
+    trust_proxy: bool,
     /// Calls per token. Node counts apart the ones forwarded to it.
     reports: Calls,
 }
@@ -59,12 +68,17 @@ fn limit(calls: &Calls, token: &str, max: u32) -> Result<(), Response> {
 }
 
 /// `node` takes what is not answered here.
-pub(crate) fn router(node: Router) -> Router<AppState> {
+pub(crate) fn router(settings: &Settings, trust_proxy: bool, node: Router) -> Router<AppState> {
     Router::new()
         .merge(governance::router())
         .merge(reports::router())
+        .merge(baseline::router())
         .route_layer(Extension(Ctx {
             node,
+            graph: settings.graph_publisher(),
+            audience: settings.audience.as_str().into(),
+            jwks: Arc::new(oidc::Jwks::new()),
+            trust_proxy,
             reports: Calls::default(),
         }))
 }

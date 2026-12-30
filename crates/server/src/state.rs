@@ -20,6 +20,7 @@ use tokio::sync::OnceCell;
 use crate::{
     auth::{session_cookie_name, BearerAuth, SessionAuth},
     error::ApiError,
+    store::graph::GraphPublisher,
 };
 
 /// The query parameters [`AppState::graph_rows`] takes.
@@ -36,6 +37,8 @@ pub struct Settings {
     database: PgConnectOptions,
     secret: String,
     pub(crate) public_url: Url,
+    /// `PRDM_PUBLIC_URL` as it was written: the audience of the OIDC tokens.
+    pub(crate) audience: String,
     /// `PRDM_PREVIEW_URL`, as an origin.
     pub(crate) preview_origin: Option<String>,
     falkor_url: String,
@@ -72,6 +75,7 @@ impl Settings {
         if secret.len() < 32 {
             return Err("BETTER_AUTH_SECRET must be at least 32 bytes".into());
         }
+        let audience = public_url.clone();
         let public_url = Url::parse(&public_url).map_err(|_| "PRDM_PUBLIC_URL is not a URL")?;
         let preview_origin = var("PRDM_PREVIEW_URL")
             .map(|value| {
@@ -101,6 +105,7 @@ impl Settings {
             database,
             secret,
             public_url,
+            audience,
             preview_origin,
             falkor_url: format!("falkor://:{password}@{host}:{port}"),
             trusted_origins: var("PRDM_TRUSTED_ORIGINS")
@@ -113,6 +118,14 @@ impl Settings {
             namespace: var("FALKORDB_GRAPH_NAMESPACE"),
             node_env: var("NODE_ENV"),
         }))
+    }
+}
+
+impl Settings {
+    /// Where the writes publish the graph; `None` leaves it to Node.
+    pub(crate) fn graph_publisher(&self) -> Option<GraphPublisher> {
+        let url = self.falkor_url.replacen("falkor://", "redis://", 1);
+        GraphPublisher::new(&url, self.namespace.clone()).ok()
     }
 }
 
