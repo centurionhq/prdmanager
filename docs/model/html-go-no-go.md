@@ -6,7 +6,7 @@
 saneado que `packages/server/src/design`, sin coste cuadrático en el marcado hostil probado. No sale con los
 crates tal como se publican:
 
-1. **html5ever 0.36.1 parcheado** (`tests/html-proof/html5ever.patch`, ~200 líneas de diff) y, en producción,
+1. **html5ever 0.36.1 parcheado** (`crates/design-html/vendor/prdm.patch`, ~200 líneas de diff) y, en producción,
    vendorizado en el repo. Pasa a ser código nuestro: las correcciones de upstream se traen a mano.
 2. **html5gum 0.9.2** como tokenizador, porque html5ever no da posiciones.
 3. Portar lo que este prototipo no portó (abajo) y repetir el diferencial antes de retirar Node.
@@ -17,8 +17,9 @@ crates tal como se publican:
 
 ## Qué se probó
 
-El prototipo está en `tests/html-proof/` (un workspace propio, fuera del build del producto; `unsafe`
-prohibido). `diff.ts` llama al TypeScript del producto y al binario Rust con las mismas entradas y compara:
+El prototipo (`tests/html-proof/`, commit `31e26368`) pasó a ser la librería de producción
+`crates/design-html/` (WO-1361); ver "Librería" al final. El diferencial llama al TypeScript del producto y a la
+librería con las mismas entradas y compara:
 
 - el árbol: nombres, espacios de nombres, atributos, texto y las posiciones UTF-16 que da parse5;
 - `assignElementIds`, incluido el arrastre de ids al reescribir una pantalla (con ids numerados en vez de
@@ -29,13 +30,9 @@ prohibido). `diff.ts` llama al TypeScript del producto y al binario Rust con las
 - aparte, que la salida saneada de cada lado, releída con parse5, no tenga elementos fuera de la lista,
   manejadores ni referencias externas.
 
-```sh
-cd tests/html-proof && ./prepare.sh && cargo build --release -j 2 && cd ../..
-npx tsx --conditions=@prdm/source tests/html-proof/diff.ts 4000 1500 1   # sopa, mutantes, semilla
-npx tsx --conditions=@prdm/source tests/html-proof/hostile.ts
-```
-
 ## Resultados
+
+Son los del prototipo (WO-1358).
 
 Con las plantillas, sistemas, lienzos y fixtures maliciosos del repo (223 ficheros), sus versiones CRLF, sus
 reescrituras mutadas y 6 casos de ficheros embebidos y SVG: **0 diferencias** en árbol, ids, saneado y SVG, y
@@ -106,8 +103,35 @@ el mismo orden que Node.
 
 - Ningún navegador real abrió la salida saneada. parse5 y esta versión de html5ever usan el `<select>`
   antiguo, así que la relectura de un navegador con el nuevo no está comprobada en ninguno de los dos lados.
-- Sin portar: `set-rich-text`, `set-block`, `tokens.ts`, `deck.ts`, `slide-operations.ts`,
-  `embeddedReferences`, `locateElement`, `element-css.ts`.
+- Sin portar en el prototipo: ver "Librería".
 - Surrogates sueltos (una cadena de JavaScript puede tenerlos y una de Rust no).
 - Memoria máxima, avisos de seguridad de html5ever 0.36.1 (no se corrió `cargo audit`) y cómo se integra con
   el servidor.
+
+## Librería (WO-1361)
+
+`crates/design-html/` (`prdm-design-html`): parseo, ids, saneado de HTML y SVG, lint y todas las operaciones
+(parches, incluidos `set-link`, `set-image`, `set-rich-text` y `set-block`; variables CSS; deck y sus
+operaciones; ficheros embebidos; `locate_element`; CSS que alcanza a un elemento). Sin rutas, y el gateway
+todavía no depende de ella. html5ever parcheado está vendorizado (`vendor/UPSTREAM.md`).
+
+```sh
+cargo test -j 2 -p prdm-design-html    # incluye un diferencial corto; necesita `npm ci`
+cargo build -j 2 --release -p prdm-design-html --example differential
+npx tsx --conditions=@prdm/source crates/design-html/differential/diff.ts target/release/examples/differential
+npx tsx --conditions=@prdm/source crates/design-html/differential/hostile.ts
+```
+
+El diferencial falla si Rust entra en pánico, sirve algo inseguro, sirve algo que Node no sirve, o difiere en
+las pantallas del repo y los casos escritos a mano. Las diferencias sobre marcado roto solo se cuentan. Una
+corrida con 100 mutantes y 300 sopas (semilla 1) dio 0 diferencias de saneado y SVG, 1 árbol y 1 caso de
+parches distintos (ambos en la misma sopa).
+
+Antes de poner rutas:
+
+- Los límites del pedido (`design-patch.ts`, `deck.ts`: longitudes y cantidades) no están en la librería; los
+  tiene que aplicar quien lea el pedido.
+- Sin portar: `contrast.ts`, `survivesSanitizing`, la gramática de valores de tokens de sistemas
+  (`design-token-grammar.ts`) y lo que rodea a la base (`store.ts`, comentarios, generación).
+- `\p{Emoji_Presentation}` y compañía usan la versión de Unicode del crate `regex`, no la de Node.
+- Se hizo sin `cargo audit` ni navegador real.

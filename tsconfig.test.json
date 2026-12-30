@@ -34,7 +34,8 @@
     "packages/app/tests/unit/**/*.ts",
     "packages/app/tests/collab/**/*.ts",
     "packages/db/drizzle.config.ts",
-    "vitest.config.ts"
+    "vitest.config.ts",
+    "crates/design-html/differential/**/*.ts"
   ],
   "exclude": ["packages/web/src/client/**"]
 }
