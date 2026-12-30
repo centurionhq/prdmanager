@@ -134,4 +134,34 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: history', () => {
     await parity.same(url, { status: 401 });
     await parity.same(url, { cookie: outsider.cookie, status: 404 });
   });
+
+  test('drift reports', async () => {
+    const url = `${project}/drift/reports`;
+    await parity.same(url, { cookie: viewer.cookie, status: 200 });
+
+    const headSha = 'a'.repeat(40);
+    const issue = { kind: 'stale', severity: 'error', nodeId: 'SDD-001', message: 'm' };
+    const result = (issues: unknown[], extra: object = {}) => ({ mode: 'preview', reportId: 'r', headSha, issues, hasBlockingIssues: true, ...extra });
+    const reports: [string, string | null, unknown][] = [
+      ['preview', 'feat/a', result([issue])],
+      ['baseline', 'main', result([issue, { ...issue, target: 'src/a.ts' }], { mode: 'baseline' })],
+      ['preview', 'feat/a', result([])],
+      ['preview', null, result([{ ...issue, target: null }])],
+      ['preview', 'feat/b', result([issue], { extra: 1 })],
+      ['preview', 'feat/c', result([issue], { headSha: 'nope' })],
+      ['baseline', 'main', {}],
+    ];
+    for (const [index, [mode, branch, body]] of reports.entries()) {
+      await parity.pg.ownerPool.query(
+        `INSERT INTO code_reports (project_id, org_id, token_id, idempotency_key, body_sha256, mode, head_sha, branch, result, created_at)
+         VALUES ($1, $2, $3, $4, 'h', $5, $6, $7, $8, $9)`,
+        [projectId, orgId, tokenId, `key-${index}`, mode, headSha, branch, JSON.stringify(body), `2026-01-0${index + 1}T00:00:00Z`],
+      );
+    }
+    for (const cookie of [owner.cookie, viewer.cookie]) await parity.same(url, { cookie, status: 200 });
+    await parity.same(url, { status: 401 });
+    await parity.same(url, { cookie: outsider.cookie, status: 404 });
+    // The detail of one report scans the documents: it stays in Node (here: nobody).
+    expect((await fetch(`${parity.base}${url}/${randomUUID()}`, { headers: { cookie: owner.cookie } })).status).toBe(502);
+  });
 });

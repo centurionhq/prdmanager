@@ -1,12 +1,15 @@
 //! Reads of history: the audit log, commits and code reports, as `packages/server/src/api/audit-log.ts`,
 //! `project-code-history.ts` and `drift.ts` answer them (SDD-176 phase 2).
 
-use std::{collections::HashMap, sync::LazyLock};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::LazyLock,
+};
 
 use axum::{extract::State, routing::get, Json, Router};
 use chrono::{DateTime, Days, Local, NaiveDate, TimeZone, Utc};
 use regex::{Captures, Regex};
-use serde::Serialize;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
@@ -31,6 +34,7 @@ pub(crate) fn router() -> Router<AppState> {
         .route(&format!("{PROJECT}/audit-log/facets"), get(project_facets))
         .route(&format!("{ORGANIZATION}/audit-log/facets"), get(org_facets))
         .route(&format!("{PROJECT}/commits"), get(commits))
+        .route(&format!("{PROJECT}/drift/reports"), get(drift_reports))
 }
 
 /// An ISO-8601 instant as `auditLogQuerySchema` takes it and as `new Date` reads it: a day past the
@@ -462,4 +466,137 @@ async fn commits(
     Ok(Json(
         json!({ "commits": commits, "nextCursor": next_cursor }),
     ))
+}
+
+/// What the dashboard reads of the stored result of a report: `codeReportResponseSchema`. A result
+/// that does not fit counts no issues.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[allow(dead_code)]
+struct ReportResult {
+    mode: ReportMode,
+    report_id: String,
+    head_sha: String,
+    issues: Vec<ReportIssue>,
+    has_blocking_issues: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ReportMode {
+    Baseline,
+    Preview,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[allow(dead_code)]
+struct ReportIssue {
+    kind: String,
+    severity: Severity,
+    node_id: String,
+    /// Optional, never `null`.
+    #[serde(default, deserialize_with = "present")]
+    target: Option<String>,
+    message: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Severity {
+    Error,
+    Warning,
+}
+
+fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(deserializer).map(Some)
+}
+
+/// Issue count and whether any blocks.
+fn verdict(result: Value) -> (usize, bool) {
+    let is_sha = |sha: &str| {
+        (7..=40).contains(&sha.len()) && sha.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+    };
+    serde_json::from_value::<ReportResult>(result)
+        .ok()
+        .filter(|result| is_sha(&result.head_sha))
+        .map_or((0, false), |result| {
+            (result.issues.len(), result.has_blocking_issues)
+        })
+}
+
+#[derive(sqlx::FromRow)]
+struct ReportRow {
+    id: String,
+    mode: String,
+    head_sha: String,
+    branch: Option<String>,
+    token_name: String,
+    result: Value,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ReportSummary {
+    id: String,
+    mode: String,
+    head_sha: String,
+    branch: Option<String>,
+    token_name: String,
+    issue_count: usize,
+    has_blocking_issues: bool,
+    #[serde(serialize_with = "iso")]
+    created_at: DateTime<Utc>,
+}
+
+/// `buildDashboard` of Node: the official report is the newest baseline, and each branch has its
+/// newest preview. `history` comes newest first.
+fn dashboard(history: &[ReportSummary]) -> Value {
+    let official = history.iter().find(|report| report.mode == "baseline");
+    let mut branches = HashSet::new();
+    let previews: Vec<_> = history
+        .iter()
+        .filter(|report| report.mode != "baseline")
+        .filter(|report| branches.insert(report.branch.as_deref().unwrap_or_default()))
+        .collect();
+    json!({ "official": official, "previews": previews, "history": history })
+}
+
+/// The stored reports only. The detail of one report and the live drift scan the documents, which
+/// Node does.
+async fn drift_reports(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+) -> Result<Json<Value>, ApiError> {
+    access.require(Action::View)?;
+    let mut tx = state.tenant(&access.org_id).await?;
+    let rows: Vec<ReportRow> = sqlx::query_as(
+        "SELECT r.id::text AS id, r.mode::text AS mode, r.head_sha, r.branch, t.name AS token_name, \
+                r.result, r.created_at \
+         FROM code_reports r JOIN api_tokens t ON t.id = r.token_id \
+         WHERE r.project_id = $1::uuid AND r.org_id = $2 \
+         ORDER BY r.created_at DESC LIMIT 200",
+    )
+    .bind(&access.project_id)
+    .bind(&access.org_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let history: Vec<_> = rows
+        .into_iter()
+        .map(|row| {
+            let (issue_count, has_blocking_issues) = verdict(row.result);
+            ReportSummary {
+                id: row.id,
+                mode: row.mode,
+                head_sha: row.head_sha,
+                branch: row.branch,
+                token_name: row.token_name,
+                issue_count,
+                has_blocking_issues,
+                created_at: row.created_at,
+            }
+        })
+        .collect();
+    Ok(Json(dashboard(&history)))
 }
