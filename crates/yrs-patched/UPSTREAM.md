@@ -39,3 +39,11 @@ copied here, and fail.
 - **Live older values in a map** (`transaction.rs`). A map item longer than one (only a hostile update
   makes it) is split leaving an older value alive; collecting the type around the map then freed blocks it
   still pointed to. Deleting a type now deletes those too. Needs garbage collection and nested types.
+
+## Pruebas
+
+La copia queda fuera del workspace, así que los hooks no la prueban:
+
+```bash
+cargo test --manifest-path crates/yrs-patched/Cargo.toml --features weak
+```
