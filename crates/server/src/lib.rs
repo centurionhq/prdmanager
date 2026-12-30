@@ -28,6 +28,7 @@ pub mod jobs;
 mod left_to_node;
 mod livedoc;
 pub mod mcp;
+pub mod ops;
 mod orgs;
 pub mod pagination;
 pub mod permissions;

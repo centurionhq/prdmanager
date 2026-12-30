@@ -1,4 +1,4 @@
-use prdm_server::config::Config;
+use prdm_server::{config::Config, ops::Invocation};
 use tracing_subscriber::EnvFilter;
 
 #[cfg(target_os = "linux")]
@@ -7,19 +7,13 @@ static ALLOCATOR: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let mut arguments = std::env::args().skip(1);
-    if arguments.next().as_deref() == Some("bootstrap-superadmin") {
-        let additional = arguments.any(|argument| argument == "--additional");
-        let var = |name: &str| std::env::var(name).ok();
-        if let Err(error) = prdm_server::bootstrap_superadmin_command(additional, var).await {
-            eprintln!("[bootstrap-superadmin] {error}");
-            std::process::exit(1);
-        }
-        return Ok(());
-    }
-    let config = Config::from_vars(|name| std::env::var(name).ok())?;
+    let (check, vars) = match prdm_server::ops::run(std::env::args().skip(1)).await {
+        Invocation::Serve { check, vars } => (check, vars),
+        Invocation::Done(code) => std::process::exit(code),
+    };
+    let config = Config::from_vars(|name| vars.get(name))?;
     // Reads the environment, says whether it would serve its routes, and stops: nothing is opened.
-    if std::env::args().nth(1).as_deref() == Some("check-config") {
+    if check {
         if config.api.is_none() {
             return Err(
                 "DATABASE_URL, BETTER_AUTH_SECRET, PRDM_PUBLIC_URL or FALKORDB_PASSWORD is unset"
@@ -49,6 +43,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     ));
     let now = now.await;
     prdm_server::drain_turns(&config, now).await;
+    prdm_server::jobs::stop_background().await;
     server.abort();
     Ok(())
 }
