@@ -125,6 +125,8 @@ pub struct AppState {
     /// Connects on the first read, and again on the next one if that fails.
     falkor: Arc<OnceCell<FalkorAsyncClient>>,
     settings: Arc<Settings>,
+    /// `PRDM_TRUST_PROXY`.
+    trust_proxy: bool,
 }
 
 impl FromRef<AppState> for SessionAuth {
@@ -154,7 +156,12 @@ impl AppState {
             pool,
             falkor: Arc::default(),
             settings: Arc::new(settings.clone()),
+            trust_proxy,
         }
+    }
+
+    pub(crate) fn trust_proxy(&self) -> bool {
+        self.trust_proxy
     }
 
     /// The `prdm_app` pool, for the tables without row level security (`user`, `organization`,
