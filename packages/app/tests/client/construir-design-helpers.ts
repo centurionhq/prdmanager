@@ -16,6 +16,8 @@ import * as revisions from '../../src/api/design-revisions.js';
 import type { DesignJobs } from '../../src/api/design.js';
 import { ApiClientError } from '../../src/api/api-client-error.js';
 import { routes } from '../../src/router';
+// Construir loads on demand (WO-1248): in the module cache before the first test, so its wait is not the import's.
+import '../../src/routes/Construir.js';
 import { makeOrgSummary, makeProjectOverview } from './fixtures.js';
 
 export const AT = '2026-12-28T10:00:00Z';

@@ -16,7 +16,7 @@ import {
   type DocumentWorkflowState,
 } from '@prdm/contracts';
 import { useNavigate } from 'react-router';
-import { relativeDate } from '../collab/blame-gutter.js';
+import { relativeDate } from '../lib/relative-date.js';
 import { listDocuments } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { useApiQuery } from '../api/use-api-query.js';

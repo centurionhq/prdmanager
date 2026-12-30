@@ -17,6 +17,8 @@ import type { DesignJobs } from '../../src/api/design.js';
 import { ApiClientError } from '../../src/api/api-client-error.js';
 import { clearQueryCache } from '../../src/api/query-cache.js';
 import { routes } from '../../src/router';
+// Construir loads on demand (WO-1248): in the module cache before the first test, so its wait is not the import's.
+import '../../src/routes/Construir.js';
 import { makeOrgSummary, makeProjectOverview } from './fixtures.js';
 
 const AT = '2026-12-28T10:00:00Z';
@@ -89,8 +91,8 @@ const openDesign = async () => (await frame(), choose());
 const selected = async (name: string) => (await tab(name)).getAttribute('aria-selected');
 const message = () => screen.getByRole('textbox', { name: 'Mensaje' });
 
-/** `POLL_MS` of `use-designs.ts`: what the canvas waits between reads of a running job. */
-const POLL_MS = 2000;
+/** The waits of `use-poll.ts` between reads of a running job. */
+const POLL_MS: ReadonlySet<number> = new Set([2000, 4000, 8000, 10_000]);
 /** The reads of a running job that are waiting for their time. */
 const polls = new Map<ReturnType<typeof setTimeout>, () => void>();
 /** The next read, once the canvas has asked for one: fired by hand, so no test waits for the clock. */
@@ -111,7 +113,7 @@ beforeEach(() => {
   polls.clear();
   const { setTimeout: later, clearTimeout: forget } = globalThis;
   vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number, ...args: unknown[]) => {
-    if (ms !== POLL_MS) return later(run, ms, ...args);
+    if (ms === undefined || !POLL_MS.has(ms)) return later(run, ms, ...args);
     // Never due by itself; `poll` runs it.
     const timer = later(() => {}, 2 ** 30);
     polls.set(timer, run);

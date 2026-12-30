@@ -10,6 +10,8 @@ import * as client from '../../src/api/client.js';
 import * as construir from '../../src/api/construir.js';
 import { clearQueryCache } from '../../src/api/query-cache.js';
 import { routes } from '../../src/router';
+// Construir loads on demand (WO-1248): in the module cache before the first test, so its wait is not the import's.
+import '../../src/routes/Construir.js';
 import { makeOrgSummary, makeProjectOverview } from './fixtures.js';
 
 const AT = '2026-12-28T10:00:00Z';

@@ -105,6 +105,8 @@ for (const viewport of [DESKTOP, PHONE]) {
       await expect(rows(page)).toHaveCount(25);
       await expect(pager(page)).toContainText(`1–25 de ${TOTAL} iniciativas`);
       const first = await rowIds(page);
+      // La franja cargada es 10px más baja que su esqueleto: medir antes de que llegue da un falso movimiento.
+      await expect(strip(page)).toContainText('Commits con Refs');
       const before = [await place(strip(page)), await place(gridHeader(page))];
       for (const name of ['Anterior', 'Siguiente']) expect(await height(pager(page).getByRole('button', { name }))).toBeGreaterThanOrEqual(44);
       await expect(pager(page).getByRole('button', { name: 'Anterior' })).toHaveAttribute('aria-disabled', 'true');

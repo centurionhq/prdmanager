@@ -224,7 +224,7 @@ export interface SandboxJob {
 
 export function createRenderService({
   enabled = true,
-  browserPath = playwrightHeadlessShell() ?? undefined,
+  browserPath: givenBrowser,
   timeoutMs = 45_000,
   memoryMb = 1024,
   maxPdfChars = 500_000,
@@ -233,7 +233,13 @@ export function createRenderService({
   run = runSandbox,
 }: RenderServiceOptions = {}): RenderService {
   const has = (paths: string[]) => enabled && [BWRAP, SYSTEMD_RUN, PRLIMIT, ...paths].every(exists);
-  const equipped = () => browserPath !== undefined && has([browserPath]);
+  // Asking Playwright for it loads the whole library: not before something is to be drawn (SDD-174).
+  let found: { path: string | undefined } | undefined;
+  const headlessShell = () => (found ??= { path: givenBrowser ?? playwrightHeadlessShell() ?? undefined }).path;
+  const equipped = () => {
+    const browser = headlessShell();
+    return browser !== undefined && has([browser]);
+  };
 
   async function inSandbox(job: SandboxJob, signal?: AbortSignal): Promise<Buffer> {
     const work = await mkdtemp(join(tmpdir(), 'prdm-render-'));
@@ -245,7 +251,8 @@ export function createRenderService({
       await writeFile(join(inDir, job.inputName), job.input);
       for (const [name, content] of Object.entries(job.alongside ?? {})) await writeFile(join(inDir, name), content);
       // Without a browser (a PDF needs none) there is nothing of it to bind.
-      const browser = browserPath && exists(browserPath) ? browserPath : PDFTOTEXT;
+      const shell = headlessShell();
+      const browser = shell && exists(shell) ? shell : PDFTOTEXT;
       const command = sandboxCommand({ browserPath: browser, inDir, outDir, memoryMb, readOnly: job.readOnly, command: job.command(browser) });
       const result = await run(command, { timeoutMs: job.timeoutMs ?? timeoutMs, signal });
       if (signal?.aborted) throw new RenderError('cancelled');
