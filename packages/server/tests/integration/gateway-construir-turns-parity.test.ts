@@ -10,6 +10,7 @@ import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { createDeepSeekClient } from '../../src/agent/deepseek-client.js';
 import { createRemoteCollabDocuments } from '../../src/collab/remote-collab-documents.js';
+import { verifyImportPreviewToken } from '../../src/preview/import-token.js';
 import { COLLAB_BIN, COLLAB_SECRET, startCollabProcess, type CollabProcess } from '../helpers/collab-process.js';
 import { mutationHeaders } from '../helpers/csrf.js';
 import { GATEWAY_BIN, openGatewayParity, type GatewayParity, type ParityUser } from '../helpers/gateway-parity.js';
@@ -77,7 +78,7 @@ describe.skipIf(!GATEWAY_BIN || !COLLAB_BIN)('gateway parity: the turns of Const
     const internal = `http://127.0.0.1:${port}`;
     parity = await openGatewayParity({
       model: true,
-      serverEnv: { agentQuotas: { ...buildTestServerEnv().agentQuotas, rpmPerUser: 1_000 } },
+      serverEnv: { agentQuotas: { ...buildTestServerEnv().agentQuotas, rpmPerUser: 1_000 }, preview: { url: 'http://preview.localhost:4301', port: 4301 } },
       llm: createDeepSeekClient({ apiKey: 'not-a-real-key', baseUrl: `${llmUrl}/node` }),
       vars: { PRDM_GATEWAY_COLLAB_INTERNAL_URL: internal, PRDM_COLLAB_INTERNAL_SECRET: COLLAB_SECRET, PRDM_GATEWAY_LIVEDOC: '1', PRDM_GATEWAY_AGENT: '1', DEEPSEEK_BASE_URL: `${llmUrl}/rust`, PRDM_AGENT_RPM_PER_USER: '1000' },
       remoteCollab: createRemoteCollabDocuments({ url: internal, secret: COLLAB_SECRET, onError: () => undefined }),
@@ -266,6 +267,38 @@ describe.skipIf(!GATEWAY_BIN || !COLLAB_BIN)('gateway parity: the turns of Const
     }
     expect(bodies[1]).toBe(bodies[0]);
     expect(bodies[1]).toContain('Los clientes no pueden exportar.');
+  });
+
+  test('the link of an import card, and undoing a copy', async () => {
+    await fresh();
+    const links = {} as Record<Side, { status: number; claims: unknown }>;
+    const copies = {} as Record<Side, { status: number; text: string }[]>;
+    for (const side of SIDES) {
+      expect((await post(side, 'import-preview', {})).status).toBe(404);
+      await parity.pg.ownerPool.query('UPDATE agent_conversations SET card = $2 WHERE id = $1', [conversations[side], JSON.stringify({ id: '8b0f7f4e-6c1d-4b7a-9a51-2d9b6f0e2c11', kind: 'confirm', action: 'create_imported_design', title: 'Importado', source: 'url', notes: [], files: [{ path: 'index.html', content: '<p>x</p>' }] })]);
+      const answer = await post(side, 'import-preview', {});
+      const url = answer.status === 200 ? (JSON.parse(answer.text) as { url: string }).url : '';
+      const claims = url ? verifyImportPreviewToken(url.split('/i/')[1]!, parity.env.betterAuthSecret) : null;
+      links[side] = { status: answer.status, claims: claims && { ...claims, project: 'slug', conversation: 'uuid', expiresAt: 0 } };
+      const design = async (summary: string) => {
+        const { rows } = await parity.pg.ownerPool.query<{ id: string }>(
+          `INSERT INTO design_projects (org_id, project_id, conversation_id, title, kind, revision, created_by) VALUES ($1, $2, $3, 'Copia', 'web_prototype', 1, $4) RETURNING id`,
+          [orgId, twins[side].id, conversations[side], owner.id],
+        );
+        await parity.pg.ownerPool.query(`INSERT INTO design_revisions (org_id, design_id, number, files, created_by, origin, summary) VALUES ($1, $2, 1, '[]', $3, 'agent', $4)`, [orgId, rows[0]!.id, owner.id, summary]);
+        return rows[0]!.id;
+      };
+      const [copy, own] = [await design('Copiado de «Panel», versión 1'), await design('Generado')];
+      copies[side] = [];
+      for (const id of [own, copy, copy, 'no-es-un-id']) {
+        const done = await post(side, `designs/${id}/discard-copy`, {});
+        copies[side].push({ status: done.status, text: done.text.replaceAll(id, 'design') });
+      }
+    }
+    expect(links.rust).toEqual(links.node);
+    expect([links.rust.status, links.rust.claims !== null]).toEqual([200, true]);
+    expect(copies.rust).toEqual(copies.node);
+    expect(copies.rust.map((copy) => copy.status)).toEqual([409, 200, 404, 404]);
   });
 
   test('a turn is stopped, and the next one runs', async () => {

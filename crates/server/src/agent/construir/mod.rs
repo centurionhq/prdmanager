@@ -5,6 +5,7 @@ mod cards;
 mod compose;
 mod draft_rules;
 mod justification;
+mod offboard;
 mod requirements;
 mod research;
 mod routes;
@@ -50,6 +51,14 @@ pub(super) fn router(shared: Arc<Shared>) -> Router<AppState> {
         .route(
             &format!("{conversation}/edits/{{edit_id}}/undo"),
             post(undo::undo),
+        )
+        .route(
+            &format!("{conversation}/import-preview"),
+            post(offboard::import_preview),
+        )
+        .route(
+            &format!("{conversation}/designs/{{design_id}}/discard-copy"),
+            post(offboard::discard_copy),
         )
         .layer(Extension(shared))
 }
