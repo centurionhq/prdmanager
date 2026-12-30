@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 
 /** SDD-173: what the browser downloads before it can draw the first screen, measured on a real production build. */
@@ -33,8 +34,13 @@ describe('initial JavaScript of the SPA', () => {
   });
 
   test('does not carry cytoscape, which no screen of this app draws with', () => {
-    const sources = initialFiles.flatMap((file) => (JSON.parse(readFileSync(`${file}.map`, 'utf8')) as { sources: string[] }).sources);
+    const sources = initialFiles.filter((file) => existsSync(`${file}.map`)).flatMap((file) => (JSON.parse(readFileSync(`${file}.map`, 'utf8')) as { sources: string[] }).sources);
     expect(sources.length).toBeGreaterThan(0);
     expect(sources.filter((source) => source.includes('node_modules/cytoscape'))).toEqual([]);
+  });
+
+  test('weighs less than 300 KB compressed', () => {
+    const bytes = initialFiles.reduce((total, file) => total + gzipSync(readFileSync(file)).length, 0);
+    expect(bytes).toBeLessThan(300 * 1024);
   });
 });

@@ -12,6 +12,8 @@ import * as construir from '../../src/api/construir.js';
 import { ApiClientError } from '../../src/api/api-client-error.js';
 import { clearQueryCache } from '../../src/api/query-cache.js';
 import { routes } from '../../src/router';
+// Construir loads on demand (WO-1248): in the module cache before the first test, so its wait is not the import's.
+import '../../src/routes/Construir.js';
 import { INITIAL_STATE, turnReducer, type ConstruirAction } from '../../src/routes/construir/turn-reducer.js';
 import { makeOrgSummary, makeProjectOverview } from './fixtures.js';
 

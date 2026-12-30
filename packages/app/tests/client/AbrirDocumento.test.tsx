@@ -13,6 +13,8 @@ import * as construir from '../../src/api/construir.js';
 import * as design from '../../src/api/design.js';
 import { clearQueryCache } from '../../src/api/query-cache.js';
 import { routes } from '../../src/router';
+// Construir loads on demand (WO-1248): in the module cache before the first test, so its wait is not the import's.
+import '../../src/routes/Construir.js';
 import { makeOrgSummary, makeProjectOverview } from './fixtures.js';
 
 const collab = vi.hoisted(() => ({ doc: null as unknown }));

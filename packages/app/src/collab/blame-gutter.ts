@@ -21,6 +21,9 @@ import { EditorView, GutterMarker, gutter, showTooltip, ViewPlugin } from '@code
 import type { Tooltip } from '@codemirror/view';
 import { StateEffect, StateField } from '@codemirror/state';
 import type { BlameResult } from '@prdm/collab';
+import { relativeDate } from '../lib/relative-date.js';
+
+export { relativeDate };
 
 export const setBlame = StateEffect.define<BlameResult | null>();
 
@@ -67,19 +70,6 @@ export const blameTooltipField = StateField.define<Tooltip | null>({
 export function initial(name: string): string {
   const trimmed = name.trim();
   return trimmed.length > 0 ? trimmed[0]!.toUpperCase() : '?';
-}
-
-export function relativeDate(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return iso;
-  const diffMs = Date.now() - date.getTime();
-  const diffMinutes = Math.round(diffMs / 60_000);
-  if (diffMinutes < 1) return 'ahora';
-  if (diffMinutes < 60) return `hace ${diffMinutes} min`;
-  const diffHours = Math.round(diffMinutes / 60);
-  if (diffHours < 24) return `hace ${diffHours} h`;
-  const diffDays = Math.round(diffHours / 24);
-  return `hace ${diffDays} d`;
 }
 
 /** SDD-008 §"Autoría por línea no falsificable": "El agente se muestra como 'Agente (aceptado por
