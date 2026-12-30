@@ -88,7 +88,7 @@ async fn finish_auth(policy: State<SecurityHeaders>, response: Response) -> Resp
     response
 }
 
-fn compressible(
+pub(crate) fn compressible(
     _: axum::http::StatusCode,
     _: axum::http::Version,
     headers: &HeaderMap,
@@ -120,7 +120,7 @@ pub(crate) struct SecurityHeaders {
 }
 
 impl SecurityHeaders {
-    fn new(settings: &Settings) -> Self {
+    pub(crate) fn new(settings: &Settings) -> Self {
         let public = &settings.public_url;
         let scheme = if public.scheme() == "https" {
             "wss"
@@ -146,27 +146,31 @@ impl SecurityHeaders {
     }
 }
 
+impl SecurityHeaders {
+    /// A new style nonce and the policy that allows it: what is served with a nonce in it names both.
+    pub(crate) fn fresh(&self) -> Result<(String, HeaderValue), ApiError> {
+        let mut nonce = [0_u8; 16];
+        getrandom::fill(&mut nonce).map_err(ApiError::internal)?;
+        let nonce = STANDARD.encode(nonce);
+        let csp = format!("{}{nonce}{}", self.before_nonce, self.after_nonce);
+        let csp = HeaderValue::from_str(&csp).map_err(ApiError::internal)?;
+        Ok((nonce, csp))
+    }
+}
+
 pub(crate) async fn finish(
     State(policy): State<SecurityHeaders>,
     mut response: Response,
 ) -> Response {
-    let mut nonce = [0_u8; 16];
-    if let Err(error) = getrandom::fill(&mut nonce) {
-        return ApiError::internal(error).into_response();
-    }
-    let csp = format!(
-        "{}{}{}",
-        policy.before_nonce,
-        STANDARD.encode(nonce),
-        policy.after_nonce
-    );
+    let csp = match policy.fresh() {
+        Ok((_, csp)) => csp,
+        Err(error) => return error.into_response(),
+    };
     let headers = response.headers_mut();
     // A handler that names its own policy keeps it: downloads are sandboxed.
-    if let Ok(csp) = HeaderValue::from_str(&csp) {
-        headers
-            .entry(header::CONTENT_SECURITY_POLICY)
-            .or_insert(csp);
-    }
+    headers
+        .entry(header::CONTENT_SECURITY_POLICY)
+        .or_insert(csp);
     let mut set = |name: HeaderName, value| headers.insert(name, HeaderValue::from_static(value));
     set(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
     set(header::REFERRER_POLICY, "no-referrer");

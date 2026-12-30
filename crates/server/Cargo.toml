@@ -14,6 +14,8 @@ chacha20poly1305 = "0.10"
 chrono = { version = "0.4", default-features = false, features = ["serde", "std", "clock"] }
 # 0.11 and later need Rust 1.95; the workspace builds with 1.91.
 falkordb = { version = "=0.10.5", default-features = false, features = ["tokio"] }
+# Git clients send large `upload-pack` requests gzipped. Already one of the dependencies of `tower-http`.
+flate2 = "1"
 form_urlencoded = "1"
 # `impacts_paths` globs (SDD-178): picomatch in Node.
 globset = "0.4"
@@ -44,7 +46,7 @@ sha2 = "0.10"
 subtle = "2"
 sqlx = { version = "=0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "derive", "chrono", "uuid", "json"] }
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "json"] }
-tokio = { version = "=1.55.1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
+tokio = { version = "=1.55.1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "sync", "time"] }
 reqwest = { version = "=0.13.6", default-features = false, features = ["stream", "rustls"] }
 hyper = { version = "1", features = ["http1", "server"] }
 hyper-util = { version = "0.1", features = ["service", "tokio"] }
