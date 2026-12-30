@@ -10,7 +10,7 @@
  *   - `npm run typecheck` and `npx vitest related --run --project unit-node --project unit-jsdom <files>`,
  *     when a `.ts`/`.tsx`/`.js`/`.mjs`/`.json` file is staged
  *   - `cargo fmt --check`, then `cargo clippy` and `cargo test`, when a `.rs`, `Cargo.toml` or
- *     `Cargo.lock` is staged
+ *     `Cargo.lock` is staged; also the tests of `crates/yrs-patched` when something of it is
  *
  * No test that needs FalkorDB or Postgres runs here: `pre-push` runs the whole `db` project and the e2e
  * journey before anything leaves the machine, so a commit needs no database at all.
@@ -85,7 +85,13 @@ if (relevantFiles.length > 0) {
 if (stagedFiles.some(isRustPath)) {
   console.log('pre-commit: cargo fmt, clippy and test...');
   // One after another: they share the lock of the target directory.
-  const cargo = 'cargo fmt --all --check && cargo clippy -j 4 --all-targets -- -D warnings && cargo test -j 4';
+  let cargo = 'cargo fmt --all --check && cargo clippy -j 4 --all-targets -- -D warnings && cargo test -j 4';
+  // Our copy of `yrs` is not in the workspace. The skipped tests read data files it does not carry.
+  if (stagedFiles.some((file) => file.startsWith('crates/yrs-patched/'))) {
+    cargo +=
+      ' && cargo test -j 4 --manifest-path crates/yrs-patched/Cargo.toml --features weak --target-dir target/yrs-patched' +
+      ' --lib -- --skip edit_trace --skip data_set';
+  }
   checks.push(check('sh', ['-c', cargo]));
 }
 

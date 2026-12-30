@@ -42,8 +42,11 @@ copied here, and fail.
 
 ## Pruebas
 
-La copia queda fuera del workspace, así que los hooks no la prueban:
+La copia queda fuera del workspace. El pre-commit la prueba cuando cambia algo suyo (WO-1348); a mano:
 
 ```bash
-cargo test --manifest-path crates/yrs-patched/Cargo.toml --features weak
+cargo test --manifest-path crates/yrs-patched/Cargo.toml --features weak --target-dir target/yrs-patched \
+  --lib -- --skip edit_trace --skip data_set
 ```
+
+Las saltadas leen ficheros de datos de upstream que la copia no incluye.
