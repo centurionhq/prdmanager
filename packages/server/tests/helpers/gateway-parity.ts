@@ -78,21 +78,23 @@ function comparable(headers: (name: string) => unknown): Record<string, unknown>
 
 /**
  * `model`: both servers have a model configured, so both register the routes of the agent. `falkorPort`: the
- * gateway reaches the graph store through this local port, not directly.
+ * gateway reaches the graph store through this local port, not directly. `upstream`: this server listens and is
+ * the gateway's upstream, for what the gateway forwards.
  */
-export async function openGatewayParity({ model = false, falkorPort }: { model?: boolean; falkorPort?: number } = {}): Promise<GatewayParity> {
+export async function openGatewayParity({ model = false, falkorPort, upstream = false }: { model?: boolean; falkorPort?: number; upstream?: boolean } = {}): Promise<GatewayParity> {
   const pg = await openTestPg();
   const tmpRoot = makeTmpDir();
   const { falkor } = testConfig(tmpRoot);
   const graphDb = FalkorGraphDatabase.connect(falkor);
   const env = buildTestServerEnv({ falkor });
   const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, graphDb, ...(model ? { llmClient: createFakeLlmClient([]) } : {}) });
+  const upstreamUrl = upstream ? await app.listen({ port: 0, host: '127.0.0.1' }) : 'http://127.0.0.1:1';
   const port = await freePort();
   const gateway = spawn(GATEWAY_BIN!, [], {
     stdio: 'inherit',
     env: {
       PRDM_GATEWAY_LISTEN: `127.0.0.1:${port}`,
-      PRDM_GATEWAY_UPSTREAM: 'http://127.0.0.1:1',
+      PRDM_GATEWAY_UPSTREAM: upstreamUrl,
       // Only panics and crashes: every refusal under test would otherwise be noise.
       PRDM_GATEWAY_LOG: 'off',
       PRDM_PUBLIC_URL: env.publicUrl,

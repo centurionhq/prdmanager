@@ -8,6 +8,7 @@
 use std::{
     collections::HashMap,
     fmt::Write,
+    hash::Hash,
     net::{IpAddr, SocketAddr},
     sync::{Arc, LazyLock, Mutex, PoisonError},
     time::{Duration, Instant},
@@ -29,14 +30,14 @@ use crate::{error::ApiError, forwarded};
 
 const MAX_FAILURES: u32 = 20;
 const WINDOW: Duration = Duration::from_secs(15 * 60);
-/// Addresses remembered at once, as the store of `@fastify/rate-limit`.
-const MAX_ADDRESSES: usize = 5000;
+/// Keys remembered at once, as the store of `@fastify/rate-limit`.
+const MAX_KEYS: usize = 5000;
 
 /// What it takes to check a token. Cheap to clone; the clones count failures together.
 #[derive(Clone)]
 pub struct BearerAuth {
     pool: PgPool,
-    failures: Arc<Mutex<Failures>>,
+    failures: Arc<Mutex<Windows<IpAddr>>>,
     trust_proxy: bool,
     trusted_origins: Arc<[String]>,
 }
@@ -129,25 +130,30 @@ impl Token {
     }
 }
 
-/// Failed attempts per address, in windows that start at the first one.
-#[derive(Default)]
-struct Failures(HashMap<IpAddr, (Instant, u32)>);
+/// Hits per key, in windows that start at the first one (`@fastify/rate-limit`).
+pub(crate) struct Windows<K>(HashMap<K, (Instant, u32)>);
 
-impl Failures {
-    /// Counts one; `false` once the address is over its budget.
-    fn count(&mut self, address: IpAddr, now: Instant) -> bool {
-        if self.0.len() >= MAX_ADDRESSES && !self.0.contains_key(&address) {
+impl<K> Default for Windows<K> {
+    fn default() -> Self {
+        Self(HashMap::new())
+    }
+}
+
+impl<K: Clone + Eq + Hash> Windows<K> {
+    /// Counts one; `false` once the key is over `max` in this window.
+    pub(crate) fn count(&mut self, key: K, now: Instant, max: u32, window: Duration) -> bool {
+        if self.0.len() >= MAX_KEYS && !self.0.contains_key(&key) {
             let oldest = self.0.iter().min_by_key(|(_, (start, _))| *start);
-            if let Some(oldest) = oldest.map(|(address, _)| *address) {
+            if let Some(oldest) = oldest.map(|(key, _)| key.clone()) {
                 self.0.remove(&oldest);
             }
         }
-        let entry = self.0.entry(address).or_insert((now, 0));
-        if now.duration_since(entry.0) >= WINDOW {
+        let entry = self.0.entry(key).or_insert((now, 0));
+        if now.duration_since(entry.0) >= window {
             *entry = (now, 0);
         }
         entry.1 = entry.1.saturating_add(1);
-        entry.1 <= MAX_FAILURES
+        entry.1 <= max
     }
 }
 
@@ -298,7 +304,7 @@ where
             .failures
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .count(address, Instant::now());
+            .count(address, Instant::now(), MAX_FAILURES, WINDOW);
         Err(if allowed {
             ApiError::unauthorized()
         } else {
@@ -329,13 +335,14 @@ mod tests {
 
     #[test]
     fn an_address_has_twenty_failures_every_fifteen_minutes() {
-        let mut failures = Failures::default();
+        let mut failures = Windows::default();
         let (one, other) = ("10.0.0.1".parse().unwrap(), "10.0.0.2".parse().unwrap());
         let start = Instant::now();
-        assert!((0..20).all(|_| failures.count(one, start)));
-        assert!(!failures.count(one, start + Duration::from_secs(14 * 60)));
-        assert!(failures.count(other, start));
-        assert!(failures.count(one, start + WINDOW));
+        let mut count = |key: IpAddr, at| failures.count(key, at, MAX_FAILURES, WINDOW);
+        assert!((0..20).all(|_| count(one, start)));
+        assert!(!count(one, start + Duration::from_secs(14 * 60)));
+        assert!(count(other, start));
+        assert!(count(one, start + WINDOW));
     }
 
     #[tokio::test]

@@ -1,1 +1,231 @@
-//! The remote MCP surface (SDD-178).
+//! The remote MCP surface (SDD-178): `POST /mcp` as `packages/server/src/api/mcp-remote.ts` answers it.
+//!
+//! The gateway takes only a single, well-formed `tools/call` of a tool it owns. Everything else (other
+//! tools, other methods, batches, anything malformed, `/mcp/{id}`, which has no tool of its own yet) goes
+//! to Node untouched, which authenticates, limits, audits and refuses it as ever.
+//!
+//! The 120 calls a minute of a token are counted here and in Node apart.
+
+mod tools;
+
+use std::sync::{Arc, Mutex};
+
+use axum::{
+    body::{to_bytes, Body},
+    extract::{FromRef, FromRequestParts, Request, State},
+    http::{header, HeaderMap, StatusCode},
+    response::{IntoResponse, Response},
+    routing::post,
+    Extension, Json, Router,
+};
+use rmcp::transport::{
+    streamable_http_server::session::never::NeverSessionManager, StreamableHttpServerConfig,
+    StreamableHttpService,
+};
+use serde_json::Value;
+use tower::ServiceExt;
+use tower_http::catch_panic::CatchPanicLayer;
+
+use crate::{
+    api::{finish, SecurityHeaders},
+    auth::{BearerAuth, OrgRole, Token, TokenKind, Windows},
+    error::ApiError,
+    state::AppState,
+};
+
+/// The default body limit of Fastify, which Node keeps on these routes.
+const BODY_LIMIT: usize = 1024 * 1024;
+/// Versions that both SDKs serve without per-request metadata.
+const PROTOCOL_VERSIONS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+type Calls = Arc<Mutex<Windows<String>>>;
+
+#[derive(Clone)]
+struct Mcp {
+    node: Router,
+    headers: SecurityHeaders,
+    calls: Calls,
+}
+
+/// `node` takes what is not answered here.
+pub(crate) fn router(node: Router, headers: SecurityHeaders) -> Router<AppState> {
+    let mcp = Mcp {
+        node,
+        headers,
+        calls: Arc::default(),
+    };
+    Router::new()
+        .route("/mcp", post(mcp_post))
+        .route_layer(Extension(mcp))
+        .route_layer(CatchPanicLayer::custom(|_| {
+            ApiError::internal("a handler panicked").into_response()
+        }))
+}
+
+async fn mcp_post(
+    State(state): State<AppState>,
+    Extension(mcp): Extension<Mcp>,
+    request: Request,
+) -> Response {
+    let (mut parts, body) = request.into_parts();
+    // Node refuses a larger body before it looks at anything else.
+    let Ok(body) = to_bytes(body, BODY_LIMIT).await else {
+        let message = "request body exceeds the allowed limit for this endpoint";
+        let refusal = ApiError::payload_too_large(message).into_response();
+        return finish(State(mcp.headers), refusal).await;
+    };
+    if !is_own_call(&parts.headers, &body) {
+        let request = Request::from_parts(parts, Body::from(body));
+        return match mcp.node.oneshot(request).await {
+            Ok(response) => response,
+            Err(never) => match never {},
+        };
+    }
+    let caller = match caller(&state, &mut parts).await {
+        Ok(caller) => caller,
+        Err(refusal) => return finish(State(mcp.headers), refusal).await,
+    };
+    let handler = tools::Tools::new(state, caller, mcp.calls);
+    let config = StreamableHttpServerConfig::default()
+        .with_legacy_session_mode(false)
+        .with_sse_keep_alive(None)
+        .with_sse_retry(None)
+        // Node does not check `Host` here: the Bearer token is what protects the route.
+        .disable_allowed_hosts();
+    let service = StreamableHttpService::new(
+        move || Ok(handler.clone()),
+        Arc::new(NeverSessionManager::default()),
+        config,
+    );
+    let request = Request::from_parts(parts, Body::from(body));
+    service.handle(request).await.map(Body::new)
+}
+
+/// The user behind a personal token, in its organization.
+#[derive(Clone)]
+struct Caller {
+    token: Token,
+    user_id: String,
+    role: OrgRole,
+}
+
+/// The checks of Node before its MCP server sees the request, in its order.
+async fn caller(
+    state: &AppState,
+    parts: &mut axum::http::request::Parts,
+) -> Result<Caller, Response> {
+    let token = Token::from_request_parts(parts, state)
+        .await
+        .map_err(IntoResponse::into_response)?;
+    if let Some(refusal) = BearerAuth::from_ref(state).refused_origin(&parts.headers) {
+        return Err(refusal);
+    }
+    let Some(user_id) = token
+        .user_id
+        .clone()
+        .filter(|_| token.kind == TokenKind::Personal)
+    else {
+        let body = serde_json::json!({ "error": "ci_tokens_cannot_use_mcp" });
+        return Err((StatusCode::FORBIDDEN, Json(body)).into_response());
+    };
+    let role: Option<String> = sqlx::query_scalar(
+        r#"SELECT "role" FROM "member" WHERE "organizationId" = $1 AND "userId" = $2"#,
+    )
+    .bind(&token.org_id)
+    .bind(&user_id)
+    .fetch_optional(state.pool())
+    .await
+    .map_err(|error| ApiError::from(error).into_response())?;
+    let role = match role.as_deref() {
+        Some("owner") => OrgRole::Owner,
+        Some("admin") => OrgRole::Admin,
+        Some(_) => OrgRole::Member,
+        None => return Err(StatusCode::NOT_FOUND.into_response()),
+    };
+    Ok(Caller {
+        token,
+        user_id,
+        role,
+    })
+}
+
+/// Whether this is one plain `tools/call` of a tool served here. Any doubt is Node's.
+fn is_own_call(headers: &HeaderMap, body: &[u8]) -> bool {
+    let text = |name: header::HeaderName| headers.get(name).and_then(|value| value.to_str().ok());
+    let accept = text(header::ACCEPT).unwrap_or_default();
+    let json = text(header::CONTENT_TYPE).is_some_and(|value| {
+        let essence = value.split(';').next().unwrap_or_default();
+        essence.trim().eq_ignore_ascii_case("application/json")
+    });
+    let version = headers
+        .get("mcp-protocol-version")
+        .is_none_or(|value| PROTOCOL_VERSIONS.iter().any(|known| value == known));
+    let accepts = ["application/json", "text/event-stream"]
+        .iter()
+        .all(|kind| accept.contains(kind));
+    if !(json && version && accepts) {
+        return false;
+    }
+    let Ok(Value::Object(message)) = serde_json::from_slice(body) else {
+        return false;
+    };
+    let only = |object: &serde_json::Map<String, Value>, keys: &[&str]| {
+        object.keys().all(|key| keys.contains(&key.as_str()))
+    };
+    let Some(Value::Object(params)) = message.get("params") else {
+        return false;
+    };
+    only(&message, &["jsonrpc", "id", "method", "params"])
+        && message.get("jsonrpc").is_some_and(|v| v == "2.0")
+        && message
+            .get("id")
+            .is_some_and(|id| id.is_string() || id.is_i64())
+        && message.get("method").is_some_and(|v| v == "tools/call")
+        && only(params, &["name", "arguments", "_meta"])
+        && params
+            .get("name")
+            .and_then(Value::as_str)
+            .is_some_and(|name| tools::OWNED.contains(&name))
+        && params.get("arguments").is_none_or(Value::is_object)
+        && params.get("_meta").is_none_or(|meta| {
+            meta.as_object().is_some_and(|meta| {
+                only(meta, &["progressToken"])
+                    && meta
+                        .values()
+                        .all(|token| token.is_string() || token.is_i64())
+            })
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_plain_call_of_an_owned_tool_is_taken() {
+        let mut headers = HeaderMap::new();
+        let accept = "application/json, text/event-stream";
+        headers.insert(header::ACCEPT, accept.parse().unwrap());
+        headers.insert(header::CONTENT_TYPE, "application/json".parse().unwrap());
+        let taken = |body: &str| is_own_call(&headers, body.as_bytes());
+        let call =
+            r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_projects"}}"#;
+        assert!(taken(call));
+        for other in [
+            format!("[{call}]"),
+            call.replace("list_projects", "get_project"),
+            call.replace("tools/call", "tools/list"),
+            call.replace(r#""id":1,"#, ""),
+            call.replace(r#""id":1,"#, r#""id":1.5,"#),
+            call.replace("2.0", "1.0"),
+            call.replace(r#"s"}"#, r#"s","task":{}}"#),
+            call.replace(r#"s"}"#, r#"s","arguments":null}"#),
+            call.replace(r#"s"}"#, r#"s","_meta":{"other":1}}"#),
+            "not json".to_owned(),
+        ] {
+            assert!(!taken(&other), "{other}");
+        }
+        headers.insert("mcp-protocol-version", "2026-07-28".parse().unwrap());
+        assert!(!is_own_call(&headers, call.as_bytes()));
+    }
+}
