@@ -258,6 +258,9 @@ pub(super) async fn submit(call: &Call) -> Result<Value, Stop> {
     let customer = optional(&body, "customer", 0, 120)?;
     let title = optional(&body, "title", 1, 300)?;
 
+    // Ranked before the lock: it takes connections of its own, and many calls holding one while they
+    // wait for the project would leave the pool without them.
+    let (_, hits, decision) = rank(call, text).await?;
     let mut tx = call.begin().await?;
     let project = tx.project().clone();
     if has_collab_work_order(tx.conn(), project.id).await? {
@@ -270,7 +273,6 @@ pub(super) async fn submit(call: &Call) -> Result<Value, Stop> {
             .await?;
     let folder = folder.as_deref().unwrap_or("docs/feedback");
     let scan = engine::scan(tx.conn(), &project).await?;
-    let (_, hits, decision) = rank(call, text).await?;
 
     let id = next_id("FB", scan.ids.iter().map(String::as_str));
     let title = title.map_or_else(
