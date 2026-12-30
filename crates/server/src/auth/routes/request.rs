@@ -79,6 +79,8 @@ pub(super) enum Kind {
     Email,
     OptStr,
     OptBool,
+    /// The `method` of `/two-factor/enable`.
+    OptMethod,
 }
 
 fn type_name(value: Option<&Value>) -> &'static str {
@@ -110,12 +112,14 @@ fn issue(kind: Kind, value: Option<&Value>) -> Option<String> {
         Some(format!("Invalid input: expected {what}, received {got}"))
     };
     match (kind, value) {
-        (Kind::OptStr | Kind::OptBool, None)
+        (Kind::OptStr | Kind::OptBool | Kind::OptMethod, None)
         | (Kind::Str | Kind::OptStr, Some(Value::String(_)))
         | (Kind::OptBool, Some(Value::Bool(_))) => None,
         (Kind::Email, Some(Value::String(text))) => {
             (!is_email(text)).then(|| "Invalid email address".to_owned())
         }
+        (Kind::OptMethod, Some(value)) => (!matches!(value.as_str(), Some("otp" | "totp")))
+            .then(|| "Invalid option: expected one of \"otp\"|\"totp\"".to_owned()),
         (Kind::OptBool, _) => expected("boolean"),
         _ => expected("string"),
     }

@@ -205,6 +205,15 @@ pub(super) mod codes {
         INVALID_NEW_USER_CALLBACK_URL = FORBIDDEN, "Invalid newUserCallbackURL";
         MISSING_OR_NULL_ORIGIN = FORBIDDEN, "Missing or null Origin";
         CROSS_SITE_NAVIGATION_LOGIN_BLOCKED = FORBIDDEN, "Cross-site navigation login blocked. This request appears to be a CSRF attack.";
+        TOTP_NOT_ENABLED = BAD_REQUEST, "TOTP not enabled";
+        TOTP_ALREADY_ENABLED = BAD_REQUEST, "TOTP is already enabled";
+        OTP_NOT_CONFIGURED = BAD_REQUEST, "OTP is not available";
+        BACKUP_CODES_NOT_ENABLED = BAD_REQUEST, "Backup codes aren't enabled";
+        INVALID_BACKUP_CODE = UNAUTHORIZED, "Invalid backup code";
+        INVALID_CODE = UNAUTHORIZED, "Invalid code";
+        TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE = BAD_REQUEST, "Too many attempts. Please request a new code.";
+        ACCOUNT_TEMPORARILY_LOCKED = TOO_MANY_REQUESTS, "Too many failed verification attempts. Your account is temporarily locked. Please try again later.";
+        INVALID_TWO_FACTOR_COOKIE = UNAUTHORIZED, "Invalid two factor cookie";
         METHOD_NOT_ALLOWED_DEFER_SESSION_REQUIRED = METHOD_NOT_ALLOWED, "POST method requires deferSessionRefresh to be enabled in session config";
     }
 }

@@ -26,6 +26,8 @@ export interface Send {
   json?: unknown;
   raw?: string;
   cookie?: string;
+  /** A route Node does not serve: asks its better-auth directly, which sends no headers of the server. */
+  direct?: boolean;
 }
 
 export interface Side {
@@ -91,7 +93,7 @@ export function side(parity: GatewayParity, name: 'node' | 'rust', network: numb
       await parity.pg.ownerPool.query(`DELETE FROM "session" WHERE "userId" = $1`, [seeded.id]);
       return seeded;
     },
-    async send(label, path, { method = 'POST', headers = {}, json, raw, cookie } = {}) {
+    async send(label, path, { method = 'POST', headers = {}, json, raw, cookie, direct = false } = {}) {
       step += 1;
       const body = raw ?? (json === undefined ? undefined : JSON.stringify(json));
       // One address per step, the same on both sides: the limits count by address.
@@ -106,7 +108,11 @@ export function side(parity: GatewayParity, name: 'node' | 'rust', network: numb
       let status: number;
       let got: Record<string, string | string[] | number | undefined>;
       let text: string;
-      if (name === 'node') {
+      if (name === 'node' && direct) {
+        const res = await parity.app.auth!.handler(new Request(`${parity.env.publicUrl}/api/auth${path}`, { method, headers: all, ...(body === undefined ? {} : { body }) }));
+        const setCookie = res.headers.getSetCookie();
+        [status, got, text] = [res.status, { ...Object.fromEntries(res.headers), ...(setCookie.length ? { 'set-cookie': setCookie } : {}) }, await res.text()];
+      } else if (name === 'node') {
         const res = await parity.app.inject({ method: method as 'POST', url: `/api/auth${path}`, headers: all, ...(body === undefined ? {} : { payload: body }) });
         [status, got, text] = [res.statusCode, res.headers, res.body];
       } else {
@@ -115,7 +121,7 @@ export function side(parity: GatewayParity, name: 'node' | 'rust', network: numb
       }
       const answer: Answer = {
         status,
-        headers: Object.fromEntries(COMPARED.map((header) => [header, got[header]?.toString()])),
+        headers: Object.fromEntries(COMPARED.map((header) => [header, direct && header !== 'content-type' ? undefined : got[header]?.toString()])),
         cookies: [got['set-cookie'] ?? []].flat().map(String),
         body: text && got['content-type']?.toString().startsWith('application/json') ? (JSON.parse(text) as unknown) : text,
       };

@@ -11,8 +11,11 @@ mod password_routes;
 mod records;
 mod reply;
 mod request;
+mod secrets;
 mod session;
 mod sign_in;
+mod two_factor;
+mod two_factor_verify;
 mod verification;
 
 use std::{net::SocketAddr, sync::Arc};
@@ -48,6 +51,8 @@ pub(super) struct Shared {
     cookies: Cookies,
     origins: Origins,
     limits: RateLimits,
+    /// `BETTER_AUTH_SECRET`: it encrypts the two-factor columns.
+    secret: String,
     mailer: Mailer,
     /// The `baseURL` of better-auth: the public origin and [`PREFIX`].
     base_url: String,
@@ -73,6 +78,7 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>(
         ),
         origins: Origins::new(public, auth.trusted_origins.iter().cloned()),
         limits: RateLimits::default(),
+        secret: settings.secret.clone(),
         mailer: auth.mailer.clone(),
         base_url: format!("{}{PREFIX}", public.origin().ascii_serialization()),
         host: public
@@ -139,8 +145,8 @@ fn reset_link<'a>(method: &Method, path: &'a str) -> Option<&'a str> {
         .filter(|_| *method == Method::GET)
 }
 
-/// `AUTH_ALLOWED_PATHS`.
-const ALLOWED: [&str; 9] = [
+/// `AUTH_ALLOWED_PATHS`, and the redemption of backup codes, which Node does not serve.
+const ALLOWED: [&str; 14] = [
     "/sign-in/email",
     "/sign-out",
     "/get-session",
@@ -150,6 +156,11 @@ const ALLOWED: [&str; 9] = [
     "/list-sessions",
     "/revoke-session",
     "/revoke-sessions",
+    "/two-factor/enable",
+    "/two-factor/get-totp-uri",
+    "/two-factor/verify-totp",
+    "/two-factor/verify-backup-code",
+    "/two-factor/disable",
 ];
 
 async fn serve(
@@ -202,6 +213,11 @@ async fn serve(
         "/change-password" => password_routes::change(call, &body).await,
         "/revoke-session" => session::revoke(call, &body).await,
         "/revoke-sessions" => session::revoke_all(call).await,
+        "/two-factor/enable" => two_factor::enable(call, &body).await,
+        "/two-factor/get-totp-uri" => two_factor::totp_uri(call, &body).await,
+        "/two-factor/disable" => two_factor::disable(call, &body).await,
+        "/two-factor/verify-totp" => two_factor_verify::totp(call, &body).await,
+        "/two-factor/verify-backup-code" => two_factor_verify::backup_code(call, &body).await,
         _ => Err(ApiError::not_found_because("route not found").into()),
     })
 }
@@ -216,8 +232,13 @@ async fn limit(call: &mut Call<'_>, path: &str, body: &Body) -> Result<Option<Re
         .value()
         .and_then(|body| request::text(body, "email"))
         .unwrap_or_default();
-    let user_id = match (path, call.cookie(super::Cookie::SessionToken)) {
-        ("/change-password", Some(token)) => {
+    // These check the password of whoever is signed in.
+    let session_password = matches!(
+        path,
+        "/two-factor/enable" | "/two-factor/get-totp-uri" | "/two-factor/disable"
+    );
+    let user_id = match call.cookie(super::Cookie::SessionToken) {
+        Some(token) if session_password || path == "/change-password" => {
             records::SessionRow::by_token(&call.shared.pool, &token)
                 .await?
                 .map(|session| session.user_id)
@@ -229,6 +250,7 @@ async fn limit(call: &mut Call<'_>, path: &str, body: &Body) -> Result<Option<Re
         "/sign-in/email" => Attempt::SignIn { email },
         "/request-password-reset" => Attempt::PasswordReset { email },
         "/change-password" => Attempt::ChangePassword { user_id },
+        _ if session_password => Attempt::TwoFactorPassword { user_id },
         _ => return Ok(None),
     };
     Ok(call

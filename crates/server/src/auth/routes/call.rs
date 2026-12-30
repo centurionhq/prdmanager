@@ -4,6 +4,7 @@
 use std::net::IpAddr;
 
 use axum::http::{header, HeaderMap};
+use chrono::{Duration, Utc};
 
 use super::{
     records::{SessionRow, User},
@@ -117,5 +118,32 @@ impl Call<'_> {
         if dont_remember_too {
             self.jar.expire(Cookie::DontRemember);
         }
+    }
+
+    /// `replaceSession`: the same sign-in under a new token.
+    pub(super) async fn replace_session(
+        &mut self,
+        tx: &mut sqlx::PgConnection,
+        old: &SessionRow,
+    ) -> Result<(), Failure> {
+        let token = crate::auth::random_id();
+        sqlx::query(
+            r#"INSERT INTO "session" ("id","expiresAt","token","createdAt","updatedAt","ipAddress",
+                 "userAgent","userId","activeOrganizationId")
+               VALUES ($1,$2,$3,$4,now(),$5,$6,$7,$8)"#,
+        )
+        .bind(crate::auth::random_id())
+        .bind(Utc::now() + Duration::seconds(SESSION_SECONDS))
+        .bind(&token)
+        .bind(old.created_at)
+        .bind(&old.ip_address)
+        .bind(&old.user_agent)
+        .bind(&old.user_id)
+        .bind(&old.active_organization_id)
+        .execute(&mut *tx)
+        .await?;
+        sessions::delete(&mut *tx, &old.token).await?;
+        self.set_session_cookie(&token, None);
+        Ok(())
     }
 }

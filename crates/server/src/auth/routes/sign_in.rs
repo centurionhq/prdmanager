@@ -4,6 +4,7 @@ use axum::http::header;
 use chrono::{Duration, Utc};
 use serde_json::{json, Value};
 
+use super::secrets::SECRET_ALPHABET;
 use super::{
     call::Call,
     records::{password_of, User},
@@ -11,7 +12,7 @@ use super::{
     request::{self, Kind},
     verification,
 };
-use crate::auth::{password, random_id, Cookie};
+use crate::auth::{password, random_string, Cookie};
 
 /// How long the second step of a sign-in can take.
 const CHALLENGE_SECONDS: i64 = 600;
@@ -75,7 +76,7 @@ pub(super) async fn email(call: &mut Call<'_>, body: &Value) -> Result<Reply, Fa
 /// names a short-lived row.
 async fn challenge(call: &mut Call<'_>, user: &User, remember: bool) -> Result<Reply, Failure> {
     let pool = &call.shared.pool;
-    let identifier = format!("2fa-{}", &random_id()[..20]);
+    let identifier = format!("2fa-{}", random_string(20, SECRET_ALPHABET));
     let expires_at = Utc::now() + Duration::seconds(CHALLENGE_SECONDS);
     verification::clean(pool).await?;
     let mut tx = pool.begin().await?;

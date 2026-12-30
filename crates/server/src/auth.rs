@@ -63,16 +63,21 @@ fn random_bytes<const N: usize>() -> [u8; N] {
 /// The ids and tokens of better-auth: 32 characters, uniform over `[a-zA-Z0-9]`.
 fn random_id() -> String {
     const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    random_string(32, ALPHABET)
+}
+
+/// Uniform over `alphabet`.
+fn random_string(length: usize, alphabet: &[u8]) -> String {
     // Rejection sampling: the bytes above the last whole alphabet would favour its start.
-    let limit = 256 - 256 % ALPHABET.len();
-    let mut id = String::with_capacity(32);
-    while id.len() < 32 {
+    let limit = 256 - 256 % alphabet.len();
+    let mut text = String::with_capacity(length);
+    while text.len() < length {
         let byte = usize::from(random_bytes::<1>()[0]);
         if byte < limit {
-            id.push(char::from(ALPHABET[byte % ALPHABET.len()]));
+            text.push(char::from(alphabet[byte % alphabet.len()]));
         }
     }
-    id
+    text
 }
 
 fn hex(bytes: &[u8]) -> String {

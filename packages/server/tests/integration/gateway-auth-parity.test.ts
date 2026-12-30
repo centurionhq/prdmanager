@@ -3,6 +3,7 @@
  * server does: status, headers, cookies and body. Without the flag these paths are forwarded.
  */
 import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
+import { computeTotpCode } from '../helpers/totp.js';
 import { cookiesOf, PASSWORD, side, smtpSink, unknownEmail, type Side, type SmtpSink } from '../helpers/auth-parity.js';
 import { GATEWAY_BIN, openGatewayParity, type GatewayParity } from '../helpers/gateway-parity.js';
 
@@ -263,6 +264,126 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: authentication', () => {
       const cookie = await signIn(maker, email);
       const seen = await reader.send('seen', '/get-session', { method: 'GET', cookie });
       expect(seen.body.user.email).toBe(email);
+    }
+  });
+
+  /** A signed-in user with two-factor on, or only asked for. */
+  const enrolled = async (s: Side, confirm = true) => {
+    const user = await s.user();
+    let cookie = await signIn(s, user.email);
+    const enable = await s.send('enable', '/two-factor/enable', { json: { password: PASSWORD }, ...signedHeaders(cookie) });
+    const uri = enable.body.totpURI as string;
+    const codes = enable.body.backupCodes as string[];
+    const code = () => computeTotpCode(uri);
+    /** A code none of the three periods around now gives. */
+    const wrong = () => ['000000', '111111', '222222', '333333'].find((guess) => [-30, 0, 30].every((shift) => computeTotpCode(uri, () => new Date(Date.now() + shift * 1000)) !== guess))!;
+    if (confirm) cookie = cookiesOf(await s.send('confirm', '/two-factor/verify-totp', { json: { code: code(), trustDevice: true }, ...signedHeaders(cookie) }));
+    return { ...user, cookie, uri, codes, code, wrong };
+  };
+  /** The password step of a user with two-factor. */
+  const challenge = async (s: Side, email: string, extra: Record<string, unknown> = {}) => signIn(s, email, extra, 'password step');
+  const verify = (s: Side, label: string, cookie: string, code: string, path = '/two-factor/verify-totp') =>
+    s.send(label, path, { json: { code }, cookie, headers: { origin: PUBLIC }, direct: path === '/two-factor/verify-backup-code' });
+
+  test('WO-1354: enabling, confirming and reading the URI', async () => {
+    await same(async (s) => {
+      const user = await s.user();
+      const cookie = await signIn(s, user.email);
+      const post = (label: string, path: string, json: unknown, with_ = cookie) => s.send(label, `/two-factor/${path}`, { json, ...signedHeaders(with_) });
+      await s.send('anonymous', '/two-factor/enable', { json: { password: PASSWORD } });
+      await post('empty', 'enable', {});
+      await post('wrong password', 'enable', { password: 'nope' });
+      await post('otp', 'enable', { password: PASSWORD, method: 'otp' });
+      await post('bad method', 'enable', { password: PASSWORD, method: 'x' });
+      // Five attempts per user in each quarter of an hour, shared with get-totp-uri and disable.
+      const second = await s.user();
+      const other = await signIn(s, second.email);
+      await post('no uri yet', 'get-totp-uri', { password: PASSWORD }, other);
+      await s.send('no code anonymous', '/two-factor/verify-totp', { json: { code: '000000' } });
+      await s.send('no code', '/two-factor/verify-totp', { json: {} });
+      await post('nothing to verify', 'verify-totp', { code: '000000' }, other);
+      const first = await post('enable', 'enable', { password: PASSWORD, issuer: 'An Issuer' }, other);
+      const again = await post('enable again', 'enable', { password: PASSWORD }, other);
+      expect(again.body.totpURI).not.toBe(first.body.totpURI);
+      await post('uri', 'get-totp-uri', { password: PASSWORD }, other);
+      await post('uri wrong password', 'get-totp-uri', { password: 'nope' }, other);
+      await post('limited', 'disable', { password: PASSWORD }, other);
+    });
+  });
+
+  test('WO-1354: a confirmed enrollment, its second sign-in step and turning it off', async () => {
+    await same(async (s) => {
+      const user = await enrolled(s);
+      await s.send('confirmed session', '/get-session', { method: 'GET', cookie: user.cookie });
+      expect(await sessions(user.id)).toBe(1);
+      await s.send('enable twice', '/two-factor/enable', { json: { password: PASSWORD }, ...signedHeaders(user.cookie) });
+      const pending = await challenge(s, user.email);
+      expect(await sessions(user.id)).toBe(1);
+      await verify(s, 'no cookie', 'a=1', user.code());
+      await verify(s, 'wrong code', pending, user.wrong());
+      await verify(s, 'right code', pending, user.code());
+      await verify(s, 'spent challenge', pending, user.code());
+      const short = await challenge(s, user.email, { rememberMe: false, callbackURL: '/after' });
+      await verify(s, 'for this browser', short, user.code());
+      await s.send('disable', '/two-factor/disable', { json: { password: PASSWORD }, ...signedHeaders(user.cookie) });
+      expect(await sql(`SELECT 1 FROM "twoFactor" WHERE "userId" = $1`, [user.id])).toHaveLength(0);
+      await signIn(s, user.email, {}, 'without second step');
+    });
+  });
+
+  test('WO-1354: five tries per sign-in and ten in a row per account, for codes of either kind', async () => {
+    for (const path of ['/two-factor/verify-totp', '/two-factor/verify-backup-code']) {
+      await same(async (s) => {
+        const user = await enrolled(s);
+        const bad = () => (path.endsWith('totp') ? user.wrong() : 'aaaaa-bbbbb');
+        const good = (at: number) => (path.endsWith('totp') ? user.code() : user.codes[at]!);
+        const first = await challenge(s, user.email);
+        for (let attempt = 0; attempt < 6; attempt += 1) await verify(s, `first ${attempt}`, first, bad(), path);
+        await verify(s, 'gone', first, good(0), path);
+        const second = await challenge(s, user.email);
+        for (let attempt = 0; attempt < 5; attempt += 1) await verify(s, `second ${attempt}`, second, bad(), path);
+        // Ten wrong ones: locked, even with the right code.
+        const third = await challenge(s, user.email);
+        await verify(s, 'locked', third, good(0), path);
+        await sql(`UPDATE "twoFactor" SET "lockedUntil" = now() - interval '1 second' WHERE "userId" = $1`, [user.id]);
+        await verify(s, 'lock over', third, good(0), path);
+      });
+    }
+  });
+
+  test('WO-1354: a backup code is spent once', async () => {
+    await same(async (s) => {
+      const user = await enrolled(s);
+      const path = '/two-factor/verify-backup-code';
+      const redeem = async (label: string, code: string) => verify(s, label, await challenge(s, user.email), code, path);
+      await redeem('first use', user.codes[0]!);
+      await redeem('second use', user.codes[0]!);
+      await redeem('another', user.codes[1]!);
+      await verify(s, 'signed in', user.cookie, user.codes[2]!, path);
+      await verify(s, 'no cookie', 'a=1', user.codes[3]!, path);
+      const none = await s.user();
+      await verify(s, 'not enabled', await signIn(s, none.email), user.codes[3]!, path);
+    });
+  });
+
+  test('WO-1354: one code cannot be redeemed by two requests at once', async () => {
+    const [, rust] = sides();
+    const user = await enrolled(rust);
+    const [one, two] = [await challenge(rust, user.email), await challenge(rust, user.email)];
+    const path = '/two-factor/verify-backup-code';
+    const answers = await Promise.all([one, two].map((cookie) => verify(rust, 'at once', cookie, user.codes[0]!, path)));
+    expect(answers.filter((answer) => answer.status === 200)).toHaveLength(1);
+    expect(await sessions(user.id)).toBe(2);
+  });
+
+  test('WO-1354: what one side enrolls, the other verifies', async () => {
+    const [node, rust] = sides();
+    for (const [maker, reader] of [[node, rust], [rust, node]] as const) {
+      const user = await enrolled(maker);
+      const pending = await challenge(maker, user.email);
+      expect((await verify(reader, 'code of the other', pending, user.code())).status).toBe(200);
+      const again = await challenge(reader, user.email);
+      expect((await verify(maker, 'backup code of the other', again, user.codes[0]!, '/two-factor/verify-backup-code')).status).toBe(200);
     }
   });
 });
