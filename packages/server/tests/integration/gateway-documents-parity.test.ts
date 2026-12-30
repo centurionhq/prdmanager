@@ -11,6 +11,7 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: documents', () => {
   let owner: ParityUser;
   let viewer: ParityUser;
   let outsider: ParityUser;
+  let addVersion: (versionNo: number, markdown: string) => Promise<unknown>;
 
   beforeAll(async () => {
     parity = await openGatewayParity();
@@ -35,6 +36,11 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: documents', () => {
     const prd = await insert(project.id, 'PRD-001', 'PRD', 'published', { raw: '---\nid: PRD-001\n---\n', validation: JSON.stringify([{ severity: 'warning', code: 'x', message: 'm' }]) });
     await insert(project.id, 'FR-001', 'FR', 'draft');
     await insert(sibling.id, 'PRD-002', 'PRD', 'draft');
+    addVersion = (versionNo, markdown) =>
+      parity.pg.ownerPool.query(
+        `INSERT INTO document_versions (org_id, document_id, version_no, reason, rendered_markdown, content_hash) VALUES ($1, $2, $3, 'manual', $4, 'h')`,
+        [org.id, prd, versionNo, markdown],
+      );
     for (const versionNo of [1, 2]) {
       await parity.pg.ownerPool.query(
         `INSERT INTO document_versions (org_id, document_id, version_no, label, reason, rendered_markdown, frontmatter, content_hash, contributors, created_at)
@@ -69,5 +75,23 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: documents', () => {
     await parity.same(`${base}/FR-001/versions`, { cookie: owner.cookie, status: 200 });
     await parity.same(`${base}/PRD-002/versions`, { cookie: owner.cookie, status: 404 });
     await denied(path);
+  });
+
+  test('version diff', async () => {
+    // Few distinct lines, so that there are many ties between removing and adding.
+    const texts = ['', '\n', 'a\nb\nc', 'b\nc\na\n', 'a\nc\na\nb\nb\nñ', 'c\nb\na', 'a\nb\nc'];
+    for (const [index, text] of texts.entries()) await addVersion(10 + index, text);
+    for (const from of texts.keys()) {
+      for (const to of texts.keys()) await parity.same(`${base}/PRD-001/versions/${10 + to}/diff?against=${10 + from}`, { cookie: viewer.cookie, status: 200 });
+    }
+    await parity.same(`${base}/PRD-001/versions/2/diff?against=1`, { cookie: owner.cookie, status: 200 });
+    await parity.same(`${base}/PRD-001/versions/2x/diff?against=1&against=2`, { cookie: owner.cookie, status: 200 });
+    for (const path of ['/PRD-001/versions/x/diff?against=1', '/PRD-001/versions/1/diff', '/PRD-001/versions/1/diff?against=']) {
+      await parity.same(base + path, { cookie: owner.cookie, status: 400 });
+    }
+    for (const path of ['/PRD-001/versions/99/diff?against=1', '/PRD-001/versions/1/diff?against=-1', '/PRD-999/versions/x/diff']) {
+      await parity.same(base + path, { cookie: owner.cookie, status: 404 });
+    }
+    await denied('/PRD-001/versions/1/diff?against=2');
   });
 });

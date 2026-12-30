@@ -25,6 +25,9 @@ const WORKFLOW_STATES: &[&str] = &["draft", "in_review", "published", "archived"
 const DEFAULT_VERSIONS: i64 = 20;
 const MAX_VERSIONS: i64 = 100;
 
+/// Cells of the table a diff may need, 4 bytes each. Node has no limit and runs out of memory.
+const MAX_DIFF_CELLS: usize = 32_000_000;
+
 const SUMMARY: &str =
     "SELECT id::text AS id, doc_id, kind::text AS kind, title, origin::text AS origin, \
      workflow_state::text AS workflow_state, source_path, updated_at";
@@ -34,6 +37,10 @@ pub(crate) fn router() -> Router<AppState> {
         .route(DOCUMENTS, get(list))
         .route(&format!("{DOCUMENTS}/{{doc_id}}"), get(detail))
         .route(&format!("{DOCUMENTS}/{{doc_id}}/versions"), get(versions))
+        .route(
+            &format!("{DOCUMENTS}/{{doc_id}}/versions/{{version_no}}/diff"),
+            get(diff),
+        )
 }
 
 /// `Date.prototype.toISOString`.
@@ -193,4 +200,103 @@ async fn versions(
     Ok(Json(
         json!({ "versions": versions, "total": total, "limit": limit, "offset": offset }),
     ))
+}
+
+/// `Number.parseInt(value, 10)`.
+fn parse_int(value: &str) -> Option<i64> {
+    let pair = form_urlencoded::Serializer::new(String::new())
+        .append_pair("v", value)
+        .finish();
+    Query::parse(&pair).parse_int("v")
+}
+
+async fn diff(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+    Path((_, _, doc_id, version_no)): Path<(String, String, String, String)>,
+    query: Query,
+) -> Result<Json<Value>, ApiError> {
+    access.require(Action::View)?;
+    let mut tx = state.tenant(&access.org_id).await?;
+    let document = find(&mut tx, &access, &doc_id).await?;
+    let (Some(to), Some(from)) = (parse_int(&version_no), query.parse_int("against")) else {
+        return Err(ApiError::validation(
+            "versionNo and against must be integers",
+        ));
+    };
+    let sql = versions_sql("rendered_markdown", "AND version_no = ANY($3::bigint[])");
+    let rows: Vec<Version> = sqlx::query_as(&sql)
+        .bind(&document.summary.id)
+        .bind(&access.org_id)
+        .bind(vec![from, to])
+        .fetch_all(&mut *tx)
+        .await?;
+    drop(tx);
+    let find_version = |wanted: i64| rows.iter().find(|row| i64::from(row.version_no) == wanted);
+    let (Some(from), Some(to)) = (find_version(from), find_version(to)) else {
+        return Err(ApiError::not_found());
+    };
+    let text = |version: &Version| version.rendered_markdown.clone().unwrap_or_default();
+    let (before, after) = (text(from), text(to));
+    let diff =
+        tokio::task::spawn_blocking(move || diff_lines(&before, &after).map(|ops| json!(ops)))
+            .await
+            .map_err(ApiError::internal)?
+            .ok_or_else(|| ApiError::payload_too_large("the versions are too large to compare"))?;
+    Ok(Json(json!({ "from": from, "to": to, "diff": diff })))
+}
+
+#[derive(Serialize)]
+struct LineOp<'a> {
+    r#type: &'static str,
+    line: &'a str,
+}
+
+/// `diffLines` of `packages/collab`: the same operations, ties included. `None` over
+/// [`MAX_DIFF_CELLS`].
+fn diff_lines<'a>(a: &'a str, b: &'a str) -> Option<Vec<LineOp<'a>>> {
+    let lines = |text: &'a str| match text {
+        "" => Vec::new(),
+        _ => text.split('\n').collect::<Vec<_>>(),
+    };
+    let (a, b) = (lines(a), lines(b));
+    let op = |r#type, line| LineOp { r#type, line };
+    // The lines both start with are equal in any case and need no table.
+    let common = a.iter().zip(&b).take_while(|(x, y)| x == y).count();
+    let mut ops: Vec<_> = a[..common].iter().map(|line| op("equal", line)).collect();
+    let (a, b) = (&a[common..], &b[common..]);
+
+    // `table[i * width + j]`: length of the longest common subsequence of `a[i..]` and `b[j..]`.
+    let width = b.len() + 1;
+    let cells = (a.len() + 1)
+        .checked_mul(width)
+        .filter(|cells| *cells <= MAX_DIFF_CELLS)?;
+    let mut table = vec![0_u32; cells];
+    for i in (0..a.len()).rev() {
+        for j in (0..b.len()).rev() {
+            table[i * width + j] = if a[i] == b[j] {
+                table[(i + 1) * width + j + 1] + 1
+            } else {
+                table[(i + 1) * width + j].max(table[i * width + j + 1])
+            };
+        }
+    }
+
+    let (mut i, mut j) = (0, 0);
+    while i < a.len() && j < b.len() {
+        if a[i] == b[j] {
+            ops.push(op("equal", a[i]));
+            i += 1;
+            j += 1;
+        } else if table[(i + 1) * width + j] >= table[i * width + j + 1] {
+            ops.push(op("removed", a[i]));
+            i += 1;
+        } else {
+            ops.push(op("added", b[j]));
+            j += 1;
+        }
+    }
+    ops.extend(a[i..].iter().map(|line| op("removed", line)));
+    ops.extend(b[j..].iter().map(|line| op("added", line)));
+    Some(ops)
 }
