@@ -19,6 +19,26 @@ x-neo4j-common: &neo4j-common
     start_period: 20s
   restart: unless-stopped
 
+# FalkorDB 6.4.1 (PRD-050, docs/model/falkordb-verification.md). The image's defaults lose writes (no AOF), cut results
+# at 10000 rows without an error, time reads out at 1s, have no memory limit per query and no password.
+x-falkordb-common: &falkordb-common
+  image: falkordb/falkordb:6.4.1@sha256:a3eb21e98edac51416f34ef149dd7fc449d74bfe0cbfba40d46018a79e9a925d
+  environment:
+    # The password goes unquoted into the server's arguments: no spaces (generate it with `openssl rand -hex 24`).
+    VALKEY_ARGS: "--requirepass ${FALKORDB_PASSWORD:?FALKORDB_PASSWORD must be set in .env} --appendonly yes"
+    FALKORDB_ARGS: "RESULTSET_SIZE -1 TIMEOUT_DEFAULT 30000 TIMEOUT_MAX 60000 QUERY_MEM_CAPACITY 268435456"
+    BROWSER: "0"
+    # For the healthcheck's valkey-cli.
+    REDISCLI_AUTH: ${FALKORDB_PASSWORD:?FALKORDB_PASSWORD must be set in .env}
+  healthcheck:
+    test: ["CMD-SHELL", "valkey-cli ping | grep -q PONG"]
+    interval: 5s
+    timeout: 5s
+    retries: 30
+    start_period: 10s
+  restart: unless-stopped
+  mem_limit: 1g
+
 x-postgres-common: &postgres-common
   image: postgres:18.6-bookworm@sha256:1c59e2c3c818eaa0f0628f695b36e7c9e362d6b219b36a54a32df645cbd7e1af
   environment:
@@ -124,6 +144,24 @@ services:
     container_name: ${PRDM_TEST_CONTAINER_PREFIX:-prdmanager}-neo4j-test-8
     ports: ["127.0.0.1:${PRDM_NEO4J_WORKER_PORT_PREFIX:-770}8:7687"]
 
+  falkordb:
+    <<: *falkordb-common
+    container_name: prdmanager-falkordb
+    ports:
+      - "127.0.0.1:${PRDM_FALKORDB_PORT:-6379}:6379"
+    volumes:
+      - falkordb-data:/var/lib/falkordb/data
+
+  falkordb-test:
+    <<: *falkordb-common
+    container_name: ${PRDM_TEST_CONTAINER_PREFIX:-prdmanager}-falkordb-test
+    profiles: ["test"]
+    restart: "no"
+    ports:
+      - "127.0.0.1:${PRDM_FALKORDB_TEST_PORT:-6380}:6379"
+    tmpfs:
+      - /var/lib/falkordb/data
+
   postgres:
     <<: *postgres-common
     container_name: prdmanager-postgres
@@ -164,4 +202,5 @@ volumes:
   neo4j-data:
   neo4j-logs:
   neo4j-plugins:
+  falkordb-data:
   postgres-data:
