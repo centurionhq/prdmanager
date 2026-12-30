@@ -18,6 +18,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Ok(());
     }
     let config = Config::from_vars(|name| std::env::var(name).ok())?;
+    // Reads the environment, says whether it would serve its routes, and stops: nothing is opened.
+    if std::env::args().nth(1).as_deref() == Some("check-config") {
+        if config.api.is_none() {
+            return Err(
+                "DATABASE_URL, BETTER_AUTH_SECRET, PRDM_PUBLIC_URL or FALKORDB_PASSWORD is unset"
+                    .into(),
+            );
+        }
+        println!("configuration ok");
+        return Ok(());
+    }
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_new(&config.log_filter)?)
         .init();
