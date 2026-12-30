@@ -14,6 +14,7 @@ mod documents;
 pub mod egress;
 pub mod engine;
 pub mod error;
+pub mod exports;
 mod files;
 mod forwarded;
 mod graph_reads;
@@ -24,6 +25,7 @@ pub mod mcp;
 mod orgs;
 pub mod pagination;
 pub mod permissions;
+pub mod preview;
 mod proxy;
 mod public_site;
 pub mod query;
@@ -67,6 +69,9 @@ pub const HEALTH_PATH: &str = "/_gateway/health";
 /// left as member of an organization is removed, as Node does at startup. A failure is logged and
 /// does not keep the server from starting.
 pub async fn startup(config: &Config) {
+    if let Some(settings) = &config.api {
+        exports::start(settings).await;
+    }
     let Some(settings) = config
         .api
         .as_ref()

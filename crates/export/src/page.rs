@@ -79,3 +79,19 @@ pub fn at_end_of_body(html: &str, markup: &str) -> Result<String, Error> {
     let at = html.rfind("</body>").ok_or(Error::DesignTooComplex)?;
     Ok(format!("{}{markup}{}", &html[..at], &html[at..]))
 }
+
+/// The screen at `path` as the preview serves it (`preview/listener.ts`): sanitized, with what it
+/// embeds, and without the speaker notes of a deck. Another screen only has to exist, so that a link
+/// to it is kept; its content is not embedded.
+///
+/// # Errors
+/// [`Error::NoScreen`] or [`Error::DesignTooComplex`].
+pub fn preview(design: &Design, path: &str) -> Result<String, Error> {
+    let mut nodes = tree(design, path)?;
+    if design.deck {
+        cut_notes(&mut nodes, 0);
+    }
+    let mut page = String::new();
+    serialize(&nodes, 0, false, &mut page);
+    Ok(page)
+}

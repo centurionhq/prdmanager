@@ -1930,6 +1930,7 @@ dependencies = [
  "lettre",
  "percent-encoding",
  "prdm-design-html",
+ "prdm-export",
  "redis",
  "regex",
  "reqwest",

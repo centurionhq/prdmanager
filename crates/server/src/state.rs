@@ -59,6 +59,8 @@ pub struct Settings {
     /// `PRDM_GATEWAY_ROUTES=1`: the MCP methods and routes of the app that were left to Node
     /// (WO-1364). Off by default.
     pub(crate) routes: bool,
+    /// Design exports and previews (WO-1362). Off by default.
+    pub(crate) exports: crate::exports::Flags,
 }
 
 /// What `/api/auth/*` needs besides the rest.
@@ -182,6 +184,7 @@ impl Settings {
             auth,
             design,
             design_jobs_per_day: design_jobs_per_day.into(),
+            exports: crate::exports::Flags::from_vars(var)?,
             namespace: var("FALKORDB_GRAPH_NAMESPACE"),
             live_docs,
             node_env: var("NODE_ENV"),
@@ -225,6 +228,10 @@ impl FromRef<AppState> for BearerAuth {
 }
 
 impl AppState {
+    pub(crate) fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
     pub(crate) fn new(settings: &Settings, trust_proxy: bool) -> Self {
         let pool = PgPoolOptions::new()
             .max_connections(10)

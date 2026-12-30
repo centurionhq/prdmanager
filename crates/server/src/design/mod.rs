@@ -22,6 +22,7 @@ mod requests;
 pub(crate) mod routes;
 mod rows;
 mod screens;
+pub mod source;
 mod store;
 mod system_routes;
 pub mod systems;
