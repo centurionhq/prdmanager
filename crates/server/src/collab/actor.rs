@@ -6,7 +6,7 @@ use std::future::Future;
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
-use super::permissions::Grant;
+use super::{outbox::Outbox, permissions::Grant};
 
 /// One document of one socket.
 pub type ConnectionId = u64;
@@ -14,25 +14,35 @@ pub type ConnectionId = u64;
 /// What a connection tells the actor of its document. The payloads are the ones of the protocol.
 #[derive(Debug)]
 pub enum RoomMessage {
-    /// Frames for the connection go to `outbox`; a connection whose outbox is full is dropped.
     Join {
         connection: ConnectionId,
         user_id: String,
-        outbox: mpsc::Sender<Bytes>,
+        outbox: Outbox,
     },
-    /// The client's state vector: it wants what it lacks.
+    /// The client's state vector: the actor answers with what it lacks and with its own.
     SyncStep1 {
         connection: ConnectionId,
         state_vector: Bytes,
     },
-    /// Changes of a connection that may write. A reader's never get here.
+    /// Changes of a connection that may write (a sync step 2 or an update). The actor stores them
+    /// before it sends them to anyone, and then answers with `sync_status`.
     Update {
         connection: ConnectionId,
         update: Bytes,
     },
+    /// A reader's sync step 2: never applied. The actor only answers whether it held anything new.
+    Offered {
+        connection: ConnectionId,
+        update: Bytes,
+    },
+    /// One entry, already sanitized. An id another connection holds is ignored; the ids of a
+    /// connection leave with it.
     Awareness {
         connection: ConnectionId,
         update: Bytes,
+    },
+    QueryAwareness {
+        connection: ConnectionId,
     },
     Leave {
         connection: ConnectionId,

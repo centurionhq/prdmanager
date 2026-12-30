@@ -32,7 +32,7 @@ serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "0.10"
 subtle = "2"
 sqlx = { version = "=0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "derive", "chrono", "uuid", "json"] }
-axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "json"] }
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "json", "ws"] }
 tokio = { version = "=1.55.1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "sync", "time"] }
 reqwest = { version = "=0.13.6", default-features = false, features = ["stream", "rustls"] }
 hyper = { version = "1", features = ["http1", "server"] }
@@ -51,8 +51,9 @@ yrs = "=0.28.2"
 # SDD-179 go/no-go only: `examples/collab_proto.rs` and `tests/collab_corpus.rs`. The gateway does not get
 # these features.
 [dev-dependencies]
-axum = { version = "=0.8.9", default-features = false, features = ["ws"] }
 yrs = { version = "=0.28.2", features = ["weak"] }
+# `tests/collab_ws.rs` talks to its Node peer while both run.
+tokio = { version = "=1.55.1", features = ["process"] }
 
 # The system allocator keeps what a burst of reads took; jemalloc's background thread gives it back.
 [target.'cfg(target_os = "linux")'.dependencies]
