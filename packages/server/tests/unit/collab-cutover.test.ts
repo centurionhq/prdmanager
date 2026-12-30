@@ -12,7 +12,7 @@ let dir: string;
 beforeEach(() => {
   dir = makeTmpDir();
   for (const [name, body] of [
-    ['systemctl', 'echo "systemctl $*" >>"$LOG"'],
+    ['systemctl', 'echo "systemctl $*" >>"$LOG"; [ -z "$NO_COLLAB_UNIT" ] || case "$*" in *prdm-collab*) exit 1 ;; esac'],
     ['owner', 'echo "owner $*" >>"$LOG"; [ "$1" != "$OWNER_FAILS" ]'],
     ['curl', 'printf 401'],
   ] as const) {
@@ -53,6 +53,13 @@ test('the rollback stops both writers before it switches, and removes the route'
   expect(at(back, 'systemctl disable --now prdm-collab.service')).toBeLessThan(at(back, 'owner node'));
   expect(at(back, 'systemctl stop prdm-server.service')).toBeLessThan(at(back, 'owner node'));
   expect(existsSync(dropin)).toBe(false);
+});
+
+test('the rollback brings Node back when the Rust unit was never installed', () => {
+  const { status, calls } = run('node', { NO_COLLAB_UNIT: '1' });
+
+  expect(status).toBe(0);
+  expect(calls).toContain('systemctl start prdm-server.service');
 });
 
 test('a switch that fails stops there, without starting Node on a half done cutover', () => {

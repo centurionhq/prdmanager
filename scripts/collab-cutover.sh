@@ -55,7 +55,11 @@ else
   step "stopping the Node server"
   $systemctl stop prdm-server.service
   step "stopping prdm-collab, which stores its open documents"
-  $systemctl disable --now prdm-collab.service
+  # A cutover that failed for lack of the unit leaves nothing to disable; Node must still come back.
+  if ! $systemctl disable --now prdm-collab.service && $systemctl is-active --quiet prdm-collab.service; then
+    echo "collab-cutover: prdm-collab did not stop" >&2
+    exit 1
+  fi
   step "switching the owner to node"
   $owner node
   step "taking /collab back from the gateway"
