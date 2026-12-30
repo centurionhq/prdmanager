@@ -105,6 +105,7 @@ import { registerCsrfEnforcement, registerCsrfPlugins } from './csrf/register-cs
 import { setErrorHandler, setNotFoundHandler } from './errors.js';
 import type { ServerEnv } from './env.js';
 import { resolveLoggerOption } from './logging.js';
+import { installNodeOff } from './node-off.js';
 import type { Mailer } from './mailer.js';
 import { buildAuthRateLimiters } from './rate-limit/auth-rate-limits.js';
 import { buildBearerAuthRateLimiter } from './rate-limit/bearer-rate-limits.js';
@@ -246,6 +247,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
   // Unconditional (not gated behind `pool && mailer`): every response — health check, a bare 404,
   // /api/app/* alike — carries these (SDD-006 §Cabeceras).
   registerSecurityHeaders(app, env);
+  if (env.nodeOff) installNodeOff(app);
 
   // One runner for every agent route family, built further down, once there is a model.
   let turnRunner: AgentTurnRunner | undefined;
