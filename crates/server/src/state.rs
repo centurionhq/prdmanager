@@ -18,8 +18,9 @@ use sqlx::{
 use tokio::sync::OnceCell;
 
 use crate::{
-    auth::{session_cookie_name, SessionAuth},
+    auth::{session_cookie_name, BearerAuth, SessionAuth},
     error::ApiError,
+    store::graph::GraphPublisher,
 };
 
 /// The query parameters [`AppState::graph_rows`] takes.
@@ -36,9 +37,13 @@ pub struct Settings {
     database: PgConnectOptions,
     secret: String,
     pub(crate) public_url: Url,
+    /// `PRDM_PUBLIC_URL` as it was written: the audience of the OIDC tokens.
+    pub(crate) audience: String,
     /// `PRDM_PREVIEW_URL`, as an origin.
     pub(crate) preview_origin: Option<String>,
     falkor_url: String,
+    /// `PRDM_TRUSTED_ORIGINS`: who may send a request that writes.
+    trusted_origins: Vec<String>,
     namespace: Option<String>,
     pub(crate) node_env: Option<String>,
 }
@@ -70,6 +75,7 @@ impl Settings {
         if secret.len() < 32 {
             return Err("BETTER_AUTH_SECRET must be at least 32 bytes".into());
         }
+        let audience = public_url.clone();
         let public_url = Url::parse(&public_url).map_err(|_| "PRDM_PUBLIC_URL is not a URL")?;
         let preview_origin = var("PRDM_PREVIEW_URL")
             .map(|value| {
@@ -99,11 +105,27 @@ impl Settings {
             database,
             secret,
             public_url,
+            audience,
             preview_origin,
             falkor_url: format!("falkor://:{password}@{host}:{port}"),
+            trusted_origins: var("PRDM_TRUSTED_ORIGINS")
+                .unwrap_or_default()
+                .split(',')
+                .map(str::trim)
+                .filter(|origin| !origin.is_empty())
+                .map(str::to_owned)
+                .collect(),
             namespace: var("FALKORDB_GRAPH_NAMESPACE"),
             node_env: var("NODE_ENV"),
         }))
+    }
+}
+
+impl Settings {
+    /// Where the writes publish the graph; `None` leaves it to Node.
+    pub(crate) fn graph_publisher(&self) -> Option<GraphPublisher> {
+        let url = self.falkor_url.replacen("falkor://", "redis://", 1);
+        GraphPublisher::new(&url, self.namespace.clone()).ok()
     }
 }
 
@@ -112,9 +134,14 @@ impl Settings {
 pub struct AppState {
     pool: PgPool,
     auth: SessionAuth,
+    bearer: BearerAuth,
     /// Connects on the first read, and again on the next one if that fails.
     falkor: Arc<OnceCell<FalkorAsyncClient>>,
     settings: Arc<Settings>,
+    /// Where the writes publish the graph.
+    graph: Option<GraphPublisher>,
+    /// `PRDM_TRUST_PROXY`.
+    trust_proxy: bool,
 }
 
 impl FromRef<AppState> for SessionAuth {
@@ -123,8 +150,14 @@ impl FromRef<AppState> for SessionAuth {
     }
 }
 
+impl FromRef<AppState> for BearerAuth {
+    fn from_ref(state: &AppState) -> Self {
+        state.bearer.clone()
+    }
+}
+
 impl AppState {
-    pub(crate) fn new(settings: &Settings) -> Self {
+    pub(crate) fn new(settings: &Settings, trust_proxy: bool) -> Self {
         let pool = PgPoolOptions::new()
             .max_connections(10)
             .acquire_timeout(Duration::from_secs(5))
@@ -132,11 +165,29 @@ impl AppState {
         let cookie =
             session_cookie_name(settings.node_env.as_deref(), settings.public_url.as_str());
         Self {
-            auth: SessionAuth::new(pool.clone(), &settings.secret, cookie),
+            auth: SessionAuth::new(pool.clone(), &settings.secret, cookie)
+                .with_trusted_origins(&settings.trusted_origins),
+            bearer: BearerAuth::new(pool.clone(), trust_proxy, &settings.trusted_origins),
             pool,
             falkor: Arc::default(),
             settings: Arc::new(settings.clone()),
+            trust_proxy,
+            // The same server and password as the reads, in the scheme of the `redis` client.
+            graph: GraphPublisher::new(
+                &settings.falkor_url.replacen("falkor:", "redis:", 1),
+                settings.namespace.clone(),
+            )
+            .map_err(|error| tracing::error!(%error, "writes of the graph are left to Node"))
+            .ok(),
         }
+    }
+
+    pub(crate) fn graph_publisher(&self) -> Option<&GraphPublisher> {
+        self.graph.as_ref()
+    }
+
+    pub(crate) fn trust_proxy(&self) -> bool {
+        self.trust_proxy
     }
 
     /// The `prdm_app` pool, for the tables without row level security (`user`, `organization`,
@@ -158,6 +209,18 @@ impl AppState {
             .execute(&mut *tx)
             .await?;
         Ok(tx)
+    }
+
+    /// Where the reads that find a project dirty publish its graph.
+    ///
+    /// # Errors
+    /// If the settings of the graph store do not hold.
+    pub(crate) fn publisher(&self) -> Result<GraphPublisher, ApiError> {
+        let url = self
+            .settings
+            .falkor_url
+            .replacen("falkor://", "redis://", 1);
+        GraphPublisher::new(&url, self.settings.namespace.clone()).map_err(ApiError::internal)
     }
 
     /// Runs a read-only query on the graph of one project and returns its rows as JSON values.

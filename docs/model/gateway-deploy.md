@@ -1,7 +1,7 @@
 # Poner la puerta de entrada en Rust delante de Node, y volver atrás (WO-1290, PRD-050)
 
-La puerta (`prdm-server`) sirve ella las lecturas migradas y reenvía a Node todo lo demás: escrituras, login,
-colaboración, agente y MCP. Los pasos los corre una persona, en el checkout que ejecuta `prdm-server.service`
+La puerta (`prdm-server`) sirve ella las lecturas y escrituras migradas y reenvía a Node todo lo demás: login,
+colaboración, agente, las herramientas MCP de diseño y lo que no puede terminar igual que Node. Los pasos los corre una persona, en el checkout que ejecuta `prdm-server.service`
 (`$LIVE`). No hay cambios de datos ni de esquema.
 
 ## Puertos
@@ -24,6 +24,7 @@ La unit carga el mismo `.env` que Node, así que los valores son los mismos:
 | `DATABASE_URL` | Postgres, con el rol `prdm_app` (nunca `prdm_owner`: se saltaría la seguridad por fila) |
 | `BETTER_AUTH_SECRET` | verificar la cookie de sesión |
 | `PRDM_PUBLIC_URL` | nombre de la cookie y cabeceras de seguridad |
+| `PRDM_TRUSTED_ORIGINS` | chequeo de origen de los pedidos que escriben |
 | `FALKORDB_PASSWORD` (y `FALKORDB_HOST`, `PRDM_FALKORDB_PORT`, `FALKORDB_GRAPH_NAMESPACE`) | leer el grafo |
 | `DEEPSEEK_API_KEY` | que las lecturas de Construir existan, igual que en Node |
 | `NODE_ENV`, `PRDM_PREVIEW_URL` | nombre de la cookie, HSTS y `frame-src` |
@@ -40,6 +41,26 @@ antes (no tiene que imprimir nada):
 ```bash
 grep -nE '^[[:space:]]*export |^[A-Za-z_]+=[^"'"'"']*[[:space:]]#' .env | cut -d= -f1
 ```
+
+## Qué escribe la puerta (fase 3, SDD-178, WO-1323)
+
+- En la app: crear y publicar documentos, generar, reclamar, completar y cancelar Work Orders, y triar, cerrar y
+  marcar duplicado el feedback.
+- En `/api/v1`: informes de código (con OIDC de GitHub Actions), reconocimiento de drift, `impacts_paths` e
+  importación.
+- En el MCP remoto: las herramientas de Work Orders, feedback, documentos y `sync_impacts_paths`.
+
+Node y la puerta escriben la misma base y el mismo grafo a la vez, con el mismo bloqueo por proyecto en Postgres.
+Lo que necesita a Node (un documento abierto en un editor, un pedido que la puerta rechazaría) se le reenvía sin
+haber escrito nada; después de un intento de commit no se reenvía nunca. No hay cambios de esquema respecto de
+Node: la vuelta atrás no toca datos.
+
+- **Límites por minuto**: cada proceso cuenta los suyos (MCP, 120 por token; informes de código, 30). Con la puerta
+  delante, un token puede llegar al doble mientras parte de sus pedidos los resuelva Node.
+- **Salida a internet**: para verificar el OIDC, la puerta baja las claves de
+  `token.actions.githubusercontent.com`. Si no puede, el informe queda como `preview`.
+- **Claves de prueba**: `PRDM_TEST_GITHUB_OIDC_JWKS` solo existe en los binarios de desarrollo; el `release` no la
+  lee.
 
 ## Desplegar
 
@@ -69,8 +90,10 @@ ss -ltn | grep -E ':(4601|4610) '                     # los dos solo en 127.0.0.
 journalctl --user -u prdm-gateway.service -n 30       # sin "everything is proxied" ni "request failed"
 ```
 
-Y en el navegador, por la URL de siempre: iniciar sesión, abrir el Árbol, editar un documento (colaboración) y
-mandar un mensaje en Construir (respuesta en vivo).
+Y en el navegador, por la URL de siempre: iniciar sesión, abrir el Árbol, editar un documento (colaboración),
+mandar un mensaje en Construir (respuesta en vivo), y reclamar y cancelar una Work Order de prueba (escritura de la
+puerta). Desde un agente, `get_project` y `submit_feedback` por el MCP remoto. En la CI, que el informe de la rama
+principal siga quedando como `baseline`.
 
 ## Vuelta atrás
 
@@ -81,7 +104,8 @@ systemctl --user daemon-reload
 systemctl --user restart prdm-server.service          # Node vuelve a 4601
 ```
 
-Node conserva todas sus rutas: no hace falta volver de commit.
+Node conserva todas sus rutas: no hace falta volver de commit. Lo que escribió la puerta queda como si lo hubiera
+escrito Node.
 
 ## Al actualizar después
 
@@ -92,7 +116,7 @@ los sistemas de diseño incluidos o el `.env`:
 cargo build --release -p prdm-server && systemctl --user restart prdm-gateway.service
 ```
 
-Un cambio en una lectura migrada hay que hacerlo en Node y en la puerta: las pruebas de paridad (`test:db`) las
+Un cambio en una lectura o escritura migrada hay que hacerlo en Node y en la puerta: las pruebas de paridad (`test:db`) las
 comparan.
 
 ## Memoria medida (2026-12-30)
@@ -110,9 +134,21 @@ RSS en MiB (PSS entre paréntesis).
 | Sin puerta, solo `graph/full` y `graph/tree` | 205 (162) | — | 25 |
 | Con puerta, solo `graph/full` y `graph/tree` (90 s) | 150 (107) | 160 (158) | 45 |
 
-La puerta no devuelve al sistema casi nada de lo que usó (queda en 130 a 150 MiB después de la carga), pero no
-sigue creciendo. En reposo la app gana unos 8 MiB; bajo carga, la suma de los dos procesos supera a la de Node
-solo, a cambio de atender unas tres veces más. El ahorro de memoria llega cuando Node se apague.
+La puerta usa jemalloc (dos arenas y purga al segundo, fijadas al compilar en `.cargo/config.toml`), así que
+devuelve lo que usó. Medido con la puerta sola, binario `release`, 8 pedidos a la vez durante 40 s sobre el
+grafo completo, el árbol, las órdenes y un nodo (500 documentos, 2000 órdenes, 1000 commits), RSS en MiB:
+
+| Asignador | En reposo | Pico | 15 s después | Pedidos en 40 s |
+|---|---|---|---|---|
+| glibc con `MALLOC_ARENA_MAX=2` (antes) | 8 | 189 | 166 | 2292 |
+| jemalloc | 9 | 182 a 203 | 20 | 6575 |
+
+Las dos columnas de la tabla anterior que miden a la puerta bajo carga son de antes del cambio. Compilar fuera
+del repositorio (sin `.cargo/config.toml`) deja los valores por defecto de jemalloc, con picos de más de 1 GB:
+compilar siempre desde `$LIVE`.
 
 El pico lo ponen las lecturas del grafo completo hechas a la vez. `MemoryMax=512M` deja lugar para eso y para una
 comparación de versiones grande (la tabla puede llegar a 128 MB, y se calcula de a una).
+
+Con escrituras (fase 3, 2026-12-30), binario `release`: 10 MiB en reposo, y un pico de 34 MiB con 200 llamadas MCP
+de escritura a la vez repartidas entre Node y la puerta sobre un proyecto de pocos documentos.

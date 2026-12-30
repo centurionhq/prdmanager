@@ -4,20 +4,27 @@ mod api;
 pub mod auth;
 pub mod config;
 mod construir;
+pub mod derived;
 mod designs;
 mod documents;
+pub mod engine;
 pub mod error;
 mod files;
 mod forwarded;
 mod graph_reads;
 mod history;
+pub mod mcp;
 mod orgs;
 pub mod pagination;
 pub mod permissions;
 mod proxy;
 pub mod query;
+pub mod rules;
 mod server;
 pub mod state;
+pub mod store;
+pub mod sync;
+pub mod writes;
 
 use axum::{extract::Request, routing::get, Json, Router};
 use config::Config;
@@ -37,7 +44,7 @@ pub fn app(config: &Config) -> Router {
     let proxy = proxy::router(config);
     let mut router = Router::new();
     if let Some(settings) = &config.api {
-        router = router.merge(api::router(settings, proxy.clone()));
+        router = router.merge(api::router(settings, config.trust_proxy, proxy.clone()));
     }
     router
         .route(

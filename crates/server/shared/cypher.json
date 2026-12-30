@@ -1,0 +1,72 @@
+{
+ "LABEL_OF": "[l IN labels(n) WHERE l <> 'Node'][0]",
+ "MAX_DEPTH": 25,
+ "INDEXES": [
+  "CREATE INDEX FOR (n:Node) ON (n.id)",
+  "CREATE INDEX FOR (n:WorkOrder) ON (n.id)",
+  "CREATE INDEX FOR (n:CodeRef) ON (n.key)",
+  "CREATE INDEX FOR (n:Commit) ON (n.sha)",
+  "CREATE INDEX FOR (n:Actor) ON (n.id)",
+  "CREATE FULLTEXT INDEX FOR (n:Node) ON (n.title, n.body, n.tags_text) OPTIONS {stopwords: [], nostem: true}"
+ ],
+ "UNIQUE_CONSTRAINTS": [
+  [
+   "Node",
+   "id"
+  ],
+  [
+   "CodeRef",
+   "key"
+  ],
+  [
+   "Commit",
+   "sha"
+  ],
+  [
+   "Actor",
+   "id"
+  ]
+ ],
+ "CLEAR_PROJECT": "MATCH (n) WHERE NOT n:Project DETACH DELETE n",
+ "PROJECT_FINGERPRINT_CHECK": "MATCH (p:Project {id: $projectId}) RETURN p.root_fingerprint AS fingerprint",
+ "PROJECT_UPSERT": "\n  MERGE (p:Project {id: $projectId})\n  SET p.name = $name, p.updated_at = $updatedAt, p.root_fingerprint = coalesce(p.root_fingerprint, $root),\n      p.commits_branch = $commitsBranch, p.commits_sha = $commitsSha, p.commits_reported_at = $commitsReportedAt",
+ "MERGE_ACTORS": "\n  UNWIND $actors AS a\n  MERGE (x:Actor {project_id: $projectId, id: a.id}) SET x.kind = a.kind, x.ref = 'actor:' + a.id, x.title = a.id\n  WITH x, a UNWIND a.workOrders AS woId\n  MATCH (wo:Node {project_id: $projectId, id: woId}) MERGE (wo)-[:ASSIGNED_TO]->(x)",
+ "MERGE_GOVERNED": "\n  UNWIND $governed AS g\n  MERGE (c:CodeRef {project_id: $projectId, key: g.key})\n  SET c.path = g.path, c.symbol = g.symbol, c.hash = g.hash, c.ref = 'code:' + g.key\n  WITH c, g MATCH (bp:Node {project_id: $projectId, id: g.blueprintId})\n  MERGE (c)-[r:GOVERNED_BY]->(bp) SET r.status = g.status, r.reason = g.reason",
+ "MERGE_COMMITS": "\n  UNWIND $commits AS c\n  MERGE (x:Commit {project_id: $projectId, sha: c.sha})\n  SET x.author = c.author, x.date = c.date, x.subject = c.subject, x.refs = c.refs, x.files = c.files, x.parentCount = size(coalesce(c.parents, [])), x.ref = 'commit:' + substring(c.sha, 0, 7)\n  WITH x, c UNWIND c.refs AS woId\n  MATCH (wo:WorkOrder {project_id: $projectId, id: woId}) MERGE (x)-[:RESOLVES]->(wo)",
+ "MERGE_BELONGS_TO": "\n  MATCH (p:Project {id: $projectId})\n  MATCH (n) WHERE (n:Node OR n:CodeRef OR n:Commit OR n:Actor) AND n.project_id = $projectId\n  MERGE (n)-[:BELONGS_TO]->(p)",
+ "PROJECT_RECORD": "\n  MATCH (p:Project)\n  OPTIONAL MATCH (n) WHERE n:Node OR n:CodeRef OR n:Commit OR n:Actor\n  RETURN p.id AS id, p.name AS name, p.root_fingerprint AS rootFingerprint, p.updated_at AS updatedAt, count(n) AS nodeCount",
+ "PROJECT_VERSION": "MATCH (p:Project {id: $projectId}) RETURN p.updated_at AS version",
+ "GET_NODE": "\n  MATCH (n:Node {project_id: $projectId, id: $id})\n  CALL { WITH n OPTIONAL MATCH (n)-[r]->(m) WHERE type(r) <> 'BELONGS_TO'\n    RETURN collect(CASE WHEN r IS NULL THEN null ELSE {type: type(r), direction: 'out', ref: m.ref, title: coalesce(m.title, m.subject, m.key, m.id), props: properties(r)} END) AS outLinks }\n  CALL { WITH n OPTIONAL MATCH (n)<-[r]-(m) WHERE type(r) <> 'BELONGS_TO'\n    RETURN collect(CASE WHEN r IS NULL THEN null ELSE {type: type(r), direction: 'in', ref: m.ref, title: coalesce(m.title, m.subject, m.key, m.id), props: properties(r)} END) AS inLinks }\n  RETURN n {.*, label: [l IN labels(n) WHERE l <> 'Node'][0]} AS node, outLinks + inLinks AS links",
+ "SEARCH": "\n  CALL db.idx.fulltext.queryNodes('Node', $query) YIELD node AS n, score\n  WITH n, score WHERE n.project_id = $projectId AND (size($labels) = 0 OR any(l IN labels(n) WHERE l IN $labels))\n  RETURN n.id AS id, [l IN labels(n) WHERE l <> 'Node'][0] AS label, n.title AS title, n.status AS status, score\n  ORDER BY score DESC LIMIT $limit",
+ "FULL_GRAPH": "\n  CALL { MATCH (n) WHERE (n:Node OR n:CodeRef OR n:Commit) AND n.project_id = $projectId RETURN collect(n) AS ns }\n  CALL {\n    MATCH (a)-[r:EVOLVES_FROM|ARCHITECTS|IMPLEMENTS|PROVIDES_CONTEXT_FOR|INFORMS|JUSTIFIED_BY|GOVERNED_BY|RESOLVES]->(b)\n    WHERE a.project_id = $projectId AND b.project_id = $projectId\n    RETURN collect(r) AS rs\n  }\n  \n  RETURN [n IN ns | {ref: n.ref, label: [l IN labels(n) WHERE l <> 'Node'][0], kind: n.kind, title: coalesce(n.title, n.subject, n.key, n.id), status: n.status, date: n.date, sha: n.sha}] AS nodes,\n         [r IN rs | {from: startNode(r).ref, to: endNode(r).ref, type: type(r), status: r.status, reviewNeeded: coalesce(r.review_needed, false)}] AS edges",
+ "BRANCH_START": "MATCH (start:Node {project_id: $projectId, id: $id}) WITH start AS found\n  RETURN id(found) AS nid, {ref: found.ref, label: [l IN labels(found) WHERE l <> 'Node'][0], kind: found.kind, title: coalesce(found.title, found.subject, found.key, found.id), status: found.status, date: found.date, sha: found.sha} AS node",
+ "BRANCH_LEVELS": [
+  "\n  UNWIND $frontier AS i MATCH (a:Node {project_id: $projectId, id: i})-[r:EVOLVES_FROM|ARCHITECTS|IMPLEMENTS|PROVIDES_CONTEXT_FOR|INFORMS|JUSTIFIED_BY]->(x)\n  WITH x AS found, r AS link\n  RETURN id(found) AS xid, id(link) AS rid, {ref: found.ref, label: [l IN labels(found) WHERE l <> 'Node'][0], kind: found.kind, title: coalesce(found.title, found.subject, found.key, found.id), status: found.status, date: found.date, sha: found.sha} AS node,\n         {from: startNode(link).ref, to: endNode(link).ref, type: type(link), status: link.status, reviewNeeded: coalesce(link.review_needed, false)} AS edge",
+  "\n  UNWIND $frontier AS i MATCH (a:Node {project_id: $projectId, id: i})<-[r:EVOLVES_FROM|ARCHITECTS|IMPLEMENTS|PROVIDES_CONTEXT_FOR|INFORMS|JUSTIFIED_BY|GOVERNED_BY|RESOLVES]-(x)\n  WITH x AS found, r AS link\n  RETURN id(found) AS xid, id(link) AS rid, {ref: found.ref, label: [l IN labels(found) WHERE l <> 'Node'][0], kind: found.kind, title: coalesce(found.title, found.subject, found.key, found.id), status: found.status, date: found.date, sha: found.sha} AS node,\n         {from: startNode(link).ref, to: endNode(link).ref, type: type(link), status: link.status, reviewNeeded: coalesce(link.review_needed, false)} AS edge"
+ ],
+ "LIST_WORK_ORDERS": "\n  MATCH (wo:WorkOrder {project_id: $projectId})\n  WHERE ($status IS NULL OR wo.status = $status) AND ($blueprint IS NULL OR $blueprint IN [(wo)-[:IMPLEMENTS]->(x:Blueprint {project_id: $projectId}) | x.id])\n  OPTIONAL MATCH (c:Commit {project_id: $projectId})-[:RESOLVES]->(wo)\n  WITH wo, c ORDER BY c.date DESC, c.sha DESC\n  WITH wo, collect(c.sha) AS landed\n  OPTIONAL MATCH (wo)-[:IMPLEMENTS]->(b:Blueprint {project_id: $projectId})\n  WITH wo, landed, b ORDER BY b.id\n  WITH wo, landed, collect(b.id) AS blueprints\n  RETURN wo.id AS id, wo.title AS title, wo.status AS status, wo.assigned_to AS assignedTo, wo.source_path AS sourcePath,\n         wo.created_at AS createdAt, wo.claimed_at AS claimedAt, landed[0] AS landedCommitSha, blueprints\n  ORDER BY wo.id",
+ "WORK_ORDER_CONTEXT": "\n  MATCH (wo:WorkOrder {project_id: $projectId, id: $id})\n  CALL {\n    WITH wo\n    OPTIONAL MATCH (wo)-[:IMPLEMENTS]->(bp:Blueprint {project_id: $projectId})\n    WITH bp ORDER BY bp.id RETURN collect(bp {.*, label: 'Blueprint'}) AS blueprints\n  }\n  CALL {\n    WITH wo\n    OPTIONAL MATCH (wo)-[:IMPLEMENTS]->(:Blueprint {project_id: $projectId})-[:ARCHITECTS]->(:Feature {project_id: $projectId})-[:EVOLVES_FROM*0..25]->(f:Feature) WHERE f.project_id = $projectId\n    WITH DISTINCT f ORDER BY f.id RETURN collect(f {.*, label: 'Feature'}) AS features\n  }\n  CALL {\n    WITH wo\n    OPTIONAL MATCH (wo)-[:IMPLEMENTS]->(:Blueprint {project_id: $projectId})-[:ARCHITECTS]->(:Feature {project_id: $projectId})-[:EVOLVES_FROM*0..25]->(:Feature)<-[:PROVIDES_CONTEXT_FOR|INFORMS]-(n) WHERE n.project_id = $projectId\n    WITH DISTINCT n ORDER BY n.id RETURN collect(n {.*, label: [l IN labels(n) WHERE l <> 'Node'][0]}) AS context\n  }\n  CALL {\n    WITH wo\n    OPTIONAL MATCH (wo)-[:IMPLEMENTS]->(bp:Blueprint {project_id: $projectId})<-[g:GOVERNED_BY]-(c:CodeRef {project_id: $projectId})\n    WITH c, g, bp ORDER BY c.key\n    RETURN collect(CASE WHEN c IS NULL THEN null ELSE {key: c.key, path: c.path, symbol: c.symbol, status: g.status, reason: g.reason, blueprint: bp.id} END) AS code\n  }\n  CALL {\n    WITH wo\n    OPTIONAL MATCH (c:Commit {project_id: $projectId})-[:RESOLVES]->(wo)\n    WITH c ORDER BY c.date DESC RETURN collect(c {.sha, .subject, .author, .date}) AS commits\n  }\n  RETURN wo {.*, label: 'WorkOrder'} AS workOrder, blueprints, features, context, code, commits",
+ "METRICS_RAW": "\n  CALL {\n    MATCH ()-[g:GOVERNED_BY]->(bp) WHERE bp.project_id = $projectId\n    RETURN count(g) AS governedTotal, sum(CASE WHEN g.status = 'synced' THEN 1 ELSE 0 END) AS governedSynced\n  }\n  CALL {\n    MATCH (f:Feature {project_id: $projectId})\n    WITH f ORDER BY f.id\n    RETURN collect({id: f.id, kind: f.kind, title: coalesce(f.title, f.id), status: coalesce(f.status, ''),\n                    links: [(f)-[:EVOLVES_FROM|JUSTIFIED_BY]-(n:Feature) | n.id],\n                    governed: size([(f)<-[:ARCHITECTS]-(:Blueprint {project_id: $projectId})<-[:GOVERNED_BY]-(c:CodeRef {project_id: $projectId}) | c.key]) > 0}) AS features\n  }\n  CALL {\n    MATCH (c:Commit {project_id: $projectId})\n    OPTIONAL MATCH (c)-[:RESOLVES]->(:WorkOrder)-[:IMPLEMENTS]->(:Blueprint)-[:ARCHITECTS]->(ft:Feature)\n    WITH c, count(ft) AS paths\n    RETURN count(c) AS commitsTotal,\n           sum(CASE WHEN size(c.refs) > 0 THEN 1 ELSE 0 END) AS commitsWithRefs,\n           sum(CASE WHEN paths > 0 THEN 1 ELSE 0 END) AS commitsTraced\n  }\n  CALL {\n    MATCH (wo:WorkOrder {project_id: $projectId}) WITH wo ORDER BY wo.id\n    RETURN collect({id: wo.id, status: wo.status, assignedTo: wo.assigned_to, createdAt: wo.created_at, claimedAt: wo.claimed_at, completedAt: wo.completed_at}) AS workOrders\n  }\n  CALL {\n    OPTIONAL MATCH (p:Project {id: $projectId})\n    RETURN p.commits_branch AS commitsBranch, p.commits_sha AS commitsSha, p.commits_reported_at AS commitsReportedAt\n  }\n  RETURN governedTotal, governedSynced, features, commitsTotal, commitsWithRefs, commitsTraced, workOrders, commitsBranch, commitsSha, commitsReportedAt",
+ "UNTRACED_COMMITS": "\n  MATCH (c:Commit {project_id: $projectId})\n  WITH c, size(c.refs) > 0 AS hasRefs\n  WHERE NOT (c)-[:RESOLVES]->(:WorkOrder)-[:IMPLEMENTS]->(:Blueprint)-[:ARCHITECTS]->(:Feature)\n  WITH hasRefs, CASE\n    WHEN coalesce(c.parentCount, 0) >= 2 THEN 'merge'\n    WHEN (size(coalesce(c.files, [])) > 0 AND all(f IN coalesce(c.files, []) WHERE f STARTS WITH 'docs/' OR f STARTS WITH '.prdm/' OR f STARTS WITH 'design/' OR f ENDS WITH '.md'))\n      OR (size(coalesce(c.files, [])) = 0 AND coalesce(c.subject, '') =~ $bookkeepingSubject) THEN 'bookkeeping'\n    ELSE 'code'\n  END AS cls\n  WITH count(*) AS total,\n       coalesce(sum(CASE WHEN hasRefs THEN 1 ELSE 0 END), 0) AS danglingRefs,\n       coalesce(sum(CASE WHEN cls = 'merge' THEN 1 ELSE 0 END), 0) AS mergeCount,\n       coalesce(sum(CASE WHEN cls = 'bookkeeping' THEN 1 ELSE 0 END), 0) AS bookkeepingCount,\n       coalesce(sum(CASE WHEN cls = 'code' THEN 1 ELSE 0 END), 0) AS codeCount\n  CALL {\n    MATCH (c:Commit {project_id: $projectId})\n  WITH c, size(c.refs) > 0 AS hasRefs\n  WHERE NOT (c)-[:RESOLVES]->(:WorkOrder)-[:IMPLEMENTS]->(:Blueprint)-[:ARCHITECTS]->(:Feature)\n    RETURN {sha: c.sha, subject: coalesce(c.subject, ''), author: coalesce(c.author, ''), date: coalesce(c.date, ''), files: coalesce(c.files, []), gap: CASE WHEN hasRefs THEN 'dangling_refs' ELSE 'no_refs' END, class: CASE\n    WHEN coalesce(c.parentCount, 0) >= 2 THEN 'merge'\n    WHEN (size(coalesce(c.files, [])) > 0 AND all(f IN coalesce(c.files, []) WHERE f STARTS WITH 'docs/' OR f STARTS WITH '.prdm/' OR f STARTS WITH 'design/' OR f ENDS WITH '.md'))\n      OR (size(coalesce(c.files, [])) = 0 AND coalesce(c.subject, '') =~ $bookkeepingSubject) THEN 'bookkeeping'\n    ELSE 'code'\n  END} AS item\n    ORDER BY c.date DESC, c.sha ASC\n    LIMIT $limit\n  }\n  RETURN total, danglingRefs, mergeCount, bookkeepingCount, codeCount, collect(item) AS items",
+ "mergeNodes": {
+  "Feature": "\n  UNWIND $nodes AS row\n  MERGE (n:Node {project_id: $projectId, id: row.id})\n  SET n = row.props\n  SET n:Feature",
+  "Blueprint": "\n  UNWIND $nodes AS row\n  MERGE (n:Node {project_id: $projectId, id: row.id})\n  SET n = row.props\n  SET n:Blueprint",
+  "WorkOrder": "\n  UNWIND $nodes AS row\n  MERGE (n:Node {project_id: $projectId, id: row.id})\n  SET n = row.props\n  SET n:WorkOrder",
+  "Artifact": "\n  UNWIND $nodes AS row\n  MERGE (n:Node {project_id: $projectId, id: row.id})\n  SET n = row.props\n  SET n:Artifact",
+  "Feedback": "\n  UNWIND $nodes AS row\n  MERGE (n:Node {project_id: $projectId, id: row.id})\n  SET n = row.props\n  SET n:Feedback"
+ },
+ "mergeEdges": {
+  "EVOLVES_FROM": "\n  UNWIND $edges AS e\n  MATCH (a:Node {project_id: $projectId, id: e.from}), (b:Node {project_id: $projectId, id: e.to})\n  MERGE (a)-[r:EVOLVES_FROM]->(b)\n  SET r += e.props",
+  "ARCHITECTS": "\n  UNWIND $edges AS e\n  MATCH (a:Node {project_id: $projectId, id: e.from}), (b:Node {project_id: $projectId, id: e.to})\n  MERGE (a)-[r:ARCHITECTS]->(b)\n  SET r += e.props",
+  "IMPLEMENTS": "\n  UNWIND $edges AS e\n  MATCH (a:Node {project_id: $projectId, id: e.from}), (b:Node {project_id: $projectId, id: e.to})\n  MERGE (a)-[r:IMPLEMENTS]->(b)\n  SET r += e.props",
+  "PROVIDES_CONTEXT_FOR": "\n  UNWIND $edges AS e\n  MATCH (a:Node {project_id: $projectId, id: e.from}), (b:Node {project_id: $projectId, id: e.to})\n  MERGE (a)-[r:PROVIDES_CONTEXT_FOR]->(b)\n  SET r += e.props",
+  "INFORMS": "\n  UNWIND $edges AS e\n  MATCH (a:Node {project_id: $projectId, id: e.from}), (b:Node {project_id: $projectId, id: e.to})\n  MERGE (a)-[r:INFORMS]->(b)\n  SET r += e.props",
+  "JUSTIFIED_BY": "\n  UNWIND $edges AS e\n  MATCH (a:Node {project_id: $projectId, id: e.from}), (b:Node {project_id: $projectId, id: e.to})\n  MERGE (a)-[r:JUSTIFIED_BY]->(b)\n  SET r += e.props"
+ },
+ "orphanCount": {
+  "Node": "MATCH (n:Node) WHERE n.project_id IS NULL RETURN count(n) AS count",
+  "CodeRef": "MATCH (n:CodeRef) WHERE n.project_id IS NULL RETURN count(n) AS count",
+  "Commit": "MATCH (n:Commit) WHERE n.project_id IS NULL RETURN count(n) AS count",
+  "Actor": "MATCH (n:Actor) WHERE n.project_id IS NULL RETURN count(n) AS count"
+ }
+}

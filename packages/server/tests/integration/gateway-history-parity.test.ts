@@ -161,7 +161,5 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: history', () => {
     for (const cookie of [owner.cookie, viewer.cookie]) await parity.same(url, { cookie, status: 200 });
     await parity.same(url, { status: 401 });
     await parity.same(url, { cookie: outsider.cookie, status: 404 });
-    // The detail of one report scans the documents: it stays in Node (here: nobody).
-    expect((await fetch(`${parity.base}${url}/${randomUUID()}`, { headers: { cookie: owner.cookie } })).status).toBe(502);
   });
 });

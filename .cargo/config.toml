@@ -1,0 +1,5 @@
+[env]
+# The gateway's allocator (crates/server/src/main.rs), compiled in so that no deployment can miss it. Two arenas
+# bound the peak of simultaneous reads of the graph (4 per core by default: over 1 GB on 12), and freed
+# pages go back to the system after a second.
+JEMALLOC_SYS_WITH_MALLOC_CONF = "narenas:2,dirty_decay_ms:1000,muzzy_decay_ms:0"

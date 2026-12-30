@@ -1,0 +1,2445 @@
+{
+ "parse": [
+  {
+   "name": "FB-001",
+   "content": "---\nid: FB-001\ntype: FB\ntitle: \"Título de FB-001\"\nstatus: new\nsource: call\ninforms: [BC-001]\ncustomer: Ana\nroot: true\n---\n\nPedido.\n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "FB-001",
+      "label": "Feedback",
+      "kind": "FB",
+      "title": "Título de FB-001",
+      "body": "Pedido.",
+      "status": "new",
+      "tags": [],
+      "sourcePath": "docs/FB-001.md",
+      "createdAt": null,
+      "contentHash": "84d8654f63a0242e130a01357805ed1037af0873038bdae20a988b068f8ebb88",
+      "props": {
+       "source": "call",
+       "customer": "Ana",
+       "root": true,
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "resolved_by": []
+      }
+     },
+     "edges": [
+      {
+       "from": "FB-001",
+       "to": "BC-001",
+       "type": "INFORMS"
+      },
+      {
+       "from": "BC-001",
+       "to": "FB-001",
+       "type": "JUSTIFIED_BY"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "FB-001",
+      "title": "Título de FB-001",
+      "status": "new",
+      "tags": [],
+      "type": "FB",
+      "source": "call",
+      "customer": "Ana",
+      "informs": [
+       "BC-001"
+      ],
+      "root": true
+     },
+     "deprecations": []
+    }
+   }
+  },
+  {
+   "name": "ART-001",
+   "content": "---\nid: ART-001\ntype: ART\ntitle: \"Título de ART-001\"\nstatus: active\nsource: doc\nprovides_context_for: [PRD-001]\nroot: true\n---\n\n## Contexto\n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "ART-001",
+      "label": "Artifact",
+      "kind": "ART",
+      "title": "Título de ART-001",
+      "body": "## Contexto",
+      "status": "active",
+      "tags": [],
+      "sourcePath": "docs/ART-001.md",
+      "createdAt": null,
+      "contentHash": "abbd997f4abd475ca334a548c269e06bfc3ae609badf7097cbd90a8ef3ce8c94",
+      "props": {
+       "source": "doc",
+       "root": true
+      }
+     },
+     "edges": [
+      {
+       "from": "ART-001",
+       "to": "PRD-001",
+       "type": "PROVIDES_CONTEXT_FOR"
+      },
+      {
+       "from": "PRD-001",
+       "to": "ART-001",
+       "type": "JUSTIFIED_BY"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "ART-001",
+      "title": "Título de ART-001",
+      "status": "active",
+      "tags": [],
+      "type": "ART",
+      "source": "doc",
+      "provides_context_for": [
+       "PRD-001"
+      ],
+      "root": true
+     },
+     "deprecations": []
+    }
+   }
+  },
+  {
+   "name": "BC-001",
+   "content": "---\nid: BC-001\ntype: BC\ntitle: \"Título de BC-001\"\nstatus: approved\njustified_by: [FB-001]\ntags: [uno, dos]\n---\n\n## Problema\n\n- [ ] algo\n\n## Impacto esperado\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Costo estimado\n\n- [ ] algo\n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "BC-001",
+      "label": "Feature",
+      "kind": "BC",
+      "title": "Título de BC-001",
+      "body": "## Problema\n\n- [ ] algo\n\n## Impacto esperado\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Costo estimado\n\n- [ ] algo",
+      "status": "approved",
+      "tags": [
+       "uno",
+       "dos"
+      ],
+      "sourcePath": "docs/BC-001.md",
+      "createdAt": null,
+      "contentHash": "1f7f62c622e255ee593b852fd45acdc5e87d96a16708138cb239aaeecb510e38",
+      "props": {
+       "justified_by": [
+        "FB-001"
+       ],
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "closed_forced": false
+      }
+     },
+     "edges": [
+      {
+       "from": "BC-001",
+       "to": "FB-001",
+       "type": "JUSTIFIED_BY"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "BC-001",
+      "title": "Título de BC-001",
+      "status": "approved",
+      "tags": [
+       "uno",
+       "dos"
+      ],
+      "type": "BC",
+      "justified_by": [
+       "FB-001"
+      ]
+     },
+     "deprecations": []
+    }
+   }
+  },
+  {
+   "name": "MRD-001",
+   "content": "---\nid: MRD-001\ntype: MRD\ntitle: \"Título de MRD-001\"\nstatus: draft\njustified_by: [FB-001]\n---\n\n## Mercado\n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "MRD-001",
+      "label": "Feature",
+      "kind": "MRD",
+      "title": "Título de MRD-001",
+      "body": "## Mercado",
+      "status": "draft",
+      "tags": [],
+      "sourcePath": "docs/MRD-001.md",
+      "createdAt": null,
+      "contentHash": "b892a864e4832cff470e5fe407f69bb0a17f7ab22af954df644d3b41633df754",
+      "props": {
+       "justified_by": [
+        "FB-001"
+       ],
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "closed_forced": false
+      }
+     },
+     "edges": [
+      {
+       "from": "MRD-001",
+       "to": "FB-001",
+       "type": "JUSTIFIED_BY"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "MRD-001",
+      "title": "Título de MRD-001",
+      "status": "draft",
+      "tags": [],
+      "type": "MRD",
+      "implements": [],
+      "evolves_from": [],
+      "justified_by": [
+       "FB-001"
+      ]
+     },
+     "deprecations": []
+    }
+   }
+  },
+  {
+   "name": "PRD-001",
+   "content": "---\nid: PRD-001\ntype: PRD\ntitle: \"Título de PRD-001\"\nstatus: approved\nimplements: [MRD-001]\njustified_by: [BC-001]\ncreated_at: \"2026-01-02\"\n---\n\n## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo\n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "PRD-001",
+      "label": "Feature",
+      "kind": "PRD",
+      "title": "Título de PRD-001",
+      "body": "## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo",
+      "status": "approved",
+      "tags": [],
+      "sourcePath": "docs/PRD-001.md",
+      "createdAt": "2026-01-02",
+      "contentHash": "fe498e0f3ff771b16b16fca87143c9d6b823e9c291a5d47486840285428f14b7",
+      "props": {
+       "justified_by": [
+        "BC-001"
+       ],
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "closed_forced": false
+      }
+     },
+     "edges": [
+      {
+       "from": "PRD-001",
+       "to": "MRD-001",
+       "type": "EVOLVES_FROM"
+      },
+      {
+       "from": "PRD-001",
+       "to": "BC-001",
+       "type": "JUSTIFIED_BY"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "PRD-001",
+      "title": "Título de PRD-001",
+      "status": "approved",
+      "created_at": "2026-01-02",
+      "tags": [],
+      "type": "PRD",
+      "implements": [
+       "MRD-001"
+      ],
+      "evolves_from": [],
+      "justified_by": [
+       "BC-001"
+      ]
+     },
+     "deprecations": []
+    }
+   }
+  },
+  {
+   "name": "FR-001",
+   "content": "---\nid: FR-001\ntype: FR\ntitle: \"Título de FR-001\"\nstatus: approved\nimplements: [PRD-001]\njustified_by: [BC-001, PRD-001]\n---\n\n## Alcance\n\n- [ ] algo\n\n## Criterio de aceptación\n\n- [ ] algo\n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "FR-001",
+      "label": "Feature",
+      "kind": "FR",
+      "title": "Título de FR-001",
+      "body": "## Alcance\n\n- [ ] algo\n\n## Criterio de aceptación\n\n- [ ] algo",
+      "status": "approved",
+      "tags": [],
+      "sourcePath": "docs/FR-001.md",
+      "createdAt": null,
+      "contentHash": "6923cf344e6a5881776c3e9f522f1bd2f5fd0e35b8b489f8ee8c5467ef2400b6",
+      "props": {
+       "justified_by": [
+        "BC-001",
+        "PRD-001"
+       ],
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "closed_forced": false
+      }
+     },
+     "edges": [
+      {
+       "from": "FR-001",
+       "to": "PRD-001",
+       "type": "EVOLVES_FROM"
+      },
+      {
+       "from": "FR-001",
+       "to": "BC-001",
+       "type": "JUSTIFIED_BY"
+      },
+      {
+       "from": "FR-001",
+       "to": "PRD-001",
+       "type": "JUSTIFIED_BY"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "FR-001",
+      "title": "Título de FR-001",
+      "status": "approved",
+      "tags": [],
+      "type": "FR",
+      "implements": [
+       "PRD-001"
+      ],
+      "evolves_from": [],
+      "justified_by": [
+       "BC-001",
+       "PRD-001"
+      ]
+     },
+     "deprecations": []
+    }
+   }
+  },
+  {
+   "name": "SDD-001",
+   "content": "---\nid: SDD-001\ntype: SDD\ntitle: \"Título de SDD-001\"\nstatus: active\narchitects: [FR-001]\nimpacts_paths: [\"src/**\", \"lib/a.ts#fn\"]\n---\n\n## Contexto\n\nx\n\n## Tareas\n\n- [ ] una\n\n## Seguridad\n\ny\n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "SDD-001",
+      "label": "Blueprint",
+      "kind": "SDD",
+      "title": "Título de SDD-001",
+      "body": "## Contexto\n\nx\n\n## Tareas\n\n- [ ] una\n\n## Seguridad\n\ny",
+      "status": "active",
+      "tags": [],
+      "sourcePath": "docs/SDD-001.md",
+      "createdAt": null,
+      "contentHash": "3916eca4d035a441801207ce2c93ea1828d2289c81dca5bc1690fab5c54624b2",
+      "props": {
+       "impacts_paths": [
+        "src/**",
+        "lib/a.ts#fn"
+       ]
+      }
+     },
+     "edges": [
+      {
+       "from": "SDD-001",
+       "to": "FR-001",
+       "type": "ARCHITECTS"
+      }
+     ],
+     "impactsPaths": [
+      "src/**",
+      "lib/a.ts#fn"
+     ],
+     "actor": null,
+     "frontmatter": {
+      "id": "SDD-001",
+      "title": "Título de SDD-001",
+      "status": "active",
+      "tags": [],
+      "type": "SDD",
+      "architects": [
+       "FR-001"
+      ],
+      "impacts_paths": [
+       "src/**",
+       "lib/a.ts#fn"
+      ]
+     },
+     "deprecations": []
+    }
+   }
+  },
+  {
+   "name": "ADR-001",
+   "content": "---\nid: ADR-001\ntype: ADR\ntitle: \"Título de ADR-001\"\narchitects: [PRD-001]\ngoverns: [docs/a.md]\n---\n\n## Tasks\n\n- [x] hecha\n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "ADR-001",
+      "label": "Blueprint",
+      "kind": "ADR",
+      "title": "Título de ADR-001",
+      "body": "## Tasks\n\n- [x] hecha",
+      "status": "active",
+      "tags": [],
+      "sourcePath": "docs/ADR-001.md",
+      "createdAt": null,
+      "contentHash": "c54ea0515a6ced5ff40747c04bf8c2e5c4661b45bfa0bd9ccfbdbf3da982b732",
+      "props": {
+       "impacts_paths": [
+        "docs/a.md"
+       ]
+      }
+     },
+     "edges": [
+      {
+       "from": "ADR-001",
+       "to": "PRD-001",
+       "type": "ARCHITECTS"
+      }
+     ],
+     "impactsPaths": [
+      "docs/a.md"
+     ],
+     "actor": null,
+     "frontmatter": {
+      "id": "ADR-001",
+      "title": "Título de ADR-001",
+      "tags": [],
+      "type": "ADR",
+      "architects": [
+       "PRD-001"
+      ],
+      "impacts_paths": [
+       "docs/a.md"
+      ]
+     },
+     "deprecations": [
+      {
+       "field": "governs",
+       "replacement": "impacts_paths"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "WO-001",
+   "content": "---\nid: WO-001\ntype: WO\ntitle: \"Título de WO-001\"\nstatus: todo\nimplements: [SDD-001]\nimpacts_paths: [\"src/**\"]\nassigned_to: \"agent:uno\"\nsource_task: \"SDD-001#1\"\n---\n\nUna.\n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "WO-001",
+      "label": "WorkOrder",
+      "kind": "WO",
+      "title": "Título de WO-001",
+      "body": "Una.",
+      "status": "pending",
+      "tags": [],
+      "sourcePath": "docs/WO-001.md",
+      "createdAt": null,
+      "contentHash": "b3df46b290dba484ce621511e4ee8a2cb21ece1ff451d9cf4dc83f63f429c7f1",
+      "props": {
+       "assigned_to": "agent:uno",
+       "claimed_at": null,
+       "completed_at": null,
+       "resolved_by": [],
+       "commit_evidence": null,
+       "impacts_paths": [
+        "src/**"
+       ],
+       "source_task": "SDD-001#1",
+       "archived_at": null,
+       "archived_by": null,
+       "archive_category": null,
+       "archive_reason": null
+      }
+     },
+     "edges": [
+      {
+       "from": "WO-001",
+       "to": "SDD-001",
+       "type": "IMPLEMENTS"
+      }
+     ],
+     "impactsPaths": [
+      "src/**"
+     ],
+     "actor": {
+      "id": "agent:uno",
+      "kind": "ai_agent"
+     },
+     "frontmatter": {
+      "id": "WO-001",
+      "title": "Título de WO-001",
+      "status": "pending",
+      "tags": [],
+      "type": "WO",
+      "implements": [
+       "SDD-001"
+      ],
+      "assigned_to": "agent:uno",
+      "resolved_by": [],
+      "impacts_paths": [
+       "src/**"
+      ],
+      "source_task": "SDD-001#1",
+      "blueprint_hashes": {}
+     },
+     "deprecations": [
+      {
+       "field": "status: todo",
+       "replacement": "status: pending"
+      }
+     ]
+    }
+   }
+  },
+  {
+   "name": "crlf",
+   "content": "---\r\nid: BC-001\r\ntype: BC\r\ntitle: \"Título de BC-001\"\r\nstatus: approved\r\njustified_by: [FB-001]\r\ntags: [uno, dos]\r\n---\r\n\r\n## Problema\r\n\r\n- [ ] algo\r\n\r\n## Impacto esperado\r\n\r\n- [ ] algo\r\n\r\n## Métrica de éxito\r\n\r\n- [ ] algo\r\n\r\n## Costo estimado\r\n\r\n- [ ] algo\r\n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "BC-001",
+      "label": "Feature",
+      "kind": "BC",
+      "title": "Título de BC-001",
+      "body": "## Problema\n\n- [ ] algo\n\n## Impacto esperado\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Costo estimado\n\n- [ ] algo",
+      "status": "approved",
+      "tags": [
+       "uno",
+       "dos"
+      ],
+      "sourcePath": "docs/crlf.md",
+      "createdAt": null,
+      "contentHash": "1f7f62c622e255ee593b852fd45acdc5e87d96a16708138cb239aaeecb510e38",
+      "props": {
+       "justified_by": [
+        "FB-001"
+       ],
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "closed_forced": false
+      }
+     },
+     "edges": [
+      {
+       "from": "BC-001",
+       "to": "FB-001",
+       "type": "JUSTIFIED_BY"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "BC-001",
+      "title": "Título de BC-001",
+      "status": "approved",
+      "tags": [
+       "uno",
+       "dos"
+      ],
+      "type": "BC",
+      "justified_by": [
+       "FB-001"
+      ]
+     },
+     "deprecations": []
+    }
+   }
+  },
+  {
+   "name": "no frontmatter",
+   "content": "# Título\n",
+   "result": null
+  },
+  {
+   "name": "no id",
+   "content": "---\ntitle: x\n---\n\n## Alcance\n\ntexto  \n",
+   "result": null
+  },
+  {
+   "name": "unknown field",
+   "content": "---\nid: BC-002\ntype: BC\ntitle: \"Título de BC-002\"\notro: 1\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "BC-002",
+      "label": "Feature",
+      "kind": "BC",
+      "title": "Título de BC-002",
+      "body": "## Alcance\n\ntexto",
+      "status": "draft",
+      "tags": [],
+      "sourcePath": "docs/unknown field.md",
+      "createdAt": null,
+      "contentHash": "5329da240afc05b71d8f0c55826d57c5b670ed2cfd6455871a4373f7a8838110",
+      "props": {
+       "justified_by": [],
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "closed_forced": false
+      }
+     },
+     "edges": [],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "BC-002",
+      "title": "Título de BC-002",
+      "tags": [],
+      "type": "BC"
+     },
+     "deprecations": []
+    }
+   }
+  },
+  {
+   "name": "prefix of another kind",
+   "content": "---\nid: PRD-002\ntype: BC\ntitle: \"Título de PRD-002\"\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": false,
+    "path": "docs/prefix of another kind.md",
+    "error": "id prefix of PRD-002 does not match type BC"
+   }
+  },
+  {
+   "name": "governs and impacts_paths",
+   "content": "---\nid: SDD-002\ntype: SDD\ntitle: \"Título de SDD-002\"\narchitects: [FR-001]\ngoverns: [a]\nimpacts_paths: [b]\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": false,
+    "path": "docs/governs and impacts_paths.md",
+    "error": "SDD-002: cannot set both \"governs\" (deprecated) and \"impacts_paths\"; remove \"governs\""
+   }
+  },
+  {
+   "name": "unquoted date",
+   "content": "---\nid: BC-002\ntype: BC\ntitle: \"Título de BC-002\"\ncreated_at: 2026-01-02\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "BC-002",
+      "label": "Feature",
+      "kind": "BC",
+      "title": "Título de BC-002",
+      "body": "## Alcance\n\ntexto",
+      "status": "draft",
+      "tags": [],
+      "sourcePath": "docs/unquoted date.md",
+      "createdAt": "2026-01-02",
+      "contentHash": "bb61056ec9e7187bd933f1a16a317e77b53729befcbd2c210c75d68e7b3d6e86",
+      "props": {
+       "justified_by": [],
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "closed_forced": false
+      }
+     },
+     "edges": [],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "BC-002",
+      "title": "Título de BC-002",
+      "created_at": "2026-01-02",
+      "tags": [],
+      "type": "BC"
+     },
+     "deprecations": []
+    }
+   }
+  },
+  {
+   "name": "yaml 1.1 words",
+   "content": "---\nid: FB-002\ntype: FB\ntitle: \"Título de FB-002\"\nsource: call\ncustomer: yes\nroot: true\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "FB-002",
+      "label": "Feedback",
+      "kind": "FB",
+      "title": "Título de FB-002",
+      "body": "## Alcance\n\ntexto",
+      "status": "new",
+      "tags": [],
+      "sourcePath": "docs/yaml 1.1 words.md",
+      "createdAt": null,
+      "contentHash": "d6fdbdefea465dcbd516af7c577dfc8331ff584d6ba769b3499398be6bfdd169",
+      "props": {
+       "source": "call",
+       "customer": "yes",
+       "root": true,
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "resolved_by": []
+      }
+     },
+     "edges": [],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "FB-002",
+      "title": "Título de FB-002",
+      "tags": [],
+      "type": "FB",
+      "source": "call",
+      "customer": "yes",
+      "informs": [],
+      "root": true
+     },
+     "deprecations": []
+    }
+   }
+  },
+  {
+   "name": "number as title",
+   "content": "---\nid: BC-002\ntype: BC\ntitle: 12\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": false,
+    "path": "docs/number as title.md",
+    "error": "title: Invalid input: expected string, received number"
+   }
+  },
+  {
+   "name": "broken yaml",
+   "content": "---\nid: BC-002\ntype: [BC\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": false,
+    "path": "docs/broken yaml.md",
+    "error": "invalid YAML frontmatter: unexpected end of the stream within a flow collection at line 4, column 1:\n    \n    ^"
+   }
+  },
+  {
+   "name": "invalid link id",
+   "content": "---\nid: BC-002\ntype: BC\ntitle: \"Título de BC-002\"\njustified_by: [nada]\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": false,
+    "path": "docs/invalid link id.md",
+    "error": "justified_by.0: invalid document id (expected e.g. PRD-001)"
+   }
+  },
+  {
+   "name": "null tags",
+   "content": "---\nid: BC-002\ntype: BC\ntitle: \"Título de BC-002\"\ntags:\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": false,
+    "path": "docs/null tags.md",
+    "error": "tags: Invalid input: expected array, received null"
+   }
+  },
+  {
+   "name": "every field wrong",
+   "content": "---\nid: WO-002\ntype: WO\ntitle: -.inf\nstatus: nada\ncreated_at: 5\ntags: [aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, 1]\nimplements: []\nassigned_to: uno\nresolved_by: zz\ncommit_evidence: x\nblueprint_hashes: {x: 1, SDD-001: 2}\nclaimed_at: [1]\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": false,
+    "path": "docs/every field wrong.md",
+    "error": "title: Invalid input: expected string, received -Infinity; status: Invalid option: expected one of \"pending\"|\"in_progress\"|\"done\"|\"out_of_sync\"|\"archived\"; created_at: Invalid input; tags.0: Too big: expected string to have <=60 characters; tags.1: Invalid input: expected string, received number; implements: a work order must implement at least one blueprint; assigned_to: assigned_to must look like agent:name or dev:name; claimed_at: Invalid input; resolved_by: Invalid input: expected array, received string; commit_evidence: Invalid option: expected one of \"verificada\"|\"declarada\"; blueprint_hashes.x: Invalid key in record; blueprint_hashes.SDD-001: Invalid input: expected string, received number"
+   }
+  },
+  {
+   "name": "lengths of what is not a string",
+   "content": "---\nid: FB-002\ntype: FB\ntitle: []\nresolved_by: [\"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\"]\nsource: {length: 0}\ncustomer: null\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": false,
+    "path": "docs/lengths of what is not a string.md",
+    "error": "title: Invalid input: expected string, received array; title: Too small: expected array to have >=1 items; source: Invalid input: expected string, received object; source: Too small: expected unknown to be >=1; customer: Invalid input: expected string, received null; resolved_by: Too big: expected array to have <=20 items"
+   }
+  },
+  {
+   "name": "unknown type",
+   "content": "---\nid: XX-001\ntype: XX\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": false,
+    "path": "docs/unknown type.md",
+    "error": "type: Invalid discriminator value. Expected 'MRD' | 'PRD' | 'FR' | 'BC' | 'SDD' | 'ADR' | 'WO' | 'ART' | 'FB'"
+   }
+  },
+  {
+   "name": "empty title",
+   "content": "---\nid: BC-002\ntype: BC\ntitle: \"\"\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": false,
+    "path": "docs/empty title.md",
+    "error": "title: Too small: expected string to have >=1 characters; title: title must not contain control characters or newlines"
+   }
+  },
+  {
+   "name": "typed scalars",
+   "content": "---\nid: WO-002\ntype: WO\ntitle: \"Título de WO-002\"\nimplements: [SDD-001]\nclaimed_at: 2026-1-2 3:04:05.6789 -03:30\ncompleted_at: 2026-13-45t00:00:00Z\nsource_task: !!str 12\nblueprint_hashes: {}\notro: [0x1F, 1:30, .nan]\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "WO-002",
+      "label": "WorkOrder",
+      "kind": "WO",
+      "title": "Título de WO-002",
+      "body": "## Alcance\n\ntexto",
+      "status": "pending",
+      "tags": [],
+      "sourcePath": "docs/typed scalars.md",
+      "createdAt": null,
+      "contentHash": "c57b2fcac76eff55e56a8a2cc9b56437158c649e5f81e57e3ab1508d8416ebdb",
+      "props": {
+       "assigned_to": null,
+       "claimed_at": "2026-01-02T06:34:05.678Z",
+       "completed_at": "2027-02-14T00:00:00.000Z",
+       "resolved_by": [],
+       "commit_evidence": null,
+       "impacts_paths": [],
+       "source_task": "12",
+       "archived_at": null,
+       "archived_by": null,
+       "archive_category": null,
+       "archive_reason": null
+      }
+     },
+     "edges": [
+      {
+       "from": "WO-002",
+       "to": "SDD-001",
+       "type": "IMPLEMENTS"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "WO-002",
+      "title": "Título de WO-002",
+      "status": "pending",
+      "tags": [],
+      "type": "WO",
+      "implements": [
+       "SDD-001"
+      ],
+      "claimed_at": "2026-01-02T06:34:05.678Z",
+      "completed_at": "2027-02-14T00:00:00.000Z",
+      "resolved_by": [],
+      "impacts_paths": [],
+      "source_task": "12",
+      "blueprint_hashes": {}
+     },
+     "deprecations": []
+    }
+   }
+  },
+  {
+   "name": "control characters inside double quotes",
+   "content": "---\nid: FB-002\ntype: FB\ntitle: \"Título de FB-002\"\ncustomer: \"ab\"\nsource: call\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "FB-002",
+      "label": "Feedback",
+      "kind": "FB",
+      "title": "Título de FB-002",
+      "body": "## Alcance\n\ntexto",
+      "status": "new",
+      "tags": [],
+      "sourcePath": "docs/control characters inside double quotes.md",
+      "createdAt": null,
+      "contentHash": "bdabcf533479032ce9c0555775da23b84b6040c093e86d1cee3a793902f3fa4c",
+      "props": {
+       "source": "call",
+       "customer": "ab",
+       "root": false,
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "resolved_by": []
+      }
+     },
+     "edges": [],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "FB-002",
+      "title": "Título de FB-002",
+      "tags": [],
+      "type": "FB",
+      "source": "call",
+      "customer": "ab",
+      "informs": []
+     },
+     "deprecations": []
+    }
+   }
+  },
+  {
+   "name": "control characters outside quotes",
+   "content": "---\nid: FB-002\ntype: FB\ntitle: \"Título de FB-002\"\ncustomer: ab\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": false,
+    "path": "docs/control characters outside quotes.md",
+    "error": "invalid YAML frontmatter: the stream contains non-printable characters at line 5, column 14:\n    customer: ab\n                 ^"
+   }
+  },
+  {
+   "name": "blueprint with tasks in the middle",
+   "content": "---\nid: SDD-002\ntype: SDD\ntitle: \"Título de SDD-002\"\narchitects: [FR-001]\n---\n\n## Contexto\n\n##  tareas \n\n- [ ] a\n\n### sub\n\n## Seguridad\n\ny\n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "SDD-002",
+      "label": "Blueprint",
+      "kind": "SDD",
+      "title": "Título de SDD-002",
+      "body": "## Contexto\n\n##  tareas\n\n- [ ] a\n\n### sub\n\n## Seguridad\n\ny",
+      "status": "active",
+      "tags": [],
+      "sourcePath": "docs/blueprint with tasks in the middle.md",
+      "createdAt": null,
+      "contentHash": "9933a285f81135524586cd967167a5c9df784865b2e6720a60426ebe945add68",
+      "props": {
+       "impacts_paths": []
+      }
+     },
+     "edges": [
+      {
+       "from": "SDD-002",
+       "to": "FR-001",
+       "type": "ARCHITECTS"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "SDD-002",
+      "title": "Título de SDD-002",
+      "tags": [],
+      "type": "SDD",
+      "architects": [
+       "FR-001"
+      ],
+      "impacts_paths": []
+     },
+     "deprecations": []
+    }
+   }
+  }
+ ],
+ "hash": [
+  {
+   "text": "",
+   "normalized": "",
+   "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+   "text": " a \r\nb  \r c\n\n",
+   "normalized": "a\nb\n c",
+   "sha256": "1d7e742f5c32ab706bc42ff827489d0df79597b136494c2c501d599de80ac0d1"
+  },
+  {
+   "text": "ñ\t \n",
+   "normalized": "ñ",
+   "sha256": "a229599b09c90d0d7f2a1a3cfc20e4c9d8874f443e4dbafc3149a9880f33fa33"
+  },
+  {
+   "text": "﻿ a \n  ",
+   "normalized": "a",
+   "sha256": "1baec57289c01430bb29ace076a6ba755ffd6bb9a9e4a3d859e296dad6dae4f4"
+  }
+ ],
+ "sections": [
+  {
+   "kind": "MRD",
+   "body": "",
+   "missing": [],
+   "empty": []
+  },
+  {
+   "kind": "MRD",
+   "body": "## Problema\n\n## Impacto esperado\nx",
+   "missing": [],
+   "empty": []
+  },
+  {
+   "kind": "MRD",
+   "body": "## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo",
+   "missing": [],
+   "empty": []
+  },
+  {
+   "kind": "MRD",
+   "body": "  ## Alcance  \n- [ ] a\n## Criterio de aceptación\n",
+   "missing": [],
+   "empty": []
+  },
+  {
+   "kind": "PRD",
+   "body": "",
+   "missing": [
+    "## Problema",
+    "## Alcance",
+    "## Personas y trabajos",
+    "## Métrica de éxito",
+    "## Features derivadas"
+   ],
+   "empty": []
+  },
+  {
+   "kind": "PRD",
+   "body": "## Problema\n\n## Impacto esperado\nx",
+   "missing": [
+    "## Alcance",
+    "## Personas y trabajos",
+    "## Métrica de éxito",
+    "## Features derivadas"
+   ],
+   "empty": [
+    "## Problema"
+   ]
+  },
+  {
+   "kind": "PRD",
+   "body": "## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo",
+   "missing": [],
+   "empty": []
+  },
+  {
+   "kind": "PRD",
+   "body": "  ## Alcance  \n- [ ] a\n## Criterio de aceptación\n",
+   "missing": [
+    "## Problema",
+    "## Personas y trabajos",
+    "## Métrica de éxito",
+    "## Features derivadas"
+   ],
+   "empty": []
+  },
+  {
+   "kind": "FR",
+   "body": "",
+   "missing": [
+    "## Alcance",
+    "## Criterio de aceptación"
+   ],
+   "empty": []
+  },
+  {
+   "kind": "FR",
+   "body": "## Problema\n\n## Impacto esperado\nx",
+   "missing": [
+    "## Alcance",
+    "## Criterio de aceptación"
+   ],
+   "empty": []
+  },
+  {
+   "kind": "FR",
+   "body": "## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo",
+   "missing": [
+    "## Criterio de aceptación"
+   ],
+   "empty": []
+  },
+  {
+   "kind": "FR",
+   "body": "  ## Alcance  \n- [ ] a\n## Criterio de aceptación\n",
+   "missing": [],
+   "empty": [
+    "## Criterio de aceptación"
+   ]
+  },
+  {
+   "kind": "BC",
+   "body": "",
+   "missing": [
+    "## Problema",
+    "## Impacto esperado",
+    "## Métrica de éxito",
+    "## Costo estimado"
+   ],
+   "empty": []
+  },
+  {
+   "kind": "BC",
+   "body": "## Problema\n\n## Impacto esperado\nx",
+   "missing": [
+    "## Métrica de éxito",
+    "## Costo estimado"
+   ],
+   "empty": [
+    "## Problema"
+   ]
+  },
+  {
+   "kind": "BC",
+   "body": "## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo",
+   "missing": [
+    "## Impacto esperado",
+    "## Costo estimado"
+   ],
+   "empty": []
+  },
+  {
+   "kind": "BC",
+   "body": "  ## Alcance  \n- [ ] a\n## Criterio de aceptación\n",
+   "missing": [
+    "## Problema",
+    "## Impacto esperado",
+    "## Métrica de éxito",
+    "## Costo estimado"
+   ],
+   "empty": []
+  },
+  {
+   "kind": "SDD",
+   "body": "",
+   "missing": [
+    "## Tareas"
+   ],
+   "empty": []
+  },
+  {
+   "kind": "SDD",
+   "body": "## Problema\n\n## Impacto esperado\nx",
+   "missing": [
+    "## Tareas"
+   ],
+   "empty": []
+  },
+  {
+   "kind": "SDD",
+   "body": "## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo",
+   "missing": [
+    "## Tareas"
+   ],
+   "empty": []
+  },
+  {
+   "kind": "SDD",
+   "body": "  ## Alcance  \n- [ ] a\n## Criterio de aceptación\n",
+   "missing": [
+    "## Tareas"
+   ],
+   "empty": []
+  },
+  {
+   "kind": "ADR",
+   "body": "",
+   "missing": [
+    "## Tareas"
+   ],
+   "empty": []
+  },
+  {
+   "kind": "ADR",
+   "body": "## Problema\n\n## Impacto esperado\nx",
+   "missing": [
+    "## Tareas"
+   ],
+   "empty": []
+  },
+  {
+   "kind": "ADR",
+   "body": "## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo",
+   "missing": [
+    "## Tareas"
+   ],
+   "empty": []
+  },
+  {
+   "kind": "ADR",
+   "body": "  ## Alcance  \n- [ ] a\n## Criterio de aceptación\n",
+   "missing": [
+    "## Tareas"
+   ],
+   "empty": []
+  },
+  {
+   "kind": "WO",
+   "body": "",
+   "missing": [],
+   "empty": []
+  },
+  {
+   "kind": "WO",
+   "body": "## Problema\n\n## Impacto esperado\nx",
+   "missing": [],
+   "empty": []
+  },
+  {
+   "kind": "WO",
+   "body": "## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo",
+   "missing": [],
+   "empty": []
+  },
+  {
+   "kind": "WO",
+   "body": "  ## Alcance  \n- [ ] a\n## Criterio de aceptación\n",
+   "missing": [],
+   "empty": []
+  },
+  {
+   "kind": "ART",
+   "body": "",
+   "missing": [],
+   "empty": []
+  },
+  {
+   "kind": "ART",
+   "body": "## Problema\n\n## Impacto esperado\nx",
+   "missing": [],
+   "empty": []
+  },
+  {
+   "kind": "ART",
+   "body": "## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo",
+   "missing": [],
+   "empty": []
+  },
+  {
+   "kind": "ART",
+   "body": "  ## Alcance  \n- [ ] a\n## Criterio de aceptación\n",
+   "missing": [],
+   "empty": []
+  },
+  {
+   "kind": "FB",
+   "body": "",
+   "missing": [],
+   "empty": []
+  },
+  {
+   "kind": "FB",
+   "body": "## Problema\n\n## Impacto esperado\nx",
+   "missing": [],
+   "empty": []
+  },
+  {
+   "kind": "FB",
+   "body": "## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo",
+   "missing": [],
+   "empty": []
+  },
+  {
+   "kind": "FB",
+   "body": "  ## Alcance  \n- [ ] a\n## Criterio de aceptación\n",
+   "missing": [],
+   "empty": []
+  }
+ ],
+ "missingSectionsMessage": "BC-001 is missing required section(s): ## Problema, ## Costo estimado",
+ "forbiddenFields": [
+  {
+   "fields": {
+    "id": "x",
+    "title": "y"
+   },
+   "issues": [
+    {
+     "severity": "error",
+     "code": "forbidden_field",
+     "field": "id",
+     "message": "\"id\" cannot be set from a draft; it is lifecycle-managed"
+    }
+   ]
+  },
+  {
+   "fields": {
+    "status": "closed"
+   },
+   "issues": [
+    {
+     "severity": "error",
+     "code": "forbidden_field",
+     "field": "status",
+     "message": "status \"closed\" is lifecycle-managed and cannot be set from a draft"
+    }
+   ]
+  },
+  {
+   "fields": {
+    "status": "draft",
+    "tags": []
+   },
+   "issues": []
+  },
+  {
+   "fields": {
+    "type": "PRD",
+    "archived_by": "z"
+   },
+   "issues": [
+    {
+     "severity": "error",
+     "code": "forbidden_field",
+     "field": "type",
+     "message": "\"type\" cannot be set from a draft; it is lifecycle-managed"
+    },
+    {
+     "severity": "error",
+     "code": "forbidden_field",
+     "field": "archived_by",
+     "message": "\"archived_by\" cannot be set from a draft; it is lifecycle-managed"
+    }
+   ]
+  }
+ ],
+ "render": [
+  {
+   "fields": {
+    "id": "BC-001",
+    "title": "A \"b\": ñ ",
+    "tags": [
+     "x"
+    ],
+    "map": {
+     "k": "v"
+    },
+    "n": 1.5,
+    "root": false,
+    "none": null
+   },
+   "body": "\n\n cuerpo \n\n",
+   "rendered": "---\nid: \"BC-001\"\ntitle: \"A \\\"b\\\": ñ \"\ntags: [\"x\"]\nmap: {\"k\":\"v\"}\nn: 1.5\nroot: false\n---\n\ncuerpo\n"
+  },
+  {
+   "fields": {
+    "a_1": 1e+21,
+    "b": 1e-7,
+    "c": -2,
+    "map": {
+     "2": "\u0001\t",
+     "10": "a",
+     "z": "z"
+    },
+    "empty": []
+   },
+   "body": "﻿ x ",
+   "rendered": "---\na_1: 1e+21\nb: 1e-7\nc: -2\nmap: {\"2\":\"\\u0001\\t\",\"10\":\"a\",\"z\":\"z\"}\nempty: []\n---\n\nx \n"
+  }
+ ],
+ "setFields": [
+  {
+   "content": "---\nid: WO-001\nblueprint_hashes:\n  SDD-001: abc\n\ntitle: x\n---\n\n## Alcance\n\ntexto  \n",
+   "fields": {
+    "blueprint_hashes": {
+     "SDD-001": "def"
+    },
+    "status": "done"
+   },
+   "result": "---\nid: WO-001\nblueprint_hashes: {\"SDD-001\":\"def\"}\n\ntitle: x\nstatus: \"done\"\n---\n\n## Alcance\n\ntexto  \n"
+  },
+  {
+   "content": "---\r\n\"status\": a\r\n  # c\r\n\r\n  - b\r\n\r\ntags : [x]\r\n---",
+   "fields": {
+    "status": "b",
+    "tags": [
+     "y"
+    ],
+    "closed_at": "z"
+   },
+   "result": "---\nstatus: \"b\"\n\ntags: [\"y\"]\nclosed_at: \"z\"\n---"
+  },
+  {
+   "content": "---\n'title': >-\n  uno\n\n  dos\n\n\nid: x\n----\n---\nfin",
+   "fields": {
+    "title": "n",
+    "_x": true
+   },
+   "result": "---\ntitle: \"n\"\n\n\nid: x\n----\n_x: true\n---\nfin"
+  }
+ ],
+ "corpus": {
+  "FB-001": "---\nid: FB-001\ntype: FB\ntitle: \"Título de FB-001\"\nstatus: new\nsource: call\ninforms: [BC-001]\ncustomer: Ana\nroot: true\n---\n\nPedido.\n",
+  "ART-001": "---\nid: ART-001\ntype: ART\ntitle: \"Título de ART-001\"\nstatus: active\nsource: doc\nprovides_context_for: [PRD-001]\nroot: true\n---\n\n## Contexto\n",
+  "BC-001": "---\nid: BC-001\ntype: BC\ntitle: \"Título de BC-001\"\nstatus: approved\njustified_by: [FB-001]\ntags: [uno, dos]\n---\n\n## Problema\n\n- [ ] algo\n\n## Impacto esperado\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Costo estimado\n\n- [ ] algo\n",
+  "MRD-001": "---\nid: MRD-001\ntype: MRD\ntitle: \"Título de MRD-001\"\nstatus: draft\njustified_by: [FB-001]\n---\n\n## Mercado\n",
+  "PRD-001": "---\nid: PRD-001\ntype: PRD\ntitle: \"Título de PRD-001\"\nstatus: approved\nimplements: [MRD-001]\njustified_by: [BC-001]\ncreated_at: \"2026-01-02\"\n---\n\n## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo\n",
+  "FR-001": "---\nid: FR-001\ntype: FR\ntitle: \"Título de FR-001\"\nstatus: approved\nimplements: [PRD-001]\njustified_by: [BC-001, PRD-001]\n---\n\n## Alcance\n\n- [ ] algo\n\n## Criterio de aceptación\n\n- [ ] algo\n",
+  "SDD-001": "---\nid: SDD-001\ntype: SDD\ntitle: \"Título de SDD-001\"\nstatus: active\narchitects: [FR-001]\nimpacts_paths: [\"src/**\", \"lib/a.ts#fn\"]\n---\n\n## Contexto\n\nx\n\n## Tareas\n\n- [ ] una\n\n## Seguridad\n\ny\n",
+  "ADR-001": "---\nid: ADR-001\ntype: ADR\ntitle: \"Título de ADR-001\"\narchitects: [PRD-001]\ngoverns: [docs/a.md]\n---\n\n## Tasks\n\n- [x] hecha\n",
+  "WO-001": "---\nid: WO-001\ntype: WO\ntitle: \"Título de WO-001\"\nstatus: todo\nimplements: [SDD-001]\nimpacts_paths: [\"src/**\"]\nassigned_to: \"agent:uno\"\nsource_task: \"SDD-001#1\"\n---\n\nUna.\n"
+ },
+ "validate": [
+  {
+   "name": "publish BC",
+   "input": {
+    "id": "BC-001",
+    "kind": "BC",
+    "title": "Título de BC-001",
+    "fields": {
+     "status": "approved",
+     "tags": [
+      "uno",
+      "dos"
+     ],
+     "justified_by": [
+      "FB-001"
+     ]
+    },
+    "body": "## Problema\n\n- [ ] algo\n\n## Impacto esperado\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Costo estimado\n\n- [ ] algo",
+    "mode": "publish"
+   },
+   "issues": [],
+   "rendered": "---\nstatus: \"approved\"\ntags: [\"uno\",\"dos\"]\njustified_by: [\"FB-001\"]\nid: \"BC-001\"\ntype: \"BC\"\ntitle: \"Título de BC-001\"\n---\n\n## Problema\n\n- [ ] algo\n\n## Impacto esperado\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Costo estimado\n\n- [ ] algo\n",
+   "cleanFields": {
+    "status": "approved",
+    "tags": [
+     "uno",
+     "dos"
+    ],
+    "justified_by": [
+     "FB-001"
+    ],
+    "id": "BC-001",
+    "type": "BC",
+    "title": "Título de BC-001"
+   }
+  },
+  {
+   "name": "publish SDD",
+   "input": {
+    "id": "SDD-001",
+    "kind": "SDD",
+    "title": "Título de SDD-001",
+    "fields": {
+     "status": "active",
+     "tags": [],
+     "architects": [
+      "FR-001"
+     ],
+     "impacts_paths": [
+      "src/**",
+      "lib/a.ts#fn"
+     ]
+    },
+    "body": "## Contexto\n\nx\n\n## Tareas\n\n- [ ] una\n\n## Seguridad\n\ny",
+    "mode": "publish"
+   },
+   "issues": [],
+   "rendered": "---\nstatus: \"active\"\ntags: []\narchitects: [\"FR-001\"]\nimpacts_paths: [\"src/**\",\"lib/a.ts#fn\"]\nid: \"SDD-001\"\ntype: \"SDD\"\ntitle: \"Título de SDD-001\"\n---\n\n## Contexto\n\nx\n\n## Tareas\n\n- [ ] una\n\n## Seguridad\n\ny\n",
+   "cleanFields": {
+    "status": "active",
+    "tags": [],
+    "architects": [
+     "FR-001"
+    ],
+    "impacts_paths": [
+     "src/**",
+     "lib/a.ts#fn"
+    ],
+    "id": "SDD-001",
+    "type": "SDD",
+    "title": "Título de SDD-001"
+   }
+  },
+  {
+   "name": "PRD without sections",
+   "input": {
+    "id": "PRD-001",
+    "kind": "PRD",
+    "title": "Título de PRD-001",
+    "fields": {
+     "status": "approved",
+     "created_at": "2026-01-02",
+     "tags": [],
+     "implements": [
+      "MRD-001"
+     ],
+     "evolves_from": [],
+     "justified_by": [
+      "BC-001"
+     ]
+    },
+    "body": "## Problema",
+    "mode": "publish"
+   },
+   "issues": [
+    {
+     "severity": "error",
+     "code": "lifecycle",
+     "message": "PRD-001 is missing required section(s): ## Alcance, ## Personas y trabajos, ## Métrica de éxito, ## Features derivadas"
+    }
+   ],
+   "rendered": "---\nstatus: \"approved\"\ncreated_at: \"2026-01-02\"\ntags: []\nimplements: [\"MRD-001\"]\nevolves_from: []\njustified_by: [\"BC-001\"]\nid: \"PRD-001\"\ntype: \"PRD\"\ntitle: \"Título de PRD-001\"\n---\n\n## Problema\n",
+   "cleanFields": {
+    "status": "approved",
+    "created_at": "2026-01-02",
+    "tags": [],
+    "implements": [
+     "MRD-001"
+    ],
+    "evolves_from": [],
+    "justified_by": [
+     "BC-001"
+    ],
+    "id": "PRD-001",
+    "type": "PRD",
+    "title": "Título de PRD-001"
+   }
+  },
+  {
+   "name": "PRD without BC",
+   "input": {
+    "id": "PRD-001",
+    "kind": "PRD",
+    "title": "Título de PRD-001",
+    "fields": {
+     "status": "approved"
+    },
+    "body": "## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo",
+    "mode": "publish"
+   },
+   "issues": [
+    {
+     "severity": "error",
+     "code": "lifecycle",
+     "message": "PRD-001 is justified, but not by a BC (Caso de Negocio): link one via \"justified_by\""
+    }
+   ],
+   "rendered": "---\nstatus: \"approved\"\nid: \"PRD-001\"\ntype: \"PRD\"\ntitle: \"Título de PRD-001\"\n---\n\n## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo\n",
+   "cleanFields": {
+    "status": "approved",
+    "id": "PRD-001",
+    "type": "PRD",
+    "title": "Título de PRD-001"
+   }
+  },
+  {
+   "name": "FR without PRD",
+   "input": {
+    "id": "FR-001",
+    "kind": "FR",
+    "title": "Título de FR-001",
+    "fields": {
+     "status": "approved",
+     "justified_by": [
+      "BC-001"
+     ]
+    },
+    "body": "## Alcance\n\n- [ ] algo\n\n## Criterio de aceptación\n\n- [ ] algo",
+    "mode": "publish"
+   },
+   "issues": [
+    {
+     "severity": "error",
+     "code": "lifecycle",
+     "message": "FR-001 is justified, but not by a PRD: link one via \"justified_by\" (or declare \"## Excepción de pasaje\" when its whole scope is a single change)"
+    }
+   ],
+   "rendered": "---\nstatus: \"approved\"\njustified_by: [\"BC-001\"]\nid: \"FR-001\"\ntype: \"FR\"\ntitle: \"Título de FR-001\"\n---\n\n## Alcance\n\n- [ ] algo\n\n## Criterio de aceptación\n\n- [ ] algo\n",
+   "cleanFields": {
+    "status": "approved",
+    "justified_by": [
+     "BC-001"
+    ],
+    "id": "FR-001",
+    "type": "FR",
+    "title": "Título de FR-001"
+   }
+  },
+  {
+   "name": "FR without checkbox",
+   "input": {
+    "id": "FR-001",
+    "kind": "FR",
+    "title": "Título de FR-001",
+    "fields": {
+     "status": "approved",
+     "tags": [],
+     "implements": [
+      "PRD-001"
+     ],
+     "evolves_from": [],
+     "justified_by": [
+      "BC-001",
+      "PRD-001"
+     ]
+    },
+    "body": "## Alcance\n\n## Criterio de aceptación\n\ntexto",
+    "mode": "publish"
+   },
+   "issues": [
+    {
+     "severity": "error",
+     "code": "lifecycle",
+     "message": "FR-001 needs at least one verifiable item (a \"- [ ]\" or \"- [x]\" line) under \"## Criterio de aceptación\""
+    }
+   ],
+   "rendered": "---\nstatus: \"approved\"\ntags: []\nimplements: [\"PRD-001\"]\nevolves_from: []\njustified_by: [\"BC-001\",\"PRD-001\"]\nid: \"FR-001\"\ntype: \"FR\"\ntitle: \"Título de FR-001\"\n---\n\n## Alcance\n\n## Criterio de aceptación\n\ntexto\n",
+   "cleanFields": {
+    "status": "approved",
+    "tags": [],
+    "implements": [
+     "PRD-001"
+    ],
+    "evolves_from": [],
+    "justified_by": [
+     "BC-001",
+     "PRD-001"
+    ],
+    "id": "FR-001",
+    "type": "FR",
+    "title": "Título de FR-001"
+   }
+  },
+  {
+   "name": "broken link while editing",
+   "input": {
+    "id": "PRD-001",
+    "kind": "PRD",
+    "title": "Título de PRD-001",
+    "fields": {
+     "justified_by": [
+      "BC-009"
+     ]
+    },
+    "body": "## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo",
+    "mode": "edit"
+   },
+   "issues": [
+    {
+     "severity": "warning",
+     "code": "broken_link",
+     "field": "JUSTIFIED_BY",
+     "message": "JUSTIFIED_BY links to missing BC-009"
+    },
+    {
+     "severity": "warning",
+     "code": "lifecycle",
+     "message": "FR-001's PRD PRD-001 is not yet \"approved\"/\"closed\" (currently \"draft\")"
+    },
+    {
+     "severity": "warning",
+     "code": "lifecycle",
+     "message": "ADR-001 (design_before_approval) architects PRD-001, which is not yet \"approved\"/\"closed\""
+    },
+    {
+     "severity": "error",
+     "code": "lifecycle",
+     "message": "PRD-001 is justified, but not by a BC (Caso de Negocio): link one via \"justified_by\""
+    }
+   ],
+   "rendered": "---\njustified_by: [\"BC-009\"]\nid: \"PRD-001\"\ntype: \"PRD\"\ntitle: \"Título de PRD-001\"\n---\n\n## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo\n",
+   "cleanFields": {
+    "justified_by": [
+     "BC-009"
+    ],
+    "id": "PRD-001",
+    "type": "PRD",
+    "title": "Título de PRD-001"
+   }
+  },
+  {
+   "name": "broken link on publish",
+   "input": {
+    "id": "PRD-001",
+    "kind": "PRD",
+    "title": "Título de PRD-001",
+    "fields": {
+     "justified_by": [
+      "BC-009"
+     ]
+    },
+    "body": "## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo",
+    "mode": "publish"
+   },
+   "issues": [
+    {
+     "severity": "error",
+     "code": "broken_link",
+     "field": "JUSTIFIED_BY",
+     "message": "JUSTIFIED_BY links to missing BC-009"
+    },
+    {
+     "severity": "error",
+     "code": "lifecycle",
+     "message": "FR-001's PRD PRD-001 is not yet \"approved\"/\"closed\" (currently \"draft\")"
+    },
+    {
+     "severity": "warning",
+     "code": "lifecycle",
+     "message": "ADR-001 (design_before_approval) architects PRD-001, which is not yet \"approved\"/\"closed\""
+    },
+    {
+     "severity": "error",
+     "code": "lifecycle",
+     "message": "PRD-001 is justified, but not by a BC (Caso de Negocio): link one via \"justified_by\""
+    }
+   ],
+   "rendered": "---\njustified_by: [\"BC-009\"]\nid: \"PRD-001\"\ntype: \"PRD\"\ntitle: \"Título de PRD-001\"\n---\n\n## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo\n",
+   "cleanFields": {
+    "justified_by": [
+     "BC-009"
+    ],
+    "id": "PRD-001",
+    "type": "PRD",
+    "title": "Título de PRD-001"
+   }
+  },
+  {
+   "name": "wrong target",
+   "input": {
+    "id": "SDD-001",
+    "kind": "SDD",
+    "title": "Título de SDD-001",
+    "fields": {
+     "architects": [
+      "FB-001"
+     ]
+    },
+    "body": "## Contexto\n\nx\n\n## Tareas\n\n- [ ] una\n\n## Seguridad\n\ny",
+    "mode": "publish"
+   },
+   "issues": [
+    {
+     "severity": "error",
+     "code": "invalid_link_target",
+     "field": "ARCHITECTS",
+     "message": "ARCHITECTS must target a Feature, got Feedback (FB-001)"
+    },
+    {
+     "severity": "warning",
+     "code": "lifecycle",
+     "message": "FR-001 is approved but has no blueprint architecting it: it needs a design (SDD/ADR) that declares it in \"architects\" before it can reach planning"
+    },
+    {
+     "severity": "error",
+     "code": "lifecycle",
+     "message": "SDD-001 needs a non-empty \"impacts_paths\": a blueprint must declare the code it governs"
+    }
+   ],
+   "rendered": "---\narchitects: [\"FB-001\"]\nid: \"SDD-001\"\ntype: \"SDD\"\ntitle: \"Título de SDD-001\"\n---\n\n## Contexto\n\nx\n\n## Tareas\n\n- [ ] una\n\n## Seguridad\n\ny\n",
+   "cleanFields": {
+    "architects": [
+     "FB-001"
+    ],
+    "id": "SDD-001",
+    "type": "SDD",
+    "title": "Título de SDD-001"
+   }
+  },
+  {
+   "name": "forbidden fields",
+   "input": {
+    "id": "BC-001",
+    "kind": "BC",
+    "title": "Título de BC-001",
+    "fields": {
+     "closed_at": "2026-01-01",
+     "status": "done",
+     "justified_by": [
+      "FB-001"
+     ]
+    },
+    "body": "## Problema\n\n- [ ] algo\n\n## Impacto esperado\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Costo estimado\n\n- [ ] algo",
+    "mode": "publish"
+   },
+   "issues": [
+    {
+     "severity": "error",
+     "code": "forbidden_field",
+     "field": "closed_at",
+     "message": "\"closed_at\" cannot be set from a draft; it is lifecycle-managed"
+    },
+    {
+     "severity": "error",
+     "code": "forbidden_field",
+     "field": "status",
+     "message": "status \"done\" is lifecycle-managed and cannot be set from a draft"
+    },
+    {
+     "severity": "error",
+     "code": "lifecycle",
+     "message": "PRD-001's business case BC-001 is not yet \"approved\"/\"closed\" (currently \"done\")"
+    },
+    {
+     "severity": "error",
+     "code": "lifecycle",
+     "message": "FR-001's business case BC-001 is not yet \"approved\"/\"closed\" (currently \"done\")"
+    }
+   ],
+   "rendered": "---\nclosed_at: \"2026-01-01\"\nstatus: \"done\"\njustified_by: [\"FB-001\"]\nid: \"BC-001\"\ntype: \"BC\"\ntitle: \"Título de BC-001\"\n---\n\n## Problema\n\n- [ ] algo\n\n## Impacto esperado\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Costo estimado\n\n- [ ] algo\n",
+   "cleanFields": {
+    "closed_at": "2026-01-01",
+    "status": "done",
+    "justified_by": [
+     "FB-001"
+    ],
+    "id": "BC-001",
+    "type": "BC",
+    "title": "Título de BC-001"
+   }
+  },
+  {
+   "name": "invalid field value",
+   "input": {
+    "id": "BC-001",
+    "kind": "BC",
+    "title": "Título de BC-001",
+    "fields": {
+     "tags": "uno"
+    },
+    "body": "## Problema\n\n- [ ] algo\n\n## Impacto esperado\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Costo estimado\n\n- [ ] algo",
+    "mode": "publish"
+   },
+   "issues": [
+    {
+     "severity": "error",
+     "code": "schema",
+     "message": "tags: Invalid input: expected array, received string"
+    }
+   ],
+   "rendered": "---\ntags: \"uno\"\nid: \"BC-001\"\ntype: \"BC\"\ntitle: \"Título de BC-001\"\n---\n\n## Problema\n\n- [ ] algo\n\n## Impacto esperado\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Costo estimado\n\n- [ ] algo\n",
+   "cleanFields": {
+    "tags": "uno",
+    "id": "BC-001",
+    "type": "BC",
+    "title": "Título de BC-001"
+   }
+  },
+  {
+   "name": "changed since opened",
+   "input": {
+    "id": "BC-001",
+    "kind": "BC",
+    "title": "Título de BC-001",
+    "fields": {
+     "status": "approved",
+     "tags": [
+      "uno",
+      "dos"
+     ],
+     "justified_by": [
+      "FB-001"
+     ]
+    },
+    "body": "## Problema\n\n- [ ] algo\n\n## Impacto esperado\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Costo estimado\n\n- [ ] algo",
+    "mode": "publish",
+    "baseHash": "a",
+    "currentRawHash": "b"
+   },
+   "issues": [
+    {
+     "severity": "error",
+     "code": "stale_base",
+     "message": "BC-001 changed since this edit was opened; discard and re-open it"
+    }
+   ],
+   "rendered": "---\nstatus: \"approved\"\ntags: [\"uno\",\"dos\"]\njustified_by: [\"FB-001\"]\nid: \"BC-001\"\ntype: \"BC\"\ntitle: \"Título de BC-001\"\n---\n\n## Problema\n\n- [ ] algo\n\n## Impacto esperado\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Costo estimado\n\n- [ ] algo\n",
+   "cleanFields": {
+    "status": "approved",
+    "tags": [
+     "uno",
+     "dos"
+    ],
+    "justified_by": [
+     "FB-001"
+    ],
+    "id": "BC-001",
+    "type": "BC",
+    "title": "Título de BC-001"
+   }
+  },
+  {
+   "name": "does not exist",
+   "input": {
+    "id": "BC-009",
+    "kind": "BC",
+    "title": "Nuevo",
+    "fields": {
+     "justified_by": [
+      "FB-001"
+     ]
+    },
+    "body": "## Problema\n\n- [ ] algo\n\n## Impacto esperado\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Costo estimado\n\n- [ ] algo",
+    "mode": "publish"
+   },
+   "issues": [
+    {
+     "severity": "error",
+     "code": "stale_base",
+     "message": "BC-009 no longer exists"
+    }
+   ],
+   "rendered": "---\njustified_by: [\"FB-001\"]\nid: \"BC-009\"\ntype: \"BC\"\ntitle: \"Nuevo\"\n---\n\n## Problema\n\n- [ ] algo\n\n## Impacto esperado\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Costo estimado\n\n- [ ] algo\n",
+   "cleanFields": {
+    "justified_by": [
+     "FB-001"
+    ],
+    "id": "BC-009",
+    "type": "BC",
+    "title": "Nuevo"
+   }
+  },
+  {
+   "name": "FR with a passage exception",
+   "input": {
+    "id": "FR-001",
+    "kind": "FR",
+    "title": "Título de FR-001",
+    "fields": {
+     "status": "approved",
+     "justified_by": [
+      "BC-001"
+     ]
+    },
+    "body": "## Alcance\n\n- [ ] algo\n\n## Criterio de aceptación\n\n- [ ] algo\n\n## Excepción de pasaje\n\n- > un solo cambio",
+    "mode": "publish"
+   },
+   "issues": [],
+   "rendered": "---\nstatus: \"approved\"\njustified_by: [\"BC-001\"]\nid: \"FR-001\"\ntype: \"FR\"\ntitle: \"Título de FR-001\"\n---\n\n## Alcance\n\n- [ ] algo\n\n## Criterio de aceptación\n\n- [ ] algo\n\n## Excepción de pasaje\n\n- > un solo cambio\n",
+   "cleanFields": {
+    "status": "approved",
+    "justified_by": [
+     "BC-001"
+    ],
+    "id": "FR-001",
+    "type": "FR",
+    "title": "Título de FR-001"
+   }
+  },
+  {
+   "name": "blueprint without paths or tasks",
+   "input": {
+    "id": "SDD-001",
+    "kind": "SDD",
+    "title": "Título de SDD-001",
+    "fields": {
+     "architects": [
+      "MRD-001"
+     ]
+    },
+    "body": "## Contexto",
+    "mode": "publish"
+   },
+   "issues": [
+    {
+     "severity": "warning",
+     "code": "lifecycle",
+     "message": "FR-001 is approved but has no blueprint architecting it: it needs a design (SDD/ADR) that declares it in \"architects\" before it can reach planning"
+    },
+    {
+     "severity": "error",
+     "code": "lifecycle",
+     "message": "SDD-001 needs a non-empty \"impacts_paths\": a blueprint must declare the code it governs"
+    },
+    {
+     "severity": "error",
+     "code": "lifecycle",
+     "message": "SDD-001 needs a \"## Tareas\"/\"## Tasks\" checklist with at least one item before work orders can be generated from it"
+    },
+    {
+     "severity": "warning",
+     "code": "lifecycle",
+     "message": "SDD-001 (design_before_approval) architects MRD-001, which is not yet \"approved\"/\"closed\""
+    }
+   ],
+   "rendered": "---\narchitects: [\"MRD-001\"]\nid: \"SDD-001\"\ntype: \"SDD\"\ntitle: \"Título de SDD-001\"\n---\n\n## Contexto\n",
+   "cleanFields": {
+    "architects": [
+     "MRD-001"
+    ],
+    "id": "SDD-001",
+    "type": "SDD",
+    "title": "Título de SDD-001"
+   }
+  },
+  {
+   "name": "feedback left unlinked",
+   "input": {
+    "id": "FB-001",
+    "kind": "FB",
+    "title": "Título de FB-001",
+    "fields": {
+     "status": "triaged",
+     "source": "call"
+    },
+    "body": "Pedido.",
+    "mode": "publish"
+   },
+   "issues": [],
+   "rendered": "---\nstatus: \"triaged\"\nsource: \"call\"\nid: \"FB-001\"\ntype: \"FB\"\ntitle: \"Título de FB-001\"\n---\n\nPedido.\n",
+   "cleanFields": {
+    "status": "triaged",
+    "source": "call",
+    "id": "FB-001",
+    "type": "FB",
+    "title": "Título de FB-001"
+   }
+  },
+  {
+   "name": "artifact left unlinked",
+   "input": {
+    "id": "ART-001",
+    "kind": "ART",
+    "title": "Título de ART-001",
+    "fields": {
+     "source": "doc"
+    },
+    "body": "## Contexto",
+    "mode": "edit"
+   },
+   "issues": [
+    {
+     "severity": "error",
+     "code": "lifecycle",
+     "message": "ART-001 must link to a feature via \"provides_context_for\" (or be marked \"root: true\")"
+    }
+   ],
+   "rendered": "---\nsource: \"doc\"\nid: \"ART-001\"\ntype: \"ART\"\ntitle: \"Título de ART-001\"\n---\n\n## Contexto\n",
+   "cleanFields": {
+    "source": "doc",
+    "id": "ART-001",
+    "type": "ART",
+    "title": "Título de ART-001"
+   }
+  }
+ ],
+ "snapshot": {
+  "project": {
+   "id": "prj_0000000000000001",
+   "name": "P",
+   "root": "saas:p"
+  },
+  "reviewNeeded": [
+   {
+    "blueprintId": "SDD-001",
+    "featureId": "FR-001"
+   }
+  ],
+  "nodes": [
+   {
+    "id": "FB-001",
+    "label": "Feedback",
+    "props": {
+     "source": "call",
+     "customer": "Ana",
+     "root": true,
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "resolved_by": [],
+     "id": "FB-001",
+     "ref": "FB-001",
+     "project_id": "prj_0000000000000001",
+     "kind": "FB",
+     "title": "Título de FB-001",
+     "body": "Pedido.",
+     "status": "new",
+     "tags": [],
+     "tags_text": "",
+     "source_path": "docs/FB-001.md",
+     "created_at": null,
+     "content_hash": "84d8654f63a0242e130a01357805ed1037af0873038bdae20a988b068f8ebb88"
+    }
+   },
+   {
+    "id": "ART-001",
+    "label": "Artifact",
+    "props": {
+     "source": "doc",
+     "root": true,
+     "id": "ART-001",
+     "ref": "ART-001",
+     "project_id": "prj_0000000000000001",
+     "kind": "ART",
+     "title": "Título de ART-001",
+     "body": "## Contexto",
+     "status": "active",
+     "tags": [],
+     "tags_text": "",
+     "source_path": "docs/ART-001.md",
+     "created_at": null,
+     "content_hash": "abbd997f4abd475ca334a548c269e06bfc3ae609badf7097cbd90a8ef3ce8c94"
+    }
+   },
+   {
+    "id": "BC-001",
+    "label": "Feature",
+    "props": {
+     "justified_by": [
+      "FB-001"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false,
+     "id": "BC-001",
+     "ref": "BC-001",
+     "project_id": "prj_0000000000000001",
+     "kind": "BC",
+     "title": "Título de BC-001",
+     "body": "## Problema\n\n- [ ] algo\n\n## Impacto esperado\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Costo estimado\n\n- [ ] algo",
+     "status": "approved",
+     "tags": [
+      "uno",
+      "dos"
+     ],
+     "tags_text": "uno dos",
+     "source_path": "docs/BC-001.md",
+     "created_at": null,
+     "content_hash": "1f7f62c622e255ee593b852fd45acdc5e87d96a16708138cb239aaeecb510e38"
+    }
+   },
+   {
+    "id": "MRD-001",
+    "label": "Feature",
+    "props": {
+     "justified_by": [
+      "FB-001"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false,
+     "id": "MRD-001",
+     "ref": "MRD-001",
+     "project_id": "prj_0000000000000001",
+     "kind": "MRD",
+     "title": "Título de MRD-001",
+     "body": "## Mercado",
+     "status": "draft",
+     "tags": [],
+     "tags_text": "",
+     "source_path": "docs/MRD-001.md",
+     "created_at": null,
+     "content_hash": "b892a864e4832cff470e5fe407f69bb0a17f7ab22af954df644d3b41633df754"
+    }
+   },
+   {
+    "id": "PRD-001",
+    "label": "Feature",
+    "props": {
+     "justified_by": [
+      "BC-001"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false,
+     "id": "PRD-001",
+     "ref": "PRD-001",
+     "project_id": "prj_0000000000000001",
+     "kind": "PRD",
+     "title": "Título de PRD-001",
+     "body": "## Problema\n\n- [ ] algo\n\n## Alcance\n\n- [ ] algo\n\n## Personas y trabajos\n\n- [ ] algo\n\n## Métrica de éxito\n\n- [ ] algo\n\n## Features derivadas\n\n- [ ] algo",
+     "status": "approved",
+     "tags": [],
+     "tags_text": "",
+     "source_path": "docs/PRD-001.md",
+     "created_at": "2026-01-02",
+     "content_hash": "fe498e0f3ff771b16b16fca87143c9d6b823e9c291a5d47486840285428f14b7"
+    }
+   },
+   {
+    "id": "FR-001",
+    "label": "Feature",
+    "props": {
+     "justified_by": [
+      "BC-001",
+      "PRD-001"
+     ],
+     "closed_at": null,
+     "closed_by": null,
+     "close_reason": null,
+     "closed_forced": false,
+     "id": "FR-001",
+     "ref": "FR-001",
+     "project_id": "prj_0000000000000001",
+     "kind": "FR",
+     "title": "Título de FR-001",
+     "body": "## Alcance\n\n- [ ] algo\n\n## Criterio de aceptación\n\n- [ ] algo",
+     "status": "approved",
+     "tags": [],
+     "tags_text": "",
+     "source_path": "docs/FR-001.md",
+     "created_at": null,
+     "content_hash": "6923cf344e6a5881776c3e9f522f1bd2f5fd0e35b8b489f8ee8c5467ef2400b6"
+    }
+   },
+   {
+    "id": "SDD-001",
+    "label": "Blueprint",
+    "props": {
+     "impacts_paths": [
+      "src/**",
+      "lib/a.ts#fn"
+     ],
+     "id": "SDD-001",
+     "ref": "SDD-001",
+     "project_id": "prj_0000000000000001",
+     "kind": "SDD",
+     "title": "Título de SDD-001",
+     "body": "## Contexto\n\nx\n\n## Tareas\n\n- [ ] una\n\n## Seguridad\n\ny",
+     "status": "active",
+     "tags": [],
+     "tags_text": "",
+     "source_path": "docs/SDD-001.md",
+     "created_at": null,
+     "content_hash": "3916eca4d035a441801207ce2c93ea1828d2289c81dca5bc1690fab5c54624b2"
+    }
+   },
+   {
+    "id": "ADR-001",
+    "label": "Blueprint",
+    "props": {
+     "impacts_paths": [
+      "docs/a.md"
+     ],
+     "id": "ADR-001",
+     "ref": "ADR-001",
+     "project_id": "prj_0000000000000001",
+     "kind": "ADR",
+     "title": "Título de ADR-001",
+     "body": "## Tasks\n\n- [x] hecha",
+     "status": "active",
+     "tags": [],
+     "tags_text": "",
+     "source_path": "docs/ADR-001.md",
+     "created_at": null,
+     "content_hash": "c54ea0515a6ced5ff40747c04bf8c2e5c4661b45bfa0bd9ccfbdbf3da982b732"
+    }
+   },
+   {
+    "id": "WO-001",
+    "label": "WorkOrder",
+    "props": {
+     "assigned_to": "agent:uno",
+     "claimed_at": null,
+     "completed_at": null,
+     "resolved_by": [],
+     "commit_evidence": null,
+     "impacts_paths": [
+      "src/**"
+     ],
+     "source_task": "SDD-001#1",
+     "archived_at": null,
+     "archived_by": null,
+     "archive_category": null,
+     "archive_reason": null,
+     "id": "WO-001",
+     "ref": "WO-001",
+     "project_id": "prj_0000000000000001",
+     "kind": "WO",
+     "title": "Título de WO-001",
+     "body": "Una.",
+     "status": "pending",
+     "tags": [],
+     "tags_text": "",
+     "source_path": "docs/WO-001.md",
+     "created_at": null,
+     "content_hash": "b3df46b290dba484ce621511e4ee8a2cb21ece1ff451d9cf4dc83f63f429c7f1"
+    }
+   }
+  ],
+  "edges": [
+   {
+    "from": "FB-001",
+    "to": "BC-001",
+    "type": "INFORMS",
+    "props": {}
+   },
+   {
+    "from": "BC-001",
+    "to": "FB-001",
+    "type": "JUSTIFIED_BY",
+    "props": {}
+   },
+   {
+    "from": "ART-001",
+    "to": "PRD-001",
+    "type": "PROVIDES_CONTEXT_FOR",
+    "props": {}
+   },
+   {
+    "from": "PRD-001",
+    "to": "ART-001",
+    "type": "JUSTIFIED_BY",
+    "props": {}
+   },
+   {
+    "from": "BC-001",
+    "to": "FB-001",
+    "type": "JUSTIFIED_BY",
+    "props": {}
+   },
+   {
+    "from": "MRD-001",
+    "to": "FB-001",
+    "type": "JUSTIFIED_BY",
+    "props": {}
+   },
+   {
+    "from": "PRD-001",
+    "to": "MRD-001",
+    "type": "EVOLVES_FROM",
+    "props": {}
+   },
+   {
+    "from": "PRD-001",
+    "to": "BC-001",
+    "type": "JUSTIFIED_BY",
+    "props": {}
+   },
+   {
+    "from": "FR-001",
+    "to": "PRD-001",
+    "type": "EVOLVES_FROM",
+    "props": {}
+   },
+   {
+    "from": "FR-001",
+    "to": "BC-001",
+    "type": "JUSTIFIED_BY",
+    "props": {}
+   },
+   {
+    "from": "FR-001",
+    "to": "PRD-001",
+    "type": "JUSTIFIED_BY",
+    "props": {}
+   },
+   {
+    "from": "SDD-001",
+    "to": "FR-001",
+    "type": "ARCHITECTS",
+    "props": {
+     "review_needed": true
+    }
+   },
+   {
+    "from": "ADR-001",
+    "to": "PRD-001",
+    "type": "ARCHITECTS",
+    "props": {
+     "review_needed": false
+    }
+   },
+   {
+    "from": "WO-001",
+    "to": "SDD-001",
+    "type": "IMPLEMENTS",
+    "props": {}
+   }
+  ],
+  "actors": [
+   {
+    "id": "agent:uno",
+    "kind": "ai_agent",
+    "workOrders": [
+     "WO-001"
+    ]
+   }
+  ]
+ },
+ "governed": [
+  {
+   "pattern": "src/**",
+   "matches": [
+    "src/a.ts",
+    "src"
+   ]
+  },
+  {
+   "pattern": "lib/a.ts#fn",
+   "matches": [
+    "lib/a.ts"
+   ]
+  },
+  {
+   "pattern": "docs/*.md",
+   "matches": [
+    "docs/a.md"
+   ]
+  },
+  {
+   "pattern": "**/*.rs",
+   "matches": [
+    "main.rs"
+   ]
+  },
+  {
+   "pattern": "a/{b,c}.ts",
+   "matches": [
+    "a/b.ts"
+   ]
+  },
+  {
+   "pattern": "x/?.js",
+   "matches": [
+    "x/1.js"
+   ]
+  },
+  {
+   "pattern": "dir",
+   "matches": [
+    "dir"
+   ]
+  },
+  {
+   "pattern": "d/[ab].c",
+   "matches": [
+    "d/a.c"
+   ]
+  },
+  {
+   "pattern": "*",
+   "matches": [
+    "main.rs",
+    "dir",
+    "src"
+   ]
+  }
+ ],
+ "paths": [
+  "src/a.ts",
+  "src/.env",
+  "lib/a.ts",
+  "docs/a.md",
+  "docs/x/a.md",
+  "main.rs",
+  "a/b.ts",
+  "x/1.js",
+  "dir/f",
+  "dir",
+  "d/a.c",
+  ".hidden",
+  "src"
+ ]
+}

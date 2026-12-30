@@ -196,7 +196,7 @@ fn mirror_path(id: &Value) -> Value {
 }
 
 /// `getNode` of the store: `{node, links}`, or `None` if there is no such node.
-async fn node_detail(
+pub(crate) async fn node_detail(
     state: &AppState,
     access: &ProjectAccess,
     id: &str,
@@ -232,9 +232,9 @@ impl ById {
     }
 }
 
-struct Subgraph {
-    nodes: Vec<Value>,
-    edges: Vec<Value>,
+pub(crate) struct Subgraph {
+    pub(crate) nodes: Vec<Value>,
+    pub(crate) edges: Vec<Value>,
 }
 
 async fn walk(state: &AppState, access: &ProjectAccess, id: &str) -> Result<Subgraph, ApiError> {
@@ -281,7 +281,7 @@ async fn version(state: &AppState, access: &ProjectAccess) -> Result<Option<Valu
 }
 
 /// `branch` of the store. It has no nodes if there is no such node.
-async fn subgraph_of(
+pub(crate) async fn subgraph_of(
     state: &AppState,
     access: &ProjectAccess,
     id: &str,
@@ -351,7 +351,7 @@ fn doc_id<'a>(query: &'a Query, name: &'a str) -> Result<Option<&'a str>, ApiErr
 
 /// The order of `String.prototype.localeCompare` in the default locale, for ASCII and the accented
 /// letters of Latin-1: punctuation, digits, letters; then accents; then lowercase first.
-fn locale_compare(a: &str, b: &str) -> Ordering {
+pub(crate) fn locale_compare(a: &str, b: &str) -> Ordering {
     const PUNCTUATION: &str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
     // Accented lowercase letters by accent, in the order the collation ranks the accents.
     const ACCENTS: [(&str, &str); 6] = [
@@ -390,10 +390,11 @@ fn locale_compare(a: &str, b: &str) -> Ordering {
 }
 
 /// `NODE_LABELS` of the domain schema: the labels of documents.
-const NODE_LABELS: [&str; 5] = ["Feature", "Blueprint", "WorkOrder", "Artifact", "Feedback"];
+pub(crate) const NODE_LABELS: [&str; 5] =
+    ["Feature", "Blueprint", "WorkOrder", "Artifact", "Feedback"];
 
 /// `WORK_ORDER_STATUSES` of the domain schema.
-const WORK_ORDER_STATUSES: [&str; 5] =
+pub(crate) const WORK_ORDER_STATUSES: [&str; 5] =
     ["pending", "in_progress", "done", "out_of_sync", "archived"];
 
 /// `LABEL_ORDER` of `packages/core/src/graph/tree.ts`; the first five but commits and code are roots.
@@ -461,7 +462,7 @@ fn visit<'a>(
 }
 
 /// `buildForest`: every edge points child -> parent, roots are document nodes without parents.
-fn build_forest(graph: &Subgraph) -> Vec<Value> {
+pub(crate) fn build_forest(graph: &Subgraph) -> Vec<Value> {
     let by_ref: HashMap<&str, &Value> = graph
         .nodes
         .iter()
@@ -493,7 +494,10 @@ fn build_forest(graph: &Subgraph) -> Vec<Value> {
         .collect()
 }
 
-async fn full_graph(state: &AppState, access: &ProjectAccess) -> Result<Subgraph, ApiError> {
+pub(crate) async fn full_graph(
+    state: &AppState,
+    access: &ProjectAccess,
+) -> Result<Subgraph, ApiError> {
     let found = rows(state, access, FULL_GRAPH, Vec::new()).await?;
     let mut graph = Subgraph {
         nodes: Vec::new(),
@@ -566,9 +570,21 @@ async fn search(
     let q = query.string("q", 1, 300)?.ok_or_else(invalid)?;
     let label = query.choice("label", &NODE_LABELS)?;
     let limit = query.int("limit", 1, 100)?.unwrap_or(10);
+    let results = search_hits(&state, &access, q, label, limit).await?;
+    Ok(Json(json!({ "results": results })))
+}
+
+/// `search` of the store.
+pub(crate) async fn search_hits(
+    state: &AppState,
+    access: &ProjectAccess,
+    q: &str,
+    label: Option<&str>,
+    limit: i64,
+) -> Result<Vec<Value>, ApiError> {
     let terms = query_terms(q);
     if terms.is_empty() {
-        return Ok(Json(json!({ "results": [] })));
+        return Ok(Vec::new());
     }
     // RediSearch syntax: `|` is OR; the terms are letters and digits only.
     let params = vec![
@@ -580,13 +596,13 @@ async fn search(
         ("limit", FalkorValue::I64(limit)),
     ];
     let mut results = Vec::new();
-    for row in rows(&state, &access, SEARCH, params).await? {
+    for row in rows(state, access, SEARCH, params).await? {
         let [id, label, title, status, score] = columns(row)?;
         results.push(
             json!({ "id": id, "label": label, "title": title, "status": status, "score": score }),
         );
     }
-    Ok(Json(json!({ "results": results })))
+    Ok(results)
 }
 
 /// The filters of `workOrdersQuerySchema`, without the status.

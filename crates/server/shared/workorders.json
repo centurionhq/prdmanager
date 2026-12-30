@@ -1,0 +1,3268 @@
+{
+ "today": "2026-03-15",
+ "generate": [
+  {
+   "name": "every kind of task",
+   "blueprintId": "SDD-001",
+   "docs": [
+    {
+     "node": {
+      "id": "FB-001",
+      "label": "Feedback",
+      "kind": "FB",
+      "title": "Título de FB-001",
+      "body": "",
+      "status": "new",
+      "tags": [],
+      "sourcePath": "docs/x.md",
+      "createdAt": null,
+      "contentHash": "7e9627ad85803245758f899e09bf4984ebe2d6968a6f0d5b71f2c40c8c33ff7b",
+      "props": {
+       "source": "call",
+       "customer": null,
+       "root": false,
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "resolved_by": []
+      }
+     },
+     "edges": [
+      {
+       "from": "FB-001",
+       "to": "BC-001",
+       "type": "INFORMS"
+      },
+      {
+       "from": "BC-001",
+       "to": "FB-001",
+       "type": "JUSTIFIED_BY"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "FB-001",
+      "title": "Título de FB-001",
+      "tags": [],
+      "type": "FB",
+      "source": "call",
+      "informs": [
+       "BC-001"
+      ]
+     },
+     "deprecations": []
+    },
+    {
+     "node": {
+      "id": "BC-001",
+      "label": "Feature",
+      "kind": "BC",
+      "title": "Título de BC-001",
+      "body": "## Problema\n\n## Impacto esperado\n\n## Métrica de éxito\n\n## Costo estimado",
+      "status": "approved",
+      "tags": [],
+      "sourcePath": "docs/x.md",
+      "createdAt": null,
+      "contentHash": "9d747aee83364dec73435a43ae86af9b342e35342236373f3cd1b68345df3175",
+      "props": {
+       "justified_by": [
+        "FB-001"
+       ],
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "closed_forced": false
+      }
+     },
+     "edges": [
+      {
+       "from": "BC-001",
+       "to": "FB-001",
+       "type": "JUSTIFIED_BY"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "BC-001",
+      "title": "Título de BC-001",
+      "status": "approved",
+      "tags": [],
+      "type": "BC",
+      "justified_by": [
+       "FB-001"
+      ]
+     },
+     "deprecations": []
+    },
+    {
+     "node": {
+      "id": "SDD-001",
+      "label": "Blueprint",
+      "kind": "SDD",
+      "title": "Título de SDD-001",
+      "body": "## Tareas\n\n- [ ] Cambiar `src/auth/login.ts` y su test\npaths: src/auth/login.ts , src/auth/login.test.ts\n- [x] Ajustar la puerta en server.rs\n* [ ] Revisar el proxy: \"comillas\", \\barra\\ y\ttab\n- [ ] Documentar proxy-settings y archivos src/**/*.sql\n  - [ ] Nada que ver con nadie\nPATHS:   ./docs/a.md,,\n- [ ] ya generada\n- [ ] Repetida\n- [ ]   Repetida\n- [ ] Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀\n- [ ] ¡¿!?\n- [ ] a b\n- [ ]\npaths: perdido\n## Otra\n- [ ] fuera de la sección",
+      "status": "active",
+      "tags": [
+       "uno",
+       "dos tres"
+      ],
+      "sourcePath": "docs/x.md",
+      "createdAt": null,
+      "contentHash": "51632361becce21c2d8dca9a22abe62bfe9cd63640f968ad1b48b67aa473bb2f",
+      "props": {
+       "impacts_paths": [
+        "./src/auth/login.ts",
+        "src/proxy.rs",
+        "crates/server.rs",
+        "src/**/*.sql",
+        "docs/proxy-settings.md",
+        "src/proxy.rs",
+        "a/re.ts"
+       ]
+      }
+     },
+     "edges": [
+      {
+       "from": "SDD-001",
+       "to": "BC-001",
+       "type": "ARCHITECTS"
+      }
+     ],
+     "impactsPaths": [
+      "./src/auth/login.ts",
+      "src/proxy.rs",
+      "crates/server.rs",
+      "src/**/*.sql",
+      "docs/proxy-settings.md",
+      "src/proxy.rs",
+      "a/re.ts"
+     ],
+     "actor": null,
+     "frontmatter": {
+      "id": "SDD-001",
+      "title": "Título de SDD-001",
+      "tags": [
+       "uno",
+       "dos tres"
+      ],
+      "type": "SDD",
+      "architects": [
+       "BC-001"
+      ],
+      "impacts_paths": [
+       "./src/auth/login.ts",
+       "src/proxy.rs",
+       "crates/server.rs",
+       "src/**/*.sql",
+       "docs/proxy-settings.md",
+       "src/proxy.rs",
+       "a/re.ts"
+      ]
+     },
+     "deprecations": []
+    },
+    {
+     "node": {
+      "id": "WO-007",
+      "label": "WorkOrder",
+      "kind": "WO",
+      "title": "Título de WO-007",
+      "body": "",
+      "status": "pending",
+      "tags": [],
+      "sourcePath": "docs/x.md",
+      "createdAt": null,
+      "contentHash": "58e90b5e4425408b49f1622526b2321fc7ab1a72955d5bcb65354950376926e4",
+      "props": {
+       "assigned_to": null,
+       "claimed_at": null,
+       "completed_at": null,
+       "resolved_by": [],
+       "commit_evidence": null,
+       "impacts_paths": [],
+       "source_task": "fdc045886c537212",
+       "archived_at": null,
+       "archived_by": null,
+       "archive_category": null,
+       "archive_reason": null
+      }
+     },
+     "edges": [
+      {
+       "from": "WO-007",
+       "to": "SDD-001",
+       "type": "IMPLEMENTS"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "WO-007",
+      "title": "Título de WO-007",
+      "status": "pending",
+      "tags": [],
+      "type": "WO",
+      "implements": [
+       "SDD-001"
+      ],
+      "resolved_by": [],
+      "impacts_paths": [],
+      "source_task": "fdc045886c537212",
+      "blueprint_hashes": {}
+     },
+     "deprecations": []
+    }
+   ],
+   "reservedIds": [
+    "WO-012",
+    "SDD-099",
+    "WO-x"
+   ],
+   "grandfathered": [],
+   "skipped": 2,
+   "created": [
+    {
+     "id": "WO-013",
+     "path": "docs/work-orders/WO-013-cambiar-src-auth-login-ts-y-su-test.md",
+     "title": "Cambiar `src/auth/login.ts` y su test",
+     "status": "pending",
+     "content": "---\nid: \"WO-013\"\ntype: \"WO\"\ntitle: \"Cambiar `src/auth/login.ts` y su test\"\nstatus: \"pending\"\ncreated_at: \"2026-03-15\"\nimplements: [\"SDD-001\"]\nimpacts_paths: [\"src/auth/login.ts\",\"src/auth/login.test.ts\"]\nsource_task: \"f04f70af2fef4bba\"\ntags: [\"uno\",\"dos tres\"]\n---\n\n## Objetivo\nCambiar `src/auth/login.ts` y su test\n\n## Contexto\nSDD-001 — Título de SDD-001; features: BC-001\n\npaths: src/auth/login.ts, src/auth/login.test.ts\n\n## Criterios de aceptación\n- [ ] Implementación realizada dentro del código gobernado por SDD-001\n- [ ] Tests que cubren el cambio\n- [ ] Commit realizado con el trailer `Refs: WO-013`\n"
+    },
+    {
+     "id": "WO-014",
+     "path": "docs/work-orders/WO-014-ajustar-la-puerta-en-server-rs.md",
+     "title": "Ajustar la puerta en server.rs",
+     "status": "pending",
+     "content": "---\nid: \"WO-014\"\ntype: \"WO\"\ntitle: \"Ajustar la puerta en server.rs\"\nstatus: \"pending\"\ncreated_at: \"2026-03-15\"\nimplements: [\"SDD-001\"]\nimpacts_paths: [\"crates/server.rs\"]\nsource_task: \"cedc9fcb7e2a2230\"\ntags: [\"uno\",\"dos tres\"]\n---\n\n## Objetivo\nAjustar la puerta en server.rs\n\n## Contexto\nSDD-001 — Título de SDD-001; features: BC-001\n\npaths: crates/server.rs\n\n## Criterios de aceptación\n- [ ] Implementación realizada dentro del código gobernado por SDD-001\n- [ ] Tests que cubren el cambio\n- [ ] Commit realizado con el trailer `Refs: WO-014`\n"
+    },
+    {
+     "id": "WO-015",
+     "path": "docs/work-orders/WO-015-revisar-el-proxy-comillas-barra-y-tab.md",
+     "title": "Revisar el proxy: \"comillas\", \\barra\\ y\ttab",
+     "status": "pending",
+     "content": "---\nid: \"WO-015\"\ntype: \"WO\"\ntitle: \"Revisar el proxy: \\\"comillas\\\", \\\\barra\\\\ y\\ttab\"\nstatus: \"pending\"\ncreated_at: \"2026-03-15\"\nimplements: [\"SDD-001\"]\nimpacts_paths: [\"src/proxy.rs\"]\nsource_task: \"e638ec27660095c4\"\ntags: [\"uno\",\"dos tres\"]\n---\n\n## Objetivo\nRevisar el proxy: \"comillas\", \\barra\\ y\ttab\n\n## Contexto\nSDD-001 — Título de SDD-001; features: BC-001\n\npaths: src/proxy.rs\n\n## Criterios de aceptación\n- [ ] Implementación realizada dentro del código gobernado por SDD-001\n- [ ] Tests que cubren el cambio\n- [ ] Commit realizado con el trailer `Refs: WO-015`\n"
+    },
+    {
+     "id": "WO-016",
+     "path": "docs/work-orders/WO-016-documentar-proxy-settings-y-archivos-src-sql.md",
+     "title": "Documentar proxy-settings y archivos src/**/*.sql",
+     "status": "pending",
+     "content": "---\nid: \"WO-016\"\ntype: \"WO\"\ntitle: \"Documentar proxy-settings y archivos src/**/*.sql\"\nstatus: \"pending\"\ncreated_at: \"2026-03-15\"\nimplements: [\"SDD-001\"]\nimpacts_paths: [\"src/proxy.rs\",\"src/**/*.sql\",\"docs/proxy-settings.md\"]\nsource_task: \"04615a0a1de60321\"\ntags: [\"uno\",\"dos tres\"]\n---\n\n## Objetivo\nDocumentar proxy-settings y archivos src/**/*.sql\n\n## Contexto\nSDD-001 — Título de SDD-001; features: BC-001\n\npaths: src/proxy.rs, src/**/*.sql, docs/proxy-settings.md\n\n## Criterios de aceptación\n- [ ] Implementación realizada dentro del código gobernado por SDD-001\n- [ ] Tests que cubren el cambio\n- [ ] Commit realizado con el trailer `Refs: WO-016`\n"
+    },
+    {
+     "id": "WO-017",
+     "path": "docs/work-orders/WO-017-nada-que-ver-con-nadie.md",
+     "title": "Nada que ver con nadie",
+     "status": "pending",
+     "content": "---\nid: \"WO-017\"\ntype: \"WO\"\ntitle: \"Nada que ver con nadie\"\nstatus: \"pending\"\ncreated_at: \"2026-03-15\"\nimplements: [\"SDD-001\"]\nimpacts_paths: [\"./docs/a.md\"]\nsource_task: \"942f24d9b6c90fc4\"\ntags: [\"uno\",\"dos tres\"]\n---\n\n## Objetivo\nNada que ver con nadie\n\n## Contexto\nSDD-001 — Título de SDD-001; features: BC-001\n\npaths: ./docs/a.md\n\n## Criterios de aceptación\n- [ ] Implementación realizada dentro del código gobernado por SDD-001\n- [ ] Tests que cubren el cambio\n- [ ] Commit realizado con el trailer `Refs: WO-017`\n"
+    },
+    {
+     "id": "WO-018",
+     "path": "docs/work-orders/WO-018-repetida.md",
+     "title": "Repetida",
+     "status": "pending",
+     "content": "---\nid: \"WO-018\"\ntype: \"WO\"\ntitle: \"Repetida\"\nstatus: \"pending\"\ncreated_at: \"2026-03-15\"\nimplements: [\"SDD-001\"]\nimpacts_paths: [\"./src/auth/login.ts\",\"src/proxy.rs\",\"crates/server.rs\",\"src/**/*.sql\",\"docs/proxy-settings.md\",\"src/proxy.rs\",\"a/re.ts\"]\nsource_task: \"4cbde229533a679d\"\ntags: [\"uno\",\"dos tres\"]\n---\n\n## Objetivo\nRepetida\n\n## Contexto\nSDD-001 — Título de SDD-001; features: BC-001\n\npaths: heredados del blueprint (el ítem no nombra archivos)\n\n## Criterios de aceptación\n- [ ] Implementación realizada dentro del código gobernado por SDD-001\n- [ ] Tests que cubren el cambio\n- [ ] Commit realizado con el trailer `Refs: WO-018`\n"
+    },
+    {
+     "id": "WO-019",
+     "path": "docs/work-orders/WO-019-muy-larga-muy-larga-muy-larga-muy-larga-muy-larga.md",
+     "title": "Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 M",
+     "status": "pending",
+     "content": "---\nid: \"WO-019\"\ntype: \"WO\"\ntitle: \"Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 M\"\nstatus: \"pending\"\ncreated_at: \"2026-03-15\"\nimplements: [\"SDD-001\"]\nimpacts_paths: [\"./src/auth/login.ts\",\"src/proxy.rs\",\"crates/server.rs\",\"src/**/*.sql\",\"docs/proxy-settings.md\",\"src/proxy.rs\",\"a/re.ts\"]\nsource_task: \"b8966578bc5c086e\"\ntags: [\"uno\",\"dos tres\"]\n---\n\n## Objetivo\nMuy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀 Muy larga 😀\n\n## Contexto\nSDD-001 — Título de SDD-001; features: BC-001\n\npaths: heredados del blueprint (el ítem no nombra archivos)\n\n## Criterios de aceptación\n- [ ] Implementación realizada dentro del código gobernado por SDD-001\n- [ ] Tests que cubren el cambio\n- [ ] Commit realizado con el trailer `Refs: WO-019`\n"
+    },
+    {
+     "id": "WO-020",
+     "path": "docs/work-orders/WO-020-doc.md",
+     "title": "¡¿!?",
+     "status": "pending",
+     "content": "---\nid: \"WO-020\"\ntype: \"WO\"\ntitle: \"¡¿!?\"\nstatus: \"pending\"\ncreated_at: \"2026-03-15\"\nimplements: [\"SDD-001\"]\nimpacts_paths: [\"./src/auth/login.ts\",\"src/proxy.rs\",\"crates/server.rs\",\"src/**/*.sql\",\"docs/proxy-settings.md\",\"src/proxy.rs\",\"a/re.ts\"]\nsource_task: \"587533e3acda46d7\"\ntags: [\"uno\",\"dos tres\"]\n---\n\n## Objetivo\n¡¿!?\n\n## Contexto\nSDD-001 — Título de SDD-001; features: BC-001\n\npaths: heredados del blueprint (el ítem no nombra archivos)\n\n## Criterios de aceptación\n- [ ] Implementación realizada dentro del código gobernado por SDD-001\n- [ ] Tests que cubren el cambio\n- [ ] Commit realizado con el trailer `Refs: WO-020`\n"
+    }
+   ]
+  },
+  {
+   "name": "all generated already",
+   "blueprintId": "SDD-001",
+   "docs": [
+    {
+     "node": {
+      "id": "FB-001",
+      "label": "Feedback",
+      "kind": "FB",
+      "title": "Título de FB-001",
+      "body": "",
+      "status": "new",
+      "tags": [],
+      "sourcePath": "docs/x.md",
+      "createdAt": null,
+      "contentHash": "7e9627ad85803245758f899e09bf4984ebe2d6968a6f0d5b71f2c40c8c33ff7b",
+      "props": {
+       "source": "call",
+       "customer": null,
+       "root": false,
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "resolved_by": []
+      }
+     },
+     "edges": [
+      {
+       "from": "FB-001",
+       "to": "BC-001",
+       "type": "INFORMS"
+      },
+      {
+       "from": "BC-001",
+       "to": "FB-001",
+       "type": "JUSTIFIED_BY"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "FB-001",
+      "title": "Título de FB-001",
+      "tags": [],
+      "type": "FB",
+      "source": "call",
+      "informs": [
+       "BC-001"
+      ]
+     },
+     "deprecations": []
+    },
+    {
+     "node": {
+      "id": "BC-001",
+      "label": "Feature",
+      "kind": "BC",
+      "title": "Título de BC-001",
+      "body": "## Problema\n\n## Impacto esperado\n\n## Métrica de éxito\n\n## Costo estimado",
+      "status": "approved",
+      "tags": [],
+      "sourcePath": "docs/x.md",
+      "createdAt": null,
+      "contentHash": "9d747aee83364dec73435a43ae86af9b342e35342236373f3cd1b68345df3175",
+      "props": {
+       "justified_by": [
+        "FB-001"
+       ],
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "closed_forced": false
+      }
+     },
+     "edges": [
+      {
+       "from": "BC-001",
+       "to": "FB-001",
+       "type": "JUSTIFIED_BY"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "BC-001",
+      "title": "Título de BC-001",
+      "status": "approved",
+      "tags": [],
+      "type": "BC",
+      "justified_by": [
+       "FB-001"
+      ]
+     },
+     "deprecations": []
+    },
+    {
+     "node": {
+      "id": "SDD-001",
+      "label": "Blueprint",
+      "kind": "SDD",
+      "title": "Título de SDD-001",
+      "body": "## Tasks\n\n- [ ] ya generada",
+      "status": "active",
+      "tags": [
+       "uno",
+       "dos tres"
+      ],
+      "sourcePath": "docs/x.md",
+      "createdAt": null,
+      "contentHash": "0e122a5643300ff89904d9861f8ea71832e10539ee639c2cfb2dab31eb99d026",
+      "props": {
+       "impacts_paths": [
+        "./src/auth/login.ts",
+        "src/proxy.rs",
+        "crates/server.rs",
+        "src/**/*.sql",
+        "docs/proxy-settings.md",
+        "src/proxy.rs",
+        "a/re.ts"
+       ]
+      }
+     },
+     "edges": [
+      {
+       "from": "SDD-001",
+       "to": "BC-001",
+       "type": "ARCHITECTS"
+      }
+     ],
+     "impactsPaths": [
+      "./src/auth/login.ts",
+      "src/proxy.rs",
+      "crates/server.rs",
+      "src/**/*.sql",
+      "docs/proxy-settings.md",
+      "src/proxy.rs",
+      "a/re.ts"
+     ],
+     "actor": null,
+     "frontmatter": {
+      "id": "SDD-001",
+      "title": "Título de SDD-001",
+      "tags": [
+       "uno",
+       "dos tres"
+      ],
+      "type": "SDD",
+      "architects": [
+       "BC-001"
+      ],
+      "impacts_paths": [
+       "./src/auth/login.ts",
+       "src/proxy.rs",
+       "crates/server.rs",
+       "src/**/*.sql",
+       "docs/proxy-settings.md",
+       "src/proxy.rs",
+       "a/re.ts"
+      ]
+     },
+     "deprecations": []
+    },
+    {
+     "node": {
+      "id": "WO-007",
+      "label": "WorkOrder",
+      "kind": "WO",
+      "title": "Título de WO-007",
+      "body": "",
+      "status": "pending",
+      "tags": [],
+      "sourcePath": "docs/x.md",
+      "createdAt": null,
+      "contentHash": "58e90b5e4425408b49f1622526b2321fc7ab1a72955d5bcb65354950376926e4",
+      "props": {
+       "assigned_to": null,
+       "claimed_at": null,
+       "completed_at": null,
+       "resolved_by": [],
+       "commit_evidence": null,
+       "impacts_paths": [],
+       "source_task": "fdc045886c537212",
+       "archived_at": null,
+       "archived_by": null,
+       "archive_category": null,
+       "archive_reason": null
+      }
+     },
+     "edges": [
+      {
+       "from": "WO-007",
+       "to": "SDD-001",
+       "type": "IMPLEMENTS"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "WO-007",
+      "title": "Título de WO-007",
+      "status": "pending",
+      "tags": [],
+      "type": "WO",
+      "implements": [
+       "SDD-001"
+      ],
+      "resolved_by": [],
+      "impacts_paths": [],
+      "source_task": "fdc045886c537212",
+      "blueprint_hashes": {}
+     },
+     "deprecations": []
+    }
+   ],
+   "reservedIds": [],
+   "grandfathered": [],
+   "skipped": 1,
+   "created": []
+  },
+  {
+   "name": "governs, under ADR",
+   "blueprintId": "ADR-001",
+   "docs": [
+    {
+     "node": {
+      "id": "FB-001",
+      "label": "Feedback",
+      "kind": "FB",
+      "title": "Título de FB-001",
+      "body": "",
+      "status": "new",
+      "tags": [],
+      "sourcePath": "docs/x.md",
+      "createdAt": null,
+      "contentHash": "7e9627ad85803245758f899e09bf4984ebe2d6968a6f0d5b71f2c40c8c33ff7b",
+      "props": {
+       "source": "call",
+       "customer": null,
+       "root": false,
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "resolved_by": []
+      }
+     },
+     "edges": [
+      {
+       "from": "FB-001",
+       "to": "BC-001",
+       "type": "INFORMS"
+      },
+      {
+       "from": "BC-001",
+       "to": "FB-001",
+       "type": "JUSTIFIED_BY"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "FB-001",
+      "title": "Título de FB-001",
+      "tags": [],
+      "type": "FB",
+      "source": "call",
+      "informs": [
+       "BC-001"
+      ]
+     },
+     "deprecations": []
+    },
+    {
+     "node": {
+      "id": "BC-001",
+      "label": "Feature",
+      "kind": "BC",
+      "title": "Título de BC-001",
+      "body": "## Problema\n\n## Impacto esperado\n\n## Métrica de éxito\n\n## Costo estimado",
+      "status": "approved",
+      "tags": [],
+      "sourcePath": "docs/x.md",
+      "createdAt": null,
+      "contentHash": "9d747aee83364dec73435a43ae86af9b342e35342236373f3cd1b68345df3175",
+      "props": {
+       "justified_by": [
+        "FB-001"
+       ],
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "closed_forced": false
+      }
+     },
+     "edges": [
+      {
+       "from": "BC-001",
+       "to": "FB-001",
+       "type": "JUSTIFIED_BY"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "BC-001",
+      "title": "Título de BC-001",
+      "status": "approved",
+      "tags": [],
+      "type": "BC",
+      "justified_by": [
+       "FB-001"
+      ]
+     },
+     "deprecations": []
+    },
+    {
+     "node": {
+      "id": "ADR-001",
+      "label": "Blueprint",
+      "kind": "ADR",
+      "title": "Título de ADR-001",
+      "body": "## tasks\n* [X] hecha en a",
+      "status": "active",
+      "tags": [],
+      "sourcePath": "docs/x.md",
+      "createdAt": null,
+      "contentHash": "e5b0922b3459bd26abc4e4a17ebbffa74818590165627c58e6607af6af2f62ca",
+      "props": {
+       "impacts_paths": [
+        "a.ts"
+       ]
+      }
+     },
+     "edges": [
+      {
+       "from": "ADR-001",
+       "to": "BC-001",
+       "type": "ARCHITECTS"
+      }
+     ],
+     "impactsPaths": [
+      "a.ts"
+     ],
+     "actor": null,
+     "frontmatter": {
+      "id": "ADR-001",
+      "title": "Título de ADR-001",
+      "tags": [],
+      "type": "ADR",
+      "architects": [
+       "BC-001"
+      ],
+      "impacts_paths": [
+       "a.ts"
+      ]
+     },
+     "deprecations": [
+      {
+       "field": "governs",
+       "replacement": "impacts_paths"
+      }
+     ]
+    }
+   ],
+   "reservedIds": [],
+   "grandfathered": [],
+   "skipped": 0,
+   "created": [
+    {
+     "id": "WO-001",
+     "path": "docs/work-orders/WO-001-hecha-en-a.md",
+     "title": "hecha en a",
+     "status": "pending",
+     "content": "---\nid: \"WO-001\"\ntype: \"WO\"\ntitle: \"hecha en a\"\nstatus: \"pending\"\ncreated_at: \"2026-03-15\"\nimplements: [\"ADR-001\"]\nimpacts_paths: [\"a.ts\"]\nsource_task: \"517c213c5670246d\"\ntags: []\n---\n\n## Objetivo\nhecha en a\n\n## Contexto\nADR-001 — Título de ADR-001; features: BC-001\n\npaths: a.ts\n\n## Criterios de aceptación\n- [ ] Implementación realizada dentro del código gobernado por ADR-001\n- [ ] Tests que cubren el cambio\n- [ ] Commit realizado con el trailer `Refs: WO-001`\n"
+    }
+   ]
+  },
+  {
+   "name": "without paths nor tasks",
+   "blueprintId": "SDD-001",
+   "docs": [
+    {
+     "node": {
+      "id": "FB-001",
+      "label": "Feedback",
+      "kind": "FB",
+      "title": "Título de FB-001",
+      "body": "",
+      "status": "new",
+      "tags": [],
+      "sourcePath": "docs/x.md",
+      "createdAt": null,
+      "contentHash": "7e9627ad85803245758f899e09bf4984ebe2d6968a6f0d5b71f2c40c8c33ff7b",
+      "props": {
+       "source": "call",
+       "customer": null,
+       "root": false,
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "resolved_by": []
+      }
+     },
+     "edges": [
+      {
+       "from": "FB-001",
+       "to": "BC-001",
+       "type": "INFORMS"
+      },
+      {
+       "from": "BC-001",
+       "to": "FB-001",
+       "type": "JUSTIFIED_BY"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "FB-001",
+      "title": "Título de FB-001",
+      "tags": [],
+      "type": "FB",
+      "source": "call",
+      "informs": [
+       "BC-001"
+      ]
+     },
+     "deprecations": []
+    },
+    {
+     "node": {
+      "id": "BC-001",
+      "label": "Feature",
+      "kind": "BC",
+      "title": "Título de BC-001",
+      "body": "## Problema\n\n## Impacto esperado\n\n## Métrica de éxito\n\n## Costo estimado",
+      "status": "approved",
+      "tags": [],
+      "sourcePath": "docs/x.md",
+      "createdAt": null,
+      "contentHash": "9d747aee83364dec73435a43ae86af9b342e35342236373f3cd1b68345df3175",
+      "props": {
+       "justified_by": [
+        "FB-001"
+       ],
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "closed_forced": false
+      }
+     },
+     "edges": [
+      {
+       "from": "BC-001",
+       "to": "FB-001",
+       "type": "JUSTIFIED_BY"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "BC-001",
+      "title": "Título de BC-001",
+      "status": "approved",
+      "tags": [],
+      "type": "BC",
+      "justified_by": [
+       "FB-001"
+      ]
+     },
+     "deprecations": []
+    },
+    {
+     "node": {
+      "id": "SDD-001",
+      "label": "Blueprint",
+      "kind": "SDD",
+      "title": "Título de SDD-001",
+      "body": "nada",
+      "status": "active",
+      "tags": [
+       "uno",
+       "dos tres"
+      ],
+      "sourcePath": "docs/x.md",
+      "createdAt": null,
+      "contentHash": "68110e868d4e99e822e02ea86220abf7997f11d9d5c40e00a5fe2ed6d8762450",
+      "props": {
+       "impacts_paths": []
+      }
+     },
+     "edges": [
+      {
+       "from": "SDD-001",
+       "to": "BC-001",
+       "type": "ARCHITECTS"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "SDD-001",
+      "title": "Título de SDD-001",
+      "tags": [
+       "uno",
+       "dos tres"
+      ],
+      "type": "SDD",
+      "architects": [
+       "BC-001"
+      ],
+      "impacts_paths": []
+     },
+     "deprecations": []
+    }
+   ],
+   "reservedIds": [],
+   "grandfathered": [],
+   "error": "SDD-001 fails its lifecycle design rule and cannot generate work orders: SDD-001 needs a non-empty \"impacts_paths\": a blueprint must declare the code it governs; SDD-001 needs a \"## Tareas\"/\"## Tasks\" checklist with at least one item before work orders can be generated from it"
+  },
+  {
+   "name": "grandfathered without tasks",
+   "blueprintId": "SDD-001",
+   "docs": [
+    {
+     "node": {
+      "id": "SDD-001",
+      "label": "Blueprint",
+      "kind": "SDD",
+      "title": "Título de SDD-001",
+      "body": "nada",
+      "status": "active",
+      "tags": [
+       "uno",
+       "dos tres"
+      ],
+      "sourcePath": "docs/x.md",
+      "createdAt": null,
+      "contentHash": "68110e868d4e99e822e02ea86220abf7997f11d9d5c40e00a5fe2ed6d8762450",
+      "props": {
+       "impacts_paths": []
+      }
+     },
+     "edges": [
+      {
+       "from": "SDD-001",
+       "to": "BC-001",
+       "type": "ARCHITECTS"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "SDD-001",
+      "title": "Título de SDD-001",
+      "tags": [
+       "uno",
+       "dos tres"
+      ],
+      "type": "SDD",
+      "architects": [
+       "BC-001"
+      ],
+      "impacts_paths": []
+     },
+     "deprecations": []
+    }
+   ],
+   "reservedIds": [],
+   "grandfathered": [
+    {
+     "id": "SDD-001",
+     "hash": "68110e868d4e99e822e02ea86220abf7997f11d9d5c40e00a5fe2ed6d8762450"
+    }
+   ],
+   "skipped": 0,
+   "created": []
+  },
+  {
+   "name": "not found",
+   "blueprintId": "SDD-009",
+   "docs": [
+    {
+     "node": {
+      "id": "BC-001",
+      "label": "Feature",
+      "kind": "BC",
+      "title": "Título de BC-001",
+      "body": "## Problema\n\n## Impacto esperado\n\n## Métrica de éxito\n\n## Costo estimado",
+      "status": "approved",
+      "tags": [],
+      "sourcePath": "docs/x.md",
+      "createdAt": null,
+      "contentHash": "9d747aee83364dec73435a43ae86af9b342e35342236373f3cd1b68345df3175",
+      "props": {
+       "justified_by": [
+        "FB-001"
+       ],
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "closed_forced": false
+      }
+     },
+     "edges": [
+      {
+       "from": "BC-001",
+       "to": "FB-001",
+       "type": "JUSTIFIED_BY"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "BC-001",
+      "title": "Título de BC-001",
+      "status": "approved",
+      "tags": [],
+      "type": "BC",
+      "justified_by": [
+       "FB-001"
+      ]
+     },
+     "deprecations": []
+    }
+   ],
+   "reservedIds": [],
+   "grandfathered": [],
+   "error": "blueprint SDD-009 not found"
+  },
+  {
+   "name": "not a blueprint",
+   "blueprintId": "BC-001",
+   "docs": [
+    {
+     "node": {
+      "id": "BC-001",
+      "label": "Feature",
+      "kind": "BC",
+      "title": "Título de BC-001",
+      "body": "## Problema\n\n## Impacto esperado\n\n## Métrica de éxito\n\n## Costo estimado",
+      "status": "approved",
+      "tags": [],
+      "sourcePath": "docs/x.md",
+      "createdAt": null,
+      "contentHash": "9d747aee83364dec73435a43ae86af9b342e35342236373f3cd1b68345df3175",
+      "props": {
+       "justified_by": [
+        "FB-001"
+       ],
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "closed_forced": false
+      }
+     },
+     "edges": [
+      {
+       "from": "BC-001",
+       "to": "FB-001",
+       "type": "JUSTIFIED_BY"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "BC-001",
+      "title": "Título de BC-001",
+      "status": "approved",
+      "tags": [],
+      "type": "BC",
+      "justified_by": [
+       "FB-001"
+      ]
+     },
+     "deprecations": []
+    }
+   ],
+   "reservedIds": [],
+   "grandfathered": [],
+   "error": "BC-001 is not a blueprint"
+  }
+ ],
+ "publishedStatus": [
+  {
+   "kind": "MRD",
+   "status": "approved"
+  },
+  {
+   "kind": "MRD",
+   "current": null,
+   "status": "approved"
+  },
+  {
+   "kind": "MRD",
+   "current": "draft",
+   "status": "approved"
+  },
+  {
+   "kind": "MRD",
+   "current": "triaged",
+   "status": "approved"
+  },
+  {
+   "kind": "PRD",
+   "status": "approved"
+  },
+  {
+   "kind": "PRD",
+   "current": null,
+   "status": "approved"
+  },
+  {
+   "kind": "PRD",
+   "current": "draft",
+   "status": "approved"
+  },
+  {
+   "kind": "PRD",
+   "current": "triaged",
+   "status": "approved"
+  },
+  {
+   "kind": "FR",
+   "status": "approved"
+  },
+  {
+   "kind": "FR",
+   "current": null,
+   "status": "approved"
+  },
+  {
+   "kind": "FR",
+   "current": "draft",
+   "status": "approved"
+  },
+  {
+   "kind": "FR",
+   "current": "triaged",
+   "status": "approved"
+  },
+  {
+   "kind": "BC",
+   "status": "approved"
+  },
+  {
+   "kind": "BC",
+   "current": null,
+   "status": "approved"
+  },
+  {
+   "kind": "BC",
+   "current": "draft",
+   "status": "approved"
+  },
+  {
+   "kind": "BC",
+   "current": "triaged",
+   "status": "approved"
+  },
+  {
+   "kind": "SDD",
+   "status": "active"
+  },
+  {
+   "kind": "SDD",
+   "current": null,
+   "status": "active"
+  },
+  {
+   "kind": "SDD",
+   "current": "draft",
+   "status": "active"
+  },
+  {
+   "kind": "SDD",
+   "current": "triaged",
+   "status": "active"
+  },
+  {
+   "kind": "ADR",
+   "status": "active"
+  },
+  {
+   "kind": "ADR",
+   "current": null,
+   "status": "active"
+  },
+  {
+   "kind": "ADR",
+   "current": "draft",
+   "status": "active"
+  },
+  {
+   "kind": "ADR",
+   "current": "triaged",
+   "status": "active"
+  },
+  {
+   "kind": "ART",
+   "status": "active"
+  },
+  {
+   "kind": "ART",
+   "current": null,
+   "status": "active"
+  },
+  {
+   "kind": "ART",
+   "current": "draft",
+   "status": "active"
+  },
+  {
+   "kind": "ART",
+   "current": "triaged",
+   "status": "active"
+  },
+  {
+   "kind": "FB",
+   "status": "new"
+  },
+  {
+   "kind": "FB",
+   "current": null,
+   "status": "new"
+  },
+  {
+   "kind": "FB",
+   "current": "draft",
+   "status": "draft"
+  },
+  {
+   "kind": "FB",
+   "current": "triaged",
+   "status": "triaged"
+  }
+ ],
+ "slugs": [
+  {
+   "text": "ÀÁÂÃÄÅÇÈÉÊËÌÍÎÏÑÒÓÔÕÖÙÚÛÜÝàáâãäåçèéêëìíîïñòóôõöùúûüýÿĀāĂăĄąĆćĈĉĊċČčĎďĒēĔĕĖėĘęĚěĜĝĞğĠġĢģĤĥĨĩĪīĬĭĮįİĴĵĶķĹĺĻļĽľŃńŅņŇňŌōŎŏŐőŔŕŖŗŘřŚśŜŝŞşŠšŢţŤťŨũŪūŬŭŮůŰűŲųŴŵŶŷŸŹźŻżŽžƠơƯưǍǎǏǐǑǒǓǔǕǖǗǘǙǚǛǜǞǟǠǡǦǧǨǩǪǫǬǭǰǴǵǸǹǺǻȀȁȂȃȄȅȆȇȈȉȊȋȌȍȎȏȐȑȒȓȔȕȖȗȘșȚțȞȟȦȧȨȩȪȫȬȭȮȯȰȱȲȳḀḁḂḃḄḅḆḇḈḉḊḋḌḍḎḏḐḑḒḓḔḕḖḗḘḙḚḛḜḝḞḟḠḡḢḣḤḥḦḧḨḩḪḫḬḭḮḯḰḱḲḳḴḵḶḷḸḹḺḻḼḽḾḿṀṁṂṃṄṅṆṇṈṉṊṋṌṍṎṏṐṑṒṓṔṕṖṗṘṙṚṛṜṝṞṟṠṡṢṣṤṥṦṧṨṩṪṫṬṭṮṯṰṱṲṳṴṵṶṷṸṹṺṻṼṽṾṿẀẁẂẃẄẅẆẇẈẉẊẋẌẍẎẏẐẑẒẓẔẕẖẗẘẙẠạẢảẤấẦầẨẩẪẫẬậẮắẰằẲẳẴẵẶặẸẹẺẻẼẽẾếỀềỂểỄễỆệỈỉỊịỌọỎỏỐốỒồỔổỖỗỘộỚớỜờỞởỠỡỢợỤụỦủỨứỪừỬửỮữỰựỲỳỴỵỶỷỸỹKÅ",
+   "slug": "aaaaaaceeeeiiiinooooouuuuyaaaaaaceeeeiiiinooooouuu"
+  },
+  {
+   "text": "a À b",
+   "slug": "a-a-b"
+  },
+  {
+   "text": "a Á b",
+   "slug": "a-a-b"
+  },
+  {
+   "text": "a Â b",
+   "slug": "a-a-b"
+  },
+  {
+   "text": "a Ã b",
+   "slug": "a-a-b"
+  },
+  {
+   "text": "a Ä b",
+   "slug": "a-a-b"
+  },
+  {
+   "text": "a Å b",
+   "slug": "a-a-b"
+  },
+  {
+   "text": "a Ç b",
+   "slug": "a-c-b"
+  },
+  {
+   "text": "a È b",
+   "slug": "a-e-b"
+  },
+  {
+   "text": "a É b",
+   "slug": "a-e-b"
+  },
+  {
+   "text": "a Ê b",
+   "slug": "a-e-b"
+  },
+  {
+   "text": "a Ë b",
+   "slug": "a-e-b"
+  },
+  {
+   "text": "a Ì b",
+   "slug": "a-i-b"
+  },
+  {
+   "text": "a Í b",
+   "slug": "a-i-b"
+  },
+  {
+   "text": "a Î b",
+   "slug": "a-i-b"
+  },
+  {
+   "text": "a Ï b",
+   "slug": "a-i-b"
+  },
+  {
+   "text": "a Ñ b",
+   "slug": "a-n-b"
+  },
+  {
+   "text": "a Ò b",
+   "slug": "a-o-b"
+  },
+  {
+   "text": "a Ó b",
+   "slug": "a-o-b"
+  },
+  {
+   "text": "a Ô b",
+   "slug": "a-o-b"
+  },
+  {
+   "text": "a Õ b",
+   "slug": "a-o-b"
+  },
+  {
+   "text": "a Ö b",
+   "slug": "a-o-b"
+  },
+  {
+   "text": "a Ù b",
+   "slug": "a-u-b"
+  },
+  {
+   "text": "a Ú b",
+   "slug": "a-u-b"
+  },
+  {
+   "text": "a Û b",
+   "slug": "a-u-b"
+  },
+  {
+   "text": "a Ü b",
+   "slug": "a-u-b"
+  },
+  {
+   "text": "a Ý b",
+   "slug": "a-y-b"
+  },
+  {
+   "text": "a à b",
+   "slug": "a-a-b"
+  },
+  {
+   "text": "a á b",
+   "slug": "a-a-b"
+  },
+  {
+   "text": "a â b",
+   "slug": "a-a-b"
+  },
+  {
+   "text": "a ã b",
+   "slug": "a-a-b"
+  },
+  {
+   "text": "a ä b",
+   "slug": "a-a-b"
+  },
+  {
+   "text": "a å b",
+   "slug": "a-a-b"
+  },
+  {
+   "text": "a ç b",
+   "slug": "a-c-b"
+  },
+  {
+   "text": "a è b",
+   "slug": "a-e-b"
+  },
+  {
+   "text": "a é b",
+   "slug": "a-e-b"
+  },
+  {
+   "text": "a ê b",
+   "slug": "a-e-b"
+  },
+  {
+   "text": "a ë b",
+   "slug": "a-e-b"
+  },
+  {
+   "text": "a ì b",
+   "slug": "a-i-b"
+  },
+  {
+   "text": "a í b",
+   "slug": "a-i-b"
+  },
+  {
+   "text": "a î b",
+   "slug": "a-i-b"
+  },
+  {
+   "text": "Ñandú: ¿qué́ hay?",
+   "slug": "nandu-que-hay"
+  },
+  {
+   "text": "---",
+   "slug": "doc"
+  },
+  {
+   "text": "",
+   "slug": "doc"
+  },
+  {
+   "text": "ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ab ",
+   "slug": "ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab-ab"
+  },
+  {
+   "text": "İstanbul K ≠ ﬁ ½ ①",
+   "slug": "istanbul-k"
+  }
+ ],
+ "accented": [
+  [
+   "À",
+   "a"
+  ],
+  [
+   "Á",
+   "a"
+  ],
+  [
+   "Â",
+   "a"
+  ],
+  [
+   "Ã",
+   "a"
+  ],
+  [
+   "Ä",
+   "a"
+  ],
+  [
+   "Å",
+   "a"
+  ],
+  [
+   "Ç",
+   "c"
+  ],
+  [
+   "È",
+   "e"
+  ],
+  [
+   "É",
+   "e"
+  ],
+  [
+   "Ê",
+   "e"
+  ],
+  [
+   "Ë",
+   "e"
+  ],
+  [
+   "Ì",
+   "i"
+  ],
+  [
+   "Í",
+   "i"
+  ],
+  [
+   "Î",
+   "i"
+  ],
+  [
+   "Ï",
+   "i"
+  ],
+  [
+   "Ñ",
+   "n"
+  ],
+  [
+   "Ò",
+   "o"
+  ],
+  [
+   "Ó",
+   "o"
+  ],
+  [
+   "Ô",
+   "o"
+  ],
+  [
+   "Õ",
+   "o"
+  ],
+  [
+   "Ö",
+   "o"
+  ],
+  [
+   "Ù",
+   "u"
+  ],
+  [
+   "Ú",
+   "u"
+  ],
+  [
+   "Û",
+   "u"
+  ],
+  [
+   "Ü",
+   "u"
+  ],
+  [
+   "Ý",
+   "y"
+  ],
+  [
+   "à",
+   "a"
+  ],
+  [
+   "á",
+   "a"
+  ],
+  [
+   "â",
+   "a"
+  ],
+  [
+   "ã",
+   "a"
+  ],
+  [
+   "ä",
+   "a"
+  ],
+  [
+   "å",
+   "a"
+  ],
+  [
+   "ç",
+   "c"
+  ],
+  [
+   "è",
+   "e"
+  ],
+  [
+   "é",
+   "e"
+  ],
+  [
+   "ê",
+   "e"
+  ],
+  [
+   "ë",
+   "e"
+  ],
+  [
+   "ì",
+   "i"
+  ],
+  [
+   "í",
+   "i"
+  ],
+  [
+   "î",
+   "i"
+  ],
+  [
+   "ï",
+   "i"
+  ],
+  [
+   "ñ",
+   "n"
+  ],
+  [
+   "ò",
+   "o"
+  ],
+  [
+   "ó",
+   "o"
+  ],
+  [
+   "ô",
+   "o"
+  ],
+  [
+   "õ",
+   "o"
+  ],
+  [
+   "ö",
+   "o"
+  ],
+  [
+   "ù",
+   "u"
+  ],
+  [
+   "ú",
+   "u"
+  ],
+  [
+   "û",
+   "u"
+  ],
+  [
+   "ü",
+   "u"
+  ],
+  [
+   "ý",
+   "y"
+  ],
+  [
+   "ÿ",
+   "y"
+  ],
+  [
+   "Ā",
+   "a"
+  ],
+  [
+   "ā",
+   "a"
+  ],
+  [
+   "Ă",
+   "a"
+  ],
+  [
+   "ă",
+   "a"
+  ],
+  [
+   "Ą",
+   "a"
+  ],
+  [
+   "ą",
+   "a"
+  ],
+  [
+   "Ć",
+   "c"
+  ],
+  [
+   "ć",
+   "c"
+  ],
+  [
+   "Ĉ",
+   "c"
+  ],
+  [
+   "ĉ",
+   "c"
+  ],
+  [
+   "Ċ",
+   "c"
+  ],
+  [
+   "ċ",
+   "c"
+  ],
+  [
+   "Č",
+   "c"
+  ],
+  [
+   "č",
+   "c"
+  ],
+  [
+   "Ď",
+   "d"
+  ],
+  [
+   "ď",
+   "d"
+  ],
+  [
+   "Ē",
+   "e"
+  ],
+  [
+   "ē",
+   "e"
+  ],
+  [
+   "Ĕ",
+   "e"
+  ],
+  [
+   "ĕ",
+   "e"
+  ],
+  [
+   "Ė",
+   "e"
+  ],
+  [
+   "ė",
+   "e"
+  ],
+  [
+   "Ę",
+   "e"
+  ],
+  [
+   "ę",
+   "e"
+  ],
+  [
+   "Ě",
+   "e"
+  ],
+  [
+   "ě",
+   "e"
+  ],
+  [
+   "Ĝ",
+   "g"
+  ],
+  [
+   "ĝ",
+   "g"
+  ],
+  [
+   "Ğ",
+   "g"
+  ],
+  [
+   "ğ",
+   "g"
+  ],
+  [
+   "Ġ",
+   "g"
+  ],
+  [
+   "ġ",
+   "g"
+  ],
+  [
+   "Ģ",
+   "g"
+  ],
+  [
+   "ģ",
+   "g"
+  ],
+  [
+   "Ĥ",
+   "h"
+  ],
+  [
+   "ĥ",
+   "h"
+  ],
+  [
+   "Ĩ",
+   "i"
+  ],
+  [
+   "ĩ",
+   "i"
+  ],
+  [
+   "Ī",
+   "i"
+  ],
+  [
+   "ī",
+   "i"
+  ],
+  [
+   "Ĭ",
+   "i"
+  ],
+  [
+   "ĭ",
+   "i"
+  ],
+  [
+   "Į",
+   "i"
+  ],
+  [
+   "į",
+   "i"
+  ],
+  [
+   "İ",
+   "i"
+  ],
+  [
+   "Ĵ",
+   "j"
+  ],
+  [
+   "ĵ",
+   "j"
+  ],
+  [
+   "Ķ",
+   "k"
+  ],
+  [
+   "ķ",
+   "k"
+  ],
+  [
+   "Ĺ",
+   "l"
+  ],
+  [
+   "ĺ",
+   "l"
+  ],
+  [
+   "Ļ",
+   "l"
+  ],
+  [
+   "ļ",
+   "l"
+  ],
+  [
+   "Ľ",
+   "l"
+  ],
+  [
+   "ľ",
+   "l"
+  ],
+  [
+   "Ń",
+   "n"
+  ],
+  [
+   "ń",
+   "n"
+  ],
+  [
+   "Ņ",
+   "n"
+  ],
+  [
+   "ņ",
+   "n"
+  ],
+  [
+   "Ň",
+   "n"
+  ],
+  [
+   "ň",
+   "n"
+  ],
+  [
+   "Ō",
+   "o"
+  ],
+  [
+   "ō",
+   "o"
+  ],
+  [
+   "Ŏ",
+   "o"
+  ],
+  [
+   "ŏ",
+   "o"
+  ],
+  [
+   "Ő",
+   "o"
+  ],
+  [
+   "ő",
+   "o"
+  ],
+  [
+   "Ŕ",
+   "r"
+  ],
+  [
+   "ŕ",
+   "r"
+  ],
+  [
+   "Ŗ",
+   "r"
+  ],
+  [
+   "ŗ",
+   "r"
+  ],
+  [
+   "Ř",
+   "r"
+  ],
+  [
+   "ř",
+   "r"
+  ],
+  [
+   "Ś",
+   "s"
+  ],
+  [
+   "ś",
+   "s"
+  ],
+  [
+   "Ŝ",
+   "s"
+  ],
+  [
+   "ŝ",
+   "s"
+  ],
+  [
+   "Ş",
+   "s"
+  ],
+  [
+   "ş",
+   "s"
+  ],
+  [
+   "Š",
+   "s"
+  ],
+  [
+   "š",
+   "s"
+  ],
+  [
+   "Ţ",
+   "t"
+  ],
+  [
+   "ţ",
+   "t"
+  ],
+  [
+   "Ť",
+   "t"
+  ],
+  [
+   "ť",
+   "t"
+  ],
+  [
+   "Ũ",
+   "u"
+  ],
+  [
+   "ũ",
+   "u"
+  ],
+  [
+   "Ū",
+   "u"
+  ],
+  [
+   "ū",
+   "u"
+  ],
+  [
+   "Ŭ",
+   "u"
+  ],
+  [
+   "ŭ",
+   "u"
+  ],
+  [
+   "Ů",
+   "u"
+  ],
+  [
+   "ů",
+   "u"
+  ],
+  [
+   "Ű",
+   "u"
+  ],
+  [
+   "ű",
+   "u"
+  ],
+  [
+   "Ų",
+   "u"
+  ],
+  [
+   "ų",
+   "u"
+  ],
+  [
+   "Ŵ",
+   "w"
+  ],
+  [
+   "ŵ",
+   "w"
+  ],
+  [
+   "Ŷ",
+   "y"
+  ],
+  [
+   "ŷ",
+   "y"
+  ],
+  [
+   "Ÿ",
+   "y"
+  ],
+  [
+   "Ź",
+   "z"
+  ],
+  [
+   "ź",
+   "z"
+  ],
+  [
+   "Ż",
+   "z"
+  ],
+  [
+   "ż",
+   "z"
+  ],
+  [
+   "Ž",
+   "z"
+  ],
+  [
+   "ž",
+   "z"
+  ],
+  [
+   "Ơ",
+   "o"
+  ],
+  [
+   "ơ",
+   "o"
+  ],
+  [
+   "Ư",
+   "u"
+  ],
+  [
+   "ư",
+   "u"
+  ],
+  [
+   "Ǎ",
+   "a"
+  ],
+  [
+   "ǎ",
+   "a"
+  ],
+  [
+   "Ǐ",
+   "i"
+  ],
+  [
+   "ǐ",
+   "i"
+  ],
+  [
+   "Ǒ",
+   "o"
+  ],
+  [
+   "ǒ",
+   "o"
+  ],
+  [
+   "Ǔ",
+   "u"
+  ],
+  [
+   "ǔ",
+   "u"
+  ],
+  [
+   "Ǖ",
+   "u"
+  ],
+  [
+   "ǖ",
+   "u"
+  ],
+  [
+   "Ǘ",
+   "u"
+  ],
+  [
+   "ǘ",
+   "u"
+  ],
+  [
+   "Ǚ",
+   "u"
+  ],
+  [
+   "ǚ",
+   "u"
+  ],
+  [
+   "Ǜ",
+   "u"
+  ],
+  [
+   "ǜ",
+   "u"
+  ],
+  [
+   "Ǟ",
+   "a"
+  ],
+  [
+   "ǟ",
+   "a"
+  ],
+  [
+   "Ǡ",
+   "a"
+  ],
+  [
+   "ǡ",
+   "a"
+  ],
+  [
+   "Ǧ",
+   "g"
+  ],
+  [
+   "ǧ",
+   "g"
+  ],
+  [
+   "Ǩ",
+   "k"
+  ],
+  [
+   "ǩ",
+   "k"
+  ],
+  [
+   "Ǫ",
+   "o"
+  ],
+  [
+   "ǫ",
+   "o"
+  ],
+  [
+   "Ǭ",
+   "o"
+  ],
+  [
+   "ǭ",
+   "o"
+  ],
+  [
+   "ǰ",
+   "j"
+  ],
+  [
+   "Ǵ",
+   "g"
+  ],
+  [
+   "ǵ",
+   "g"
+  ],
+  [
+   "Ǹ",
+   "n"
+  ],
+  [
+   "ǹ",
+   "n"
+  ],
+  [
+   "Ǻ",
+   "a"
+  ],
+  [
+   "ǻ",
+   "a"
+  ],
+  [
+   "Ȁ",
+   "a"
+  ],
+  [
+   "ȁ",
+   "a"
+  ],
+  [
+   "Ȃ",
+   "a"
+  ],
+  [
+   "ȃ",
+   "a"
+  ],
+  [
+   "Ȅ",
+   "e"
+  ],
+  [
+   "ȅ",
+   "e"
+  ],
+  [
+   "Ȇ",
+   "e"
+  ],
+  [
+   "ȇ",
+   "e"
+  ],
+  [
+   "Ȉ",
+   "i"
+  ],
+  [
+   "ȉ",
+   "i"
+  ],
+  [
+   "Ȋ",
+   "i"
+  ],
+  [
+   "ȋ",
+   "i"
+  ],
+  [
+   "Ȍ",
+   "o"
+  ],
+  [
+   "ȍ",
+   "o"
+  ],
+  [
+   "Ȏ",
+   "o"
+  ],
+  [
+   "ȏ",
+   "o"
+  ],
+  [
+   "Ȑ",
+   "r"
+  ],
+  [
+   "ȑ",
+   "r"
+  ],
+  [
+   "Ȓ",
+   "r"
+  ],
+  [
+   "ȓ",
+   "r"
+  ],
+  [
+   "Ȕ",
+   "u"
+  ],
+  [
+   "ȕ",
+   "u"
+  ],
+  [
+   "Ȗ",
+   "u"
+  ],
+  [
+   "ȗ",
+   "u"
+  ],
+  [
+   "Ș",
+   "s"
+  ],
+  [
+   "ș",
+   "s"
+  ],
+  [
+   "Ț",
+   "t"
+  ],
+  [
+   "ț",
+   "t"
+  ],
+  [
+   "Ȟ",
+   "h"
+  ],
+  [
+   "ȟ",
+   "h"
+  ],
+  [
+   "Ȧ",
+   "a"
+  ],
+  [
+   "ȧ",
+   "a"
+  ],
+  [
+   "Ȩ",
+   "e"
+  ],
+  [
+   "ȩ",
+   "e"
+  ],
+  [
+   "Ȫ",
+   "o"
+  ],
+  [
+   "ȫ",
+   "o"
+  ],
+  [
+   "Ȭ",
+   "o"
+  ],
+  [
+   "ȭ",
+   "o"
+  ],
+  [
+   "Ȯ",
+   "o"
+  ],
+  [
+   "ȯ",
+   "o"
+  ],
+  [
+   "Ȱ",
+   "o"
+  ],
+  [
+   "ȱ",
+   "o"
+  ],
+  [
+   "Ȳ",
+   "y"
+  ],
+  [
+   "ȳ",
+   "y"
+  ],
+  [
+   "Ḁ",
+   "a"
+  ],
+  [
+   "ḁ",
+   "a"
+  ],
+  [
+   "Ḃ",
+   "b"
+  ],
+  [
+   "ḃ",
+   "b"
+  ],
+  [
+   "Ḅ",
+   "b"
+  ],
+  [
+   "ḅ",
+   "b"
+  ],
+  [
+   "Ḇ",
+   "b"
+  ],
+  [
+   "ḇ",
+   "b"
+  ],
+  [
+   "Ḉ",
+   "c"
+  ],
+  [
+   "ḉ",
+   "c"
+  ],
+  [
+   "Ḋ",
+   "d"
+  ],
+  [
+   "ḋ",
+   "d"
+  ],
+  [
+   "Ḍ",
+   "d"
+  ],
+  [
+   "ḍ",
+   "d"
+  ],
+  [
+   "Ḏ",
+   "d"
+  ],
+  [
+   "ḏ",
+   "d"
+  ],
+  [
+   "Ḑ",
+   "d"
+  ],
+  [
+   "ḑ",
+   "d"
+  ],
+  [
+   "Ḓ",
+   "d"
+  ],
+  [
+   "ḓ",
+   "d"
+  ],
+  [
+   "Ḕ",
+   "e"
+  ],
+  [
+   "ḕ",
+   "e"
+  ],
+  [
+   "Ḗ",
+   "e"
+  ],
+  [
+   "ḗ",
+   "e"
+  ],
+  [
+   "Ḙ",
+   "e"
+  ],
+  [
+   "ḙ",
+   "e"
+  ],
+  [
+   "Ḛ",
+   "e"
+  ],
+  [
+   "ḛ",
+   "e"
+  ],
+  [
+   "Ḝ",
+   "e"
+  ],
+  [
+   "ḝ",
+   "e"
+  ],
+  [
+   "Ḟ",
+   "f"
+  ],
+  [
+   "ḟ",
+   "f"
+  ],
+  [
+   "Ḡ",
+   "g"
+  ],
+  [
+   "ḡ",
+   "g"
+  ],
+  [
+   "Ḣ",
+   "h"
+  ],
+  [
+   "ḣ",
+   "h"
+  ],
+  [
+   "Ḥ",
+   "h"
+  ],
+  [
+   "ḥ",
+   "h"
+  ],
+  [
+   "Ḧ",
+   "h"
+  ],
+  [
+   "ḧ",
+   "h"
+  ],
+  [
+   "Ḩ",
+   "h"
+  ],
+  [
+   "ḩ",
+   "h"
+  ],
+  [
+   "Ḫ",
+   "h"
+  ],
+  [
+   "ḫ",
+   "h"
+  ],
+  [
+   "Ḭ",
+   "i"
+  ],
+  [
+   "ḭ",
+   "i"
+  ],
+  [
+   "Ḯ",
+   "i"
+  ],
+  [
+   "ḯ",
+   "i"
+  ],
+  [
+   "Ḱ",
+   "k"
+  ],
+  [
+   "ḱ",
+   "k"
+  ],
+  [
+   "Ḳ",
+   "k"
+  ],
+  [
+   "ḳ",
+   "k"
+  ],
+  [
+   "Ḵ",
+   "k"
+  ],
+  [
+   "ḵ",
+   "k"
+  ],
+  [
+   "Ḷ",
+   "l"
+  ],
+  [
+   "ḷ",
+   "l"
+  ],
+  [
+   "Ḹ",
+   "l"
+  ],
+  [
+   "ḹ",
+   "l"
+  ],
+  [
+   "Ḻ",
+   "l"
+  ],
+  [
+   "ḻ",
+   "l"
+  ],
+  [
+   "Ḽ",
+   "l"
+  ],
+  [
+   "ḽ",
+   "l"
+  ],
+  [
+   "Ḿ",
+   "m"
+  ],
+  [
+   "ḿ",
+   "m"
+  ],
+  [
+   "Ṁ",
+   "m"
+  ],
+  [
+   "ṁ",
+   "m"
+  ],
+  [
+   "Ṃ",
+   "m"
+  ],
+  [
+   "ṃ",
+   "m"
+  ],
+  [
+   "Ṅ",
+   "n"
+  ],
+  [
+   "ṅ",
+   "n"
+  ],
+  [
+   "Ṇ",
+   "n"
+  ],
+  [
+   "ṇ",
+   "n"
+  ],
+  [
+   "Ṉ",
+   "n"
+  ],
+  [
+   "ṉ",
+   "n"
+  ],
+  [
+   "Ṋ",
+   "n"
+  ],
+  [
+   "ṋ",
+   "n"
+  ],
+  [
+   "Ṍ",
+   "o"
+  ],
+  [
+   "ṍ",
+   "o"
+  ],
+  [
+   "Ṏ",
+   "o"
+  ],
+  [
+   "ṏ",
+   "o"
+  ],
+  [
+   "Ṑ",
+   "o"
+  ],
+  [
+   "ṑ",
+   "o"
+  ],
+  [
+   "Ṓ",
+   "o"
+  ],
+  [
+   "ṓ",
+   "o"
+  ],
+  [
+   "Ṕ",
+   "p"
+  ],
+  [
+   "ṕ",
+   "p"
+  ],
+  [
+   "Ṗ",
+   "p"
+  ],
+  [
+   "ṗ",
+   "p"
+  ],
+  [
+   "Ṙ",
+   "r"
+  ],
+  [
+   "ṙ",
+   "r"
+  ],
+  [
+   "Ṛ",
+   "r"
+  ],
+  [
+   "ṛ",
+   "r"
+  ],
+  [
+   "Ṝ",
+   "r"
+  ],
+  [
+   "ṝ",
+   "r"
+  ],
+  [
+   "Ṟ",
+   "r"
+  ],
+  [
+   "ṟ",
+   "r"
+  ],
+  [
+   "Ṡ",
+   "s"
+  ],
+  [
+   "ṡ",
+   "s"
+  ],
+  [
+   "Ṣ",
+   "s"
+  ],
+  [
+   "ṣ",
+   "s"
+  ],
+  [
+   "Ṥ",
+   "s"
+  ],
+  [
+   "ṥ",
+   "s"
+  ],
+  [
+   "Ṧ",
+   "s"
+  ],
+  [
+   "ṧ",
+   "s"
+  ],
+  [
+   "Ṩ",
+   "s"
+  ],
+  [
+   "ṩ",
+   "s"
+  ],
+  [
+   "Ṫ",
+   "t"
+  ],
+  [
+   "ṫ",
+   "t"
+  ],
+  [
+   "Ṭ",
+   "t"
+  ],
+  [
+   "ṭ",
+   "t"
+  ],
+  [
+   "Ṯ",
+   "t"
+  ],
+  [
+   "ṯ",
+   "t"
+  ],
+  [
+   "Ṱ",
+   "t"
+  ],
+  [
+   "ṱ",
+   "t"
+  ],
+  [
+   "Ṳ",
+   "u"
+  ],
+  [
+   "ṳ",
+   "u"
+  ],
+  [
+   "Ṵ",
+   "u"
+  ],
+  [
+   "ṵ",
+   "u"
+  ],
+  [
+   "Ṷ",
+   "u"
+  ],
+  [
+   "ṷ",
+   "u"
+  ],
+  [
+   "Ṹ",
+   "u"
+  ],
+  [
+   "ṹ",
+   "u"
+  ],
+  [
+   "Ṻ",
+   "u"
+  ],
+  [
+   "ṻ",
+   "u"
+  ],
+  [
+   "Ṽ",
+   "v"
+  ],
+  [
+   "ṽ",
+   "v"
+  ],
+  [
+   "Ṿ",
+   "v"
+  ],
+  [
+   "ṿ",
+   "v"
+  ],
+  [
+   "Ẁ",
+   "w"
+  ],
+  [
+   "ẁ",
+   "w"
+  ],
+  [
+   "Ẃ",
+   "w"
+  ],
+  [
+   "ẃ",
+   "w"
+  ],
+  [
+   "Ẅ",
+   "w"
+  ],
+  [
+   "ẅ",
+   "w"
+  ],
+  [
+   "Ẇ",
+   "w"
+  ],
+  [
+   "ẇ",
+   "w"
+  ],
+  [
+   "Ẉ",
+   "w"
+  ],
+  [
+   "ẉ",
+   "w"
+  ],
+  [
+   "Ẋ",
+   "x"
+  ],
+  [
+   "ẋ",
+   "x"
+  ],
+  [
+   "Ẍ",
+   "x"
+  ],
+  [
+   "ẍ",
+   "x"
+  ],
+  [
+   "Ẏ",
+   "y"
+  ],
+  [
+   "ẏ",
+   "y"
+  ],
+  [
+   "Ẑ",
+   "z"
+  ],
+  [
+   "ẑ",
+   "z"
+  ],
+  [
+   "Ẓ",
+   "z"
+  ],
+  [
+   "ẓ",
+   "z"
+  ],
+  [
+   "Ẕ",
+   "z"
+  ],
+  [
+   "ẕ",
+   "z"
+  ],
+  [
+   "ẖ",
+   "h"
+  ],
+  [
+   "ẗ",
+   "t"
+  ],
+  [
+   "ẘ",
+   "w"
+  ],
+  [
+   "ẙ",
+   "y"
+  ],
+  [
+   "Ạ",
+   "a"
+  ],
+  [
+   "ạ",
+   "a"
+  ],
+  [
+   "Ả",
+   "a"
+  ],
+  [
+   "ả",
+   "a"
+  ],
+  [
+   "Ấ",
+   "a"
+  ],
+  [
+   "ấ",
+   "a"
+  ],
+  [
+   "Ầ",
+   "a"
+  ],
+  [
+   "ầ",
+   "a"
+  ],
+  [
+   "Ẩ",
+   "a"
+  ],
+  [
+   "ẩ",
+   "a"
+  ],
+  [
+   "Ẫ",
+   "a"
+  ],
+  [
+   "ẫ",
+   "a"
+  ],
+  [
+   "Ậ",
+   "a"
+  ],
+  [
+   "ậ",
+   "a"
+  ],
+  [
+   "Ắ",
+   "a"
+  ],
+  [
+   "ắ",
+   "a"
+  ],
+  [
+   "Ằ",
+   "a"
+  ],
+  [
+   "ằ",
+   "a"
+  ],
+  [
+   "Ẳ",
+   "a"
+  ],
+  [
+   "ẳ",
+   "a"
+  ],
+  [
+   "Ẵ",
+   "a"
+  ],
+  [
+   "ẵ",
+   "a"
+  ],
+  [
+   "Ặ",
+   "a"
+  ],
+  [
+   "ặ",
+   "a"
+  ],
+  [
+   "Ẹ",
+   "e"
+  ],
+  [
+   "ẹ",
+   "e"
+  ],
+  [
+   "Ẻ",
+   "e"
+  ],
+  [
+   "ẻ",
+   "e"
+  ],
+  [
+   "Ẽ",
+   "e"
+  ],
+  [
+   "ẽ",
+   "e"
+  ],
+  [
+   "Ế",
+   "e"
+  ],
+  [
+   "ế",
+   "e"
+  ],
+  [
+   "Ề",
+   "e"
+  ],
+  [
+   "ề",
+   "e"
+  ],
+  [
+   "Ể",
+   "e"
+  ],
+  [
+   "ể",
+   "e"
+  ],
+  [
+   "Ễ",
+   "e"
+  ],
+  [
+   "ễ",
+   "e"
+  ],
+  [
+   "Ệ",
+   "e"
+  ],
+  [
+   "ệ",
+   "e"
+  ],
+  [
+   "Ỉ",
+   "i"
+  ],
+  [
+   "ỉ",
+   "i"
+  ],
+  [
+   "Ị",
+   "i"
+  ],
+  [
+   "ị",
+   "i"
+  ],
+  [
+   "Ọ",
+   "o"
+  ],
+  [
+   "ọ",
+   "o"
+  ],
+  [
+   "Ỏ",
+   "o"
+  ],
+  [
+   "ỏ",
+   "o"
+  ],
+  [
+   "Ố",
+   "o"
+  ],
+  [
+   "ố",
+   "o"
+  ],
+  [
+   "Ồ",
+   "o"
+  ],
+  [
+   "ồ",
+   "o"
+  ],
+  [
+   "Ổ",
+   "o"
+  ],
+  [
+   "ổ",
+   "o"
+  ],
+  [
+   "Ỗ",
+   "o"
+  ],
+  [
+   "ỗ",
+   "o"
+  ],
+  [
+   "Ộ",
+   "o"
+  ],
+  [
+   "ộ",
+   "o"
+  ],
+  [
+   "Ớ",
+   "o"
+  ],
+  [
+   "ớ",
+   "o"
+  ],
+  [
+   "Ờ",
+   "o"
+  ],
+  [
+   "ờ",
+   "o"
+  ],
+  [
+   "Ở",
+   "o"
+  ],
+  [
+   "ở",
+   "o"
+  ],
+  [
+   "Ỡ",
+   "o"
+  ],
+  [
+   "ỡ",
+   "o"
+  ],
+  [
+   "Ợ",
+   "o"
+  ],
+  [
+   "ợ",
+   "o"
+  ],
+  [
+   "Ụ",
+   "u"
+  ],
+  [
+   "ụ",
+   "u"
+  ],
+  [
+   "Ủ",
+   "u"
+  ],
+  [
+   "ủ",
+   "u"
+  ],
+  [
+   "Ứ",
+   "u"
+  ],
+  [
+   "ứ",
+   "u"
+  ],
+  [
+   "Ừ",
+   "u"
+  ],
+  [
+   "ừ",
+   "u"
+  ],
+  [
+   "Ử",
+   "u"
+  ],
+  [
+   "ử",
+   "u"
+  ],
+  [
+   "Ữ",
+   "u"
+  ],
+  [
+   "ữ",
+   "u"
+  ],
+  [
+   "Ự",
+   "u"
+  ],
+  [
+   "ự",
+   "u"
+  ],
+  [
+   "Ỳ",
+   "y"
+  ],
+  [
+   "ỳ",
+   "y"
+  ],
+  [
+   "Ỵ",
+   "y"
+  ],
+  [
+   "ỵ",
+   "y"
+  ],
+  [
+   "Ỷ",
+   "y"
+  ],
+  [
+   "ỷ",
+   "y"
+  ],
+  [
+   "Ỹ",
+   "y"
+  ],
+  [
+   "ỹ",
+   "y"
+  ],
+  [
+   "K",
+   "k"
+  ],
+  [
+   "Å",
+   "a"
+  ]
+ ]
+}

@@ -5,10 +5,13 @@
 //! A handler takes one of these as an argument, in a router whose state gives a [`SessionAuth`]:
 //! [`Session`] (signed in), [`Superadmin`] (platform admin with 2FA), [`OrgAccess`] (member of the
 //! `{org_slug}` of the path) or [`ProjectAccess`] (sees the `{project_slug}` of that organization).
-//! They only read: the session is not renewed, and anything but `GET` and `HEAD` is refused because
-//! the CSRF check of Node is not ported.
+//! A `POST`, `PUT`, `PATCH` or `DELETE` passes the CSRF and origin check of Node before the session
+//! is looked at; other methods than these, `GET` and `HEAD` are refused. The session is not renewed.
 
-use std::sync::Arc;
+mod bearer;
+mod csrf;
+
+use std::{borrow::Cow, sync::Arc};
 
 use axum::{
     extract::{FromRef, FromRequestParts, RawPathParams},
@@ -24,6 +27,8 @@ use crate::{
     error::ApiError,
     permissions::{can, Action},
 };
+pub(crate) use bearer::Windows;
+pub use bearer::{BearerAuth, Scope, Token, TokenKind};
 
 /// The name better-auth gives the session cookie (`buildAuth` in `packages/server`), from the
 /// server's `NODE_ENV` and `PRDM_PUBLIC_URL`.
@@ -44,6 +49,26 @@ pub struct SessionAuth {
     pool: PgPool,
     secret: Arc<[u8]>,
     cookie_name: &'static str,
+    trusted_origins: Arc<[String]>,
+}
+
+/// The value of the first cookie with that name, as it came. Node joins repeated `Cookie` headers.
+fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
+    let cookies = headers
+        .get_all(header::COOKIE)
+        .iter()
+        .map(|value| String::from_utf8_lossy(value.as_bytes()))
+        .collect::<Vec<Cow<'_, str>>>()
+        .join("; ");
+    let value = cookies.split(';').find_map(|pair| {
+        let (key, value) = pair.split_once('=')?;
+        (key.trim() == name).then(|| value.trim())
+    })?;
+    Some(
+        percent_encoding::percent_decode_str(value)
+            .decode_utf8()
+            .map_or_else(|_| value.to_owned(), Cow::into_owned),
+    )
 }
 
 impl SessionAuth {
@@ -55,28 +80,24 @@ impl SessionAuth {
             pool,
             secret: secret.as_bytes().into(),
             cookie_name,
+            trusted_origins: Arc::default(),
         }
+    }
+
+    /// `PRDM_TRUSTED_ORIGINS`. Without them, a mutating request needs `Sec-Fetch-Site: same-origin`.
+    #[must_use]
+    pub fn with_trusted_origins(mut self, origins: &[String]) -> Self {
+        self.trusted_origins = origins.into();
+        self
     }
 
     /// The session token of the request's cookie, only if its signature is ours.
     fn signed_token(&self, headers: &HeaderMap) -> Option<String> {
-        // Node joins repeated `Cookie` headers, and the first cookie with the name wins.
-        let cookies = headers
-            .get_all(header::COOKIE)
-            .iter()
-            .map(|value| String::from_utf8_lossy(value.as_bytes()))
-            .collect::<Vec<_>>()
-            .join("; ");
-        let value = cookies.split(';').find_map(|pair| {
-            let (name, value) = pair.split_once('=')?;
-            (name.trim() == self.cookie_name).then(|| value.trim())
-        })?;
-        let value = value
-            .strip_prefix('"')
-            .map_or(value, |quoted| quoted.strip_suffix('"').unwrap_or(quoted));
-        let value = percent_encoding::percent_decode_str(value)
-            .decode_utf8()
-            .ok()?;
+        let value = cookie(headers, self.cookie_name)?;
+        // better-call quotes nothing, but reads a quoted value.
+        let value = value.strip_prefix('"').map_or(value.as_str(), |quoted| {
+            quoted.strip_suffix('"').unwrap_or(quoted)
+        });
         let (token, signature) = value.rsplit_once('.')?;
         let mut mac = Hmac::<Sha256>::new_from_slice(&self.secret).ok()?;
         mac.update(token.as_bytes());
@@ -244,15 +265,19 @@ impl ProjectAccess {
     }
 }
 
-/// The first step of every extractor: a method that only reads, and a live session.
+/// The first step of every extractor: the CSRF check of a method that writes, and a live session.
 async fn signed_in<S>(parts: &Parts, state: &S) -> Result<(SessionAuth, Session), ApiError>
 where
     SessionAuth: FromRef<S>,
 {
-    if parts.method != Method::GET && parts.method != Method::HEAD {
-        return Err(ApiError::forbidden());
-    }
     let auth = SessionAuth::from_ref(state);
+    match parts.method {
+        Method::GET | Method::HEAD => {}
+        Method::POST | Method::PUT | Method::PATCH | Method::DELETE => {
+            csrf::check(&parts.headers, &auth.trusted_origins)?;
+        }
+        _ => return Err(ApiError::forbidden()),
+    }
     let token = auth
         .signed_token(&parts.headers)
         .ok_or(ApiError::unauthorized())?;
@@ -371,5 +396,33 @@ mod tests {
         ] {
             assert_eq!(token(secret, cookie.clone()), None, "{cookie}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_request_that_writes_passes_csrf_before_the_session_is_looked_at() {
+        let pool = PgPool::connect_lazy("postgres://unused@127.0.0.1:1/unused").unwrap();
+        let auth = SessionAuth::new(pool, "secret", "c");
+        let status = |headers: &[(&str, &str)]| {
+            let mut request = axum::http::Request::post("/");
+            for (name, value) in headers {
+                request = request.header(*name, *value);
+            }
+            let mut parts = request.body(()).unwrap().into_parts().0;
+            let auth = auth.clone();
+            async move {
+                let refused = Session::from_request_parts(&mut parts, &auth).await;
+                refused.unwrap_err().message().to_owned()
+            }
+        };
+        assert_eq!(status(&[]).await, "cross-site request blocked");
+        let same = ("sec-fetch-site", "same-origin");
+        assert_eq!(status(&[same]).await, "invalid csrf token");
+        // A token of `@fastify/csrf` for this secret: what is missing now is the session.
+        let cookie = ("cookie", "_csrf=fKD4-uuK_fjs07idkqhYERAO");
+        let token = (
+            "x-csrf-token",
+            "4oboBt9J-wERJbZfULl9ZOwL3qLdOcWjyBuKZRbNqBLlGnb6e0HQ",
+        );
+        assert_eq!(status(&[same, cookie, token]).await, "unauthorized");
     }
 }
