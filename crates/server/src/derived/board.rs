@@ -63,9 +63,8 @@ async fn line_board(
     access.require(Action::View)?;
     let project = super::project(&state, &access.org_id, &access.project_id).await?;
     let _permit = super::permit().await?;
-    let report = super::inspect(&state, &project).await?;
-    let scan = super::scan(&state, &project).await?;
-    Ok(Json(to_json(board_of(&scan.docs, &report))?))
+    let (report, docs) = super::inspect_with_docs(&state, &project).await?;
+    Ok(Json(to_json(board_of(&docs, &report))?))
 }
 
 pub(crate) async fn readiness(
@@ -74,10 +73,9 @@ pub(crate) async fn readiness(
     feature_id: &str,
 ) -> Result<Readiness, ApiError> {
     let _permit = super::permit().await?;
-    let report = super::inspect(state, project).await?;
-    let scan = super::scan(state, project).await?;
+    let (report, docs) = super::inspect_with_docs(state, project).await?;
     Ok(evaluate_readiness(
-        &scan.docs,
+        &docs,
         feature_id,
         &report.issues,
         report.errors.len(),

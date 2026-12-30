@@ -23,7 +23,9 @@ use crate::{
 };
 
 pub use projection::{project_if_dirty, republish, snapshot};
-pub use refresh::{acknowledge, drift_input, inspect, refresh, scan, GovernedRef, RefreshReport};
+pub use refresh::{
+    acknowledge, drift_input, inspect, inspect_with_docs, refresh, scan, GovernedRef, RefreshReport,
+};
 
 /// A project has no folder on disk: its documents always live under this.
 pub const DOCS_DIR: &str = "docs";

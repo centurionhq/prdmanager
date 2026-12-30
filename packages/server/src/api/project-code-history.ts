@@ -40,7 +40,7 @@ const listCommitsQuerySchema = keysetPageQuerySchema.extend({
   ref: z.string().min(1).optional(),
 });
 
-const listCodeRefsQuerySchema = z.object({ blueprints: z.string().optional() });
+const listCodeRefsQuerySchema = z.object({ blueprints: z.string().optional(), verdicts: z.enum(['0']).optional() });
 
 /** `blueprints` is a comma-separated list of ids; without it, everything (WO-1247). */
 export function onlyBlueprints<T extends { blueprintId: string }>(records: readonly T[], blueprints: string | undefined): readonly T[] {
@@ -112,11 +112,11 @@ export function registerProjectCodeHistoryRoutes(app: FastifyInstance, opts: Reg
       const parsedQuery = listCodeRefsQuerySchema.safeParse(req.query);
       if (!parsedQuery.success) throw new ValidationError('invalid query');
 
-      const graphDb = requireGraphDb(opts.graphDb);
-      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
-      const [records, report] = await Promise.all([listProjectCodeRefs(pool, { projectId: project.id, orgId: org.id }), engine.inspect()]);
+      // `verdicts=0` skips `inspect()`, which parses every document; every verdict is then `null`.
+      const inspect = async () => (parsedQuery.data.verdicts ? [] : (await resolvePgProjectEngine(pool, requireGraphDb(opts.graphDb), org.id, project).inspect()).governed);
+      const [records, governed] = await Promise.all([listProjectCodeRefs(pool, { projectId: project.id, orgId: org.id }), inspect()]);
 
-      const verdictByKey = new Map(report.governed.map((g) => [`${g.blueprintId}|${g.key}`, { status: g.status, reason: g.reason } as CodeRefSyncVerdictDto]));
+      const verdictByKey = new Map(governed.map((g) => [`${g.blueprintId}|${g.key}`, { status: g.status, reason: g.reason } as CodeRefSyncVerdictDto]));
 
       const refs = onlyBlueprints(records, parsedQuery.data.blueprints).map((record) => ({
         ...toCodeRefDto(record),

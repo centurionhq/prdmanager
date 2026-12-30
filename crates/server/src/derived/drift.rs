@@ -91,15 +91,14 @@ async fn issues(
     access.require(Action::View)?;
     let project = super::project(&state, &access.org_id, &access.project_id).await?;
     let _permit = super::permit().await?;
-    let report = super::inspect(&state, &project).await?;
-    let scan = super::scan(&state, &project).await?;
+    let (report, docs) = super::inspect_with_docs(&state, &project).await?;
     let now = iso(Utc::now());
     let issues = report
         .issues
         .iter()
         .map(|issue| {
             let issue = serde_json::to_value(issue).map_err(ApiError::internal)?;
-            dto(&issue, &scan.docs, &now)
+            dto(&issue, &docs, &now)
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Json(json!({ "issues": issues })))

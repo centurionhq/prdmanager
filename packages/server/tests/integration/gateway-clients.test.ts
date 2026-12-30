@@ -178,6 +178,8 @@ describe.skipIf(!GATEWAY_BIN)('the CLI and the plugin against the gateway, Node 
     const mcp = stdioMcp(spawn(process.execPath, ['--import', tsx, '--conditions=@prdm/source', join(ROOT, 'packages/cli/src/index.ts'), 'mcp-proxy'], { cwd: repo, env: process.env }));
     await mcp.start();
     await mcp.tool('get_node', { id: 'SDD-001' });
+    // The notification goes to Node while the gateway answers the tool: under load it lands later.
+    await vi.waitFor(() => expect(onNode).toContain('POST /mcp/:project notifications/initialized 202'));
     mcp.stop();
     expect(reached()).toEqual(['POST /mcp/:project initialize 200', 'POST /mcp/:project notifications/initialized 202']);
   });
