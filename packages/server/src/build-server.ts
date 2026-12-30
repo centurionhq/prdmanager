@@ -247,7 +247,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
   // Unconditional (not gated behind `pool && mailer`): every response — health check, a bare 404,
   // /api/app/* alike — carries these (SDD-006 §Cabeceras).
   registerSecurityHeaders(app, env);
-  if (env.nodeOff) installNodeOff(app);
+  if (env.nodeOff) installNodeOff(app, { liveDoc: env.gatewayLiveDoc === true });
 
   // One runner for every agent route family, built further down, once there is a model.
   let turnRunner: AgentTurnRunner | undefined;

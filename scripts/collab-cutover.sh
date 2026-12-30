@@ -2,13 +2,14 @@
 # PRD-050 (WO-1349): moves the collaborative documents to the Rust process, and back.
 #   scripts/collab-cutover.sh rust   # cutover
 #   scripts/collab-cutover.sh node   # rollback; safe from any step the cutover stopped at
+#   scripts/collab-cutover.sh livedoc  # after `rust`: the gateway serves the routes of the live document
 # A person runs it in the live checkout; the runbook is docs/model/collab-cutover.md. It stops the Node server
 # for the seconds of the switch, so that no document stays in the memory of the server that stops owning it.
 set -euo pipefail
 
 target=${1:-}
-if [[ $# -ne 1 || ($target != rust && $target != node) ]]; then
-  echo "usage: $0 rust|node" >&2
+if [[ $# -ne 1 || ($target != rust && $target != node && $target != livedoc) ]]; then
+  echo "usage: $0 rust|node|livedoc" >&2
   exit 2
 fi
 
@@ -19,6 +20,8 @@ curl=${CURL:-curl}
 units=${UNIT_DIR:-$HOME/.config/systemd/user}
 env_file=${ENV_FILE:-$root/.env}
 dropin="$units/prdm-gateway.service.d/collab.conf"
+# The same switch for both: the gateway serves those routes, and Node knows it does (PRDM_NODE_OFF).
+livedoc=("$units/prdm-gateway.service.d/livedoc.conf" "$units/prdm-server.service.d/livedoc.conf")
 public=http://127.0.0.1:4612
 internal=http://127.0.0.1:4613
 
@@ -26,6 +29,20 @@ step() { echo "collab-cutover: $*"; }
 
 trap 'echo "collab-cutover: FAILED. Read the message above; \"$0 node\" goes back to Node from any step." >&2' ERR
 cd "$root"
+
+if [[ $target == livedoc ]]; then
+  [[ -f $dropin ]] || { echo "collab-cutover: run \"$0 rust\" first" >&2; exit 1; }
+  step "restarting prdm-collab, which must be of the same build as the gateway"
+  $systemctl restart prdm-collab.service
+  for file in "${livedoc[@]}"; do
+    mkdir -p "$(dirname "$file")"
+    printf '[Service]\nEnvironment=PRDM_GATEWAY_LIVEDOC=1\n' >"$file"
+  done
+  $systemctl daemon-reload
+  $systemctl restart prdm-gateway.service
+  $systemctl restart prdm-server.service
+  exit 0
+fi
 
 if [[ $target == rust ]]; then
   grep -q '^PRDM_COLLAB_INTERNAL_SECRET=.\{32,\}' "$env_file" ||
@@ -63,7 +80,7 @@ else
   step "switching the owner to node"
   $owner node
   step "taking /collab back from the gateway"
-  rm -f "$dropin"
+  rm -f "$dropin" "${livedoc[@]}"
 fi
 
 $systemctl daemon-reload

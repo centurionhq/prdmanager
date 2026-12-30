@@ -25,6 +25,25 @@ reenvían lo que no se les había confirmado.
 Comprobar: abrir un documento en dos navegadores y escribir; comentar; guardar y restaurar una versión; pedir un
 cambio al agente; quitar a un miembro de prueba y ver que se le cierra el documento.
 
+## Rutas que necesitan el documento vivo (WO-1364)
+
+Después del corte, y apagado por defecto: pedir revisión, archivar, crear y restaurar versiones, blame,
+comentarios, cerrar y forzar el cierre de una feature y aceptar o rechazar propuestas pueden responderse en la
+puerta, sin Node. Con `cargo build --release` del mismo commit y el código de Node al día en `$LIVE`:
+
+```sh
+scripts/collab-cutover.sh livedoc
+```
+
+Escribe `PRDM_GATEWAY_LIVEDOC=1` en `prdm-gateway.service.d/livedoc.conf` y en
+`prdm-server.service.d/livedoc.conf`, y reinicia `prdm-collab`, la puerta y Node. La puerta pasa a responder esas
+rutas y no las reenvía; Node, con `PRDM_NODE_OFF=ported`, les contesta 501. No va en `.env`: la vuelta atrás borra
+los dos archivos, y con Node de dueño estas rutas fallarían en la puerta. El límite de comentarios por minuto se
+cuenta en la puerta.
+
+Para apagarlo sin volver a Node: borrar los dos `livedoc.conf`, `systemctl --user daemon-reload` y reiniciar
+`prdm-gateway.service` y `prdm-server.service`.
+
 ## Vuelta atrás
 
 ```sh

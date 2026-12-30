@@ -13,6 +13,7 @@ pub mod guard;
 pub mod internal;
 pub mod limits;
 pub mod live;
+pub mod operations;
 pub mod outbox;
 pub mod permissions;
 pub mod protocol;

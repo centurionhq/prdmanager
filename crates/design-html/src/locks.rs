@@ -13,6 +13,8 @@
 use std::collections::HashMap;
 use std::fmt::Write as _;
 
+use sha2::{Digest, Sha256};
+
 use crate::dom::{attribute, Data, Document, HTML, ROOT, SVG};
 use crate::parse::parse_document;
 use crate::sanitize::{has, HTML_ELEMENTS, SVG_ELEMENTS};
@@ -43,6 +45,8 @@ pub fn survives_sanitizing(tag: &str, ns: &str) -> bool {
 struct Screen {
     document: Option<Document>,
     carriers: HashMap<String, Vec<usize>>,
+    /// The digest of each subtree already read: locked elements can sit inside one another.
+    digests: HashMap<usize, [u8; 32]>,
 }
 
 impl Screen {
@@ -57,7 +61,11 @@ impl Screen {
                 }
             }
         }
-        Self { document, carriers }
+        Self {
+            document,
+            carriers,
+            digests: HashMap::new(),
+        }
     }
 
     fn of(&self, id: &str) -> &[usize] {
@@ -70,9 +78,9 @@ impl Screen {
     }
 
     /// Where the preview would have the element, and all of its subtree.
-    fn state(&self, at: usize) -> String {
+    fn state(&mut self, at: usize) -> (bool, usize, [u8; 32]) {
         let Some(document) = &self.document else {
-            return String::new();
+            return (false, 0, [0; 32]);
         };
         let (mut dropped, mut kept) = (false, 0);
         let mut node = Some(at);
@@ -83,14 +91,21 @@ impl Screen {
             }
             node = document.nodes[current].parent;
         }
-        let mut written = format!("{dropped} {kept} ");
-        write_subtree(document, at, &mut written);
-        written
+        let digest = subtree_digest(document, at, &mut self.digests);
+        (dropped, kept, digest)
     }
 }
 
-/// Every piece is quoted, so no two trees are written alike.
-fn write_subtree(document: &Document, at: usize, out: &mut String) {
+/// The node itself, every piece quoted so that no two are written alike, and the digests of its children.
+fn subtree_digest(
+    document: &Document,
+    at: usize,
+    known: &mut HashMap<usize, [u8; 32]>,
+) -> [u8; 32] {
+    if let Some(&digest) = known.get(&at) {
+        return digest;
+    }
+    let mut out = String::new();
     let mut children: &[usize] = &document.nodes[at].children;
     // Writing to a `String` cannot fail.
     match &document.nodes[at].data {
@@ -117,10 +132,16 @@ fn write_subtree(document: &Document, at: usize, out: &mut String) {
         }
         _ => out.push('<'),
     }
+    // The count closes the header: the digests after it have a fixed length.
+    let _ = write!(out, ">{}:", children.len());
+    let mut hash = Sha256::new();
+    hash.update(out.as_bytes());
     for &child in children {
-        write_subtree(document, child, out);
+        hash.update(subtree_digest(document, child, known));
     }
-    out.push('>');
+    let digest: [u8; 32] = hash.finalize().into();
+    known.insert(at, digest);
+    digest
 }
 
 /// Of `locked`, the elements that were there and that the write changed, hid or removed.
@@ -129,15 +150,16 @@ pub fn changed(before: Option<&str>, after: Option<&str>, locked: &[&str]) -> Ve
     if locked.is_empty() || before == after {
         return Vec::new();
     }
-    let (before, after) = (Screen::read(before), Screen::read(after));
-    let states = |screen: &Screen, id: &str| -> Vec<String> {
-        screen.of(id).iter().map(|&at| screen.state(at)).collect()
+    let (mut before, mut after) = (Screen::read(before), Screen::read(after));
+    let states = |screen: &mut Screen, id: &str| -> Vec<(bool, usize, [u8; 32])> {
+        let carriers = screen.of(id).to_vec();
+        carriers.into_iter().map(|at| screen.state(at)).collect()
     };
     locked
         .iter()
         .filter_map(|&id| {
             let &first = before.of(id).first()?;
-            (states(&before, id) != states(&after, id)).then(|| Element {
+            (states(&mut before, id) != states(&mut after, id)).then(|| Element {
                 id: id.to_owned(),
                 tag: before.tag(first).to_owned(),
             })
@@ -234,5 +256,21 @@ mod tests {
         assert!(all_under_lock(SCREEN, &["box"], &["p", "box"]));
         assert!(!all_under_lock(SCREEN, &["p"], &["p", "box"]));
         assert!(!all_under_lock(SCREEN, &[], &[]));
+    }
+
+    #[test]
+    fn locks_inside_one_another_are_each_compared() {
+        let found = changed(
+            Some(SCREEN),
+            Some(&SCREEN.replace("uno", "dos")),
+            &["box", "p"],
+        );
+        assert_eq!(found.len(), 2);
+        assert!(changed(
+            Some(SCREEN),
+            Some(&format!("<h1>x</h1>{SCREEN}")),
+            &["box", "p"]
+        )
+        .is_empty());
     }
 }

@@ -41,7 +41,7 @@ pub(crate) struct Flags {
     lanes: Vec<Lane>,
     preview_listen: Option<SocketAddr>,
     preview_upstream: Url,
-    renderer: bool,
+    pub(crate) renderer: bool,
 }
 
 impl Flags {
@@ -84,7 +84,7 @@ impl Flags {
 }
 
 /// One renderer for the routes, which say what it can do, and the jobs and captures, which use it.
-fn renderer(enabled: bool) -> Arc<Renderer> {
+pub(crate) fn renderer(enabled: bool) -> Arc<Renderer> {
     static RENDERER: OnceLock<Arc<Renderer>> = OnceLock::new();
     if !enabled {
         return Arc::new(Renderer::unavailable());

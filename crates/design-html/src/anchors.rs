@@ -2,7 +2,7 @@
 //! keeps what its element looked like when it was made; the state is worked out from that and the current
 //! source. The snapshots are stored, so they are byte for byte those of Node.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 
 use serde::{Deserialize, Serialize};
@@ -103,6 +103,9 @@ pub struct Reader {
     source: Option<String>,
     elements: OnceCell<Option<Elements>>,
     slides: OnceCell<HashMap<String, (String, usize)>>,
+    /// Each element is taken once: many comments can sit on one large element.
+    taken: RefCell<HashMap<String, Option<Snapshot>>>,
+    file: OnceCell<String>,
 }
 
 impl Reader {
@@ -112,10 +115,21 @@ impl Reader {
             source,
             elements: OnceCell::new(),
             slides: OnceCell::new(),
+            taken: RefCell::default(),
+            file: OnceCell::new(),
         }
     }
 
     fn element(&self, source: &str, id: &str) -> Option<Snapshot> {
+        if let Some(taken) = self.taken.borrow().get(id) {
+            return taken.clone();
+        }
+        let taken = self.take(source, id);
+        self.taken.borrow_mut().insert(id.to_owned(), taken.clone());
+        taken
+    }
+
+    fn take(&self, source: &str, id: &str) -> Option<Snapshot> {
         let elements = self.elements.get_or_init(|| {
             let (document, found) = index_elements(source).ok()?;
             let mut by_id = HashMap::new();
@@ -159,7 +173,7 @@ impl Reader {
             (Some(id), _) => self.element(source, id),
             (None, Some(slide)) => self.slide(source, slide),
             (None, None) => Some(Snapshot::File {
-                file: digest(source),
+                file: self.file.get_or_init(|| digest(source)).clone(),
             }),
         }
     }

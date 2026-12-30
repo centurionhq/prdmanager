@@ -53,7 +53,7 @@ sha1 = "0.10"
 sha2 = "0.10"
 subtle = "2"
 sqlx = { version = "=0.8.6", default-features = false, features = ["runtime-tokio", "postgres", "derive", "chrono", "uuid", "json"] }
-axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "json", "ws"] }
+axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio", "json", "multipart", "ws"] }
 tokio = { version = "=1.55.1", features = ["fs", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 reqwest = { version = "=0.13.6", default-features = false, features = ["stream", "rustls"] }
 hyper = { version = "1", features = ["http1", "server"] }

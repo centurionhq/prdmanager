@@ -11,6 +11,7 @@ mod routes;
 mod schema;
 mod store;
 mod tools;
+mod uploads;
 
 use std::{
     sync::{Arc, Mutex},
@@ -124,6 +125,7 @@ pub(crate) fn router(
     headers: SecurityHeaders,
 ) -> (Router<AppState>, Router<AppState>) {
     let off = || (Router::new(), Router::new());
+    let exports_renderer = settings.exports.renderer;
     let Some(settings) = settings.agent.clone() else {
         return off();
     };
@@ -141,6 +143,7 @@ pub(crate) fn router(
             return off();
         }
     };
+    let renderer = crate::exports::renderer(exports_renderer);
     let shared = Arc::new(Shared {
         llm,
         settings,
@@ -166,7 +169,8 @@ pub(crate) fn router(
         )
         .route(&format!("{agent}/messages"), post(routes::message))
         .route(&format!("{agent}/stop"), post(routes::stop))
-        .layer(Extension(shared));
+        .layer(Extension(shared))
+        .merge(uploads::router(renderer));
     (routes, relayed)
 }
 
