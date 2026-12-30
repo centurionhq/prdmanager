@@ -436,16 +436,8 @@ async fn accept_in_one_transaction(
             password_hash,
         } => create_user(&mut tx, &invited.email, &name, &password_hash).await?,
     };
-    sqlx::query(
-        r#"INSERT INTO "member" ("id","organizationId","userId","role","createdAt")
-           VALUES ($1,$2,$3,$4,now())"#,
-    )
-    .bind(Uuid::new_v4().to_string())
-    .bind(&invited.org_id)
-    .bind(&user_id)
-    .bind(role.as_deref().unwrap_or("member"))
-    .execute(&mut *tx)
-    .await?;
+    let role = role.as_deref().unwrap_or("member");
+    add_member_once(&mut tx, &invited.org_id, &user_id, role).await?;
     sqlx::query(
         "INSERT INTO project_members (project_id, org_id, user_id, role)
          SELECT project_id, org_id, $2, role FROM project_invitation_grants WHERE invitation_id = $1
@@ -470,6 +462,33 @@ async fn accept_in_one_transaction(
         .await?;
     tx.commit().await?;
     Ok(user_id)
+}
+
+/// `member` has no unique key on (organization, user), so accepts of different invitations are
+/// serialized by an advisory lock, the one Node takes, before looking for the row. An existing member
+/// keeps their role.
+async fn add_member_once(
+    conn: &mut PgConnection,
+    org_id: &str,
+    user_id: &str,
+    role: &str,
+) -> sqlx::Result<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+        .bind(format!("member:{org_id}:{user_id}"))
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query(
+        r#"INSERT INTO "member" ("id","organizationId","userId","role","createdAt")
+           SELECT $1,$2,$3,$4,now() WHERE NOT EXISTS
+             (SELECT 1 FROM "member" WHERE "organizationId" = $2 AND "userId" = $3)"#,
+    )
+    .bind(Uuid::new_v4().to_string())
+    .bind(org_id)
+    .bind(user_id)
+    .bind(role)
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 /// Locks the secret, so that of two accepts only one finds it unused.

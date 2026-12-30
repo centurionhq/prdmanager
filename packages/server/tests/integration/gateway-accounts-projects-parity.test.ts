@@ -95,6 +95,8 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: projects, tokens and profile', ()
       const remove = (label: string, id: string, cookie = org.owner.cookie) => s.send(label, 'DELETE', `${members}/${id}`, { cookie });
       await add('unseen', {}, org.member.cookie);
       await add('bad role', { userId: org.member.id, role: 'root' });
+      const stranger = (await s.organization()).member;
+      await add('outside the organization', { userId: stranger.id, role: 'viewer' });
       await add('added', { userId: org.member.id, role: 'viewer' });
       await add('viewer may not', { userId: org.member.id, role: 'admin' }, org.member.cookie);
       await change('not a member', org.admin.id, { role: 'viewer' });

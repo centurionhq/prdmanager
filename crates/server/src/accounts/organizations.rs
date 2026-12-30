@@ -1,7 +1,10 @@
 //! `admin-organizations.ts` and `organizations.ts`: the organization a superadmin creates, the active
 //! one of a session and the role and removal of its members.
 
-use std::sync::{Arc, LazyLock};
+use std::{
+    collections::HashSet,
+    sync::{Arc, LazyLock},
+};
 
 use axum::{
     extract::{Path, State},
@@ -151,11 +154,21 @@ async fn locked_change(
     .bind(&org.org_id)
     .fetch_all(conn)
     .await?;
+    // A user may hold more than one `member` row: owners are counted by user.
+    let owners: HashSet<&str> = members
+        .iter()
+        .filter_map(|(user, role)| (role == "owner").then_some(user.as_str()))
+        .collect();
     let role = members
         .iter()
         .find_map(|(user, role)| (user == target).then_some(role.as_str()))
         .ok_or_else(ApiError::not_found)?;
-    let owners = members.iter().filter(|(_, role)| role == "owner").count();
+    let role = if owners.contains(target) {
+        "owner"
+    } else {
+        role
+    };
+    let owners = owners.len();
     if org.role == OrgRole::Admin && (role == "owner" || new_role == Some("owner")) {
         return Err(ApiError::forbidden_because(
             "an admin cannot grant, remove or demote an owner",
@@ -204,7 +217,8 @@ pub(super) async fn change_role(
     Ok(Json(json!({ "userId": user_id, "role": role })))
 }
 
-/// The membership, the personal tokens of the organization and what is open, in one transaction.
+/// The memberships of the organization and of its projects, the personal tokens of the organization and
+/// what is open, in one transaction.
 pub(super) async fn remove_member(
     State(state): State<AppState>,
     org: OrgAccess,
@@ -215,6 +229,11 @@ pub(super) async fn remove_member(
     let mut tx = state.tenant(&org.org_id).await?;
     locked_change(&mut tx, &org, &user_id, None).await?;
     sqlx::query(r#"DELETE FROM "member" WHERE "organizationId" = $1 AND "userId" = $2"#)
+        .bind(&org.org_id)
+        .bind(&user_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM project_members WHERE org_id = $1 AND user_id = $2")
         .bind(&org.org_id)
         .bind(&user_id)
         .execute(&mut *tx)

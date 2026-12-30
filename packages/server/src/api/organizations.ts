@@ -19,7 +19,9 @@ import {
 import { setActiveOrganizationInputSchema, updateOrgMemberRoleInputSchema } from '@prdm/contracts';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Pool } from 'pg';
+import type { AgentStreamRevocationHub } from '../agent/agent-stream-revocation.js';
 import type { Auth } from '../auth/build-auth.js';
+import type { CollabRevocationHub } from '../collab/revocation.js';
 import type { ServerEnv } from '../env.js';
 import { ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
 import { requireAppSession } from './app-session.js';
@@ -29,6 +31,8 @@ export interface RegisterOrganizationRoutesOptions {
   auth: Auth;
   pool: Pool;
   env: ServerEnv;
+  collabRevocationHub: CollabRevocationHub;
+  agentStreamRevocationHub: AgentStreamRevocationHub;
 }
 
 interface OrgRouteParams {
@@ -46,7 +50,7 @@ function forwardSetCookie(reply: FastifyReply, headers: Headers): void {
 
 /** Registered inside `build-server.ts`'s `if (pool && mailer)` block, alongside `/api/auth/*`. */
 export function registerOrganizationRoutes(app: FastifyInstance, opts: RegisterOrganizationRoutesOptions): void {
-  const { auth, pool, env } = opts;
+  const { auth, pool, env, collabRevocationHub, agentStreamRevocationHub } = opts;
 
   app.get('/api/app/organizations', { config: { access: { kind: 'session' } } }, async (req) => {
     const session = await requireAppSession(auth, req, env.publicUrl);
@@ -137,6 +141,10 @@ export function registerOrganizationRoutes(app: FastifyInstance, opts: RegisterO
     // user already issued for this org — scoped or not — not just whatever live `/collab` sessions
     // happen to be open right now.
     await revokeUserTokensForOrg(pool, { orgId: org.id, userId: req.params.userId });
+    // What they have open was authorized by the membership that is gone. All of it is closed, as the gateway
+    // announces it: an organization admin reaches projects that have no `project_members` row of theirs.
+    collabRevocationHub.revokeUser(req.params.userId);
+    agentStreamRevocationHub.revokeUser(req.params.userId);
 
     return { userId: req.params.userId };
   });

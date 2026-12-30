@@ -102,6 +102,8 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: organizations and invitations', (
       await patch('admin makes owner', org.member.id, { role: 'owner' }, org.admin.cookie);
       await patch('last owner', org.owner.id, { role: 'member' }, org.owner.cookie);
       await patch('promoted', org.member.id, { role: 'admin' }, org.owner.cookie);
+      const project = await s.project(org.id, 'web');
+      await sql(`INSERT INTO project_members (project_id, org_id, user_id, role) VALUES ($1, $2, $3, 'editor')`, [project.id, org.id, org.member.id]);
       await remove('admin removes owner', org.owner.id, org.admin.cookie);
       await remove('owner removes themself', org.owner.id, org.owner.cookie);
       await remove('removed', org.member.id, org.admin.cookie);
@@ -109,7 +111,31 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: organizations and invitations', (
       await s.send('gone', 'PATCH', path(org.admin.id), { json: { role: 'member' }, cookie: org.member.cookie });
       await s.rows('members', `SELECT "userId", "role" FROM "member" WHERE "organizationId" = $1 ORDER BY "role"`, [org.id]);
       await s.rows('token', `SELECT revoked_at IS NOT NULL AS revoked FROM api_tokens WHERE org_id = $1`, [org.id]);
+      await s.rows('project members', `SELECT user_id, role FROM project_members WHERE project_id = $1`, [project.id]);
       await s.audit('audit', org.id);
+    });
+  });
+
+  test('WO-1355: accepting an invitation already a member keeps one membership row and its role', async () => {
+    await same(async (s) => {
+      const org = await s.organization();
+      const email = (await sql(`SELECT "email" FROM "user" WHERE "id" = $1`, [org.member.id]))[0].email as string;
+      const made = await s.send('invited again', 'POST', orgPath(org.slug, 'invitations'), { json: { email, role: 'admin' }, cookie: org.owner.cookie });
+      const [id, secret] = secretOf(s.mails('mail')[0]!);
+      expect(id).toBe(made.body.invitationId);
+      await s.send('accepted', 'POST', `/api/app/invitations/${id}/accept`, { json: { secret }, cookie: org.member.cookie });
+      await s.rows('membership', `SELECT "role" FROM "member" WHERE "userId" = $1`, [org.member.id]);
+    });
+  });
+
+  test('WO-1355: an owner with more than one membership row is still one owner', async () => {
+    await same(async (s) => {
+      const org = await s.organization();
+      await sql(`INSERT INTO "member" ("id", "organizationId", "userId", "role", "createdAt") VALUES ($1, $2, $3, 'owner', now())`, [`dup-${s.name}`, org.id, org.owner.id]);
+      const path = orgPath(org.slug, `members/${org.owner.id}`);
+      await s.send('demoted', 'PATCH', path, { json: { role: 'member' }, cookie: org.owner.cookie });
+      await s.send('removed', 'DELETE', path, { cookie: org.owner.cookie });
+      await s.rows('owners', `SELECT "role" FROM "member" WHERE "userId" = $1`, [org.owner.id]);
     });
   });
 

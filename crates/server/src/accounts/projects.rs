@@ -420,7 +420,20 @@ pub(super) async fn add_member(
     access.require(Action::ManageMembers)?;
     let body = payload.object()?;
     let user_id = string(body, "userId")?;
-    write_member(&state, &access, &caller, user_id, role_of(body)?, false).await
+    let role = role_of(body)?;
+    let member: bool = sqlx::query_scalar(
+        r#"SELECT EXISTS(SELECT 1 FROM "member" WHERE "organizationId" = $1 AND "userId" = $2)"#,
+    )
+    .bind(&access.org_id)
+    .bind(user_id)
+    .fetch_one(state.pool())
+    .await?;
+    if !member {
+        return Err(ApiError::validation(
+            "the user is not a member of this organization",
+        ));
+    }
+    write_member(&state, &access, &caller, user_id, role, false).await
 }
 
 pub(super) async fn change_member(

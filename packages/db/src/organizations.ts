@@ -178,8 +178,8 @@ export async function setMemberRole(pool: Pool, organizationId: string, actorRol
   }
 }
 
-/** Removes `targetUserId` from `organizationId`, enforcing the same last-owner rule as `setMemberRole`
- * (removal is treated as "demoting to no role" for that purpose). */
+/** Removes `targetUserId` from `organizationId` and from its projects, enforcing the same last-owner rule as
+ * `setMemberRole` (removal is treated as "demoting to no role" for that purpose). */
 export async function removeOrganizationMember(pool: Pool, organizationId: string, actorRole: OrgRole, targetUserId: string): Promise<void> {
   const client = await pool.connect();
   try {
@@ -188,6 +188,9 @@ export async function removeOrganizationMember(pool: Pool, organizationId: strin
     const { targetRole, ownerCount } = targetAndOwnerCount(rows, targetUserId);
     assertRoleMutationAllowed(actorRole, targetRole, undefined, ownerCount);
     await client.query(`DELETE FROM "member" WHERE "organizationId" = $1 AND "userId" = $2`, [organizationId, targetUserId]);
+    // `project_members` is under row level security: the organization of this transaction has to be named.
+    await client.query(`SELECT set_config('app.org_id', $1, true)`, [organizationId]);
+    await client.query(`DELETE FROM project_members WHERE org_id = $1 AND user_id = $2`, [organizationId, targetUserId]);
     await client.query('COMMIT');
   } catch (err) {
     await client.query('ROLLBACK');

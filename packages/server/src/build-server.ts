@@ -336,7 +336,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       const rateLimiters = buildAuthRateLimiters(app);
       registerAuth(app, { auth, env, rateLimiters });
       registerCsrfEnforcement(app, env);
-      registerOrganizationRoutes(app, { auth, pool, env });
+      registerOrganizationRoutes(app, { auth, pool, env, collabRevocationHub, agentStreamRevocationHub });
       registerAdminOrganizationRoutes(app, { auth, pool, mailer, env });
       registerOrganizationInvitationRoutes(app, {
         auth,
