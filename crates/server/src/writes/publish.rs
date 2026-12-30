@@ -83,9 +83,12 @@ pub(super) async fn publish(call: &Call) -> Result<Value, Stop> {
     documents::set_content(tx.conn(), row.id, &content, &hash, version).await?;
     documents::transition(tx.conn(), project.id, doc_id, "in_review", "published").await?;
     code_state::mark_graph_dirty(tx.conn(), project.id).await?;
-    let metadata = json!({ "versionId": latest.id, "contentHash": hash });
-    call.audit(tx.conn(), "document.published", doc_id, metadata)
-        .await?;
+    // The MCP audits the tool once the work orders are counted.
+    if call.mcp.is_none() {
+        let metadata = json!({ "versionId": latest.id, "contentHash": hash });
+        call.audit(tx.conn(), "document.published", doc_id, metadata)
+            .await?;
+    }
     let updated = documents::find(tx.conn(), project.id, doc_id)
         .await?
         .ok_or(Stop::Node)?;

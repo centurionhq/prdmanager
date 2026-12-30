@@ -30,7 +30,7 @@ use crate::{
         drift_glob::is_governed_path, frontmatter_document::ParsedDoc, frontmatter_js::js_trim,
     },
     state::AppState,
-    store::{self, audit, StoreError},
+    store::{self, audit, graph::GraphPublisher, StoreError},
 };
 
 /// The default body limit of Fastify.
@@ -295,7 +295,7 @@ async fn drift(
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 #[allow(clippy::struct_field_names)] // the names of the request
-struct Expected {
+pub(crate) struct Expected {
     expected_suggestion: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     expected_removals: Option<Vec<String>>,
@@ -303,6 +303,16 @@ struct Expected {
 }
 
 impl Expected {
+    /// `None` when the route would refuse it.
+    pub(crate) fn new(additions: Vec<String>, removals: Vec<String>, reason: &str) -> Option<Self> {
+        let expected = Self {
+            expected_suggestion: additions,
+            expected_removals: Some(removals),
+            reason: reason.to_owned(),
+        };
+        expected.holds().then_some(expected)
+    }
+
     fn holds(&self) -> bool {
         let patterns = |list: &[String]| list.iter().all(|p| !p.is_empty());
         patterns(&self.expected_suggestion)
@@ -316,6 +326,44 @@ enum Outcome {
     Refused(ApiError),
     /// Only Node can write a blueprint open in an editor.
     Node,
+    /// The commit was tried and failed: it may have happened.
+    Failed(StoreError),
+}
+
+/// The sync of the MCP tool: the write of the route, with `also` audited in the same transaction.
+/// `None` when nothing was written and Node has to answer; `Err` when the write may have happened.
+pub(crate) async fn sync_impacts_paths(
+    state: &AppState,
+    access: &ProjectAccess,
+    doc_id: &str,
+    expected: &Expected,
+    also: Vec<audit::Entry>,
+) -> Result<Option<Vec<String>>, ApiError> {
+    let entry = audit::Entry {
+        actor_type: "user".to_owned(),
+        actor_id: access.user_id.clone(),
+        action: "document.impacts_paths_synced".to_owned(),
+        target: doc_id.to_owned(),
+        ..audit::Entry::default()
+    };
+    match apply(
+        state,
+        state.graph_publisher(),
+        access,
+        expected,
+        entry,
+        &also,
+    )
+    .await
+    {
+        Ok(Outcome::Applied(paths)) => Ok(Some(paths)),
+        Ok(Outcome::Failed(error)) => Err(ApiError::internal(error)),
+        Ok(Outcome::Refused(_) | Outcome::Node) => Ok(None),
+        Err(error) => {
+            tracing::debug!(%error, "sync of impacts_paths left to Node");
+            Ok(None)
+        }
+    }
 }
 
 async fn sync(
@@ -351,11 +399,11 @@ async fn sync(
         user_agent: user_agent.map(str::to_owned),
         ..audit::Entry::default()
     };
-    match apply(&state, &ctx, &access, &expected, entry).await {
+    match apply(&state, ctx.graph.as_ref(), &access, &expected, entry, &[]).await {
         Ok(Outcome::Applied(paths)) => Json(json!({ "impactsPaths": paths })).into_response(),
         Ok(Outcome::Refused(refused)) => refused.into_response(),
         Ok(Outcome::Node) => forward(&ctx, parts, body).await,
-        Err(error) => ApiError::internal(error).into_response(),
+        Ok(Outcome::Failed(error)) | Err(error) => ApiError::internal(error).into_response(),
     }
 }
 
@@ -370,10 +418,11 @@ fn same(found: impl Iterator<Item = String>, expected: &[String]) -> bool {
 /// The write and its audit entry, in one transaction.
 async fn apply(
     state: &AppState,
-    ctx: &Ctx,
+    graph: Option<&GraphPublisher>,
     access: &ProjectAccess,
     expected: &Expected,
     mut entry: audit::Entry,
+    also: &[audit::Entry],
 ) -> Result<Outcome, StoreError> {
     let project = project(state, access).await?;
     let mut tx = EngineTx::begin(state.pool(), project.clone()).await?;
@@ -381,7 +430,7 @@ async fn apply(
     let open = store::documents::find(tx.conn(), project.id, &id)
         .await?
         .is_some_and(|row| row.origin == "collab");
-    if open || ctx.graph.is_none() {
+    if open || graph.is_none() {
         return Ok(Outcome::Node);
     }
     let Some((drift, narrowing)) = suggestion(tx.conn(), &project, &id).await? else {
@@ -418,7 +467,13 @@ async fn apply(
         ("removed".to_owned(), removals.to_vec().into()),
         ("nextImpactsPaths".to_owned(), next.into()),
     ]);
-    audit::record(tx.conn(), &entry).await?;
-    tx.commit(ctx.graph.as_ref()).await?;
+    // The MCP's row of the call goes before the change's, and the tool's after, as in Node.
+    let (before, after) = also.split_at(also.len().min(1));
+    for row in before.iter().chain([&entry]).chain(after) {
+        audit::record(tx.conn(), row).await?;
+    }
+    if let Err(error) = tx.commit(graph).await {
+        return Ok(Outcome::Failed(error));
+    }
     Ok(Outcome::Applied(written.impacts_paths))
 }

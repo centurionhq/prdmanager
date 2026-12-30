@@ -6,11 +6,11 @@ use axum::{body::Bytes, http::request::Parts};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
-use super::{feedback, work_orders, Call, McpCall, Stop};
+use super::{authoring, feedback, work_orders, Call, McpCall, Stop};
 use crate::{auth::ProjectAccess, error::ApiError, state::AppState};
 
 /// The tools served here.
-const TOOLS: [&str; 9] = [
+const TOOLS: [&str; 13] = [
     "claim_work_order",
     "complete_work_order",
     "archive_work_order",
@@ -20,6 +20,10 @@ const TOOLS: [&str; 9] = [
     "close_feedback",
     "dismiss_feedback",
     "link_feedback",
+    "create_document",
+    "update_document",
+    "publish_document",
+    "sync_impacts_paths",
 ];
 
 pub(crate) fn is_tool(name: &str) -> bool {
@@ -76,55 +80,7 @@ async fn run(
             .await?;
     let actor = format!("dev:{}", handle.unwrap_or_default());
 
-    // The argument that names the document of the call, and the body the route would have had.
-    let text = |name: &str| arguments.get(name).and_then(Value::as_str);
-    let id_of = |name: &str| {
-        text(name)
-            .filter(|id| super::documents::is_doc_id(id))
-            .map(str::to_owned)
-            .ok_or(Stop::Node)
-    };
-    let pick = |names: &[(&str, &str)]| {
-        let fields: Map<String, Value> = names
-            .iter()
-            .filter_map(|(from, to)| Some(((*to).to_owned(), arguments.get(*from)?.clone())))
-            .collect();
-        Bytes::from(Value::Object(fields).to_string())
-    };
-    let (id, body) = match tool {
-        "claim_work_order" => {
-            let assignee = text("assignee").ok_or(Stop::Node)?;
-            if assignee != actor && !is_agent(assignee) {
-                return Err(Stop::Node);
-            }
-            (id_of("id")?, pick(&[("assignee", "assignee")]))
-        }
-        "complete_work_order" => (id_of("id")?, pick(&[("commit_sha", "commitSha")])),
-        "archive_work_order" => (
-            id_of("id")?,
-            pick(&[("category", "category"), ("reason", "reason")]),
-        ),
-        "close_feedback" => (
-            id_of("id")?,
-            pick(&[("reason", "reason"), ("resolved_by", "resolvedBy")]),
-        ),
-        "dismiss_feedback" => (id_of("id")?, pick(&[("reason", "reason")])),
-        "link_feedback" => (
-            id_of("id")?,
-            pick(&[("informs", "informs"), ("root", "root")]),
-        ),
-        "generate_work_orders" => (id_of("blueprint_id")?, Bytes::new()),
-        "add_blueprint_task" => (id_of("blueprint_id")?, pick(&[("task", "task")])),
-        _ => (
-            String::new(),
-            pick(&[
-                ("text", "text"),
-                ("source", "source"),
-                ("customer", "customer"),
-                ("title", "title"),
-            ]),
-        ),
-    };
+    let (id, body) = input(tool, &actor, &arguments)?;
     let call = Call {
         state,
         access,
@@ -150,7 +106,88 @@ async fn run(
         "submit_feedback" => feedback::submit(&call).await?,
         "generate_work_orders" => work_orders::generate_tool(&call).await?,
         "add_blueprint_task" => work_orders::add_task(&call).await?,
+        "create_document" => authoring::create(&call).await?,
+        "update_document" => authoring::update(&call).await?,
+        "publish_document" => authoring::publish_document(&call).await?,
+        "sync_impacts_paths" => authoring::sync_impacts_paths(&call).await?,
         _ => return Err(Stop::Node),
+    })
+}
+
+/// The argument that names the document of the call, and the body the route would have had.
+fn input(tool: &str, actor: &str, arguments: &Map<String, Value>) -> Result<(String, Bytes), Stop> {
+    let text = |name: &str| arguments.get(name).and_then(Value::as_str);
+    let id_of = |name: &str| {
+        text(name)
+            .filter(|id| super::documents::is_doc_id(id))
+            .map(str::to_owned)
+            .ok_or(Stop::Node)
+    };
+    let pick = |names: &[(&str, &str)]| {
+        let fields: Map<String, Value> = names
+            .iter()
+            .filter_map(|(from, to)| Some(((*to).to_owned(), arguments.get(*from)?.clone())))
+            .collect();
+        Bytes::from(Value::Object(fields).to_string())
+    };
+    Ok(match tool {
+        "claim_work_order" => {
+            let assignee = text("assignee").ok_or(Stop::Node)?;
+            if assignee != actor && !is_agent(assignee) {
+                return Err(Stop::Node);
+            }
+            (id_of("id")?, pick(&[("assignee", "assignee")]))
+        }
+        "complete_work_order" => (id_of("id")?, pick(&[("commit_sha", "commitSha")])),
+        "archive_work_order" => (
+            id_of("id")?,
+            pick(&[("category", "category"), ("reason", "reason")]),
+        ),
+        "close_feedback" => (
+            id_of("id")?,
+            pick(&[("reason", "reason"), ("resolved_by", "resolvedBy")]),
+        ),
+        "dismiss_feedback" => (id_of("id")?, pick(&[("reason", "reason")])),
+        "link_feedback" => (
+            id_of("id")?,
+            pick(&[("informs", "informs"), ("root", "root")]),
+        ),
+        "generate_work_orders" => (id_of("blueprint_id")?, Bytes::new()),
+        "add_blueprint_task" => (id_of("blueprint_id")?, pick(&[("task", "task")])),
+        "create_document" => (
+            String::new(),
+            pick(&[
+                ("kind", "kind"),
+                ("title", "title"),
+                ("fields", "fields"),
+                ("body", "body"),
+            ]),
+        ),
+        "update_document" => (
+            id_of("id")?,
+            pick(&[("fields", "fields"), ("body", "body"), ("title", "title")]),
+        ),
+        "publish_document" => (
+            id_of("id")?,
+            pick(&[("version_id", "versionId"), ("content_hash", "contentHash")]),
+        ),
+        "sync_impacts_paths" => (
+            id_of("blueprint_id")?,
+            pick(&[
+                ("expectedSuggestion", "expectedSuggestion"),
+                ("expectedRemovals", "expectedRemovals"),
+                ("reason", "reason"),
+            ]),
+        ),
+        _ => (
+            String::new(),
+            pick(&[
+                ("text", "text"),
+                ("source", "source"),
+                ("customer", "customer"),
+                ("title", "title"),
+            ]),
+        ),
     })
 }
 

@@ -302,6 +302,51 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
     await toolLeft('generate_work_orders', { blueprint_id: 'PRD-001' });
   });
 
+  test('the MCP authoring tools and sync_impacts_paths', async () => {
+    await seed('FB-001', doc('FB-001', ['status: new', 'source: web'], '## Feedback\n\nAlgo'), 'published', 'generated');
+    await seed('PRD-001', doc('PRD-001', ['status: approved', 'justified_by: [FB-001]'], 'Objetivo'), 'published');
+    await seed('SDD-001', doc('SDD-001', ['status: active', 'architects: [PRD-001]', 'impacts_paths: [src/a.ts]'], '## Tareas\n\n- [ ] Una'), 'published', 'generated');
+
+    for (const project of Object.values(twins)) {
+      await parity.pg.ownerPool.query(`INSERT INTO id_counters (org_id, project_id, kind, last_seq) VALUES ($1, $2, 'PRD', 1), ($1, $2, 'SDD', 1)`, [project.orgId, project.id]);
+    }
+    await tool('create_document', { kind: 'BC', title: 'Caso «ñ»: "uno"' });
+    await tool('create_document', { kind: 'PRD', title: 'Con campos', fields: { justified_by: ['BC-001'] }, body: `\n${sections('Problema', 'Alcance', 'Personas y trabajos', 'Métrica de éxito', 'Features derivadas')}\n` });
+    await tool('create_document', { kind: 'SDD', title: 'Vacío', body: '' });
+    await tool('update_document', { id: 'BC-001', fields: { justified_by: ['FB-001'] }, body: sections('Problema', 'Impacto esperado', 'Métrica de éxito', 'Costo estimado'), title: 'Caso' });
+    await tool('update_document', { id: 'BC-001' });
+    for (const id of ['BC-001', 'PRD-002']) {
+      const answers: unknown[] = [];
+      for (const side of ['node', 'rust'] as const) {
+        const { versionId, contentHash } = (await versionOf(id, side)) as { versionId: string; contentHash: string };
+        const answer = await mcp(side, 'publish_document', { id, version_id: versionId, content_hash: contentHash }, owner.id);
+        expect([side, id, answer.result?.isError ?? false]).toEqual([side, id, false]);
+        answers.push(answer.result!.structuredContent);
+      }
+      expect(normalized(answers[1])).toEqual(normalized(answers[0]));
+    }
+    await same();
+
+    await tool('generate_work_orders', { blueprint_id: 'SDD-001' });
+    for (const project of Object.values(twins)) {
+      await parity.pg.ownerPool.query(
+        `INSERT INTO commits (org_id, project_id, sha, parents, author, date, subject, refs, files, trust)
+         VALUES ($1, $2, $3, '{}', 'a', '2026-02-03T04:05:06Z', 's', '{WO-001}', '{src/nuevo.ts}', 'baseline')`,
+        [project.orgId, project.id, 'd'.repeat(40)],
+      );
+    }
+    await tool('sync_impacts_paths', { blueprint_id: 'SDD-001', expectedSuggestion: ['src/nuevo.ts'], reason: '  ahora también  ' });
+    await same();
+
+    await toolLeft('create_document', { kind: 'WO', title: 'x' });
+    await toolLeft('create_document', { kind: 'BC', title: 'x', fields: { a: null } });
+    await toolLeft('update_document', { id: 'PRD-001', body: 'x' });
+    await toolLeft('publish_document', { id: 'BC-002', version_id: 'x', content_hash: 'y' });
+    await toolLeft('sync_impacts_paths', { blueprint_id: 'SDD-001', expectedSuggestion: ['src/otro.ts'], reason: 'x' });
+    await toolLeft('sync_impacts_paths', { blueprint_id: 'SDD-001', expectedSuggestion: [], reason: 'x' });
+    await toolLeft('create_document', { kind: 'BC', title: 'no' }, viewer.id);
+  });
+
   test('inbox, candidates and triage of feedback', async () => {
     const feedback = (id: string, body: string, status = 'new') => seed(id, doc(id, [`status: ${status}`, 'source: web'], `## Feedback\n\n${body}`), 'published', 'generated');
     await seed('FB-001', doc('FB-001', ['status: triaged', 'source: email', 'root: true'], '## Feedback\n\nAlgo'), 'published', 'generated');

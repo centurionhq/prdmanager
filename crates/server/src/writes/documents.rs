@@ -2,6 +2,7 @@
 
 use chrono::Utc;
 use serde_json::{Map, Value};
+use sqlx::PgConnection;
 
 use super::{not_committed, Call, Stop};
 use crate::{
@@ -77,24 +78,24 @@ fn input(body: &Map<String, Value>) -> Option<Input> {
     })
 }
 
-pub(super) async fn create(call: &Call) -> Result<Value, Stop> {
-    call.require(Action::EditDocument)?;
-    let Input {
-        kind,
-        title,
-        justified_by,
-    } = input(&call.body()?).ok_or(Stop::Node)?;
-    let (Some(template), Some(folder)) = (RULES.templates.get(&kind), folder(&kind)) else {
+/// A new draft of a person, with its first version (`createDraft`); answers its id.
+pub(super) async fn draft(
+    conn: &mut PgConnection,
+    call: &Call,
+    kind: &str,
+    title: &str,
+    justified_by: Option<Vec<String>>,
+) -> Result<String, Stop> {
+    let (Some(template), Some(folder)) = (RULES.templates.get(kind), folder(kind)) else {
         return Err(Stop::Node);
     };
     let user = call.access.user_id.as_str();
-    let mut tx = call.state.tenant(&call.access.org_id).await?;
     for id in justified_by.iter().flatten() {
-        if documents::find(&mut tx, call.project, id).await?.is_none() {
+        if documents::find(conn, call.project, id).await?.is_none() {
             return Err(Stop::Node);
         }
     }
-    let doc_id = counters::next_doc_id(&mut tx, call.project, &kind).await?;
+    let doc_id = counters::next_doc_id(conn, call.project, kind).await?;
 
     let mut fields = Map::new();
     if let Some(ids) = justified_by {
@@ -102,8 +103,8 @@ pub(super) async fn create(call: &Call) -> Result<Value, Stop> {
     }
     for (key, value) in [
         ("id", doc_id.as_str()),
-        ("type", kind.as_str()),
-        ("title", title.as_str()),
+        ("type", kind),
+        ("title", title),
         ("status", "draft"),
         ("created_at", today_iso(Utc::now()).as_str()),
     ] {
@@ -111,14 +112,14 @@ pub(super) async fn create(call: &Call) -> Result<Value, Stop> {
     }
     let content = set_frontmatter_fields(template, &fields).map_err(|_| Stop::Node)?;
     let hash = sha256_hex(&content);
-    let path = format!("{folder}/{doc_id}-{}.md", slugify(&title));
+    let path = format!("{folder}/{doc_id}-{}.md", slugify(title));
     let row = documents::insert(
-        &mut tx,
+        conn,
         documents::NewDocument {
             project: call.project,
             doc_id: &doc_id,
-            kind: &kind,
-            title: &title,
+            kind,
+            title,
             source_path: &path,
             origin: "collab",
             workflow_state: "draft",
@@ -128,7 +129,7 @@ pub(super) async fn create(call: &Call) -> Result<Value, Stop> {
     )
     .await?;
     documents::add_version(
-        &mut tx,
+        conn,
         documents::NewVersion {
             document: row,
             reason: "manual",
@@ -140,6 +141,18 @@ pub(super) async fn create(call: &Call) -> Result<Value, Stop> {
         },
     )
     .await?;
+    Ok(doc_id)
+}
+
+pub(super) async fn create(call: &Call) -> Result<Value, Stop> {
+    call.require(Action::EditDocument)?;
+    let Input {
+        kind,
+        title,
+        justified_by,
+    } = input(&call.body()?).ok_or(Stop::Node)?;
+    let mut tx = call.state.tenant(&call.access.org_id).await?;
+    let doc_id = draft(&mut tx, call, &kind, &title, justified_by).await?;
     let metadata = serde_json::json!({ "kind": kind });
     call.audit(&mut tx, "document.created", &doc_id, metadata)
         .await?;

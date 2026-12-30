@@ -14,6 +14,8 @@ mod oidc;
 mod prdm_yaml;
 mod reports;
 
+pub(crate) use impacts::{sync_impacts_paths, Expected};
+
 use std::{
     sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant},

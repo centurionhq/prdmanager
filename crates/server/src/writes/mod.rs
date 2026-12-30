@@ -2,6 +2,7 @@
 //! it would refuse, or does not do, is rolled back and forwarded to Node untouched, which then gives
 //! its own answer. Nothing is forwarded once a commit was tried.
 
+mod authoring;
 mod documents;
 mod feedback;
 mod mcp;
@@ -187,21 +188,44 @@ impl Call {
         }
     }
 
-    /// The row the MCP writes for every call, whatever the tool does.
-    async fn audit_call(&self, conn: &mut PgConnection, mcp: &McpCall) -> Result<(), StoreError> {
-        audit::record(
-            conn,
-            &audit::Entry {
-                project_id: Some(self.project),
-                actor_type: "token".to_owned(),
-                actor_id: mcp.token_id.clone(),
-                action: "mcp.tool_call".to_owned(),
-                target: mcp.tool.to_owned(),
-                metadata: Map::from_iter([("tool".to_owned(), mcp.tool.into())]),
-                ..audit::Entry::default()
-            },
-        )
-        .await
+    /// The rows the MCP writes for a call: the one of every call and the tool's own, in that order.
+    /// None on the routes of the app.
+    fn tool_entries(&self, target: &str, metadata: Value) -> Result<Vec<audit::Entry>, StoreError> {
+        let Some(mcp) = &self.mcp else {
+            return Ok(Vec::new());
+        };
+        let call = audit::Entry {
+            project_id: Some(self.project),
+            actor_type: "token".to_owned(),
+            actor_id: mcp.token_id.clone(),
+            action: "mcp.tool_call".to_owned(),
+            target: mcp.tool.to_owned(),
+            metadata: Map::from_iter([("tool".to_owned(), mcp.tool.into())]),
+            ..audit::Entry::default()
+        };
+        let own = audit::Entry {
+            project_id: Some(self.project),
+            actor_type: "user".to_owned(),
+            actor_id: self.access.user_id.clone(),
+            action: format!("mcp.{}", mcp.tool),
+            target: target.to_owned(),
+            metadata: object(metadata)?,
+            ..audit::Entry::default()
+        };
+        Ok(vec![call, own])
+    }
+
+    /// Writes the rows of [`Call::tool_entries`].
+    async fn audit_tool(
+        &self,
+        conn: &mut PgConnection,
+        target: &str,
+        metadata: Value,
+    ) -> Result<(), StoreError> {
+        for entry in self.tool_entries(target, metadata)? {
+            audit::record(conn, &entry).await?;
+        }
+        Ok(())
     }
 
     /// A write of the project, under its lock.
@@ -253,24 +277,10 @@ impl Call {
         target: &str,
         metadata: Value,
     ) -> Result<(), StoreError> {
-        let Value::Object(metadata) = metadata else {
-            return Err(StoreError::Refused(
-                "audit metadata must be an object".into(),
-            ));
-        };
-        if let Some(mcp) = &self.mcp {
-            self.audit_call(conn, mcp).await?;
-            let entry = audit::Entry {
-                project_id: Some(self.project),
-                actor_type: "user".to_owned(),
-                actor_id: self.access.user_id.clone(),
-                action: format!("mcp.{}", mcp.tool),
-                target: target.to_owned(),
-                metadata,
-                ..audit::Entry::default()
-            };
-            return audit::record(conn, &entry).await;
+        if self.mcp.is_some() {
+            return self.audit_tool(conn, target, metadata).await;
         }
+        let metadata = object(metadata)?;
         let peer = self.parts.extensions.get::<ConnectInfo<SocketAddr>>();
         let ip = peer.map(|ConnectInfo(peer)| {
             forwarded::client_ip(&self.parts.headers, peer.ip(), self.state.trust_proxy())
@@ -291,6 +301,15 @@ impl Call {
             },
         )
         .await
+    }
+}
+
+fn object(metadata: Value) -> Result<Map<String, Value>, StoreError> {
+    match metadata {
+        Value::Object(metadata) => Ok(metadata),
+        _ => Err(StoreError::Refused(
+            "audit metadata must be an object".into(),
+        )),
     }
 }
 
