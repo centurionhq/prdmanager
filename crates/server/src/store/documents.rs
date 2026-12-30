@@ -69,12 +69,15 @@ const SELECT: &str = "SELECT id, doc_id, kind::text AS kind, title, source_path,
     published_raw, published_content_hash, pending_editable_patch, created_by, updated_at \
     FROM documents WHERE project_id = $1";
 
-/// Every document of the project, in any state, as the database returns them.
+/// Every document of the project, in any state, by path: the drift report lists its issues in this order.
 ///
 /// # Errors
 /// If the database fails.
 pub async fn list(conn: &mut PgConnection, project: Uuid) -> Result<Vec<Document>, sqlx::Error> {
-    sqlx::query_as(SELECT).bind(project).fetch_all(conn).await
+    sqlx::query_as(&format!("{SELECT} ORDER BY source_path"))
+        .bind(project)
+        .fetch_all(conn)
+        .await
 }
 
 /// # Errors
