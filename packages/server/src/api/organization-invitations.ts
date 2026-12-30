@@ -170,7 +170,9 @@ export function registerOrganizationInvitationRoutes(app: FastifyInstance, opts:
       if (invitation.status !== 'pending') throw new ConflictError(`invitation ${req.params.invitationId} is "${invitation.status}", not pending`);
 
       const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
-      const { secret } = await rotateInvitationSecret(pool, { orgId: org.id, invitationId: req.params.invitationId, expiresAt });
+      const rotated = await rotateInvitationSecret(pool, { orgId: org.id, invitationId: req.params.invitationId, expiresAt });
+      if (!rotated) throw new ConflictError(`invitation ${req.params.invitationId} is no longer pending`);
+      const { secret } = rotated;
 
       const link = `${env.publicUrl}/invite/${req.params.invitationId}#s=${secret}`;
       const orgNameHtml = sanitizeNameForHtml(org.name);

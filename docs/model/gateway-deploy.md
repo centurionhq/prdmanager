@@ -1,6 +1,6 @@
 # Poner la puerta de entrada en Rust delante de Node, y volver atrás (WO-1290, PRD-050)
 
-La puerta (`prdm-server`) sirve ella las lecturas y escrituras migradas y reenvía a Node todo lo demás: login,
+La puerta (`prdm-server`) sirve ella las lecturas y escrituras migradas y reenvía a Node todo lo demás: login (salvo con `PRDM_GATEWAY_AUTH=1`),
 colaboración, agente, las herramientas MCP de diseño y lo que no puede terminar igual que Node. Los pasos los corre una persona, en el checkout que ejecuta `prdm-server.service`
 (`$LIVE`). No hay cambios de datos ni de esquema.
 
@@ -83,7 +83,11 @@ construir, se registra el error y esas rutas van a Node.
   da 500).
 - Comparación con Node: `npm run typecheck && cargo test --test public_site -- --ignored`.
 
-## Desplegar
+## Corte con cuentas y SPA en la puerta (WO-1357)
+
+`crates/server/deploy/cutover.sh` instala las units, pone la puerta delante de Node con `PRDM_GATEWAY_AUTH=1`
+(login, sesiones, organizaciones e invitaciones) y `PRDM_GATEWAY_STATIC=1`, comprueba y, si algo no responde,
+vuelve atrás solo. No cambia datos, esquema, `.env` ni `tailscale serve`.
 
 ```bash
 LIVE=$(systemctl --user show -p WorkingDirectory --value prdm-server.service)
@@ -93,40 +97,36 @@ git pull --ff-only
 npm ci
 npm run build && npm run build --workspace=@prdm/app
 cargo build --release -p prdm-server
+systemctl --user restart prdm-server.service   # Node con el código nuevo, todavía sin puerta
 
-sed "s#REPO_ROOT#$LIVE#g" crates/server/deploy/prdm-gateway.service.template > ~/.config/systemd/user/prdm-gateway.service
-mkdir -p ~/.config/systemd/user/prdm-server.service.d
-cp crates/server/deploy/prdm-server-behind-gateway.conf.template ~/.config/systemd/user/prdm-server.service.d/gateway.conf
-systemctl --user daemon-reload
-systemctl --user restart prdm-server.service          # Node pasa a 4610; unos segundos sin servicio
-systemctl --user enable --now prdm-gateway.service    # la puerta toma 4601
+crates/server/deploy/cutover.sh check     # no cambia nada
+crates/server/deploy/cutover.sh cutover   # unos segundos sin servicio
 ```
 
-## Comprobar
+`check` rechaza: variables que faltan en `.env` (además de las de arriba, `SMTP_HOST`, `SMTP_PORT` y `SMTP_FROM`),
+líneas que systemd no lee como Node, `PRDM_GATEWAY_*` en `.env`, variables compartidas definidas solo en la unit de
+Node, binario o SPA sin construir, el puerto 4610 ocupado y una configuración que la puerta no acepta.
+
+`cutover` da por bueno el corte cuando `/_gateway/health`, `/api/health`, `/` y `/api/auth/get-session` responden
+200 en el 4601 y, si `PRDM_PUBLIC_URL` respondía desde la máquina antes del corte, sigue respondiendo.
+
+### Comprobar a mano
+
+Por la URL de siempre: iniciar y cerrar sesión, "olvidé mi contraseña" (llega el correo y el enlace funciona),
+abrir el Árbol, editar un documento (colaboración), mandar un mensaje en Construir y reclamar y cancelar una Work
+Order de prueba. Desde un agente, `get_project` por el MCP remoto. Las sesiones abiertas antes del corte siguen
+abiertas: las dos partes usan las mismas filas, cookies y secreto.
+
+### Vuelta atrás
 
 ```bash
-curl -fs http://127.0.0.1:4601/_gateway/health        # la puerta
-curl -fs http://127.0.0.1:4601/api/health             # Node, a través de la puerta
-ss -ltn | grep -E ':(4601|4610) '                     # los dos solo en 127.0.0.1
-journalctl --user -u prdm-gateway.service -n 30       # sin "everything is proxied" ni "request failed"
+crates/server/deploy/cutover.sh rollback
 ```
 
-Y en el navegador, por la URL de siempre: iniciar sesión, abrir el Árbol, editar un documento (colaboración),
-mandar un mensaje en Construir (respuesta en vivo), y reclamar y cancelar una Work Order de prueba (escritura de la
-puerta). Desde un agente, `get_project` y `submit_feedback` por el MCP remoto. En la CI, que el informe de la rama
-principal siga quedando como `baseline`.
+Node recupera el 4601 con todas sus rutas: no hace falta volver de commit. Las sesiones y los cambios de
+contraseña hechos en la puerta siguen valiendo.
 
-## Vuelta atrás
-
-```bash
-systemctl --user disable --now prdm-gateway.service
-rm ~/.config/systemd/user/prdm-server.service.d/gateway.conf
-systemctl --user daemon-reload
-systemctl --user restart prdm-server.service          # Node vuelve a 4601
-```
-
-Node conserva todas sus rutas: no hace falta volver de commit. Lo que escribió la puerta queda como si lo hubiera
-escrito Node.
+Los límites de intentos (login, reseteo, invitaciones) los cuenta cada proceso por separado y se reinician con él.
 
 ## Colaboración en Rust (no habilitada por defecto, PRD-050)
 
@@ -178,3 +178,19 @@ comparación de versiones grande (la tabla puede llegar a 128 MB, y se calcula d
 
 Con escrituras (fase 3, 2026-12-30), binario `release`: 10 MiB en reposo, y un pico de 34 MiB con 200 llamadas MCP
 de escritura a la vez repartidas entre Node y la puerta sobre un proyecto de pocos documentos.
+
+## Memoria del corte con cuentas y SPA (WO-1357, 2026-12-30)
+
+Ensayo con units propias y servicios descartables (60 usuarios, sin datos de proyectos), binario `release`, 8
+pedidos a la vez durante 60 s: SPA y sus archivos, `get-session`, el perfil, `/api/health` y 236 inicios de sesión.
+Dos rondas, MiB de RSS (PSS), Node más puerta.
+
+| | Solo Node | Node + puerta |
+|---|---|---|
+| En reposo | 132-135 (81-82) | 145-148 (88-92) |
+| Pico | 270-274 (217-220) | 244-252 (188-196) |
+| 30 s después | 146-152 (91-98) | 156-162 (99-108) |
+
+En reposo y después de la carga se gasta más (unos 10-15 MiB: Node sigue entero y la puerta se suma). El pico baja
+unos 20-25 MiB, con más pedidos atendidos en el mismo tiempo (de 10.000-12.000 a 21.000-56.000, muy variable entre
+rondas). La puerta llega a 108-110 MiB de RSS en el pico.

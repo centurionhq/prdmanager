@@ -34,11 +34,30 @@ pub mod store;
 pub mod sync;
 pub mod writes;
 
+use std::borrow::Cow;
+
 use axum::{extract::Request, routing::get, Json, Router};
 pub use cli::bootstrap_superadmin_command;
 use config::Config;
 pub use server::{serve, HEADER_READ_TIMEOUT};
 use tower_http::trace::TraceLayer;
+
+/// The path as it may be logged. Some carry a secret, like the token of a reset link: those are cut,
+/// as Node cuts them (`logging.ts`).
+fn loggable(path: &str) -> Cow<'_, str> {
+    let decoded = percent_encoding::percent_decode_str(path)
+        .decode_utf8_lossy()
+        .to_ascii_lowercase();
+    if decoded.contains("reset-password/") {
+        return "[reset link]".into();
+    }
+    for prefix in ["/invite/", "/d/"] {
+        if decoded.starts_with(prefix) {
+            return format!("{prefix}[redacted]").into();
+        }
+    }
+    path.into()
+}
 
 /// Liveness of the gateway itself. Under its own prefix so it never hides a route of the Node server.
 pub const HEALTH_PATH: &str = "/_gateway/health";
@@ -90,7 +109,25 @@ pub fn app(config: &Config) -> Router {
         .layer(
             // The query string stays out of the logs: it can carry tokens.
             TraceLayer::new_for_http().make_span_with(|request: &Request| {
-                tracing::info_span!("request", method = %request.method(), path = request.uri().path())
+                let path = loggable(request.uri().path());
+                tracing::info_span!("request", method = %request.method(), path = %path)
             }),
         )
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn a_secret_in_the_path_is_not_logged() {
+        for path in [
+            "/api/auth/reset-password/s3cret",
+            "//api/auth/reset%2Dpassword/s3cret",
+            "/reset-password/s3cret",
+            "/invite/s3cret",
+            "/d/s3cret/index.html",
+        ] {
+            assert!(!super::loggable(path).contains("s3cret"), "{path}");
+        }
+        assert_eq!(super::loggable("/api/app/projects"), "/api/app/projects");
+    }
 }

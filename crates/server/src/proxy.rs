@@ -66,7 +66,7 @@ async fn forward(
     mut request: Request,
 ) -> Response {
     // `CONNECT host:port` and `OPTIONS *` name no resource of the upstream.
-    if !request.uri().path().starts_with('/') {
+    if !request.uri().path().starts_with('/') || reads_otherwise(request.uri().path()) {
         return StatusCode::BAD_REQUEST.into_response();
     }
     // Only path and query come from the request. Scheme, host and port are the configured ones.
@@ -123,6 +123,21 @@ async fn forward(
     let (mut parts, body) = axum::http::Response::from(response).into_parts();
     strip_hop_by_hop(&mut parts.headers);
     Response::from_parts(parts, Body::new(body))
+}
+
+/// Whether the upstream could read `path` as another one than the routes here were matched against:
+/// the URL sent to it resolves dot segments (`%2e%2e` too) and takes `\\` for `/`, and the router of
+/// Node decodes escapes. No client needs to escape a letter, a digit or `-._~`.
+fn reads_otherwise(path: &str) -> bool {
+    let needless_escape = path.split('%').skip(1).any(|after| {
+        after
+            .get(..2)
+            .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+            .is_some_and(|byte| byte.is_ascii_alphanumeric() || b"-._~".contains(&byte))
+    });
+    needless_escape
+        || path.contains('\\')
+        || path.split('/').any(|segment| matches!(segment, "." | ".."))
 }
 
 /// Answers the client's upgrade with the upstream's and joins the two connections.

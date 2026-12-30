@@ -277,6 +277,24 @@ pub(super) async fn resend(
     let expires_at = Utc::now() + Duration::days(TTL_DAYS);
     let (secret, hash) = new_secret();
     let mut tx = state.tenant(&org.org_id).await?;
+    // A revoke or an accept that ran first must not have its secret brought back. The secret's row
+    // is locked first, the order those take.
+    sqlx::query("SELECT 1 FROM invitation_secrets WHERE invitation_id = $1 FOR UPDATE")
+        .bind(&invitation_id)
+        .execute(&mut *tx)
+        .await?;
+    let pending = sqlx::query(
+        r#"UPDATE "invitation" SET "expiresAt" = $2 WHERE "id" = $1 AND "status" = 'pending'"#,
+    )
+    .bind(&invitation_id)
+    .bind(expires_at)
+    .execute(&mut *tx)
+    .await?;
+    if pending.rows_affected() == 0 {
+        return Err(ApiError::conflict(format!(
+            "invitation {invitation_id} is no longer pending"
+        )));
+    }
     sqlx::query(
         "UPDATE invitation_secrets SET secret_hash = $2, expires_at = $3, consumed_at = NULL
          WHERE invitation_id = $1",
@@ -286,11 +304,6 @@ pub(super) async fn resend(
     .bind(expires_at)
     .execute(&mut *tx)
     .await?;
-    sqlx::query(r#"UPDATE "invitation" SET "expiresAt" = $2 WHERE "id" = $1"#)
-        .bind(&invitation_id)
-        .bind(expires_at)
-        .execute(&mut *tx)
-        .await?;
     tx.commit().await?;
     let message = mail::invitation_reminder(
         &email,

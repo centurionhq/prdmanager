@@ -35,3 +35,7 @@ export interface FindChromiumInstallDirOptions {
 }
 
 export declare function findChromiumInstallDir(options?: FindChromiumInstallDirOptions): string | null;
+export declare function planPush(
+  changedFiles: string[] | null,
+  env?: NodeJS.ProcessEnv,
+): { full: boolean; unit: boolean; db: boolean; schema: boolean; gateway: boolean; testProjects: boolean };

@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import process from 'node:process';
 import { describe, expect, test } from 'vitest';
-import { findChromiumInstallDir, isSkipped, runStages } from '../../../../scripts/hooks/pre-push-lib.mjs';
+import { findChromiumInstallDir, isSkipped, planPush, runStages } from '../../../../scripts/hooks/pre-push-lib.mjs';
 
 // WO-409 / PRD-008 §4.4 (SDD-017 §4.4): `scripts/hooks/pre-push` itself runs a real build + test:db + a
 // real Playwright e2e run, far too expensive to exercise end to end here. These tests instead cover the
@@ -153,4 +153,24 @@ test('the real PLAYWRIGHT_BROWSERS_PATH default matches this machine (sanity che
   }
   // Also asserts process.env is read by default without needing an explicit env override.
   expect(isSkipped(process.env)).toBe(process.env.PRDM_SKIP_HOOKS === '1');
+});
+
+describe('planPush', () => {
+  test('runs only what the change calls for, and no e2e', () => {
+    expect(planPush(['docs/a.md'], {})).toEqual({ full: false, unit: false, db: false, schema: false, gateway: false, testProjects: false });
+    expect(planPush(['packages/db/src/pool.ts'], {})).toMatchObject({ unit: true, db: true, gateway: false, full: false });
+    expect(planPush(['crates/server/src/lib.rs'], {})).toMatchObject({ unit: false, db: false, gateway: true });
+  });
+
+  // Vitest's `--changed` follows imports only: nothing imports a migration or the Postgres init script.
+  test('runs the database package suites when the schema or the test services change', () => {
+    for (const file of ['packages/db/migrations/0099_x.sql', 'docker/postgres/init/01-roles.sh', 'docker-compose.yml']) {
+      expect(planPush([file], {}).schema, file).toBe(true);
+    }
+  });
+
+  test('runs everything when asked, or when the change cannot be known', () => {
+    expect(planPush(['docs/a.md'], { PRDM_PUSH_FULL: '1' }).full).toBe(true);
+    expect(planPush(null, {}).full).toBe(true);
+  });
 });
