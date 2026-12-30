@@ -3,7 +3,7 @@
  * mutations with the SDD-006 §Permisos last-owner and admin-vs-owner rules, over HTTP.
  */
 import { removeOrganizationMember, setMemberRole } from '@prdm/db';
-import { createMemberFixture, createOrganizationFixture, openTestPg, truncateAll, type PgTestDb } from '@prdm/testkit';
+import { createMemberFixture, createOrganizationFixture, createProjectFixture, openTestPg, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { buildServer } from '../../src/build-server.js';
 import { FakeMailer } from '../../src/mailer.js';
@@ -198,6 +198,30 @@ describe('/api/app/organizations/* (WO-104)', () => {
     const { rows } = await pg.ownerPool.query(`SELECT revoked_at FROM api_tokens WHERE id = $1`, [tokenId]);
     expect(rows[0].revoked_at).not.toBeNull();
 
+    await app.close();
+  });
+
+  test('removing a member from the organization deletes their project memberships in it, and no other', async () => {
+    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false });
+    const owner = await seedUser(env, pg.appPool, PASSWORD);
+    const target = await seedUser(env, pg.appPool, PASSWORD);
+    const org = await createOrganizationFixture(pg);
+    const other = await createOrganizationFixture(pg);
+    await createMemberFixture(pg, { organizationId: org.id, userId: owner.id, role: 'owner' });
+    await createMemberFixture(pg, { organizationId: org.id, userId: target.id, role: 'member' });
+    await createMemberFixture(pg, { organizationId: other.id, userId: target.id, role: 'member' });
+    const here = await createProjectFixture(pg, { orgId: org.id });
+    const elsewhere = await createProjectFixture(pg, { orgId: other.id });
+    for (const project of [here, elsewhere]) {
+      await pg.ownerPool.query(`INSERT INTO project_members (project_id, org_id, user_id, role) VALUES ($1, $2, $3, 'editor')`, [project.id, project.orgId, target.id]);
+    }
+    const cookie = await signIn(app, owner.email);
+
+    const res = await app.inject({ method: 'DELETE', url: `/api/app/organizations/${org.slug}/members/${target.id}`, headers: await mutationHeaders(app, AUTH_HOST, ORIGIN, cookie) });
+
+    expect(res.statusCode).toBe(200);
+    const { rows } = await pg.ownerPool.query(`SELECT project_id FROM project_members WHERE user_id = $1`, [target.id]);
+    expect(rows).toEqual([{ project_id: elsewhere.id }]);
     await app.close();
   });
 

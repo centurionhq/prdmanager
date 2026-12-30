@@ -1,5 +1,7 @@
 [workspace]
-members = ["crates/server"]
+members = ["crates/agent", "crates/design-html", "crates/export", "crates/server"]
+# The vendored parser is a dependency, not a package of the workspace.
+exclude = ["crates/design-html/vendor"]
 resolver = "2"
 
 [workspace.package]
@@ -21,3 +23,11 @@ strip = true
 # Unoptimized code takes up twice the space, and the tests hold the gateway to its memory budget.
 [profile.dev]
 opt-level = 1
+
+# scrypt unoptimized takes seconds per password.
+[profile.dev.package.scrypt]
+opt-level = 3
+
+# Positions of parsed elements need the patch in crates/design-html/vendor (UPSTREAM.md there).
+[patch.crates-io]
+html5ever = { path = "crates/design-html/vendor/html5ever-0.36.1" }

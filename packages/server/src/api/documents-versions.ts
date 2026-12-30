@@ -8,7 +8,7 @@ import { can, createDocumentVersionInputSchema } from '@prdm/contracts';
 import { createTenantDb, schema, withTenantTx } from '@prdm/db';
 import { diffLines } from '@prdm/collab';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
-import type { Hocuspocus } from '@hocuspocus/server';
+import type { CollabDocuments } from '../collab/collab-documents.js';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
@@ -24,7 +24,7 @@ export interface RegisterDocumentVersionRoutesOptions {
   auth: Auth;
   pool: Pool;
   env: ServerEnv;
-  hocuspocus: Hocuspocus;
+  collab: CollabDocuments;
 }
 
 interface DocumentRouteParams {
@@ -102,7 +102,7 @@ function toVersionListItem(version: VersionListColumns) {
 }
 
 export function registerDocumentVersionRoutes(app: FastifyInstance, opts: RegisterDocumentVersionRoutesOptions): void {
-  const { auth, pool, env, hocuspocus } = opts;
+  const { auth, pool, env, collab } = opts;
 
   app.get<{ Params: DocumentRouteParams; Querystring: ListVersionsQuery }>(
     '/api/app/organizations/:orgSlug/projects/:projectSlug/documents/:docId/versions',
@@ -240,7 +240,7 @@ export function registerDocumentVersionRoutes(app: FastifyInstance, opts: Regist
       if (!Number.isInteger(versionNo)) throw new ValidationError('versionNo must be an integer');
 
       try {
-        const version = await restoreDocumentVersion(pool, hocuspocus, {
+        const version = await restoreDocumentVersion(pool, collab, {
           orgId: org.id,
           projectId: project.id,
           documentId: existing.document.id,

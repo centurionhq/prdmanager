@@ -6,7 +6,7 @@
 import { z } from 'zod';
 import { construirDocumentKindSchema, type ConstruirDocumentEdit } from '@prdm/contracts';
 import { createTenantDb } from '@prdm/db';
-import type { Hocuspocus } from '@hocuspocus/server';
+import type { CollabDocuments } from '../../collab/collab-documents.js';
 import { applyAgentUpdate } from '../../collab/apply-agent-update.js';
 import { isDocumentForcedReadOnly } from '../../collab/authorize-document.js';
 import { captureDocumentVersion } from '../../collab/versions.js';
@@ -43,7 +43,7 @@ async function assertWritable(ctx: AgentToolContext): Promise<void> {
   }
 }
 
-export function createEditDraftTool(hocuspocus: Hocuspocus): AgentTool<z.input<typeof inputSchema>> {
+export function createEditDraftTool(collab: CollabDocuments): AgentTool<z.input<typeof inputSchema>> {
   return {
     name: 'edit_draft',
     writes: true,
@@ -59,7 +59,7 @@ export function createEditDraftTool(hocuspocus: Hocuspocus): AgentTool<z.input<t
       if (!WRITABLE_KINDS.has(document.kind)) throw new AgentToolError('unsupported_kind', `a ${document.kind} cannot be written here`);
       let applied: AppliedDraftEdit | undefined;
       let refusal: unknown;
-      await applyAgentUpdate(ctx.pool, hocuspocus, {
+      await applyAgentUpdate(collab, {
         orgId: ctx.orgId,
         projectId: ctx.project.id,
         documentId: document.id,

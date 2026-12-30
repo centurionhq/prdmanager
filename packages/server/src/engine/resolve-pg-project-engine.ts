@@ -6,7 +6,7 @@
  */
 import type { GraphDatabase } from '@prdm/core';
 import type { ProjectRecord } from '@prdm/db';
-import type { Hocuspocus } from '@hocuspocus/server';
+import type { CollabDocuments } from '../collab/collab-documents.js';
 import type { Pool } from 'pg';
 import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import { createPgProjectEngine, type PgProjectEngine } from './pg-project-engine.js';
@@ -24,12 +24,12 @@ export function requireGraphDb(graphDb: GraphDatabase | undefined): GraphDatabas
 }
 
 /**
- * `hocuspocus` (WO-250) is optional and, today, only ever passed by `close-feature.ts`: it's what lets a
+ * `collab` (WO-250) is optional and, today, only ever passed by `close-feature.ts`: it's what lets a
  * server-managed collab-field write (`closeFeature`'s status flip) also reach an already-open live editor
- * immediately, rather than only `published_raw` — see `PgProjectEngineOptions.hocuspocus`'s own doc
+ * immediately, rather than only `published_raw` — see `PgProjectEngineOptions.collab`'s own doc
  * comment for why every other call site is unaffected by leaving it `undefined`.
  */
-export function resolvePgProjectEngine(pool: Pool, graphDb: GraphDatabase, orgId: string, project: ProjectRecord, hocuspocus?: Hocuspocus, designSystems?: DesignSystemCatalog): PgProjectEngine {
+export function resolvePgProjectEngine(pool: Pool, graphDb: GraphDatabase, orgId: string, project: ProjectRecord, collab?: CollabDocuments, designSystems?: DesignSystemCatalog): PgProjectEngine {
   const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: saasProjectRoot(project.id) });
-  return createPgProjectEngine({ pool, orgId, projectId: project.id, settings: buildProjectSettings(project), hashAlgoVersion: projectHashAlgoVersion(project), store, hocuspocus, designSystems });
+  return createPgProjectEngine({ pool, orgId, projectId: project.id, settings: buildProjectSettings(project), hashAlgoVersion: projectHashAlgoVersion(project), store, collab, designSystems });
 }

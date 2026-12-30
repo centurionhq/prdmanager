@@ -4,7 +4,7 @@ use std::net::{IpAddr, SocketAddr};
 
 use reqwest::Url;
 
-use crate::state;
+use crate::{public_site, state};
 
 /// Where the gateway listens when `PRDM_GATEWAY_LISTEN` is unset. Loopback, and not the Node port.
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:4611";
@@ -26,6 +26,9 @@ pub struct Config {
     /// What the routes served here need, from the variables the Node server reads. `None` leaves
     /// everything proxied.
     pub api: Option<state::Settings>,
+    /// `PRDM_GATEWAY_STATIC=1`: the SPA, `/api/health` and the plugin repository are served here.
+    /// `None`, the default, leaves them to Node.
+    pub site: Option<public_site::Settings>,
 }
 
 impl Config {
@@ -53,12 +56,17 @@ impl Config {
             }
         };
         let api = state::Settings::from_vars(&var)?;
+        let site = public_site::Settings::from_vars(&var)?;
+        if site.is_some() && api.is_none() {
+            return Err("PRDM_GATEWAY_STATIC=1 needs DATABASE_URL, BETTER_AUTH_SECRET, PRDM_PUBLIC_URL and FALKORDB_PASSWORD".into());
+        }
         Ok(Self {
             listen,
             log_filter,
             upstream,
             trust_proxy,
             api,
+            site,
         })
     }
 }

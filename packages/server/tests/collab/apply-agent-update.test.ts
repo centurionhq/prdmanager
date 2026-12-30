@@ -8,6 +8,7 @@ import type * as Y from 'yjs';
 import { createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { AGENT_ACTOR_ID, applyAgentUpdate } from '../../src/collab/apply-agent-update.js';
+import { createHocuspocusCollabDocuments } from '../../src/collab/hocuspocus-collab-documents.js';
 import { formatDocumentName } from '../../src/collab/document-name.js';
 import { createCollabPersistenceExtension } from '../../src/collab/persistence.js';
 import { reconstructLiveYDoc } from '../../src/collab/reconstruct-ydoc.js';
@@ -56,7 +57,7 @@ describe('applyAgentUpdate', () => {
     const { hocuspocus, target, user } = await setup();
     const direct = await hocuspocus.openDirectConnection(formatDocumentName(target.projectId, target.documentId), {});
 
-    const applied = await applyAgentUpdate(pg.appPool, hocuspocus, {
+    const applied = await applyAgentUpdate(createHocuspocusCollabDocuments(pg.appPool, hocuspocus), {
       ...target,
       prepare: async () => (scratch) => scratch.getText(BODY_ROOT).insert(0, 'written by the agent'),
     });
@@ -72,7 +73,7 @@ describe('applyAgentUpdate', () => {
   test('attributes to a write only its own deletions, never the ones already in the document', async () => {
     const { hocuspocus, target } = await setup();
     const direct = await hocuspocus.openDirectConnection(formatDocumentName(target.projectId, target.documentId), {});
-    const write = (change: (body: Y.Text) => void) => applyAgentUpdate(pg.appPool, hocuspocus, { ...target, prepare: async () => (doc) => change(doc.getText(BODY_ROOT)) });
+    const write = (change: (body: Y.Text) => void) => applyAgentUpdate(createHocuspocusCollabDocuments(pg.appPool, hocuspocus), { ...target, prepare: async () => (doc) => change(doc.getText(BODY_ROOT)) });
 
     await write((body) => body.insert(0, 'hello world'));
     await write((body) => body.delete(0, 6));
@@ -92,7 +93,7 @@ describe('applyAgentUpdate', () => {
     const direct = await hocuspocus.openDirectConnection(formatDocumentName(target.projectId, target.documentId), {});
     let seenByChange: string | undefined;
 
-    await applyAgentUpdate(pg.appPool, hocuspocus, {
+    await applyAgentUpdate(createHocuspocusCollabDocuments(pg.appPool, hocuspocus), {
       ...target,
       prepare: async () => {
         // A person types while the caller's checks are still awaiting.
@@ -113,7 +114,7 @@ describe('applyAgentUpdate', () => {
   test('writes nothing when the change itself declines the document it receives', async () => {
     const { hocuspocus, target } = await setup();
 
-    const applied = await applyAgentUpdate(pg.appPool, hocuspocus, { ...target, prepare: async () => () => false });
+    const applied = await applyAgentUpdate(createHocuspocusCollabDocuments(pg.appPool, hocuspocus), { ...target, prepare: async () => () => false });
 
     expect(applied).toBe(false);
     expect(await updateRows(target.documentId)).toEqual([]);
@@ -122,7 +123,7 @@ describe('applyAgentUpdate', () => {
   test('writes nothing when the caller’s last check refuses', async () => {
     const { hocuspocus, target } = await setup();
 
-    const applied = await applyAgentUpdate(pg.appPool, hocuspocus, { ...target, prepare: async () => null });
+    const applied = await applyAgentUpdate(createHocuspocusCollabDocuments(pg.appPool, hocuspocus), { ...target, prepare: async () => null });
 
     expect(applied).toBe(false);
     expect(await updateRows(target.documentId)).toEqual([]);

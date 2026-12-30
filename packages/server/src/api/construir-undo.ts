@@ -22,7 +22,7 @@ interface EditRouteParams extends ConversationRouteParams {
 const WRITABLE_STATES = new Set(['draft', 'in_review']);
 
 export function registerConstruirUndoRoutes(app: FastifyInstance, opts: RegisterConstruirConversationRoutesOptions): void {
-  const { pool, hocuspocus, rateLimiter } = opts;
+  const { pool, collab, rateLimiter } = opts;
 
   app.post<{ Params: EditRouteParams }>(`${CONSTRUIR_ROUTE_PREFIX}/:conversationId/edits/:editId/undo`, { config: { access: { kind: 'session' } } }, async (req, reply): Promise<{ edit: ConstruirDocumentEdit }> => {
     const access = await requireConstruirAccess(opts, req, req.params);
@@ -52,7 +52,7 @@ export function registerConstruirUndoRoutes(app: FastifyInstance, opts: Register
       await edits.clearUndone(claimedIds);
       throw new ConflictError('this edit was already undone');
     }
-    const reverted = await applyAgentUpdate(pool, hocuspocus, {
+    const reverted = await applyAgentUpdate(collab, {
       orgId: access.org.id,
       projectId: access.project.id,
       documentId: document.id,

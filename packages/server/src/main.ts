@@ -22,6 +22,7 @@ import { preparePluginRepo } from './plugins/build-plugin-repo.js';
 import { createProjectSource } from './connectors/project-source.js';
 import { connectorFetcherFrom, createConnectorEgress } from './connectors/http-json.js';
 import { createDataResolver } from './connectors/resolver.js';
+import { listenSessionRevocations } from './auth/session-revocation-listener.js';
 import { createPreviewServer } from './preview/listener.js';
 import { createScreenRenderer } from './render/renderer.js';
 
@@ -67,7 +68,13 @@ async function main(): Promise<void> {
   // One fetcher for the API and the previews: both take turns from the same rows.
   let logEgress: (entry: unknown) => void = () => undefined;
   const connectorFetcher = connectorFetcherFrom(pool, env, createConnectorEgress(env, (entry) => logEgress(entry)));
-  const app = buildServer({ env, pool, connectorFetcher, mailer, staticDir, graphDb, llmClient, pluginRepoDir: pluginRepo?.repoDir, renderer });
+  const sessionRevocations = (onRevoked: (userId: string) => void) =>
+    listenSessionRevocations({
+      connectionString: env.databaseUrl,
+      onRevoked,
+      onError: (error) => app.log.warn({ error: error instanceof Error ? error.message : String(error) }, '[prdm-server] session revocations: reconnecting'),
+    });
+  const app: ReturnType<typeof buildServer> = buildServer({ env, pool, connectorFetcher, mailer, staticDir, graphDb, llmClient, pluginRepoDir: pluginRepo?.repoDir, renderer, sessionRevocations });
 
   // Security review #1 (WO-101): the superadmin-org-creation flow can't be one DB transaction (better-auth's
   // internal writes aren't composable), so a crash mid-flow can leave a superadmin holding a stray `member`
@@ -84,9 +91,9 @@ async function main(): Promise<void> {
 
   // ADR-012 D7: design generation runs in this process, and only when there is a model to run it.
   const screenRenderer = env.designRenderer && createScreenRenderer({ browserPath: env.designRenderer.browserPath, log: app.log });
-  const designJobs = llmClient && createDesignJobRunner({ pool, graphDb, llmClient, env, renderer: screenRenderer, model: env.deepseek!.model, concurrency: env.designJobs.concurrency, logger: app.log });
+  const designJobs = llmClient && !env.rustJobLanes?.includes('design') ? createDesignJobRunner({ pool, graphDb, llmClient, env, renderer: screenRenderer, model: env.deepseek!.model, concurrency: env.designJobs.concurrency, logger: app.log }) : undefined;
 
-  const exportJobs = createExportJobRunner({ pool, renderer, logger: app.log });
+  const exportJobs = createExportJobRunner({ pool, renderer, logger: app.log, except: env.rustJobLanes });
 
   installShutdown({
     run: async (signal) => {

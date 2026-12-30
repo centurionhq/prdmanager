@@ -25,6 +25,7 @@ import type { Pool } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { createDocumentYDoc, decodeUpdateRanges } from '@prdm/collab';
 import { restoreDocumentVersion } from '../../src/collab/restore.js';
+import { createHocuspocusCollabDocuments } from '../../src/collab/hocuspocus-collab-documents.js';
 import { createCollabPersistenceExtension } from '../../src/collab/persistence.js';
 import { captureDocumentVersion } from '../../src/collab/versions.js';
 import { seedUser } from '../helpers/seed-auth.js';
@@ -123,7 +124,7 @@ describe('version restore durable-write-before-broadcast (SDD-008, WO-218)', () 
     const observation: TransactObservation = {};
     const fakeHocuspocus = createObservingFakeHocuspocus(pg.ownerPool, documentId, restorerB.id, observation);
 
-    await restoreDocumentVersion(pg.appPool, fakeHocuspocus, {
+    await restoreDocumentVersion(pg.appPool, createHocuspocusCollabDocuments(pg.appPool, fakeHocuspocus), {
       orgId: org.id,
       projectId: project.id,
       documentId,
@@ -165,7 +166,7 @@ describe('what a restore is attributed with', () => {
       yDocOptions: { gc: false, gcFilter: () => true },
       extensions: [createCollabPersistenceExtension({ pool: pg.appPool }) as unknown as Extension],
     });
-    await restoreDocumentVersion(pg.appPool, hocuspocus, { orgId: org.id, projectId: project.id, documentId, versionNo: version!.versionNo, restoringUserId: author.id });
+    await restoreDocumentVersion(pg.appPool, createHocuspocusCollabDocuments(pg.appPool, hocuspocus), { orgId: org.id, projectId: project.id, documentId, versionNo: version!.versionNo, restoringUserId: author.id });
 
     type Range = { client: number; clock: number; len: number };
     const { rows } = await pg.ownerPool.query<{ delete_ranges: Range[] }>('SELECT delete_ranges FROM doc_updates WHERE document_id = $1 AND seq IN (2, 4) ORDER BY seq', [documentId]);
