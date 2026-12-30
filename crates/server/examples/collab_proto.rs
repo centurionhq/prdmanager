@@ -8,8 +8,8 @@
 //! the size, rate and connection limits, revalidation, versions, blame and live validation.
 //!
 //! Updates, state vectors and awareness go through `collab_guard` before anything decodes them. A panic of
-//! `yrs` discards that document, which is loaded again from its file. That does not cover the memory
-//! corruption `yrs` has on items with origins across the document.
+//! `yrs` discards that document, which is loaded again from its file. That does not cover memory corruption:
+//! the known cases are fixed in `crates/yrs-patched`, see docs/model/collab-go-no-go.md.
 //!
 //! `collab_proto <port> <state dir> <trusted origin>` prints the port it listens on.
 

@@ -3,30 +3,56 @@
 Medido el 2026-12-30 con `@hocuspocus/server` y `@hocuspocus/provider` 4.7.0, `yjs` 13.6.32, `yrs` 0.28.2,
 rustc 1.101.0 (fijado en `rust-toolchain.toml`) y Node 24.21.0.
 
-## Veredicto: NO-GO con `yrs` 0.28.2
+## Veredicto: GO condicionado, con `yrs` parcheado y en un proceso aparte
 
-El desbordamiento por anidamiento tiene defensa. Al probarla apareció algo peor: **un editor puede hacer que `yrs`
-lea memoria ya liberada**, y ningún examen de los bytes puede evitarlo.
+El NO-GO con `yrs` 0.28.2 era una lectura de memoria liberada que un editor podía provocar. Está corregida,
+junto con las demás encontradas, en la copia propia `crates/yrs-patched` (ver su `UPSTREAM.md`: causas, un
+commit por arreglo y su prueba). Upstream (`main`, 2026-12-22) no las corrige; de él solo se trajo el arreglo
+de los updates pendientes. No se ha reportado nada.
 
-### Bloqueo: memoria liberada con updates que el servidor acepta
+**Condiciones**:
 
-Tres updates diminutos, con solo las raíces y los contenidos del esquema (`fm` con clave, `body` sin ella), sin
-borrados ni relojes más allá de lo que el servidor conoce, por lo que pasan el validador nuevo y la regla
-anti-suplantación (`checkUpdateAgainstBindings`). Sus orígenes apuntan a otras partes del documento y el segundo
-reescribe relojes del primero. `yrs` enlaza elementos de listas distintas y sigue un puntero a uno que ya liberó.
+1. La colaboración corre en **un proceso Rust aparte** (uno para todos los documentos), no dentro de la puerta.
+   `yrs` es código con punteros que han fallado varias veces: horas de fuzzing no demuestran que no quede otro
+   fallo, y así una caída o memoria dañada no alcanza a la puerta, a la sesión ni a la autorización. El
+   prototipo en reposo ocupa 3,5 MiB (release). No protege un documento de otro dentro del mismo proceso.
+2. Se conservan `collab_guard` (rechaza tipos anidados y lo ajeno al esquema) y `catch_unwind` por mensaje.
+3. No se actualiza `yrs` sin llevar los arreglos y repetir `fuzz/`.
 
-- En una prueba de updates aleatorios, con la configuración de documento del servidor, el proceso termina con
-  `SIGSEGV` (la traza cae en `Item::resolve_conflict`, dentro de `apply_update`). Con `Doc` por defecto (con GC) se
-  vio además, una vez, un bucle que no terminó en 300 s.
-- El caso reducido es `crossed_origins` en `tests/collab_corpus.rs`. Con `MALLOC_PERTURB_=165` (glibc rellena lo
-  liberado) falla en la mayoría de los procesos, no en todos; el test lo repite hasta 40 veces.
-- Sin esa variable casi siempre pasa inadvertido. No es mejor: el proceso sigue con la memoria dañada y puede
-  alterar **otros documentos** o guardar un estado erróneo.
-- `catch_unwind` no sirve: no es un panic.
+### La causa del bloqueo
 
-Distinguir estos updates exige el documento: hay que saber a qué lista pertenece cada origen. Eso es repetir la
-integración de `yrs` antes de dársela, y no hay forma de demostrar que la copia cubre todos sus casos. No se ha
-intentado.
+`integrate_item` copiaba el `parent_sub` del vecino derecho cuando el izquierdo no tenía (Yjs no lo hace), y
+ese vecino sale del origen derecho, que puede apuntar a otra lista. El elemento quedaba con el padre de una
+lista y la clave de otra; una compactación posterior liberaba un bloque que una entrada del mapa seguía
+apuntando. Confirmado con AddressSanitizer. Un bloque partido por solaparse con lo ya conocido enlazaba
+listas por otro camino.
+
+### Lo que queda sin corregir
+
+- **Modelo de aliasing**: Miri (Stacked y Tree Borrows) marca comportamiento indefinido en el diseño de
+  `yrs` (`BranchPtr` se crea desde una referencia compartida y escribe). No se ha visto que se traduzca en un
+  fallo; corregirlo es cambiar cómo guarda sus tipos. Sin el modelo de aliasing, Miri pasa las regresiones.
+- Un update hostil puede meter un valor dentro del texto; después, borrar ese tramo **desde el servidor**
+  (`remove_range`) entra en pánico (en Yjs lanza una excepción). Afecta a restaurar versiones.
+- `yrs` integra antes que Yjs lo que llega desordenado: los estados intermedios difieren, el final no.
+- Un update hostil puede dejar un estado que al recargarse da otro contenido (ver fuzzing).
+- Un elemento que une dos listas se descarta; Yjs lo conserva. Solo lo produce un cliente hostil.
+
+### Fuzzing del `yrs` parcheado
+
+40 minutos en paralelo tras el último arreglo, en 12 núcleos:
+
+| Prueba | Volumen | Resultado |
+|---|---|---|
+| Updates hostiles bien formados (`fuzz/`, ASan y aserciones) | 2,6 millones | 0 fallos |
+| Bytes mutados a partir de updates de Yjs (ASan) | 2,5 millones | 0 fallos |
+| Diferencial con Yjs: concurrentes, desordenados, repetidos, fusionados, todos entregados | 471 400 historias | 0 diferencias de contenido; en 5, Yjs se quedó con pendientes hasta recibirlos otra vez |
+| Igual, además con updates perdidos | 459 200 historias | difieren (abajo) |
+| Guardar y recargar el estado, con updates hostiles (`RELOAD=1`) | 40 min, un proceso | 98 entradas distintas cambian de contenido al recargar |
+
+Las dos últimas filas: con huecos, `yrs` ya muestra lo posterior al hueco y Yjs lo retiene; y un update hostil
+puede hacer que lo guardado no se lea igual que lo que hay en memoria. No es corrupción de memoria, pero un
+editor malintencionado puede lograr que un documento cambie al recargar el servidor.
 
 ### Anidamiento: resuelto en el prototipo
 
@@ -43,18 +69,13 @@ también recurre por nivel (esto segundo, leído en el código; no se reprodujo)
   awareness con cursor. 300 000 entradas aleatorias o dañadas no lo hacen fallar.
 - Con 20 000 updates dañados ya no hay ningún panic (antes 52 en depuración): 16 720 rechazos y 3 280 aceptados.
 
-No está en la puerta: la puerta no usa `yrs`, y con el bloqueo anterior no basta.
+No está en la puerta: la puerta no usa `yrs`.
 
-### Alternativa
+### Alternativas descartadas
 
-1. **Dejar la colaboración en Node** (recomendado). No cuesta nada y no tiene este fallo.
-2. Aislar `yrs` en procesos hijos. Aislar solo la decodificación no sirve: falla al aplicar, así que el documento
-   entero tiene que vivir en el hijo. Para que la memoria dañada no alcance a otros haría falta **un proceso por
-   documento abierto**, con supervisión, tiempo límite para los bucles y recarga desde la base. Aun así, un hijo
-   dañado puede devolver un estado erróneo sin morir: habría que validarlo antes de guardarlo. Se perdería buena
-   parte de la memoria que se quería ganar; no está medido.
-3. Que `yrs` lo corrija en origen (el caso reducido sirve para reportarlo; no se ha reportado) y repetir esta
-   evaluación, fuzzing de `apply_update` incluido.
+1. Dejar la colaboración en Node: el dueño pide todo el backend en Rust.
+2. Un proceso por documento abierto: aísla también un documento de otro, a cambio de supervisión y de perder
+   memoria por cada uno. Queda como salida si aparece otro fallo.
 
 ### Los bloqueos de 0.26.0
 
@@ -90,11 +111,11 @@ contra el servidor Node completo (`buildServer`, Postgres) y contra `crates/serv
 | **Cliente solo, en reposo** | **reconecta cada 30 s** | sigue conectado |
 | **Contador de cambios sin guardar tras reconectar** | **llega a 0 antes de que se haya aplicado todo** | coincide |
 | Update con 10 000 listas anidadas | cierra ese documento | igual (antes el proceso moría) |
-| Los tres updates cruzados, en 40 documentos | cierra 5 de 40 | **los acepta todos** |
+| Los tres updates cruzados, en 40 documentos | cierra 5 de 40 | los acepta todos (con la copia parcheada, descartando lo que cruza listas) |
 
 Las tres primeras diferencias son defectos o carreras del servidor Node; el prototipo no los copia. En la última
 ningún servidor cayó: **por `/collab` no se llegó a reproducir la caída**, solo que el prototipo aplica los updates.
-La caída se reproduce llamando a `yrs` con la misma configuración de documento. No se investigó por qué Node rechaza
+Con `yrs` 0.28.2 la caída se reproducía llamando a la biblioteca con la misma configuración de documento. No se investigó por qué Node rechaza
 5.
 
 ### Qué hace hoy Hocuspocus ante un update rechazado
@@ -171,15 +192,11 @@ no usa `yrs`, así que esto no mide la colaboración.
   validación en vivo, y guarda en ficheros, no en Postgres. Su autenticación es un sustituto (`role=`).
 - Node y Rust a la vez sobre el mismo documento.
 - Carga con muchos documentos y clientes.
-- El origen exacto del puntero colgante dentro de `yrs`; la explicación sale del código, de la traza y del caso
-  reducido, sin Miri ni AddressSanitizer (piden un toolchain nocturno).
 - Si la corrupción se puede aprovechar más allá de tumbar el proceso.
-- Que no haya otros fallos de la misma clase: la búsqueda fue corta.
-- La caída por memoria liberada a través de `/collab` (ver la batería).
-- Un update dentro del esquema puede dejar mal la longitud interna de un documento (`yrs` resta de más en
-  `TransactionMut::delete`: panic en depuración, desbordamiento callado en release). Visto solo en la prueba
-  aleatoria.
-- El validador no limita las longitudes declaradas (un borrado de 2^32 elementos en pocos bytes).
+- Que no queden fallos: el fuzzing fue de unas horas (ver `crates/yrs-patched/fuzz`).
+- El validador no limita las longitudes declaradas (un borrado de 2^32 elementos en pocos bytes). `yrs` ya no
+  reserva memoria por ellas.
+- El proceso aparte no está construido: ni su protocolo con la puerta ni su memoria con carga.
 - La suite `db` de Vitest (paridad con la puerta) y las e2e con el toolchain nuevo.
 
 ## Cómo repetirlo
