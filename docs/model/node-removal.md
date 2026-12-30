@@ -52,9 +52,9 @@ Cada punto rompe algo si se borra el paquete sin resolverlo.
 ### Instalación y datos
 
 - [ ] Todas las rutas servidas en Rust con sus flags (`PRDM_GATEWAY_*`, `PRDM_RUST_JOB_LANES`) y sin proxy a Node.
-- [ ] `collab-owner rust` en la instalación. El valor por defecto de la base es `node`: una instalación nueva
-      quedaría sin nadie que escriba. Sin Node, conviene una migración que cambie el valor por defecto; no va antes
-      porque cambiaría la base viva en el próximo `migrate`.
+- [ ] `collab-owner rust` en la instalación existente. Una instalación nueva hecha con `prdm-server migrate` ya
+      queda en `rust` (no tenía ninguna migración registrada); una que ya se migró alguna vez conserva su dueño. La
+      migración 0113 sigue dejando `node`, que es lo que necesitan `npm run db:migrate` y las pruebas de Node.
 - [ ] Borrar `scripts/collab-cutover.sh`, `crates/server/deploy/cutover.sh` y
       `prdm-server-behind-gateway.conf.template`, con sus documentos: solo sirven para convivir con Node.
 - [ ] Unit: el proceso Rust pasa a llamarse `prdm-server.service` (a partir de `prdm-gateway.service.template`, en
@@ -64,8 +64,10 @@ Cada punto rompe algo si se borra el paquete sin resolverlo.
       Rust tiene que escuchar ahí (`PRDM_GATEWAY_PREVIEW_LISTEN`) y servir todo lo que hoy le pide a Node.
 - [ ] Variables que solo lee Node: `PRDM_DATABASE_MAX_CONNECTIONS` (Rust usa 10), `PRDM_DESIGN_RENDERER` y
       `PRDM_DESIGN_RENDERER_BROWSER`.
-- [ ] Imagen de contenedor: `packages/server/Dockerfile` no tiene reemplazo. Escribir uno para Rust (binarios,
-      `packages/app/dist`, `plugins/` con su git y el navegador de los exports) o decidir que no se publica imagen.
+- [x] Imagen de contenedor: `crates/server/Dockerfile` (binarios `prdm-server` y `prdm-collab`,
+      `packages/app/dist` y `plugins/` con su git). No lleva navegador: aislarlo necesita bubblewrap y systemd de
+      usuario, así que los exports a imagen quedan deshabilitados. La etapa que compila la app usa Node y
+      `npm run build`, que hoy incluye `packages/server`.
 
 ### Migraciones
 
@@ -79,11 +81,11 @@ Cada punto rompe algo si se borra el paquete sin resolverlo.
 
 ### Pruebas, hooks y CI
 
-- [ ] Los tests de Rust que necesitan base están marcados `#[ignore]` y ningún hook los corre. Hoy los cubren las
-      suites de paridad de `packages/server/tests/integration/gateway-*`. Antes de borrarlas, `pre-push` tiene que
-      correr `cargo test -- --ignored` contra los contenedores de prueba.
-- [ ] `scripts/hooks/pre-push` lanza `run-db-tests.mjs gateway` cuando cambia `crates/server`: sin esas suites,
-      Vitest falla por no encontrar archivos y bloquea el push.
+- [x] `pre-push` corre los tests de Rust con base que cubren lo que cambió (`scripts/run-rust-db-tests.mjs`), y
+      las suites `gateway-*` solo mientras existan.
+- [ ] `engine`, `graph`, `public_site`, `auth_shared` y `design_routes` (en `crates/server/tests`) comparan con el
+      código de `packages/server`. `run-rust-db-tests.mjs` los saltea cuando el paquete no está: al borrarlo,
+      quitar esas comparaciones y conservar lo que no dependa de Node.
 - [ ] El e2e de Playwright vive en `packages/server/tests/e2e` y levanta el servidor Node
       (`run-db-tests.mjs e2e`). Moverlo y apuntarlo a `prdm-server`.
 - [ ] Mover, no borrar, los tests de `tests/unit` que prueban cosas que se quedan: `centurion-plugin-*`, `plugin-git*`,
@@ -94,8 +96,7 @@ Cada punto rompe algo si se borra el paquete sin resolverlo.
       `packages/server`. Sin el código de Node, los que dependen de `server` dejan de tener fuente: el JSON pasa a
       editarse a mano.
 - [ ] `vitest.config.ts` (alias `@prdm/server`), `tsconfig.json` y `tsconfig.test.json` referencian el paquete.
-- [ ] CI solo corre `npm audit`, que cubre las dependencias de Node. Las de Rust no las audita nadie: agregar un job
-      de `cargo audit`.
+- [x] CI corre `cargo audit`. Lo que se ignora, y por qué, está en `.cargo/audit.toml`.
 - [ ] `scripts/memory-lib.mjs` reconoce el proceso Node y `prdm-server`: quitar lo de Node.
 
 ### Scripts de `packages/server/scripts` sin comando en Rust

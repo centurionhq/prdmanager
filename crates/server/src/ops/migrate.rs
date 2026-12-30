@@ -2,6 +2,9 @@
 //! with the same bookkeeping (`drizzle.__drizzle_migrations`), so a database migrated by one is
 //! understood by the other. Pending is every entry of the journal newer than the newest one recorded;
 //! all of them are applied in one transaction. Needs the owner of the schema.
+//!
+//! A database with nothing recorded is a new installation of this server: it also makes Rust the owner of the
+//! collaborative state (the migrations leave it to Node). One that was ever migrated keeps the owner it has.
 
 use std::fmt::Write as _;
 
@@ -112,6 +115,11 @@ pub async fn migrate(conn: &mut PgConnection, dry: bool) -> Result<Vec<String>> 
             .await?;
         }
         applied.push(migration.tag);
+    }
+    if !dry && last.is_none() {
+        sqlx::query("SELECT collab_switch_owner('rust')")
+            .execute(&mut *tx)
+            .await?;
     }
     if dry {
         tx.rollback().await?;

@@ -376,10 +376,12 @@ pub(super) fn unpack(archive: &[u8]) -> Option<Value> {
     let mut content = None;
     for at in 0..zip.len() {
         let entry = zip.by_index(at).ok()?;
-        if !NAMES.contains(&entry.name()) || entry.size() > MAX_ENTRY_BYTES {
+        // `None` for a name that is no text.
+        let name = entry.name().ok()?.into_owned();
+        if !NAMES.contains(&name.as_str()) || entry.size() > MAX_ENTRY_BYTES {
             return None;
         }
-        if entry.name() == DOCUMENT {
+        if name == DOCUMENT {
             let mut text = String::new();
             // The size the archive states is not to be trusted while inflating.
             entry

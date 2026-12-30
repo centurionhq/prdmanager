@@ -103,17 +103,80 @@ export function findChromiumInstallDir(options = {}) {
   return match ? path.join(browsersDir, match) : null;
 }
 
+// The Rust test targets (`crates/server/tests/<name>.rs`) that cover one part of the server. A part that is not here
+// is shared by many: a change to it runs them all.
+const RUST_MODULE_TESTS = {
+  agent: ['agent'],
+  auth: ['auth', 'auth_shared'],
+  collab: ['collab_owner', 'collab_process', 'collab_ws'],
+  design: ['design_routes', 'design_store'],
+  designgen: ['design_jobs'],
+  engine: ['engine', 'graph'],
+  exports: ['exports'],
+  jobs: ['jobs', 'design_jobs'],
+  ops: ['ops_migrate', 'collab_owner'],
+  preview: ['exports'],
+  public_site: ['public_site'],
+  quotas: ['quotas'],
+};
+const RUST_CRATE_TESTS = {
+  agent: ['agent', 'design_jobs'],
+  'design-html': ['design_routes', 'design_store', 'design_jobs', 'exports'],
+  export: ['exports'],
+  'yrs-patched': ['collab_owner', 'collab_process', 'collab_ws'],
+};
+/** What the Rust tests are built from or run against, besides `crates/`. */
+const RUST_INPUTS = /^(Cargo\.(toml|lock)$|rust-toolchain\.toml$|\.cargo\/config|packages\/db\/migrations\/|docker\/postgres\/|docker-compose\.yml$)/;
+
+/**
+ * The test targets of one changed file: `[]` for none, `null` for all of them.
+ *
+ * @param {string} file
+ * @returns {string[] | null}
+ */
+function rustTestsOf(file) {
+  if (RUST_INPUTS.test(file)) return null;
+  if (!file.startsWith('crates/') || /(\.md|\/Dockerfile[^/]*)$|^crates\/server\/(deploy|examples)\//.test(file)) return [];
+  const test = /^crates\/server\/tests\/([^/]+)\.rs$/.exec(file);
+  if (test) return [test[1]];
+  const part = /^crates\/server\/src\/([^/]+?)(\.rs$|\/)/.exec(file);
+  if (part) return RUST_MODULE_TESTS[part[1]] ?? null;
+  return RUST_CRATE_TESTS[file.split('/')[1]] ?? null;
+}
+
+/**
+ * @param {string[]} changedFiles
+ * @returns {string[] | 'all'}
+ */
+export function rustTestTargets(changedFiles) {
+  const perFile = changedFiles.map(rustTestsOf);
+  if (perFile.includes(null)) return 'all';
+  return [...new Set(perFile.flat())].sort();
+}
+
+/**
+ * The gateway parity suites live in `packages/server`: none once it is deleted.
+ *
+ * @param {string} root
+ * @param {{ existsSync?: (p: string) => boolean, readdirSync?: (p: string) => string[] }} [options]
+ */
+export function hasGatewaySuites(root, options = {}) {
+  const { existsSync = fs.existsSync, readdirSync = fs.readdirSync } = options;
+  const directory = path.join(root, 'packages', 'server', 'tests', 'integration');
+  return existsSync(directory) && readdirSync(directory).some((name) => name.startsWith('gateway'));
+}
+
 /**
  * Which stages a push runs, given what it changes: only the tests related to that. The whole e2e journey,
  * and every test, run by hand (`npm test`, `npm run test:e2e`) or with `PRDM_PUSH_FULL=1`.
  *
  * @param {string[] | null} changedFiles - `null` when they cannot be known: then everything runs.
  * @param {NodeJS.ProcessEnv} [env]
- * @returns {{ full: boolean, unit: boolean, db: boolean, schema: boolean, gateway: boolean, testProjects: boolean }}
+ * @returns {{ full: boolean, unit: boolean, db: boolean, schema: boolean, gateway: boolean, rust: string[] | 'all', testProjects: boolean }}
  */
 export function planPush(changedFiles, env = process.env) {
   if (changedFiles === null || env.PRDM_PUSH_FULL === '1') {
-    return { full: true, unit: true, db: true, schema: false, gateway: false, testProjects: true };
+    return { full: true, unit: true, db: true, schema: false, gateway: false, rust: 'all', testProjects: true };
   }
   const code = changedFiles.some((file) => /\.(ts|tsx|js|mjs|json)$/.test(file));
   return {
@@ -124,6 +187,7 @@ export function planPush(changedFiles, env = process.env) {
     schema: changedFiles.some((file) => /^(packages\/db\/migrations\/|docker\/postgres\/|docker-compose\.yml$)/.test(file)),
     // The Rust gateway has no module graph Vitest can follow: its parity suites stand for it.
     gateway: changedFiles.some((file) => file.startsWith('crates/server/') && !file.endsWith('.md')),
+    rust: rustTestTargets(changedFiles),
     testProjects: changedFiles.some((file) => /\.test\.tsx?$/.test(file) || file.endsWith('vitest.config.ts')),
   };
 }

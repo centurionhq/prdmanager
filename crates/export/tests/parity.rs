@@ -89,7 +89,7 @@ fn unzip(content: &[u8]) -> Vec<(String, Vec<u8>)> {
             let mut entry = zip.by_index(i).expect("an entry");
             let mut bytes = Vec::new();
             entry.read_to_end(&mut bytes).expect("content");
-            (entry.name().to_owned(), bytes)
+            (entry.name().expect("a name").into_owned(), bytes)
         })
         .collect()
 }

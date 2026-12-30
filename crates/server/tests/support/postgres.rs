@@ -18,7 +18,9 @@ pub async fn database_with_url(seed: &str) -> (PgPool, String) {
     };
     let (owner, app) = (url("PRDM_TEST_OWNER_URL"), url("PRDM_TEST_APP_URL"));
     let nanos = SystemTime::UNIX_EPOCH.elapsed().unwrap().as_nanos();
-    let name = format!("rusttest_{nanos}");
+    // `scripts/run-rust-db-tests.mjs` drops the databases of its run by this name.
+    let run = std::env::var("PRDM_TEST_RUN").unwrap_or_default();
+    let name = format!("rusttest_{run}_{nanos}");
 
     let mut admin = PgConnection::connect_with(&owner).await.unwrap();
     sqlx::raw_sql(&format!("CREATE DATABASE {name}"))

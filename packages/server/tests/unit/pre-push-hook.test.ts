@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import process from 'node:process';
 import { describe, expect, test } from 'vitest';
-import { findChromiumInstallDir, isSkipped, planPush, runStages } from '../../../../scripts/hooks/pre-push-lib.mjs';
+import { findChromiumInstallDir, hasGatewaySuites, isSkipped, planPush, runStages } from '../../../../scripts/hooks/pre-push-lib.mjs';
 
 // WO-409 / PRD-008 §4.4 (SDD-017 §4.4): `scripts/hooks/pre-push` itself runs a real build + test:db + a
 // real Playwright e2e run, far too expensive to exercise end to end here. These tests instead cover the
@@ -157,7 +157,7 @@ test('the real PLAYWRIGHT_BROWSERS_PATH default matches this machine (sanity che
 
 describe('planPush', () => {
   test('runs only what the change calls for, and no e2e', () => {
-    expect(planPush(['docs/a.md'], {})).toEqual({ full: false, unit: false, db: false, schema: false, gateway: false, testProjects: false });
+    expect(planPush(['docs/a.md'], {})).toEqual({ full: false, unit: false, db: false, schema: false, gateway: false, rust: [], testProjects: false });
     expect(planPush(['packages/db/src/pool.ts'], {})).toMatchObject({ unit: true, db: true, gateway: false, full: false });
     expect(planPush(['crates/server/src/lib.rs'], {})).toMatchObject({ unit: false, db: false, gateway: true });
   });
@@ -172,5 +172,21 @@ describe('planPush', () => {
   test('runs everything when asked, or when the change cannot be known', () => {
     expect(planPush(['docs/a.md'], { PRDM_PUSH_FULL: '1' }).full).toBe(true);
     expect(planPush(null, {}).full).toBe(true);
+  });
+});
+
+describe('the Rust stages', () => {
+  test('run the tests of the parts that changed, and all of them for what is shared', () => {
+    expect(planPush(['crates/server/src/quotas/mod.rs', 'crates/server/tests/store.rs'], {}).rust).toEqual(['quotas', 'store']);
+    expect(planPush(['crates/export/src/deck.rs'], {}).rust).toEqual(['exports']);
+    expect(planPush(['crates/server/Dockerfile', 'crates/server/deploy/cutover.sh'], {}).rust).toEqual([]);
+    for (const file of ['crates/server/src/api.rs', 'crates/server/src/store/mod.rs', 'Cargo.lock', 'packages/db/migrations/0114_x.sql']) {
+      expect(planPush([file], {}).rust, file).toBe('all');
+    }
+  });
+
+  test('need no parity suite once packages/server is gone', () => {
+    expect(hasGatewaySuites('/repo', { existsSync: () => false })).toBe(false);
+    expect(hasGatewaySuites('/repo', { existsSync: () => true, readdirSync: () => ['gateway-auth.test.ts'] })).toBe(true);
   });
 });

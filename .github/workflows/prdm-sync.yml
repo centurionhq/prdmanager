@@ -1,4 +1,4 @@
-# Runs only `npm audit` on every push to `main` and every PR.
+# Runs only the dependency audits (`npm audit`, `cargo audit`) on every push to `main` and every PR.
 #
 # Build, typecheck and the test suites are not verified in CI: they run in the developer's own git hooks
 # (SDD-017 §4.4, `scripts/hooks/`), against local containers for the suites that need a database -- see the
@@ -44,3 +44,16 @@ jobs:
       # safer; failing on high/critical keeps it meaningful. Revisit the threshold (or fix the moderate
       # findings directly) if `npm audit`'s own output changes.
       - run: npm audit --audit-level=high
+
+  # RustSec advisories for Cargo.lock; what is ignored is in .cargo/audit.toml. The patched copies of yrs and
+  # html5ever are path dependencies, so advisories are not matched against them.
+  cargo-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: cargo install cargo-audit --version 0.23.0 --locked
+
+      - run: cargo audit
