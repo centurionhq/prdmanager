@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { DriftIssueDto } from '@prdm/contracts';
@@ -211,5 +211,35 @@ describe('DriftIssuesList · reconocer por documento (SDD-111)', () => {
 
     expect(screen.queryByRole('button', { name: /^Reconocer/ })).toBeNull();
     expect(screen.getByText(/no coincide con/).closest('li')?.getAttribute('title')).toBeNull();
+  });
+});
+
+describe('DriftIssuesList: only open groups draw their rows (WO-1244)', () => {
+  const rows = () => document.querySelectorAll('li').length;
+  const many = (blueprints: number, each: number) =>
+    Array.from({ length: blueprints }, (_, b) =>
+      Array.from({ length: each }, (_, i) => fakeIssue({ id: `${b}-${i}`, blueprintId: `SDD-${100 + b}` })),
+    ).flat();
+
+  it('drops the rows of a closed subgroup and draws them again when reopened', async () => {
+    renderList(many(1, 3));
+    const summary = document.querySelector<HTMLElement>('details details > summary')!;
+
+    await userEvent.click(summary);
+    await waitFor(() => expect(rows()).toBe(0));
+    await userEvent.click(summary);
+    await waitFor(() => expect(rows()).toBe(3));
+  });
+
+  it('starts the subgroups beyond the row budget closed, and draws one when it is opened', async () => {
+    renderList(many(10, 40));
+    const subgroups = Array.from(document.querySelectorAll<HTMLDetailsElement>('details details'));
+
+    expect(subgroups).toHaveLength(10);
+    expect(rows()).toBe(160);
+    expect(subgroups.map((s) => s.open)).toEqual([true, true, true, true, false, false, false, false, false, false]);
+
+    await userEvent.click(subgroups[9]!.querySelector('summary')!);
+    await waitFor(() => expect(rows()).toBe(200));
   });
 });
