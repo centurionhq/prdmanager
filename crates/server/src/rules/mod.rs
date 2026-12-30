@@ -6,3 +6,5 @@ pub mod lifecycle_attribution;
 pub mod lifecycle_capacities;
 pub mod lifecycle_close;
 pub mod lifecycle_station;
+pub mod workorders;
+pub mod workorders_slug;
