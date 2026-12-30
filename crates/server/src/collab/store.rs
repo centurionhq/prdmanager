@@ -53,11 +53,19 @@ pub struct Stored {
 /// `working_state`, `snapshot_seq`, `pending_editable_patch` and `source_path`.
 type Row = (Option<Vec<u8>>, i32, Option<Json<Value>>, String);
 
+/// An agent writing for a person.
+#[derive(Debug, Clone)]
+pub struct Agent {
+    pub agent_id: String,
+    pub on_behalf_of: String,
+}
+
 /// A row of `doc_updates`, before it has a `seq`.
 #[derive(Debug)]
 pub struct NewUpdate {
-    /// `None` for the server's own.
+    /// `None` for an agent's and the server's own.
     pub user_id: Option<String>,
+    pub agent: Option<Agent>,
     pub connection_id: Option<String>,
     pub update: Vec<u8>,
     /// `(client, from, to)`.
@@ -191,6 +199,57 @@ impl PgStore {
         Ok(seq)
     }
 
+    /// The patch a write of the engine left waiting on a document already loaded, to be applied and
+    /// given to [`PgStore::loaded`]. `None` when there is none.
+    ///
+    /// # Errors
+    /// If someone else wrote to the document, Node owns the collaboration or the database fails.
+    pub async fn pending_patch(
+        &self,
+        grant: &Grant,
+        applied: i32,
+    ) -> Result<Option<(Loading, Map<String, Value>)>, StoreError> {
+        let document = grant.name.document;
+        let mut tx = tenant(&self.pool, &grant.org_id).await?;
+        assert_rust_owner(&mut tx).await?;
+        lock_document(&mut tx, document).await?;
+        let patch: Option<Json<Value>> = sqlx::query_scalar(
+            "SELECT pending_editable_patch FROM documents WHERE id = $1 FOR UPDATE",
+        )
+        .bind(document)
+        .fetch_one(&mut *tx)
+        .await?;
+        let Some(Json(Value::Object(patch))) = patch else {
+            return Ok(None);
+        };
+        if last_seq(&mut tx, grant).await? != applied {
+            return Err(written_elsewhere());
+        }
+        Ok(Some((Loading(tx), patch)))
+    }
+
+    /// [`PgStore::append`] for a write the Node server or an agent makes: as there, the document does
+    /// not have to be open to its readers.
+    ///
+    /// # Errors
+    /// As [`PgStore::append`].
+    pub async fn append_server(
+        &self,
+        grant: &Grant,
+        applied: i32,
+        update: NewUpdate,
+    ) -> Result<i32, StoreError> {
+        let mut tx = tenant(&self.pool, &grant.org_id).await?;
+        assert_rust_owner(&mut tx).await?;
+        lock_document(&mut tx, grant.name.document).await?;
+        if last_seq(&mut tx, grant).await? != applied {
+            return Err(written_elsewhere());
+        }
+        let seq = insert(&mut tx, grant, applied, &[update]).await?;
+        tx.commit().await?;
+        Ok(seq)
+    }
+
     /// Durable before it returns. `applied` is the highest `seq` the caller's copy holds. Returns the
     /// new one.
     ///
@@ -218,9 +277,7 @@ impl PgStore {
             return Err(StoreError::Refused("the document is read only".into()));
         }
         if last_seq(&mut tx, grant).await? != applied {
-            return Err(StoreError::Refused(
-                "the document was written to from elsewhere".into(),
-            ));
+            return Err(written_elsewhere());
         }
         let seq = insert(&mut tx, grant, applied, updates).await?;
         tx.commit().await?;
@@ -296,6 +353,10 @@ impl PgStore {
     }
 }
 
+fn written_elsewhere() -> StoreError {
+    StoreError::Refused("the document was written to from elsewhere".into())
+}
+
 async fn last_seq(conn: &mut PgConnection, grant: &Grant) -> Result<i32, sqlx::Error> {
     sqlx::query_scalar("SELECT coalesce(max(seq), 0) FROM doc_updates WHERE document_id = $1")
         .bind(grant.name.document)
@@ -312,15 +373,15 @@ async fn insert(
 ) -> Result<i32, sqlx::Error> {
     for row in updates {
         seq += 1;
-        let actor = if row.user_id.is_some() {
-            "user"
-        } else {
-            "system"
+        let actor = match (&row.user_id, &row.agent) {
+            (Some(_), _) => "user",
+            (None, Some(_)) => "agent",
+            (None, None) => "system",
         };
         sqlx::query(
             "INSERT INTO doc_updates (org_id, document_id, seq, actor_kind, user_id, connection_id, \
-             \"update\", struct_ranges, delete_ranges) \
-             VALUES ($1, $2, $3, $4::doc_update_actor_kind, $5, $6, $7, $8, $9)",
+             \"update\", struct_ranges, delete_ranges, agent_id, on_behalf_of) \
+             VALUES ($1, $2, $3, $4::doc_update_actor_kind, $5, $6, $7, $8, $9, $10, $11)",
         )
         .bind(&grant.org_id)
         .bind(grant.name.document)
@@ -331,6 +392,8 @@ async fn insert(
         .bind(&row.update)
         .bind(Json(row.struct_ranges()))
         .bind(Json(row.delete_ranges()))
+        .bind(row.agent.as_ref().map(|agent| &agent.agent_id))
+        .bind(row.agent.as_ref().map(|agent| &agent.on_behalf_of))
         .execute(&mut *conn)
         .await?;
         let Some(user) = &row.user_id else {

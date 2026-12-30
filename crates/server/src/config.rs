@@ -76,7 +76,7 @@ impl Config {
 }
 
 /// An IP literal, so that no name resolution decides where the traffic goes.
-fn loopback_origin(value: &str) -> Option<Url> {
+pub(crate) fn loopback_origin(value: &str) -> Option<Url> {
     let url = Url::parse(value).ok()?;
     let host = url.host_str()?.trim_matches(['[', ']']);
     let is_origin = url.scheme() == "http"

@@ -342,7 +342,10 @@ async fn answer(
     let oidc = joined(headers, OIDC_HEADER.as_str()).unwrap_or_default();
     let ci = (!oidc.is_empty()).then(|| baseline::candidate(token, &settings, &report));
     let ci = ci.flatten();
-    if ci.is_some() && (ctx.graph.is_none() || baseline::open_work_order(&mut tx, project).await?) {
+    if ci.is_some()
+        && (ctx.graph.is_none()
+            || baseline::open_work_order(&mut tx, project, state.live_docs()).await?)
+    {
         return Ok(None);
     }
     drop(tx);

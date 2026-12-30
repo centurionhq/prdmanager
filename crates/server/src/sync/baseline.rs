@@ -28,6 +28,7 @@ use super::{
 };
 use crate::{
     auth::{ProjectAccess, Scope, Token, TokenKind},
+    collab::live::{takes_over, LiveDocs},
     engine::{self, EngineTx, Project},
     error::ApiError,
     forwarded,
@@ -66,11 +67,16 @@ pub(super) fn candidate(token: &Token, settings: &Settings, report: &Report) -> 
     })
 }
 
-/// A baseline report sets work order statuses; on one open in an editor only Node can.
+/// A baseline report sets work order statuses; on one open in an editor only Node can, unless
+/// `prdm-collab` can be told.
 pub(super) async fn open_work_order(
     conn: &mut PgConnection,
     project: Uuid,
+    live: Option<&LiveDocs>,
 ) -> Result<bool, sqlx::Error> {
+    if takes_over(conn, live).await? {
+        return Ok(false);
+    }
     sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM documents \
          WHERE project_id = $1 AND kind = 'WO' AND origin = 'collab')",
@@ -171,7 +177,7 @@ pub(super) async fn write(
     let report_id = result["reportId"].as_str().unwrap_or_default();
     replace_refs(tx.conn(), project.id, report_id, report).await?;
     engine::refresh(&mut tx).await?;
-    if tx.has_live_doc_syncs() {
+    if tx.needs_node_for_live_docs(state.live_docs()).await? {
         // A work order was opened since it was looked at: the retry goes to Node.
         return Err(StoreError::Refused(
             "a work order was opened in an editor meanwhile".to_owned(),

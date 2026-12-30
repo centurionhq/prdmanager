@@ -17,8 +17,9 @@ use tokio::sync::OwnedMutexGuard;
 use uuid::Uuid;
 
 use crate::{
+    collab::live::{takes_over, LiveDocs},
     rules::lifecycle::Grandfathered,
-    store::{self, graph::GraphPublisher, StoreError},
+    store::{self, documents, graph::GraphPublisher, StoreError},
 };
 
 pub use projection::{project_if_dirty, republish, snapshot};
@@ -111,6 +112,8 @@ pub struct EngineTx {
     tx: Transaction<'static, Postgres>,
     project: Project,
     live_doc_syncs: Vec<LiveDocSync>,
+    /// Who to tell of the patches queued for the syncs.
+    live_docs: Option<LiveDocs>,
     _turn: OwnedMutexGuard<()>,
 }
 
@@ -126,6 +129,7 @@ impl EngineTx {
             tx,
             project,
             live_doc_syncs: Vec::new(),
+            live_docs: None,
             _turn: turn,
         })
     }
@@ -140,11 +144,28 @@ impl EngineTx {
         &mut self.tx
     }
 
-    /// Whether the commit would leave something for the live editor of a document, which only Node
-    /// can apply: a write served by the gateway must not be committed then.
-    #[must_use]
-    pub fn has_live_doc_syncs(&self) -> bool {
-        !self.live_doc_syncs.is_empty()
+    /// Whether the commit would leave something for the live editor of a document that only Node
+    /// can apply: a write served by the gateway must not be committed then. When Rust owns the
+    /// collaboration and `live` is there, the fields are queued as pending patches in this
+    /// transaction, and [`EngineTx::commit`] tells `prdm-collab` to take them.
+    ///
+    /// # Errors
+    /// If the database fails.
+    pub async fn needs_node_for_live_docs(
+        &mut self,
+        live: Option<&LiveDocs>,
+    ) -> Result<bool, StoreError> {
+        if self.live_doc_syncs.is_empty() {
+            return Ok(false);
+        }
+        if !takes_over(&mut self.tx, live).await? {
+            return Ok(true);
+        }
+        for sync in &self.live_doc_syncs {
+            documents::queue_patch(&mut self.tx, sync.document_id, &sync.fields).await?;
+        }
+        self.live_docs = live.cloned();
+        Ok(false)
     }
 
     /// Commits, publishes the graph if the writes left it behind, and returns what is left to apply
@@ -162,9 +183,16 @@ impl EngineTx {
             tx,
             project,
             live_doc_syncs,
+            live_docs,
             _turn,
         } = self;
         tx.commit().await?;
+        if let Some(live) = live_docs {
+            for sync in &live_doc_syncs {
+                live.apply_patch(&project.org_id, project.id, sync.document_id)
+                    .await;
+            }
+        }
         if let Some(graph) = graph {
             if let Err(error) = project_if_dirty(&pool, graph, &project).await {
                 tracing::error!(%error, "graph projection failed, will retry");

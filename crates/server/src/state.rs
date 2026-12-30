@@ -19,6 +19,7 @@ use tokio::sync::OnceCell;
 
 use crate::{
     auth::{session_cookie_name, BearerAuth, SessionAuth},
+    collab::live::LiveDocs,
     error::ApiError,
     store::graph::GraphPublisher,
 };
@@ -45,6 +46,9 @@ pub struct Settings {
     /// `PRDM_TRUSTED_ORIGINS`: who may send a request that writes.
     trusted_origins: Vec<String>,
     namespace: Option<String>,
+    /// `PRDM_GATEWAY_COLLAB_INTERNAL_URL` and `PRDM_COLLAB_INTERNAL_SECRET`: without both, a write
+    /// that reaches an open document is left to Node.
+    pub(crate) live_docs: Option<LiveDocs>,
     pub(crate) node_env: Option<String>,
 }
 
@@ -75,6 +79,19 @@ impl Settings {
         if secret.len() < 32 {
             return Err("BETTER_AUTH_SECRET must be at least 32 bytes".into());
         }
+        let live_docs = match (
+            var("PRDM_GATEWAY_COLLAB_INTERNAL_URL"),
+            var("PRDM_COLLAB_INTERNAL_SECRET"),
+        ) {
+            (Some(url), Some(secret)) => Some(
+                crate::config::loopback_origin(&url)
+                    .and_then(|url| LiveDocs::new(&url, &secret))
+                    .ok_or(
+                        "PRDM_GATEWAY_COLLAB_INTERNAL_URL must be http://<loopback ip>:<port>",
+                    )?,
+            ),
+            _ => None,
+        };
         let audience = public_url.clone();
         let public_url = Url::parse(&public_url).map_err(|_| "PRDM_PUBLIC_URL is not a URL")?;
         let preview_origin = var("PRDM_PREVIEW_URL")
@@ -116,6 +133,7 @@ impl Settings {
                 .map(str::to_owned)
                 .collect(),
             namespace: var("FALKORDB_GRAPH_NAMESPACE"),
+            live_docs,
             node_env: var("NODE_ENV"),
         }))
     }
@@ -184,6 +202,10 @@ impl AppState {
 
     pub(crate) fn graph_publisher(&self) -> Option<&GraphPublisher> {
         self.graph.as_ref()
+    }
+
+    pub(crate) fn live_docs(&self) -> Option<&LiveDocs> {
+        self.settings.live_docs.as_ref()
     }
 
     pub(crate) fn trust_proxy(&self) -> bool {

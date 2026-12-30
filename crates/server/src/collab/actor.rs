@@ -5,6 +5,7 @@ use std::future::Future;
 
 use bytes::Bytes;
 use tokio::sync::{mpsc, oneshot};
+use uuid::Uuid;
 
 use super::{outbox::Outbox, permissions::Grant};
 
@@ -53,8 +54,64 @@ pub enum RoomMessage {
         action: &'static str,
         reason: String,
     },
+    /// The whole document and the `seq` it is at.
+    Read(oneshot::Sender<(Vec<u8>, i32)>),
+    /// A change of the Node server, or of an agent through it.
+    Write(ServerWrite, oneshot::Sender<Written>),
+    /// The engine left a patch in the database: take it now.
+    ApplyPatch(oneshot::Sender<()>),
+    /// To whoever has the document open.
+    Stateless(String),
+    Disconnect(Disconnect),
     /// The process is stopping: store what is held, answer, and take nothing else.
     Shutdown(oneshot::Sender<()>),
+}
+
+/// Who a write of the server is attributed to.
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase"
+)]
+pub enum Author {
+    User {
+        user_id: String,
+    },
+    Agent {
+        agent_id: String,
+        on_behalf_of: String,
+    },
+    System,
+}
+
+/// An update computed from a [`RoomMessage::Read`].
+#[derive(Debug)]
+pub struct ServerWrite {
+    pub update: Vec<u8>,
+    pub author: Author,
+    /// Write only if the document is still at this `seq`.
+    pub if_seq: Option<i32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Written {
+    Applied,
+    /// `if_seq` no longer held: nothing was written.
+    Moved,
+    /// Not an update this document can take: nothing was written.
+    Refused,
+}
+
+/// The connections to close.
+#[derive(Debug, Clone)]
+pub enum Disconnect {
+    /// A session ended: the sockets of the user are dropped, and have to sign in again.
+    User(String),
+    /// Removed from a project, or given another role in it.
+    Member { user_id: String, project: Uuid },
+    /// The document was archived.
+    Document(Uuid),
 }
 
 pub trait Rooms: Send + Sync + 'static {

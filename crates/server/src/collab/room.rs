@@ -32,12 +32,12 @@ use yrs::{
 };
 
 use super::{
-    actor::{ConnectionId, RoomMessage, Rooms},
+    actor::{Author, ConnectionId, Disconnect, RoomMessage, Rooms, ServerWrite, Written},
     guard,
     outbox::Outbox,
-    permissions::Grant,
+    permissions::{Access, DocumentName, Grant},
     protocol,
-    store::{NewUpdate, PgStore},
+    store::{Agent, NewUpdate, PgStore},
     validation::Scans,
     ydoc,
 };
@@ -53,6 +53,7 @@ const PRESENCES: usize = 8;
 const DEBOUNCE: Duration = Duration::from_secs(2);
 const MAX_DEBOUNCE: Duration = Duration::from_secs(10);
 const RESET: &str = "Reset Connection";
+const CLOSED: &str = "Server closed the connection";
 
 /// The sizes past which a document takes no more writes (`limits.ts`).
 #[derive(Debug, Clone)]
@@ -118,6 +119,101 @@ impl DocumentRooms {
             .is_err()
         {
             tracing::error!("some documents were not stored in time");
+        }
+    }
+}
+
+/// A request of the server itself that could not be served.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unavailable {
+    /// The process is stopping.
+    Closing,
+    /// The document could not be loaded or written: see the log.
+    Failed,
+}
+
+/// What the Node server and the gateway do to live documents. They have decided it already, so no
+/// permission is looked at here.
+impl DocumentRooms {
+    async fn ask<T>(
+        &self,
+        org_id: &str,
+        name: DocumentName,
+        message: impl FnOnce(oneshot::Sender<T>) -> RoomMessage,
+    ) -> Result<T, Unavailable> {
+        if self.0.closing.load(Ordering::SeqCst) {
+            return Err(Unavailable::Closing);
+        }
+        let grant = Grant {
+            org_id: org_id.to_owned(),
+            name,
+            access: Access::ReadWrite,
+        };
+        let room = self.open(&grant).await.ok_or(Unavailable::Failed)?;
+        let (reply, answer) = oneshot::channel();
+        // The sender goes with this statement: held, it would keep the document loaded.
+        room.send(message(reply))
+            .await
+            .map_err(|_| Unavailable::Failed)?;
+        drop(room);
+        answer.await.map_err(|_| Unavailable::Failed)
+    }
+
+    /// The whole document and the `seq` it is at.
+    ///
+    /// # Errors
+    /// If it cannot be loaded.
+    pub async fn read(
+        &self,
+        org_id: &str,
+        name: DocumentName,
+    ) -> Result<(Vec<u8>, i32), Unavailable> {
+        self.ask(org_id, name, RoomMessage::Read).await
+    }
+
+    /// Stored before it reaches anyone.
+    ///
+    /// # Errors
+    /// If it cannot be loaded or stored.
+    pub async fn write(
+        &self,
+        org_id: &str,
+        name: DocumentName,
+        write: ServerWrite,
+    ) -> Result<Written, Unavailable> {
+        self.ask(org_id, name, |reply| RoomMessage::Write(write, reply))
+            .await
+    }
+
+    /// # Errors
+    /// If the document cannot be loaded or the patch stored: it stays waiting.
+    pub async fn apply_patch(&self, org_id: &str, name: DocumentName) -> Result<(), Unavailable> {
+        self.ask(org_id, name, RoomMessage::ApplyPatch).await
+    }
+
+    fn loaded(&self, document: Option<Uuid>) -> Vec<mpsc::Sender<RoomMessage>> {
+        let open = self.0.open();
+        match document {
+            Some(document) => open.get(&document).cloned().into_iter().collect(),
+            None => open.values().cloned().collect(),
+        }
+    }
+
+    /// To whoever has the document open; nothing when nobody has.
+    pub async fn stateless(&self, document: Uuid, payload: String) {
+        for room in self.loaded(Some(document)) {
+            // A document that just failed has no connections left to tell.
+            let _ = room.send(RoomMessage::Stateless(payload.clone())).await;
+        }
+    }
+
+    pub async fn disconnect(&self, filter: Disconnect) {
+        let document = match filter {
+            Disconnect::Document(document) => Some(document),
+            _ => None,
+        };
+        for room in self.loaded(document) {
+            let _ = room.send(RoomMessage::Disconnect(filter.clone())).await;
         }
     }
 }
@@ -338,6 +434,7 @@ impl Room {
         let (structs, deletes) = ydoc::update_ranges(&Update::decode_v1(&update).ok()?);
         (!structs.is_empty() || !deletes.is_empty()).then_some(NewUpdate {
             user_id: None,
+            agent: None,
             connection_id: None,
             update,
             structs,
@@ -525,6 +622,19 @@ impl Room {
                 };
                 self.audit(&user_id, action, key, value).await;
             }
+            RoomMessage::Read(reply) => {
+                let _ = reply.send((self.state(), self.seq));
+            }
+            RoomMessage::Write(write, reply) => {
+                let written = self.server_write(write).await?;
+                let _ = reply.send(written);
+            }
+            RoomMessage::ApplyPatch(reply) => {
+                self.apply_patch().await?;
+                let _ = reply.send(());
+            }
+            RoomMessage::Stateless(payload) => self.broadcast(|peer| peer.stateless(&payload)),
+            RoomMessage::Disconnect(filter) => self.disconnect(&filter),
             RoomMessage::Shutdown(done) => {
                 self.store().await?;
                 let _ = done.send(());
@@ -622,6 +732,7 @@ impl Room {
             }
             self.state_bytes += bytes.len();
             NewUpdate {
+                agent: None,
                 user_id: Some(user),
                 connection_id: Some(connection_id),
                 update: bytes.to_vec(),
@@ -672,6 +783,141 @@ impl Room {
             }
         }
         Ok(())
+    }
+
+    /// Checks a write of the server and applies it to the copy. Synchronous: `yrs` values do not cross
+    /// awaits. No row: nothing to store.
+    fn take_server(
+        &mut self,
+        write: ServerWrite,
+    ) -> Result<Result<Option<Taken>, Written>, Broken> {
+        if write.if_seq.is_some_and(|seq| seq != self.seq) {
+            return Ok(Err(Written::Moved));
+        }
+        // The guard too: these bytes come over the network, whoever sends them.
+        let Ok(update) = guard::update(&write.update) else {
+            return Ok(Err(Written::Refused));
+        };
+        let (structs, deletes) = ydoc::update_ranges(&update);
+        let known = self.doc.transact().state_vector();
+        // With a gap it would stay pending, and what is stored would not be what is shown.
+        if structs
+            .iter()
+            .any(|&(client, from, _)| from > known.get(&ClientID::new(client)))
+        {
+            return Ok(Err(Written::Refused));
+        }
+        if structs.is_empty() && deletes.is_empty() {
+            return Ok(Ok(None));
+        }
+        let diff = {
+            let mut txn = self.doc.transact_mut();
+            txn.apply_update(update)
+                .map_err(|error| Broken(error.to_string()))?;
+            txn.encode_update_v1()
+        };
+        let (user_id, agent) = match write.author {
+            Author::User { user_id } => {
+                for &(client, _, _) in &structs {
+                    self.bindings
+                        .entry(client)
+                        .or_insert_with(|| user_id.clone());
+                }
+                (Some(user_id), None)
+            }
+            Author::Agent {
+                agent_id,
+                on_behalf_of,
+            } => (
+                None,
+                Some(Agent {
+                    agent_id,
+                    on_behalf_of,
+                }),
+            ),
+            Author::System => (None, None),
+        };
+        self.state_bytes += write.update.len();
+        Ok(Ok(Some(Taken {
+            row: Some(NewUpdate {
+                user_id,
+                agent,
+                connection_id: None,
+                update: write.update,
+                structs,
+                deletes,
+            }),
+            diff: Some(diff),
+        })))
+    }
+
+    async fn server_write(&mut self, write: ServerWrite) -> Result<Written, Broken> {
+        let Taken { row, diff } = match self.take_server(write)? {
+            Ok(Some(taken)) => taken,
+            Ok(None) => return Ok(Written::Applied),
+            Err(refused) => return Ok(refused),
+        };
+        if let Some(row) = row {
+            self.seq = self
+                .shared
+                .store
+                .append_server(&self.grant, self.seq, row)
+                .await?;
+            self.changed();
+        }
+        if let Some(diff) = diff {
+            self.broadcast(|peer| peer.update(&diff));
+        }
+        Ok(Written::Applied)
+    }
+
+    async fn apply_patch(&mut self) -> Result<(), Broken> {
+        let Some((loading, patch)) = self
+            .shared
+            .store
+            .pending_patch(&self.grant, self.seq)
+            .await?
+        else {
+            return Ok(());
+        };
+        let before = self.doc.transact().state_vector();
+        let rows: Vec<_> = self.patch(&patch).into_iter().collect();
+        self.seq = self
+            .shared
+            .store
+            .loaded(loading, &self.grant, self.seq, &rows, true)
+            .await?;
+        if !rows.is_empty() {
+            self.changed();
+            let diff = self.doc.transact().encode_state_as_update_v1(&before);
+            self.broadcast(|peer| peer.update(&diff));
+        }
+        Ok(())
+    }
+
+    fn disconnect(&mut self, filter: &Disconnect) {
+        let gone: Vec<ConnectionId> = self
+            .peers
+            .iter()
+            .filter(|(_, peer)| match filter {
+                Disconnect::User(user) => *user == peer.user_id,
+                Disconnect::Member { user_id, project } => {
+                    *user_id == peer.user_id && *project == self.grant.name.project
+                }
+                Disconnect::Document(_) => true,
+            })
+            .map(|(connection, _)| *connection)
+            .collect();
+        for connection in gone {
+            if let Some(peer) = self.peers.get(&connection) {
+                if matches!(filter, Disconnect::User(_)) {
+                    peer.outbox.disconnect();
+                } else {
+                    peer.outbox.close(CLOSED);
+                }
+            }
+            self.leave(connection);
+        }
     }
 
     fn presences(&self) -> Vec<u8> {

@@ -60,7 +60,10 @@ pub(super) async fn publish(call: &Call) -> Result<Value, Stop> {
         }
     }
     let blueprint = matches!(row.kind.as_str(), "SDD" | "ADR");
-    if blueprint && work_orders::has_collab_work_order(tx.conn(), project.id).await? {
+    if blueprint
+        && work_orders::needs_node_for_work_orders(tx.conn(), project.id, call.state.live_docs())
+            .await?
+    {
         return Err(Stop::Node);
     }
 

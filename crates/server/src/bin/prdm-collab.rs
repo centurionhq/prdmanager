@@ -5,6 +5,7 @@
 use prdm_server::auth::{session_cookie_name, SessionAuth};
 use prdm_server::collab::{
     config::CollabConfig,
+    internal,
     permissions::PgPermissions,
     room::DocumentRooms,
     socket::{router, Collab},
@@ -40,6 +41,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut interrupt = signal(SignalKind::interrupt())?;
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
     tracing::info!(address = %listener.local_addr()?, "listening");
+    if let Some(config) = &config.internal {
+        let listener = tokio::net::TcpListener::bind(config.listen).await?;
+        tracing::info!(address = %listener.local_addr()?, "listening for the servers");
+        let app = internal::router(rooms.clone(), &config.secret);
+        tokio::spawn(prdm_server::serve(
+            listener,
+            app,
+            prdm_server::HEADER_READ_TIMEOUT,
+        ));
+    }
     tokio::select! {
         () = prdm_server::serve(listener, app, prdm_server::HEADER_READ_TIMEOUT) => {}
         _ = terminate.recv() => {}

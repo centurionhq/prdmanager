@@ -10,7 +10,7 @@ use serde_json::{json, Map, Value};
 
 use super::{
     documents::is_doc_id,
-    work_orders::{has_collab_work_order, is_actor},
+    work_orders::{is_actor, needs_node_for_work_orders},
     Call, Stop,
 };
 use crate::{
@@ -260,7 +260,7 @@ pub(super) async fn submit(call: &Call) -> Result<Value, Stop> {
     let (_, hits, decision) = rank(call, text).await?;
     let mut tx = call.begin().await?;
     let project = tx.project().clone();
-    if has_collab_work_order(tx.conn(), project.id).await? {
+    if needs_node_for_work_orders(tx.conn(), project.id, call.state.live_docs()).await? {
         return Err(Stop::Node);
     }
     let folder: Option<String> =
@@ -314,7 +314,7 @@ pub(super) async fn submit(call: &Call) -> Result<Value, Stop> {
 async fn open(call: &Call, ids: &[String]) -> Result<(EngineTx, Vec<ParsedDoc>), Stop> {
     let mut tx = call.begin().await?;
     let project = tx.project().clone();
-    if has_collab_work_order(tx.conn(), project.id).await? {
+    if needs_node_for_work_orders(tx.conn(), project.id, call.state.live_docs()).await? {
         return Err(Stop::Node);
     }
     for id in ids {

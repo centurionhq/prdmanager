@@ -9,6 +9,15 @@ use super::{limits::Limits, room::DocumentLimits};
 /// Where it listens when `PRDM_COLLAB_LISTEN` is unset.
 pub const DEFAULT_LISTEN: &str = "127.0.0.1:4612";
 
+/// Where the internal API listens when `PRDM_COLLAB_INTERNAL_LISTEN` is unset.
+pub const DEFAULT_INTERNAL_LISTEN: &str = "127.0.0.1:4613";
+
+/// The internal API of [`super::internal`]. It holds a secret: no `Debug`.
+pub struct InternalConfig {
+    pub listen: SocketAddr,
+    pub secret: String,
+}
+
 /// It holds secrets: no `Debug`.
 pub struct CollabConfig {
     pub listen: SocketAddr,
@@ -19,6 +28,8 @@ pub struct CollabConfig {
     pub public_url: String,
     pub node_env: Option<String>,
     pub trusted_origins: Vec<String>,
+    /// `None` without `PRDM_COLLAB_INTERNAL_SECRET`: nothing is served to the Node server.
+    pub internal: Option<InternalConfig>,
     pub limits: Limits,
     pub documents: DocumentLimits,
 }
@@ -44,6 +55,21 @@ impl CollabConfig {
         if secret.len() < 32 {
             return Err("BETTER_AUTH_SECRET must be at least 32 bytes".into());
         }
+        let internal = match var("PRDM_COLLAB_INTERNAL_SECRET") {
+            None => None,
+            Some(secret) if secret.len() < 32 => {
+                return Err("PRDM_COLLAB_INTERNAL_SECRET must be at least 32 bytes".into())
+            }
+            Some(secret) => Some(InternalConfig {
+                listen: var("PRDM_COLLAB_INTERNAL_LISTEN")
+                    .unwrap_or_else(|| DEFAULT_INTERNAL_LISTEN.into())
+                    .parse::<SocketAddr>()
+                    .ok()
+                    .filter(|address| address.ip().is_loopback())
+                    .ok_or("PRDM_COLLAB_INTERNAL_LISTEN must be <loopback ip>:<port>")?,
+                secret,
+            }),
+        };
         let defaults = Limits::default();
         let documents = DocumentLimits::default();
         Ok(Self {
@@ -64,6 +90,7 @@ impl CollabConfig {
                 .filter(|origin| !origin.is_empty())
                 .map(str::to_owned)
                 .collect(),
+            internal,
             limits: Limits {
                 message_bytes: number("PRDM_COLLAB_MAX_PAYLOAD_BYTES", defaults.message_bytes)?,
                 connections_per_user: number(
