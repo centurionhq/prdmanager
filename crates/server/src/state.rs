@@ -119,6 +119,29 @@ fn own_origin(preview: Option<&str>, public_url: &Url, trusted: &[String]) -> Re
     Ok(())
 }
 
+/// The URL of the graph store of `FALKORDB_HOST` and `PRDM_FALKORDB_PORT`, with its password.
+pub(crate) fn falkor_url(
+    var: impl Fn(&str) -> Option<String>,
+    password: &str,
+) -> Result<String, String> {
+    let host = var("FALKORDB_HOST").unwrap_or_else(|| "127.0.0.1".into());
+    // The password travels in clear: another machine needs the same opt-in as in Node.
+    let local = host == "localhost" || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
+    if !local && var("PRDM_ALLOW_REMOTE_FALKORDB").as_deref() != Some("1") {
+        return Err("FALKORDB_HOST is not this machine".into());
+    }
+    let port: u16 = var("PRDM_FALKORDB_PORT")
+        .map_or(Ok(6379), |port| port.parse())
+        .map_err(|_| "PRDM_FALKORDB_PORT is not a valid port")?;
+    let host = if host.contains(':') {
+        format!("[{host}]")
+    } else {
+        host
+    };
+    let password = utf8_percent_encode(password, NON_ALPHANUMERIC);
+    Ok(format!("falkor://:{password}@{host}:{port}"))
+}
+
 /// A switch that is off unless it says `1`.
 fn flag(name: &str, value: Option<&str>) -> Result<bool, String> {
     match value {
@@ -161,21 +184,7 @@ impl Settings {
                     .ok_or("PRDM_PREVIEW_URL is not an http(s) origin")
             })
             .transpose()?;
-        let host = var("FALKORDB_HOST").unwrap_or_else(|| "127.0.0.1".into());
-        // The password travels in clear: another machine needs the same opt-in as in Node.
-        let local = host == "localhost" || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback());
-        if !local && var("PRDM_ALLOW_REMOTE_FALKORDB").as_deref() != Some("1") {
-            return Err("FALKORDB_HOST is not this machine".into());
-        }
-        let port: u16 = var("PRDM_FALKORDB_PORT")
-            .map_or(Ok(6379), |port| port.parse())
-            .map_err(|_| "PRDM_FALKORDB_PORT is not a valid port")?;
-        let host = if host.contains(':') {
-            format!("[{host}]")
-        } else {
-            host
-        };
-        let password = utf8_percent_encode(&password, NON_ALPHANUMERIC);
+        let falkor_url = falkor_url(var, &password)?;
         let list = |name: &str| {
             var(name)
                 .unwrap_or_default()
@@ -205,7 +214,7 @@ impl Settings {
             public_url,
             audience,
             preview_origin,
-            falkor_url: format!("falkor://:{password}@{host}:{port}"),
+            falkor_url,
             trusted_origins,
             auth,
             design,

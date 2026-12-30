@@ -169,9 +169,8 @@ pub(crate) async fn start(settings: &Settings) {
             Ok(Some(owner)) => {
                 let handler = jobs::handler(pool.clone(), renderer(flags.renderer));
                 let runner = Runner::new(pool.clone(), owner, handler, RunnerOptions::default());
-                // The process has no shutdown of its own: a job cut short is taken over once its
-                // lease expires.
-                tokio::spawn(runner.run(std::future::pending()));
+                // A job cut short goes back to the queue.
+                crate::jobs::spawn_background(|stop| runner.run(stop));
             }
             Ok(None) => tracing::warn!(lane = lane.as_str(), "another process runs this lane"),
             Err(error) => tracing::error!(%error, lane = lane.as_str(), "the lane is not run"),

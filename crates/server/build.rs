@@ -32,6 +32,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     names.push(']');
     tokens.push(']');
     content()?;
+    migrations()?;
     fs::write(
         Path::new(&env::var("OUT_DIR")?).join("shipped_tokens.rs"),
         tokens,
@@ -61,6 +62,29 @@ fn main() -> Result<(), Box<dyn Error>> {
         Path::new(&env::var("OUT_DIR")?).join("shipped_systems.rs"),
         names,
     )?;
+    Ok(())
+}
+
+/// The SQL of every migration, by tag; `ops::migrate` takes their order from the journal of drizzle-kit.
+fn migrations() -> Result<(), Box<dyn Error>> {
+    let root = fs::canonicalize("../../packages/db/migrations")?;
+    println!("cargo::rerun-if-changed={}", root.display());
+    println!(
+        "cargo::rerun-if-changed={}",
+        root.join("meta/_journal.json").display()
+    );
+    let mut out = String::from("&[\n");
+    for entry in fs::read_dir(&root)? {
+        let file = entry?.path();
+        if let (Some(tag), true) = (file.file_stem(), file.extension() == Some("sql".as_ref())) {
+            println!("cargo::rerun-if-changed={}", file.display());
+            let tag = tag.to_string_lossy();
+            writeln!(out, "    ({tag:?}, include_str!({:?})),", file.display())?;
+        }
+    }
+    out.push(']');
+    let target = Path::new(&env::var("OUT_DIR")?).join("migrations.rs");
+    fs::write(target, out)?;
     Ok(())
 }
 

@@ -135,9 +135,8 @@ pub(crate) async fn start(api: &crate::state::Settings) {
                     ..RunnerOptions::default()
                 },
             );
-            // The process has no shutdown of its own: a job cut short is taken over once its lease
-            // expires, and goes on from what it stored.
-            tokio::spawn(runner.run(std::future::pending()));
+            // A job cut short goes back to the queue, and goes on from what it stored.
+            crate::jobs::spawn_background(|stop| runner.run(stop));
         }
         Ok(None) => tracing::warn!("another process runs the design lane"),
         Err(error) => tracing::error!(%error, "the design lane is not run"),
