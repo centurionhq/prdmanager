@@ -343,6 +343,15 @@ impl Update {
                         .or_insert_with(|| txn.store.blocks.get_clock(&id.client));
                     let offset = (*local_clock as i32) - (id.clock as i32);
 
+                    // prdm: clocks before the end of the list may only fill a hole. Anything else
+                    // would overwrite a block other blocks point to.
+                    if id.clock < txn.store.blocks.get_clock_end(&id.client)
+                        && !txn.store.blocks.is_hole(&stack_head.range())
+                    {
+                        next = picker.next();
+                        continue;
+                    }
+
                     if let Some(missing) =
                         Self::missing_dependency(&mut stack_head, &mut txn.store)?
                     {
@@ -851,6 +860,10 @@ impl Decode for Update {
                 .clients
                 .entry(client)
                 .or_insert_with(|| VecDeque::new());
+            // prdm: a second section of a client would repeat its clocks.
+            if blocks_len > 0 && !blocks.is_empty() {
+                return Err(Error::Malformed(MalformedKind::Clocks));
+            }
             // Attempt to pre-allocate memory for the blocks. If the capacity overflows and
             // allocation fails, return an error.
             blocks.try_reserve(blocks_len)?;
@@ -860,7 +873,9 @@ impl Decode for Update {
                 if let Some(block) = Self::decode_block(id, decoder)? {
                     // due to bug in the past it was possible for empty bugs to be generated
                     // even though they had no effect on the document store
-                    clock += block.len();
+                    clock = clock
+                        .checked_add(block.len())
+                        .ok_or(Error::Malformed(MalformedKind::Clocks))?;
                     blocks.push_back(block);
                 }
             }

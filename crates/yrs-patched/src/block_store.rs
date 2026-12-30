@@ -444,6 +444,18 @@ impl BlockStore {
         }
     }
 
+    /// prdm: where the block list of `client` ends, holes included.
+    pub(crate) fn get_clock_end(&self, client: &ClientID) -> u32 {
+        self.clients.get(client).map_or(0, |list| list.clock())
+    }
+
+    /// prdm: whether every clock of `range` falls inside one hole (skip block).
+    pub(crate) fn is_hole(&self, range: &BlockRange) -> bool {
+        let block = self.get_block(&range.id());
+        matches!(block.map(|b| b.as_ref()), Some(Block::Skip(skip))
+            if range.clock_end() <= skip.clock_end())
+    }
+
     /// Returns a mutable reference to block list for the given `client`. In case when no such list
     /// existed, a new one will be created and returned.
     pub(crate) fn get_client_blocks_mut(&mut self, client: ClientID) -> &mut ClientBlockList {

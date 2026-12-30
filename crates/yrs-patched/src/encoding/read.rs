@@ -41,6 +41,8 @@ impl Error {
 pub enum MalformedKind {
     Utf8,
     EmptyBlock,
+    /// prdm: a client listed twice, or clocks past `u32::MAX`.
+    Clocks,
 }
 
 impl Display for MalformedKind {
@@ -48,6 +50,7 @@ impl Display for MalformedKind {
         match self {
             MalformedKind::Utf8 => write!(f, "invalid UTF-8 sequence"),
             MalformedKind::EmptyBlock => write!(f, "block cannot have 0 length"),
+            MalformedKind::Clocks => write!(f, "repeated client or clock out of range"),
         }
     }
 }

@@ -18,3 +18,6 @@ copied here, and fail.
   still pointed to (use-after-free), and lengths and cycles went wrong. Such an item is now discarded. The
   `parent_sub` of an item is no longer overwritten with a neighbour's. `integrity.rs` adds
   `check_integrity`, used by the tests.
+- **Repeated or wrapping clocks** (`update.rs`, `block_store.rs`, `id_set.rs`). A client listed twice in an
+  update overwrote integrated blocks that were still linked (use-after-free); clocks past `u32::MAX` wrapped
+  in release. Both are rejected on decode, and integration only writes over holes.

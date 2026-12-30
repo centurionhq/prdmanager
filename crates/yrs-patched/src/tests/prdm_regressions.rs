@@ -52,3 +52,51 @@ fn origins_from_different_lists() {
         ],
     ]);
 }
+
+/// A client listed twice repeated its clocks: the second block overwrote the first one, which was still
+/// linked into the text (use-after-free).
+#[test]
+fn a_client_listed_twice() {
+    let twice = [
+        2, 1, 1, 0, 4, 1, 4, b'b', b'o', b'd', b'y', 1, b'a', //
+        1, 1, 0, 4, 1, 4, b'b', b'o', b'd', b'y', 1, b'b', 0,
+    ];
+    assert!(Update::decode_v1(&twice).is_err());
+}
+
+/// The same overlap, built without the decoder: integration leaves known clocks alone.
+#[test]
+fn overlapping_blocks_of_one_client() {
+    let first = [1, 1, 1, 0, 4, 1, 4, b'b', b'o', b'd', b'y', 2, b'a', b'b', 0];
+    let second = [1, 1, 1, 1, 4, 1, 4, b'b', b'o', b'd', b'y', 2, b'c', b'd', 0];
+    let mut update = Update::decode_v1(&first).expect("well formed");
+    let other = Update::decode_v1(&second).expect("well formed");
+    for (client, blocks) in other.blocks.clients {
+        update
+            .blocks
+            .clients
+            .get_mut(&client)
+            .expect("the same client")
+            .extend(blocks);
+    }
+    let doc = document(false);
+    doc.transact_mut()
+        .apply_update(update)
+        .expect("it applies");
+    let txn = doc.transact_mut();
+    txn.check_integrity().expect("sound");
+}
+
+/// Clocks past `u32::MAX` wrapped around in release (and panicked in debug).
+#[test]
+fn clocks_past_the_end_of_u32() {
+    // One block of client 1 at clock `u32::MAX`, three characters long.
+    let structs = [
+        1, 1, 1, 0xff, 0xff, 0xff, 0xff, 0x0f, 4, 1, 4, b'b', b'o', b'd', b'y', 3, b'a', b'b', b'c',
+        0,
+    ];
+    assert!(Update::decode_v1(&structs).is_err());
+    // A delete range of client 1 starting at `u32::MAX`, two long.
+    let deletes = [0, 1, 1, 1, 0xff, 0xff, 0xff, 0xff, 0x0f, 2];
+    assert!(Update::decode_v1(&deletes).is_err());
+}
