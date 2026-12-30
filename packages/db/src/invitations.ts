@@ -166,6 +166,18 @@ async function applyProjectGrants(tx: PgDatabase, orgId: string, userId: string,
   }
 }
 
+/** `member` has no unique key on (organization, user), so concurrent accepts of different invitations are
+ * serialized by an advisory lock before looking for the row. An existing member keeps their role. */
+async function addMemberOnce(tx: PgDatabase, orgId: string, userId: string, role: string, now: Date): Promise<void> {
+  await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${`member:${orgId}:${userId}`}, 0))`);
+  const existing = await tx
+    .select({ id: member.id })
+    .from(member)
+    .where(and(eq(member.organizationId, orgId), eq(member.userId, userId)))
+    .limit(1);
+  if (existing.length === 0) await tx.insert(member).values({ id: randomUUID(), organizationId: orgId, userId, role, createdAt: now });
+}
+
 async function markInvitationAccepted(tx: PgDatabase, invitationId: string): Promise<void> {
   await tx.update(invitation).set({ status: 'accepted' }).where(eq(invitation.id, invitationId));
 }
@@ -233,10 +245,7 @@ export async function acceptInvitationForExistingUser(pool: Pool, input: AcceptI
   return withTenantTx(pool, input.orgId, async (tx) => {
     await claimInvitationSecret(tx, input.invitationId, now);
 
-    await tx
-      .insert(member)
-      .values({ id: randomUUID(), organizationId: input.orgId, userId: input.userId, role: input.orgRole, createdAt: now })
-      .onConflictDoNothing();
+    await addMemberOnce(tx, input.orgId, input.userId, input.orgRole, now);
     await applyProjectGrants(tx, input.orgId, input.userId, input.grants);
     await markInvitationAccepted(tx, input.invitationId);
 
@@ -329,6 +338,10 @@ export async function revokeInvitation(pool: Pool, input: RevokeInvitationInput)
       .update(invitationSecrets)
       .set({ consumedAt: now })
       .where(and(eq(invitationSecrets.invitationId, input.invitationId), sql`${invitationSecrets.consumedAt} IS NULL`));
-    await tx.update(invitation).set({ status: 'canceled' }).where(eq(invitation.id, input.invitationId));
+    // `invitation` has no RLS: the organization has to be filtered here.
+    await tx
+      .update(invitation)
+      .set({ status: 'canceled' })
+      .where(and(eq(invitation.id, input.invitationId), eq(invitation.organizationId, input.orgId)));
   });
 }
