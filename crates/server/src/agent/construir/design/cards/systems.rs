@@ -294,10 +294,14 @@ pub(super) async fn apply(
         }
         "duplicate" => {
             let source = existing(applying, text(change, "systemId")).await?;
-            let fallback = change["changes"]["name"]
+            // As Node: the name is the proposal's, not one written on the card.
+            let fallback = format!("{} (copia)", source.name);
+            let name = change["changes"]["name"]
                 .as_str()
-                .map_or_else(|| format!("{} (copia)", source.name), str::to_owned);
-            let name = named(click, &fallback);
+                .map(str::trim)
+                .filter(|name| !name.is_empty())
+                .unwrap_or(&fallback);
+            let name = crate::agent::construir::tools::cut(name, NAME_MAX).to_owned();
             let mut document = chat::with_changes(source.document, &change["changes"]);
             document["name"] = name.into();
             let origin = json!({ "kind": "conversation", "ref": source.id });

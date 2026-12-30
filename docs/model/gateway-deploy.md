@@ -67,7 +67,8 @@ Node: la vuelta atrás no toca datos.
 Con `PRDM_GATEWAY_STATIC=1` (un `Environment=` de la unit o una línea del `.env`) la puerta sirve ella, sin Node:
 
 - la SPA de `packages/app/dist`: archivos, el `index.html` con el nonce de CSP y 404 real en lo que no es ruta;
-- `GET /api/health`: `200` si Node responde que está bien, `503` si no (`/api/health/turns` sigue siendo de Node);
+- `GET /api/health`: `200` si Node responde que está bien, `503` si no (`/api/health/turns` sigue siendo de Node).
+  Con `PRDM_GATEWAY_HEALTH=1` además, la puerta contesta las dos por sí misma;
 - `/plugins/centurion.git`, de solo lectura, construido al arrancar con lo commiteado en `plugins/` y
   `PRDM_PUBLIC_URL`. El commit es el mismo que construye Node.
 

@@ -4,16 +4,14 @@
 //! - `PRDM_GATEWAY_EXPORTS=1` or `PRDM_GATEWAY_DESIGN=1`: the export, handoff and preview-link routes
 //!   are served here.
 //! - `PRDM_RUST_JOB_LANES`: the lanes run here; the Node server reads it too and leaves them alone.
-//! - `PRDM_GATEWAY_PREVIEW_LISTEN=ip:port`: the preview origin is served here. What this does not
-//!   serve (samples of systems, templates and imports, and screens that bind live data) is asked to
-//!   the listener of Node at `PRDM_GATEWAY_PREVIEW_UPSTREAM`.
+//! - `PRDM_GATEWAY_PREVIEW_LISTEN=ip:port`: the preview origin is served here.
 //! - `PRDM_RENDERER=off`: never draws, as in Node.
 
 mod jobs;
 mod routes;
 
 use std::{
-    net::{IpAddr, SocketAddr},
+    net::SocketAddr,
     path::PathBuf,
     sync::{Arc, OnceLock},
 };
@@ -23,7 +21,6 @@ use prdm_export::{
     render::{Draw, Programs, Renderer},
     Cancel,
 };
-use reqwest::Url;
 
 use crate::{
     auth::ProjectAccess,
@@ -32,7 +29,6 @@ use crate::{
     state::{AppState, Settings},
 };
 
-const DEFAULT_PREVIEW_UPSTREAM: &str = "http://127.0.0.1:4602";
 /// What a capture takes and gives, as `render/renderer.ts`.
 const MAX_CAPTURE_HTML_BYTES: usize = 8_000_000;
 const MAX_CAPTURE_BYTES: usize = 8 * 1024 * 1024;
@@ -43,7 +39,6 @@ pub(crate) struct Flags {
     routes: bool,
     lanes: Vec<Lane>,
     preview_listen: Option<SocketAddr>,
-    preview_upstream: Url,
     pub(crate) renderer: bool,
 }
 
@@ -63,24 +58,10 @@ impl Flags {
                     .map_err(|_| "PRDM_GATEWAY_PREVIEW_LISTEN must be ip:port")
             })
             .transpose()?;
-        let preview_upstream =
-            var("PRDM_GATEWAY_PREVIEW_UPSTREAM").unwrap_or_else(|| DEFAULT_PREVIEW_UPSTREAM.into());
-        let preview_upstream = Url::parse(&preview_upstream)
-            .ok()
-            .filter(|url| {
-                url.scheme() == "http"
-                    && url.host_str().is_some_and(|host| {
-                        host.trim_matches(['[', ']'])
-                            .parse::<IpAddr>()
-                            .is_ok_and(|ip| ip.is_loopback())
-                    })
-            })
-            .ok_or("PRDM_GATEWAY_PREVIEW_UPSTREAM must be http://<loopback ip>:<port>")?;
         Ok(Self {
             routes,
             lanes,
             preview_listen,
-            preview_upstream,
             renderer: var("PRDM_RENDERER").as_deref() != Some("off"),
         })
     }
@@ -163,7 +144,8 @@ pub(crate) async fn start(settings: &Settings) {
     if flags.lanes.is_empty() && flags.preview_listen.is_none() {
         return;
     }
-    let pool = AppState::new(settings, false).pool().clone();
+    let state = AppState::new(settings, false);
+    let pool = state.pool().clone();
     for &lane in &flags.lanes {
         match LaneOwner::acquire(&pool, lane).await {
             Ok(Some(owner)) => {
@@ -182,10 +164,9 @@ pub(crate) async fn start(settings: &Settings) {
     match tokio::net::TcpListener::bind(address).await {
         Ok(listener) => {
             let app = crate::preview::listener(
-                pool,
+                state,
                 &settings.secret,
                 &settings.public_url.origin().ascii_serialization(),
-                flags.preview_upstream.clone(),
             );
             tokio::spawn(crate::serve(listener, app, crate::HEADER_READ_TIMEOUT));
         }

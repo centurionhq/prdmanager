@@ -139,15 +139,6 @@ async fn mcp_post(
             Ok(None) => return forward(mcp.node, parts, body).await,
             Err(error) => handler = handler.answered(Err(error)),
         }
-    } else if let Some(access) = &project {
-        // The index of the designs of a work order is Node's.
-        if mcp.native {
-            match reads::needs_designs(&state, access, &body).await {
-                Ok(false) => {}
-                Ok(true) => return forward(mcp.node, parts, body).await,
-                Err(error) => return finish(State(mcp.headers), error.into_response()).await,
-            }
-        }
     }
     if let (Some(access), Some((tool, arguments))) = (project, write_call(&body)) {
         // Node answers a token without the scope, and audits nothing for it.

@@ -6,11 +6,13 @@
 //!
 //! What a screen's HTML means is behind [`Screens`]; [`NativeScreens`] is that of `prdm-design-html`.
 
+pub(crate) mod bind;
 mod catalog_routes;
 pub(crate) mod chat;
 pub(crate) mod comments;
 mod connector_routes;
 pub(crate) mod content;
+pub(crate) mod context_index;
 mod edits;
 mod env;
 mod error;
