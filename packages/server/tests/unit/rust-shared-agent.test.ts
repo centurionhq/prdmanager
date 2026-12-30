@@ -20,6 +20,7 @@ import { createEditDraftTool } from '../../src/agent/tools/edit-draft.js';
 import { READ_ONLY_AGENT_TOOLS } from '../../src/agent/tools/index.js';
 import { listApprovedInitiativesTool } from '../../src/agent/tools/list-approved-initiatives.js';
 import { openSketchTool } from '../../src/agent/tools/open-sketch.js';
+import { proposeDesignTool } from '../../src/agent/tools/propose-design.js';
 import { proposeDraftTool } from '../../src/agent/tools/propose-draft.js';
 import { proposeFeedbackTool } from '../../src/agent/tools/propose-feedback.js';
 import { proposeForgetPreferenceTool, proposePreferenceTool } from '../../src/agent/tools/propose-preference.js';
@@ -68,6 +69,7 @@ const CONSTRUIR_TOOLS = [
   listApprovedInitiativesTool,
   searchEvidenceTool,
   proposeFeedbackTool,
+  proposeDesignTool,
   checkRequirementsTool,
   readAttachmentTool,
   proposePreferenceTool,

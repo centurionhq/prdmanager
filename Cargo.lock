@@ -2038,6 +2038,7 @@ dependencies = [
  "uuid",
  "yaml-rust2",
  "yrs",
+ "zip",
 ]
 
 [[package]]

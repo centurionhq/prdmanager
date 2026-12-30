@@ -1,0 +1,283 @@
+[
+ {
+  "name": "load_skill",
+  "description": "Loads a design skill: its instructions, its files and which of them must be read before writing. The required files that fit come with it, in \"contents\": do not read those again. Without arguments, lists the skills and when to use each.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "skill": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 100
+    }
+   },
+   "additionalProperties": false
+  },
+  "writes": false,
+  "maxOutputBytes": 49152
+ },
+ {
+  "name": "read_skill_file",
+  "description": "Reads one file of a design skill, or a craft reference (craft/...), as listed by load_skill. A long file comes in pages.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "skill": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 100
+    },
+    "path": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "page": {
+     "type": "integer",
+     "exclusiveMinimum": 0,
+     "maximum": 9007199254740991
+    }
+   },
+   "required": [
+    "skill",
+    "path"
+   ],
+   "additionalProperties": false
+  },
+  "writes": false,
+  "maxOutputBytes": 20480
+ },
+ {
+  "name": "read_design_system",
+  "description": "Lee el design system activo del proyecto: sus reglas, tokens y componentes. Con `component`, el marcado de ese componente.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "component": {
+     "type": "string",
+     "maxLength": 100
+    }
+   },
+   "additionalProperties": false
+  },
+  "writes": false,
+  "maxOutputBytes": 20480
+ },
+ {
+  "name": "list_design_files",
+  "description": "Lists the files of the design: path, version and size. Also the attached images, if any: use one as <img src=\"assets/name\"> (you cannot see them).",
+  "parameters": {
+   "type": "object",
+   "properties": {},
+   "additionalProperties": false
+  },
+  "writes": false,
+  "maxOutputBytes": 20480
+ },
+ {
+  "name": "read_design_file",
+  "description": "Reads a design file, at most 16000 characters at a time; continue from \"nextOffset\".",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "offset": {
+     "default": 0,
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "limit": {
+     "default": 16000,
+     "type": "integer",
+     "exclusiveMinimum": 0,
+     "maximum": 16000
+    }
+   },
+   "required": [
+    "path",
+    "offset",
+    "limit"
+   ],
+   "additionalProperties": false
+  },
+  "writes": false,
+  "maxOutputBytes": 102400
+ },
+ {
+  "name": "create_design_file",
+  "description": "Creates a new file of the design (html, css, svg, md, json or txt; no scripts), with at most 40000 characters. For a long screen create its skeleton and add the rest with append_design_file or patch_design_file.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "content": {
+     "type": "string",
+     "maxLength": 40000
+    }
+   },
+   "required": [
+    "path",
+    "content"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "maxOutputBytes": 20480
+ },
+ {
+  "name": "append_design_file",
+  "description": "Adds text at the end of a design file.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "content": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40000
+    },
+    "expectedVersion": {
+     "type": "integer",
+     "exclusiveMinimum": 0,
+     "maximum": 9007199254740991
+    }
+   },
+   "required": [
+    "path",
+    "content"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "maxOutputBytes": 20480
+ },
+ {
+  "name": "patch_design_file",
+  "description": "Replaces one exact piece of text of a design file; read it first and quote it exactly. Say which \"occurrence\" (from 0) when it appears more than once. Prefer this to rewriting a file. Al guardar un .html se le agregan atributos data-cn-id: leé el archivo antes de citar texto de él.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "expectedText": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 40000
+    },
+    "replacement": {
+     "type": "string",
+     "maxLength": 40000
+    },
+    "occurrence": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 9007199254740991
+    },
+    "expectedVersion": {
+     "type": "integer",
+     "exclusiveMinimum": 0,
+     "maximum": 9007199254740991
+    }
+   },
+   "required": [
+    "path",
+    "expectedText",
+    "replacement"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "maxOutputBytes": 20480
+ },
+ {
+  "name": "delete_design_file",
+  "description": "Deletes a file of the design.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "path": {
+     "type": "string",
+     "minLength": 1,
+     "maxLength": 200
+    },
+    "expectedVersion": {
+     "type": "integer",
+     "exclusiveMinimum": 0,
+     "maximum": 9007199254740991
+    }
+   },
+   "required": [
+    "path"
+   ],
+   "additionalProperties": false
+  },
+  "writes": true,
+  "maxOutputBytes": 20480
+ },
+ {
+  "name": "read_document",
+  "description": "Reads the document's current working copy (frontmatter fields and body), with 1-indexed line numbers on every body line. A body over 12 KB comes with an index of its sections and in pages: pass sections (numbers from that index) and/or page.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "sections": {
+     "minItems": 1,
+     "maxItems": 20,
+     "type": "array",
+     "items": {
+      "type": "integer",
+      "exclusiveMinimum": 0,
+      "maximum": 9007199254740991
+     }
+    },
+    "page": {
+     "type": "integer",
+     "exclusiveMinimum": 0,
+     "maximum": 9007199254740991
+    }
+   },
+   "additionalProperties": false
+  },
+  "writes": false,
+  "maxOutputBytes": 20480
+ },
+ {
+  "name": "report_resolved_comments",
+  "description": "Says which of the comments sent with this request your changes resolved. Report only those you did resolve.",
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "commentIds": {
+     "maxItems": 100,
+     "type": "array",
+     "items": {
+      "type": "string",
+      "maxLength": 64
+     }
+    }
+   },
+   "required": [
+    "commentIds"
+   ],
+   "additionalProperties": false
+  },
+  "writes": false,
+  "maxOutputBytes": 20480
+ }
+]

@@ -5,11 +5,11 @@
 
 mod construir;
 mod conversations;
-mod document;
+pub(crate) mod document;
 mod prompt;
 mod relay;
 mod routes;
-mod schema;
+pub(crate) mod schema;
 mod store;
 mod tools;
 mod uploads;

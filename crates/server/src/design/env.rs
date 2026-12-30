@@ -73,6 +73,11 @@ pub(crate) struct Env {
 }
 
 impl Env {
+    /// `PRDM_DESIGN_JOBS_PER_DAY`.
+    pub(crate) fn jobs_per_day(&self) -> i64 {
+        self.jobs_per_day
+    }
+
     /// # Errors
     /// The name of the variable that is set to an invalid value, never the value.
     pub(crate) fn from_vars(var: impl Fn(&str) -> Option<String>) -> Result<Self, String> {

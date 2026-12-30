@@ -13,7 +13,9 @@ use uuid::Uuid;
 use super::{draft_rules, requirements, tools::scan};
 use crate::{
     auth::ProjectAccess,
+    design::NewDesign,
     error::ApiError,
+    jobs::{JobsError, Limit, Queue},
     livedoc::{Doc, Origin},
     permissions::Action,
     state::AppState,
@@ -34,6 +36,9 @@ pub(super) fn not_pending() -> ApiError {
     ApiError::conflict(NOT_PENDING)
 }
 
+/// `MAX_QUEUED_DESIGN_JOBS`.
+const MAX_QUEUED_JOBS: i64 = 5;
+
 /// The cards this server's tools leave; the rest are Node's to answer.
 pub(super) fn ours(card: &Value) -> bool {
     card["kind"] == "questions"
@@ -41,6 +46,7 @@ pub(super) fn ours(card: &Value) -> bool {
             card["action"].as_str(),
             Some("create_draft" | "create_feedback" | "save_preference" | "forget_preference")
         )
+        || (card["action"] == "generate_design" && card["designId"].is_null())
 }
 
 pub(super) struct Given {
@@ -151,6 +157,7 @@ pub(super) enum Answer {
     Draft,
     SavePreference(String),
     ForgetPreference,
+    Design,
 }
 
 fn escaped(text: &str) -> String {
@@ -251,6 +258,7 @@ pub(super) async fn resolve(
             ))
         }
         Some("forget_preference") => Ok(Answer::ForgetPreference),
+        Some("generate_design") => Ok(Answer::Design),
         Some("create_draft") => {
             let docs = scan(state, access)
                 .await
@@ -409,6 +417,71 @@ impl Applying<'_> {
         })
     }
 
+    /// Queues the first job of a new design, within the day's and the queue's limits.
+    async fn design(&mut self, card: &Value) -> Result<Made, Failed> {
+        let (pool, org) = (self.state.pool(), &self.access.org_id);
+        let found: Result<Option<Uuid>, ApiError> = async {
+            let mut tx = self.state.tenant(org).await?;
+            Ok(
+                sqlx::query_scalar("SELECT document_id FROM agent_conversations WHERE id = $1")
+                    .bind(self.conversation)
+                    .fetch_one(&mut *tx)
+                    .await?,
+            )
+        }
+        .await;
+        let document = found.map_err(Failed::NothingMade)?;
+        let kind = card["designKind"].as_str().unwrap_or_default();
+        let design = NewDesign {
+            conversation: Some(self.conversation),
+            document,
+            section_anchor: document.and(card["sectionAnchor"].as_str()),
+            ..NewDesign::new(
+                self.project,
+                card["title"].as_str().unwrap_or_default(),
+                kind,
+                &self.access.user_id,
+            )
+        };
+        let limit = Limit {
+            since: chrono::Utc::now()
+                .date_naive()
+                .and_time(chrono::NaiveTime::MIN)
+                .and_utc(),
+            max: self.state.settings().design_env.jobs_per_day(),
+            max_queued: Some(MAX_QUEUED_JOBS),
+            one_active_per_design: true,
+            request_format: None,
+            except_format: None,
+        };
+        let request = json!({ "brief": card["brief"] });
+        let made = Queue::new(pool.clone(), org)
+            .create_with_new_design(&design, &request, &self.access.user_id, &limit)
+            .await;
+        let limited = |message| Failed::NothingMade(ApiError::rate_limited_because(message));
+        let job = match made {
+            Ok(Some(job)) => job,
+            Ok(None) => {
+                return Err(limited("this organization has used its daily design jobs"))
+            }
+            Err(JobsError::QueueFull | JobsError::DesignBusy) => {
+                return Err(limited("this organization already has as many design jobs waiting as it may; wait for one to start or cancel one"))
+            }
+            Err(JobsError::Database(error)) => return Err(Failed::NothingMade(error.into())),
+        };
+        let id = job.design_id.to_string();
+        self.audit(
+            "design.requested",
+            &id,
+            json!({ "kind": kind, "via": "construir" }),
+        )
+        .await;
+        Ok(Made {
+            user_message: format!("Confirmé: se encoló el diseño {id}."),
+            ..Made::default()
+        })
+    }
+
     async fn save_preference(&mut self, card: &Value, text: String) -> Result<Made, Failed> {
         let saved = async {
             let mut tx = self.state.tenant(&self.access.org_id).await?;
@@ -545,5 +618,6 @@ pub(super) async fn apply(
         Answer::Draft => applying.draft(card).await,
         Answer::SavePreference(text) => applying.save_preference(card, text).await,
         Answer::ForgetPreference => applying.forget_preference(card).await,
+        Answer::Design => applying.design(card).await,
     }
 }

@@ -71,6 +71,8 @@ yrs = "=0.28.2"
 
 # SDD-179 go/no-go only: `examples/collab_proto.rs` and `tests/collab_corpus.rs`. The gateway does not get
 # these features.
+zip = { version = "2", default-features = false, features = ["deflate"] }
+
 [dev-dependencies]
 yrs = { version = "=0.28.2", features = ["weak"] }
 # `tests/collab_ws.rs` talks to its Node peer while both run.
