@@ -1,0 +1,22 @@
+# The HTML of designs (SDD-142, SDD-144): parsing, element ids, sanitizing, patches and lint. It has no routes and
+# the gateway does not depend on it yet. Its results are held to Node's by tests/differential.rs.
+[package]
+name = "prdm-design-html"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+base64 = "0.22"
+getrandom = "0.3"
+# Pinned together with parse5 in Node: see vendor/UPSTREAM.md.
+html5ever = "=0.36.1"
+# The tokenizer: html5ever alone gives no positions.
+html5gum = "=0.9.2"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+
+[lints]
+workspace = true
