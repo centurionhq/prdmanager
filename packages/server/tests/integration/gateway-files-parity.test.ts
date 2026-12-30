@@ -158,4 +158,33 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: files', () => {
       [file('?path=index.html&extra=1'), editor, 400],
     ]);
   });
+
+  test('WO-1268: the revisions of a design, without the brief for anybody but its owner', async () => {
+    const own = await repos.designs.create({ projectId, conversationId: (await conversation()).id, title: 'Alta', kind: 'landing', createdBy: editor.id });
+    const loose = await design();
+    const untouched = await design();
+    for (const { id } of [own, loose]) {
+      await write(id, 'index.html', '<h1>a</h1>', 'agent', 'hazlo para el cliente secreto');
+      await write(id, 'b.html', '<h1>b</h1>', 'manual', 'a mano');
+    }
+    const revisions = (of: string) => `${root}/designs/${of}/revisions`;
+
+    await check([
+      [revisions(own.id), editor, 200],
+      [revisions(own.id), other, 200],
+      [revisions(own.id), viewer, 200],
+      [revisions(loose.id), editor, 200],
+      [revisions(untouched.id), editor, 200],
+      [revisions(own.id), undefined, 401],
+      [revisions(own.id), outsider, 404],
+      [revisions(NO_ID), editor, 404],
+    ]);
+    const summaries = async (of: string, user: ParityUser) => {
+      const body = (await parity.same(revisions(of), { cookie: user.cookie, status: 200 })) as { revisions: { summary: string }[] };
+      return body.revisions.map(({ summary }) => summary);
+    };
+    expect(await summaries(own.id, editor)).toEqual(['a mano', 'hazlo para el cliente secreto']);
+    expect(await summaries(own.id, other)).toEqual(['a mano', 'Cambio del diseñador']);
+    expect(await summaries(loose.id, editor)).toEqual(['a mano', 'Cambio del diseñador']);
+  });
 });

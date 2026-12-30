@@ -58,6 +58,10 @@ pub(crate) fn router() -> Router<AppState> {
             get(export_download),
         )
         .route(project!("/designs/{design_id}/file"), get(design_file))
+        .route(
+            project!("/designs/{design_id}/revisions"),
+            get(design_revisions),
+        )
 }
 
 /// The id a path names. Only the hyphenated form, as `z.uuid()`; anything else is not found.
@@ -256,4 +260,58 @@ async fn design_file(
     Ok(Json(
         json!({ "file": { "path": path, "version": version, "content": content } }),
     ))
+}
+
+#[derive(sqlx::FromRow)]
+struct Revision {
+    number: i32,
+    origin: String,
+    summary: String,
+    created_by: String,
+    created_at: DateTime<Utc>,
+    files: Value,
+}
+
+async fn design_revisions(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+    Path(params): Params,
+) -> Result<Json<Value>, ApiError> {
+    let design = find_design(&state, &access, &params).await?;
+    let mut tx = state.tenant(&access.org_id).await?;
+    // The designer's summary is what was asked of it, which belongs to the conversation: only its owner reads it.
+    let owns_brief: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM design_projects d
+         JOIN agent_conversations c ON c.id = d.conversation_id AND c.org_id = d.org_id
+         WHERE d.org_id = $1 AND d.id = $2 AND c.owner_id = $3)",
+    )
+    .bind(&access.org_id)
+    .bind(design)
+    .bind(&access.user_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    let revisions: Vec<Revision> = sqlx::query_as(
+        "SELECT number, origin::text AS origin, summary, created_by, created_at, files
+         FROM design_revisions WHERE org_id = $1 AND design_id = $2 ORDER BY number DESC",
+    )
+    .bind(&access.org_id)
+    .bind(design)
+    .fetch_all(&mut *tx)
+    .await?;
+    let revisions: Vec<Value> = revisions
+        .into_iter()
+        .map(|revision| {
+            let summary = if !owns_brief && revision.origin == "agent" {
+                "Cambio del diseñador".to_owned()
+            } else {
+                revision.summary
+            };
+            json!({
+                "number": revision.number, "origin": revision.origin, "summary": summary,
+                "createdBy": revision.created_by, "createdAt": iso(revision.created_at),
+                "files": revision.files,
+            })
+        })
+        .collect();
+    Ok(Json(json!({ "revisions": revisions })))
 }
