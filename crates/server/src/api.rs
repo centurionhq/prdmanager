@@ -21,7 +21,7 @@ use tower_http::{
 use crate::{
     construir, designs, documents,
     error::ApiError,
-    files, graph_reads, history, orgs,
+    files, graph_reads, history, mcp, orgs,
     state::{AppState, Settings},
 };
 
@@ -46,7 +46,9 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
                 .quality(CompressionLevel::Precise(4))
                 .compress_when(SizeAbove::new(1024).and(compressible)),
         )
-        .route_layer(middleware::map_response_with_state(headers, finish))
+        .route_layer(middleware::map_response_with_state(headers.clone(), finish))
+        // After the layers: what MCP forwards must come back as Node sent it. It finishes its own answers.
+        .merge(mcp::router(proxy.clone(), headers))
         // After the layers, so that proxied answers keep the headers of Node.
         .method_not_allowed_fallback(move |request: Request| proxy.clone().oneshot(request))
         .with_state(AppState::new(settings, trust_proxy))
@@ -77,7 +79,7 @@ fn compressible(
 
 /// The policy of Node is this, with a new style nonce between the two halves on every response.
 #[derive(Clone)]
-struct SecurityHeaders {
+pub(crate) struct SecurityHeaders {
     before_nonce: String,
     after_nonce: String,
     production: bool,
@@ -110,7 +112,10 @@ impl SecurityHeaders {
     }
 }
 
-async fn finish(State(policy): State<SecurityHeaders>, mut response: Response) -> Response {
+pub(crate) async fn finish(
+    State(policy): State<SecurityHeaders>,
+    mut response: Response,
+) -> Response {
     let mut nonce = [0_u8; 16];
     if let Err(error) = getrandom::fill(&mut nonce) {
         return ApiError::internal(error).into_response();

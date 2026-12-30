@@ -27,6 +27,7 @@ use crate::{
     error::ApiError,
     permissions::{can, Action},
 };
+pub(crate) use bearer::Windows;
 pub use bearer::{BearerAuth, Scope, Token, TokenKind};
 
 /// The name better-auth gives the session cookie (`buildAuth` in `packages/server`), from the
