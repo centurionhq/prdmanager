@@ -15,7 +15,7 @@
  * `scanContents` over `listPublished()` first anyway — mixing that into this repository would make it
  * depend on `@prdm/core` too.
  */
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import { nextDocId, type DocumentKind } from './id-counters.js';
 import { documents, documentVersions } from './schema/documents.js';
@@ -192,8 +192,7 @@ export function buildDocumentsRepository(pool: Pool, orgId: string, projectId: s
         const rows = await tx
           .select({ docId: documents.docId, sourcePath: documents.sourcePath, publishedRaw: documents.publishedRaw })
           .from(documents)
-          .where(and(eq(documents.projectId, projectId), eq(documents.workflowState, 'published')))
-          .orderBy(asc(documents.sourcePath));
+          .where(and(eq(documents.projectId, projectId), eq(documents.workflowState, 'published')));
         return rows
           .filter((r) => r.publishedRaw !== null && r.docId !== excludeDocId)
           .map((r) => ({ docId: r.docId, sourcePath: r.sourcePath, publishedRaw: r.publishedRaw as string }));

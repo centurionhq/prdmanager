@@ -111,7 +111,7 @@ import {
 } from '@prdm/core';
 import { createTenantDb, lockCollabOwner, pinDocumentDesigns, type ExpectedPins, type PinnedDesign, formatDocId, readLatestBaselineWindow, readProjectLastReport, schema, seedIdCounterAtLeast, withTenantTx, writeProjectLastReport, type PgDatabase } from '@prdm/db';
 import { assertValidRoot, createDocumentYDoc, FRONTMATTER_ROOT, InvalidDocumentRootError, type FrontmatterValue } from '@prdm/collab';
-import { and, asc, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { CollabDocuments } from '../collab/collab-documents.js';
 import type { Pool, PoolClient } from 'pg';
 import * as Y from 'yjs';
@@ -273,9 +273,7 @@ async function loadScanState(tx: PgDatabase, projectId: string): Promise<ScanRes
       publishedRaw: schema.documents.publishedRaw,
     })
     .from(schema.documents)
-    .where(eq(schema.documents.projectId, projectId))
-    // The drift report lists its issues in this order, here and in Rust (`store::documents::list`).
-    .orderBy(asc(schema.documents.sourcePath));
+    .where(eq(schema.documents.projectId, projectId));
 
   const publishedFiles: ScannedFile[] = rows
     .filter((r) => r.workflowState === 'published' && r.publishedRaw !== null)
