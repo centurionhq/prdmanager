@@ -301,4 +301,43 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: sync', () => {
     // Nothing was spent: Node accepts that same token.
     expect((await onNode('POST', reportUrl(project), attested(token.headers, 'k', jwt), report())).body.mode).toBe('baseline');
   });
+
+  test('acknowledging drift, with a session or a CI token: the same report, documents, baseline and audit', async () => {
+    const [ofNode, ofRust] = [await governed(), await governed()];
+    for (const project of [ofNode, ofRust]) {
+      await publish(project, 'WO-002', 'WO', markdown('WO-002', 'WO', `status: done\nimplements: [SDD-001]\nsource_task: s2\nblueprint_hashes: {SDD-001: "${'0'.repeat(64)}"}`));
+    }
+    const url = (project: Project) => `/api/v1/projects/${project.graphProjectId}/drift/acknowledge`;
+    const [a, b] = [await ci(ofNode), await ci(ofRust)];
+    const byToken = JSON.stringify({ target: 'WO-002', reason: 'revisado' });
+    const node = await onNode('POST', url(ofNode), json(a.headers), byToken);
+    const rust = await onRust('POST', url(ofRust), json(b.headers), byToken);
+    expect(rust).toEqual(node);
+    expect(rust.status).toBe(200);
+    expect(await written(ofRust)).toEqual(await written(ofNode));
+
+    const session = (project: Project) => `/api/app/organizations/${org.slug}/projects/${project.slug}/drift/acknowledge`;
+    const { host: _, ...browser } = await mutationHeaders(parity.app, { host }, parity.env.publicUrl, owner.cookie);
+    const all = JSON.stringify({ target: 'all' });
+    const nodeAll = await onNode('POST', session(ofNode), json(browser), all);
+    const rustAll = await onRust('POST', session(ofRust), json({ ...browser, 'sec-fetch-site': 'same-origin' }), all);
+    expect(rustAll).toEqual(nodeAll);
+    expect(await written(ofRust)).toEqual(await written(ofNode));
+
+    const audit = (project: Project) => sql(`SELECT actor_type, action, target, metadata, ip FROM audit_log WHERE project_id = $1 ORDER BY created_at`, [project.id]);
+    expect(await audit(ofRust)).toEqual(await audit(ofNode));
+    expect(await audit(ofRust)).toHaveLength(2);
+
+    const viewer = await parity.user(org.id);
+    await parity.projectRole(ofRust, viewer.id, 'viewer');
+    const { host: __, ...asViewer } = await mutationHeaders(parity.app, { host }, parity.env.publicUrl, viewer.cookie);
+    expect((await onRust('POST', session(ofRust), json({ ...asViewer, 'sec-fetch-site': 'same-origin' }), all)).status).toBe(403);
+    expect((await onRust('POST', url(ofRust), json((await ciToken(ofRust, ['reports:write'])).headers), byToken)).status).toBe(403);
+    // What cannot be acknowledged, or does not fit, is Node's to answer; nothing is written.
+    for (const bad of [JSON.stringify({ target: 'WO-999', reason: 'r' }), JSON.stringify({ target: 'all' }), JSON.stringify({ target: 'x', reason: 'r' })]) {
+      expect((await onRust('POST', url(ofRust), json(b.headers), bad)).status).toBe(FORWARDED);
+    }
+    await sql(`UPDATE documents SET origin = 'collab' WHERE project_id = $1 AND doc_id = 'WO-002'`, [ofRust.id]);
+    expect((await onRust('POST', url(ofRust), json(b.headers), byToken)).status).toBe(FORWARDED);
+  });
 });

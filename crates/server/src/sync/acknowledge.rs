@@ -1,0 +1,197 @@
+//! `POST .../drift/acknowledge` (`drift.ts`), with a session or with a CI token.
+
+use std::net::SocketAddr;
+
+use axum::{
+    body::Body,
+    extract::{ConnectInfo, Path, Request, State},
+    http::{header, request::Parts},
+    response::{IntoResponse, Response},
+    routing::post,
+    Extension, Json, Router,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use uuid::Uuid;
+
+use super::{
+    baseline::open_work_order, forward, is_doc_id, length, read, strict, token_project, Ctx,
+};
+use crate::{
+    auth::{BearerAuth, ProjectAccess, Scope, Token},
+    engine::{self, EngineTx, Project},
+    error::ApiError,
+    forwarded,
+    permissions::Action,
+    state::AppState,
+    store::{self, audit, StoreError},
+};
+
+/// The default body limit of Fastify.
+const BODY_LIMIT: usize = 1024 * 1024;
+
+pub(super) fn router() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/api/app/organizations/{org_slug}/projects/{project_slug}/drift/acknowledge",
+            post(by_session),
+        )
+        .route(
+            "/api/v1/projects/{graph_project_id}/drift/acknowledge",
+            post(by_token),
+        )
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Acknowledge {
+    target: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+}
+
+/// Who acknowledges, for the audit.
+struct Actor<'a> {
+    org_id: &'a str,
+    project: Uuid,
+    kind: &'static str,
+    id: &'a str,
+}
+
+async fn by_session(
+    State(state): State<AppState>,
+    Extension(ctx): Extension<Ctx>,
+    access: ProjectAccess,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request<Body>,
+) -> Response {
+    if let Err(refused) = access.require(Action::AcknowledgeDrift) {
+        return refused.into_response();
+    }
+    let Ok(project) = access.project_id.parse() else {
+        return ApiError::internal("not a project id").into_response();
+    };
+    let actor = Actor {
+        org_id: &access.org_id,
+        project,
+        kind: "user",
+        id: &access.user_id,
+    };
+    let (parts, body) = request.into_parts();
+    acknowledge(&state, &ctx, actor, peer, parts, body).await
+}
+
+async fn by_token(
+    State(state): State<AppState>,
+    State(auth): State<BearerAuth>,
+    Extension(ctx): Extension<Ctx>,
+    token: Token,
+    Path(graph_project_id): Path<String>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    request: Request<Body>,
+) -> Response {
+    let (parts, body) = request.into_parts();
+    let project = token_project(
+        &state,
+        &auth,
+        &parts.headers,
+        &token,
+        Scope::ReportsBaseline,
+        &graph_project_id,
+        None,
+    );
+    let project = match project.await {
+        Ok(project) => project,
+        Err(refused) => return refused,
+    };
+    let actor = Actor {
+        org_id: &token.org_id,
+        project,
+        kind: "token",
+        id: &token.token_id,
+    };
+    acknowledge(&state, &ctx, actor, peer, parts, body).await
+}
+
+async fn acknowledge(
+    state: &AppState,
+    ctx: &Ctx,
+    actor: Actor<'_>,
+    peer: SocketAddr,
+    parts: Parts,
+    body: Body,
+) -> Response {
+    let body = match read(body, BODY_LIMIT).await {
+        Ok(body) => body,
+        Err(refused) => return refused,
+    };
+    // A token has to say why; a session does not send it.
+    let fits = |body: &Acknowledge| {
+        (body.target == "all" || is_doc_id(&body.target))
+            && match &body.reason {
+                Some(reason) => actor.kind == "token" && length(reason, 1, 500),
+                None => actor.kind == "user",
+            }
+    };
+    let Some(input) = strict::<Acknowledge>(&parts.headers, &body).filter(fits) else {
+        return forward(ctx, parts, body).await;
+    };
+    let ip = forwarded::client_ip(&parts.headers, peer.ip(), ctx.trust_proxy).to_string();
+    let user_agent = parts
+        .headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok());
+    match apply(state, ctx, &actor, &input, ip, user_agent).await {
+        Ok(Some(report)) => Json(json!({ "report": report })).into_response(),
+        // What the engine refuses, Node refuses with its own answer; nothing was written.
+        Ok(None) | Err(StoreError::Refused(_)) => forward(ctx, parts, body).await,
+        Err(error) => ApiError::internal(error).into_response(),
+    }
+}
+
+/// `None`: only Node can do it.
+async fn apply(
+    state: &AppState,
+    ctx: &Ctx,
+    actor: &Actor<'_>,
+    input: &Acknowledge,
+    ip: String,
+    user_agent: Option<&str>,
+) -> Result<Option<Value>, StoreError> {
+    let project = Project::load(state.pool(), actor.org_id, actor.project).await?;
+    let mut tx = EngineTx::begin(state.pool(), project).await?;
+    if ctx.graph.is_none() || open_work_order(tx.conn(), actor.project).await? {
+        return Ok(None);
+    }
+    let report = engine::acknowledge(&mut tx, &input.target).await?;
+    if tx.has_live_doc_syncs() {
+        return Ok(None);
+    }
+    tx.commit(ctx.graph.as_ref()).await?;
+
+    let mut metadata = Map::new();
+    if let Some(reason) = &input.reason {
+        metadata.insert("reason".to_owned(), reason.clone().into());
+    }
+    metadata.insert("remainingIssues".to_owned(), report.issues.len().into());
+    metadata.insert(
+        "hasBlockingIssues".to_owned(),
+        report.has_blocking_issues.into(),
+    );
+    let mut tx = store::tenant(state.pool(), actor.org_id).await?;
+    let entry = audit::Entry {
+        project_id: Some(actor.project),
+        actor_type: actor.kind.to_owned(),
+        actor_id: actor.id.to_owned(),
+        action: "drift.acknowledged".to_owned(),
+        target: input.target.clone(),
+        metadata,
+        ip: Some(ip),
+        user_agent: user_agent.map(str::to_owned),
+    };
+    audit::record(&mut tx, &entry).await?;
+    tx.commit().await?;
+    let report = serde_json::to_value(report)
+        .map_err(|error| StoreError::Database(sqlx::Error::Encode(error.into())))?;
+    Ok(Some(report))
+}
