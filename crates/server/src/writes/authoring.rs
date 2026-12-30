@@ -193,6 +193,12 @@ pub(super) async fn publish_document(call: &Call) -> Result<Value, Stop> {
         "docId": full["docId"], "kind": full["kind"], "title": full["title"],
         "workflowState": full["workflowState"], "sourcePath": full["sourcePath"],
     });
+    // The tool names a pinned design by its id only, without the title the app shows.
+    for design in published["designs"].as_array_mut().into_iter().flatten() {
+        if let Some(design) = design.as_object_mut() {
+            design.remove("title");
+        }
+    }
     // Published already: a failure to audit it is logged, never forwarded.
     let created = published["workOrders"]["created"].as_u64().unwrap_or(0);
     let audited: Result<(), StoreError> = async {

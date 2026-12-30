@@ -361,18 +361,23 @@ pub(super) async fn open_system(
             "id": id, "name": name, "source": "shipped", "status": "approved", "version": 1,
         })));
     }
-    let mut tx = state.tenant(&access.org_id).await?;
-    let stored: Option<(String, String, i32)> = sqlx::query_as(
-        "SELECT name, status::text, version FROM design_systems \
-         WHERE project_id = $1::uuid AND id::text = $2",
-    )
-    .bind(&access.project_id)
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await?;
-    Ok(stored.map(|(name, status, version)| {
+    let Ok(uuid) = Uuid::parse_str(id) else {
+        return Ok(None);
+    };
+    let project = Uuid::parse_str(&access.project_id).map_err(ApiError::internal)?;
+    let stored = crate::design::systems::find(state.pool(), &access.org_id, project, uuid)
+        .await
+        .map_err(ApiError::internal)?;
+    Ok(stored.map(|system| {
+        // A version is approved by itself: the newest one may still be a draft.
+        let status = if system.approved_version == Some(system.version) {
+            "approved"
+        } else {
+            "draft"
+        };
         json!({
-            "id": id, "name": name, "source": "project", "status": status, "version": version,
+            "id": id, "name": system.name, "source": "project", "status": status,
+            "version": system.version,
         })
     }))
 }
