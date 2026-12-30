@@ -4,7 +4,10 @@
 
 mod support;
 
-use std::{net::SocketAddr, path::Path, str::FromStr, time::SystemTime};
+#[path = "support/postgres.rs"]
+mod postgres;
+
+use std::net::SocketAddr;
 
 use axum::{routing::get, Router};
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -17,7 +20,6 @@ use prdm_server::{
     permissions::Action,
 };
 use sha2::Sha256;
-use sqlx::{postgres::PgConnectOptions, Connection, PgConnection, PgPool};
 
 const SECRET: &str = "test-secret-test-secret-test-secret-0001";
 
@@ -52,51 +54,6 @@ INSERT INTO api_tokens (org_id, kind, user_id, name, prefix, secret_hash, scopes
          CASE WHEN t = 'revoked' THEN now() END, 'dev'
   FROM unnest(ARRAY['live', 'expired', 'revoked']) t;
 "#;
-
-/// A new database with the schema and the seed; returns a pool on it as `prdm_app`.
-async fn database() -> PgPool {
-    let url = |name: &str| {
-        let value = std::env::var(name).unwrap_or_else(|_| panic!("{name} is not set"));
-        PgConnectOptions::from_str(&value).unwrap()
-    };
-    let (owner, app) = (url("PRDM_TEST_OWNER_URL"), url("PRDM_TEST_APP_URL"));
-    let nanos = SystemTime::UNIX_EPOCH.elapsed().unwrap().as_nanos();
-    let name = format!("rustauth_{nanos}");
-
-    let mut admin = PgConnection::connect_with(&owner).await.unwrap();
-    sqlx::raw_sql(&format!("CREATE DATABASE {name}"))
-        .execute(&mut admin)
-        .await
-        .unwrap();
-    let mut db = PgConnection::connect_with(&owner.database(&name))
-        .await
-        .unwrap();
-    sqlx::raw_sql(&format!(
-        "GRANT CONNECT ON DATABASE {name} TO prdm_app; GRANT USAGE ON SCHEMA public TO prdm_app"
-    ))
-    .execute(&mut db)
-    .await
-    .unwrap();
-
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packages/db/migrations");
-    let mut files: Vec<_> = std::fs::read_dir(folder)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "sql"))
-        .collect();
-    files.sort();
-    for file in files {
-        let sql = std::fs::read_to_string(&file).unwrap();
-        for statement in sql.split("--> statement-breakpoint") {
-            sqlx::raw_sql(statement)
-                .execute(&mut db)
-                .await
-                .unwrap_or_else(|error| panic!("{}: {error}", file.display()));
-        }
-    }
-    sqlx::raw_sql(SEED).execute(&mut db).await.unwrap();
-    PgPool::connect_with(app.database(&name)).await.unwrap()
-}
 
 async fn show(access: ProjectAccess) -> String {
     let publish = access.require(Action::Publish).is_ok();
@@ -140,7 +97,7 @@ async fn call(server: SocketAddr, method: &str, path: &str, user: &str) -> (u16,
 #[tokio::test]
 #[ignore = "needs a throwaway Postgres, see the top of this file"]
 async fn a_session_opens_only_the_projects_its_user_can_see() {
-    let pool = database().await;
+    let pool = postgres::database(SEED).await;
     let name = session_cookie_name(None, "http://localhost");
     let server = support::serve(
         Router::new()
@@ -191,7 +148,7 @@ async fn scopes(token: Token) -> String {
 #[tokio::test]
 #[ignore = "needs a throwaway Postgres, see the top of this file"]
 async fn only_a_live_token_of_the_database_gets_in() {
-    let pool = database().await;
+    let pool = postgres::database(SEED).await;
     let auth = BearerAuth::new(pool.clone(), false, &[]);
     let server = support::serve(Router::new().route("/", get(scopes)).with_state(auth)).await;
     for (name, status) in [
