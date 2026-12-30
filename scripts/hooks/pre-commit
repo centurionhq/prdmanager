@@ -12,8 +12,8 @@
  *   - `cargo fmt --check`, then `cargo clippy` and `cargo test`, when a `.rs`, `Cargo.toml` or
  *     `Cargo.lock` is staged
  *
- * No test that needs FalkorDB or Postgres runs here: `pre-push` runs the whole `db` project and the e2e
- * journey before anything leaves the machine, so a commit needs no database at all.
+ * No test that needs FalkorDB or Postgres runs here: `pre-push` runs the `db` tests related to the
+ * change before anything leaves the machine, so a commit needs no database at all.
  *
  * Skipped entirely (exits 0 immediately, runs nothing) when `PRDM_SKIP_HOOKS=1` is set; `git commit
  * --no-verify` skips it too, natively, without this script ever running.

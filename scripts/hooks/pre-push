@@ -5,26 +5,17 @@
  * pre-push` wrapper that `exec`s this file directly, so editing this script is enough to change what the
  * installed hook does.
  *
- * Runs, in order, cutting at the first failure (README.md "Tests y CI" table):
+ * Runs only the tests related to what the branch changes since it left `origin/main`, cutting at the
+ * first failure:
  *   1. npm run build
- *   2. npm run test:unit
- *   3. npm run check:test-projects   (WO-400/review follow-up -- catches a test file landing in zero or
- *      more than one Vitest project; `vitest list` enumerates every individual test case, not just
- *      files, so this genuinely takes minutes on the full suite and belongs here, not in CI's own
- *      sync-check budget or pre-commit's ~90s one)
- *   4. npm run test:services:check   (WO-401 -- fails fast with an actionable message if falkordb-test/
- *      postgres-test aren't up, instead of letting `test:db` hang or error obscurely)
- *   5. npm run test:db
- *   6. npm run test:e2e's runner (`scripts/run-db-tests.mjs e2e`): the Playwright journey of
- *      `packages/server/tests/e2e`
+ *   2. the unit tests Vitest relates to the change (`--changed`)
+ *   3. npm run check:test-projects, when a test file or the Vitest config changes
+ *   4. npm run test:services:check, then the `db` tests related to the change
+ *   5. the `packages/db` suites, when the migrations or the test services change (nothing imports them)
+ *   6. the gateway parity suites, when `crates/server` changes
  *
- * This is where the tests with databases run: `pre-commit` runs none of them.
- *
- * Stages 5 and 6 use the parallel instances `npm run test:services` started, and run serially without them.
- *
- * Before stage 6, checks whether Playwright's Chromium build is installed (`findChromiumInstallDir`) and
- * fails with the exact fix (`npx playwright install chromium`) instead of letting Playwright itself blow
- * up mid-run with a much less actionable stack trace.
+ * The e2e journey is not part of a push: run `npm run test:e2e` once a body of work is complete.
+ * `PRDM_PUSH_FULL=1 git push` runs every test and the e2e journey.
  *
  * Skipped entirely (exits 0 immediately, runs nothing) when `PRDM_SKIP_HOOKS=1` is set; `git push
  * --no-verify` skips it too, natively, without this script ever running.
@@ -39,7 +30,7 @@
 import { spawnSync } from 'node:child_process';
 import process from 'node:process';
 import { resolve } from 'node:path';
-import { findChromiumInstallDir, isSkipped, runStages } from './pre-push-lib.mjs';
+import { findChromiumInstallDir, isSkipped, planPush, runStages } from './pre-push-lib.mjs';
 
 if (isSkipped()) {
   process.exit(0);
@@ -76,13 +67,42 @@ function e2eStage() {
   return { success: result.status === 0, exitCode: result.status ?? 1 };
 }
 
+/** @param {...string} args */
+function gitOutput(...args) {
+  const result = spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' });
+  return result.status === 0 ? result.stdout.trim() : null;
+}
+
+/**
+ * @param {string} command
+ * @param {string[]} args
+ * @returns {() => import('./pre-push-lib.mjs').StageOutcome}
+ */
+function commandStage(command, args) {
+  return () => {
+    const result = spawnSync(command, args, { cwd: ROOT, stdio: 'inherit', env: process.env });
+    if (result.error) return { success: false, message: `failed to start "${command}": ${result.error.message}` };
+    return { success: result.status === 0, exitCode: result.status ?? 1 };
+  };
+}
+
+const base = gitOutput('merge-base', 'origin/main', 'HEAD');
+const diff = base === null ? null : gitOutput('diff', '--name-only', base, 'HEAD');
+const plan = planPush(diff === null ? null : diff.split('\n').filter(Boolean));
+const scope = plan.full ? [] : ['--changed', base ?? 'HEAD', '--passWithNoTests'];
+const dbTests = resolve(ROOT, 'scripts', 'run-db-tests.mjs');
+
 const stages = [
   { name: 'build', run: npmStage('build') },
-  { name: 'test:unit', run: npmStage('test:unit') },
-  { name: 'check:test-projects', run: npmStage('check:test-projects') },
-  { name: 'test:services:check', run: npmStage('test:services:check') },
-  { name: 'test:db', run: npmStage('test:db') },
-  { name: 'e2e', run: e2eStage },
+  ...(plan.unit
+    ? [{ name: 'test:unit', run: commandStage('npx', ['vitest', 'run', '--project', 'unit-node', '--project', 'unit-jsdom', ...scope]) }]
+    : []),
+  ...(plan.testProjects ? [{ name: 'check:test-projects', run: npmStage('check:test-projects') }] : []),
+  ...(plan.db || plan.schema || plan.gateway ? [{ name: 'test:services:check', run: npmStage('test:services:check') }] : []),
+  ...(plan.db ? [{ name: 'test:db', run: commandStage(process.execPath, [dbTests, ...scope]) }] : []),
+  ...(plan.schema ? [{ name: 'test:db schema', run: commandStage(process.execPath, [dbTests, 'packages/db/']) }] : []),
+  ...(plan.gateway ? [{ name: 'test:db gateway', run: commandStage(process.execPath, [dbTests, 'gateway']) }] : []),
+  ...(plan.full ? [{ name: 'e2e', run: e2eStage }] : []),
 ];
 
 const result = await runStages(stages);

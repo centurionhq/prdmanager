@@ -666,7 +666,7 @@ PRD-008 separa la suite en tests sin BD y tests con BD, y mueve casi toda la val
 | Etapa | Qué corre | BD |
 |---|---|---|
 | **pre-commit** | A la vez: `npm run typecheck` y `vitest related --run` sobre los archivos staged (proyectos `unit-node`/`unit-jsdom`). Los tests con BD no corren acá, ni los relacionados con el cambio: los corre pre-push | **No** |
-| **pre-push** | `npm run build` → `npm run test:unit` → `npm run check:test-projects` → chequeo de servicios → `npm run test:db` → e2e de Playwright (`npm run test:e2e`) | Sí, completa |
+| **pre-push** | `npm run build` y solo las pruebas relacionadas con lo que la rama cambia desde `origin/main` (unitarias, con BD; las de `packages/db` si cambian las migraciones o los servicios; la paridad de la puerta si cambia `crates/server`). El e2e se corre a mano al cerrar un cuerpo de trabajo (`npm run test:e2e`); `PRDM_PUSH_FULL=1 git push` corre todo | Sí, las relacionadas |
 | **CI (GitHub Actions)** | solo `npm audit` | **No** |
 
 Comandos:
@@ -697,12 +697,12 @@ npm run hooks:install -- --fix
 
 Cómo evitar los hooks: `PRDM_SKIP_HOOKS=1` (la misma variable que respeta `commit-msg`) antes del comando, o `git commit --no-verify` / `git push --no-verify`.
 
-> **Evitar el pre-push deja el cambio sin ninguna validación contra BD.** Desde PRD-008, CI ya no levanta el grafo ni Postgres: la única red de seguridad contra regresiones que solo se ven con BD real es el pre-push local (o correr `npm run test:db` y el e2e a mano antes de pushear). Un `--no-verify`, un `PRDM_SKIP_HOOKS=1` o un clone sin `hooks:install` pueden llegar a `main` sin haber corrido un solo test contra BD.
+> **Evitar el pre-push deja el cambio sin ninguna validación contra BD.** Desde PRD-008, CI ya no levanta el grafo ni Postgres: la única red de seguridad contra regresiones que solo se ven con BD real es el pre-push local (que solo corre lo relacionado con el cambio: `PRDM_PUSH_FULL=1 git push` corre todo). Un `--no-verify`, un `PRDM_SKIP_HOOKS=1` o un clone sin `hooks:install` pueden llegar a `main` sin haber corrido un solo test contra BD.
 
 **Dónde va un test nuevo.** La clasificación es por directorio (ver `vitest.config.ts` en la raíz para los patterns exactos):
 - Sin BD (`test:unit`, proyectos `unit-node`/`unit-jsdom`): `packages/*/tests/unit/**/*.test.ts`, `packages/*/tests/client/**/*.{test.ts,test.tsx}` y `packages/app/tests/collab/**/*.test.ts`.
 - Con BD (`test:db`, proyecto `db`): `packages/*/tests/{integration,e2e,collab,isolation,learning}/**/*.test.ts` (excepto `packages/app/tests/collab`, que va sin BD).
-- Playwright (`*.spec.ts`) no matchea ningún proyecto de Vitest; corre aparte, solo en el pre-push.
+- Playwright (`*.spec.ts`) no matchea ningún proyecto de Vitest; corre aparte: a mano, o con `PRDM_PUSH_FULL=1 git push`.
 
 Si un test que abre FalkorDB o Postgres queda mal ubicado en `tests/unit`, el guardarraíl de `packages/testkit` (`openTestDb` en `db.ts`, `openTestPg` en `pg.ts`) lo detecta: con `PRDM_TEST_NO_DB=1` (la variable que el proyecto `unit-node`/`unit-jsdom` setea automáticamente) esos helpers lanzan un error explícito en lugar de intentar conectar, indicando que el test usa BD y debe moverse a un directorio de integración. `npm run check:test-projects` complementa esto verificando que cada archivo de test pertenece a exactamente un proyecto de Vitest (ni cero ni dos) -- corre dentro del pre-push.
 
