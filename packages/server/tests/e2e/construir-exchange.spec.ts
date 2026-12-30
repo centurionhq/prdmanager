@@ -10,6 +10,7 @@ import { fakeEgress } from '../helpers/egress.js';
 import { expectNoViolations } from './accessibility-helpers.js';
 import { VIEWPORTS } from './construir-helpers.js';
 import { PASSWORD, startJourney, stopJourney, type Journey } from './harness.js';
+import { RUST_STACK } from './rust-stack.js';
 
 // Hostile on purpose: a script, a handler and a tracker that must not survive.
 const PAGE = `<!doctype html><html lang="es"><head><title>Panel de atrasos</title><style>body{font-family:sans-serif;padding:24px}h1{color:teal}</style></head>
@@ -43,6 +44,8 @@ const model: LlmClient = {
     }
   },
 };
+
+test.skip(RUST_STACK, 'the fake egress cannot be given to the Rust gateway, and nothing here may reach the network');
 
 let journey: Journey;
 

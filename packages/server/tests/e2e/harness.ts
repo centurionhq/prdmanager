@@ -18,6 +18,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey } from 'jose';
 import { FalkorGraphDatabase, type GraphDatabase } from '@prdm/core';
+import { switchCollabOwner } from '@prdm/db';
 import { assertDbAllowed, createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, useWorkerDb, type PgTestDb } from '@prdm/testkit';
 import { buildServer } from '../../src/build-server.js';
 import { createDesignJobRunner } from '../../src/design/generate-job.js';
@@ -36,6 +37,7 @@ import { FakeMailer } from '../../src/mailer.js';
 import { mutationHeaders } from '../helpers/csrf.js';
 import { seedUser, type SeededUser } from '../helpers/seed-auth.js';
 import { buildTestServerEnv } from '../helpers/test-env.js';
+import { injectThrough, logServedByPreview, RUST_STACK, rustNodeDeps, rustPorts, startRustStack } from './rust-stack.js';
 
 /** Fixed (never OS-assigned) and distinct from the demo server's own 4601 — see this module's own doc
  * comment above. */
@@ -71,6 +73,8 @@ export interface Journey {
   preview?: ReturnType<typeof createPreviewServer>;
   designJobs?: JobRunner;
   exportJobs?: JobRunner;
+  /** Only with `E2E_STACK=rust`. */
+  rust?: Awaited<ReturnType<typeof startRustStack>>;
   app: Awaited<ReturnType<typeof buildServer>>;
   pg: PgTestDb;
   graphDb: GraphDatabase;
@@ -176,15 +180,23 @@ export async function startJourney(options: { llmScript?: FakeLlmScript; llmClie
   // logged by Hocuspocus itself (this file's own harmless, already-documented teardown-ordering noise),
   // never a failure this test's own assertions ever see.
   const renderer = createRenderService();
-  const app = buildServer({ renderer, ...(options.egress ? { egress: options.egress } : {}), env, pool: pg.appPool, mailer: new FakeMailer(), logger: Boolean(process.env.E2E_DEBUG), graphDb, llmClient, githubOidcJwks: jwks, staticDir: APP_DIST });
+  const rustDeps = RUST_STACK ? await rustNodeDeps(env, pg, E2E_PORT) : undefined;
+  const app = buildServer({ renderer, ...(options.egress ? { egress: options.egress } : {}), env, pool: pg.appPool, mailer: new FakeMailer(), logger: Boolean(process.env.E2E_DEBUG), graphDb, llmClient, githubOidcJwks: jwks, staticDir: APP_DIST, ...rustDeps });
   await app.ready();
-  await app.listen({ port: E2E_PORT, host: '127.0.0.1' });
+  await app.listen({ port: RUST_STACK ? rustPorts(E2E_PORT).node : E2E_PORT, host: '127.0.0.1' });
+  // With the Rust stack its gateway has the public port and draws, exports and serves the previews.
+  const rust = RUST_STACK
+    ? await startRustStack({ env, port: E2E_PORT, llm: llmClient, designs: Boolean(options.designs), falkor: config.falkor, jwk: { ...jwk, kid: OIDC_KID, alg: 'RS256' }, appDist: APP_DIST })
+    : undefined;
+  if (rust) app.inject = injectThrough(E2E_BASE_URL) as unknown as typeof app.inject;
 
   const preview = env.preview && createPreviewServer({ pool: pg.appPool, secret: env.betterAuthSecret, appOrigin: E2E_BASE_URL, logger: app.log, data: createDataResolver({ pool: pg.appPool, projectSource: createProjectSource({ pool: pg.appPool, graphDb }), fetcher: connectorFetcherFrom(pg.appPool, env, createConnectorEgress(env, () => {})) }) });
-  if (preview) await new Promise<void>((done) => preview.listen(PREVIEW_PORT, '127.0.0.1', done));
-  const designJobs = options.designs ? createDesignJobRunner({ pool: pg.appPool, graphDb, llmClient, env, pollMs: 100, heartbeatMs: 200 }) : undefined;
+  // The gateway sends what it does not serve of a preview here; the path carries a token, so only the method is kept.
+  if (rust) preview?.on('request', (request) => logServedByPreview(request.method));
+  if (preview) await new Promise<void>((done) => preview.listen(RUST_STACK ? rustPorts(E2E_PORT).nodePreview : PREVIEW_PORT, '127.0.0.1', done));
+  const designJobs = options.designs && !rust ? createDesignJobRunner({ pool: pg.appPool, graphDb, llmClient, env, pollMs: 100, heartbeatMs: 200 }) : undefined;
   designJobs?.start();
-  const exportJobs = options.designs ? createExportJobRunner({ pool: pg.appPool, renderer, pollMs: 100, heartbeatMs: 200 }) : undefined;
+  const exportJobs = options.designs && !rust ? createExportJobRunner({ pool: pg.appPool, renderer, pollMs: 100, heartbeatMs: 200 }) : undefined;
   exportJobs?.start();
 
   const alice = await seedUser(env, pg.appPool, PASSWORD);
@@ -244,6 +256,7 @@ export async function startJourney(options: { llmScript?: FakeLlmScript; llmClie
     preview,
     designJobs,
     exportJobs,
+    rust,
   };
 }
 
@@ -252,7 +265,9 @@ export async function stopJourney(journey: Journey): Promise<void> {
   await journey.exportJobs?.stop();
   journey.preview?.closeAllConnections();
   journey.preview?.close();
+  await journey.rust?.close();
   await journey.app.close();
+  if (journey.rust) await switchCollabOwner(journey.pg.ownerPool, 'node');
   await journey.graphDb.close();
   removeDir(journey.tmpRoot);
   await journey.pg.close();

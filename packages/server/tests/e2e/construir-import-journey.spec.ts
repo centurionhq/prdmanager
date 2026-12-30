@@ -12,6 +12,7 @@ import { createEgress } from '../../src/net/egress.js';
 import { expectNoViolations } from './accessibility-helpers.js';
 import { VIEWPORTS } from './construir-helpers.js';
 import { PASSWORD, startJourney, stopJourney, type Journey } from './harness.js';
+import { RUST_STACK } from './rust-stack.js';
 
 const HOSTS = ['site.centurion.test', 'rebind.centurion.test', 'api.github.com', 'api.figma.com'];
 const contents = (path: string) => `https://api.github.com/repos/acme/web/contents/${path}`;
@@ -78,6 +79,8 @@ const model: LlmClient = {
     }
   },
 };
+
+test.skip(RUST_STACK, 'the fake egress cannot be given to the Rust gateway, and nothing here may reach the network');
 
 let journey: Journey;
 const imports = { allowedHosts: HOSTS, figmaToken: 'figma-e2e-token', credentialOrgs: [] as string[] };
