@@ -342,7 +342,8 @@ impl Update {
                     let local_clock = state
                         .entry(id.client)
                         .or_insert_with(|| txn.store.blocks.get_clock(&id.client));
-                    let offset = (*local_clock as i32) - (id.clock as i32);
+                    // prdm: in `i64`; clocks use the whole of `u32`.
+                    let offset = i64::from(*local_clock) - i64::from(id.clock);
 
                     // prdm: clocks before the end of the list may only fill a hole. Anything else
                     // would overwrite a block other blocks point to.
@@ -368,7 +369,7 @@ impl Update {
                             txn.integrate_skip(
                                 BlockRange::new(
                                     ID::new(id.client, *local_clock),
-                                    offset.abs() as u32,
+                                    offset.unsigned_abs() as u32,
                                 ),
                                 0,
                             );

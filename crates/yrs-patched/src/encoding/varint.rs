@@ -269,7 +269,8 @@ fn read_var_i64<R: Read>(reader: &mut R) -> Result<i64, Error> {
     }
     loop {
         r = reader.read_u8()?;
-        num |= (r as i64 & 0b01111111 as i64) << len;
+        // prdm: wraps as in release, as the unsigned readers do; an over-long number is not a panic.
+        num |= (r as i64 & 0b01111111 as i64).wrapping_shl(len);
         len += 7;
         if r < 0b10000000 as u8 {
             return Ok(if is_negative { -num } else { num });
@@ -363,7 +364,8 @@ impl SignedVarInt for i64 {
         }
         loop {
             r = reader.read_u8()?;
-            num |= (r as i64 & 0b01111111 as i64) << len;
+            // prdm: wraps as in release, as the unsigned readers do; an over-long number is not a panic.
+        num |= (r as i64 & 0b01111111 as i64).wrapping_shl(len);
             len += 7;
             if r < 0b10000000 as u8 {
                 let num = if is_negative { -num } else { num };

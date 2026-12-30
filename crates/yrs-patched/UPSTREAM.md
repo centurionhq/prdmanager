@@ -33,3 +33,6 @@ copied here, and fail.
 - **Client ids over 53 bits** (`block.rs`). A debug assertion on a value read from the wire; removed.
 - **JSON content** (`block.rs`). Decoded one string more than encoded, so encoding a state with such a block
   pending panicked.
+- **Clocks past 2^31** (`update.rs`, `varint.rs`). The offset of a block was computed in `i32`: the hole
+  before it was skipped and later searches underflowed. A debug-only shift overflow in the signed varint
+  reader now wraps as in release.

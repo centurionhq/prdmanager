@@ -185,6 +185,17 @@ fn a_client_id_past_53_bits() {
     assert!(Update::decode_v1(&update).is_ok());
 }
 
+/// The offset of a block was computed in `i32`: from clock 2^31 on it was pushed at the start of the
+/// list without the hole before it, and the next search in that list underflowed.
+#[test]
+fn a_clock_past_i32_max() {
+    apply_checked(&[
+        // Client 1, clock 2^31, "a" in `body`.
+        &[1, 1, 1, 0x80, 0x80, 0x80, 0x80, 0x08, 4, 1, 4, b'b', b'o', b'd', b'y', 1, b'a', 0],
+        &[1, 1, 1, 0, 4, 1, 4, b'b', b'o', b'd', b'y', 1, b'b', 0],
+    ]);
+}
+
 /// JSON content was decoded with one string more than it was encoded with, so a pending update holding
 /// it could not be read back: encoding the state panicked.
 #[test]
