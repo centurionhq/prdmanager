@@ -1597,6 +1597,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "prdm-agent"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "futures-util",
+ "getrandom 0.3.4",
+ "regex",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "prdm-server"
 version = "0.1.0"
 dependencies = [

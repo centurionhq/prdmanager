@@ -1,0 +1,158 @@
+//! The port to the model (`llm-client.ts`) and the charging of its calls.
+
+use std::{
+    future::Future,
+    sync::{Arc, Mutex, PoisonError},
+};
+
+use serde::Serialize;
+
+use crate::{
+    history::{estimate_tokens, BYTES_PER_TOKEN},
+    message::{utf16_len, Message, ToolCall, ToolDefinition, Usage},
+    signal::Signal,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LlmFinish {
+    Stop,
+    ToolCalls,
+    Length,
+    Aborted,
+}
+
+/// What the model says. Every call ends with `Done` or `Error`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(
+    tag = "type",
+    rename_all = "snake_case",
+    rename_all_fields = "camelCase"
+)]
+pub enum LlmEvent {
+    Token {
+        text: String,
+    },
+    Reasoning {
+        chars: u64,
+        text: String,
+    },
+    ToolCall {
+        tool_call: ToolCall,
+    },
+    Usage(Usage),
+    Done {
+        finish_reason: LlmFinish,
+    },
+    /// A fixed message, never the provider's words.
+    Error {
+        code: &'static str,
+        message: &'static str,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReasoningEffort {
+    None,
+    Low,
+    High,
+    Max,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct ChatRequest<'a> {
+    pub messages: &'a [Message],
+    pub tools: &'a [ToolDefinition],
+    pub max_tokens: u64,
+    pub reasoning_effort: Option<ReasoningEffort>,
+}
+
+pub trait Llm: Send + Sync {
+    fn stream_chat(
+        &self,
+        request: ChatRequest<'_>,
+        signal: &Signal,
+        emit: &mut (dyn FnMut(LlmEvent) + Send),
+    ) -> impl Future<Output = ()> + Send;
+}
+
+/// What a set of calls has cost. Clones share the count.
+#[derive(Clone, Debug, Default)]
+pub struct Meter(Arc<Mutex<(u64, Vec<Usage>)>>);
+
+impl Meter {
+    #[must_use]
+    pub fn tokens(&self) -> u64 {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).0
+    }
+
+    /// What the provider reported of each call that got to report.
+    #[must_use]
+    pub fn usages(&self) -> Vec<Usage> {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .1
+            .clone()
+    }
+
+    fn add(&self, tokens: u64, usage: Option<Usage>) {
+        let mut state = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        state.0 += tokens;
+        state.1.extend(usage);
+    }
+}
+
+/// Passes a call's events through and charges it however it ends. The provider reports usage last, so a call
+/// that errored or was aborted is charged an estimate: otherwise aborting would use the model for free.
+pub(crate) async fn metered_call<L: Llm>(
+    llm: &L,
+    request: ChatRequest<'_>,
+    signal: &Signal,
+    meter: &Meter,
+    emit: &mut (dyn FnMut(LlmEvent) + Send),
+) {
+    let mut reported = None;
+    let mut output = 0;
+    llm.stream_chat(request, signal, &mut |event| {
+        match &event {
+            LlmEvent::Usage(usage) => reported = Some(*usage),
+            LlmEvent::Token { text } => output += utf16_len(text),
+            LlmEvent::Reasoning { chars, .. } => output += chars,
+            LlmEvent::ToolCall { tool_call } => {
+                output += utf16_len(&tool_call.name) + utf16_len(&tool_call.arguments_json);
+            }
+            LlmEvent::Done { .. } | LlmEvent::Error { .. } => {}
+        }
+        emit(event);
+    })
+    .await;
+    let tokens = reported.map_or_else(
+        || {
+            let prompt: u64 = request.messages.iter().map(estimate_tokens).sum();
+            let tools = serde_json::to_string(request.tools).unwrap_or_default();
+            prompt + (utf16_len(&tools) + output).div_ceil(BYTES_PER_TOKEN)
+        },
+        |usage| usage.total_tokens,
+    );
+    meter.add(tokens, reported);
+}
+
+/// A model whose calls are charged to `meter`: for the sub-turns a hook launches.
+#[derive(Debug)]
+pub struct Metered<'a, L> {
+    pub llm: &'a L,
+    pub meter: Meter,
+}
+
+impl<L: Llm> Llm for Metered<'_, L> {
+    async fn stream_chat(
+        &self,
+        request: ChatRequest<'_>,
+        signal: &Signal,
+        emit: &mut (dyn FnMut(LlmEvent) + Send),
+    ) {
+        metered_call(self.llm, request, signal, &self.meter, emit).await;
+    }
+}

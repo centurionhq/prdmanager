@@ -1,0 +1,26 @@
+[package]
+name = "prdm-agent"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+# The same versions as `prdm-server`, which is who will use it.
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std", "clock"] }
+futures-util = "0.3"
+getrandom = "0.3"
+regex = "1"
+reqwest = { version = "=0.13.6", default-features = false, features = ["stream", "rustls"] }
+serde = { version = "1", features = ["derive"] }
+# The request to the provider keeps its keys in order, as in Node.
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
+tokio = { version = "=1.55.1", features = ["macros", "sync", "time"] }
+tracing = "0.1"
+
+[dev-dependencies]
+tokio = { version = "=1.55.1", features = ["macros", "rt-multi-thread", "test-util", "time"] }
+
+[lints]
+workspace = true

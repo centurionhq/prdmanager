@@ -3,15 +3,18 @@
 ## Veredicto
 
 **GO.** Todo lo que el cliente DeepSeek y el bucle del agente hacen en el cable se puede hacer en Rust con las
-dependencias que `crates/server` ya tiene. El prototipo vive solo en `crates/server/tests/deepseek/` y no es
-código de producción.
+dependencias que `crates/server` ya tiene.
+
+El prototipo de esta prueba ya no existe: desde WO-1363 la biblioteca es `crates/agent` (todavía sin usar en
+el gateway) y la comparación contra Node vive en `crates/agent/tests/differential/`. Lo que sigue describe la
+prueba como se hizo.
 
 Alcance de la prueba: un servidor falso local con respuestas guionadas, al que hablan el cliente y el bucle
 de Node (los reales, de `packages/server`) y el prototipo Rust. No se llamó a la API real ni se usó una clave.
 
 ```bash
 npm ci
-cargo test -p prdm-server --test deepseek
+cargo test -p prdm-agent --test differential
 ```
 
 ## Qué se comparó
@@ -75,3 +78,14 @@ El prototipo confirma que alcanzan `reqwest` (stream), `tokio`, `serde_json` con
 decodificador SSE propio de unas 50 líneas. Al pasarlo a producción: un `reqwest::Client` compartido (el
 prototipo crea uno por llamada), un canal de eventos en lugar del callback, errores con causa registrada y
 redactada, y el caso 3 resuelto.
+
+## Estado en `crates/agent` (WO-1363)
+
+- Diferencia 1: el aborto informa `aborted`, conserva el texto ya recibido y no entrega la llamada cortada.
+  Node no se cambió.
+- Diferencia 3: las dos mitades de un emoji se juntan (texto, razonamiento y argumentos); una mitad sola se
+  lee como U+FFFD.
+- Diferencia nueva: el resumen de la ventana corta cada pedido anterior a 200 unidades; si el corte cae en
+  medio de un emoji, Node manda la mitad y Rust la omite.
+- Los argumentos de cada herramienta los valida quien implementa `Tools`, con su propio mensaje de error
+  (diferencias 4 y 5 siguen abiertas).

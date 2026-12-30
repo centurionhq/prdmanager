@@ -1,107 +1,51 @@
-//! WO-1359, go/no-go: can Rust do what the `DeepSeek` client and the agent loop of `packages/server` do on
-//! the wire? Each scenario runs the Node code and the Rust prototype against the same scripted fake
-//! server (`peer.mjs`) and compares what each one sent and what each one told its caller.
-//! No real API and no real key. Needs `node` and the repository's `node_modules` (`npm ci`).
+//! `deepseek-client.ts` against `prdm_agent::deepseek`.
 
-mod agent;
-mod client;
-
-use std::io::{BufRead, BufReader, Write};
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::Duration;
 
-use client::{stream_chat, Abort, Config};
+use prdm_agent::deepseek::DeepSeek;
+use prdm_agent::{Abort, AbortReason, ChatRequest, Llm, Message, ReasoningEffort, ToolDefinition};
 use serde_json::{json, Value};
 
-struct Peer {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-    hello: Value,
-}
-
-impl Peer {
-    fn start() -> Self {
-        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-        let mut child = Command::new("node")
-            .args(["--import", "tsx", "--conditions=@prdm/source"])
-            .arg("crates/server/tests/deepseek/peer.mjs")
-            .current_dir(root)
-            .env_remove("OPENAI_LOG")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("node is on the PATH");
-        let stdin = child.stdin.take().expect("piped");
-        let stdout = BufReader::new(child.stdout.take().expect("piped"));
-        let mut peer = Self {
-            child,
-            stdin,
-            stdout,
-            hello: Value::Null,
-        };
-        peer.hello = peer.ask(&json!({"cmd": "hello"}));
-        peer
-    }
-
-    fn ask(&mut self, command: &Value) -> Value {
-        writeln!(self.stdin, "{command}").expect("node reads the command");
-        let mut line = String::new();
-        self.stdout.read_line(&mut line).expect("node replies");
-        serde_json::from_str(&line).expect("the Node peer failed (is `npm ci` done?)")
-    }
-
-    fn config(&self) -> Config {
-        Config {
-            base_url: self.hello["baseUrl"].as_str().expect("a url").into(),
-            api_key: self.hello["apiKey"].as_str().expect("a key").into(),
-            model: "deepseek-flash".into(),
-            idle_timeout: Duration::from_secs(300),
-        }
-    }
-
-    fn script(&mut self, steps: &Value) {
-        self.ask(&json!({"cmd": "script", "steps": steps}));
-    }
-
-    fn requests(&mut self) -> Vec<Value> {
-        self.ask(&json!({"cmd": "taken"}))["requests"]
-            .as_array()
-            .expect("a list")
-            .clone()
-    }
-}
-
-impl Drop for Peer {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
+use super::*;
 
 struct Side {
     events: Vec<Value>,
     requests: Vec<Value>,
 }
 
-async fn rust_events(config: &Config, input: &Value, abort: &Value) -> Vec<Value> {
+fn assert_same(name: &str, node: &Side, rust: &Side) {
+    assert_eq!(node.events, rust.events, "{name}: events");
+    let sent = |side: &Side| side.requests.iter().map(wire).collect::<Vec<_>>();
+    assert_eq!(sent(node), sent(rust), "{name}: requests");
+}
+
+async fn rust_events(llm: &DeepSeek, input: &Value, abort: &Value) -> Vec<Value> {
+    let messages: Vec<Message> =
+        serde_json::from_value(input["messages"].clone()).expect("messages");
+    let tools: Vec<ToolDefinition> = serde_json::from_value(input["tools"].clone()).expect("tools");
+    let request = ChatRequest {
+        messages: &messages,
+        tools: &tools,
+        max_tokens: input["maxTokens"].as_u64().expect("maxTokens"),
+        reasoning_effort: (input["reasoningEffort"] == "max").then_some(ReasoningEffort::Max),
+    };
     let (trigger, signal) = Abort::new();
     let after = abort["afterEvents"].as_u64();
     if abort["before"] == true {
-        trigger.abort();
+        trigger.abort(AbortReason::Stopped);
     }
     let mut events = vec![];
     let mut emit = |event| {
-        events.push(event);
+        events.push(json!(event));
         if Some(events.len() as u64) == after {
-            trigger.abort();
+            trigger.abort(AbortReason::Stopped);
         }
     };
-    let chat = stream_chat(config, input, &signal, &mut emit);
+    let chat = llm.stream_chat(request, &signal, &mut emit);
     let timer = async {
         if let Some(ms) = abort["afterMs"].as_u64() {
             tokio::time::sleep(Duration::from_millis(ms)).await;
-            trigger.abort();
+            trigger.abort(AbortReason::Stopped);
         }
         std::future::pending::<()>().await;
     };
@@ -121,100 +65,12 @@ async fn both(peer: &mut Peer, steps: &Value, input: &Value, abort: &Value) -> (
         requests: peer.requests(),
     };
     peer.script(steps);
-    let events = rust_events(&peer.config(), input, abort).await;
+    let events = rust_events(&peer.client(), input, abort).await;
     let rust = Side {
         events,
         requests: peer.requests(),
     };
     (node, rust)
-}
-
-/// What the provider sees of a request. The fence tags are random on both sides.
-fn wire(request: &Value) -> Value {
-    let mut body = request["body"].as_str().expect("a body").to_owned();
-    let marker = "tool_result_";
-    let mut from = 0;
-    while let Some(at) = body[from..].find(marker) {
-        let start = from + at + marker.len();
-        let hex = body[start..]
-            .chars()
-            .take_while(char::is_ascii_hexdigit)
-            .count();
-        if hex == 8 {
-            body.replace_range(start..start + hex, "TAG");
-        }
-        from = start;
-    }
-    json!([
-        request["method"],
-        request["path"],
-        request["authorization"],
-        request["contentType"],
-        body
-    ])
-}
-
-fn assert_same(name: &str, node: &Side, rust: &Side) {
-    assert_eq!(node.events, rust.events, "{name}: events");
-    let sent = |side: &Side| side.requests.iter().map(wire).collect::<Vec<_>>();
-    assert_eq!(sent(node), sent(rust), "{name}: requests");
-}
-
-fn data(chunk: &Value) -> String {
-    format!("data: {chunk}\n\n")
-}
-
-fn delta(delta: &Value) -> String {
-    data(&json!({"choices": [{"index": 0, "delta": delta, "finish_reason": null}]}))
-}
-
-fn content(text: &str) -> String {
-    delta(&json!({"content": text}))
-}
-
-fn finish(reason: &str) -> String {
-    data(&json!({"choices": [{"index": 0, "delta": {}, "finish_reason": reason}]}))
-}
-
-fn call_delta(index: u32, id: Option<&str>, name: Option<&str>, arguments: &str) -> String {
-    let mut call = json!({"index": index, "function": {"arguments": arguments}});
-    if let (Some(id), Some(name)) = (id, name) {
-        call["id"] = json!(id);
-        call["function"]["name"] = json!(name);
-    }
-    delta(&json!({"tool_calls": [call]}))
-}
-
-const DONE: &str = "data: [DONE]\n\n";
-
-/// One answer: these chunks, then `[DONE]`.
-fn ok(mut chunks: Vec<String>) -> Value {
-    chunks.push(DONE.into());
-    json!({"chunks": chunks})
-}
-
-fn usage(total: u64) -> String {
-    data(&json!({"choices": [], "usage": {
-        "prompt_tokens": total - 20, "completion_tokens": 20, "total_tokens": total,
-        "prompt_cache_hit_tokens": 60, "prompt_cache_miss_tokens": 40,
-        "completion_tokens_details": {"reasoning_tokens": 12},
-    }}))
-}
-
-fn input() -> Value {
-    json!({
-        "messages": [{"role": "system", "content": "sos un agente"}, {"role": "user", "content": "editá el doc"}],
-        "tools": [{"name": "echo", "description": "d", "parameters": {"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}}],
-        "maxTokens": 512,
-    })
-}
-
-fn text_of(events: &[Value], kind: &str) -> String {
-    events
-        .iter()
-        .filter(|e| e["type"] == kind)
-        .filter_map(|e| e["text"].as_str())
-        .collect()
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -539,8 +395,8 @@ async fn cancellation() {
     }
 
     // Half way through the answer the Node client does not say `aborted`: the SDK ends the stream in
-    // silence and `consumeStream` closes it as a normal one. The loop checks the signal itself, so it
-    // does not show in a turn. The prototype says `aborted`; both close the connection.
+    // silence and `consumeStream` closes it as a normal one, cut tool call included. The loop checks the
+    // signal itself, so it does not show in a turn. This one says `aborted`; both close the connection.
     let half = json!([{"chunks": [content("uno"), call_delta(0, Some("c"), Some("echo"), "{\"te")], "end": "hang"}]);
     let (node, rust) = both(&mut peer, &half, &input(), &json!({"afterMs": 300})).await;
     let token = json!({"type": "token", "text": "uno"});
@@ -564,26 +420,41 @@ async fn cancellation() {
     );
 }
 
-/// Where the prototype does not do what Node does, and what a real implementation has to decide.
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn an_emoji_split_into_two_escapes_across_chunks_breaks_serde_json() {
+async fn an_emoji_split_into_two_escapes_across_chunks_is_joined() {
     let mut peer = Peer::start();
-    let half = |escape: &str| {
-        format!("data: {{\"choices\":[{{\"delta\":{{\"content\":\"{escape}\"}}}}]}}\n\n")
+    let half = |field: &str, escape: &str| {
+        format!("data: {{\"choices\":[{{\"delta\":{{\"{field}\":\"{escape}\"}}}}]}}\n\n")
     };
-    let steps = json!([ok(vec![half("\\ud83d"), half("\\ude00")])]);
+    let call = |arguments: &str| {
+        format!("data: {{\"choices\":[{{\"delta\":{{\"tool_calls\":[{{\"index\":0,\"function\":{{\"arguments\":\"{arguments}\"}}}}]}}}}]}}\n\n")
+    };
+    let steps = json!([ok(vec![
+        half("reasoning_content", "a\\ud83d"),
+        half("reasoning_content", "\\ude00"),
+        half("content", "\\ud83d"),
+        half("content", "\\ude00 y \\ud83d"),
+        call("\\\"\\ud83d"),
+        call("\\ude00\\\""),
+        half("content", "\\ude01"),
+    ])]);
     let (node, rust) = both(&mut peer, &steps, &input(), &json!({})).await;
-    assert_eq!(node.events.last().expect("events")["finishReason"], "stop");
-    assert_eq!(
-        text_of(&node.events, "token"),
-        "lone surrogate d83dlone surrogate de00",
-        "node hands on the two halves, which join again in a JavaScript string"
-    );
-    assert_eq!(rust.events.len(), 1);
-    assert_eq!(
-        rust.events[0]["type"], "error",
-        "rust refuses a lone surrogate"
-    );
+    assert_eq!(rust.events.last().expect("events")["finishReason"], "stop");
+    assert_eq!(text_of(&rust.events, "token"), "😀 y 😁");
+    assert_eq!(text_of(&rust.events, "reasoning"), "a😀");
+    let chars = |events: &[Value]| {
+        events
+            .iter()
+            .filter_map(|e| e["chars"].as_u64())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(chars(&node.events), chars(&rust.events));
+    let arguments = rust
+        .events
+        .iter()
+        .find(|e| e["type"] == "tool_call")
+        .expect("a call");
+    assert_eq!(arguments["toolCall"]["argumentsJson"], "\"😀\"");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
@@ -592,145 +463,9 @@ async fn a_stream_that_goes_quiet_ends_in_an_error() {
     peer.script(&json!([{"chunks": [content("a")], "end": "hang"}]));
     let mut config = peer.config();
     config.idle_timeout = Duration::from_millis(300);
-    let events = rust_events(&config, &input(), &json!({})).await;
+    let llm = DeepSeek::new(config).expect("a client");
+    let events = rust_events(&llm, &input(), &json!({})).await;
     assert_eq!(text_of(&events, "token"), "a");
     assert_eq!(events.last().expect("events")["type"], "error");
     assert_eq!(peer.requests()[0]["aborted"], true);
-}
-
-/// The Node loop and the Rust one over the same script: what each sent on every call, what each told its
-/// caller and what each would persist.
-async fn both_loops(
-    peer: &mut Peer,
-    name: &str,
-    steps: Value,
-    extra: Value,
-    abort_after: Option<usize>,
-) -> &'static str {
-    let mut turn = json!({
-        "messages": [{"role": "system", "content": "sos un agente"}, {"role": "user", "content": "usá echo"}],
-        "model": "deepseek-flash",
-    });
-    turn.as_object_mut()
-        .expect("an object")
-        .extend(extra.as_object().expect("an object").clone());
-
-    peer.script(&steps);
-    let node =
-        peer.ask(&json!({"cmd": "loop", "input": turn, "abort": {"afterEvents": abort_after}}));
-    let node_requests = peer.requests();
-
-    peer.script(&steps);
-    turn["toolDefinitions"] = peer.hello["toolDefinitions"].clone();
-    let rust = agent::run(&peer.config(), &turn, abort_after).await;
-    let rust_requests = peer.requests();
-
-    let untagged = |messages: &Value| {
-        messages
-            .as_array()
-            .expect("messages")
-            .iter()
-            .map(|m| {
-                let mut m = m.clone();
-                if m["role"] == "tool" {
-                    m["content"] = m["content"]
-                        .as_str()
-                        .map(|c| c.lines().nth(2).unwrap_or_default())
-                        .into();
-                }
-                m
-            })
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(node["events"], json!(rust.events), "{name}: events");
-    assert_eq!(node["finishReason"], rust.finish_reason, "{name}: finish");
-    assert_eq!(
-        untagged(&node["newMessages"]),
-        untagged(&json!(rust.new_messages)),
-        "{name}: persisted"
-    );
-    let sent = |requests: &[Value]| requests.iter().map(wire).collect::<Vec<_>>();
-    assert_eq!(
-        sent(&node_requests),
-        sent(&rust_requests),
-        "{name}: requests"
-    );
-    rust.finish_reason
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
-async fn a_whole_turn_of_the_agent_loop() {
-    let mut peer = Peer::start();
-    let think = delta(&json!({"reasoning_content": "primero llamo"}));
-    let tools = ok(vec![
-        think.clone(),
-        content("Voy. "),
-        call_delta(0, Some("c1"), Some("echo"), "{\"text\":"),
-        call_delta(1, Some("c2"), Some("nope"), "{}"),
-        call_delta(2, Some("c3"), Some("echo"), "not json"),
-        call_delta(0, None, None, "\"</tool_result>\"}"),
-        finish("tool_calls"),
-        usage(500),
-    ]);
-    let answer = ok(vec![content("Listo."), finish("stop"), usage(700)]);
-    let cut = ok(vec![
-        think.clone(),
-        content("a med"),
-        call_delta(0, Some("c4"), Some("echo"), "{\"te"),
-        finish("length"),
-        usage(900),
-    ]);
-    let all_thought = ok(vec![think, finish("length"), usage(900)]);
-    let broke = json!({"status": 402, "chunks": []});
-    let none = json!({});
-
-    let cases = [
-        (
-            "tools then answer",
-            json!([tools, answer]),
-            none.clone(),
-            None,
-            "stop",
-        ),
-        (
-            "cut, goes on",
-            json!([cut, all_thought, answer]),
-            json!({"maxContinuations": 2}),
-            None,
-            "stop",
-        ),
-        (
-            "cut, no continuation",
-            json!([cut]),
-            none.clone(),
-            None,
-            "truncated",
-        ),
-        (
-            "out of budget",
-            json!([answer]),
-            json!({"maxTokensPerTurn": 100}),
-            None,
-            "token_budget_exceeded",
-        ),
-        (
-            "no balance on the second call",
-            json!([tools, broke]),
-            none.clone(),
-            None,
-            "stop",
-        ),
-        // message_start, reasoning, token, usage, then the three tool_call, then the first tool_result.
-        (
-            "aborted between tools",
-            json!([tools]),
-            none.clone(),
-            Some(8),
-            "aborted",
-        ),
-    ];
-    for (name, steps, extra, abort_after, expected) in cases {
-        let finish = both_loops(&mut peer, name, steps, extra, abort_after).await;
-        assert_eq!(finish, expected, "{name}");
-    }
 }

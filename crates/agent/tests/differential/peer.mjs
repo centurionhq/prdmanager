@@ -1,23 +1,28 @@
-// The Node half of `main.rs` (WO-1359): a scripted fake of DeepSeek on 127.0.0.1 plus the real Node client
-// and agent loop run against it. The Rust prototype talks to the same server. One JSON command per line in,
-// one JSON reply per line out.
+// The Node half of the differential tests of `prdm-agent`: a scripted fake of DeepSeek on 127.0.0.1 plus the
+// real Node client, agent loop and history functions run against it. The Rust library talks to the same
+// server. One JSON command per line in, one JSON reply per line out.
 import { createServer } from 'node:http';
 import { z } from 'zod';
-import { runAgentLoop } from '../../../../packages/server/src/agent/agent-loop.ts';
+import * as agentLoop from '../../../../packages/server/src/agent/agent-loop.ts';
+import { elideOldToolResults } from '../../../../packages/server/src/agent/context-window.ts';
+import { fenceDesignContext } from '../../../../packages/server/src/agent/design-context.ts';
 import { createDeepSeekClient } from '../../../../packages/server/src/agent/deepseek-client.ts';
 import { getNodeTool } from '../../../../packages/server/src/agent/tools/get-node.ts';
 import { buildToolDefinitions } from '../../../../packages/server/src/agent/tools/index.ts';
+import { summarizeWrittenContent } from '../../../../packages/server/src/agent/written-content.ts';
 
 const API_KEY = 'fake-key';
 const quiet = { error() {}, warn() {}, info() {}, debug() {} };
 
-const echoTool = {
-  name: 'echo',
-  description: 'Returns its text.',
+const tool = (name, extra = {}) => ({
+  name,
+  description: `The ${name} tool.`,
   inputSchema: z.object({ text: z.string() }),
   permission: getNodeTool.permission,
-  execute: async (_ctx, input) => ({ echo: input.text }),
-};
+  execute: async (_ctx, input) => ({ [name]: input.text }),
+  ...extra,
+});
+const tools = [tool('echo'), tool('write', { writes: true }), tool('check'), tool('ask', { terminal: true })];
 
 let script = [];
 let requests = [];
@@ -94,24 +99,40 @@ async function chat({ input, abort }) {
 async function loop({ input, abort }) {
   const llmClient = createDeepSeekClient({ apiKey: API_KEY, baseUrl, logger: quiet });
   const { signal, seen } = aborter(abort);
-  const turn = runAgentLoop({ ...input, llmClient, signal, tools: [echoTool], toolCtx: { loadSubject: async () => ({ orgRole: 'owner' }) } });
+  const { found, review, ...rest } = input;
+  const checkpoints = [];
+  const verification = found && { checkTool: 'check', run: async () => found, ...(review ? { review: async () => ({ role: 'user', content: review }) } : {}) };
+  const turn = agentLoop.runAgentLoop({ ...rest, llmClient, signal, tools, toolCtx: { loadSubject: async () => ({ orgRole: 'owner' }) }, verification, checkpoint: async (messages) => void checkpoints.push(messages.length) });
   const events = [];
   let step = await turn.next();
   for (; !step.done; step = await turn.next()) {
     events.push(step.value);
     seen();
   }
-  return { events, newMessages: step.value.newMessages, finishReason: step.value.finishReason };
+  return { events, newMessages: step.value.newMessages, finishReason: step.value.finishReason, chargedTokens: step.value.chargedTokens, checkpoints };
 }
 
+const pure = {
+  bound: ([messages, maxMessages, maxTokens, step]) => agentLoop.boundMessagesForResend(messages, maxMessages, maxTokens, step ?? undefined),
+  summary: ([messages]) => agentLoop.compactedSummary(messages),
+  elide: ([messages]) => elideOldToolResults(messages),
+  written: ([messages]) => summarizeWrittenContent(messages),
+  sealReplayed: ([messages]) => agentLoop.sealReplayedHistory(messages),
+  sealUnanswered: ([messages]) => agentLoop.sealUnansweredToolCalls(messages),
+  issues: ([messages]) => agentLoop.toolCallSequenceIssues(messages),
+  estimate: ([messages]) => messages.map(agentLoop.estimateTokens),
+  design: ([message]) => fenceDesignContext(message),
+};
+
 const commands = {
-  hello: () => ({ baseUrl, apiKey: API_KEY, toolDefinitions: buildToolDefinitions([echoTool]) }),
+  hello: () => ({ baseUrl, apiKey: API_KEY, toolDefinitions: buildToolDefinitions(tools) }),
   script: ({ steps }) => {
     script = steps;
     requests = [];
     return {};
   },
   taken: async () => ({ requests: await taken() }),
+  pure: ({ name, args }) => ({ result: pure[name](args) ?? null }),
   chat,
   loop,
 };
