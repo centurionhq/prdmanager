@@ -269,6 +269,13 @@ pub(super) async fn restore(
     let doc = Doc::find(state, access, param(&params, "doc_id")).await?;
     let version_no = parse_int(param(&params, "version_no"))
         .ok_or_else(|| ApiError::validation("versionNo must be an integer"))?;
+    // Nothing writes into an archived or generated document, a restore included.
+    if doc.row.origin == "generated" || doc.row.workflow_state == "archived" {
+        return Err(ApiError::conflict(format!(
+            "{} is archived or generated: no version can be restored into it",
+            doc.row.doc_id
+        )));
+    }
     detached(async move {
         let mut tx = doc.state.tenant(&doc.access.org_id).await?;
         let snapshot: Option<Option<Vec<u8>>> = sqlx::query_scalar(

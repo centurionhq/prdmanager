@@ -12,6 +12,7 @@ import type { CollabDocuments } from '../collab/collab-documents.js';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
+import { isDocumentForcedReadOnly } from '../collab/authorize-document.js';
 import { captureDocumentVersion } from '../collab/versions.js';
 import { restoreDocumentVersion, VersionHasNoSnapshotError, VersionNotFoundError } from '../collab/restore.js';
 import type { ServerEnv } from '../env.js';
@@ -238,6 +239,8 @@ export function registerDocumentVersionRoutes(app: FastifyInstance, opts: Regist
 
       const versionNo = Number.parseInt(req.params.versionNo, 10);
       if (!Number.isInteger(versionNo)) throw new ValidationError('versionNo must be an integer');
+      // Nothing writes into an archived or generated document, a restore included.
+      if (isDocumentForcedReadOnly(existing.document)) throw new ConflictError(`${req.params.docId} is archived or generated: no version can be restored into it`);
 
       try {
         const version = await restoreDocumentVersion(pool, collab, {
