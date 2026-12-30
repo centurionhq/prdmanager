@@ -31,3 +31,5 @@ copied here, and fail.
 - **Declared counts** (`update.rs`, `any.rs`, `block.rs`, `state_vector.rs`, `awareness.rs`). A few bytes
   declaring billions of entries reserved them up front; the reservation is now capped and grows as read.
 - **Client ids over 53 bits** (`block.rs`). A debug assertion on a value read from the wire; removed.
+- **JSON content** (`block.rs`). Decoded one string more than encoded, so encoding a state with such a block
+  pending panicked.

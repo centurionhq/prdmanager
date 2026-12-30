@@ -184,3 +184,17 @@ fn a_client_id_past_53_bits() {
     ];
     assert!(Update::decode_v1(&update).is_ok());
 }
+
+/// JSON content was decoded with one string more than it was encoded with, so a pending update holding
+/// it could not be read back: encoding the state panicked.
+#[test]
+fn pending_json_content() {
+    let pending = [1, 1, 1, 5, 2, 1, 4, b'b', b'o', b'd', b'y', 1, 1, b'1', 0];
+    let update = Update::decode_v1(&pending).expect("one string, as declared");
+    let doc = document(false);
+    doc.transact_mut().apply_update(update).expect("it applies");
+    let state = doc
+        .transact()
+        .encode_state_as_update_v1(&StateVector::default());
+    assert!(Update::decode_v1(&state).is_ok());
+}
