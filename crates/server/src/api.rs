@@ -210,3 +210,46 @@ pub(crate) async fn finish(
     }
     response
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{router, Router, Settings};
+
+    fn settings(flags: &[&str]) -> Settings {
+        Settings::from_vars(|name| {
+            let value = match name {
+                "DATABASE_URL" => "postgres://prdm_app:unused@127.0.0.1:1/unused",
+                "BETTER_AUTH_SECRET" => "0123456789abcdef0123456789abcdef",
+                "PRDM_PUBLIC_URL" => "http://127.0.0.1:1",
+                "FALKORDB_PASSWORD" | "DEEPSEEK_API_KEY" => "unused",
+                "SMTP_HOST" => "127.0.0.1",
+                "SMTP_PORT" => "1",
+                "EMAIL_FROM" | "SMTP_FROM" => "a@example.test",
+                flag if flags.contains(&flag) => "1",
+                _ => return None,
+            };
+            Some(value.to_owned())
+        })
+        .unwrap()
+        .unwrap()
+    }
+
+    /// Axum panics on two modules that serve one method of one path.
+    #[tokio::test]
+    async fn every_switch_of_the_gateway_builds_together() {
+        let all = [
+            "PRDM_GATEWAY_AGENT",
+            "PRDM_GATEWAY_AUTH",
+            "PRDM_GATEWAY_DESIGN",
+            "PRDM_GATEWAY_EXPORTS",
+            "PRDM_GATEWAY_ROUTES",
+        ];
+        let _ = router(&settings(&all), false, Router::new());
+    }
+
+    #[tokio::test]
+    async fn what_was_added_is_off_unless_asked_for() {
+        let off = settings(&[]);
+        assert!(!off.design && !off.routes && off.agent.is_none() && off.auth.is_none());
+    }
+}
