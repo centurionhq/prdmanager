@@ -137,6 +137,23 @@ describe('Comentar', () => {
     expect(within(list).getAllByRole('button', { name: 'Resolver' })).toHaveLength(2);
   });
 
+  it('reads them again when a job ends, which resolves them after the design already moved on', async () => {
+    const list = [comment('k1')];
+    withComments(list);
+    const job = { id: 'j1', designId: 'd1', status: 'running' as const, attempt: 1, queuePosition: null, errorCode: null, createdAt: AT, startedAt: AT, finishedAt: null };
+    const running = { jobs: [job], availability: { enabled: true, reason: null }, quota: null };
+    const ended = { ...running, jobs: [{ ...job, status: 'succeeded' as const, finishedAt: AT }] };
+    const jobs = [running];
+    const api = renderConstruir({ jobs });
+    await frame();
+    await mode('Comentar');
+    expect(await within(await panel()).findByRole('heading', { name: 'Comentarios · 1' })).toBeTruthy();
+    // The design keeps its revision: only the job says that something changed.
+    list[0] = { ...list[0]!, status: 'resolved', resolvedAt: AT };
+    api.jobs.mockResolvedValue(ended);
+    expect(await within(await panel()).findByText('Resuelto', {}, { timeout: 5000 })).toBeTruthy();
+  });
+
   it('says why the comments could not be read, and reads them again', async () => {
     const api = withComments();
     api.list.mockRejectedValueOnce(new Error('sin red'));

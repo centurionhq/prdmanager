@@ -293,7 +293,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
   const [tweaked, setTweaked] = useState<StyleChange | null>(null);
   const current = (change: StyleChange | null): StyleChange | null => (change && (designOf(change.designId)?.revision ?? 0) <= change.revision ? change : null);
 
-  const comments = useDesignComments(orgSlug, projectSlug, ordered, mode === 'comment');
+  const comments = useDesignComments(orgSlug, projectSlug, ordered, jobs, mode === 'comment');
 
   // The floating bar of the picked element; an earlier version is only looked at.
   const elementId = selection?.element?.elementId;

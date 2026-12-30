@@ -124,6 +124,9 @@ async function ask(page: Page, text: string): Promise<void> {
   if (await conversation.isVisible()) await conversation.click();
   const message = page.getByRole('textbox', { name: 'Mensaje' });
   await message.fill(text);
+  // While a turn is still streaming Enter does nothing and the text stays: the model having been asked (or an
+  // answer showing) does not mean that turn is over.
+  await expect(page.getByRole('button', { name: 'Enviar', exact: true })).toBeEnabled();
   await message.press('Enter');
 }
 
