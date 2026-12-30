@@ -5,13 +5,13 @@ Los pasos los corre una persona, en el checkout que ejecuta `prdm-server.service
 
 ## Antes
 
-1. Anotar el commit: `git -C "$LIVE" rev-parse HEAD`.
-2. Copiar la unit instalada: `cp ~/.config/systemd/user/prdm-server.service{,.bak}`.
+1. Fijar el checkout: `LIVE=$(systemctl --user show -p WorkingDirectory --value prdm-server.service)`.
+2. Anotar el commit: `git -C "$LIVE" rev-parse HEAD`.
+3. Copiar la unit instalada: `cp ~/.config/systemd/user/prdm-server.service{,.bak}`.
 
 ## Desplegar
 
 ```bash
-LIVE=$(systemctl --user show -p WorkingDirectory --value prdm-server.service)
 cd "$LIVE"
 git pull --ff-only
 npm ci
