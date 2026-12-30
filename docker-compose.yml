@@ -58,6 +58,18 @@ services:
   postgres:
     <<: *postgres-common
     container_name: prdmanager-postgres
+    # PRD-050: sized for data of a few hundred MB. Measured idle after a 141 MB workload: 165 MiB with the defaults,
+    # 58 MiB with these. Not on postgres-test, which serves parallel test workers.
+    command:
+      - postgres
+      - -c
+      - shared_buffers=32MB
+      - -c
+      - io_method=sync
+      - -c
+      - max_logical_replication_workers=0
+      - -c
+      - jit=off
     ports:
       - "127.0.0.1:${PRDM_POSTGRES_PORT:-5432}:5432"
     volumes:

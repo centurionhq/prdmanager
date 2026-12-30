@@ -3,6 +3,7 @@ use std::net::SocketAddr;
 use axum::Router;
 
 /// Serves `app` on a free loopback port.
+#[allow(dead_code)] // not every test binary starts one
 pub async fn serve(app: Router) -> SocketAddr {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
@@ -20,5 +21,13 @@ pub async fn gateway(upstream: SocketAddr, trust_proxy: bool) -> SocketAddr {
         _ => None,
     })
     .unwrap();
-    serve(prdm_server::app(&config)).await
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let app = prdm_server::app(&config);
+    tokio::spawn(prdm_server::serve(
+        listener,
+        app,
+        prdm_server::HEADER_READ_TIMEOUT,
+    ));
+    address
 }

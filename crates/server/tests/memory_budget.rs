@@ -1,0 +1,62 @@
+//! WO-1233 (ADR-018): the gateway at rest stays within `docs/model/memory-budget.json`.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::process::{Child, Command, Stdio};
+
+const BUDGET: &str = include_str!("../../../docs/model/memory-budget.json");
+
+struct Running(Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+/// The number after `"key":`, or after `key:` in `/proc/<pid>/status`.
+fn number(text: &str, key: &str) -> u64 {
+    let rest = &text[text.find(key).expect(key) + key.len()..];
+    let digits: String = rest
+        .chars()
+        .skip_while(|c| !c.is_ascii_digit())
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().expect(key)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn the_idle_gateway_stays_within_its_memory_budget() {
+    let mut gateway = Running(
+        Command::new(env!("CARGO_BIN_EXE_prdm-server"))
+            .env_clear()
+            .env("PRDM_GATEWAY_LISTEN", "127.0.0.1:0")
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut lines = BufReader::new(gateway.0.stdout.take().unwrap()).lines();
+    let listening = lines
+        .find_map(|line| {
+            let line = line.unwrap();
+            line.contains("listening").then_some(line)
+        })
+        .expect("the gateway says where it listens");
+    let port = number(&listening, "127.0.0.1:");
+
+    let mut stream = TcpStream::connect(("127.0.0.1", u16::try_from(port).unwrap())).unwrap();
+    stream
+        .write_all(b"GET /_gateway/health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")
+        .unwrap();
+    let mut response = String::new();
+    stream.read_to_string(&mut response).unwrap();
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
+
+    let status = std::fs::read_to_string(format!("/proc/{}/status", gateway.0.id())).unwrap();
+    let resident = number(&status, "VmRSS:") / 1024;
+    let budget = number(BUDGET, "\"gatewayIdleMiB\"");
+    println!("idle gateway: {resident} MiB, budget {budget} MiB");
+    assert!(resident <= budget, "{resident} MiB over {budget} MiB");
+}
