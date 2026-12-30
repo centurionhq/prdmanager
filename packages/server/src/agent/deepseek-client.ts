@@ -18,7 +18,7 @@
  * request id, a header value, or an upstream error body can never reach a client response or a log line
  * through this path.
  */
-import OpenAI from 'openai';
+import type OpenAI from 'openai';
 import type { ChatCompletionChunk } from 'openai/resources/chat/completions.js';
 import type { Logger } from 'openai/client.js';
 import { TEXT_ONLY_CAPABILITIES } from './llm-client.js';
@@ -199,12 +199,18 @@ async function* consumeStream(stream: AsyncIterable<ChatCompletionChunk>, signal
 
 export function createDeepSeekClient(options: DeepSeekClientOptions): LlmClient {
   const { apiKey, baseUrl = DEFAULT_DEEPSEEK_BASE_URL, model = DEFAULT_DEEPSEEK_MODEL, logger } = options;
-  const client = new OpenAI({ apiKey, baseURL: baseUrl, maxRetries: 1, logLevel: 'warn', logger });
+  // The SDK is loaded by the first turn, not by the server's start (SDD-174).
+  let connected: Promise<{ Sdk: typeof OpenAI; client: OpenAI }> | undefined;
+  const connect = () => (connected ??= import('openai').then(({ default: Sdk }) => ({ Sdk, client: new Sdk({ apiKey, baseURL: baseUrl, maxRetries: 1, logLevel: 'warn', logger }) })));
 
   return {
     capabilities: VISION_MODELS.has(model) ? { ...TEXT_ONLY_CAPABILITIES, vision: true } : TEXT_ONLY_CAPABILITIES,
     async *streamChat(input: StreamChatInput): AsyncGenerator<LlmEvent> {
+      let Sdk: typeof OpenAI | undefined;
       try {
+        const connection = await connect();
+        Sdk = connection.Sdk;
+        const { client } = connection;
         const stream = await client.chat.completions.create(
           {
             model,
@@ -229,7 +235,7 @@ export function createDeepSeekClient(options: DeepSeekClientOptions): LlmClient 
         // replaying the request from outside the process, because nothing anywhere recorded why the
         // call failed. `logger` is the redacting wrapper built in `main.ts`.
         logger?.error?.('deepseek streamChat failed', error);
-        const noBalance = error instanceof OpenAI.APIError && error.status === 402;
+        const noBalance = Sdk !== undefined && error instanceof Sdk.APIError && error.status === 402;
         yield { type: 'error', code: 'llm_error', message: noBalance ? NO_BALANCE_MESSAGE : FIXED_ERROR_MESSAGE };
       }
     },

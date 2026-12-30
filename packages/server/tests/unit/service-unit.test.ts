@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
@@ -30,5 +30,14 @@ describe('service-unit', () => {
     writeFileSync(join(dir, 'a.service.template'), '');
     writeFileSync(join(dir, 'b.service.template'), '');
     expect(() => resolveServiceName({ env: {}, templateDir: dir })).toThrow(dir);
+  });
+
+  test('la unit arranca con node, el heap acotado y sin el lanzador de tsx', () => {
+    const unit = readFileSync(join(SERVICE_TEMPLATE_DIR, `${SERVICE_NAME}.template`), 'utf8').split('\n');
+    expect(unit).toContain(
+      'ExecStart=/usr/bin/env node --max-old-space-size=384 --max-semi-space-size=2 --env-file=.env --conditions=@prdm/source --import tsx REPO_ROOT/packages/server/src/main.ts',
+    );
+    expect(unit).toContain('Environment=MALLOC_ARENA_MAX=2');
+    expect(unit).toContain('Environment=PATH=NODE_BIN:/usr/bin:/bin');
   });
 });
