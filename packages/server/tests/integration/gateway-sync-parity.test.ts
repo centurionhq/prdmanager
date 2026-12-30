@@ -117,4 +117,91 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: sync', () => {
       expect([bad, (await onRust('POST', url, headers, bad)).status]).toEqual([bad, FORWARDED]);
     }
   });
+
+  const HEAD = 'a'.repeat(40);
+
+  /** A blueprint with a task, a baseline that covered its code and nothing reported yet. */
+  async function governed(settings: Record<string, unknown> = {}) {
+    const project = await parity.project(org.id);
+    await sql('UPDATE projects SET settings = $2 WHERE id = $1', [project.id, JSON.stringify(settings)]);
+    await publish(project, 'FR-001', 'FR', markdown('FR-001', 'FR', 'status: approved', '## Alcance\n\nx'));
+    await publish(project, 'SDD-001', 'SDD', markdown('SDD-001', 'SDD', 'status: active\narchitects: [FR-001]\nimpacts_paths: ["src/**"]', '## Tareas\n\n- [ ] una'));
+    await publish(project, 'WO-001', 'WO', markdown('WO-001', 'WO', 'status: pending\nimplements: [SDD-001]\nsource_task: s1'));
+    await sql(`INSERT INTO project_baselines (project_id, org_id, baseline) VALUES ($1, $2, '{"version":1,"docs":{},"governs":{"SDD-001":{"src/a.ts":"${'0'.repeat(64)}"}}}')`, [project.id, org.id]);
+    return project;
+  }
+
+  const report = (head = HEAD, extra: Record<string, unknown> = {}) =>
+    JSON.stringify({
+      schema_version: 1,
+      client: { prdm_version: '0.2.0', hash_algo_version: 1 },
+      branch: 'main',
+      head_sha: head,
+      docs_graph_version: '0',
+      impacts_hashes: { 'SDD-001': 'b'.repeat(64) },
+      governed: [{ blueprintId: 'SDD-001', refs: [{ key: 'src/a.ts', path: 'src/a.ts', symbol: null, hash: '1'.repeat(64) }] }],
+      governed_warnings: [{ blueprintId: 'SDD-001', message: 'aviso "uno"' }],
+      commits: [{ sha: head, parents: [], author: 'Ana', date: '2026-02-01T00:00:00.123456Z', subject: 'uno', refs: ['WO-001'], files: ['src/a.ts'] }],
+      dirty: [],
+      ...extra,
+    });
+
+  const reportUrl = (project: Project) => `/api/v1/projects/${project.graphProjectId}/code-reports`;
+  const keyed = (headers: Record<string, string>, key: string) => json({ ...headers, 'idempotency-key': key });
+
+  /** Everything a report may write, without ids or instants of the run. */
+  async function written(project: Project) {
+    const rows = async (text: string) => (await sql(text, [project.id])).map((row) => row.row);
+    return {
+      project: await rows('SELECT jsonb_build_array(graph_version, graph_dirty) AS row FROM projects WHERE id = $1'),
+      documents: await rows('SELECT jsonb_build_array(doc_id, published_raw, pending_editable_patch) AS row FROM documents WHERE project_id = $1 ORDER BY doc_id'),
+      commits: await rows(`SELECT to_jsonb(c) - 'project_id' - 'reporter_token_id' - 'first_seen_at' AS row FROM commits c WHERE project_id = $1 ORDER BY sha`),
+      state: await rows(`SELECT to_jsonb(s) - 'project_id' - 'latest_baseline_reported_at' AS row FROM project_code_state s WHERE project_id = $1`),
+      refs: await rows('SELECT jsonb_build_array(blueprint_id, ref_key, path, symbol, hash, hash_algo_version, head_sha) AS row FROM project_code_refs WHERE project_id = $1 ORDER BY blueprint_id, ref_key'),
+      baseline: await rows('SELECT baseline AS row FROM project_baselines WHERE project_id = $1'),
+      reports: await rows(`SELECT jsonb_build_array(idempotency_key, body_sha256, mode, head_sha, branch, result - 'reportId') AS row FROM code_reports WHERE project_id = $1 ORDER BY created_at`),
+    };
+  }
+
+  const withoutId = ({ status, body }: Answer) => {
+    const { reportId: _, ...rest } = body ?? {};
+    return { status, body: rest };
+  };
+
+  test('a preview report: the same answer and rows, once per idempotency key', async () => {
+    const [ofNode, ofRust] = [await governed(), await governed()];
+    const [a, b] = [await ciToken(ofNode, ['reports:write']), await ciToken(ofRust, ['reports:write'])];
+    const node = await onNode('POST', reportUrl(ofNode), keyed(a.headers, 'k1'), report());
+    const rust = await onRust('POST', reportUrl(ofRust), keyed(b.headers, 'k1'), report());
+    expect(withoutId(rust)).toEqual(withoutId(node));
+    expect(rust.body.mode).toBe('preview');
+    expect(rust.body.issues.length).toBeGreaterThan(0);
+    expect(await written(ofRust)).toEqual(await written(ofNode));
+
+    // The same key: the stored answer, by either server; another body is refused.
+    expect((await onRust('POST', reportUrl(ofRust), keyed(b.headers, 'k1'), report())).body).toEqual(rust.body);
+    expect((await onNode('POST', reportUrl(ofRust), keyed(b.headers, 'k1'), report())).body).toEqual(rust.body);
+    const other = await onRust('POST', reportUrl(ofRust), keyed(b.headers, 'k1'), report('c'.repeat(40)));
+    expect([other.status, other.body]).toEqual([422, { error: 'idempotency_mismatch' }]);
+
+    const stale = report(HEAD, { docs_graph_version: '7' });
+    expect(await onRust('POST', reportUrl(ofRust), keyed(b.headers, 'k2'), stale)).toEqual(await onNode('POST', reportUrl(ofNode), keyed(a.headers, 'k2'), stale));
+    expect(await onRust('POST', reportUrl(ofRust), json(b.headers), report())).toEqual(await onNode('POST', reportUrl(ofNode), json(a.headers), report()));
+    for (const bad of [report(HEAD, { extra: 1 }), report('XYZ'), report(HEAD, { dirty: [''] }), '{', report().replace('"symbol":null,', '')]) {
+      expect((await onRust('POST', reportUrl(ofRust), keyed(b.headers, 'k3'), bad)).status).toBe(FORWARDED);
+    }
+    expect(await written(ofRust)).toEqual(await written(ofNode));
+  });
+
+  test('a preview never replaces what a baseline said of a commit, and 30 reports a minute per token', async () => {
+    const project = await governed();
+    await sql(`INSERT INTO commits (project_id, sha, org_id, trust, author, date, subject, branches) VALUES ($1, $2, $3, 'baseline', 'CI', '2026-01-01', 'verified', '{main}')`, [project.id, HEAD, org.id]);
+    const token = await ciToken(project, ['reports:write']);
+    expect((await onRust('POST', reportUrl(project), keyed(token.headers, 'k'), report())).status).toBe(200);
+    expect((await sql('SELECT subject FROM commits WHERE project_id = $1', [project.id]))[0]!.subject).toBe('verified');
+    for (let i = 1; i < 30; i += 1) expect((await onRust('POST', reportUrl(project), keyed(token.headers, 'k'), report())).status).toBe(200);
+    const res = await fetch(parity.base + reportUrl(project), { method: 'POST', headers: keyed(token.headers, 'k'), body: report() });
+    expect(res.status).toBe(429);
+    expect(Number(res.headers.get('retry-after'))).toBeGreaterThan(0);
+  });
 });

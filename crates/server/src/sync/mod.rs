@@ -6,11 +6,17 @@
 //! written, and Node answers it as ever.
 
 mod governance;
+mod reports;
+
+use std::{
+    sync::{Arc, Mutex, PoisonError},
+    time::{Duration, Instant},
+};
 
 use axum::{
     body::{to_bytes, Body, Bytes},
     extract::Request,
-    http::{header, request::Parts, HeaderMap},
+    http::{header, request::Parts, HeaderMap, HeaderValue},
     response::{IntoResponse, Response},
     Extension, Router,
 };
@@ -20,7 +26,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use crate::{
-    auth::{BearerAuth, ProjectRole, Scope, Token},
+    auth::{BearerAuth, ProjectRole, Scope, Token, Windows},
     error::ApiError,
     permissions::{can, Action},
     state::AppState,
@@ -30,13 +36,37 @@ use crate::{
 #[derive(Clone)]
 struct Ctx {
     node: Router,
+    /// Calls per token. Node counts apart the ones forwarded to it.
+    reports: Calls,
+}
+
+type Calls = Arc<Mutex<Windows<String>>>;
+
+const WINDOW: Duration = Duration::from_secs(60);
+
+/// Counts a call of `token`; over `max` a minute, the 429 with its `retry-after`.
+fn limit(calls: &Calls, token: &str, max: u32) -> Result<(), Response> {
+    let now = Instant::now();
+    let key = token.to_owned();
+    let mut calls = calls.lock().unwrap_or_else(PoisonError::into_inner);
+    if calls.count(key.clone(), now, max, WINDOW) {
+        return Ok(());
+    }
+    let mut refused = ApiError::rate_limited().into_response();
+    let seconds = HeaderValue::from(calls.seconds_left(&key, now, WINDOW));
+    refused.headers_mut().insert(header::RETRY_AFTER, seconds);
+    Err(refused)
 }
 
 /// `node` takes what is not answered here.
 pub(crate) fn router(node: Router) -> Router<AppState> {
     Router::new()
         .merge(governance::router())
-        .route_layer(Extension(Ctx { node }))
+        .merge(reports::router())
+        .route_layer(Extension(Ctx {
+            node,
+            reports: Calls::default(),
+        }))
 }
 
 /// Hands the request to Node as it came.
@@ -137,4 +167,19 @@ async fn token_project(
         Ok(project)
     };
     found.await.map_err(IntoResponse::into_response)
+}
+
+/// `min` to `max` UTF-16 units, as zod counts.
+fn length(text: &str, min: usize, max: usize) -> bool {
+    (min..=max).contains(&text.encode_utf16().count())
+}
+
+/// `(MRD|PRD|FR|SDD|ADR|WO|ART|FB)-\d{3,9}`: the ids of `packages/contracts`.
+fn is_doc_id(text: &str) -> bool {
+    let kinds = ["MRD", "PRD", "FR", "SDD", "ADR", "WO", "ART", "FB"];
+    text.split_once('-').is_some_and(|(kind, number)| {
+        kinds.contains(&kind)
+            && (3..=9).contains(&number.len())
+            && number.bytes().all(|b| b.is_ascii_digit())
+    })
 }

@@ -155,6 +155,17 @@ impl<K: Clone + Eq + Hash> Windows<K> {
         entry.1 = entry.1.saturating_add(1);
         entry.1 <= max
     }
+
+    /// The seconds left of the window of `key`, for `retry-after`.
+    pub(crate) fn seconds_left(&self, key: &K, now: Instant, window: Duration) -> u64 {
+        let started = self.0.get(key).map_or(now, |(start, _)| *start);
+        window
+            .saturating_sub(now.duration_since(started))
+            .as_millis()
+            .div_ceil(1000)
+            .try_into()
+            .unwrap_or(u64::MAX)
+    }
 }
 
 /// The secret of a well-formed token whose checksum is right (`parseTokenString`).
