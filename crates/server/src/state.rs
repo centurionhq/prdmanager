@@ -20,6 +20,7 @@ use tokio::sync::OnceCell;
 use crate::{
     auth::{session_cookie_name, BearerAuth, SessionAuth},
     error::ApiError,
+    store::graph::GraphPublisher,
 };
 
 /// The query parameters [`AppState::graph_rows`] takes.
@@ -125,6 +126,10 @@ pub struct AppState {
     /// Connects on the first read, and again on the next one if that fails.
     falkor: Arc<OnceCell<FalkorAsyncClient>>,
     settings: Arc<Settings>,
+    /// Where the writes publish the graph.
+    graph: Option<GraphPublisher>,
+    /// `PRDM_TRUST_PROXY`.
+    trust_proxy: bool,
 }
 
 impl FromRef<AppState> for SessionAuth {
@@ -154,7 +159,23 @@ impl AppState {
             pool,
             falkor: Arc::default(),
             settings: Arc::new(settings.clone()),
+            trust_proxy,
+            // The same server and password as the reads, in the scheme of the `redis` client.
+            graph: GraphPublisher::new(
+                &settings.falkor_url.replacen("falkor:", "redis:", 1),
+                settings.namespace.clone(),
+            )
+            .map_err(|error| tracing::error!(%error, "writes of the graph are left to Node"))
+            .ok(),
         }
+    }
+
+    pub(crate) fn graph_publisher(&self) -> Option<&GraphPublisher> {
+        self.graph.as_ref()
+    }
+
+    pub(crate) fn trust_proxy(&self) -> bool {
+        self.trust_proxy
     }
 
     /// The `prdm_app` pool, for the tables without row level security (`user`, `organization`,

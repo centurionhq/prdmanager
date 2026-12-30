@@ -135,6 +135,12 @@ impl EngineTx {
         &self.project
     }
 
+    /// Whether committing would leave changes for the live editors, which only Node can apply.
+    #[must_use]
+    pub fn has_live_doc_syncs(&self) -> bool {
+        !self.live_doc_syncs.is_empty()
+    }
+
     /// The connection of the transaction, for the store functions.
     pub fn conn(&mut self) -> &mut PgConnection {
         &mut self.tx

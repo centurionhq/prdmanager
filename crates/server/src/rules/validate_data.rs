@@ -11,6 +11,8 @@ pub(crate) struct Rules {
     pub required_sections: HashMap<String, Vec<String>>,
     pub forbidden_static_fields: Vec<String>,
     pub forbidden_terminal_status: Vec<String>,
+    /// The content a new document of each kind starts from (`templateFor`).
+    pub templates: HashMap<String, String>,
 }
 
 pub(crate) static RULES: LazyLock<Rules> = LazyLock::new(|| {

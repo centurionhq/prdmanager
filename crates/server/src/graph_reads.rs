@@ -351,7 +351,7 @@ fn doc_id<'a>(query: &'a Query, name: &'a str) -> Result<Option<&'a str>, ApiErr
 
 /// The order of `String.prototype.localeCompare` in the default locale, for ASCII and the accented
 /// letters of Latin-1: punctuation, digits, letters; then accents; then lowercase first.
-fn locale_compare(a: &str, b: &str) -> Ordering {
+pub(crate) fn locale_compare(a: &str, b: &str) -> Ordering {
     const PUNCTUATION: &str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
     // Accented lowercase letters by accent, in the order the collation ranks the accents.
     const ACCENTS: [(&str, &str); 6] = [

@@ -158,14 +158,23 @@ async fn detail(
 ) -> Result<Json<Value>, ApiError> {
     access.require(Action::View)?;
     let mut tx = state.tenant(&access.org_id).await?;
-    let mut document = find(&mut tx, &access, &doc_id).await?;
+    Ok(Json(detail_of(&mut tx, &access, &doc_id).await?))
+}
+
+/// `{document}` with its latest version, as the transaction sees it.
+pub(crate) async fn detail_of(
+    tx: &mut Transaction<'static, Postgres>,
+    access: &ProjectAccess,
+    doc_id: &str,
+) -> Result<Value, ApiError> {
+    let mut document = find(tx, access, doc_id).await?;
     let sql = versions_sql("rendered_markdown", "ORDER BY version_no DESC LIMIT 1");
     document.latest_version = sqlx::query_as(&sql)
         .bind(&document.summary.id)
         .bind(&access.org_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut **tx)
         .await?;
-    Ok(Json(json!({ "document": document })))
+    Ok(json!({ "document": document }))
 }
 
 /// Never refuses the query: a `limit` or `offset` that makes no sense falls back to the default.

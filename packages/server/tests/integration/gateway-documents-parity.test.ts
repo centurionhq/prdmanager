@@ -63,8 +63,8 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: documents', () => {
     for (const id of ['PRD-002', 'PRD-999', 'search', '%C3%B1']) await parity.same(`${base}/${id}`, { cookie: owner.cookie, status: 404 });
     await denied('');
     await denied('/PRD-001');
-    // Writing stays in Node (here: nobody).
-    expect((await fetch(parity.base + base, { method: 'POST' })).status).toBe(502);
+    // This write stays in Node (here: nobody).
+    expect((await fetch(`${parity.base}${base}/FR-001/request-review`, { method: 'POST' })).status).toBe(502);
   });
 
   test('version list', async () => {

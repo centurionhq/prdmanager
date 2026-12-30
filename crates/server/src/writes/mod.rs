@@ -1,1 +1,303 @@
-//! The routes that write (SDD-178). None is served until it behaves as Node's does.
+//! The routes that write (SDD-178). Only what Rust finishes as Node would is answered here: whatever
+//! it would refuse, or does not do, is rolled back and forwarded to Node untouched, which then gives
+//! its own answer. Nothing is forwarded once a commit was tried.
+
+mod documents;
+mod feedback;
+mod publish;
+mod work_orders;
+
+use std::net::SocketAddr;
+
+use axum::{
+    body::{to_bytes, Body, Bytes},
+    extract::{ConnectInfo, FromRequestParts, RawPathParams, Request, State},
+    http::{header, request::Parts},
+    response::{IntoResponse, Response},
+    routing::{on, MethodFilter, MethodRouter},
+    Extension, Json, Router,
+};
+use serde_json::{Map, Value};
+use sqlx::PgConnection;
+use tower::ServiceExt;
+use uuid::Uuid;
+
+use crate::{
+    auth::ProjectAccess,
+    engine::{EngineTx, Project},
+    error::ApiError,
+    forwarded,
+    permissions::Action,
+    state::AppState,
+    store::{audit, StoreError},
+};
+
+/// Fastify's `bodyLimit`.
+const BODY_LIMIT: usize = 1_048_576;
+
+#[derive(Debug, Clone, Copy)]
+enum Route {
+    CreateDocument,
+    Publish,
+    GenerateWorkOrders,
+    Claim,
+    Complete,
+    Archive,
+    Context,
+    Inbox,
+    Candidates,
+    Triage,
+    Close,
+    Duplicate,
+    TriageBatch,
+}
+
+macro_rules! project {
+    ($rest:literal) => {
+        concat!(
+            "/api/app/organizations/{org_slug}/projects/{project_slug}/",
+            $rest
+        )
+    };
+}
+
+/// `node` is the proxy, for what is not finished here.
+pub(crate) fn router(node: Router) -> Router<AppState> {
+    Router::new()
+        .route(
+            project!("documents"),
+            serve(MethodFilter::POST, Route::CreateDocument),
+        )
+        .route(
+            project!("documents/{doc_id}/publish"),
+            serve(MethodFilter::POST, Route::Publish),
+        )
+        .route(
+            project!("documents/{doc_id}/generate-work-orders"),
+            serve(MethodFilter::POST, Route::GenerateWorkOrders),
+        )
+        .route(
+            project!("work-orders/{wo_id}/claim"),
+            serve(MethodFilter::POST, Route::Claim),
+        )
+        .route(
+            project!("work-orders/{wo_id}/complete"),
+            serve(MethodFilter::POST, Route::Complete),
+        )
+        .route(
+            project!("work-orders/{wo_id}/archive"),
+            serve(MethodFilter::POST, Route::Archive),
+        )
+        .route(
+            project!("work-orders/{wo_id}/context"),
+            serve(MethodFilter::GET, Route::Context),
+        )
+        .route(project!("inbox"), serve(MethodFilter::GET, Route::Inbox))
+        .route(
+            project!("feedback/{doc_id}/candidates"),
+            serve(MethodFilter::GET, Route::Candidates),
+        )
+        .route(
+            project!("feedback/{doc_id}/triage"),
+            serve(MethodFilter::POST, Route::Triage),
+        )
+        .route(
+            project!("feedback/{doc_id}/close"),
+            serve(MethodFilter::POST, Route::Close),
+        )
+        .route(
+            project!("feedback/{doc_id}/duplicate"),
+            serve(MethodFilter::POST, Route::Duplicate),
+        )
+        .route(
+            project!("feedback/triage-batch"),
+            serve(MethodFilter::POST, Route::TriageBatch),
+        )
+        .route_layer(Extension(node))
+}
+
+fn serve(method: MethodFilter, route: Route) -> MethodRouter<AppState> {
+    on(
+        method,
+        move |State(state): State<AppState>,
+              Extension(node): Extension<Router>,
+              request: Request| handle(route, state, node, request),
+    )
+}
+
+/// Why a request is not answered with a success from here.
+enum Stop {
+    Refuse(ApiError),
+    /// Node answers it. Only before anything is committed.
+    Node,
+}
+
+impl From<ApiError> for Stop {
+    fn from(error: ApiError) -> Self {
+        Self::Refuse(error)
+    }
+}
+
+impl From<StoreError> for Stop {
+    fn from(error: StoreError) -> Self {
+        tracing::debug!(%error, "write left to Node");
+        Self::Node
+    }
+}
+
+impl From<sqlx::Error> for Stop {
+    fn from(error: sqlx::Error) -> Self {
+        StoreError::from(error).into()
+    }
+}
+
+/// A request of a member of the project.
+struct Call {
+    state: AppState,
+    access: ProjectAccess,
+    /// `access.project_id`.
+    project: Uuid,
+    parts: Parts,
+    body: Bytes,
+    /// The parameter after the two of the project; empty in the routes without one.
+    id: String,
+}
+
+impl Call {
+    /// A write of the project, under its lock.
+    async fn begin(&self) -> Result<EngineTx, Stop> {
+        let pool = self.state.pool();
+        let project = Project::load(pool, &self.access.org_id, self.project).await?;
+        Ok(EngineTx::begin(pool, project).await?)
+    }
+
+    /// Commits and publishes the graph, unless it cannot be done whole from here.
+    async fn commit(&self, tx: EngineTx) -> Result<(), Stop> {
+        let Some(graph) = self.state.graph_publisher() else {
+            return Err(Stop::Node);
+        };
+        if tx.has_live_doc_syncs() {
+            return Err(Stop::Node);
+        }
+        tx.commit(Some(graph)).await.map_err(not_committed)?;
+        Ok(())
+    }
+
+    /// The body as an object; `{}` when there is none. Anything else is for Node to judge.
+    fn body(&self) -> Result<Map<String, Value>, Stop> {
+        let kind = self.parts.headers.get(header::CONTENT_TYPE);
+        let Some(kind) = kind else {
+            return if self.body.is_empty() {
+                Ok(Map::new())
+            } else {
+                Err(Stop::Node)
+            };
+        };
+        let kind = kind.to_str().map_err(|_| Stop::Node)?;
+        let essence = kind.split(';').next().unwrap_or_default().trim();
+        if !essence.eq_ignore_ascii_case("application/json") {
+            return Err(Stop::Node);
+        }
+        serde_json::from_slice(&self.body).map_err(|_| Stop::Node)
+    }
+
+    fn require(&self, action: Action) -> Result<(), Stop> {
+        Ok(self.access.require(action)?)
+    }
+
+    /// The audit row of the write, in its own transaction.
+    async fn audit(
+        &self,
+        conn: &mut PgConnection,
+        action: &str,
+        target: &str,
+        metadata: Value,
+    ) -> Result<(), StoreError> {
+        let Value::Object(metadata) = metadata else {
+            return Err(StoreError::Refused(
+                "audit metadata must be an object".into(),
+            ));
+        };
+        let peer = self.parts.extensions.get::<ConnectInfo<SocketAddr>>();
+        let ip = peer.map(|ConnectInfo(peer)| {
+            forwarded::client_ip(&self.parts.headers, peer.ip(), self.state.trust_proxy())
+                .to_string()
+        });
+        let agent = self.parts.headers.get(header::USER_AGENT);
+        audit::record(
+            conn,
+            &audit::Entry {
+                project_id: Some(self.project),
+                actor_type: "user".to_owned(),
+                actor_id: self.access.user_id.clone(),
+                action: action.to_owned(),
+                target: target.to_owned(),
+                metadata,
+                ip,
+                user_agent: agent.and_then(|agent| agent.to_str().ok().map(str::to_owned)),
+            },
+        )
+        .await
+    }
+}
+
+/// A failure of the commit itself: it may or may not have happened, so it is never forwarded.
+fn not_committed(error: impl std::fmt::Display) -> Stop {
+    Stop::Refuse(ApiError::internal(error))
+}
+
+async fn run(route: Route, state: AppState, mut parts: Parts, body: Bytes) -> Result<Value, Stop> {
+    let access = ProjectAccess::from_request_parts(&mut parts, &state).await?;
+    let project = Uuid::parse_str(&access.project_id).map_err(ApiError::internal)?;
+    let params = RawPathParams::from_request_parts(&mut parts, &state)
+        .await
+        .map_err(|_| ApiError::not_found())?;
+    let id = params
+        .iter()
+        .nth(2)
+        .map(|(_, value)| value.to_owned())
+        .unwrap_or_default();
+    let call = Call {
+        state,
+        access,
+        project,
+        parts,
+        body,
+        id,
+    };
+    match route {
+        Route::CreateDocument => documents::create(&call).await,
+        Route::Publish => publish::publish(&call).await,
+        Route::GenerateWorkOrders => work_orders::generate_route(&call).await,
+        Route::Claim => work_orders::claim(&call).await,
+        Route::Complete => work_orders::complete(&call).await,
+        Route::Archive => work_orders::archive(&call).await,
+        Route::Context => work_orders::context(&call).await,
+        Route::Inbox => feedback::inbox(&call).await,
+        Route::Candidates => feedback::candidates(&call).await,
+        Route::Triage => feedback::triage(&call).await,
+        Route::Close => feedback::close(&call).await,
+        Route::Duplicate => feedback::duplicate(&call).await,
+        Route::TriageBatch => feedback::triage_batch(&call).await,
+    }
+}
+
+async fn handle(route: Route, state: AppState, node: Router, request: Request) -> Response {
+    let (parts, body) = request.into_parts();
+    // Node refuses a larger body before it looks at anything else.
+    let Ok(body) = to_bytes(body, BODY_LIMIT).await else {
+        let message = "request body exceeds the allowed limit for this endpoint";
+        return ApiError::payload_too_large(message).into_response();
+    };
+    let again = Request::from_parts(parts.clone(), Body::from(body.clone()));
+    // In its own task: a client that goes away does not stop a write half way, as in Node.
+    match tokio::spawn(run(route, state, parts, body)).await {
+        Ok(Ok(answer)) => Json(answer).into_response(),
+        Ok(Err(Stop::Refuse(refusal))) => refusal.into_response(),
+        Ok(Err(Stop::Node)) => match node.oneshot(again).await {
+            Ok(response) => response,
+            Err(never) => match never {},
+        },
+        Err(error) => ApiError::internal(error).into_response(),
+    }
+}

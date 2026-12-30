@@ -1,0 +1,149 @@
+//! A person's draft (`POST .../documents` of `api/documents.ts`).
+
+use chrono::Utc;
+use serde_json::{Map, Value};
+
+use super::{not_committed, Call, Stop};
+use crate::{
+    documents::detail_of,
+    permissions::Action,
+    rules::{
+        frontmatter_edit::set_frontmatter_fields,
+        frontmatter_hash::sha256_hex,
+        frontmatter_ids::{kind_of_id, slugify, today_iso},
+        validate_data::RULES,
+    },
+    store::{counters, documents},
+};
+
+/// The kinds that can be born with `justified_by`.
+const JUSTIFIABLE: [&str; 4] = ["MRD", "PRD", "FR", "BC"];
+
+/// `DEFAULT_FOLDERS`: a new draft goes there whatever the project's settings say, as in Node.
+fn folder(kind: &str) -> Option<&'static str> {
+    Some(match kind {
+        "MRD" => "docs/mrd",
+        "PRD" => "docs/prd",
+        "FR" => "docs/fr",
+        "BC" => "docs/business-case",
+        "SDD" => "docs/sdd",
+        "ADR" => "docs/adr",
+        "FB" => "docs/feedback",
+        "ART" => "docs/artifacts",
+        _ => return None,
+    })
+}
+
+/// `MRD-001`: a kind, a dash and 3 to 9 digits.
+pub(super) fn is_doc_id(id: &str) -> bool {
+    kind_of_id(id).is_some()
+        && id.split_once('-').is_some_and(|(_, digits)| {
+            (3..=9).contains(&digits.len()) && digits.bytes().all(|b| b.is_ascii_digit())
+        })
+}
+
+struct Input {
+    kind: String,
+    title: String,
+    justified_by: Option<Vec<String>>,
+}
+
+/// `createDocumentInputSchema`; `None` for what it refuses.
+fn input(body: &Map<String, Value>) -> Option<Input> {
+    let kind = body.get("kind")?.as_str()?;
+    let title = body.get("title")?.as_str()?;
+    if !(1..=300).contains(&title.encode_utf16().count()) {
+        return None;
+    }
+    let justified_by = match body.get("fields") {
+        None => None,
+        Some(fields) => {
+            let fields = fields.as_object().filter(|fields| fields.len() == 1)?;
+            let ids = fields.get("justified_by")?.as_array()?;
+            let ids: Vec<String> = ids
+                .iter()
+                .map(|id| id.as_str().filter(|id| is_doc_id(id)).map(str::to_owned))
+                .collect::<Option<_>>()?;
+            if !(1..=20).contains(&ids.len()) || !JUSTIFIABLE.contains(&kind) {
+                return None;
+            }
+            Some(ids)
+        }
+    };
+    Some(Input {
+        kind: kind.to_owned(),
+        title: title.to_owned(),
+        justified_by,
+    })
+}
+
+pub(super) async fn create(call: &Call) -> Result<Value, Stop> {
+    call.require(Action::EditDocument)?;
+    let Input {
+        kind,
+        title,
+        justified_by,
+    } = input(&call.body()?).ok_or(Stop::Node)?;
+    let (Some(template), Some(folder)) = (RULES.templates.get(&kind), folder(&kind)) else {
+        return Err(Stop::Node);
+    };
+    let user = call.access.user_id.as_str();
+    let mut tx = call.state.tenant(&call.access.org_id).await?;
+    for id in justified_by.iter().flatten() {
+        if documents::find(&mut tx, call.project, id).await?.is_none() {
+            return Err(Stop::Node);
+        }
+    }
+    let doc_id = counters::next_doc_id(&mut tx, call.project, &kind).await?;
+
+    let mut fields = Map::new();
+    if let Some(ids) = justified_by {
+        fields.insert("justified_by".to_owned(), ids.into());
+    }
+    for (key, value) in [
+        ("id", doc_id.as_str()),
+        ("type", kind.as_str()),
+        ("title", title.as_str()),
+        ("status", "draft"),
+        ("created_at", today_iso(Utc::now()).as_str()),
+    ] {
+        fields.insert(key.to_owned(), value.into());
+    }
+    let content = set_frontmatter_fields(template, &fields).map_err(|_| Stop::Node)?;
+    let hash = sha256_hex(&content);
+    let path = format!("{folder}/{doc_id}-{}.md", slugify(&title));
+    let row = documents::insert(
+        &mut tx,
+        documents::NewDocument {
+            project: call.project,
+            doc_id: &doc_id,
+            kind: &kind,
+            title: &title,
+            source_path: &path,
+            origin: "collab",
+            workflow_state: "draft",
+            published: None,
+            created_by: Some(user),
+        },
+    )
+    .await?;
+    documents::add_version(
+        &mut tx,
+        documents::NewVersion {
+            document: row,
+            reason: "manual",
+            rendered_markdown: &content,
+            frontmatter: &Map::new(),
+            content_hash: &hash,
+            contributors: &[user.to_owned()],
+            created_by: Some(user),
+        },
+    )
+    .await?;
+    let metadata = serde_json::json!({ "kind": kind });
+    call.audit(&mut tx, "document.created", &doc_id, metadata)
+        .await?;
+    let answer = detail_of(&mut tx, &call.access, &doc_id).await?;
+    tx.commit().await.map_err(not_committed)?;
+    Ok(answer)
+}
