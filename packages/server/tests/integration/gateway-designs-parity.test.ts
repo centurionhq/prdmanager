@@ -125,4 +125,26 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: designs', () => {
     const all = (await parity.same(list, { cookie: viewer.cookie, status: 200 })) as { designs: { approval: { designSystem: string | null } | null }[] };
     expect(all.designs.map((design) => design.approval && design.approval.designSystem)).toEqual(['Neutral Modern', 'Propio', null, null, null]);
   });
+
+  test('the skills and templates of the project itself', async () => {
+    const own = `${base}/catalog/own`;
+    const save = (type: 'skill' | 'template', name: string, files: Record<string, string>) =>
+      repos.userContent.save({ projectId: project.id, createdBy: viewer.id, type, name, whenToUse: 'Cuando «haga» falta', kinds: ['deck'], files });
+    // Paths whose order by length is not their order by letters.
+    const skill = await save('skill', 'Zurcir', { 'SKILL.md': '# x', 'b.md': 'b', 'aaaa.md': 'a' });
+    const template = await save('template', 'Acta', { 'index.html': '<p>x</p>' });
+    await repos.userContent.review(project.id, template.id, { version: 1, status: 'rejected', reviewedBy: owner.id, reason: 'no' });
+
+    await check([...access(own), ...access(`${own}/${skill.id}`), ...access(`${own}/${template.id}`)]);
+    await check([
+      [`${emptyBase}/catalog/own`, owner, 200],
+      [`${emptyBase}/catalog/own/${skill.id}`, owner, 404],
+      [`${own}/6f1b2c3d-1111-4222-8333-444455556666`, owner, 404],
+      [`${own}/nope`, owner, 404],
+    ]);
+    const listed = (await parity.same(own, { cookie: owner.cookie, status: 200 })) as { items: { name: string }[]; canReview: boolean };
+    expect([listed.items.map((item) => item.name), listed.canReview]).toEqual([['Acta', 'Zurcir'], true]);
+    const detail = (await parity.same(`${own}/${skill.id}`, { cookie: viewer.cookie, status: 200 })) as { files: unknown[] };
+    expect(detail.files).toHaveLength(3);
+  });
 });

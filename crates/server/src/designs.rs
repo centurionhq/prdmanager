@@ -34,6 +34,11 @@ pub(crate) fn router() -> Router<AppState> {
         .route(&format!("{design}/locks"), get(locks))
         .route(&format!("{design}/share"), get(share))
         .route(&format!("{PROJECT}/construir-metrics"), get(edit_metrics))
+        .route(&format!("{PROJECT}/catalog/own"), get(own_content))
+        .route(
+            &format!("{PROJECT}/catalog/own/{{content_id}}"),
+            get(own_content_detail),
+        )
 }
 
 /// `z.uuid()`: what is not one is not found.
@@ -384,4 +389,80 @@ async fn detail(
     .fetch_all(&mut *tx)
     .await?;
     Ok(Json(json!({ "design": design, "files": files })))
+}
+
+/// A skill or template that someone of the project added.
+#[derive(Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+struct Content {
+    id: String,
+    #[serde(rename = "type")]
+    kind: String,
+    name: String,
+    when: String,
+    status: String,
+    version: i32,
+    reason: Option<String>,
+    created_by_name: String,
+}
+
+/// By name, with who wrote the version there is. `$3` narrows it to one.
+const OWN_CONTENT: &str = r#"SELECT c.id::text, c.type AS kind, c.name, c.when_to_use AS "when",
+         c.status, c.version, c.reason, u.name AS created_by_name, c.files
+  FROM user_content c JOIN "user" u ON u.id = c.created_by
+  WHERE c.org_id = $1 AND c.project_id = $2::uuid AND ($3::uuid IS NULL OR c.id = $3::uuid)
+  ORDER BY c.name, c.id"#;
+
+async fn own_content(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+) -> Result<Json<Value>, ApiError> {
+    access.require(Action::View)?;
+    let mut tx = state.tenant(&access.org_id).await?;
+    let items: Vec<Content> = sqlx::query_as(OWN_CONTENT)
+        .bind(&access.org_id)
+        .bind(&access.project_id)
+        .bind(None::<&str>)
+        .fetch_all(&mut *tx)
+        .await?;
+    let can_review = can(access.role, Action::ManageProjectSettings);
+    Ok(Json(json!({ "items": items, "canReview": can_review })))
+}
+
+#[derive(sqlx::FromRow)]
+struct ContentWithFiles {
+    #[sqlx(flatten)]
+    content: Content,
+    /// `path -> text`.
+    files: sqlx::types::Json<HashMap<String, String>>,
+}
+
+async fn own_content_detail(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+    Path(params): Params,
+) -> Result<Json<Value>, ApiError> {
+    access.require(Action::View)?;
+    let id = params
+        .get("content_id")
+        .filter(|id| is_uuid(id))
+        .ok_or_else(ApiError::not_found)?;
+    let mut tx = state.tenant(&access.org_id).await?;
+    let found: ContentWithFiles = sqlx::query_as(OWN_CONTENT)
+        .bind(&access.org_id)
+        .bind(&access.project_id)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
+    let mut files: Vec<(String, String)> = found.files.0.into_iter().collect();
+    // The order of the keys of a `jsonb`, which is the order Node lists them in.
+    files.sort_by(|(a, _), (b, _)| (a.len(), a).cmp(&(b.len(), b)));
+    let files: Vec<Value> = files
+        .into_iter()
+        .map(|(path, content)| json!({ "path": path, "content": content }))
+        .collect();
+    let mut body = serde_json::to_value(found.content).map_err(ApiError::internal)?;
+    body["files"] = files.into();
+    Ok(Json(body))
 }
