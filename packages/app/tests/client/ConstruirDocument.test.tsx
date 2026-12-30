@@ -80,6 +80,12 @@ afterEach(() => {
 });
 
 describe('Construir — conversation and living document (WO-912)', () => {
+  it('does not list what a published document had stored as still missing', async () => {
+    renderSaved({ document: { ...DOCUMENT, workflowState: 'published' } });
+    expect(await screen.findByText('Publicado', { selector: 'p' })).toBeTruthy();
+    expect(screen.queryByText(/Para publicar falta/)).toBeNull();
+  });
+
   it('restores the conversation and shows its document live beside it', async () => {
     const { getDocument } = renderSaved();
     expect(await screen.findByText('Texto en vivo')).toBeTruthy();

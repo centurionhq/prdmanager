@@ -8,6 +8,7 @@ use serde_json::{Map, Value};
 
 use super::drift::Issue;
 use super::frontmatter_document::{parse_document, ParsedDoc};
+use super::frontmatter_js::stringify;
 use super::frontmatter_render::render_document;
 use super::lifecycle::{check_lifecycle, Grandfathered};
 use super::validate_forbidden::{forbidden_field_issues, injection_issues};
@@ -120,6 +121,21 @@ fn without_repeats(issues: Vec<ValidationIssue>) -> Vec<ValidationIssue> {
         .collect()
 }
 
+/// The fields that differ from what is published: the rest were written by the lifecycle, not by the
+/// draft.
+fn changed_fields(
+    fields: &Map<String, Value>,
+    published: Option<&Map<String, Value>>,
+) -> Map<String, Value> {
+    fields
+        .iter()
+        .filter(|(key, value)| {
+            published.and_then(|p| p.get(*key)).map(stringify) != Some(stringify(value))
+        })
+        .map(|(key, value)| (key.clone(), value.clone()))
+        .collect()
+}
+
 /// Forbidden fields, schema, staleness, links and lifecycle. A broken link only warns while editing.
 ///
 /// # Errors
@@ -128,10 +144,10 @@ pub fn validate_document(
     input: &ValidateDocumentInput,
     ctx: &ValidationContext<'_>,
 ) -> Result<ValidationOutcome, String> {
-    let mut issues = input
-        .fields
-        .as_ref()
-        .map_or_else(Vec::new, forbidden_field_issues);
+    let current = ctx.docs.iter().find(|d| d.node.id == input.id);
+    let mut issues = input.fields.as_ref().map_or_else(Vec::new, |fields| {
+        forbidden_field_issues(&changed_fields(fields, current.map(|d| &d.frontmatter)))
+    });
     let mut clean_fields = input.fields.clone().unwrap_or_default();
     for (key, value) in [
         ("id", &input.id),
@@ -141,7 +157,6 @@ pub fn validate_document(
         clean_fields.insert(key.to_string(), Value::from(value.as_str()));
     }
 
-    let current = ctx.docs.iter().find(|d| d.node.id == input.id);
     let exists = current.is_some() || ctx.ids.contains(&input.id);
     let target_path = current.map(|d| d.node.source_path.clone());
     let rendered = render_document(&clean_fields, &input.body)?;
@@ -238,6 +253,28 @@ mod tests {
             assert_eq!(json!(outcome.issues), case["issues"], "{name}");
             assert_eq!(outcome.rendered, case["rendered"], "{name}");
             assert_eq!(json!(outcome.clean_fields), case["cleanFields"], "{name}");
+        }
+    }
+
+    #[test]
+    fn a_lifecycle_field_is_refused_only_when_the_draft_changes_it() {
+        let content = "---\nid: PRD-001\ntype: PRD\ntitle: T\nclosed_by: dev:a\n---\nx\n";
+        let docs = [parse_document(content, "docs/PRD-001.md").unwrap().unwrap()];
+        let ids = ["PRD-001".to_string()];
+        let ctx = ValidationContext {
+            docs: &docs,
+            ids: &ids,
+            grandfathered: &[],
+        };
+        for (closed_by, refused) in [("dev:a", false), ("dev:b", true)] {
+            let input = serde_json::from_value(json!({
+                "kind": "PRD", "title": "T", "body": "x", "id": "PRD-001", "mode": "edit",
+                "fields": { "closed_by": closed_by },
+            }))
+            .unwrap();
+            let issues = validate_document(&input, &ctx).unwrap().issues;
+            let found = issues.iter().any(|i| i.code == "forbidden_field");
+            assert_eq!(found, refused, "{closed_by}");
         }
     }
 }
