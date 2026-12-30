@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 const PROBE = join(import.meta.dirname, 'boot-imports.probe.ts');
 
 describe('boot', () => {
-  test('does not load playwright-core', () => {
+  test('does not load playwright-core, pptxgenjs or openai', () => {
     // Its own process, with nothing of this one's environment: a clean module cache and no `.env`.
     const out = execFileSync(process.execPath, ['--conditions=@prdm/source', '--import', 'tsx', PROBE], { env: { PATH: process.env.PATH }, encoding: 'utf8' });
 

@@ -1,12 +1,11 @@
 // Child process of boot-imports.test.ts: builds the server against closed ports and prints which of the
 // heavy libraries were loaded by then.
-import { registerHooks } from 'node:module';
+import { createRequire, registerHooks } from 'node:module';
 
-const loaded = new Set<string>();
+const urls: string[] = [];
 registerHooks({
   load(url, context, nextLoad) {
-    const library = /node_modules\/(playwright-core)\//.exec(url)?.[1];
-    if (library) loaded.add(library);
+    urls.push(url);
     return nextLoad(url, context);
   },
 });
@@ -16,6 +15,9 @@ const { createPool } = await import('@prdm/db');
 const { buildServer } = await import('../../src/build-server.js');
 const { resolveServerEnv } = await import('../../src/env.js');
 const { createRenderService } = await import('../../src/render/service.js');
+// The rest of what `main.ts` imports that reaches those libraries.
+const { createDeepSeekClient } = await import('../../src/agent/deepseek-client.js');
+await import('../../src/export/export-job.js');
 
 const env = resolveServerEnv({
   PRDM_PUBLIC_URL: 'http://localhost:4999',
@@ -32,8 +34,11 @@ const env = resolveServerEnv({
 });
 const pool = createPool({ connectionString: env.databaseUrl });
 const neo4j = Neo4jGraphDatabase.connect(env.neo4j);
-const app = buildServer({ env, pool, neo4j, mailer: {} as never, renderer: createRenderService() });
+const app = buildServer({ env, pool, neo4j, mailer: {} as never, renderer: createRenderService(), llmClient: createDeepSeekClient({ apiKey: 'dummy' }) });
 await app.ready();
 
+// The hook does not see every `require`; its cache does.
+const files = [...urls, ...Object.keys(createRequire(import.meta.url).cache)];
+const loaded = new Set(files.flatMap((file) => /node_modules\/(playwright-core|pptxgenjs|openai)\//.exec(file)?.[1] ?? []));
 console.log(`LOADED ${JSON.stringify([...loaded].sort())}`);
 process.exit(0);

@@ -16,9 +16,9 @@ import { ExportError, POLICY } from './html.js';
 import { LAYOUT_SCRIPT } from './pptx-layout.js';
 import { atEndOfBody, DECK_CSS, deckScreen, SLIDE, type DesignToDraw } from './pdf.js';
 
-// Its ES build is not marked as one; the CommonJS one is.
-const PptxGenJS = createRequire(import.meta.url)('pptxgenjs') as typeof PptxModule.default;
-type Deck = InstanceType<typeof PptxGenJS>;
+// Its ES build is not marked as one; the CommonJS one is. Required when a deck is made, not before (SDD-174).
+const require = createRequire(import.meta.url);
+type Deck = InstanceType<typeof PptxModule.default>;
 
 /** What the pictures of one deck may weigh together. */
 const MAX_PICTURE_BYTES = 40 * 1024 * 1024;
@@ -151,6 +151,7 @@ async function buildPptx(renderer: RenderService, design: DesignToDraw, title: s
   const layout = await readLayout(renderer, html, signal);
   if (layout.length !== source.length) throw new ExportError('design_too_complex');
 
+  const PptxGenJS = require('pptxgenjs') as typeof PptxModule.default;
   const deck = new PptxGenJS();
   deck.defineLayout({ name: 'DECK', width: SLIDE.width / INCH, height: SLIDE.height / INCH });
   deck.layout = 'DECK';
