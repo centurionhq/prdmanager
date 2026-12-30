@@ -76,6 +76,10 @@ Conversaciones de Construir (`POST`, `fork`, `messages`, `stop`, `card`, `import
 `requirements`, `justification`), `DELETE construir/preferences/{id}`, adjuntos (subir, capturar, borrar), rutas
 `documents/{id}/agent*` salvo `GET .../agent/conversation`, y `GET /api/health/turns`.
 
+Con `PRDM_GATEWAY_AGENT=1` y `PRDM_GATEWAY_LIVEDOC=1` la puerta contesta las de Construir. Siguen yendo a Node, aun
+con las dos variables, los turnos de diseño: mensajes con un diseño como destino o con un sistema de diseño, los de
+una conversación con diseños o sobre un SDD/ADR de un proyecto con diseños, y las respuestas a tarjetas de diseño.
+
 ### Con su propia bandera
 
 `/api/auth/*` (`PRDM_GATEWAY_AUTH`); la SPA, `/api/health` y el repositorio de plugins (`PRDM_GATEWAY_STATIC`).

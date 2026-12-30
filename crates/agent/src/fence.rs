@@ -33,7 +33,9 @@ pub fn fence_untrusted(label: &str, content: &str) -> String {
     fenced(&format!("{label}_{}", hex(&bytes)), content)
 }
 
-pub(crate) fn tool_result(call: &ToolCall, result_json: &str) -> Message {
+/// The result of a tool call, as the model reads it.
+#[must_use]
+pub fn tool_result(call: &ToolCall, result_json: &str) -> Message {
     let mut message = Message::new(Role::Tool, fence_untrusted("tool_result", result_json));
     message.tool_call_id = Some(call.id.clone());
     message.name = Some(call.name.clone());

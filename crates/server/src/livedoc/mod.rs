@@ -6,7 +6,7 @@
 mod close;
 mod comments;
 mod proposals;
-mod versions;
+pub(crate) mod versions;
 
 use std::{collections::HashMap, future::Future, net::SocketAddr};
 
@@ -105,9 +105,9 @@ fn object(body: &Bytes) -> Result<Map<String, Value>, ApiError> {
 }
 
 /// Where a request came from, for the audit log.
-struct Origin {
-    ip: Option<String>,
-    user_agent: Option<String>,
+pub(crate) struct Origin {
+    pub(crate) ip: Option<String>,
+    pub(crate) user_agent: Option<String>,
 }
 
 impl FromRequestParts<AppState> for Origin {
@@ -131,7 +131,7 @@ impl FromRequestParts<AppState> for Origin {
 }
 
 /// In its own task: a client that goes away does not stop a write half way, as in Node.
-async fn detached<T: Send + 'static>(
+pub(crate) async fn detached<T: Send + 'static>(
     write: impl Future<Output = Result<T, ApiError>> + Send + 'static,
 ) -> Result<T, ApiError> {
     tokio::spawn(write).await.map_err(ApiError::internal)?
@@ -144,15 +144,19 @@ fn live(state: &AppState) -> Result<&LiveDocs, ApiError> {
 }
 
 /// The document of the path, for a member of its project.
-struct Doc {
-    state: AppState,
-    access: ProjectAccess,
-    project: Uuid,
-    row: documents::Document,
+pub(crate) struct Doc {
+    pub(crate) state: AppState,
+    pub(crate) access: ProjectAccess,
+    pub(crate) project: Uuid,
+    pub(crate) row: documents::Document,
 }
 
 impl Doc {
-    async fn find(state: AppState, access: ProjectAccess, doc_id: &str) -> Result<Self, ApiError> {
+    pub(crate) async fn find(
+        state: AppState,
+        access: ProjectAccess,
+        doc_id: &str,
+    ) -> Result<Self, ApiError> {
         let project = Uuid::parse_str(&access.project_id).map_err(ApiError::internal)?;
         let mut tx = state.tenant(&access.org_id).await?;
         let row = documents::find(&mut tx, project, doc_id)
@@ -169,7 +173,7 @@ impl Doc {
 
     /// Whether the document was ever written to. Until then it is empty, as Node reads it, and asking
     /// `prdm-collab` would seed it.
-    async fn has_history(&self) -> Result<bool, ApiError> {
+    pub(crate) async fn has_history(&self) -> Result<bool, ApiError> {
         let mut tx = self.state.tenant(&self.access.org_id).await?;
         Ok(sqlx::query_scalar(
             "SELECT working_state IS NOT NULL \
@@ -181,14 +185,14 @@ impl Doc {
         .await?)
     }
 
-    async fn ask(&self, operation: Value) -> Result<Value, ApiError> {
+    pub(crate) async fn ask(&self, operation: Value) -> Result<Value, ApiError> {
         live(&self.state)?
             .operation(&self.access.org_id, self.project, self.row.id, &operation)
             .await
             .map_err(ApiError::internal)
     }
 
-    async fn audit(
+    pub(crate) async fn audit(
         &self,
         conn: &mut PgConnection,
         origin: Origin,

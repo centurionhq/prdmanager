@@ -41,8 +41,8 @@ use crate::{
 /// `AGENT_USER_MESSAGE_MAX_LENGTH`, in UTF-16 units.
 const MAX_MESSAGE: usize = 8 * 1024;
 /// The most `max_tokens` takes; a chat answer cut by it is asked to go on twice.
-const MAX_CONTINUATIONS: u32 = 2;
-const CONTINUE_INSTRUCTION: &str = "Tu respuesta anterior se cortó por el límite de salida y la llamada cortada no se ejecutó. Seguí donde quedaste, sin repetir lo ya hecho, y partí el cambio en llamadas más chicas. Con edit_draft: una sección por llamada, nombrándola con \"section\" en lugar de citar su texto.";
+pub(super) const MAX_CONTINUATIONS: u32 = 2;
+pub(super) const CONTINUE_INSTRUCTION: &str = "Tu respuesta anterior se cortó por el límite de salida y la llamada cortada no se ejecutó. Seguí donde quedaste, sin repetir lo ya hecho, y partí el cambio en llamadas más chicas. Con edit_draft: una sección por llamada, nombrándola con \"section\" en lugar de citar su texto.";
 /// How often the session of a running turn is looked at again. Node, which may serve the sign-out, cannot
 /// tell this process.
 const SESSION_CHECK: Duration = Duration::from_secs(5);
@@ -51,7 +51,7 @@ fn invalid_body() -> ApiError {
     ApiError::validation("invalid body")
 }
 
-fn turn_id(value: &str) -> bool {
+pub(super) fn turn_id(value: &str) -> bool {
     (1..=100).contains(&value.len())
         && value
             .bytes()
@@ -199,7 +199,7 @@ pub(super) async fn message(
 }
 
 /// Cuts the person's turn once their session is gone. It never returns.
-async fn watch_session(
+pub(super) async fn watch_session(
     auth: &SessionAuth,
     headers: &HeaderMap,
     shared: &Shared,
@@ -215,7 +215,7 @@ async fn watch_session(
 }
 
 /// What stopped the turn before its stream opened, as the answer of the request.
-fn refusal(error: BeginError<ApiError>) -> ApiError {
+pub(super) fn refusal(error: BeginError<ApiError>) -> ApiError {
     match error {
         BeginError::Quota(QuotaError::OrganizationExceeded) => {
             ApiError::rate_limited_because("this organization has used its daily token budget")

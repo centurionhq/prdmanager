@@ -132,13 +132,13 @@ pub(super) async fn load(pool: &PgPool, org: &str, document: Uuid) -> Result<Wor
     Working::open(state, updates)
 }
 
-struct Section {
-    heading: String,
-    from: usize,
-    to: usize,
+pub(crate) struct Section {
+    pub(crate) heading: String,
+    pub(crate) from: usize,
+    pub(crate) to: usize,
 }
 
-fn sections(lines: &[&str]) -> Vec<Section> {
+pub(crate) fn sections(lines: &[&str]) -> Vec<Section> {
     let mut starts: Vec<(String, usize)> = Vec::new();
     let mut in_code = false;
     for (index, line) in lines.iter().enumerate() {
