@@ -13,6 +13,7 @@ pub mod config;
 mod construir;
 pub mod derived;
 pub mod design;
+pub mod designgen;
 mod designs;
 mod documents;
 pub mod egress;
@@ -76,6 +77,7 @@ pub const HEALTH_PATH: &str = "/_gateway/health";
 pub async fn startup(config: &Config) {
     if let Some(settings) = &config.api {
         exports::start(settings).await;
+        designgen::start(settings).await;
     }
     let Some(settings) = config
         .api

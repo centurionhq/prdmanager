@@ -62,6 +62,12 @@ impl JobContext {
         }
     }
 
+    /// The cause as it arrives, for work that cannot borrow the context while it waits.
+    #[must_use]
+    pub fn watch(&self) -> watch::Receiver<Option<Abort>> {
+        self.abort.clone()
+    }
+
     /// Records an event of the job; whoever follows it sees it.
     ///
     /// # Errors

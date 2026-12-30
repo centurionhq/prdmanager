@@ -136,7 +136,7 @@ fn check(schema: &Value, value: Option<&Value>, path: &str, issues: &mut Vec<Str
 
 /// # Errors
 /// What the model is told is wrong: the fields and what was expected, never the values it sent.
-pub(super) fn validate(schema: &Value, arguments: &Value) -> Result<(), String> {
+pub(crate) fn validate(schema: &Value, arguments: &Value) -> Result<(), String> {
     let mut issues = Vec::new();
     check(schema, Some(arguments), "", &mut issues);
     if issues.is_empty() {

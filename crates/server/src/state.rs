@@ -66,6 +66,8 @@ pub struct Settings {
     pub(crate) exports: crate::exports::Flags,
     /// The chat of the document agent, served here. `None`, the default, forwards it to Node.
     pub(crate) agent: Option<std::sync::Arc<crate::agent::Settings>>,
+    /// The `design` job lane, run here. `None`, the default, leaves it to Node.
+    pub(crate) design_lane: Option<std::sync::Arc<crate::designgen::Settings>>,
 }
 
 /// What `/api/auth/*` needs besides the rest.
@@ -210,6 +212,7 @@ impl Settings {
             design_env: crate::design::Env::from_vars(var)?,
             exports: crate::exports::Flags::from_vars(var)?,
             agent: crate::agent::Settings::from_vars(var)?,
+            design_lane: crate::designgen::Settings::from_vars(var)?,
             namespace: var("FALKORDB_GRAPH_NAMESPACE"),
             live_docs,
             live_routes,

@@ -9,7 +9,7 @@
 mod catalog_routes;
 mod comments;
 mod connector_routes;
-mod content;
+pub(crate) mod content;
 mod edits;
 mod env;
 mod error;
@@ -29,7 +29,7 @@ mod requests;
 pub(crate) mod routes;
 mod rows;
 mod screens;
-mod skills;
+pub(crate) mod skills;
 pub mod source;
 mod store;
 mod system_routes;

@@ -18,11 +18,11 @@ use crate::store::tenant;
 /// Room left under the tools' output cap for the index, the fields and the JSON escaping.
 const PAGE_MAX_BYTES: usize = 12 * 1024;
 
-pub(super) struct Working {
+pub(crate) struct Working {
     doc: Doc,
     text: TextRef,
-    pub(super) fields: JsonMap<String, Value>,
-    pub(super) body: String,
+    pub(crate) fields: JsonMap<String, Value>,
+    pub(crate) body: String,
 }
 
 /// A number as JavaScript writes it, and lists and maps of them.
@@ -111,7 +111,7 @@ impl Working {
 }
 
 /// The working copy right now.
-pub(super) async fn load(pool: &PgPool, org: &str, document: Uuid) -> Result<Working, String> {
+pub(crate) async fn load(pool: &PgPool, org: &str, document: Uuid) -> Result<Working, String> {
     let read = async {
         let mut tx = tenant(pool, org).await?;
         let (state, snapshot): (Option<Vec<u8>>, i32) =
@@ -209,7 +209,7 @@ fn paginate(lines: &[(usize, &str)]) -> Vec<String> {
 }
 
 /// What `read_document` answers: the whole body when it fits, else an index and the part asked for.
-pub(super) fn view(
+pub(crate) fn view(
     fields: &JsonMap<String, Value>,
     body: &str,
     wanted: Option<&[u64]>,

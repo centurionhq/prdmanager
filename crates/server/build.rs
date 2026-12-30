@@ -68,7 +68,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 fn content() -> Result<(), Box<dyn Error>> {
     let root = fs::canonicalize("../../packages/design-content")?;
     let mut files = Vec::new();
-    for folder in ["skills", "craft", "templates", "prompts"] {
+    for folder in ["skills", "craft", "templates", "prompts", "systems"] {
         println!("cargo::rerun-if-changed={}", root.join(folder).display());
         walk(&root.join(folder), folder, &mut files)?;
     }

@@ -19,7 +19,7 @@ const REQUIRED: [&str; 4] = [
     "craft/anti-generic.md",
 ];
 
-pub(super) struct Skill {
+pub(crate) struct Skill {
     pub id: String,
     pub name: String,
     pub when: String,
@@ -35,7 +35,7 @@ pub(super) struct Skill {
     pub required: &'static [&'static str],
 }
 
-pub(super) struct Template {
+pub(crate) struct Template {
     pub id: String,
     pub name: String,
     pub when: String,
@@ -45,14 +45,14 @@ pub(super) struct Template {
 
 /// A skill of the upstream that is not offered, as the inventory keeps it.
 #[derive(Deserialize)]
-pub(super) struct Inventory {
+pub(crate) struct Inventory {
     pub upstream: String,
     pub status: String,
     pub reason: Option<String>,
 }
 
 #[derive(Deserialize)]
-pub(super) struct Prompt {
+pub(crate) struct Prompt {
     pub id: String,
     pub surface: String,
     pub name: String,
@@ -62,7 +62,7 @@ pub(super) struct Prompt {
 }
 
 /// The `key: value` header and the trimmed body; `None` without a header.
-pub(super) fn frontmatter(text: &str) -> Option<(BTreeMap<String, String>, String)> {
+pub(crate) fn frontmatter(text: &str) -> Option<(BTreeMap<String, String>, String)> {
     static HEADER: LazyLock<Option<Regex>> =
         LazyLock::new(|| Regex::new(r"(?s)\A---\n(.*?)\n---\n?(.*)\z").ok());
     let text = text.replace("\r\n", "\n");
@@ -127,7 +127,7 @@ fn skill(id: &str, files: &BTreeMap<&str, &str>) -> Option<Skill> {
 }
 
 /// By id. A folder with no `SKILL.md` groups the skills inside it.
-pub(super) fn skills() -> &'static [Skill] {
+pub(crate) fn skills() -> &'static [Skill] {
     static SKILLS: LazyLock<Vec<Skill>> = LazyLock::new(|| {
         let mut found: BTreeMap<String, Skill> = BTreeMap::new();
         for (folder, files) in folders("skills") {
@@ -151,14 +151,14 @@ pub(super) fn skills() -> &'static [Skill] {
 }
 
 /// The references every skill shares, as `craft/...`.
-pub(super) fn craft() -> impl Iterator<Item = (&'static str, &'static str)> {
+pub(crate) fn craft() -> impl Iterator<Item = (&'static str, &'static str)> {
     FILES
         .iter()
         .copied()
         .filter(|(path, _)| path.starts_with("craft/"))
 }
 
-pub(super) fn templates() -> &'static [Template] {
+pub(crate) fn templates() -> &'static [Template] {
     static TEMPLATES: LazyLock<Vec<Template>> = LazyLock::new(|| {
         folders("templates")
             .into_iter()
@@ -185,16 +185,16 @@ fn index<T: for<'de> Deserialize<'de>>(file: &str, key: &str) -> Vec<T> {
         .unwrap_or_default()
 }
 
-pub(super) fn inventory() -> Vec<Inventory> {
+pub(crate) fn inventory() -> Vec<Inventory> {
     index("skills/index.json", "skills")
 }
 
-pub(super) fn prompts() -> Vec<Prompt> {
+pub(crate) fn prompts() -> Vec<Prompt> {
     index("prompts/index.json", "prompts")
 }
 
 /// Page `number` (from 1) of `content` and how many there are; cut at line ends where it can.
-pub(super) fn page_of(content: &str, number: u64) -> Option<(String, usize)> {
+pub(crate) fn page_of(content: &str, number: u64) -> Option<(String, usize)> {
     fn add(pages: &mut Vec<String>, size: &mut usize, piece: &str) {
         if *size + piece.len() > PAGE_MAX_BYTES && *size > 0 {
             pages.push(String::new());
