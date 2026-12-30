@@ -26,12 +26,18 @@ macro_rules! pattern {
 }
 
 pattern!(ELEMENT_ID, r"\A[A-Za-z0-9_-]{1,64}\z");
+pattern!(DOCUMENT_ID, r"\A[A-Z]{2,3}-[0-9]{3,9}\z");
 pattern!(SLIDE_ID, r"\A[A-Za-z][A-Za-z0-9_-]{0,63}\z");
 pattern!(VARIABLE_NAME, r"\A--[A-Za-z0-9_-]{1,64}\z");
 pattern!(INSIDE_HREF, r"\A[^/\x00- \\:][^\x00- \\:]*\z");
 
 fn is(pattern: &LazyLock<Option<Regex>>, value: &str) -> bool {
     pattern.as_ref().is_some_and(|p| p.is_match(value))
+}
+
+/// The id of a document, like `PRD-001`.
+pub(super) fn is_document_id(value: &str) -> bool {
+    is(&DOCUMENT_ID, value)
 }
 
 /// `z.strictObject`: all of `required`, any of `optional`, nothing else.
@@ -265,7 +271,7 @@ fn anchor(value: &Value) -> Option<&Value> {
 }
 
 /// `String#trim`.
-fn trimmed(value: &str) -> &str {
+pub(super) fn trimmed(value: &str) -> &str {
     value.trim_matches(|c: char| (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}')
 }
 

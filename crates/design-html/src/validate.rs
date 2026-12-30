@@ -30,7 +30,7 @@ regex!(HEAD, r"(?i-u:<head)[\s>]");
 regex!(BODY, r"(?i-u:<body)[\s>]");
 regex!(END, r"(?i-u:</body>)\s*(?i-u:</html>)\z");
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
 pub struct Issue {
     pub path: String,
     pub code: &'static str,

@@ -20,7 +20,8 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::{
-    comments, requests, system_routes, Author, DesignError, DesignStore, NativeScreens, Origin,
+    comments, pin_routes, requests, system_routes, Author, DesignError, DesignStore, NativeScreens,
+    Origin,
 };
 use crate::{
     auth::{ProjectAccess, Windows},
@@ -57,6 +58,9 @@ pub(super) enum Route {
     UndoSystem,
     ApproveSystem,
     ActivateSystem,
+    Link,
+    PinPreview,
+    Approve,
 }
 
 macro_rules! project {
@@ -94,6 +98,14 @@ pub(crate) fn router(node: Router) -> Router<AppState> {
         .route(
             project!("designs/{design_id}/comments/{comment_id}"),
             serve(MethodFilter::PATCH, Route::CommentStatus),
+        )
+        .route(
+            project!("designs/{design_id}/document"),
+            serve(MethodFilter::PUT, Route::Link),
+        )
+        .route(
+            project!("documents/{doc_id}/design-pins"),
+            get(Route::PinPreview).merge(post(Route::Approve)),
         )
         .route(project!("design-systems"), post(Route::NewSystem))
         .route(
@@ -201,6 +213,10 @@ impl Call {
 
     pub fn require(&self, action: Action) -> Result<(), Stop> {
         Ok(self.access.require(action)?)
+    }
+
+    pub fn has_body(&self) -> bool {
+        !self.body.is_empty()
     }
 
     /// The body as JSON; anything else is for Node to judge.
@@ -471,6 +487,9 @@ async fn run(
         Route::UndoSystem => system_routes::undo(&call).await,
         Route::ApproveSystem => system_routes::approve(&call).await,
         Route::ActivateSystem => system_routes::activate(&call).await,
+        Route::Link => pin_routes::link(&call).await,
+        Route::PinPreview => pin_routes::preview(&call).await,
+        Route::Approve => pin_routes::approve(&call).await,
     }
 }
 

@@ -35,6 +35,16 @@ INSERT INTO projects (id, org_id, slug, name, graph_project_id) VALUES
   ('00000000-0000-0000-0000-000000000001', 'o1', 'p', 'P', 'prj_0000000000000001');
 INSERT INTO project_members (project_id, user_id, org_id, role)
   VALUES ('00000000-0000-0000-0000-000000000001', 'v', 'o1', 'viewer');
+INSERT INTO api_tokens (org_id, kind, user_id, name, prefix, secret_hash, scopes, expires_at, created_by)
+  VALUES ('o1', 'personal', 'u', 'mcp', 'mcp', encode(sha256(convert_to(rpad('mcp', 32, '-'), 'UTF8')), 'hex'),
+          ARRAY['mcp:read', 'mcp:write'], now() + interval '1 day', 'u');
+INSERT INTO documents (id, org_id, project_id, doc_id, kind, title, source_path, origin, workflow_state,
+                       published_version_id)
+  VALUES ('00000000-0000-0000-0000-0000000000d1', 'o1', '00000000-0000-0000-0000-000000000001', 'PRD-001',
+          'PRD', 'Doc', 'docs/PRD-001.md', 'collab', 'published', '00000000-0000-0000-0000-0000000000f1');
+INSERT INTO document_versions (id, org_id, document_id, version_no, reason, rendered_markdown, content_hash)
+  VALUES ('00000000-0000-0000-0000-0000000000f1', 'o1', '00000000-0000-0000-0000-0000000000d1', 1,
+          'published', '', 'h');
 "#;
 
 const STYLE: &str = ":root { --accent: #336699; }\n.a { color: var(--accent) }\n";
@@ -114,6 +124,35 @@ async fn design(store: &DesignStore, kind: &str, files: &[(&str, &str)]) -> Uuid
     let author = Author::new("u", Origin::Agent, "lo que se pidió");
     store.replace_files(id, files, &author).await.unwrap();
     id
+}
+
+/// One `tools/call`: the data inside the fence of its answer, or `"node"`.
+async fn tool(gateway: SocketAddr, name: &str, arguments: Value) -> Value {
+    let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": name, "arguments": arguments } });
+    let secret = format!("{:-<32}", "mcp");
+    let answer = reqwest::Client::new()
+        .post(format!("http://{gateway}/mcp/prj_0000000000000001"))
+        .bearer_auth(format!("prdm_pat_000000000000000068.{secret}"))
+        .header("accept", "application/json, text/event-stream")
+        .header("content-type", "application/json")
+        .body(call.to_string())
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    if answer == "node" {
+        return answer.into();
+    }
+    let data = answer.lines().find_map(|line| line.strip_prefix("data: {"));
+    let message = data.map_or_else(|| answer.clone(), |rest| format!("{{{rest}"));
+    let message: Value = serde_json::from_str(&message).unwrap_or_else(|_| panic!("{answer}"));
+    let text = message["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{answer}"));
+    serde_json::from_str(text.lines().nth(2).unwrap()).unwrap()
 }
 
 /// What a refusal looks like here: the request went on to Node.
@@ -309,6 +348,80 @@ async fn what_the_gateway_writes_is_what_node_would() {
     assert_eq!(versions["versions"].as_array().unwrap().len(), 3);
     let (_, mut detail) = ana.get(&of("")).await;
 
+    // The document the design illustrates, and approving it.
+    let unlinked = ana
+        .send(
+            Method::PUT,
+            &at("document"),
+            Some(json!({ "docId": "PRD-999" })),
+        )
+        .await;
+    assert_eq!(unlinked, node());
+    let link = json!({ "docId": "PRD-001", "sectionAnchor": "s" });
+    let (status, linked) = ana.send(Method::PUT, &at("document"), Some(link)).await;
+    assert_eq!(
+        (status, &linked["design"]["docId"]),
+        (200, &json!("PRD-001")),
+        "{linked}"
+    );
+    let (status, preview) = ana.get("documents/PRD-001/design-pins").await;
+    assert_eq!(status, 200, "{preview}");
+    let (status, approved) = ana.post("documents/PRD-001/design-pins", json!({})).await;
+    assert_eq!(
+        (status, &approved["designs"][0]["revision"]),
+        (200, &json!(8)),
+        "{approved}"
+    );
+
+    // The tools of the MCP.
+    let of = json!({ "design_id": id });
+    let listed_designs = tool(gateway, "list_designs", json!({ "document_id": "PRD-001" })).await;
+    let got = tool(gateway, "get_design", of.clone()).await;
+    let read = tool(
+        gateway,
+        "read_design_file",
+        json!({ "design_id": id, "path": "index.html", "limit": 40 }),
+    )
+    .await;
+    let diff = tool(
+        gateway,
+        "diff_design",
+        json!({ "design_id": id, "from_revision": 1 }),
+    )
+    .await;
+    let validated = tool(gateway, "validate_design", of.clone()).await;
+    let commented = tool(gateway, "list_design_comments", of.clone()).await;
+    let tokens = tool(gateway, "read_design_system", of.clone()).await;
+    let skill = tool(gateway, "load_design_skill", json!({})).await;
+    assert_eq!(skill, "node");
+    let missing = json!({ "design_id": Uuid::from_u128(9) });
+    assert_eq!(tool(gateway, "get_design", missing).await, "node");
+    let created = tool(
+        gateway,
+        "create_design",
+        json!({ "title": " Nuevo ", "kind": "landing" }),
+    )
+    .await;
+    assert_eq!(
+        (&created["title"], &created["revision"]),
+        (&json!("Nuevo"), &json!(0))
+    );
+    let new = created["designId"].clone();
+    let write = json!({ "design_id": new, "path": "index.html", "content": SCREEN, "expected_version": null });
+    let saved = tool(gateway, "write_design_file", write.clone()).await;
+    assert_eq!(
+        (&saved["version"], &saved["revision"]),
+        (&json!(1), &json!(1)),
+        "{saved}"
+    );
+    assert_eq!(tool(gateway, "write_design_file", write).await, "node");
+    let patch = json!({ "design_id": new, "path": "index.html", "expected_version": 1,
+        "expected_text": "Hola", "replacement": "Chau" });
+    assert_eq!(
+        tool(gateway, "patch_design_file", patch).await["version"],
+        2
+    );
+
     // What Node reads of all of it, and makes of the twin.
     let asked: Vec<Value> = edits
         .iter()
@@ -322,6 +435,16 @@ async fn what_the_gateway_writes_is_what_node_would() {
     );
     let (_, listed) = ana.get(&at("comments")).await;
     assert_eq!(listed["comments"], theirs["comments"]);
+    assert_eq!(listed_designs["designs"], theirs["mcp"]["list"]);
+    assert_eq!(got, theirs["mcp"]["get"]);
+    assert_eq!(read["content"], theirs["mcp"]["content"]);
+    assert_eq!(diff, theirs["mcp"]["diff"]);
+    assert_eq!(validated["issues"], theirs["mcp"]["issues"]);
+    assert_eq!(commented["comments"], theirs["mcp"]["comments"]);
+    assert_eq!(preview, theirs["preview"]);
+    assert_eq!(tokens["tokensCss"], theirs["tokensCss"]);
+    let shipped = include_str!("../../../packages/design-content/systems/centurion/tokens.css");
+    assert_eq!(shipped, theirs["shippedCss"]);
     let screen = |files: &Value| files[0][1].as_str().unwrap().to_owned();
     assert_eq!(screen(&theirs["files"]), screen(&theirs["twin"]));
     assert_eq!(

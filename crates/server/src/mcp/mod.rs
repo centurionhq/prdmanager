@@ -21,9 +21,12 @@ use axum::{
     routing::post,
     Extension, Json, Router,
 };
-use rmcp::transport::{
-    streamable_http_server::session::never::NeverSessionManager, StreamableHttpServerConfig,
-    StreamableHttpService,
+use rmcp::{
+    model::CallToolResult,
+    transport::{
+        streamable_http_server::session::never::NeverSessionManager, StreamableHttpServerConfig,
+        StreamableHttpService,
+    },
 };
 use serde_json::{Map, Value};
 use tower::ServiceExt;
@@ -32,6 +35,7 @@ use tower_http::catch_panic::CatchPanicLayer;
 use crate::{
     api::{finish, SecurityHeaders},
     auth::{BearerAuth, OrgRole, ProjectAccess, Scope, Token, TokenKind, Windows},
+    design,
     error::ApiError,
     permissions::ProjectRole,
     state::AppState,
@@ -52,15 +56,23 @@ struct Mcp {
     calls: Calls,
     /// `PRDM_GATEWAY_ROUTES`.
     native: bool,
+    /// `PRDM_GATEWAY_DESIGN`: the design tools are served here.
+    design: bool,
 }
 
 /// `node` takes what is not answered here.
-pub(crate) fn router(node: Router, headers: SecurityHeaders, native: bool) -> Router<AppState> {
+pub(crate) fn router(
+    node: Router,
+    headers: SecurityHeaders,
+    native: bool,
+    design: bool,
+) -> Router<AppState> {
     let mcp = Mcp {
         node,
         headers,
         calls: Arc::default(),
         native,
+        design,
     };
     let mut methods = post(mcp_post);
     if native {
@@ -96,7 +108,13 @@ async fn mcp_post(
         .native
         .then(|| native::parse(&parts.headers, &body, of_project))
         .flatten();
-    if message.is_none() && !is_own_call(&parts.headers, &body, of_project, mcp.native) {
+    let design_call = (mcp.design && of_project && accepted_headers(&parts.headers))
+        .then(|| design_call(&body))
+        .flatten();
+    if message.is_none()
+        && design_call.is_none()
+        && !is_own_call(&parts.headers, &body, of_project, mcp.native)
+    {
         return forward(mcp.node, parts, body).await;
     }
     let caller = match caller(&state, &mut parts).await {
@@ -115,7 +133,13 @@ async fn mcp_post(
     if let Some(message) = message {
         return native::answer(&state, &handler, project.as_ref(), message).await;
     }
-    if let Some(access) = &project {
+    if let (Some(access), Some((tool, arguments))) = (&project, design_call) {
+        match design_result(&state, &handler, access, &tool, &arguments).await {
+            Ok(Some(result)) => handler = handler.answered(Ok(result)),
+            Ok(None) => return forward(mcp.node, parts, body).await,
+            Err(error) => handler = handler.answered(Err(error)),
+        }
+    } else if let Some(access) = &project {
         // The index of the designs of a work order is Node's.
         if mcp.native {
             match reads::needs_designs(&state, access, &body).await {
@@ -156,6 +180,55 @@ async fn mcp_post(
     );
     let request = Request::from_parts(parts, Body::from(body));
     service.handle(request).await.map(Body::new)
+}
+
+/// The tool and arguments of a plain `tools/call` of a design tool.
+fn design_call(body: &[u8]) -> Option<(String, Map<String, Value>)> {
+    let message: Value = serde_json::from_slice(body).ok()?;
+    let plain = message.get("jsonrpc")? == "2.0"
+        && message.get("method")? == "tools/call"
+        && (message.get("id")?.is_string() || message.get("id")?.is_i64());
+    let params = message.get("params")?;
+    let name = params
+        .get("name")?
+        .as_str()
+        .filter(|name| design::mcp::is_tool(name))?;
+    let arguments = params.get("arguments")?.as_object()?;
+    plain.then(|| (name.to_owned(), arguments.clone()))
+}
+
+/// Scope, the call itself, the budget of the token and the audit; `None` forwards it to Node, which does
+/// all of them itself.
+async fn design_result(
+    state: &AppState,
+    tools: &tools::Tools,
+    access: &ProjectAccess,
+    name: &str,
+    arguments: &Map<String, Value>,
+) -> Result<Option<CallToolResult>, ApiError> {
+    let write = design::mcp::is_write(name);
+    let scope = if write {
+        Scope::McpWrite
+    } else {
+        Scope::McpRead
+    };
+    if tools.require(Scope::McpRead).is_err() || tools.require(scope).is_err() {
+        return Ok(None);
+    }
+    // Before a write: over its budget, nothing is written.
+    if !tools.count() {
+        return Ok(Some(tools::rate_limited()));
+    }
+    let Some(reply) = design::mcp::run(state, access, name, arguments).await? else {
+        return Ok(None);
+    };
+    tools.audit(name).await?;
+    if let Some((action, target, metadata)) = reply.audit {
+        tools
+            .audit_change(access, &action, &target, metadata)
+            .await?;
+    }
+    Ok(Some(tools::text_result(reply.text)))
 }
 
 /// `GET` and `DELETE`, which never reach the transport of Node.

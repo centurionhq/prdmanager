@@ -14,8 +14,9 @@ use uuid::Uuid;
 use super::{
     requests,
     routes::{ok, Answer, Call, Stop},
+    DesignError, DesignStore,
 };
-use crate::{designs::iso, permissions::Action};
+use crate::{designs::iso, error::ApiError, permissions::Action, state::AppState};
 
 /// Comments are never deleted, and each read of the list goes over all of them.
 const MAX_PER_DESIGN: i64 = 200;
@@ -46,8 +47,15 @@ fn anchor_of(anchor: &Value) -> Anchor<'_> {
 }
 
 /// Oldest first, or the one of `only`.
-async fn read(call: &Call, design: Uuid, only: Option<Uuid>) -> Result<Vec<Value>, Stop> {
-    let mut tx = call.state.tenant(&call.access.org_id).await?;
+pub(super) async fn read(
+    state: &AppState,
+    store: &DesignStore,
+    org: &str,
+    design: Uuid,
+    only: Option<Uuid>,
+) -> Result<Vec<Value>, DesignError> {
+    let failed = |error: ApiError| sqlx::Error::Protocol(error.message().to_owned());
+    let mut tx = state.tenant(org).await.map_err(failed)?;
     let rows: Vec<Row> = sqlx::query_as(
         r#"SELECT c.id::text, c.path, c.anchor, c.snapshot, c.body, c.status::text AS status, c.created_by,
                   u.name AS author_name, c.created_at, c.resolved_at, c.resolved_by
@@ -60,7 +68,6 @@ async fn read(call: &Call, design: Uuid, only: Option<Uuid>) -> Result<Vec<Value
     .fetch_all(&mut *tx)
     .await?;
     drop(tx);
-    let store = call.store();
     let mut readers: HashMap<String, Option<String>> = HashMap::new();
     for row in &rows {
         if !readers.contains_key(&row.path) {
@@ -91,9 +98,14 @@ async fn read(call: &Call, design: Uuid, only: Option<Uuid>) -> Result<Vec<Value
         .collect())
 }
 
+async fn all(call: &Call, design: Uuid, only: Option<Uuid>) -> Result<Vec<Value>, Stop> {
+    let (store, org) = (call.store(), &call.access.org_id);
+    Ok(read(&call.state, &store, org, design, only).await?)
+}
+
 pub(super) async fn list(call: &Call) -> Result<Answer, Stop> {
     let design = call.design(Action::View).await?;
-    let comments = read(call, design.id, None).await?;
+    let comments = all(call, design.id, None).await?;
     ok(json!({ "comments": comments }))
 }
 
@@ -146,7 +158,7 @@ pub(super) async fn create(call: &Call) -> Result<Answer, Stop> {
     .fetch_one(&mut *tx)
     .await?;
     tx.commit().await?;
-    let comment = read(call, design.id, Some(id)).await?.pop();
+    let comment = all(call, design.id, Some(id)).await?.pop();
     ok(json!({ "comment": comment }))
 }
 
@@ -175,6 +187,6 @@ pub(super) async fn set_status(call: &Call) -> Result<Answer, Stop> {
         return Err(Stop::Node);
     }
     tx.commit().await?;
-    let comment = read(call, design.id, Some(id)).await?.pop();
+    let comment = all(call, design.id, Some(id)).await?.pop();
     ok(json!({ "comment": comment }))
 }

@@ -44,14 +44,19 @@ asignarlas.
 - `GET` y `POST documents/{id}/comments`, `/{hilo}/replies`, `/resolve`, `/reopen`, `DELETE .../messages/{id}`
 - `POST documents/{id}/close` y `/force-close`: escriben `status` en el editor vivo de la feature
 
-### Diseño (otro agente)
+### Diseño
 
-- Las 12 herramientas MCP: `create_design`, `write_design_file`, `patch_design_file`, `validate_design`,
-  `load_design_skill`, `read_design_skill_file`, `list_designs`, `get_design`, `read_design_file`,
-  `read_design_system`, `diff_design`, `list_design_comments`
-- Edición, diapositivas, ajustes, deshacer, pines, restaurar revisión, bloqueos (`POST`, `DELETE`), comentarios,
-  vista previa, trabajos, importación, sistemas de diseño y catálogo (todo salvo los `GET` ya portados)
-- Conectores y datos en vivo (`connectors`, `designs/{id}/data`): confirmar quién los porta
+Con `PRDM_GATEWAY_DESIGN=1` (apagado por defecto) la puerta sirve (WO-1361):
+
+- Herramientas MCP: `list_designs`, `get_design`, `read_design_file`, `diff_design`, `list_design_comments`,
+  `validate_design`, `create_design`, `write_design_file`, `patch_design_file` y `read_design_system` con `design_id`.
+- Edición, diapositivas, ajustes, deshacer, rehacer, restaurar, candados, comentarios, vincular a documento,
+  `documents/{id}/design-pins` y los sistemas de diseño propios.
+
+Sigue en Node: `load_design_skill`, `read_design_skill_file`, `read_design_system` sin `design_id`, la lista y vista
+previa de sistemas, el catálogo (salvo los `GET` ya portados), importación, exportar un sistema como zip, conectores y
+datos en vivo (`connectors`, `designs/{id}/data`), la vista previa, `comments/send`, los trabajos de generación y
+copiar un diseño (que solo lo hacen las tarjetas del chat).
 
 ### Exportación (otro agente)
 

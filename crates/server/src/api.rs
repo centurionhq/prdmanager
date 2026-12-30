@@ -69,7 +69,12 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
         .route_layer(compression())
         .route_layer(middleware::map_response_with_state(headers.clone(), finish))
         // After the layers: what MCP forwards must come back as Node sent it. It finishes its own answers.
-        .merge(mcp::router(proxy.clone(), headers, settings.routes))
+        .merge(mcp::router(
+            proxy.clone(),
+            headers,
+            settings.routes,
+            settings.design,
+        ))
         // With its own layers: better-auth names no charset.
         .merge(auth)
         // After the layers, so that proxied answers keep the headers of Node.

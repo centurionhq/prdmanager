@@ -96,6 +96,31 @@ impl Tools {
         Ok(())
     }
 
+    /// The entry a write leaves about what it changed, in the name of the person.
+    pub(super) async fn audit_change(
+        &self,
+        access: &ProjectAccess,
+        action: &str,
+        target: &str,
+        metadata: Value,
+    ) -> Result<(), ApiError> {
+        let mut tx = self.state.tenant(&access.org_id).await?;
+        sqlx::query(
+            "INSERT INTO audit_log (org_id, actor_type, actor_id, action, target, metadata, project_id)
+             VALUES ($1, 'user', $2, $3, $4, $5, $6::uuid)",
+        )
+        .bind(&access.org_id)
+        .bind(&access.user_id)
+        .bind(action)
+        .bind(target)
+        .bind(metadata)
+        .bind(&access.project_id)
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Every project of the organization for its owners and admins, else those the user is a member of;
     /// of those, only the token's `project_ids` if it has them.
     async fn list_projects(&self) -> Result<Value, ApiError> {

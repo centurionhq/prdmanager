@@ -4,6 +4,10 @@
  */
 import { createTenantDb } from '@prdm/db';
 import pg from 'pg';
+import { createMcpDesigns } from '../../../../packages/server/src/api/mcp-designs.js';
+import { publicationPreview } from '../../../../packages/server/src/design/approval.js';
+import { pinnedDesignSystem } from '../../../../packages/server/src/design/pins.js';
+import { createShippedDesignSystems } from '../../../../packages/server/src/design/shipped-systems.js';
 import { toComments } from '../../../../packages/server/src/api/design-comments.js';
 import { findSystem } from '../../../../packages/server/src/design/project-systems.js';
 import { createDesignStore } from '../../../../packages/server/src/design/store.js';
@@ -27,8 +31,23 @@ for (const { path, operations } of edits) {
 
 const files = async (id: string) => Promise.all((await repos.designs.listFiles(id)).map(async ({ path }) => [path, (await repos.designs.readFile(id, path))!.content]));
 
+const catalog = createShippedDesignSystems();
+const mcp = createMcpDesigns({ pool, orgId: org, projectId: project, catalog, userId: 'u' });
+const document = (await repos.forProject(project).documents.findByDocId('PRD-001'))!.document;
+
 console.log(
   JSON.stringify({
+    mcp: {
+      list: await mcp.list('PRD-001'),
+      get: await mcp.get(design),
+      content: (await mcp.readFile(design, 'index.html'))!.content.slice(0, 40),
+      diff: await mcp.diff(design, 1),
+      issues: await mcp.validate(design),
+      comments: await mcp.comments(design),
+    },
+    preview: await publicationPreview({ repos, catalog, projectId: project }, document.id),
+    tokensCss: (await pinnedDesignSystem(catalog, repos.designSystems, project))!.tokensCss,
+    shippedCss: (await catalog.list()).find((entry) => entry.id === 'centurion')!.tokensCss,
     outcomes,
     files: await files(design),
     twin: await files(twin),
