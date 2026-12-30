@@ -227,4 +227,57 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
     await left('documents/PRD-001/generate-work-orders');
     expect((await send('rust', 'POST', 'work-orders/WO-001/claim', {}, viewer)).status).toBe(403);
   });
+
+  test('inbox, candidates and triage of feedback', async () => {
+    const feedback = (id: string, body: string, status = 'new') => seed(id, doc(id, [`status: ${status}`, 'source: web'], `## Feedback\n\n${body}`), 'published', 'generated');
+    await seed('FB-001', doc('FB-001', ['status: triaged', 'source: email', 'root: true'], '## Feedback\n\nAlgo'), 'published', 'generated');
+    await seed('PRD-001', doc('PRD-001', ['status: approved', 'justified_by: [FB-001]'], 'Exportar reportes mensuales en planillas'), 'published');
+    await feedback('FB-002', 'Quiero exportar los reportes mensuales en planillas');
+    await feedback('FB-003', 'Sobre PRD-001 y PRD-999');
+    for (const n of [4, 5, 6, 7]) await feedback(`FB-00${n}`, `Otro pedido ${n}`);
+    await feedback('FB-008', 'Con copia viva');
+    await parity.pg.ownerPool.query(`UPDATE documents SET origin = 'collab' WHERE doc_id = 'FB-008'`);
+    // The graph of both, for the search: any write publishes it.
+    await both('POST', 'feedback/FB-007/close', { reason: 'falso' });
+
+    for (const query of ['', '?kind=FB&status=new', '?source=email', '?q=EXPORTAR', '?limit=2&offset=1', '?status=&q=', '?kind=ART']) await both('GET', `inbox${query}`, undefined, 200, viewer);
+    for (const id of ['FB-002', 'FB-003', 'FB-004']) await both('GET', `feedback/${id}/candidates`);
+    await both('POST', 'feedback/FB-002/triage', { informs: ['PRD-001', 'PRD-001'] });
+    await both('POST', 'feedback/FB-003/triage', { root: true });
+    await both('POST', 'feedback/FB-002/close', { reason: 'resuelto', resolvedBy: ['WO-001', 'PR #2'] });
+    await both('POST', 'feedback/FB-004/duplicate', { duplicateOf: 'FB-003' });
+    await both('POST', 'feedback/triage-batch', { action: 'dismiss', ids: ['FB-005', 'FB-004', 'FB-999', 'FB-005'], reason: 'ruido' });
+    await both('POST', 'feedback/triage-batch', { action: 'duplicate', ids: ['FB-006', 'FB-003'], duplicateOf: 'FB-003' });
+    await same();
+
+    await left('feedback/FB-008/triage', { root: true });
+    await left('feedback/FB-008/close', { reason: 'falso' });
+    await left('feedback/FB-008/duplicate', { duplicateOf: 'FB-003' });
+    await left('feedback/triage-batch', { action: 'dismiss', ids: ['FB-001', 'FB-008'] });
+    await left('feedback/FB-002/triage', { root: true });
+    await left('feedback/FB-006/triage', {});
+    await left('feedback/triage-batch', { action: 'duplicate', ids: ['FB-001'] });
+    expect((await send('rust', 'POST', 'feedback/FB-006/close', { reason: 'falso' }, viewer)).status).toBe(403);
+  });
+});
+
+describe.skipIf(!GATEWAY_BIN)('gateway writes: what is left to Node', () => {
+  let parity: GatewayParity;
+  beforeAll(async () => {
+    parity = await openGatewayParity({ upstream: true });
+  });
+  afterAll(() => parity?.close());
+
+  test('reaches it with its body, and Node answers', async () => {
+    const org = await parity.organization();
+    const project = await parity.project(org.id);
+    const owner = await parity.user(org.id, 'owner');
+    const headers = await mutationHeaders(parity.app, { host: new URL(parity.env.publicUrl).host }, parity.env.publicUrl, owner.cookie);
+    const res = await fetch(`${parity.base}/api/app/organizations/${org.slug}/projects/${project.slug}/documents`, {
+      method: 'POST',
+      headers: { ...headers, 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+      body: JSON.stringify({ kind: 'PRD', title: 'x', fields: { justified_by: ['BC-999'] } }),
+    });
+    expect([res.status, await res.json()]).toEqual([404, { error: { code: 'not_found', message: 'BC-999 does not exist in this project' } }]);
+  });
 });

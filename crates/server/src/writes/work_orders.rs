@@ -37,6 +37,10 @@ static CONTEXT: LazyLock<String> = LazyLock::new(|| {
         .context
 });
 
+pub(super) fn is_actor(actor: &str) -> bool {
+    ACTOR.is_match(actor)
+}
+
 /// The longest body of the context, in UTF-16 units.
 const MAX_BODY: usize = 20_000;
 

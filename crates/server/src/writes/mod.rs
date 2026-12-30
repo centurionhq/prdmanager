@@ -3,6 +3,7 @@
 //! its own answer. Nothing is forwarded once a commit was tried.
 
 mod documents;
+mod feedback;
 mod publish;
 mod work_orders;
 
@@ -43,6 +44,12 @@ enum Route {
     Complete,
     Archive,
     Context,
+    Inbox,
+    Candidates,
+    Triage,
+    Close,
+    Duplicate,
+    TriageBatch,
 }
 
 macro_rules! project {
@@ -84,6 +91,27 @@ pub(crate) fn router(node: Router) -> Router<AppState> {
         .route(
             project!("work-orders/{wo_id}/context"),
             serve(MethodFilter::GET, Route::Context),
+        )
+        .route(project!("inbox"), serve(MethodFilter::GET, Route::Inbox))
+        .route(
+            project!("feedback/{doc_id}/candidates"),
+            serve(MethodFilter::GET, Route::Candidates),
+        )
+        .route(
+            project!("feedback/{doc_id}/triage"),
+            serve(MethodFilter::POST, Route::Triage),
+        )
+        .route(
+            project!("feedback/{doc_id}/close"),
+            serve(MethodFilter::POST, Route::Close),
+        )
+        .route(
+            project!("feedback/{doc_id}/duplicate"),
+            serve(MethodFilter::POST, Route::Duplicate),
+        )
+        .route(
+            project!("feedback/triage-batch"),
+            serve(MethodFilter::POST, Route::TriageBatch),
         )
         .route_layer(Extension(node))
 }
@@ -245,6 +273,12 @@ async fn run(route: Route, state: AppState, mut parts: Parts, body: Bytes) -> Re
         Route::Complete => work_orders::complete(&call).await,
         Route::Archive => work_orders::archive(&call).await,
         Route::Context => work_orders::context(&call).await,
+        Route::Inbox => feedback::inbox(&call).await,
+        Route::Candidates => feedback::candidates(&call).await,
+        Route::Triage => feedback::triage(&call).await,
+        Route::Close => feedback::close(&call).await,
+        Route::Duplicate => feedback::duplicate(&call).await,
+        Route::TriageBatch => feedback::triage_batch(&call).await,
     }
 }
 
