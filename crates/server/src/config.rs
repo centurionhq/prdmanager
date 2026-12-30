@@ -1,0 +1,103 @@
+//! Configuration, read once from the environment at start.
+
+use std::net::{IpAddr, SocketAddr};
+
+use reqwest::Url;
+
+/// Where the gateway listens when `PRDM_GATEWAY_LISTEN` is unset. Loopback, and not the Node port.
+pub const DEFAULT_LISTEN: &str = "127.0.0.1:4611";
+
+/// The Node server, unless `PRDM_GATEWAY_UPSTREAM` says otherwise.
+pub const DEFAULT_UPSTREAM: &str = "http://127.0.0.1:4601";
+
+/// Everything the gateway reads from the environment.
+#[derive(Debug, Clone)]
+pub struct Config {
+    /// `PRDM_GATEWAY_LISTEN`.
+    pub listen: SocketAddr,
+    /// `PRDM_GATEWAY_LOG`, in `tracing` filter syntax. Defaults to `info`.
+    pub log_filter: String,
+    /// `PRDM_GATEWAY_UPSTREAM`: the only place requests are ever sent. Plain HTTP on loopback.
+    pub upstream: Url,
+    /// `PRDM_GATEWAY_TRUST_PROXY=1`: a front proxy on this machine says who the client is.
+    pub trust_proxy: bool,
+}
+
+impl Config {
+    /// Builds the configuration from `var`, normally `|name| std::env::var(name).ok()`.
+    ///
+    /// # Errors
+    /// Returns a message naming the variable that is set to an invalid value.
+    pub fn from_vars(var: impl Fn(&str) -> Option<String>) -> Result<Self, String> {
+        let listen = var("PRDM_GATEWAY_LISTEN").unwrap_or_else(|| DEFAULT_LISTEN.into());
+        let listen = listen
+            .parse()
+            .map_err(|_| format!("PRDM_GATEWAY_LISTEN must be ip:port, got {listen:?}"))?;
+        let log_filter = var("PRDM_GATEWAY_LOG").unwrap_or_else(|| "info".into());
+        let upstream = var("PRDM_GATEWAY_UPSTREAM").unwrap_or_else(|| DEFAULT_UPSTREAM.into());
+        let upstream = loopback_origin(&upstream).ok_or_else(|| {
+            format!("PRDM_GATEWAY_UPSTREAM must be http://<loopback ip>:<port>, got {upstream:?}")
+        })?;
+        let trust_proxy = match var("PRDM_GATEWAY_TRUST_PROXY").as_deref() {
+            None | Some("0") => false,
+            Some("1") => true,
+            Some(other) => {
+                return Err(format!(
+                    "PRDM_GATEWAY_TRUST_PROXY must be 0 or 1, got {other:?}"
+                ))
+            }
+        };
+        Ok(Self {
+            listen,
+            log_filter,
+            upstream,
+            trust_proxy,
+        })
+    }
+}
+
+/// An IP literal, so that no name resolution decides where the traffic goes.
+fn loopback_origin(value: &str) -> Option<Url> {
+    let url = Url::parse(value).ok()?;
+    let host = url.host_str()?.trim_matches(['[', ']']);
+    let is_origin = url.scheme() == "http"
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && url.username().is_empty()
+        && url.password().is_none();
+    (is_origin && host.parse::<IpAddr>().ok()?.is_loopback()).then_some(url)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listens_on_loopback_by_default_and_rejects_a_bad_address() {
+        let default = Config::from_vars(|_| None).unwrap();
+        assert_eq!(default.listen, DEFAULT_LISTEN.parse().unwrap());
+        assert!(default.listen.ip().is_loopback());
+
+        let error = Config::from_vars(|_| Some("nope".into())).unwrap_err();
+        assert!(error.contains("PRDM_GATEWAY_LISTEN"), "{error}");
+    }
+
+    #[test]
+    fn the_upstream_can_only_be_on_loopback() {
+        let upstream = |value: &str| {
+            let value = value.to_owned();
+            Config::from_vars(move |name| (name == "PRDM_GATEWAY_UPSTREAM").then(|| value.clone()))
+        };
+        assert!(upstream("http://[::1]:4601").is_ok());
+        for bad in [
+            "http://10.0.0.1:4601",
+            "http://localhost:4601",
+            "https://127.0.0.1",
+            "http://127.0.0.1/api",
+            "http://user@127.0.0.1",
+        ] {
+            assert!(upstream(bad).is_err(), "{bad}");
+        }
+    }
+}

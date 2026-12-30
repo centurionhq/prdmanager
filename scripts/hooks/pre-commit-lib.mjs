@@ -18,6 +18,11 @@ export function isRelevantPath(path) {
   return path === 'vitest.config.ts' || path.endsWith('/vitest.config.ts');
 }
 
+/** Whether a staged path calls for the `cargo` checks (SDD-175). @param {string} path */
+export function isRustPath(path) {
+  return path.endsWith('.rs') || /(^|\/)Cargo\.(toml|lock)$/.test(path);
+}
+
 /** @param {string[]} paths */
 export function filterRelevantFiles(paths) {
   return paths.filter(isRelevantPath);
