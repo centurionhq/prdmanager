@@ -18,6 +18,7 @@ import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { FalkorGraphDatabase } from '@prdm/core';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, testPgConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import type { FastifyInstance } from 'fastify';
+import { createLocalJWKSet, type JSONWebKeySet } from 'jose';
 import { expect, vi } from 'vitest';
 import { createFakeLlmClient } from '../../src/agent/fake-llm-client.js';
 import { buildServer } from '../../src/build-server.js';
@@ -79,15 +80,15 @@ function comparable(headers: (name: string) => unknown): Record<string, unknown>
 /**
  * `model`: both servers have a model configured, so both register the routes of the agent. `falkorPort`: the
  * gateway reaches the graph store through this local port, not directly. `upstream`: this server listens and is
- * the gateway's upstream, for what the gateway forwards.
+ * the gateway's upstream, for what the gateway forwards. `vars`: more variables for the gateway.
  */
-export async function openGatewayParity({ model = false, falkorPort, upstream = false }: { model?: boolean; falkorPort?: number; upstream?: boolean } = {}): Promise<GatewayParity> {
+export async function openGatewayParity({ model = false, falkorPort, upstream = false, vars = {}, githubOidcJwks }: { model?: boolean; falkorPort?: number; upstream?: boolean; vars?: Record<string, string>; githubOidcJwks?: JSONWebKeySet } = {}): Promise<GatewayParity> {
   const pg = await openTestPg();
   const tmpRoot = makeTmpDir();
   const { falkor } = testConfig(tmpRoot);
   const graphDb = FalkorGraphDatabase.connect(falkor);
   const env = buildTestServerEnv({ falkor });
-  const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, graphDb, ...(model ? { llmClient: createFakeLlmClient([]) } : {}) });
+  const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, graphDb, ...(model ? { llmClient: createFakeLlmClient([]) } : {}), ...(githubOidcJwks ? { githubOidcJwks: createLocalJWKSet(githubOidcJwks) } : {}) });
   const upstreamUrl = upstream ? await app.listen({ port: 0, host: '127.0.0.1' }) : 'http://127.0.0.1:1';
   const port = await freePort();
   const gateway = spawn(GATEWAY_BIN!, [], {
@@ -106,6 +107,7 @@ export async function openGatewayParity({ model = false, falkorPort, upstream = 
       FALKORDB_PASSWORD: falkor.password,
       FALKORDB_GRAPH_NAMESPACE: falkor.namespace ?? '',
       ...(model ? { DEEPSEEK_API_KEY: 'not-a-real-key' } : {}),
+      ...vars,
     },
   });
   const base = `http://127.0.0.1:${port}`;

@@ -140,17 +140,17 @@ async fn all_organizations(State(state): State<AppState>, _: Superadmin) -> Repl
 /// `projectSettingsSchema` of `packages/contracts`: its fields and defaults, and no other field.
 #[derive(Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-struct Settings {
+pub(crate) struct Settings {
     folders: BTreeMap<DocKind, String>,
     ignore: Vec<String>,
     git: Git,
     triage: Triage,
     lifecycle: Lifecycle,
-    default_branch: String,
+    pub(crate) default_branch: String,
     github_repository: Option<String>,
-    github_repository_id: Option<u64>,
-    github_owner_id: Option<u64>,
-    hash_algo_version: u64,
+    pub(crate) github_repository_id: Option<u64>,
+    pub(crate) github_owner_id: Option<u64>,
+    pub(crate) hash_algo_version: u64,
 }
 
 impl Default for Settings {

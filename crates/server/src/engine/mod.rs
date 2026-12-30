@@ -135,15 +135,16 @@ impl EngineTx {
         &self.project
     }
 
-    /// Whether committing would leave changes for the live editors, which only Node can apply.
-    #[must_use]
-    pub fn has_live_doc_syncs(&self) -> bool {
-        !self.live_doc_syncs.is_empty()
-    }
-
     /// The connection of the transaction, for the store functions.
     pub fn conn(&mut self) -> &mut PgConnection {
         &mut self.tx
+    }
+
+    /// Whether the commit would leave something for the live editor of a document, which only Node
+    /// can apply: a write served by the gateway must not be committed then.
+    #[must_use]
+    pub fn has_live_doc_syncs(&self) -> bool {
+        !self.live_doc_syncs.is_empty()
     }
 
     /// Commits, publishes the graph if the writes left it behind, and returns what is left to apply

@@ -23,7 +23,7 @@ use crate::{
     error::ApiError,
     files, graph_reads, history, mcp, orgs,
     state::{AppState, Settings},
-    writes,
+    sync, writes,
 };
 
 /// Every module's routes. A method a route does not serve goes to `proxy`, like every other path.
@@ -38,6 +38,7 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
         .merge(orgs::router())
         .merge(construir::router())
         .merge(writes::router(proxy.clone()))
+        .merge(sync::router(settings, trust_proxy, proxy.clone()))
         .route_layer(CatchPanicLayer::custom(|_| {
             ApiError::internal("a handler panicked").into_response()
         }))

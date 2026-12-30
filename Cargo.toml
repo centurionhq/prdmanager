@@ -18,6 +18,6 @@ lto = true
 codegen-units = 1
 strip = true
 
-# Unoptimized dependencies take up twice the code, and the tests hold the gateway to its memory budget.
-[profile.dev.package."*"]
+# Unoptimized code takes up twice the space, and the tests hold the gateway to its memory budget.
+[profile.dev]
 opt-level = 1
