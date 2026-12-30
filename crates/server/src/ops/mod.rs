@@ -136,6 +136,9 @@ async fn migrate_command(vars: &Vars, dry: bool) -> Result<()> {
         println!("{verb}: {tag}");
     }
     println!("{} migration(s) {verb}", tags.len());
+    if !dry {
+        collab_owner(vars, "status").await?;
+    }
     Ok(())
 }
 

@@ -38,4 +38,19 @@ export declare function findChromiumInstallDir(options?: FindChromiumInstallDirO
 export declare function planPush(
   changedFiles: string[] | null,
   env?: NodeJS.ProcessEnv,
-): { full: boolean; unit: boolean; db: boolean; schema: boolean; gateway: boolean; testProjects: boolean };
+): {
+  full: boolean;
+  unit: boolean;
+  db: boolean;
+  schema: boolean;
+  gateway: boolean;
+  rust: string[] | 'all';
+  testProjects: boolean;
+};
+
+export declare function rustTestTargets(changedFiles: string[]): string[] | 'all';
+
+export declare function hasGatewaySuites(
+  root: string,
+  options?: { existsSync?: (path: string) => boolean; readdirSync?: (path: string) => string[] },
+): boolean;

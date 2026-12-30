@@ -192,7 +192,9 @@ describe.skipIf(!GATEWAY_BIN)('the CLI and the plugin against the gateway, Node 
     await mcp.start();
     const listed = await mcp.request('tools/list');
     expect(listed.result.tools.length).toBeGreaterThan(20);
-    expect(reached()).toEqual(['POST /mcp/:project initialize 200', 'POST /mcp/:project notifications/initialized 202', 'POST /mcp/:project tools/list 200']);
+    // The same race as in `prdm mcp-proxy`: the notification can land after the answer to `tools/list`.
+    await vi.waitFor(() => expect(onNode).toContain('POST /mcp/:project notifications/initialized 202'));
+    expect(reached().sort()).toEqual(['POST /mcp/:project initialize 200', 'POST /mcp/:project notifications/initialized 202', 'POST /mcp/:project tools/list 200']);
 
     const publish = async ({ document, latestVersion }: any) => mcp.tool('publish_document', { id: document.docId, version_id: latestVersion.id, content_hash: latestVersion.contentHash });
     const create = (kind: string, fields: object, body: string) => mcp.tool('create_document', { kind, title: `${kind} de prueba`, fields, body });

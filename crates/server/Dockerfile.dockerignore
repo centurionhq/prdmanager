@@ -1,0 +1,22 @@
+# Read by BuildKit for crates/server/Dockerfile, whose context is the repository root. Paths are relative to it.
+**/node_modules
+**/dist
+**/target
+**/*.tsbuildinfo
+**/coverage
+**/*.log
+
+.git
+.gitignore
+.github
+.worktrees
+
+.env
+.env.*
+!.env.example
+
+.claude
+.prdm/*.lock
+.prdm/journal-*.json
+.prdm/graph-stale
+.prdm/drafts

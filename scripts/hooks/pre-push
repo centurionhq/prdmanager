@@ -12,7 +12,8 @@
  *   3. npm run check:test-projects, when a test file or the Vitest config changes
  *   4. npm run test:services:check, then the `db` tests related to the change
  *   5. the `packages/db` suites, when the migrations or the test services change (nothing imports them)
- *   6. the gateway parity suites, when `crates/server` changes
+ *   6. the gateway parity suites, when `crates/server` changes and while `packages/server` has them
+ *   7. the Rust tests that need a database (`#[ignore]`d for `cargo test`), of the parts that changed
  *
  * The e2e journey is not part of a push: run `npm run test:e2e` once a body of work is complete.
  * `PRDM_PUSH_FULL=1 git push` runs every test and the e2e journey.
@@ -30,7 +31,7 @@
 import { spawnSync } from 'node:child_process';
 import process from 'node:process';
 import { resolve } from 'node:path';
-import { findChromiumInstallDir, isSkipped, planPush, runStages } from './pre-push-lib.mjs';
+import { findChromiumInstallDir, hasGatewaySuites, isSkipped, planPush, runStages } from './pre-push-lib.mjs';
 
 if (isSkipped()) {
   process.exit(0);
@@ -92,16 +93,21 @@ const plan = planPush(diff === null ? null : diff.split('\n').filter(Boolean));
 const scope = plan.full ? [] : ['--changed', base ?? 'HEAD', '--passWithNoTests'];
 const dbTests = resolve(ROOT, 'scripts', 'run-db-tests.mjs');
 
+const gateway = plan.gateway && hasGatewaySuites(ROOT);
+const rust = plan.rust === 'all' || plan.rust.length > 0;
+const rustArgs = [resolve(ROOT, 'scripts', 'run-rust-db-tests.mjs'), ...(plan.rust === 'all' ? [] : plan.rust)];
+
 const stages = [
   { name: 'build', run: npmStage('build') },
   ...(plan.unit
     ? [{ name: 'test:unit', run: commandStage('npx', ['vitest', 'run', '--project', 'unit-node', '--project', 'unit-jsdom', ...scope]) }]
     : []),
   ...(plan.testProjects ? [{ name: 'check:test-projects', run: npmStage('check:test-projects') }] : []),
-  ...(plan.db || plan.schema || plan.gateway ? [{ name: 'test:services:check', run: npmStage('test:services:check') }] : []),
+  ...(plan.db || plan.schema || gateway || rust ? [{ name: 'test:services:check', run: npmStage('test:services:check') }] : []),
   ...(plan.db ? [{ name: 'test:db', run: commandStage(process.execPath, [dbTests, ...scope]) }] : []),
   ...(plan.schema ? [{ name: 'test:db schema', run: commandStage(process.execPath, [dbTests, 'packages/db/']) }] : []),
-  ...(plan.gateway ? [{ name: 'test:db gateway', run: commandStage(process.execPath, [dbTests, 'gateway']) }] : []),
+  ...(gateway ? [{ name: 'test:db gateway', run: commandStage(process.execPath, [dbTests, 'gateway']) }] : []),
+  ...(rust ? [{ name: 'test:rust db', run: commandStage(process.execPath, rustArgs) }] : []),
   ...(plan.full ? [{ name: 'e2e', run: e2eStage }] : []),
 ];
 

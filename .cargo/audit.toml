@@ -1,0 +1,8 @@
+# `cargo audit` (CI). Only what cannot be fixed here is ignored, each with why.
+[advisories]
+ignore = [
+    # In Cargo.lock only: optional drivers of sqlx (mysql, sqlite) that no feature of ours builds.
+    # `cargo tree -i rsa` and `cargo tree -i libsqlite3-sys` print nothing.
+    "RUSTSEC-2023-0071", # rsa, no patched release
+    "RUSTSEC-2026-0459", # libsqlite3-sys, fixed only by a later sqlx
+]
