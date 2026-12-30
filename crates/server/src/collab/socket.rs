@@ -274,7 +274,25 @@ impl<P: Permissions, R: Rooms> Socket<P, R> {
             open.outbox.close(CLOSED);
             return Ok(());
         }
+        let admitted = open.grant.clone();
         self.open.insert(address.to_owned(), open);
+        // A revocation that committed while this was being let in may have told the room before it
+        // joined. Both are looked at again now that it has: one that commits later finds it there.
+        if !self.signed_in().await {
+            return Err(UNAUTHORIZED);
+        }
+        let now = self
+            .shared
+            .collab
+            .permissions
+            .grant(&self.identity.user_id, admitted.name)
+            .await;
+        if !matches!(now, Ok(Some(ref grant)) if *grant == admitted) {
+            if let Some(open) = self.open.remove(address) {
+                open.close(CLOSED).await;
+            }
+            return Ok(());
+        }
         for frame in queued {
             self.forward(&frame).await;
         }
@@ -365,13 +383,18 @@ impl<P: Permissions, R: Rooms> Socket<P, R> {
         }
     }
 
+    /// Whether the session of the upgrade still stands. A doubt is a no.
+    async fn signed_in(&self) -> bool {
+        let user = self.shared.collab.auth.session_user(&self.identity.token);
+        matches!(user.await, Ok(user) if user == self.identity.user_id)
+    }
+
     /// The session and each permission again. A doubt closes.
     async fn revalidate(&mut self) -> Result<(), (u16, &'static str)> {
-        let collab = &self.shared.collab;
-        match collab.auth.session_user(&self.identity.token).await {
-            Ok(user) if user == self.identity.user_id => {}
-            _ => return Err(UNAUTHORIZED),
+        if !self.signed_in().await {
+            return Err(UNAUTHORIZED);
         }
+        let collab = &self.shared.collab;
         let mut revoked = Vec::new();
         for (address, open) in &mut self.open {
             let granted = collab

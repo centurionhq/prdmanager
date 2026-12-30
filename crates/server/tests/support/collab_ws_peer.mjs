@@ -6,7 +6,7 @@ import * as encoding from 'lib0/encoding';
 import WebSocket from 'ws';
 import * as Y from 'yjs';
 
-const { url, small, origin, cookies, project } = JSON.parse(process.argv[2]);
+const { url, small, revoked, origin, cookies, project } = JSON.parse(process.argv[2]);
 const name = (letter) => `${project}:00000000-0000-4000-8000-00000000000${letter}`;
 const answers = createInterface({ input: process.stdin })[Symbol.asyncIterator]();
 const ask = async (change) => {
@@ -138,6 +138,13 @@ async function revocation({ editor, second }) {
   second.stop();
 }
 
+// Revoked between the permission and the join: closed at once, not at the next revalidation.
+async function admission() {
+  const late = client('editor', name('c'), revoked);
+  await until('the revoked admission is closed', () => late.seen.closed.includes('Server closed the connection'));
+  late.stop();
+}
+
 async function bounds() {
   const frame = (document, type, ...rest) => {
     const encoder = encoding.createEncoder();
@@ -171,6 +178,7 @@ async function bounds() {
 }
 
 await refusals();
+await admission();
 const open = await editingAndReading();
 await bounds();
 await revocation(open);

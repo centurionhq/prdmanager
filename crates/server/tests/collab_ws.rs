@@ -6,7 +6,11 @@ mod support;
 #[path = "support/postgres.rs"]
 mod postgres;
 
-use std::{process::Stdio, time::Duration};
+use std::{
+    process::Stdio,
+    sync::atomic::{AtomicBool, Ordering},
+    time::Duration,
+};
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use hmac::{Hmac, Mac};
@@ -14,10 +18,11 @@ use prdm_server::{
     auth::{session_cookie_name, SessionAuth},
     collab::{
         limits::Limits,
-        permissions::PgPermissions,
+        permissions::{DocumentName, Grant, Permissions, PgPermissions},
         room::{DocumentLimits, DocumentRooms},
         socket::{router, Collab},
     },
+    error::ApiError,
 };
 use serde_json::json;
 use sha2::Sha256;
@@ -62,12 +67,28 @@ fn cookie(user: &str) -> String {
     format!("{name}={token}.{signature}")
 }
 
+/// A permission taken away while it was being given: there the first time it is asked for, gone after.
+struct RevokedOnTheWayIn(PgPermissions, AtomicBool);
+
+impl Permissions for RevokedOnTheWayIn {
+    async fn grant(&self, user_id: &str, name: DocumentName) -> Result<Option<Grant>, ApiError> {
+        if self.1.swap(true, Ordering::SeqCst) {
+            return Ok(None);
+        }
+        self.0.grant(user_id, name).await
+    }
+}
+
 async fn serve(pool: &PgPool, limits: Limits) -> String {
+    serve_with(pool, PgPermissions::new(pool.clone()), limits).await
+}
+
+async fn serve_with(pool: &PgPool, permissions: impl Permissions, limits: Limits) -> String {
     let name = session_cookie_name(None, ORIGIN);
     let app = router(Collab {
         auth: SessionAuth::new(pool.clone(), SECRET, name),
         trusted_origins: vec![ORIGIN.to_owned()],
-        permissions: PgPermissions::new(pool.clone()),
+        permissions,
         rooms: DocumentRooms::new(pool.clone(), DocumentLimits::default()),
         limits,
     });
@@ -96,9 +117,11 @@ async fn the_real_provider_is_let_in_and_kept_to_its_permissions() {
         idle: Duration::from_secs(2),
         ..Limits::default()
     };
+    let revoked = RevokedOnTheWayIn(PgPermissions::new(pool.clone()), AtomicBool::new(false));
     let request = json!({
         "url": serve(&pool, limits).await,
         "small": serve(&pool, small).await,
+        "revoked": serve_with(&pool, revoked, Limits::default()).await,
         "origin": ORIGIN,
         "cookies": {
             "editor": cookie("editor"), "second": cookie("second"),
