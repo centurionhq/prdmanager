@@ -35,7 +35,7 @@ pub mod tokens;
 
 pub use export::{export, file_name, Exported, Format, Request, Viewport};
 pub use markdown::{markdown, MarkdownDesign, MarkdownDocument};
-pub use page::{at_end_of_body, preview};
+pub use page::{at_end_of_body, preview, standalone};
 pub use render::Cancel;
 pub use sanitize::Files;
 pub use tokens::DesignTokens;
