@@ -9,6 +9,8 @@ import { publicationPreview } from '../../../../packages/server/src/design/appro
 import { pinnedDesignSystem } from '../../../../packages/server/src/design/pins.js';
 import { createShippedDesignSystems } from '../../../../packages/server/src/design/shipped-systems.js';
 import { toComments } from '../../../../packages/server/src/api/design-comments.js';
+import { projectCards } from '../../../../packages/server/src/catalog/project-cards.js';
+import { createShippedCatalog } from '../../../../packages/server/src/catalog/shipped.js';
 import { findSystem } from '../../../../packages/server/src/design/project-systems.js';
 import { createDesignStore } from '../../../../packages/server/src/design/store.js';
 
@@ -35,6 +37,9 @@ const catalog = createShippedDesignSystems();
 const mcp = createMcpDesigns({ pool, orgId: org, projectId: project, catalog, userId: 'u' });
 const document = (await repos.forProject(project).documents.findByDocId('PRD-001'))!.document;
 
+const fencedData = (value: unknown) => JSON.parse(JSON.stringify(value));
+const cards = await projectCards(createShippedCatalog(), repos, project);
+
 console.log(
   JSON.stringify({
     mcp: {
@@ -44,7 +49,11 @@ console.log(
       diff: await mcp.diff(design, 1),
       issues: await mcp.validate(design),
       comments: await mcp.comments(design),
+      skills: fencedData(await mcp.loadSkill(undefined)),
+      skill: fencedData(await mcp.loadSkill('deck')),
+      seed: fencedData(await mcp.readSkillFile({ skill: 'deck', path: 'seed.html' })),
     },
+    catalog: cards.map((card) => card.entry),
     preview: await publicationPreview({ repos, catalog, projectId: project }, document.id),
     tokensCss: (await pinnedDesignSystem(catalog, repos.designSystems, project))!.tokensCss,
     shippedCss: (await catalog.list()).find((entry) => entry.id === 'centurion')!.tokensCss,

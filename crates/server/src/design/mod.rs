@@ -6,11 +6,18 @@
 //!
 //! What a screen's HTML means is behind [`Screens`]; [`NativeScreens`] is that of `prdm-design-html`.
 
+mod catalog_routes;
 mod comments;
+mod connector_routes;
+mod content;
 mod edits;
+mod env;
 mod error;
 mod guard;
 mod history;
+mod import_routes;
+mod imports;
+mod job_events;
 mod job_routes;
 pub mod limits;
 mod locks;
@@ -22,6 +29,7 @@ mod requests;
 pub(crate) mod routes;
 mod rows;
 mod screens;
+mod skills;
 pub mod source;
 mod store;
 mod system_routes;
@@ -29,6 +37,7 @@ pub mod systems;
 mod write;
 
 pub use edits::EditedSlide;
+pub(crate) use env::Env;
 pub use error::{DesignError, DesignErrorCode, Touched};
 pub use native_screens::NativeScreens;
 pub use rows::{DesignFile, FileMeta, Lock};

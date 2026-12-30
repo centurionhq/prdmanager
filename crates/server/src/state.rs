@@ -57,8 +57,8 @@ pub struct Settings {
     pub(crate) auth: Option<AuthRoutes>,
     /// `PRDM_GATEWAY_DESIGN=1`: the design routes are served here. Off by default.
     pub(crate) design: bool,
-    /// `PRDM_DESIGN_JOBS_PER_DAY`, 20 unless said otherwise.
-    pub(crate) design_jobs_per_day: i64,
+    /// What the design routes read besides the flag.
+    pub(crate) design_env: crate::design::Env,
     /// `PRDM_GATEWAY_ROUTES=1`: the MCP methods and routes of the app that were left to Node
     /// (WO-1364). Off by default.
     pub(crate) routes: bool,
@@ -195,11 +195,6 @@ impl Settings {
             Some(_) => return Err("PRDM_GATEWAY_AUTH must be 0 or 1".into()),
         };
         let design = flag("PRDM_GATEWAY_DESIGN", var("PRDM_GATEWAY_DESIGN").as_deref())?;
-        let design_jobs_per_day = var("PRDM_DESIGN_JOBS_PER_DAY")
-            .map_or(Ok(20), |value| value.parse::<u32>())
-            .ok()
-            .filter(|per_day| *per_day > 0)
-            .ok_or("PRDM_DESIGN_JOBS_PER_DAY must be a positive integer")?;
         let routes = flag("PRDM_GATEWAY_ROUTES", var("PRDM_GATEWAY_ROUTES").as_deref())?;
         Ok(Some(Self {
             routes,
@@ -212,7 +207,7 @@ impl Settings {
             trusted_origins,
             auth,
             design,
-            design_jobs_per_day: design_jobs_per_day.into(),
+            design_env: crate::design::Env::from_vars(var)?,
             exports: crate::exports::Flags::from_vars(var)?,
             agent: crate::agent::Settings::from_vars(var)?,
             namespace: var("FALKORDB_GRAPH_NAMESPACE"),

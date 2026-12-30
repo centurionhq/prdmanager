@@ -1,6 +1,6 @@
 //! The design tools of the remote MCP (`tools-remote-design.ts` over `api/mcp-designs.ts`), served with
 //! `PRDM_GATEWAY_DESIGN=1`. `None` is a call Node answers: one outside the schemas, not found, refused by
-//! the store, or about what only Node has (the skills and the guide of a design system). Nothing has been
+//! the store, or about what only Node has (the guide of a design system). Nothing has been
 //! written then.
 
 use std::collections::{HashMap, HashSet};
@@ -10,8 +10,8 @@ use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 use super::{
-    comments, limits, pins, requests, Author, DesignError, DesignStore, NativeScreens, NewDesign,
-    Origin, Patch,
+    comments, limits, pins, requests, skills, Author, DesignError, DesignStore, NativeScreens,
+    NewDesign, Origin, Patch,
 };
 use crate::{
     auth::ProjectAccess, designs::is_uuid, designs::mcp_summaries, error::ApiError,
@@ -33,7 +33,9 @@ const KINDS: [&str; 9] = [
     "graphic",
     "email",
 ];
-const READS: [&str; 7] = [
+const READS: [&str; 9] = [
+    "load_design_skill",
+    "read_design_skill_file",
     "list_designs",
     "get_design",
     "read_design_file",
@@ -504,6 +506,20 @@ impl Tool<'_> {
         })
     }
 
+    async fn load_skill(&self, arguments: &Arguments<'_>) -> Result<Value, Stop> {
+        let id = arguments.optional("skill", |v| requests::text(v, 1, 100))?;
+        let found = skills::load(self.state, self.access, id).await?;
+        found.ok_or(Stop::Node)
+    }
+
+    async fn read_skill_file(&self, arguments: &Arguments<'_>) -> Result<Value, Stop> {
+        let id = arguments.required("skill", |v| requests::text(v, 1, 100))?;
+        let path = arguments.required("path", |v| requests::text(v, 1, 200))?;
+        let page = arguments.optional("page", |v| v.as_u64().filter(|page| *page > 0))?;
+        let found = skills::read_file(self.state, self.access, id, path, page.unwrap_or(1)).await?;
+        found.ok_or(Stop::Node)
+    }
+
     async fn run(&self, name: &str, arguments: &Arguments<'_>) -> Result<Reply, Stop> {
         let needed = if is_write(name) {
             Action::EditDocument
@@ -515,6 +531,8 @@ impl Tool<'_> {
             "create_design" => return self.create(arguments).await,
             "write_design_file" | "patch_design_file" => return self.change(name, arguments).await,
             "list_designs" => self.list(arguments).await?,
+            "load_design_skill" => self.load_skill(arguments).await?,
+            "read_design_skill_file" => self.read_skill_file(arguments).await?,
             "get_design" => self.get(arguments).await?,
             "read_design_file" => self.read_file(arguments).await?,
             "read_design_system" => self.approved_tokens(arguments).await?,
