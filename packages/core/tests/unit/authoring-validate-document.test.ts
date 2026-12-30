@@ -1,3 +1,5 @@
+import { parseDocument } from '../../src/parser/frontmatter.js';
+import type { FieldValue } from '../../src/parser/frontmatter-edit.js';
 import { describe, expect, test } from 'vitest';
 import { validateDocument } from '../../src/authoring/validate-document.js';
 import type { ScanResult } from '../../src/parser/scan.js';
@@ -175,4 +177,24 @@ describe('validateDocument: secciones obligatorias de PRD y FR (WO-802)', () => 
     expect(outcome.issues).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'lifecycle', severity: 'error', message: expect.stringContaining('verifiable item') })]));
   });
 });
+});
+
+describe('validateDocument: lifecycle fields the server wrote', () => {
+  const content = '---\nid: PRD-001\ntype: PRD\ntitle: "Closed"\nstatus: closed\nclosed_at: "2026-12-29T00:00:00.000Z"\nclosed_by: "dev:a"\nclose_reason: "done"\nclosed_forced: true\n---\nbody\n';
+  const published = parseDocument(content, 'docs/prd/PRD-001.md');
+  if (!published?.ok) throw new Error('fixture');
+  const { id: _id, type: _type, title, ...fields } = published.doc.frontmatter as unknown as Record<string, FieldValue>;
+  const scan = { docs: [published.doc], errors: [], ids: ['PRD-001'] };
+  const forbidden = (changed: Record<string, FieldValue>) =>
+    validateDocument({ kind: 'PRD', title: String(title), body: 'body', id: 'PRD-001', mode: 'edit', fields: { ...fields, ...changed } }, { scan, grandfathered: [] })
+      .issues.filter((issue) => issue.code === 'forbidden_field')
+      .map((issue) => issue.field);
+
+  test('are not flagged while they keep their published value', () => {
+    expect(forbidden({})).toEqual([]);
+  });
+
+  test('are flagged when the draft changes one', () => {
+    expect(forbidden({ closed_by: 'dev:b' })).toEqual(['closed_by']);
+  });
 });
