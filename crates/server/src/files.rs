@@ -14,7 +14,13 @@ use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use serde_json::{json, Value};
 use uuid::Uuid;
 
-use crate::{auth::ProjectAccess, error::ApiError, permissions::Action, state::AppState};
+use crate::{
+    auth::ProjectAccess,
+    error::ApiError,
+    permissions::Action,
+    query::{self, Query},
+    state::AppState,
+};
 
 macro_rules! project {
     ($rest:literal) => {
@@ -51,6 +57,7 @@ pub(crate) fn router() -> Router<AppState> {
             project!("/designs/{design_id}/exports/{job_id}/download"),
             get(export_download),
         )
+        .route(project!("/designs/{design_id}/file"), get(design_file))
 }
 
 /// The id a path names. Only the hyphenated form, as `z.uuid()`; anything else is not found.
@@ -223,4 +230,30 @@ async fn export_download(
         &format!("attachment; filename=\"{file_name}\""),
         content,
     )
+}
+
+/// The content is data for the code view: only the preview origin ever renders it.
+async fn design_file(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+    Path(params): Params,
+    query: Query,
+) -> Result<Json<Value>, ApiError> {
+    let design = find_design(&state, &access, &params).await?;
+    query.only(&["path"])?;
+    let path = query.string("path", 1, 200)?.ok_or_else(query::invalid)?;
+    let mut tx = state.tenant(&access.org_id).await?;
+    let (version, content): (i32, String) = sqlx::query_as(
+        "SELECT version, content FROM design_files
+         WHERE org_id = $1 AND design_id = $2 AND path = $3",
+    )
+    .bind(&access.org_id)
+    .bind(design)
+    .bind(path)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(ApiError::not_found)?;
+    Ok(Json(
+        json!({ "file": { "path": path, "version": version, "content": content } }),
+    ))
 }

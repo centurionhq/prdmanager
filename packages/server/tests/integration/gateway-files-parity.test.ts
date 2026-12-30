@@ -3,6 +3,7 @@
  */
 import { createTenantDb, type OrgRepositories } from '@prdm/db';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { createDesignStore } from '../../src/design/store.js';
 import { GATEWAY_BIN, openGatewayParity, type GatewayParity, type ParityUser } from '../helpers/gateway-parity.js';
 
 const NO_ID = '00000000-0000-4000-8000-000000000000';
@@ -127,6 +128,34 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: files', () => {
       [download(pending.id), editor, 404],
       [download('nope'), editor, 404],
       [download(jobs[0]!, 'nope'), editor, 404],
+    ]);
+  });
+
+  const write = (designId: string, path: string, content: string, origin: 'agent' | 'manual', summary: string) =>
+    createDesignStore(parity.pg.appPool, orgId).writeFile(designId, { path, content, expectedVersion: null }, { createdBy: editor.id, origin, summary });
+
+  test('WO-1267: a design file is read', async () => {
+    const own = await design();
+    const another = await design();
+    await write(own.id, 'index.html', `<h1>Ñandú "uno"</h1>${'<p>x</p>'.repeat(300)}`, 'manual', 'a');
+    await write(own.id, 'css/a.css', 'body{}', 'manual', 'b');
+    const file = (query: string, of = own.id) => `${root}/designs/${of}/file${query}`;
+
+    await check([
+      [file('?path=index.html'), viewer, 200],
+      [file('?path=css%2Fa.css'), editor, 200],
+      [file('?path=index.html'), undefined, 401],
+      [file('?path=index.html'), outsider, 404],
+      [file('?path=index.html', another.id), editor, 404],
+      [file('?path=index.html', NO_ID), editor, 404],
+      [file('', 'nope'), editor, 404],
+      [file('?path=..%2F..%2Fetc%2Fpasswd'), editor, 404],
+      [file('?path=nope.html'), editor, 404],
+      [file(''), editor, 400],
+      [file('?path='), editor, 400],
+      [file(`?path=${'a'.repeat(201)}`), editor, 400],
+      [file('?path=index.html&path=css%2Fa.css'), editor, 400],
+      [file('?path=index.html&extra=1'), editor, 400],
     ]);
   });
 });
