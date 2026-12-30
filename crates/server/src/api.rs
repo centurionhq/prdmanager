@@ -19,7 +19,7 @@ use tower_http::{
 };
 
 use crate::{
-    construir, derived, designs, documents,
+    auth, construir, derived, designs, documents,
     error::ApiError,
     files, graph_reads, history, mcp, orgs,
     state::{AppState, Settings},
@@ -29,6 +29,21 @@ use crate::{
 /// Every module's routes. A method a route does not serve goes to `proxy`, like every other path.
 pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> Router {
     let headers = SecurityHeaders::new(settings);
+    let state = AppState::new(settings, trust_proxy);
+    // Off by default; without it these paths are forwarded with everything else.
+    let auth = auth::routes::router(settings, state.pool().clone(), trust_proxy)
+        .map(|routes| {
+            routes
+                .route_layer(CatchPanicLayer::custom(|_| {
+                    ApiError::internal("a handler panicked").into_response()
+                }))
+                .route_layer(compression())
+                .route_layer(middleware::map_response_with_state(
+                    headers.clone(),
+                    finish_auth,
+                ))
+        })
+        .unwrap_or_default();
     Router::new()
         .merge(files::router())
         .merge(graph_reads::router())
@@ -43,19 +58,33 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
         .route_layer(CatchPanicLayer::custom(|_| {
             ApiError::internal("a handler panicked").into_response()
         }))
-        // As @fastify/compress: from 1024 bytes, and only what is worth it.
-        .route_layer(
-            CompressionLayer::new()
-                // Brotli's default, 11, takes seconds and tens of MB on a large graph.
-                .quality(CompressionLevel::Precise(4))
-                .compress_when(SizeAbove::new(1024).and(compressible)),
-        )
+        .route_layer(compression())
         .route_layer(middleware::map_response_with_state(headers.clone(), finish))
         // After the layers: what MCP forwards must come back as Node sent it. It finishes its own answers.
         .merge(mcp::router(proxy.clone(), headers))
+        // With its own layers: better-auth names no charset.
+        .merge(auth)
         // After the layers, so that proxied answers keep the headers of Node.
         .method_not_allowed_fallback(move |request: Request| proxy.clone().oneshot(request))
-        .with_state(AppState::new(settings, trust_proxy))
+        .with_state(state)
+}
+
+/// As @fastify/compress: from 1024 bytes, and only what is worth it.
+fn compression() -> CompressionLayer<impl Predicate> {
+    CompressionLayer::new()
+        // Brotli's default, 11, takes seconds and tens of MB on a large graph.
+        .quality(CompressionLevel::Precise(4))
+        .compress_when(SizeAbove::new(1024).and(compressible))
+}
+
+/// [`finish`], leaving the `content-type` of better-auth as it is.
+async fn finish_auth(policy: State<SecurityHeaders>, response: Response) -> Response {
+    let kind = response.headers().get(header::CONTENT_TYPE).cloned();
+    let mut response = finish(policy, response).await;
+    if let Some(kind) = kind {
+        response.headers_mut().insert(header::CONTENT_TYPE, kind);
+    }
+    response
 }
 
 fn compressible(

@@ -22,6 +22,12 @@ pub fn length_ok(password: &str) -> bool {
     (12..=128).contains(&password.encode_utf16().count())
 }
 
+/// Over the `maxPasswordLength` of 128.
+#[must_use]
+pub fn too_long(password: &str) -> bool {
+    password.encode_utf16().count() > 128
+}
+
 fn key(password: &str, salt: &str) -> String {
     let params = Params::new(14, 16, 1, 64).expect("the parameters are valid");
     let password: String = password.nfkc().collect();

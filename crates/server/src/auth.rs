@@ -8,8 +8,8 @@
 //! A `POST`, `PUT`, `PATCH` or `DELETE` passes the CSRF and origin check of Node before the session
 //! is looked at; other methods than these, `GET` and `HEAD` are refused. The session is not renewed.
 //!
-//! What `/api/auth/*` will need once it is served here, in the formats of better-auth: [`Cookies`],
-//! [`issue_csrf`], [`sessions`], [`password`], [`RateLimits`] and [`mail`]. No route uses them yet.
+//! `/api/auth/*`, in the formats of better-auth, is built on [`Cookies`], [`sessions`], [`password`],
+//! [`RateLimits`] and [`mail`]; its routes are off unless `PRDM_GATEWAY_AUTH=1`.
 
 mod bearer;
 mod cookies;
@@ -17,6 +17,7 @@ mod csrf;
 mod limits;
 pub mod mail;
 pub mod password;
+pub(crate) mod routes;
 pub mod sessions;
 
 use std::{borrow::Cow, fmt::Write, sync::Arc};

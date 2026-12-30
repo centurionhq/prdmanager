@@ -64,7 +64,7 @@ impl CookieMode {
 }
 
 /// `encodeURIComponent`.
-const COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
+pub(crate) const COMPONENT: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b'-')
     .remove(b'_')
     .remove(b'.')
