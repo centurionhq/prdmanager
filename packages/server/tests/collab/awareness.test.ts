@@ -6,21 +6,8 @@
  * one scenario a real `HocuspocusProvider` cannot be made to send at all (a message carrying more than
  * one entry, since `Awareness.setLocalState()` only ever encodes its own single client id per message).
  *
- * KNOWN GAP (flagged for the security review): a genuine end-to-end assertion — two real
- * `HocuspocusProvider`s, one calling `awareness.setLocalState(...)`, the other observing the broadcast —
- * could not be made to reliably observe the broadcast content in this environment. Reading the installed
- * `y-protocols`/`@hocuspocus/provider`/`@hocuspocus/server` 4.7.0/1.0.7 sources confirms the intended
- * flow (`Awareness.setLocalState` → `awarenessUpdateHandler` → `encodeAwarenessUpdate` → the wire →
- * `beforeHandleAwareness`'s `scratch.getStates()` → `handleAwarenessUpdate` → `broadcastAwarenessUpdate`)
- * and this module's own filtering logic sits entirely inside that flow with no additional assumptions
- * beyond "trust the payload Hocuspocus decodes" — but repeated instrumentation of `beforeHandleAwareness`
- * itself showed the server consistently decoding an *empty* state object for what should have been the
- * real `setLocalState` call, even when that call was made before the connection ever synced. This
- * strongly suggests a wire-level/version-interaction issue upstream of this extension (not a bug this
- * extension's own logic introduces — the pure tests below cover that logic exhaustively), but it means
- * `onStateless`'s connection-closing behavior is the only piece of this WO verified end to end here; the
- * awareness content-filtering pipeline's *live* behavior needs a follow-up investigation with more time
- * than this batch's budget allowed, ideally with a packet-level capture of the actual awareness frames.
+ * The hand-made maps start with the entry Hocuspocus's own decoding adds (see the module under test); what
+ * real providers see is in `./awareness-live.test.ts`.
  */
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, openTestPg, type PgTestDb } from '@prdm/testkit';
@@ -37,6 +24,13 @@ type Provider = ReturnType<typeof makeCollabProvider>;
 function fakeConnection(userId: string): CollabAwarenessConnectionLike {
   return { close: vi.fn(), context: { userId } };
 }
+
+/** As the hook receives a message: the decoder's own empty entry first. */
+function incoming(...entries: [number, Record<string, unknown>][]): Map<number, Record<string, unknown>> {
+  return new Map([[123456, {}], ...entries]);
+}
+
+const document = { connections: new Map() };
 
 describe('createCollabAwarenessExtension.beforeHandleAwareness (SDD-008, WO-151)', () => {
   let pg: PgTestDb;
@@ -61,15 +55,12 @@ describe('createCollabAwarenessExtension.beforeHandleAwareness (SDD-008, WO-151)
     const ext = createCollabAwarenessExtension({ pool: pg.appPool });
     const connection = fakeConnection(userId);
 
-    const first = new Map<number, Record<string, unknown>>([[7, { cursor: { line: 1 } }]]);
-    await ext.beforeHandleAwareness({ states: first, context: connection.context, connection });
+    const first = incoming([7, { cursor: { line: 1 } }]);
+    await ext.beforeHandleAwareness({ document, states: first, context: connection.context, connection });
     expect([...first.keys()]).toEqual([7]);
 
-    const second = new Map<number, Record<string, unknown>>([
-      [7, { cursor: { line: 2 } }],
-      [99, { cursor: { line: 99 } }],
-    ]);
-    await ext.beforeHandleAwareness({ states: second, context: connection.context, connection });
+    const second = incoming([7, { cursor: { line: 2 } }], [99, { cursor: { line: 99 } }]);
+    await ext.beforeHandleAwareness({ document, states: second, context: connection.context, connection });
     expect(second.size).toBe(0);
   });
 
@@ -77,20 +68,20 @@ describe('createCollabAwarenessExtension.beforeHandleAwareness (SDD-008, WO-151)
     const ext = createCollabAwarenessExtension({ pool: pg.appPool });
     const connection = fakeConnection(userId);
 
-    const first = new Map<number, Record<string, unknown>>([[7, { cursor: { line: 1 } }]]);
-    await ext.beforeHandleAwareness({ states: first, context: connection.context, connection });
+    const first = incoming([7, { cursor: { line: 1 } }]);
+    await ext.beforeHandleAwareness({ document, states: first, context: connection.context, connection });
     expect([...first.keys()]).toEqual([7]);
 
-    const second = new Map<number, Record<string, unknown>>([[42, { cursor: { line: 2 } }]]);
-    await ext.beforeHandleAwareness({ states: second, context: connection.context, connection });
+    const second = incoming([42, { cursor: { line: 2 } }]);
+    await ext.beforeHandleAwareness({ document, states: second, context: connection.context, connection });
     expect([...second.keys()]).toEqual([42]);
   });
 
   test('drops a state with no allowed fields down to just server-derived name/color', async () => {
     const ext = createCollabAwarenessExtension({ pool: pg.appPool });
     const connection = fakeConnection(userId);
-    const states = new Map<number, Record<string, unknown>>([[1, { name: 'attacker', color: '#fff', somethingElse: true }]]);
-    await ext.beforeHandleAwareness({ states, context: connection.context, connection });
+    const states = incoming([1, { name: 'attacker', color: '#fff', somethingElse: true }]);
+    await ext.beforeHandleAwareness({ document, states, context: connection.context, connection });
     const state = states.get(1);
     expect(state?.somethingElse).toBeUndefined();
     expect(state?.name).toBe(userName);
@@ -100,31 +91,31 @@ describe('createCollabAwarenessExtension.beforeHandleAwareness (SDD-008, WO-151)
   test('keeps cursor/selection but replaces client-supplied name/color', async () => {
     const ext = createCollabAwarenessExtension({ pool: pg.appPool });
     const connection = fakeConnection(userId);
-    const states = new Map<number, Record<string, unknown>>([[1, { cursor: { line: 3 }, selection: { from: 0, to: 1 }, name: 'attacker', color: '#000000' }]]);
-    await ext.beforeHandleAwareness({ states, context: connection.context, connection });
+    const states = incoming([1, { cursor: { line: 3 }, selection: { from: 0, to: 1 }, name: 'attacker', color: '#000000' }]);
+    await ext.beforeHandleAwareness({ document, states, context: connection.context, connection });
     expect(states.get(1)).toEqual({
       cursor: { line: 3 },
       selection: { from: 0, to: 1 },
       name: userName,
       color: expect.stringMatching(/^hsl\(/),
       // WO-159: y-codemirror.next's yRemoteSelections reads this nested shape, not the flat fields above.
-      user: { name: userName, color: expect.stringMatching(/^hsl\(/) },
+      user: { name: userName, color: expect.stringMatching(/^hsl\(/), colorLight: expect.stringMatching(/^hsla\(/) },
     });
   });
 
   test('drops an oversized state entirely', async () => {
     const ext = createCollabAwarenessExtension({ pool: pg.appPool });
     const connection = fakeConnection(userId);
-    const states = new Map<number, Record<string, unknown>>([[1, { cursor: { blob: 'x'.repeat(4096) } }]]);
-    await ext.beforeHandleAwareness({ states, context: connection.context, connection });
+    const states = incoming([1, { cursor: { blob: 'x'.repeat(4096) } }]);
+    await ext.beforeHandleAwareness({ document, states, context: connection.context, connection });
     expect(states.has(1)).toBe(false);
   });
 
   test('clears the map entirely when there is no authenticated userId in context', async () => {
     const ext = createCollabAwarenessExtension({ pool: pg.appPool });
     const connection: CollabAwarenessConnectionLike = { close: vi.fn(), context: {} };
-    const states = new Map<number, Record<string, unknown>>([[1, { cursor: { line: 1 } }]]);
-    await ext.beforeHandleAwareness({ states, context: connection.context, connection });
+    const states = incoming([1, { cursor: { line: 1 } }]);
+    await ext.beforeHandleAwareness({ document, states, context: connection.context, connection });
     expect(states.size).toBe(0);
   });
 });

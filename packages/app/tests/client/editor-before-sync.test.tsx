@@ -13,7 +13,7 @@ import * as collabContext from '../../src/collab/collab-document-context.js';
 function mockContext(document: Y.Doc, synced: boolean) {
   vi.spyOn(collabContext, 'useCollabDocumentContext').mockReturnValue({
     provider: { document, awareness: null, on: () => {}, off: () => {} } as never,
-    state: { status: 'connected', synced, scope: null, presence: [] },
+    state: { status: 'connected', synced, saved: synced, closedByServer: false, scope: null, presence: [] },
     orgSlug: 'acme',
     projectSlug: 'web',
     docId: 'BC-001',

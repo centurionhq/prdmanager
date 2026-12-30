@@ -13,6 +13,7 @@ import type { HocuspocusProvider } from '@hocuspocus/provider';
 import * as Y from 'yjs';
 import { blameGutterExtension } from './blame-gutter.js';
 import { commentHighlightExtension } from './comment-highlight.js';
+import { remoteSelections } from './remote-selections.js';
 
 export interface BuildEditorExtensionsOptions {
   provider: HocuspocusProvider;
@@ -31,7 +32,9 @@ export function buildEditorExtensions(opts: BuildEditorExtensionsOptions): Exten
     EditorView.lineWrapping,
     markdown(),
     keymap.of([...yUndoManagerKeymap, ...markdownKeymap]),
-    yCollab(ytext, provider.awareness, { undoManager }),
+    // Without awareness: the remote carets are `remoteSelections`.
+    yCollab(ytext, null, { undoManager }),
+    ...(provider.awareness ? [remoteSelections(ytext, provider.awareness)] : []),
     EditorState.readOnly.of(readOnly),
     EditorView.editable.of(!readOnly),
     // WO-369/WO-387 (accessibility gate): CodeMirror already marks `.cm-content` `role="textbox"

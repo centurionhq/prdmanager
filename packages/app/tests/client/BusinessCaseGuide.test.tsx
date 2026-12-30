@@ -17,7 +17,7 @@ function renderGuide(body: string): Y.Doc {
   ydoc.getText('body').insert(0, body);
   vi.spyOn(collabContext, 'useCollabDocumentContext').mockReturnValue({
     provider: { document: ydoc, awareness: null } as never,
-    state: { status: 'connected', synced: true, scope: 'read-write', presence: [] },
+    state: { status: 'connected', synced: true, saved: true, closedByServer: false, scope: 'read-write', presence: [] },
     orgSlug: 'acme',
     projectSlug: 'web',
     docId: 'BC-014',

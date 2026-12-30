@@ -14,7 +14,7 @@ function mockContext() {
   const ydoc = new Y.Doc({ gc: false });
   vi.spyOn(collabContext, 'useCollabDocumentContext').mockReturnValue({
     provider: { document: ydoc, awareness: null, on: () => {}, off: () => {} } as never,
-    state: { status: 'connected', synced: true, scope: 'read-write', presence: [] },
+    state: { status: 'connected', synced: true, saved: true, closedByServer: false, scope: 'read-write', presence: [] },
     orgSlug: 'acme',
     projectSlug: 'web',
     docId: 'PRD-001',

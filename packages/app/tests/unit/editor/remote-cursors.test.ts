@@ -69,4 +69,14 @@ describe('resolveRemoteCursorPositions', () => {
     expect(marker?.name).toBe('Colaborador');
     expect(marker?.color).toBeTruthy();
   });
+
+  it('skips a malformed peer cursor instead of throwing', () => {
+    const ydoc = new Y.Doc({ gc: false });
+    const states = new Map([
+      [7, { cursor: { head: null } }],
+      [8, { cursor: { head: { item: { client: 424242, clock: 9 } } } }],
+    ]);
+
+    expect(resolveRemoteCursorPositions(ydoc, states, ydoc.clientID, [])).toEqual([]);
+  });
 });
