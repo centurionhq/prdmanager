@@ -12,11 +12,15 @@ use uuid::Uuid;
 
 use super::{Call, Stop};
 use crate::{
-    engine::{self, EngineTx},
+    engine::{self, EngineTx, RefreshReport},
     permissions::Action,
     rules::{
-        frontmatter_document::ParsedDoc, frontmatter_hash::js_regex, frontmatter_ids::today_iso,
-        frontmatter_js::js_trim, workorders::generate_work_orders,
+        frontmatter_document::ParsedDoc,
+        frontmatter_hash::{js_regex, section, TASKS_HEADING},
+        frontmatter_ids::today_iso,
+        frontmatter_js::js_trim,
+        frontmatter_render::render_document,
+        workorders::{generate_work_orders, Generation},
     },
     store::{code_state, StoreError},
 };
@@ -59,8 +63,11 @@ pub(super) async fn has_collab_work_order(
     .await
 }
 
-/// `generateWorkOrders`: creates those still missing for a blueprint and returns how many.
-pub(super) async fn generate(tx: &mut EngineTx, blueprint: &str) -> Result<usize, StoreError> {
+/// `generateWorkOrders`: creates those still missing for a blueprint.
+pub(super) async fn generate(
+    tx: &mut EngineTx,
+    blueprint: &str,
+) -> Result<(Generation, RefreshReport), StoreError> {
     let project = tx.project().clone();
     let folder: Option<String> =
         sqlx::query_scalar("SELECT settings->'folders'->>'WO' FROM projects WHERE id = $1")
@@ -80,8 +87,8 @@ pub(super) async fn generate(tx: &mut EngineTx, blueprint: &str) -> Result<usize
     for order in &generation.created {
         tx.create_document(&order.path, &order.content).await?;
     }
-    engine::refresh(tx).await?;
-    Ok(generation.created.len())
+    let report = engine::refresh(tx).await?;
+    Ok((generation, report))
 }
 
 pub(super) async fn generate_route(call: &Call) -> Result<Value, Stop> {
@@ -102,7 +109,7 @@ pub(super) async fn generate_route(call: &Call) -> Result<Value, Stop> {
     if !published {
         return Err(Stop::Node);
     }
-    let created = generate(&mut tx, &call.id).await?;
+    let created = generate(&mut tx, &call.id).await?.0.created.len();
     let metadata = json!({ "created": created });
     call.audit(
         tx.conn(),
@@ -113,6 +120,74 @@ pub(super) async fn generate_route(call: &Call) -> Result<Value, Stop> {
     .await?;
     call.commit(tx).await?;
     Ok(json!({ "workOrders": { "generated": true, "created": created } }))
+}
+
+/// `generate_work_orders` of the MCP, which answers what was created and the report.
+pub(super) async fn generate_tool(call: &Call) -> Result<Value, Stop> {
+    call.require(Action::GenerateWorkOrders)?;
+    let mut tx = call.begin().await?;
+    let project = tx.project().id;
+    if has_collab_work_order(tx.conn(), project).await? {
+        return Err(Stop::Node);
+    }
+    let (generation, report) = generate(&mut tx, &call.id).await?;
+    let metadata = json!({ "created": generation.created.len() });
+    call.audit(tx.conn(), "mcp.generate_work_orders", &call.id, metadata)
+        .await?;
+    call.commit(tx).await?;
+    let created: Vec<Value> = generation
+        .created
+        .iter()
+        .map(|w| json!({ "id": w.id, "path": w.path, "title": w.title, "status": w.status }))
+        .collect();
+    Ok(json!({ "created": created, "skipped": generation.skipped, "report": report }))
+}
+
+/// `add_blueprint_task`: one more `- [ ]` line in the `## Tareas` of a blueprint.
+pub(super) async fn add_task(call: &Call) -> Result<Value, Stop> {
+    call.require(Action::GenerateWorkOrders)?;
+    let body = call.body()?;
+    let raw = body
+        .get("task")
+        .and_then(Value::as_str)
+        .filter(|task| (1..=500).contains(&task.encode_utf16().count()))
+        .ok_or(Stop::Node)?;
+    let task = js_trim(raw);
+    if task.is_empty() {
+        return Err(Stop::Node);
+    }
+    let mut tx = call.begin().await?;
+    let project = tx.project().clone();
+    let docs = engine::scan(tx.conn(), &project).await?.docs;
+    let blueprint = docs
+        .iter()
+        .find(|d| d.id() == call.id && matches!(d.kind(), "SDD" | "ADR"))
+        .ok_or(Stop::Node)?;
+    let next = with_task(&blueprint.node.body, task).ok_or(Stop::Node)?;
+    let content = render_document(&blueprint.frontmatter, &next).map_err(|_| Stop::Node)?;
+    tx.replace_document(&call.id, &content).await?;
+    let metadata = json!({ "task": raw });
+    call.audit(tx.conn(), "mcp.add_blueprint_task", &call.id, metadata)
+        .await?;
+    call.commit(tx).await?;
+    Ok(json!({ "blueprint_id": call.id, "task": task }))
+}
+
+/// The body with the line last in its tasks, or in a new section at the end. `None` for a body whose
+/// white space Rust and JavaScript would not trim alike.
+fn with_task(body: &str, task: &str) -> Option<String> {
+    if body.contains(['\r', '\u{85}', '\u{feff}']) {
+        return None;
+    }
+    let line = format!("- [ ] {task}");
+    Some(match section(body, &TASKS_HEADING) {
+        Some((_, _, after)) => {
+            let (head, tail) = body.split_at(body.len() - after.len());
+            let joined = format!("{}\n{line}\n\n{}", head.trim_end(), tail.trim_start());
+            format!("{}\n", joined.trim_end())
+        }
+        None => format!("{}\n\n## Tareas\n\n{line}\n", body.trim_end()),
+    })
 }
 
 /// The write of one work order, begun, with the published documents.
@@ -282,7 +357,7 @@ pub(super) async fn archive(call: &Call) -> Result<Value, Stop> {
         .map(js_trim)
         .filter(|r| (1..=2000).contains(&r.encode_utf16().count()))
         .ok_or(Stop::Node)?;
-    let by = format!("dev:{}", call.access.user_id);
+    let by = call.actor();
     if !ACTOR.is_match(&by) {
         return Err(Stop::Node);
     }

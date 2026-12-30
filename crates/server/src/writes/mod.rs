@@ -4,6 +4,7 @@
 
 mod documents;
 mod feedback;
+mod mcp;
 mod publish;
 mod work_orders;
 
@@ -21,6 +22,8 @@ use serde_json::{Map, Value};
 use sqlx::PgConnection;
 use tower::ServiceExt;
 use uuid::Uuid;
+
+pub(crate) use mcp::{is_tool, Outcome};
 
 use crate::{
     auth::ProjectAccess,
@@ -130,6 +133,8 @@ enum Stop {
     Refuse(ApiError),
     /// Node answers it. Only before anything is committed.
     Node,
+    /// A commit was tried and failed: it may have happened, so nothing else may run it.
+    Failed(ApiError),
 }
 
 impl From<ApiError> for Stop {
@@ -151,6 +156,14 @@ impl From<sqlx::Error> for Stop {
     }
 }
 
+/// A tool call of the remote MCP, which audits its writes as `mcp-remote.ts` does.
+struct McpCall {
+    tool: &'static str,
+    token_id: String,
+    /// `dev:<handle>` of the token's user.
+    actor: String,
+}
+
 /// A request of a member of the project.
 struct Call {
     state: AppState,
@@ -161,9 +174,36 @@ struct Call {
     body: Bytes,
     /// The parameter after the two of the project; empty in the routes without one.
     id: String,
+    /// `None` on the routes of the app.
+    mcp: Option<McpCall>,
 }
 
 impl Call {
+    /// Who the frontmatter says did it.
+    fn actor(&self) -> String {
+        match &self.mcp {
+            Some(mcp) => mcp.actor.clone(),
+            None => format!("dev:{}", self.access.user_id),
+        }
+    }
+
+    /// The row the MCP writes for every call, whatever the tool does.
+    async fn audit_call(&self, conn: &mut PgConnection, mcp: &McpCall) -> Result<(), StoreError> {
+        audit::record(
+            conn,
+            &audit::Entry {
+                project_id: Some(self.project),
+                actor_type: "token".to_owned(),
+                actor_id: mcp.token_id.clone(),
+                action: "mcp.tool_call".to_owned(),
+                target: mcp.tool.to_owned(),
+                metadata: Map::from_iter([("tool".to_owned(), mcp.tool.into())]),
+                ..audit::Entry::default()
+            },
+        )
+        .await
+    }
+
     /// A write of the project, under its lock.
     async fn begin(&self) -> Result<EngineTx, Stop> {
         let pool = self.state.pool();
@@ -218,6 +258,19 @@ impl Call {
                 "audit metadata must be an object".into(),
             ));
         };
+        if let Some(mcp) = &self.mcp {
+            self.audit_call(conn, mcp).await?;
+            let entry = audit::Entry {
+                project_id: Some(self.project),
+                actor_type: "user".to_owned(),
+                actor_id: self.access.user_id.clone(),
+                action: format!("mcp.{}", mcp.tool),
+                target: target.to_owned(),
+                metadata,
+                ..audit::Entry::default()
+            };
+            return audit::record(conn, &entry).await;
+        }
         let peer = self.parts.extensions.get::<ConnectInfo<SocketAddr>>();
         let ip = peer.map(|ConnectInfo(peer)| {
             forwarded::client_ip(&self.parts.headers, peer.ip(), self.state.trust_proxy())
@@ -243,7 +296,7 @@ impl Call {
 
 /// A failure of the commit itself: it may or may not have happened, so it is never forwarded.
 fn not_committed(error: impl std::fmt::Display) -> Stop {
-    Stop::Refuse(ApiError::internal(error))
+    Stop::Failed(ApiError::internal(error))
 }
 
 async fn run(route: Route, state: AppState, mut parts: Parts, body: Bytes) -> Result<Value, Stop> {
@@ -264,6 +317,7 @@ async fn run(route: Route, state: AppState, mut parts: Parts, body: Bytes) -> Re
         parts,
         body,
         id,
+        mcp: None,
     };
     match route {
         Route::CreateDocument => documents::create(&call).await,
@@ -293,7 +347,7 @@ async fn handle(route: Route, state: AppState, node: Router, request: Request) -
     // In its own task: a client that goes away does not stop a write half way, as in Node.
     match tokio::spawn(run(route, state, parts, body)).await {
         Ok(Ok(answer)) => Json(answer).into_response(),
-        Ok(Err(Stop::Refuse(refusal))) => refusal.into_response(),
+        Ok(Err(Stop::Refuse(refusal) | Stop::Failed(refusal))) => refusal.into_response(),
         Ok(Err(Stop::Node)) => match node.oneshot(again).await {
             Ok(response) => response,
             Err(never) => match never {},

@@ -15,21 +15,20 @@ use super::{
 };
 use crate::{
     engine::{self, EngineTx, Project},
-    graph_reads::locale_compare,
+    graph_reads::{self, locale_compare},
     permissions::Action,
     query::Query,
     rules::{
         frontmatter_document::ParsedDoc,
-        triage::{self, Candidate, Reason, Settings},
+        frontmatter_ids::{next_id, slugify, today_iso},
+        frontmatter_render::render_document,
+        triage::{self, Candidate, Decision, Reason, Settings},
     },
     store::{code_state, documents, StoreError},
 };
 
 const CLOSE_REASONS: [&str; 4] = ["resuelto", "parcial", "falso", "no_es_un_problema"];
-/// `SEARCH` and `GET_NODE` of `queries.ts`, only what triage reads.
-const SEARCH: &str = "CALL db.idx.fulltext.queryNodes('Node', $query) YIELD node AS n, score \
-     WITH n, score WHERE n.project_id = $projectId AND any(l IN labels(n) WHERE l IN ['Feature']) \
-     RETURN n.id, score ORDER BY score DESC LIMIT $limit";
+/// `GET_NODE` of `queries.ts`, only what triage reads.
 const NODE: &str = "MATCH (n:Node {project_id: $projectId, id: $id}) \
      RETURN [l IN labels(n) WHERE l <> 'Node'][0], n {.title, .body, .tags}";
 
@@ -171,16 +170,9 @@ async fn node(call: &Call, id: &str) -> Result<Option<(String, String)>, Stop> {
     }))
 }
 
-pub(super) async fn candidates(call: &Call) -> Result<Value, Stop> {
-    call.require(Action::View)?;
-    let (_, docs) = published(call).await?;
-    let doc = docs
-        .iter()
-        .find(|d| d.id() == call.id && matches!(d.kind(), "FB" | "ART"))
-        .ok_or(Stop::Node)?;
-    let body = doc.node.body.as_str();
+/// How a text links to the features: those it mentions, the search hits and what was decided.
+async fn rank(call: &Call, body: &str) -> Result<(Vec<String>, Vec<Value>, Decision), Stop> {
     let (settings, max) = settings(call).await?;
-
     let mut mentions = Vec::new();
     for id in triage::feature_mentions(body) {
         if node(call, &id)
@@ -190,24 +182,17 @@ pub(super) async fn candidates(call: &Call) -> Result<Value, Stop> {
             mentions.push(id);
         }
     }
-    let terms = triage::query_terms(body);
-    let mut found = Vec::new();
-    if !terms.is_empty() {
-        let params = vec![
-            ("query", FalkorValue::String(terms.join("|"))),
-            ("limit", FalkorValue::I64(max.clamp(1, 100))),
-        ];
-        let graph = &call.access.graph_project_id;
-        for row in call.state.graph_rows(graph, SEARCH, params).await? {
-            let id = row.first().and_then(Value::as_str).unwrap_or_default();
-            let score = row.get(1).and_then(Value::as_f64).unwrap_or_default();
-            found.push(Candidate {
-                id: id.to_owned(),
-                score,
-                text: String::new(),
-            });
-        }
-    }
+    let limit = max.clamp(1, 100);
+    let hits =
+        graph_reads::search_hits(&call.state, &call.access, body, Some("Feature"), limit).await?;
+    let mut found: Vec<Candidate> = hits
+        .iter()
+        .map(|hit| Candidate {
+            id: hit["id"].as_str().unwrap_or_default().to_owned(),
+            score: hit["score"].as_f64().unwrap_or_default(),
+            text: String::new(),
+        })
+        .collect();
     // Only the top one can be linked by its score.
     if let Some(top) = found.first_mut() {
         top.text = node(call, &top.id)
@@ -216,16 +201,30 @@ pub(super) async fn candidates(call: &Call) -> Result<Value, Stop> {
             .unwrap_or_default();
     }
     let decision = triage::decide(body, &mentions, &found, settings);
-    let candidates: Vec<Value> = found
+    Ok((mentions, hits, decision))
+}
+
+pub(super) async fn candidates(call: &Call) -> Result<Value, Stop> {
+    call.require(Action::View)?;
+    let (_, docs) = published(call).await?;
+    let doc = docs
         .iter()
-        .map(|c| {
-            let linked = decision.auto_link_to.contains(&c.id);
+        .find(|d| d.id() == call.id && matches!(d.kind(), "FB" | "ART"))
+        .ok_or(Stop::Node)?;
+    let (mentions, hits, decision) = rank(call, &doc.node.body).await?;
+    let candidates: Vec<Value> = hits
+        .iter()
+        .map(|hit| {
+            let linked = decision
+                .auto_link_to
+                .iter()
+                .any(|id| hit["id"] == id.as_str());
             let reason = if linked {
                 decision.reason
             } else {
                 Reason::None
             };
-            json!({ "featureId": c.id, "score": c.score, "reason": reason })
+            json!({ "featureId": hit["id"], "score": hit["score"], "reason": reason })
         })
         .collect();
     Ok(json!({
@@ -233,6 +232,80 @@ pub(super) async fn candidates(call: &Call) -> Result<Value, Stop> {
         "candidates": candidates,
         "autoLinkTo": decision.auto_link_to,
         "reason": decision.reason,
+        "proposal": decision.proposal,
+    }))
+}
+
+/// A string of `min` to `max` UTF-16 units, or nothing.
+fn optional<'a>(
+    body: &'a Map<String, Value>,
+    name: &str,
+    min: usize,
+    max: usize,
+) -> Result<Option<&'a str>, Stop> {
+    let fits = |text: &&str| (min..=max).contains(&text.encode_utf16().count());
+    body.get(name)
+        .map(|value| value.as_str().filter(fits).ok_or(Stop::Node))
+        .transpose()
+}
+
+/// `submit_feedback`: a new FB, triaged as it is born.
+pub(super) async fn submit(call: &Call) -> Result<Value, Stop> {
+    call.require(Action::SubmitFeedback)?;
+    let body = call.body()?;
+    let text = optional(&body, "text", 1, 20_000)?.ok_or(Stop::Node)?;
+    let source = optional(&body, "source", 1, 60)?.ok_or(Stop::Node)?;
+    let customer = optional(&body, "customer", 0, 120)?;
+    let title = optional(&body, "title", 1, 300)?;
+
+    let mut tx = call.begin().await?;
+    let project = tx.project().clone();
+    if has_collab_work_order(tx.conn(), project.id).await? {
+        return Err(Stop::Node);
+    }
+    let folder: Option<String> =
+        sqlx::query_scalar("SELECT settings->'folders'->>'FB' FROM projects WHERE id = $1")
+            .bind(project.id)
+            .fetch_one(tx.conn())
+            .await?;
+    let folder = folder.as_deref().unwrap_or("docs/feedback");
+    let scan = engine::scan(tx.conn(), &project).await?;
+    let (_, hits, decision) = rank(call, text).await?;
+
+    let id = next_id("FB", scan.ids.iter().map(String::as_str));
+    let title = title.map_or_else(
+        || match triage::feedback_title(text) {
+            "" => id.clone(),
+            derived => derived.to_owned(),
+        },
+        str::to_owned,
+    );
+    let mut front = fields([
+        ("id", id.as_str().into()),
+        ("type", "FB".into()),
+        ("title", title.as_str().into()),
+        ("status", "new".into()),
+        ("created_at", today_iso(Utc::now()).into()),
+        ("source", source.into()),
+    ]);
+    if let Some(customer) = customer {
+        front.insert("customer".to_owned(), customer.into());
+    }
+    front.insert("informs".to_owned(), decision.auto_link_to.clone().into());
+    let content =
+        render_document(&front, &format!("## Feedback\n\n{text}")).map_err(|_| Stop::Node)?;
+    let path = format!("{folder}/{id}-{}.md", slugify(&title));
+    tx.create_document(&path, &content).await?;
+    engine::refresh(&mut tx).await?;
+    call.audit(tx.conn(), "mcp.submit_feedback", &id, json!({}))
+        .await?;
+    call.commit(tx).await?;
+    Ok(json!({
+        "id": id,
+        "path": path,
+        "linkedTo": decision.auto_link_to,
+        "reason": decision.reason,
+        "candidates": hits,
         "proposal": decision.proposal,
     }))
 }
@@ -347,7 +420,7 @@ pub(super) async fn close(call: &Call) -> Result<Value, Stop> {
             .ok_or(Stop::Node)?,
     };
     // A user id that is not an actor is Node's to refuse.
-    let by = format!("dev:{}", call.access.user_id);
+    let by = call.actor();
     if !is_actor(&by) {
         return Err(Stop::Node);
     }
@@ -370,6 +443,69 @@ pub(super) async fn close(call: &Call) -> Result<Value, Stop> {
         "id": call.id, "status": "closed", "reason": reason, "resolvedBy": resolved_by,
         "closedAt": closed_at, "applied": "immediate",
     } }))
+}
+
+/// `dismiss_feedback`: the app only dismisses in batches.
+pub(super) async fn dismiss(call: &Call) -> Result<Value, Stop> {
+    call.require(Action::EditDocument)?;
+    let body = call.body()?;
+    let reason = body
+        .get("reason")
+        .and_then(Value::as_str)
+        .filter(|reason| CLOSE_REASONS.contains(reason))
+        .ok_or(Stop::Node)?;
+    let (tx, docs) = open(call, std::slice::from_ref(&call.id)).await?;
+    triage::dismiss(&docs, &call.id).map_err(|_| Stop::Node)?;
+    let update = fields([
+        ("status", "dismissed".into()),
+        ("dismiss_reason", reason.into()),
+    ]);
+    let metadata = json!({ "reason": reason });
+    write(call, tx, update, "mcp.dismiss_feedback", metadata).await?;
+    Ok(json!({
+        "id": call.id, "status": "dismissed", "reason": reason, "applied": "immediate",
+    }))
+}
+
+/// `link_feedback`: links in any status and never changes it.
+pub(super) async fn link(call: &Call) -> Result<Value, Stop> {
+    call.require(Action::EditDocument)?;
+    let body = call.body()?;
+    let informs = body
+        .get("informs")
+        .map(doc_ids)
+        .transpose()?
+        .unwrap_or_default();
+    let root = match body.get("root") {
+        None => None,
+        Some(root) => Some(root.as_bool().ok_or(Stop::Node)?),
+    };
+    let by = call.actor();
+    if !is_actor(&by) {
+        return Err(Stop::Node);
+    }
+    let mut seen = HashSet::new();
+    let requested: Vec<String> = informs
+        .iter()
+        .filter(|id| seen.insert(id.as_str()))
+        .cloned()
+        .collect();
+
+    let (tx, docs) = open(call, std::slice::from_ref(&call.id)).await?;
+    let linked = triage::link(&docs, &call.id, &requested, root).map_err(|_| Stop::Node)?;
+    let old = docs.iter().find(|d| d.id() == call.id).ok_or(Stop::Node)?;
+    let status = old.text("status").unwrap_or("new").to_owned();
+    let is_root = root.unwrap_or_else(|| old.flag("root"));
+    let mut update = fields([("informs", linked.clone().into())]);
+    if let Some(root) = root {
+        update.insert("root".to_owned(), root.into());
+    }
+    let metadata = json!({ "informs": informs, "root": root });
+    write(call, tx, update, "mcp.link_feedback", metadata).await?;
+    Ok(json!({
+        "id": call.id, "status": status, "linkedTo": linked, "root": is_root,
+        "linkedBy": by, "applied": "immediate",
+    }))
 }
 
 pub(super) async fn duplicate(call: &Call) -> Result<Value, Stop> {

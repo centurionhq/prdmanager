@@ -1,7 +1,7 @@
 //! The remote MCP surface (SDD-178): `POST /mcp` as `packages/server/src/api/mcp-remote.ts` answers it.
 //!
 //! The gateway takes only a single, well-formed `tools/call` of a tool it owns: `list_projects` on `/mcp`,
-//! the reads of [`reads`] on `/mcp/{id}`. Everything else (other tools, other methods, batches, anything
+//! the reads of [`reads`] and the writes of [`crate::writes`] on `/mcp/{id}`. Everything else (other tools, other methods, batches, anything
 //! malformed or with arguments the tool would refuse) goes to Node untouched, which authenticates, limits,
 //! audits and refuses it as ever. So the input schemas stay those of Node, which also lists the tools.
 //!
@@ -13,9 +13,9 @@ mod tools;
 use std::sync::{Arc, Mutex};
 
 use axum::{
-    body::{to_bytes, Body},
+    body::{to_bytes, Body, Bytes},
     extract::{FromRef, FromRequestParts, RawPathParams, Request, State},
-    http::{header, HeaderMap, StatusCode},
+    http::{header, request::Parts, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     routing::post,
     Extension, Json, Router,
@@ -24,16 +24,17 @@ use rmcp::transport::{
     streamable_http_server::session::never::NeverSessionManager, StreamableHttpServerConfig,
     StreamableHttpService,
 };
-use serde_json::Value;
+use serde_json::{Map, Value};
 use tower::ServiceExt;
 use tower_http::catch_panic::CatchPanicLayer;
 
 use crate::{
     api::{finish, SecurityHeaders},
-    auth::{BearerAuth, OrgRole, ProjectAccess, Token, TokenKind, Windows},
+    auth::{BearerAuth, OrgRole, ProjectAccess, Scope, Token, TokenKind, Windows},
     error::ApiError,
     permissions::ProjectRole,
     state::AppState,
+    writes,
 };
 
 /// The default body limit of Fastify, which Node keeps on these routes.
@@ -83,11 +84,7 @@ async fn mcp_post(
         return finish(State(mcp.headers), refusal).await;
     };
     if !is_own_call(&parts.headers, &body, graph_project_id.is_some()) {
-        let request = Request::from_parts(parts, Body::from(body));
-        return match mcp.node.oneshot(request).await {
-            Ok(response) => response,
-            Err(never) => match never {},
-        };
+        return forward(mcp.node, parts, body).await;
     }
     let caller = match caller(&state, &mut parts).await {
         Ok(caller) => caller,
@@ -100,7 +97,25 @@ async fn mcp_post(
         },
         None => None,
     };
-    let handler = tools::Tools::new(state, caller, project, mcp.calls);
+    let mut handler = tools::Tools::new(state.clone(), caller.clone(), project.clone(), mcp.calls);
+    if let (Some(access), Some((tool, arguments))) = (project, write_call(&body)) {
+        // Node answers a token without the scope, and audits nothing for it.
+        if caller.token.require(Scope::McpWrite).is_err() {
+            return forward(mcp.node, parts, body).await;
+        }
+        let result = if handler.count() {
+            let token = caller.token.token_id.clone();
+            let call = parts.clone();
+            match writes::Outcome::of(state, access, call, token, tool, arguments).await {
+                writes::Outcome::Done(value) => tools::json_result(value),
+                writes::Outcome::Forward => return forward(mcp.node, parts, body).await,
+                writes::Outcome::Failed(error) => Err(error),
+            }
+        } else {
+            Ok(tools::rate_limited())
+        };
+        handler = handler.answered(result);
+    }
     let config = StreamableHttpServerConfig::default()
         .with_legacy_session_mode(false)
         .with_sse_keep_alive(None)
@@ -114,6 +129,27 @@ async fn mcp_post(
     );
     let request = Request::from_parts(parts, Body::from(body));
     service.handle(request).await.map(Body::new)
+}
+
+/// Hands the request to Node as it came.
+async fn forward(node: Router, parts: Parts, body: Bytes) -> Response {
+    let request = Request::from_parts(parts, Body::from(body));
+    match node.oneshot(request).await {
+        Ok(response) => response,
+        Err(never) => match never {},
+    }
+}
+
+/// The tool and arguments of a `tools/call` of a write served here.
+fn write_call(body: &[u8]) -> Option<(String, Map<String, Value>)> {
+    let message: Value = serde_json::from_slice(body).ok()?;
+    let params = message.get("params")?;
+    let name = params
+        .get("name")?
+        .as_str()
+        .filter(|n| writes::is_tool(n))?;
+    let arguments = params.get("arguments")?.as_object()?;
+    Some((name.to_owned(), arguments.clone()))
 }
 
 /// The user behind a personal token, in its organization.
@@ -257,6 +293,7 @@ fn is_own_call(headers: &HeaderMap, body: &[u8], of_project: bool) -> bool {
                 let arguments = params.get("arguments").and_then(Value::as_object);
                 if of_project {
                     reads::parse(name, arguments).is_some()
+                        || arguments.is_some() && writes::is_tool(name)
                 } else {
                     name == tools::LIST_PROJECTS
                 }
@@ -316,7 +353,7 @@ mod tests {
             r#"{"name":"search_nodes","arguments":{"query":"a","limit":0}}"#,
             r#"{"name":"list_work_orders","arguments":{"status":null}}"#,
             r#"{"name":"list_projects","arguments":{}}"#,
-            r#"{"name":"claim_work_order","arguments":{"id":"WO-001"}}"#,
+            r#"{"name":"claim_work_order"}"#,
         ] {
             assert!(
                 !of_project(refused_or_not_ported),

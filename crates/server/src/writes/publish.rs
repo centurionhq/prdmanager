@@ -105,11 +105,11 @@ pub(super) async fn publish(call: &Call) -> Result<Value, Stop> {
 async fn generate_after(call: &Call, blueprint: &str) -> Result<usize, String> {
     let failed = || "work orders were not generated; retry with generate-work-orders".to_owned();
     let mut tx = call.begin().await.map_err(|_| failed())?;
-    let created = work_orders::generate(&mut tx, blueprint)
+    let (generation, _) = work_orders::generate(&mut tx, blueprint)
         .await
         .map_err(|error| error.to_string())?;
     call.commit(tx).await.map_err(|_| failed())?;
-    Ok(created)
+    Ok(generation.created.len())
 }
 
 fn parse(content: &str, path: &str) -> Result<ParsedDoc, Stop> {

@@ -4,6 +4,7 @@
  * no upstream, so a 502 is a request it left to Node without writing.
  */
 import { createHash } from 'node:crypto';
+import { createPersonalToken } from '@prdm/db';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { mutationHeaders } from '../helpers/csrf.js';
 import { GATEWAY_BIN, openGatewayParity, type GatewayParity, type ParityUser } from '../helpers/gateway-parity.js';
@@ -32,6 +33,8 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
   let owner: ParityUser;
   let viewer: ParityUser;
   let host: string;
+  let nodeUrl: string;
+  const tokens = new Map<string, string>();
 
   const url = (side: Side, path: string) => `/api/app/organizations/${orgSlug}/projects/${twins[side].slug}/${path}`;
 
@@ -123,7 +126,7 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
        FROM document_versions v JOIN documents d ON d.id = v.document_id WHERE d.project_id = $1 ORDER BY d.doc_id, v.version_no`,
       side,
     );
-    const audit = await rows(`SELECT actor_type, actor_id, action, target, metadata, ip, user_agent FROM audit_log WHERE project_id = $1 ORDER BY created_at, target`, side);
+    const audit = await rows(`SELECT actor_type, actor_id, action, target, metadata, ip, user_agent FROM audit_log WHERE project_id = $1 ORDER BY action, target, metadata::text`, side);
     const counters = await rows(`SELECT kind, last_seq FROM id_counters WHERE project_id = $1 ORDER BY kind`, side);
     const flags = await rows(`SELECT graph_dirty, graph_version FROM projects WHERE id = $1`, side);
     const store = parity.graphDb.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
@@ -137,14 +140,53 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
     expect(await state('rust')).toEqual(await state('node'));
   }
 
+  async function mcp(side: Side, name: string, args: Record<string, unknown>, userId: string) {
+    let token = tokens.get(userId);
+    if (!token) {
+      token = (await createPersonalToken(parity.pg.appPool, { orgId, userId, name: 'w', scopes: ['mcp:read', 'mcp:write'], expiresAt: new Date(Date.now() + 3_600_000) })).token;
+      tokens.set(userId, token);
+    }
+    const res = await fetch(`${side === 'node' ? nodeUrl : parity.base}/mcp/${twins[side].graphProjectId}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, accept: 'application/json, text/event-stream', 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+    });
+    const body = await res.text();
+    if (res.status !== 200) return { status: res.status, result: null };
+    const message = JSON.parse(res.headers.get('content-type')!.startsWith('text/event-stream') ? body.split('\n').find((line) => line.startsWith('data: {'))!.slice(6) : body) as { result: { isError?: boolean; structuredContent?: unknown } };
+    return { status: res.status, result: message.result };
+  }
+
+  /** The same tool call on both, both accepted and answered alike. */
+  async function tool(name: string, args: Record<string, unknown>): Promise<unknown> {
+    const node = await mcp('node', name, args, owner.id);
+    const rust = await mcp('rust', name, args, owner.id);
+    expect([name, node.status, node.result?.isError ?? false, rust.status]).toEqual([name, 200, false, 200]);
+    // The text is the same data printed: a score of 6 prints as 6.0 in Rust.
+    const data = (result: unknown) => {
+      const { content, ...rest } = result as { content: { text: string }[] };
+      return { ...rest, content: content.map(({ text }) => JSON.parse(text) as unknown) };
+    };
+    expect(normalized(data(rust.result))).toEqual(normalized(data(node.result)));
+    return rust.result!.structuredContent;
+  }
+
+  async function toolLeft(name: string, args: Record<string, unknown>, userId = owner.id): Promise<void> {
+    const before = await state('rust');
+    expect([name, args, (await mcp('rust', name, args, userId)).status]).toEqual([name, args, 502]);
+    expect(await state('rust')).toEqual(before);
+  }
+
   beforeAll(async () => {
     parity = await openGatewayParity();
+    nodeUrl = await parity.app.listen({ port: 0, host: '127.0.0.1' });
     host = new URL(parity.env.publicUrl).host;
     const org = await parity.organization();
     orgSlug = org.slug;
     orgId = org.id;
     owner = await parity.user(org.id, 'owner');
     viewer = await parity.user(org.id);
+    await parity.pg.ownerPool.query(`INSERT INTO user_profile (user_id, handle) VALUES ($1, 'dueno') ON CONFLICT (user_id) DO UPDATE SET handle = 'dueno'`, [owner.id]);
   });
   afterAll(() => parity?.close());
 
@@ -226,6 +268,38 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: writes', () => {
     await left('work-orders/WO-003/archive', { category: 'descartada' });
     await left('documents/PRD-001/generate-work-orders');
     expect((await send('rust', 'POST', 'work-orders/WO-001/claim', {}, viewer)).status).toBe(403);
+  });
+
+  test('the MCP tools of work orders and feedback', async () => {
+    await seed('FB-001', doc('FB-001', ['status: triaged', 'source: email', 'root: true'], '## Feedback\n\nAlgo'), 'published', 'generated');
+    await seed('PRD-001', doc('PRD-001', ['status: approved', 'justified_by: [FB-001]'], 'Exportar reportes mensuales en planillas'), 'published');
+    await seed('SDD-001', doc('SDD-001', ['status: active', 'architects: [PRD-001]', 'impacts_paths: [src/a.ts]'], '## Tareas\n\n- [ ] Una\n- [ ] Dos\n\n## Notas\n\nnada'), 'published', 'generated');
+
+    await tool('add_blueprint_task', { blueprint_id: 'SDD-001', task: '  Tres  ' });
+    await tool('generate_work_orders', { blueprint_id: 'SDD-001' });
+    await tool('claim_work_order', { id: 'WO-001', assignee: 'agent:uno' });
+    await tool('complete_work_order', { id: 'WO-001', commit_sha: 'c'.repeat(40) });
+    await tool('archive_work_order', { id: 'WO-002', category: 'descartada', reason: '  ya no  ' });
+    await tool('submit_feedback', { text: '## Feedback\nQuiero exportar los reportes mensuales en planillas', source: 'mcp', customer: 'Ana' });
+    await tool('submit_feedback', { text: 'Sobre PRD-001', source: 'mcp', title: 'Con título' });
+    await tool('submit_feedback', { text: 'Nada que ver. Otra frase', source: 'mcp' });
+    await tool('link_feedback', { id: 'FB-004', informs: ['PRD-001', 'PRD-001'], root: true });
+    await tool('close_feedback', { id: 'FB-002', reason: 'resuelto', resolved_by: ['WO-001'] });
+    await tool('dismiss_feedback', { id: 'FB-003', reason: 'falso' });
+    await tool('link_feedback', { id: 'FB-002', root: true });
+    await same();
+
+    await toolLeft('claim_work_order', { id: 'WO-001', assignee: 'agent:uno' });
+    await toolLeft('claim_work_order', { id: 'WO-003', assignee: 'dev:ajeno' });
+    await toolLeft('claim_work_order', { id: 'WO-003' });
+    await toolLeft('claim_work_order', { id: 'WO-003', assignee: 'agent:uno' }, viewer.id);
+    await toolLeft('complete_work_order', { id: 'WO-003', commit_sha: 'c'.repeat(40) });
+    await toolLeft('archive_work_order', { id: 'WO-003', category: 'descartada', reason: '   ' });
+    await toolLeft('submit_feedback', { text: 'x', source: '' });
+    await toolLeft('dismiss_feedback', { id: 'FB-003', reason: 'falso' });
+    await toolLeft('link_feedback', { id: 'FB-001' });
+    await toolLeft('add_blueprint_task', { blueprint_id: 'PRD-001', task: 'x' });
+    await toolLeft('generate_work_orders', { blueprint_id: 'PRD-001' });
   });
 
   test('inbox, candidates and triage of feedback', async () => {

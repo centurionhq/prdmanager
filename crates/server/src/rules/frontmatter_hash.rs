@@ -54,7 +54,7 @@ pub(crate) fn js_regex(pattern: &str) -> regex::Regex {
     regex::Regex::new(&pattern.replace("{s}", JS_SPACE)).expect("a fixed pattern")
 }
 
-static TASKS_HEADING: LazyLock<regex::Regex> =
+pub(crate) static TASKS_HEADING: LazyLock<regex::Regex> =
     LazyLock::new(|| js_regex(r"(?m)^##[{s}]+(?i-u:Tareas|Tasks)[{s}]*$"));
 static NEXT_HEADING: LazyLock<regex::Regex> =
     LazyLock::new(|| js_regex(r"(?m)^##[{s}]+[^\n\r\x{2028}\x{2029}]+"));

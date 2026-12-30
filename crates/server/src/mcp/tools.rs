@@ -33,6 +33,8 @@ pub(super) struct Tools {
     /// The project of `/mcp/{id}`; `None` on `/mcp`.
     project: Option<ProjectAccess>,
     calls: Calls,
+    /// What a write tool already answered: it runs before the server sees the request.
+    written: Option<Result<CallToolResult, ApiError>>,
 }
 
 impl Tools {
@@ -47,7 +49,26 @@ impl Tools {
             caller,
             project,
             calls,
+            written: None,
         }
+    }
+
+    pub(super) fn answered(mut self, result: Result<CallToolResult, ApiError>) -> Self {
+        self.written = Some(result);
+        self
+    }
+
+    /// Counts a call of this token; `false` over its budget of the minute.
+    pub(super) fn count(&self) -> bool {
+        self.calls
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .count(
+                self.caller.token.token_id.clone(),
+                Instant::now(),
+                CALLS_PER_WINDOW,
+                WINDOW,
+            )
     }
 
     async fn audit(&self, tool: &str) -> Result<(), ApiError> {
@@ -101,19 +122,8 @@ impl Tools {
             let message = "this token does not carry the mcp:read scope";
             return Ok(refusal("missing_scope", message));
         }
-        let allowed = self
-            .calls
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .count(
-                self.caller.token.token_id.clone(),
-                Instant::now(),
-                CALLS_PER_WINDOW,
-                WINDOW,
-            );
-        if !allowed {
-            let message = "too many tool calls for this token";
-            return Ok(refusal("rate_limited", message));
+        if !self.count() {
+            return Ok(rate_limited());
         }
         self.audit(tool).await?;
         let Some(project) = &self.project else {
@@ -139,6 +149,10 @@ pub(super) fn text_result(text: String) -> CallToolResult {
     result
 }
 
+pub(super) fn rate_limited() -> CallToolResult {
+    refusal("rate_limited", "too many tool calls for this token")
+}
+
 fn refusal(error: &str, message: &str) -> CallToolResult {
     let data = json!({ "error": error, "message": message });
     let mut result = CallToolResult::error(vec![ContentBlock::text(data.to_string())]);
@@ -152,7 +166,10 @@ impl ServerHandler for Tools {
         request: CallToolRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        let result = self.run(&request.name, request.arguments.as_ref()).await;
+        let result = match &self.written {
+            Some(written) => written.clone(),
+            None => self.run(&request.name, request.arguments.as_ref()).await,
+        };
         result
             .map(Into::into)
             // The cause is already in the log.
