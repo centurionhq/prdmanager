@@ -41,6 +41,7 @@ describe('resolveServerEnv', () => {
       designRenderer: {},
       connectors: { allowedHosts: [], key: undefined },
       trustProxy: false,
+      nodeOff: false,
       collabMaxPayloadBytes: 1_048_576,
       collabLimits: {
         maxRenderedBytes: 512 * 1024,
