@@ -127,7 +127,7 @@ export const featureSchema = base.extend({
 
 /**
  * `BC` (Caso de Negocio, PRD-011 §4.1/SDD-022): reuses the `Feature` label (`LABEL_BY_KIND.BC`) rather
- * than a new `NodeLabel` -- a label change would touch `docs/model/graph-model.json`, the Neo4j
+ * than a new `NodeLabel` -- a label change would touch `docs/model/graph-model.json`, the graph
  * constraints, `search_nodes`'s label filter and every by-label render, for no benefit the chain
  * `FB`/`ART` -> `BC` -> `PRD` doesn't already get from the existing `justified_by`/`JUSTIFIED_BY` edge.
  * Its own schema (not a `featureSchema` variant) because a BC's required content lives in its body's

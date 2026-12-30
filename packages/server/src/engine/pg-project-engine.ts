@@ -346,7 +346,7 @@ export class PgProjectEngine implements ProjectEngine {
     this.config = {
       ...opts.settings,
       root: saasProjectRoot(opts.projectId),
-      neo4j: { uri: 'saas://unused', username: 'unused', password: 'unused', database: 'unused' },
+      falkor: { host: 'unused', port: 0, password: 'unused' },
     };
   }
 

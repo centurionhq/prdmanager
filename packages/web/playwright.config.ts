@@ -3,11 +3,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
 import { Engine, parseProjectFile, renderProjectFile, scanDocuments } from '@prdm/core';
-import { createFixtureRepo, openTestDb, testConfig } from '@prdm/testkit';
+import { createFixtureRepo, openTestDb, testConfig, testFalkorEnv } from '@prdm/testkit';
 
 /**
  * SDD-005 "Tests": local-only E2E (not part of the CI gate, see SDD-005's own note on why). Seeds a real fixture
- * repo into the shared Neo4j test instance (same `createFixtureRepo`/`testConfig`/`openTestDb` used by every
+ * repo into the shared FalkorDB test instance (same `createFixtureRepo`/`testConfig`/`openTestDb` used by every
  * backend integration test) with one `engine.refresh()` — writing a clean baseline — then points the *built*
  * server (`node dist/server/server.js`, cwd = the fixture root) at it. Top-level await is fine here: Playwright
  * loads an ESM config as a module.
@@ -54,10 +54,7 @@ export default defineConfig({
       // make plain `node` here try to resolve @prdm/core to its own .ts sources too, which it can't load.
       NODE_OPTIONS: '',
       PRDM_WEB_PORT: String(PORT),
-      NEO4J_URI: config.neo4j.uri,
-      NEO4J_USERNAME: config.neo4j.username,
-      NEO4J_PASSWORD: config.neo4j.password,
-      NEO4J_DATABASE: config.neo4j.database,
+      ...testFalkorEnv(config.falkor),
     },
     url: `http://127.0.0.1:${PORT}/api/health`,
     reuseExistingServer: false,

@@ -11,7 +11,7 @@
  * `agentStreamRevocationHub.revokeUser` — is guaranteed to run, and its abort observed, before the
  * paused stream is ever allowed to continue.
  */
-import { Neo4jGraphDatabase } from '@prdm/core';
+import { FalkorGraphDatabase, type GraphDatabase } from '@prdm/core';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { buildServer } from '../../src/build-server.js';
@@ -51,7 +51,7 @@ function createPausableLlmClient(): { client: LlmClient; started: Promise<void>;
 
 describe('agent SSE stream is aborted when its session is revoked mid-turn (WO-253/WO-258)', () => {
   let pg: PgTestDb;
-  let neo4j: Neo4jGraphDatabase;
+  let graphDb: GraphDatabase;
   let tmpRoot: string;
   let env: ReturnType<typeof buildTestServerEnv>;
   const AUTH_HOST = () => ({ host: new URL(env.publicUrl).host });
@@ -61,10 +61,10 @@ describe('agent SSE stream is aborted when its session is revoked mid-turn (WO-2
     pg = await openTestPg();
     tmpRoot = makeTmpDir();
     const config = testConfig(tmpRoot);
-    neo4j = Neo4jGraphDatabase.connect(config.neo4j);
-    await neo4j.verify();
-    await neo4j.migrate();
-    env = buildTestServerEnv({ neo4j: config.neo4j });
+    graphDb = FalkorGraphDatabase.connect(config.falkor);
+    await graphDb.verify();
+    await graphDb.migrate();
+    env = buildTestServerEnv({ falkor: config.falkor });
   });
 
   afterEach(async () => {
@@ -72,7 +72,7 @@ describe('agent SSE stream is aborted when its session is revoked mid-turn (WO-2
   });
 
   afterAll(async () => {
-    await neo4j.close();
+    await graphDb.close();
     removeDir(tmpRoot);
     await pg.close();
   });
@@ -85,7 +85,7 @@ describe('agent SSE stream is aborted when its session is revoked mid-turn (WO-2
 
   test('sign-out (session revoked) aborts an in-flight agent turn instead of letting it finish normally', async () => {
     const { client, started, resumeStream } = createPausableLlmClient();
-    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, neo4j, llmClient: client });
+    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, graphDb, llmClient: client });
 
     const editor = await seedUser(env, pg.appPool, PASSWORD);
     const org = await createOrganizationFixture(pg);

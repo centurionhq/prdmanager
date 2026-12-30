@@ -11,7 +11,7 @@
  */
 import type { ConstruirEvent, PermissionSubject } from '@prdm/contracts';
 import type { DocumentRecord, ProjectRecord } from '@prdm/db';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import type { ReadingLedger } from '@prdm/design-content';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Pool } from 'pg';
@@ -21,7 +21,7 @@ import type { TurnElement } from '../construir/element-target.js';
 
 export interface AgentToolContext {
   pool: Pool;
-  neo4j: Neo4jGraphDatabase;
+  graphDb: GraphDatabase;
   orgId: string;
   project: ProjectRecord;
   /** Absent while a conversation has no document yet (ADR-012 D1); tools that need one go through

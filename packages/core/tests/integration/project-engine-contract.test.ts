@@ -8,7 +8,7 @@ import type { GraphSnapshot, GraphStore } from '../../src/graph/types.js';
 import { commitAll, gitInit, makeTmpDir, removeDir, runProjectEngineContractTests, testConfig, writeFiles } from '@prdm/testkit';
 
 /** Same in-memory recorder `project-engine.test.ts` already uses: `Engine`'s own writes go straight to
- * disk, so nothing here needs a real Neo4j connection for this suite to exercise real behavior. */
+ * disk, so nothing here needs a real FalkorDB connection for this suite to exercise real behavior. */
 function fakeStore(): GraphStore {
   const snapshots: GraphSnapshot[] = [];
   return {

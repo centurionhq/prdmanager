@@ -2,7 +2,7 @@
  * WO-369/WO-387 (accessibility gates): shared helpers for `accessibility-screens.spec.ts` and
  * `accessibility-editor.spec.ts` — an axe-core scan (via `@axe-core/playwright`) of every major ported
  * screen (SDD-013's frontend port) and of the lossless preview editor (SDD-014), reusing the exact same
- * real-server bootstrap (`./harness.ts`, real Postgres/Neo4j, the real built `@prdm/app` bundle)
+ * real-server bootstrap (`./harness.ts`, real Postgres/FalkorDB, the real built `@prdm/app` bundle)
  * `full-journey.spec.ts` already uses, rather than a second, parallel a11y-testing setup.
  *
  * Every scan asserts zero violations for the WCAG 2.0/2.1 A/AA rule tags — the same tags axe-core's own

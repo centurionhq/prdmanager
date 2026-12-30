@@ -22,7 +22,7 @@ describe('construir research (WO-979)', () => {
       question: '¿Se avisan los atrasos?',
       toolCtx: {
         pool: server.pg.appPool,
-        neo4j: server.neo4j,
+        graphDb: server.graphDb,
         orgId: org.id,
         project: record,
         conversationId: 'none',

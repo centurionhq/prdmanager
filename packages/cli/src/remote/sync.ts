@@ -1,5 +1,5 @@
 /**
- * `prdm sync` in remote mode (SDD-010 "Sync de developers y drift", WO-195): no local Neo4j at all.
+ * `prdm sync` in remote mode (SDD-010 "Sync de developers y drift", WO-195): no local graph at all.
  * `GET .../governance` -> local `scanContents`/`resolveGoverned`/`readCommits`/`dirtyPaths` -> `POST
  * .../code-reports` -> prints the drift the server computed. `--check` exits non-zero on blocking issues.
  */

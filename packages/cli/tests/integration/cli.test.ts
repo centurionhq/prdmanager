@@ -102,7 +102,7 @@ describe('prdm CLI', () => {
     const { code, stdout } = await run(['db', 'status']);
     expect(code).toBe(0);
     const text = stdout.join('\n');
-    expect(text).toContain(`uri: ${config.neo4j.uri}`);
+    expect(text).toContain(`falkordb: ${config.falkor.host}:${config.falkor.port}`);
     expect(text).toMatch(/schema version: \d+ \(expected \d+\)/);
     expect(text).toContain(config.project.id);
   });

@@ -14,7 +14,7 @@ describe('eval-design over HTTP (WO-945)', () => {
     const llm = createFakeLlmClient([calls({ name: 'propose_design', args: { title: 'Atrasos', designKind: 'dashboard', brief: 'Las órdenes atrasadas.' } }), says('En cola.')]);
     const { app, org, project, user } = await server.setup(llm);
     const account = await user({ project: 'editor' });
-    const runner = createDesignJobRunner({ pool: server.pg.appPool, neo4j: server.neo4j, llmClient: createFakeLlmClient(delivers()), env: buildTestServerEnv(), pollMs: 10 });
+    const runner = createDesignJobRunner({ pool: server.pg.appPool, graphDb: server.graphDb, llmClient: createFakeLlmClient(delivers()), env: buildTestServerEnv(), pollMs: 10 });
     const fetchImpl = async (url: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) => {
       const target = new URL(url);
       const res = await app.inject({ method: (init.method ?? 'GET') as 'GET', url: `${target.pathname}${target.search}`, headers: { ...init.headers, host: target.host }, ...(init.body ? { payload: init.body } : {}) });

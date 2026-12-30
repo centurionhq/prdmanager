@@ -1,7 +1,7 @@
 /**
  * `search_project` (SDD-009 §Herramientas): full-text search over the project's published graph, via the
  * exact same `GraphStore.search` every human-facing search path (CLI `prdm search`, the app's search box)
- * already uses — already project-scoped (the `GraphStore` instance is bound to one project's Neo4j
+ * already uses — already project-scoped (the `GraphStore` instance is bound to one project's graph
  * subtree), so this tool structurally cannot leak another project's content.
  */
 import { z } from 'zod';
@@ -27,7 +27,7 @@ export const searchProjectTool: AgentTool<z.infer<typeof inputSchema>> = {
     const subject = await ctx.loadSubject();
     if (!can(subject, 'view')) throw new AgentToolPermissionError();
 
-    const engine = resolvePgProjectEngine(ctx.pool, ctx.neo4j, ctx.orgId, ctx.project);
+    const engine = resolvePgProjectEngine(ctx.pool, ctx.graphDb, ctx.orgId, ctx.project);
     const hits = await engine.store.search(input.query, { limit: input.limit ?? DEFAULT_LIMIT });
     return { hits };
   },

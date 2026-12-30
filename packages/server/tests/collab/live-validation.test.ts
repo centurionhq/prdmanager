@@ -2,9 +2,9 @@
  * WO-155 — live validation: after every collab store, `validateDocument` (core, `'edit'` mode) runs over
  * the just-stored projection, `documents.last_validation` is updated, and a `validation:updated`
  * stateless message reaches every connected client. Real Fastify + embedded Hocuspocus + a real
- * `HocuspocusProvider` + a real Postgres/Neo4j pair, same harness `authenticate.test.ts` established.
+ * `HocuspocusProvider` + a real Postgres/FalkorDB pair, same harness `authenticate.test.ts` established.
  */
-import { Neo4jGraphDatabase } from '@prdm/core';
+import { FalkorGraphDatabase, type GraphDatabase } from '@prdm/core';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { ISOLATION_ORIGIN, ISOLATION_TEST_ENV, signIn } from '../isolation/fixtures.js';
@@ -14,16 +14,16 @@ import { makeCollabProvider, onceStateless, onceSynced, onceUnsyncedChangesSettl
 
 describe('live validation after collab store (SDD-008, WO-155)', () => {
   let pg: PgTestDb;
-  let neo4j: Neo4jGraphDatabase;
+  let graphDb: GraphDatabase;
   let tmpRoot: string;
 
   beforeAll(async () => {
     pg = await openTestPg();
     tmpRoot = makeTmpDir();
     const config = testConfig(tmpRoot);
-    neo4j = Neo4jGraphDatabase.connect(config.neo4j);
-    await neo4j.verify();
-    await neo4j.migrate();
+    graphDb = FalkorGraphDatabase.connect(config.falkor);
+    await graphDb.verify();
+    await graphDb.migrate();
   });
 
   afterEach(async () => {
@@ -31,7 +31,7 @@ describe('live validation after collab store (SDD-008, WO-155)', () => {
   });
 
   afterAll(async () => {
-    await neo4j.close();
+    await graphDb.close();
     removeDir(tmpRoot);
     await pg.close();
   });
@@ -42,7 +42,7 @@ describe('live validation after collab store (SDD-008, WO-155)', () => {
     const editor = await seedUser(ISOLATION_TEST_ENV, pg.appPool);
     await createMemberFixture(pg, { organizationId: org.id, userId: editor.id, role: 'member' });
     await pg.ownerPool.query(`INSERT INTO "project_members" (project_id, user_id, org_id, role) VALUES ($1, $2, $3, 'editor')`, [project.id, editor.id, org.id]);
-    const built = await startCollabApp({ pool: pg.appPool, neo4j });
+    const built = await startCollabApp({ pool: pg.appPool, graphDb });
     const editorCookie = await signIn(built.app, editor.email);
     await built.app.close();
     return { org, project, editorCookie };
@@ -51,7 +51,7 @@ describe('live validation after collab store (SDD-008, WO-155)', () => {
   test('writing a forbidden static field is persisted to last_validation and broadcast', async () => {
     const { org, project, editorCookie } = await setupOrgProjectAndEditor();
     const documentId = await insertCollabDocumentFixture(pg, { orgId: org.id, projectId: project.id });
-    const { app, url } = await startCollabApp({ pool: pg.appPool, neo4j });
+    const { app, url } = await startCollabApp({ pool: pg.appPool, graphDb });
     const headers = { cookie: editorCookie, origin: ISOLATION_ORIGIN };
     const provider = makeCollabProvider(url, `${project.id}:${documentId}`, headers);
     try {
@@ -78,7 +78,7 @@ describe('live validation after collab store (SDD-008, WO-155)', () => {
   test('editing frontmatter/body without touching any forbidden field never surfaces a forbidden_field issue', async () => {
     const { org, project, editorCookie } = await setupOrgProjectAndEditor();
     const documentId = await insertCollabDocumentFixture(pg, { orgId: org.id, projectId: project.id });
-    const { app, url } = await startCollabApp({ pool: pg.appPool, neo4j });
+    const { app, url } = await startCollabApp({ pool: pg.appPool, graphDb });
     const headers = { cookie: editorCookie, origin: ISOLATION_ORIGIN };
     const provider = makeCollabProvider(url, `${project.id}:${documentId}`, headers);
     try {
@@ -105,7 +105,7 @@ describe('live validation after collab store (SDD-008, WO-155)', () => {
   test('a document created after the scan cache is warm validates its own existence cleanly on its first store (WO-396)', async () => {
     const { org, project, editorCookie } = await setupOrgProjectAndEditor();
     const warmId = await insertCollabDocumentFixture(pg, { orgId: org.id, projectId: project.id, docId: 'PRD-901' });
-    const { app, url } = await startCollabApp({ pool: pg.appPool, neo4j });
+    const { app, url } = await startCollabApp({ pool: pg.appPool, graphDb });
     const headers = { cookie: editorCookie, origin: ISOLATION_ORIGIN };
 
     async function storeAndCollectIssues(documentId: string): Promise<{ code: string; message: string }[]> {

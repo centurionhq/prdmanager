@@ -145,7 +145,7 @@ export function contentHash(fm: Frontmatter, body: string, options: ContentHashO
  * `edgesOf` call can still emit the reverse edge for an FB/ART document: the edge's `from` is the feature id
  * (not `fm.id`), which is safe because every consumer of `ParsedDoc.edges` (link validation, graph writes) reads
  * `edge.from`/`edge.to` directly and never assumes `edge.from === fm.id`. Explicit + derived edges are deduped
- * by whoever aggregates edges across documents (e.g. Neo4j's `MERGE_EDGES` is idempotent per (from, to, type)).
+ * by whoever aggregates edges across documents (e.g. the graph's `mergeEdges` is idempotent per (from, to, type)).
  */
 function reverseJustifiedBy(sourceIds: string[], targetId: string): GraphEdge[] {
   return [...new Set(sourceIds)].map((from) => ({ from, to: targetId, type: 'JUSTIFIED_BY' as const }));

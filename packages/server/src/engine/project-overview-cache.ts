@@ -9,7 +9,7 @@
  */
 import { attributeIssue, computeAndon, deriveLineBoard, STATIONS, type Station } from '@prdm/core';
 import { createTenantDb, listCodeReports, type ProjectRecord } from '@prdm/db';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import type { Pool } from 'pg';
 import { resolvePgProjectEngine } from './resolve-pg-project-engine.js';
 
@@ -27,7 +27,7 @@ export interface ProjectOverviewComputed {
 }
 
 export interface ProjectOverviewCache {
-  get(pool: Pool, neo4j: Neo4jGraphDatabase, orgId: string, project: ProjectRecord): Promise<ProjectOverviewComputed>;
+  get(pool: Pool, graphDb: GraphDatabase, orgId: string, project: ProjectRecord): Promise<ProjectOverviewComputed>;
 }
 
 const STATION_INDEX = new Map(STATIONS.map((station, index) => [station, index]));
@@ -36,8 +36,8 @@ function furthestStationOf(stations: readonly Station[]): Station {
   return stations.reduce((furthest, station) => ((STATION_INDEX.get(station) ?? 0) > (STATION_INDEX.get(furthest) ?? 0) ? station : furthest), STATIONS[0]);
 }
 
-async function computeProjectOverview(pool: Pool, neo4j: Neo4jGraphDatabase, orgId: string, project: ProjectRecord): Promise<ProjectOverviewComputed> {
-  const engine = resolvePgProjectEngine(pool, neo4j, orgId, project);
+async function computeProjectOverview(pool: Pool, graphDb: GraphDatabase, orgId: string, project: ProjectRecord): Promise<ProjectOverviewComputed> {
+  const engine = resolvePgProjectEngine(pool, graphDb, orgId, project);
   const [scan, report, lastActivity] = await Promise.all([
     engine.scan(),
     engine.inspect(),
@@ -74,7 +74,7 @@ export function createProjectOverviewCache(): ProjectOverviewCache {
   const cache = new Map<string, ProjectOverviewComputed>();
 
   return {
-    async get(pool, neo4j, orgId, project) {
+    async get(pool, graphDb, orgId, project) {
       const reports = await listCodeReports(pool, { projectId: project.id, orgId, limit: 1 });
       const latestReportId = reports[0]?.id ?? 'none';
       const key = `${project.id}|${project.graphVersion.toString()}|${latestReportId}`;
@@ -82,7 +82,7 @@ export function createProjectOverviewCache(): ProjectOverviewCache {
       const cached = cache.get(key);
       if (cached) return cached;
 
-      const computed = await computeProjectOverview(pool, neo4j, orgId, project);
+      const computed = await computeProjectOverview(pool, graphDb, orgId, project);
       const lastReportAt = reports[0]?.createdAt.toISOString() ?? null;
       const withReportState = { ...computed, awaitingFirstReport: reports.length === 0, lastReportAt };
       cache.set(key, withReportState);

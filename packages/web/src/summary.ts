@@ -31,7 +31,7 @@ export interface WebProjectSummary {
   counts: Record<DocKind, number>;
 }
 
-/** Narrower than the full app dependency bag: this summary never touches Neo4j, so it needs no `GraphStore`. */
+/** Narrower than the full app dependency bag: this summary never touches the graph, so it needs no `GraphStore`. */
 export interface SummaryDeps {
   config: PrdmConfig;
   engine: Engine;

@@ -12,7 +12,7 @@ afterEach(async () => {
 });
 
 describe('GET /api/health', () => {
-  test('returns 200 {status: "ok"} without touching Neo4j', async () => {
+  test('returns 200 {status: "ok"} without touching FalkorDB', async () => {
     const res = await injectApi(ctx.app, '/api/health');
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ status: 'ok' });

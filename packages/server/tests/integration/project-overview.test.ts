@@ -2,7 +2,7 @@
  * WO-336 — `GET .../organizations/:orgSlug/projects/overview`: one `ProjectOverviewDto` per project the
  * caller can see, memoized by `(projectId, graph_version, latestReportId)`.
  */
-import { Neo4jGraphDatabase } from '@prdm/core';
+import { FalkorGraphDatabase, type GraphDatabase } from '@prdm/core';
 import { createCiToken, recordCodeReport } from '@prdm/db';
 import { PgProjectEngine } from '../../src/engine/pg-project-engine.js';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
@@ -15,7 +15,7 @@ import { seedUser } from '../helpers/seed-auth.js';
 
 describe('GET .../organizations/:orgSlug/projects/overview (WO-336)', () => {
   let pg: PgTestDb;
-  let neo4j: Neo4jGraphDatabase;
+  let graphDb: GraphDatabase;
   let tmpRoot: string;
   let env: ReturnType<typeof buildTestServerEnv>;
   const AUTH_HOST = () => ({ host: new URL(env.publicUrl).host });
@@ -25,10 +25,10 @@ describe('GET .../organizations/:orgSlug/projects/overview (WO-336)', () => {
     pg = await openTestPg();
     tmpRoot = makeTmpDir();
     const config = testConfig(tmpRoot);
-    neo4j = Neo4jGraphDatabase.connect(config.neo4j);
-    await neo4j.verify();
-    await neo4j.migrate();
-    env = buildTestServerEnv({ neo4j: config.neo4j });
+    graphDb = FalkorGraphDatabase.connect(config.falkor);
+    await graphDb.verify();
+    await graphDb.migrate();
+    env = buildTestServerEnv({ falkor: config.falkor });
   });
 
   afterEach(async () => {
@@ -36,13 +36,13 @@ describe('GET .../organizations/:orgSlug/projects/overview (WO-336)', () => {
   });
 
   afterAll(async () => {
-    await neo4j.close();
+    await graphDb.close();
     removeDir(tmpRoot);
     await pg.close();
   });
 
   function buildApp() {
-    return buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, neo4j });
+    return buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, graphDb });
   }
 
   async function signIn(app: ReturnType<typeof buildServer>, email: string): Promise<string> {
@@ -61,7 +61,7 @@ describe('GET .../organizations/:orgSlug/projects/overview (WO-336)', () => {
     const visible = await createProjectFixture(pg, { orgId: org.id });
     const hidden = await createProjectFixture(pg, { orgId: org.id });
     for (const project of [visible, hidden]) {
-      const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
+      const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
       await store.clear();
     }
     await pg.ownerPool.query(`INSERT INTO "project_members" (project_id, user_id, org_id, role) VALUES ($1, $2, $3, 'viewer')`, [visible.id, member.id, org.id]);
@@ -88,7 +88,7 @@ describe('GET .../organizations/:orgSlug/projects/overview (WO-336)', () => {
 
     const projects = await Promise.all(Array.from({ length: 20 }, () => createProjectFixture(pg, { orgId: org.id })));
     for (const project of projects) {
-      const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
+      const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
       await store.clear();
     }
     const featureContent = '---\nid: FR-001\ntype: FR\ntitle: "Example feature"\njustified_by: []\n---\n\n## Solicitud\n';
@@ -133,7 +133,7 @@ describe('GET .../organizations/:orgSlug/projects/overview (WO-336)', () => {
     await createMemberFixture(pg, { organizationId: org.id, userId: owner.id, role: 'owner' });
     const [a, b, c] = [await createProjectFixture(pg, { orgId: org.id }), await createProjectFixture(pg, { orgId: org.id }), await createProjectFixture(pg, { orgId: org.id })];
     for (const project of [a, b, c]) {
-      const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
+      const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
       await store.clear();
     }
     const users = [await seedUser(env, pg.appPool, PASSWORD), await seedUser(env, pg.appPool, PASSWORD), await seedUser(env, pg.appPool, PASSWORD)];
@@ -183,7 +183,7 @@ describe('GET .../organizations/:orgSlug/projects/overview (WO-336)', () => {
     const without = await createProjectFixture(pg, { orgId: org.id });
     const withReports = await createProjectFixture(pg, { orgId: org.id });
     for (const project of [without, withReports]) {
-      const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
+      const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
       await store.clear();
     }
     const ciToken = await createCiToken(pg.appPool, {
@@ -239,7 +239,7 @@ describe('GET .../organizations/:orgSlug/projects/overview (WO-336)', () => {
     const withAndon = await createProjectFixture(pg, { orgId: org.id });
     const clean = await createProjectFixture(pg, { orgId: org.id });
     for (const project of [withAndon, clean]) {
-      const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
+      const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
       await store.clear();
     }
     const featureContent = '---\nid: FR-001\ntype: FR\ntitle: "Example feature"\njustified_by: []\n---\n\n## Solicitud\n';
@@ -276,7 +276,7 @@ describe('GET .../organizations/:orgSlug/projects/overview (WO-336)', () => {
     const org = await createOrganizationFixture(pg);
     await createMemberFixture(pg, { organizationId: org.id, userId: owner.id, role: 'owner' });
     const nested = await createProjectFixture(pg, { orgId: org.id });
-    const store = neo4j.forProject({ id: nested.graphProjectId, name: nested.name, root: `saas://project/${nested.id}` });
+    const store = graphDb.forProject({ id: nested.graphProjectId, name: nested.name, root: `saas://project/${nested.id}` });
     await store.clear();
 
     // The BC needs a justification (an informing FB) or it carries its own lifecycle_violation error.

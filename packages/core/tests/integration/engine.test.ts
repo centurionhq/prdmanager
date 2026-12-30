@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { PrdmConfig } from '../../src/config.js';
 import { Engine } from '../../src/engine.js';
-import type { Neo4jGraphDatabase } from '../../src/graph/database.js';
+import type { GraphDatabase } from '../../src/graph/types.js';
 import type { GraphStore, MetricsRaw } from '../../src/graph/types.js';
 import { computeMetrics } from '../../src/metrics/metrics.js';
 import { buildForest, renderMermaid, renderText } from '../../src/graph/tree.js';
@@ -15,7 +15,7 @@ import { commitAll, createFixtureRepo, makeTmpDir, openTestDb, removeDir, testCo
 // Isolate the journal HMAC key (WO-023 finding 1) from the developer's real ~/.config/prdm/journal.key.
 process.env.PRDM_JOURNAL_KEY_FILE ??= `${makeTmpDir('prdm-journal-key-')}/journal.key`;
 
-/** Spins up an isolated fixture repo + Engine + Neo4j test db for a single test, and always tears both down. */
+/** Spins up an isolated fixture repo + Engine + FalkorDB test db for a single test, and always tears both down. */
 async function withEngine<T>(fn: (engine: Engine, root: string) => Promise<T>): Promise<T> {
   const root = createFixtureRepo();
   const config = testConfig(root);
@@ -47,7 +47,7 @@ async function withMetrics(opts: { prepare?: (root: string) => void; refresh?: b
 
 let root: string;
 let config: PrdmConfig;
-let db: Neo4jGraphDatabase;
+let db: GraphDatabase;
 let store: GraphStore;
 let engine: Engine;
 
@@ -63,8 +63,8 @@ afterAll(async () => {
   if (root) removeDir(root);
 });
 
-describe('Engine + Neo4jGraphStore', () => {
-  test('first refresh indexes the repository into Neo4j with no drift', async () => {
+describe('Engine + FalkorGraphStore', () => {
+  test('first refresh indexes the repository into FalkorDB with no drift', async () => {
     const report = await engine.refresh();
     expect(report.errors).toEqual([]);
     // The fixture's SDD-001 still uses the deprecated `governs` alias, and MRD-001/WO-001 predate PRD-002's

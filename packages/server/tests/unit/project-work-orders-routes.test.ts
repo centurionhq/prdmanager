@@ -20,7 +20,7 @@ vi.mock('../../src/api/projects.js', () => ({
   userAgentOf: () => undefined,
 }));
 vi.mock('../../src/engine/resolve-pg-project-engine.js', () => ({
-  requireNeo4j: (neo4j: unknown) => neo4j,
+  requireGraphDb: (graphDb: unknown) => graphDb,
   resolvePgProjectEngine: () => ({}),
 }));
 vi.mock('@prdm/db', () => ({
@@ -44,7 +44,7 @@ const CANCEL = { category: 'descartada', reason: 'superseded' };
 function buildApp() {
   const app = Fastify({ logger: false });
   setErrorHandler(app);
-  registerProjectWorkOrderRoutes(app, { auth: {}, pool: {}, env: {}, neo4j: {} } as never);
+  registerProjectWorkOrderRoutes(app, { auth: {}, pool: {}, env: {}, graphDb: {} } as never);
   return app;
 }
 

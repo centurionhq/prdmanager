@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { discoverProjectRoot, Engine, loadConfig, Neo4jGraphDatabase } from '@prdm/core';
+import { discoverProjectRoot, Engine, loadConfig, FalkorGraphDatabase } from '@prdm/core';
 import { buildApp } from './app.js';
 import { resolveWebBind } from './env.js';
 
@@ -15,13 +15,13 @@ async function main(): Promise<void> {
   const bind = resolveWebBind(process.env);
   const root = discoverProjectRoot(process.cwd(), process.env);
   const config = loadConfig(root);
-  const db = Neo4jGraphDatabase.connect(config.neo4j);
+  const db = FalkorGraphDatabase.connect(config.falkor);
   await db.verify();
   // Same refusal as packages/mcp/src/server.ts: never silently migrate an unknown/outdated schema at boot.
   await db.assertSchemaCurrent();
   const store = db.forProject(config.project);
   // SDD-005 "Ciclo de vida del Engine": unlike packages/mcp/src/server.ts, this Engine never calls refresh()/recover()
-  // — this process only ever reads whatever Neo4j snapshot (and, for /api/drift, disk state) already exists.
+  // — this process only ever reads whatever graph snapshot (and, for /api/drift, disk state) already exists.
   const engine = new Engine(config, store);
 
   const staticDir = fileURLToPath(CLIENT_DIST);

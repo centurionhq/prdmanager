@@ -12,7 +12,7 @@ import type { PrdmDeps } from '../../src/deps.js';
  * SDD-002 "Transacción atómica" (WO-025): a read never goes through `engine.transaction()`, so without an
  * explicit recovery step it could silently serve data left stale by a crashed process (planted `.prdm/graph-stale`
  * marker). These tests use a spy/fake engine to prove every read tool/resource calls `engine.recover()` — and
- * calls it *before* touching the store — instead of standing up a real Neo4j-backed engine.
+ * calls it *before* touching the store — instead of standing up a real FalkorDB-backed engine.
  */
 function trackedDeps(calls: string[]): PrdmDeps {
   const store: GraphStore = {

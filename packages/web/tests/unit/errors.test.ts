@@ -11,7 +11,7 @@ function buildTestApp(options: { hasStatic?: boolean } = {}) {
     throw new NotFoundError('PRD-404 not found');
   });
   app.get('/api/boom-internal', async () => {
-    throw new Error('neo4j://user:secret@internal-host:7687 is unreachable');
+    throw new Error('redis://user:secret@internal-host:6379 is unreachable');
   });
   app.get('/api/ok', async () => ({ ok: true }));
   setErrorHandler(app);
@@ -40,7 +40,7 @@ describe('setErrorHandler', () => {
     expect(res.statusCode).toBe(500);
     expect(res.json()).toEqual({ error: { code: 'internal_error', message: 'internal error' } });
     expect(res.body).not.toMatch(/secret/);
-    expect(res.body).not.toMatch(/neo4j:/);
+    expect(res.body).not.toMatch(/redis:/);
   });
 
   test('lets successful responses through untouched', async () => {

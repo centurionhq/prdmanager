@@ -3,7 +3,7 @@
  * (SDD-021 "Reconciliacion de impacts_paths desde CI", WO-430): admin-only, optimistic-concurrency
  * application of a CI-derived `impacts_paths` suggestion to an already-published blueprint.
  */
-import { Neo4jGraphDatabase } from '@prdm/core';
+import { FalkorGraphDatabase, type GraphDatabase } from '@prdm/core';
 import { createCiToken, createTenantDb, upsertReportedCommits } from '@prdm/db';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
@@ -21,7 +21,7 @@ const WO_TEMPLATE = `---\nid: ${WO_ID}\ntype: WO\ntitle: "Do the thing"\nstatus:
 
 describe('impacts-paths drift/sync (WO-430)', () => {
   let pg: PgTestDb;
-  let neo4j: Neo4jGraphDatabase;
+  let graphDb: GraphDatabase;
   let tmpRoot: string;
   let env: ReturnType<typeof buildTestServerEnv>;
   const AUTH_HOST = () => ({ host: new URL(env.publicUrl).host });
@@ -32,10 +32,10 @@ describe('impacts-paths drift/sync (WO-430)', () => {
     pg = await openTestPg();
     tmpRoot = makeTmpDir();
     const config = testConfig(tmpRoot);
-    neo4j = Neo4jGraphDatabase.connect(config.neo4j);
-    await neo4j.verify();
-    await neo4j.migrate();
-    env = buildTestServerEnv({ neo4j: config.neo4j });
+    graphDb = FalkorGraphDatabase.connect(config.falkor);
+    await graphDb.verify();
+    await graphDb.migrate();
+    env = buildTestServerEnv({ falkor: config.falkor });
   });
 
   afterEach(async () => {
@@ -43,13 +43,13 @@ describe('impacts-paths drift/sync (WO-430)', () => {
   });
 
   afterAll(async () => {
-    await neo4j.close();
+    await graphDb.close();
     removeDir(tmpRoot);
     await pg.close();
   });
 
   function buildApp() {
-    return buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, neo4j });
+    return buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, graphDb });
   }
 
   async function signIn(app: ReturnType<typeof buildServer>, email: string): Promise<string> {
@@ -66,7 +66,7 @@ describe('impacts-paths drift/sync (WO-430)', () => {
     await createMemberFixture(pg, { organizationId: org.id, userId: editor.id, role: 'member' });
     const project = await createProjectFixture(pg, { orgId: org.id });
     await pg.ownerPool.query(`INSERT INTO "project_members" (project_id, user_id, org_id, role) VALUES ($1, $2, $3, 'editor')`, [project.id, editor.id, org.id]);
-    const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
+    const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
     await store.clear();
 
     await pg.ownerPool.query(
@@ -104,7 +104,7 @@ describe('impacts-paths drift/sync (WO-430)', () => {
     const org = await createOrganizationFixture(pg);
     await createMemberFixture(pg, { organizationId: org.id, userId: owner.id, role: 'owner' });
     const project = await createProjectFixture(pg, { orgId: org.id });
-    const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
+    const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
     await store.clear();
 
     const blueprint = (id: string, paths: string[]) =>

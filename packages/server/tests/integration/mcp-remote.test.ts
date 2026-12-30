@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { Neo4jGraphDatabase } from '@prdm/core';
+import { FalkorGraphDatabase, type GraphDatabase } from '@prdm/core';
 import { PRDM_INSTRUCTIONS } from '@prdm/mcp/lib';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
@@ -19,7 +19,7 @@ import { buildTestServerEnv } from '../helpers/test-env.js';
 
 describe('remote MCP endpoint (SDD-010, WO-184)', () => {
   let pg: PgTestDb;
-  let neo4j: Neo4jGraphDatabase;
+  let graphDb: GraphDatabase;
   let tmpRoot: string;
   let env: ReturnType<typeof buildTestServerEnv>;
   const AUTH_HOST = () => ({ host: new URL(env.publicUrl).host });
@@ -31,10 +31,10 @@ describe('remote MCP endpoint (SDD-010, WO-184)', () => {
     pg = await openTestPg();
     tmpRoot = makeTmpDir();
     const config = testConfig(tmpRoot);
-    neo4j = Neo4jGraphDatabase.connect(config.neo4j);
-    await neo4j.verify();
-    await neo4j.migrate();
-    env = buildTestServerEnv({ neo4j: config.neo4j, trustedOrigins: ['https://app.example.test', 'https://trusted.example.test'] });
+    graphDb = FalkorGraphDatabase.connect(config.falkor);
+    await graphDb.verify();
+    await graphDb.migrate();
+    env = buildTestServerEnv({ falkor: config.falkor, trustedOrigins: ['https://app.example.test', 'https://trusted.example.test'] });
   });
 
   afterEach(async () => {
@@ -42,13 +42,13 @@ describe('remote MCP endpoint (SDD-010, WO-184)', () => {
   });
 
   afterAll(async () => {
-    await neo4j.close();
+    await graphDb.close();
     removeDir(tmpRoot);
     await pg.close();
   });
 
   async function startApp() {
-    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, neo4j });
+    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, graphDb });
     await app.ready();
     await app.listen({ port: 0, host: '127.0.0.1' });
     const address = app.server.address();
@@ -67,7 +67,7 @@ describe('remote MCP endpoint (SDD-010, WO-184)', () => {
     const org = await createOrganizationFixture(pg);
     await createMemberFixture(pg, { organizationId: org.id, userId: owner.id, role: 'owner' });
     const project = await createProjectFixture(pg, { orgId: org.id });
-    const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
+    const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
     await store.clear();
 
     const cookie = await signIn(app, owner.email);
@@ -257,7 +257,7 @@ describe('remote MCP endpoint (SDD-010, WO-184)', () => {
     await createMemberFixture(pg, { organizationId: org.id, userId: owner.id, role: 'owner' });
     const targetProject = await createProjectFixture(pg, { orgId: org.id, name: `Target ${canary}` });
     const otherProject = await createProjectFixture(pg, { orgId: org.id });
-    const store = neo4j.forProject({ id: targetProject.graphProjectId, name: targetProject.name, root: `saas://project/${targetProject.id}` });
+    const store = graphDb.forProject({ id: targetProject.graphProjectId, name: targetProject.name, root: `saas://project/${targetProject.id}` });
     await store.clear();
     const cookie = await signIn(app, owner.email);
 
@@ -309,7 +309,7 @@ describe('remote MCP endpoint (SDD-010, WO-184)', () => {
        VALUES ($1, $2, $3, 'WO-001', 'WO', 'Task', 'docs/work-orders/WO-001.md', 'generated', 'published', $4, 'h2')`,
       [randomUUID(), org.id, project.id, '---\nid: WO-001\ntype: WO\ntitle: Task\nstatus: pending\nimplements: [SDD-001]\n---\ntask\n'],
     );
-    // `getWorkOrderContext` (used by the `implement_work_order` prompt) reads from the Neo4j-projected
+    // `getWorkOrderContext` (used by the `implement_work_order` prompt) reads from the graph-projected
     // graph, not straight from `documents` — marking `graph_dirty` makes the next read (`ensureRecovered`)
     // actually build and write that snapshot before the prompt's handler runs.
     await pg.ownerPool.query(`UPDATE "projects" SET graph_dirty = true WHERE id = $1`, [project.id]);
@@ -338,7 +338,7 @@ describe('remote MCP endpoint (SDD-010, WO-184)', () => {
     await client.connect(buildClientTransport(`${baseUrl}/mcp/${project.graphProjectId}`, secret));
 
     // Spend the whole per-token budget on cheap, side-effect-free resource reads (the static
-    // `artifact-template` resource never touches Postgres/Neo4j), interleaved with a couple of real
+    // `artifact-template` resource never touches Postgres/FalkorDB), interleaved with a couple of real
     // tool calls, to prove they draw from the exact same counter as `instrumentMcpCalls` already gives
     // every tool call.
     for (let i = 0; i < DEFAULT_MCP_TOOL_RATE_LIMIT_PER_MINUTE - 1; i++) {

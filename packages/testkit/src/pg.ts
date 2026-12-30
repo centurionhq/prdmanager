@@ -16,7 +16,7 @@ export interface PgTestConfig {
 /**
  * Reads `DATABASE_TEST_MIGRATION_URL`/`DATABASE_TEST_URL` (5433, `docker compose --profile test up -d
  * postgres-test`), refusing to run if either one is missing or equals the corresponding development URL —
- * same guard as `testConfig`/`openTestDb` in `db.ts` for Neo4j, since these tests truncate every table.
+ * same guard as `testConfig`/`openTestDb` in `db.ts` for FalkorDB, since these tests truncate every table.
  */
 export function testPgConfig(): PgTestConfig {
   // Local port overrides (PRDM_POSTGRES_TEST_PORT) live in the repo's .env; loadEnvFile never overrides variables

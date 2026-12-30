@@ -19,7 +19,7 @@
  */
 import fastifyWebsocket from '@fastify/websocket';
 import { Hocuspocus, type Extension } from '@hocuspocus/server';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
@@ -75,9 +75,9 @@ export interface RegisterCollabRouteOptions {
    * WO-152 update-rate limits. Defaults to the real clock this server already threads everywhere else. */
   clock?: () => Date;
   /** SDD-008 §"Validación en vivo" (WO-155): omitted entirely (rather than throwing) when this server
-   * instance has no graph store configured, same `requireNeo4j`-adjacent reasoning as the publish route —
+   * instance has no graph store configured, same `requireGraphDb`-adjacent reasoning as the publish route —
    * live validation degrades to "not run" rather than ever blocking a collab store on it being absent. */
-  neo4j?: Neo4jGraphDatabase;
+  graphDb?: GraphDatabase;
 }
 
 export interface CollabExtensionsDeps {
@@ -87,7 +87,7 @@ export interface CollabExtensionsDeps {
   batchScheduler: CollabBatchScheduler;
   clock: () => Date;
   limits: CollabLimits;
-  neo4j?: Neo4jGraphDatabase;
+  graphDb?: GraphDatabase;
 }
 
 /** WO-222: evicts a document from `DocUpdateBatcher`'s per-document flush-chain map once Hocuspocus has
@@ -117,7 +117,7 @@ export function buildCollabExtensions(deps: CollabExtensionsDeps): Extension[] {
     // for correctness (each one's job is either "tell clients to refetch" or "recompute and persist a
     // cached-for-later-reads column"), kept adjacent for readability.
     createBlameBroadcastExtension() as unknown as Extension,
-    ...(deps.neo4j ? [createLiveValidationExtension({ pool: deps.pool, neo4j: deps.neo4j }) as unknown as Extension] : []),
+    ...(deps.graphDb ? [createLiveValidationExtension({ pool: deps.pool, graphDb: deps.graphDb }) as unknown as Extension] : []),
     createCollabRevalidateExtension({ auth: deps.auth, pool: deps.pool, scheduler: deps.scheduler }) as unknown as Extension,
     // Order matters among these `beforeSync`/`connected` extensions: Hocuspocus runs each extension's
     // same-named hook in array order, awaiting each before the next. Limits comes first so a
@@ -156,13 +156,13 @@ export function registerCollabRoute(app: FastifyInstance, opts: RegisterCollabRo
     batchScheduler = realCollabBatchScheduler,
     persistDebounce,
     clock = () => new Date(),
-    neo4j,
+    graphDb,
   } = opts;
 
   const hocuspocus = new Hocuspocus({
     yDocOptions: { gc: false, gcFilter: () => true },
     ...persistDebounce,
-    extensions: buildCollabExtensions({ auth, pool, scheduler, batchScheduler, clock, limits: env.collabLimits, neo4j }),
+    extensions: buildCollabExtensions({ auth, pool, scheduler, batchScheduler, clock, limits: env.collabLimits, graphDb }),
   });
   revocationHub.attach(hocuspocus);
 

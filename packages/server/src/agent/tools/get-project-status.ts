@@ -52,7 +52,7 @@ export const getProjectStatusTool: AgentTool<z.infer<typeof inputSchema>> = {
     const subject = await ctx.loadSubject();
     if (!can(subject, 'view')) throw new AgentToolPermissionError();
 
-    const engine = resolvePgProjectEngine(ctx.pool, ctx.neo4j, ctx.orgId, ctx.project);
+    const engine = resolvePgProjectEngine(ctx.pool, ctx.graphDb, ctx.orgId, ctx.project);
     const [graph, workOrders] = await Promise.all([engine.store.fullGraph(), engine.store.listWorkOrders()]);
 
     const blueprints = graph.nodes

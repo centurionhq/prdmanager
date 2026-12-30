@@ -12,7 +12,7 @@
  *      more than one Vitest project; `vitest list` enumerates every individual test case, not just
  *      files, so this genuinely takes minutes on the full suite and belongs here, not in CI's own
  *      sync-check budget or pre-commit's ~90s one)
- *   4. npm run test:services:check   (WO-401 -- fails fast with an actionable message if neo4j-test/
+ *   4. npm run test:services:check   (WO-401 -- fails fast with an actionable message if falkordb-test/
  *      postgres-test aren't up, instead of letting `test:db` hang or error obscurely)
  *   5. npm run test:db
  *   6. npm run test:e2e's runner (`scripts/run-db-tests.mjs e2e`): the Playwright journey of

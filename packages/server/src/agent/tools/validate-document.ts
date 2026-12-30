@@ -37,7 +37,7 @@ export const validateDocumentTool: AgentTool<z.infer<typeof inputSchema>> = {
     // ../../collab/live-validation.ts's own destructure) — never forwarded as ordinary frontmatter.
     const { id: _id, type: _type, title: _title, ...fields } = projection.fields;
 
-    const engine = resolvePgProjectEngine(ctx.pool, ctx.neo4j, ctx.orgId, ctx.project);
+    const engine = resolvePgProjectEngine(ctx.pool, ctx.graphDb, ctx.orgId, ctx.project);
     const scan = await engine.scan();
     const settings = buildProjectSettings(ctx.project);
 

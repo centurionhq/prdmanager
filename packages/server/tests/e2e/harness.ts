@@ -1,7 +1,7 @@
 /**
  * WO-201 (SDD-010 §Tests, "E2E Playwright del recorrido completo"): boots a *real* `buildServer()`
  * instance — real Postgres (via `@prdm/testkit`'s `openTestPg`, same as every integration test), real
- * Neo4j, a real listening HTTP port, and the actual built `@prdm/app` SPA as `staticDir` — with a
+ * FalkorDB, a real listening HTTP port, and the actual built `@prdm/app` SPA as `staticDir` — with a
  * `FakeLlmClient` (never a real DeepSeek call, per SDD-010's own "Tests" section) and a test GitHub OIDC
  * JWKS (WO-179's test-JWKS injection pattern — never a real GitHub token exchange), so the Playwright spec
  * in this same directory can drive the whole product through a real browser plus a real
@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey } from 'jose';
-import { Neo4jGraphDatabase } from '@prdm/core';
+import { FalkorGraphDatabase, type GraphDatabase } from '@prdm/core';
 import { assertDbAllowed, createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, useWorkerDb, type PgTestDb } from '@prdm/testkit';
 import { buildServer } from '../../src/build-server.js';
 import { createDesignJobRunner } from '../../src/design/generate-job.js';
@@ -73,7 +73,7 @@ export interface Journey {
   exportJobs?: JobRunner;
   app: Awaited<ReturnType<typeof buildServer>>;
   pg: PgTestDb;
-  neo4j: Neo4jGraphDatabase;
+  graphDb: GraphDatabase;
   tmpRoot: string;
   baseUrl: string;
   org: JourneyOrg;
@@ -102,7 +102,7 @@ async function signInForm(app: Journey['app'], env: ReturnType<typeof buildTestS
  * `llmClient` the whole model. `designs` adds the preview listener and the generation job runner.
  */
 export async function startJourney(options: { llmScript?: FakeLlmScript; llmClient?: LlmClient; designs?: boolean; egress?: Egress; imports?: ServerEnv['imports'] } = {}): Promise<Journey> {
-  // This harness calls `Neo4jGraphDatabase.connect` directly (it needs the raw driver for `buildServer`,
+  // This harness calls `FalkorGraphDatabase.connect` directly (it needs the raw driver for `buildServer`,
   // not `openTestDb`'s `GraphStore`), so it can't rely on `openTestPg`'s own internal guard alone —
   // see `assertDbAllowed`'s own doc comment in `@prdm/testkit`.
   assertDbAllowed();
@@ -113,16 +113,16 @@ export async function startJourney(options: { llmScript?: FakeLlmScript; llmClie
   const pg = await openTestPg();
   const tmpRoot = makeTmpDir();
   const config = testConfig(tmpRoot);
-  const neo4j = Neo4jGraphDatabase.connect(config.neo4j);
-  await neo4j.verify();
-  await neo4j.migrate();
+  const graphDb = FalkorGraphDatabase.connect(config.falkor);
+  await graphDb.verify();
+  await graphDb.migrate();
 
   const defaults = buildTestServerEnv();
   const env = buildTestServerEnv({
     ...(options.designs ? { preview: { url: `http://127.0.0.1:${PREVIEW_PORT}`, port: PREVIEW_PORT }, deepseek: { apiKey: 'e2e-fake', baseUrl: 'http://127.0.0.1:1', model: 'fake' } } : {}),
     // A Construir journey sends several messages per viewport from one person.
     agentQuotas: { ...defaults.agentQuotas, dailyTokensPerOrg: 2_000_000, rpmPerUser: 100 },
-    neo4j: config.neo4j,
+    falkor: config.falkor,
     ...(options.imports ? { imports: options.imports } : {}),
     publicUrl: E2E_BASE_URL,
     trustedOrigins: [E2E_BASE_URL],
@@ -176,13 +176,13 @@ export async function startJourney(options: { llmScript?: FakeLlmScript; llmClie
   // logged by Hocuspocus itself (this file's own harmless, already-documented teardown-ordering noise),
   // never a failure this test's own assertions ever see.
   const renderer = createRenderService();
-  const app = buildServer({ renderer, ...(options.egress ? { egress: options.egress } : {}), env, pool: pg.appPool, mailer: new FakeMailer(), logger: Boolean(process.env.E2E_DEBUG), neo4j, llmClient, githubOidcJwks: jwks, staticDir: APP_DIST });
+  const app = buildServer({ renderer, ...(options.egress ? { egress: options.egress } : {}), env, pool: pg.appPool, mailer: new FakeMailer(), logger: Boolean(process.env.E2E_DEBUG), graphDb, llmClient, githubOidcJwks: jwks, staticDir: APP_DIST });
   await app.ready();
   await app.listen({ port: E2E_PORT, host: '127.0.0.1' });
 
-  const preview = env.preview && createPreviewServer({ pool: pg.appPool, secret: env.betterAuthSecret, appOrigin: E2E_BASE_URL, logger: app.log, data: createDataResolver({ pool: pg.appPool, projectSource: createProjectSource({ pool: pg.appPool, neo4j }), fetcher: connectorFetcherFrom(pg.appPool, env, createConnectorEgress(env, () => {})) }) });
+  const preview = env.preview && createPreviewServer({ pool: pg.appPool, secret: env.betterAuthSecret, appOrigin: E2E_BASE_URL, logger: app.log, data: createDataResolver({ pool: pg.appPool, projectSource: createProjectSource({ pool: pg.appPool, graphDb }), fetcher: connectorFetcherFrom(pg.appPool, env, createConnectorEgress(env, () => {})) }) });
   if (preview) await new Promise<void>((done) => preview.listen(PREVIEW_PORT, '127.0.0.1', done));
-  const designJobs = options.designs ? createDesignJobRunner({ pool: pg.appPool, neo4j, llmClient, env, pollMs: 100, heartbeatMs: 200 }) : undefined;
+  const designJobs = options.designs ? createDesignJobRunner({ pool: pg.appPool, graphDb, llmClient, env, pollMs: 100, heartbeatMs: 200 }) : undefined;
   designJobs?.start();
   const exportJobs = options.designs ? createExportJobRunner({ pool: pg.appPool, renderer, pollMs: 100, heartbeatMs: 200 }) : undefined;
   exportJobs?.start();
@@ -204,7 +204,7 @@ export async function startJourney(options: { llmScript?: FakeLlmScript; llmClie
     }),
     projectFixture.id,
   ]);
-  const store = neo4j.forProject({ id: projectFixture.graphProjectId, name: projectFixture.name, root: `saas://project/${projectFixture.id}` });
+  const store = graphDb.forProject({ id: projectFixture.graphProjectId, name: projectFixture.name, root: `saas://project/${projectFixture.id}` });
   await store.clear();
 
   const aliceCookie = await signInForm(app, env, alice.email);
@@ -230,7 +230,7 @@ export async function startJourney(options: { llmScript?: FakeLlmScript; llmClie
   return {
     app,
     pg,
-    neo4j,
+    graphDb,
     tmpRoot,
     baseUrl: E2E_BASE_URL,
     org: { id: orgFixture.id, slug: orgFixture.slug },
@@ -253,7 +253,7 @@ export async function stopJourney(journey: Journey): Promise<void> {
   journey.preview?.closeAllConnections();
   journey.preview?.close();
   await journey.app.close();
-  await journey.neo4j.close();
+  await journey.graphDb.close();
   removeDir(journey.tmpRoot);
   await journey.pg.close();
 }

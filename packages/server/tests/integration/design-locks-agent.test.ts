@@ -1,5 +1,5 @@
 /** What the designer and the chat are told about locks, and what a locked target costs (SDD-163, WO-1173). */
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import { openTestPg, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { createFakeLlmClient, type FakeLlmScript } from '../../src/agent/fake-llm-client.js';
@@ -41,7 +41,7 @@ async function setup() {
   }
   async function run(...script: FakeLlmScript) {
     const llm = createFakeLlmClient(script);
-    const runner = createDesignJobRunner({ pool: pg.appPool, neo4j: {} as Neo4jGraphDatabase, llmClient: llm, env });
+    const runner = createDesignJobRunner({ pool: pg.appPool, graphDb: {} as GraphDatabase, llmClient: llm, env });
     await runner.tick();
     await runner.idle();
     const [job] = await tenant.jobs.list({ designId: design.id });

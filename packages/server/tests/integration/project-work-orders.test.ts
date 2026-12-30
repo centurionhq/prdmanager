@@ -5,7 +5,7 @@
  * `dev:<user_profile.handle>`; `agent:<name>` or the own handle may be requested (SDD-086), plus `POST .../batch`.
  */
 import { randomUUID } from 'node:crypto';
-import { Neo4jGraphDatabase } from '@prdm/core';
+import { FalkorGraphDatabase, type GraphDatabase } from '@prdm/core';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { buildServer } from '../../src/build-server.js';
@@ -19,7 +19,7 @@ import { seedUser } from '../helpers/seed-auth.js';
 
 describe('GET/POST .../work-orders/:woId/{context,claim,complete} (WO-338)', () => {
   let pg: PgTestDb;
-  let neo4j: Neo4jGraphDatabase;
+  let graphDb: GraphDatabase;
   let tmpRoot: string;
   let env: ReturnType<typeof buildTestServerEnv>;
   const AUTH_HOST = () => ({ host: new URL(env.publicUrl).host });
@@ -29,10 +29,10 @@ describe('GET/POST .../work-orders/:woId/{context,claim,complete} (WO-338)', () 
     pg = await openTestPg();
     tmpRoot = makeTmpDir();
     const config = testConfig(tmpRoot);
-    neo4j = Neo4jGraphDatabase.connect(config.neo4j);
-    await neo4j.verify();
-    await neo4j.migrate();
-    env = buildTestServerEnv({ neo4j: config.neo4j });
+    graphDb = FalkorGraphDatabase.connect(config.falkor);
+    await graphDb.verify();
+    await graphDb.migrate();
+    env = buildTestServerEnv({ falkor: config.falkor });
   });
 
   afterEach(async () => {
@@ -40,13 +40,13 @@ describe('GET/POST .../work-orders/:woId/{context,claim,complete} (WO-338)', () 
   });
 
   afterAll(async () => {
-    await neo4j.close();
+    await graphDb.close();
     removeDir(tmpRoot);
     await pg.close();
   });
 
   function buildApp() {
-    return buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, neo4j });
+    return buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, graphDb });
   }
 
   async function signIn(app: ReturnType<typeof buildServer>, email: string): Promise<string> {
@@ -62,7 +62,7 @@ describe('GET/POST .../work-orders/:woId/{context,claim,complete} (WO-338)', () 
     const org = await createOrganizationFixture(pg);
     await createMemberFixture(pg, { organizationId: org.id, userId: owner.id, role: 'owner' });
     const project = await createProjectFixture(pg, { orgId: org.id });
-    const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
+    const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
     await store.clear();
 
     await pg.ownerPool.query(
@@ -128,7 +128,7 @@ describe('GET/POST .../work-orders/:woId/{context,claim,complete} (WO-338)', () 
     );
     await pg.ownerPool.query('UPDATE projects SET graph_dirty = true WHERE id = $1', [project.id]);
     const repos = createTenantDb(pg.appPool).forOrg(org.id);
-    await resolvePgProjectEngine(pg.appPool, neo4j, org.id, (await repos.projects.findById(project.id))!).refresh();
+    await resolvePgProjectEngine(pg.appPool, graphDb, org.id, (await repos.projects.findById(project.id))!).refresh();
     const get = () => app.inject({ method: 'GET', url: `/api/app/organizations/${org.slug}/projects/${project.slug}/work-orders/WO-001/context`, headers: { ...AUTH_HOST(), cookie } });
     expect(Object.keys((await get()).json())).toEqual(['context']);
 

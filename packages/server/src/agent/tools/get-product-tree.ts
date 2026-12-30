@@ -129,7 +129,7 @@ export const getProductTreeTool: AgentTool<z.infer<typeof inputSchema>> = {
     const subject = await ctx.loadSubject();
     if (!can(subject, 'view')) throw new AgentToolPermissionError();
 
-    const engine = resolvePgProjectEngine(ctx.pool, ctx.neo4j, ctx.orgId, ctx.project);
+    const engine = resolvePgProjectEngine(ctx.pool, ctx.graphDb, ctx.orgId, ctx.project);
     return { project: ctx.project.slug, ...buildProductForest(await engine.store.fullGraph()) };
   },
 };

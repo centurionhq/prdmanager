@@ -5,7 +5,7 @@ import { detectProjectFileMode, installHooks, isGitRepo, parseProjectFile } from
 import { CliError, messageOf } from '../errors.js';
 import type { CliDeps } from '../program.js';
 
-/** Reads `.prdm.yaml` (local or remote-linked) without opening a database context: `hooks install` needs no Neo4j. */
+/** Reads `.prdm.yaml` (local or remote-linked) without opening a database context: `hooks install` needs no graph. */
 function currentProjectId(root: string): string {
   try {
     const mode = detectProjectFileMode(root);

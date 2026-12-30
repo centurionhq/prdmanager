@@ -1,7 +1,7 @@
 /**
- * Points this process at the databases of one parallel worker: its own Neo4j instance and its own Postgres
- * database (`<name>_w<slot>`, created by `npm run test:services`). No-op unless `PRDM_TEST_NEO4J_URIS` lists
- * one URI per worker, comma separated — what `scripts/run-db-tests.mjs` sets when the instances are up.
+ * Points this process at the Postgres database of one parallel worker (`<name>_w<slot>`, created by
+ * `npm run test:services`). The graph needs nothing: `testFalkorConfig` already gives each worker its own
+ * namespace. No-op unless `PRDM_TEST_DB_SLOTS` is above 1, which `scripts/run-db-tests.mjs` sets.
  */
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -10,13 +10,10 @@ const ENV_FILE = join(import.meta.dirname, '../../..', '.env');
 
 /** @param slot 1-based */
 export function useWorkerDb(slot: number): void {
-  const uris = process.env.PRDM_TEST_NEO4J_URIS?.split(',').filter(Boolean) ?? [];
-  if (uris.length === 0) return;
+  const slots = Number(process.env.PRDM_TEST_DB_SLOTS ?? 1);
+  if (!(slots > 1)) return;
   if (existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
-
-  const uri = uris[slot - 1];
-  if (!uri) throw new Error(`no test Neo4j for worker ${slot}: PRDM_TEST_NEO4J_URIS has ${uris.length}`);
-  process.env.NEO4J_TEST_URI = uri;
+  if (!(slot >= 1 && slot <= slots)) throw new Error(`no test database for worker ${slot}: PRDM_TEST_DB_SLOTS is ${slots}`);
 
   for (const name of ['DATABASE_TEST_URL', 'DATABASE_TEST_MIGRATION_URL']) {
     const value = process.env[name];

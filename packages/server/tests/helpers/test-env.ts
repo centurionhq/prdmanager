@@ -23,7 +23,7 @@ export function buildTestServerEnv(overrides: Partial<ServerEnv> = {}): ServerEn
     smtp: { host: '127.0.0.1', port: 1025, secure: false, from: 'prdm <no-reply@example.test>' },
     designJobs: { perDay: 20, concurrency: 1 },
     agentQuotas: { dailyTokensPerOrg: 200_000, dailyDesignTokensPerOrg: 1_000_000, dailyTokensGlobal: 2_000_000, rpmPerUser: 10, reservationTokens: { chat: 160_000, design: 250_000 } },
-    neo4j: { uri: 'neo4j://127.0.0.1:0', username: 'neo4j', password: 'unused-in-tests-that-never-touch-neo4j', database: 'neo4j' },
+    falkor: { host: '127.0.0.1', port: 0, password: 'unused-in-tests-that-never-touch-the-graph' },
     ...overrides,
   };
 }

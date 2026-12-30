@@ -1,7 +1,7 @@
 /**
  * Maps a Postgres `projects` row's `settings` jsonb (validated by `@prdm/contracts`'
  * `projectSettingsSchema`, SDD-006 §Modelo de datos) onto `@prdm/core`'s `ProjectSettings`
- * (SDD-007 "PgProjectEngine": `settings` sin `neo4j` ni `root`), the type every domain function
+ * (SDD-007 "PgProjectEngine": `settings` sin `falkor` ni `root`), the type every domain function
  * (`generateWorkOrders`, `claimWorkOrder`, ...) is typed against via `ProjectEngine`.
  *
  * Field-name translation only (contracts' schema is deliberately snake_case, mirroring the raw
@@ -62,13 +62,13 @@ export function projectHashAlgoVersion(project: ProjectRecord): number {
 
 /** The full `PrdmConfig` a `PrdmDeps`-shaped MCP tool handler expects (SDD-010's remote MCP profile,
  * WO-184): `buildProjectSettings` plus the two fields `ProjectSettings` deliberately omits
- * (`root`/`neo4j` — SDD-007 "PgProjectEngine": neither is ever dereferenced for real disk/network I/O
+ * (`root`/`falkor` — SDD-007 "PgProjectEngine": neither is ever dereferenced for real disk/network I/O
  * by a SaaS-backed `EngineOps`, so both are inert placeholders, matching `PgProjectEngine`'s own
  * private `this.config` construction exactly). */
 export function buildPrdmConfig(project: ProjectRecord): PrdmConfig {
   return {
     ...buildProjectSettings(project),
     root: saasProjectRoot(project.id),
-    neo4j: { uri: 'saas://unused', username: 'unused', password: 'unused', database: 'unused' },
+    falkor: { host: 'unused', port: 0, password: 'unused' },
   };
 }

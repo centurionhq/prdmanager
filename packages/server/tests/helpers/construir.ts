@@ -2,7 +2,7 @@
  * Shared setup for Construir's integration tests (SDD-140): a server with a fake model, an organization
  * with two projects and users of every relevant role, and the requests a browser would send.
  */
-import { Neo4jGraphDatabase } from '@prdm/core';
+import { FalkorGraphDatabase, type GraphDatabase } from '@prdm/core';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, expect } from 'vitest';
 import { buildServer } from '../../src/build-server.js';
@@ -53,7 +53,7 @@ export function toolResults(events: readonly SseEvent[]): { name: string; ok: bo
 
 export function useConstruirServer(options: { rpmPerUser?: number; documentReview?: boolean } = {}) {
   let pg: PgTestDb;
-  let neo4j: Neo4jGraphDatabase;
+  let graphDb: GraphDatabase;
   let tmpRoot: string;
   let env: ReturnType<typeof buildTestServerEnv>;
   const apps: ConstruirApp[] = [];
@@ -62,10 +62,10 @@ export function useConstruirServer(options: { rpmPerUser?: number; documentRevie
     pg = await openTestPg();
     tmpRoot = makeTmpDir();
     const config = testConfig(tmpRoot);
-    neo4j = Neo4jGraphDatabase.connect(config.neo4j);
-    await neo4j.verify();
-    await neo4j.migrate();
-    env = buildTestServerEnv({ neo4j: config.neo4j });
+    graphDb = FalkorGraphDatabase.connect(config.falkor);
+    await graphDb.verify();
+    await graphDb.migrate();
+    env = buildTestServerEnv({ falkor: config.falkor });
     env = { ...env, agentQuotas: { ...env.agentQuotas, dailyTokensPerOrg: 2_000_000, rpmPerUser: options.rpmPerUser ?? 1_000 }, documentReview: options.documentReview };
   });
 
@@ -75,7 +75,7 @@ export function useConstruirServer(options: { rpmPerUser?: number; documentRevie
   });
 
   afterAll(async () => {
-    await neo4j.close();
+    await graphDb.close();
     removeDir(tmpRoot);
     await pg.close();
   });
@@ -83,7 +83,7 @@ export function useConstruirServer(options: { rpmPerUser?: number; documentRevie
   const host = () => ({ host: new URL(env.publicUrl).host });
 
   async function setup(llmClient: LlmClient, logger: Parameters<typeof buildServer>[0]['logger'] = false, deps: Partial<Parameters<typeof buildServer>[0]> = {}) {
-    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger, neo4j, llmClient, ...deps });
+    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger, graphDb, llmClient, ...deps });
     apps.push(app);
     const org = await createOrganizationFixture(pg);
     const project = await createProjectFixture(pg, { orgId: org.id });
@@ -131,8 +131,8 @@ export function useConstruirServer(options: { rpmPerUser?: number; documentRevie
     get pg() {
       return pg;
     },
-    get neo4j() {
-      return neo4j;
+    get graphDb() {
+      return graphDb;
     },
     get publicUrl() {
       return env.publicUrl;

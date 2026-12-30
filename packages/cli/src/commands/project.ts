@@ -32,7 +32,7 @@ async function runRemove(deps: CliDeps, id: string, options: { yes?: boolean }):
 }
 
 export function register(program: Command, deps: CliDeps): void {
-  const project = program.command('project').description('manage projects registered in the shared Neo4j instance');
+  const project = program.command('project').description('manage projects registered in the shared FalkorDB instance');
 
   project.command('list').description('list every project and its partition size').action(() => runList(deps));
 

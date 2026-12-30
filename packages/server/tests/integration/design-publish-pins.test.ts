@@ -2,7 +2,7 @@
  * Publishing pins the designs of the document (SDD-168 D2, WO-1201): inside the publication's own
  * transaction, with the tokens they are seen with.
  */
-import { Neo4jGraphDatabase } from '@prdm/core';
+import { FalkorGraphDatabase, type GraphDatabase } from '@prdm/core';
 import { createTenantDb } from '@prdm/db';
 import { createOrganizationFixture, createProjectFixture, createUserFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
@@ -11,15 +11,15 @@ import { resolvePgProjectEngine } from '../../src/engine/resolve-pg-project-engi
 import { injectDbFault } from '../helpers/db-fault.js';
 
 let pg: PgTestDb;
-let neo4j: Neo4jGraphDatabase;
+let graphDb: GraphDatabase;
 let tmpRoot: string;
 
 beforeAll(async () => {
   pg = await openTestPg();
   tmpRoot = makeTmpDir();
-  neo4j = Neo4jGraphDatabase.connect(testConfig(tmpRoot).neo4j);
-  await neo4j.verify();
-  await neo4j.migrate();
+  graphDb = FalkorGraphDatabase.connect(testConfig(tmpRoot).falkor);
+  await graphDb.verify();
+  await graphDb.migrate();
 });
 
 afterEach(async () => {
@@ -27,7 +27,7 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  await neo4j.close();
+  await graphDb.close();
   removeDir(tmpRoot);
   await pg.close();
 });
@@ -38,7 +38,7 @@ async function setup(kind: 'PRD' | 'FR' | 'SDD' = 'PRD') {
   const user = await createUserFixture(pg);
   const repos = createTenantDb(pg.appPool).forOrg(org.id);
   const record = (await repos.projects.findById(project.id))!;
-  const engine = resolvePgProjectEngine(pg.appPool, neo4j, org.id, record);
+  const engine = resolvePgProjectEngine(pg.appPool, graphDb, org.id, record);
   const created = await repos.forProject(project.id).documents.createDraft({
     kind,
     title: 'Alta',

@@ -5,9 +5,9 @@
 #      `prdm project list` / `prdm search` never leak one project's content into the other.
 #
 # Usage:
-#   NEO4J_URI=neo4j://127.0.0.1:7688 NEO4J_PASSWORD=*** ./demo-two-projects.sh
+#   PRDM_FALKORDB_PORT=6380 FALKORDB_PASSWORD=*** ./demo-two-projects.sh
 #
-# Reads every Neo4j setting from the environment; never hardcodes a secret. Requires a prior `npm run build`.
+# Reads every FalkorDB setting from the environment; never hardcodes a secret. Requires a prior `npm run build`.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -19,14 +19,12 @@ if [ ! -f "$CLI_DIST" ]; then
   exit 1
 fi
 
-: "${NEO4J_URI:=neo4j://127.0.0.1:7688}"
-: "${NEO4J_USERNAME:=neo4j}"
-: "${NEO4J_DATABASE:=neo4j}"
-if [ -z "${NEO4J_PASSWORD:-}" ]; then
-  echo "error: NEO4J_PASSWORD must be set in the environment (never hardcode it here)" >&2
+: "${PRDM_FALKORDB_PORT:=6380}"
+if [ -z "${FALKORDB_PASSWORD:-}" ]; then
+  echo "error: FALKORDB_PASSWORD must be set in the environment (never hardcode it here)" >&2
   exit 1
 fi
-export NEO4J_URI NEO4J_USERNAME NEO4J_DATABASE NEO4J_PASSWORD
+export PRDM_FALKORDB_PORT FALKORDB_PASSWORD
 
 prdm() { node "$CLI_DIST" "$@"; }
 
@@ -44,7 +42,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "== step 0: apply graph schema migrations (idempotent) =="
+echo "== step 0: check the graph store =="
 prdm db migrate
 
 echo

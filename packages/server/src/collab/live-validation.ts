@@ -19,7 +19,7 @@
 import { eq } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import type * as Y from 'yjs';
-import { validateDocument, type DraftKind, type GrandfatheredDoc, type Neo4jGraphDatabase, type ScanResult } from '@prdm/core';
+import { validateDocument, type DraftKind, type GrandfatheredDoc, type GraphDatabase, type ScanResult } from '@prdm/core';
 import { projectDoc } from '@prdm/collab';
 import { createTenantDb, resolveDocumentById, schema, withTenantTx } from '@prdm/db';
 import { buildProjectSettings } from '../engine/pg-project-settings.js';
@@ -42,7 +42,7 @@ export interface LiveValidationExtension {
 
 export interface LiveValidationDeps {
   pool: Pool;
-  neo4j: Neo4jGraphDatabase;
+  graphDb: GraphDatabase;
 }
 
 interface ScanCacheEntry {
@@ -58,7 +58,7 @@ function toLiveValidationIssue(issue: { severity: 'error' | 'warning'; code: str
 }
 
 export function createLiveValidationExtension(deps: LiveValidationDeps): LiveValidationExtension {
-  const { pool, neo4j } = deps;
+  const { pool, graphDb } = deps;
   const scanCache = new Map<string, ScanCacheEntry>();
 
   return {
@@ -76,7 +76,7 @@ export function createLiveValidationExtension(deps: LiveValidationDeps): LiveVal
 
       let cached = scanCache.get(project.id);
       if (!cached || cached.graphVersion !== project.graphVersion) {
-        const engine = resolvePgProjectEngine(pool, neo4j, resolved.orgId, project);
+        const engine = resolvePgProjectEngine(pool, graphDb, resolved.orgId, project);
         const scan = await engine.scan();
         const settings = buildProjectSettings(project);
         cached = { graphVersion: project.graphVersion, scan, grandfathered: settings.lifecycle.grandfathered };

@@ -1,6 +1,6 @@
 /** WO-923: the agent's design file tools, run through the dispatcher that the loop uses. */
 import { createTenantDb } from '@prdm/db';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import { createOrganizationFixture, createProjectFixture, createUserFixture, openTestPg, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { DESIGN_FILE_TOOLS, DESIGN_READ_MAX_CHARS, DESIGN_WRITE_MAX_CHARS } from '../../src/agent/tools/design-files.js';
@@ -29,7 +29,7 @@ async function setup() {
   const design = await db.designs.create({ projectId: project.id, title: 'Alta', kind: 'mobile_app', createdBy: user.id });
   const ctx: AgentToolContext = {
     pool: pg.appPool,
-    neo4j: undefined as unknown as Neo4jGraphDatabase,
+    graphDb: undefined as unknown as GraphDatabase,
     orgId: org.id,
     project,
     loadDocument: async () => null,

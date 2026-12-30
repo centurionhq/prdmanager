@@ -25,13 +25,13 @@ import {
   type InboxResponseDto,
   type TriageBatchItemResultDto,
 } from '@prdm/contracts';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import { createTenantDb } from '@prdm/db';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { Auth } from '../auth/build-auth.js';
-import { resolvePgProjectEngine, requireNeo4j } from '../engine/resolve-pg-project-engine.js';
+import { resolvePgProjectEngine, requireGraphDb } from '../engine/resolve-pg-project-engine.js';
 import { buildPrdmConfig } from '../engine/pg-project-settings.js';
 import type { ServerEnv } from '../env.js';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
@@ -43,7 +43,7 @@ export interface RegisterProjectFeedbackRoutesOptions {
   auth: Auth;
   pool: Pool;
   env: ServerEnv;
-  neo4j?: Neo4jGraphDatabase;
+  graphDb?: GraphDatabase;
 }
 
 interface ProjectRouteParams {
@@ -75,8 +75,8 @@ export function registerProjectFeedbackRoutes(app: FastifyInstance, opts: Regist
       const parsed = submitFeedbackInputSchema.safeParse(req.body);
       if (!parsed.success) throw new ValidationError('invalid body');
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       const result = await submitFeedback(engine, parsed.data);
 
       await createTenantDb(pool)
@@ -110,8 +110,8 @@ export function registerProjectFeedbackRoutes(app: FastifyInstance, opts: Regist
       const { kind, status, source, q, limit = DEFAULT_INBOX_LIMIT, offset = 0 } = parsedQuery.data;
       const needle = q?.toLowerCase();
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       const scan = await engine.scan();
 
       const filtered: InboxItemDto[] = scan.docs
@@ -147,8 +147,8 @@ export function registerProjectFeedbackRoutes(app: FastifyInstance, opts: Regist
       const { project, subject } = await resolveVisibleProject(pool, org, req.params.projectSlug, session.user.id);
       if (!can(subject, 'view')) throw new ForbiddenError();
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       const scan = await engine.scan();
       const doc = scan.docs.find((d) => d.node.id === req.params.docId && (d.node.label === 'Feedback' || d.node.label === 'Artifact'));
       if (!doc) throw new NotFoundError();
@@ -185,8 +185,8 @@ export function registerProjectFeedbackRoutes(app: FastifyInstance, opts: Regist
         return;
       }
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       let result;
       try {
         result = await triageFeedback(engine, req.params.docId, parsed.data);
@@ -233,7 +233,7 @@ export function registerProjectFeedbackRoutes(app: FastifyInstance, opts: Regist
       if (!parsed.success) throw new ValidationError('invalid body');
       if (!(await isTriageable(org.id, project.id, req.params.docId, reply))) return;
 
-      const engine = resolvePgProjectEngine(pool, requireNeo4j(opts.neo4j), org.id, project);
+      const engine = resolvePgProjectEngine(pool, requireGraphDb(opts.graphDb), org.id, project);
       let result;
       try {
         result = await dismissFeedback(engine, req.params.docId, parsed.data);
@@ -272,7 +272,7 @@ export function registerProjectFeedbackRoutes(app: FastifyInstance, opts: Regist
       if (!parsed.success) throw new ValidationError('invalid body');
       if (!(await isTriageable(org.id, project.id, req.params.docId, reply))) return;
 
-      const engine = resolvePgProjectEngine(pool, requireNeo4j(opts.neo4j), org.id, project);
+      const engine = resolvePgProjectEngine(pool, requireGraphDb(opts.graphDb), org.id, project);
       let result;
       try {
         result = await closeFeedback(engine, req.params.docId, `dev:${session.user.id}`, parsed.data);
@@ -310,7 +310,7 @@ export function registerProjectFeedbackRoutes(app: FastifyInstance, opts: Regist
       if (!parsed.success) throw new ValidationError('invalid body');
       if (!(await isTriageable(org.id, project.id, req.params.docId, reply))) return;
 
-      const engine = resolvePgProjectEngine(pool, requireNeo4j(opts.neo4j), org.id, project);
+      const engine = resolvePgProjectEngine(pool, requireGraphDb(opts.graphDb), org.id, project);
       let result;
       try {
         result = await markDuplicate(engine, req.params.docId, parsed.data);
@@ -355,7 +355,7 @@ export function registerProjectFeedbackRoutes(app: FastifyInstance, opts: Regist
 
       let coreResults: TriageBatchItemResultDto[] = [];
       if (runnableIds.length > 0) {
-        const engine = resolvePgProjectEngine(pool, requireNeo4j(opts.neo4j), org.id, project);
+        const engine = resolvePgProjectEngine(pool, requireGraphDb(opts.graphDb), org.id, project);
         try {
           coreResults = (await triageFeedbackBatch(engine, { ...parsed.data, ids: runnableIds })).results;
         } catch (err) {
