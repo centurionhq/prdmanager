@@ -1,10 +1,12 @@
-//! The session and project role of a request, resolved the way the Node server does it
-//! (`requireAppSession`, `requireMemberOrg` and `resolveVisibleProject` in `packages/server`).
+//! Who is asking, resolved the way the Node server does it (`requireAppSession`,
+//! `requireSuperadminSession`, `requireMemberOrg` and `resolveVisibleProject` in `packages/server`).
 //! Every doubt is a refusal.
 //!
-//! A handler takes [`ProjectAccess`] as an argument, on a path with `{org_slug}` and `{project_slug}`,
-//! in a router whose state gives a [`SessionAuth`]. It only reads: the session is not renewed, and
-//! anything but `GET` and `HEAD` is refused because the CSRF check of Node is not ported.
+//! A handler takes one of these as an argument, in a router whose state gives a [`SessionAuth`]:
+//! [`Session`] (signed in), [`Superadmin`] (platform admin with 2FA), [`OrgAccess`] (member of the
+//! `{org_slug}` of the path) or [`ProjectAccess`] (sees the `{project_slug}` of that organization).
+//! They only read: the session is not renewed, and anything but `GET` and `HEAD` is refused because
+//! the CSRF check of Node is not ported.
 
 use std::sync::Arc;
 
@@ -17,6 +19,9 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use hmac::{Hmac, Mac};
 use sha2::Sha256;
 use sqlx::PgPool;
+
+pub use crate::permissions::ProjectRole;
+use crate::permissions::{can, Action};
 
 /// The name better-auth gives the session cookie (`buildAuth` in `packages/server`), from the
 /// server's `NODE_ENV` and `PRDM_PUBLIC_URL`.
@@ -77,36 +82,65 @@ impl SessionAuth {
         (!token.is_empty()).then(|| token.to_owned())
     }
 
-    async fn resolve(
-        &self,
-        token: &str,
-        org_slug: &str,
-        project_slug: &str,
-    ) -> Result<ProjectAccess, AuthError> {
-        // Dropping the transaction rolls it back, and `app.org_id` goes with it.
-        let mut tx = self.pool.begin().await?;
-        let user_id: String = sqlx::query_scalar(
-            r#"SELECT s."userId" FROM "session" s JOIN "user" u ON u."id" = s."userId"
-               WHERE s."token" = $1 AND s."expiresAt" >= now()"#,
-        )
-        .bind(token)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(AuthError::Unauthorized)?;
+    async fn session(&self, token: &str) -> Result<Session, AuthError> {
+        let (user_id, email, name, two_factor_enabled): (String, String, String, bool) =
+            sqlx::query_as(
+                r#"SELECT u."id", u."email", u."name", COALESCE(u."twoFactorEnabled", false)
+                   FROM "session" s JOIN "user" u ON u."id" = s."userId"
+                   WHERE s."token" = $1 AND s."expiresAt" >= now()"#,
+            )
+            .bind(token)
+            .fetch_optional(&self.pool)
+            .await?
+            .ok_or(AuthError::Unauthorized)?;
+        Ok(Session {
+            user_id,
+            email,
+            name,
+            two_factor_enabled,
+        })
+    }
 
-        let (org_id, org_role): (String, String) = sqlx::query_as(
-            r#"SELECT o."id", m."role" FROM "organization" o
+    async fn is_platform_admin(&self, user_id: &str) -> Result<bool, AuthError> {
+        Ok(
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM platform_admins WHERE user_id = $1)")
+                .bind(user_id)
+                .fetch_one(&self.pool)
+                .await?,
+        )
+    }
+
+    /// A wrong slug and a user who is not a member are the same 404.
+    async fn organization(&self, session: Session, slug: &str) -> Result<OrgAccess, AuthError> {
+        let (org_id, org_name, role): (String, String, String) = sqlx::query_as(
+            r#"SELECT o."id", o."name", m."role" FROM "organization" o
                JOIN "member" m ON m."organizationId" = o."id" AND m."userId" = $2
                WHERE o."slug" = $1"#,
         )
-        .bind(org_slug)
-        .bind(&user_id)
-        .fetch_optional(&mut *tx)
+        .bind(slug)
+        .bind(&session.user_id)
+        .fetch_optional(&self.pool)
         .await?
         .ok_or(AuthError::NotFound)?;
+        Ok(OrgAccess {
+            session,
+            org_id,
+            org_slug: slug.to_owned(),
+            org_name,
+            // A role nobody knows gives nothing beyond being a member.
+            role: match role.as_str() {
+                "owner" => OrgRole::Owner,
+                "admin" => OrgRole::Admin,
+                _ => OrgRole::Member,
+            },
+        })
+    }
 
+    async fn project(&self, org: OrgAccess, slug: &str) -> Result<ProjectAccess, AuthError> {
+        // Dropping the transaction rolls it back, and `app.org_id` goes with it.
+        let mut tx = self.pool.begin().await?;
         sqlx::query("SELECT set_config('app.org_id', $1, true)")
-            .bind(&org_id)
+            .bind(&org.org_id)
             .execute(&mut *tx)
             .await?;
         // `org_id` is filtered here too: a slug is only unique within its organization.
@@ -117,16 +151,16 @@ impl SessionAuth {
                ON pm.project_id = p.id AND pm.org_id = p.org_id AND pm.user_id = $3
              WHERE p.org_id = $1 AND p.slug = $2",
             )
-            .bind(&org_id)
-            .bind(project_slug)
-            .bind(&user_id)
+            .bind(&org.org_id)
+            .bind(slug)
+            .bind(&org.session.user_id)
             .fetch_optional(&mut *tx)
             .await?
             .ok_or(AuthError::NotFound)?;
         tx.commit().await?;
 
         // Owners and admins of the organization are admins of all its projects.
-        let role = if matches!(org_role.as_str(), "owner" | "admin") {
+        let role = if org.role.is_admin() {
             ProjectRole::Admin
         } else {
             project_role
@@ -135,8 +169,9 @@ impl SessionAuth {
                 .ok_or(AuthError::NotFound)?
         };
         Ok(ProjectAccess {
-            user_id,
-            org_id,
+            user_id: org.session.user_id,
+            org_id: org.org_id,
+            org_role: org.role,
             project_id,
             graph_project_id,
             role,
@@ -144,27 +179,43 @@ impl SessionAuth {
     }
 }
 
-/// The effective role in a project (`packages/contracts/src/permissions.ts`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ProjectRole {
-    Admin,
-    Editor,
-    Developer,
-    Commenter,
-    Viewer,
+/// A signed-in user.
+#[derive(Debug, Clone)]
+pub struct Session {
+    pub user_id: String,
+    pub email: String,
+    pub name: String,
+    pub two_factor_enabled: bool,
 }
 
-impl ProjectRole {
-    fn parse(value: &str) -> Option<Self> {
-        match value {
-            "admin" => Some(Self::Admin),
-            "editor" => Some(Self::Editor),
-            "developer" => Some(Self::Developer),
-            "commenter" => Some(Self::Commenter),
-            "viewer" => Some(Self::Viewer),
-            _ => None,
-        }
+/// A platform admin whose sign-in passed 2FA. It gives no access to any organization.
+#[derive(Debug, Clone)]
+pub struct Superadmin(pub Session);
+
+/// The role in an organization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrgRole {
+    Owner,
+    Admin,
+    Member,
+}
+
+impl OrgRole {
+    /// Owner or admin: what `isOrgAdmin` asks in Node.
+    #[must_use]
+    pub fn is_admin(self) -> bool {
+        matches!(self, Self::Owner | Self::Admin)
     }
+}
+
+/// A signed-in member of the organization of the path.
+#[derive(Debug, Clone)]
+pub struct OrgAccess {
+    pub session: Session,
+    pub org_id: String,
+    pub org_slug: String,
+    pub org_name: String,
+    pub role: OrgRole,
 }
 
 /// A signed-in user who can see the project of the path.
@@ -172,10 +223,23 @@ impl ProjectRole {
 pub struct ProjectAccess {
     pub user_id: String,
     pub org_id: String,
+    pub org_role: OrgRole,
     pub project_id: String,
     /// The name of the project in the graph store.
     pub graph_project_id: String,
     pub role: ProjectRole,
+}
+
+impl ProjectAccess {
+    /// # Errors
+    /// [`AuthError::Forbidden`] unless the role may do `action`.
+    pub fn require(&self, action: Action) -> Result<(), AuthError> {
+        if can(self.role, action) {
+            Ok(())
+        } else {
+            Err(AuthError::Forbidden)
+        }
+    }
 }
 
 /// A refusal, answered with the status and error envelope of the Node server.
@@ -183,8 +247,10 @@ pub struct ProjectAccess {
 pub enum AuthError {
     /// No valid session.
     Unauthorized,
-    /// A method that would need the CSRF check.
+    /// Not allowed, or a method that would need the CSRF check.
     Forbidden,
+    /// A platform admin who has not turned 2FA on.
+    TwoFactorRequired,
     /// No such organization or project, or not one this user can see: never told apart.
     NotFound,
     /// The check could not be made.
@@ -203,6 +269,11 @@ impl IntoResponse for AuthError {
         let (status, code, message) = match self {
             Self::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized", "unauthorized"),
             Self::Forbidden => (StatusCode::FORBIDDEN, "forbidden", "forbidden"),
+            Self::TwoFactorRequired => (
+                StatusCode::FORBIDDEN,
+                "forbidden",
+                "two-factor authentication required",
+            ),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found", "not found"),
             Self::Internal => (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -215,6 +286,83 @@ impl IntoResponse for AuthError {
     }
 }
 
+/// The first step of every extractor: a method that only reads, and a live session.
+async fn signed_in<S>(parts: &Parts, state: &S) -> Result<(SessionAuth, Session), AuthError>
+where
+    SessionAuth: FromRef<S>,
+{
+    if parts.method != Method::GET && parts.method != Method::HEAD {
+        return Err(AuthError::Forbidden);
+    }
+    let auth = SessionAuth::from_ref(state);
+    let token = auth
+        .signed_token(&parts.headers)
+        .ok_or(AuthError::Unauthorized)?;
+    let session = auth.session(&token).await?;
+    Ok((auth, session))
+}
+
+/// A parameter of the route's path. A route without it is a programming error, answered with a 500.
+async fn path_param<S: Send + Sync>(
+    parts: &mut Parts,
+    state: &S,
+    wanted: &str,
+) -> Result<String, AuthError> {
+    let params = RawPathParams::from_request_parts(parts, state)
+        .await
+        .map_err(|_| AuthError::NotFound)?;
+    params
+        .iter()
+        .find_map(|(name, value)| (name == wanted).then(|| value.to_owned()))
+        .ok_or(AuthError::Internal)
+}
+
+impl<S> FromRequestParts<S> for Session
+where
+    SessionAuth: FromRef<S>,
+    S: Send + Sync,
+{
+    type Rejection = AuthError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        Ok(signed_in(parts, state).await?.1)
+    }
+}
+
+impl<S> FromRequestParts<S> for Superadmin
+where
+    SessionAuth: FromRef<S>,
+    S: Send + Sync,
+{
+    type Rejection = AuthError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let (auth, session) = signed_in(parts, state).await?;
+        if !auth.is_platform_admin(&session.user_id).await? {
+            return Err(AuthError::Forbidden);
+        }
+        // Better-auth only creates the session of a 2FA user once the code is verified.
+        if !session.two_factor_enabled {
+            return Err(AuthError::TwoFactorRequired);
+        }
+        Ok(Self(session))
+    }
+}
+
+impl<S> FromRequestParts<S> for OrgAccess
+where
+    SessionAuth: FromRef<S>,
+    S: Send + Sync,
+{
+    type Rejection = AuthError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let (auth, session) = signed_in(parts, state).await?;
+        let slug = path_param(parts, state, "org_slug").await?;
+        auth.organization(session, &slug).await
+    }
+}
+
 impl<S> FromRequestParts<S> for ProjectAccess
 where
     SessionAuth: FromRef<S>,
@@ -223,24 +371,9 @@ where
     type Rejection = AuthError;
 
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        if parts.method != Method::GET && parts.method != Method::HEAD {
-            return Err(AuthError::Forbidden);
-        }
-        let auth = SessionAuth::from_ref(state);
-        let token = auth
-            .signed_token(&parts.headers)
-            .ok_or(AuthError::Unauthorized)?;
-        let params = RawPathParams::from_request_parts(parts, state)
-            .await
-            .map_err(|_| AuthError::NotFound)?;
-        let param = |wanted: &str| {
-            params
-                .iter()
-                .find_map(|(name, value)| (name == wanted).then_some(value))
-                .ok_or(AuthError::Internal)
-        };
-        auth.resolve(&token, param("org_slug")?, param("project_slug")?)
-            .await
+        let org = OrgAccess::from_request_parts(parts, state).await?;
+        let slug = path_param(parts, state, "project_slug").await?;
+        SessionAuth::from_ref(state).project(org, &slug).await
     }
 }
 

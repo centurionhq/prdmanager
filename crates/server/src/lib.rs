@@ -4,6 +4,7 @@ pub mod auth;
 pub mod config;
 mod forwarded;
 pub mod graph;
+pub mod permissions;
 mod proxy;
 mod server;
 
