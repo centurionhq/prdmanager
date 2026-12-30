@@ -50,7 +50,8 @@ export function InviteAccept(): ReactElement {
 
   const nameValid = isSignedIn ? true : name.trim().length > 0;
   const passwordValid = isSignedIn ? true : password.length >= MIN_PASSWORD_LENGTH;
-  const acceptLabel = isSignedIn ? 'Iniciar sesión y aceptar' : 'Crear cuenta y entrar';
+  // Accepting opens no session: a new account signs in afterwards, on /login.
+  const acceptLabel = isSignedIn ? 'Aceptar invitación' : 'Crear cuenta';
 
   const title =
     secret === undefined || isSignedIn === undefined
@@ -75,7 +76,7 @@ export function InviteAccept(): ReactElement {
     try {
       await acceptInvitation(id, isSignedIn ? { secret } : { secret, name: name.trim(), password });
       setAccepted(true);
-      setTimeout(() => navigate('/', { replace: true }), 1500);
+      setTimeout(() => navigate(isSignedIn ? '/' : '/login', { replace: true }), 1500);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -116,7 +117,7 @@ export function InviteAccept(): ReactElement {
             <h1 className={styles.statusHeading} ref={headingRef} tabIndex={-1}>
               Invitación aceptada
             </h1>
-            <p className={styles.statusBody}>Te estamos redirigiendo…</p>
+            <p className={styles.statusBody}>{isSignedIn ? 'Te estamos redirigiendo…' : 'Tu cuenta está creada. Te llevamos a iniciar sesión…'}</p>
           </div>
         </div>
       </div>

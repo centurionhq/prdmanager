@@ -187,7 +187,7 @@ export interface AcceptInvitationResult {
 }
 
 /** New-user acceptance path (SDD-006 §Autenticación): creates the user with the invitation's own email
- * and `emailVerified: true`, sets the password, and accepts membership + grants — atomically, in the
+ * (lowercased, as sign-in looks it up) and `emailVerified: true`, sets the password, and accepts membership + grants — atomically, in the
  * same transaction that consumes the secret. The account row's shape (`providerId: 'credential'`,
  * `accountId` = the new user's id, `password` = `hashPassword(...)` from `better-auth/crypto`) mirrors
  * exactly what `/sign-up/email` itself writes, so the resulting user can sign in normally afterward. */
@@ -198,7 +198,7 @@ export async function acceptInvitationAsNewUser(pool: Pool, input: AcceptInvitat
 
     const passwordHash = await hashPassword(input.password);
     const userId = `user_${randomUUID()}`;
-    await tx.insert(user).values({ id: userId, name: input.name, email: input.email, emailVerified: true, createdAt: now, updatedAt: now });
+    await tx.insert(user).values({ id: userId, name: input.name, email: input.email.toLowerCase(), emailVerified: true, createdAt: now, updatedAt: now });
     await tx.insert(account).values({
       id: randomUUID(),
       accountId: userId,

@@ -166,9 +166,12 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
   }
 
   const stored = documentBody(current.latestVersion?.renderedMarkdown ?? current.publishedRaw ?? '');
-  const issues = requirements?.docId === current.docId ? requirements.issues : current.lastValidation;
-  const publishable = requirements?.docId === current.docId ? requirements.publishable : issues !== null && blockers(issues).length === 0;
-  const missing = issues ? blockers(issues) : [];
+  const checked = requirements?.docId === current.docId;
+  const issues = checked ? requirements.issues : current.lastValidation;
+  const publishable = checked ? requirements.publishable : issues !== null && blockers(issues).length === 0;
+  // What a published document had stored when it was last edited is not something it still lacks.
+  const settled = !checked && current.workflowState === 'published';
+  const missing = issues && !settled ? blockers(issues) : [];
   const empty = emptySections(current.kind, current.origin === 'collab' ? shown : stored);
   const editable = can(subject, 'edit_document') && (current.workflowState === 'draft' || current.workflowState === 'in_review');
   const ownChanges = { ...changes, edits: changes.edits.filter((edit) => edit.docId === current.docId), disabled: changes.disabled || !editable };
@@ -204,7 +207,7 @@ export function DocumentPane({ orgSlug, projectSlug, projectId, subject, documen
             </ul>
           </details>
         ) : publishable && empty.length > 0 ? null : (
-          <p className={styles.muted}>{publishable ? 'Listo para publicar' : 'Todavía no se revisó qué falta para publicar'}</p>
+          <p className={styles.muted}>{settled ? 'Publicado' : publishable ? 'Listo para publicar' : 'Todavía no se revisó qué falta para publicar'}</p>
         )}
         {empty.length > 0 ? <p className={styles.warning}>{emptyNotice(empty, publishable)}</p> : null}
         {(current.kind === 'BC' || current.kind === 'MRD') && conversationId !== null && (current.workflowState === 'draft' || current.workflowState === 'in_review') ? (

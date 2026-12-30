@@ -7,7 +7,7 @@
  * timer per connection and it can never outlive it.
  *
  * Re-checks two independent things, closing the connection the moment either fails:
- * 1. The session is still valid — re-running `auth.api.getSession` against the *same* raw `Cookie`
+ * 1. The session is still valid — re-running `readSession` against the *same* raw `Cookie`
  *    header captured at upgrade time (`./authenticate.js`), the same mechanism `requireAppSession` uses
  *    for every `/api/app/*` request, so a revoked session or a changed password (which invalidates the
  *    session row) is caught within one interval — this is this batch's mechanism for those two SDD-008
@@ -18,7 +18,7 @@
  *    to disconnect for that case.
  */
 import type { Pool } from 'pg';
-import type { Auth } from '../auth/build-auth.js';
+import { readSession, type Auth } from '../auth/build-auth.js';
 import type { CollabDocumentContext } from './authenticate.js';
 import { authorizeCollabDocument } from './authorize-document.js';
 import type { CollabScheduler } from './scheduler.js';
@@ -50,7 +50,7 @@ export interface CollabRevalidateDeps {
 
 async function isSessionStillValid(auth: Auth, sessionCookie: string, expectedUserId: string): Promise<boolean> {
   try {
-    const session = await auth.api.getSession({ headers: new Headers({ cookie: sessionCookie }) });
+    const session = await readSession(auth, new Headers({ cookie: sessionCookie }));
     return session?.user?.id === expectedUserId;
   } catch {
     return false;

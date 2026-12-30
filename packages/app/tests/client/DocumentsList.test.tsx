@@ -45,6 +45,13 @@ describe('DocumentsList', () => {
     expect(screen.queryByRole('button', { name: 'Crear a mano' })).toBeNull();
   });
 
+  it('names the project that is open, not this one', async () => {
+    renderPage('member', 'viewer');
+    await screen.findByText('PRD-001');
+
+    expect(screen.getByText(`Mercado, producto, feature requests, blueprints, decisiones, feedback y artefactos de ${makeProjectShellContext('member', 'viewer').project.name}`)).toBeTruthy();
+  });
+
   it('takes «Nuevo documento» to Construir, without creating anything', async () => {
     renderPage('member', 'editor');
     await screen.findByText('PRD-001');

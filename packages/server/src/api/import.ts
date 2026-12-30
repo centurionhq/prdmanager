@@ -11,18 +11,20 @@
  * `project.id` inside the uploaded `.prdm.yaml` is never read for anything — which project this imports
  * into is determined solely by the URL's `graphProjectId` (SDD-010: "ignora el project.id local").
  */
-import { assertSafeImportSourcePath, parseBaselineJson, parseProjectFile, scanContents, UnsafeImportSourcePathError, type FolderMap } from '@prdm/core';
+import { assertSafeImportSourcePath, parseBaselineJson, parseProjectFile, scanContents, UnsafeImportSourcePathError, type FolderMap, type GraphDatabase } from '@prdm/core';
 import { can, importRequestSchema, MAX_IMPORT_BODY_BYTES, type ImportDocumentDto } from '@prdm/contracts';
 import { createTenantDb, importDocuments, ProjectNotEmptyError, resolveProjectByGraphProjectId, type ImportDocumentInput } from '@prdm/db';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { resolveBearerProjectSubject } from './bearer-project-subject.js';
+import { resolvePgProjectEngine } from '../engine/resolve-pg-project-engine.js';
 import { rejectUntrustedOrigin } from './trusted-origin.js';
 import { ConflictError, ForbiddenError, NotFoundError, RateLimitedError, ValidationError } from '../errors.js';
 import type { ImportRateLimiter } from '../rate-limit/import-rate-limits.js';
 
 export interface RegisterImportRoutesOptions {
   pool: Pool;
+  graphDb?: GraphDatabase;
   rateLimiter: ImportRateLimiter;
 }
 
@@ -59,7 +61,7 @@ function toImportDocumentInputs(rawDocuments: readonly ImportDocumentDto[], fold
 }
 
 export function registerImportRoutes(app: FastifyInstance, opts: RegisterImportRoutesOptions): void {
-  const { pool, rateLimiter } = opts;
+  const { pool, graphDb, rateLimiter } = opts;
 
   app.post<{ Params: ImportRouteParams }>(
     '/api/v1/projects/:graphProjectId/import',
@@ -152,6 +154,9 @@ export function registerImportRoutes(app: FastifyInstance, opts: RegisterImportR
             userAgent: typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'] : undefined,
           });
 
+        // Published now, not on the next write. A failure never undoes the import: the project stays dirty.
+        if (graphDb) await publishGraph(pool, graphDb, resolved.orgId, resolved.projectId).catch((err: unknown) => req.log.error({ err }, 'graph projection failed after import'));
+
         return { imported: result.documents.length, documents: result.documents.map((d) => ({ id: d.docId, sourcePath: d.sourcePath })) };
       } catch (err) {
         if (err instanceof ProjectNotEmptyError) throw new ConflictError(err.message);
@@ -159,6 +164,11 @@ export function registerImportRoutes(app: FastifyInstance, opts: RegisterImportR
       }
     },
   );
+}
+
+async function publishGraph(pool: Pool, graphDb: GraphDatabase, orgId: string, projectId: string): Promise<void> {
+  const project = await createTenantDb(pool).forOrg(orgId).projects.findById(projectId);
+  if (project) await resolvePgProjectEngine(pool, graphDb, orgId, project).recover();
 }
 
 function hasPrivilegedWorkOrderFields(frontmatter: Record<string, unknown>): boolean {
