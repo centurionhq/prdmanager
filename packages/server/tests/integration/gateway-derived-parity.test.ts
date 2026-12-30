@@ -62,4 +62,22 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: derived reads', () => {
     await parity.same(`${emptyBase}/drift/reports/${reportId}`, { cookie: owner, status: 404 });
     await parity.same(`${base}/drift/reports/00000000-0000-0000-0000-000000000000`, { cookie: owner, status: 404 });
   });
+
+  test('line board, metrics and closure readiness', async () => {
+    await access('/line-board');
+    const board = (await parity.same(`${base}/line-board`, { cookie: owner, status: 200 })) as { andon: unknown };
+    expect(board.andon).not.toBeNull();
+    await access('/metrics');
+    const metrics = (await parity.same(`${base}/metrics`, { cookie: owner, status: 200 })) as { traceability: { commitsTotal: number; untracedCommits: { total: number } } };
+    expect([metrics.traceability.commitsTotal, metrics.traceability.untracedCommits.total]).toEqual([3, 2]);
+    await parity.same(`${emptyBase}/metrics`, { cookie: owner, status: 200 });
+    await access('/documents/PRD-001/closure-readiness');
+    for (const id of ['BC-001', 'PRD-002', 'WO-001', 'PRD-999']) await parity.same(`${base}/documents/${id}/closure-readiness`, { cookie: owner, status: 200 });
+  });
+
+  test('the overview of the projects of an organization', async () => {
+    for (const cookie of [owner, viewer, owner]) await parity.same(`${org}/projects/overview`, { cookie, status: 200 });
+    await parity.same(`${org}/projects/overview`, { cookie: outsider, status: 404 });
+    await parity.same(`${org}/projects/overview`, { status: 401 });
+  });
 });

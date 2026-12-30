@@ -3,7 +3,9 @@
 //! Scanning and inspecting parse every published document of a project, so only [`LOADS`] requests
 //! hold one at once: the memory of a burst is bounded by that and the size of the projects.
 
+mod board;
 mod drift;
+mod overview;
 
 use axum::Router;
 use tokio::sync::{Semaphore, SemaphorePermit};
@@ -20,6 +22,8 @@ static LOADS: Semaphore = Semaphore::const_new(2);
 
 pub(crate) fn router() -> Router<AppState> {
     drift::router()
+        .merge(board::router())
+        .merge(overview::router())
 }
 
 /// Hold it for as long as what was loaded is alive.

@@ -101,8 +101,7 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: organizations', () => {
       [`${list}/${foreign.slug}/members`, owner.cookie, 404],
     ]);
 
-    // Still served by this server: the computed overview, and every write.
-    await proxied(`${list}/overview`, owner, 'GET');
+    // Every write is still this server's.
     await proxied(list, owner);
     await proxied(`${detail}/members`, owner);
 
