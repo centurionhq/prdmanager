@@ -11,7 +11,7 @@ use prdm_agent::{ToolError, ToolSpec, Tools, DEFAULT_MAX_OUTPUT_BYTES};
 use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
-use super::{compose::SHARED, draft_rules, requirements};
+use super::{compose::SHARED, design, draft_rules, requirements};
 use crate::{
     agent::{schema, store, tools::DocTools},
     auth::ProjectAccess,
@@ -52,6 +52,8 @@ pub(super) struct Scope {
     pub(super) conversation: Uuid,
     /// The document of the conversation when the turn began, known once it is prepared.
     pub(super) doc_id: Arc<OnceLock<String>>,
+    /// The designs the turn is about, known once it is prepared.
+    pub(super) design: Arc<design::DesignTurn>,
 }
 
 const ATTACHMENT_PAGE_CHARS: usize = 8_000;
@@ -87,7 +89,7 @@ pub(super) async fn scan(
 }
 
 /// The first `units` UTF-16 units, on a character.
-fn cut(text: &str, units: usize) -> &str {
+pub(super) fn cut(text: &str, units: usize) -> &str {
     let mut taken = 0;
     let end = text.char_indices().find(|(_, c)| {
         taken += c.len_utf16();
@@ -110,7 +112,11 @@ fn action_of(name: &str) -> Action {
         | "propose_draft"
         | "propose_preference"
         | "propose_forget_preference"
-        | "edit_draft" => Action::EditDocument,
+        | "edit_draft"
+        | "set_design_tokens"
+        | "edit_design_source"
+        | "edit_design_element"
+        | "edit_slides" => Action::EditDocument,
         "propose_feedback" => Action::SubmitFeedback,
         _ => Action::View,
     }
@@ -120,13 +126,20 @@ fn spec(definition: &prdm_agent::ToolDefinition) -> ToolSpec {
     let name = definition.name.as_str();
     ToolSpec {
         definition: definition.clone(),
-        writes: name == "edit_draft",
+        writes: matches!(
+            name,
+            "edit_draft"
+                | "set_design_tokens"
+                | "edit_design_source"
+                | "edit_design_element"
+                | "edit_slides"
+        ),
         terminal: matches!(name, "ask_user" | "record_evidence") || name.starts_with("propose_"),
-        max_output_bytes: if name == "read_attachment" {
+        max_output_bytes: match name {
             // A page at its worst, every character escaped.
-            100 * 1024
-        } else {
-            DEFAULT_MAX_OUTPUT_BYTES
+            "read_attachment" | "read_design_file" => 100 * 1024,
+            "read_design_element" => 64 * 1024,
+            _ => DEFAULT_MAX_OUTPUT_BYTES,
         },
     }
 }
@@ -169,9 +182,13 @@ fn without_blanks(schema: &Value, arguments: Value) -> Value {
 }
 
 pub(super) struct ConstruirTools {
-    scope: Scope,
-    events: Events,
+    pub(super) scope: Scope,
+    pub(super) events: Events,
     specs: Vec<ToolSpec>,
+    /// Those of `specs` and those of the designs, once the turn knows them.
+    offered: OnceLock<Vec<ToolSpec>>,
+    /// Whether the turn gets the tools of its designs.
+    designs: bool,
 }
 
 impl ConstruirTools {
@@ -186,6 +203,8 @@ impl ConstruirTools {
             scope,
             events,
             specs,
+            offered: OnceLock::new(),
+            designs: only.is_none(),
         }
     }
 
@@ -243,7 +262,7 @@ impl ConstruirTools {
     }
 
     /// Leaves `card` as the pending one, as the schema of a card reads it.
-    async fn open_card(&self, card: Value) -> Result<(), ToolError> {
+    pub(super) async fn open_card(&self, card: Value) -> Result<(), ToolError> {
         let access = &self.scope.access;
         let mut tx = self
             .scope
@@ -263,7 +282,7 @@ impl ConstruirTools {
     }
 
     /// A confirmation card of `action` with `fields`; `invalid` when the card does not hold.
-    async fn confirm(&self, action: &str, fields: Value) -> Result<(), ToolError> {
+    pub(super) async fn confirm(&self, action: &str, fields: Value) -> Result<(), ToolError> {
         let mut card = Map::from_iter([
             ("id".to_owned(), json!(Uuid::new_v4().to_string())),
             ("kind".to_owned(), json!("confirm")),
@@ -654,6 +673,9 @@ impl ConstruirTools {
             }
             "edit_draft" => self.edit_draft(input).await,
             _ => {
+                if let Some(answered) = self.design_tool(name, input).await {
+                    return answered;
+                }
                 let scope = &self.scope;
                 let reads = DocTools::reader(
                     scope.state.clone(),
@@ -669,14 +691,27 @@ impl ConstruirTools {
 
 impl Tools for ConstruirTools {
     fn specs(&self) -> &[ToolSpec] {
-        &self.specs
+        self.offered.get_or_init(|| {
+            let mut offered = self.specs.clone();
+            if self.designs {
+                offered.extend(design::specs(&self.scope.design, spec));
+            }
+            offered
+        })
     }
 
     async fn run(&self, name: &str, arguments: Value) -> Result<Value, ToolError> {
-        let spec = self.specs.iter().find(|s| s.definition.name == name);
+        let spec = self.specs().iter().find(|s| s.definition.name == name);
         let spec = spec.ok_or_else(|| failed("unknown tool"))?;
         let schema = &spec.definition.parameters;
-        let arguments = if matches!(name, "propose_draft" | "propose_design") {
+        let arguments = if matches!(
+            name,
+            "propose_draft"
+                | "propose_design"
+                | "propose_send_comments"
+                | "propose_design_link"
+                | "propose_design_approval"
+        ) {
             without_blanks(schema, arguments)
         } else {
             arguments

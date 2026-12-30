@@ -10,7 +10,8 @@ use uuid::Uuid;
 
 use super::{
     error::{DesignError, DesignErrorCode as Code},
-    rows,
+    limits, rows,
+    store::patched,
     write::Writing,
     Author, DesignStore, Written,
 };
@@ -67,6 +68,34 @@ async fn assert_nothing_new_is_wrong(
 }
 
 impl DesignStore {
+    /// Exact pieces replaced in one screen, in order, over a version that was read: one revision.
+    ///
+    /// # Errors
+    /// Those of a patch and of a write; `edit_rejected` for what a design may not hold.
+    pub async fn edit_source(
+        &self,
+        design: Uuid,
+        expected_version: i32,
+        changes: &[crate::design::Patch],
+        author: &Author,
+    ) -> Result<Written, DesignError> {
+        let Some(path) = changes.first().map(|change| change.path.as_str()) else {
+            return Err(rejected("say what to change"));
+        };
+        limits::assert_path(path)?;
+        let mut writing = self.writing(design).await?;
+        let current = writing.current(path, Some(expected_version)).await?;
+        let mut content = current.content.clone();
+        for change in changes {
+            content = patched(&content, change)?;
+        }
+        limits::assert_content(&content)?;
+        assert_nothing_new_is_wrong(&mut writing, path, &current.content, &content).await?;
+        let (file, revision) = writing.save(path, &content, author).await?;
+        self.keep(writing).await?;
+        Ok(Written { file, revision })
+    }
+
     /// Operations over one screen, all of them or none, as one revision.
     ///
     /// # Errors

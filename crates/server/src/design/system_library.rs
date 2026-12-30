@@ -51,7 +51,7 @@ fn entry(id: &str, name: &str, category: &str, swatches: &[String]) -> Value {
 }
 
 /// The stored document of one the server ships, and its name.
-pub(super) fn shipped_document(id: &str) -> Option<(String, Value)> {
+pub(crate) fn shipped_document(id: &str) -> Option<(String, Value)> {
     let system = shipped::shipped(id)?;
     let document = serde_json::from_str(shipped::file(&format!("systems/{id}/document.json"))?);
     Some((system.name, document.ok()?))

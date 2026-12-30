@@ -27,6 +27,16 @@ import { proposeForgetPreferenceTool, proposePreferenceTool } from '../../src/ag
 import { readAttachmentTool } from '../../src/agent/tools/read-attachment.js';
 import { searchEvidenceTool } from '../../src/agent/tools/search-evidence.js';
 import { setPlanTool } from '../../src/agent/tools/set-plan.js';
+import { createDeckTools } from '../../src/agent/tools/deck-slides.js';
+import { DESIGN_COMMENT_TOOLS } from '../../src/agent/tools/design-comments.js';
+import { createDesignDeliveryTools } from '../../src/agent/tools/design-delivery.js';
+import { DESIGN_SOURCE_READ_TOOLS } from '../../src/agent/tools/design-files.js';
+import { createShowLayersTool } from '../../src/agent/tools/design-layers.js';
+import { createDesignTokenTools } from '../../src/agent/tools/design-tokens.js';
+import { showDesignVersionTool } from '../../src/agent/tools/design-versions.js';
+import { createEditDesignElementTool } from '../../src/agent/tools/edit-design-element.js';
+import { createEditDesignSourceTool } from '../../src/agent/tools/edit-design-source.js';
+import { readDesignElementTool } from '../../src/agent/tools/read-design-element.js';
 
 /** The definitions are built into the gateway; the cases are only for its tests. */
 const TOOLS = new URL('../../../../crates/server/shared/agent-tools.json', import.meta.url);
@@ -77,6 +87,19 @@ const CONSTRUIR_TOOLS = [
   openSketchTool,
   createEditDraftTool({} as never),
 ];
+/** The tools a turn adds for the designs it is about (`prepareConstruirTurn`), in its order. */
+const DESIGN_TOOLS = [
+  ...DESIGN_COMMENT_TOOLS,
+  showDesignVersionTool,
+  ...createDesignDeliveryTools({} as never),
+  ...createDesignTokenTools(),
+  ...DESIGN_SOURCE_READ_TOOLS,
+  createEditDesignSourceTool(),
+  createShowLayersTool('x'),
+  ...createDeckTools('x'),
+  readDesignElementTool,
+  createEditDesignElementTool(),
+];
 const CONSTRUIR_SHARED = new URL('../../../../crates/server/shared/construir-agent.json', import.meta.url);
 
 const TURNS: readonly TurnBlock[] = [
@@ -95,6 +118,15 @@ const TURNS: readonly TurnBlock[] = [
     ],
     answeredCard: { kind: 'questions' },
   },
+  {
+    today: '2026-12-30',
+    document: null,
+    designs: [{ id: 'd1', title: 'Panel <b>', kind: 'deck', revision: 2, locked: [{ screen: 'index.html', elementId: 'a' }] }],
+    designScope: { kind: 'design', designId: 'd1' },
+    selectedElement: { designId: 'd1', path: 'index.html', elementId: 'a', tag: 'h1', text: 'Hola' },
+    openDesignSystem: { id: 'neutral', name: 'Neutro', source: 'builtin', status: 'approved', version: 1 },
+  },
+  { today: '2026-12-30', document: null, designScope: { kind: 'ambiguous' } },
 ];
 
 const PROMPT = {
@@ -153,6 +185,7 @@ test('what the Rust agent copies is still what Node says', async () => {
       {
         rules: CONSTRUIR_RULES,
         tools: buildToolDefinitions(CONSTRUIR_TOOLS),
+        designTools: buildToolDefinitions(DESIGN_TOOLS),
         recordEvidence: buildToolDefinitions([createRecordEvidenceTool(async () => null, () => undefined)])[0],
         prompts: TURNS.map((turn) => {
           const project = { name: 'Un <proyecto>', slug: 'p', orgSlug: 'one' };

@@ -3,6 +3,7 @@
  */
 import { createTenantDb } from '@prdm/db';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { mutationHeaders } from '../helpers/csrf.js';
 import { GATEWAY_BIN, openGatewayParity, type GatewayParity, type ParityUser } from '../helpers/gateway-parity.js';
 
 type Case = [string, ParityUser | undefined, number];
@@ -169,5 +170,35 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: designs', () => {
     for (const id of ['centurion', own.id]) {
       for (const format of ['json', 'css', 'tailwind']) await check([[`${list}/${id}/export?format=${format}`, owner, 200]]);
     }
+  });
+
+  test('a design system brought in from files and from an archive', async () => {
+    const list = `${emptyBase}/design-systems`;
+    const host = new URL(parity.env.publicUrl).host;
+    /** The same request to both; each leaves its own system in the project they share. */
+    const post = async (url: string, body: unknown, status: number) => {
+      const headers: Record<string, string> = { ...(await mutationHeaders(parity.app, { host }, parity.env.publicUrl, owner.cookie)), 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' };
+      const node = await parity.app.inject({ method: 'POST', url, headers: { ...headers, host }, payload: JSON.stringify(body) });
+      const rust = await fetch(parity.base + url, { method: 'POST', headers, body: JSON.stringify(body) });
+      expect([url, node.statusCode, rust.status]).toEqual([url, status, status]);
+      const [was, is] = [node.json<Record<string, unknown>>(), (await rust.json()) as Record<string, unknown>];
+      const comparable = (value: unknown) => JSON.parse(JSON.stringify(value, (key, item: unknown) => (key === 'id' || key === 'updatedAt' ? 'x' : item))) as unknown;
+      expect(comparable(is)).toEqual(comparable(was));
+      return was;
+    };
+    const files = [
+      { name: 'tokens.css', content: ':root { --bg: #ffffff; --space-2: 8px; --bad: url(x); }\n@media (prefers-color-scheme: dark) { :root { --bg: #000000; } }' },
+      { name: 'DESIGN.md', content: '# Mío\nVer [esto](https://example.com) <b>ya</b>.\n## Voice\nLlana.\n## Otra\n' },
+      { name: 'notas.txt', content: 'nada' },
+    ];
+    await post(`${list}/from-files`, { name: 'Mío', files, dryRun: true }, 200);
+    const made = (await post(`${list}/from-files`, { name: 'Mío', files }, 201)) as { system: { id: string } };
+    const archive = await parity.app.inject({ method: 'GET', url: `${list}/${made.system.id}/export?format=zip`, headers: { host, cookie: owner.cookie } });
+    const packed = archive.rawPayload.toString('base64');
+    await post(`${list}/import`, { archive: packed, dryRun: true }, 200);
+    await post(`${list}/import`, { archive: packed }, 201);
+    // What this server's own archive holds is read by the other.
+    const theirs = await fetch(`${parity.base}${list}/${made.system.id}/export?format=zip`, { headers: { cookie: owner.cookie } });
+    await post(`${list}/import`, { archive: Buffer.from(await theirs.arrayBuffer()).toString('base64'), dryRun: true }, 200);
   });
 });

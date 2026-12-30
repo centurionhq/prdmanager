@@ -17,6 +17,8 @@ const PREFERENCES_PROMPT_MAX_CHARS: usize = 4_000;
 pub(super) struct Shared {
     pub(super) rules: String,
     pub(super) tools: Vec<ToolDefinition>,
+    /// Those a turn adds for the designs it is about.
+    pub(super) design_tools: Vec<ToolDefinition>,
     pub(super) record_evidence: ToolDefinition,
 }
 
@@ -36,11 +38,33 @@ pub(super) struct TurnBlock {
     pub(super) document: Value,
     pub(super) requirements: Value,
     pub(super) answered_card: Value,
+    /// The conversation's designs, so a change can name the one it is for.
+    pub(super) designs: Value,
+    pub(super) design_scope: Option<DesignScope>,
+    /// The element the person selected: what it shows is content of the design.
+    pub(super) selected_element: Value,
+    pub(super) open_design_system: Value,
     /// The title of the section the person's message is about.
     pub(super) section: Option<String>,
     pub(super) attached_files: Vec<String>,
     /// What the project asked to be remembered, oldest first.
     pub(super) preferences: Vec<Preference>,
+}
+
+/// `{kind: "design", designId}` or `{kind: "ambiguous"}`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DesignScope {
+    pub(super) design_id: Option<String>,
+}
+
+fn scope_line(scope: &DesignScope) -> String {
+    match &scope.design_id {
+        Some(design) => format!(
+            "The active design is {design}: its shared styles can be changed with set_design_tokens."
+        ),
+        None => "There are several designs and none is active: to change their styles, ask the person to select the design on the canvas. Do not guess which.".to_owned(),
+    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -107,6 +131,10 @@ pub(super) fn turn_context(turn: &TurnBlock) -> String {
                 .unwrap_or_else(|| "This conversation has no document yet.".to_owned()),
         ),
         fenced("requirements", &turn.requirements),
+        fenced("designs", &turn.designs),
+        turn.design_scope.as_ref().map(scope_line),
+        fenced("selected_element", &turn.selected_element),
+        fenced("open_design_system", &turn.open_design_system),
         files.and_then(|files| fenced("attached_files", &files)),
         preferences_line(&turn.preferences),
         fenced("plan", &turn.plan),

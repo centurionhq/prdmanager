@@ -9,6 +9,7 @@ pub mod prompt;
 mod review;
 mod run;
 mod tools;
+pub(crate) use tools::code;
 
 use std::{sync::Arc, time::Duration};
 

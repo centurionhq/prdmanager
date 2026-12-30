@@ -13,6 +13,7 @@ import { createRemoteCollabDocuments } from '../../src/collab/remote-collab-docu
 import { verifyImportPreviewToken } from '../../src/preview/import-token.js';
 import { COLLAB_BIN, COLLAB_SECRET, startCollabProcess, type CollabProcess } from '../helpers/collab-process.js';
 import { mutationHeaders } from '../helpers/csrf.js';
+import { createDesignStore } from '../../src/design/store.js';
 import { GATEWAY_BIN, openGatewayParity, type GatewayParity, type ParityUser } from '../helpers/gateway-parity.js';
 import { buildTestServerEnv } from '../helpers/test-env.js';
 
@@ -34,7 +35,10 @@ const model = createServer((req, res) => {
     const side: Side = req.url!.startsWith('/node') ? 'node' : 'rust';
     const request = JSON.parse(body) as { messages: unknown[]; tools?: unknown[] };
     asked[side].push({ messages: request.messages, tools: request.tools });
-    const said = scripts[side].shift() ?? 'sin guion';
+    let said = scripts[side].shift() ?? 'sin guion';
+    // The id of the last read of an element is only known from its result.
+    const readId = [...body.matchAll(/readId\W+([0-9a-f]{8}-[0-9a-f-]{27})/g)].at(-1)?.[1];
+    if (readId && typeof said !== 'string') said = JSON.parse(JSON.stringify(said).replaceAll('$readId', readId)) as Said;
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const chunk = (delta: unknown, finish: string | null = null) => res.write(`data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 0, model: 'm', choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`);
     if (said === 'hang') {
@@ -80,7 +84,7 @@ describe.skipIf(!GATEWAY_BIN || !COLLAB_BIN)('gateway parity: the turns of Const
       model: true,
       serverEnv: { agentQuotas: { ...buildTestServerEnv().agentQuotas, rpmPerUser: 1_000 }, preview: { url: 'http://preview.localhost:4301', port: 4301 } },
       llm: createDeepSeekClient({ apiKey: 'not-a-real-key', baseUrl: `${llmUrl}/node` }),
-      vars: { PRDM_GATEWAY_COLLAB_INTERNAL_URL: internal, PRDM_COLLAB_INTERNAL_SECRET: COLLAB_SECRET, PRDM_GATEWAY_LIVEDOC: '1', PRDM_GATEWAY_AGENT: '1', DEEPSEEK_BASE_URL: `${llmUrl}/rust`, PRDM_AGENT_RPM_PER_USER: '1000' },
+      vars: { PRDM_GATEWAY_COLLAB_INTERNAL_URL: internal, PRDM_COLLAB_INTERNAL_SECRET: COLLAB_SECRET, PRDM_GATEWAY_LIVEDOC: '1', PRDM_GATEWAY_AGENT: '1', DEEPSEEK_BASE_URL: `${llmUrl}/rust`, PRDM_AGENT_RPM_PER_USER: '1000', PRDM_RUST_DESIGN_TURNS: '1' },
       remoteCollab: createRemoteCollabDocuments({ url: internal, secret: COLLAB_SECRET, onError: () => undefined }),
     });
     await switchCollabOwner(parity.pg.ownerPool, 'rust');
@@ -286,6 +290,46 @@ describe.skipIf(!GATEWAY_BIN || !COLLAB_BIN)('gateway parity: the turns of Const
     }
     expect(jobs.rust).toEqual(jobs.node);
     expect(jobs.rust).toHaveLength(1);
+  });
+
+  test('a turn over a design: files, source, tokens, versions, layers and the element selected', async () => {
+    await fresh();
+    const designs = {} as Record<Side, string>;
+    const screen = '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Panel</title><style>:root { --bg: #ffffff; } body { background: var(--bg); } h1 { font-size: 2rem; }</style></head><body data-cn-id="pagina"><main data-cn-id="cuerpo"><h1 data-cn-id="titulo">Órdenes</h1><p data-cn-id="texto">Abiertas</p></main></body></html>';
+    for (const side of SIDES) {
+      const design = await createTenantDb(parity.pg.appPool).forOrg(orgId).designs.create({ projectId: twins[side].id, conversationId: conversations[side], title: 'Panel', kind: 'web_prototype', createdBy: owner.id });
+      designs[side] = design.id;
+      await createDesignStore(parity.pg.appPool, orgId).writeFile(design.id, { path: 'index.html', content: screen, expectedVersion: null }, { createdBy: owner.id, origin: 'agent', summary: 'inicio' });
+    }
+    const contents = async (side: Side) => (await createTenantDb(parity.pg.appPool).forOrg(orgId).designs.readFile(designs[side], 'index.html'))!.content;
+
+    await turn('messages', () => ({ message: 'Mostrame el panel y cambiá el fondo' }), (side) => [
+      [
+        { name: 'list_design_files', args: {} },
+        { name: 'read_design_file', args: { path: 'index.html', limit: 40 } },
+        { name: 'list_design_tokens', args: {} },
+        { name: 'set_design_tokens', args: { changes: [{ name: '--bg', value: '#101010' }] } },
+        { name: 'edit_design_source', args: { path: 'index.html', version: 2, summary: 'Título', changes: [{ expectedText: 'Abiertas', replacement: 'En curso' }] } },
+        { name: 'show_design_version', args: { version: 1, compare: true } },
+        { name: 'show_layers', args: { elementId: 'titulo' } },
+        { name: 'list_design_comments', args: {} },
+        { name: 'propose_send_comments', args: {} },
+        { name: 'compare_with_approved', args: { designId: designs[side] } },
+      ],
+      'Listo.',
+    ]);
+    expect(await contents('rust')).toEqual(await contents('node'));
+
+    await turn(
+      'messages',
+      (side) => ({ message: 'Hacé este título más grande', target: { designId: designs[side], path: 'index.html', elementId: 'titulo' } }),
+      () => [
+        [{ name: 'read_design_element', args: {} }],
+        [{ name: 'edit_design_element', args: { readId: '$readId', summary: 'Más grande', operations: [{ kind: 'set-style', styles: { 'font-size': '3rem' } }] } }],
+        'Hecho.',
+      ],
+    );
+    expect(await contents('rust')).toEqual(await contents('node'));
   });
 
   test('the link of an import card, and undoing a copy', async () => {

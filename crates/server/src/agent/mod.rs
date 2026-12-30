@@ -37,6 +37,9 @@ pub(crate) struct Settings {
     requests_per_minute: u32,
     /// `PRDM_AGENT_DOCUMENT_REVIEW=1`: a second reader after what Construir writes.
     document_review: bool,
+    /// `PRDM_RUST_DESIGN_TURNS=1`: Construir turns about designs are answered here too. Off by default:
+    /// the tools of design systems, export, import and data sources are still only Node's.
+    design_turns: bool,
     /// One turn per person in this process, whichever chat asks.
     turns: Turns,
 }
@@ -93,6 +96,7 @@ impl Settings {
             reservation_tokens: positive(&var, "PRDM_AGENT_CHAT_RESERVATION_TOKENS", 160_000)?,
             requests_per_minute: positive(&var, "PRDM_AGENT_RPM_PER_USER", 10)?,
             document_review: var("PRDM_AGENT_DOCUMENT_REVIEW").as_deref() == Some("1"),
+            design_turns: var("PRDM_RUST_DESIGN_TURNS").as_deref() == Some("1"),
             turns: Turns::default(),
         })))
     }

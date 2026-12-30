@@ -28,6 +28,14 @@ pub struct SourceElement {
     structure: String,
 }
 
+impl SourceElement {
+    /// What it shows, as the index reads it.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+}
+
 fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64

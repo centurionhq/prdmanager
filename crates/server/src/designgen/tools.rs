@@ -301,7 +301,7 @@ impl JobTools {
 }
 
 /// The codes of Node.
-fn code(code: Code) -> &'static str {
+pub(crate) fn code(code: Code) -> &'static str {
     match code {
         Code::NotFound => "not_found",
         Code::InvalidPath => "invalid_path",

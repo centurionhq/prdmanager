@@ -16,8 +16,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use prdm_agent::{
-    begin_turn, sse_frame, Hooks, Limits, Message, Meter, Metered, Prepared, Signal, TurnDeps,
-    TurnGuard,
+    begin_turn, sse_frame, FinishReason, Hooks, Limits, Message, Meter, Metered, Prepared, Signal,
+    TurnDeps, TurnGuard,
 };
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
@@ -25,8 +25,8 @@ use uuid::Uuid;
 
 use super::{
     cards::{self, Answer},
-    compose::{self, Preference, TurnBlock},
-    requirements, research,
+    compose::{self, DesignScope, Preference, TurnBlock},
+    design, requirements, research,
     tools::{ConstruirTools, Events, Scope},
 };
 use crate::{
@@ -49,6 +49,10 @@ pub(super) struct Said {
     pub(super) preferred_kind: Option<String>,
     pub(super) section: Option<String>,
     pub(super) files: Vec<String>,
+    /// What the person had selected on the canvas.
+    pub(super) target: Option<design::Target>,
+    /// The design system the person has open.
+    pub(super) design_system: Option<String>,
 }
 
 pub(super) enum Asked {
@@ -121,6 +125,10 @@ impl Hooks for TurnHooks<'_> {
 
     fn drain_events(&self) -> Vec<Value> {
         self.events.drain()
+    }
+
+    fn closing_events(&self, finish: FinishReason) -> Vec<Value> {
+        self.scope.design.closing(finish)
     }
 }
 
@@ -258,6 +266,8 @@ async fn answer(
                 preferred_kind: None,
                 section: None,
                 files: Vec::new(),
+                target: None,
+                design_system: None,
             },
             opening: made.opening,
             research: made.research,
@@ -292,6 +302,26 @@ async fn prepare(
     }
     let project = derived::project(state, &access.org_id, &access.project_id).await?;
     let said = effect.message;
+    // What it points at is checked before the model is called.
+    let info = design::resolve(
+        state,
+        access,
+        scope.conversation,
+        said.target.as_ref(),
+        &said.message,
+    )
+    .await?;
+    let open = match &said.design_system {
+        Some(id) => Some(
+            design::open_system(state, access, id)
+                .await?
+                .ok_or_else(|| {
+                    ApiError::not_found_because("no such design system in this project")
+                })?,
+        ),
+        None => None,
+    };
+    let (designs, selected) = info.context(state, access).await?;
 
     let mut tx = state.tenant(&access.org_id).await?;
     // A new message, typed or from the card, leaves no question pending.
@@ -328,6 +358,10 @@ async fn prepare(
         // Context, not a gate: a document that cannot be checked just travels without it.
         required = requirements::check(&doc).await.unwrap_or(Value::Null);
     }
+    let design_scope = (info.scope.is_some() || info.ambiguous).then(|| DesignScope {
+        design_id: info.scope.map(|id| id.to_string()),
+    });
+    let _ = scope.design.info.set(info);
     let param = |name: &str| params.get(name).map_or("", String::as_str);
     let turn = TurnBlock {
         today,
@@ -337,6 +371,10 @@ async fn prepare(
         document,
         requirements: required,
         answered_card: effect.answered_card,
+        designs,
+        design_scope,
+        selected_element: selected,
+        open_design_system: open.unwrap_or(Value::Null),
         attached_files: said.files,
         preferences: preferences
             .into_iter()
@@ -386,6 +424,7 @@ async fn run(
         slug: params.get("project_slug").cloned().unwrap_or_default(),
         conversation: conversation.id,
         doc_id: Arc::default(),
+        design: Arc::default(),
     };
     let events = Events::default();
     let learned = Arc::new(Learned::default());
