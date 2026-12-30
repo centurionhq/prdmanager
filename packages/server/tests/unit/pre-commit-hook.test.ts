@@ -3,7 +3,7 @@ import { appendFileSync, chmodSync, existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { git, gitInit, makeTmpDir, removeDir, writeFiles } from '@prdm/testkit';
 import { afterEach, describe, expect, test } from 'vitest';
-import { filterRelevantFiles, isRelevantPath, parseStagedFiles, runConcurrently } from '../../../../scripts/hooks/pre-commit-lib.mjs';
+import { filterRelevantFiles, isRelevantPath, isRustPath, parseStagedFiles, runConcurrently } from '../../../../scripts/hooks/pre-commit-lib.mjs';
 
 // WO-408 / PRD-008 §4.3 (SDD-017 §4.3): `scripts/hooks/pre-commit` itself runs a real typecheck + vitest
 // run -- far too expensive to exercise end to end here, the same reason `pre-push-hook.test.ts` (WO-409)
@@ -37,6 +37,11 @@ describe('isRelevantPath / filterRelevantFiles', () => {
   test('filterRelevantFiles returns [] when nothing is relevant', () => {
     expect(filterRelevantFiles(['README.md', 'a.png'])).toEqual([]);
   });
+});
+
+test('isRustPath picks sources and Cargo files only', () => {
+  expect(['crates/server/src/lib.rs', 'Cargo.toml', 'crates/server/Cargo.toml', 'Cargo.lock'].every(isRustPath)).toBe(true);
+  expect(['src/a.ts', 'README.md', 'docs/a.toml'].some(isRustPath)).toBe(false);
 });
 
 describe('parseStagedFiles', () => {
@@ -135,6 +140,19 @@ describe('scripts/hooks/pre-commit (what it runs, with fake npm and npx)', () =>
 
     expect(result.status, result.stdout + result.stderr).toBe(0);
     expect(calls()).toEqual(['npm run typecheck', 'npx vitest related --run --project unit-node --project unit-jsdom src/a.ts']);
+  });
+
+  test('a Rust-only commit runs cargo fmt, clippy and test, and no JavaScript check', () => {
+    fixture();
+    git(repo, 'rm', '--cached', '-q', 'src/a.ts');
+    writeFiles(repo, { 'src/lib.rs': '', 'bin/cargo': `#!/bin/sh\necho "cargo $1" >> "${repo}/calls.log"\n` });
+    chmodSync(`${repo}/bin/cargo`, 0o755);
+    git(repo, 'add', 'src/lib.rs');
+
+    const result = run();
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(calls()).toEqual(['cargo clippy', 'cargo fmt', 'cargo test']);
   });
 
   test.each(['npm', 'npx'] as const)('aborts the commit and shows the output when %s fails', (failing) => {

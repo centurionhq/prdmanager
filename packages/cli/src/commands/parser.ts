@@ -29,7 +29,7 @@ async function runLint(deps: CliDeps): Promise<void> {
 }
 
 export function register(program: Command, deps: CliDeps): void {
-  program.command('index').description('reindex all documents into Neo4j (run `prdm db migrate` first if the schema is not current)').action(() => runIndex(deps));
+  program.command('index').description('reindex all documents into the graph (run `prdm db migrate` first if the schema is not current)').action(() => runIndex(deps));
 
   program.command('lint').description('scan documents and report broken or invalid links').action(() => runLint(deps));
 }

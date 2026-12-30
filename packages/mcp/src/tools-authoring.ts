@@ -189,7 +189,7 @@ export function registerDraftingTools(server: McpServer, deps: PrdmDeps): void {
     {
       title: 'Commit artifact',
       description:
-        'Commits a draft that has already been shown to and confirmed by the user: assigns its final id (create) or writes over the target (update), persists it atomically to disk and Neo4j, and returns the written id/path. Fails with no write at all if validation still has error-level issues (the error result lists every issue); retrying with the same draft_id and expected_revision after a successful commit returns the same result instead of erroring.',
+        'Commits a draft that has already been shown to and confirmed by the user: assigns its final id (create) or writes over the target (update), persists it atomically to disk and the graph, and returns the written id/path. Fails with no write at all if validation still has error-level issues (the error result lists every issue); retrying with the same draft_id and expected_revision after a successful commit returns the same result instead of erroring.',
       inputSchema: { draft_id: z.string().min(1), expected_revision: z.number().int().nonnegative() },
       annotations: { title: 'Commit artifact', ...WRITE_ONCE },
     },

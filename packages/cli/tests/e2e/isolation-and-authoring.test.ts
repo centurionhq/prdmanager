@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { parseProjectFile } from '@prdm/core';
-import { makeTmpDir, removeDir, writeFiles } from '@prdm/testkit';
+import { makeTmpDir, removeDir, writeFiles, testFalkorEnv } from '@prdm/testkit';
 import {
   assertBuilt,
   CLI_DIST,
@@ -11,8 +11,6 @@ import {
   gitInit,
   headSha,
   hashTree,
-  NEO4J_TEST_URI,
-  readTestNeo4jPassword,
   runCli,
   toolResult,
   withoutKeys,
@@ -22,7 +20,7 @@ import {
 /**
  * WO-021 (PRD-002 §5): dogfooding end-to-end over two isolated projects, driven entirely through real processes
  * (the built `prdm` CLI, the built `prdm-graph` MCP server over stdio, real `git` commits and hooks) against the
- * throwaway Neo4j instance at {@link NEO4J_TEST_URI}. Run alone with `npx vitest run packages/cli/tests/e2e`.
+ * shared FalkorDB test instance. Run alone with `npx vitest run packages/cli/tests/e2e`.
  *
  * Requires `npm run build` to have already produced packages/cli/dist and packages/mcp/dist.
  */
@@ -40,7 +38,7 @@ interface CommitResult {
   hasBlockingIssues: boolean;
 }
 
-const ENV_KEYS = ['NEO4J_URI', 'NEO4J_PASSWORD', 'NEO4J_USERNAME', 'NEO4J_DATABASE', 'PRDM_BIN', 'PRDM_ROOT'] as const;
+const ENV_KEYS = ['FALKORDB_HOST', 'PRDM_FALKORDB_PORT', 'FALKORDB_PASSWORD', 'FALKORDB_GRAPH_NAMESPACE', 'PRDM_BIN', 'PRDM_ROOT'] as const;
 let priorEnv: Partial<Record<(typeof ENV_KEYS)[number], string>> = {};
 
 let scratchDir = '';
@@ -75,10 +73,7 @@ beforeAll(async () => {
     const value = process.env[key];
     if (value !== undefined) priorEnv[key] = value;
   }
-  process.env.NEO4J_URI = NEO4J_TEST_URI;
-  process.env.NEO4J_PASSWORD = readTestNeo4jPassword();
-  process.env.NEO4J_USERNAME = 'neo4j';
-  process.env.NEO4J_DATABASE = 'neo4j';
+  Object.assign(process.env, testFalkorEnv());
   // Overrides the hooks' auto-detected `npx --no-install prdm` fallback so the commit-msg/post-commit hooks call
   // this exact build instead of trying (and failing) to resolve a "prdm" package from the npm registry.
   process.env.PRDM_BIN = `"${process.execPath}" "${CLI_DIST}"`;
@@ -109,9 +104,9 @@ afterAll(async () => {
 }, 60_000);
 
 describe('1. bootstrap: two isolated projects', () => {
-  test('prdm init scaffolds demo-a without NEO4J_PASSWORD in the environment', () => {
+  test('prdm init scaffolds demo-a without FALKORDB_PASSWORD in the environment', () => {
     gitInit(dirA);
-    const init = runCli(dirA, ['init', '--name', 'demo-a'], withoutKeys(process.env, ['NEO4J_PASSWORD']));
+    const init = runCli(dirA, ['init', '--name', 'demo-a'], withoutKeys(process.env, ['FALKORDB_PASSWORD']));
     expect(init.code, init.stderr).toBe(0);
     expect(existsSync(join(dirA, '.prdm.yaml'))).toBe(true);
     expect(existsSync(join(dirA, 'docs', 'prd', '.gitkeep'))).toBe(true);
@@ -487,8 +482,8 @@ describe('6. atomic rollback smoke', () => {
   // mode is already covered by packages/core's own transaction/journal integration tests. What this suite can and
   // does verify end-to-end is the fail-fast half of the same guarantee: the MCP server refuses to open *any*
   // session against a schema/database it cannot reach, so no partial state is ever exposed over stdio.
-  test('the MCP server refuses to start against an unreachable Neo4j URI, leaving no partial session', async () => {
-    const badEnv = { ...process.env, NEO4J_URI: 'neo4j://127.0.0.1:1' };
+  test('the MCP server refuses to start against an unreachable FalkorDB, leaving no partial session', async () => {
+    const badEnv = { ...process.env, PRDM_FALKORDB_PORT: '1' };
     await expect(connectMcp(dirA, badEnv)).rejects.toBeTruthy();
   }, 30_000);
 });

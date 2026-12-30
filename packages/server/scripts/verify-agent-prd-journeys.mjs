@@ -24,7 +24,7 @@
  * creates are real rows; they are reported by id and left visible rather than quietly removed.
  */
 import { Pool } from 'pg';
-import { Neo4jGraphDatabase } from '@prdm/core';
+import { FalkorGraphDatabase } from '@prdm/core';
 import { createTenantDb } from '@prdm/db';
 import { runAgentLoop } from '../src/agent/agent-loop.js';
 import { ALL_AGENT_TOOLS } from '../src/agent/tools/index.js';
@@ -164,11 +164,10 @@ async function runJourney(journey, deps) {
 async function main() {
   requireEnv('DEEPSEEK_API_KEY');
   const pool = new Pool({ connectionString: requireEnv('DATABASE_URL') });
-  const neo4j = Neo4jGraphDatabase.connect({
-    uri: requireEnv('NEO4J_URI'),
-    username: requireEnv('NEO4J_USERNAME'),
-    password: requireEnv('NEO4J_PASSWORD'),
-    database: process.env.NEO4J_DATABASE ?? 'neo4j',
+  const graphDb = FalkorGraphDatabase.connect({
+    host: process.env.FALKORDB_HOST ?? '127.0.0.1',
+    port: Number(process.env.PRDM_FALKORDB_PORT ?? 6379),
+    password: requireEnv('FALKORDB_PASSWORD'),
   });
 
   const only = process.argv.slice(2).map((a) => Number.parseInt(a, 10)).filter((n) => Number.isFinite(n));
@@ -209,7 +208,7 @@ async function main() {
     });
     const toolCtx = {
       pool,
-      neo4j,
+      graphDb,
       orgId,
       project,
       document,
@@ -262,7 +261,7 @@ async function main() {
     console.log(`\nPropuestas creadas en esta corrida: ${nuevas.length}${nuevas.length > 0 ? ` (${nuevas.map((p) => p.id).join(', ')})` : ''}`);
     console.log('Quedan visibles a propósito: son filas reales y borrarlas en silencio escondería lo que el agente hizo.\n');
   } finally {
-    await neo4j.close().catch(() => {});
+    await graphDb.close().catch(() => {});
     await pool.end().catch(() => {});
   }
 }

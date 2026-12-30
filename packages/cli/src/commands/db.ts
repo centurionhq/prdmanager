@@ -8,7 +8,7 @@ import { withContext, type CliDeps } from '../program.js';
 const execFileAsync = promisify(execFile);
 
 async function runUp(deps: CliDeps): Promise<void> {
-  const { stdout, stderr } = await execFileAsync('docker', ['compose', 'up', '-d', 'neo4j', 'neo4j-proxy'], { cwd: deps.root });
+  const { stdout, stderr } = await execFileAsync('docker', ['compose', 'up', '-d', 'falkordb'], { cwd: deps.root });
   if (stdout.trim()) deps.stdout(stdout.trimEnd());
   if (stderr.trim()) deps.stderr(stderr.trimEnd());
 }
@@ -32,8 +32,7 @@ async function runStatus(deps: CliDeps): Promise<void> {
       await ctx.db.verify();
       const schema = await ctx.db.schemaStatus();
       const projects = await ctx.db.listProjects();
-      deps.stdout(`uri: ${ctx.config.neo4j.uri}`);
-      deps.stdout(`database: ${ctx.config.neo4j.database}`);
+      deps.stdout(`falkordb: ${ctx.config.falkor.host}:${ctx.config.falkor.port}`);
       deps.stdout(`schema version: ${schema.current} (expected ${schema.expected})`);
       if (schema.pending.length > 0) deps.stdout(`pending migrations: ${schema.pending.map((m) => `${m.version}:${m.name}`).join(', ')}`);
       deps.stdout(`projects: ${projects.length}`);
@@ -67,9 +66,9 @@ async function runDoctor(deps: CliDeps): Promise<void> {
 }
 
 export function register(program: Command, deps: CliDeps): void {
-  const db = program.command('db').description('manage the local Neo4j graph store');
+  const db = program.command('db').description('manage the local FalkorDB graph store');
 
-  db.command('up').description('start Neo4j and its localhost proxy (docker compose)').action(() => runUp(deps));
+  db.command('up').description('start FalkorDB (docker compose)').action(() => runUp(deps));
 
   db.command('migrate').description('apply graph schema migrations (destructive migrations require this explicit command)').action(() => runMigrate(deps));
 

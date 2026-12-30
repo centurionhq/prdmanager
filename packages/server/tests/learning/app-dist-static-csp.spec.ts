@@ -21,11 +21,11 @@
  * (after it).
  *
  * Deliberately the lightest real-server setup this repo has for a Playwright spec: unlike
- * `codemirror-csp-nonce.spec.ts` (which needs a full `startJourney` — Postgres, Neo4j, a seeded org and
+ * `codemirror-csp-nonce.spec.ts` (which needs a full `startJourney` — Postgres, FalkorDB, a seeded org and
  * project — because it exercises the authenticated document editor), this spec only ever loads the
  * public, unauthenticated `/login` route, so it needs nothing but a real Postgres pool (per
  * `csrf-and-headers.test.ts`'s own lighter `buildServer` setup) for `buildServer` to construct its
- * better-auth wiring — no Neo4j, no seeded users, no login attempt.
+ * better-auth wiring — no FalkorDB, no seeded users, no login attempt.
  */
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

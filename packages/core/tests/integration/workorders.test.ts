@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import type { PrdmConfig } from '../../src/config.js';
 import { Engine } from '../../src/engine.js';
-import type { Neo4jGraphDatabase } from '../../src/graph/database.js';
+import type { GraphDatabase } from '../../src/graph/types.js';
 import type { GraphStore } from '../../src/graph/types.js';
 import { getWorkOrderContext } from '../../src/workorders/context.js';
 import { addBlueprintTask, generateWorkOrders } from '../../src/workorders/generator.js';
@@ -14,7 +14,7 @@ process.env.PRDM_JOURNAL_KEY_FILE ??= `${makeTmpDir('prdm-journal-key-')}/journa
 
 let root: string;
 let config: PrdmConfig;
-let db: Neo4jGraphDatabase;
+let db: GraphDatabase;
 let store: GraphStore;
 let engine: Engine;
 

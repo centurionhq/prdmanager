@@ -8,11 +8,11 @@
  */
 import { attributeIssue, computeAndon, deriveLineBoard } from '@prdm/core';
 import { can, type LineBoardDto } from '@prdm/contracts';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
-import { resolvePgProjectEngine, requireNeo4j } from '../engine/resolve-pg-project-engine.js';
+import { resolvePgProjectEngine, requireGraphDb } from '../engine/resolve-pg-project-engine.js';
 import type { ServerEnv } from '../env.js';
 import { ForbiddenError } from '../errors.js';
 import { requireAppSession } from './app-session.js';
@@ -23,7 +23,7 @@ export interface RegisterLineBoardRoutesOptions {
   auth: Auth;
   pool: Pool;
   env: ServerEnv;
-  neo4j?: Neo4jGraphDatabase;
+  graphDb?: GraphDatabase;
 }
 
 interface ProjectRouteParams {
@@ -43,8 +43,8 @@ export function registerLineBoardRoutes(app: FastifyInstance, opts: RegisterLine
       const { project, subject } = await resolveVisibleProject(pool, org, req.params.projectSlug, session.user.id);
       if (!can(subject, 'view')) throw new ForbiddenError();
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       const [scan, report] = await Promise.all([engine.scan(), engine.inspect()]);
 
       const board = deriveLineBoard(scan.docs);

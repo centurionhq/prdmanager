@@ -4,7 +4,7 @@
  * `writeGeneratedFields`'s `isServerManagedField` split (`impacts_paths` is normally human-authorable,
  * so that split would incorrectly forbid this too if reused here).
  */
-import { Neo4jGraphDatabase } from '@prdm/core';
+import { FalkorGraphDatabase, type GraphDatabase } from '@prdm/core';
 import { createTenantDb } from '@prdm/db';
 import { createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
@@ -17,16 +17,16 @@ const FEATURE_TEMPLATE = `---\nid: FR-001\ntype: FR\ntitle: "Example feature"\n-
 
 describe('PgProjectEngine.applyCiSuggestedImpactsPaths (WO-429)', () => {
   let pg: PgTestDb;
-  let neo4j: Neo4jGraphDatabase;
+  let graphDb: GraphDatabase;
   let tmpRoot: string;
 
   beforeAll(async () => {
     pg = await openTestPg();
     tmpRoot = makeTmpDir();
     const config = testConfig(tmpRoot);
-    neo4j = Neo4jGraphDatabase.connect(config.neo4j);
-    await neo4j.verify();
-    await neo4j.migrate();
+    graphDb = FalkorGraphDatabase.connect(config.falkor);
+    await graphDb.verify();
+    await graphDb.migrate();
   });
 
   afterEach(async () => {
@@ -34,7 +34,7 @@ describe('PgProjectEngine.applyCiSuggestedImpactsPaths (WO-429)', () => {
   });
 
   afterAll(async () => {
-    await neo4j.close();
+    await graphDb.close();
     removeDir(tmpRoot);
     await pg.close();
   });
@@ -44,7 +44,7 @@ describe('PgProjectEngine.applyCiSuggestedImpactsPaths (WO-429)', () => {
     const fixture = await createProjectFixture(pg, { orgId: org.id });
     const project = await createTenantDb(pg.appPool).forOrg(org.id).projects.findById(fixture.id);
     if (!project) throw new Error('project fixture not found');
-    const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: saasProjectRoot(project.id) });
+    const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: saasProjectRoot(project.id) });
     await store.clear();
     const engine = createPgProjectEngine({ pool: pg.appPool, orgId: org.id, projectId: project.id, settings: buildProjectSettings(project), hashAlgoVersion: 1, store });
     return { engine, orgId: org.id, projectId: project.id };

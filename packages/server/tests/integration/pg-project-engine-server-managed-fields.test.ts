@@ -11,7 +11,7 @@
  */
 import { BODY_ROOT } from '@prdm/collab';
 import { Hocuspocus, type Extension } from '@hocuspocus/server';
-import { closeFeature, closureReadiness, createFeatureRequest, Neo4jGraphDatabase, parseDocument, type GraphStore } from '@prdm/core';
+import { closeFeature, closureReadiness, createFeatureRequest, FalkorGraphDatabase, type GraphDatabase, parseDocument, type GraphStore } from '@prdm/core';
 import { createTenantDb } from '@prdm/db';
 import { createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
@@ -22,16 +22,16 @@ import { buildProjectSettings, saasProjectRoot } from '../../src/engine/pg-proje
 
 describe('PgProjectEngine server-managed collab-field writes (WO-250)', () => {
   let pg: PgTestDb;
-  let neo4j: Neo4jGraphDatabase;
+  let graphDb: GraphDatabase;
   let tmpRoot: string;
 
   beforeAll(async () => {
     pg = await openTestPg();
     tmpRoot = makeTmpDir();
     const config = testConfig(tmpRoot);
-    neo4j = Neo4jGraphDatabase.connect(config.neo4j);
-    await neo4j.verify();
-    await neo4j.migrate();
+    graphDb = FalkorGraphDatabase.connect(config.falkor);
+    await graphDb.verify();
+    await graphDb.migrate();
   });
 
   afterEach(async () => {
@@ -39,7 +39,7 @@ describe('PgProjectEngine server-managed collab-field writes (WO-250)', () => {
   });
 
   afterAll(async () => {
-    await neo4j.close();
+    await graphDb.close();
     removeDir(tmpRoot);
     await pg.close();
   });
@@ -49,7 +49,7 @@ describe('PgProjectEngine server-managed collab-field writes (WO-250)', () => {
     const fixture = await createProjectFixture(pg, { orgId: org.id });
     const project = await createTenantDb(pg.appPool).forOrg(org.id).projects.findById(fixture.id);
     if (!project) throw new Error('project fixture not found');
-    const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: saasProjectRoot(project.id) });
+    const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: saasProjectRoot(project.id) });
     await store.clear();
     // Deliberately no `hocuspocus` option: proves the `published_raw` write (the CRITICAL part of this
     // WO) needs no collab server/live editor involvement whatsoever, not even the machinery a real editor

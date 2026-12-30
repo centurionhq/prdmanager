@@ -1,4 +1,3 @@
-import { testNeo4jUri } from '@prdm/testkit';
 import { createHash } from 'node:crypto';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -11,26 +10,12 @@ export const REPO_ROOT = resolve(import.meta.dirname, '../../../..');
 export const CLI_DIST = resolve(REPO_ROOT, 'packages/cli/dist/index.js');
 export const MCP_DIST = resolve(REPO_ROOT, 'packages/mcp/dist/server.js');
 
-/** The throwaway, tmpfs-backed Neo4j instance this worktree's e2e/integration tests share (never the dev instance). */
-export const NEO4J_TEST_URI = testNeo4jUri();
-
 /** Fails fast with a clear instruction instead of a confusing MODULE_NOT_FOUND deep in a child process. */
 export function assertBuilt(): void {
   const missing = [CLI_DIST, MCP_DIST].filter((path) => !statSync(path, { throwIfNoEntry: false }));
   if (missing.length > 0) {
     throw new Error(`e2e requires a build: run "npm run build" at the repo root first (missing ${missing.join(', ')})`);
   }
-}
-
-/** Reads NEO4J_PASSWORD straight from the worktree's .env, without ever logging it. */
-export function readTestNeo4jPassword(): string {
-  const envPath = join(REPO_ROOT, '.env');
-  const content = readFileSync(envPath, 'utf8');
-  const match = /^NEO4J_PASSWORD=(.+)$/m.exec(content);
-  if (!match?.[1]) throw new Error('.env has no NEO4J_PASSWORD line');
-  const value = match[1].trim();
-  if (!value) throw new Error('.env NEO4J_PASSWORD is empty');
-  return value;
 }
 
 export interface RunResult {

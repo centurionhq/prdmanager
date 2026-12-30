@@ -17,12 +17,12 @@
 import { archiveWorkOrder, claimWorkOrder, CommitNotVerifiedError, completeWorkOrder, getWorkOrderContext } from '@prdm/core';
 import { archiveWorkOrderInputSchema, batchWorkOrdersInputSchema, can, claimWorkOrderInputSchema, completeWorkOrderInputSchema, type WorkOrderContextDto } from '@prdm/contracts';
 import { createTenantDb, findUserProfile } from '@prdm/db';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
 import { designIndexFor } from '../design/context-source.js';
-import { resolvePgProjectEngine, requireNeo4j } from '../engine/resolve-pg-project-engine.js';
+import { resolvePgProjectEngine, requireGraphDb } from '../engine/resolve-pg-project-engine.js';
 import type { ServerEnv } from '../env.js';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
 import { requireAppSession } from './app-session.js';
@@ -33,7 +33,7 @@ export interface RegisterProjectWorkOrderRoutesOptions {
   auth: Auth;
   pool: Pool;
   env: ServerEnv;
-  neo4j?: Neo4jGraphDatabase;
+  graphDb?: GraphDatabase;
 }
 
 interface WorkOrderRouteParams {
@@ -76,8 +76,8 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
       const { project, subject } = await resolveVisibleProject(pool, org, req.params.projectSlug, session.user.id);
       if (!can(subject, 'view')) throw new ForbiddenError();
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       const context = await getWorkOrderContext(engine.store, req.params.woId);
       if (!context) throw new NotFoundError();
       const designs = await designIndexFor(
@@ -103,8 +103,8 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
 
       const assignee = await resolveClaimAssignee(pool, session.user.id, parsedBody.data.assignee);
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       let result;
       try {
         result = await claimWorkOrder(engine, req.params.woId, assignee);
@@ -141,8 +141,8 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
       const parsed = completeWorkOrderInputSchema.safeParse(req.body ?? {});
       if (!parsed.success) throw validationError(parsed.error);
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       let result;
       try {
         result = await completeWorkOrder(engine, req.params.woId, { commitSha: parsed.data.commitSha });
@@ -184,8 +184,8 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
       const parsed = archiveWorkOrderInputSchema.safeParse(req.body ?? {});
       if (!parsed.success) throw validationError(parsed.error);
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       let result;
       try {
         result = await archiveWorkOrder(engine, req.params.woId, `dev:${session.user.id}`, parsed.data);
@@ -237,8 +237,8 @@ export function registerProjectWorkOrderRoutes(app: FastifyInstance, opts: Regis
 
       const assignee = action === 'claim' ? await resolveClaimAssignee(pool, session.user.id, parsed.data.assignee) : undefined;
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       const audit = createTenantDb(pool).forOrg(org.id).auditLog;
       const results: Array<{ id: string; ok: boolean; error?: string }> = [];
       for (const id of ids) {

@@ -1,5 +1,5 @@
 /** Sending comments to the designer (SDD-142, WO-961; PRD-046 R11.2). */
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import { openTestPg, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { createFakeLlmClient, type FakeLlmScript } from '../../src/agent/fake-llm-client.js';
@@ -31,7 +31,7 @@ async function setup() {
   const sendComments = (commentIds: unknown, cookie?: string) => context.send('POST', '/comments/send', { commentIds }, cookie);
   async function run(...script: FakeLlmScript) {
     const llm = createFakeLlmClient(script);
-    const runner = createDesignJobRunner({ pool: pg.appPool, neo4j: {} as Neo4jGraphDatabase, llmClient: llm, env: context.env, retryDelayMs: 1 });
+    const runner = createDesignJobRunner({ pool: pg.appPool, graphDb: {} as GraphDatabase, llmClient: llm, env: context.env, retryDelayMs: 1 });
     await runner.tick();
     await runner.idle();
     return llm;

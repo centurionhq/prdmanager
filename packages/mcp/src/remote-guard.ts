@@ -1,6 +1,6 @@
 /**
  * SDD-010 "Modo remoto", WO-191: the local stdio `prdm-graph` server — and every write-capable tool it
- * would otherwise register — refuses to run at all for a remote-linked repository. Its local Neo4j
+ * would otherwise register — refuses to run at all for a remote-linked repository. Its local graph
  * partition, if any, is not that project's source of truth once `.prdm.yaml` has a `remote` section;
  * `prdm mcp-proxy` (configured by `prdm link --mcp`) is what a code assistant should be pointed at
  * instead. Extracted into its own module (rather than living inline in `server.ts`) so it's testable

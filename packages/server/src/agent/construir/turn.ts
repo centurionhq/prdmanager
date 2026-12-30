@@ -3,7 +3,7 @@
  * those run in. The SSE mechanics are `../run-turn.ts`'s.
  */
 import type { ConstruirCard, ConstruirDocumentKind, ConstruirEvent, ConstruirTarget } from '@prdm/contracts';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import type { AgentConversationRecord, DesignRecord, DesignsRepository } from '@prdm/db';
 import type { Hocuspocus } from '@hocuspocus/server';
 import type { FastifyBaseLogger } from 'fastify';
@@ -12,7 +12,7 @@ import type { ConstruirAccess } from '../../api/construir-access.js';
 import { lookUpSystem } from '../../design/find-system.js';
 import type { DesignSystemCatalog } from '../../design/system-catalog.js';
 import { NotFoundError } from '../../errors.js';
-import { requireNeo4j } from '../../engine/resolve-pg-project-engine.js';
+import { requireGraphDb } from '../../engine/resolve-pg-project-engine.js';
 import type { ServerEnv } from '../../env.js';
 import { CONSTRUIR_RULES } from '../construir-prompt.js';
 import { composePrompt } from '../prompt/compose.js';
@@ -62,7 +62,7 @@ import { approvedScreensFor, type DesignSourceScope } from '../../design/context
 
 export interface ConstruirTurnDeps {
   pool: Pool;
-  neo4j?: Neo4jGraphDatabase;
+  graphDb?: GraphDatabase;
   hocuspocus: Hocuspocus;
   env: Pick<ServerEnv, 'documentReview'>;
   catalog: DesignSystemCatalog;
@@ -167,7 +167,7 @@ export async function prepareConstruirTurn(deps: ConstruirTurnDeps, input: Const
   const queued: ConstruirEvent[] = [];
   const toolCtx: AgentToolContext = {
     pool: deps.pool,
-    neo4j: requireNeo4j(deps.neo4j),
+    graphDb: requireGraphDb(deps.graphDb),
     orgId: access.org.id,
     project: access.project,
     document,

@@ -1,9 +1,9 @@
 {
   "metadata": {
     "name": "Product & Context Graph Engine",
-    "description": "Multi-project graph model (PRD-002/ADR-002): unified product, architecture, code and drift context, isolated per project inside a single Neo4j Community instance.",
-    "format": "mcp-neo4j-data-modeling DataModel (nodes/relationships/metadata); validated with mcp-neo4j-data-modeling@0.8.2 via scripts/validate-graph-model.mjs",
-    "sourceOfTruth": "packages/core/src/graph/migrations.ts (schema), packages/core/src/graph/queries.ts + store-write.ts + store-read.ts (shape), packages/core/src/domain/schema.ts + parser/frontmatter.ts (node/edge derivation)",
+    "description": "Multi-project graph model (PRD-002/ADR-002): unified product, architecture, code and drift context, isolated per project in FalkorDB, one graph per project.",
+    "format": "DataModel of nodes/relationships/metadata",
+    "sourceOfTruth": "packages/core/src/graph/falkor/queries.ts (schema and shape), packages/core/src/graph/snapshot-rows.ts, packages/core/src/domain/schema.ts + parser/frontmatter.ts (node/edge derivation)",
     "schemaVersion": 2
   },
   "nodes": [

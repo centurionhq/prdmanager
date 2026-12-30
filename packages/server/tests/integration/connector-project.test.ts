@@ -10,7 +10,7 @@ describe('project data source (WO-1100)', () => {
 
   async function ready() {
     const world = await server.setup(createFakeLlmClient([]));
-    const resolve = createDataResolver({ pool: server.pg.appPool, projectSource: createProjectSource({ pool: server.pg.appPool, neo4j: server.neo4j }) });
+    const resolve = createDataResolver({ pool: server.pg.appPool, projectSource: createProjectSource({ pool: server.pg.appPool, graphDb: server.graphDb }) });
     const ask = (userId: string, project = world.project) => resolve({ orgSlug: world.org.slug, projectSlug: project.slug, userId, sources: ['proyecto'] });
     return { ...world, ask };
   }

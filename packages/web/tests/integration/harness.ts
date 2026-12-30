@@ -16,7 +16,7 @@ export interface WebTestContext {
 }
 
 /**
- * Fixture repo + real Neo4j test instance + a fully wired `buildApp`, mirroring `packages/mcp/tests/integration`'s
+ * Fixture repo + real FalkorDB test instance + a fully wired `buildApp`, mirroring `packages/mcp/tests/integration`'s
  * setup but with `app.inject()` in place of an MCP client. Seeds the store with one `engine.refresh()` (same as
  * every MCP integration suite) so routes have real data to read; `buildApp` itself never calls `refresh`/`recover`.
  */

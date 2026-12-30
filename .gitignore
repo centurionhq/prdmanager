@@ -29,3 +29,4 @@ packages/server/test-results/
 .claude/agents/
 .hermes/
 .worktrees/
+/target/

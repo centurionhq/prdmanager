@@ -12,11 +12,11 @@
  * `publish_document`'s `version_id`/`content_hash`), plus a mandatory `reason`.
  */
 import { can, syncImpactsPathsInputSchema } from '@prdm/contracts';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
-import { resolvePgProjectEngine, requireNeo4j } from '../engine/resolve-pg-project-engine.js';
+import { resolvePgProjectEngine, requireGraphDb } from '../engine/resolve-pg-project-engine.js';
 import { computeImpactsPathsDrift, computeImpactsPathsNarrowing } from '../engine/impacts-paths-drift.js';
 import { applyImpactsPathsSync } from '../documents/apply-impacts-paths-sync.js';
 import type { ServerEnv } from '../env.js';
@@ -29,7 +29,7 @@ export interface RegisterImpactsPathsSyncRoutesOptions {
   auth: Auth;
   pool: Pool;
   env: ServerEnv;
-  neo4j?: Neo4jGraphDatabase;
+  graphDb?: GraphDatabase;
 }
 
 interface DocumentRouteParams {
@@ -50,8 +50,8 @@ export function registerImpactsPathsSyncRoutes(app: FastifyInstance, opts: Regis
       const { project, subject } = await resolveVisibleProject(pool, org, req.params.projectSlug, session.user.id);
       if (!can(subject, 'view')) throw new ForbiddenError();
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       const { docs } = await engine.scan();
       const drift = await computeImpactsPathsDrift(pool, org.id, project.id, docs, req.params.docId);
       const narrowing = await computeImpactsPathsNarrowing(pool, org.id, project.id, docs, req.params.docId);
@@ -73,8 +73,8 @@ export function registerImpactsPathsSyncRoutes(app: FastifyInstance, opts: Regis
       const parsed = syncImpactsPathsInputSchema.safeParse(req.body);
       if (!parsed.success) throw new ValidationError('invalid body');
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       const outcome = await applyImpactsPathsSync(
         { pool, orgId: org.id, projectId: project.id, engine },
         {

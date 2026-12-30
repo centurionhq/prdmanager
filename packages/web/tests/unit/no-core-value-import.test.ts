@@ -41,7 +41,7 @@ function findCoreValueImports(content: string): string[] {
  * `@prdm/core` import to be `import type` at compile time, but that guard only fires when a value from the import
  * is actually used as a value; this test is the belt-and-suspenders check the SDD explicitly asks for — it fails
  * loudly on any `from '@prdm/core'` import line under `src/client/**` that isn't `import type`/`export type`, so a
- * future edit can't silently drag `neo4j-driver`/`node:fs` into the browser bundle.
+ * future edit can't silently drag `falkordb`/`node:fs` into the browser bundle.
  */
 describe('web client never imports a value from @prdm/core', () => {
   it('every "@prdm/core" import/export specifier in src/client is type-only', () => {

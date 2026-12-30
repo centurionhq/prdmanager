@@ -1,6 +1,6 @@
 /** The agent reading what was attached to its conversation, as data and in pages (SDD-155, WO-1076). */
 import { createTenantDb, type NewAttachment } from '@prdm/db';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import { createOrganizationFixture, createProjectFixture, createUserFixture, openTestPg, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { buildFencedToolResultMessage } from '../../src/agent/fence.js';
@@ -35,7 +35,7 @@ async function setup() {
       { conversationId, uploadedBy: user.id, name: 'a.txt', mediaType: 'text/plain', content: Buffer.from('x'), width: null, height: null, extractedText: 'x', assetStem: null, assetExtension: null, ...over },
       LIMITS,
     )) as { id: string };
-  const ctx: AgentToolContext = { pool: pg.appPool, neo4j: undefined as unknown as Neo4jGraphDatabase, orgId: org.id, project, loadDocument: async () => null, conversationId: mine, requestedBy: user.id, loadSubject: async () => ({ orgRole: 'owner' }) };
+  const ctx: AgentToolContext = { pool: pg.appPool, graphDb: undefined as unknown as GraphDatabase, orgId: org.id, project, loadDocument: async () => null, conversationId: mine, requestedBy: user.id, loadSubject: async () => ({ orgRole: 'owner' }) };
   const call = async (args: unknown) => {
     const result = await executeAgentTool(ctx, [readAttachmentTool], 'read_attachment', JSON.stringify(args));
     return { ok: result.ok, raw: result.resultJson, body: JSON.parse(result.resultJson) as Record<string, any> };

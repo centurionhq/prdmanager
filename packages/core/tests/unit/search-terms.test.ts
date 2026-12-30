@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { buildLuceneQuery, extractQueryTerms } from '../../src/graph/lucene.js';
+import { extractQueryTerms } from '../../src/graph/search-terms.js';
 
 describe('extractQueryTerms', () => {
   test('lowercases, drops short tokens and stopwords, and deduplicates', () => {
@@ -17,21 +17,5 @@ describe('extractQueryTerms', () => {
   test('caps at 32 distinct terms', () => {
     const text = Array.from({ length: 40 }, (_, i) => `term${i}`).join(' ');
     expect(extractQueryTerms(text)).toHaveLength(32);
-  });
-});
-
-describe('buildLuceneQuery', () => {
-  test('joins extracted terms with OR', () => {
-    expect(buildLuceneQuery('dark mode graph')).toBe('dark OR mode OR graph');
-  });
-
-  test('returns null when there are no significant terms', () => {
-    expect(buildLuceneQuery('the and el la')).toBeNull();
-  });
-
-  test('strips characters that could inject Lucene syntax', () => {
-    const query = buildLuceneQuery('graph") OR score:99 --');
-    expect(query).not.toBeNull();
-    expect(query).not.toMatch(/[():"]/);
   });
 });

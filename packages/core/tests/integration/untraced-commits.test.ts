@@ -5,7 +5,7 @@ import type { CommitsWindow } from '../../src/graph/types.js';
 import { getMetrics } from '../../src/metrics/metrics.js';
 import { createFixtureRepo, doc, openTestDb, removeDir, testConfig } from '@prdm/testkit';
 
-/** SDD-080 WO-A: los invariantes de `untracedCommits` contra Neo4j real. */
+/** SDD-080 WO-A: los invariantes de `untracedCommits` contra FalkorDB real. */
 const DOCS = [
   doc('id: MRD-001\ntype: MRD\ntitle: Market', 'market'),
   doc('id: PRD-001\ntype: PRD\ntitle: Product\nimplements: [MRD-001]', 'product'),

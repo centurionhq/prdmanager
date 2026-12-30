@@ -16,12 +16,12 @@
  */
 import { attributeIssue, sha256, type DriftIssue } from '@prdm/core';
 import { can, codeReportResponseSchema, driftIssueDtoSchema, driftReportDetailSchema, type DriftIssueDto, type DriftReportDetailDto } from '@prdm/contracts';
-import type { Neo4jGraphDatabase, ParsedDoc } from '@prdm/core';
+import type { GraphDatabase, ParsedDoc } from '@prdm/core';
 import { getCodeReportById } from '@prdm/db';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
-import { resolvePgProjectEngine, requireNeo4j } from '../engine/resolve-pg-project-engine.js';
+import { resolvePgProjectEngine, requireGraphDb } from '../engine/resolve-pg-project-engine.js';
 import type { ServerEnv } from '../env.js';
 import { ForbiddenError, NotFoundError } from '../errors.js';
 import { requireAppSession } from './app-session.js';
@@ -32,7 +32,7 @@ export interface RegisterProjectDriftIssueRoutesOptions {
   auth: Auth;
   pool: Pool;
   env: ServerEnv;
-  neo4j?: Neo4jGraphDatabase;
+  graphDb?: GraphDatabase;
 }
 
 interface ProjectRouteParams {
@@ -76,8 +76,8 @@ export function registerProjectDriftIssueRoutes(app: FastifyInstance, opts: Regi
       const { project, subject } = await resolveVisibleProject(pool, org, req.params.projectSlug, session.user.id);
       if (!can(subject, 'view')) throw new ForbiddenError();
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       const [scan, report] = await Promise.all([engine.scan(), engine.inspect()]);
       const detectedAt = new Date().toISOString();
       const issues = report.issues.map((issue) => driftIssueDtoSchema.parse(toDriftIssueDto(issue, scan.docs, detectedAt)));
@@ -97,8 +97,8 @@ export function registerProjectDriftIssueRoutes(app: FastifyInstance, opts: Regi
       const row = await getCodeReportById(pool, { projectId: project.id, orgId: org.id, reportId: req.params.reportId });
       if (!row) throw new NotFoundError();
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       const scan = await engine.scan();
 
       const parsedResult = codeReportResponseSchema.safeParse(row.result);

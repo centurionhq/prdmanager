@@ -208,7 +208,7 @@ function main() {
   console.log('pre-commit runs: typecheck and the unit tests related to the staged files, at once. Tests with databases run on pre-push.');
   console.log('pre-push runs: build, test:unit, test:services:check, test:db, Playwright e2e.');
   console.log('Skip either with PRDM_SKIP_HOOKS=1, or per-command with git commit/push --no-verify.');
-  console.log('CI never validates against Neo4j/Postgres -- skipping pre-push means the change ships with no DB validation at all.');
+  console.log('CI never validates against FalkorDB/Postgres -- skipping pre-push means the change ships with no DB validation at all.');
 }
 
 // Only run as a CLI, never on import (so tests can import the pure helpers above without side effects).

@@ -6,7 +6,7 @@
 import type { UntracedCommitClass } from './types.js';
 
 /** Mismo literal que se pasa como `$bookkeepingSubject` al Cypher y que compila `classifyCommit`.
- * Ojo: Neo4j evalúa `=~` como match COMPLETO (Java `matches()`), no como búsqueda — de ahí el `.*$`
+ * Ojo: el motor de grafos evalúa `=~` como match COMPLETO (Java `matches()`), no como búsqueda — de ahí el `.*$`
  * final: sin él, `=~` exigiría que el subject termine justo después del prefijo. */
 export const BOOKKEEPING_SUBJECT_PATTERN = '^(chore|docs|build|ci)(\\(|:|!)?\\b.*$';
 export const BOOKKEEPING_PATH_PREFIXES = ['docs/', '.prdm/', 'design/'] as const;

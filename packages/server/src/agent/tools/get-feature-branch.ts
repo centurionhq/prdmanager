@@ -26,7 +26,7 @@ export const getFeatureBranchTool: AgentTool<z.infer<typeof inputSchema>> = {
     const subject = await ctx.loadSubject();
     if (!can(subject, 'view')) throw new AgentToolPermissionError();
 
-    const engine = resolvePgProjectEngine(ctx.pool, ctx.neo4j, ctx.orgId, ctx.project);
+    const engine = resolvePgProjectEngine(ctx.pool, ctx.graphDb, ctx.orgId, ctx.project);
     const node = await engine.store.getNode(input.featureId);
     if (!node) return { found: false };
     const subgraph = await engine.store.branch(input.featureId);

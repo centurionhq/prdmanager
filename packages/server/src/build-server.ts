@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import compressPlugin from '@fastify/compress';
 import rateLimitPlugin, { type FastifyRateLimitStoreCtor } from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import { buildPgOidcJtiStore, type OidcJtiStore } from '@prdm/db';
 import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastify';
 import type { JWTVerifyGetKey } from 'jose';
@@ -162,8 +162,8 @@ export interface BuildServerDeps {
   pluginRepoDir?: string;
   /** The graph store every project's `PgProjectEngine` outbox projection writes to (SDD-007, WO-137).
    * Optional so every existing test that never touches a document/graph route keeps working unchanged;
-   * a route that actually needs one calls `requireNeo4j` (`./engine/resolve-pg-project-engine.js`). */
-  neo4j?: Neo4jGraphDatabase;
+   * a route that actually needs one calls `requireGraphDb` (`./engine/resolve-pg-project-engine.js`). */
+  graphDb?: GraphDatabase;
   /** Test-only: a manually-advanced `CollabScheduler` (`./collab/scheduler.js`) so a WO-148 revalidation
    * test never waits out a real 60-second interval. Production leaves this unset (the real `setInterval`). */
   collabScheduler?: CollabScheduler;
@@ -206,7 +206,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
     rateLimitStore,
     staticDir,
     pluginRepoDir,
-    neo4j,
+    graphDb,
     collabScheduler = realCollabScheduler,
     designSystems = createShippedDesignSystems(),
     collabBatchScheduler = realCollabBatchScheduler,
@@ -338,7 +338,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
         accessRequestRateLimiter: buildAccessRequestRateLimiter(app),
       });
       registerProjectRoutes(app, { auth, pool, env, collabRevocationHub });
-      registerProjectOverviewRoutes(app, { auth, pool, env, neo4j });
+      registerProjectOverviewRoutes(app, { auth, pool, env, graphDb });
       registerDocumentRoutes(app, { auth, pool, env, collabRevocationHub });
       const hocuspocus = registerCollabRoute(app, {
         auth,
@@ -349,9 +349,9 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
         batchScheduler: collabBatchScheduler,
         persistDebounce: collabPersistDebounce,
         clock,
-        neo4j,
+        graphDb,
       });
-      registerDocumentPublishRoute(app, { auth, pool, env, neo4j, designSystems });
+      registerDocumentPublishRoute(app, { auth, pool, env, graphDb, designSystems });
       registerDesignPreviewRoutes(app, { auth, pool, env });
       registerCatalogRoutes(app, { auth, pool, env, catalog: createShippedCatalog() });
       registerCatalogUserRoutes(app, { auth, pool, env });
@@ -375,7 +375,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerDesignSystemTransferRoutes(app, { auth, pool, env, catalog: designSystems });
       registerMediaRoutes(app, { auth, pool, env, media: createDisabledMediaProvider() });
       const connectorFetcher = deps.connectorFetcher ?? connectorFetcherFrom(pool, env, createConnectorEgress(env, (entry) => app.log.info({ egress: entry }, 'outbound request')));
-      const projectSource = neo4j && createProjectSource({ pool, neo4j });
+      const projectSource = graphDb && createProjectSource({ pool, graphDb });
       registerConnectorRoutes(app, { auth, pool, env, fetcher: connectorFetcher, projectSource });
       registerDocumentBlameRoute(app, { auth, pool, env, blameCache: createBlameCache() });
       registerDocumentVersionRoutes(app, { auth, pool, env, hocuspocus });
@@ -384,8 +384,8 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
         // One runner and one rate limiter for every agent route family: both limits are per user.
         turnRunner = createAgentTurnRunner({ pool, env, llmClient, model: env.deepseek?.model, clock, agentStreamRevocationHub });
         const agentRateLimiter = buildAgentRateLimiter(app, env.agentQuotas.rpmPerUser);
-        registerDocumentAgentRoutes(app, { auth, pool, env, neo4j, hocuspocus, turnRunner, rateLimiter: agentRateLimiter });
-        const construir = { auth, pool, env, neo4j, hocuspocus, turnRunner, rateLimiter: agentRateLimiter, catalog: designSystems, exchange: { exporter, importer }, dataSources: projectSource && { fetcher: connectorFetcher, projectSource } };
+        registerDocumentAgentRoutes(app, { auth, pool, env, graphDb, hocuspocus, turnRunner, rateLimiter: agentRateLimiter });
+        const construir = { auth, pool, env, graphDb, hocuspocus, turnRunner, rateLimiter: agentRateLimiter, catalog: designSystems, exchange: { exporter, importer }, dataSources: projectSource && { fetcher: connectorFetcher, projectSource } };
         registerConstruirConversationRoutes(app, construir);
         registerConstruirCardRoutes(app, construir);
         registerConstruirUndoRoutes(app, construir);
@@ -394,27 +394,27 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
         registerPreferenceRoutes(app, construir);
         registerConstruirMetricsRoutes(app, construir);
       }
-      registerDriftRoutes(app, { auth, pool, env, neo4j });
+      registerDriftRoutes(app, { auth, pool, env, graphDb });
       registerForcePushOverrideRoutes(app, { auth, pool, env });
-      registerGraphRoutes(app, { auth, pool, env, neo4j });
-      registerLineBoardRoutes(app, { auth, pool, env, neo4j });
-      registerProjectMetricsRoutes(app, { auth, pool, env, neo4j });
-      registerProjectWorkOrderRoutes(app, { auth, pool, env, neo4j });
-      registerProjectFeedbackRoutes(app, { auth, pool, env, neo4j });
-      registerProjectDriftIssueRoutes(app, { auth, pool, env, neo4j });
-      registerProjectCodeHistoryRoutes(app, { auth, pool, env, neo4j });
+      registerGraphRoutes(app, { auth, pool, env, graphDb });
+      registerLineBoardRoutes(app, { auth, pool, env, graphDb });
+      registerProjectMetricsRoutes(app, { auth, pool, env, graphDb });
+      registerProjectWorkOrderRoutes(app, { auth, pool, env, graphDb });
+      registerProjectFeedbackRoutes(app, { auth, pool, env, graphDb });
+      registerProjectDriftIssueRoutes(app, { auth, pool, env, graphDb });
+      registerProjectCodeHistoryRoutes(app, { auth, pool, env, graphDb });
       registerAuditLogRoutes(app, { auth, pool, env });
-      registerCloseFeatureRoutes(app, { auth, pool, env, neo4j, hocuspocus });
-      registerImpactsPathsSyncRoutes(app, { auth, pool, env, neo4j });
+      registerCloseFeatureRoutes(app, { auth, pool, env, graphDb, hocuspocus });
+      registerImpactsPathsSyncRoutes(app, { auth, pool, env, graphDb });
       registerProfileRoutes(app, { auth, pool, env });
       registerInvitationAcceptRoute(app, { auth, pool, env, rateLimiter: buildInvitationAcceptRateLimiter(app) });
       registerTokenRoutes(app, { auth, pool, env, clock });
       registerCiTokenRoutes(app, { auth, pool, env, clock });
       registerV1MeRoute(app, { pool });
       registerGovernanceRoutes(app, { pool });
-      registerCodeReportRoutes(app, { pool, neo4j, rateLimiter: buildCodeReportRateLimiter(app), scannedDocsCache });
+      registerCodeReportRoutes(app, { pool, graphDb, rateLimiter: buildCodeReportRateLimiter(app), scannedDocsCache });
       registerPolicyDocsRoutes(app, { pool });
-      registerMcpRemoteRoutes(app, { pool, neo4j, designSystems, rateLimiter: buildMcpToolRateLimiter(app, DEFAULT_MCP_TOOL_RATE_LIMIT_PER_MINUTE) });
+      registerMcpRemoteRoutes(app, { pool, graphDb, designSystems, rateLimiter: buildMcpToolRateLimiter(app, DEFAULT_MCP_TOOL_RATE_LIMIT_PER_MINUTE) });
       registerImportRoutes(app, { pool, rateLimiter: buildImportRateLimiter(app) });
       if (pluginRepoDir) registerPluginGitRoutes(app, { repoDir: pluginRepoDir, rateLimiter: buildPluginGitRateLimiter(app) });
     });

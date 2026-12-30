@@ -1,6 +1,6 @@
 /**
  * Local mutating CLI commands refuse when the repository is linked to a remote project (SDD-010 "Modo
- * remoto", WO-191). Every case here runs against a `version: 2` `.prdm.yaml` with no Neo4j fixture at
+ * remoto", WO-191). Every case here runs against a `version: 2` `.prdm.yaml` with no FalkorDB fixture at
  * all — the guard must fire before `withContext` ever tries to open a database connection.
  */
 import { writeFileSync } from 'node:fs';
@@ -87,7 +87,7 @@ describe('mutating CLI commands reject in remote mode (WO-191)', () => {
 
   test('read-only "wo list" is not caught by the mutating-command guard', async () => {
     const code = await run('wo', 'list');
-    expect(code).not.toBe(0); // no Neo4j fixture in this suite; it still fails, just not with the remote-guard message
+    expect(code).not.toBe(0); // no FalkorDB fixture in this suite; it still fails, just not with the remote-guard message
     expect(stderr.some((l) => l.includes('not available for a remote-linked project'))).toBe(false);
   });
 });

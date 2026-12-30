@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import type { Neo4jGraphDatabase } from '../../src/graph/database.js';
+import type { GraphDatabase } from '../../src/graph/types.js';
 import type { GraphStore } from '../../src/graph/types.js';
 import { createFixtureRepo, doc, openTestDb, removeDir, testConfig } from '@prdm/testkit';
 
 let root: string;
-let db: Neo4jGraphDatabase;
+let db: GraphDatabase;
 let store: GraphStore;
 
 const OLD_SHA = '1'.repeat(40);

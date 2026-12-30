@@ -53,7 +53,7 @@ import { can, type PermissionSubject } from '@prdm/contracts';
 import { createTenantDb, findMembership, findUserProfile, resolveProjectByGraphProjectId, type OrgRole, type ProjectRecord } from '@prdm/db';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import { isOrgAdmin } from './projects.js';
 import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import { createMcpDesigns } from './mcp-designs.js';
@@ -82,7 +82,7 @@ const SERVER_VERSION = readServerVersion();
 
 export interface RegisterMcpRemoteRoutesOptions {
   pool: Pool;
-  neo4j?: Neo4jGraphDatabase;
+  graphDb?: GraphDatabase;
   rateLimiter: McpToolRateLimiter;
   /** The design systems the server ships, for `read_design_system`. */
   designSystems: DesignSystemCatalog;
@@ -230,15 +230,15 @@ async function auditToolCall(pool: Pool, orgId: string, projectId: string | unde
     });
 }
 
-async function buildRemoteDeps(pool: Pool, neo4j: Neo4jGraphDatabase, orgId: string, project: ProjectRecord, designSystems: DesignSystemCatalog): Promise<PrdmDeps> {
-  const engine = resolvePgProjectEngine(pool, neo4j, orgId, project, undefined, designSystems);
+async function buildRemoteDeps(pool: Pool, graphDb: GraphDatabase, orgId: string, project: ProjectRecord, designSystems: DesignSystemCatalog): Promise<PrdmDeps> {
+  const engine = resolvePgProjectEngine(pool, graphDb, orgId, project, undefined, designSystems);
   const documents = buildRemoteDocumentsPort(pool, orgId, project, engine);
   const designsForDocuments = (docIds: string[], orderText: string) => designIndexFor({ pool, orgId, projectId: project.id }, docIds, orderText);
   return { config: buildPrdmConfig(project), store: engine.store, engine, documents, designsForDocuments };
 }
 
 async function handleProjectMcpPost(req: FastifyRequest<{ Params: McpRouteParams }>, reply: FastifyReply, opts: RegisterMcpRemoteRoutesOptions): Promise<void> {
-  const { pool, neo4j, rateLimiter } = opts;
+  const { pool, graphDb, rateLimiter } = opts;
   const token = req.token!;
 
   if (rejectUntrustedOrigin(req, reply)) return;
@@ -275,8 +275,8 @@ async function handleProjectMcpPost(req: FastifyRequest<{ Params: McpRouteParams
     return;
   }
 
-  if (!neo4j) throw new Error('graph store not configured for this server instance');
-  const deps = await buildRemoteDeps(pool, neo4j, resolved.orgId, project, opts.designSystems);
+  if (!graphDb) throw new Error('graph store not configured for this server instance');
+  const deps = await buildRemoteDeps(pool, graphDb, resolved.orgId, project, opts.designSystems);
 
   // A missing `user_profile` row (should never happen for a real signed-up user — see
   // `register-auth.ts`'s own hook — but defensive rather than 404ing an otherwise-legitimate

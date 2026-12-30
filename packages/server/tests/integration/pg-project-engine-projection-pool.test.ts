@@ -3,7 +3,7 @@
  * writes must go through that same connection. Otherwise concurrent `recover()` calls (one per read tool
  * call) fill the pool with lock waiters and the holder can never get the second connection it needs.
  */
-import { Neo4jGraphDatabase, type GraphStore } from '@prdm/core';
+import { FalkorGraphDatabase, type GraphDatabase, type GraphStore } from '@prdm/core';
 import { createPool, createTenantDb } from '@prdm/db';
 import { createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, testPgConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import type { Pool } from 'pg';
@@ -34,16 +34,16 @@ async function withinDeadline<T>(work: Promise<T>): Promise<T> {
 
 describe('PgProjectEngine projection under a small pool', () => {
   let pg: PgTestDb;
-  let neo4j: Neo4jGraphDatabase;
+  let graphDb: GraphDatabase;
   let tmpRoot: string;
   const pools: Pool[] = [];
 
   beforeAll(async () => {
     pg = await openTestPg();
     tmpRoot = makeTmpDir();
-    neo4j = Neo4jGraphDatabase.connect(testConfig(tmpRoot).neo4j);
-    await neo4j.verify();
-    await neo4j.migrate();
+    graphDb = FalkorGraphDatabase.connect(testConfig(tmpRoot).falkor);
+    await graphDb.verify();
+    await graphDb.migrate();
   });
 
   afterEach(async () => {
@@ -54,7 +54,7 @@ describe('PgProjectEngine projection under a small pool', () => {
   });
 
   afterAll(async () => {
-    await neo4j.close();
+    await graphDb.close();
     removeDir(tmpRoot);
     await pg.close();
   });
@@ -83,7 +83,7 @@ describe('PgProjectEngine projection under a small pool', () => {
     const fixture = await createProjectFixture(pg, { orgId: org.id });
     const project = await createTenantDb(pg.appPool).forOrg(org.id).projects.findById(fixture.id);
     if (!project) throw new Error('project fixture not found');
-    const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: saasProjectRoot(project.id) });
+    const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: saasProjectRoot(project.id) });
     await store.clear();
     await markDirty(project.id);
     const settings = buildProjectSettings(project);

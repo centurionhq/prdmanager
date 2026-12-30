@@ -27,17 +27,17 @@ afterEach(() => root && removeDir(root));
 
 /**
  * WO-124/SDD-007: `Engine` implements the narrow `ProjectEngine` port domain functions are typed against.
- * `settings` must omit `root`/`neo4j` (SaaS values never come from a filesystem path or a db connection);
+ * `settings` must omit `root`/`falkor` (SaaS values never come from a filesystem path or a db connection);
  * `scan()` must behave like `EngineOps.scan()`; `lastReport()` must return saved state without recomputing.
  */
 describe('Engine as ProjectEngine', () => {
-  test('settings excludes root and neo4j but keeps every other PrdmConfig field', async () => {
+  test('settings excludes root and graphDb but keeps every other PrdmConfig field', async () => {
     root = createFixtureRepo();
     const config = testConfig(root);
     const engine: ProjectEngine = new Engine(config, fakeStore());
 
     expect(engine.settings).not.toHaveProperty('root');
-    expect(engine.settings).not.toHaveProperty('neo4j');
+    expect(engine.settings).not.toHaveProperty('falkor');
     expect(engine.settings.docsDir).toBe(config.docsDir);
     expect(engine.settings.folders).toEqual(config.folders);
     expect(engine.settings.lifecycle).toEqual(config.lifecycle);

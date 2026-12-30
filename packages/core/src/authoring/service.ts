@@ -38,7 +38,7 @@ export interface AuthoringServiceDeps {
 
 /**
  * Conversational authoring surface (SDD-002 "Autoría conversacional"): holds in-memory draft sessions,
- * validates them against the live repository state with no Neo4j I/O, and commits them through the engine's
+ * validates them against the live repository state with no graph I/O, and commits them through the engine's
  * journaled atomic transaction so a failure at any point (including the final graph snapshot) leaves no trace.
  */
 export class AuthoringService {

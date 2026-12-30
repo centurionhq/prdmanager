@@ -3,7 +3,7 @@ import { attachArtifact } from '../../src/artifacts/ingest.js';
 import type { PrdmConfig } from '../../src/config.js';
 import { Engine } from '../../src/engine.js';
 import { createFeatureRequest, submitFeedback } from '../../src/feedback/ingest.js';
-import type { Neo4jGraphDatabase } from '../../src/graph/database.js';
+import type { GraphDatabase } from '../../src/graph/types.js';
 import type { GraphStore } from '../../src/graph/types.js';
 import { generateProjectId, renderProjectFile, type ProjectFileSettings } from '../../src/project/file.js';
 import { DEFAULT_AUTHORING, DEFAULT_GIT, DEFAULT_LIFECYCLE, type FolderMap } from '../../src/project/types.js';
@@ -24,7 +24,7 @@ const CUSTOM_FOLDERS: FolderMap = {
 
 let root: string;
 let config: PrdmConfig;
-let db: Neo4jGraphDatabase;
+let db: GraphDatabase;
 let store: GraphStore;
 let engine: Engine;
 

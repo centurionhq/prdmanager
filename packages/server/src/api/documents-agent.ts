@@ -18,7 +18,7 @@
  */
 import { can, sendAgentMessageInputSchema, stopConstruirTurnInputSchema } from '@prdm/contracts';
 import { createTenantDb, type AgentMessageRecord, type AgentProposalRecord } from '@prdm/db';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import type { Hocuspocus } from '@hocuspocus/server';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
@@ -29,7 +29,7 @@ import type { AgentTurnRunner } from '../agent/run-turn.js';
 import { ALL_AGENT_TOOLS, type AgentToolContext } from '../agent/tools/index.js';
 import { acceptAgentProposal, ProposalNotFoundError as AcceptProposalNotFoundError, ProposalNotPendingError as AcceptProposalNotPendingError } from '../collab/accept-agent-proposal.js';
 import { rejectAgentProposal, ProposalNotFoundError as RejectProposalNotFoundError, ProposalNotPendingError as RejectProposalNotPendingError } from '../collab/reject-agent-proposal.js';
-import { requireNeo4j } from '../engine/resolve-pg-project-engine.js';
+import { requireGraphDb } from '../engine/resolve-pg-project-engine.js';
 import type { ServerEnv } from '../env.js';
 import { ConflictError, ForbiddenError, NotFoundError, RateLimitedError, ValidationError } from '../errors.js';
 import type { AgentRateLimiter } from '../rate-limit/agent-rate-limits.js';
@@ -42,7 +42,7 @@ export interface RegisterDocumentAgentRoutesOptions {
   auth: Auth;
   pool: Pool;
   env: ServerEnv;
-  neo4j?: Neo4jGraphDatabase;
+  graphDb?: GraphDatabase;
   /** WO-898: the shared SSE turn runner; `build-server.ts` builds one only when a model is configured. */
   turnRunner: AgentTurnRunner;
   /** WO-174: accept applies a proposal as a direct-connection server transaction, same as `../collab/restore.js`. */
@@ -99,7 +99,7 @@ interface DocumentRouteParams {
 export { disableRequestTimeout } from '../agent/run-turn.js';
 
 export function registerDocumentAgentRoutes(app: FastifyInstance, opts: RegisterDocumentAgentRoutesOptions): void {
-  const { auth, pool, env, neo4j, hocuspocus, rateLimiter, turnRunner } = opts;
+  const { auth, pool, env, graphDb, hocuspocus, rateLimiter, turnRunner } = opts;
 
   // WO-176: lets the chat panel restore the caller's own conversation (transcript + proposals) on mount,
   // rather than losing it on every page refresh — same "private per document+owner" scope as the POST
@@ -172,7 +172,7 @@ export function registerDocumentAgentRoutes(app: FastifyInstance, opts: Register
 
           const toolCtx: AgentToolContext = {
             pool,
-            neo4j: requireNeo4j(neo4j),
+            graphDb: requireGraphDb(graphDb),
             orgId: org.id,
             project,
             document: existing.document,

@@ -1,5 +1,5 @@
 /**
- * `prdm mcp-proxy` (SDD-010 "MCP remoto", WO-189). Never opens a Neo4j/database context — it only relays
+ * `prdm mcp-proxy` (SDD-010 "MCP remoto", WO-189). Never opens a graph/database context — it only relays
  * stdio JSON-RPC to the remote server's `/mcp/:graphProjectId`.
  */
 import type { Command } from 'commander';

@@ -11,7 +11,7 @@ const base = {
   SMTP_HOST: 'h',
   SMTP_PORT: '25',
   SMTP_FROM: 'a@b.test',
-  NEO4J_PASSWORD: 'x',
+  FALKORDB_PASSWORD: 'x',
 };
 
 describe('preview configuration', () => {

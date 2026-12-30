@@ -10,7 +10,7 @@ import {
   sha256,
   type Baseline,
   type GraphStore,
-  type Neo4jGraphDatabase,
+  type GraphDatabase,
   type ParsedDoc,
   type PrdmConfig,
 } from '@prdm/core';
@@ -18,7 +18,7 @@ import { commitAll, gitInit, makeTmpDir, openTestDb, removeDir, testConfig, writ
 
 let root = '';
 let config: PrdmConfig;
-let db: Neo4jGraphDatabase | undefined;
+let db: GraphDatabase | undefined;
 let store: GraphStore;
 let engine: Engine;
 

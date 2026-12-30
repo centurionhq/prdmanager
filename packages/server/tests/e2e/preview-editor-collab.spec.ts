@@ -14,7 +14,7 @@
  * last, the untouched line's stays with whoever typed it first), rather than every block trivially blaming
  * the same single user regardless of what this WO's fix does.
  *
- * Reuses `./harness.ts`'s real-server bootstrap (real Postgres/Neo4j, the real built `@prdm/app` bundle) —
+ * Reuses `./harness.ts`'s real-server bootstrap (real Postgres/FalkorDB, the real built `@prdm/app` bundle) —
  * same convention as `full-journey.spec.ts`/`accessibility.spec.ts`, never a second parallel setup.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';

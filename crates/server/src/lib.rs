@@ -1,0 +1,33 @@
+//! The always-on Rust front of the prdm server (SDD-175 phase 1).
+
+pub mod auth;
+pub mod config;
+mod forwarded;
+mod proxy;
+
+use axum::{extract::Request, routing::get, Json, Router};
+use config::Config;
+use tower_http::trace::TraceLayer;
+
+/// Liveness of the gateway itself. Under its own prefix so it never hides a route of the Node server.
+pub const HEALTH_PATH: &str = "/_gateway/health";
+
+/// The gateway's router: its own health, and everything else to the Node server. Serve it with
+/// `into_make_service_with_connect_info::<SocketAddr>()`: the proxy needs the peer's address.
+///
+/// # Panics
+/// If the HTTP client cannot be built.
+pub fn app(config: &Config) -> Router {
+    Router::new()
+        .route(
+            HEALTH_PATH,
+            get(|| async { Json(std::collections::BTreeMap::from([("status", "ok")])) }),
+        )
+        .fallback_service(proxy::router(config))
+        .layer(
+            // The query string stays out of the logs: it can carry tokens.
+            TraceLayer::new_for_http().make_span_with(|request: &Request| {
+                tracing::info_span!("request", method = %request.method(), path = request.uri().path())
+            }),
+        )
+}

@@ -14,7 +14,7 @@ import process from 'node:process';
 import { setTimeout as wait } from 'node:timers/promises';
 import { z } from 'zod';
 import { can, CONSTRUIR_BRIEF_MAX_LENGTH, DESIGN_COMMENTS_SEND_MAX, type PermissionSubject } from '@prdm/contracts';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import { createTenantDb, findMembership, type AgentJobRecord, type DesignRecord, type ProjectRecord } from '@prdm/db';
 import { withProjectSkills } from '../catalog/user-skills.js';
 import { ANTI_GENERIC_PATH, createReadingLedger, loadSkillCatalog, type SkillCatalog } from '@prdm/design-content';
@@ -103,7 +103,7 @@ const DESIGNER_RULES = [
 
 export interface GenerateJobDeps {
   pool: Pool;
-  neo4j: Neo4jGraphDatabase;
+  graphDb: GraphDatabase;
   llmClient: LlmClient;
   env: Pick<ServerEnv, 'agentQuotas' | 'designCritique'>;
   model?: string;
@@ -171,7 +171,7 @@ function antiGenericRules(skills: SkillCatalog): string {
 }
 
 async function prepare(deps: GenerateJobDeps, job: AgentJobRecord, context: JobContext, scope: Scope, skills: SkillCatalog, systems: DesignSystemCatalog, comments?: SentComments): Promise<Run> {
-  const { pool, neo4j } = deps;
+  const { pool, graphDb } = deps;
   const { design, project, request } = scope;
   const repos = createTenantDb(pool).forOrg(job.orgId);
   const documents = repos.forProject(project.id).documents;
@@ -182,7 +182,7 @@ async function prepare(deps: GenerateJobDeps, job: AgentJobRecord, context: JobC
   let writes = (await repos.designs.listRevisions(design.id)).filter((revision) => revision.origin === 'agent' && revision.createdAt >= startedAt).length;
   const toolCtx: AgentToolContext = {
     pool,
-    neo4j,
+    graphDb,
     orgId: job.orgId,
     project,
     document,

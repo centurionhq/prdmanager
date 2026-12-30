@@ -2,7 +2,7 @@
  * WO-340 — `GET .../drift/issues` and `GET .../drift/reports/:reportId`: `inspect()`'s issues enriched
  * with `attributeIssue`, and a `code_reports` row unfolded into its individual issues.
  */
-import { Neo4jGraphDatabase } from '@prdm/core';
+import { FalkorGraphDatabase, type GraphDatabase } from '@prdm/core';
 import { createCiToken, recordCodeReport } from '@prdm/db';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
@@ -13,7 +13,7 @@ import { seedUser } from '../helpers/seed-auth.js';
 
 describe('GET .../drift/issues and .../drift/reports/:reportId (WO-340)', () => {
   let pg: PgTestDb;
-  let neo4j: Neo4jGraphDatabase;
+  let graphDb: GraphDatabase;
   let tmpRoot: string;
   let env: ReturnType<typeof buildTestServerEnv>;
   const AUTH_HOST = () => ({ host: new URL(env.publicUrl).host });
@@ -23,10 +23,10 @@ describe('GET .../drift/issues and .../drift/reports/:reportId (WO-340)', () => 
     pg = await openTestPg();
     tmpRoot = makeTmpDir();
     const config = testConfig(tmpRoot);
-    neo4j = Neo4jGraphDatabase.connect(config.neo4j);
-    await neo4j.verify();
-    await neo4j.migrate();
-    env = buildTestServerEnv({ neo4j: config.neo4j });
+    graphDb = FalkorGraphDatabase.connect(config.falkor);
+    await graphDb.verify();
+    await graphDb.migrate();
+    env = buildTestServerEnv({ falkor: config.falkor });
   });
 
   afterEach(async () => {
@@ -34,13 +34,13 @@ describe('GET .../drift/issues and .../drift/reports/:reportId (WO-340)', () => 
   });
 
   afterAll(async () => {
-    await neo4j.close();
+    await graphDb.close();
     removeDir(tmpRoot);
     await pg.close();
   });
 
   function buildApp() {
-    return buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, neo4j });
+    return buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, graphDb });
   }
 
   async function signIn(app: ReturnType<typeof buildServer>, email: string): Promise<string> {
@@ -55,7 +55,7 @@ describe('GET .../drift/issues and .../drift/reports/:reportId (WO-340)', () => 
     const org = await createOrganizationFixture(pg);
     await createMemberFixture(pg, { organizationId: org.id, userId: owner.id, role: 'owner' });
     const project = await createProjectFixture(pg, { orgId: org.id });
-    const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
+    const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
     await store.clear();
     const featureContent = '---\nid: FR-001\ntype: FR\ntitle: "Example feature"\njustified_by: []\n---\n\n## Solicitud\n';
     await pg.ownerPool.query(
@@ -88,7 +88,7 @@ describe('GET .../drift/issues and .../drift/reports/:reportId (WO-340)', () => 
     const projectA = await createProjectFixture(pg, { orgId: org.id });
     const projectB = await createProjectFixture(pg, { orgId: org.id });
     for (const project of [projectA, projectB]) {
-      const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
+      const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
       await store.clear();
     }
     const ciToken = await createCiToken(pg.appPool, {

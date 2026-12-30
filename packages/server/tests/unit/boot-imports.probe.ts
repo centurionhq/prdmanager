@@ -10,7 +10,7 @@ registerHooks({
   },
 });
 
-const { Neo4jGraphDatabase } = await import('@prdm/core');
+const { FalkorGraphDatabase } = await import('@prdm/core');
 const { createPool } = await import('@prdm/db');
 const { buildServer } = await import('../../src/build-server.js');
 const { resolveServerEnv } = await import('../../src/env.js');
@@ -27,14 +27,12 @@ const env = resolveServerEnv({
   SMTP_HOST: '127.0.0.1',
   SMTP_PORT: '1',
   SMTP_FROM: 'a@b.co',
-  NEO4J_URI: 'bolt://127.0.0.1:1',
-  NEO4J_USERNAME: 'n',
-  NEO4J_PASSWORD: 'dummydummy',
-  NEO4J_DATABASE: 'neo4j',
+  PRDM_FALKORDB_PORT: '1',
+  FALKORDB_PASSWORD: 'dummydummy',
 });
 const pool = createPool({ connectionString: env.databaseUrl });
-const neo4j = Neo4jGraphDatabase.connect(env.neo4j);
-const app = buildServer({ env, pool, neo4j, mailer: {} as never, renderer: createRenderService(), llmClient: createDeepSeekClient({ apiKey: 'dummy' }) });
+const graphDb = FalkorGraphDatabase.connect(env.falkor);
+const app = buildServer({ env, pool, graphDb, mailer: {} as never, renderer: createRenderService(), llmClient: createDeepSeekClient({ apiKey: 'dummy' }) });
 await app.ready();
 
 // The hook does not see every `require`; its cache does.

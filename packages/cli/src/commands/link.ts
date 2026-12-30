@@ -1,6 +1,6 @@
 /**
  * `prdm link <org>/<project> [--server <url>] [--import] [--mcp]` (SDD-010 "CLI: credenciales y
- * vinculación", WO-188). Never opens a Neo4j/database context (like `login`/`init`): it only calls the
+ * vinculación", WO-188). Never opens a graph/database context (like `login`/`init`): it only calls the
  * remote server over HTTP (already-stored credentials) and writes local files.
  */
 import type { Command } from 'commander';

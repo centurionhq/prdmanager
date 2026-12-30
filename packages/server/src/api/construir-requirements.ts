@@ -5,7 +5,7 @@
 import type { ConstruirRequirements } from '@prdm/contracts';
 import type { FastifyInstance } from 'fastify';
 import { checkRequirements } from '../agent/construir/requirements.js';
-import { requireNeo4j } from '../engine/resolve-pg-project-engine.js';
+import { requireGraphDb } from '../engine/resolve-pg-project-engine.js';
 import { NotFoundError } from '../errors.js';
 import { CONSTRUIR_ROUTE_PREFIX, requireConstruirAccess, requireOwnConversation, type ConversationRouteParams } from './construir-access.js';
 import type { RegisterConstruirConversationRoutesOptions } from './construir-conversations.js';
@@ -19,7 +19,7 @@ export function registerConstruirRequirementsRoutes(app: FastifyInstance, opts: 
       const conversation = await requireOwnConversation(access, req.params.conversationId);
       const document = conversation.documentId ? await access.documents.findById(conversation.documentId) : null;
       if (!document) throw new NotFoundError();
-      const scope = { pool: opts.pool, neo4j: requireNeo4j(opts.neo4j), orgId: access.org.id, project: access.project };
+      const scope = { pool: opts.pool, graphDb: requireGraphDb(opts.graphDb), orgId: access.org.id, project: access.project };
       return { requirements: await checkRequirements(scope, document.docId) };
     },
   );

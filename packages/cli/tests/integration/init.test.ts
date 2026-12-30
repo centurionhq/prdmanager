@@ -17,7 +17,7 @@ async function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ code:
     previous[key] = process.env[key];
     process.env[key] = env[key];
   }
-  delete process.env.NEO4J_PASSWORD;
+  delete process.env.FALKORDB_PASSWORD;
   const deps: CliDeps = { root, stdout: (l) => stdout.push(l), stderr: (l) => stderr.push(l) };
   try {
     const code = await runCli(['node', 'prdm', ...args], deps);
@@ -28,7 +28,7 @@ async function run(args: string[], env: NodeJS.ProcessEnv = {}): Promise<{ code:
 }
 
 describe('prdm init', () => {
-  test('scaffolds .prdm.yaml, doc folders and hooks without NEO4J_PASSWORD', async () => {
+  test('scaffolds .prdm.yaml, doc folders and hooks without FALKORDB_PASSWORD', async () => {
     root = makeTmpDir();
     gitInit(root);
     const result = await run(['init', '--name', 'demo-a']);

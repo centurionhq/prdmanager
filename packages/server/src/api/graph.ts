@@ -10,12 +10,12 @@
  */
 import { buildForest, docId, NODE_LABELS, WORK_ORDER_STATUSES, type GraphStore } from '@prdm/core';
 import { can } from '@prdm/contracts';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { Auth } from '../auth/build-auth.js';
-import { resolvePgProjectEngine, requireNeo4j } from '../engine/resolve-pg-project-engine.js';
+import { resolvePgProjectEngine, requireGraphDb } from '../engine/resolve-pg-project-engine.js';
 import type { ServerEnv } from '../env.js';
 import { ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
 import { requireAppSession } from './app-session.js';
@@ -27,7 +27,7 @@ export interface RegisterGraphRoutesOptions {
   auth: Auth;
   pool: Pool;
   env: ServerEnv;
-  neo4j?: Neo4jGraphDatabase;
+  graphDb?: GraphDatabase;
 }
 
 interface ProjectRouteParams {
@@ -71,8 +71,8 @@ export function registerGraphRoutes(app: FastifyInstance, opts: RegisterGraphRou
     const org = await requireMemberOrg(pool, orgSlug, userId);
     const { project, subject } = await resolveVisibleProject(pool, org, projectSlug, userId);
     if (!can(subject, 'view')) throw new ForbiddenError();
-    const neo4j = requireNeo4j(opts.neo4j);
-    return resolvePgProjectEngine(pool, neo4j, org.id, project).store;
+    const graphDb = requireGraphDb(opts.graphDb);
+    return resolvePgProjectEngine(pool, graphDb, org.id, project).store;
   }
 
   app.get<{ Params: ProjectRouteParams }>(
@@ -155,8 +155,8 @@ export function registerGraphRoutes(app: FastifyInstance, opts: RegisterGraphRou
       const org = await requireMemberOrg(pool, req.params.orgSlug, session.user.id);
       const { project, subject } = await resolveVisibleProject(pool, org, req.params.projectSlug, session.user.id);
       if (!can(subject, 'view')) throw new ForbiddenError();
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       // `inspect()`, never `refresh()`/`recover()` (mirrors packages/web/src/api/drift.ts): a read
       // endpoint must never write a baseline or trigger a graph projection as a side effect.
       return engine.inspect();

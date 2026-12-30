@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 /**
  * WO-129/SDD-007: `@prdm/core/domain` must resolve to the browser-safe subpath (only zod schemas/constants/
- * types, no `node:fs`/`neo4j-driver`), and the bare `@prdm/core` alias must still resolve to the full barrel —
+ * types, no `node:fs`/`falkordb`), and the bare `@prdm/core` alias must still resolve to the full barrel —
  * proving the vitest.config.ts alias ordering (subpath before the bare package) actually works, not just that
  * one of the two happens to resolve.
  */

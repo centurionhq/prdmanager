@@ -26,7 +26,7 @@ async function setup(request: Record<string, unknown> = {}) {
   const job = await enqueueDesignJob(server.pg.appPool, env, org.id, { designId: design.id, request: { brief: 'Un tablero de órdenes atrasadas', ...request }, requestedBy: editor.id });
 
   async function run(llm: LlmClient, options: { heartbeatMs?: number; quotas?: Partial<typeof env.agentQuotas>; critique?: { maxRounds: number; maxTokens: number }; renderer?: ScreenRenderer } = {}) {
-    const runner = createDesignJobRunner({ pool: server.pg.appPool, neo4j: server.neo4j, llmClient: llm, renderer: options.renderer, heartbeatMs: options.heartbeatMs, retryDelayMs: RETRY_DELAY_MS, env: { ...env, agentQuotas: { ...env.agentQuotas, ...options.quotas }, designCritique: options.critique } });
+    const runner = createDesignJobRunner({ pool: server.pg.appPool, graphDb: server.graphDb, llmClient: llm, renderer: options.renderer, heartbeatMs: options.heartbeatMs, retryDelayMs: RETRY_DELAY_MS, env: { ...env, agentQuotas: { ...env.agentQuotas, ...options.quotas }, designCritique: options.critique } });
     await runner.tick();
     await runner.idle();
     return (await repos.jobs.findById(job.id))!;
@@ -230,7 +230,7 @@ describe('design generation job (WO-940)', () => {
         };
       })(),
     };
-    const runner = createDesignJobRunner({ pool: server.pg.appPool, neo4j: server.neo4j, llmClient: llm, env: buildTestServerEnv(), heartbeatMs: 20 });
+    const runner = createDesignJobRunner({ pool: server.pg.appPool, graphDb: server.graphDb, llmClient: llm, env: buildTestServerEnv(), heartbeatMs: 20 });
     await runner.tick();
     await runner.idle();
 

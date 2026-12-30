@@ -4,14 +4,14 @@
  */
 import { randomUUID } from 'node:crypto';
 import { can, construirTitleSchema, type ConstruirCard, type ConstruirEvent } from '@prdm/contracts';
-import { submitFeedback, type Neo4jGraphDatabase } from '@prdm/core';
+import { submitFeedback, type GraphDatabase } from '@prdm/core';
 import type { AgentConversationRecord } from '@prdm/db';
 import type { FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import type { ConstruirAccess } from '../../api/construir-access.js';
 import { userAgentOf } from '../../api/projects.js';
 import { createAndSubmitDocument } from '../../documents/create-and-submit.js';
-import { requireNeo4j, resolvePgProjectEngine } from '../../engine/resolve-pg-project-engine.js';
+import { requireGraphDb, resolvePgProjectEngine } from '../../engine/resolve-pg-project-engine.js';
 import type { ServerEnv } from '../../env.js';
 import { ConflictError, ForbiddenError } from '../../errors.js';
 import { enqueueDesignJob, enqueueNewDesignJob } from '../../jobs/design-jobs.js';
@@ -43,7 +43,7 @@ export type CardCreation = () => Promise<() => Promise<CardEffect>>;
 
 export interface ConfirmContext {
   pool: Pool;
-  neo4j?: Neo4jGraphDatabase;
+  graphDb?: GraphDatabase;
   access: ConstruirAccess;
   conversation: AgentConversationRecord;
   req: FastifyRequest;
@@ -73,7 +73,7 @@ async function createDraft(context: ConfirmContext, card: Extract<ConfirmCard, {
     }
     // What was designed before there was a draft illustrates it too (SDD-168 D7).
     await bestEffort(context, 'designs', () => access.tenantDb.designs.adoptConversationDesigns({ projectId: access.project.id, conversationId: conversation.id, documentId: document.id }));
-    const scope = { pool: context.pool, neo4j: requireNeo4j(context.neo4j), orgId: access.org.id, project: access.project };
+    const scope = { pool: context.pool, graphDb: requireGraphDb(context.graphDb), orgId: access.org.id, project: access.project };
     // Tells the client which document the conversation now has, and what it still needs.
     const requirements = await bestEffort(context, 'requirements', () => checkRequirements(scope, document.docId));
     const openingEvents: ConstruirEvent[] = requirements ? [{ type: 'requirements', requirements }] : [];
@@ -86,7 +86,7 @@ async function createDraft(context: ConfirmContext, card: Extract<ConfirmCard, {
 
 async function createFeedback(context: ConfirmContext, card: Extract<ConfirmCard, { action: 'create_feedback' }>): ReturnType<CardCreation> {
   const { access } = context;
-  const engine = resolvePgProjectEngine(context.pool, requireNeo4j(context.neo4j), access.org.id, access.project);
+  const engine = resolvePgProjectEngine(context.pool, requireGraphDb(context.graphDb), access.org.id, access.project);
   const result = await submitFeedback(engine, { text: card.body, title: card.title, source: 'construir' });
   return async () => {
     await bestEffort(context, 'audit', () => audit(context, 'feedback.submitted', result.id, { reason: result.reason, linkedTo: result.linkedTo, via: 'construir' }));
@@ -228,7 +228,7 @@ export async function resolveConfirmation(context: ConfirmContext, card: Confirm
     if (!can(context.access.subject, 'use_agent') || !can(context.access.subject, 'edit_document')) throw new ForbiddenError();
     return () => sendComments(context, card);
   }
-  const scope = { pool: context.pool, neo4j: requireNeo4j(context.neo4j), orgId: context.access.org.id, project: context.access.project };
+  const scope = { pool: context.pool, graphDb: requireGraphDb(context.graphDb), orgId: context.access.org.id, project: context.access.project };
   try {
     await assertDraftAllowed(scope, card, context.conversation.documentId !== null);
   } catch (error) {

@@ -29,7 +29,7 @@ export async function renderCurrentDocument(scope: ProjectScope, docId: string) 
 export async function checkRequirements(scope: ProjectScope, docId: string): Promise<ConstruirRequirements> {
   const { document, kind, latestVersion, renderedMarkdown } = await renderCurrentDocument(scope, docId);
 
-  const scan = await resolvePgProjectEngine(scope.pool, scope.neo4j, scope.orgId, scope.project).scan();
+  const scan = await resolvePgProjectEngine(scope.pool, scope.graphDb, scope.orgId, scope.project).scan();
   const validation = validateForPublish(scan, {
     docId: document.docId,
     sourcePath: document.sourcePath,

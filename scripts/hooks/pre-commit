@@ -5,13 +5,14 @@
  * pre-commit` wrapper that `exec`s this file directly, so editing this script is enough to change what
  * the installed hook does (same wiring as `scripts/hooks/pre-push`, WO-409).
  *
- * Does nothing at all if no staged file (`git diff --cached --name-only --diff-filter=ACM`) has a relevant
- * extension (`.ts`/`.tsx`/`.js`/`.mjs`/`.json`, or is `vitest.config.ts`). Otherwise runs these two at the
- * same time, waits for both and aborts the commit if either fails:
- *   - `npm run typecheck`
- *   - `npx vitest related --run --project unit-node --project unit-jsdom <staged files>`
+ * Does nothing at all if no staged file (`git diff --cached --name-only --diff-filter=ACM`) is relevant.
+ * Otherwise runs the checks that apply at the same time, waits for them and aborts the commit if any fails:
+ *   - `npm run typecheck` and `npx vitest related --run --project unit-node --project unit-jsdom <files>`,
+ *     when a `.ts`/`.tsx`/`.js`/`.mjs`/`.json` file is staged
+ *   - `cargo fmt --check`, then `cargo clippy` and `cargo test`, when a `.rs`, `Cargo.toml` or
+ *     `Cargo.lock` is staged
  *
- * No test that needs Neo4j or Postgres runs here: `pre-push` runs the whole `db` project and the e2e
+ * No test that needs FalkorDB or Postgres runs here: `pre-push` runs the whole `db` project and the e2e
  * journey before anything leaves the machine, so a commit needs no database at all.
  *
  * Skipped entirely (exits 0 immediately, runs nothing) when `PRDM_SKIP_HOOKS=1` is set; `git commit
@@ -29,7 +30,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { isSkipped } from './pre-push-lib.mjs';
-import { filterRelevantFiles, parseStagedFiles, runConcurrently } from './pre-commit-lib.mjs';
+import { filterRelevantFiles, isRustPath, parseStagedFiles, runConcurrently } from './pre-commit-lib.mjs';
 
 if (isSkipped()) {
   process.exit(0);
@@ -71,15 +72,22 @@ if (stagedResult.error || stagedResult.status !== 0) {
   process.exit(1);
 }
 
-const relevantFiles = filterRelevantFiles(parseStagedFiles(stagedResult.stdout));
-if (relevantFiles.length === 0) {
-  process.exit(0);
+const stagedFiles = parseStagedFiles(stagedResult.stdout);
+const relevantFiles = filterRelevantFiles(stagedFiles);
+const checks = [];
+if (relevantFiles.length > 0) {
+  console.log('pre-commit: typecheck and the related unit tests...');
+  checks.push(
+    check('npm', ['run', 'typecheck']),
+    check('npx', ['vitest', 'related', '--run', '--project', 'unit-node', '--project', 'unit-jsdom', ...relevantFiles]),
+  );
+}
+if (stagedFiles.some(isRustPath)) {
+  console.log('pre-commit: cargo fmt, clippy and test...');
+  // One after another: they share the lock of the target directory.
+  const cargo = 'cargo fmt --all --check && cargo clippy -j 4 --all-targets -- -D warnings && cargo test -j 4';
+  checks.push(check('sh', ['-c', cargo]));
 }
 
-console.log('pre-commit: typecheck and the related unit tests, at the same time...');
-const code = await runConcurrently(
-  [check('npm', ['run', 'typecheck']), check('npx', ['vitest', 'related', '--run', '--project', 'unit-node', '--project', 'unit-jsdom', ...relevantFiles])],
-  (output) => process.stdout.write(output),
-);
 // Not `process.exit`: it would drop whatever of the output is still on its way through a pipe.
-process.exitCode = code;
+process.exitCode = await runConcurrently(checks, (output) => process.stdout.write(output));

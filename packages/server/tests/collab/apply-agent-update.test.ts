@@ -34,7 +34,7 @@ describe('applyAgentUpdate', () => {
   });
 
   async function setup() {
-    const env = buildTestServerEnv({ neo4j: testConfig(tmpRoot).neo4j });
+    const env = buildTestServerEnv({ falkor: testConfig(tmpRoot).falkor });
     const user = await seedUser(env, pg.appPool, 'correct-horse-battery-staple');
     const org = await createOrganizationFixture(pg);
     const project = await createProjectFixture(pg, { orgId: org.id });

@@ -3,7 +3,7 @@
  * token quota before ever calling the model, with sanitized 429 responses, and never leaks the DeepSeek
  * key into logs even when the (fake, in these tests) provider fails.
  */
-import { Neo4jGraphDatabase } from '@prdm/core';
+import { FalkorGraphDatabase, type GraphDatabase } from '@prdm/core';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { buildServer } from '../../src/build-server.js';
@@ -24,7 +24,7 @@ function fakeClock(startMs = 0) {
 
 describe('.../agent/messages rate limit and quota (SDD-009 §Seguridad y costo, WO-175)', () => {
   let pg: PgTestDb;
-  let neo4j: Neo4jGraphDatabase;
+  let graphDb: GraphDatabase;
   let tmpRoot: string;
   const PASSWORD = 'correct-horse-battery-staple';
 
@@ -32,9 +32,9 @@ describe('.../agent/messages rate limit and quota (SDD-009 §Seguridad y costo, 
     pg = await openTestPg();
     tmpRoot = makeTmpDir();
     const config = testConfig(tmpRoot);
-    neo4j = Neo4jGraphDatabase.connect(config.neo4j);
-    await neo4j.verify();
-    await neo4j.migrate();
+    graphDb = FalkorGraphDatabase.connect(config.falkor);
+    await graphDb.verify();
+    await graphDb.migrate();
   });
 
   afterEach(async () => {
@@ -42,7 +42,7 @@ describe('.../agent/messages rate limit and quota (SDD-009 §Seguridad y costo, 
   });
 
   afterAll(async () => {
-    await neo4j.close();
+    await graphDb.close();
     removeDir(tmpRoot);
     await pg.close();
   });
@@ -79,7 +79,7 @@ describe('.../agent/messages rate limit and quota (SDD-009 §Seguridad y costo, 
     const clock = fakeClock();
     const env = buildTestServerEnv({ agentQuotas: { ...buildTestServerEnv().agentQuotas, dailyTokensPerOrg: 200_000, dailyTokensGlobal: 2_000_000, rpmPerUser: 1 } });
     const llmClient = createFakeLlmClient([[{ type: 'token', text: 'first reply' }, { type: 'done', finishReason: 'stop' }]]);
-    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, llmClient, neo4j, rateLimitStore: createClockStore(() => clock.now()) });
+    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, llmClient, graphDb, rateLimitStore: createClockStore(() => clock.now()) });
     const { org, project, cookie, docId } = await setupEditorAndDocument(app, env);
 
     const first = await app.inject({
@@ -106,7 +106,7 @@ describe('.../agent/messages rate limit and quota (SDD-009 §Seguridad y costo, 
   test('a request that would exceed the per-organization daily token quota gets 429 without calling the model', async () => {
     const env = buildTestServerEnv({ agentQuotas: { ...buildTestServerEnv().agentQuotas, dailyTokensPerOrg: 1, dailyTokensGlobal: 2_000_000, rpmPerUser: 100 } });
     const llmClient = createFakeLlmClient([]); // the script is empty on purpose: streamChat must never be called
-    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, llmClient, neo4j });
+    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, llmClient, graphDb });
     const { org, project, cookie, docId } = await setupEditorAndDocument(app, env);
 
     const res = await app.inject({
@@ -128,7 +128,7 @@ describe('.../agent/messages rate limit and quota (SDD-009 §Seguridad y costo, 
   test('a turn whose model call failed is still charged to the organization', async () => {
     const env = buildTestServerEnv({ agentQuotas: { ...buildTestServerEnv().agentQuotas, rpmPerUser: 100 } });
     const llmClient = createFakeLlmClient([[{ type: 'token', text: 'partial' }, { type: 'error', code: 'llm_error', message: 'down' }]]);
-    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, llmClient, neo4j });
+    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, llmClient, graphDb });
     const { org, project, cookie, docId } = await setupEditorAndDocument(app, env);
 
     const res = await app.inject({
@@ -149,7 +149,7 @@ describe('.../agent/messages rate limit and quota (SDD-009 §Seguridad y costo, 
     const llmClient = createFakeLlmClient([
       [{ type: 'token', text: 'hi' }, { type: 'usage', promptTokens: 10, completionTokens: 5, totalTokens: 15 }, { type: 'done', finishReason: 'stop' }],
     ]);
-    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, llmClient, neo4j });
+    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, llmClient, graphDb });
     const { org, project, cookie, docId } = await setupEditorAndDocument(app, env);
 
     const res = await app.inject({
@@ -170,7 +170,7 @@ describe('.../agent/messages rate limit and quota (SDD-009 §Seguridad y costo, 
   test('WO-895: a chat turn reserves the configured chat reservation on the chat bucket', async () => {
     const env = buildTestServerEnv({ agentQuotas: { ...buildTestServerEnv().agentQuotas, dailyTokensPerOrg: 1000, rpmPerUser: 100, reservationTokens: { chat: 900, design: 250_000 } } });
     const llmClient = createFakeLlmClient([[{ type: 'token', text: 'hi' }, { type: 'usage', promptTokens: 10, completionTokens: 5, totalTokens: 15 }, { type: 'done', finishReason: 'stop' }]]);
-    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, llmClient, neo4j });
+    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, llmClient, graphDb });
     const { org, project, cookie, docId } = await setupEditorAndDocument(app, env);
 
     const res = await app.inject({
@@ -194,7 +194,7 @@ describe('.../agent/messages rate limit and quota (SDD-009 §Seguridad y costo, 
     // A real DeepSeekClient pointed at a port nothing listens on — every call fails, exercising the exact
     // error path (and its own error/log payload) that could otherwise leak the key.
     const llmClient = createDeepSeekClient({ apiKey: env.deepseek!.apiKey, baseUrl: env.deepseek!.baseUrl, model: env.deepseek!.model });
-    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: { level: 'info', stream }, llmClient, neo4j });
+    const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: { level: 'info', stream }, llmClient, graphDb });
     const { org, project, cookie, docId } = await setupEditorAndDocument(app, env);
 
     const res = await app.inject({
