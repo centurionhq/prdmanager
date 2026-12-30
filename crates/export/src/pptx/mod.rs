@@ -24,7 +24,7 @@ pub const LAYOUT_SCRIPT: &str = include_str!("layout.js");
 /// What the pictures of one deck may weigh together.
 const MAX_PICTURE_BYTES: usize = 40 * 1024 * 1024;
 /// What all the drawings of one deck may take together: there are as many as slides.
-const DEADLINE: Duration = Duration::from_secs(5 * 60);
+const DEADLINE: Duration = Duration::from_mins(5);
 const SIZE: (u32, u32) = (1280, 720);
 
 #[derive(Debug, Deserialize)]

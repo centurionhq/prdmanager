@@ -50,8 +50,9 @@ import { and, desc, eq, gt } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import * as Y from 'yjs';
 import { parseDocument } from '@prdm/core';
-import { resolveDocumentById, schema, withTenantTx, type PgDatabase } from '@prdm/db';
+import { assertNodeOwnsCollab, resolveDocumentById, schema, withTenantTx, type PgDatabase } from '@prdm/db';
 import { assertValidRoot, BODY_ROOT, decodeUpdateRanges, FRONTMATTER_ROOT, InvalidDocumentRootError, type FrontmatterValue } from '@prdm/collab';
+import { captureUpdate } from './capture-update.js';
 import { parseDocumentName } from './document-name.js';
 import { writeDocUpdateBatch } from './doc-update-writer.js';
 import { createDocSizeTracker, type DocSizeTracker } from './doc-size-tracker.js';
@@ -167,16 +168,16 @@ export function createCollabPersistenceExtension(deps: CollabPersistenceDeps): C
       const resolved = await resolveDocumentById(pool, parsed.documentId);
       if (!resolved) throw new Error(`document ${parsed.documentId} does not exist`);
 
-      // WO-596: the transaction below returns the seed's own diff (if the seed step actually ran) and
-      // whether a pending patch needs clearing, but does NOT clear it itself -- that has to wait until
-      // *after* the seed diff is durably journaled (below). Clearing it here, in the same transaction that
+      // WO-596: the transaction below returns the diffs of the seed and of the pending patch (if they ran)
+      // and whether a patch needs clearing, but does NOT clear it itself -- that has to wait until
+      // *after* those diffs are durably journaled (below). Clearing it here, in the same transaction that
       // reads it, would let a subsequent `writeDocUpdateBatch` failure strand the patch: already committed
       // as cleared in `documents`, but its fields only ever reached this one in-memory `Y.Doc`, which a
       // failed load never hands to any client. Deferring the clear until after the journal write means a
       // failure there instead leaves `pending_editable_patch` set for the next connection attempt to retry
       // -- safe to retry either way, since `applyPendingPatch` only ever calls `fm.set(key, value)`, and a
       // `Y.Map` set is idempotent regardless of how many times the same value lands.
-      const { seedUpdate, pendingPatch } = await withTenantTx(pool, resolved.orgId, async (tx): Promise<{ seedUpdate: Uint8Array | null; pendingPatch: Record<string, unknown> | null }> => {
+      const { seedUpdate, patchUpdate, pendingPatch } = await withTenantTx(pool, resolved.orgId, async (tx): Promise<{ seedUpdate: Uint8Array | null; patchUpdate: Uint8Array | null; pendingPatch: Record<string, unknown> | null }> => {
         const [row] = await tx
           .select()
           .from(schema.documents)
@@ -205,24 +206,26 @@ export function createCollabPersistenceExtension(deps: CollabPersistenceDeps): C
         }
 
         let pendingPatch: Record<string, unknown> | null = null;
+        let patchUpdate: Uint8Array | null = null;
         if (row.pendingEditablePatch && typeof row.pendingEditablePatch === 'object' && !Array.isArray(row.pendingEditablePatch)) {
           pendingPatch = row.pendingEditablePatch as Record<string, unknown>;
-          applyPendingPatch(document, pendingPatch);
+          const patch = pendingPatch;
+          patchUpdate = captureUpdate(document, () => applyPendingPatch(document, patch));
         }
 
-        return { seedUpdate, pendingPatch };
+        return { seedUpdate, patchUpdate, pendingPatch };
       });
 
-      if (seedUpdate && seedUpdate.length > 0) {
-        const update = Buffer.from(seedUpdate);
-        const { structRanges, deleteRanges } = decodeUpdateRanges(update);
-        await writeDocUpdateBatch(pool, resolved.orgId, parsed.documentId, [
-          { update, structRanges, deleteRanges, actorKind: 'system', userId: null, onBehalfOf: null, agentId: null, connectionId: null },
-        ]);
-      }
+      const journal = [seedUpdate, patchUpdate].flatMap((diff) => {
+        if (!diff || diff.length === 0) return [];
+        const update = Buffer.from(diff);
+        return [{ update, ...decodeUpdateRanges(update), actorKind: 'system' as const, userId: null, onBehalfOf: null, agentId: null, connectionId: null }];
+      });
+      if (journal.length > 0) await writeDocUpdateBatch(pool, resolved.orgId, parsed.documentId, journal);
 
       if (pendingPatch) {
         await withTenantTx(pool, resolved.orgId, async (tx) => {
+          await assertNodeOwnsCollab(tx);
           await tx.update(schema.documents).set({ pendingEditablePatch: null }).where(eq(schema.documents.id, parsed.documentId));
         });
       }
@@ -232,9 +235,8 @@ export function createCollabPersistenceExtension(deps: CollabPersistenceDeps): C
       // restart never silently resets a near-the-limit document's counter back to zero.
       sizeTracker.seed(parsed.documentId, Y.encodeStateAsUpdate(document).byteLength);
 
-      // WO-223: a live session may have just applied content (the pending-patch branch above) that never
-      // becomes its own `doc_updates` row — any reconstruction cached for this document from before this
-      // load must not keep being served as if it were still current.
+      // WO-223: a reconstruction cached for this document from before this load must not keep being served
+      // as if it were still current.
       liveYDocCache.evict(parsed.documentId);
     },
 
@@ -253,6 +255,7 @@ export function createCollabPersistenceExtension(deps: CollabPersistenceDeps): C
 
       const state = Buffer.from(Y.encodeStateAsUpdate(document));
       await withTenantTx(pool, resolved.orgId, async (tx) => {
+        await assertNodeOwnsCollab(tx);
         // Touch `documents` before `doc_updates` (see WO-244): `truncateAll` (`packages/testkit/src/
         // pg.ts`) truncates every `public` table in one statement, listed in ascending `pg_class.oid`
         // (creation order), and `documents` (oid 16935 in this schema) was created strictly before

@@ -21,7 +21,7 @@ import type { Pool } from 'pg';
 import type * as Y from 'yjs';
 import { validateDocument, type DraftKind, type GrandfatheredDoc, type GraphDatabase, type ScanResult } from '@prdm/core';
 import { projectDoc } from '@prdm/collab';
-import { createTenantDb, resolveDocumentById, schema, withTenantTx } from '@prdm/db';
+import { assertNodeOwnsCollab, createTenantDb, resolveDocumentById, schema, withTenantTx } from '@prdm/db';
 import { buildProjectSettings } from '../engine/pg-project-settings.js';
 import { resolvePgProjectEngine } from '../engine/resolve-pg-project-engine.js';
 import { parseDocumentName } from './document-name.js';
@@ -101,6 +101,7 @@ export function createLiveValidationExtension(deps: LiveValidationDeps): LiveVal
       const issues = outcome.issues.map(toLiveValidationIssue);
 
       await withTenantTx(pool, resolved.orgId, async (tx) => {
+        await assertNodeOwnsCollab(tx);
         await tx.update(schema.documents).set({ lastValidation: issues }).where(eq(schema.documents.id, parsed.documentId));
       });
 

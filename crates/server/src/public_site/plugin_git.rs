@@ -39,7 +39,7 @@ const TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_CONCURRENT: usize = 8;
 /// A clone costs about three requests, and a whole team can share one address.
 const MAX_REQUESTS: u32 = 300;
-const WINDOW: Duration = Duration::from_secs(15 * 60);
+const WINDOW: Duration = Duration::from_mins(15);
 const READ_ONLY: &str = "this repository is read-only";
 
 struct Repo {

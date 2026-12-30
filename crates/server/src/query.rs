@@ -187,6 +187,7 @@ fn js_integer(text: &str) -> Option<i64> {
 impl<S: Send + Sync> FromRequestParts<S> for Query {
     type Rejection = Infallible;
 
+    #[allow(clippy::unused_async_trait_impl)] // the trait asks for a future
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
         Ok(Self::parse(parts.uri.query().unwrap_or_default()))
     }

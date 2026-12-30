@@ -31,8 +31,8 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
     let headers = SecurityHeaders::new(settings);
     let state = AppState::new(settings, trust_proxy);
     // Off by default; without it these paths are forwarded with everything else.
-    let auth = auth::routes::router(settings, state.pool().clone(), trust_proxy)
-        .map(|routes| {
+    let auth = auth::routes::router(settings, state.pool().clone(), trust_proxy).map_or_default(
+        |routes| {
             routes
                 .route_layer(CatchPanicLayer::custom(|_| {
                     ApiError::internal("a handler panicked").into_response()
@@ -42,8 +42,8 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
                     headers.clone(),
                     finish_auth,
                 ))
-        })
-        .unwrap_or_default();
+        },
+    );
     Router::new()
         .merge(files::router())
         .merge(graph_reads::router())

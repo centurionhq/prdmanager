@@ -160,11 +160,11 @@ async fn apply(
 ) -> Result<Option<Value>, StoreError> {
     let project = Project::load(state.pool(), actor.org_id, actor.project).await?;
     let mut tx = EngineTx::begin(state.pool(), project).await?;
-    if ctx.graph.is_none() || open_work_order(tx.conn(), actor.project).await? {
+    if ctx.graph.is_none() || open_work_order(tx.conn(), actor.project, state.live_docs()).await? {
         return Ok(None);
     }
     let report = engine::acknowledge(&mut tx, &input.target).await?;
-    if tx.has_live_doc_syncs() {
+    if tx.needs_node_for_live_docs(state.live_docs()).await? {
         return Ok(None);
     }
     // In the write's own transaction: a refusal of the row (a reason that looks like a secret) must undo

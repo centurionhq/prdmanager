@@ -109,7 +109,7 @@ import {
   type TransactionOptions,
   type WorkOrderUpdate,
 } from '@prdm/core';
-import { createTenantDb, pinDocumentDesigns, type ExpectedPins, type PinnedDesign, formatDocId, readLatestBaselineWindow, readProjectLastReport, schema, seedIdCounterAtLeast, withTenantTx, writeProjectLastReport, type PgDatabase } from '@prdm/db';
+import { createTenantDb, lockCollabOwner, pinDocumentDesigns, type ExpectedPins, type PinnedDesign, formatDocId, readLatestBaselineWindow, readProjectLastReport, schema, seedIdCounterAtLeast, withTenantTx, writeProjectLastReport, type PgDatabase } from '@prdm/db';
 import { assertValidRoot, createDocumentYDoc, FRONTMATTER_ROOT, InvalidDocumentRootError, type FrontmatterValue } from '@prdm/collab';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { CollabDocuments } from '../collab/collab-documents.js';
@@ -699,6 +699,7 @@ export class PgProjectEngine implements ProjectEngine {
   private async queuePendingEditablePatch(tx: PgDatabase, row: DocumentRow, fields: Record<string, FieldValue>): Promise<ParsedDoc> {
     const existingPatch = (row.pendingEditablePatch as Record<string, FieldValue> | null) ?? {};
     const mergedPatch = { ...existingPatch, ...fields };
+    await lockCollabOwner(tx);
     await tx.update(schema.documents).set({ pendingEditablePatch: mergedPatch, updatedAt: new Date() }).where(eq(schema.documents.id, row.id));
 
     const currentContent = row.publishedRaw ?? (await this.latestVersionContent(tx, row.id));

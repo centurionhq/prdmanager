@@ -193,6 +193,7 @@ pub async fn queue_patch(
     document: Uuid,
     fields: &Map<String, Value>,
 ) -> Result<(), sqlx::Error> {
+    crate::collab::store::lock_owner(conn).await?;
     sqlx::query(
         "UPDATE documents SET pending_editable_patch = \
          coalesce(pending_editable_patch, '{}'::jsonb) || $2, \

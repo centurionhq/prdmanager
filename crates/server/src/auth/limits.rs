@@ -15,7 +15,7 @@ use sha2::{Digest, Sha256};
 
 use super::Windows;
 
-const WINDOW: Duration = Duration::from_secs(15 * 60);
+const WINDOW: Duration = Duration::from_mins(15);
 
 /// One attempt at a limited action, with what identifies its account.
 #[derive(Debug, Clone, Copy)]

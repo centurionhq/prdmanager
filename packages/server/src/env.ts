@@ -127,6 +127,12 @@ const databaseUrlSchema = z.string().min(1, 'DATABASE_URL is required').refine(
   { message: 'DATABASE_URL must be a valid postgres:// connection string' },
 );
 
+/** The internal API carries the secret and whole documents in clear: this machine only. */
+const collabInternalUrlSchema = z
+  .string()
+  .default('http://127.0.0.1:4613')
+  .refine((value) => /^http:\/\/(127\.0\.0\.1|\[::1\]):\d{1,5}\/?$/.test(value), { message: 'PRDM_COLLAB_INTERNAL_URL must be http://<loopback ip>:<port>' });
+
 const rawServerEnvSchema = z.object({
   NODE_ENV: z.string().optional(),
   PRDM_SERVER_PORT: portStringSchema,
@@ -139,6 +145,9 @@ const rawServerEnvSchema = z.object({
   PRDM_PREVIEW_URL: previewOriginSchema.optional(),
   PRDM_PREVIEW_PORT: z.string().default(String(DEFAULT_PREVIEW_PORT)).refine(isValidPort, { message: 'PRDM_PREVIEW_PORT must be an integer between 1 and 65535' }),
   PRDM_TRUST_PROXY: trustProxySchema,
+  // PRD-050: where `prdm-collab` is, and the secret it shares; only used while Rust owns the collaboration.
+  PRDM_COLLAB_INTERNAL_URL: collabInternalUrlSchema,
+  PRDM_COLLAB_INTERNAL_SECRET: z.string().min(32, 'PRDM_COLLAB_INTERNAL_SECRET must be at least 32 characters').optional(),
   PRDM_COLLAB_MAX_PAYLOAD_BYTES: collabMaxPayloadBytesSchema,
   PRDM_COLLAB_MAX_RENDERED_BYTES: collabMaxRenderedBytesSchema,
   PRDM_COLLAB_MAX_ENCODED_STATE_BYTES: collabMaxEncodedStateBytesSchema,
@@ -289,6 +298,8 @@ export interface ServerEnv {
   preview?: { url: string; port: number };
   trustProxy: boolean;
   collabMaxPayloadBytes: number;
+  /** Absent without the secret of `prdm-collab`'s internal API. */
+  collabInternal?: { url: string; secret: string };
   collabLimits: CollabLimitsEnv;
   smtp: SmtpEnv;
   deepseek?: DeepSeekEnv;
@@ -340,6 +351,7 @@ export function resolveServerEnv(env: NodeJS.ProcessEnv): ServerEnv {
     },
     connectors: { allowedHosts: list(data.PRDM_CONNECTOR_ALLOWED_HOSTS), key: data.PRDM_CONNECTOR_KEY },
     trustProxy: data.PRDM_TRUST_PROXY,
+    collabInternal: data.PRDM_COLLAB_INTERNAL_SECRET ? { url: data.PRDM_COLLAB_INTERNAL_URL, secret: data.PRDM_COLLAB_INTERNAL_SECRET } : undefined,
     collabMaxPayloadBytes: Number.parseInt(data.PRDM_COLLAB_MAX_PAYLOAD_BYTES, 10),
     collabLimits: {
       maxRenderedBytes: Number.parseInt(data.PRDM_COLLAB_MAX_RENDERED_BYTES, 10),

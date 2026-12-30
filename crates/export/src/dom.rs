@@ -67,11 +67,7 @@ pub struct Dom {
 
 fn attr(attribute: Attribute) -> Attr {
     Attr {
-        prefix: attribute
-            .name
-            .prefix
-            .map(|p| p.to_string())
-            .unwrap_or_default(),
+        prefix: attribute.name.prefix.map_or_default(|p| p.to_string()),
         ns: attribute.name.ns.to_string(),
         name: attribute.name.local.to_string(),
         value: attribute.value.to_string(),

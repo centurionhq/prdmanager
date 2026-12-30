@@ -33,6 +33,7 @@ const HOP_BY_HOP: [&str; 9] = [
 struct Gateway {
     client: reqwest::Client,
     upstream: Url,
+    collab_upstream: Option<Url>,
     trust_proxy: bool,
 }
 
@@ -53,6 +54,7 @@ pub(crate) fn router(config: &Config) -> Router {
     let gateway = Gateway {
         client,
         upstream: config.upstream.clone(),
+        collab_upstream: config.collab_upstream.clone(),
         trust_proxy: config.trust_proxy,
     };
     Router::new().fallback(forward).with_state(gateway)
@@ -68,7 +70,11 @@ async fn forward(
         return StatusCode::BAD_REQUEST.into_response();
     }
     // Only path and query come from the request. Scheme, host and port are the configured ones.
-    let mut url = gateway.upstream.clone();
+    let collab = gateway
+        .collab_upstream
+        .as_ref()
+        .filter(|_| request.uri().path() == "/collab");
+    let mut url = collab.unwrap_or(&gateway.upstream).clone();
     url.set_path(request.uri().path());
     url.set_query(request.uri().query());
 

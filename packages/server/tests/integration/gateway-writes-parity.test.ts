@@ -19,6 +19,8 @@ function normalized(value: unknown): unknown {
       .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, '<uuid>')
       .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+(Z|\+00:00)/g, '<time>')
       .replace(/\b[0-9a-f]{64}\b/g, '<hash>'),
+    // Drift issues follow the order of the rows, which neither server asks Postgres for: compared as a set.
+    (key, field: unknown) => (key === 'issues' && Array.isArray(field) ? field.map((issue) => JSON.stringify(issue)).sort() : field),
   ) as unknown;
 }
 

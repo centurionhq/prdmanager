@@ -21,6 +21,9 @@ pub struct Config {
     pub log_filter: String,
     /// `PRDM_GATEWAY_UPSTREAM`: the only place requests are ever sent. Plain HTTP on loopback.
     pub upstream: Url,
+    /// `PRDM_GATEWAY_COLLAB_UPSTREAM`: where `/collab` goes, when it is the Rust process. Unset leaves
+    /// it to the Node server.
+    pub collab_upstream: Option<Url>,
     /// `PRDM_GATEWAY_TRUST_PROXY=1`: a front proxy on this machine says who the client is.
     pub trust_proxy: bool,
     /// What the routes served here need, from the variables the Node server reads. `None` leaves
@@ -46,6 +49,14 @@ impl Config {
         let upstream = loopback_origin(&upstream).ok_or_else(|| {
             format!("PRDM_GATEWAY_UPSTREAM must be http://<loopback ip>:<port>, got {upstream:?}")
         })?;
+        let collab_upstream = var("PRDM_GATEWAY_COLLAB_UPSTREAM")
+            .filter(|value| !value.is_empty())
+            .map(|value| {
+                loopback_origin(&value).ok_or_else(|| {
+                    format!("PRDM_GATEWAY_COLLAB_UPSTREAM must be http://<loopback ip>:<port>, got {value:?}")
+                })
+            })
+            .transpose()?;
         let trust_proxy = match var("PRDM_GATEWAY_TRUST_PROXY").as_deref() {
             None | Some("0") => false,
             Some("1") => true,
@@ -64,6 +75,7 @@ impl Config {
             listen,
             log_filter,
             upstream,
+            collab_upstream,
             trust_proxy,
             api,
             site,
@@ -72,7 +84,7 @@ impl Config {
 }
 
 /// An IP literal, so that no name resolution decides where the traffic goes.
-fn loopback_origin(value: &str) -> Option<Url> {
+pub(crate) fn loopback_origin(value: &str) -> Option<Url> {
     let url = Url::parse(value).ok()?;
     let host = url.host_str()?.trim_matches(['[', ']']);
     let is_origin = url.scheme() == "http"

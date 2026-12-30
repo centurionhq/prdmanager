@@ -12,6 +12,7 @@ use uuid::Uuid;
 
 use super::{Call, Stop};
 use crate::{
+    collab::live::{takes_over, LiveDocs},
     engine::{self, EngineTx, RefreshReport},
     permissions::Action,
     rules::{
@@ -48,12 +49,16 @@ pub(super) fn is_actor(actor: &str) -> bool {
 /// The longest body of the context, in UTF-16 units.
 const MAX_BODY: usize = 20_000;
 
-/// A write refreshes the status of any work order. One with a working copy would need its live
-/// editor, which no work order the server makes has: a project that has one is left to Node.
-pub(super) async fn has_collab_work_order(
+/// A write refreshes the status of any work order. One with a working copy needs its live editor:
+/// unless `prdm-collab` can be told, a project that has one is left to Node.
+pub(super) async fn needs_node_for_work_orders(
     conn: &mut PgConnection,
     project: Uuid,
+    live: Option<&LiveDocs>,
 ) -> Result<bool, sqlx::Error> {
+    if takes_over(conn, live).await? {
+        return Ok(false);
+    }
     sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM documents \
          WHERE project_id = $1 AND kind = 'WO' AND origin = 'collab')",
@@ -95,7 +100,7 @@ pub(super) async fn generate_route(call: &Call) -> Result<Value, Stop> {
     call.require(Action::Publish)?;
     let mut tx = call.begin().await?;
     let project = tx.project().id;
-    if has_collab_work_order(tx.conn(), project).await? {
+    if needs_node_for_work_orders(tx.conn(), project, call.state.live_docs()).await? {
         return Err(Stop::Node);
     }
     let published: bool = sqlx::query_scalar(
@@ -127,7 +132,7 @@ pub(super) async fn generate_tool(call: &Call) -> Result<Value, Stop> {
     call.require(Action::GenerateWorkOrders)?;
     let mut tx = call.begin().await?;
     let project = tx.project().id;
-    if has_collab_work_order(tx.conn(), project).await? {
+    if needs_node_for_work_orders(tx.conn(), project, call.state.live_docs()).await? {
         return Err(Stop::Node);
     }
     let (generation, report) = generate(&mut tx, &call.id).await?;
@@ -194,7 +199,7 @@ fn with_task(body: &str, task: &str) -> Option<String> {
 async fn open(call: &Call) -> Result<(EngineTx, Vec<ParsedDoc>, ParsedDoc), Stop> {
     let mut tx = call.begin().await?;
     let project = tx.project().clone();
-    if has_collab_work_order(tx.conn(), project.id).await? {
+    if needs_node_for_work_orders(tx.conn(), project.id, call.state.live_docs()).await? {
         return Err(Stop::Node);
     }
     let docs = engine::scan(tx.conn(), &project).await?.docs;

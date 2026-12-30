@@ -128,6 +128,11 @@ contraseña hechos en la puerta siguen valiendo.
 
 Los límites de intentos (login, reseteo, invitaciones) los cuenta cada proceso por separado y se reinician con él.
 
+## Colaboración en Rust (no habilitada por defecto, PRD-050)
+
+`/collab` puede servirlo un proceso aparte, `prdm-collab`. El corte y la vuelta atrás están en `collab-cutover.md`
+(`scripts/collab-cutover.sh`); las condiciones y lo que no está probado, en `collab-go-no-go.md`.
+
 ## Al actualizar después
 
 `packages/server/scripts/deploy.mjs` reconstruye y reinicia solo Node. Si cambió `crates/`, la matriz de permisos,

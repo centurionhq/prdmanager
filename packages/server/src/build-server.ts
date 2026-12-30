@@ -30,6 +30,7 @@ import { registerCloseFeatureRoutes } from './api/close-feature.js';
 import { registerImpactsPathsSyncRoutes } from './api/impacts-paths-sync.js';
 import { registerProfileRoutes } from './api/profile.js';
 import { registerCollabRoute, registerCollabWebsocketPlugin } from './collab/register-collab-route.js';
+import type { CollabDocuments } from './collab/collab-documents.js';
 import { createCollabRevocationHub, type CollabRevocationHub } from './collab/revocation.js';
 import { realCollabScheduler, type CollabScheduler } from './collab/scheduler.js';
 import { realCollabBatchScheduler, type CollabBatchScheduler } from './collab/batch-scheduler.js';
@@ -167,6 +168,9 @@ export interface BuildServerDeps {
    * Optional so every existing test that never touches a document/graph route keeps working unchanged;
    * a route that actually needs one calls `requireGraphDb` (`./engine/resolve-pg-project-engine.js`). */
   graphDb?: GraphDatabase;
+  /** The live documents of another process (`./collab/remote-collab-documents.ts`), when Rust owns the
+   * collaboration: this server then has no `/collab` and no Hocuspocus. */
+  remoteCollab?: CollabDocuments;
   /** Test-only: a manually-advanced `CollabScheduler` (`./collab/scheduler.js`) so a WO-148 revalidation
    * test never waits out a real 60-second interval. Production leaves this unset (the real `setInterval`). */
   collabScheduler?: CollabScheduler;
@@ -218,6 +222,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
     githubOidcJwks = githubOidcRemoteJwks(),
     oidcJtiStore,
     scannedDocsCache,
+    remoteCollab,
     renderer = createRenderService({ enabled: env.renderer !== false }),
   } = deps;
   // Fastify only derives `request.ip`/`request.hostname` from X-Forwarded-* headers when this is
@@ -319,7 +324,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
     // per-path, via the exported keyed helper) — this plugin only ever supplies `app.createRateLimit`.
     void app.register(rateLimitPlugin, { global: false, store: rateLimitStore });
     // SDD-008: same fire-and-register-then-`app.after` sequencing as the two plugins below.
-    registerCollabWebsocketPlugin(app, env);
+    if (!remoteCollab) registerCollabWebsocketPlugin(app, env);
     // CSRF (WO-108): both plugins decorate `app`/`reply` via `fastify-plugin`, so registering them here
     // (unawaited, like the rate-limit plugin above) is enough for `app.after` below to see the
     // decorations.
@@ -349,7 +354,8 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerProjectRoutes(app, { auth, pool, env, collabRevocationHub });
       registerProjectOverviewRoutes(app, { auth, pool, env, graphDb });
       registerDocumentRoutes(app, { auth, pool, env, collabRevocationHub });
-      const collab = registerCollabRoute(app, {
+      if (remoteCollab) collabRevocationHub.attach(remoteCollab);
+      const collab = remoteCollab ?? registerCollabRoute(app, {
         auth,
         pool,
         env,

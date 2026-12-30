@@ -9,7 +9,7 @@ import { desc, eq, sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import * as Y from 'yjs';
 import { decodeUpdateRanges } from '@prdm/collab';
-import { schema, withTenantTx } from '@prdm/db';
+import { assertNodeOwnsCollab, schema, withTenantTx } from '@prdm/db';
 import type { CollabDocumentContext } from './authenticate.js';
 import type { CollabAuthor, CollabDocumentRef, CollabDocuments, CollabWrite } from './collab-documents.js';
 import { formatDocumentName } from './document-name.js';
@@ -36,6 +36,7 @@ async function logUpdate(pool: Pool, ref: CollabDocumentRef, { update, clientId,
   const { orgId, documentId } = ref;
   const { structRanges, deleteRanges } = decodeUpdateRanges(update);
   await withTenantTx(pool, orgId, async (tx) => {
+    await assertNodeOwnsCollab(tx);
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${documentId}::text, ${DOC_UPDATES_LOCK_SALT}))`);
     const [latest] = await tx.select({ seq: schema.docUpdates.seq }).from(schema.docUpdates).where(eq(schema.docUpdates.documentId, documentId)).orderBy(desc(schema.docUpdates.seq)).limit(1);
 

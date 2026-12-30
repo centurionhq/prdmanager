@@ -6,8 +6,9 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import pino from 'pino';
 import { FalkorGraphDatabase } from '@prdm/core';
-import { createPool, reconcileSuperadminMemberships } from '@prdm/db';
+import { createPool, readCollabOwner, reconcileSuperadminMemberships } from '@prdm/db';
 import { buildServer } from './build-server.js';
+import { createRemoteCollabDocuments } from './collab/remote-collab-documents.js';
 import { createDeepSeekClient } from './agent/deepseek-client.js';
 import { createRedactingLogger } from './agent/redacting-logger.js';
 import type { LlmClient } from './agent/llm-client.js';
@@ -68,13 +69,18 @@ async function main(): Promise<void> {
   // One fetcher for the API and the previews: both take turns from the same rows.
   let logEgress: (entry: unknown) => void = () => undefined;
   const connectorFetcher = connectorFetcherFrom(pool, env, createConnectorEgress(env, (entry) => logEgress(entry)));
+  // PRD-050: who writes the collaborative state (`npm run collab:owner`). Read once: the switch restarts this server.
+  const rustCollab = (await readCollabOwner(pool)).owner === 'rust';
+  if (rustCollab && !env.collabInternal) throw new Error('Rust owns the collaboration: PRDM_COLLAB_INTERNAL_SECRET must be set');
+  let logCollab: (error: unknown, path: string) => void = () => undefined;
+  const remoteCollab = rustCollab ? createRemoteCollabDocuments({ ...env.collabInternal!, onError: (error, path) => logCollab(error, path) }) : undefined;
   const sessionRevocations = (onRevoked: (userId: string) => void) =>
     listenSessionRevocations({
       connectionString: env.databaseUrl,
       onRevoked,
       onError: (error) => app.log.warn({ error: error instanceof Error ? error.message : String(error) }, '[prdm-server] session revocations: reconnecting'),
     });
-  const app: ReturnType<typeof buildServer> = buildServer({ env, pool, connectorFetcher, mailer, staticDir, graphDb, llmClient, pluginRepoDir: pluginRepo?.repoDir, renderer, sessionRevocations });
+  const app: ReturnType<typeof buildServer> = buildServer({ remoteCollab, env, pool, connectorFetcher, mailer, staticDir, graphDb, llmClient, pluginRepoDir: pluginRepo?.repoDir, renderer, sessionRevocations });
 
   // Security review #1 (WO-101): the superadmin-org-creation flow can't be one DB transaction (better-auth's
   // internal writes aren't composable), so a crash mid-flow can leave a superadmin holding a stray `member`
@@ -82,6 +88,7 @@ async function main(): Promise<void> {
   const reconciled = await reconcileSuperadminMemberships(pool);
   if (reconciled > 0) app.log.warn({ reconciled }, '[prdm-server] removed stray superadmin organization memberships at startup');
 
+  logCollab = (error, path) => app.log.error({ error: error instanceof Error ? error.message : error, path }, '[prdm-server] prdm-collab was not told');
   logEgress = (entry) => app.log.info({ egress: entry }, 'outbound request');
 
   // ADR-013 D1: designs are served by a listener of their own, on another port and so another origin.

@@ -3,6 +3,7 @@ export * from './audit-metadata.js';
 export * from './agent-repository.js';
 export * from './asset-repository.js';
 export * from './code-reports-repository.js';
+export * from './collab-owner.js';
 export * from './commits-repository.js';
 export * from './force-push-overrides-repository.js';
 export * from './project-code-state-repository.js';

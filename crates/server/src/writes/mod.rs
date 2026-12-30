@@ -236,11 +236,11 @@ impl Call {
     }
 
     /// Commits and publishes the graph, unless it cannot be done whole from here.
-    async fn commit(&self, tx: EngineTx) -> Result<(), Stop> {
+    async fn commit(&self, mut tx: EngineTx) -> Result<(), Stop> {
         let Some(graph) = self.state.graph_publisher() else {
             return Err(Stop::Node);
         };
-        if tx.has_live_doc_syncs() {
+        if tx.needs_node_for_live_docs(self.state.live_docs()).await? {
             return Err(Stop::Node);
         }
         tx.commit(Some(graph)).await.map_err(not_committed)?;
@@ -327,8 +327,7 @@ async fn run(route: Route, state: AppState, mut parts: Parts, body: Bytes) -> Re
     let id = params
         .iter()
         .nth(2)
-        .map(|(_, value)| value.to_owned())
-        .unwrap_or_default();
+        .map_or_default(|(_, value)| value.to_owned());
     let call = Call {
         state,
         access,

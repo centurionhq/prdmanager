@@ -22,7 +22,7 @@
  */
 import { desc, eq, sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
-import { schema, withTenantTx } from '@prdm/db';
+import { assertNodeOwnsCollab, schema, withTenantTx } from '@prdm/db';
 import type { DeleteRange, StructRange } from '@prdm/collab';
 import type { CollabBatchScheduler } from './batch-scheduler.js';
 import { createDocSizeTracker, type DocSizeTracker } from './doc-size-tracker.js';
@@ -49,6 +49,7 @@ const DEFAULT_MAX_DELAY_MS = 50;
 
 export async function writeDocUpdateBatch(pool: Pool, orgId: string, documentId: string, rows: readonly PendingDocUpdateRow[]): Promise<void> {
   await withTenantTx(pool, orgId, async (tx) => {
+    await assertNodeOwnsCollab(tx);
     await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${documentId}::text, ${DOC_UPDATES_LOCK_SALT}))`);
 
     const [latest] = await tx

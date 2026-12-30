@@ -7,13 +7,14 @@ use std::process::Command;
 #[test]
 fn gives_what_node_gives() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    // `cargo test` builds the examples next to the tests: `target/<profile>/{deps,examples}`.
+    // `cargo test` builds the examples into `target/<profile>/examples`, above the test binary; how far
+    // above depends on the version of cargo.
     let test = std::env::current_exe().expect("the path of this test");
     let harness = test
-        .parent()
-        .and_then(Path::parent)
-        .expect("the target directory")
-        .join("examples/differential");
+        .ancestors()
+        .map(|directory| directory.join("examples/differential"))
+        .find(|candidate| candidate.is_file())
+        .expect("the example `differential`, built with the tests");
     let run = Command::new("node")
         .args(["--import", "tsx", "--conditions=@prdm/source"])
         .arg("crates/design-html/differential/diff.ts")

@@ -55,6 +55,8 @@ const ALLOWLISTED_TABLES = new Set([
   // organization eventually verifies it — see packages/db/src/schema/oidc.ts's own module doc comment
   // for why this is deliberately global rather than tenant data.
   'oidc_used_jtis',
+  // WO-1345: one row for the whole server, which of the two writes the collaborative state.
+  'collab_owner',
 ]);
 
 interface TableRow {

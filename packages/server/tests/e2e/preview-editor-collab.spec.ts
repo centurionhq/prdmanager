@@ -174,6 +174,8 @@ test('a Vista previa edit stays lossless, syncs live, is blamed correctly, and f
 
   await test.step('Bob edits the first paragraph directly in Vista previa', async () => {
     const paragraph = pageBob.locator('p[data-block-from]', { hasText: ORIGINAL_FIRST_PARAGRAPH });
+    // Visible is not yet editable: it takes input once the document is synced, and keys typed before are lost.
+    await expect(pageBob.getByTestId('preview-editor')).toHaveAttribute('contenteditable', 'true');
     await paragraph.click();
     await pageBob.keyboard.press('End');
     await pageBob.keyboard.type(EDIT_SUFFIX);

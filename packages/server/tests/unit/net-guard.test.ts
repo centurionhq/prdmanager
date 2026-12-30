@@ -13,7 +13,8 @@ const WAYS_OUT: [name: string, pattern: RegExp, allowed: string[]][] = [
   // `listener.ts` only listens; it is here because it imports the module.
   ['node network modules', /from ['"](?:node:)?(?:http|https|http2|net|tls|dgram|dns)(?:\/promises)?['"]|require\(['"](?:node:)?(?:http|https|net|tls|dgram|dns)/, ['net/egress.ts', 'preview/listener.ts']],
   ['network libraries', /(?:from |import\()['"](?:openai|nodemailer|undici|axios|got|ws|node-fetch|superagent|ky)(?:\/[^'"]*)?['"]/, ['agent/deepseek-client.ts', 'agent/redacting-logger.ts', 'nodemailer-mailer.ts']],
-  ['global fetch or socket', /(?<![.\w])(?:await|return|=)\s*fetch\(|globalThis\.fetch|new (?:WebSocket|EventSource)\(/, ['api/keyset-page-query.ts']],
+  // `remote-collab-documents.ts` only asks `prdm-collab`, on a loopback address that `env.ts` checks.
+  ['global fetch or socket', /(?<![.\w])(?:await|return|=)\s*fetch\(|globalThis\.fetch|new (?:WebSocket|EventSource)\(/, ['api/keyset-page-query.ts', 'collab/remote-collab-documents.ts']],
   // `plugin-git.ts` serves a repository with `git http-backend`; it asks nothing of the outside. Both renderers
   // start a browser with no network (`bwrap --unshare-all`).
   ['child processes', /from ['"](?:node:)?child_process['"]/, ['api/plugin-git.ts', 'plugins/build-plugin-repo.ts', 'render/renderer.ts', 'render/service.ts']],

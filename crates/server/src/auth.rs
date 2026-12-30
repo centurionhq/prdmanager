@@ -161,6 +161,22 @@ impl SessionAuth {
         })
     }
 
+    /// The session of a websocket upgrade, and its token to look at it again with
+    /// [`SessionAuth::session_user`]. No CSRF check: the caller checks the `Origin`.
+    pub(crate) async fn socket_session(
+        &self,
+        headers: &HeaderMap,
+    ) -> Result<(Session, String), ApiError> {
+        let token = self.signed_token(headers).ok_or(ApiError::unauthorized())?;
+        let session = self.session(&token).await?;
+        Ok((session, token))
+    }
+
+    /// Whose session `token` is, while it lasts.
+    pub(crate) async fn session_user(&self, token: &str) -> Result<String, ApiError> {
+        Ok(self.session(token).await?.user_id)
+    }
+
     /// The session state of an [`crate::state::AppState`].
     pub(crate) fn from_ref_state(state: &crate::state::AppState) -> Self {
         Self::from_ref(state)

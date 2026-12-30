@@ -4,6 +4,7 @@ mod accounts;
 mod api;
 pub mod auth;
 mod cli;
+pub mod collab;
 pub mod config;
 mod construir;
 pub mod derived;

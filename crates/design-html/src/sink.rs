@@ -191,7 +191,7 @@ impl Sink {
                 .iter()
                 .copied()
                 .find(|&c| matches!(nodes[c].data, Data::Element { .. }));
-            let second = html.and_then(|h| nodes[h].children.iter().copied().filter(|&c| matches!(&nodes[c].data, Data::Element { name, .. } if matches!(&*name.local, "body" | "frameset"))).next_back());
+            let second = html.and_then(|h| nodes[h].children.iter().copied().rfind(|&c| matches!(&nodes[c].data, Data::Element { name, .. } if matches!(&*name.local, "body" | "frameset"))));
             if (Some(node) == html || Some(node) == second)
                 && html.is_none_or(|h| nodes[h].loc.as_ref().is_none_or(|l| l.end_tag.is_some()))
             {

@@ -80,7 +80,7 @@ pub fn attribute_issue(issue: &Issue, docs: &[ParsedDoc]) -> Attribution {
             if matches!(label, Some("Feedback" | "Artifact")) =>
         {
             Attribution {
-                feature_ids: target.map(informed_by).unwrap_or_default(),
+                feature_ids: target.map_or_default(informed_by),
                 station: Some(Station::Entrada),
                 ..Attribution::default()
             }

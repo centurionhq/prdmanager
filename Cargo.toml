@@ -1,12 +1,13 @@
 [workspace]
 members = ["crates/agent", "crates/design-html", "crates/export", "crates/server"]
-# The vendored parser is a dependency, not a package of the workspace.
-exclude = ["crates/design-html/vendor"]
+# Neither is a member: the vendored parser is a dependency, and `yrs-patched` is our patched copy of
+# `yrs` (crates/yrs-patched/UPSTREAM.md).
+exclude = ["crates/design-html/vendor", "crates/yrs-patched"]
 resolver = "2"
 
 [workspace.package]
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.101"
 publish = false
 
 [workspace.lints.rust]
@@ -14,6 +15,10 @@ unsafe_code = "forbid"
 
 [workspace.lints.clippy]
 pedantic = { level = "warn", priority = -1 }
+# `assert!(x.is_empty())` says it well; the suggested `assert_eq!` needs a typed empty array.
+assert_is_empty = "allow"
+# A trait that is async is implemented with `async fn`, also where there is nothing to await.
+unused_async_trait_impl = "allow"
 
 [profile.release]
 lto = true
@@ -28,6 +33,7 @@ opt-level = 1
 [profile.dev.package.scrypt]
 opt-level = 3
 
-# Positions of parsed elements need the patch in crates/design-html/vendor (UPSTREAM.md there).
+# Ours: see `exclude` above. Positions of parsed elements need the patch in crates/design-html/vendor (UPSTREAM.md there).
 [patch.crates-io]
+yrs = { path = "crates/yrs-patched" }
 html5ever = { path = "crates/design-html/vendor/html5ever-0.36.1" }
