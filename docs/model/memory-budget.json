@@ -1,0 +1,5 @@
+{
+  "appIdleMiB": 150,
+  "gatewayIdleMiB": 20,
+  "graphPer100kNodesMiB": 500
+}
