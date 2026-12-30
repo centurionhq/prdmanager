@@ -247,6 +247,12 @@ export async function importDocuments(pool: Pool, input: ImportDocumentsInput): 
       grandfatheredImported = true;
     }
 
+    // Without this the graph (tree, search, work orders) stays empty until the next write.
+    await tx
+      .update(projects)
+      .set({ graphVersion: sql`${projects.graphVersion} + 1`, graphDirty: true })
+      .where(eq(projects.id, input.projectId));
+
     let baselineImported = false;
     if (input.baseline) {
       await tx

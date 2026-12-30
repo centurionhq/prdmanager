@@ -462,6 +462,8 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: sync', () => {
     expect(rust).toEqual(node);
     expect(rust.status).toBe(200);
     expect(await importedRows(ofRust)).toEqual(await importedRows(ofNode));
+    // Published to the graph, not only stored.
+    expect((await importedRows(ofRust)).project[0].slice(1)).toEqual([1, false]);
     // A project with documents is Node's to refuse.
     expect((await onRust('POST', url(ofRust), json(token.headers), request(ofRust))).status).toBe(FORWARDED);
   });

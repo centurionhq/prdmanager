@@ -415,7 +415,7 @@ export function buildServer(deps: BuildServerDeps): FastifyInstance {
       registerCodeReportRoutes(app, { pool, graphDb, rateLimiter: buildCodeReportRateLimiter(app), scannedDocsCache });
       registerPolicyDocsRoutes(app, { pool });
       registerMcpRemoteRoutes(app, { pool, graphDb, designSystems, rateLimiter: buildMcpToolRateLimiter(app, DEFAULT_MCP_TOOL_RATE_LIMIT_PER_MINUTE) });
-      registerImportRoutes(app, { pool, rateLimiter: buildImportRateLimiter(app) });
+      registerImportRoutes(app, { pool, graphDb, rateLimiter: buildImportRateLimiter(app) });
       if (pluginRepoDir) registerPluginGitRoutes(app, { repoDir: pluginRepoDir, rateLimiter: buildPluginGitRateLimiter(app) });
     });
   }

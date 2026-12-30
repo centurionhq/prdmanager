@@ -171,6 +171,16 @@ describe('importDocuments batched-write correctness (WO-260)', () => {
     ]);
   });
 
+  test('marks the project graph as modified, so it gets projected', async () => {
+    const org = await createOrganizationFixture(pg);
+    const project = await createProjectFixture(pg, { orgId: org.id });
+
+    await importDocuments(pg.appPool, { orgId: org.id, projectId: project.id, documents: [prdInput(1)] });
+
+    const { rows } = await pg.ownerPool.query('SELECT graph_version, graph_dirty FROM projects WHERE id = $1', [project.id]);
+    expect(rows[0]).toEqual({ graph_version: '1', graph_dirty: true });
+  });
+
   test('importing zero documents is a no-op that still returns an empty result', async () => {
     const org = await createOrganizationFixture(pg);
     const project = await createProjectFixture(pg, { orgId: org.id });
