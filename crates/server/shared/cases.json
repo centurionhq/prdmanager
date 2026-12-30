@@ -766,6 +766,198 @@
     "path": "docs/null tags.md",
     "error": "tags: Invalid input: expected array, received null"
    }
+  },
+  {
+   "name": "every field wrong",
+   "content": "---\nid: WO-002\ntype: WO\ntitle: -.inf\nstatus: nada\ncreated_at: 5\ntags: [aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa, 1]\nimplements: []\nassigned_to: uno\nresolved_by: zz\ncommit_evidence: x\nblueprint_hashes: {x: 1, SDD-001: 2}\nclaimed_at: [1]\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": false,
+    "path": "docs/every field wrong.md",
+    "error": "title: Invalid input: expected string, received -Infinity; status: Invalid option: expected one of \"pending\"|\"in_progress\"|\"done\"|\"out_of_sync\"|\"archived\"; created_at: Invalid input; tags.0: Too big: expected string to have <=60 characters; tags.1: Invalid input: expected string, received number; implements: a work order must implement at least one blueprint; assigned_to: assigned_to must look like agent:name or dev:name; claimed_at: Invalid input; resolved_by: Invalid input: expected array, received string; commit_evidence: Invalid option: expected one of \"verificada\"|\"declarada\"; blueprint_hashes.x: Invalid key in record; blueprint_hashes.SDD-001: Invalid input: expected string, received number"
+   }
+  },
+  {
+   "name": "lengths of what is not a string",
+   "content": "---\nid: FB-002\ntype: FB\ntitle: []\nresolved_by: [\"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\", \"\"]\nsource: {length: 0}\ncustomer: null\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": false,
+    "path": "docs/lengths of what is not a string.md",
+    "error": "title: Invalid input: expected string, received array; title: Too small: expected array to have >=1 items; source: Invalid input: expected string, received object; source: Too small: expected unknown to be >=1; customer: Invalid input: expected string, received null; resolved_by: Too big: expected array to have <=20 items"
+   }
+  },
+  {
+   "name": "unknown type",
+   "content": "---\nid: XX-001\ntype: XX\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": false,
+    "path": "docs/unknown type.md",
+    "error": "type: Invalid discriminator value. Expected 'MRD' | 'PRD' | 'FR' | 'BC' | 'SDD' | 'ADR' | 'WO' | 'ART' | 'FB'"
+   }
+  },
+  {
+   "name": "empty title",
+   "content": "---\nid: BC-002\ntype: BC\ntitle: \"\"\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": false,
+    "path": "docs/empty title.md",
+    "error": "title: Too small: expected string to have >=1 characters; title: title must not contain control characters or newlines"
+   }
+  },
+  {
+   "name": "typed scalars",
+   "content": "---\nid: WO-002\ntype: WO\ntitle: \"Título de WO-002\"\nimplements: [SDD-001]\nclaimed_at: 2026-1-2 3:04:05.6789 -03:30\ncompleted_at: 2026-13-45t00:00:00Z\nsource_task: !!str 12\nblueprint_hashes: {}\notro: [0x1F, 1:30, .nan]\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "WO-002",
+      "label": "WorkOrder",
+      "kind": "WO",
+      "title": "Título de WO-002",
+      "body": "## Alcance\n\ntexto",
+      "status": "pending",
+      "tags": [],
+      "sourcePath": "docs/typed scalars.md",
+      "createdAt": null,
+      "contentHash": "c57b2fcac76eff55e56a8a2cc9b56437158c649e5f81e57e3ab1508d8416ebdb",
+      "props": {
+       "assigned_to": null,
+       "claimed_at": "2026-01-02T06:34:05.678Z",
+       "completed_at": "2027-02-14T00:00:00.000Z",
+       "resolved_by": [],
+       "commit_evidence": null,
+       "impacts_paths": [],
+       "source_task": "12",
+       "archived_at": null,
+       "archived_by": null,
+       "archive_category": null,
+       "archive_reason": null
+      }
+     },
+     "edges": [
+      {
+       "from": "WO-002",
+       "to": "SDD-001",
+       "type": "IMPLEMENTS"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "WO-002",
+      "title": "Título de WO-002",
+      "status": "pending",
+      "tags": [],
+      "type": "WO",
+      "implements": [
+       "SDD-001"
+      ],
+      "claimed_at": "2026-01-02T06:34:05.678Z",
+      "completed_at": "2027-02-14T00:00:00.000Z",
+      "resolved_by": [],
+      "impacts_paths": [],
+      "source_task": "12",
+      "blueprint_hashes": {}
+     },
+     "deprecations": []
+    }
+   }
+  },
+  {
+   "name": "control characters inside double quotes",
+   "content": "---\nid: FB-002\ntype: FB\ntitle: \"Título de FB-002\"\ncustomer: \"ab\"\nsource: call\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "FB-002",
+      "label": "Feedback",
+      "kind": "FB",
+      "title": "Título de FB-002",
+      "body": "## Alcance\n\ntexto",
+      "status": "new",
+      "tags": [],
+      "sourcePath": "docs/control characters inside double quotes.md",
+      "createdAt": null,
+      "contentHash": "bdabcf533479032ce9c0555775da23b84b6040c093e86d1cee3a793902f3fa4c",
+      "props": {
+       "source": "call",
+       "customer": "ab",
+       "root": false,
+       "closed_at": null,
+       "closed_by": null,
+       "close_reason": null,
+       "resolved_by": []
+      }
+     },
+     "edges": [],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "FB-002",
+      "title": "Título de FB-002",
+      "tags": [],
+      "type": "FB",
+      "source": "call",
+      "customer": "ab",
+      "informs": []
+     },
+     "deprecations": []
+    }
+   }
+  },
+  {
+   "name": "control characters outside quotes",
+   "content": "---\nid: FB-002\ntype: FB\ntitle: \"Título de FB-002\"\ncustomer: ab\n---\n\n## Alcance\n\ntexto  \n",
+   "result": {
+    "ok": false,
+    "path": "docs/control characters outside quotes.md",
+    "error": "invalid YAML frontmatter: the stream contains non-printable characters at line 5, column 14:\n    customer: ab\n                 ^"
+   }
+  },
+  {
+   "name": "blueprint with tasks in the middle",
+   "content": "---\nid: SDD-002\ntype: SDD\ntitle: \"Título de SDD-002\"\narchitects: [FR-001]\n---\n\n## Contexto\n\n##  tareas \n\n- [ ] a\n\n### sub\n\n## Seguridad\n\ny\n",
+   "result": {
+    "ok": true,
+    "doc": {
+     "node": {
+      "id": "SDD-002",
+      "label": "Blueprint",
+      "kind": "SDD",
+      "title": "Título de SDD-002",
+      "body": "## Contexto\n\n##  tareas\n\n- [ ] a\n\n### sub\n\n## Seguridad\n\ny",
+      "status": "active",
+      "tags": [],
+      "sourcePath": "docs/blueprint with tasks in the middle.md",
+      "createdAt": null,
+      "contentHash": "9933a285f81135524586cd967167a5c9df784865b2e6720a60426ebe945add68",
+      "props": {
+       "impacts_paths": []
+      }
+     },
+     "edges": [
+      {
+       "from": "SDD-002",
+       "to": "FR-001",
+       "type": "ARCHITECTS"
+      }
+     ],
+     "impactsPaths": [],
+     "actor": null,
+     "frontmatter": {
+      "id": "SDD-002",
+      "title": "Título de SDD-002",
+      "tags": [],
+      "type": "SDD",
+      "architects": [
+       "FR-001"
+      ],
+      "impacts_paths": []
+     },
+     "deprecations": []
+    }
+   }
   }
  ],
  "hash": [
@@ -783,6 +975,11 @@
    "text": "ñ\t \n",
    "normalized": "ñ",
    "sha256": "a229599b09c90d0d7f2a1a3cfc20e4c9d8874f443e4dbafc3149a9880f33fa33"
+  },
+  {
+   "text": "﻿ a \n  ",
+   "normalized": "a",
+   "sha256": "1baec57289c01430bb29ace076a6ba755ffd6bb9a9e4a3d859e296dad6dae4f4"
   }
  ],
  "sections": [
@@ -1139,6 +1336,21 @@
    },
    "body": "\n\n cuerpo \n\n",
    "rendered": "---\nid: \"BC-001\"\ntitle: \"A \\\"b\\\": ñ \"\ntags: [\"x\"]\nmap: {\"k\":\"v\"}\nn: 1.5\nroot: false\n---\n\ncuerpo\n"
+  },
+  {
+   "fields": {
+    "a_1": 1e+21,
+    "b": 1e-7,
+    "c": -2,
+    "map": {
+     "2": "\u0001\t",
+     "10": "a",
+     "z": "z"
+    },
+    "empty": []
+   },
+   "body": "﻿ x ",
+   "rendered": "---\na_1: 1e+21\nb: 1e-7\nc: -2\nmap: {\"2\":\"\\u0001\\t\",\"10\":\"a\",\"z\":\"z\"}\nempty: []\n---\n\nx \n"
   }
  ],
  "setFields": [
@@ -1151,6 +1363,25 @@
     "status": "done"
    },
    "result": "---\nid: WO-001\nblueprint_hashes: {\"SDD-001\":\"def\"}\n\ntitle: x\nstatus: \"done\"\n---\n\n## Alcance\n\ntexto  \n"
+  },
+  {
+   "content": "---\r\n\"status\": a\r\n  # c\r\n\r\n  - b\r\n\r\ntags : [x]\r\n---",
+   "fields": {
+    "status": "b",
+    "tags": [
+     "y"
+    ],
+    "closed_at": "z"
+   },
+   "result": "---\nstatus: \"b\"\n\ntags: [\"y\"]\nclosed_at: \"z\"\n---"
+  },
+  {
+   "content": "---\n'title': >-\n  uno\n\n  dos\n\n\nid: x\n----\n---\nfin",
+   "fields": {
+    "title": "n",
+    "_x": true
+   },
+   "result": "---\ntitle: \"n\"\n\n\nid: x\n----\n_x: true\n---\nfin"
   }
  ],
  "corpus": {
@@ -1674,6 +1905,129 @@
     "id": "BC-009",
     "type": "BC",
     "title": "Nuevo"
+   }
+  },
+  {
+   "name": "FR with a passage exception",
+   "input": {
+    "id": "FR-001",
+    "kind": "FR",
+    "title": "Título de FR-001",
+    "fields": {
+     "status": "approved",
+     "justified_by": [
+      "BC-001"
+     ]
+    },
+    "body": "## Alcance\n\n- [ ] algo\n\n## Criterio de aceptación\n\n- [ ] algo\n\n## Excepción de pasaje\n\n- > un solo cambio",
+    "mode": "publish"
+   },
+   "issues": [],
+   "rendered": "---\nstatus: \"approved\"\njustified_by: [\"BC-001\"]\nid: \"FR-001\"\ntype: \"FR\"\ntitle: \"Título de FR-001\"\n---\n\n## Alcance\n\n- [ ] algo\n\n## Criterio de aceptación\n\n- [ ] algo\n\n## Excepción de pasaje\n\n- > un solo cambio\n",
+   "cleanFields": {
+    "status": "approved",
+    "justified_by": [
+     "BC-001"
+    ],
+    "id": "FR-001",
+    "type": "FR",
+    "title": "Título de FR-001"
+   }
+  },
+  {
+   "name": "blueprint without paths or tasks",
+   "input": {
+    "id": "SDD-001",
+    "kind": "SDD",
+    "title": "Título de SDD-001",
+    "fields": {
+     "architects": [
+      "MRD-001"
+     ]
+    },
+    "body": "## Contexto",
+    "mode": "publish"
+   },
+   "issues": [
+    {
+     "severity": "warning",
+     "code": "lifecycle",
+     "message": "FR-001 is approved but has no blueprint architecting it: it needs a design (SDD/ADR) that declares it in \"architects\" before it can reach planning"
+    },
+    {
+     "severity": "error",
+     "code": "lifecycle",
+     "message": "SDD-001 needs a non-empty \"impacts_paths\": a blueprint must declare the code it governs"
+    },
+    {
+     "severity": "error",
+     "code": "lifecycle",
+     "message": "SDD-001 needs a \"## Tareas\"/\"## Tasks\" checklist with at least one item before work orders can be generated from it"
+    },
+    {
+     "severity": "warning",
+     "code": "lifecycle",
+     "message": "SDD-001 (design_before_approval) architects MRD-001, which is not yet \"approved\"/\"closed\""
+    }
+   ],
+   "rendered": "---\narchitects: [\"MRD-001\"]\nid: \"SDD-001\"\ntype: \"SDD\"\ntitle: \"Título de SDD-001\"\n---\n\n## Contexto\n",
+   "cleanFields": {
+    "architects": [
+     "MRD-001"
+    ],
+    "id": "SDD-001",
+    "type": "SDD",
+    "title": "Título de SDD-001"
+   }
+  },
+  {
+   "name": "feedback left unlinked",
+   "input": {
+    "id": "FB-001",
+    "kind": "FB",
+    "title": "Título de FB-001",
+    "fields": {
+     "status": "triaged",
+     "source": "call"
+    },
+    "body": "Pedido.",
+    "mode": "publish"
+   },
+   "issues": [],
+   "rendered": "---\nstatus: \"triaged\"\nsource: \"call\"\nid: \"FB-001\"\ntype: \"FB\"\ntitle: \"Título de FB-001\"\n---\n\nPedido.\n",
+   "cleanFields": {
+    "status": "triaged",
+    "source": "call",
+    "id": "FB-001",
+    "type": "FB",
+    "title": "Título de FB-001"
+   }
+  },
+  {
+   "name": "artifact left unlinked",
+   "input": {
+    "id": "ART-001",
+    "kind": "ART",
+    "title": "Título de ART-001",
+    "fields": {
+     "source": "doc"
+    },
+    "body": "## Contexto",
+    "mode": "edit"
+   },
+   "issues": [
+    {
+     "severity": "error",
+     "code": "lifecycle",
+     "message": "ART-001 must link to a feature via \"provides_context_for\" (or be marked \"root: true\")"
+    }
+   ],
+   "rendered": "---\nsource: \"doc\"\nid: \"ART-001\"\ntype: \"ART\"\ntitle: \"Título de ART-001\"\n---\n\n## Contexto\n",
+   "cleanFields": {
+    "source": "doc",
+    "id": "ART-001",
+    "type": "ART",
+    "title": "Título de ART-001"
    }
   }
  ],
