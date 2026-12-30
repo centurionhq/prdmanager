@@ -25,7 +25,8 @@ use uuid::Uuid;
 
 use super::{
     catalog_routes, comments, connector_routes, import_routes, job_events, job_routes, pin_routes,
-    requests, system_routes, Author, DesignError, DesignStore, Env, NativeScreens, Origin,
+    requests, system_library, system_routes, Author, DesignError, DesignStore, Env, NativeScreens,
+    Origin,
 };
 use crate::{
     auth::{ProjectAccess, Windows},
@@ -64,6 +65,11 @@ pub(super) enum Route {
     UndoSystem,
     ApproveSystem,
     ActivateSystem,
+    Systems,
+    ExportSystem,
+    ImportSystem,
+    SystemFromFiles,
+    SystemPreview,
     Link,
     PinPreview,
     Approve,
@@ -150,7 +156,23 @@ pub(crate) fn router(node: Router, env: Env) -> Router<AppState> {
             project!("documents/{doc_id}/design-pins"),
             get(Route::PinPreview).merge(post(Route::Approve)),
         )
-        .route(project!("design-systems"), post(Route::NewSystem))
+        .route(
+            project!("design-systems"),
+            get(Route::Systems).merge(post(Route::NewSystem)),
+        )
+        .route(project!("design-systems/import"), post(Route::ImportSystem))
+        .route(
+            project!("design-systems/from-files"),
+            post(Route::SystemFromFiles),
+        )
+        .route(
+            project!("design-systems/{system_id}/export"),
+            get(Route::ExportSystem),
+        )
+        .route(
+            project!("design-systems/{system_id}/preview"),
+            post(Route::SystemPreview),
+        )
         .route(
             project!("design-systems/active"),
             serve(MethodFilter::PUT, Route::ActivateSystem),
@@ -227,6 +249,8 @@ pub(super) enum Stop {
     Refuse(ApiError),
     /// Node answers it. Only before anything is committed.
     Node,
+    /// Answered with a file.
+    Download(Download),
     /// Too many comments: the seconds to wait.
     Slow(u64),
 }
@@ -250,6 +274,26 @@ impl From<DesignError> for Stop {
 impl From<sqlx::Error> for Stop {
     fn from(error: sqlx::Error) -> Self {
         Self::Refuse(error.into())
+    }
+}
+
+/// A file to save.
+pub(super) struct Download {
+    pub content_type: &'static str,
+    /// Letters, digits, `-` and `.` only.
+    pub file_name: String,
+    pub content: Vec<u8>,
+}
+
+impl IntoResponse for Download {
+    fn into_response(self) -> Response {
+        let disposition = format!("attachment; filename=\"{}\"", self.file_name);
+        let headers = [
+            (header::CONTENT_TYPE, self.content_type.to_owned()),
+            (header::CONTENT_DISPOSITION, disposition),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
+        ];
+        (headers, self.content).into_response()
     }
 }
 
@@ -626,6 +670,11 @@ async fn run(
         Route::UndoSystem => system_routes::undo(&call).await,
         Route::ApproveSystem => system_routes::approve(&call).await,
         Route::ActivateSystem => system_routes::activate(&call).await,
+        Route::Systems => system_library::list(&call).await,
+        Route::ExportSystem => system_library::export(&call).await,
+        Route::ImportSystem => system_library::import(&call).await,
+        Route::SystemFromFiles => system_library::from_files(&call).await,
+        Route::SystemPreview => system_library::preview(&call).await,
         Route::Link => pin_routes::link(&call).await,
         Route::PinPreview => pin_routes::preview(&call).await,
         Route::Approve => pin_routes::approve(&call).await,
@@ -660,8 +709,13 @@ async fn handle(
     request: Request,
 ) -> Response {
     let (parts, body) = request.into_parts();
-    // Node refuses a larger body before it looks at anything else.
-    let Ok(body) = to_bytes(body, BODY_LIMIT).await else {
+    // Node refuses a larger body before it looks at anything else. An archive travels as base64.
+    let limit = if matches!(route, Route::ImportSystem) {
+        2 * BODY_LIMIT
+    } else {
+        BODY_LIMIT
+    };
+    let Ok(body) = to_bytes(body, limit).await else {
         let message = "request body exceeds the allowed limit for this endpoint";
         return ApiError::payload_too_large(message).into_response();
     };
@@ -677,6 +731,7 @@ async fn handle(
             response.headers_mut().insert(header::RETRY_AFTER, seconds);
             response
         }
+        Ok(Err(Stop::Download(file))) => file.into_response(),
         Ok(Err(Stop::Node)) => match node.oneshot(again).await {
             Ok(response) => response,
             Err(never) => match never {},

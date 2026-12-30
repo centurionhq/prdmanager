@@ -42,7 +42,18 @@ impl System {
     }
 }
 
-fn file(path: &str) -> Option<&'static str> {
+/// The systems the server ships, by id.
+#[must_use]
+pub(crate) fn ids() -> Vec<&'static str> {
+    let mut ids: Vec<&str> = FILES
+        .iter()
+        .filter_map(|(path, _)| path.strip_prefix("systems/")?.strip_suffix("/system.md"))
+        .collect();
+    ids.sort_unstable();
+    ids
+}
+
+pub(crate) fn file(path: &str) -> Option<&'static str> {
     FILES
         .iter()
         .find_map(|(name, text)| (*name == path).then_some(*text))

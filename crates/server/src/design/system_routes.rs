@@ -1,6 +1,4 @@
-//! The design systems a project owns (`api/design-system*.ts`). The ones the server ships live in
-//! `@prdm/design-content`: whatever needs their content is left to Node, and so is the list, which mixes
-//! both.
+//! The design systems a project owns (`api/design-system*.ts`).
 
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
@@ -11,6 +9,7 @@ use uuid::Uuid;
 use super::{
     requests,
     routes::{ok, Answer, Call, Stop},
+    system_library,
     systems::{self, System, SystemDraft},
 };
 use crate::{
@@ -75,7 +74,7 @@ pub(super) async fn detail(call: &Call) -> Result<Answer, Stop> {
     call.require(Action::View)?;
     let id = call.param("system_id");
     if is_shipped_system(id) {
-        return Err(Stop::Node);
+        return system_library::shipped_detail(id);
     }
     let system = find(call, id).await?;
     let mut body = record(call, &system).await?;
@@ -97,11 +96,12 @@ pub(super) async fn create(call: &Call) -> Result<Answer, Stop> {
     let mut origin = json!({ "kind": "manual" });
     if let Some(from) = body.get("from") {
         let from = requests::text(from, 1, 100).ok_or(Stop::Node)?;
-        if is_shipped_system(from) {
-            return Err(Stop::Node);
-        }
-        let system = find(call, from).await?;
-        source = document(call, system.id, system.version).await?;
+        source = if is_shipped_system(from) {
+            system_library::shipped_document(from).ok_or(Stop::Node)?.1
+        } else {
+            let system = find(call, from).await?;
+            document(call, system.id, system.version).await?
+        };
         source["name"] = name.into();
         origin["ref"] = from.into();
     }
