@@ -126,7 +126,8 @@ async fn design(store: &DesignStore, kind: &str, files: &[(&str, &str)]) -> Uuid
     id
 }
 
-/// One `tools/call`: the data inside the fence of its answer, or `"node"`.
+/// One `tools/call`: the data inside the fence of its answer, the `{error, message}` of a refusal, or
+/// `"node"`.
 async fn tool(gateway: SocketAddr, name: &str, arguments: Value) -> Value {
     let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": { "name": name, "arguments": arguments } });
@@ -152,10 +153,13 @@ async fn tool(gateway: SocketAddr, name: &str, arguments: Value) -> Value {
     let text = message["result"]["content"][0]["text"]
         .as_str()
         .unwrap_or_else(|| panic!("{answer}"));
+    if message["result"]["isError"] == true {
+        return serde_json::from_str(text).unwrap();
+    }
     serde_json::from_str(text.lines().nth(2).unwrap()).unwrap()
 }
 
-/// What a refusal looks like here: the request went on to Node.
+/// What a path that is not served here looks like: the request went on to Node.
 fn node() -> (u16, Value) {
     (200, Value::String("node".into()))
 }
@@ -234,14 +238,11 @@ async fn what_the_gateway_writes_is_what_node_would() {
         let answer = ana
             .post(&at("edit"), edit(operation.clone(), version))
             .await;
-        if answer == node() {
-            applied.push(false);
-        } else {
-            assert_eq!(answer.0, 200, "{answer:?}");
+        if answer.0 == 200 {
             version += 1;
             assert_eq!(answer.1["file"]["version"], version);
-            applied.push(true);
         }
+        applied.push(answer.0 == 200);
     }
     assert_eq!(applied, [true, false, false, true, true]);
     store.lock(twin, "index.html", "title", "u").await.unwrap();
@@ -252,7 +253,7 @@ async fn what_the_gateway_writes_is_what_node_would() {
         (status, &made["comment"]["anchorState"]),
         (200, &json!("current"))
     );
-    assert_eq!(ana.post(&at("comments"), comment("nope")).await, node());
+    assert_eq!(ana.post(&at("comments"), comment("nope")).await.0, 400);
     assert_eq!(vero.post(&at("comments"), comment("text")).await.0, 403);
     let comment_id = made["comment"]["id"].as_str().unwrap().to_owned();
     let patched = ana
@@ -265,7 +266,7 @@ async fn what_the_gateway_writes_is_what_node_would() {
     assert_eq!(patched.1["comment"]["resolvedBy"], "u");
     // Resolved, it cannot be sent; open again, it queues one job, and only one per design.
     let chosen = json!({ "commentIds": [comment_id] });
-    assert_eq!(ana.post(&at("comments/send"), chosen.clone()).await, node());
+    assert_eq!(ana.post(&at("comments/send"), chosen.clone()).await.0, 409);
     let reopen = Some(json!({ "status": "open" }));
     ana.send(
         Method::PATCH,
@@ -283,10 +284,10 @@ async fn what_the_gateway_writes_is_what_node_would() {
         (200, &json!("queued"), &json!(1)),
         "{sent}"
     );
-    assert_eq!(ana.post(&at("comments/send"), chosen).await, node());
+    assert_eq!(ana.post(&at("comments/send"), chosen).await.0, 409);
     let job = format!("design-jobs/{}", sent["job"]["id"].as_str().unwrap());
     assert_eq!(ana.get(&job).await.1["job"], sent["job"]);
-    assert_eq!(ana.post(&format!("{job}/retry"), json!({})).await, node());
+    assert_eq!(ana.post(&format!("{job}/retry"), json!({})).await.0, 409);
     assert_eq!(vero.post(&format!("{job}/cancel"), json!({})).await.0, 403);
     let (_, cancelled) = ana.post(&format!("{job}/cancel"), json!({})).await;
     assert_eq!(cancelled["job"]["status"], "cancelled", "{cancelled}");
@@ -316,12 +317,12 @@ async fn what_the_gateway_writes_is_what_node_would() {
         ana.post(&at("redo"), step(6)).await,
         (200, json!({ "revision": 7 }))
     );
-    assert_eq!(ana.post(&at("undo"), step(2)).await, node());
+    assert_eq!(ana.post(&at("undo"), step(2)).await.0, 409);
     let (status, restored) = ana.post(&at("revisions/5/restore"), step(7)).await;
     assert_eq!((status, &restored["revision"]["number"]), (200, &json!(8)));
     let unlock = at("locks?path=index.html&elementId=title");
     assert_eq!(ana.send(Method::DELETE, &unlock, None).await.0, 204);
-    assert_eq!(ana.send(Method::DELETE, &unlock, None).await, node());
+    assert_eq!(ana.send(Method::DELETE, &unlock, None).await.0, 404);
 
     let deck = "<!doctype html><html><head></head><body><section class=\"slide\" id=\"a\"><h2>Uno</h2></section><section class=\"slide\" id=\"b\"><h2>Dos</h2></section></body></html>";
     let slides_of = design(&store, "deck", &[("index.html", deck)]).await;
@@ -353,12 +354,13 @@ async fn what_the_gateway_writes_is_what_node_would() {
     let change = json!({ "expectedVersion": 1, "tokens": tokens, "components": [{ "name": "b", "description": "d", "markup": "<b onclick=x>a</b>" }] });
     let (status, saved) = ana.send(Method::PATCH, &of(""), Some(change.clone())).await;
     assert_eq!((status, &saved["version"]), (200, &json!(2)), "{saved}");
-    assert_eq!(ana.send(Method::PATCH, &of(""), Some(change)).await, node());
+    assert_eq!(ana.send(Method::PATCH, &of(""), Some(change)).await.0, 409);
     let active = json!({ "id": system_id });
     assert_eq!(
         ana.send(Method::PUT, "design-systems/active", Some(active.clone()))
-            .await,
-        node()
+            .await
+            .0,
+        409
     );
     let (_, approved) = ana.post(&of("/approve"), json!({ "version": 2 })).await;
     assert_eq!(approved["status"], "approved", "{approved}");
@@ -388,7 +390,7 @@ async fn what_the_gateway_writes_is_what_node_would() {
             Some(json!({ "docId": "PRD-999" })),
         )
         .await;
-    assert_eq!(unlinked, node());
+    assert_eq!(unlinked.0, 404);
     let link = json!({ "docId": "PRD-001", "sectionAnchor": "s" });
     let (status, linked) = ana.send(Method::PUT, &at("document"), Some(link)).await;
     assert_eq!(
@@ -429,9 +431,15 @@ async fn what_the_gateway_writes_is_what_node_would() {
     let seed_of = json!({ "skill": "deck", "path": "seed.html" });
     let seed = tool(gateway, "read_design_skill_file", seed_of).await;
     let unknown = json!({ "skill": "nope" });
-    assert_eq!(tool(gateway, "load_design_skill", unknown).await, "node");
-    let missing = json!({ "design_id": Uuid::from_u128(9) });
-    assert_eq!(tool(gateway, "get_design", missing).await, "node");
+    assert_eq!(
+        tool(gateway, "load_design_skill", unknown).await["error"],
+        "no_such_skill"
+    );
+    let missing = json!({ "design_id": "00000000-0000-4000-8000-000000000009" });
+    assert_eq!(
+        tool(gateway, "get_design", missing).await["error"],
+        "not_found"
+    );
     let created = tool(
         gateway,
         "create_design",
@@ -450,7 +458,10 @@ async fn what_the_gateway_writes_is_what_node_would() {
         (&json!(1), &json!(1)),
         "{saved}"
     );
-    assert_eq!(tool(gateway, "write_design_file", write).await, "node");
+    assert_eq!(
+        tool(gateway, "write_design_file", write).await["error"],
+        "file_exists"
+    );
     let patch = json!({ "design_id": new, "path": "index.html", "expected_version": 1,
         "expected_text": "Hola", "replacement": "Chau" });
     assert_eq!(
@@ -514,12 +525,12 @@ async fn the_catalog_and_the_design_jobs() {
     assert_eq!(vero.post("catalog/own", skill).await.0, 403);
     let bad = json!({ "type": "skill", "name": "Otra", "when": "x",
         "files": [{ "path": "SKILL.md", "content": "a" }, { "path": "run.sh", "content": "b" }] });
-    assert_eq!(ana.post("catalog/own", bad).await, node());
+    assert_eq!(ana.post("catalog/own", bad).await.0, 400);
     let id = saved["id"].as_str().unwrap();
     let review = format!("catalog/own/{id}/review");
     let approve = json!({ "version": 1, "decision": "approved" });
     assert_eq!(ana.post(&review, approve.clone()).await.0, 200);
-    assert_eq!(ana.post(&review, approve).await, node());
+    assert_eq!(ana.post(&review, approve).await.0, 409);
     let (status, card) = vero.get(&format!("catalog/skill/{id}")).await;
     assert_eq!((status, &card["entry"]["origin"]), (200, &json!("user")));
     let loaded = tool(
@@ -539,7 +550,7 @@ async fn the_catalog_and_the_design_jobs() {
     assert_eq!(status, 201, "{saved}");
     let start = format!("catalog/template/{}/designs", saved["id"].as_str().unwrap());
     // Pending: not offered yet.
-    assert_eq!(ana.post(&start, json!({})).await, node());
+    assert_eq!(ana.post(&start, json!({})).await.0, 404);
     let (_, shipped) = ana.get("catalog?type=template&status=ready").await;
     let shipped = shipped["entries"][0]["id"].as_str().unwrap().to_owned();
     let (status, used) = ana
@@ -605,7 +616,7 @@ async fn the_catalog_and_the_design_jobs() {
         "{found}"
     );
     let source = json!({ "name": "Ventas", "url": "https://x.test/a", "minIntervalSeconds": 60 });
-    assert_eq!(ana.post("connectors", source.clone()).await, node());
+    assert_eq!(ana.post("connectors", source.clone()).await.0, 400);
     assert_eq!(vero.post("connectors", source).await.0, 403);
     let (status, data) = vero.get(&format!("designs/{design}/data")).await;
     assert_eq!((status, &data["sources"]), (200, &json!([])), "{data}");
@@ -620,5 +631,5 @@ async fn the_catalog_and_the_design_jobs() {
         "{sources}"
     );
     let asked = json!({ "source": "url", "url": "https://x.test/" });
-    assert_eq!(ana.post("design-import", asked).await, node());
+    assert_eq!(ana.post("design-import", asked).await.0, 409);
 }

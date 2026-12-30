@@ -7,6 +7,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createCiToken, createPersonalToken, createTenantDb, type TokenScope } from '@prdm/db';
 import { PRDM_INSTRUCTIONS } from '@prdm/mcp/lib';
+import { createDesignStore } from '../../src/design/store.js';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { resolvePgProjectEngine } from '../../src/engine/resolve-pg-project-engine.js';
 import { publishGraph, seedDerived } from '../helpers/derived-fixture.js';
@@ -260,5 +261,77 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: MCP, the reads of a project', () 
     for (const body of [call('get_node', { arguments: { id: 'nope' } }), call('get_work_order_context', { arguments: { id: 'WO-001' } }), call('claim_work_order', { arguments: { id: 'WO-003' } })]) {
       expect((await post(`${parity.base}/mcp/${project.graphProjectId}`, body, headers)).status).toBe(502);
     }
+  });
+});
+
+describe.skipIf(!GATEWAY_BIN)('gateway parity: MCP, what the design tools refuse', () => {
+  let parity: GatewayParity;
+  let node: string;
+  let project: Awaited<ReturnType<GatewayParity['project']>>;
+  let owner: Record<string, string>;
+  let viewer: Record<string, string>;
+  let designId: string;
+  let busyId: string;
+  beforeAll(async () => {
+    // Without `PRDM_GATEWAY_DESIGN`: the gateway that serves every route serves these tools too.
+    parity = await openGatewayParity({ vars: { PRDM_GATEWAY_ROUTES: '1' } });
+    node = await parity.app.listen({ port: 0, host: '127.0.0.1' });
+    const org = await parity.organization();
+    project = await parity.project(org.id);
+    const author = (await parity.user(org.id, 'owner')).id;
+    const member = (await parity.user(org.id)).id;
+    await parity.projectRole(project, member, 'viewer');
+    owner = (await personalToken(parity, org.id, author, ['mcp:read', 'mcp:write'])).headers;
+    viewer = (await personalToken(parity, org.id, member, ['mcp:read', 'mcp:write'])).headers;
+    const repos = createTenantDb(parity.pg.appPool).forOrg(org.id);
+    const make = async (title: string) => (await repos.designs.create({ projectId: project.id, title, kind: 'web_prototype', createdBy: author })).id;
+    designId = await make('Pantalla');
+    busyId = await make('Ocupada');
+    await createDesignStore(parity.pg.appPool, org.id).writeFile(designId, { path: 'index.html', content: '<p>uno uno</p>', expectedVersion: null }, { createdBy: author, origin: 'agent', summary: 's' });
+    await repos.jobs.createWithinLimit({ designId: busyId, request: {}, requestedBy: author }, { since: new Date(0), max: 100 });
+  });
+  afterAll(() => parity?.close());
+
+  /** Refused alike: the same status and result. */
+  async function refused(name: string, args: Record<string, unknown>, headers = owner): Promise<void> {
+    const body = call(name, { arguments: args });
+    const url = `/mcp/${project.graphProjectId}`;
+    const [expected, actual] = [await post(node + url, body, headers), await post(parity.base + url, body, headers)];
+    expect([name, args, actual.status, actual.body]).toEqual([name, args, expected.status, expected.body]);
+    expect(actual.body).toMatchObject({ result: { isError: true } });
+  }
+
+  test('what is not there, who may not, and what the store refuses', async () => {
+    const missing = '00000000-0000-4000-8000-000000000009';
+    const file = { design_id: designId, path: 'index.html' };
+    await refused('list_designs', { document_id: 'PRD-999' });
+    await refused('get_design', { design_id: missing });
+    await refused('get_design', { design_id: designId, revision: 99 });
+    await refused('read_design_file', { design_id: missing, path: 'index.html' });
+    await refused('read_design_file', { design_id: designId, path: 'nope.html' });
+    await refused('read_design_file', { ...file, revision: 99 });
+    await refused('read_design_file', { design_id: designId, path: '../x.html' });
+    await refused('read_design_system', { design_id: designId });
+    await refused('read_design_system', { revision: 1 });
+    await refused('read_design_system', { component: 'no-existe' });
+    await refused('diff_design', { design_id: designId, from_revision: 99 });
+    await refused('diff_design', { design_id: missing, from_revision: 1 });
+    await refused('list_design_comments', { design_id: missing });
+    await refused('validate_design', { design_id: missing });
+    await refused('load_design_skill', { skill: 'nope' });
+    await refused('load_design_skill', { skill: 'image-generation' });
+    await refused('read_design_skill_file', { skill: 'nope', path: 'seed.html' });
+    await refused('read_design_skill_file', { skill: 'deck', path: 'nope.md' });
+    await refused('read_design_skill_file', { skill: 'deck', path: 'seed.html', page: 99 });
+    await refused('create_design', { title: '   ', kind: 'landing' });
+    await refused('create_design', { title: 'x', kind: 'landing', document_id: 'PRD-999' });
+    await refused('create_design', { title: 'x', kind: 'landing' }, viewer);
+    await refused('write_design_file', { design_id: missing, path: 'index.html', content: 'x', expected_version: null });
+    await refused('write_design_file', { ...file, content: 'x', expected_version: null });
+    await refused('write_design_file', { ...file, content: 'x', expected_version: 9 });
+    await refused('write_design_file', { design_id: busyId, path: 'index.html', content: 'x', expected_version: null });
+    await refused('patch_design_file', { ...file, expected_version: 1, expected_text: 'nada', replacement: 'x' });
+    await refused('patch_design_file', { ...file, expected_version: 1, expected_text: 'uno', replacement: 'x' });
+    await refused('patch_design_file', { design_id: designId, path: 'nope.html', expected_version: 1, expected_text: 'uno', replacement: 'x' });
   });
 });

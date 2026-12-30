@@ -241,16 +241,9 @@ impl Request {
             return failed(self.tools.run(name, Some(arguments)).await);
         };
         if design::mcp::is_tool(name) {
-            if !self.mcp.design {
-                return Called::Forward;
-            }
-            return match super::design_result(&self.state, &self.tools, access, name, arguments)
-                .await
-            {
-                Ok(Some(result)) => Called::Result(result),
-                Ok(None) => Called::Forward,
-                Err(error) => Called::Failed(error),
-            };
+            let result =
+                super::design_result(&self.state, &self.tools, access, name, arguments).await;
+            return failed(result);
         }
         if !writes::is_tool(name) {
             return failed(self.tools.run(name, Some(arguments)).await);

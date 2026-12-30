@@ -57,7 +57,7 @@ struct Mcp {
     calls: Calls,
     /// `PRDM_GATEWAY_ROUTES`.
     native: bool,
-    /// `PRDM_GATEWAY_DESIGN`: the design tools are served here.
+    /// `PRDM_GATEWAY_DESIGN`: without `native`, the design tools are served here too.
     design: bool,
 }
 
@@ -140,11 +140,12 @@ async fn mcp_post(
         return protocol::serve(request, parts, body).await;
     }
     if let (Some(access), Some((tool, arguments))) = (&project, design_call) {
-        match design_result(&state, &handler, access, &tool, &arguments).await {
-            Ok(Some(result)) => handler = handler.answered(Ok(result)),
-            Ok(None) => return forward(mcp.node, parts, body).await,
-            Err(error) => handler = handler.answered(Err(error)),
+        // Arguments the tool would not take are Node's to word here, as for the writes below.
+        if !schema::holds(&tool, &arguments) {
+            return forward(mcp.node, parts, body).await;
         }
+        let result = design_result(&state, &handler, access, &tool, &arguments).await;
+        handler = handler.answered(result);
     }
     if let (Some(access), Some((tool, arguments))) = (project, write_call(&body)) {
         // Without the flag every refusal is Node's: a token without the scope, and arguments the
@@ -197,37 +198,39 @@ fn design_call(body: &[u8]) -> Option<(String, Map<String, Value>)> {
     plain.then(|| (name.to_owned(), arguments.clone()))
 }
 
-/// Scope, the call itself, the budget of the token and the audit; `None` forwards it to Node, which does
-/// all of them itself.
+/// Scope, the budget of the token, the call and its audit.
 async fn design_result(
     state: &AppState,
     tools: &tools::Tools,
     access: &ProjectAccess,
     name: &str,
     arguments: &Map<String, Value>,
-) -> Result<Option<CallToolResult>, ApiError> {
+) -> Result<CallToolResult, ApiError> {
     let scope = if design::mcp::is_write(name) {
         Scope::McpWrite
     } else {
         Scope::McpRead
     };
     if tools.require(scope).is_err() {
-        return Ok(Some(tools::missing_scope(scope)));
+        return Ok(tools::missing_scope(scope));
     }
     // Before a write: over its budget, nothing is written.
     if !tools.count() {
-        return Ok(Some(tools::rate_limited()));
+        return Ok(tools::rate_limited());
     }
-    let Some(reply) = design::mcp::run(state, access, name, arguments).await? else {
-        return Ok(None);
-    };
+    let reply = design::mcp::run(state, access, name, arguments).await?;
     tools.audit(name).await?;
-    if let Some((action, target, metadata)) = reply.audit {
-        tools
-            .audit_change(access, &action, &target, metadata)
-            .await?;
+    match reply {
+        design::mcp::Reply::Refused(code, message) => Ok(tools::refusal(code, &message)),
+        design::mcp::Reply::Done { text, audit } => {
+            if let Some((action, target, metadata)) = audit {
+                tools
+                    .audit_change(access, &action, &target, metadata)
+                    .await?;
+            }
+            Ok(tools::text_result(text))
+        }
     }
-    Ok(Some(tools::text_result(reply.text)))
 }
 
 /// A write that was refused: Node audits the call before the tool runs.

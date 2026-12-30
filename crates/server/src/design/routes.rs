@@ -1,7 +1,5 @@
-//! The design routes of the app served here (`PRDM_GATEWAY_DESIGN=1`, off by default). As the writes of
-//! `crate::writes`, only what Rust finishes is answered: whatever it would refuse is rolled back and
-//! forwarded to Node untouched, which gives its own answer. What is refused here is who may not: the
-//! session, the CSRF check, the role, the design of the project and the rate of comments.
+//! The design routes of the app served here (`PRDM_GATEWAY_DESIGN=1`, off by default), with the status
+//! and body Node gives, refusals included.
 
 use std::{
     net::SocketAddr,
@@ -9,7 +7,7 @@ use std::{
 };
 
 use axum::{
-    body::{to_bytes, Body, Bytes},
+    body::{to_bytes, Bytes},
     extract::{ConnectInfo, FromRequestParts, RawPathParams, Request, State},
     http::{header, request::Parts, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
@@ -20,7 +18,6 @@ use chrono::{DateTime, Utc};
 use prdm_design_html::tokens::{replace_variables, SourceFile};
 use serde_json::{json, Map, Value};
 use sqlx::PgConnection;
-use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::{
@@ -104,9 +101,8 @@ macro_rules! project {
     };
 }
 
-/// `node` is the proxy, for what is not finished here.
 #[allow(clippy::too_many_lines)] // one entry per route
-pub(crate) fn router(node: Router, env: Env) -> Router<AppState> {
+pub(crate) fn router(env: Env) -> Router<AppState> {
     let get = |route| serve(MethodFilter::GET, route);
     let post = |route| serve(MethodFilter::POST, route);
     Router::new()
@@ -233,7 +229,6 @@ pub(crate) fn router(node: Router, env: Env) -> Router<AppState> {
             project!("design-import"),
             get(Route::ImportSources).merge(post(Route::Import)),
         )
-        .route_layer(Extension(node))
         .route_layer(Extension(CommentRates::default()))
         .route_layer(Extension(Arc::new(env)))
 }
@@ -242,18 +237,15 @@ fn serve(method: MethodFilter, route: Route) -> MethodRouter<AppState> {
     on(
         method,
         move |State(state): State<AppState>,
-              Extension(node): Extension<Router>,
               Extension(rates): Extension<CommentRates>,
               Extension(env): Extension<Arc<Env>>,
-              request: Request| handle(route, state, node, rates, env, request),
+              request: Request| handle(route, state, rates, env, request),
     )
 }
 
 /// Why a request is not answered with a success from here.
 pub(super) enum Stop {
     Refuse(ApiError),
-    /// Node answers it. Only before anything is committed.
-    Node,
     /// Answered with a file.
     Download(Download),
     /// Too many comments: the seconds to wait.
@@ -308,6 +300,21 @@ impl IntoResponse for Download {
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff".to_owned()),
         ];
         (headers, self.content).into_response()
+    }
+}
+
+impl IntoResponse for Stop {
+    fn into_response(self) -> Response {
+        match self {
+            Self::Refuse(refusal) => refusal.into_response(),
+            Self::Slow(seconds) => {
+                let mut response = ApiError::rate_limited().into_response();
+                let seconds = HeaderValue::from(seconds);
+                response.headers_mut().insert(header::RETRY_AFTER, seconds);
+                response
+            }
+            Self::Download(file) => file.into_response(),
+        }
     }
 }
 
@@ -493,11 +500,11 @@ async fn read_revision(call: &Call, design: Uuid, number: i32) -> Result<Revisio
     .await?)
 }
 
-fn invalid_request() -> ApiError {
+pub(super) fn invalid_request() -> ApiError {
     ApiError::validation("invalid request")
 }
 
-fn invalid_query() -> ApiError {
+pub(super) fn invalid_query() -> ApiError {
     ApiError::validation("invalid query")
 }
 
@@ -765,7 +772,6 @@ async fn dispatch(route: Route, call: &Call) -> Result<Answer, Stop> {
 async fn handle(
     route: Route,
     state: AppState,
-    node: Router,
     rates: CommentRates,
     env: Arc<Env>,
     request: Request,
@@ -781,23 +787,11 @@ async fn handle(
         let message = "request body exceeds the allowed limit for this endpoint";
         return ApiError::payload_too_large(message).into_response();
     };
-    let again = Request::from_parts(parts.clone(), Body::from(body.clone()));
     // In its own task: a client that goes away does not stop a write half way, as in Node.
     match tokio::spawn(run(route, state, parts, body, rates, env)).await {
         Ok(Ok(Answer(status, Some(body)))) => (status, Json(body)).into_response(),
         Ok(Ok(Answer(status, None))) => status.into_response(),
-        Ok(Err(Stop::Refuse(refusal))) => refusal.into_response(),
-        Ok(Err(Stop::Slow(seconds))) => {
-            let mut response = ApiError::rate_limited().into_response();
-            let seconds = HeaderValue::from(seconds);
-            response.headers_mut().insert(header::RETRY_AFTER, seconds);
-            response
-        }
-        Ok(Err(Stop::Download(file))) => file.into_response(),
-        Ok(Err(Stop::Node)) => match node.oneshot(again).await {
-            Ok(response) => response,
-            Err(never) => match never {},
-        },
+        Ok(Err(stop)) => stop.into_response(),
         Err(error) => ApiError::internal(error).into_response(),
     }
 }

@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::{
     requests,
-    routes::{ok, Answer, Call, Stop},
+    routes::{invalid_query, invalid_request, ok, Answer, Call, Stop},
 };
 use crate::{
     designs::{is_uuid, iso},
@@ -56,7 +56,10 @@ fn progress(event: &Value) -> Option<Value> {
     Some(json!({ "step": step, "total": total, "label": label }))
 }
 
-/// Queues a design job, within the day's and the queue's limits; over them, Node says so.
+const LIMIT_REACHED: &str = "this organization has used its daily design jobs";
+const QUEUE_FULL: &str = "this organization already has as many design jobs waiting as it may; wait for one to start or cancel one";
+
+/// Queues a design job, within the day's and the queue's limits (`enqueueDesignJob`).
 async fn enqueue(call: &Call, design: Uuid, request: Value) -> Result<Value, Stop> {
     let limit = Limit {
         since: Utc::now().date_naive().and_time(NaiveTime::MIN).and_utc(),
@@ -69,7 +72,11 @@ async fn enqueue(call: &Call, design: Uuid, request: Value) -> Result<Value, Sto
     let job = NewJob::new(design, request, &call.access.user_id);
     let made = match queue(call).create(&job, &limit).await {
         Ok(Some(job)) => job,
-        Ok(None) | Err(JobsError::DesignBusy | JobsError::QueueFull) => return Err(Stop::Node),
+        Ok(None) => return Err(ApiError::rate_limited_because(LIMIT_REACHED).into()),
+        Err(busy @ JobsError::DesignBusy) => {
+            return Err(ApiError::conflict(busy.to_string()).into())
+        }
+        Err(JobsError::QueueFull) => return Err(ApiError::rate_limited_because(QUEUE_FULL).into()),
         Err(JobsError::Database(error)) => return Err(error.into()),
     };
     view(call, &made).await
@@ -81,15 +88,15 @@ pub(super) async fn send_comments(call: &Call) -> Result<Answer, Stop> {
     // The job writes the design: it asks the same of whoever starts it.
     call.require(Action::EditDocument)?;
     let body = call.body()?;
-    let body = requests::object(&body, &["commentIds"], &[]).ok_or(Stop::Node)?;
-    let asked = body["commentIds"].as_array().ok_or(Stop::Node)?;
-    if !(1..=MAX_SENT).contains(&asked.len()) {
-        return Err(Stop::Node);
-    }
+    let asked = requests::object(&body, &["commentIds"], &[])
+        .and_then(|body| body["commentIds"].as_array())
+        .filter(|asked| (1..=MAX_SENT).contains(&asked.len()))
+        .ok_or_else(invalid_request)?;
     let mut seen = HashSet::new();
     let mut ids = Vec::new();
     for value in asked {
-        let id = value.as_str().filter(|id| is_uuid(id)).ok_or(Stop::Node)?;
+        let id = value.as_str().filter(|id| is_uuid(id));
+        let id = id.ok_or_else(invalid_request)?;
         if seen.insert(id) {
             ids.push(id);
         }
@@ -106,14 +113,20 @@ pub(super) async fn send_comments(call: &Call) -> Result<Answer, Stop> {
         .fetch_one(&mut *tx)
         .await?;
     drop(tx);
+    // All of them known before any of them is looked at.
+    let chosen = ids
+        .iter()
+        .map(|id| comments.iter().find(|comment| comment.0 == *id))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| {
+            ApiError::not_found_because("one of those comments is not of this design")
+        })?;
+    if chosen.iter().any(|comment| comment.3 != "open") {
+        return Err(ApiError::conflict("one of those comments is already resolved").into());
+    }
     let mut targets: HashMap<&str, Vec<&str>> = HashMap::new();
     let mut on_elements = true;
-    for id in &ids {
-        let found = comments.iter().find(|comment| comment.0 == *id);
-        let (_, path, anchor, status) = found.ok_or(Stop::Node)?;
-        if status != "open" {
-            return Err(Stop::Node);
-        }
+    for (_, path, anchor, _) in chosen {
         match anchor["elementId"].as_str() {
             Some(element) => targets.entry(path).or_default().push(element),
             None => on_elements = false,
@@ -135,7 +148,8 @@ pub(super) async fn send_comments(call: &Call) -> Result<Answer, Stop> {
             all = all && all_under_lock(&content, &locked, &elements);
         }
         if all {
-            return Err(Stop::Node);
+            let message = "those comments are on locked elements; unlock them to have them changed";
+            return Err(ApiError::conflict(message).into());
         }
     }
     let request = json!({
@@ -183,7 +197,8 @@ pub(super) async fn cancel(call: &Call) -> Result<Answer, Stop> {
 pub(super) async fn retry(call: &Call) -> Result<Answer, Stop> {
     let job = find(call, Action::UseAgent).await?;
     if !matches!(job.status.as_str(), "failed" | "cancelled") {
-        return Err(Stop::Node);
+        let message = "only a failed or cancelled job can be retried";
+        return Err(ApiError::conflict(message).into());
     }
     ok(json!({ "job": enqueue(call, job.design_id, job.request).await? }))
 }
@@ -195,8 +210,10 @@ const NO_MODEL: &str =
 pub(super) async fn list(call: &Call) -> Result<Answer, Stop> {
     call.require(Action::View)?;
     let query = call.query();
-    query.only(&["conversationId"]).map_err(|_| Stop::Node)?;
-    let conversation = query.uuid("conversationId").map_err(|_| Stop::Node)?;
+    query
+        .only(&["conversationId"])
+        .map_err(|_| invalid_query())?;
+    let conversation = query.uuid("conversationId").map_err(|_| invalid_query())?;
     let mut tx = call.state.tenant(&call.access.org_id).await?;
     let ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT j.id FROM agent_jobs j JOIN design_projects d ON d.id = j.design_id \

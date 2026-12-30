@@ -260,13 +260,12 @@ impl Gate {
             .turns
             .stop(&access.user_id, &conversation.id.to_string(), turn)
             .await;
-        if stopped {
-            let answer = Json(json!({ "stopped": true })).into_response();
-            Ok(Outcome::Answered(answer))
-        } else {
-            // It may be one that Node is running.
-            Ok(Outcome::Node(parts, body))
+        // With the turns over designs off, it may be one that Node is running.
+        if !stopped && !self.shared.settings.design_turns {
+            return Ok(Outcome::Node(parts, body));
         }
+        let answer = Json(json!({ "stopped": stopped })).into_response();
+        Ok(Outcome::Answered(answer))
     }
 
     async fn close(&self, outcome: Result<Outcome, ApiError>) -> Response {

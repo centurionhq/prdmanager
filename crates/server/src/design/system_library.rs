@@ -238,12 +238,10 @@ pub(super) async fn import(call: &Call) -> Result<Answer, Stop> {
     let archive = string("archive", body.get("archive"), (0, usize::MAX))?;
     let preview = dry_run(body)?;
     let refused = |message: &'static str| Stop::from(ApiError::validation(message));
-    let unreadable = || refused("not a design system archive");
-    let archive = STANDARD.decode(archive).map_err(|_| unreadable())?;
-    if archive.len() > files::MAX_ARCHIVE_BYTES {
-        return Err(refused("the archive is too large"));
-    }
-    let value = files::unpack(&archive).ok_or_else(unreadable)?;
+    let archive = STANDARD
+        .decode(archive)
+        .map_err(|_| refused("not a design system archive"))?;
+    let value = files::unpack(&archive).map_err(refused)?;
     if preview {
         return ok(json!({ "document": cleaned(value)? }));
     }
