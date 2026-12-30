@@ -92,7 +92,7 @@ function columns(orgSlug: string, projectSlug: string): readonly DataTableColumn
 }
 
 export function DocumentsList(): ReactElement {
-  const { orgSlug, projectSlug, subject } = useProjectShellContext();
+  const { orgSlug, projectSlug, project, subject } = useProjectShellContext();
   const [search, setSearch] = useState('');
   const [kindFilter, setKindFilter] = useState<DocumentKind | ''>('');
   const [stateFilter, setStateFilter] = useState<DocumentWorkflowState | ''>('');
@@ -127,7 +127,7 @@ export function DocumentsList(): ReactElement {
     <div className={styles.page}>
       <PageHeader
         title="Documentos"
-        subtitle="Mercado, producto, feature requests, blueprints, decisiones, feedback y artefactos de prdmanager"
+        subtitle={`Mercado, producto, feature requests, blueprints, decisiones, feedback y artefactos de ${project.name}`}
         actions={
           canCreate ? (
             <>
