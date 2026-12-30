@@ -52,6 +52,9 @@ fn option_push(opt_str: &mut Option<StrTendril>, c: char) {
     }
 }
 
+/// PATCH(prdm): see `finish_attribute`.
+const MAX_ATTRIBUTES: usize = 256;
+
 /// Tokenizer options, with an impl for `Default`.
 #[derive(Clone)]
 pub struct TokenizerOpts {
@@ -512,9 +515,18 @@ impl<Sink: TokenSink> Tokenizer<Sink> {
             return;
         }
 
+        // PATCH(prdm): parse5 is stopped at 256 attributes (design/parse.ts) and the duplicate check below
+        // is quadratic. One more than the limit is kept, so the tree can tell the tag passed it.
+        let held = self.current_tag_attrs.borrow().len();
+        if held > MAX_ATTRIBUTES {
+            self.current_attr_name.borrow_mut().clear();
+            self.current_attr_value.borrow_mut().clear();
+            return;
+        }
+
         // Check for a duplicate attribute.
         // FIXME: the spec says we should error as soon as the name is finished.
-        let dup = {
+        let dup = held < MAX_ATTRIBUTES && {
             let name = &*self.current_attr_name.borrow();
             self.current_tag_attrs
                 .borrow()

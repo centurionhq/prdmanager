@@ -304,8 +304,8 @@ pub fn parse(source: &str) -> Result<Dom, TooComplex> {
         refused: Cell::new(false),
     };
     let mut parser = parse_document(sink, ParseOpts::default());
-    // html5ever compares each new attribute with all the tag's earlier ones and has no hook to stop it
-    // (parse5 is stopped at 256): a time budget, looked at between chunks, bounds what that costs.
+    // The vendored tokenizer stops at 256 attributes, as parse5 is stopped. The time budget, looked at
+    // between chunks, bounds any other shape that costs too much.
     let started = Instant::now();
     let mut rest = source;
     while !rest.is_empty() {
@@ -392,5 +392,24 @@ pub fn serialize(nodes: &[Node], node: usize, raw_text: bool, out: &mut String) 
             Data::Doctype => out.push_str("<!DOCTYPE html>"),
             Data::Comment | Data::Document => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse;
+
+    #[test]
+    fn a_tag_passes_the_limit_of_attributes_at_the_257th_as_in_node() {
+        let tag = |count: usize| {
+            let names: Vec<String> = (0..count).map(|i| format!("a{i}")).collect();
+            format!("<p {}>x</p>", names.join(" "))
+        };
+        assert!(parse(&tag(256)).is_ok());
+        assert!(parse(&tag(257)).is_err());
+        // The vendored tokenizer stops there: without that this takes seconds of CPU.
+        let started = std::time::Instant::now();
+        assert!(parse(&tag(90_000)).is_err());
+        assert!(started.elapsed() < std::time::Duration::from_secs(1));
     }
 }

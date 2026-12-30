@@ -48,6 +48,8 @@ pub struct Settings {
     pub(crate) node_env: Option<String>,
     /// `/api/auth/*`, served here. `None`, the default, forwards it to Node.
     pub(crate) auth: Option<AuthRoutes>,
+    /// Design exports and previews (WO-1362). Off by default.
+    pub(crate) exports: crate::exports::Flags,
 }
 
 /// What `/api/auth/*` needs besides the rest.
@@ -139,6 +141,7 @@ impl Settings {
             falkor_url: format!("falkor://:{password}@{host}:{port}"),
             trusted_origins,
             auth,
+            exports: crate::exports::Flags::from_vars(var)?,
             namespace: var("FALKORDB_GRAPH_NAMESPACE"),
             node_env: var("NODE_ENV"),
         }))
@@ -181,6 +184,10 @@ impl FromRef<AppState> for BearerAuth {
 }
 
 impl AppState {
+    pub(crate) fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
     pub(crate) fn new(settings: &Settings, trust_proxy: bool) -> Self {
         let pool = PgPoolOptions::new()
             .max_connections(10)

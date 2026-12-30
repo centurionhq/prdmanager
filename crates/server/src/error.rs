@@ -92,6 +92,11 @@ impl ApiError {
         )
     }
 
+    /// 429 with the message Node gives for that limit.
+    pub fn rate_limited_because(message: impl Into<Message>) -> Self {
+        Self::new(StatusCode::TOO_MANY_REQUESTS, "rate_limited", message)
+    }
+
     /// 500. `cause` is logged and never reaches the response: it can hold a connection string.
     pub fn internal(cause: impl Display) -> Self {
         tracing::error!(error = %cause, "request failed");

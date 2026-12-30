@@ -1,6 +1,6 @@
-diff --color -ru a/html5ever-0.36.1/src/tokenizer/interface.rs b/html5ever-0.36.1/src/tokenizer/interface.rs
+diff --color '--color=never' -ru a/html5ever-0.36.1/src/tokenizer/interface.rs b/html5ever-0.36.1/src/tokenizer/interface.rs
 --- a/html5ever-0.36.1/src/tokenizer/interface.rs	2006-07-23 22:21:28.000000000 -0300
-+++ b/html5ever-0.36.1/src/tokenizer/interface.rs	2026-12-30 11:14:45.634958591 -0300
++++ b/html5ever-0.36.1/src/tokenizer/interface.rs	2026-12-30 14:10:27.963490506 -0300
 @@ -40,6 +40,8 @@
      pub name: LocalName,
      pub self_closing: bool,
@@ -10,10 +10,20 @@ diff --color -ru a/html5ever-0.36.1/src/tokenizer/interface.rs b/html5ever-0.36.
  }
  
  impl Tag {
-diff --color -ru a/html5ever-0.36.1/src/tokenizer/mod.rs b/html5ever-0.36.1/src/tokenizer/mod.rs
+diff --color '--color=never' -ru a/html5ever-0.36.1/src/tokenizer/mod.rs b/html5ever-0.36.1/src/tokenizer/mod.rs
 --- a/html5ever-0.36.1/src/tokenizer/mod.rs	2006-07-23 22:21:28.000000000 -0300
-+++ b/html5ever-0.36.1/src/tokenizer/mod.rs	2026-12-30 11:14:45.635958602 -0300
-@@ -440,6 +440,7 @@
++++ b/html5ever-0.36.1/src/tokenizer/mod.rs	2026-12-30 14:10:27.963490506 -0300
+@@ -52,6 +52,9 @@
+     }
+ }
+ 
++/// PATCH(prdm): see `finish_attribute`.
++const MAX_ATTRIBUTES: usize = 256;
++
+ /// Tokenizer options, with an impl for `Default`.
+ #[derive(Clone)]
+ pub struct TokenizerOpts {
+@@ -440,6 +443,7 @@
              name,
              self_closing: self.current_tag_self_closing.get(),
              attrs: std::mem::take(&mut self.current_tag_attrs.borrow_mut()),
@@ -21,7 +31,27 @@ diff --color -ru a/html5ever-0.36.1/src/tokenizer/mod.rs b/html5ever-0.36.1/src/
          });
  
          match self.process_token(token) {
-@@ -2217,6 +2218,7 @@
+@@ -511,9 +515,18 @@
+             return;
+         }
+ 
++        // PATCH(prdm): parse5 is stopped at 256 attributes (design/parse.ts) and the duplicate check below
++        // is quadratic. One more than the limit is kept, so the tree can tell the tag passed it.
++        let held = self.current_tag_attrs.borrow().len();
++        if held > MAX_ATTRIBUTES {
++            self.current_attr_name.borrow_mut().clear();
++            self.current_attr_value.borrow_mut().clear();
++            return;
++        }
++
+         // Check for a duplicate attribute.
+         // FIXME: the spec says we should error as soon as the name is finished.
+-        let dup = {
++        let dup = held < MAX_ATTRIBUTES && {
+             let name = &*self.current_attr_name.borrow();
+             self.current_tag_attrs
+                 .borrow()
+@@ -2217,6 +2230,7 @@
              name,
              self_closing: false,
              attrs: vec![],
@@ -29,9 +59,9 @@ diff --color -ru a/html5ever-0.36.1/src/tokenizer/mod.rs b/html5ever-0.36.1/src/
          })
      }
  
-diff --color -ru a/html5ever-0.36.1/src/tree_builder/mod.rs b/html5ever-0.36.1/src/tree_builder/mod.rs
+diff --color '--color=never' -ru a/html5ever-0.36.1/src/tree_builder/mod.rs b/html5ever-0.36.1/src/tree_builder/mod.rs
 --- a/html5ever-0.36.1/src/tree_builder/mod.rs	2006-07-23 22:21:28.000000000 -0300
-+++ b/html5ever-0.36.1/src/tree_builder/mod.rs	2026-12-30 11:14:45.640958659 -0300
++++ b/html5ever-0.36.1/src/tree_builder/mod.rs	2026-12-30 14:10:27.964490499 -0300
 @@ -733,6 +733,7 @@
                      name: subject,
                      self_closing: false,
@@ -165,9 +195,9 @@ diff --color -ru a/html5ever-0.36.1/src/tree_builder/mod.rs b/html5ever-0.36.1/s
          if tag.self_closing {
              // FIXME(#118): <script /> in SVG
              self.insert_element(PushFlag::NoPush, current_ns, tag.name, tag.attrs);
-diff --color -ru a/html5ever-0.36.1/src/tree_builder/rules.rs b/html5ever-0.36.1/src/tree_builder/rules.rs
+diff --color '--color=never' -ru a/html5ever-0.36.1/src/tree_builder/rules.rs b/html5ever-0.36.1/src/tree_builder/rules.rs
 --- a/html5ever-0.36.1/src/tree_builder/rules.rs	2006-07-23 22:21:28.000000000 -0300
-+++ b/html5ever-0.36.1/src/tree_builder/rules.rs	2026-12-30 11:14:45.641958671 -0300
++++ b/html5ever-0.36.1/src/tree_builder/rules.rs	2026-12-30 14:10:27.964490499 -0300
 @@ -129,6 +129,7 @@
  
                      Token::Characters(SplitStatus::Whitespace, _) => ProcessResult::Done,

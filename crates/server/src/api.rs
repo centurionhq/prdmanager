@@ -21,7 +21,7 @@ use tower_http::{
 use crate::{
     accounts, auth, construir, derived, designs, documents,
     error::ApiError,
-    files, graph_reads, history, mcp, orgs,
+    exports, files, graph_reads, history, mcp, orgs,
     state::{AppState, Settings},
     sync, writes,
 };
@@ -55,6 +55,8 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
         .merge(writes::router(proxy.clone()))
         .merge(sync::router(settings, trust_proxy, proxy.clone()))
         .merge(derived::router())
+        // Behind `PRDM_GATEWAY_EXPORTS` (WO-1362).
+        .merge(exports::router(settings))
         .merge(accounts::router(settings, &state))
         .route_layer(CatchPanicLayer::custom(|_| {
             ApiError::internal("a handler panicked").into_response()

@@ -24,6 +24,27 @@ fn main() -> Result<(), Box<dyn Error>> {
         writeln!(names, "    ({id:?}, {name:?}),")?;
     }
     names.push(']');
+    // The same systems with their document, for their tokens.
+    let mut documents = String::from("&[\n");
+    let absolute = fs::canonicalize(SYSTEMS)?;
+    for folder in fs::read_dir(&absolute)? {
+        let folder = folder?;
+        let id = folder.file_name().to_string_lossy().into_owned();
+        let document = folder.path().join("document.json");
+        if document.exists() {
+            println!("cargo::rerun-if-changed={}", document.display());
+            writeln!(
+                documents,
+                "    ({id:?}, include_str!({:?})),",
+                document.display()
+            )?;
+        }
+    }
+    documents.push(']');
+    fs::write(
+        Path::new(&env::var("OUT_DIR")?).join("shipped_documents.rs"),
+        documents,
+    )?;
     fs::write(
         Path::new(&env::var("OUT_DIR")?).join("shipped_systems.rs"),
         names,
