@@ -371,6 +371,14 @@ export class PgProjectEngine implements ProjectEngine {
     return { recovered, warnings: [] };
   }
 
+  /** For `graph:rebuild`: writes the committed state into this engine's store even if the project is not dirty,
+   * and leaves `graph_dirty`/`graph_version` alone, so a server still running on another graph store loses nothing. */
+  async republish(): Promise<void> {
+    await this.withProjectionLock(async (client) => {
+      await this.store.writeSnapshot(await withTenantTx(client, this.orgId, (tx) => this.buildSnapshot(tx)));
+    });
+  }
+
   transaction<T>(fn: (ops: EngineOps) => Promise<T>, _options: TransactionOptions = {}): Promise<T> {
     return this.withTx((_tx, ops) => fn(ops));
   }
@@ -442,19 +450,19 @@ export class PgProjectEngine implements ProjectEngine {
    * `store.writeSnapshot` for the same project at the same time. Returns whether it actually projected
    * anything. Concurrent calls in this process share a run (`coalesceProjection`). */
   private projectIfDirty(): Promise<boolean> {
-    return coalesceProjection(this.projectId, () => this.projectUnderLock());
+    return coalesceProjection(this.projectId, () => this.withProjectionLock((client) => this.projectOnce(client)));
   }
 
   /** Everything runs on the one connection that holds the lock: asking the pool for a second one while
    * other callers occupy the rest waiting for this lock deadlocks the whole server. A connection whose
    * lock or unlock failed is destroyed, which also frees the lock. */
-  private async projectUnderLock(): Promise<boolean> {
+  private async withProjectionLock<T>(run: (client: PoolClient) => Promise<T>): Promise<T> {
     const client = await this.pool.connect();
     let unlocked = false;
     try {
       await client.query('select pg_advisory_lock(hashtextextended($1::text, $2))', [this.projectId, PROJECTION_LOCK_SALT]);
       try {
-        return await this.projectOnce(client);
+        return await run(client);
       } finally {
         await client.query('select pg_advisory_unlock(hashtextextended($1::text, $2))', [this.projectId, PROJECTION_LOCK_SALT]);
         unlocked = true;
@@ -464,7 +472,7 @@ export class PgProjectEngine implements ProjectEngine {
     }
   }
 
-  /** Must only be called while holding the session projection lock (see `projectUnderLock`), on the
+  /** Must only be called while holding the session projection lock (see `withProjectionLock`), on the
    * connection that holds it. Re-checks
    * `graph_dirty` under the lock (a concurrent projection may have already won the race while this
    * call waited for the lock), builds one snapshot from the now-committed state, writes it once, then

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * `npm run graph:rebuild`: republishes every project from Postgres into FalkorDB (see `../graph-rebuild.ts`).
- * Run it with the server stopped.
+ * It only reads Postgres, so it can run while a server is up.
  */
 import process from 'node:process';
 import { FalkorGraphDatabase } from '@prdm/core';

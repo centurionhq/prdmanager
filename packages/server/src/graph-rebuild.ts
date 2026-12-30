@@ -4,7 +4,6 @@
  */
 import type { GraphDatabase } from '@prdm/core';
 import { createTenantDb, schema, withTenantTx } from '@prdm/db';
-import { eq, sql } from 'drizzle-orm';
 import type { Pool } from 'pg';
 import { resolvePgProjectEngine } from './engine/resolve-pg-project-engine.js';
 
@@ -21,14 +20,8 @@ export async function rebuildGraph(pool: Pool, graphDb: GraphDatabase, log: (lin
     const tenant = createTenantDb(pool).forOrg(orgId);
     for (const { id } of await withTenantTx(pool, orgId, (tx) => tx.select({ id: schema.projects.id }).from(schema.projects))) {
       try {
-        await withTenantTx(pool, orgId, (tx) =>
-          tx
-            .update(schema.projects)
-            .set({ graphVersion: sql`${schema.projects.graphVersion} + 1`, graphDirty: true })
-            .where(eq(schema.projects.id, id)),
-        );
         const project = (await tenant.projects.findById(id))!;
-        await resolvePgProjectEngine(pool, graphDb, orgId, project).recover();
+        await resolvePgProjectEngine(pool, graphDb, orgId, project).republish();
         result.rebuilt += 1;
         log(`${id}: published`);
       } catch (error) {

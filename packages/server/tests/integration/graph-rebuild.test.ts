@@ -52,9 +52,14 @@ describe('rebuildGraph', () => {
     }
     expect(await Promise.all(published.map((p) => p.nodes()))).toEqual([0, 0]);
 
+    const flags = async () => (await pg.ownerPool.query('select id, graph_dirty, graph_version from projects order by id')).rows;
+    const before = await flags();
+
     const result = await rebuildGraph(pg.appPool, graphDb);
 
     expect(result).toEqual({ rebuilt: 2, failed: [] });
     expect(await Promise.all(published.map((p) => p.nodes()))).toEqual([1, 1]);
+    // A server still running on the previous graph store must not find its pending projections cleared.
+    expect(await flags()).toEqual(before);
   });
 });
