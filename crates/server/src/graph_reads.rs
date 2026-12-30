@@ -39,6 +39,7 @@ pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route(route!("tree"), get(tree))
         .route(route!("search"), get(search))
+        .route(route!("work-orders"), get(work_orders))
         .route(route!("node/{node_id}"), get(node))
         .route(route!("branch/{node_id}"), get(branch))
 }
@@ -188,6 +189,11 @@ fn columns<const N: usize>(row: Vec<Value>) -> Result<[Value; N], ApiError> {
         .map_err(|_| ApiError::internal("the graph query returned other columns"))
 }
 
+/// `mirrorPathFor` of `packages/core/src/graph/paths.ts`.
+fn mirror_path(id: &Value) -> Value {
+    format!(".prdm/remote/docs/{}.md", id.as_str().unwrap_or_default()).into()
+}
+
 /// `getNode` of the store: `{node, links}`, or `None` if there is no such node.
 async fn node_detail(
     state: &AppState,
@@ -199,13 +205,9 @@ async fn node_detail(
         return Ok(None);
     };
     let [mut node, links] = columns(row)?;
-    // `mirrorPathFor` of `packages/core/src/graph/paths.ts`.
-    let mirror = format!(
-        ".prdm/remote/docs/{}.md",
-        node["id"].as_str().unwrap_or_default()
-    );
+    let mirror = mirror_path(&node["id"]);
     if let Some(node) = node.as_object_mut() {
-        node.insert("mirrorPath".into(), mirror.into());
+        node.insert("mirrorPath".into(), mirror);
     }
     Ok(Some(json!({ "node": node, "links": links })))
 }
@@ -389,6 +391,10 @@ fn locale_compare(a: &str, b: &str) -> Ordering {
 /// `NODE_LABELS` of the domain schema: the labels of documents.
 const NODE_LABELS: [&str; 5] = ["Feature", "Blueprint", "WorkOrder", "Artifact", "Feedback"];
 
+/// `WORK_ORDER_STATUSES` of the domain schema.
+const WORK_ORDER_STATUSES: [&str; 5] =
+    ["pending", "in_progress", "done", "out_of_sync", "archived"];
+
 /// `LABEL_ORDER` of `packages/core/src/graph/tree.ts`; the first five but commits and code are roots.
 fn order_of(node: &Value) -> usize {
     const LABEL_ORDER: [&str; 7] = [
@@ -570,6 +576,151 @@ async fn search(
         );
     }
     Ok(Json(json!({ "results": results })))
+}
+
+/// The filters of `workOrdersQuerySchema`, without the status.
+#[derive(Default)]
+struct WorkOrderFilter<'a> {
+    blueprint: Option<&'a str>,
+    actor_kind: Option<&'a str>,
+    assigned_to: Option<&'a str>,
+    q: Option<&'a str>,
+}
+
+/// The `WHERE` of `queryWorkOrdersCypher`. Only the active filters are written: this engine does not
+/// short-circuit `$p IS NULL OR <pattern>`, so an unused filter would still be evaluated per row.
+fn work_order_where(wo: &str, filter: &WorkOrderFilter, status: Option<&str>) -> String {
+    let blueprints =
+        format!("[({wo})-[:IMPLEMENTS]->(x:Blueprint {{project_id: $projectId}}) | x.id]");
+    let mut conditions = vec!["true".to_owned()];
+    if filter.blueprint.is_some() {
+        conditions.push(format!("$blueprint IN {blueprints}"));
+    }
+    if filter.assigned_to.is_some() {
+        conditions.push(format!("{wo}.assigned_to = $assignedTo"));
+    }
+    match filter.actor_kind {
+        Some("unassigned") => {
+            conditions.push(format!(
+                "({wo}.assigned_to IS NULL OR {wo}.assigned_to = '')"
+            ));
+        }
+        Some("agent") => conditions.push(format!("{wo}.assigned_to STARTS WITH 'agent:'")),
+        Some("dev") => conditions.push(format!("{wo}.assigned_to STARTS WITH 'dev:'")),
+        _ => {}
+    }
+    if filter.q.is_some() {
+        conditions.push(format!(
+            "(toLower({wo}.id) CONTAINS $q OR toLower(coalesce({wo}.title, '')) CONTAINS $q
+        OR toLower(coalesce({wo}.assigned_to, '')) CONTAINS $q OR any(y IN {blueprints} WHERE toLower(y) CONTAINS $q))"
+        ));
+    }
+    // The status filter, or what is left out without one.
+    if let Some(status) = status {
+        conditions.push(format!("{wo}.status {status}"));
+    }
+    conditions.join(" AND ")
+}
+
+/// The page, its total and the counts per status (which ignore the status filter).
+fn work_orders_cypher(filter: &WorkOrderFilter, by_status: bool) -> String {
+    let status = Some(if by_status {
+        "= $status"
+    } else {
+        "<> 'archived'"
+    });
+    let page = work_order_where("wo", filter, status);
+    let total = work_order_where("w2", filter, status);
+    let counted = work_order_where("w3", filter, None);
+    format!(
+        "CALL {{
+    MATCH (wo:WorkOrder {{project_id: $projectId}}) WHERE {page}
+    WITH wo ORDER BY wo.id SKIP $offset LIMIT $limit
+    OPTIONAL MATCH (wo)-[:IMPLEMENTS]->(bp:Blueprint {{project_id: $projectId}})
+    WITH wo, bp ORDER BY bp.id
+    WITH wo, collect(bp.id) AS blueprints
+    ORDER BY wo.id
+    RETURN collect({{id: wo.id, title: wo.title, status: wo.status, assignedTo: wo.assigned_to, sourcePath: wo.source_path, blueprints: blueprints}}) AS items
+  }}
+  CALL {{
+    MATCH (w2:WorkOrder {{project_id: $projectId}}) WHERE {total}
+    RETURN count(w2) AS total
+  }}
+  CALL {{
+    MATCH (w3:WorkOrder {{project_id: $projectId}}) WHERE {counted}
+    RETURN sum(CASE WHEN w3.status <> 'archived' THEN 1 ELSE 0 END) AS all,
+           sum(CASE WHEN w3.status = 'pending' THEN 1 ELSE 0 END) AS pending,
+           sum(CASE WHEN w3.status = 'in_progress' THEN 1 ELSE 0 END) AS in_progress,
+           sum(CASE WHEN w3.status = 'out_of_sync' THEN 1 ELSE 0 END) AS out_of_sync,
+           sum(CASE WHEN w3.status = 'done' THEN 1 ELSE 0 END) AS done,
+           sum(CASE WHEN w3.status = 'archived' THEN 1 ELSE 0 END) AS archived
+  }}
+  RETURN items, total,
+         {{all: all, pending: pending, in_progress: in_progress, out_of_sync: out_of_sync, done: done, archived: archived}} AS statusCounts"
+    )
+}
+
+/// `sum` gives floats, which JavaScript writes as integers.
+#[allow(clippy::cast_possible_truncation)]
+fn integers(mut counts: Value) -> Value {
+    if let Some(counts) = counts.as_object_mut() {
+        for count in counts.values_mut() {
+            *count = count.as_f64().map_or(0, |count| count as i64).into();
+        }
+    }
+    counts
+}
+
+async fn work_orders(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+    query: Query,
+) -> Result<Json<Value>, ApiError> {
+    access.require(Action::View)?;
+    let status = query.choice("status", &WORK_ORDER_STATUSES)?;
+    let filter = WorkOrderFilter {
+        blueprint: doc_id(&query, "blueprint")?,
+        actor_kind: query.choice("actorKind", &["agent", "dev", "unassigned"])?,
+        assigned_to: query.string("assignedTo", 1, 200)?,
+        q: query.string("q", 1, 300)?,
+    };
+    let limit = query.int("limit", 1, 200)?.unwrap_or(25);
+    let offset = query.int("offset", 0, i64::MAX)?.unwrap_or(0);
+
+    let lower_q = filter.q.map(str::to_lowercase);
+    let mut params = vec![
+        ("limit", FalkorValue::I64(limit)),
+        ("offset", FalkorValue::I64(offset)),
+    ];
+    for (name, value) in [
+        ("status", status),
+        ("blueprint", filter.blueprint),
+        ("assignedTo", filter.assigned_to),
+        ("q", lower_q.as_deref()),
+    ] {
+        if let Some(value) = value {
+            params.push((name, text(value)));
+        }
+    }
+    let cypher = work_orders_cypher(&filter, status.is_some());
+    let found = rows(&state, &access, &cypher, params).await?;
+    let Some(row) = found.into_iter().next() else {
+        return Ok(Json(json!({
+            "items": [],
+            "total": 0,
+            "statusCounts": { "all": 0, "pending": 0, "in_progress": 0, "out_of_sync": 0, "done": 0, "archived": 0 },
+        })));
+    };
+    let [mut items, total, counts] = columns(row)?;
+    for item in items.as_array_mut().into_iter().flatten() {
+        let mirror = mirror_path(&item["id"]);
+        if let Some(item) = item.as_object_mut() {
+            item.insert("mirrorPath".into(), mirror);
+        }
+    }
+    Ok(Json(
+        json!({ "items": items, "total": total, "statusCounts": integers(counts) }),
+    ))
 }
 
 #[cfg(test)]

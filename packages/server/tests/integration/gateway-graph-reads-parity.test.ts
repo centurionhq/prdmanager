@@ -111,4 +111,28 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: graph reads', () => {
     await parity.same(`${base}/search`, { cookie: outsider, status: 404 });
     await parity.same(`${emptyBase}/search?q=algo`, { cookie: owner, status: 200 });
   });
+
+  test('work orders', async () => {
+    await access('/work-orders');
+    type Page = { items: { id: string }[]; total: number };
+    const ids = async (query: string) => ((await parity.same(`${base}/work-orders?${query}`, { cookie: owner, status: 200 })) as Page).items.map((item) => item.id);
+    // Archived ones are left out unless asked for.
+    expect(await ids('')).toEqual(['WO-001', 'WO-002', 'WO-003']);
+    expect(await ids('status=archived')).toEqual(['WO-004']);
+    expect(await ids('status=done')).toEqual(['WO-001']);
+    expect(await ids('blueprint=ADR-001')).toEqual(['WO-001', 'WO-003']);
+    expect(await ids('actorKind=agent')).toEqual(['WO-001']);
+    expect(await ids('actorKind=dev')).toEqual(['WO-003']);
+    expect(await ids('actorKind=unassigned')).toEqual(['WO-002']);
+    expect(await ids('assignedTo=dev%3Aana')).toEqual(['WO-003']);
+    for (const q of ['B%C3%9ASQUEDA', 'tercera+%C3%B1', 'adr-001', 'AGENT%3A', 'wo-00', '%27%22%5C%24', 'a%00b']) await ids(`q=${q}`);
+    expect(await ids('limit=1&offset=1')).toEqual(['WO-002']);
+    expect(await ids('offset=9007199254740991')).toEqual([]);
+    await ids('status=pending&blueprint=SDD-001&actorKind=unassigned&q=seg&limit=200&offset=&other=1');
+    for (const query of ['status=', 'status=todo', 'blueprint=nope', 'actorKind=human', 'assignedTo=', `assignedTo=${'x'.repeat(201)}`, 'q=', `q=${'x'.repeat(301)}`, 'q=a&q=b', 'limit=0', 'limit=201', 'offset=-1', 'offset=a']) {
+      await parity.same(`${base}/work-orders?${query}`, { cookie: owner, status: 400 });
+    }
+    await parity.same(`${base}/work-orders?limit=0`, { cookie: outsider, status: 404 });
+    await parity.same(`${emptyBase}/work-orders`, { cookie: owner, status: 200 });
+  });
 });
