@@ -47,9 +47,11 @@ yaml-rust2 = { version = "=0.13.2", default-features = false }
 # The collaborative document in Rust (SDD-175). 0.27 and later do not build with rustc 1.91.
 yrs = "=0.26.0"
 
-# SDD-179 go/no-go only: `examples/collab_proto.rs`. The gateway does not get this feature.
+# SDD-179 go/no-go only: `examples/collab_proto.rs` and `tests/collab_corpus.rs`. The gateway does not get
+# these features.
 [dev-dependencies]
 axum = { version = "=0.8.9", default-features = false, features = ["ws"] }
+yrs = { version = "=0.26.0", features = ["weak"] }
 
 # The system allocator keeps what a burst of reads took; jemalloc's background thread gives it back.
 [target.'cfg(target_os = "linux")'.dependencies]
