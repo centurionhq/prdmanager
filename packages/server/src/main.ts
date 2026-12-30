@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import pino from 'pino';
-import { Neo4jGraphDatabase } from '@prdm/core';
+import { FalkorGraphDatabase } from '@prdm/core';
 import { createPool, reconcileSuperadminMemberships } from '@prdm/db';
 import { buildServer } from './build-server.js';
 import { createDeepSeekClient } from './agent/deepseek-client.js';
@@ -34,11 +34,9 @@ async function main(): Promise<void> {
   const env = resolveServerEnv(process.env);
   const pool = createPool({ connectionString: env.databaseUrl, maxConnections: env.databaseMaxConnections });
   const mailer = new NodemailerMailer(env.smtp);
-  // SDD-007 "PgProjectEngine" (WO-137): connects lazily (the driver itself never opens a socket up
-  // front) and applies the graph's own schema migrations, idempotent and safe on every boot exactly
-  // like `packages/testkit`'s equivalent does for tests.
-  const neo4j = Neo4jGraphDatabase.connect(env.neo4j);
-  await neo4j.migrate();
+  // SDD-007 "PgProjectEngine" (WO-137): an unreachable graph store fails the boot, not the first request.
+  const graphDb = FalkorGraphDatabase.connect(env.falkor);
+  await graphDb.verify();
 
   const staticDir = fileURLToPath(APP_DIST);
   if (!existsSync(staticDir)) {
@@ -69,7 +67,7 @@ async function main(): Promise<void> {
   // One fetcher for the API and the previews: both take turns from the same rows.
   let logEgress: (entry: unknown) => void = () => undefined;
   const connectorFetcher = connectorFetcherFrom(pool, env, createConnectorEgress(env, (entry) => logEgress(entry)));
-  const app = buildServer({ env, pool, connectorFetcher, mailer, staticDir, neo4j, llmClient, pluginRepoDir: pluginRepo?.repoDir, renderer });
+  const app = buildServer({ env, pool, connectorFetcher, mailer, staticDir, graphDb, llmClient, pluginRepoDir: pluginRepo?.repoDir, renderer });
 
   // Security review #1 (WO-101): the superadmin-org-creation flow can't be one DB transaction (better-auth's
   // internal writes aren't composable), so a crash mid-flow can leave a superadmin holding a stray `member`
@@ -80,13 +78,13 @@ async function main(): Promise<void> {
   logEgress = (entry) => app.log.info({ egress: entry }, 'outbound request');
 
   // ADR-013 D1: designs are served by a listener of their own, on another port and so another origin.
-  const preview = env.preview && createPreviewServer({ pool, secret: env.betterAuthSecret, appOrigin: new URL(env.publicUrl).origin, logger: app.log, data: createDataResolver({ pool, projectSource: createProjectSource({ pool, neo4j }), fetcher: connectorFetcher }) });
+  const preview = env.preview && createPreviewServer({ pool, secret: env.betterAuthSecret, appOrigin: new URL(env.publicUrl).origin, logger: app.log, data: createDataResolver({ pool, projectSource: createProjectSource({ pool, graphDb }), fetcher: connectorFetcher }) });
   // A busy port costs the previews, not the server.
   preview?.on('error', (error) => app.log.error({ error: error.name }, '[prdm-server] design previews are unavailable'));
 
   // ADR-012 D7: design generation runs in this process, and only when there is a model to run it.
   const screenRenderer = env.designRenderer && createScreenRenderer({ browserPath: env.designRenderer.browserPath, log: app.log });
-  const designJobs = llmClient && createDesignJobRunner({ pool, neo4j, llmClient, env, renderer: screenRenderer, model: env.deepseek!.model, concurrency: env.designJobs.concurrency, logger: app.log });
+  const designJobs = llmClient && createDesignJobRunner({ pool, graphDb, llmClient, env, renderer: screenRenderer, model: env.deepseek!.model, concurrency: env.designJobs.concurrency, logger: app.log });
 
   const exportJobs = createExportJobRunner({ pool, renderer, logger: app.log });
 
@@ -99,7 +97,7 @@ async function main(): Promise<void> {
       await designJobs?.stop();
       await exportJobs.stop();
       await app.close();
-      await neo4j.close();
+      await graphDb.close();
       await pool.end();
       pluginRepo?.dispose();
     },

@@ -1,5 +1,5 @@
 import { Command, CommanderError } from 'commander';
-import { Engine, loadConfig, Neo4jGraphDatabase, type GraphDatabase, type GraphStore, type PrdmConfig } from '@prdm/core';
+import { Engine, FalkorGraphDatabase, loadConfig, type GraphDatabase, type GraphStore, type PrdmConfig } from '@prdm/core';
 import { register as registerArtifactCommands } from './commands/artifacts.js';
 import { register as registerCheckCommands } from './commands/check.js';
 import { register as registerCloseCommands } from './commands/close.js';
@@ -36,7 +36,7 @@ export interface CliDeps {
 
 async function defaultOpenContext(root: string): Promise<CliContext> {
   const config = loadConfig(root);
-  const db = Neo4jGraphDatabase.connect(config.neo4j);
+  const db = FalkorGraphDatabase.connect(config.falkor);
   const store = db.forProject(config.project);
   const engine = new Engine(config, store);
   return { config, db, store, engine, close: () => db.close() };
@@ -74,7 +74,7 @@ export async function withContext<T>(deps: CliDeps, fn: (ctx: CliContext) => Pro
   }
 }
 
-/** `init` and `check commit-msg`/`check commits` never call {@link withContext}: they run without Neo4j or `NEO4J_PASSWORD` (SDD-002 "Proyecto activo" / "Ciclo de vida"). */
+/** `init` and `check commit-msg`/`check commits` never call {@link withContext}: they run without FalkorDB or `FALKORDB_PASSWORD` (SDD-002 "Proyecto activo" / "Ciclo de vida"). */
 const REGISTRARS = [
   registerDbCommands,
   registerProjectCommands,

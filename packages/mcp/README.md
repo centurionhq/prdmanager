@@ -17,7 +17,7 @@ El servidor escribe logs de inicialización en stderr:
 
 Requiere:
 - `.prdm.yaml` descubierto desde `cwd` (o `$PRDM_ROOT`)
-- Neo4j en línea y accesible con `NEO4J_*` del `.env`
+- FalkorDB en línea y accesible con `FALKORDB_PASSWORD` del `.env`
 - Esquema actual (se verifica al arrancar; migraciones destructivas se rechazan)
 
 ## Herramientas de Lectura
@@ -33,7 +33,7 @@ Requiere:
 | `triage_feedback` | `text: string` | `{autoLinkTo?, candidates[], proposal}` | Ranquear features contra feedback libre |
 | `get_metrics` | — | Eficiencia, integridad, trazabilidad | KPIs del grafo |
 
-Todas son **read-only** (no modifican Neo4j ni disco).
+Todas son **read-only** (no modifican FalkorDB ni disco).
 
 ## Herramientas de Drift
 
@@ -41,7 +41,7 @@ Todas son **read-only** (no modifican Neo4j ni disco).
 |---|---|---|---|
 | `get_drift_report` | — | RefreshReport (scan errors, issues, governed code, WO status changes) | Llama a `engine.refresh()` |
 | `acknowledge_sync` | `target: WO-xxx` | RefreshReport (post-ack) | **Destructiva:** acepta un Work Order como nuevo baseline. Solo ids de WO; reconocer un Blueprint, Feature o `"all"` es exclusivo de la CLI (`prdm sync ack`) |
-| `refresh_index` | — | RefreshReport | Rescan + reindex Neo4j (equivale a `prdm sync` + `prdm index`) |
+| `refresh_index` | — | RefreshReport | Rescan + reindex FalkorDB (equivale a `prdm sync` + `prdm index`) |
 
 ## Herramientas de Escritura (Autoría Conversacional)
 
@@ -51,7 +51,7 @@ Nuevas en PRD-002:
 |---|---|---|---|
 | `draft_artifact` | `kind: MRD\|PRD\|FR\|SDD\|ADR\|WO\|ART\|FB`, `title: string`, `body: string` | `{draftId: KIND-?, errors: []}` | Comienza (o actualiza) un borrador |
 | `validate_draft` | `draftId: string`, `body: string` | `{errors: []}` (vacío = válido) | Validación en vivo durante iteración |
-| `commit_artifact` | `draftId: string`, `confirm: boolean` | `{id: final_ID, document}` | Asigna ID, escribe en disco, actualiza Neo4j (atómico) |
+| `commit_artifact` | `draftId: string`, `confirm: boolean` | `{id: final_ID, document}` | Asigna ID, escribe en disco, actualiza FalkorDB (atómico) |
 | `list_drafts` | — | `[{draftId, kind, title, age_minutes}]` | Listar borradores activos |
 | `discard_draft` | `draftId: string` | — | Descartar un borrador |
 | `get_closure_readiness` | `featureId: string` | `{ready: bool, checks: [{ok, name, detail}]}` | Validar si feature puede cerrarse |
@@ -61,7 +61,7 @@ Nuevas en PRD-002:
 - **Almacenamiento:** persistido en `.prdm/drafts/` (FR-001/SDD-003), no solo en memoria: un reinicio del servidor MCP recupera los borradores abiertos vía `list_drafts` en vez de perderlos
 - **ID provisional:** `KIND-?`, se asigna ID definitivo en `commit_artifact`
 - **Validación:** Zod + ciclo de vida + enlaces (incluyendo `draft_dependency` si refiere a otro borrador)
-- **Transacción atómica:** commit = lock + journal firmado (HMAC) + writeSnapshot + Neo4j (rollback + marcador `graph-stale` si falla)
+- **Transacción atómica:** commit = lock + journal firmado (HMAC) + writeSnapshot + FalkorDB (rollback + marcador `graph-stale` si falla)
 
 ### Flow de Autoría
 
@@ -70,7 +70,7 @@ Nuevas en PRD-002:
 3. Asistente itera: `validate_draft(draftId, body_actualizado)`
 4. Usuario confirma (out-of-band: prompt, checkbox, etc.)
 5. Asistente llama `commit_artifact(draftId, confirm=true)`
-6. Motor: asigna ID final (ej: `SDD-042`), escribe en disco, actualiza Neo4j, retorna documento
+6. Motor: asigna ID final (ej: `SDD-042`), escribe en disco, actualiza FalkorDB, retorna documento
 
 ## Herramientas de Trabajo (Legacy, PRD-001)
 
@@ -125,7 +125,7 @@ El cliente MCP puede usar estas para confirmar operaciones riesgosas.
 
 - **Entrada inválida:** `InvalidInputError` (validación Zod)
 - **No encontrado:** `Error` con mensaje claro (ej: "node SDD-001 not found")
-- **Neo4j inaccesible:** error al arrancar (no se captura, causa exit 1)
+- **FalkorDB inaccesible:** error al arrancar (no se captura, causa exit 1)
 - **Stack traces:** nunca se exponen (solo mensajes de usuario)
 - **Datos no confiables:** artifacts/feedback/títulos se entregan delimitados en un fence (`<project_context_xxxx>`/`<context_bundle_xxxx>`) con sufijo aleatorio por request y `<`/`>` escapados a `<`/`>`, para que el contenido no pueda forjar ni cerrar el fence
 
@@ -137,10 +137,10 @@ npm run build              # tsc -b
 npm run typecheck
 ```
 
-Tests (requieren Neo4j test):
+Tests (requieren FalkorDB test):
 
 ```bash
-docker compose --profile test up -d neo4j-test
+npm run test:services
 npm test -- packages/mcp
 
 npm run coverage -- packages/mcp

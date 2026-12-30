@@ -7,7 +7,7 @@ export interface ProjectRouteDeps {
   engine: Engine;
 }
 
-/** `GET /api/project` (SDD-005 "Contrato HTTP"): no Neo4j connection fields, no authoring fields. */
+/** `GET /api/project` (SDD-005 "Contrato HTTP"): no graph connection fields, no authoring fields. */
 export function registerProjectRoute(app: FastifyInstance, deps: ProjectRouteDeps): void {
   app.get('/api/project', async () => buildWebProjectSummary(deps));
 }

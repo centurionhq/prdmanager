@@ -6,7 +6,7 @@
  * handful of times a minute (once per push, plus the occasional single retry); 30/minute per token
  * comfortably clears that while still bounding a leaked/misbehaving token hammering the endpoint —
  * baseline reports are the more expensive of the two modes (`PgProjectEngine.refresh()` against the
- * shared Neo4j, WO-261's own review point), so the same budget covers both without needing a second,
+ * shared graph store, WO-261's own review point), so the same budget covers both without needing a second,
  * stricter tier.
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';

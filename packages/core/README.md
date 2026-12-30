@@ -1,6 +1,6 @@
 # `@prdm/core` — Motor de Dominio Headless
 
-Núcleo de prdmanager: parser Markdown, validación Zod, grafo Neo4j, autoría conversacional y ciclo de vida determinista. Sin dependencias de CLI o MCP, reutilizable desde cualquier interfaz.
+Núcleo de prdmanager: parser Markdown, validación Zod, grafo FalkorDB, autoría conversacional y ciclo de vida determinista. Sin dependencias de CLI o MCP, reutilizable desde cualquier interfaz.
 
 ## Responsabilidades
 
@@ -9,7 +9,7 @@ Núcleo de prdmanager: parser Markdown, validación Zod, grafo Neo4j, autoría c
 | `domain/` | Esquema de documentos (MRD, PRD, FR, SDD, ADR, WO, ART, FB); tipos de frontmatter; parsing de YAML |
 | `parser/` | Gray-matter + validación Zod; extracción de símbolos; análisis de enlaces |
 | `project/` | Carga y validación `.prdm.yaml`; descubrimiento del proyecto activo |
-| `graph/` | Neo4j driver, migraciones versionadas, queries Cypher; multi-proyecto con particiones |
+| `graph/` | Cliente FalkorDB, queries Cypher, publicación atómica; un grafo por proyecto |
 | `sync/` | Refresh desde documentos; drift detection; política de commits |
 | `authoring/` | Draft sessions persistidas en `.prdm/drafts/`; validación en vivo; commit atómico con journal |
 | `lifecycle/` | Máquina de estados (ingesta, definición, diseño, planificación, ejecución, cierre) |
@@ -24,9 +24,9 @@ Núcleo de prdmanager: parser Markdown, validación Zod, grafo Neo4j, autoría c
 import { loadConfig, type PrdmConfig } from '@prdm/core';
 const config = loadConfig('/ruta/proyecto');
 
-// Neo4j
-import { Neo4jGraphDatabase, type GraphStore } from '@prdm/core';
-const db = Neo4jGraphDatabase.connect(config.neo4j);
+// Grafo
+import { FalkorGraphDatabase, type GraphStore } from '@prdm/core';
+const db = FalkorGraphDatabase.connect(config.falkor);
 const store = db.forProject(config.project);
 
 // Motor principal
@@ -51,14 +51,14 @@ const { frontmatter, body, node } = parseMarkdown(markdown, 'PRD-001');
 
 ## Funciones Clave Sin Bases de Datos
 
-Estas no requieren conexión Neo4j:
+Estas no requieren conexión al grafo:
 
 ```
 parseProjectFile(yaml), renderProjectFile(settings), generateProjectId()
 checkCommitMessage(root, message, options), checkCommitRange(root, range)
 ```
 
-(**Nota:** `migrateDocs` sí requiere Engine/Neo4j para el refresh final)
+(**Nota:** `migrateDocs` sí requiere Engine y el grafo para el refresh final)
 
 ## Instalación de Dependencias
 
@@ -71,8 +71,8 @@ npm run typecheck          # Type checking
 ## Tests
 
 ```bash
-# Unit + integración (requiere Neo4j test en 127.0.0.1:7688)
-docker compose --profile test up -d neo4j-test
+# Unit + integración (requiere `npm run test:services`)
+npm run test:services
 npm test -- packages/core
 
 # Cobertura

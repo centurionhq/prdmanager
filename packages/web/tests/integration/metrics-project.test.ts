@@ -34,7 +34,7 @@ describe('GET /api/project', () => {
     expect(body).toHaveProperty('counts');
     expect(body).not.toHaveProperty('openDrafts');
     expect(body).not.toHaveProperty('draftableKinds');
-    expect(body).not.toHaveProperty('neo4j');
-    expect(JSON.stringify(body)).not.toMatch(/bolt|neo4j:\/\//);
+    expect(body).not.toHaveProperty('falkor');
+    expect(JSON.stringify(body)).not.toMatch(/bolt|graphDb:\/\//);
   });
 });

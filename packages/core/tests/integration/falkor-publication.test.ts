@@ -1,14 +1,11 @@
-/**
- * WO-1253: the FalkorDB store answers what the Neo4j one answers for the same snapshot. Needs `neo4j-test` and
- * `falkordb-test`. WO-1254 removes the Neo4j side.
- */
+/** How the FalkorDB store publishes a snapshot (shadow graph and `RENAME`). Needs `falkordb-test`. */
 import { randomBytes } from 'node:crypto';
 import { FalkorDB } from 'falkordb';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { testConfig, testFalkorConfig, createFixtureRepo, removeDir } from '@prdm/testkit';
-import { Neo4jGraphDatabase } from '../../src/graph/database.js';
+import { testFalkorConfig } from '@prdm/testkit';
+import { graphKey } from '../../src/graph/falkor/client.js';
 import { FalkorGraphDatabase } from '../../src/graph/falkor/database.js';
-import type { GraphSnapshot, GraphStore, Subgraph } from '../../src/graph/types.js';
+import type { GraphSnapshot } from '../../src/graph/types.js';
 import { parseDocument } from '../../src/parser/frontmatter.js';
 
 const newProject = () => ({ id: `prj_${randomBytes(8).toString('hex')}`, name: 'equivalence', root: '/tmp/equivalence' });
@@ -73,59 +70,11 @@ const SNAPSHOT: GraphSnapshot = {
 /** A second publication: documents, commits and code that go away must go away in both. */
 const SMALLER: GraphSnapshot = { ...SNAPSHOT, docs: DOCS.filter((d) => !['WO-003', 'ART-001'].includes(d.node.id)), commits: SNAPSHOT.commits.slice(2), governed: SNAPSHOT.governed.slice(0, 1) };
 
-const byJson = <T>(list: T[]): T[] => [...list].sort((a, b) => JSON.stringify(a, sortedKeys).localeCompare(JSON.stringify(b, sortedKeys)));
-const sortedKeys = (_key: string, value: unknown) =>
-  value && typeof value === 'object' && !Array.isArray(value) ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b))) : value;
-/** Neither engine promises an order for the elements of a subgraph. */
-const subgraph = (g: Subgraph) => ({ nodes: byJson(g.nodes), edges: byJson(g.edges) });
-
-const IDS = [...DOCS.map((d) => d.node.id), 'WO-999'];
-
-/** Every read of the `GraphStore`, with the orders that are not part of its answer removed. */
-async function readAll(store: GraphStore) {
-  const out: Record<string, unknown> = {};
-  for (const id of IDS) {
-    const detail = await store.getNode(id);
-    out[`getNode ${id}`] = detail && { node: detail.node, links: byJson(detail.links) };
-    out[`branch ${id}`] = subgraph(await store.branch(id));
-    out[`context ${id}`] = await store.workOrderContext(id);
-  }
-  out.fullGraph = subgraph(await store.fullGraph());
-  for (const filter of [{}, { status: 'done' }, { blueprint: 'ADR-001' }]) out[`list ${JSON.stringify(filter)}`] = await store.listWorkOrders(filter);
-  const filters = [
-    {},
-    { status: 'archived' },
-    { status: 'done' },
-    { blueprint: 'ADR-001' },
-    { actorKind: 'agent' as const },
-    { actorKind: 'dev' as const },
-    { actorKind: 'unassigned' as const },
-    { assignedTo: 'dev:ana' },
-    { q: 'ADR-0' },
-    { q: 'no-existe' },
-    { limit: 2, offset: 1 },
-  ];
-  for (const filter of filters) {
-    // The paginated view never promised an order for `blueprints`.
-    const page = await store.queryWorkOrders(filter);
-    out[`query ${JSON.stringify(filter)}`] = { ...page, items: page.items.map((item) => ({ ...item, blueprints: [...item.blueprints].sort() })) };
-  }
-  out.metrics = await store.metricsRaw();
-  out.untraced = await store.untracedCommits();
-  // Scoring differs between engines (accepted in the verification): the same documents are found.
-  for (const text of ['migración', 'órdenes de trabajo', 'migracion', 'orden', 'grafo', 'the and']) {
-    out[`search ${text}`] = (await store.search(text, { limit: 100 })).map(({ score: _score, ...hit }) => hit).sort((a, b) => a.id.localeCompare(b.id));
-  }
-  out['search labels'] = (await store.search('texto', { labels: ['WorkOrder'], limit: 100 })).map((hit) => hit.id).sort();
-  return out;
-}
-
-let root: string;
-let neo4j: Neo4jGraphDatabase;
 let falkor: FalkorGraphDatabase;
 /** The server as it is, to look at what no `GraphStore` shows: shadow graphs and expirations. */
 let server: FalkorDB;
 const keysOf = async (projectId: string) => (await server.list()).filter((key) => key.includes(projectId));
+const liveKey = (projectId: string) => graphKey(projectId, testFalkorConfig().namespace);
 const projects: string[] = [];
 const project = () => {
   const created = newProject();
@@ -134,9 +83,6 @@ const project = () => {
 };
 
 beforeAll(async () => {
-  root = createFixtureRepo();
-  neo4j = Neo4jGraphDatabase.connect(testConfig(root).neo4j);
-  await neo4j.migrate();
   falkor = FalkorGraphDatabase.connect(testFalkorConfig());
   await falkor.verify();
   const { host, port, password } = testFalkorConfig();
@@ -144,57 +90,25 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  for (const id of projects) {
-    await neo4j?.dropProject(id);
-    await falkor?.dropProject(id);
-  }
-  await neo4j?.close();
+  for (const id of projects) await falkor?.dropProject(id);
   await falkor?.close();
   await server?.close();
-  if (root) removeDir(root);
-});
-
-async function expectSameReads(reference: GraphStore, ported: GraphStore) {
-  const expected = await readAll(reference);
-  const actual = await readAll(ported);
-  for (const [read, value] of Object.entries(expected)) expect.soft(actual[read], read).toStrictEqual(value);
-}
-
-describe('FalkorDB answers what Neo4j answers', () => {
-  test('for a project that was never written', async () => {
-    const p = project();
-    await expectSameReads(neo4j.forProject(p), falkor.forProject(p));
-  });
-
-  test('for a claimed project with nothing in it', async () => {
-    const p = project();
-    await neo4j.claimProject(p);
-    await falkor.claimProject(p);
-    await expectSameReads(neo4j.forProject(p), falkor.forProject(p));
-  });
-
-  test('after a publication, a smaller one, and a clear', async () => {
-    const p = project();
-    const [reference, ported] = [neo4j.forProject(p), falkor.forProject(p)];
-    for (const snapshot of [SNAPSHOT, SMALLER]) {
-      await reference.writeSnapshot(snapshot);
-      await ported.writeSnapshot(snapshot);
-      await expectSameReads(reference, ported);
-    }
-    const record = async (db: Neo4jGraphDatabase | FalkorGraphDatabase) => {
-      const { updatedAt: _updatedAt, ...rest } = (await db.listProjects()).find((r) => r.id === p.id)!;
-      return rest;
-    };
-    expect(await record(falkor)).toStrictEqual(await record(neo4j));
-
-    await reference.clear();
-    await ported.clear();
-    await expectSameReads(reference, ported);
-    expect(await record(falkor)).toStrictEqual(await record(neo4j));
-  });
 });
 
 describe('FalkorDB publication', () => {
+  test('two namespaces of one instance do not see each other', async () => {
+    const p = project();
+    const other = FalkorGraphDatabase.connect({ ...testFalkorConfig(), namespace: `other_${p.id}` });
+    try {
+      await falkor.forProject(p).writeSnapshot(SNAPSHOT);
+      expect(await other.forProject(p).getNode('PRD-001')).toBeNull();
+      expect((await other.listProjects()).map((r) => r.id)).toEqual([]);
+      expect((await falkor.listProjects()).map((r) => r.id)).toContain(p.id);
+    } finally {
+      await other.close();
+    }
+  });
+
   test('a reader sees the old graph or the new one, never a partial one', async () => {
     const store = falkor.forProject(project());
     await store.writeSnapshot(SNAPSHOT);
@@ -217,13 +131,13 @@ describe('FalkorDB publication', () => {
     const broken = { ...SNAPSHOT, commits: [{ ...commit(1, [], []), sha: null }] } as unknown as GraphSnapshot;
     await expect(store.writeSnapshot(broken)).rejects.toThrow();
     expect(await store.fullGraph()).toStrictEqual(before);
-    expect(await keysOf(p.id)).toEqual([`prdm:{${p.id}}`]);
+    expect(await keysOf(p.id)).toEqual([liveKey(p.id)]);
   });
 
   test('the published graph does not inherit the expiry of its shadow', async () => {
     const p = project();
     await falkor.forProject(p).writeSnapshot(SNAPSHOT);
-    expect(await (await server.connection).pTTL(`prdm:{${p.id}}`)).toBe(-1);
+    expect(await (await server.connection).pTTL(liveKey(p.id))).toBe(-1);
   });
 
   test('a change to the live graph during a publication rebuilds it instead of being overwritten blindly', async () => {

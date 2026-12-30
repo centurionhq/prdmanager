@@ -16,12 +16,12 @@
  * can hold it), same IDOR-safe 404 as `code-reports`, mandatory `reason`, audited as a `token` actor.
  */
 import { can, codeReportResponseSchema, driftAcknowledgeInputSchema, driftAcknowledgeTokenInputSchema, type DriftDashboardDto, type DriftReportSummaryDto } from '@prdm/contracts';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import { createTenantDb, listCodeReports, resolveProjectByGraphProjectId, type CodeReportListItem } from '@prdm/db';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
-import { resolvePgProjectEngine, requireNeo4j } from '../engine/resolve-pg-project-engine.js';
+import { resolvePgProjectEngine, requireGraphDb } from '../engine/resolve-pg-project-engine.js';
 import type { ServerEnv } from '../env.js';
 import { ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
 import { requireAppSession } from './app-session.js';
@@ -33,7 +33,7 @@ export interface RegisterDriftRoutesOptions {
   auth: Auth;
   pool: Pool;
   env: ServerEnv;
-  neo4j?: Neo4jGraphDatabase;
+  graphDb?: GraphDatabase;
 }
 
 interface ProjectRouteParams {
@@ -111,8 +111,8 @@ export function registerDriftRoutes(app: FastifyInstance, opts: RegisterDriftRou
       const parsedBody = driftAcknowledgeInputSchema.safeParse(req.body);
       if (!parsedBody.success) throw new ValidationError('invalid body');
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       const report = await engine.acknowledge(parsedBody.data.target);
 
       await createTenantDb(pool)
@@ -148,7 +148,7 @@ export function registerDriftRoutes(app: FastifyInstance, opts: RegisterDriftRou
       const project = await createTenantDb(pool).forOrg(resolved.orgId).forProject(resolved.projectId).get();
       if (!project) throw new NotFoundError();
 
-      const engine = resolvePgProjectEngine(pool, requireNeo4j(opts.neo4j), resolved.orgId, project);
+      const engine = resolvePgProjectEngine(pool, requireGraphDb(opts.graphDb), resolved.orgId, project);
       const report = await engine.acknowledge(parsedBody.data.target);
 
       await createTenantDb(pool)

@@ -6,7 +6,7 @@ const PACKAGES_ROOT = join(import.meta.dirname, '..', '..', '..');
 
 /**
  * WO-129/SDD-007: the root `@prdm/mcp` export (`server.ts`) runs `main()` as a side effect of being imported
- * (connects to Neo4j, starts a stdio server); nothing outside `packages/mcp` itself may import it. Anything
+ * (connects to FalkorDB, starts a stdio server); nothing outside `packages/mcp` itself may import it. Anything
  * that needs `createPrdmServer`/`registerPrdmTools`/etc. must go through `@prdm/mcp/lib` instead.
  */
 const MCP_ROOT_IMPORT_PATTERN = /\b(import|export)\s+([^;]*?)\bfrom\s+(['"])@prdm\/mcp\3/g;

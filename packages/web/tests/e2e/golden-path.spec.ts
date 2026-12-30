@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 /**
- * SDD-005 "Tests" golden path: load the built explorer against a real server + Neo4j, search for a real
+ * SDD-005 "Tests" golden path: load the built explorer against a real server + FalkorDB, search for a real
  * document, select it, see its detail, and see the drift banner report the project's real status.
  *
  * The fixture is grandfathered for PRD-002's lifecycle rules (see playwright.config.ts) but still carries one

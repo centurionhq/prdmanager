@@ -9,7 +9,7 @@ import { DraftValidationError } from '../../src/authoring/types.js';
 import { Engine } from '../../src/engine.js';
 import { sha256 } from '../../src/util/hash.js';
 import { graphStaleMarkerExists, writeJournalForTest } from '../../src/util/journal.js';
-import type { Neo4jGraphDatabase } from '../../src/graph/database.js';
+import type { GraphDatabase } from '../../src/graph/types.js';
 import type { GraphSnapshot, GraphStore, MetricsRaw, NodeDetail, SearchHit, Subgraph, UntracedCommits, WorkOrderContextRaw, WorkOrderPage, WorkOrderQueryFilter, WorkOrderSummary } from '../../src/graph/types.js';
 import type { NodeLabel } from '../../src/domain/schema.js';
 import { createFixtureRepo, makeTmpDir, openTestDb, removeDir, testConfig } from '@prdm/testkit';
@@ -19,7 +19,7 @@ process.env.PRDM_JOURNAL_KEY_FILE ??= join(makeTmpDir('prdm-journal-key-'), 'jou
 
 let root: string;
 let config: PrdmConfig;
-let db: Neo4jGraphDatabase;
+let db: GraphDatabase;
 let store: GraphStore;
 let engine: Engine;
 let authoring: AuthoringService;
@@ -175,7 +175,7 @@ class FlakyStore implements GraphStore {
 describe('atomic commit rollback', () => {
   let rbRoot: string;
   let rbConfig: PrdmConfig;
-  let rbDb: Neo4jGraphDatabase;
+  let rbDb: GraphDatabase;
   let flaky: FlakyStore;
   let rbEngine: Engine;
   let rbAuthoring: AuthoringService;
@@ -231,7 +231,7 @@ describe('atomic commit rollback', () => {
 describe('orphan journal recovery', () => {
   let orphanRoot: string;
   let orphanConfig: PrdmConfig;
-  let orphanDb: Neo4jGraphDatabase;
+  let orphanDb: GraphDatabase;
   let orphanStore: GraphStore;
   let orphanEngine: Engine;
 

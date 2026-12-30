@@ -1,11 +1,11 @@
 import type { NodeLabel } from '../../domain/schema.js';
 import { assertProjectId, type ProjectRef } from '../../project/types.js';
 import { BOOKKEEPING_SUBJECT_PATTERN } from '../commit-class.js';
-import { extractQueryTerms } from '../lucene.js';
+import { extractQueryTerms } from '../search-terms.js';
 import { mirrorPathFor } from '../paths.js';
 import { METRICS_TIMEOUT_MS, pageBounds, searchLimit, UNTRACED_COMMITS_LIMIT, untracedResult, withDates, withMirrorPath, type UntracedRow, type WorkOrderPageRow, type WorkOrderRow } from '../read-shape.js';
 import type { GraphSnapshot, GraphStore, MetricsRaw, NodeDetail, SearchHit, Subgraph, SubgraphEdge, SubgraphNode, UntracedCommits, WorkOrderContextRaw, WorkOrderPage, WorkOrderQueryFilter, WorkOrderSummary } from '../types.js';
-import { graphKey, type FalkorConnection } from './client.js';
+import type { FalkorConnection } from './client.js';
 import * as cypher from './queries.js';
 import { assertOwner, publishSnapshot } from './write.js';
 
@@ -23,6 +23,19 @@ const EMPTY_METRICS: MetricsRaw = {
 };
 const EMPTY_PAGE: WorkOrderPage = { items: [], total: 0, statusCounts: { all: 0, pending: 0, in_progress: 0, out_of_sync: 0, done: 0, archived: 0 } };
 
+type FeatureRow = Omit<MetricsRaw['features'][number], 'traced'> & { links: string[]; governed: boolean };
+
+/** A feature is traced when the Feature Tree reaches one with governed code within `MAX_DEPTH` hops. */
+function tracedFeatures(rows: FeatureRow[]): MetricsRaw['features'] {
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const reached = new Set(rows.filter((row) => row.governed).map((row) => row.id));
+  let frontier = [...reached];
+  for (let depth = 0; depth < cypher.MAX_DEPTH && frontier.length > 0; depth += 1) {
+    frontier = frontier.flatMap((id) => byId.get(id)?.links ?? []).filter((id) => !reached.has(id) && Boolean(reached.add(id)));
+  }
+  return rows.map(({ links: _links, governed: _governed, ...feature }) => ({ ...feature, traced: reached.has(feature.id) }));
+}
+
 /** A branch takes several queries; if a publication lands in between, it is walked again. */
 const BRANCH_ATTEMPTS = 3;
 
@@ -38,7 +51,7 @@ export class FalkorGraphStore implements GraphStore {
     private readonly project: ProjectRef,
   ) {
     assertProjectId(project.id);
-    this.key = graphKey(project.id);
+    this.key = connection.keyFor(project.id);
   }
 
   private read<T>(query: string, params: Record<string, unknown> = {}, timeoutMs?: number): Promise<T[]> {
@@ -136,8 +149,8 @@ export class FalkorGraphStore implements GraphStore {
   }
 
   async metricsRaw(): Promise<MetricsRaw> {
-    const [metrics] = await this.read<MetricsRaw>(cypher.METRICS_RAW, {}, METRICS_TIMEOUT_MS);
-    return metrics ?? EMPTY_METRICS;
+    const [metrics] = await this.read<Omit<MetricsRaw, 'features'> & { features: FeatureRow[] }>(cypher.METRICS_RAW, {}, METRICS_TIMEOUT_MS);
+    return metrics ? { ...metrics, features: tracedFeatures(metrics.features) } : EMPTY_METRICS;
   }
 
   async untracedCommits(): Promise<UntracedCommits> {

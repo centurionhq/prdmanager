@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 /**
  * WO-201 (SDD-010 §Tests): no `webServer`/`globalSetup` here on purpose — `full-journey.spec.ts` boots
- * its own server (via `./harness.ts`, real Postgres/Neo4j fixtures, `FakeLlmClient`, test OIDC JWKS) in
+ * its own server (via `./harness.ts`, real Postgres/FalkorDB fixtures, `FakeLlmClient`, test OIDC JWKS) in
  * its own `test.beforeAll`, since the fixtures (org/project/tokens/OIDC keys) are generated per run and
  * need to be threaded straight into `buildServer` — not something a separate `webServer` command with no
  * return channel back to the test process could set up. `fullyParallel: false` and a single worker: this

@@ -32,7 +32,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { can, codeReportRequestSchema, GITHUB_OIDC_TOKEN_HEADER, MAX_CODE_REPORT_BODY_BYTES, projectSettingsSchema, type CodeReportResponse } from '@prdm/contracts';
-import { detectDrift, emptyBaseline, sha256, type Baseline, type Neo4jGraphDatabase } from '@prdm/core';
+import { detectDrift, emptyBaseline, sha256, type Baseline, type GraphDatabase } from '@prdm/core';
 import {
   consumeForcePushOverride,
   createTenantDb,
@@ -53,7 +53,7 @@ import { resolveBearerProjectSubject } from './bearer-project-subject.js';
 import { rejectUntrustedOrigin } from './trusted-origin.js';
 import { codeReportToDriftInput } from '../engine/code-report-adapter.js';
 import { evaluateBaselineGate } from '../engine/baseline-gate.js';
-import { requireNeo4j, resolvePgProjectEngine } from '../engine/resolve-pg-project-engine.js';
+import { requireGraphDb, resolvePgProjectEngine } from '../engine/resolve-pg-project-engine.js';
 import { createScannedDocsCache, type ScannedDocsCache } from '../engine/scanned-docs-cache.js';
 import { NotFoundError, RateLimitedError, ValidationError } from '../errors.js';
 import type { CodeReportRateLimiter } from '../rate-limit/code-report-rate-limits.js';
@@ -69,7 +69,7 @@ declare module 'fastify' {
 
 export interface RegisterCodeReportRoutesOptions {
   pool: Pool;
-  neo4j?: Neo4jGraphDatabase;
+  graphDb?: GraphDatabase;
   rateLimiter: CodeReportRateLimiter;
   /** Test-only override (WO-261) — production always gets a fresh, real `createScannedDocsCache()`. */
   scannedDocsCache?: ScannedDocsCache;
@@ -87,7 +87,7 @@ async function loadBaseline(pool: Pool, orgId: string, projectId: string): Promi
 }
 
 export function registerCodeReportRoutes(app: FastifyInstance, opts: RegisterCodeReportRoutesOptions): void {
-  const { pool, neo4j, rateLimiter, scannedDocsCache = createScannedDocsCache() } = opts;
+  const { pool, graphDb, rateLimiter, scannedDocsCache = createScannedDocsCache() } = opts;
 
   // Scoped registration (not the top-level `app`): the raw-body-capturing content-type parser below
   // must only ever apply to this one route, never to every other `application/json` route on the
@@ -254,7 +254,7 @@ export function registerCodeReportRoutes(app: FastifyInstance, opts: RegisterCod
             });
           }
 
-          const engine = resolvePgProjectEngine(pool, requireNeo4j(neo4j), resolved.orgId, project);
+          const engine = resolvePgProjectEngine(pool, requireGraphDb(graphDb), resolved.orgId, project);
           await engine.refresh();
         }
 

@@ -5,7 +5,7 @@
  * runs. A feature-branch OIDC token (or none at all) silently stays preview; a regressing head without
  * an admin override is rejected.
  */
-import { getMetrics, Neo4jGraphDatabase } from '@prdm/core';
+import { getMetrics, FalkorGraphDatabase, type GraphDatabase } from '@prdm/core';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTVerifyGetKey } from 'jose';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
@@ -23,7 +23,7 @@ const KID = 'test-key';
 
 describe('POST /api/v1/projects/:graphProjectId/code-reports baseline mode (WO-181)', () => {
   let pg: PgTestDb;
-  let neo4j: Neo4jGraphDatabase;
+  let graphDb: GraphDatabase;
   let tmpRoot: string;
   let env: ReturnType<typeof buildTestServerEnv>;
   let jwks: JWTVerifyGetKey;
@@ -37,10 +37,10 @@ describe('POST /api/v1/projects/:graphProjectId/code-reports baseline mode (WO-1
     pg = await openTestPg();
     tmpRoot = makeTmpDir();
     const config = testConfig(tmpRoot);
-    neo4j = Neo4jGraphDatabase.connect(config.neo4j);
-    await neo4j.verify();
-    await neo4j.migrate();
-    env = buildTestServerEnv({ neo4j: config.neo4j });
+    graphDb = FalkorGraphDatabase.connect(config.falkor);
+    await graphDb.verify();
+    await graphDb.migrate();
+    env = buildTestServerEnv({ falkor: config.falkor });
 
     const { publicKey, privateKey: sk } = await generateKeyPair('RS256');
     privateKey = sk;
@@ -53,13 +53,13 @@ describe('POST /api/v1/projects/:graphProjectId/code-reports baseline mode (WO-1
   });
 
   afterAll(async () => {
-    await neo4j.close();
+    await graphDb.close();
     removeDir(tmpRoot);
     await pg.close();
   });
 
   function buildApp() {
-    return buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, neo4j, githubOidcJwks: jwks });
+    return buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, graphDb, githubOidcJwks: jwks });
   }
 
   async function signIn(app: ReturnType<typeof buildServer>, email: string): Promise<string> {
@@ -90,7 +90,7 @@ describe('POST /api/v1/projects/:graphProjectId/code-reports baseline mode (WO-1
       JSON.stringify({ default_branch: DEFAULT_BRANCH, github_repository: 'acme/widgets', github_repository_id: Number(REPO_ID), github_owner_id: Number(OWNER_ID), hash_algo_version: 1 }),
       project.id,
     ]);
-    const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
+    const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
     await store.clear();
 
     const cookie = await signIn(app, owner.email);
@@ -170,7 +170,7 @@ describe('POST /api/v1/projects/:graphProjectId/code-reports baseline mode (WO-1
     expect(res.json().mode).toBe('baseline');
 
     const { rows } = await pg.ownerPool.query(`SELECT latest_baseline_reported_at FROM project_code_state WHERE project_id = $1`, [project.id]);
-    const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
+    const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
     const { traceability } = await getMetrics(store);
 
     expect(traceability.commitsWindow).toEqual({ branch: DEFAULT_BRANCH, sha: mergeSha, reportedAt: (rows[0].latest_baseline_reported_at as Date).toISOString() });

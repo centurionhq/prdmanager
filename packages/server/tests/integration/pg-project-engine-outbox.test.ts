@@ -5,7 +5,7 @@
  * committed — never once per internal write, and never inside the transaction itself. Asserted purely
  * by counting `writeSnapshot` calls (never by timing), per SDD-007's own test list.
  */
-import { Neo4jGraphDatabase, type GraphStore } from '@prdm/core';
+import { FalkorGraphDatabase, type GraphDatabase, type GraphStore } from '@prdm/core';
 import { createTenantDb } from '@prdm/db';
 import { createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
@@ -28,16 +28,16 @@ ${title}
 
 describe('PgProjectEngine outbox projection (WO-133)', () => {
   let pg: PgTestDb;
-  let neo4j: Neo4jGraphDatabase;
+  let graphDb: GraphDatabase;
   let tmpRoot: string;
 
   beforeAll(async () => {
     pg = await openTestPg();
     tmpRoot = makeTmpDir();
     const config = testConfig(tmpRoot);
-    neo4j = Neo4jGraphDatabase.connect(config.neo4j);
-    await neo4j.verify();
-    await neo4j.migrate();
+    graphDb = FalkorGraphDatabase.connect(config.falkor);
+    await graphDb.verify();
+    await graphDb.migrate();
   });
 
   afterEach(async () => {
@@ -45,7 +45,7 @@ describe('PgProjectEngine outbox projection (WO-133)', () => {
   });
 
   afterAll(async () => {
-    await neo4j.close();
+    await graphDb.close();
     removeDir(tmpRoot);
     await pg.close();
   });
@@ -55,7 +55,7 @@ describe('PgProjectEngine outbox projection (WO-133)', () => {
     const fixture = await createProjectFixture(pg, { orgId: org.id });
     const project = await createTenantDb(pg.appPool).forOrg(org.id).projects.findById(fixture.id);
     if (!project) throw new Error('project fixture not found');
-    const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: saasProjectRoot(project.id) });
+    const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: saasProjectRoot(project.id) });
     await store.clear();
     const engine = createPgProjectEngine({ pool: pg.appPool, orgId: org.id, projectId: project.id, settings: buildProjectSettings(project), store, onProjectionError });
     return { engine, orgId: org.id, projectId: project.id, store };

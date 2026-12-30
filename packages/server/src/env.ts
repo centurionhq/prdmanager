@@ -4,6 +4,7 @@
  * once and threads the resulting `ServerEnv` through `buildServer(deps)`; nothing else in this
  * package reads `process.env` directly.
  */
+import type { FalkorConfig } from '@prdm/core';
 import { z } from 'zod';
 import { isDocumentReviewEnabled } from './agent/review-document.js';
 
@@ -195,13 +196,12 @@ const rawServerEnvSchema = z.object({
   // WO-1111 (ADR-015 H4): `1` adds a reviewer to Construir's writing turns. Off by default.
   PRDM_AGENT_DOCUMENT_REVIEW: z.string().optional(),
   // SDD-007 "PgProjectEngine" (WO-137): the graph store every project's outbox projection writes to.
-  // Unlike the CLI's `loadConfig` (`assertLocalNeo4j`), the server has no "accidentally overwrote my
+  // Unlike the CLI's `loadConfig` (`assertLocalFalkor`), the server has no "accidentally overwrote my
   // local dev graph" risk to guard against — it is always expected to reach a real, possibly remote,
   // operator-configured instance.
-  NEO4J_URI: z.string().url('NEO4J_URI must be a valid URI').optional().default('neo4j://127.0.0.1:7687'),
-  NEO4J_USERNAME: z.string().min(1).optional().default('neo4j'),
-  NEO4J_PASSWORD: z.string().min(1, 'NEO4J_PASSWORD is required'),
-  NEO4J_DATABASE: z.string().min(1).optional().default('neo4j'),
+  FALKORDB_HOST: z.string().min(1).optional().default('127.0.0.1'),
+  PRDM_FALKORDB_PORT: positiveIntegerSchema(6379, 'PRDM_FALKORDB_PORT'),
+  FALKORDB_PASSWORD: z.string().min(1, 'FALKORDB_PASSWORD is required'),
 }).superRefine((data, ctx) => {
   // A preview on the app's own origin would put a design next to the session (ADR-013 D2).
   if (data.PRDM_PREVIEW_URL) {
@@ -247,13 +247,6 @@ export interface AgentQuotaEnv {
   reservationTokens: { chat: number; design: number };
 }
 
-export interface Neo4jEnv {
-  uri: string;
-  username: string;
-  password: string;
-  database: string;
-}
-
 /** SDD-008 §"Servidor de tiempo real" (WO-152): the six numeric limits, one struct so callers never
  * have to thread six separate scalars through. */
 export interface CollabLimitsEnv {
@@ -293,7 +286,7 @@ export interface ServerEnv {
   deepseek?: DeepSeekEnv;
   agentQuotas: AgentQuotaEnv;
   documentReview?: boolean;
-  neo4j: Neo4jEnv;
+  falkor: FalkorConfig;
 }
 
 const list = (value: string): string[] => value.split(',').map((item) => item.trim()).filter(Boolean);
@@ -367,6 +360,6 @@ export function resolveServerEnv(env: NodeJS.ProcessEnv): ServerEnv {
         design: Number.parseInt(data.PRDM_AGENT_DESIGN_RESERVATION_TOKENS, 10),
       },
     },
-    neo4j: { uri: data.NEO4J_URI, username: data.NEO4J_USERNAME, password: data.NEO4J_PASSWORD, database: data.NEO4J_DATABASE },
+    falkor: { host: data.FALKORDB_HOST, port: Number.parseInt(data.PRDM_FALKORDB_PORT, 10), password: data.FALKORDB_PASSWORD },
   };
 }

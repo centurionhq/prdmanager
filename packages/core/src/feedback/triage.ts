@@ -1,5 +1,5 @@
 import type { PrdmConfig } from '../config.js';
-import { extractQueryTerms } from '../graph/lucene.js';
+import { extractQueryTerms } from '../graph/search-terms.js';
 import type { GraphStore, NodeView, SearchHit } from '../graph/types.js';
 
 export type TriageReason = 'mention' | 'score' | 'none';

@@ -10,7 +10,7 @@ vi.mock('@prdm/core', async (importOriginal) => {
   return {
     ...actual,
     loadConfig: (...args: unknown[]) => loadConfig(...args),
-    Neo4jGraphDatabase: { connect: (...args: unknown[]) => connect(...args) },
+    FalkorGraphDatabase: { connect: (...args: unknown[]) => connect(...args) },
   };
 });
 
@@ -24,11 +24,11 @@ beforeEach(() => {
 });
 
 describe('openContextFor', () => {
-  test('falls back to loading real config, connecting to Neo4j, and building an Engine', async () => {
+  test('falls back to loading real config, connecting to FalkorDB, and building an Engine', async () => {
     const config = {
       root: '/repo',
       project: { id: 'prj_0000000000000000', name: 'repo', root: '/repo' },
-      neo4j: { uri: 'neo4j://x', username: 'neo4j', password: 'p', database: 'neo4j' },
+      falkor: { host: '127.0.0.1', port: 6380, password: 'p' },
     };
     loadConfig.mockReturnValue(config);
     const store = {};
@@ -39,7 +39,7 @@ describe('openContextFor', () => {
     const ctx = await open('/repo');
 
     expect(loadConfig).toHaveBeenCalledWith('/repo');
-    expect(connect).toHaveBeenCalledWith(config.neo4j);
+    expect(connect).toHaveBeenCalledWith(config.falkor);
     expect(forProject).toHaveBeenCalledWith(config.project);
     expect(ctx.config).toBe(config);
     expect(ctx.store).toBe(store);

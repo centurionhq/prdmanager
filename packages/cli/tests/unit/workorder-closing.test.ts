@@ -1,6 +1,6 @@
 /**
  * WO-839: `wo complete` / `wo archive` options and help. `withContext` is replaced so the real core
- * functions run against an in-memory engine, with no Neo4j.
+ * functions run against an in-memory engine, with no FalkorDB.
  */
 import { Command } from 'commander';
 import { beforeEach, describe, expect, test, vi } from 'vitest';

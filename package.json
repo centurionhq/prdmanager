@@ -1,7 +1,7 @@
 {
   "name": "prdmanager",
   "version": "0.2.0",
-  "description": "Product & Context Graph Engine (PRD-001/PRD-002): Feature Tree, Blueprints, Work Orders and drift detection on Neo4j, exposed via MCP",
+  "description": "Product & Context Graph Engine (PRD-001/PRD-002): Feature Tree, Blueprints, Work Orders and drift detection on FalkorDB, exposed via MCP",
   "type": "module",
   "private": true,
   "engines": {
@@ -20,6 +20,7 @@
     "server": "tsx --conditions=@prdm/source packages/server/src/main.ts",
     "web": "node packages/web/dist/server/server.js",
     "dev": "node packages/server/scripts/dev.mjs",
+    "graph:rebuild": "node --env-file=.env --import tsx --conditions=@prdm/source packages/server/src/cli/run-rebuild-graph.ts",
     "db:migrate": "npm run db:migrate --workspace=@prdm/db",
     "test": "npm run test:unit && npm run test:db",
     "test:unit": "vitest run --project unit-node --project unit-jsdom",

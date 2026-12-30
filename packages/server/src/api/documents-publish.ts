@@ -22,11 +22,11 @@
 import type { DraftKind } from '@prdm/core';
 import { can, publishDocumentInputSchema } from '@prdm/contracts';
 import { createTenantDb, type DocumentRecord } from '@prdm/db';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
-import { resolvePgProjectEngine, requireNeo4j } from '../engine/resolve-pg-project-engine.js';
+import { resolvePgProjectEngine, requireGraphDb } from '../engine/resolve-pg-project-engine.js';
 import type { DesignSystemCatalog } from '../design/system-catalog.js';
 import type { ServerEnv } from '../env.js';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../errors.js';
@@ -42,7 +42,7 @@ export interface RegisterDocumentPublishRouteOptions {
   auth: Auth;
   pool: Pool;
   env: ServerEnv;
-  neo4j?: Neo4jGraphDatabase;
+  graphDb?: GraphDatabase;
   designSystems?: DesignSystemCatalog;
 }
 
@@ -94,7 +94,7 @@ export function registerDocumentPublishRoute(app: FastifyInstance, opts: Registe
 
       const { document: updated, workOrders, designs } = await publishForPerson({
         pool,
-        neo4j: opts.neo4j,
+        graphDb: opts.graphDb,
         designSystems: opts.designSystems,
         orgId: org.id,
         project,
@@ -127,8 +127,8 @@ export function registerDocumentPublishRoute(app: FastifyInstance, opts: Registe
         throw new ConflictError(`${req.params.docId} is not a published SDD/ADR`);
       }
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       const workOrders = await generateWorkOrdersFor(engine, req.params.docId);
       if (!workOrders.generated) throw new ConflictError(`could not generate work orders for ${req.params.docId}: ${workOrders.error}`);
 

@@ -1,7 +1,7 @@
 /** WO-1045 and WO-1046 (SDD-154 F5-24, F5-25): the designs over the real remote MCP, with what the token and its person may see and do. */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { Neo4jGraphDatabase } from '@prdm/core';
+import { FalkorGraphDatabase, type GraphDatabase } from '@prdm/core';
 import { createTenantDb } from '@prdm/db';
 import { designsOfDocuments } from '../../src/design/context-source.js';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
@@ -20,7 +20,7 @@ const PASSWORD = 'correct-horse-battery-staple';
 const SCREEN = '<!doctype html>\n<html><head></head><body><h1 data-cn-id="title">Alta</h1></body></html>\n';
 
 let pg: PgTestDb;
-let neo4j: Neo4jGraphDatabase;
+let graphDb: GraphDatabase;
 let tmpRoot: string;
 let env: ReturnType<typeof buildTestServerEnv>;
 const closing: (() => Promise<unknown>)[] = [];
@@ -29,23 +29,23 @@ beforeAll(async () => {
   pg = await openTestPg();
   tmpRoot = makeTmpDir();
   const config = testConfig(tmpRoot);
-  neo4j = Neo4jGraphDatabase.connect(config.neo4j);
-  await neo4j.verify();
-  await neo4j.migrate();
-  env = buildTestServerEnv({ neo4j: config.neo4j });
+  graphDb = FalkorGraphDatabase.connect(config.falkor);
+  await graphDb.verify();
+  await graphDb.migrate();
+  env = buildTestServerEnv({ falkor: config.falkor });
 });
 afterEach(async () => {
   for (const close of closing.splice(0).reverse()) await close();
   await truncateAll(pg.ownerPool);
 });
 afterAll(async () => {
-  await neo4j.close();
+  await graphDb.close();
   removeDir(tmpRoot);
   await pg.close();
 });
 
 async function start() {
-  const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, neo4j });
+  const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, graphDb });
   await app.listen({ port: 0, host: '127.0.0.1' });
   closing.push(() => app.close());
   const address = app.server.address() as { port: number };
@@ -58,7 +58,7 @@ async function start() {
     await createMemberFixture(pg, { organizationId: org.id, userId: user.id, role });
     const project = await createProjectFixture(pg, { orgId: org.id });
     if (projectRole) await pg.ownerPool.query(`INSERT INTO "project_members" (project_id, user_id, org_id, role) VALUES ($1, $2, $3, $4)`, [project.id, user.id, org.id, projectRole]);
-    await neo4j.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` }).clear();
+    await graphDb.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` }).clear();
     const signed = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: user.email, password: PASSWORD }, headers: { host } });
     const cookie = String([signed.headers['set-cookie']].flat()[0]).split(';')[0]!;
     const token = await app.inject({
@@ -422,7 +422,7 @@ async function workOrder({ org, project }: Tenant, docId: string, task: string):
   await insert('WO-001', 'WO', `---\nid: WO-001\ntype: WO\ntitle: T1\nstatus: pending\nimplements: [SDD-001]\n---\n${task}\n`);
   await pg.ownerPool.query('UPDATE projects SET graph_dirty = true WHERE id = $1', [project.id]);
   const record = (await createTenantDb(pg.appPool).forOrg(org.id).projects.findById(project.id))!;
-  await resolvePgProjectEngine(pg.appPool, neo4j, org.id, record).refresh();
+  await resolvePgProjectEngine(pg.appPool, graphDb, org.id, record).refresh();
 }
 
 describe('the designs in the context of a Work Order (WO-1206)', () => {

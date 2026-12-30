@@ -3,7 +3,7 @@ import { DOC_KINDS, Engine, type GraphStore } from '@prdm/core';
 import { createFixtureRepo, removeDir, testConfig } from '@prdm/testkit';
 import { buildWebProjectSummary } from '../../src/summary.js';
 
-// This suite never opens Neo4j: `buildWebProjectSummary` only reads documents off disk (`scanDocuments`), so the
+// This suite never opens FalkorDB: `buildWebProjectSummary` only reads documents off disk (`scanDocuments`), so the
 // `engine` in its deps is a typed placeholder whose store methods are never called (mirrors SDD-005's "Ciclo de
 // vida del Engine": this package never refreshes/recovers on its own).
 const unusedStore = {} as unknown as GraphStore;

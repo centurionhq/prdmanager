@@ -1,9 +1,9 @@
 /**
- * WO-169 — the six read-only agent tools, exercised directly against a real Postgres + Neo4j project
+ * WO-169 — the six read-only agent tools, exercised directly against a real Postgres + FalkorDB project
  * (the same fixtures `graph.test.ts`/WO-142 use) since the HTTP endpoint that will wire an
  * `AgentToolContext` together from a request doesn't exist until WO-172.
  */
-import { Neo4jGraphDatabase, sha256 } from '@prdm/core';
+import { FalkorGraphDatabase, type GraphDatabase, sha256 } from '@prdm/core';
 import { createTenantDb } from '@prdm/db';
 import { createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
@@ -20,16 +20,16 @@ import { validateDocumentTool } from '../../src/agent/tools/validate-document.js
 
 describe('agent tools (SDD-009 §Herramientas, WO-169)', () => {
   let pg: PgTestDb;
-  let neo4j: Neo4jGraphDatabase;
+  let graphDb: GraphDatabase;
   let tmpRoot: string;
 
   beforeAll(async () => {
     pg = await openTestPg();
     tmpRoot = makeTmpDir();
     const config = testConfig(tmpRoot);
-    neo4j = Neo4jGraphDatabase.connect(config.neo4j);
-    await neo4j.verify();
-    await neo4j.migrate();
+    graphDb = FalkorGraphDatabase.connect(config.falkor);
+    await graphDb.verify();
+    await graphDb.migrate();
   });
 
   afterEach(async () => {
@@ -37,7 +37,7 @@ describe('agent tools (SDD-009 §Herramientas, WO-169)', () => {
   });
 
   afterAll(async () => {
-    await neo4j.close();
+    await graphDb.close();
     removeDir(tmpRoot);
     await pg.close();
   });
@@ -45,7 +45,7 @@ describe('agent tools (SDD-009 §Herramientas, WO-169)', () => {
   async function setupPublishedProject() {
     const org = await createOrganizationFixture(pg);
     const project = await createProjectFixture(pg, { orgId: org.id });
-    const store = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
+    const store = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` });
     await store.clear();
 
     const content = '---\nid: PRD-001\ntype: PRD\ntitle: "Example feature"\nstatus: approved\n---\n\n## Resumen\nHello world\n';
@@ -60,11 +60,11 @@ describe('agent tools (SDD-009 §Herramientas, WO-169)', () => {
     const projectRecord = await tenantDb.projects.findById(project.id);
     if (!projectRecord) throw new Error('fixture project not found after seeding');
 
-    // `recover()` re-projects a dirty graph into Neo4j (SDD-007) — calling it directly here (rather than
+    // `recover()` re-projects a dirty graph into FalkorDB (SDD-007) — calling it directly here (rather than
     // round-tripping through an HTTP drift route, which doesn't need to exist for this WO) is enough to
-    // make the write visible in Neo4j.
+    // make the write visible in FalkorDB.
     const { resolvePgProjectEngine } = await import('../../src/engine/resolve-pg-project-engine.js');
-    const engine = resolvePgProjectEngine(pg.appPool, neo4j, org.id, projectRecord);
+    const engine = resolvePgProjectEngine(pg.appPool, graphDb, org.id, projectRecord);
     await engine.recover();
 
     const found = await tenantDb.forProject(project.id).documents.findByDocId('PRD-001');
@@ -76,7 +76,7 @@ describe('agent tools (SDD-009 §Herramientas, WO-169)', () => {
   function contextFor(base: Awaited<ReturnType<typeof setupPublishedProject>>, canView: boolean): AgentToolContext {
     return {
       pool: pg.appPool,
-      neo4j,
+      graphDb,
       orgId: base.org.id,
       project: base.project,
       document: base.document,

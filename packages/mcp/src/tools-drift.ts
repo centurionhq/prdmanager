@@ -129,7 +129,7 @@ export function registerDriftMutationTools(server: McpServer, deps: PrdmDeps): v
     {
       title: 'Refresh index',
       description:
-        'Rescans the docs on disk, recomputes drift and rewrites the Neo4j index (equivalent to `prdm sync` + `prdm index`). Call this after editing frontmatter or governed code outside of the other tools, before relying on read tools for up-to-date data.',
+        'Rescans the docs on disk, recomputes drift and rewrites the graph index (equivalent to `prdm sync` + `prdm index`). Call this after editing frontmatter or governed code outside of the other tools, before relying on read tools for up-to-date data.',
       inputSchema: {},
       annotations: { title: 'Refresh index', ...WRITE_IDEMPOTENT },
     },

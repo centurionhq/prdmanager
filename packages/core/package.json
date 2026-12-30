@@ -25,7 +25,6 @@
     "dotenv": "17.4.2",
     "falkordb": "6.6.2",
     "gray-matter": "4.0.3",
-    "neo4j-driver": "6.2.0",
     "picomatch": "2.3.2",
     "tinyglobby": "0.2.17",
     "tree-sitter-wasms": "0.1.13",

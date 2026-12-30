@@ -8,7 +8,7 @@ import {
   forceCloseFeature,
   type ForceCloseBypassableCheck,
   type GraphStore,
-  type Neo4jGraphDatabase,
+  type GraphDatabase,
   type PrdmConfig,
   type ProjectEngine,
   type RefreshReport,
@@ -20,7 +20,7 @@ process.env.PRDM_JOURNAL_KEY_FILE ??= `${makeTmpDir('prdm-journal-key-')}/journa
 
 let root: string;
 let config: PrdmConfig;
-let db: Neo4jGraphDatabase;
+let db: GraphDatabase;
 let store: GraphStore;
 let engine: Engine;
 
@@ -203,7 +203,7 @@ describe('WO-023 finding 9: closureReadiness is read-only; closeFeature re-check
 describe('forceCloseFeature (WO-417, SDD-018)', () => {
   let fcRoot: string;
   let fcConfig: PrdmConfig;
-  let fcDb: Neo4jGraphDatabase;
+  let fcDb: GraphDatabase;
   let fcStore: GraphStore;
   let fcEngine: Engine;
 

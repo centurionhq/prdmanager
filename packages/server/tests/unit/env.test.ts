@@ -9,7 +9,7 @@ const VALID_RAW_ENV: NodeJS.ProcessEnv = {
   SMTP_HOST: '127.0.0.1',
   SMTP_PORT: '1025',
   SMTP_FROM: 'prdm <no-reply@example.test>',
-  NEO4J_PASSWORD: 'test-password',
+  FALKORDB_PASSWORD: 'test-password',
 };
 
 describe('resolveServerEnv', () => {
@@ -56,7 +56,7 @@ describe('resolveServerEnv', () => {
       renderer: true,
       imports: { allowedHosts: [], githubToken: undefined, figmaToken: undefined, credentialOrgs: [] },
       agentQuotas: { dailyTokensPerOrg: 600_000, dailyDesignTokensPerOrg: 1_000_000, dailyTokensGlobal: 2_000_000, rpmPerUser: 10, reservationTokens: { chat: 160_000, design: 250_000 } },
-      neo4j: { uri: 'neo4j://127.0.0.1:7687', username: 'neo4j', password: 'test-password', database: 'neo4j' },
+      falkor: { host: '127.0.0.1', port: 6379, password: 'test-password' },
     });
   });
 
@@ -145,12 +145,12 @@ describe('resolveServerEnv', () => {
     expect(() => resolveServerEnv(withoutFrom)).toThrow(/SMTP_FROM/);
   });
 
-  test('requires NEO4J_PASSWORD; NEO4J_URI/USERNAME/DATABASE default to the local dev instance', () => {
-    const { NEO4J_PASSWORD: _p, ...withoutPassword } = VALID_RAW_ENV;
-    expect(() => resolveServerEnv(withoutPassword)).toThrow(/NEO4J_PASSWORD/);
+  test('requires FALKORDB_PASSWORD; host and port default to the local instance', () => {
+    const { FALKORDB_PASSWORD: _p, ...withoutPassword } = VALID_RAW_ENV;
+    expect(() => resolveServerEnv(withoutPassword)).toThrow(/FALKORDB_PASSWORD/);
 
-    const env = resolveServerEnv({ ...VALID_RAW_ENV, NEO4J_URI: 'neo4j://graph.example.test:7687', NEO4J_USERNAME: 'app', NEO4J_DATABASE: 'prdm' });
-    expect(env.neo4j).toEqual({ uri: 'neo4j://graph.example.test:7687', username: 'app', password: 'test-password', database: 'prdm' });
+    const env = resolveServerEnv({ ...VALID_RAW_ENV, FALKORDB_HOST: 'graph.example.test', PRDM_FALKORDB_PORT: '7000' });
+    expect(env.falkor).toEqual({ host: 'graph.example.test', port: 7000, password: 'test-password' });
   });
 
   test('leaves deepseek undefined when DEEPSEEK_API_KEY is absent, populated when present', () => {

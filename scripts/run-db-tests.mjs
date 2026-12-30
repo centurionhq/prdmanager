@@ -11,13 +11,13 @@ import { availableDbWorkers, ROOT } from './test-workers.mjs';
 import { e2eWorkerCount } from './test-workers-lib.mjs';
 
 const [mode, ...rest] = process.argv.slice(2);
-const uris = await availableDbWorkers();
-const env = uris.length > 0 ? { ...process.env, PRDM_TEST_NEO4J_URIS: uris.join(',') } : { ...process.env };
+const slots = await availableDbWorkers();
+const env = slots > 1 ? { ...process.env, PRDM_TEST_DB_SLOTS: String(slots) } : { ...process.env };
 
 let args;
-let workers = Math.max(1, uris.length);
+let workers = slots;
 if (mode === 'e2e') {
-  workers = e2eWorkerCount(uris);
+  workers = e2eWorkerCount(slots);
   args = ['playwright', 'test', '-c', 'packages/server/tests/e2e/playwright.config.ts', `--workers=${workers}`, ...rest];
   env.NODE_OPTIONS = '--conditions=@prdm/source';
 } else {
@@ -26,8 +26,8 @@ if (mode === 'e2e') {
 
 console.log(
   workers > 1
-    ? `tests with databases: ${workers} workers, one Neo4j and one Postgres database each.`
-    : 'tests with databases: serial (npm run test:services starts the instances to run them in parallel).',
+    ? `tests with databases: ${workers} workers, one Postgres database each.`
+    : 'tests with databases: serial (npm run test:services creates the databases to run them in parallel).',
 );
 
 const result = spawnSync('npx', args, { cwd: ROOT, stdio: 'inherit', env });

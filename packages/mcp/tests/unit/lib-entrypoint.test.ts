@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 const LIB_SRC = join(import.meta.dirname, '..', '..', 'src', 'lib.ts');
 
 /**
- * WO-129/SDD-007: importing `@prdm/mcp/lib` must never run `main()` (connect to Neo4j, start listening on
+ * WO-129/SDD-007: importing `@prdm/mcp/lib` must never run `main()` (connect to FalkorDB, start listening on
  * stdio) as a side effect — unlike importing the root `.` export (`server.ts`), which does exactly that. Two
  * layers: a static check that `lib.ts` never reaches `server.ts` at all, and a dynamic check that actually
  * importing it resolves quickly with the expected exports (a real but self-caught `main()` failure would still
@@ -25,7 +25,7 @@ describe('@prdm/mcp/lib entrypoint', () => {
     expect(typeof lib.fenceTag).toBe('function');
     expect(typeof lib.escapeFenceChars).toBe('function');
     expect(typeof lib.requireAuthoring).toBe('function');
-    // main() sets process.exitCode = 1 on failure (e.g. no reachable Neo4j); merely importing lib.ts must never trigger that.
+    // main() sets process.exitCode = 1 on failure (e.g. no reachable FalkorDB); merely importing lib.ts must never trigger that.
     expect(process.exitCode).toBe(originalExitCode);
   });
 

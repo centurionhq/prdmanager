@@ -13,7 +13,7 @@ import { applyAgentUpdate } from '../collab/apply-agent-update.js';
 import { isDocumentForcedReadOnly } from '../collab/authorize-document.js';
 import { reconstructLiveYDoc } from '../collab/reconstruct-ydoc.js';
 import { captureDocumentVersion } from '../collab/versions.js';
-import { requireNeo4j, resolvePgProjectEngine } from '../engine/resolve-pg-project-engine.js';
+import { requireGraphDb, resolvePgProjectEngine } from '../engine/resolve-pg-project-engine.js';
 import { ConflictError, ForbiddenError, NotFoundError, RateLimitedError, ValidationError } from '../errors.js';
 import { CONSTRUIR_ROUTE_PREFIX, requireConstruirAccess, requireOwnConversation, type ConstruirAccess, type ConversationRouteParams } from './construir-access.js';
 import type { RegisterConstruirConversationRoutesOptions } from './construir-conversations.js';
@@ -52,7 +52,7 @@ export function registerConstruirJustificationRoutes(app: FastifyInstance, opts:
   const { pool, hocuspocus, rateLimiter } = opts;
   const path = `${CONSTRUIR_ROUTE_PREFIX}/:conversationId/justification`;
   const config = { access: { kind: 'session' as const } };
-  const scopeOf = (access: ConstruirAccess): ProjectScope => ({ pool, neo4j: requireNeo4j(opts.neo4j), orgId: access.org.id, project: access.project });
+  const scopeOf = (access: ConstruirAccess): ProjectScope => ({ pool, graphDb: requireGraphDb(opts.graphDb), orgId: access.org.id, project: access.project });
 
   app.get<{ Params: ConversationRouteParams }>(path, { config }, async (req): Promise<ConstruirJustificationOptions> => {
     const access = await requireConstruirAccess(opts, req, req.params);
@@ -98,7 +98,7 @@ export function registerConstruirJustificationRoutes(app: FastifyInstance, opts:
     let chosen: string[];
     if ('text' in parsed.data) {
       if (!can(access.subject, 'submit_feedback')) throw new ForbiddenError();
-      const engine = resolvePgProjectEngine(pool, scope.neo4j, access.org.id, access.project);
+      const engine = resolvePgProjectEngine(pool, scope.graphDb, access.org.id, access.project);
       const submitted = await submitFeedback(engine, { text: parsed.data.text, source: 'construir' });
       // Recorded right away: the feedback exists whether or not linking it works.
       await record('feedback.submitted', submitted.id, { reason: submitted.reason, linkedTo: submitted.linkedTo, via: 'construir' });

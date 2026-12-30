@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import process from 'node:process';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
-import { AuthoringService, discoverProjectRoot, DraftStore, Engine, loadConfig, Neo4jGraphDatabase } from '@prdm/core';
+import { AuthoringService, discoverProjectRoot, DraftStore, Engine, loadConfig, FalkorGraphDatabase } from '@prdm/core';
 import { createPrdmServer } from './create.js';
 import { assertNotRemoteProject } from './remote-guard.js';
 
@@ -9,7 +9,7 @@ async function main(): Promise<void> {
   const root = discoverProjectRoot(process.cwd(), process.env);
   assertNotRemoteProject(root);
   const config = loadConfig(root);
-  const db = Neo4jGraphDatabase.connect(config.neo4j);
+  const db = FalkorGraphDatabase.connect(config.falkor);
   await db.verify();
   // ADR-002 D3: destructive migrations only run via explicit `prdm db migrate`; the server refuses to start
   // against an unknown or outdated schema instead of silently migrating (and possibly deleting data) at boot.

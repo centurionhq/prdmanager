@@ -10,13 +10,13 @@
  * a stale or fabricated verdict.
  */
 import { can, codeRefDtoSchema, commitDtoSchema, type CodeRefDto, type CodeRefSyncVerdictDto, type CommitDto } from '@prdm/contracts';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import { listCommits, listProjectCodeRefs, type CommitRecord, type ProjectCodeRefRecord } from '@prdm/db';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import type { Auth } from '../auth/build-auth.js';
-import { resolvePgProjectEngine, requireNeo4j } from '../engine/resolve-pg-project-engine.js';
+import { resolvePgProjectEngine, requireGraphDb } from '../engine/resolve-pg-project-engine.js';
 import type { ServerEnv } from '../env.js';
 import { ForbiddenError, ValidationError } from '../errors.js';
 import { requireAppSession } from './app-session.js';
@@ -28,7 +28,7 @@ export interface RegisterProjectCodeHistoryRoutesOptions {
   auth: Auth;
   pool: Pool;
   env: ServerEnv;
-  neo4j?: Neo4jGraphDatabase;
+  graphDb?: GraphDatabase;
 }
 
 interface ProjectRouteParams {
@@ -112,8 +112,8 @@ export function registerProjectCodeHistoryRoutes(app: FastifyInstance, opts: Reg
       const parsedQuery = listCodeRefsQuerySchema.safeParse(req.query);
       if (!parsedQuery.success) throw new ValidationError('invalid query');
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       const [records, report] = await Promise.all([listProjectCodeRefs(pool, { projectId: project.id, orgId: org.id }), engine.inspect()]);
 
       const verdictByKey = new Map(report.governed.map((g) => [`${g.blueprintId}|${g.key}`, { status: g.status, reason: g.reason } as CodeRefSyncVerdictDto]));

@@ -4,12 +4,10 @@
  */
 import { NODE_LABELS, DOC_REL_TYPES } from '../../domain/schema.js';
 import { untracedCommitClassCypher } from '../commit-class.js';
-import { FULL_GRAPH as NEO4J_FULL_GRAPH, LABEL_OF, MAX_DEPTH } from '../queries.js';
 import type { WorkOrderQueryFilter } from '../types.js';
 
-// The statements both engines run unchanged.
-export { MERGE_ACTORS, MERGE_BELONGS_TO, MERGE_COMMITS, MERGE_GOVERNED, PROJECT_FINGERPRINT_CHECK, PROJECT_UPSERT } from '../queries.js';
-export { LABEL_OF, MAX_DEPTH };
+export const LABEL_OF = `[l IN labels(n) WHERE l <> 'Node'][0]`;
+export const MAX_DEPTH = 25;
 
 // -- schema and write -----------------------------------------------------------------------------
 
@@ -19,7 +17,7 @@ export const INDEXES: readonly string[] = [
   'CREATE INDEX FOR (n:CodeRef) ON (n.key)',
   'CREATE INDEX FOR (n:Commit) ON (n.sha)',
   'CREATE INDEX FOR (n:Actor) ON (n.id)',
-  // `nostem`: Neo4j's analyzer does not stem either.
+  // `nostem`: a search finds the words as written.
   'CREATE FULLTEXT INDEX FOR (n:Node) ON (n.title, n.body, n.tags_text) OPTIONS {stopwords: [], nostem: true}',
 ];
 
@@ -44,6 +42,38 @@ export const mergeEdges = (type: (typeof DOC_REL_TYPES)[number]): string => `
   SET r += e.props`;
 
 export const CLEAR_PROJECT = 'MATCH (n) WHERE NOT n:Project DETACH DELETE n';
+
+export const PROJECT_FINGERPRINT_CHECK = `MATCH (p:Project {id: $projectId}) RETURN p.root_fingerprint AS fingerprint`;
+
+export const PROJECT_UPSERT = `
+  MERGE (p:Project {id: $projectId})
+  SET p.name = $name, p.updated_at = $updatedAt, p.root_fingerprint = coalesce(p.root_fingerprint, $root),
+      p.commits_branch = $commitsBranch, p.commits_sha = $commitsSha, p.commits_reported_at = $commitsReportedAt`;
+
+export const MERGE_ACTORS = `
+  UNWIND $actors AS a
+  MERGE (x:Actor {project_id: $projectId, id: a.id}) SET x.kind = a.kind, x.ref = 'actor:' + a.id, x.title = a.id
+  WITH x, a UNWIND a.workOrders AS woId
+  MATCH (wo:Node {project_id: $projectId, id: woId}) MERGE (wo)-[:ASSIGNED_TO]->(x)`;
+
+export const MERGE_GOVERNED = `
+  UNWIND $governed AS g
+  MERGE (c:CodeRef {project_id: $projectId, key: g.key})
+  SET c.path = g.path, c.symbol = g.symbol, c.hash = g.hash, c.ref = 'code:' + g.key
+  WITH c, g MATCH (bp:Node {project_id: $projectId, id: g.blueprintId})
+  MERGE (c)-[r:GOVERNED_BY]->(bp) SET r.status = g.status, r.reason = g.reason`;
+
+export const MERGE_COMMITS = `
+  UNWIND $commits AS c
+  MERGE (x:Commit {project_id: $projectId, sha: c.sha})
+  SET x.author = c.author, x.date = c.date, x.subject = c.subject, x.refs = c.refs, x.files = c.files, x.parentCount = size(coalesce(c.parents, [])), x.ref = 'commit:' + substring(c.sha, 0, 7)
+  WITH x, c UNWIND c.refs AS woId
+  MATCH (wo:WorkOrder {project_id: $projectId, id: woId}) MERGE (x)-[:RESOLVES]->(wo)`;
+
+export const MERGE_BELONGS_TO = `
+  MATCH (p:Project {id: $projectId})
+  MATCH (n) WHERE (n:Node OR n:CodeRef OR n:Commit OR n:Actor) AND n.project_id = $projectId
+  MERGE (n)-[:BELONGS_TO]->(p)`;
 
 export const PROJECT_RECORD = `
   MATCH (p:Project)
@@ -72,7 +102,18 @@ export const SEARCH = `
   RETURN n.id AS id, ${LABEL_OF} AS label, n.title AS title, n.status AS status, score
   ORDER BY score DESC LIMIT $limit`;
 
-export const FULL_GRAPH = NEO4J_FULL_GRAPH.replaceAll('CALL () {', 'CALL {');
+const SUBGRAPH_PROJECTION = `
+  RETURN [n IN ns | {ref: n.ref, label: ${LABEL_OF}, kind: n.kind, title: coalesce(n.title, n.subject, n.key, n.id), status: n.status, date: n.date, sha: n.sha}] AS nodes,
+         [r IN rs | {from: startNode(r).ref, to: endNode(r).ref, type: type(r), status: r.status, reviewNeeded: coalesce(r.review_needed, false)}] AS edges`;
+
+export const FULL_GRAPH = `
+  CALL { MATCH (n) WHERE (n:Node OR n:CodeRef OR n:Commit) AND n.project_id = $projectId RETURN collect(n) AS ns }
+  CALL {
+    MATCH (a)-[r:EVOLVES_FROM|ARCHITECTS|IMPLEMENTS|PROVIDES_CONTEXT_FOR|INFORMS|JUSTIFIED_BY|GOVERNED_BY|RESOLVES]->(b)
+    WHERE a.project_id = $projectId AND b.project_id = $projectId
+    RETURN collect(r) AS rs
+  }
+  ${SUBGRAPH_PROJECTION}`;
 
 // `apoc.path.subgraphAll` does not exist: the branch is walked level by level (a single `*1..25` query
 // enumerates paths, which is exponential on a DAG with diamonds).
@@ -180,21 +221,21 @@ export const WORK_ORDER_CONTEXT = `
     WITH c ORDER BY c.date DESC RETURN collect(c {.sha, .subject, .author, .date}) AS commits`)}
   RETURN wo {.*, label: 'WorkOrder'} AS workOrder, blueprints, features, context, code, commits`;
 
-/** A feature is traced when its weakly connected component of the Feature Tree holds a governed one (no `SHORTEST`). */
+/**
+ * Each feature comes with its neighbours in the Feature Tree and whether code is governed by it: the store walks
+ * the 25 hops itself (no `SHORTEST`, and a `*0..25` pattern enumerates paths, exponential on linked features).
+ */
 export const METRICS_RAW = `
   CALL {
     MATCH ()-[g:GOVERNED_BY]->(bp) WHERE bp.project_id = $projectId
     RETURN count(g) AS governedTotal, sum(CASE WHEN g.status = 'synced' THEN 1 ELSE 0 END) AS governedSynced
   }
   CALL {
-    CALL algo.WCC({nodeLabels: ['Feature'], relationshipTypes: ['EVOLVES_FROM', 'JUSTIFIED_BY']}) YIELD node, componentId
-    OPTIONAL MATCH (node)<-[:ARCHITECTS]-(:Blueprint {project_id: $projectId})<-[:GOVERNED_BY]-(c:CodeRef {project_id: $projectId})
-    WITH componentId, node, count(c) AS governed
-    WITH componentId, collect(node) AS members, sum(governed) AS inComponent
-    UNWIND members AS f
-    WITH f, inComponent > 0 AS traced WHERE f.project_id = $projectId
-    WITH f, traced ORDER BY f.id
-    RETURN collect({id: f.id, kind: f.kind, title: coalesce(f.title, f.id), status: coalesce(f.status, ''), traced: traced}) AS features
+    MATCH (f:Feature {project_id: $projectId})
+    WITH f ORDER BY f.id
+    RETURN collect({id: f.id, kind: f.kind, title: coalesce(f.title, f.id), status: coalesce(f.status, ''),
+                    links: [(f)-[:EVOLVES_FROM|JUSTIFIED_BY]-(n:Feature) | n.id],
+                    governed: size([(f)<-[:ARCHITECTS]-(:Blueprint {project_id: $projectId})<-[:GOVERNED_BY]-(c:CodeRef {project_id: $projectId}) | c.key]) > 0}) AS features
   }
   CALL {
     MATCH (c:Commit {project_id: $projectId})

@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
+import { isIPv4 } from 'node:net';
 import { parse as parseDotenv } from 'dotenv';
 import { z } from 'zod';
 import type { ProjectSettings } from './engine.js';
+import type { FalkorConfig } from './graph/falkor/client.js';
 import { parseProjectFile } from './project/file.js';
 import {
   DEFAULT_AUTHORING,
@@ -33,13 +35,6 @@ const fileSchema = z.object({
     .prefault({}),
 });
 
-export interface Neo4jConfig {
-  uri: string;
-  username: string;
-  password: string;
-  database: string;
-}
-
 export interface PrdmConfig {
   root: string;
   project: ProjectRef;
@@ -51,7 +46,7 @@ export interface PrdmConfig {
   ignore: string[];
   gitMaxCommits: number;
   triage: { autoLinkMinScore: number; autoLinkMargin: number; maxCandidates: number; minMatchedTerms: number };
-  neo4j: Neo4jConfig;
+  falkor: FalkorConfig;
 }
 
 interface LoadedSettings {
@@ -66,10 +61,10 @@ interface LoadedSettings {
 }
 
 /**
- * Everything `loadConfig` needs except Neo4j (WO-127/SDD-007): `.prdm.yaml`/`prdm.config.json` parsing, folders,
- * lifecycle, authoring, ignore globs and triage settings. Never reads `.env` or requires `NEO4J_PASSWORD`, so a
+ * Everything `loadConfig` needs except the graph (WO-127/SDD-007): `.prdm.yaml`/`prdm.config.json` parsing, folders,
+ * lifecycle, authoring, ignore globs and triage settings. Never reads `.env` or requires `FALKORDB_PASSWORD`, so a
  * remote/SaaS profile (whose settings come from `projects.settings`, not this repo's files) can still reuse the
- * exact same local-file parsing without ever needing a Neo4j connection.
+ * exact same local-file parsing without ever needing a graph connection.
  */
 export function loadProjectSettings(root: string): ProjectSettings {
   return loadSettings(root).settings;
@@ -117,37 +112,32 @@ function settingsFromLegacyConfig(rootAbs: string): LoadedSettings {
   return { settings, root: rootAbs };
 }
 
-/** Reads `NEO4J_*` from the real environment or this repository's `.env`, refusing a non-local host
- * without an explicit opt-in (see `assertLocalNeo4j`). Exported (not just `loadConfig`'s own internal
- * use) because it never touches `.prdm.yaml`'s `version`/project settings at all — `@prdm/testkit`'s
- * `testConfig` needs exactly this, standalone, to compare a test Neo4j URI against the *development*
- * one without requiring the checked-out repo's own `.prdm.yaml` to be a `version: 1` (local) project
- * (SDD-010 "Modo remoto": a repo that migrated itself to remote still needs to run its own local,
- * Neo4j-backed integration tests — that's a property of the checkout's dev environment, not of which
- * mode governs its own documents). */
-export function loadNeo4jConfig(rootAbs: string, env: NodeJS.ProcessEnv): Neo4jConfig {
+/** Reads the FalkorDB settings from the real environment or this repository's `.env`, refusing a non-local host
+ * without an explicit opt-in (see `assertLocalFalkor`). Exported because it never touches `.prdm.yaml`. */
+export function loadFalkorConfig(rootAbs: string, env: NodeJS.ProcessEnv): FalkorConfig {
   const dotenvPath = join(rootAbs, '.env');
   const dotenv = existsSync(dotenvPath) ? parseDotenv(readFileSync(dotenvPath)) : {};
   const get = (key: string): string | undefined => env[key] ?? dotenv[key];
 
-  const password = get('NEO4J_PASSWORD');
-  if (!password) throw new Error('NEO4J_PASSWORD is not set (define it in .env or the environment)');
+  const password = get('FALKORDB_PASSWORD');
+  if (!password) throw new Error('FALKORDB_PASSWORD is not set (define it in .env or the environment)');
 
-  const uri = get('NEO4J_URI') ?? 'neo4j://127.0.0.1:7687';
-  // `PRDM_ALLOW_REMOTE_NEO4J` is read only from the real process environment: a repository's `.env` must never be
-  // able to self-authorize a remote host. Even with that real opt-in, a `NEO4J_URI` sourced from `.env` combined
-  // with a `NEO4J_PASSWORD` sourced from the real environment is refused, since that combination would let an
-  // attacker-controlled `.env` redirect a genuine operator-supplied secret to an arbitrary host.
-  const allowRemote = env.PRDM_ALLOW_REMOTE_NEO4J === '1';
-  assertLocalNeo4j(uri, allowRemote, { uriFromRealEnv: env.NEO4J_URI !== undefined, passwordFromRealEnv: env.NEO4J_PASSWORD !== undefined });
-  return { uri, username: get('NEO4J_USERNAME') ?? 'neo4j', password, database: get('NEO4J_DATABASE') ?? 'neo4j' };
+  const host = get('FALKORDB_HOST') || '127.0.0.1';
+  // The opt-in is read only from the real process environment: a repository's `.env` must never be able to
+  // self-authorize a remote host, nor redirect a password supplied by the environment.
+  assertLocalFalkor(host, env.PRDM_ALLOW_REMOTE_FALKORDB === '1', { hostFromRealEnv: env.FALKORDB_HOST !== undefined, passwordFromRealEnv: env.FALKORDB_PASSWORD !== undefined });
+  const port = Number(get('PRDM_FALKORDB_PORT') || 6379);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('PRDM_FALKORDB_PORT is not a valid port');
+  // Only the test suite sets it, to keep the graphs of each run apart.
+  const namespace = env.FALKORDB_GRAPH_NAMESPACE;
+  return { host, port, password, ...(namespace ? { namespace } : {}) };
 }
 
-/** Full local loader: `loadProjectSettings` plus the Neo4j connection this process needs to run `Engine` against a local graph store. */
+/** Full local loader: `loadProjectSettings` plus the graph connection this process needs to run `Engine`. */
 export function loadConfig(root: string, env: NodeJS.ProcessEnv = process.env): PrdmConfig {
   const { settings, root: resolvedRoot } = loadSettings(root);
-  const neo4j = loadNeo4jConfig(resolve(root), env);
-  return { root: resolvedRoot, ...settings, neo4j };
+  const falkor = loadFalkorConfig(resolve(root), env);
+  return { root: resolvedRoot, ...settings, falkor };
 }
 
 /** Interim identity for roots without .prdm.yaml (replaced by project discovery in WO-017): stable per checkout path. */
@@ -159,27 +149,21 @@ function legacyProject(rootAbs: string): ProjectRef {
 
 const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
 
-export interface Neo4jUriOrigin {
-  /** `true` when `NEO4J_URI` came from the real process environment rather than the repository's `.env`. */
-  uriFromRealEnv: boolean;
-  /** `true` when `NEO4J_PASSWORD` came from the real process environment rather than the repository's `.env`. */
+export interface FalkorHostOrigin {
+  /** `true` when `FALKORDB_HOST` came from the real process environment rather than the repository's `.env`. */
+  hostFromRealEnv: boolean;
+  /** `true` when `FALKORDB_PASSWORD` came from the real process environment rather than the repository's `.env`. */
   passwordFromRealEnv: boolean;
 }
 
-/** Basic auth over plain bolt would send the password to whatever host a repository's .env names, so remote hosts need an explicit opt-in. */
-export function assertLocalNeo4j(uri: string, allowRemote: boolean, origin: Neo4jUriOrigin): void {
-  let host: string;
-  try {
-    host = new URL(uri).hostname;
-  } catch {
-    throw new Error(`NEO4J_URI is not a valid URI: ${uri}`);
-  }
-  if (LOOPBACK_HOSTS.has(host) || host.startsWith('127.')) return;
-  if (!allowRemote) throw new Error(`NEO4J_URI points to non-local host "${host}"; set PRDM_ALLOW_REMOTE_NEO4J=1 to allow it`);
-  if (!origin.uriFromRealEnv && origin.passwordFromRealEnv) {
+/** The password travels in clear to whatever host a repository's .env names, so remote hosts need an explicit opt-in. */
+export function assertLocalFalkor(host: string, allowRemote: boolean, origin: FalkorHostOrigin): void {
+  if (LOOPBACK_HOSTS.has(host) || (isIPv4(host) && host.startsWith('127.'))) return;
+  if (!allowRemote) throw new Error(`FALKORDB_HOST points to non-local host "${host}"; set PRDM_ALLOW_REMOTE_FALKORDB=1 to allow it`);
+  if (!origin.hostFromRealEnv && origin.passwordFromRealEnv) {
     throw new Error(
-      `NEO4J_URI points to non-local host "${host}" and is set in .env while NEO4J_PASSWORD comes from the environment; ` +
-        'set NEO4J_URI in the environment too before allowing a remote host',
+      `FALKORDB_HOST points to non-local host "${host}" and is set in .env while FALKORDB_PASSWORD comes from the environment; ` +
+        'set FALKORDB_HOST in the environment too before allowing a remote host',
     );
   }
 }

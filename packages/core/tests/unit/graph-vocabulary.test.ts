@@ -1,18 +1,15 @@
 /**
  * ADR-018: `docs/model/graph-vocabulary.json` gives an IRI to every node label, relationship type and property
  * of the graph. No database: the Cypher the code runs is read statically, and the rows a refresh writes are
- * captured from the real parser and `writeSnapshot` through a fake driver.
+ * built from the real parser's documents.
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { Driver } from 'neo4j-driver';
 import { glob } from 'tinyglobby';
 import { describe, expect, test } from 'vitest';
 import { DOC_KINDS, DOC_REL_TYPES, LABEL_BY_KIND, NODE_LABELS, kindOfId, type ParsedDoc } from '../../src/domain/schema.js';
-import { MIGRATIONS } from '../../src/graph/migrations.js';
 import * as falkorQueries from '../../src/graph/falkor/queries.js';
-import * as queries from '../../src/graph/queries.js';
-import { writeSnapshot } from '../../src/graph/store-write.js';
+import { buildEdgeRows, buildNodeRows } from '../../src/graph/snapshot-rows.js';
 import { parseDocument } from '../../src/parser/frontmatter.js';
 
 const REPO_ROOT = resolve(import.meta.dirname, '../../../..');
@@ -138,14 +135,8 @@ function undefinedTerms(vocab: Vocabulary, cypher: string): string[] {
 
 const stripComments = (source: string): string => source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 const CYPHER_HINT = /\b(?:MATCH|MERGE)\s*\(|\bCREATE\s*\(\s*\w*:|\bCREATE (?:CONSTRAINT|INDEX|FULLTEXT)\b/;
-/** Every source file allowed to hold Cypher: the first two are read through their exports, `database.ts` by its literals. */
-const CYPHER_FILES = [
-  'core/src/graph/migrations.ts',
-  'core/src/graph/queries.ts',
-  'core/src/graph/database.ts',
-  'core/src/graph/falkor/queries.ts',
-  'core/src/graph/falkor/database.ts',
-];
+/** Every source file allowed to hold Cypher: the first is read through its exports, `database.ts` by its literals. */
+const CYPHER_FILES = ['core/src/graph/falkor/queries.ts', 'core/src/graph/falkor/database.ts'];
 
 function inlineCypher(path: string): string[] {
   const source = stripComments(readFileSync(resolve(REPO_ROOT, path), 'utf8'));
@@ -162,13 +153,8 @@ const falkorBuilt = (): string[] => [
 ];
 
 function allCypher(): string[] {
-  const exported = [queries, falkorQueries].flatMap((module) => Object.values(module).filter((value): value is string => typeof value === 'string'));
-  return [
-    ...exported,
-    ...falkorBuilt(),
-    ...MIGRATIONS.flatMap((m) => m.statements),
-    ...['database.ts', 'falkor/database.ts'].flatMap((file) => inlineCypher(`packages/core/src/graph/${file}`)),
-  ];
+  const exported = Object.values(falkorQueries).filter((value): value is string => typeof value === 'string');
+  return [...exported, ...falkorBuilt(), ...inlineCypher('packages/core/src/graph/falkor/database.ts')];
 }
 
 const SAMPLES: Record<(typeof DOC_KINDS)[number], string> = {
@@ -196,17 +182,9 @@ interface WrittenRows {
   edges: { from: string; to: string; type: string; props: Record<string, unknown> }[];
 }
 
-async function writtenRows(docs: ParsedDoc[]): Promise<WrittenRows> {
-  const params: Record<string, unknown>[] = [];
-  const tx = { run: async (_query: string, p: Record<string, unknown>) => (params.push(p), { records: [] }) };
-  const session = { executeWrite: async (work: (t: typeof tx) => Promise<void>) => work(tx), close: async () => {} };
-  const driver = { session: () => session } as unknown as Driver;
-  const snapshot = { docs, reviewNeeded: [{ blueprintId: 'SDD-001', featureId: 'PRD-001' }], governed: [], commits: [] };
-  await writeSnapshot(driver, 'neo4j', { id: 'prj_0000000000000000', name: 'test', root: '/tmp/test' }, snapshot as never);
-  return {
-    nodes: params.find((p) => p.nodes)!.nodes as WrittenRows['nodes'],
-    edges: params.find((p) => p.edges)!.edges as WrittenRows['edges'],
-  };
+function writtenRows(docs: ParsedDoc[]): WrittenRows {
+  const project = { id: 'prj_0000000000000000', name: 'test', root: '/tmp/test' };
+  return { nodes: buildNodeRows(project, docs), edges: buildEdgeRows(docs, [{ blueprintId: 'SDD-001', featureId: 'PRD-001' }]) };
 }
 
 // -- tests ----------------------------------------------------------------------------------------
@@ -252,7 +230,7 @@ describe('graph vocabulary: the code uses nothing undefined (ADR-018)', () => {
     const v = vocabulary();
     expect(v.classes.map((c) => c.name)).toEqual(expect.arrayContaining(['Node', ...NODE_LABELS]));
     expect(v.kinds.map((k) => k.name).sort()).toEqual([...DOC_KINDS].sort());
-    const filtered = `${queries.UP_FILTER}|${queries.DOWN_FILTER}`.split('|').map((t) => t.replace(/[<>]/g, ''));
+    const filtered = ['GOVERNED_BY', 'RESOLVES'];
     expect(v.relationships.map((r) => r.name)).toEqual(expect.arrayContaining([...DOC_REL_TYPES, ...filtered]));
   });
 
@@ -269,9 +247,9 @@ describe('graph vocabulary: the code uses nothing undefined (ADR-018)', () => {
     expect(withCypher.sort()).toEqual([...CYPHER_FILES].sort());
   });
 
-  test('every node property and edge a refresh writes is defined, between the declared labels', async () => {
+  test('every node property and edge a refresh writes is defined, between the declared labels', () => {
     const v = vocabulary();
-    const { nodes, edges } = await writtenRows(sampleDocs());
+    const { nodes, edges } = writtenRows(sampleDocs());
     const labelOf = (id: string) => LABEL_BY_KIND[kindOfId(id)!];
 
     const unknownProps = nodes.flatMap((n) => Object.keys(n.props).filter((k) => !definedOn(v, k, [n.label])).map((k) => `${n.label}.${k}`));

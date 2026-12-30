@@ -43,7 +43,7 @@ function workOrderDoc(n: number): { path: string; content: string } {
 
 test.beforeAll(async () => {
   journey = await startJourney();
-  const store = journey.neo4j.forProject({
+  const store = journey.graphDb.forProject({
     id: journey.project.graphProjectId,
     name: 'error-de-render-e2e',
     root: `saas://project/${journey.project.id}`,

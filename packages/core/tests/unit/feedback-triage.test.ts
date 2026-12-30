@@ -51,7 +51,7 @@ function fakeConfig(triageOverrides: Partial<PrdmConfig['triage']> = {}): PrdmCo
     ignore: [],
     gitMaxCommits: 500,
     triage: { ...triage, ...triageOverrides },
-    neo4j: { uri: 'neo4j://fake', username: 'neo4j', password: 'x', database: 'neo4j' },
+    falkor: { host: '127.0.0.1', port: 6380, password: 'x' },
   };
 }
 

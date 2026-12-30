@@ -32,7 +32,7 @@ prdm project claim
 prdm project remove <id> --yes
 ```
 
-Sin Neo4j: `init`, `hooks install`.
+Sin FalkorDB: `init`, `hooks install`.
 
 ### Base de Datos
 
@@ -44,7 +44,7 @@ prdm db reset --yes           # limpiar partición
 prdm db doctor                # verificar integridad
 ```
 
-Sin Neo4j: ninguno.
+Sin FalkorDB: ninguno.
 
 ### Índice
 
@@ -108,7 +108,7 @@ prdm check commit-msg <archivo>
 prdm check commits --range origin/main..HEAD
 ```
 
-Sin Neo4j: ambos.
+Sin FalkorDB: ambos.
 
 ### Otras
 
@@ -123,7 +123,7 @@ Todas las rutas abierto un `CliContext`:
 ```typescript
 interface CliContext {
   config: PrdmConfig;           // .prdm.yaml + .env
-  db: GraphDatabase;            // Neo4j driver
+  db: GraphDatabase;            // Driver del grafo
   store: GraphStore;            // Partición de este proyecto
   engine: Engine;               // Motor de dominio
   close(): Promise<void>;

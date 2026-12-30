@@ -11,7 +11,7 @@ import { appendFileSync, cpSync, mkdirSync, readdirSync, readFileSync, realpathS
 import { createServer } from 'node:net';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Neo4jGraphDatabase } from '@prdm/core';
+import { FalkorGraphDatabase, type GraphDatabase } from '@prdm/core';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { developerSetupSteps, PLUGIN_UPDATE_COMMAND, type SetupStepId } from '../../../app/src/routes/construir/developer-setup.js';
 import { buildServer } from '../../src/build-server.js';
@@ -50,7 +50,7 @@ function filesContaining(dir: string, needle: string): string[] {
 
 describe.skipIf(!claudeIsInstalled())('plugin installation with the claude CLI (WO-858)', () => {
   let pg: PgTestDb;
-  let neo4j: Neo4jGraphDatabase;
+  let graphDb: GraphDatabase;
   let app: ReturnType<typeof buildServer>;
   let tmp: string;
   let token: string;
@@ -92,13 +92,13 @@ describe.skipIf(!claudeIsInstalled())('plugin installation with the claude CLI (
     for (const name of Object.keys(dirs) as (keyof typeof dirs)[]) dirs[name] = join(tmp, name);
     for (const dir of [dirs.home, dirs.config, dirs.project]) mkdirSync(dir);
     const config = testConfig(tmp);
-    neo4j = Neo4jGraphDatabase.connect(config.neo4j);
-    await neo4j.verify();
-    await neo4j.migrate();
+    graphDb = FalkorGraphDatabase.connect(config.falkor);
+    await graphDb.verify();
+    await graphDb.migrate();
 
     const port = await freePort();
     publicUrl = `http://127.0.0.1:${port}`;
-    const env = buildTestServerEnv({ neo4j: config.neo4j, publicUrl, trustedOrigins: [publicUrl] });
+    const env = buildTestServerEnv({ falkor: config.falkor, publicUrl, trustedOrigins: [publicUrl] });
 
     // A copy of this repository's plugins/, so that a later "release" can be committed to it.
     cpSync(PLUGINS_DIR, dirs.plugins, { recursive: true });
@@ -107,7 +107,7 @@ describe.skipIf(!claudeIsInstalled())('plugin installation with the claude CLI (
     dirs.repo = join(tmp, 'centurion.git');
     buildPluginRepo({ pluginsDir: dirs.plugins, repoDir: dirs.repo, publicUrl });
 
-    app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, neo4j, pluginRepoDir: dirs.repo });
+    app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, graphDb, pluginRepoDir: dirs.repo });
     app.addHook('onResponse', async (req, reply) => {
       if (req.url.startsWith('/mcp/')) mcpStatuses.push(reply.statusCode);
     });
@@ -118,7 +118,7 @@ describe.skipIf(!claudeIsInstalled())('plugin installation with the claude CLI (
     const org = await createOrganizationFixture(pg);
     await createMemberFixture(pg, { organizationId: org.id, userId: owner.id, role: 'owner' });
     const project = await createProjectFixture(pg, { orgId: org.id });
-    await neo4j.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` }).clear();
+    await graphDb.forProject({ id: project.graphProjectId, name: project.name, root: `saas://project/${project.id}` }).clear();
 
     const host = { host: new URL(publicUrl).host };
     const signIn = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', payload: { email: owner.email, password: PASSWORD }, headers: host });
@@ -140,7 +140,7 @@ describe.skipIf(!claudeIsInstalled())('plugin installation with the claude CLI (
 
   afterAll(async () => {
     await app?.close();
-    await neo4j?.close();
+    await graphDb?.close();
     await truncateAll(pg.ownerPool);
     await pg.close();
     rmSync(dirs.home, { recursive: true, force: true });

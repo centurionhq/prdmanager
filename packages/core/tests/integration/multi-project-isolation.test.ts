@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { Engine } from '../../src/engine.js';
-import type { Neo4jGraphDatabase } from '../../src/graph/database.js';
+import type { GraphDatabase } from '../../src/graph/types.js';
 import type { GraphStore } from '../../src/graph/types.js';
 import { computeMetrics } from '../../src/metrics/metrics.js';
 import type { PrdmConfig } from '../../src/config.js';
@@ -10,8 +10,8 @@ let rootA: string;
 let rootB: string;
 let configA: PrdmConfig;
 let configB: PrdmConfig;
-let dbA: Neo4jGraphDatabase;
-let dbB: Neo4jGraphDatabase;
+let dbA: GraphDatabase;
+let dbB: GraphDatabase;
 let storeA: GraphStore;
 let storeB: GraphStore;
 

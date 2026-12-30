@@ -11,7 +11,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
-import { Neo4jGraphDatabase, type GraphStore } from '@prdm/core';
+import { FalkorGraphDatabase, type GraphDatabase, type GraphStore } from '@prdm/core';
 import { createCiToken, createTenantDb, upsertReportedCommits, type ProjectRecord } from '@prdm/db';
 import { registerPrdmTools, registerRemoteAuthoringTools, type PrdmDeps } from '@prdm/mcp/lib';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, createUserFixture, makeTmpDir, openTestPg, removeDir, testConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
@@ -49,16 +49,16 @@ interface RemoteHandle {
 
 describe('get_drift_report sobre PgProjectEngine (WO-605)', () => {
   let pg: PgTestDb;
-  let neo4j: Neo4jGraphDatabase;
+  let graphDb: GraphDatabase;
   let tmpRoot: string;
 
   beforeAll(async () => {
     pg = await openTestPg();
     tmpRoot = makeTmpDir();
     const config = testConfig(tmpRoot);
-    neo4j = Neo4jGraphDatabase.connect(config.neo4j);
-    await neo4j.verify();
-    await neo4j.migrate();
+    graphDb = FalkorGraphDatabase.connect(config.falkor);
+    await graphDb.verify();
+    await graphDb.migrate();
   });
 
   afterEach(async () => {
@@ -66,7 +66,7 @@ describe('get_drift_report sobre PgProjectEngine (WO-605)', () => {
   });
 
   afterAll(async () => {
-    await neo4j.close();
+    await graphDb.close();
     removeDir(tmpRoot);
     await pg.close();
   });
@@ -78,7 +78,7 @@ describe('get_drift_report sobre PgProjectEngine (WO-605)', () => {
     const fixture = await createProjectFixture(pg, { orgId: org.id });
     const project = await createTenantDb(pg.appPool).forOrg(org.id).projects.findById(fixture.id);
     if (!project) throw new Error('project fixture not found');
-    const store: GraphStore = neo4j.forProject({ id: project.graphProjectId, name: project.name, root: saasProjectRoot(project.id) });
+    const store: GraphStore = graphDb.forProject({ id: project.graphProjectId, name: project.name, root: saasProjectRoot(project.id) });
     await store.clear();
     const engine = createPgProjectEngine({ pool: pg.appPool, orgId: org.id, projectId: project.id, settings: buildProjectSettings(project), store });
     const deps: PrdmDeps = { config: buildPrdmConfig(project), store: engine.store, engine };

@@ -1,7 +1,7 @@
 /**
  * Shared `ProjectEngine` contract suite (SDD-007 "Tests": "suite de contrato de ProjectEngine ejecutada
  * contra Engine y PgProjectEngine"; WO-135). One function, instantiated once against a local,
- * disk-backed `Engine` fixture (`packages/core/tests`) and once against a Postgres/Neo4j-backed
+ * disk-backed `Engine` fixture (`packages/core/tests`) and once against a Postgres/FalkorDB-backed
  * `PgProjectEngine` (`packages/server/tests`) — same test bodies, same assertions, so a behavioral
  * divergence between the two `ProjectEngine` implementations fails in exactly one place.
  *

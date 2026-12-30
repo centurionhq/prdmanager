@@ -1,5 +1,5 @@
 /** Attached images as resources of a design: embedded as data:, the model knows name and size (WO-1078). */
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import { createPool } from '@prdm/db';
 import { openTestPg, testPgConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
@@ -99,7 +99,7 @@ describe('attached images in designs (WO-1078)', () => {
     const { org, project, editor, design, mine } = await setup();
     const ctx: AgentToolContext = {
       pool: pg.appPool,
-      neo4j: undefined as unknown as Neo4jGraphDatabase,
+      graphDb: undefined as unknown as GraphDatabase,
       orgId: org.id,
       project: project as never,
       loadDocument: async () => null,
@@ -130,7 +130,7 @@ describe('attached images in designs (WO-1078)', () => {
 
     const ctx: AgentToolContext = {
       pool: pg.appPool,
-      neo4j: undefined as unknown as Neo4jGraphDatabase,
+      graphDb: undefined as unknown as GraphDatabase,
       orgId: org.id,
       project: project as never,
       loadDocument: async () => null,

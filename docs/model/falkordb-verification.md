@@ -1,8 +1,7 @@
 # FalkorDB 6.4.1 frente a las consultas actuales de Neo4j (WO-1232, ADR-018, PRD-050)
 
 Medido el 2026-12-30 sobre `falkordb/falkordb:6.4.1` (digest `sha256:a3eb21e9…a925d`) en un contenedor desechable
-limitado a 1 GB, comparando con `neo4j:2026.08.1-community` + APOC. Sonda: [`falkordb-probe.mjs`](falkordb-probe.mjs)
-(instrucciones en su cabecera).
+limitado a 1 GB, comparando con `neo4j:2026.08.1-community` + APOC. Sonda: `falkordb-probe.mjs` (retirada con Neo4j en WO-1254; está en el historial de git).
 
 ## Veredicto: GO con condiciones
 
@@ -55,7 +54,7 @@ esta medición, y el motor Rust existe desde 6.0.0 (2026-09-29).
 | `LIST_WORK_ORDERS` (`EXISTS { }`, `COLLECT { }`) | no | comprensión de patrón y `OPTIONAL MATCH` + `WITH … ORDER BY` + `collect` |
 | `QUERY_WORK_ORDERS` (`CALL () { }`, `EXISTS { }`) | no | `CALL { }` + comprensión; **omitir los filtros nulos** (100k nodos: 9 s con ellos, 28 ms sin ellos) |
 | `WORK_ORDER_CONTEXT` (`COLLECT { }`, caminos cuantificados) | no | `CALL { WITH wo … }` y `-[:EVOLVES_FROM*0..25]->` |
-| `METRICS_RAW` (`SHORTEST 1`, `EXISTS { }`) | no | alcanzabilidad con `algo.WCC` sobre `Feature`; `OPTIONAL MATCH` + `count` |
+| `METRICS_RAW` (`SHORTEST 1`, `EXISTS { }`) | no | vecinos de cada `Feature` y los 25 saltos recorridos en la aplicación; `OPTIONAL MATCH` + `count` |
 | `UNTRACED_COMMITS` (`NOT EXISTS { }`) | no | `NOT (c)-[:RESOLVES]->(…)` |
 | `CLEAR_PROJECT`, `dropProject` (`CALL (n) { } IN TRANSACTIONS`) | no hay equivalente | `GRAPH.DELETE` del grafo del proyecto |
 | `orphanCounts` (`CALL (label)`) | no | `CALL { WITH label … }` |

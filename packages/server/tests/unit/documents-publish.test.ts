@@ -1,7 +1,7 @@
 /**
  * WO-138 — `generateWorkOrdersFor`/`publishedStatus`/`isBlueprintKind`: pure/near-pure helpers from
  * `../../src/api/documents-publish.ts`, tested directly against a fake `ProjectEngine` so a
- * `generateWorkOrders` failure's "surfaced, never thrown" contract doesn't need real Postgres/Neo4j.
+ * `generateWorkOrders` failure's "surfaced, never thrown" contract doesn't need real Postgres/FalkorDB.
  */
 import type { EngineOps, ProjectEngine } from '@prdm/core';
 import { describe, expect, test } from 'vitest';

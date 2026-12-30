@@ -13,12 +13,12 @@
  */
 import { can, projectSettingsSchema, type ProjectOverviewDto, type ProjectRole } from '@prdm/contracts';
 import { createTenantDb, type ProjectRecord } from '@prdm/db';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
 import { createProjectOverviewCache, type ProjectOverviewCache } from '../engine/project-overview-cache.js';
-import { requireNeo4j } from '../engine/resolve-pg-project-engine.js';
+import { requireGraphDb } from '../engine/resolve-pg-project-engine.js';
 import type { ServerEnv } from '../env.js';
 import { requireAppSession } from './app-session.js';
 import { isOrgAdmin } from './projects.js';
@@ -28,7 +28,7 @@ export interface RegisterProjectOverviewRoutesOptions {
   auth: Auth;
   pool: Pool;
   env: ServerEnv;
-  neo4j?: Neo4jGraphDatabase;
+  graphDb?: GraphDatabase;
   /** Injectable purely so a test can share one cache instance across requests, and default-constructed
    * (one per server, same as `./build-server.ts`'s own `scannedDocsCache`) otherwise. */
   cache?: ProjectOverviewCache;
@@ -54,7 +54,7 @@ export function registerProjectOverviewRoutes(app: FastifyInstance, opts: Regist
     async (req): Promise<{ projects: ProjectOverviewDto[] }> => {
       const session = await requireAppSession(auth, req, env.publicUrl);
       const org = await requireMemberOrg(pool, req.params.orgSlug, session.user.id);
-      const neo4j = requireNeo4j(opts.neo4j);
+      const graphDb = requireGraphDb(opts.graphDb);
 
       const tenantDb = createTenantDb(pool).forOrg(org.id);
       const projects = isOrgAdmin(org.role) ? await tenantDb.projects.list() : await tenantDb.projects.listForUser(session.user.id);
@@ -70,7 +70,7 @@ export function registerProjectOverviewRoutes(app: FastifyInstance, opts: Regist
           if (myRole === null) return null;
           if (!can({ orgRole: org.role, projectRole: myRole }, 'view')) return null;
 
-          const computed = await cache.get(pool, neo4j, org.id, project);
+          const computed = await cache.get(pool, graphDb, org.id, project);
           return {
             id: project.id,
             slug: project.slug,

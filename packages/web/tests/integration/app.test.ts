@@ -9,7 +9,7 @@ afterEach(async () => {
 });
 
 describe('buildApp', () => {
-  test('boots against a real Neo4j-backed store and closes cleanly', async () => {
+  test('boots against a real FalkorDB-backed store and closes cleanly', async () => {
     ctx = await setupWebTest();
     expect(ctx.app.server.listening).toBe(false); // never calls listen() itself (SDD-005 "Arquitectura")
     await expect(teardownWebTest(ctx)).resolves.toBeUndefined();

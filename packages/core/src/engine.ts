@@ -86,8 +86,8 @@ export interface EngineOps {
   readCommit(sha: string): Promise<CommitInfo | null>;
 }
 
-/** Everything a `ProjectEngine` needs from `PrdmConfig` except `root` and `neo4j` (SaaS values come from `projects.settings`, not a filesystem path or a database connection). */
-export type ProjectSettings = Omit<PrdmConfig, 'root' | 'neo4j'>;
+/** Everything a `ProjectEngine` needs from `PrdmConfig` except `root` and `falkor` (SaaS values come from `projects.settings`, not a filesystem path or a database connection). */
+export type ProjectSettings = Omit<PrdmConfig, 'root' | 'falkor'>;
 
 /**
  * Narrow port (WO-124/SDD-007) that every domain function (`generateWorkOrders`, `claimWorkOrder`, ...) is typed
@@ -145,9 +145,9 @@ export class Engine implements ProjectEngine {
     };
   }
 
-  /** `PrdmConfig` minus `root`/`neo4j`: the settings surface `ProjectEngine` callers may depend on (local-only fields are irrelevant to a future `PgProjectEngine`, which never has them at all). */
+  /** `PrdmConfig` minus `root`/`falkor`: the settings surface `ProjectEngine` callers may depend on (local-only fields are irrelevant to a future `PgProjectEngine`, which never has them at all). */
   get settings(): ProjectSettings {
-    const { root: _root, neo4j: _neo4j, ...settings } = this.config;
+    const { root: _root, falkor: _falkor, ...settings } = this.config;
     return settings;
   }
 

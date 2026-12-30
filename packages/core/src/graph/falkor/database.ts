@@ -1,6 +1,6 @@
 import { assertProjectId, type ProjectRef } from '../../project/types.js';
 import type { GraphDatabase, ProjectRecord, SchemaStatus } from '../types.js';
-import { FalkorConnection, graphKey, isProjectKey, type FalkorConfig } from './client.js';
+import { FalkorConnection, type FalkorConfig } from './client.js';
 import * as cypher from './queries.js';
 import { FalkorGraphStore } from './store.js';
 
@@ -35,7 +35,7 @@ export class FalkorGraphDatabase implements GraphDatabase {
   }
 
   private async projectKeys(): Promise<string[]> {
-    return (await (await this.connection.db()).list()).filter(isProjectKey);
+    return (await (await this.connection.db()).list()).filter((key) => this.connection.ownsKey(key));
   }
 
   async listProjects(): Promise<ProjectRecord[]> {
@@ -45,7 +45,7 @@ export class FalkorGraphDatabase implements GraphDatabase {
 
   async claimProject(project: ProjectRef): Promise<void> {
     assertProjectId(project.id);
-    await this.connection.write(graphKey(project.id), 'MERGE (p:Project {id: $id}) SET p.name = $name, p.root_fingerprint = $root, p.updated_at = $updatedAt', {
+    await this.connection.write(this.connection.keyFor(project.id), 'MERGE (p:Project {id: $id}) SET p.name = $name, p.root_fingerprint = $root, p.updated_at = $updatedAt', {
       id: project.id,
       name: project.name,
       root: project.root,
@@ -55,7 +55,7 @@ export class FalkorGraphDatabase implements GraphDatabase {
 
   async dropProject(projectId: string): Promise<void> {
     assertProjectId(projectId);
-    const key = graphKey(projectId);
+    const key = this.connection.keyFor(projectId);
     if (await this.connection.exists(key)) await (await this.connection.db()).selectGraph(key).delete();
   }
 

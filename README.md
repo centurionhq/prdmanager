@@ -3,9 +3,9 @@
 Implementación de PRD-001, PRD-002, PRD-003, PRD-004, PRD-005, PRD-006 y PRD-007 (todos `closed`): un grafo de producto que une **Feature Tree** (MRD/PRD/FR), **Blueprints** (SDD/ADR), **Work Orders**, **Artifacts**, **Feedback** y **código**. Asistentes de IA lo usan vía MCP, un explorador web de solo lectura lo visualiza, y el grafo detecta cuándo la documentación y el código se desincronizan.
 
 - **Doc-as-code:** los `.md` con frontmatter YAML son la fuente de verdad — en modo local, versionada en git; este mismo repo corre en **modo remoto** (ver "SaaS multi-organización" más abajo), así que su propia gobernanza vive en su servidor prdm, no en una carpeta `docs/` de este git.
-- **Neo4j** es el índice vivo del grafo y se puede reconstruir siempre desde los documentos (local) o desde el servidor (remoto).
+- **FalkorDB** es el índice vivo del grafo y se puede reconstruir siempre desde los documentos (local) o desde el servidor (remoto).
 - **Autoría conversacional:** asistentes redactan por MCP, el motor valida y persiste de forma atómica.
-- **Multi-proyecto:** varios proyectos en una sola instancia Neo4j, aislados por partición.
+- **Multi-proyecto:** varios proyectos en una sola instancia FalkorDB, un grafo por proyecto.
 
 Arquitectura: SDD-001 a SDD-014, ADR-001 a ADR-009, MRD-001 — todos consultables vía MCP (`get_node`, `search_nodes`) contra el proyecto correspondiente en modo local o remoto.
 
@@ -16,8 +16,8 @@ Arquitectura: SDD-001 a SDD-014, ADR-001 a ADR-009, MRD-001 — todos consultabl
 | Monorepo | npm workspaces | 11.19.0 |
 | Build | TypeScript `tsc -b` + project references | 7.0.2 |
 | Runtime | Node.js | 24.21.0 |
-| Base de grafos | Neo4j Community + APOC en Docker (red interna, acceso local) | 2026.08.1 |
-| Driver Neo4j | neo4j-driver | 6.2.0 |
+| Base de grafos | FalkorDB en Docker (acceso local, con contraseña) | 6.4.1 |
+| Cliente FalkorDB | falkordb | 6.6.2 |
 | MCP | @modelcontextprotocol/sdk | 1.30.0 |
 | Config | yaml | 2.9.1 |
 | Validación | zod | 4.6.3 |
@@ -54,16 +54,16 @@ Cada paquete tiene su propio `package.json`, `tsconfig.json` y tests en `tests/`
 ### Requisitos
 
 - **Node 24** (LTS "Krypton", vigente hasta 2028-04), instalado a nivel usuario con [nvm](https://github.com/nvm-sh/nvm) — nunca con `sudo`. El repo fija la versión exacta en [`.nvmrc`](.nvmrc); parado en la raíz del repo, `nvm install` la lee e instala/activa automáticamente. Ver ADR-005: supera la restricción de Node 20 de ADR-004, cuyas demás decisiones (Vite, Fastify, React, jsdom, etc.) siguen vigentes.
-- Docker (para Neo4j local).
+- Docker (para FalkorDB y Postgres locales).
 
 ### Proyecto Nuevo
 
 ```bash
 # 1. Secretos en .env (generador de contraseña)
 cp .env.example .env
-sed -i "s/^NEO4J_PASSWORD=.*/NEO4J_PASSWORD=$(openssl rand -hex 16)/" .env
+sed -i "s/^FALKORDB_PASSWORD=.*/FALKORDB_PASSWORD=$(openssl rand -hex 24)/" .env
 
-# 2. Neo4j + proxy localhost (Browser en http://localhost:7474)
+# 2. FalkorDB (127.0.0.1:6379), Postgres y Mailpit
 docker compose up -d
 
 # 3. Instalar dependencias
@@ -72,8 +72,7 @@ npm ci
 # 4. Inicializar el proyecto
 npm run prdm -- init --name "mi-proyecto"
 
-# 5. Migrar esquema y scan inicial
-npm run prdm -- db migrate
+# 5. Scan inicial
 npm run prdm -- index
 ```
 
@@ -83,15 +82,12 @@ Si ya existe un `prdm.config.json` (PRD-001):
 
 ```bash
 cp .env.example .env
-sed -i "s/^NEO4J_PASSWORD=.*/NEO4J_PASSWORD=$(openssl rand -hex 16)/" .env
+sed -i "s/^FALKORDB_PASSWORD=.*/FALKORDB_PASSWORD=$(openssl rand -hex 24)/" .env
 docker compose up -d
 npm ci
 
 # Convierte prdm.config.json → .prdm.yaml y configura hooks
 npm run prdm -- init --adopt --name "nombre-del-proyecto"
-
-# Migra el esquema Neo4j (v2, destructiva para grafo derivado)
-npm run prdm -- db migrate
 
 # Reconstruye desde los documentos
 npm run prdm -- sync
@@ -156,7 +152,7 @@ Ruta de proyecto (`project.root`): realpath del directorio que contiene `.prdm.y
 
 ### Aislamiento
 
-- **Nodo `(:Project)`** por proyecto, guardado en Neo4j: `{id, name, rootFingerprint, nodeCount}`
+- **Nodo `(:Project)`** por proyecto, guardado en FalkorDB: `{id, name, rootFingerprint, nodeCount}`
 - **Partición por `project_id`:** todo `:Node`, `:CodeRef`, `:Commit`, `:Actor` tiene `project_id` y relación `[:BELONGS_TO]->(:Project)`
 - **Unicidad compuesta:** constraints `(project_id, id)`, `(project_id, key)`, `(project_id, sha)` en Community 2026.08.1
 - **Protección de raíz:** `.prdm.yaml` define un proyecto para una máquina (realpath único). Si se clona, fork o worktree crea otro checkout del mismo `project.id`, `writeSnapshot` y `db reset --yes` se niegan (nada se borra). Use `prdm project claim` para reasignar.
@@ -231,7 +227,7 @@ npm run prdm -- check commit-msg <archivo-mensaje>
 npm run prdm -- check commits --range origin/main..HEAD
 ```
 
-Cumple la política de commits sin requerir Neo4j. Basado en:
+Cumple la política de commits sin requerir FalkorDB. Basado en:
 - Diff del commit (incluyendo borrados, `--no-renames`)
 - `governs`/`impacts_paths` en HEAD e índice
 - `enforce_refs` y `enforce_refs_since` del proyecto
@@ -245,7 +241,7 @@ Flujo de redacción de documentos por MCP:
 2. **Motor → validación:** Zod schema, enlaces a otros documentos, reglas de ciclo de vida
 3. **Asistente iteración:** `list_drafts` → editar contenido → `validate_draft` hasta pasar
 4. **Usuario confirma:** antes de comprometer
-5. **`commit_artifact`:** asigna ID definitivo, escribe en disco, actualiza Neo4j (transacción atómica)
+5. **`commit_artifact`:** asigna ID definitivo, escribe en disco, actualiza FalkorDB (transacción atómica)
 
 ### Herramientas MCP
 
@@ -287,12 +283,12 @@ Commit de artefacto:
 1. **Lock con dueño:** `.prdm/engine.lock` {token, pid, heartbeat}, liberado solo por el proceso dueño
 2. **Journal por transacción:** `.prdm/journal-<token>.json` registra contenido original antes de cada escritura
 3. **Orden:** escritura de estado → `writeSnapshot` → `saveBaseline`
-4. **Rollback:** si falla la mutación Neo4j, journal se aplica en orden inverso, archivos se restauran y se marca `.prdm/graph-stale`
+4. **Rollback:** si falla la mutación FalkorDB, journal se aplica en orden inverso, archivos se restauran y se marca `.prdm/graph-stale`
 5. **Recuperación:** todo comando CLI que abre contexto (excepto `db migrate`/`db status`/`db doctor`) y toda herramienta/recurso/prompt de lectura del servidor MCP llaman `engine.recover()` antes de leer: reproducen cualquier journal huérfano y, si existe `.prdm/graph-stale`, fuerzan un refresh desde disco antes de servir datos
 
 ## Modelo de Documentos
 
-| Tipo | Label Neo4j | Frontmatter → Relación |
+| Tipo | Label del grafo | Frontmatter → Relación |
 |---|---|---|
 | `MRD`, `PRD`, `FR` | `:Feature` | `implements`, `evolves_from` → `EVOLVES_FROM`; `justified_by`, inlinks `informs`/`provides_context_for` → `JUSTIFIED_BY` |
 | `SDD`, `ADR` | `:Blueprint` | `architects` → `ARCHITECTS`; `impacts_paths` → `(:CodeRef)-[:GOVERNED_BY]->` |
@@ -339,7 +335,7 @@ Ejecutar: `npm run prdm -- <cmd>` o tras build: `node packages/cli/dist/index.js
 - Borra nodos Node/CodeRef/Commit/Actor sin `project_id` (grafo derivado de PRD-001)
 - Necesita `prdm sync` para reconstruir
 
-**Campos renombrados** (requiere Neo4j para refresh final):
+**Campos renombrados** (requiere FalkorDB para refresh final):
 ```bash
 npm run prdm -- migrate docs     # Renombra governs→impacts_paths, todo→pending
 ```
@@ -364,8 +360,6 @@ Si el contenido cambia (hash distinto), la exención se pierde. CI rechaza que l
 | Servidor | Uso | Nota |
 |---|---|---|
 | `prdm-graph` | **Autoría y contexto.** Herramientas MCP y prompts de Tech PM. Levanta con `npm run mcp` | Nativo, en este monorepo |
-| `neo4j` | MCP oficial Neo4j v1.6.0 (`get-schema`, `read-cypher`). Script: `scripts/mcp-neo4j.sh` | Modo lectura forzada |
-| `neo4j-data-modeling` | Validación y export de modelo de grafo. Via `uvx` (mcp-neo4j-data-modeling@0.8.2) | Opcional |
 
 `prdm init --mcp` fusiona en `.mcp.json` del proyecto destino la entrada `"prdm-graph": { "type": "stdio", "command": "npx", "args": ["--no-install", "prdm-graph"] }` (idempotente; conserva otros servidores ya declarados).
 
@@ -391,7 +385,7 @@ npm run web                                  # http://127.0.0.1:4600
 npm run web:api                              # Fastify vía tsx, sin build
 npm run dev --workspace=@prdm/web            # Vite en http://localhost:5173, proxy de /api
 
-# E2E contra servidor real + Neo4j de test (local, no en CI — ver Tests)
+# E2E contra servidor real + FalkorDB de test (local, no en CI — ver Tests)
 npm run test:e2e --workspace=@prdm/web
 ```
 
@@ -485,7 +479,7 @@ Las skills `implement-wo` y `close-wo` piden leer el diseño antes de implementa
 
 ### `@prdm/app`: Centurion Factory conectado (PRD-007)
 
-`packages/app` sirve el frontend Centurion Factory (rediseñado sobre datos mock en PRD-006) ya conectado a este mismo backend SaaS: `npm run dev` lo levanta en `http://localhost:5173` (proxy a `/api`, `/collab` y `/mcp`), con sesión real, CSRF y datos de Postgres/Neo4j en vez de mocks.
+`packages/app` sirve el frontend Centurion Factory (rediseñado sobre datos mock en PRD-006) ya conectado a este mismo backend SaaS: `npm run dev` lo levanta en `http://localhost:5173` (proxy a `/api`, `/collab` y `/mcp`), con sesión real, CSRF y datos de Postgres/FalkorDB en vez de mocks.
 
 - **Node 24 obligatorio** (`nvm use 24`) — el runtime de `undici`/`jsdom` que usan los tests y algunas dependencias rompe en silencio bajo Node 20.
 - **Rutas principales:** `/login` (+ TOTP), `/o/:org` (Proyectos), `/o/:org/p/:project` (Planta por defecto), `.../arbol`, `.../documents`, `.../ordenes`, `.../drift`, `.../entrada`, `.../ajustes/*`; `/admin` para superadmins.
@@ -550,7 +544,7 @@ Esta entrada es **segura de commitear** — no contiene secretos. `prdm mcp-prox
 
 ### Workflow de CI: GitHub Actions con OIDC
 
-El CI en modo remoto no corre Neo4j: reporta el estado del código al servidor, y es el servidor quien calcula el drift. Un token OIDC de GitHub Actions prueba que el reporte viene de verdad de tu repo, en la rama por defecto, en un push real.
+El CI en modo remoto no corre FalkorDB: reporta el estado del código al servidor, y es el servidor quien calcula el drift. Un token OIDC de GitHub Actions prueba que el reporte viene de verdad de tu repo, en la rama por defecto, en un push real.
 
 Ejemplo de `.github/workflows/prdm-sync.yml`:
 
@@ -630,18 +624,12 @@ La importación (una sola vez) exige:
 
 Una vez importado, el primer push a la rama por defecto con un workflow de CI configurado convierte esa baseline en "verificada".
 
-> **Limitación conocida (FB-010):** un proyecto SaaS recién creado e importado muestra Planta y Entrada funcionando de inmediato (leen Postgres), pero el Árbol (`graph/full`/`graph/node`) queda completamente vacío hasta que corre el primer reporte de CI baseline — la proyección a Neo4j solo ocurre como efecto de ese reporte, no del import. No hay aviso en la API ni en la UI que lo explique.
-
-## Skills (Claude Code)
-
-Plugin **`neo4j-skills@neo4j-skills-marketplace`** v1.0.1 (declarado en `.claude/settings.json`):
-- Skills Cypher 25, modelado Neo4j, driver JS v6
-- Configuración con `/plugin configure neo4j-skills@neo4j-skills-marketplace` (la contraseña es sensible)
+> **Limitación conocida (FB-010):** un proyecto SaaS recién creado e importado muestra Planta y Entrada funcionando de inmediato (leen Postgres), pero el Árbol (`graph/full`/`graph/node`) queda completamente vacío hasta que corre el primer reporte de CI baseline — la proyección al grafo solo ocurre como efecto de ese reporte, no del import. No hay aviso en la API ni en la UI que lo explique.
 
 ## Tests
 
 ```bash
-# BD de test efímeras (neo4j-test 127.0.0.1:7688, postgres-test 127.0.0.1:5433) y las de las corridas en paralelo
+# BD de test efímeras (falkordb-test 127.0.0.1:6380, postgres-test 127.0.0.1:5433) y las bases de las corridas en paralelo
 npm run test:services
 
 # Todo: sin BD (unit-node/unit-jsdom) + con BD (db) -- ver "Tests y CI" más abajo
@@ -654,34 +642,26 @@ npm run coverage
 
 ### Corridas en paralelo
 
-Los tests con BD vacían las bases que usan, así que solo corren en paralelo con un Neo4j y una base Postgres por worker. `npm run test:services` los deja listos (es idempotente): `neo4j-test` para el primero, `neo4j-test-2`… en `127.0.0.1:7702`…`7708` para el resto, y las bases `<nombre>_w<n>` en `postgres-test`. También levanta `falkordb-test` (`127.0.0.1:6380`, uno solo para todos los workers; necesita `FALKORDB_PASSWORD` en `.env`). `npm run test:db`, `npm run test:e2e` y el pre-push los usan solos; si no están, corren en serie, siempre todos los tests.
+Hay un solo juego de servicios de test: `falkordb-test` (`127.0.0.1:6380`) y `postgres-test`. Cada worker escribe sus grafos en un espacio de nombres propio y, para correr en paralelo, usa su propia base Postgres `<nombre>_w<n>`, que crea `npm run test:services`. Sin esas bases, los tests corren en serie, siempre todos.
 
 | Variable | Efecto | Por defecto |
 |---|---|---|
-| `PRDM_TEST_DB_WORKERS` | Instancias a levantar y tope de workers (`1` = serie, máx. 8) | según la memoria libre: deja 6 GB y cuenta 1,6 GB por instancia extra, máx. 6 |
+| `PRDM_TEST_DB_WORKERS` | Bases a crear y tope de workers (`1` = serie, máx. 8) | núcleos − 2, máx. 6 |
 | `PRDM_TEST_UNIT_WORKERS` | Workers de `unit-node`/`unit-jsdom` | núcleos − 2, máx. 6; `1` en CI |
-| `PRDM_NEO4J_WORKER_PORT_PREFIX` | Puertos de las instancias extra (`<prefijo><n>`) | `770` |
 
-`PRDM_TEST_DB_WORKERS` y `PRDM_NEO4J_WORKER_PORT_PREFIX` pueden ir en `.env`; `PRDM_TEST_UNIT_WORKERS` solo en el entorno.
+`PRDM_TEST_DB_WORKERS` puede ir en `.env`; `PRDM_TEST_UNIT_WORKERS` solo en el entorno.
 
 El e2e usa como mucho 4 workers. `npm run coverage` (y cualquier `vitest` que no sea solo `--project db`) corre los tests con BD en serie, porque los workers sin BD y con BD compartirían bases.
 
-**Memoria:** cada instancia extra (heap 512 MB, page cache 128 MB) ocupa entre 1,1 y 1,6 GB aunque esté ociosa; `neo4j-test`, ~1,8 GB. Para liberarla:
+`test:services` nunca recrea un contenedor en marcha (puede estar usándolo otra corrida). Las bases Postgres se comparten entre checkouts: dos corridas con BD a la vez se pisan.
 
-```bash
-npm run test:services:stop            # quita las instancias extra (los tests vuelven a correr en serie)
-npm run test:services:stop -- --all   # también neo4j-test y postgres-test
-```
-
-No se reinician con la máquina. `test:services` nunca recrea un contenedor en marcha (puede estar usándolo otra corrida): tras cambiar un servicio de test en `docker-compose.yml`, usá `stop -- --all` antes. Las instancias se comparten entre checkouts: dos corridas con BD a la vez se pisan, igual que antes con `neo4j-test`.
-
-Los tests de integración nunca usan BD de desarrollo (helper lo rechaza si la URI coincide).
+Los tests de integración nunca usan BD de desarrollo (el helper lo rechaza si el puerto coincide).
 
 Cobertura verificada al cierre de PRD-005 (WO-204): 90.88% statements, 81.26% branches, 92.9% functions, 94.58% lines — por encima del umbral de 80% en las cuatro dimensiones. Único archivo sin cobertura por diseño: `packages/server/src/cli/run-bootstrap-superadmin.ts` (el entrypoint real de terminal, deliberadamente excluido de tests unitarios por el mismo motivo que `main.ts` — su lógica real y testeable vive en `bootstrap-superadmin.ts`, con 90.62%).
 
 ## Tests y CI
 
-PRD-008 separa la suite en tests sin BD y tests con BD, y mueve casi toda la validación contra Neo4j/Postgres de GitHub Actions a la máquina del developer, en dos escalones (`pre-commit`/`pre-push`). `vitest.config.ts` clasifica cada archivo por directorio, no por lista de paths en `package.json` (ver proyectos `unit-node`, `unit-jsdom` y `db`).
+PRD-008 separa la suite en tests sin BD y tests con BD, y mueve casi toda la validación contra FalkorDB/Postgres de GitHub Actions a la máquina del developer, en dos escalones (`pre-commit`/`pre-push`). `vitest.config.ts` clasifica cada archivo por directorio, no por lista de paths en `package.json` (ver proyectos `unit-node`, `unit-jsdom` y `db`).
 
 | Etapa | Qué corre | BD |
 |---|---|---|
@@ -695,10 +675,10 @@ Comandos:
 # Tests sin BD (Docker apagado, es lo único que corre en CI)
 npm run test:unit
 
-# Tests con BD (Neo4j + Postgres de test)
+# Tests con BD (FalkorDB + Postgres de test)
 npm run test:db
 
-# Levanta neo4j-test (7688), postgres-test (5433) y las instancias para correr en paralelo
+# Levanta falkordb-test (6380), postgres-test (5433) y crea las bases para correr en paralelo
 npm run test:services
 
 # Verifica que ambas BD de test están arriba y responden (usado por el pre-push)
@@ -717,19 +697,19 @@ npm run hooks:install -- --fix
 
 Cómo evitar los hooks: `PRDM_SKIP_HOOKS=1` (la misma variable que respeta `commit-msg`) antes del comando, o `git commit --no-verify` / `git push --no-verify`.
 
-> **Evitar el pre-push deja el cambio sin ninguna validación contra BD.** Desde PRD-008, CI ya no levanta Neo4j ni Postgres: la única red de seguridad contra regresiones que solo se ven con BD real es el pre-push local (o correr `npm run test:db` y el e2e a mano antes de pushear). Un `--no-verify`, un `PRDM_SKIP_HOOKS=1` o un clone sin `hooks:install` pueden llegar a `main` sin haber corrido un solo test contra BD.
+> **Evitar el pre-push deja el cambio sin ninguna validación contra BD.** Desde PRD-008, CI ya no levanta el grafo ni Postgres: la única red de seguridad contra regresiones que solo se ven con BD real es el pre-push local (o correr `npm run test:db` y el e2e a mano antes de pushear). Un `--no-verify`, un `PRDM_SKIP_HOOKS=1` o un clone sin `hooks:install` pueden llegar a `main` sin haber corrido un solo test contra BD.
 
 **Dónde va un test nuevo.** La clasificación es por directorio (ver `vitest.config.ts` en la raíz para los patterns exactos):
 - Sin BD (`test:unit`, proyectos `unit-node`/`unit-jsdom`): `packages/*/tests/unit/**/*.test.ts`, `packages/*/tests/client/**/*.{test.ts,test.tsx}` y `packages/app/tests/collab/**/*.test.ts`.
 - Con BD (`test:db`, proyecto `db`): `packages/*/tests/{integration,e2e,collab,isolation,learning}/**/*.test.ts` (excepto `packages/app/tests/collab`, que va sin BD).
 - Playwright (`*.spec.ts`) no matchea ningún proyecto de Vitest; corre aparte, solo en el pre-push.
 
-Si un test que abre Neo4j o Postgres queda mal ubicado en `tests/unit`, el guardarraíl de `packages/testkit` (`openTestDb` en `db.ts`, `openTestPg` en `pg.ts`) lo detecta: con `PRDM_TEST_NO_DB=1` (la variable que el proyecto `unit-node`/`unit-jsdom` setea automáticamente) esos helpers lanzan un error explícito en lugar de intentar conectar, indicando que el test usa BD y debe moverse a un directorio de integración. `npm run check:test-projects` complementa esto verificando que cada archivo de test pertenece a exactamente un proyecto de Vitest (ni cero ni dos) -- corre dentro del pre-push.
+Si un test que abre FalkorDB o Postgres queda mal ubicado en `tests/unit`, el guardarraíl de `packages/testkit` (`openTestDb` en `db.ts`, `openTestPg` en `pg.ts`) lo detecta: con `PRDM_TEST_NO_DB=1` (la variable que el proyecto `unit-node`/`unit-jsdom` setea automáticamente) esos helpers lanzan un error explícito en lugar de intentar conectar, indicando que el test usa BD y debe moverse a un directorio de integración. `npm run check:test-projects` complementa esto verificando que cada archivo de test pertenece a exactamente un proyecto de Vitest (ni cero ni dos) -- corre dentro del pre-push.
 
 ## Seguridad
 
 - **Filesystem:** `packages/core/src/util/safe-fs.ts` valida realpath, rechaza symlinks que salen del repo, abre con `O_NOFOLLOW`, limita tipo y tamaño
-- **Neo4j:** Cypher siempre parametrizado; allowlist de APOC (`apoc.path.*`, `apoc.coll.*`, `apoc.meta.*`, `apoc.version`); contenedor sin internet (`LOAD CSV` blindada)
+- **FalkorDB:** Cypher siempre parametrizado; contraseña obligatoria; un grafo por proyecto
 - **MCP:** inputs validados con zod; errores sin stack traces; contenido de artefactos/feedback delimitado como no confiable; `commit_artifact` es destructivo
 - **Concurrencia:** lock `.prdm/engine.lock` entre CLI, hook, `watch` y MCP
 - **Config:** YAML schema `core`, sin tags, sin alias, sin secretos (aquellos van en `.env`/entorno)
@@ -740,10 +720,9 @@ Si un test que abre Neo4j o Postgres queda mal ubicado en `tests/unit`, el guard
 Lectura desde `.env` (no versionado):
 
 ```bash
-NEO4J_URI=neo4j://127.0.0.1:7687
-NEO4J_DATABASE=neo4j
-NEO4J_USERNAME=neo4j
-NEO4J_PASSWORD=<generado>
+FALKORDB_PASSWORD=<generado>
+FALKORDB_HOST=127.0.0.1     # No-loopback requiere PRDM_ALLOW_REMOTE_FALKORDB=1 en el entorno
+PRDM_FALKORDB_PORT=6379
 PRDM_ROOT=<opcional; fuerza la raíz del proyecto>
 PRDM_SKIP_HOOKS=1           # Desactiva hooks de git (commit puntual)
 PRDM_ACTOR=agent:claude     # Actor por default para cierre
@@ -759,8 +738,7 @@ El binario CLI busca `.env` en el directorio del proyecto descubierto.
 - **Borradores:** persisten en `.prdm/drafts/` (FR-001/SDD-003) y se recuperan si el servidor MCP se reinicia; editar el mismo borrador desde dos procesos a la vez no tiene lock (última escritura gana)
 - **Refresh completo:** cada commit trae un re-scan del proyecto completo (repositorios pequeños, sin impacto observable)
 - **Gate de cierre:** por proyecto (no por feature): mientras un proyecto tenga drift, ninguna feature de él puede cerrarse
-- **Full-text:** triaje sin normalizar scores Lucene; ajustar `triage.auto_link_min_score`/`auto_link_margin` en `.prdm.yaml` según el corpus crezca
-- **Analizador fulltext:** `node_text_v2` no fija `analyzer` en `CREATE FULLTEXT INDEX` (sin cláusula `OPTIONS`); usa el default de Neo4j (`standard-no-stop-words` en 2026.08.1), verificado por `graph-model.test.ts` contra `docs/model/graph-model.json`, no una configuración explícita del proyecto
+- **Full-text:** el índice de FalkorDB no lematiza ni descarta palabras vacías; si el triaje cambia al crecer el corpus, ajustar `triage.auto_link_min_score`/`auto_link_margin` en `.prdm.yaml`
 - **Extracción de símbolos:** Tree-sitter real (SDD-004) para TypeScript/TSX/JavaScript/Python, con la heurística previa como fallback para otras extensiones; un parseo o query adversarial se acota a 500 ms y se reporta como símbolo no encontrado en vez de bloquear `prdm sync`
 
 ## Fuera del MVP
@@ -769,4 +747,4 @@ El binario CLI busca `.env` en el directorio del proyecto descubierto.
 - Conectores directos a Slack/email (ingesta por archivo o MCP)
 - Embeddings / vector index
 - Multi-usuario / auth
-- Neo4j Enterprise / Aura
+- FalkorDB en clúster o con réplicas

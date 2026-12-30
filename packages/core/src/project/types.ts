@@ -1,6 +1,6 @@
 import type { DocKind } from '../domain/schema.js';
 
-/** `prj_` + 16 lowercase hex chars; also a single Lucene token under the standard analyzer (ADR-002 D5/D6). */
+/** `prj_` + 16 lowercase hex chars (ADR-002 D5/D6). */
 export const PROJECT_ID_PATTERN = /^prj_[0-9a-f]{16}$/;
 
 export type FolderMap = Readonly<Record<DocKind, string>>;

@@ -87,7 +87,7 @@ async function publish(context: ConfirmContext, catalog: DesignSystemCatalog, ca
   if (document.workflowState !== 'in_review') throw new ConflictError(`${card.docId} is not in_review (currently ${document.workflowState})`);
   const { designs = [] } = await publishForPerson({
     pool: context.pool,
-    neo4j: context.neo4j,
+    graphDb: context.graphDb,
     designSystems: catalog,
     orgId: access.org.id,
     project: access.project,

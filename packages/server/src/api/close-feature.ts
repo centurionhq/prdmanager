@@ -23,13 +23,13 @@
  */
 import { closeFeature, closureReadiness, forceCloseFeature, type ForceCloseBypassableCheck } from '@prdm/core';
 import { can, forceCloseFeatureInputSchema } from '@prdm/contracts';
-import type { Neo4jGraphDatabase } from '@prdm/core';
+import type { GraphDatabase } from '@prdm/core';
 import { createTenantDb } from '@prdm/db';
 import type { Hocuspocus } from '@hocuspocus/server';
 import type { FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import type { Auth } from '../auth/build-auth.js';
-import { resolvePgProjectEngine, requireNeo4j } from '../engine/resolve-pg-project-engine.js';
+import { resolvePgProjectEngine, requireGraphDb } from '../engine/resolve-pg-project-engine.js';
 import type { ServerEnv } from '../env.js';
 import { ConflictError, ForbiddenError, ValidationError } from '../errors.js';
 import { requireAppSession } from './app-session.js';
@@ -40,7 +40,7 @@ export interface RegisterCloseFeatureRoutesOptions {
   auth: Auth;
   pool: Pool;
   env: ServerEnv;
-  neo4j?: Neo4jGraphDatabase;
+  graphDb?: GraphDatabase;
   hocuspocus?: Hocuspocus;
 }
 
@@ -62,8 +62,8 @@ export function registerCloseFeatureRoutes(app: FastifyInstance, opts: RegisterC
       const { project, subject } = await resolveVisibleProject(pool, org, req.params.projectSlug, session.user.id);
       if (!can(subject, 'view')) throw new ForbiddenError();
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project);
       const readiness = await closureReadiness(engine, req.params.docId);
       return { readiness };
     },
@@ -78,8 +78,8 @@ export function registerCloseFeatureRoutes(app: FastifyInstance, opts: RegisterC
       const { project, subject } = await resolveVisibleProject(pool, org, req.params.projectSlug, session.user.id);
       if (!can(subject, 'close_feature')) throw new ForbiddenError();
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project, hocuspocus);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project, hocuspocus);
       let result;
       try {
         result = await closeFeature(engine, req.params.docId, { by: `dev:${session.user.id}` });
@@ -126,8 +126,8 @@ export function registerCloseFeatureRoutes(app: FastifyInstance, opts: RegisterC
       const parsed = forceCloseFeatureInputSchema.safeParse(req.body);
       if (!parsed.success) throw new ValidationError('invalid body');
 
-      const neo4j = requireNeo4j(opts.neo4j);
-      const engine = resolvePgProjectEngine(pool, neo4j, org.id, project, hocuspocus);
+      const graphDb = requireGraphDb(opts.graphDb);
+      const engine = resolvePgProjectEngine(pool, graphDb, org.id, project, hocuspocus);
       let result;
       try {
         result = await forceCloseFeature(engine, req.params.docId, {

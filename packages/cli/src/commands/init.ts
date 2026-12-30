@@ -15,7 +15,7 @@ export interface InitCliOptions {
 
 /**
  * `prdm init` never opens a database context: it only writes local files and git hooks (SDD-002 "Proyecto activo"),
- * so it works before `NEO4J_PASSWORD`/Neo4j exist at all.
+ * so it works before `FALKORDB_PASSWORD`/FalkorDB exist at all.
  */
 async function runInit(deps: CliDeps, dir: string | undefined, options: InitCliOptions): Promise<void> {
   const target = resolve(deps.root, dir ?? '.');

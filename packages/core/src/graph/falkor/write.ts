@@ -7,9 +7,9 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { ConstraintType, EntityType } from 'falkordb';
 import { DOC_REL_TYPES, NODE_LABELS } from '../../domain/schema.js';
 import type { ProjectRef } from '../../project/types.js';
-import { buildEdgeRows, buildNodeRows, groupActors, ProjectFingerprintMismatch } from '../store-write.js';
+import { buildEdgeRows, buildNodeRows, groupActors, ProjectFingerprintMismatch } from '../snapshot-rows.js';
 import type { GraphSnapshot } from '../types.js';
-import { graphKey, type FalkorConnection } from './client.js';
+import type { FalkorConnection } from './client.js';
 import * as cypher from './queries.js';
 
 const BATCH = 500;
@@ -19,7 +19,7 @@ const PUBLISH_ATTEMPTS = 3;
 const SCHEMA_TIMEOUT_MS = 30_000;
 
 export async function assertOwner(connection: FalkorConnection, project: ProjectRef): Promise<void> {
-  const [row] = await connection.read<{ fingerprint: string | null }>(graphKey(project.id), cypher.PROJECT_FINGERPRINT_CHECK, { projectId: project.id });
+  const [row] = await connection.read<{ fingerprint: string | null }>(connection.keyFor(project.id), cypher.PROJECT_FINGERPRINT_CHECK, { projectId: project.id });
   if (row?.fingerprint && row.fingerprint !== project.root) throw new ProjectFingerprintMismatch(project.id, row.fingerprint);
 }
 
@@ -72,7 +72,7 @@ async function fill(connection: FalkorConnection, key: string, project: ProjectR
  * the swap and the snapshot is rebuilt.
  */
 export async function publishSnapshot(connection: FalkorConnection, project: ProjectRef, snapshot: GraphSnapshot): Promise<void> {
-  const live = graphKey(project.id);
+  const live = connection.keyFor(project.id);
   const shared = await (await connection.db()).connection;
   for (let attempt = 1; ; attempt += 1) {
     const shadow = `${live}:tmp:${randomUUID()}`;

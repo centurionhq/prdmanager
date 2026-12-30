@@ -23,7 +23,7 @@ function sendError(reply: FastifyReply, status: number, code: ApiError['error'][
 /**
  * Single central error handler (SDD-005 "Errores"): `ValidationError`/`NotFoundError` map to 400/404 with their
  * own message; anything else is logged in full server-side and reported to the client as a fixed
- * `"internal error"` string — never `err.message`, since a Neo4j driver error can embed its connection URI.
+ * `"internal error"` string — never `err.message`, since a graph driver error can embed its connection URI.
  */
 export function setErrorHandler(app: FastifyInstance): void {
   app.setErrorHandler((err: FastifyError | Error, request: FastifyRequest, reply: FastifyReply) => {

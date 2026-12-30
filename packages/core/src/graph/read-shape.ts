@@ -1,4 +1,4 @@
-/** What both graph engines do to the rows they read, apart from the query language. */
+/** What is done to the rows read from the graph, apart from the query language. */
 import { mirrorPathFor } from './paths.js';
 import { ageDaysFrom } from './work-order-age.js';
 import type { UntracedCommits, WorkOrderPage, WorkOrderSummary } from './types.js';

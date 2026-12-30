@@ -4,13 +4,18 @@ export interface FalkorConfig {
   host: string;
   port: number;
   password: string;
+  /** Keeps the graphs of one user of a shared instance apart from the rest (test runs). */
+  namespace?: string;
 }
 
-const PROJECT_KEY = /^prdm:\{(prj_[0-9a-f]{16})\}$/;
+const PROJECT_KEY = /^prdm:(?:([^:{}]+):)?\{prj_[0-9a-f]{16}\}$/;
 
-export const graphKey = (projectId: string): string => `prdm:{${projectId}}`;
+export const graphKey = (projectId: string, namespace?: string): string => `prdm:${namespace ? `${namespace}:` : ''}{${projectId}}`;
 
-export const isProjectKey = (key: string): boolean => PROJECT_KEY.test(key);
+export const isProjectKey = (key: string, namespace?: string): boolean => {
+  const match = PROJECT_KEY.exec(key);
+  return match !== null && match[1] === (namespace || undefined);
+};
 
 type Param = null | string | number | boolean | Param[] | { [key: string]: Param };
 
@@ -40,6 +45,14 @@ export class FalkorConnection {
   private opened: Promise<FalkorDB> | null = null;
 
   constructor(private readonly config: FalkorConfig) {}
+
+  keyFor(projectId: string): string {
+    return graphKey(projectId, this.config.namespace);
+  }
+
+  ownsKey(key: string): boolean {
+    return isProjectKey(key, this.config.namespace);
+  }
 
   db(): Promise<FalkorDB> {
     this.opened ??= this.open().catch((error: unknown) => {

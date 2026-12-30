@@ -5,13 +5,13 @@ import type { PrdmConfig } from '../../src/config.js';
 import { Engine } from '../../src/engine.js';
 import { createFeatureRequest, deriveFeedbackTitle, submitFeedback } from '../../src/feedback/ingest.js';
 import { dismissFeedback, markDuplicate, triageFeedback, triageFeedbackBatch } from '../../src/feedback/link.js';
-import type { Neo4jGraphDatabase } from '../../src/graph/database.js';
+import type { GraphDatabase } from '../../src/graph/types.js';
 import type { GraphStore } from '../../src/graph/types.js';
 import { createFixtureRepo, openTestDb, removeDir, testConfig, writeFiles } from '@prdm/testkit';
 
 let root: string;
 let config: PrdmConfig;
-let db: Neo4jGraphDatabase;
+let db: GraphDatabase;
 let store: GraphStore;
 let engine: Engine;
 
