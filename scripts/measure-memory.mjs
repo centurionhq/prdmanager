@@ -1,14 +1,16 @@
 #!/usr/bin/env node
 /**
- * SDD-171 (PRD-050): `npm run measure:memory -- --scenario <idle|copies> [--json] [--check] [--root DIR]`.
+ * SDD-171 (PRD-050): `npm run measure:memory -- --scenario <idle|tests|copies> [--json] [--check] [--root DIR]
+ * [-- comando]`.
  * Informa la memoria por componente. Solo mide: no enciende, apaga ni configura servicios, no lee `.env` y
  * no imprime líneas de comando ni variables de entorno.
  *
- * Códigos de salida: 0 midió; 1 con `--check` si algo excede; 2 no pudo medir.
+ * Códigos de salida: 0 midió; 1 con `--check` si algo excede; 2 no pudo medir. En `tests`, si el comando
+ * envuelto falla, sale con su código. Con `--json` la salida de ese comando va a stderr.
  */
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { readdir, readFile, readlink, realpath } from 'node:fs/promises';
-import { release, totalmem } from 'node:os';
+import { constants, release, totalmem } from 'node:os';
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -19,7 +21,7 @@ import { aggregateSamples, evaluateTargets, MIN_ACTIVE_COPIES } from './memory-l
 
 const DURATION_MS = 60_000;
 const INTERVAL_MS = 2000;
-const USAGE = 'uso: npm run measure:memory -- --scenario <idle|copies> [--json] [--check] [--root DIR]';
+const USAGE = 'uso: npm run measure:memory -- --scenario <idle|tests|copies> [--json] [--check] [--root DIR] [-- comando]';
 
 /** @param {string[]} argv */
 function parseCommandLine(argv) {
@@ -34,8 +36,9 @@ function parseCommandLine(argv) {
       root: { type: 'string', multiple: true, default: [] },
     },
   });
-  if (!['idle', 'copies'].includes(values.scenario)) throw new Error(USAGE);
-  if (command.length > 0) throw new Error(`--scenario ${values.scenario} no envuelve un comando. ${USAGE}`);
+  if (!['idle', 'tests', 'copies'].includes(values.scenario)) throw new Error(USAGE);
+  // El comando va con `tests` y solo con `tests`.
+  if ((values.scenario === 'tests') !== command.length > 0) throw new Error(USAGE);
   return { ...values, command };
 }
 
@@ -55,6 +58,28 @@ async function sampleForAMinute(deps, copies) {
     if (deps.now() - start >= DURATION_MS) return samples;
     await deps.sleep(INTERVAL_MS);
   }
+}
+
+/** Muestrea cada 2 s mientras corre el comando. */
+async function sampleWhileRunning(deps, copies, { command, json }) {
+  let finished = false;
+  const running = deps
+    .spawnCommand(command, { cwd: deps.cwd, toStderr: json })
+    .catch((error) => {
+      // El mensaje de Node trae el comando: solo se informa el código.
+      throw new Error(`no se pudo ejecutar el comando (${error.code})`, { cause: error });
+    })
+    .finally(() => {
+      finished = true;
+    });
+  // Se la espera más abajo; esto evita que un rechazo temprano quede sin atender.
+  running.catch(() => {});
+  const samples = [];
+  do {
+    samples.push(await takeSample(deps, copies));
+    await Promise.race([deps.sleep(INTERVAL_MS), running]);
+  } while (!finished);
+  return { samples, exitCode: await running };
 }
 
 /** Una copia cuenta como activa si lo estuvo en todas las muestras. */
@@ -135,14 +160,27 @@ export async function run(argv, deps) {
     const options = parseCommandLine(argv);
     const { copies, commit } = await prepare(deps, options.root);
     const takenAt = new Date(deps.now()).toISOString();
-    const samples = await sampleForAMinute(deps, copies);
+    const { samples, exitCode } =
+      options.scenario === 'tests'
+        ? await sampleWhileRunning(deps, copies, options)
+        : { samples: await sampleForAMinute(deps, copies), exitCode: 0 };
     const report = buildReport(deps, { scenario: options.scenario, samples, commit, takenAt });
     deps.stdout(options.json ? `${JSON.stringify(report)}\n` : formatTable(report));
+    if (exitCode) return exitCode;
     return options.check && report.checks.targets.some((target) => target.status === 'excede') ? 1 : 0;
   } catch (error) {
     deps.stderr(`measure:memory: ${error.message}\n`);
     return 2;
   }
+}
+
+/** El código del comando envuelto; si lo corta una señal, 128 más su número. */
+function spawnCommand([file, ...args], { cwd, toStderr }) {
+  return new Promise((done, fail) => {
+    const child = spawn(file, args, { cwd, stdio: ['inherit', toStderr ? 2 : 'inherit', 'inherit'] });
+    child.on('error', fail);
+    child.on('exit', (code, signal) => done(code ?? 128 + constants.signals[signal]));
+  });
 }
 
 /** @returns {import('./measure-memory.d.mts').CommandDeps} */
@@ -165,6 +203,7 @@ function systemDeps() {
     readdir: (path) => readdir(path),
     readlink: (path) => readlink(path),
     realpath: (path) => realpath(path),
+    spawnCommand,
   };
 }
 

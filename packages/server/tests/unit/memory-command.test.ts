@@ -58,6 +58,7 @@ function fakeMachine({
       if (args[0] === 'ps') return containers.map(([id]) => `${id}\n`).join('');
       return containers.map(([id, service], i) => [id, 500 + i, `/prdmanager-${service}`, service, 'prdmanager', '/repo'].join('\t')).join('\n');
     },
+    spawnCommand: async () => 0,
     realpath: async (path) => path,
     readdir: async () => [...processes.keys()].map(String),
     readlink: async (path) => {
@@ -202,5 +203,39 @@ describe('measure:memory', () => {
     const manifest = JSON.parse(await readFile(new URL('../../../../package.json', import.meta.url), 'utf8'));
 
     expect(manifest.scripts['measure:memory']).toBe('node scripts/measure-memory.mjs');
+  });
+});
+
+describe('measure:memory --scenario tests', () => {
+  it('muestrea mientras corre el comando, informa el pico y sale con su código', async () => {
+    const machine = fakeMachine();
+    let finish: (code: number) => void = () => {};
+    let sleeps = 0;
+    const { readFile: read, sleep } = machine.deps;
+    machine.deps.spawnCommand = () => new Promise((done) => (finish = done));
+    machine.deps.readFile = async (path) =>
+      path === '/proc/10/smaps_rollup' ? `Pss: ${sleeps === 1 ? 4096 : 1024} kB\nSwapPss: 0 kB\n` : read(path);
+    machine.deps.sleep = async (ms) => {
+      await sleep(ms);
+      if (++sleeps === 3) finish(7);
+    };
+
+    const code = await run(['--scenario', 'tests', '--json', '--', 'npm', 'test'], machine.deps);
+
+    expect(code).toBe(7);
+    const report = JSON.parse(machine.out());
+    expect(report).toMatchObject({ scenario: 'tests', samples: 3 });
+    expect(report.components[0]).toMatchObject({ component: 'server', bytes: 4096 * 1024 });
+  });
+
+  it('sin comando, o si no se puede lanzar, sale con 2 sin imprimirlo', async () => {
+    expect((await measure(['--scenario', 'tests'])).code).toBe(2);
+
+    const machine = fakeMachine();
+    machine.deps.spawnCommand = () => Promise.reject(Object.assign(new Error('spawn secreto ENOENT'), { code: 'ENOENT' }));
+
+    expect(await run(['--scenario', 'tests', '--', 'secreto'], machine.deps)).toBe(2);
+    expect(machine.err()).toMatch(/no se pudo ejecutar el comando \(ENOENT\)/);
+    expect(machine.err()).not.toContain('secreto');
   });
 });
