@@ -25,12 +25,12 @@ use axum::{
 };
 use bytes::Bytes;
 use futures_util::{Sink, SinkExt, StreamExt};
-use tokio::sync::{mpsc, Notify};
+use tokio::sync::mpsc;
 
 use super::{
     actor::{ConnectionId, RoomMessage, Rooms},
     limits::{Limits, Seat, Usage},
-    outbox::Outbox,
+    outbox::{Backlog, Outbox},
     permissions::{Access, DocumentName, Grant, Permissions},
     protocol::{self, ClientMessage},
 };
@@ -175,7 +175,7 @@ struct Socket<P, R> {
     identity: Identity,
     color: String,
     frames: mpsc::Sender<Bytes>,
-    overflow: Arc<Notify>,
+    backlog: Arc<Backlog>,
     open: HashMap<String, Open>,
     queue: Queue,
     authenticated: bool,
@@ -214,7 +214,7 @@ impl<P: Permissions, R: Rooms> Socket<P, R> {
             previous.tell(RoomMessage::Leave { connection }).await;
         }
         let queued = self.queue.take(address);
-        let outbox = Outbox::new(address, self.frames.clone(), self.overflow.clone());
+        let outbox = Outbox::new(address, self.frames.clone(), self.backlog.clone());
         let grant = match protocol::document_of(address).parse::<DocumentName>() {
             Ok(name) => self
                 .shared
@@ -415,11 +415,17 @@ impl<P: Permissions, R: Rooms> Socket<P, R> {
     }
 }
 
-async fn write(mut sink: impl Sink<Message> + Unpin, mut frames: mpsc::Receiver<Bytes>) {
+async fn write(
+    mut sink: impl Sink<Message> + Unpin,
+    mut frames: mpsc::Receiver<Bytes>,
+    backlog: Arc<Backlog>,
+) {
     while let Some(frame) = frames.recv().await {
+        let len = frame.len();
         if sink.send(Message::Binary(frame)).await.is_err() {
             return;
         }
+        backlog.sent(len);
     }
 }
 
@@ -431,10 +437,12 @@ async fn serve<P: Permissions, R: Rooms>(
     let (sink, mut stream) = socket.split();
     let (frames, outgoing) = mpsc::channel(OUTBOX_FRAMES);
     let (stop, stopped) = tokio::sync::oneshot::channel::<Option<(u16, &'static str)>>();
+    let backlog = Arc::<Backlog>::default();
+    let written = backlog.clone();
     let writer = tokio::spawn(async move {
         let mut sink = sink;
         let code = tokio::select! {
-            () = write(&mut sink, outgoing) => None,
+            () = write(&mut sink, outgoing, written) => None,
             code = stopped => code.ok().flatten(),
         };
         if let Some((code, reason)) = code {
@@ -457,7 +465,7 @@ async fn serve<P: Permissions, R: Rooms>(
         identity,
         color,
         frames,
-        overflow: Arc::default(),
+        backlog: backlog.clone(),
         open: HashMap::new(),
         queue: Queue::default(),
         authenticated: false,
@@ -467,7 +475,6 @@ async fn serve<P: Permissions, R: Rooms>(
     let every = socket.limits().revalidate;
     let mut revalidate = tokio::time::interval_at(tokio::time::Instant::now() + every, every);
     revalidate.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-    let overflow = socket.overflow.clone();
 
     let code = loop {
         let since = if socket.authenticated { heard } else { opened };
@@ -485,7 +492,7 @@ async fn serve<P: Permissions, R: Rooms>(
             },
             _ = revalidate.tick() => socket.revalidate().await,
             () = tokio::time::sleep_until(deadline) => Err(TIMEOUT),
-            () = overflow.notified() => Err(RESET),
+            () = backlog.overflow.notified() => Err(RESET),
         };
         if let Err(code) = result {
             break Some(code);

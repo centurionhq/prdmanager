@@ -1,12 +1,34 @@
 //! The way from a document's actor back to one connection. It writes the frames, so the actor never
 //! sees the wire format.
 
-use std::sync::Arc;
+use std::sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+};
 
 use bytes::Bytes;
 use tokio::sync::{mpsc, Notify};
 
 use super::protocol;
+
+/// Past this many bytes waiting, a socket takes no more: with one more frame, what a client that does
+/// not read can make the server hold. Frames alone would let each be a whole document.
+const BACKLOG_BYTES: usize = 32 * 1024 * 1024;
+
+/// What the documents of one socket have waiting for it.
+#[derive(Debug, Default)]
+pub(crate) struct Backlog {
+    bytes: AtomicUsize,
+    /// Tells the socket it fell behind.
+    pub(crate) overflow: Notify,
+}
+
+impl Backlog {
+    /// A frame reached the client.
+    pub(crate) fn sent(&self, len: usize) {
+        self.bytes.fetch_sub(len, Ordering::Relaxed);
+    }
+}
 
 /// One document of one socket, as its actor sees it. Every method returns at once, and `false` means
 /// the connection is gone or too slow: drop it.
@@ -14,25 +36,27 @@ use super::protocol;
 pub struct Outbox {
     address: Arc<str>,
     frames: mpsc::Sender<Bytes>,
-    /// Tells the socket it fell behind.
-    overflow: Arc<Notify>,
+    backlog: Arc<Backlog>,
 }
 
 // An actor may ignore the answer: a connection that fell behind is closed by its socket anyway.
 #[allow(clippy::must_use_candidate)]
 impl Outbox {
-    pub(crate) fn new(address: &str, frames: mpsc::Sender<Bytes>, overflow: Arc<Notify>) -> Self {
+    pub(crate) fn new(address: &str, frames: mpsc::Sender<Bytes>, backlog: Arc<Backlog>) -> Self {
         Self {
             address: address.into(),
             frames,
-            overflow,
+            backlog,
         }
     }
 
     pub(crate) fn send(&self, frame: Bytes) -> bool {
-        let sent = self.frames.try_send(frame).is_ok();
+        let len = frame.len();
+        let room = self.backlog.bytes.fetch_add(len, Ordering::Relaxed) <= BACKLOG_BYTES;
+        let sent = room && self.frames.try_send(frame).is_ok();
         if !sent {
-            self.overflow.notify_one();
+            self.backlog.sent(len);
+            self.backlog.overflow.notify_one();
         }
         sent
     }
@@ -65,10 +89,29 @@ impl Outbox {
     /// Drops the whole socket, so that the client connects again and sends what was not saved. A
     /// closed document it would not ask for again.
     pub(crate) fn disconnect(&self) {
-        self.overflow.notify_one();
+        self.backlog.overflow.notify_one();
     }
 
     pub fn close(&self, reason: &str) -> bool {
         self.send(protocol::close(&self.address, reason))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_socket_that_does_not_read_holds_a_bounded_number_of_bytes() {
+        let (frames, mut outgoing) = mpsc::channel(256);
+        let backlog = Arc::new(Backlog::default());
+        let outbox = Outbox::new("d", frames, backlog.clone());
+        let frame = Bytes::from(vec![0; BACKLOG_BYTES / 2]);
+        // The last one goes whole, however big: a document is never cut.
+        assert!((0..3).all(|_| outbox.send(frame.clone())));
+        assert!(!outbox.send(frame.clone()));
+
+        backlog.sent(outgoing.try_recv().unwrap().len());
+        assert!(outbox.send(frame));
     }
 }
