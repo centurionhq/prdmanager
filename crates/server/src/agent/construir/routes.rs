@@ -67,20 +67,28 @@ async fn read(
     Ok((parts, body, access))
 }
 
+/// What a conversation has to do with designs.
+#[derive(Clone, Copy)]
+struct Designs {
+    /// It has some of its own.
+    own: bool,
+    /// It writes a blueprint of a project that has, whose approved screens the turn cites: only Node
+    /// does that.
+    cites: bool,
+}
+
 /// The person's own conversation, with what decides who answers it.
 async fn conversation(
     state: &AppState,
     access: &ProjectAccess,
     params: &BTreeMap<String, String>,
-) -> Result<(Conversation, bool), ApiError> {
+) -> Result<(Conversation, Designs), ApiError> {
     let id = uuid_param(params, "conversation_id")?;
     let mut tx = state.tenant(&access.org_id).await?;
-    // Of a design: it has some, or it writes a blueprint of a project that has, whose approved screens
-    // the turn cites.
-    let found: Option<(Option<String>, Option<Value>, bool)> = sqlx::query_as(
+    let found: Option<(Option<String>, Option<Value>, bool, bool)> = sqlx::query_as(
         "SELECT d.doc_id, c.card, \
-                EXISTS(SELECT 1 FROM design_projects p WHERE p.conversation_id = c.id) \
-                OR coalesce(d.kind IN ('SDD', 'ADR') \
+                EXISTS(SELECT 1 FROM design_projects p WHERE p.conversation_id = c.id), \
+                coalesce(d.kind IN ('SDD', 'ADR') \
                     AND EXISTS(SELECT 1 FROM design_projects p WHERE p.project_id = c.project_id), false) \
          FROM agent_conversations c LEFT JOIN documents d ON d.id = c.document_id \
          WHERE c.org_id = $1 AND c.project_id = $2::uuid AND c.id = $3 AND c.owner_id = $4 \
@@ -92,10 +100,11 @@ async fn conversation(
     .bind(&access.user_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let (document, card, designs) = found.ok_or_else(ApiError::not_found)?;
+    let (document, card, own, cites) = found.ok_or_else(ApiError::not_found)?;
     // Read as Node reads it, its keys in the order of the schema.
     let card = card.as_ref().and_then(&*CARD);
-    Ok((Conversation { id, document, card }, designs))
+    let conversation = Conversation { id, document, card };
+    Ok((conversation, Designs { own, cites }))
 }
 
 /// `sendConstruirMessageInputSchema`; `None` in the second place when the turn is about a design.
@@ -180,7 +189,7 @@ impl Gate {
         let (parts, body, access) = read(state, request, MAX_BODY).await?;
         let (message, design) = said(&body)?;
         let (conversation, designs) = conversation(state, &access, &params).await?;
-        if design || designs {
+        if designs.cites || ((design || designs.own) && !self.shared.settings.design_turns) {
             return Ok(Outcome::Node(parts, body));
         }
         if let Some(limited) = routes::limited(&self.shared, &access.user_id) {
@@ -206,7 +215,8 @@ impl Gate {
             .ok_or_else(invalid_body)?;
         let (conversation, designs) = conversation(state, &access, &params).await?;
         let card = conversation.card.clone();
-        if card.as_ref().is_some_and(|card| !cards::ours(card)) || designs {
+        let relayed = designs.cites || (designs.own && !self.shared.settings.design_turns);
+        if card.as_ref().is_some_and(|card| !cards::ours(card)) || relayed {
             return Ok(Outcome::Node(parts, body));
         }
         if let Some(limited) = routes::limited(&self.shared, &access.user_id) {
