@@ -1,0 +1,188 @@
+//! Sending comments to the designer (`design/send-comments.ts`) and one design job by its id
+//! (`api/design-jobs.ts`). The job is queued where Node's worker takes it. The list of jobs, which says
+//! what the model and the quotas allow, and the stream of events stay in Node.
+
+use std::collections::{HashMap, HashSet};
+
+use chrono::{NaiveTime, Utc};
+use prdm_design_html::locks::all_under_lock;
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use super::{
+    requests,
+    routes::{ok, Answer, Call, Stop},
+};
+use crate::{
+    designs::{is_uuid, iso},
+    error::ApiError,
+    jobs::{queue_position, Job, JobKind, JobsError, Limit, NewJob, Queue},
+    permissions::Action,
+};
+
+/// `MAX_QUEUED_DESIGN_JOBS`: the queue is one for every organization.
+const MAX_QUEUED: i64 = 5;
+const MAX_SENT: usize = 20;
+
+fn queue(call: &Call) -> Queue {
+    Queue::new(call.state.pool().clone(), &call.access.org_id)
+}
+
+async fn view(call: &Call, job: &Job) -> Result<Value, Stop> {
+    let position = match job.status.as_str() {
+        "queued" => queue_position(call.state.pool(), job.id).await?,
+        _ => None,
+    };
+    let mut answer = json!({
+        "id": job.id, "designId": job.design_id, "status": job.status, "attempt": job.attempt,
+        "queuePosition": position, "errorCode": job.error_code, "createdAt": iso(job.created_at),
+        "startedAt": job.started_at.map(iso), "finishedAt": job.finished_at.map(iso),
+    });
+    if job.status == "running" {
+        let event = queue(call).latest_event_of_type(job.id, "progress").await?;
+        if let Some(progress) = event.as_ref().and_then(progress) {
+            answer["progress"] = progress;
+        }
+    }
+    Ok(answer)
+}
+
+/// `progressSchema`: what a running job last said of how far it is.
+fn progress(event: &Value) -> Option<Value> {
+    let step = event["step"].as_u64()?;
+    let total = event["total"].as_u64().filter(|total| *total > 0)?;
+    let label = requests::text(&event["label"], 0, 200)?;
+    Some(json!({ "step": step, "total": total, "label": label }))
+}
+
+/// Queues a design job, within the day's and the queue's limits; over them, Node says so.
+async fn enqueue(call: &Call, design: Uuid, request: Value, per_day: i64) -> Result<Value, Stop> {
+    let limit = Limit {
+        since: Utc::now().date_naive().and_time(NaiveTime::MIN).and_utc(),
+        max: per_day,
+        max_queued: Some(MAX_QUEUED),
+        one_active_per_design: true,
+        request_format: None,
+        except_format: None,
+    };
+    let job = NewJob::new(design, request, &call.access.user_id);
+    let made = match queue(call).create(&job, &limit).await {
+        Ok(Some(job)) => job,
+        Ok(None) | Err(JobsError::DesignBusy | JobsError::QueueFull) => return Err(Stop::Node),
+        Err(JobsError::Database(error)) => return Err(error.into()),
+    };
+    view(call, &made).await
+}
+
+/// Comments sent together to the designer: all of them or none, and none it could not act on.
+pub(super) async fn send_comments(call: &Call, per_day: i64) -> Result<Answer, Stop> {
+    let design = call.design(Action::UseAgent).await?;
+    // The job writes the design: it asks the same of whoever starts it.
+    call.require(Action::EditDocument)?;
+    let body = call.body()?;
+    let body = requests::object(&body, &["commentIds"], &[]).ok_or(Stop::Node)?;
+    let asked = body["commentIds"].as_array().ok_or(Stop::Node)?;
+    if !(1..=MAX_SENT).contains(&asked.len()) {
+        return Err(Stop::Node);
+    }
+    let mut seen = HashSet::new();
+    let mut ids = Vec::new();
+    for value in asked {
+        let id = value.as_str().filter(|id| is_uuid(id)).ok_or(Stop::Node)?;
+        if seen.insert(id) {
+            ids.push(id);
+        }
+    }
+    let mut tx = call.state.tenant(&call.access.org_id).await?;
+    let comments: Vec<(String, String, Value, String)> = sqlx::query_as(
+        "SELECT id::text, path, anchor, status::text FROM design_comments WHERE design_id = $1",
+    )
+    .bind(design.id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let revision: i32 = sqlx::query_scalar("SELECT revision FROM design_projects WHERE id = $1")
+        .bind(design.id)
+        .fetch_one(&mut *tx)
+        .await?;
+    drop(tx);
+    let mut targets: HashMap<&str, Vec<&str>> = HashMap::new();
+    let mut on_elements = true;
+    for id in &ids {
+        let found = comments.iter().find(|comment| comment.0 == *id);
+        let (_, path, anchor, status) = found.ok_or(Stop::Node)?;
+        if status != "open" {
+            return Err(Stop::Node);
+        }
+        match anchor["elementId"].as_str() {
+            Some(element) => targets.entry(path).or_default().push(element),
+            None => on_elements = false,
+        }
+    }
+    // All of them on locked elements: there would be nothing the designer could do.
+    if on_elements {
+        let store = call.store();
+        let locks = store.list_locks(design.id).await?;
+        let mut all = true;
+        for (path, elements) in targets {
+            let locked: Vec<&str> = locks
+                .iter()
+                .filter(|lock| lock.path == path)
+                .map(|lock| lock.element_id.as_str())
+                .collect();
+            let file = store.read_file(design.id, path).await?;
+            let content = file.map_or_default(|file| file.content);
+            all = all && all_under_lock(&content, &locked, &elements);
+        }
+        if all {
+            return Err(Stop::Node);
+        }
+    }
+    let request = json!({
+        "brief": "Resolver los comentarios enviados", "change": true,
+        "baseRevision": revision, "commentIds": ids,
+    });
+    ok(json!({ "job": enqueue(call, design.id, request, per_day).await? }))
+}
+
+/// A design job of one of this project's designs; anything else is not found.
+async fn find(call: &Call, action: Action) -> Result<Job, Stop> {
+    call.require(action)?;
+    let id = call.id("job_id").map_err(|_| ApiError::not_found())?;
+    let job = queue(call).find(id).await?;
+    let job = job
+        .filter(|job| job.kind == JobKind::Design.as_str())
+        .ok_or_else(ApiError::not_found)?;
+    let mut tx = call.state.tenant(&call.access.org_id).await?;
+    let ours: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM design_projects WHERE id = $1 AND project_id = $2::uuid)",
+    )
+    .bind(job.design_id)
+    .bind(&call.access.project_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if ours {
+        Ok(job)
+    } else {
+        Err(ApiError::not_found().into())
+    }
+}
+
+pub(super) async fn detail(call: &Call) -> Result<Answer, Stop> {
+    let job = find(call, Action::View).await?;
+    ok(json!({ "job": view(call, &job).await? }))
+}
+
+pub(super) async fn cancel(call: &Call) -> Result<Answer, Stop> {
+    let job = find(call, Action::UseAgent).await?;
+    let cancelled = queue(call).request_cancel(job.id).await?;
+    let cancelled = cancelled.ok_or_else(ApiError::not_found)?;
+    ok(json!({ "job": view(call, &cancelled).await? }))
+}
+
+pub(super) async fn retry(call: &Call, per_day: i64) -> Result<Answer, Stop> {
+    let job = find(call, Action::UseAgent).await?;
+    if !matches!(job.status.as_str(), "failed" | "cancelled") {
+        return Err(Stop::Node);
+    }
+    ok(json!({ "job": enqueue(call, job.design_id, job.request, per_day).await? }))
+}

@@ -52,6 +52,13 @@ pub struct Settings {
     pub(crate) node_env: Option<String>,
     /// `/api/auth/*`, served here. `None`, the default, forwards it to Node.
     pub(crate) auth: Option<AuthRoutes>,
+    /// `PRDM_GATEWAY_DESIGN=1`: the design routes are served here. Off by default.
+    pub(crate) design: bool,
+    /// `PRDM_DESIGN_JOBS_PER_DAY`, 20 unless said otherwise.
+    pub(crate) design_jobs_per_day: i64,
+    /// `PRDM_GATEWAY_ROUTES=1`: the MCP methods and routes of the app that were left to Node
+    /// (WO-1364). Off by default.
+    pub(crate) routes: bool,
 }
 
 /// What `/api/auth/*` needs besides the rest.
@@ -65,6 +72,15 @@ pub(crate) struct AuthRoutes {
 impl std::fmt::Debug for Settings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("state::Settings")
+    }
+}
+
+/// A switch that is off unless it says `1`.
+fn flag(name: &str, value: Option<&str>) -> Result<bool, String> {
+    match value {
+        None | Some("0") => Ok(false),
+        Some("1") => Ok(true),
+        Some(_) => Err(format!("{name} must be 0 or 1")),
     }
 }
 
@@ -147,7 +163,15 @@ impl Settings {
             }),
             Some(_) => return Err("PRDM_GATEWAY_AUTH must be 0 or 1".into()),
         };
+        let design = flag("PRDM_GATEWAY_DESIGN", var("PRDM_GATEWAY_DESIGN").as_deref())?;
+        let design_jobs_per_day = var("PRDM_DESIGN_JOBS_PER_DAY")
+            .map_or(Ok(20), |value| value.parse::<u32>())
+            .ok()
+            .filter(|per_day| *per_day > 0)
+            .ok_or("PRDM_DESIGN_JOBS_PER_DAY must be a positive integer")?;
+        let routes = flag("PRDM_GATEWAY_ROUTES", var("PRDM_GATEWAY_ROUTES").as_deref())?;
         Ok(Some(Self {
+            routes,
             database,
             secret,
             public_url,
@@ -156,6 +180,8 @@ impl Settings {
             falkor_url: format!("falkor://:{password}@{host}:{port}"),
             trusted_origins,
             auth,
+            design,
+            design_jobs_per_day: design_jobs_per_day.into(),
             namespace: var("FALKORDB_GRAPH_NAMESPACE"),
             live_docs,
             node_env: var("NODE_ENV"),

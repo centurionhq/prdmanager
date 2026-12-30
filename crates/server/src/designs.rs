@@ -42,6 +42,58 @@ pub(crate) fn router() -> Router<AppState> {
 }
 
 /// `z.uuid()`: what is not one is not found.
+/// The name of a design system the server ships.
+pub(crate) fn shipped_system_name(id: &str) -> Option<&'static str> {
+    let found = SHIPPED_SYSTEMS.iter().find(|(shipped, _)| *shipped == id);
+    found.map(|(_, name)| *name)
+}
+
+/// The DTO of one design of the project.
+pub(crate) async fn design_dto(
+    tx: &mut Transaction<'static, Postgres>,
+    access: &ProjectAccess,
+    id: &str,
+) -> Result<Option<Value>, ApiError> {
+    let filter = Filter {
+        design: Some(id),
+        ..Filter::default()
+    };
+    let found = read_designs(tx, access, filter).await?.pop();
+    Ok(found.map(|design| json!(design)))
+}
+
+/// The designs as the MCP lists them (`api/mcp-designs.ts`).
+pub(crate) async fn mcp_summaries(
+    tx: &mut Transaction<'static, Postgres>,
+    access: &ProjectAccess,
+    design: Option<&str>,
+    document: Option<&str>,
+) -> Result<Vec<Value>, ApiError> {
+    let filter = Filter {
+        design,
+        document,
+        ..Filter::default()
+    };
+    let designs = read_designs(tx, access, filter).await?;
+    Ok(designs
+        .into_iter()
+        .map(|design| {
+            json!({
+                "designId": design.id, "title": design.title, "kind": design.kind,
+                "revision": design.revision, "documentId": design.doc_id,
+                "sectionAnchor": design.section_anchor,
+                "approvedRevision": design.approval.map(|approval| approval.revision),
+                "updatedAt": design.updated_at,
+            })
+        })
+        .collect())
+}
+
+/// A design system the server ships, as opposed to one of a project.
+pub(crate) fn is_shipped_system(id: &str) -> bool {
+    SHIPPED_SYSTEMS.iter().any(|(shipped, _)| *shipped == id)
+}
+
 pub(crate) fn is_uuid(value: &str) -> bool {
     static UUID: LazyLock<Option<Regex>> = LazyLock::new(|| {
         Regex::new(

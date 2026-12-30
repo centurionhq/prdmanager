@@ -14,7 +14,9 @@ use super::{
     Call, Stop,
 };
 use crate::{
+    auth::ProjectAccess,
     engine::{self, EngineTx, Project},
+    error::ApiError,
     graph_reads::{self, locale_compare},
     permissions::Action,
     query::Query,
@@ -24,6 +26,7 @@ use crate::{
         frontmatter_render::render_document,
         triage::{self, Candidate, Decision, Reason, Settings},
     },
+    state::AppState,
     store::{code_state, documents, StoreError},
 };
 
@@ -110,7 +113,7 @@ fn item(doc: &ParsedDoc) -> Value {
 }
 
 /// `projects.settings.triage`, with its defaults, and how many candidates to ask for.
-async fn settings(call: &Call) -> Result<(Settings, i64), Stop> {
+async fn settings(state: &AppState, access: &ProjectAccess) -> Result<(Settings, i64), Stop> {
     #[derive(Deserialize)]
     #[serde(default)]
     struct Triage {
@@ -129,10 +132,10 @@ async fn settings(call: &Call) -> Result<(Settings, i64), Stop> {
             }
         }
     }
-    let mut tx = call.state.tenant(&call.access.org_id).await?;
+    let mut tx = state.tenant(&access.org_id).await?;
     let stored: Option<Value> =
-        sqlx::query_scalar("SELECT settings->'triage' FROM projects WHERE id = $1")
-            .bind(call.project)
+        sqlx::query_scalar("SELECT settings->'triage' FROM projects WHERE id = $1::uuid")
+            .bind(&access.project_id)
             .fetch_one(&mut *tx)
             .await?;
     let stored = stored.map(serde_json::from_value::<Triage>).transpose();
@@ -146,10 +149,14 @@ async fn settings(call: &Call) -> Result<(Settings, i64), Stop> {
 }
 
 /// The label of a node of the graph and the text the fulltext index covers.
-async fn node(call: &Call, id: &str) -> Result<Option<(String, String)>, Stop> {
+async fn node(
+    state: &AppState,
+    access: &ProjectAccess,
+    id: &str,
+) -> Result<Option<(String, String)>, Stop> {
     let params = vec![("id", FalkorValue::String(id.to_owned()))];
-    let graph = &call.access.graph_project_id;
-    let rows = call.state.graph_rows(graph, NODE, params).await?;
+    let graph = &access.graph_project_id;
+    let rows = state.graph_rows(graph, NODE, params).await?;
     Ok(rows.into_iter().next().map(|row| {
         let label = row.first().and_then(Value::as_str).unwrap_or_default();
         let node = row.get(1).cloned().unwrap_or_default();
@@ -171,11 +178,15 @@ async fn node(call: &Call, id: &str) -> Result<Option<(String, String)>, Stop> {
 }
 
 /// How a text links to the features: those it mentions, the search hits and what was decided.
-async fn rank(call: &Call, body: &str) -> Result<(Vec<String>, Vec<Value>, Decision), Stop> {
-    let (settings, max) = settings(call).await?;
+async fn rank(
+    state: &AppState,
+    access: &ProjectAccess,
+    body: &str,
+) -> Result<(Vec<String>, Vec<Value>, Decision), Stop> {
+    let (settings, max) = settings(state, access).await?;
     let mut mentions = Vec::new();
     for id in triage::feature_mentions(body) {
-        if node(call, &id)
+        if node(state, access, &id)
             .await?
             .is_some_and(|(label, _)| label == "Feature")
         {
@@ -183,8 +194,7 @@ async fn rank(call: &Call, body: &str) -> Result<(Vec<String>, Vec<Value>, Decis
         }
     }
     let limit = max.clamp(1, 100);
-    let hits =
-        graph_reads::search_hits(&call.state, &call.access, body, Some("Feature"), limit).await?;
+    let hits = graph_reads::search_hits(state, access, body, Some("Feature"), limit).await?;
     let mut found: Vec<Candidate> = hits
         .iter()
         .map(|hit| Candidate {
@@ -195,7 +205,9 @@ async fn rank(call: &Call, body: &str) -> Result<(Vec<String>, Vec<Value>, Decis
         .collect();
     // Only the top one can be linked by its score.
     if let Some(top) = found.first_mut() {
-        top.text = node(call, &top.id).await?.map_or_default(|(_, text)| text);
+        top.text = node(state, access, &top.id)
+            .await?
+            .map_or_default(|(_, text)| text);
     }
     let decision = triage::decide(body, &mentions, &found, settings);
     Ok((mentions, hits, decision))
@@ -208,7 +220,7 @@ pub(super) async fn candidates(call: &Call) -> Result<Value, Stop> {
         .iter()
         .find(|d| d.id() == call.id && matches!(d.kind(), "FB" | "ART"))
         .ok_or(Stop::Node)?;
-    let (mentions, hits, decision) = rank(call, &doc.node.body).await?;
+    let (mentions, hits, decision) = rank(&call.state, &call.access, &doc.node.body).await?;
     let candidates: Vec<Value> = hits
         .iter()
         .map(|hit| {
@@ -224,6 +236,24 @@ pub(super) async fn candidates(call: &Call) -> Result<Value, Stop> {
             json!({ "featureId": hit["id"], "score": hit["score"], "reason": reason })
         })
         .collect();
+    Ok(json!({
+        "mentions": mentions,
+        "candidates": candidates,
+        "autoLinkTo": decision.auto_link_to,
+        "reason": decision.reason,
+        "proposal": decision.proposal,
+    }))
+}
+
+/// `triageText`, for the MCP tool.
+pub(crate) async fn triage_text(
+    state: &AppState,
+    access: &ProjectAccess,
+    text: &str,
+) -> Result<Value, ApiError> {
+    let (mentions, candidates, decision) = rank(state, access, text)
+        .await
+        .map_err(|_| ApiError::internal("the text could not be ranked"))?;
     Ok(json!({
         "mentions": mentions,
         "candidates": candidates,
@@ -257,7 +287,7 @@ pub(super) async fn submit(call: &Call) -> Result<Value, Stop> {
 
     // Ranked before the lock: it takes connections of its own, and many calls holding one while they
     // wait for the project would leave the pool without them.
-    let (_, hits, decision) = rank(call, text).await?;
+    let (_, hits, decision) = rank(&call.state, &call.access, text).await?;
     let mut tx = call.begin().await?;
     let project = tx.project().clone();
     if needs_node_for_work_orders(tx.conn(), project.id, call.state.live_docs()).await? {
@@ -296,8 +326,14 @@ pub(super) async fn submit(call: &Call) -> Result<Value, Stop> {
     let path = format!("{folder}/{id}-{}.md", slugify(&title));
     tx.create_document(&path, &content).await?;
     engine::refresh(&mut tx).await?;
-    call.audit(tx.conn(), "mcp.submit_feedback", &id, json!({}))
-        .await?;
+    // The tool and the route of the app name the write differently.
+    let (action, metadata) = if call.mcp.is_some() {
+        ("mcp.submit_feedback", json!({}))
+    } else {
+        let metadata = json!({ "reason": decision.reason, "linkedTo": decision.auto_link_to });
+        ("feedback.submitted", metadata)
+    };
+    call.audit(tx.conn(), action, &id, metadata).await?;
     call.commit(tx).await?;
     Ok(json!({
         "id": id,

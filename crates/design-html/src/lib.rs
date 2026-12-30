@@ -22,13 +22,16 @@
     clippy::format_push_string
 )]
 
+pub mod anchors;
 pub mod checks;
+pub mod contrast;
 pub mod deck;
 pub mod dom;
 pub mod element_css;
 pub mod ids;
 mod js;
 pub mod lint;
+pub mod locks;
 pub mod parse;
 pub mod patch;
 pub mod paths;
@@ -36,4 +39,6 @@ pub mod sanitize;
 pub mod serialize;
 mod sink;
 pub mod slides;
+pub mod system;
 pub mod tokens;
+pub mod validate;

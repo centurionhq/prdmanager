@@ -1,0 +1,487 @@
+//! The design routes of the gateway against a real Postgres, and against what Node makes of the same data
+//! (`support/design_oracle.ts`). Needs `npm ci`, a throwaway Postgres (top of `tests/auth.rs`) and
+//! `cargo test --test design_routes -- --ignored`.
+
+mod support;
+
+#[path = "support/postgres.rs"]
+mod postgres;
+
+use std::{net::SocketAddr, process::Command, sync::Arc};
+
+use axum::{routing::any, Router};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use hmac::{Hmac, Mac};
+use prdm_server::{
+    auth::{issue_csrf, session_cookie_name},
+    design::{Author, DesignStore, NativeScreens, NewDesign, Origin},
+};
+use reqwest::Method;
+use serde_json::{json, Value};
+use sha2::Sha256;
+use uuid::Uuid;
+
+const SECRET: &str = "test-secret-test-secret-test-secret-0001";
+const PROJECT: Uuid = Uuid::from_u128(1);
+const SEED: &str = r#"
+INSERT INTO "user" (id, name, email, "createdAt", "updatedAt")
+  VALUES ('u', 'Ana', 'u@example.test', now(), now()), ('v', 'Vero', 'v@example.test', now(), now());
+INSERT INTO session (id, token, "userId", "expiresAt", "createdAt", "updatedAt")
+  SELECT id, 'token-' || id, id, now() + interval '1 day', now(), now() FROM "user";
+INSERT INTO organization (id, name, slug, "createdAt") VALUES ('o1', 'One', 'one', now());
+INSERT INTO member (id, "organizationId", "userId", role, "createdAt") VALUES
+  ('m1', 'o1', 'u', 'owner', now()), ('m2', 'o1', 'v', 'member', now());
+INSERT INTO projects (id, org_id, slug, name, graph_project_id) VALUES
+  ('00000000-0000-0000-0000-000000000001', 'o1', 'p', 'P', 'prj_0000000000000001');
+INSERT INTO project_members (project_id, user_id, org_id, role)
+  VALUES ('00000000-0000-0000-0000-000000000001', 'v', 'o1', 'viewer');
+INSERT INTO api_tokens (org_id, kind, user_id, name, prefix, secret_hash, scopes, expires_at, created_by)
+  VALUES ('o1', 'personal', 'u', 'mcp', 'mcp', encode(sha256(convert_to(rpad('mcp', 32, '-'), 'UTF8')), 'hex'),
+          ARRAY['mcp:read', 'mcp:write'], now() + interval '1 day', 'u');
+INSERT INTO documents (id, org_id, project_id, doc_id, kind, title, source_path, origin, workflow_state,
+                       published_version_id)
+  VALUES ('00000000-0000-0000-0000-0000000000d1', 'o1', '00000000-0000-0000-0000-000000000001', 'PRD-001',
+          'PRD', 'Doc', 'docs/PRD-001.md', 'collab', 'published', '00000000-0000-0000-0000-0000000000f1');
+INSERT INTO document_versions (id, org_id, document_id, version_no, reason, rendered_markdown, content_hash)
+  VALUES ('00000000-0000-0000-0000-0000000000f1', 'o1', '00000000-0000-0000-0000-0000000000d1', 1,
+          'published', '', 'h');
+"#;
+
+const STYLE: &str = ":root { --accent: #336699; }\n.a { color: var(--accent) }\n";
+const SCREEN: &str = concat!(
+    "<!doctype html>\n<html><head><link rel=\"stylesheet\" href=\"s.css\"></head>\n",
+    "<body data-cn-id=\"body\">\n<h1 data-cn-id=\"title\">Hola</h1>\n",
+    "<p class=\"a\" data-cn-id=\"text\">Texto &amp; más</p>\n</body></html>\n",
+);
+
+struct Client {
+    gateway: SocketAddr,
+    user: &'static str,
+}
+
+impl Client {
+    async fn send(&self, method: Method, path: &str, body: Option<Value>) -> (u16, Value) {
+        let token = format!("token-{}", self.user);
+        let mut mac = Hmac::<Sha256>::new_from_slice(SECRET.as_bytes()).unwrap();
+        mac.update(token.as_bytes());
+        let signature = STANDARD.encode(mac.finalize().into_bytes());
+        let name = session_cookie_name(None, "http://localhost");
+        let csrf = issue_csrf(&axum::http::HeaderMap::new(), false);
+        let secret = csrf.set_cookie.unwrap();
+        let secret = secret.split(';').next().unwrap();
+        let url = format!(
+            "http://{}/api/app/organizations/one/projects/p/{path}",
+            self.gateway
+        );
+        let mut request = reqwest::Client::new()
+            .request(method, url)
+            .header("cookie", format!("{name}={token}.{signature}; {secret}"))
+            .header("x-csrf-token", csrf.token)
+            .header("sec-fetch-site", "same-origin");
+        if let Some(body) = body {
+            request = request
+                .header("content-type", "application/json")
+                .body(body.to_string());
+        }
+        let response = request.send().await.unwrap();
+        let status = response.status().as_u16();
+        let text = response.text().await.unwrap();
+        let body = serde_json::from_str(&text).unwrap_or(Value::String(text));
+        (status, body)
+    }
+
+    async fn get(&self, path: &str) -> (u16, Value) {
+        self.send(Method::GET, path, None).await
+    }
+
+    async fn post(&self, path: &str, body: Value) -> (u16, Value) {
+        self.send(Method::POST, path, Some(body)).await
+    }
+}
+
+async fn gateway(database: &str, design: bool) -> SocketAddr {
+    let upstream = support::serve(Router::new().fallback(any(|| async { "node" }))).await;
+    let config = prdm_server::config::Config::from_vars(|name| {
+        Some(match name {
+            "PRDM_GATEWAY_UPSTREAM" => format!("http://{upstream}"),
+            "DATABASE_URL" => database.to_owned(),
+            "BETTER_AUTH_SECRET" => SECRET.into(),
+            "PRDM_PUBLIC_URL" => "http://localhost".into(),
+            "FALKORDB_PASSWORD" => "unused".into(),
+            "PRDM_GATEWAY_DESIGN" if design => "1".into(),
+            _ => return None,
+        })
+    })
+    .unwrap();
+    support::serve(prdm_server::app(&config)).await
+}
+
+async fn design(store: &DesignStore, kind: &str, files: &[(&str, &str)]) -> Uuid {
+    let id = store
+        .create(NewDesign::new(PROJECT, "T", kind, "u"))
+        .await
+        .unwrap();
+    let author = Author::new("u", Origin::Agent, "lo que se pidió");
+    store.replace_files(id, files, &author).await.unwrap();
+    id
+}
+
+/// One `tools/call`: the data inside the fence of its answer, or `"node"`.
+async fn tool(gateway: SocketAddr, name: &str, arguments: Value) -> Value {
+    let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": { "name": name, "arguments": arguments } });
+    let secret = format!("{:-<32}", "mcp");
+    let answer = reqwest::Client::new()
+        .post(format!("http://{gateway}/mcp/prj_0000000000000001"))
+        .bearer_auth(format!("prdm_pat_000000000000000068.{secret}"))
+        .header("accept", "application/json, text/event-stream")
+        .header("content-type", "application/json")
+        .body(call.to_string())
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    if answer == "node" {
+        return answer.into();
+    }
+    let data = answer.lines().find_map(|line| line.strip_prefix("data: {"));
+    let message = data.map_or_else(|| answer.clone(), |rest| format!("{{{rest}"));
+    let message: Value = serde_json::from_str(&message).unwrap_or_else(|_| panic!("{answer}"));
+    let text = message["result"]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{answer}"));
+    serde_json::from_str(text.lines().nth(2).unwrap()).unwrap()
+}
+
+/// What a refusal looks like here: the request went on to Node.
+fn node() -> (u16, Value) {
+    (200, Value::String("node".into()))
+}
+
+fn oracle(database: &str, request: &Value) -> Value {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+    let run = Command::new("node")
+        .args(["--import", "tsx", "--conditions=@prdm/source"])
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/support/design_oracle.ts"
+        ))
+        .args([database, &request.to_string()])
+        .current_dir(root)
+        .output()
+        .expect("node runs");
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    serde_json::from_slice(&run.stdout).unwrap()
+}
+
+#[tokio::test]
+#[ignore = "needs a throwaway Postgres, see the top of this file"]
+#[allow(clippy::too_many_lines)] // one story, told in order
+async fn what_the_gateway_writes_is_what_node_would() {
+    let (pool, database) = postgres::database_with_url(SEED).await;
+    let off = gateway(&database, false).await;
+    let gateway = gateway(&database, true).await;
+    let ana = Client { gateway, user: "u" };
+    let vero = Client { gateway, user: "v" };
+    let store = DesignStore::new(pool, "o1", Arc::new(NativeScreens));
+    let files = [("index.html", SCREEN), ("s.css", STYLE)];
+    let id = design(&store, "web_prototype", &files).await;
+    let twin = design(&store, "web_prototype", &files).await;
+    let at = |rest: &str| format!("designs/{id}/{rest}");
+
+    let flag_off = Client {
+        gateway: off,
+        user: "u",
+    };
+    let undo = json!({ "expectedRevision": 1 });
+    assert_eq!(flag_off.post(&at("undo"), undo).await, node());
+    let (status, file) = ana.get(&at("file?path=index.html")).await;
+    assert_eq!((status, &file["file"]["version"]), (200, &json!(1)));
+
+    let edit = |operation: Value, version: i32| json!({ "path": "index.html", "expectedVersion": version, "operations": [operation] });
+    let set_text =
+        |element: &str, value: &str| json!({ "kind": "set-text", "id": element, "value": value });
+    assert_eq!(
+        vero.post(&at("edit"), edit(set_text("text", "x"), 1))
+            .await
+            .0,
+        403
+    );
+    let lock = json!({ "path": "index.html", "elementId": "title" });
+    let (status, locked) = ana.post(&at("locks"), lock).await;
+    assert_eq!(
+        (status, &locked["lock"]["lockedByName"]),
+        (200, &json!("Ana"))
+    );
+
+    // The same operations here and, over the twin, in Node's store.
+    let edits = [
+        set_text("text", "nuevo <texto>"),
+        set_text("title", "prohibido"),
+        json!({ "kind": "set-link", "id": "text", "href": "https://x.test" }),
+        json!({ "kind": "set-style", "id": "text", "styles": { "color": "red" } }),
+        json!({ "kind": "set-block", "id": "text", "block": "h2" }),
+    ];
+    let mut version = 1;
+    let mut applied = Vec::new();
+    for operation in &edits {
+        let answer = ana
+            .post(&at("edit"), edit(operation.clone(), version))
+            .await;
+        if answer == node() {
+            applied.push(false);
+        } else {
+            assert_eq!(answer.0, 200, "{answer:?}");
+            version += 1;
+            assert_eq!(answer.1["file"]["version"], version);
+            applied.push(true);
+        }
+    }
+    assert_eq!(applied, [true, false, false, true, true]);
+    store.lock(twin, "index.html", "title", "u").await.unwrap();
+
+    let comment = |element: &str| json!({ "path": "index.html", "anchor": { "type": "element", "elementId": element }, "body": " mirar " });
+    let (status, made) = ana.post(&at("comments"), comment("text")).await;
+    assert_eq!(
+        (status, &made["comment"]["anchorState"]),
+        (200, &json!("current"))
+    );
+    assert_eq!(ana.post(&at("comments"), comment("nope")).await, node());
+    assert_eq!(vero.post(&at("comments"), comment("text")).await.0, 403);
+    let comment_id = made["comment"]["id"].as_str().unwrap().to_owned();
+    let patched = ana
+        .send(
+            Method::PATCH,
+            &at(&format!("comments/{comment_id}")),
+            Some(json!({ "status": "resolved" })),
+        )
+        .await;
+    assert_eq!(patched.1["comment"]["resolvedBy"], "u");
+    // Resolved, it cannot be sent; open again, it queues one job, and only one per design.
+    let chosen = json!({ "commentIds": [comment_id] });
+    assert_eq!(ana.post(&at("comments/send"), chosen.clone()).await, node());
+    let reopen = Some(json!({ "status": "open" }));
+    ana.send(
+        Method::PATCH,
+        &at(&format!("comments/{comment_id}")),
+        reopen,
+    )
+    .await;
+    let (status, sent) = ana.post(&at("comments/send"), chosen.clone()).await;
+    assert_eq!(
+        (
+            status,
+            &sent["job"]["status"],
+            &sent["job"]["queuePosition"]
+        ),
+        (200, &json!("queued"), &json!(1)),
+        "{sent}"
+    );
+    assert_eq!(ana.post(&at("comments/send"), chosen).await, node());
+    let job = format!("design-jobs/{}", sent["job"]["id"].as_str().unwrap());
+    assert_eq!(ana.get(&job).await.1["job"], sent["job"]);
+    assert_eq!(ana.post(&format!("{job}/retry"), json!({})).await, node());
+    assert_eq!(vero.post(&format!("{job}/cancel"), json!({})).await.0, 403);
+    let (_, cancelled) = ana.post(&format!("{job}/cancel"), json!({})).await;
+    assert_eq!(cancelled["job"]["status"], "cancelled", "{cancelled}");
+    let (_, again) = ana.post(&format!("{job}/retry"), json!({})).await;
+    assert_eq!(again["job"]["status"], "queued", "{again}");
+    let job = format!(
+        "design-jobs/{}/cancel",
+        again["job"]["id"].as_str().unwrap()
+    );
+    ana.post(&job, json!({})).await;
+
+    // Tweaks, undo, redo and restore, over the revision each was made on.
+    let tweak =
+        json!({ "expectedRevision": 4, "changes": [{ "name": "--accent", "value": "#ff0000" }] });
+    let (status, tweaked) = ana.post(&at("tweaks"), tweak).await;
+    assert_eq!(
+        (status, &tweaked["files"]),
+        (200, &json!(["s.css"])),
+        "{tweaked}"
+    );
+    let step = |revision: i32| json!({ "expectedRevision": revision });
+    assert_eq!(
+        ana.post(&at("undo"), step(5)).await,
+        (200, json!({ "revision": 6 }))
+    );
+    assert_eq!(
+        ana.post(&at("redo"), step(6)).await,
+        (200, json!({ "revision": 7 }))
+    );
+    assert_eq!(ana.post(&at("undo"), step(2)).await, node());
+    let (status, restored) = ana.post(&at("revisions/5/restore"), step(7)).await;
+    assert_eq!((status, &restored["revision"]["number"]), (200, &json!(8)));
+    let unlock = at("locks?path=index.html&elementId=title");
+    assert_eq!(ana.send(Method::DELETE, &unlock, None).await.0, 204);
+    assert_eq!(ana.send(Method::DELETE, &unlock, None).await, node());
+
+    let deck = "<!doctype html><html><head></head><body><section class=\"slide\" id=\"a\"><h2>Uno</h2></section><section class=\"slide\" id=\"b\"><h2>Dos</h2></section></body></html>";
+    let slides_of = design(&store, "deck", &[("index.html", deck)]).await;
+    let operation =
+        json!({ "expectedRevision": 1, "operation": { "kind": "move", "slideId": "b", "to": 1 } });
+    let moved = ana
+        .post(&format!("designs/{slides_of}/slides"), operation)
+        .await;
+    assert_eq!(
+        moved,
+        (
+            200,
+            json!({ "revision": 2, "slide": { "id": "b", "number": 1, "title": "Dos" } })
+        )
+    );
+
+    // Design systems.
+    let (status, system) = ana
+        .post("design-systems", json!({ "name": "Propio" }))
+        .await;
+    assert_eq!(
+        (status, &system["status"]),
+        (201, &json!("draft")),
+        "{system}"
+    );
+    let system_id = system["id"].as_str().unwrap().to_owned();
+    let of = |rest: &str| format!("design-systems/{system_id}{rest}");
+    let tokens = json!({ "color": { "light": { "--bg": "#fff" }, "dark": {} }, "typography": {}, "spacing": {}, "radius": {}, "shadow": {} });
+    let change = json!({ "expectedVersion": 1, "tokens": tokens, "components": [{ "name": "b", "description": "d", "markup": "<b onclick=x>a</b>" }] });
+    let (status, saved) = ana.send(Method::PATCH, &of(""), Some(change.clone())).await;
+    assert_eq!((status, &saved["version"]), (200, &json!(2)), "{saved}");
+    assert_eq!(ana.send(Method::PATCH, &of(""), Some(change)).await, node());
+    let active = json!({ "id": system_id });
+    assert_eq!(
+        ana.send(Method::PUT, "design-systems/active", Some(active.clone()))
+            .await,
+        node()
+    );
+    let (_, approved) = ana.post(&of("/approve"), json!({ "version": 2 })).await;
+    assert_eq!(approved["status"], "approved", "{approved}");
+    assert_eq!(
+        ana.send(Method::PUT, "design-systems/active", Some(active))
+            .await
+            .0,
+        200
+    );
+    let (_, undone) = ana
+        .post(&of("/undo"), json!({ "expectedVersion": 2 }))
+        .await;
+    assert_eq!(
+        (&undone["version"], &undone["approvedVersion"]),
+        (&json!(3), &json!(2)),
+        "{undone}"
+    );
+    let (_, versions) = ana.get(&of("/versions")).await;
+    assert_eq!(versions["versions"].as_array().unwrap().len(), 3);
+    let (_, mut detail) = ana.get(&of("")).await;
+
+    // The document the design illustrates, and approving it.
+    let unlinked = ana
+        .send(
+            Method::PUT,
+            &at("document"),
+            Some(json!({ "docId": "PRD-999" })),
+        )
+        .await;
+    assert_eq!(unlinked, node());
+    let link = json!({ "docId": "PRD-001", "sectionAnchor": "s" });
+    let (status, linked) = ana.send(Method::PUT, &at("document"), Some(link)).await;
+    assert_eq!(
+        (status, &linked["design"]["docId"]),
+        (200, &json!("PRD-001")),
+        "{linked}"
+    );
+    let (status, preview) = ana.get("documents/PRD-001/design-pins").await;
+    assert_eq!(status, 200, "{preview}");
+    let (status, approved) = ana.post("documents/PRD-001/design-pins", json!({})).await;
+    assert_eq!(
+        (status, &approved["designs"][0]["revision"]),
+        (200, &json!(8)),
+        "{approved}"
+    );
+
+    // The tools of the MCP.
+    let of = json!({ "design_id": id });
+    let listed_designs = tool(gateway, "list_designs", json!({ "document_id": "PRD-001" })).await;
+    let got = tool(gateway, "get_design", of.clone()).await;
+    let read = tool(
+        gateway,
+        "read_design_file",
+        json!({ "design_id": id, "path": "index.html", "limit": 40 }),
+    )
+    .await;
+    let diff = tool(
+        gateway,
+        "diff_design",
+        json!({ "design_id": id, "from_revision": 1 }),
+    )
+    .await;
+    let validated = tool(gateway, "validate_design", of.clone()).await;
+    let commented = tool(gateway, "list_design_comments", of.clone()).await;
+    let tokens = tool(gateway, "read_design_system", of.clone()).await;
+    let skill = tool(gateway, "load_design_skill", json!({})).await;
+    assert_eq!(skill, "node");
+    let missing = json!({ "design_id": Uuid::from_u128(9) });
+    assert_eq!(tool(gateway, "get_design", missing).await, "node");
+    let created = tool(
+        gateway,
+        "create_design",
+        json!({ "title": " Nuevo ", "kind": "landing" }),
+    )
+    .await;
+    assert_eq!(
+        (&created["title"], &created["revision"]),
+        (&json!("Nuevo"), &json!(0))
+    );
+    let new = created["designId"].clone();
+    let write = json!({ "design_id": new, "path": "index.html", "content": SCREEN, "expected_version": null });
+    let saved = tool(gateway, "write_design_file", write.clone()).await;
+    assert_eq!(
+        (&saved["version"], &saved["revision"]),
+        (&json!(1), &json!(1)),
+        "{saved}"
+    );
+    assert_eq!(tool(gateway, "write_design_file", write).await, "node");
+    let patch = json!({ "design_id": new, "path": "index.html", "expected_version": 1,
+        "expected_text": "Hola", "replacement": "Chau" });
+    assert_eq!(
+        tool(gateway, "patch_design_file", patch).await["version"],
+        2
+    );
+
+    // What Node reads of all of it, and makes of the twin.
+    let asked: Vec<Value> = edits
+        .iter()
+        .map(|operation| json!({ "path": "index.html", "operations": [operation] }))
+        .collect();
+    let request = json!({ "org": "o1", "project": PROJECT, "design": id, "twin": twin, "system": system_id, "edits": asked });
+    let theirs = oracle(&database, &request);
+    assert_eq!(
+        theirs["outcomes"],
+        json!(["ok", "element_locked", "wrong_element", "ok", "ok"])
+    );
+    let (_, listed) = ana.get(&at("comments")).await;
+    assert_eq!(listed["comments"], theirs["comments"]);
+    assert_eq!(listed_designs["designs"], theirs["mcp"]["list"]);
+    assert_eq!(got, theirs["mcp"]["get"]);
+    assert_eq!(read["content"], theirs["mcp"]["content"]);
+    assert_eq!(diff, theirs["mcp"]["diff"]);
+    assert_eq!(validated["issues"], theirs["mcp"]["issues"]);
+    assert_eq!(commented["comments"], theirs["mcp"]["comments"]);
+    assert_eq!(preview, theirs["preview"]);
+    assert_eq!(tokens["tokensCss"], theirs["tokensCss"]);
+    let shipped = include_str!("../../../packages/design-content/systems/centurion/tokens.css");
+    assert_eq!(shipped, theirs["shippedCss"]);
+    let screen = |files: &Value| files[0][1].as_str().unwrap().to_owned();
+    assert_eq!(screen(&theirs["files"]), screen(&theirs["twin"]));
+    assert_eq!(
+        detail.as_object_mut().unwrap().remove("source"),
+        Some("project".into())
+    );
+    assert_eq!(detail, theirs["system"]);
+}

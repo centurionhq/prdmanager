@@ -11,6 +11,7 @@ use crate::parse::parse_document;
 use crate::paths::{resolve_design_reference, resolve_image_reference};
 
 pub use css::sanitize_css;
+pub(crate) use css::unescape_names;
 pub use html::{sanitize_html, sanitize_svg, Files, TOO_COMPLEX};
 
 /// The only elements of HTML a design can show.
