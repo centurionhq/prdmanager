@@ -19,6 +19,7 @@ import { FalkorGraphDatabase } from '@prdm/core';
 import { createMemberFixture, createOrganizationFixture, createProjectFixture, makeTmpDir, openTestPg, removeDir, testConfig, testPgConfig, truncateAll, type PgTestDb } from '@prdm/testkit';
 import type { FastifyInstance } from 'fastify';
 import { expect, vi } from 'vitest';
+import { createFakeLlmClient } from '../../src/agent/fake-llm-client.js';
 import { buildServer } from '../../src/build-server.js';
 import type { ServerEnv } from '../../src/env.js';
 import { FakeMailer } from '../../src/mailer.js';
@@ -75,13 +76,14 @@ function comparable(headers: (name: string) => unknown): Record<string, unknown>
   return Object.fromEntries(COMPARED_HEADERS.map((name) => [name, headers(name)?.toString().replace(/'nonce-[^']+'/, "'nonce-*'")]));
 }
 
-export async function openGatewayParity(): Promise<GatewayParity> {
+/** `model`: both servers have a model configured, so both register the routes of the agent. */
+export async function openGatewayParity({ model = false }: { model?: boolean } = {}): Promise<GatewayParity> {
   const pg = await openTestPg();
   const tmpRoot = makeTmpDir();
   const { falkor } = testConfig(tmpRoot);
   const graphDb = FalkorGraphDatabase.connect(falkor);
   const env = buildTestServerEnv({ falkor });
-  const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, graphDb });
+  const app = buildServer({ env, pool: pg.appPool, mailer: new FakeMailer(), logger: false, graphDb, ...(model ? { llmClient: createFakeLlmClient([]) } : {}) });
   const port = await freePort();
   const gateway = spawn(GATEWAY_BIN!, [], {
     stdio: 'inherit',
@@ -98,6 +100,7 @@ export async function openGatewayParity(): Promise<GatewayParity> {
       PRDM_FALKORDB_PORT: String(falkor.port),
       FALKORDB_PASSWORD: falkor.password,
       FALKORDB_GRAPH_NAMESPACE: falkor.namespace ?? '',
+      ...(model ? { DEEPSEEK_API_KEY: 'not-a-real-key' } : {}),
     },
   });
   const base = `http://127.0.0.1:${port}`;
