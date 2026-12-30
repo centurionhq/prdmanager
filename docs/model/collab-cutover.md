@@ -53,6 +53,4 @@ Sirve desde cualquier paso en que el corte haya fallado.
 
 ## Límites conocidos
 
-- Node aplica un parche pendiente en memoria y recién lo guarda con la foto del documento (a lo sumo 10 s). Cortar
-  dentro de esa ventana después de una escritura del motor sobre un documento abierto podría perder esos campos.
 - Ver «Sin verificar» y «Lo que queda sin corregir» en `collab-go-no-go.md`.

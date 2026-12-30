@@ -189,6 +189,13 @@ describe('collab persistence (SDD-008, WO-145)', () => {
 
     const { rows } = await pg.ownerPool.query(`SELECT pending_editable_patch FROM documents WHERE id = $1`, [doc.id]);
     expect(rows[0].pending_editable_patch).toBeNull();
+
+    // Journaled before it is cleared: a server stopped before the snapshot (the cutover to Rust) keeps it.
+    const journal = await pg.ownerPool.query(`SELECT actor_kind, "update" FROM doc_updates WHERE document_id = $1 ORDER BY seq`, [doc.id]);
+    expect(journal.rows.map((row) => row.actor_kind)).toEqual(['system']);
+    const reloaded = new Y.Doc();
+    Y.applyUpdate(reloaded, journal.rows[0].update);
+    expect(reloaded.getMap('fm').get('tags')).toEqual(['from-engine']);
   });
 
   test('edits are persisted to working_state and survive a fresh Hocuspocus instance ("restart")', async () => {
