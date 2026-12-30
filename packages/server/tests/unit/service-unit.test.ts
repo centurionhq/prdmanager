@@ -37,7 +37,8 @@ describe('service-unit', () => {
     expect(unit).toContain(
       'ExecStart=/usr/bin/env node --max-old-space-size=512 --max-semi-space-size=2 --optimize-for-size --env-file=.env REPO_ROOT/packages/server/dist/main.js',
     );
-    expect(unit).toContain('Environment=MALLOC_ARENA_MAX=2');
+    expect(unit).toContain('Environment=MALLOC_ARENA_MAX=1');
+    expect(unit).toContain('Environment=GLIBC_TUNABLES=glibc.malloc.trim_threshold=131072:glibc.malloc.mmap_threshold=131072');
     expect(unit).toContain('Environment=PATH=NODE_BIN:/usr/bin:/bin');
   });
 });

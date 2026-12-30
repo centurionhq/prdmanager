@@ -7,7 +7,7 @@
  * The protocol is closed: files go in, one file of a fixed name comes out. Nothing the sandboxed process
  * says is read, and the output is not followed if it is a link.
  */
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { constants, existsSync, readdirSync } from 'node:fs';
 import { mkdir, mkdtemp, open, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -118,11 +118,16 @@ export function playwrightFfmpeg(browsers = process.env.PLAYWRIGHT_BROWSERS_PATH
 /** How long a failed probe is believed before trying again. */
 const PROBE_RETRY_MS = 60_000;
 
-/** The browser Playwright installs next to Chromium: the full one never exits after a screenshot. */
+/**
+ * The browser Playwright installs next to Chromium: the full one never exits after a screenshot. Asked to a
+ * process that ends right after: loading playwright-core here keeps some 25 MiB for good (PRD-050).
+ */
 export function playwrightHeadlessShell(): string | null {
   try {
-    const { chromium } = createRequire(import.meta.url)('playwright-core') as { chromium: { executablePath(): string } };
-    const path = chromium.executablePath().replace(/chromium-(\d+)\/chrome-linux64\/chrome$/, 'chromium_headless_shell-$1/chrome-headless-shell-linux64/chrome-headless-shell');
+    const library = createRequire(import.meta.url).resolve('playwright-core');
+    const script = `require(${JSON.stringify(library)}).chromium.executablePath()`;
+    const chromium = execFileSync(process.execPath, ['-p', script], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 10_000 }).trim();
+    const path = chromium.replace(/chromium-(\d+)\/chrome-linux64\/chrome$/, 'chromium_headless_shell-$1/chrome-headless-shell-linux64/chrome-headless-shell');
     return path.endsWith('chrome-headless-shell') ? path : null;
   } catch {
     return null;
@@ -233,7 +238,7 @@ export function createRenderService({
   run = runSandbox,
 }: RenderServiceOptions = {}): RenderService {
   const has = (paths: string[]) => enabled && [BWRAP, SYSTEMD_RUN, PRLIMIT, ...paths].every(exists);
-  // Asking Playwright for it loads the whole library: not before something is to be drawn (SDD-174).
+  // Asking Playwright for it starts a process: not before something is to be drawn (SDD-174).
   let found: { path: string | undefined } | undefined;
   const headlessShell = () => (found ??= { path: givenBrowser ?? playwrightHeadlessShell() ?? undefined }).path;
   const equipped = () => {
