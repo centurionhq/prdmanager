@@ -1,12 +1,15 @@
 /**
- * WO-1319 (SDD-178 phase 3): the Rust gateway answers the MCP tools it owns (`list_projects`) as this server
- * does, refusals, rate limit and audit included, and forwards everything else unchanged.
+ * WO-1319, WO-1320 (SDD-178 phase 3): the Rust gateway answers the MCP tools it owns (`list_projects` and the
+ * reads of a project) as this server does, refusals, rate limit and audit included, and forwards everything else
+ * unchanged.
  */
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { createCiToken, createPersonalToken, type TokenScope } from '@prdm/db';
+import { createCiToken, createPersonalToken, createTenantDb, type TokenScope } from '@prdm/db';
 import { PRDM_INSTRUCTIONS } from '@prdm/mcp/lib';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { resolvePgProjectEngine } from '../../src/engine/resolve-pg-project-engine.js';
+import { publishGraph, seedDerived } from '../helpers/derived-fixture.js';
 import { GATEWAY_BIN, openGatewayParity, type GatewayParity } from '../helpers/gateway-parity.js';
 
 const HOUR_MS = 60 * 60 * 1000;
@@ -148,6 +151,108 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: MCP through the gateway', () => {
       if (path === '/mcp') expect((await client.callTool({ name: 'list_projects', arguments: {} })).structuredContent).toMatchObject({ projects: [{ id: project.graphProjectId }] });
       else expect((await client.callTool({ name: 'list_work_orders', arguments: {} })).isError).toBeFalsy();
       await client.close();
+    }
+  });
+});
+
+describe.skipIf(!GATEWAY_BIN)('gateway parity: MCP, the reads of a project', () => {
+  let parity: GatewayParity;
+  let node: string;
+  let project: Awaited<ReturnType<GatewayParity['project']>>;
+  let empty: Awaited<ReturnType<GatewayParity['project']>>;
+  let headers: Record<string, string>;
+  let tokenId: string;
+  let member: Record<string, string>;
+  beforeAll(async () => {
+    parity = await openGatewayParity();
+    node = await parity.app.listen({ port: 0, host: '127.0.0.1' });
+    const org = await parity.organization();
+    project = await parity.project(org.id);
+    empty = await parity.project(org.id);
+    const owner = (await parity.user(org.id, 'owner')).id;
+    ({ headers, id: tokenId } = await personalToken(parity, org.id, owner));
+    member = (await personalToken(parity, org.id, (await parity.user(org.id)).id)).headers;
+    await seedDerived(parity, org, project, owner);
+    await parity.pg.ownerPool.query(
+      `INSERT INTO document_versions (org_id, document_id, version_no, reason, rendered_markdown, content_hash)
+       SELECT org_id, id, 1, 'import', 'cuerpo del borrador', 'h' FROM documents WHERE project_id = $1 AND doc_id = 'PRD-003'`,
+      [project.id],
+    );
+  });
+  afterAll(() => parity?.close());
+
+  type Answer = { result: { content: { text: string }[]; structuredContent?: unknown; isError?: boolean } };
+
+  /** Both answer the same; the text is compared as data when it is JSON. */
+  async function sameRead(name: string, args: Record<string, unknown>, of = project, as = headers): Promise<Answer['result']> {
+    const body = call(name, { arguments: args });
+    const [expected, actual] = [await post(`${node}/mcp/${of.graphProjectId}`, body, as), await post(`${parity.base}/mcp/${of.graphProjectId}`, body, as)];
+    expect([name, args, actual.status]).toEqual([name, args, expected.status]);
+    const data = (answer: unknown) => {
+      const { result } = answer as Partial<Answer>;
+      if (!result) return answer;
+      const content = result.content.map(({ text }) => (text.startsWith('{') ? (JSON.parse(text) as unknown) : text));
+      return { ...result, content };
+    };
+    expect([name, args, data(actual.body)]).toEqual([name, args, data(expected.body)]);
+    return (actual.body as Answer).result;
+  }
+
+  test('nodes, search, trees and work orders', async () => {
+    for (const id of ['BC-001', 'PRD-001', 'PRD-002', 'PRD-003', 'FR-001', 'SDD-001', 'WO-001', 'FB-001', 'PRD-999']) {
+      await sameRead('get_node', { id });
+    }
+    await sameRead('search_nodes', { query: 'búsqueda' });
+    await sameRead('search_nodes', { query: 'búsqueda', label: 'Feature', limit: 1 });
+    await sameRead('search_nodes', { query: 'de' });
+    for (const format of ['text', 'json', 'mermaid']) {
+      await sameRead('get_feature_tree', { format });
+      await sameRead('get_feature_branch', { id: 'PRD-001', format });
+    }
+    await sameRead('get_feature_branch', { id: 'PRD-999' });
+    for (const args of [{}, { status: 'done' }, { blueprint_id: 'SDD-001', status: 'pending' }, { blueprint_id: 'SDD-999' }]) await sameRead('list_work_orders', args);
+    await sameRead('list_work_orders', {}, empty);
+  });
+
+  test('metrics and closure readiness', async () => {
+    await sameRead('get_metrics', {});
+    await sameRead('get_metrics', {}, empty);
+    await sameRead('get_closure_readiness', { feature_id: 'PRD-001' });
+  });
+
+  test('a read publishes the graph a write left behind', async () => {
+    await parity.pg.ownerPool.query(`UPDATE documents SET published_raw = replace(published_raw, 'title: Suelta búsqueda', 'title: Renombrada') WHERE project_id = $1`, [project.id]);
+    await parity.pg.ownerPool.query('UPDATE projects SET graph_dirty = true, graph_version = graph_version + 1 WHERE id = $1', [project.id]);
+    const answer = await post(`${parity.base}/mcp/${project.graphProjectId}`, call('get_node', { arguments: { id: 'PRD-002' } }), headers);
+    expect(answer.body).toMatchObject({ result: { structuredContent: { node: { title: 'Renombrada' } } } });
+    await publishGraph(parity, project);
+  });
+
+  test('the stored drift report, cut to fit', async () => {
+    expect((await sameRead('get_drift_report', {}, empty)).structuredContent).toEqual({ hasReport: false });
+    const record = (await createTenantDb(parity.pg.appPool).forOrg(project.orgId).forProject(project.id).get())!;
+    await resolvePgProjectEngine(parity.pg.appPool, parity.graphDb, project.orgId, record).refresh();
+    for (const args of [{}, { severity: 'error', limit: 2, offset: 1 }, { kind: 'broken_link' }]) await sameRead('get_drift_report', args);
+    const issues = Array.from({ length: 60 }, (_, at) => ({ kind: 'broken_link', severity: 'error', nodeId: `PRD-${String(at).padStart(3, '0')}`, message: 'x'.repeat(2000) }));
+    await parity.pg.ownerPool.query('UPDATE project_code_state SET last_report = $2 WHERE project_id = $1', [
+      project.id,
+      JSON.stringify({ documents: 60, errors: [], issues, governed: [], workOrderUpdates: [], baselineWritten: true, hasBlockingIssues: true }),
+    ]);
+    const cut = (await sameRead('get_drift_report', { limit: 50 })).structuredContent as { issues: { items: unknown[]; truncated: boolean } };
+    expect(cut.issues.truncated).toBe(true);
+    expect(cut.issues.items.length).toBeLessThan(50);
+  });
+
+  test('a project the user cannot see, audit, and what stays with Node', async () => {
+    await sameRead('get_metrics', {}, project, member);
+    await sameRead('get_metrics', {}, { ...project, graphProjectId: 'prj_0000000000000000' });
+    await parity.pg.ownerPool.query('DELETE FROM audit_log WHERE actor_id = $1', [tokenId]);
+    await sameRead('list_work_orders', {});
+    const { rows } = await parity.pg.ownerPool.query('SELECT org_id, project_id, actor_type, action, target, metadata FROM audit_log WHERE actor_id = $1', [tokenId]);
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toEqual(rows[0]);
+    for (const body of [call('get_node', { arguments: { id: 'nope' } }), call('get_work_order_context', { arguments: { id: 'WO-001' } }), call('claim_work_order', { arguments: { id: 'WO-003' } })]) {
+      expect((await post(`${parity.base}/mcp/${project.graphProjectId}`, body, headers)).status).toBe(502);
     }
   });
 });

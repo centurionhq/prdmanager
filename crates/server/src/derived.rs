@@ -18,6 +18,8 @@ use crate::{
     state::AppState,
 };
 
+pub(crate) use board::{metrics, readiness};
+
 static LOADS: Semaphore = Semaphore::const_new(2);
 
 pub(crate) fn router() -> Router<AppState> {

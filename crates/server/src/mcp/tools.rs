@@ -11,12 +11,16 @@ use rmcp::{
     service::RequestContext,
     ErrorData, RoleServer, ServerHandler,
 };
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 
-use super::{Caller, Calls};
-use crate::{auth::Scope, error::ApiError, state::AppState};
+use super::{reads, Caller, Calls};
+use crate::{
+    auth::{ProjectAccess, Scope},
+    error::ApiError,
+    state::AppState,
+};
 
-pub(super) const OWNED: [&str; 1] = ["list_projects"];
+pub(super) const LIST_PROJECTS: &str = "list_projects";
 /// `DEFAULT_MCP_TOOL_RATE_LIMIT_PER_MINUTE`.
 const CALLS_PER_WINDOW: u32 = 120;
 const WINDOW: Duration = Duration::from_secs(60);
@@ -26,14 +30,22 @@ const WINDOW: Duration = Duration::from_secs(60);
 pub(super) struct Tools {
     state: AppState,
     caller: Caller,
+    /// The project of `/mcp/{id}`; `None` on `/mcp`.
+    project: Option<ProjectAccess>,
     calls: Calls,
 }
 
 impl Tools {
-    pub(super) fn new(state: AppState, caller: Caller, calls: Calls) -> Self {
+    pub(super) fn new(
+        state: AppState,
+        caller: Caller,
+        project: Option<ProjectAccess>,
+        calls: Calls,
+    ) -> Self {
         Self {
             state,
             caller,
+            project,
             calls,
         }
     }
@@ -42,13 +54,14 @@ impl Tools {
         let token = &self.caller.token;
         let mut tx = self.state.tenant(&token.org_id).await?;
         sqlx::query(
-            "INSERT INTO audit_log (org_id, actor_type, actor_id, action, target, metadata)
-             VALUES ($1, 'token', $2, 'mcp.tool_call', $3, $4)",
+            "INSERT INTO audit_log (org_id, actor_type, actor_id, action, target, metadata, project_id)
+             VALUES ($1, 'token', $2, 'mcp.tool_call', $3, $4, $5::uuid)",
         )
         .bind(&token.org_id)
         .bind(&token.token_id)
         .bind(tool)
         .bind(json!({ "tool": tool }))
+        .bind(self.project.as_ref().map(|project| &project.project_id))
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -79,7 +92,11 @@ impl Tools {
         Ok(json!({ "projects": projects }))
     }
 
-    async fn run(&self, tool: &str) -> Result<CallToolResult, ApiError> {
+    async fn run(
+        &self,
+        tool: &str,
+        arguments: Option<&Map<String, Value>>,
+    ) -> Result<CallToolResult, ApiError> {
         if self.caller.token.require(Scope::McpRead).is_err() {
             let message = "this token does not carry the mcp:read scope";
             return Ok(refusal("missing_scope", message));
@@ -99,13 +116,27 @@ impl Tools {
             return Ok(refusal("rate_limited", message));
         }
         self.audit(tool).await?;
-        let data = self.list_projects().await?;
-        let text = serde_json::to_string_pretty(&data).map_err(ApiError::internal)?;
-        let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
-        result.structured_content = Some(data);
-        result.is_error = None;
-        Ok(result)
+        let Some(project) = &self.project else {
+            return json_result(self.list_projects().await?);
+        };
+        let read = reads::parse(tool, arguments)
+            .ok_or_else(|| ApiError::internal("a call was taken that does not parse"))?;
+        reads::run(&self.state, project, read).await
     }
+}
+
+/// `jsonResult`: the data as pretty text and as structured content.
+pub(super) fn json_result(data: Value) -> Result<CallToolResult, ApiError> {
+    let text = serde_json::to_string_pretty(&data).map_err(ApiError::internal)?;
+    let mut result = text_result(text);
+    result.structured_content = Some(data);
+    Ok(result)
+}
+
+pub(super) fn text_result(text: String) -> CallToolResult {
+    let mut result = CallToolResult::success(vec![ContentBlock::text(text)]);
+    result.is_error = None;
+    result
 }
 
 fn refusal(error: &str, message: &str) -> CallToolResult {
@@ -121,7 +152,7 @@ impl ServerHandler for Tools {
         request: CallToolRequestParams,
         _context: RequestContext<RoleServer>,
     ) -> Result<CallToolResponse, ErrorData> {
-        let result = self.run(&request.name).await;
+        let result = self.run(&request.name, request.arguments.as_ref()).await;
         result
             .map(Into::into)
             // The cause is already in the log.

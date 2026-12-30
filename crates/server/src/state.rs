@@ -20,6 +20,7 @@ use tokio::sync::OnceCell;
 use crate::{
     auth::{session_cookie_name, BearerAuth, SessionAuth},
     error::ApiError,
+    store::graph::GraphPublisher,
 };
 
 /// The query parameters [`AppState::graph_rows`] takes.
@@ -176,6 +177,18 @@ impl AppState {
             .execute(&mut *tx)
             .await?;
         Ok(tx)
+    }
+
+    /// Where the reads that find a project dirty publish its graph.
+    ///
+    /// # Errors
+    /// If the settings of the graph store do not hold.
+    pub(crate) fn publisher(&self) -> Result<GraphPublisher, ApiError> {
+        let url = self
+            .settings
+            .falkor_url
+            .replacen("falkor://", "redis://", 1);
+        GraphPublisher::new(&url, self.settings.namespace.clone()).map_err(ApiError::internal)
     }
 
     /// Runs a read-only query on the graph of one project and returns its rows as JSON values.
