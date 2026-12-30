@@ -16,7 +16,8 @@ regex!(
 );
 regex!(pub(super) FRAGMENT, r"\A#[A-Za-z0-9_\-.:]*\z");
 
-fn unescape_names(css: &str) -> String {
+/// An escaped letter or hyphen is that letter, written out.
+pub(crate) fn unescape_names(css: &str) -> String {
     ESCAPE
         .replace_all(css, |found: &regex::Captures<'_>| {
             let character = match found.get(1) {

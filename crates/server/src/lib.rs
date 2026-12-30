@@ -1,6 +1,10 @@
 //! The always-on Rust front of the prdm server (SDD-175 phase 1).
 
+// The `Send` proof of a spawned turn goes through every query of its tools.
+#![recursion_limit = "256"]
+
 mod accounts;
+mod agent;
 mod api;
 pub mod auth;
 mod cli;
@@ -14,16 +18,19 @@ mod documents;
 pub mod egress;
 pub mod engine;
 pub mod error;
+pub mod exports;
 mod files;
 mod forwarded;
 mod graph_reads;
 mod history;
 pub mod jobs;
+mod left_to_node;
 mod livedoc;
 pub mod mcp;
 mod orgs;
 pub mod pagination;
 pub mod permissions;
+pub mod preview;
 mod proxy;
 mod public_site;
 pub mod query;
@@ -67,6 +74,9 @@ pub const HEALTH_PATH: &str = "/_gateway/health";
 /// left as member of an organization is removed, as Node does at startup. A failure is logged and
 /// does not keep the server from starting.
 pub async fn startup(config: &Config) {
+    if let Some(settings) = &config.api {
+        exports::start(settings).await;
+    }
     let Some(settings) = config
         .api
         .as_ref()
@@ -81,6 +91,14 @@ pub async fn startup(config: &Config) {
             tracing::warn!(removed, "removed stray superadmin organization memberships");
         }
         Err(error) => tracing::error!(message = error.message(), "startup cleanup failed"),
+    }
+}
+
+/// Ends the agent's turns before the process does: no new ones, and those running are waited for, or cut
+/// right away with `now`. Without the agent here there is nothing to wait for.
+pub async fn drain_turns(config: &Config, now: bool) {
+    if let Some(settings) = config.api.as_ref().and_then(|api| api.agent.as_ref()) {
+        agent::drain(settings, now).await;
     }
 }
 

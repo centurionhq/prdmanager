@@ -8,8 +8,8 @@ pub const MAX_TOTAL_BYTES: usize = 5 * 1024 * 1024;
 /// Every version ever written is kept: this bounds what one design can pile up.
 pub const MAX_VERSION_BYTES: i64 = 50 * 1024 * 1024;
 pub const MAX_LOCKS: usize = 200;
-const MAX_PATH_LENGTH: usize = 200;
-const MAX_PATH_DEPTH: usize = 6;
+pub(crate) const MAX_PATH_LENGTH: usize = 200;
+pub(crate) const MAX_PATH_DEPTH: usize = 6;
 const EXTENSIONS: [&str; 6] = ["html", "css", "svg", "md", "json", "txt"];
 
 /// `isDesignPath`: text files only, and never a script.

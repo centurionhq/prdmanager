@@ -4,20 +4,33 @@
 //! keeps no change that would touch a locked element. It shares the row lock of each design with
 //! Node, so both can write at once.
 //!
-//! What a screen's HTML means is not here: see [`Screens`].
+//! What a screen's HTML means is behind [`Screens`]; [`NativeScreens`] is that of `prdm-design-html`.
 
+mod comments;
+mod edits;
 mod error;
 mod guard;
 mod history;
+mod job_routes;
 pub mod limits;
 mod locks;
+pub(crate) mod mcp;
+mod native_screens;
+mod pin_routes;
+pub mod pins;
+mod requests;
+pub(crate) mod routes;
 mod rows;
 mod screens;
+pub mod source;
 mod store;
+mod system_routes;
 pub mod systems;
 mod write;
 
+pub use edits::EditedSlide;
 pub use error::{DesignError, DesignErrorCode, Touched};
+pub use native_screens::NativeScreens;
 pub use rows::{DesignFile, FileMeta, Lock};
 pub use screens::Screens;
 pub use store::{Author, DesignStore, NewDesign, Origin, Patch, Written};

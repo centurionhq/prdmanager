@@ -1,0 +1,317 @@
+//! The listener itself.
+
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, Mutex, PoisonError},
+    time::{Duration, Instant},
+};
+
+use axum::{
+    body::Body,
+    extract::State,
+    http::{header, HeaderName, Method, StatusCode, Uri},
+    response::{IntoResponse, Response},
+    Router,
+};
+use prdm_export::{preview, Design};
+use reqwest::Url;
+use sqlx::{types::Json, PgPool};
+use tokio::sync::Semaphore;
+use uuid::Uuid;
+
+use super::{page, token, PATH_PREFIX};
+use crate::{
+    design::{source, FileMeta},
+    store::tenant,
+};
+
+const REQUESTS_PER_MINUTE: u32 = 120;
+/// Each render is a parse of a whole screen.
+const CONCURRENT_RENDERS: usize = 4;
+/// `DATA_BIND_ATTRIBUTE`: live data is written by Node.
+const DATA_BIND: &str = "data-cn-bind";
+
+type Failure = Box<dyn std::error::Error + Send + Sync>;
+
+struct Preview {
+    pool: PgPool,
+    secret: String,
+    app_origin: String,
+    upstream: Url,
+    client: reqwest::Client,
+    renders: Semaphore,
+    /// Requests of each person since the window of a minute began.
+    window: Mutex<(Instant, HashMap<String, u32>)>,
+}
+
+/// The preview origin, for [`crate::serve`].
+pub(crate) fn listener(pool: PgPool, secret: &str, app_origin: &str, upstream: Url) -> Router {
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .http1_only()
+        .tls_certs_only([])
+        .timeout(Duration::from_secs(30))
+        .build()
+        .unwrap_or_default();
+    let state = Arc::new(Preview {
+        pool,
+        secret: secret.into(),
+        app_origin: app_origin.into(),
+        upstream,
+        client,
+        renders: Semaphore::new(CONCURRENT_RENDERS),
+        window: Mutex::new((Instant::now(), HashMap::new())),
+    });
+    Router::new().fallback(handle).with_state(state)
+}
+
+impl Preview {
+    fn answer(&self, status: StatusCode, kind: &str, nonce: &str, body: String) -> Response {
+        let csp = page::content_security_policy(nonce, &self.app_origin);
+        let headers: [(HeaderName, String); 7] = [
+            (header::CONTENT_TYPE, kind.into()),
+            (header::CONTENT_SECURITY_POLICY, csp),
+            (
+                HeaderName::from_static("permissions-policy"),
+                page::PERMISSIONS_POLICY.into(),
+            ),
+            (header::REFERRER_POLICY, "no-referrer".into()),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
+            (header::CACHE_CONTROL, "no-store".into()),
+            (header::X_DNS_PREFETCH_CONTROL, "off".into()),
+        ];
+        (status, headers, body).into_response()
+    }
+
+    fn text(&self, status: StatusCode, message: &str) -> Response {
+        match page::nonce() {
+            Ok(nonce) => self.answer(status, "text/plain; charset=utf-8", &nonce, message.into()),
+            Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+        }
+    }
+
+    fn not_found(&self) -> Response {
+        self.text(StatusCode::NOT_FOUND, "not found")
+    }
+
+    fn too_many(&self, seconds: u64) -> Response {
+        let Ok(nonce) = page::nonce() else {
+            return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+        };
+        let body = page::busy(&nonce, &self.app_origin, seconds);
+        let mut response = self.answer(
+            StatusCode::TOO_MANY_REQUESTS,
+            "text/html; charset=utf-8",
+            &nonce,
+            body,
+        );
+        if let Ok(value) = seconds.to_string().parse() {
+            response.headers_mut().insert(header::RETRY_AFTER, value);
+        }
+        response
+    }
+
+    /// 0 to go ahead, or the seconds left of a spent window.
+    fn wait(&self, user: &str) -> u64 {
+        let mut window = self.window.lock().unwrap_or_else(PoisonError::into_inner);
+        let spent = window.0.elapsed();
+        if spent >= Duration::from_secs(60) {
+            *window = (Instant::now(), HashMap::new());
+        }
+        let count = window.1.entry(user.to_owned()).or_default();
+        *count += 1;
+        if *count > REQUESTS_PER_MINUTE {
+            60_u64.saturating_sub(window.0.elapsed().as_secs()).max(1)
+        } else {
+            0
+        }
+    }
+
+    /// The same request, to the listener of Node, which checks the link again.
+    async fn forward(&self, uri: &Uri) -> Result<Response, Failure> {
+        let mut url = self.upstream.clone();
+        url.set_path(uri.path());
+        url.set_query(uri.query());
+        let answer = self.client.get(url).send().await?;
+        let mut response = Response::builder().status(answer.status());
+        for (name, value) in answer.headers() {
+            if ![header::CONNECTION, header::TRANSFER_ENCODING].contains(name)
+                && name.as_str() != "keep-alive"
+            {
+                response = response.header(name, value);
+            }
+        }
+        Ok(response.body(Body::from(answer.bytes().await?))?)
+    }
+
+    /// The screen the link names, if the person it was made for can still see it.
+    async fn find(&self, claims: &token::Claims, path: &str) -> Result<Option<Screen>, Failure> {
+        if !is_screen(path) {
+            return Ok(None);
+        }
+        let member: Option<(String, String)> = sqlx::query_as(
+            r#"SELECT o."id", m."role" FROM "organization" o
+               JOIN "member" m ON m."organizationId" = o."id" AND m."userId" = $2
+               WHERE o."slug" = $1"#,
+        )
+        .bind(&claims.org)
+        .bind(&claims.user)
+        .fetch_optional(&self.pool)
+        .await?;
+        let (Some((org, role)), Ok(design)) = (member, Uuid::parse_str(&claims.design)) else {
+            return Ok(None);
+        };
+        let mut tx = tenant(&self.pool, &org).await?;
+        // Any role of the project may view; owners and admins of the organization need none.
+        let project: Option<Uuid> = sqlx::query_scalar(
+            "SELECT p.id FROM projects p WHERE p.org_id = $1 AND p.slug = $2 AND ($3 OR EXISTS \
+             (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.org_id = p.org_id AND m.user_id = $4))",
+        )
+        .bind(&org)
+        .bind(&claims.project)
+        .bind(role == "owner" || role == "admin")
+        .bind(&claims.user)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(head) = source::head(&mut tx, design)
+            .await?
+            .filter(|head| Some(head.project_id) == project)
+        else {
+            return Ok(None);
+        };
+        let files: Option<Json<Vec<FileMeta>>> = sqlx::query_scalar(
+            "SELECT files FROM design_revisions WHERE design_id = $1 AND number = $2",
+        )
+        .bind(design)
+        .bind(claims.revision)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let files = files.map_or_default(|files| files.0);
+        let Some(requested) = files.iter().find(|file| file.path == path) else {
+            return Ok(None);
+        };
+        let tokens_css = if claims.pinned == Some(true) {
+            let pin: Option<Option<String>> = sqlx::query_scalar(
+                "SELECT tokens_css FROM design_pins WHERE design_id = $1 AND revision = $2 ORDER BY seq DESC LIMIT 1",
+            )
+            .bind(design)
+            .bind(claims.revision)
+            .fetch_optional(&mut *tx)
+            .await?;
+            let Some(css) = pin else { return Ok(None) };
+            css
+        } else {
+            None
+        };
+        // Read on every request: a token changes without the design changing.
+        let tokens_css = match tokens_css {
+            Some(css) => Some(css),
+            None => source::system_tokens(&mut tx, head.project_id)
+                .await?
+                .0
+                .map(|tokens| tokens.to_css()),
+        };
+        let version = "SELECT content FROM design_file_versions WHERE design_id = $1 AND path = $2 AND version = $3";
+        let content: Option<String> = sqlx::query_scalar(version)
+            .bind(design)
+            .bind(path)
+            .bind(requested.version)
+            .fetch_optional(&mut *tx)
+            .await?;
+        let Some(content) = content else {
+            return Ok(None);
+        };
+        let referenced: HashSet<String> =
+            prdm_export::sanitize::embedded_references(&content, path);
+        let mut screen = Design::new(&head.title);
+        screen.deck = head.kind == "deck";
+        for file in &files {
+            if is_screen(&file.path) {
+                screen.files.insert(file.path.clone(), String::new());
+            } else if referenced.contains(&file.path) {
+                let other: Option<String> = sqlx::query_scalar(version)
+                    .bind(design)
+                    .bind(&file.path)
+                    .bind(file.version)
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                screen
+                    .files
+                    .insert(file.path.clone(), other.unwrap_or_default());
+            }
+        }
+        screen.files.insert(path.into(), content);
+        screen.images = source::images(&mut tx, head.conversation_id, &referenced)
+            .await?
+            .into_iter()
+            .collect();
+        Ok(Some(Screen { screen, tokens_css }))
+    }
+
+    async fn design(&self, uri: &Uri, token: &str, path: &str) -> Result<Response, Failure> {
+        let now = chrono::Utc::now().timestamp_millis();
+        let Some(claims) = token::verify(token, &self.secret, now) else {
+            return Ok(self.not_found());
+        };
+        let wait = self.wait(&claims.user);
+        if wait > 0 {
+            return Ok(self.too_many(wait));
+        }
+        // Access is checked on every request.
+        let Some(found) = self.find(&claims, path).await? else {
+            return Ok(self.not_found());
+        };
+        let Ok(_turn) = self.renders.try_acquire() else {
+            return Ok(self.too_many(1));
+        };
+        let name = path.to_owned();
+        let rendered = tokio::task::spawn_blocking(move || {
+            preview(&found.screen, &name).map(|html| (html, found.tokens_css))
+        })
+        .await?;
+        let (html, tokens_css) = rendered?;
+        if html.contains(DATA_BIND) {
+            return self.forward(uri).await;
+        }
+        let nonce = page::nonce().map_err(|error| error.to_string())?;
+        let body = page::screen(&html, tokens_css.as_deref(), &nonce, &self.app_origin)
+            .ok_or("the page has no head")?;
+        Ok(self.answer(StatusCode::OK, "text/html; charset=utf-8", &nonce, body))
+    }
+}
+
+fn is_screen(path: &str) -> bool {
+    // Node compares the extension by its exact case.
+    path.rsplit_once('.').is_some_and(|(_, end)| end == "html")
+}
+
+struct Screen {
+    screen: Design,
+    tokens_css: Option<String>,
+}
+
+async fn handle(State(state): State<Arc<Preview>>, method: Method, uri: Uri) -> Response {
+    if method != Method::GET {
+        return state.text(StatusCode::METHOD_NOT_ALLOWED, "method not allowed");
+    }
+    let path = uri.path();
+    let done = if let Some((token, file)) = path
+        .strip_prefix(PATH_PREFIX)
+        .and_then(|rest| rest.split_once('/'))
+    {
+        state.design(&uri, token, file).await
+    } else if ["/s/", "/t/", "/i/"]
+        .iter()
+        .any(|prefix| path.starts_with(prefix))
+    {
+        state.forward(&uri).await
+    } else {
+        Ok(state.not_found())
+    };
+    // Nothing of the address is logged: it carries the token.
+    done.unwrap_or_else(|_| {
+        tracing::error!("a design preview failed");
+        state.text(StatusCode::INTERNAL_SERVER_ERROR, "the preview failed")
+    })
+}

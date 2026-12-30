@@ -12,8 +12,10 @@ use uuid::Uuid;
 
 use super::{Call, Stop};
 use crate::{
+    auth::ProjectAccess,
     collab::live::{takes_over, LiveDocs},
     engine::{self, EngineTx, RefreshReport},
+    error::ApiError,
     permissions::Action,
     rules::{
         frontmatter_document::ParsedDoc,
@@ -23,6 +25,7 @@ use crate::{
         frontmatter_render::render_document,
         workorders::{generate_work_orders, Generation},
     },
+    state::AppState,
     store::{code_state, StoreError},
 };
 
@@ -388,40 +391,68 @@ pub(super) async fn archive(call: &Call) -> Result<Value, Stop> {
     } }))
 }
 
-/// `getWorkOrderContext`. With a design to index for it, the whole answer is Node's.
-pub(super) async fn context(call: &Call) -> Result<Value, Stop> {
-    call.require(Action::View)?;
-    let id = FalkorValue::String(call.id.replace('\0', ""));
-    let row = call
-        .state
-        .graph_rows(&call.access.graph_project_id, &CONTEXT, vec![("id", id)])
+/// `getWorkOrderContext`: the bundle and the ids of the features above the order.
+pub(crate) async fn work_order_context(
+    state: &AppState,
+    access: &ProjectAccess,
+    id: &str,
+) -> Result<Option<(Value, Vec<String>)>, ApiError> {
+    let param = FalkorValue::String(id.replace('\0', ""));
+    let row = state
+        .graph_rows(&access.graph_project_id, &CONTEXT, vec![("id", param)])
         .await?
         .into_iter()
-        .next()
-        .ok_or(Stop::Node)?;
+        .next();
+    let Some(row) = row else {
+        return Ok(None);
+    };
     let Ok([order, blueprints, features, related, code, commits]) = <[Value; 6]>::try_from(row)
     else {
-        return Err(Stop::Node);
+        return Err(ApiError::internal("the graph query returned other columns"));
     };
-
     let lineage: Vec<String> = list(&features)
         .map(|f| f["id"].as_str().unwrap_or_default().to_owned())
         .collect();
-    let mut tx = call.state.tenant(&call.access.org_id).await?;
-    let designs: bool = sqlx::query_scalar(
+    let context = context_dto(
+        id,
+        &order,
+        &blueprints,
+        &features,
+        &related,
+        &code,
+        &commits,
+    );
+    let context = serde_json::to_value(context).map_err(ApiError::internal)?;
+    Ok(Some((context, lineage)))
+}
+
+/// Whether any of these features has a design, which only Node indexes.
+pub(crate) async fn has_designs(
+    state: &AppState,
+    access: &ProjectAccess,
+    lineage: &[String],
+) -> Result<bool, ApiError> {
+    let mut tx = state.tenant(&access.org_id).await?;
+    Ok(sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM design_projects p JOIN documents d ON d.id = p.document_id \
-         WHERE p.project_id = $1 AND d.doc_id = ANY($2))",
+         WHERE p.project_id = $1::uuid AND d.doc_id = ANY($2))",
     )
-    .bind(call.project)
-    .bind(&lineage)
+    .bind(&access.project_id)
+    .bind(lineage)
     .fetch_one(&mut *tx)
-    .await?;
-    if designs {
+    .await?)
+}
+
+/// With a design to index for it, the whole answer is Node's.
+pub(super) async fn context(call: &Call) -> Result<Value, Stop> {
+    call.require(Action::View)?;
+    let (context, lineage) = work_order_context(&call.state, &call.access, &call.id)
+        .await?
+        .ok_or(Stop::Node)?;
+    if has_designs(&call.state, &call.access, &lineage).await? {
         return Err(Stop::Node);
     }
-    Ok(
-        json!({ "context": context_dto(&call.id, &order, &blueprints, &features, &related, &code, &commits) }),
-    )
+    Ok(json!({ "context": context }))
 }
 
 fn list(value: &Value) -> impl Iterator<Item = &Value> {

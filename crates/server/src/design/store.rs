@@ -183,7 +183,7 @@ impl DesignStore {
     }
 
     /// Checks what is locked over what the write left, and keeps it.
-    async fn keep(&self, mut writing: Writing<'_>) -> Result<(), DesignError> {
+    pub(super) async fn keep(&self, mut writing: Writing<'_>) -> Result<(), DesignError> {
         let held = writing.held;
         held.check(&mut writing.tx, writing.design.id, writing.screens)
             .await?;

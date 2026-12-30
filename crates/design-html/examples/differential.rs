@@ -4,7 +4,9 @@
 use std::collections::HashSet;
 use std::io::{BufRead, Write};
 
+use prdm_design_html::anchors::{Anchor, Reader};
 use prdm_design_html::checks::PatchError;
+use prdm_design_html::contrast::check_contrast;
 use prdm_design_html::deck::{check_deck, read_deck, without_notes, Slide};
 use prdm_design_html::dom::{Document, ROOT};
 use prdm_design_html::element_css::{css_reaching, Subjects};
@@ -14,7 +16,9 @@ use prdm_design_html::parse::parse_document;
 use prdm_design_html::patch::{apply_patch_with, locate_element, Patch};
 use prdm_design_html::sanitize::{embedded_references, sanitize_html, sanitize_svg, Files};
 use prdm_design_html::slides::{apply_operation, Operation};
+use prdm_design_html::system::{is_token_value, TokenKind};
 use prdm_design_html::tokens::{list_variables, replace_variables, Change, SourceFile};
+use prdm_design_html::validate::validate_design;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
@@ -174,7 +178,24 @@ fn design(request: &Value) -> Value {
         ids: read::<HashSet<String>>(&request["subjects"]["ids"]),
     };
     let sheets: Vec<String> = files.iter().map(|f| f.content.clone()).collect();
+    let validated: Vec<Value> = validate_design(&pairs, false)
+        .iter()
+        .map(|i| json!({ "path": i.path, "code": i.code, "message": i.message }))
+        .collect();
+    let values: Vec<String> = read(&request["values"]);
+    let token_values: Vec<Vec<bool>> = values
+        .iter()
+        .map(|value| {
+            use TokenKind::{Color, Radius, Shadow, Spacing, Typography};
+            [Color, Typography, Spacing, Radius, Shadow]
+                .map(|kind| is_token_value(kind, value))
+                .to_vec()
+        })
+        .collect();
     json!({
+        "validated": validated,
+        "contrast": check_contrast(&pairs),
+        "tokenValues": token_values,
         "listed": listed,
         "replaced": replaced,
         "lint": lint,
@@ -208,7 +229,20 @@ fn screen(request: &Value) -> Value {
     let locate = request["locate"].as_str().map(|id| {
         outcome(locate_element(assigned.as_ref().map_or(source, |a| &a.html), id).map(|l| l.html))
     });
+    let anchored = request["anchored"].as_str().unwrap_or("");
+    let reader = Reader::new(Some(anchored.to_owned()));
+    let asked: Vec<Value> = read(&request["anchors"]);
+    let anchors: Vec<_> = asked
+        .iter()
+        .map(|a| {
+            reader.snapshot(Anchor {
+                element_id: a["elementId"].as_str(),
+                slide_id: a["slideId"].as_str(),
+            })
+        })
+        .collect();
     json!({
+        "anchors": anchors,
         "tree": tree,
         "ids": assigned.as_ref().map(|a| json!({ "html": a.html, "lost": a.lost })),
         "sanitized": sanitize_html(source, path, &resources, &images),

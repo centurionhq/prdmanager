@@ -1888,6 +1888,7 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -1928,6 +1929,9 @@ dependencies = [
  "jsonwebtoken",
  "lettre",
  "percent-encoding",
+ "prdm-agent",
+ "prdm-design-html",
+ "prdm-export",
  "redis",
  "regex",
  "reqwest",

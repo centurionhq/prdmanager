@@ -55,6 +55,17 @@ pub struct Settings {
     pub(crate) node_env: Option<String>,
     /// `/api/auth/*`, served here. `None`, the default, forwards it to Node.
     pub(crate) auth: Option<AuthRoutes>,
+    /// `PRDM_GATEWAY_DESIGN=1`: the design routes are served here. Off by default.
+    pub(crate) design: bool,
+    /// `PRDM_DESIGN_JOBS_PER_DAY`, 20 unless said otherwise.
+    pub(crate) design_jobs_per_day: i64,
+    /// `PRDM_GATEWAY_ROUTES=1`: the MCP methods and routes of the app that were left to Node
+    /// (WO-1364). Off by default.
+    pub(crate) routes: bool,
+    /// Design exports and previews (WO-1362). Off by default.
+    pub(crate) exports: crate::exports::Flags,
+    /// The chat of the document agent, served here. `None`, the default, forwards it to Node.
+    pub(crate) agent: Option<std::sync::Arc<crate::agent::Settings>>,
 }
 
 /// What `/api/auth/*` needs besides the rest.
@@ -68,6 +79,50 @@ pub(crate) struct AuthRoutes {
 impl std::fmt::Debug for Settings {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("state::Settings")
+    }
+}
+
+/// The link to `prdm-collab`, and whether the routes of the live document are served here.
+fn live_documents(
+    var: impl Fn(&str) -> Option<String>,
+) -> Result<(Option<LiveDocs>, bool), String> {
+    let live_docs = match (
+        var("PRDM_GATEWAY_COLLAB_INTERNAL_URL"),
+        var("PRDM_COLLAB_INTERNAL_SECRET"),
+    ) {
+        (Some(url), Some(secret)) => Some(
+            crate::config::loopback_origin(&url)
+                .and_then(|url| LiveDocs::new(&url, &secret))
+                .ok_or("PRDM_GATEWAY_COLLAB_INTERNAL_URL must be http://<loopback ip>:<port>")?,
+        ),
+        _ => None,
+    };
+    let routes = flag(
+        "PRDM_GATEWAY_LIVEDOC",
+        var("PRDM_GATEWAY_LIVEDOC").as_deref(),
+    )?;
+    if routes && live_docs.is_none() {
+        return Err("PRDM_GATEWAY_LIVEDOC=1 needs PRDM_GATEWAY_COLLAB_INTERNAL_URL and PRDM_COLLAB_INTERNAL_SECRET".into());
+    }
+    Ok((live_docs, routes))
+}
+
+/// A preview on the app's own origin would put a design next to the session (ADR-013 D2).
+fn own_origin(preview: Option<&str>, public_url: &Url, trusted: &[String]) -> Result<(), String> {
+    let trusted = trusted.iter().filter_map(|origin| Url::parse(origin).ok());
+    let mut taken = std::iter::once(public_url.clone()).chain(trusted);
+    if taken.any(|url| preview == Some(url.origin().ascii_serialization().as_str())) {
+        return Err("PRDM_PREVIEW_URL must be an origin of its own".into());
+    }
+    Ok(())
+}
+
+/// A switch that is off unless it says `1`.
+fn flag(name: &str, value: Option<&str>) -> Result<bool, String> {
+    match value {
+        None | Some("0") => Ok(false),
+        Some("1") => Ok(true),
+        Some(_) => Err(format!("{name} must be 0 or 1")),
     }
 }
 
@@ -92,25 +147,7 @@ impl Settings {
         if secret.len() < 32 {
             return Err("BETTER_AUTH_SECRET must be at least 32 bytes".into());
         }
-        let live_docs = match (
-            var("PRDM_GATEWAY_COLLAB_INTERNAL_URL"),
-            var("PRDM_COLLAB_INTERNAL_SECRET"),
-        ) {
-            (Some(url), Some(secret)) => Some(
-                crate::config::loopback_origin(&url)
-                    .and_then(|url| LiveDocs::new(&url, &secret))
-                    .ok_or(
-                        "PRDM_GATEWAY_COLLAB_INTERNAL_URL must be http://<loopback ip>:<port>",
-                    )?,
-            ),
-            _ => None,
-        };
-        let live_routes = match var("PRDM_GATEWAY_LIVEDOC").as_deref() {
-            None | Some("0") => false,
-            Some("1") if live_docs.is_some() => true,
-            Some("1") => return Err("PRDM_GATEWAY_LIVEDOC=1 needs PRDM_GATEWAY_COLLAB_INTERNAL_URL and PRDM_COLLAB_INTERNAL_SECRET".into()),
-            Some(_) => return Err("PRDM_GATEWAY_LIVEDOC must be 0 or 1".into()),
-        };
+        let (live_docs, live_routes) = live_documents(var)?;
         let audience = public_url.clone();
         let public_url = Url::parse(&public_url).map_err(|_| "PRDM_PUBLIC_URL is not a URL")?;
         let preview_origin = var("PRDM_PREVIEW_URL")
@@ -147,6 +184,7 @@ impl Settings {
                 .collect::<Vec<_>>()
         };
         let trusted_origins = list("PRDM_TRUSTED_ORIGINS");
+        own_origin(preview_origin.as_deref(), &public_url, &trusted_origins)?;
         let auth = match var("PRDM_GATEWAY_AUTH").as_deref() {
             None | Some("0") => None,
             Some("1") => Some(AuthRoutes {
@@ -156,7 +194,15 @@ impl Settings {
             }),
             Some(_) => return Err("PRDM_GATEWAY_AUTH must be 0 or 1".into()),
         };
+        let design = flag("PRDM_GATEWAY_DESIGN", var("PRDM_GATEWAY_DESIGN").as_deref())?;
+        let design_jobs_per_day = var("PRDM_DESIGN_JOBS_PER_DAY")
+            .map_or(Ok(20), |value| value.parse::<u32>())
+            .ok()
+            .filter(|per_day| *per_day > 0)
+            .ok_or("PRDM_DESIGN_JOBS_PER_DAY must be a positive integer")?;
+        let routes = flag("PRDM_GATEWAY_ROUTES", var("PRDM_GATEWAY_ROUTES").as_deref())?;
         Ok(Some(Self {
+            routes,
             database,
             secret,
             public_url,
@@ -165,6 +211,10 @@ impl Settings {
             falkor_url: format!("falkor://:{password}@{host}:{port}"),
             trusted_origins,
             auth,
+            design,
+            design_jobs_per_day: design_jobs_per_day.into(),
+            exports: crate::exports::Flags::from_vars(var)?,
+            agent: crate::agent::Settings::from_vars(var)?,
             namespace: var("FALKORDB_GRAPH_NAMESPACE"),
             live_docs,
             live_routes,
@@ -209,6 +259,10 @@ impl FromRef<AppState> for BearerAuth {
 }
 
 impl AppState {
+    pub(crate) fn settings(&self) -> &Settings {
+        &self.settings
+    }
+
     pub(crate) fn new(settings: &Settings, trust_proxy: bool) -> Self {
         let pool = PgPoolOptions::new()
             .max_connections(10)

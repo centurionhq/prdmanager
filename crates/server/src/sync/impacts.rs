@@ -262,6 +262,26 @@ async fn suggestion(
     Ok(Some((drift, narrowing)))
 }
 
+/// `getImpactsPathsDrift` of the documents port, for the MCP tool.
+pub(crate) async fn impacts_paths_drift(
+    state: &AppState,
+    access: &ProjectAccess,
+    blueprint: &str,
+) -> Result<Option<Value>, ApiError> {
+    let project = project(state, access).await.map_err(ApiError::internal)?;
+    let mut tx = store::tenant(state.pool(), &access.org_id).await?;
+    let found = suggestion(&mut tx, &project, blueprint)
+        .await
+        .map_err(ApiError::internal)?;
+    let Some((drift, narrowing)) = found else {
+        return Ok(None);
+    };
+    let mut drift = serde_json::to_value(drift).map_err(ApiError::internal)?;
+    let removals = narrowing.suggested_removals;
+    drift["suggestedRemovals"] = serde_json::to_value(removals).map_err(ApiError::internal)?;
+    Ok(Some(drift))
+}
+
 async fn project(state: &AppState, access: &ProjectAccess) -> Result<Project, StoreError> {
     let id = access
         .project_id
