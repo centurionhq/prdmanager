@@ -44,8 +44,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["serde", "v4"] }
 # Frontmatter. Safe Rust, unlike the libyaml ports.
 yaml-rust2 = { version = "=0.13.2", default-features = false }
-# The collaborative document in Rust (SDD-175). NO-GO, see docs/model/collab-go-no-go.md: a deeply nested update
-# overflows the stack.
+# The collaborative document in Rust (SDD-175). NO-GO, see docs/model/collab-go-no-go.md: a client can make
+# it read freed memory.
 yrs = "=0.28.2"
 
 # SDD-179 go/no-go only: `examples/collab_proto.rs` and `tests/collab_corpus.rs`. The gateway does not get

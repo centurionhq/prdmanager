@@ -106,7 +106,8 @@ export function rustTarget() {
     // Stand-in for the session cookie: the prototype has no database of users.
     headers: (role) => ({ origin, ...(ROLES.includes(role) ? { cookie: `role=${role}` } : {}) }),
     async start() {
-      child = spawn(binary, [String(port ?? 0), state, origin], { stdio: ['ignore', 'pipe', 'inherit'] });
+      // glibc overwrites what is freed, so a read of freed memory fails every time instead of now and then.
+      child = spawn(binary, [String(port ?? 0), state, origin], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...process.env, MALLOC_PERTURB_: '165' } });
       const [line] = await once(child.stdout, 'data');
       port = Number(String(line).trim());
     },

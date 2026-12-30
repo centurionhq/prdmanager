@@ -5,6 +5,9 @@
 //! The memory of large documents is measured apart, because it reads the resident size of the process:
 //! `cargo test -p prdm-server --test collab_corpus memory -- --ignored --nocapture`.
 
+#[path = "support/collab_guard.rs"]
+#[allow(dead_code)]
+mod collab_guard;
 #[path = "support/collab_yrs.rs"]
 mod collab_yrs;
 
@@ -24,6 +27,8 @@ use yrs::{
 };
 
 const SEEDS: u32 = 120;
+/// How many times `crossed_origins` replays its updates.
+const DOCUMENTS: u32 = 2_000;
 
 fn node(request: &Value) -> Value {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
@@ -102,7 +107,7 @@ impl Copy {
     fn apply(&self, update: &[u8]) {
         self.doc
             .transact_mut()
-            .apply_update(Update::decode_v1(update).expect("a v1 update"))
+            .apply_update(collab_yrs::decode(update).expect("the guard lets a real update through"))
             .expect("the update applies");
     }
 
@@ -291,6 +296,21 @@ fn cross(history: &Value, tally: &mut Tally) -> Value {
         );
     }
 
+    // What else a client sends: the guard has to let all of it through.
+    for update in list(&history["collected"]) {
+        tally.check("guard: updates of a client that collects garbage", {
+            collab_yrs::decode(&bytes(update)).is_ok()
+        });
+    }
+    tally.check(
+        "guard: state vector",
+        collab_guard::state_vector(&bytes(&history["vector"])).is_ok(),
+    );
+    tally.check(
+        "guard: awareness with a cursor",
+        collab_guard::awareness(&bytes(&history["awareness"])).is_ok(),
+    );
+
     let updates: Vec<Vec<u8>> = list(&history["updates"])
         .iter()
         .map(|u| bytes(&u["update"]))
@@ -475,16 +495,32 @@ fn damaged_updates() {
     match std::env::var("DAMAGED_CHILD").as_deref() {
         Ok("fuzz") => return damage(),
         Ok("utf8") => return not_utf8(),
-        Ok("nested") => return deeply_nested(),
+        Ok("nested") => return deeply_nested(true),
+        Ok("unguarded") => return deeply_nested(false),
+        Ok("origins") => return crossed_origins(),
         _ => {}
     }
     let mut survived = Vec::new();
-    for mode in ["fuzz", "utf8", "nested"] {
-        let child = Command::new(std::env::current_exe().expect("the test binary"))
-            .args(["damaged_updates", "--exact", "--nocapture"])
-            .env("DAMAGED_CHILD", mode)
-            .output()
-            .expect("the child runs");
+    for mode in ["fuzz", "utf8", "nested", "unguarded", "origins"] {
+        // Reading freed memory faults in most processes, not in all: the seeds of the hash maps of `yrs`
+        // change the heap. That one is run until it does.
+        let attempts = if mode == "origins" { 40 } else { 1 };
+        let run = || {
+            Command::new(std::env::current_exe().expect("the test binary"))
+                .args(["damaged_updates", "--exact", "--nocapture"])
+                .env("DAMAGED_CHILD", mode)
+                // glibc overwrites what is freed, so garbage is what gets read.
+                .env("MALLOC_PERTURB_", "165")
+                .output()
+                .expect("the child runs")
+        };
+        let mut child = run();
+        for _ in 1..attempts {
+            if !child.status.success() {
+                break;
+            }
+            child = run();
+        }
         let out = String::from_utf8_lossy(&child.stdout);
         if let Some(last) = out.lines().rfind(|l| l.contains("damaged updates")) {
             println!("{last}");
@@ -492,17 +528,18 @@ fn damaged_updates() {
         println!("{mode}: the child ended with {}", child.status);
         survived.push(child.status.success());
     }
-    // Pinned defect: the nested update overflows the stack, which `catch_unwind` cannot stop.
+    // Pinned defects of `yrs`. Without the guard the nested update overflows the stack, which `catch_unwind`
+    // cannot stop. The last one passes the guard and reads freed memory: it is why this is still a NO-GO.
     assert_eq!(
         survived,
-        [true, true, false],
+        [true, true, true, false, false],
         "revisit docs/model/collab-go-no-go.md"
     );
 }
 
 /// A 20 KB update holding 10 000 arrays one inside the other: `Any::decode` of `yrs` 0.28.2 recurses
 /// without a limit. On 2 MiB of stack, as a tokio worker.
-fn deeply_nested() {
+fn deeply_nested(guarded: bool) {
     let copy = Copy::new(15);
     copy.fm.insert(
         &mut copy.doc.transact_mut(),
@@ -520,10 +557,57 @@ fn deeply_nested() {
     deep.extend_from_slice(&update[at + 2..]);
     std::thread::Builder::new()
         .stack_size(2 << 20)
-        .spawn(move || Update::decode_v1(&deep).is_ok())
+        .spawn(move || {
+            if guarded {
+                assert!(collab_yrs::decode(&deep).is_err());
+            } else {
+                assert!(Update::decode_v1(&deep).is_ok());
+            }
+        })
         .expect("a thread")
         .join()
         .expect("no panic");
+}
+
+/// Three updates one editor can send: the guard passes them and so does `checkUpdateAgainstBindings` (no
+/// clock past what the server has). The roots and contents are those of the schema; the origins reach into
+/// parts of the document they should not, and the second rewrites clocks of the first. `yrs` 0.28.2 then
+/// reads freed memory. Shrunk from random updates; without `MALLOC_PERTURB_` it usually goes unnoticed,
+/// which is worse. The same bytes are in `collab_battery.mjs`.
+fn crossed_origins() {
+    let updates: [&[u8]; 3] = [
+        &[
+            2, 1, 1, 0, 100, 4, 3, 3, 120, 121, 122, 4, 4, 0, 200, 4, 9, 3, 0, 1, 117, 1, 119, 1,
+            118, 161, 4, 15, 2, 104, 3, 1, 1, 117, 1, 119, 1, 118, 33, 1, 2, 102, 109, 5, 116, 105,
+            116, 108, 101, 2, 0,
+        ],
+        &[
+            1, 2, 4, 0, 33, 1, 2, 102, 109, 1, 107, 2, 1, 1, 4, 98, 111, 100, 121, 3, 0,
+        ],
+        &[
+            1, 1, 2, 0, 36, 1, 2, 102, 109, 5, 116, 105, 116, 108, 101, 1, 97, 0,
+        ],
+    ];
+    // Whether a freed item is read again in a way that faults depends on the heap: many documents in one
+    // process, and it does.
+    for _ in 0..DOCUMENTS {
+        let copy = Copy::new(99);
+        for bytes in updates {
+            let update = collab_yrs::decode(bytes).expect("the guard passes it");
+            let known = copy.doc.transact().state_vector();
+            let (structs, deletes) = collab_yrs::update_ranges(&update);
+            assert!(deletes.is_empty());
+            assert!(structs
+                .iter()
+                .all(|&(client, from, _)| from <= known.get(&yrs::ClientID::new(client))));
+            copy.apply(bytes);
+            assert_ne!(copy.state(), [] as [u8; 0]);
+            let _ = (
+                copy.body.get_string(&copy.doc.transact()),
+                copy.fm.len(&copy.doc.transact()),
+            );
+        }
+    }
 }
 
 /// One well-formed update whose text is not UTF-8.
@@ -572,7 +656,7 @@ fn damage() {
         }
         match catch_unwind(|| {
             let copy = Copy::new(12);
-            let applied = Update::decode_v1(&damaged)
+            let applied = collab_yrs::decode(&damaged)
                 .is_ok_and(|u| copy.doc.transact_mut().apply_update(u).is_ok());
             // What the server does next with an accepted update.
             if applied {
@@ -591,9 +675,8 @@ fn damage() {
             );
         }
     }
-    // Only the checks of a debug build panic on these; a release build answers or errs.
-    #[cfg(debug_assertions)]
-    assert!(panics > 0, "nothing to contain");
+    // Without the guard 52 of these panic in debug.
+    assert_eq!(panics, 0);
     assert_eq!(neighbour.projection(), before);
     neighbour
         .body

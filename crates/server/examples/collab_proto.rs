@@ -7,11 +7,15 @@
 //! `role=` cookie, updates are kept in one file per document, and every name is `Test User`. Not done:
 //! the size, rate and connection limits, revalidation, versions, blame and live validation.
 //!
-//! A panic of `yrs` discards that document, which is loaded again from its file. A stack overflow on a
-//! deeply nested update still ends the process.
+//! Updates, state vectors and awareness go through `collab_guard` before anything decodes them. A panic of
+//! `yrs` discards that document, which is loaded again from its file. That does not cover the memory
+//! corruption `yrs` has on items with origins across the document.
 //!
 //! `collab_proto <port> <state dir> <trusted origin>` prints the port it listens on.
 
+#[path = "../tests/support/collab_guard.rs"]
+#[allow(dead_code)]
+mod collab_guard;
 #[path = "../tests/support/collab_yrs.rs"]
 #[allow(dead_code)]
 mod collab_yrs;
@@ -34,9 +38,8 @@ use serde_json::{json, Value};
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use yrs::encoding::read::{Cursor, Read};
 use yrs::encoding::write::Write;
-use yrs::updates::decoder::Decode;
 use yrs::updates::encoder::Encode;
-use yrs::{ClientID, Doc, ReadTxn, StateVector, Transact, Update};
+use yrs::{ClientID, Doc, ReadTxn, Transact, Update};
 
 const SYNC: u8 = 0;
 const AWARENESS: u8 = 1;
@@ -119,7 +122,7 @@ impl Room {
             let Some(update) = cursor
                 .read_buf()
                 .ok()
-                .and_then(|b| Update::decode_v1(b).ok())
+                .and_then(|b| collab_yrs::decode(b).ok())
             else {
                 break;
             };
@@ -215,6 +218,9 @@ impl Room {
     /// `awareness.ts`: one entry per message, only `cursor` and `selection` from the client, name and
     /// color from the server.
     fn presence(&mut self, name: &str, id: u64, update: &[u8]) {
+        if collab_guard::awareness(update).is_err() {
+            return;
+        }
         let mut cursor = Cursor::new(update);
         if !matches!(cursor.read_var::<u32>(), Ok(1)) {
             return;
@@ -281,7 +287,7 @@ impl Room {
                     return true;
                 };
                 if step == 0 {
-                    let Ok(theirs) = StateVector::decode_v1(payload) else {
+                    let Ok(theirs) = collab_guard::state_vector(payload) else {
                         return true;
                     };
                     let txn = self.doc.transact();

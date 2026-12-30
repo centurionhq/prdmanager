@@ -5,28 +5,56 @@ rustc 1.101.0 (fijado en `rust-toolchain.toml`) y Node 24.21.0.
 
 ## Veredicto: NO-GO con `yrs` 0.28.2
 
-La subida arregla los cuatro bloqueos de 0.26.0, pero queda uno de la misma clase que el primero: **un solo mensaje
-de un cliente tumba el proceso**.
+El desbordamiento por anidamiento tiene defensa. Al probarla apareció algo peor: **un editor puede hacer que `yrs`
+lea memoria ya liberada**, y ningún examen de los bytes puede evitarlo.
 
-### Bloqueo
+### Bloqueo: memoria liberada con updates que el servidor acepta
 
-`Any::decode` de `yrs` 0.28.2 es recursivo y no limita la profundidad. Un update de 20 KB con 10 000 listas
-anidadas desborda la pila de 2 MiB de un hilo de tokio y el proceso termina con `SIGABRT`, igual en depuración que en
-release. `catch_unwind` no lo detiene. Reproducido por `/collab` con el proveedor de la app (escenario
-`nestedUpdate`): Node cierra ese documento («Reset Connection») y los demás siguen; el prototipo en Rust muere y con
-él todos los documentos. En la puerta sería una caída de todo el servicio.
+Tres updates diminutos, con solo las raíces y los contenidos del esquema (`fm` con clave, `body` sin ella), sin
+borrados ni relojes más allá de lo que el servidor conoce, por lo que pasan el validador nuevo y la regla
+anti-suplantación (`checkUpdateAgainstBindings`). Sus orígenes apuntan a otras partes del documento y el segundo
+reescribe relojes del primero. `yrs` enlaza elementos de listas distintas y sigue un puntero a uno que ya liberó.
 
-El fuzz aleatorio no lo encuentra: hace falta construirlo. Lo fija `damaged_updates` en el corpus.
+- En una prueba de updates aleatorios, con la configuración de documento del servidor, el proceso termina con
+  `SIGSEGV` (la traza cae en `Item::resolve_conflict`, dentro de `apply_update`). Con `Doc` por defecto (con GC) se
+  vio además, una vez, un bucle que no terminó en 300 s.
+- El caso reducido es `crossed_origins` en `tests/collab_corpus.rs`. Con `MALLOC_PERTURB_=165` (glibc rellena lo
+  liberado) falla en la mayoría de los procesos, no en todos; el test lo repite hasta 40 veces.
+- Sin esa variable casi siempre pasa inadvertido. No es mejor: el proceso sigue con la memoria dañada y puede
+  alterar **otros documentos** o guardar un estado erróneo.
+- `catch_unwind` no sirve: no es un panic.
 
-### Qué cambiaría el veredicto
+Distinguir estos updates exige el documento: hay que saber a qué lista pertenece cada origen. Eso es repetir la
+integración de `yrs` antes de dársela, y no hay forma de demostrar que la copia cubre todos sus casos. No se ha
+intentado.
 
-Una de estas dos, ninguna implementada:
+### Anidamiento: resuelto en el prototipo
 
-1. Decodificar, aplicar y leer en hilos con pila grande. Medido en release: con 256 MiB pasa el mensaje de 1 MiB
-   (unas 524 000 listas) al decodificar, aplicar y codificar; con 64 MiB no. Faltaría medir depuración, la
-   proyección y el `drop`, y fijar el límite de tamaño del mensaje, del que depende la cota.
-2. Medir la profundidad del update antes de dárselo a `yrs`, o que `yrs` ponga un límite (cambio en el proyecto de
-   origen).
+`Any::decode` es recursivo sin límite (20 KB con 10 000 listas terminan en `SIGABRT`), y borrar un tipo anidado
+también recurre por nivel (esto segundo, leído en el código; no se reprodujo).
+`tests/support/collab_guard.rs` recorre el update, el state vector y el awareness antes que `yrs`, sin recursión:
+
+- Solo deja pasar lo que produce el esquema: elementos borrados, texto y `Any`, en las raíces. Rechaza tipos
+  anidados, subdocumentos, embeds, formatos, JSON y binario, sin mirar dentro.
+- `Any` y el JSON de awareness, hasta 8 niveles (el esquema usa 1; un cursor, 3).
+- Es más estricto que `yrs` (sin bytes sobrantes, enteros ni cuentas fuera de rango), para que no puedan leer dos
+  cosas distintas en los mismos bytes.
+- Sobre Yjs real no rechaza nada: todos los updates del corpus, 600 de clientes con GC, 120 state vectors y 120
+  awareness con cursor. 300 000 entradas aleatorias o dañadas no lo hacen fallar.
+- Con 20 000 updates dañados ya no hay ningún panic (antes 52 en depuración): 16 720 rechazos y 3 280 aceptados.
+
+No está en la puerta: la puerta no usa `yrs`, y con el bloqueo anterior no basta.
+
+### Alternativa
+
+1. **Dejar la colaboración en Node** (recomendado). No cuesta nada y no tiene este fallo.
+2. Aislar `yrs` en procesos hijos. Aislar solo la decodificación no sirve: falla al aplicar, así que el documento
+   entero tiene que vivir en el hijo. Para que la memoria dañada no alcance a otros haría falta **un proceso por
+   documento abierto**, con supervisión, tiempo límite para los bucles y recarga desde la base. Aun así, un hijo
+   dañado puede devolver un estado erróneo sin morir: habría que validarlo antes de guardarlo. Se perdería buena
+   parte de la memoria que se quería ganar; no está medido.
+3. Que `yrs` lo corrija en origen (el caso reducido sirve para reportarlo; no se ha reportado) y repetir esta
+   evaluación, fuzzing de `apply_update` incluido.
 
 ### Los bloqueos de 0.26.0
 
@@ -37,18 +65,11 @@ Una de estas dos, ninguna implementada:
 | Pares sustitutos partidos: 3 de 3 distintos de Yjs | 3 de 3 iguales |
 | Recorrido de blame: 89 s en el documento grande | 0,39 s |
 
-### Panics ante updates dañados
+### Panics
 
-De 20 000 updates dañados: **52 panics**, 16 554 errores y 3 394 aceptados en depuración. En release no hay ningún
-panic (16 605 errores, 3 395 aceptados): los 52 son comprobaciones de depuración (46 desbordamientos de una suma, 6
-aserciones). Quedan contenidos:
-
-- En el corpus, el proceso sigue y otro documento no cambia y se puede seguir editando.
-- El prototipo envuelve cada mensaje en `catch_unwind`, descarta la sala y la recarga de lo guardado; ahora guarda
-  cada update solo si se aplicó. Enviados los 52 por `/collab`: 52 panics, el proceso sigue y un documento sano
-  acepta texto. Fue una prueba puntual, sin guion en el repositorio.
-
-La contención depende de que la compilación desenrolle la pila (`panic = "unwind"`, el valor por defecto).
+Siguen siendo posibles con updates bien formados: el prototipo envuelve cada mensaje en `catch_unwind`, descarta la
+sala y la recarga de lo guardado. La contención depende de que la compilación desenrolle la pila
+(`panic = "unwind"`, el valor por defecto) y no cubre nada de lo de arriba.
 
 ## Protocolo (WO-1324)
 
@@ -68,10 +89,13 @@ contra el servidor Node completo (`buildServer`, Postgres) y contra `crates/serv
 | **Awareness** | **no llega a nadie** | llega, saneado |
 | **Cliente solo, en reposo** | **reconecta cada 30 s** | sigue conectado |
 | **Contador de cambios sin guardar tras reconectar** | **llega a 0 antes de que se haya aplicado todo** | coincide |
-| **Update con 10 000 listas anidadas** | cierra ese documento | **el proceso muere** |
+| Update con 10 000 listas anidadas | cierra ese documento | igual (antes el proceso moría) |
+| Los tres updates cruzados, en 40 documentos | cierra 5 de 40 | **los acepta todos** |
 
-Las tres primeras diferencias son defectos o carreras del servidor Node; el prototipo no los copia. La cuarta es el
-bloqueo.
+Las tres primeras diferencias son defectos o carreras del servidor Node; el prototipo no los copia. En la última
+ningún servidor cayó: **por `/collab` no se llegó a reproducir la caída**, solo que el prototipo aplica los updates.
+La caída se reproduce llamando a `yrs` con la misma configuración de documento. No se investigó por qué Node rechaza
+5.
 
 ### Qué hace hoy Hocuspocus ante un update rechazado
 
@@ -137,7 +161,7 @@ versión mínima que compila `yrs` 0.28.2. `falkordb` 0.10.5 y `sqlx` 0.8.6 comp
 no se han subido. El clippy nuevo obligó a retoques mecánicos en la puerta, a un `allow` en `query.rs` y a permitir
 `assert_is_empty`. Cargo 1.101 avisa además de `yrs` y `globset` como dependencias sin usar; no hacen fallar clippy.
 
-`memory_budget` pasa (puerta en reposo: 14 MiB en depuración, 10 MiB en release, presupuesto 20). La puerta todavía
+Las cifras de carga incluyen el validador. `memory_budget` pasa (puerta en reposo: 14 MiB en depuración, 10 MiB en release, presupuesto 20). La puerta todavía
 no usa `yrs`, así que esto no mide la colaboración.
 
 ## Sin verificar
@@ -147,7 +171,15 @@ no usa `yrs`, así que esto no mide la colaboración.
   validación en vivo, y guarda en ficheros, no en Postgres. Su autenticación es un sustituto (`role=`).
 - Node y Rust a la vez sobre el mismo documento.
 - Carga con muchos documentos y clientes.
-- Un mensaje dañado o anidado por otras vías que el update (awareness, state vector).
+- El origen exacto del puntero colgante dentro de `yrs`; la explicación sale del código, de la traza y del caso
+  reducido, sin Miri ni AddressSanitizer (piden un toolchain nocturno).
+- Si la corrupción se puede aprovechar más allá de tumbar el proceso.
+- Que no haya otros fallos de la misma clase: la búsqueda fue corta.
+- La caída por memoria liberada a través de `/collab` (ver la batería).
+- Un update dentro del esquema puede dejar mal la longitud interna de un documento (`yrs` resta de más en
+  `TransactionMut::delete`: panic en depuración, desbordamiento callado en release). Visto solo en la prueba
+  aleatoria.
+- El validador no limita las longitudes declaradas (un borrado de 2^32 elementos en pocos bytes).
 - La suite `db` de Vitest (paridad con la puerta) y las e2e con el toolchain nuevo.
 
 ## Cómo repetirlo
@@ -155,9 +187,11 @@ no usa `yrs`, así que esto no mide la colaboración.
 ```sh
 npm ci
 cargo test -j 4 -p prdm-server --test collab_corpus -- --nocapture
+cargo test -j 4 -p prdm-server --test collab_guard
 cargo test -j 4 --release -p prdm-server --test collab_corpus -- --nocapture
 cargo test -j 4 --release -p prdm-server --test collab_corpus memory -- --ignored --nocapture
 
+# `ONLY=crossedOrigins` corre un solo escenario de la batería.
 # La batería necesita un Postgres desechable con docker/postgres/init; BORRA sus tablas.
 cargo build -j 4 -p prdm-server --example collab_proto
 DATABASE_TEST_URL=... DATABASE_TEST_MIGRATION_URL=... \

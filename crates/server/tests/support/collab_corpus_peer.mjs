@@ -3,6 +3,7 @@
 //   check:    what Rust produced, read back with Yjs
 //   large:    documents at the limits of `/collab`, and what they cost in this process
 import { isDeepStrictEqual } from 'node:util';
+import { Awareness, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import { computeBlame, decodeUpdateRanges } from '@prdm/collab';
 
@@ -104,6 +105,8 @@ function history(seed) {
 
   const updates = [];
   const extra = [];
+  // From a copy with garbage collection on: deleted content and GC structs.
+  const collected = [];
   const points = [];
   const flush = (client) => {
     if (client.queue.length > 2) {
@@ -127,6 +130,9 @@ function history(seed) {
     }
     if (step % 12 === 5) {
       flush(client);
+      const forgetful = new Y.Doc();
+      Y.applyUpdate(forgetful, Y.encodeStateAsUpdate(server));
+      collected.push(b64(Y.encodeStateAsUpdate(forgetful)));
       const length = server.getText('body').length;
       const at = boundaries(server.getText('body').toString());
       const snapshot = Y.snapshot(server);
@@ -151,10 +157,20 @@ function history(seed) {
     if (!isDeepStrictEqual(project(past), point.projection)) throw new Error('Yjs does not restore its own snapshot');
   }
 
+  // What the editor publishes: who, and a cursor as two relative positions.
+  const presence = new Awareness(server);
+  const cursor = Y.createRelativePositionFromTypeIndex(server.getText('body'), 0);
+  presence.setLocalState({ user: { name: 'Test User 😀 [{', color: 'hsl(1, 70%, 50%)' }, cursor: { anchor: cursor, head: cursor } });
+  const awareness = b64(encodeAwarenessUpdate(presence, [server.clientID]));
+  presence.destroy();
+
   return {
     seed,
     updates,
     extra,
+    collected,
+    awareness,
+    vector: b64(Y.encodeStateVector(server)),
     points,
     state: b64(Y.encodeStateAsUpdate(server)),
     projection: project(server),

@@ -35,6 +35,8 @@ const headered = (headers) =>
   };
 
 const opened = [];
+// Under the limits of the Node server.
+const CROSSED_DOCUMENTS = 40;
 
 function client(target, name, role, { doc = new Y.Doc({ gc: false }), socket } = {}) {
   const log = [];
@@ -330,7 +332,50 @@ const scenarios = {
     return { face: a.face(), authentications: a.of('authenticated').length, closes: a.of('close').length };
   },
 
-  /** Last: it can end the server. A 20 KB update with 10 000 nested arrays, sent to one document. */
+  /**
+   * It can end the server. The three updates of `crossed_origins` in `collab_corpus.rs`, one per frame, on
+   * one document after another: the read of freed memory does not fault every time.
+   */
+  async crossedOrigins(target) {
+    const other = await target.newDocument();
+    const b = client(target, other, 'editorB');
+    await b.synced();
+    const updates = [
+      [2, 1, 1, 0, 100, 4, 3, 3, 120, 121, 122, 4, 4, 0, 200, 4, 9, 3, 0, 1, 117, 1, 119, 1, 118, 161, 4, 15, 2, 104, 3, 1, 1, 117, 1, 119, 1, 118, 33, 1, 2, 102, 109, 5, 116, 105, 116, 108, 101, 2, 0],
+      [1, 2, 4, 0, 33, 1, 2, 102, 109, 1, 107, 2, 1, 1, 4, 98, 111, 100, 121, 3, 0],
+      [1, 1, 2, 0, 36, 1, 2, 102, 109, 5, 116, 105, 116, 108, 101, 1, 97, 0],
+    ];
+    let sent = 0;
+    let rejected = 0;
+    let alive = true;
+    while (alive && sent < CROSSED_DOCUMENTS) {
+      const name = await target.newDocument();
+      const a = client(target, name, 'editorA');
+      await a.synced();
+      for (const update of updates) {
+        const frame = encoding.createEncoder();
+        encoding.writeVarString(frame, name);
+        encoding.writeVarUint(frame, 0); // sync
+        encoding.writeVarUint(frame, 2); // update
+        encoding.writeVarUint8Array(frame, Uint8Array.from(update));
+        a.provider.configuration.websocketProvider.send(encoding.toUint8Array(frame));
+      }
+      await sleep(50);
+      if (a.of('close').some((entry) => entry.detail === 'Reset Connection')) rejected += 1;
+      a.provider.destroy();
+      // A newcomer makes the server encode what it has.
+      const late = client(target, name, 'editorA');
+      await until(() => late.provider.synced, 1000);
+      late.provider.destroy();
+      sent += 1;
+      alive = b.of('close').length === 0 && b.provider.configuration.websocketProvider.status === 'connected';
+    }
+    b.type('sigue');
+    const otherSaved = alive && (await b.saved());
+    return { rejected, serverDied: !otherSaved, afterDocuments: otherSaved ? null : sent, otherServer: otherSaved ? (await serverView(target, other)).body : null };
+  },
+
+  /** It can end the server. A 20 KB update with 10 000 nested arrays, sent to one document. */
   async nestedUpdate(target) {
     const first = await target.newDocument();
     const second = await target.newDocument();
