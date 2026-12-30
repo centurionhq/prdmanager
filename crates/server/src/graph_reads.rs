@@ -2,7 +2,10 @@
 //! The routes and their Cypher are those of `packages/server/src/api/graph.ts` and
 //! `packages/core/src/graph/falkor`.
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    cmp::Ordering,
+    collections::{HashMap, HashSet},
+};
 
 use axum::{
     extract::{Path, State},
@@ -13,7 +16,13 @@ use falkordb::FalkorValue;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::{auth::ProjectAccess, error::ApiError, permissions::Action, state::AppState};
+use crate::{
+    auth::ProjectAccess,
+    error::ApiError,
+    permissions::Action,
+    query::{invalid, Query},
+    state::AppState,
+};
 
 macro_rules! route {
     ($rest:literal) => {
@@ -26,6 +35,7 @@ macro_rules! route {
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
+        .route(route!("tree"), get(tree))
         .route(route!("node/{node_id}"), get(node))
         .route(route!("branch/{node_id}"), get(branch))
 }
@@ -121,6 +131,20 @@ const BRANCH_LEVELS: [&str; 2] = [
 ];
 
 const PROJECT_VERSION: &str = "MATCH (p:Project {id: $projectId}) RETURN p.updated_at AS version";
+
+/// The `FULL_GRAPH` of `queries.ts`, as `crate::graph` answers it.
+const FULL_GRAPH: &str = concat!(
+    "CALL { MATCH (n) WHERE (n:Node OR n:CodeRef OR n:Commit) AND n.project_id = $projectId RETURN collect(n) AS ns }
+  CALL {
+    MATCH (a)-[r:EVOLVES_FROM|ARCHITECTS|IMPLEMENTS|PROVIDES_CONTEXT_FOR|INFORMS|JUSTIFIED_BY|GOVERNED_BY|RESOLVES]->(b)
+    WHERE a.project_id = $projectId AND b.project_id = $projectId
+    RETURN collect(r) AS rs
+  }
+  RETURN [n IN ns | ",
+    branch_node!("n"),
+    "] AS nodes,
+         [r IN rs | {from: startNode(r).ref, to: endNode(r).ref, type: type(r), status: r.status, reviewNeeded: coalesce(r.review_needed, false)}] AS edges"
+);
 
 const MAX_DEPTH: usize = 25;
 /// A branch takes several queries; if a publication lands in between, it is walked again.
@@ -289,4 +313,213 @@ async fn branch(
     Ok(Json(
         json!({ "nodes": subgraph.nodes, "edges": subgraph.edges }),
     ))
+}
+
+/// `ID_PATTERN` of the domain schema.
+fn is_doc_id(id: &str) -> bool {
+    let kinds = ["MRD", "PRD", "FR", "BC", "SDD", "ADR", "WO", "ART", "FB"];
+    id.split_once('-').is_some_and(|(kind, number)| {
+        kinds.contains(&kind)
+            && (3..=9).contains(&number.len())
+            && number.bytes().all(|byte| byte.is_ascii_digit())
+    })
+}
+
+/// An optional `docId` of a query.
+fn doc_id<'a>(query: &'a Query, name: &'a str) -> Result<Option<&'a str>, ApiError> {
+    let value = query.text(name)?;
+    if value.is_some_and(|value| !is_doc_id(value)) {
+        return Err(invalid());
+    }
+    Ok(value)
+}
+
+/// The order of `String.prototype.localeCompare` in the default locale, for ASCII and the accented
+/// letters of Latin-1: punctuation, digits, letters; then accents; then lowercase first.
+fn locale_compare(a: &str, b: &str) -> Ordering {
+    const PUNCTUATION: &str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
+    // Accented lowercase letters by accent, in the order the collation ranks the accents.
+    const ACCENTS: [(&str, &str); 6] = [
+        ("áéíóúý", "aeiouy"),
+        ("àèìòù", "aeiou"),
+        ("âêîôû", "aeiou"),
+        ("å", "a"),
+        ("äëïöüÿ", "aeiouy"),
+        ("ãñõç", "anoc"),
+    ];
+    // (letter or symbol, accent, case) of every character, compared one level at a time.
+    let key = |text: &str| {
+        let mut levels = (Vec::new(), Vec::new(), Vec::new());
+        for c in text.chars() {
+            let lower = c.to_lowercase().next().unwrap_or(c);
+            let (base, accent) = ACCENTS
+                .iter()
+                .zip(1_u8..)
+                .find_map(|((accented, plain), rank)| {
+                    let at = accented.chars().position(|a| a == lower)?;
+                    Some((plain.chars().nth(at)?, rank))
+                })
+                .unwrap_or((lower, 0));
+            let weight = match PUNCTUATION.chars().position(|p| p == base) {
+                Some(at) => (0, u32::try_from(at).unwrap_or_default()),
+                None if base.is_ascii_digit() => (1, u32::from(base)),
+                None => (2, u32::from(base)),
+            };
+            levels.0.push(weight);
+            levels.1.push(accent);
+            levels.2.push(c != lower);
+        }
+        levels
+    };
+    key(a).cmp(&key(b))
+}
+
+/// `LABEL_ORDER` of `packages/core/src/graph/tree.ts`; the first five but commits and code are roots.
+fn order_of(node: &Value) -> usize {
+    const LABEL_ORDER: [&str; 7] = [
+        "Feature",
+        "Blueprint",
+        "WorkOrder",
+        "Commit",
+        "CodeRef",
+        "Artifact",
+        "Feedback",
+    ];
+    LABEL_ORDER
+        .iter()
+        .position(|label| node["label"] == *label)
+        .unwrap_or(LABEL_ORDER.len())
+}
+
+fn is_root_label(node: &Value) -> bool {
+    ["Feature", "Blueprint", "WorkOrder", "Artifact", "Feedback"]
+        .iter()
+        .any(|label| node["label"] == *label)
+}
+
+fn reference(value: &Value) -> &str {
+    value.as_str().unwrap_or_default()
+}
+
+fn tree_order(a: &Value, b: &Value) -> Ordering {
+    order_of(a)
+        .cmp(&order_of(b))
+        .then_with(|| locale_compare(reference(&a["ref"]), reference(&b["ref"])))
+}
+
+/// The children of each node, already in order: the node and the edge that leads to it.
+type Children<'a> = HashMap<&'a str, Vec<(&'a Value, &'a Value)>>;
+
+fn visit<'a>(
+    node: &'a Value,
+    edge: Option<&Value>,
+    children: &Children<'a>,
+    rendered: &mut HashSet<&'a str>,
+) -> Value {
+    let id = reference(&node["ref"]);
+    let repeated = !rendered.insert(id);
+    let below: Vec<Value> = children
+        .get(id)
+        .filter(|_| !repeated)
+        .into_iter()
+        .flatten()
+        .map(|&(child, edge)| visit(child, Some(edge), children, rendered))
+        .collect();
+    let of_edge = |name: &str| edge.map_or(Value::Null, |edge| edge[name].clone());
+    json!({
+        "ref": node["ref"],
+        "label": node["label"],
+        "kind": node["kind"],
+        "title": node["title"],
+        "status": node["status"],
+        "via": of_edge("type"),
+        "edgeStatus": of_edge("status"),
+        "reviewNeeded": edge.is_some_and(|edge| edge["reviewNeeded"] == true),
+        "repeated": repeated,
+        "children": below,
+    })
+}
+
+/// `buildForest`: every edge points child -> parent, roots are document nodes without parents.
+fn build_forest(graph: &Subgraph) -> Vec<Value> {
+    let by_ref: HashMap<&str, &Value> = graph
+        .nodes
+        .iter()
+        .map(|node| (reference(&node["ref"]), node))
+        .collect();
+    let mut children = Children::new();
+    let mut has_parent = HashSet::new();
+    for edge in &graph.edges {
+        let (from, to) = (reference(&edge["from"]), reference(&edge["to"]));
+        let (Some(&child), true) = (by_ref.get(from), by_ref.contains_key(to)) else {
+            continue;
+        };
+        has_parent.insert(from);
+        children.entry(to).or_default().push((child, edge));
+    }
+    for siblings in children.values_mut() {
+        siblings.sort_by(|a, b| tree_order(a.0, b.0));
+    }
+    let mut roots: Vec<&Value> = graph
+        .nodes
+        .iter()
+        .filter(|node| is_root_label(node) && !has_parent.contains(reference(&node["ref"])))
+        .collect();
+    roots.sort_by(|a, b| tree_order(a, b));
+    let mut rendered = HashSet::new();
+    roots
+        .into_iter()
+        .map(|root| visit(root, None, &children, &mut rendered))
+        .collect()
+}
+
+async fn full_graph(state: &AppState, access: &ProjectAccess) -> Result<Subgraph, ApiError> {
+    let found = rows(state, access, FULL_GRAPH, Vec::new()).await?;
+    let mut graph = Subgraph {
+        nodes: Vec::new(),
+        edges: Vec::new(),
+    };
+    if let Some(row) = found.into_iter().next() {
+        if let [Value::Array(nodes), Value::Array(edges)] = columns(row)? {
+            graph = Subgraph { nodes, edges };
+        }
+    }
+    Ok(graph)
+}
+
+async fn tree(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+    query: Query,
+) -> Result<Json<Value>, ApiError> {
+    access.require(Action::View)?;
+    let graph = match doc_id(&query, "root")? {
+        None => full_graph(&state, &access).await?,
+        Some(id) => {
+            // An unknown root is a 404, not an empty tree.
+            if node_detail(&state, &access, id).await?.is_none() {
+                return Err(missing(id));
+            }
+            subgraph_of(&state, &access, id).await?
+        }
+    };
+    Ok(Json(json!({ "forest": build_forest(&graph) })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refs_are_sorted_as_node_sorts_them() {
+        // `[...].sort((a, b) => a.localeCompare(b))` on Node 24.
+        let node = [
+            "a_b", "a-b", "a.ts", "a/b", "a1", "a10", "a2", "ab", "aB", "Ab", "áb", "an", "añ",
+            "ao", "b", "B",
+        ];
+        let mut sorted = node;
+        sorted.reverse();
+        sorted.sort_by(|a, b| locale_compare(a, b));
+        assert_eq!(sorted, node);
+    }
 }

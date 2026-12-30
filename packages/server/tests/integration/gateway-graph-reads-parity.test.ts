@@ -44,7 +44,7 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: graph reads', () => {
         doc('id: WO-002\ntype: WO\ntitle: Segunda\nstatus: pending\nimplements: [SDD-001]', 'docs/wo/WO-002.md'),
         doc('id: WO-003\ntype: WO\ntitle: Tercera Ñ\nstatus: in_progress\nimplements: [ADR-001]\nassigned_to: "dev:ana"', 'docs/wo/WO-003.md'),
         doc('id: WO-004\ntype: WO\ntitle: Archivada\nstatus: archived\nimplements: [SDD-001]', 'docs/wo/WO-004.md'),
-        doc('id: ART-001\ntype: ART\ntitle: Nota de reunión\nprovides_context_for: [PRD-001]', 'docs/art/ART-001.md'),
+        doc('id: ART-001\ntype: ART\ntitle: Nota de reunión\nprovides_context_for: [PRD-002]', 'docs/art/ART-001.md'),
         doc('id: FB-001\ntype: FB\ntitle: Comentario suelto\nstatus: new\nroot: true', 'docs/fb/FB-001.md'),
       ],
       // Mixed case and punctuation: the tree sorts these as `localeCompare` does.
@@ -80,5 +80,19 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: graph reads', () => {
     await parity.same(`${emptyBase}/branch/PRD-001`, { cookie: owner, status: 404 });
     const branch = (await parity.same(`${base}/branch/PRD-001`, { cookie: owner, status: 200 })) as { nodes: unknown[] };
     expect(branch.nodes.length).toBeGreaterThan(15);
+  });
+
+  test('tree', async () => {
+    await access('/tree');
+    const full = (await parity.same(`${base}/tree`, { cookie: owner, status: 200 })) as { forest: unknown[] };
+    expect(full.forest.map((root) => (root as { ref: string }).ref)).toEqual(['PRD-001', 'FB-001']);
+    for (const id of ['PRD-001', 'PRD-002', 'SDD-001', 'WO-001', 'ART-001', 'FB-001']) await parity.same(`${base}/tree?root=${id}`, { cookie: owner, status: 200 });
+    await parity.same(`${base}/tree?root=PRD-999`, { cookie: owner, status: 404 });
+    for (const query of ['root=', 'root=nope', 'root=PRD-1', 'root=PRD-001&root=PRD-002', 'root=PRD-%D9%A1%D9%A2%D9%A3']) {
+      await parity.same(`${base}/tree?${query}`, { cookie: owner, status: 400 });
+    }
+    await parity.same(`${base}/tree?root=nope`, { cookie: outsider, status: 404 });
+    await parity.same(`${emptyBase}/tree?other=1`, { cookie: owner, status: 200 });
+    await parity.same(`${emptyBase}/tree?root=PRD-001`, { cookie: owner, status: 404 });
   });
 });
