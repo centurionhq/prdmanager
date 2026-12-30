@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, type ReactElement, type ReactNode } from 'react';
+import { Fragment, memo, useEffect, useRef, type ReactElement, type ReactNode } from 'react';
 import type { ConstruirFinishReason, ConstruirToolName } from '@prdm/contracts';
 import type { ActivityItem, ConstruirState, NoteItem, ThreadItem } from '../../routes/construir/turn-reducer';
 import { Button } from '../Button/Button';
@@ -180,7 +180,8 @@ function conflicts(items: readonly ThreadItem[]): ReadonlyMap<string, { text: st
   return found;
 }
 
-function Item({ item, conflict }: { readonly item: ThreadItem; readonly conflict?: { text: string; status: 'skipped' | 'failed' } }): ReactElement {
+/** Memoised: the screen redraws on every poll and token, and only what changed is drawn again (WO-1245). */
+const Item = memo(function Item({ item, conflict }: { readonly item: ThreadItem; readonly conflict?: { text: string; status: 'skipped' | 'failed' } }): ReactElement {
   if (item.kind === 'note' || conflict) {
     const said = conflict ?? (item as NoteItem);
     return (
@@ -213,7 +214,7 @@ function Item({ item, conflict }: { readonly item: ThreadItem; readonly conflict
       <MarkdownPreview body={item.text} />
     </div>
   );
-}
+});
 
 /** How close to the end still counts as following the conversation. */
 const FOLLOW_MARGIN_PX = 48;

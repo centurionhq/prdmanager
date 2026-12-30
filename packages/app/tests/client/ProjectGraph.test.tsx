@@ -511,6 +511,8 @@ describe('ProjectGraph (árbol de features)', () => {
     // BRANCH has SDD-005 (its only blueprint), so only the ref/commit attributed to SDD-005 counts --
     // the one attributed to the unrelated SDD-999 is excluded even though listCodeRefs is project-wide.
     expect(await screen.findByText(/1 referencia\b/)).toBeTruthy();
+    // Only what is shown is asked for (WO-1247).
+    expect(client.listCodeRefs).toHaveBeenLastCalledWith('acme', 'web', ['SDD-005']);
     expect(screen.getByText('1 con Refs: a este documento')).toBeTruthy();
 
     const link = screen.getByRole('link', { name: /ver las 2 órdenes/i });

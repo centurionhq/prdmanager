@@ -40,6 +40,15 @@ const listCommitsQuerySchema = keysetPageQuerySchema.extend({
   ref: z.string().min(1).optional(),
 });
 
+const listCodeRefsQuerySchema = z.object({ blueprints: z.string().optional() });
+
+/** `blueprints` is a comma-separated list of ids; without it, everything (WO-1247). */
+export function onlyBlueprints<T extends { blueprintId: string }>(records: readonly T[], blueprints: string | undefined): readonly T[] {
+  if (blueprints === undefined) return records;
+  const wanted = new Set(blueprints.split(','));
+  return records.filter((record) => wanted.has(record.blueprintId));
+}
+
 function toCommitDto(record: CommitRecord): CommitDto {
   return commitDtoSchema.parse({
     sha: record.sha,
@@ -91,7 +100,7 @@ export function registerProjectCodeHistoryRoutes(app: FastifyInstance, opts: Reg
     },
   );
 
-  app.get<{ Params: ProjectRouteParams }>(
+  app.get<{ Params: ProjectRouteParams; Querystring: Record<string, unknown> }>(
     '/api/app/organizations/:orgSlug/projects/:projectSlug/code-refs',
     { config: { access: { kind: 'session' } } },
     async (req): Promise<{ refs: (CodeRefDto & { verdict: CodeRefSyncVerdictDto | null })[] }> => {
@@ -100,13 +109,16 @@ export function registerProjectCodeHistoryRoutes(app: FastifyInstance, opts: Reg
       const { project, subject } = await resolveVisibleProject(pool, org, req.params.projectSlug, session.user.id);
       if (!can(subject, 'view')) throw new ForbiddenError();
 
+      const parsedQuery = listCodeRefsQuerySchema.safeParse(req.query);
+      if (!parsedQuery.success) throw new ValidationError('invalid query');
+
       const neo4j = requireNeo4j(opts.neo4j);
       const engine = resolvePgProjectEngine(pool, neo4j, org.id, project);
       const [records, report] = await Promise.all([listProjectCodeRefs(pool, { projectId: project.id, orgId: org.id }), engine.inspect()]);
 
       const verdictByKey = new Map(report.governed.map((g) => [`${g.blueprintId}|${g.key}`, { status: g.status, reason: g.reason } as CodeRefSyncVerdictDto]));
 
-      const refs = records.map((record) => ({
+      const refs = onlyBlueprints(records, parsedQuery.data.blueprints).map((record) => ({
         ...toCodeRefDto(record),
         verdict: verdictByKey.get(`${record.blueprintId}|${record.refKey}`) ?? null,
       }));

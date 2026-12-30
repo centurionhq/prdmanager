@@ -1,15 +1,14 @@
 /**
  * The designs of a conversation, and of the document that was opened (WO-1227), and their jobs (WO-942). Read again after every turn and every action, and
- * every two seconds while a job is queued or running. A server without the design endpoints answers 404: the
+ * while a job is queued or running (`use-poll.ts`). A server without the design endpoints answers 404: the
  * screen then stays as it was, with the document only.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { isDesignJobFinished, type DesignProject } from '@prdm/contracts';
 import { ApiClientError } from '../../api/api-client-error.js';
 import { cancelDesignJob, listDesignJobs, listDesigns, listDocumentDesigns, retryDesignJob, type DesignJobs, type DesignJobView } from '../../api/design.js';
 import { errorMessage } from '../../api/error-message.js';
-
-const POLL_MS = 2000;
+import { usePoll } from './use-poll.js';
 
 interface State {
   /** What was read: the opened document, or else the conversation. */
@@ -42,48 +41,47 @@ export function useDesigns(orgSlug: string, projectSlug: string, conversationId:
   const [state, setState] = useState<State | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
-  /** Counts answers, good or bad: the next poll is scheduled after one, never on top of it. */
-  const [reads, setReads] = useState(0);
+  /** The last read asked for, so an older answer is dropped; and what is on screen, so an equal one is too. */
+  const asked = useRef(0);
+  const shown = useRef('');
   const [dismissed, setDismissed] = useState<readonly string[]>([]);
   // Keyed by the document when there is one, so starting its conversation does not empty the canvas.
   const of = docId ?? conversationId;
   const current = state?.of === of ? state : null;
   const unfinished = current?.jobs.jobs.some((job) => !isDesignJobFinished(job.status)) ?? false;
 
-  useEffect(() => {
-    if (of === null) return undefined;
-    let cancelled = false;
-    // Jobs first: a job read as finished is then followed by a read of what it wrote.
-    const read = async () => {
+  /** Says whether what is on screen changed. */
+  async function load(): Promise<boolean> {
+    if (of === null) return false;
+    const mine = ++asked.current;
+    try {
+      // Jobs first: a job read as finished is then followed by a read of what it wrote.
       const jobs = conversationId === null ? NO_JOBS : await listDesignJobs(orgSlug, projectSlug, conversationId);
       const own = conversationId === null ? [] : await listDesigns(orgSlug, projectSlug, conversationId);
       const about = docId === null ? [] : await listDocumentDesigns(orgSlug, projectSlug, docId);
+      if (mine !== asked.current) return false;
       const others = about.filter((design) => !own.some((mine) => mine.id === design.id));
-      return { jobs, designs: [...own, ...others], foreign: others.map((design) => design.id) };
-    };
-    read().then(
-      ({ designs, foreign, jobs }) => {
-        if (cancelled) return;
-        setReads((n) => n + 1);
-        setState({ of, designs, foreign, jobs });
-        setError(null);
-      },
-      (err: unknown) => {
-        if (cancelled) return;
-        setReads((n) => n + 1);
-        setError(err instanceof ApiClientError && err.status === 404 ? null : errorMessage(err));
-      },
-    );
+      const next: State = { of, designs: [...own, ...others], foreign: others.map((design) => design.id), jobs };
+      setError(null);
+      const text = JSON.stringify(next);
+      if (text === shown.current) return false;
+      shown.current = text;
+      setState(next);
+      return true;
+    } catch (err) {
+      if (mine === asked.current) setError(err instanceof ApiClientError && err.status === 404 ? null : errorMessage(err));
+      return false;
+    }
+  }
+
+  useEffect(() => {
+    void load();
     return () => {
-      cancelled = true;
+      asked.current += 1;
     };
   }, [orgSlug, projectSlug, conversationId, docId, revision, tick]);
 
-  useEffect(() => {
-    if (!unfinished) return undefined;
-    const timer = setTimeout(() => setTick((n) => n + 1), POLL_MS);
-    return () => clearTimeout(timer);
-  }, [unfinished, reads]);
+  usePoll(unfinished, `${of}:${conversationId}:${revision}:${tick}`, load);
 
   const reload = (): void => setTick((n) => n + 1);
   const act = (action: Promise<void>): void => {
