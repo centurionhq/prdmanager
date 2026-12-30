@@ -17,3 +17,7 @@ pedantic = { level = "warn", priority = -1 }
 lto = true
 codegen-units = 1
 strip = true
+
+# Unoptimized dependencies take up twice the code, and the tests hold the gateway to its memory budget.
+[profile.dev.package."*"]
+opt-level = 1

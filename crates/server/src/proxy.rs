@@ -42,12 +42,14 @@ pub(crate) fn router(config: &Config) -> Router {
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .http1_only()
+        // Plain HTTP to loopback: without this the certificates of the system are loaded, which is memory.
+        .tls_certs_only([])
         // No overall timeout: event streams stay open for as long as both ends want.
         .connect_timeout(Duration::from_secs(5))
         // Shorter than Node's keep-alive, so a reused connection is never one it has just closed.
         .pool_idle_timeout(Duration::from_secs(4))
         .build()
-        .expect("a client without TLS has nothing that can fail to load");
+        .expect("a client with no certificates has nothing that can fail to load");
     let gateway = Gateway {
         client,
         upstream: config.upstream.clone(),
