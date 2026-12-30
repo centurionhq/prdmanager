@@ -148,7 +148,7 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: designs', () => {
   test('what the writes of designs, systems, the catalog and the connectors refuse', async () => {
     const host = new URL(parity.env.publicUrl).host;
     /** The same request to both; each refuses it with the same status and body. */
-    const refused = async (method: 'GET' | 'POST' | 'PUT' | 'PATCH', url: string, body: unknown, status: number, user = owner) => {
+    const refused = async (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', url: string, body: unknown, status: number, user = owner) => {
       const headers: Record<string, string> = { ...(await mutationHeaders(parity.app, { host }, parity.env.publicUrl, user.cookie)), 'sec-fetch-site': 'same-origin' };
       const payload = body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body);
       if (payload !== undefined) headers['content-type'] = 'application/json';
@@ -218,6 +218,16 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: designs', () => {
     await refused('POST', `${systems}/import`, { archive: 'bm8=' }, 400);
     await refused('POST', `${systems}/from-files`, { name: 'x', files: [] }, 400);
     await refused('POST', `${systems}/from-files`, { name: 'x', files: [{ name: 'a.txt', content: 'nada' }] }, 400);
+
+    const one = `${designs}/${designId}`;
+    for (const route of ['edit', 'slides', 'tweaks', 'undo', 'redo', 'locks', 'comments']) await refused('POST', `${one}/${route}`, {}, 400);
+    await refused('POST', `${one}/revisions/x/restore`, { expectedRevision: 1 }, 400);
+    await refused('POST', `${one}/undo`, { expectedRevision: 99 }, 409);
+    await refused('POST', `${one}/revisions/99/restore`, { expectedRevision: 2 }, 404);
+    await refused('DELETE', `${one}/locks?path=x`, undefined, 400);
+    await refused('PATCH', `${one}/comments/nope`, { status: 'resolved' }, 404);
+    await refused('PATCH', `${one}/comments/${missing}`, {}, 400);
+    await refused('POST', `${one}/comments`, { path: 'nada.html', anchor: { elementId: 'a' }, body: 'x' }, 400);
 
     await refused('POST', `${base}/design-import`, {}, 400);
     await refused('POST', `${base}/design-import`, { source: 'url', url: 'https://nadie.example.test' }, 409);

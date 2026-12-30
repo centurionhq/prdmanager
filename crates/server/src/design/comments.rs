@@ -129,20 +129,21 @@ fn assert_rate(call: &Call, design: Uuid) -> Result<(), Stop> {
 pub(super) async fn create(call: &Call) -> Result<Answer, Stop> {
     let design = call.design(Action::Comment).await?;
     let body = call.body()?;
-    let asked = requests::comment(&body).ok_or(Stop::Node)?;
+    let asked = requests::comment(&body).ok_or_else(|| ApiError::validation("invalid request"))?;
     assert_rate(call, design.id)?;
     let file = call.store().read_file(design.id, asked.path).await?;
-    let file = file.ok_or(Stop::Node)?;
+    let file = file.ok_or_else(ApiError::not_found)?;
     let snapshot = Reader::new(Some(file.content))
         .snapshot(anchor_of(asked.anchor))
-        .ok_or(Stop::Node)?;
+        .ok_or_else(|| ApiError::validation("the screen has no element with that id"))?;
     let mut tx = call.state.tenant(&call.access.org_id).await?;
     let made: i64 = sqlx::query_scalar("SELECT count(*) FROM design_comments WHERE design_id = $1")
         .bind(design.id)
         .fetch_one(&mut *tx)
         .await?;
     if made >= MAX_PER_DESIGN {
-        return Err(Stop::Node);
+        let message = "this design has as many comments as it can hold";
+        return Err(ApiError::conflict(message).into());
     }
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO design_comments (org_id, design_id, path, anchor, snapshot, body, created_by) \
@@ -168,7 +169,7 @@ pub(super) async fn set_status(call: &Call) -> Result<Answer, Stop> {
     let status = requests::object(&body, &["status"], &[])
         .and_then(|body| body["status"].as_str())
         .filter(|status| matches!(*status, "open" | "resolved"))
-        .ok_or(Stop::Node)?;
+        .ok_or_else(|| ApiError::validation("invalid request"))?;
     let id = call.id("comment_id")?;
     let mut tx = call.state.tenant(&call.access.org_id).await?;
     let updated = sqlx::query(
@@ -184,7 +185,7 @@ pub(super) async fn set_status(call: &Call) -> Result<Answer, Stop> {
     .execute(&mut *tx)
     .await?;
     if updated.rows_affected() == 0 {
-        return Err(Stop::Node);
+        return Err(ApiError::not_found().into());
     }
     tx.commit().await?;
     let comment = all(call, design.id, Some(id)).await?.pop();

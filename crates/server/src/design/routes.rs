@@ -493,9 +493,17 @@ async fn read_revision(call: &Call, design: Uuid, number: i32) -> Result<Revisio
     .await?)
 }
 
+fn invalid_request() -> ApiError {
+    ApiError::validation("invalid request")
+}
+
+fn invalid_query() -> ApiError {
+    ApiError::validation("invalid query")
+}
+
 async fn restore(call: &Call) -> Result<Answer, Stop> {
     let design = call.design(Action::RestoreVersion).await?;
-    let expected = requests::step(&call.body()?).ok_or(Stop::Node)?;
+    let expected = requests::step(&call.body()?).ok_or_else(invalid_request)?;
     let number = call.param("number");
     let number: i32 = number
         .bytes()
@@ -503,7 +511,7 @@ async fn restore(call: &Call) -> Result<Answer, Stop> {
         .then(|| number.parse().ok())
         .flatten()
         .filter(|number| *number > 0)
-        .ok_or(Stop::Node)?;
+        .ok_or_else(invalid_request)?;
     let store = call.store();
     let user = &call.access.user_id;
     let made = store
@@ -515,7 +523,7 @@ async fn restore(call: &Call) -> Result<Answer, Stop> {
 
 async fn edit(call: &Call) -> Result<Answer, Stop> {
     let design = call.design(Action::EditDocument).await?;
-    let asked = requests::edit(&call.body()?).ok_or(Stop::Node)?;
+    let asked = requests::edit(&call.body()?).ok_or_else(invalid_request)?;
     let author = Author::new(&call.access.user_id, Origin::Manual, &asked.summary);
     let written = call
         .store()
@@ -533,7 +541,7 @@ async fn edit(call: &Call) -> Result<Answer, Stop> {
 async fn slides(call: &Call) -> Result<Answer, Stop> {
     let design = call.design(Action::EditDocument).await?;
     let body = call.body()?;
-    let (expected, operation, kind) = requests::slides(&body).ok_or(Stop::Node)?;
+    let (expected, operation, kind) = requests::slides(&body).ok_or_else(invalid_request)?;
     let summary = format!("manual edit: slide {kind}");
     let author = Author::new(&call.access.user_id, Origin::Manual, &summary);
     let (revision, slide) = call
@@ -546,7 +554,7 @@ async fn slides(call: &Call) -> Result<Answer, Stop> {
 /// The shared styles changed by a person, as one revision over the one they were looking at.
 async fn tweaks(call: &Call) -> Result<Answer, Stop> {
     let design = call.design(Action::EditDocument).await?;
-    let (expected, changes) = requests::tweaks(&call.body()?).ok_or(Stop::Node)?;
+    let (expected, changes) = requests::tweaks(&call.body()?).ok_or_else(invalid_request)?;
     let mut tx = call.state.tenant(&call.access.org_id).await?;
     // A generation job writes the whole design: a change made meanwhile would be lost under it.
     let generating: bool = sqlx::query_scalar(
@@ -556,7 +564,7 @@ async fn tweaks(call: &Call) -> Result<Answer, Stop> {
     .fetch_one(&mut *tx)
     .await?;
     if generating {
-        return Err(Stop::Node);
+        return Err(ApiError::conflict("the design is being generated").into());
     }
     let files: Vec<(String, String)> = sqlx::query_as(
         r#"SELECT path, content FROM design_files
@@ -570,7 +578,8 @@ async fn tweaks(call: &Call) -> Result<Answer, Stop> {
         .into_iter()
         .map(|(path, content)| SourceFile { path, content })
         .collect();
-    let replaced = replace_variables(&files, &changes).map_err(|_| Stop::Node)?;
+    let replaced = replace_variables(&files, &changes)
+        .map_err(|error| ApiError::validation(error.to_string()))?;
     if replaced.files.is_empty() {
         let mut tx = call.state.tenant(&call.access.org_id).await?;
         let revision: i32 =
@@ -599,7 +608,7 @@ async fn tweaks(call: &Call) -> Result<Answer, Stop> {
 
 async fn step(call: &Call, redo: bool) -> Result<Answer, Stop> {
     let design = call.design(Action::EditDocument).await?;
-    let expected = requests::step(&call.body()?).ok_or(Stop::Node)?;
+    let expected = requests::step(&call.body()?).ok_or_else(invalid_request)?;
     let (store, user) = (call.store(), &call.access.user_id);
     let revision = if redo {
         store.redo(design.id, user, expected).await?
@@ -612,7 +621,7 @@ async fn step(call: &Call, redo: bool) -> Result<Answer, Stop> {
 async fn lock(call: &Call) -> Result<Answer, Stop> {
     let design = call.design(Action::EditDocument).await?;
     let body = call.body()?;
-    let (path, element) = requests::lock_target(&body).ok_or(Stop::Node)?;
+    let (path, element) = requests::lock_target(&body).ok_or_else(invalid_request)?;
     let user = &call.access.user_id;
     call.store().lock(design.id, path, element, user).await?;
     let mut tx = call.state.tenant(&call.access.org_id).await?;
@@ -635,14 +644,16 @@ async fn lock(call: &Call) -> Result<Answer, Stop> {
 async fn unlock(call: &Call) -> Result<Answer, Stop> {
     let design = call.design(Action::EditDocument).await?;
     let query = call.query();
-    query.only(&["path", "elementId"]).map_err(|_| Stop::Node)?;
+    query
+        .only(&["path", "elementId"])
+        .map_err(|_| invalid_query())?;
     let value = |name| {
-        let found = query.string(name, 0, 200).map_err(|_| Stop::Node)?;
-        Ok::<Value, Stop>(found.ok_or(Stop::Node)?.into())
+        let found = query.string(name, 0, 200).map_err(|_| invalid_query())?;
+        Ok::<Value, Stop>(found.ok_or_else(invalid_query)?.into())
     };
     let (path, element) = (value("path")?, value("elementId")?);
-    let path = requests::screen(&path).ok_or(Stop::Node)?;
-    let element = requests::element_id(&element).ok_or(Stop::Node)?;
+    let path = requests::screen(&path).ok_or_else(invalid_query)?;
+    let element = requests::element_id(&element).ok_or_else(invalid_query)?;
     call.store().unlock(design.id, path, element).await?;
     Ok(Answer(StatusCode::NO_CONTENT, None))
 }
