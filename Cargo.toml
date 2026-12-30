@@ -21,3 +21,7 @@ strip = true
 # Unoptimized code takes up twice the space, and the tests hold the gateway to its memory budget.
 [profile.dev]
 opt-level = 1
+
+# scrypt unoptimized takes seconds per password.
+[profile.dev.package.scrypt]
+opt-level = 3

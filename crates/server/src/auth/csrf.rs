@@ -1,14 +1,53 @@
 //! The CSRF double submit and the origin check of every mutating request (`packages/server/src/csrf`
-//! and `@fastify/csrf` in Node). Node still issues the token and its `_csrf` cookie; here they are only
-//! checked.
+//! and `@fastify/csrf` in Node). Node still issues the token and its `_csrf` cookie to the routes;
+//! [`issue`] does the same and is not wired yet.
 
 use axum::http::{header, HeaderMap};
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 
-use super::cookie;
+use super::{cookie, random_bytes, random_id};
 use crate::error::ApiError;
+
+/// A token for the page and, if the request had no secret, the cookie that goes with it.
+#[derive(Debug, Clone)]
+pub struct Csrf {
+    pub token: String,
+    /// The `Set-Cookie` line.
+    pub set_cookie: Option<String>,
+}
+
+fn token_for(salt: &str, secret: &str) -> String {
+    let digest = Sha256::digest(format!("{salt}-{secret}"));
+    format!("{salt}-{}", URL_SAFE_NO_PAD.encode(digest))
+}
+
+/// `reply.generateCsrf()` of `@fastify/csrf-protection`: a token for the secret of the `_csrf`
+/// cookie, or for a new one. `production` marks the cookie `Secure`.
+///
+/// ```
+/// use prdm_server::auth::issue_csrf;
+/// let issued = issue_csrf(&axum::http::HeaderMap::new(), true);
+/// assert!(issued.set_cookie.unwrap().ends_with("; Path=/; HttpOnly; Secure; SameSite=Lax"));
+/// ```
+///
+/// # Panics
+/// If the system gives no randomness.
+#[must_use]
+pub fn issue(headers: &HeaderMap, production: bool) -> Csrf {
+    let existing = cookie(headers, "_csrf").filter(|secret| !secret.is_empty());
+    let (secret, set_cookie) = if let Some(secret) = existing {
+        (secret, None)
+    } else {
+        let secret = URL_SAFE_NO_PAD.encode(random_bytes::<18>());
+        let secure = if production { "; Secure" } else { "" };
+        let line = format!("_csrf={secret}; Path=/; HttpOnly{secure}; SameSite=Lax");
+        (secret, Some(line))
+    };
+    let token = token_for(&random_id()[..8], &secret);
+    Csrf { token, set_cookie }
+}
 
 /// `isTrustedRequestOrigin`, then the token of `x-csrf-token` against the secret of the cookie.
 ///
@@ -48,8 +87,7 @@ fn verify(secret: &str, token: &str) -> bool {
     let Some((salt, _)) = token.split_once('-') else {
         return false;
     };
-    let digest = Sha256::digest(format!("{salt}-{secret}"));
-    let expected = format!("{salt}-{}", URL_SAFE_NO_PAD.encode(digest));
+    let expected = token_for(salt, secret);
     !secret.is_empty() && expected.as_bytes().ct_eq(token.as_bytes()).into()
 }
 
@@ -98,6 +136,21 @@ mod tests {
                 Some("invalid csrf token")
             );
         }
+    }
+
+    #[test]
+    fn an_issued_token_passes_and_keeps_the_secret_the_browser_has() {
+        let first = issue(&HeaderMap::new(), false);
+        let line = first.set_cookie.unwrap();
+        let secret = line.split(['=', ';']).nth(1).unwrap();
+        let same = &[("sec-fetch-site", "same-origin")];
+        assert_eq!(refusal(same, secret, &first.token), None);
+
+        let mut headers = HeaderMap::new();
+        headers.insert(header::COOKIE, format!("_csrf={secret}").parse().unwrap());
+        let again = issue(&headers, false);
+        assert!(again.set_cookie.is_none());
+        assert_eq!(refusal(same, secret, &again.token), None);
     }
 
     #[test]

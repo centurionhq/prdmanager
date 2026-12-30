@@ -225,9 +225,9 @@ struct Grandfathered {
 }
 
 #[derive(sqlx::FromRow)]
-struct ProjectRow {
-    id: String,
-    slug: String,
+pub(crate) struct ProjectRow {
+    pub(crate) id: String,
+    pub(crate) slug: String,
     name: String,
     graph_project_id: String,
     settings: sqlx::types::Json<Value>,
@@ -402,7 +402,7 @@ async fn profile(State(state): State<AppState>, session: Session) -> Reply {
 #[derive(Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 #[sqlx(rename_all = "snake_case")]
-struct Token {
+pub(crate) struct Token {
     id: String,
     kind: String,
     name: String,

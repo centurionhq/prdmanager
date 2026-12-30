@@ -1,7 +1,9 @@
 //! The always-on Rust front of the prdm server (SDD-175 phase 1).
 
+mod accounts;
 mod api;
 pub mod auth;
+mod cli;
 pub mod config;
 mod construir;
 pub mod derived;
@@ -27,12 +29,34 @@ pub mod sync;
 pub mod writes;
 
 use axum::{extract::Request, routing::get, Json, Router};
+pub use cli::bootstrap_superadmin_command;
 use config::Config;
 pub use server::{serve, HEADER_READ_TIMEOUT};
 use tower_http::trace::TraceLayer;
 
 /// Liveness of the gateway itself. Under its own prefix so it never hides a route of the Node server.
 pub const HEALTH_PATH: &str = "/_gateway/health";
+
+/// What the server does once before it listens, with the routes of accounts on: a platform admin
+/// left as member of an organization is removed, as Node does at startup. A failure is logged and
+/// does not keep the server from starting.
+pub async fn startup(config: &Config) {
+    let Some(settings) = config
+        .api
+        .as_ref()
+        .filter(|settings| settings.auth.is_some())
+    else {
+        return;
+    };
+    let state = state::AppState::new(settings, config.trust_proxy);
+    match accounts::reconcile_superadmin_memberships(state.pool()).await {
+        Ok(0) => {}
+        Ok(removed) => {
+            tracing::warn!(removed, "removed stray superadmin organization memberships");
+        }
+        Err(error) => tracing::error!(message = error.message(), "startup cleanup failed"),
+    }
+}
 
 /// The gateway's router: its own health, the reads it serves itself, and everything else to the Node
 /// server. Run it with [`serve`], or give it the
