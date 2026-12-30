@@ -8,14 +8,12 @@ use axum::{
     extract::{Extension, FromRequestParts, RawPathParams, Request, State},
     http::{header, request::Parts, HeaderName},
     response::{IntoResponse, Response},
-    Router,
 };
 use futures_util::stream::poll_fn;
 use tokio::{
     sync::mpsc,
     time::{sleep, Instant},
 };
-use tower::ServiceExt;
 
 use super::{
     env::Slot,
@@ -57,22 +55,13 @@ async fn call(state: &AppState, env: &Arc<Env>, mut parts: Parts) -> Result<Call
 
 pub(super) async fn events(
     State(state): State<AppState>,
-    Extension(node): Extension<Router>,
     Extension(env): Extension<Arc<Env>>,
     request: Request,
 ) -> Response {
     let (parts, _) = request.into_parts();
-    match open(state, env, parts.clone()).await {
-        Ok(response) => response,
-        Err(Stop::Refuse(refusal)) => refusal.into_response(),
-        Err(_) => {
-            let again = Request::from_parts(parts, Body::empty());
-            match node.oneshot(again).await {
-                Ok(response) => response,
-                Err(never) => match never {},
-            }
-        }
-    }
+    open(state, env, parts)
+        .await
+        .unwrap_or_else(IntoResponse::into_response)
 }
 
 async fn open(state: AppState, env: Arc<Env>, parts: Parts) -> Result<Response, Stop> {

@@ -11,6 +11,7 @@ import { createDesignStore } from '../../src/design/store.js';
 import { signImportPreviewToken } from '../../src/preview/import-token.js';
 import { createPreviewServer } from '../../src/preview/listener.js';
 import { createTenantDb } from '@prdm/db';
+import { strToU8, zipSync } from 'fflate';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { mutationHeaders } from '../helpers/csrf.js';
 import { publishGraph, seedDerived } from '../helpers/derived-fixture.js';
@@ -75,6 +76,60 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: designs', () => {
     });
   });
   afterAll(() => parity?.close());
+
+  /** `POST path` on both, refused alike. */
+  async function refusedPost(path: string, body: unknown, status: number, user: ParityUser = owner): Promise<void> {
+    const host = new URL(parity.env.publicUrl).host;
+    const headers: Record<string, string> = { ...(await mutationHeaders(parity.app, { host }, parity.env.publicUrl, user.cookie)), 'content-type': 'application/json' };
+    const node = await parity.app.inject({ method: 'POST', url: path, headers, payload: JSON.stringify(body) });
+    const rust = await fetch(parity.base + path, { method: 'POST', headers: { ...headers, 'sec-fetch-site': 'same-origin' }, body: JSON.stringify(body) });
+    expect([path, body, rust.status, await rust.json()]).toEqual([path, body, status, node.json()]);
+    expect(node.statusCode).toBe(status);
+  }
+
+  test('what sending comments and the design jobs refuse', async () => {
+    // Its own project: what it queues and draws is in nobody else's way.
+    const mine = await parity.project(project.orgId);
+    await parity.projectRole(mine, viewer.id, 'viewer');
+    const at = base.replace(`/projects/${project.slug}`, `/projects/${mine.slug}`);
+    const jobs = `${at}/design-jobs`;
+    const queue = (of: string) => repos.jobs.createWithinLimit({ designId: of, request: {}, requestedBy: owner.id }, { since: new Date(0), max: 100 });
+    await check([
+      [`${jobs}?conversationId=nope`, owner, 400],
+      [`${jobs}?otro=1`, owner, 400],
+      [`${jobs}/nope`, owner, 404],
+      [`${jobs}/nope/events`, owner, 404],
+      [`${jobs}/nope/events`, undefined, 401],
+    ]);
+    const made = async (title: string) => (await repos.designs.create({ projectId: mine.id, title, kind: 'web_prototype', createdBy: owner.id })).id;
+    const id = await made('Con comentarios');
+    await repos.designs.withLockedDesign(id, async (locked) => {
+      await locked.putFile({ path: 'index.html', content: '<p data-cn-id="a">uno</p>', createdBy: owner.id });
+      await locked.addLock({ path: 'index.html', elementId: 'a', lockedBy: owner.id });
+    });
+    const comment = async () => (await repos.designComments.create({ designId: id, path: 'index.html', anchor: { type: 'element', elementId: 'a' }, snapshot: { tag: 'p', text: 'uno' }, body: 'mirar', createdBy: owner.id })).id;
+    const send = `${at}/designs/${id}/comments/send`;
+    const [open, resolved] = [await comment(), await comment()];
+    await repos.designComments.setStatus(id, resolved, 'resolved', owner.id);
+    const unknown = '00000000-0000-4000-8000-000000000009';
+    for (const body of [{}, { commentIds: [] }, { commentIds: ['nope'] }, { commentIds: [open], otro: 1 }]) await refusedPost(send, body, 400);
+    await refusedPost(send, { commentIds: [resolved, unknown] }, 404);
+    await refusedPost(send, { commentIds: [resolved] }, 409);
+    // On a locked element: the designer could do nothing.
+    await refusedPost(send, { commentIds: [open] }, 409);
+    await refusedPost(send, { commentIds: [open] }, 403, viewer);
+    await repos.designs.withLockedDesign(id, async (locked) => void (await locked.removeLock('index.html', 'a')));
+    const job = (await queue(id))!;
+    await refusedPost(send, { commentIds: [open] }, 409);
+    await refusedPost(`${jobs}/${job.id}/retry`, {}, 409);
+    // As many waiting as the organization may have.
+    for (let n = 1; n < 5; n += 1) await queue(await made(`Cola ${n}`));
+    const other = await made('Una más');
+    const cancelled = (await queue(other))!;
+    await repos.jobs.requestCancel(cancelled.id);
+    await queue(await made('Cola 5'));
+    await refusedPost(`${jobs}/${cancelled.id}/retry`, {}, 429);
+  });
 
   test('locks, share and the metrics of manual edits', async () => {
     const locks = `${base}/designs/${designId}/locks`;
@@ -216,6 +271,10 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: designs', () => {
     await refused('GET', `${systems}/${made.id}/export?format=pdf`, undefined, 400);
     await refused('GET', `${systems}?limit=0`, undefined, 400);
     await refused('POST', `${systems}/import`, { archive: 'bm8=' }, 400);
+    // Archives that are zips but not a system, each with its own words.
+    const huge = new Uint8Array(3 * 1024 * 1024);
+    const zips: Record<string, Uint8Array>[] = [{ '../../run.sh': strToU8('rm -rf /') }, { 'tokens.css': strToU8('a') }, { 'design-system.json': strToU8('no') }, { 'design-system.json': huge }];
+    for (const files of zips) await refused('POST', `${systems}/import`, { archive: Buffer.from(zipSync(files)).toString('base64') }, 400);
     await refused('POST', `${systems}/from-files`, { name: 'x', files: [] }, 400);
     await refused('POST', `${systems}/from-files`, { name: 'x', files: [{ name: 'a.txt', content: 'nada' }] }, 400);
 

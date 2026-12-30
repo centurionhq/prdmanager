@@ -270,7 +270,7 @@ pub(crate) fn from_files(name: &str, uploaded: &[(String, String)]) -> Option<Va
 
 /// The document of an exported `.zip`.
 pub(crate) fn unpack(archive: &[u8]) -> Option<Value> {
-    files::unpack(archive)
+    files::unpack(archive).ok()
 }
 
 /// Whether what was read from a site or a repository said anything at all.

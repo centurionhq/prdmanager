@@ -3,7 +3,9 @@
 
 use serde_json::{Map, Value};
 
-use crate::rules::frontmatter_js::js_trim;
+use crate::{design::limits::is_design_path, rules::frontmatter_js::js_trim};
+
+const DESIGN_PATH: &str = "a relative path of letters, digits, \"_\", \"-\" and \".\", ending in html, css, svg, md, json, txt";
 
 /// Whether a tool of a project takes these arguments.
 pub(super) fn holds(tool: &str, arguments: &Map<String, Value>) -> bool {
@@ -28,13 +30,23 @@ pub(super) fn check(tool: &str, schema: &Value, arguments: &Map<String, Value>) 
         if value.is_none() && !required(name) {
             continue;
         }
-        let trimmed =
-            name == "reason" && matches!(tool, "archive_work_order" | "sync_impacts_paths");
+        let trimmed = (name == "reason"
+            && matches!(tool, "archive_work_order" | "sync_impacts_paths"))
+            || (name == "title" && tool == "create_design");
         let value = value.map(|value| match value.as_str() {
             Some(text) if trimmed => Value::from(js_trim(text)),
             _ => value.clone(),
         });
         one(name, property, value.as_ref(), &mut issues);
+        // `designPathSchema` is a refinement, which the JSON schema does not hold.
+        let of_design = matches!(
+            tool,
+            "read_design_file" | "write_design_file" | "patch_design_file"
+        );
+        let path = value.as_ref().and_then(Value::as_str);
+        if of_design && name == "path" && path.is_some_and(|path| !is_design_path(path)) {
+            issues.push(format!("{DESIGN_PATH} at path"));
+        }
     }
     if tool == "archive_work_order" {
         for issue in &mut issues {

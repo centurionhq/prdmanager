@@ -1,7 +1,6 @@
 //! The design tools of the remote MCP (`tools-remote-design.ts` over `api/mcp-designs.ts`), served with
-//! `PRDM_GATEWAY_DESIGN=1`. `None` is a call Node answers: one outside the schemas, not found, refused by
-//! the store, or about what only Node has (the guide of a design system). Nothing has been
-//! written then.
+//! `PRDM_GATEWAY_DESIGN=1` or `PRDM_GATEWAY_ROUTES=1`, refusals included, as `toolErrorResult` words
+//! them. The arguments arrive checked against the schema of the tool.
 
 use std::collections::{HashMap, HashSet};
 
@@ -55,16 +54,47 @@ pub(crate) fn is_write(name: &str) -> bool {
     WRITES.contains(&name)
 }
 
-/// What a call answered, and the audit entry of its own that a write leaves.
-pub(crate) struct Reply {
-    pub text: String,
-    pub audit: Option<(String, String, Value)>,
+/// What a call answered.
+pub(crate) enum Reply {
+    /// The text of the result, and the audit entry of its own that a write leaves.
+    Done {
+        text: String,
+        audit: Option<(String, String, Value)>,
+    },
+    /// `(error, message)`. Nothing has been written.
+    Refused(&'static str, String),
 }
 
-/// A call that stops short: Node's to answer, or a failure.
+/// A call that stops short.
 enum Stop {
-    Node,
+    Refused(&'static str, String),
     Failed(ApiError),
+}
+
+fn refused(code: &'static str, message: impl Into<String>) -> Stop {
+    Stop::Refused(code, message.into())
+}
+
+/// `notFound(what)`.
+fn not_found(what: &str) -> Stop {
+    refused(
+        "not_found",
+        format!("no {what} with that id in this project"),
+    )
+}
+
+/// What the schema of a tool already refused.
+fn invalid_arguments() -> Stop {
+    refused("invalid_arguments", "invalid arguments")
+}
+
+fn no_file() -> Stop {
+    refused("not_found", "no design of this project has that file")
+}
+
+fn no_approved() -> Stop {
+    let message = "no design of this project has an approved version or revision like that";
+    refused("not_found", message)
 }
 
 impl From<ApiError> for Stop {
@@ -82,7 +112,7 @@ impl From<sqlx::Error> for Stop {
 impl From<DesignError> for Stop {
     fn from(error: DesignError) -> Self {
         match error {
-            DesignError::Refused(..) => Self::Node,
+            DesignError::Refused(code, message) => Self::Refused(code.name(), message),
             DesignError::Database(error) => error.into(),
         }
     }
@@ -98,7 +128,7 @@ impl<'a> Arguments<'a> {
     ) -> Result<Option<T>, Stop> {
         match self.0.get(name) {
             None => Ok(None),
-            Some(value) => read(value).map(Some).ok_or(Stop::Node),
+            Some(value) => read(value).map(Some).ok_or_else(invalid_arguments),
         }
     }
 
@@ -107,7 +137,7 @@ impl<'a> Arguments<'a> {
         name: &str,
         read: impl FnOnce(&'a Value) -> Option<T>,
     ) -> Result<T, Stop> {
-        self.optional(name, read)?.ok_or(Stop::Node)
+        self.optional(name, read)?.ok_or_else(invalid_arguments)
     }
 
     fn design(&self) -> Result<Uuid, Stop> {
@@ -133,8 +163,9 @@ fn unsigned(value: &Value, min: usize, max: usize) -> Option<usize> {
     (min..=max).contains(&number).then_some(number)
 }
 
-/// Characters `[offset, offset + limit)` of UTF-16, never ending in half of a surrogate pair.
-fn page(content: &str, offset: usize, limit: usize) -> Option<(String, usize, Option<usize>)> {
+/// Characters `[offset, offset + limit)` of UTF-16, never ending in half of a surrogate pair. An offset
+/// inside a pair reads its other half as U+FFFD.
+fn page(content: &str, offset: usize, limit: usize) -> (String, usize, Option<usize>) {
     let units: Vec<u16> = content.encode_utf16().collect();
     let total = units.len();
     let start = offset.min(total);
@@ -143,8 +174,19 @@ fn page(content: &str, offset: usize, limit: usize) -> Option<(String, usize, Op
     if end < total && end > start + 1 && high(units[end - 1]) {
         end -= 1;
     }
-    let text = String::from_utf16(&units[start..end]).ok()?;
-    Some((text, total, (end < total).then_some(end)))
+    let text = String::from_utf16_lossy(&units[start..end]);
+    (text, total, (end < total).then_some(end))
+}
+
+/// A number without a fraction as the integer it is.
+fn whole(value: &Value) -> Value {
+    #[allow(clippy::cast_possible_truncation)] // bounded just before
+    match value.as_f64() {
+        Some(number) if value.is_f64() && number.fract() == 0.0 && number.abs() < 9e15 => {
+            Value::from(number as i64)
+        }
+        _ => value.clone(),
+    }
 }
 
 /// The same values as JSON, inside a fence they cannot close.
@@ -178,10 +220,10 @@ impl Tool<'_> {
         Ok(self.state.tenant(&self.access.org_id).await?)
     }
 
-    /// A design of this project, or Node's to say there is none.
-    async fn design(&self, id: Uuid) -> Result<Design, Stop> {
+    /// A design of this project, if there is one.
+    async fn design(&self, id: Uuid) -> Result<Option<Design>, Stop> {
         let mut tx = self.tx().await?;
-        sqlx::query_as(
+        Ok(sqlx::query_as(
             "SELECT kind::text AS kind, revision FROM design_projects \
              WHERE id = $1 AND org_id = $2 AND project_id = $3",
         )
@@ -189,8 +231,7 @@ impl Tool<'_> {
         .bind(&self.access.org_id)
         .bind(self.project)
         .fetch_optional(&mut *tx)
-        .await?
-        .ok_or(Stop::Node)
+        .await?)
     }
 
     async fn document(&self, doc_id: &str) -> Result<Uuid, Stop> {
@@ -200,7 +241,7 @@ impl Tool<'_> {
             .bind(doc_id)
             .fetch_optional(&mut *tx)
             .await?
-            .ok_or(Stop::Node)
+            .ok_or_else(|| not_found("document"))
     }
 
     async fn summaries(
@@ -216,7 +257,7 @@ impl Tool<'_> {
 
     async fn summary(&self, design: Uuid) -> Result<Value, Stop> {
         let found = self.summaries(Some(design), None).await?.pop();
-        found.ok_or(Stop::Node)
+        found.ok_or_else(|| not_found("design"))
     }
 
     /// `(path, version, bytes)` as `revision` had them, or as they are.
@@ -224,14 +265,12 @@ impl Tool<'_> {
         &self,
         design: Uuid,
         revision: Option<i32>,
-    ) -> Result<Vec<super::FileMeta>, Stop> {
+    ) -> Result<Option<Vec<super::FileMeta>>, Stop> {
         let mut tx = self.tx().await?;
-        match revision {
-            Some(number) => pins::revision_files(&mut tx, design, number)
-                .await?
-                .ok_or(Stop::Node),
-            None => Ok(super::rows::list_files(&mut tx, design).await?),
-        }
+        Ok(match revision {
+            Some(number) => pins::revision_files(&mut tx, design, number).await?,
+            None => Some(super::rows::list_files(&mut tx, design).await?),
+        })
     }
 
     async fn list(&self, arguments: &Arguments<'_>) -> Result<Value, Stop> {
@@ -251,8 +290,15 @@ impl Tool<'_> {
     async fn get(&self, arguments: &Arguments<'_>) -> Result<Value, Stop> {
         let id = arguments.design()?;
         let asked = arguments.optional("revision", revision)?;
-        let design = self.design(id).await?;
-        let files = self.files(id, asked).await?;
+        let missing = || {
+            not_found(if asked.is_some() {
+                "design revision"
+            } else {
+                "design"
+            })
+        };
+        let design = self.design(id).await?.ok_or_else(missing)?;
+        let files = self.files(id, asked).await?.ok_or_else(missing)?;
         let mut answer = self.summary(id).await?;
         answer["revision"] = asked.unwrap_or(design.revision).into();
         answer["currentRevision"] = design.revision.into();
@@ -270,15 +316,15 @@ impl Tool<'_> {
         let offset = arguments.optional("offset", |v| unsigned(v, 0, usize::MAX))?;
         let offset = offset.unwrap_or(0);
         let limit = arguments.optional("limit", |v| unsigned(v, 2, PAGE_MAX))?;
-        let design = self.design(id).await?;
+        let design = self.design(id).await?.ok_or_else(no_file)?;
         let (version, content) = match asked {
             None => {
-                let file = self.store.read_file(id, path).await?.ok_or(Stop::Node)?;
+                let file = self.store.read_file(id, path).await?.ok_or_else(no_file)?;
                 (file.version, file.content)
             }
             Some(number) => {
-                let files = self.files(id, Some(number)).await?;
-                let file = files.iter().find(|f| f.path == path).ok_or(Stop::Node)?;
+                let files = self.files(id, Some(number)).await?.ok_or_else(no_file)?;
+                let file = files.iter().find(|f| f.path == path).ok_or_else(no_file)?;
                 let mut tx = self.tx().await?;
                 let content: String = sqlx::query_scalar(
                     "SELECT content FROM design_file_versions \
@@ -289,12 +335,11 @@ impl Tool<'_> {
                 .bind(file.version)
                 .fetch_optional(&mut *tx)
                 .await?
-                .ok_or(Stop::Node)?;
+                .ok_or_else(no_file)?;
                 (file.version, content)
             }
         };
-        let (content, total, next) =
-            page(&content, offset, limit.unwrap_or(PAGE_DEFAULT)).ok_or(Stop::Node)?;
+        let (content, total, next) = page(&content, offset, limit.unwrap_or(PAGE_DEFAULT));
         let mut answer = json!({
             "path": path, "version": version, "revision": asked.unwrap_or(design.revision),
             "offset": offset, "content": content, "totalChars": total,
@@ -310,7 +355,7 @@ impl Tool<'_> {
         let pool = self.state.pool();
         let system = content::of_project(pool, &self.access.org_id, self.project)
             .await?
-            .ok_or(Stop::Node)?;
+            .ok_or_else(|| refused("no_design_system", "there is no design system to read"))?;
         let Some(component) = component else {
             let names: Vec<&str> = system.components.iter().map(|c| c.0.as_str()).collect();
             return Ok(json!({
@@ -318,7 +363,13 @@ impl Tool<'_> {
             }));
         };
         let found = system.components.iter().find(|c| c.0 == component);
-        let (_, markup) = found.ok_or(Stop::Node)?;
+        let (_, markup) = found.ok_or_else(|| {
+            let names: Vec<&str> = system.components.iter().map(|c| c.0.as_str()).collect();
+            let names = names.join(", ");
+            let message =
+                format!("the design system has no component of that name; it has: {names}");
+            refused("unknown_component", message)
+        })?;
         Ok(json!({ "component": component, "markup": markup }))
     }
 
@@ -328,7 +379,7 @@ impl Tool<'_> {
         if arguments.optional("design_id", uuid)?.is_none() {
             // A revision goes with a design.
             if arguments.optional("revision", revision)?.is_some() {
-                return Err(Stop::Node);
+                return Err(refused("invalid_arguments", "revision goes with design_id"));
             }
             return self.project_system(component).await;
         }
@@ -336,7 +387,7 @@ impl Tool<'_> {
         let asked = arguments.optional("revision", revision)?;
         let offset = arguments.optional("offset", |v| unsigned(v, 0, usize::MAX))?;
         let offset = offset.unwrap_or(0);
-        self.design(id).await?;
+        self.design(id).await?.ok_or_else(no_approved)?;
         let mut tx = self.tx().await?;
         let illustrates: bool =
             sqlx::query_scalar("SELECT document_id IS NOT NULL FROM design_projects WHERE id = $1")
@@ -347,8 +398,8 @@ impl Tool<'_> {
             Some(number) => pins::pin_of_revision(&mut tx, id, number).await?,
             None => pins::ruling_pin(&mut tx, id).await?,
         };
-        let pin = pin.ok_or(Stop::Node)?;
-        let (content, total, next) = page(&pin.tokens_css, offset, PAGE_MAX).ok_or(Stop::Node)?;
+        let pin = pin.ok_or_else(no_approved)?;
+        let (content, total, next) = page(&pin.tokens_css, offset, PAGE_MAX);
         let mut answer = json!({
             "designId": id, "revision": pin.revision, "designSystemId": pin.design_system_id,
             "designSystemVersion": pin.design_system_version,
@@ -365,10 +416,12 @@ impl Tool<'_> {
         let id = arguments.design()?;
         let from = arguments.required("from_revision", revision)?;
         let to = arguments.optional("to_revision", revision)?;
-        let design = self.design(id).await?;
+        let missing = || not_found("design revision");
+        let design = self.design(id).await?.ok_or_else(missing)?;
         let to_revision = to.unwrap_or(design.revision);
-        let before = self.files(id, Some(from)).await?;
+        let before = self.files(id, Some(from)).await?.ok_or_else(missing)?;
         let after = self.files(id, Some(to_revision)).await?;
+        let after = after.ok_or_else(missing)?;
         let old: HashMap<&str, i32> = before.iter().map(|f| (&*f.path, f.version)).collect();
         let present: HashSet<&str> = after.iter().map(|f| &*f.path).collect();
         let mut tx = self.tx().await?;
@@ -408,7 +461,8 @@ impl Tool<'_> {
 
     async fn comments(&self, arguments: &Arguments<'_>) -> Result<Value, Stop> {
         let id = arguments.design()?;
-        self.design(id).await?;
+        let found = self.design(id).await?;
+        found.ok_or_else(|| not_found("design"))?;
         let all = comments::read(self.state, &self.store, &self.access.org_id, id, None).await?;
         let comments: Vec<Value> = all
             .into_iter()
@@ -431,11 +485,12 @@ impl Tool<'_> {
 
     async fn validate(&self, arguments: &Arguments<'_>) -> Result<Value, Stop> {
         let id = arguments.design()?;
-        let design = self.design(id).await?;
+        let missing = || not_found("design");
+        let design = self.design(id).await?.ok_or_else(missing)?;
         let mut files = Vec::new();
-        for file in self.files(id, None).await? {
+        for file in self.files(id, None).await?.ok_or_else(missing)? {
             let found = self.store.read_file(id, &file.path).await?;
-            files.push((file.path, found.ok_or(Stop::Node)?.content));
+            files.push((file.path, found.ok_or_else(missing)?.content));
         }
         let sources: Vec<(&str, &str)> = files.iter().map(|(p, c)| (&**p, &**c)).collect();
         let mut issues = validate_design(&sources, design.kind == "deck");
@@ -446,9 +501,14 @@ impl Tool<'_> {
     async fn create(&self, arguments: &Arguments<'_>) -> Result<Reply, Stop> {
         let title = arguments.required("title", |v| {
             let title = requests::trimmed(v.as_str()?);
-            let fits = (1..=200).contains(&title.encode_utf16().count()) && !title.contains('\0');
+            let fits = (1..=200).contains(&title.encode_utf16().count());
             fits.then_some(title)
         })?;
+        // Postgres cannot hold a NUL.
+        if title.contains('\0') {
+            let message = "the title must be text without NUL characters";
+            return Err(refused("invalid_content", message));
+        }
         let kind = arguments.required("kind", |v| v.as_str().filter(|k| KINDS.contains(k)))?;
         let doc_id = arguments.optional("document_id", |v| {
             v.as_str().filter(|id| requests::is_document_id(id))
@@ -462,7 +522,7 @@ impl Tool<'_> {
         if let Some(doc_id) = doc_id {
             metadata["docId"] = doc_id.into();
         }
-        Ok(Reply {
+        Ok(Reply::Done {
             text: fenced(&self.summary(id).await?)?,
             audit: Some(("mcp.create_design".into(), id.to_string(), metadata)),
         })
@@ -492,7 +552,8 @@ impl Tool<'_> {
             })?;
             ("wrote", None, whole, expected)
         };
-        self.design(id).await?;
+        let found = self.design(id).await?;
+        found.ok_or_else(|| not_found("design"))?;
         // A generation writes the whole design: what is written meanwhile would be lost under it.
         let mut tx = self.tx().await?;
         let generating: bool = sqlx::query_scalar(
@@ -504,7 +565,8 @@ impl Tool<'_> {
         .await?;
         drop(tx);
         if generating {
-            return Err(Stop::Node);
+            let message = "this design is being generated; try again when it has finished";
+            return Err(refused("design_busy", message));
         }
         let summary = format!("mcp: {verb} {path}");
         let author = Author::new(&self.access.user_id, Origin::Agent, &summary);
@@ -525,7 +587,7 @@ impl Tool<'_> {
             "revision": written.revision,
         });
         let metadata = json!({ "path": written.file.path, "revision": written.revision });
-        Ok(Reply {
+        Ok(Reply::Done {
             text: fenced(&answer)?,
             audit: Some((format!("mcp.{tool}"), id.to_string(), metadata)),
         })
@@ -534,7 +596,7 @@ impl Tool<'_> {
     async fn load_skill(&self, arguments: &Arguments<'_>) -> Result<Value, Stop> {
         let id = arguments.optional("skill", |v| requests::text(v, 1, 100))?;
         let found = skills::load(self.state, self.access, id).await?;
-        found.ok_or(Stop::Node)
+        found.map_err(|(code, message)| Stop::Refused(code, message))
     }
 
     async fn read_skill_file(&self, arguments: &Arguments<'_>) -> Result<Value, Stop> {
@@ -542,7 +604,7 @@ impl Tool<'_> {
         let path = arguments.required("path", |v| requests::text(v, 1, 200))?;
         let page = arguments.optional("page", |v| v.as_u64().filter(|page| *page > 0))?;
         let found = skills::read_file(self.state, self.access, id, path, page.unwrap_or(1)).await?;
-        found.ok_or(Stop::Node)
+        found.map_err(|(code, message)| Stop::Refused(code, message))
     }
 
     async fn run(&self, name: &str, arguments: &Arguments<'_>) -> Result<Reply, Stop> {
@@ -551,7 +613,15 @@ impl Tool<'_> {
         } else {
             Action::View
         };
-        self.access.require(needed).map_err(|_| Stop::Node)?;
+        self.access.require(needed).map_err(|_| {
+            let action = if is_write(name) {
+                "edit_document"
+            } else {
+                "view"
+            };
+            let message = format!("your role does not permit {action}");
+            refused("insufficient_role", message)
+        })?;
         let data = match name {
             "create_design" => return self.create(arguments).await,
             "write_design_file" | "patch_design_file" => return self.change(name, arguments).await,
@@ -564,9 +634,9 @@ impl Tool<'_> {
             "diff_design" => self.diff(arguments).await?,
             "list_design_comments" => self.comments(arguments).await?,
             "validate_design" => self.validate(arguments).await?,
-            _ => return Err(Stop::Node),
+            _ => return Err(invalid_arguments()),
         };
-        Ok(Reply {
+        Ok(Reply::Done {
             text: fenced(&data)?,
             audit: None,
         })
@@ -580,7 +650,7 @@ pub(crate) async fn run(
     access: &ProjectAccess,
     name: &str,
     arguments: &Map<String, Value>,
-) -> Result<Option<Reply>, ApiError> {
+) -> Result<Reply, ApiError> {
     let project = Uuid::parse_str(&access.project_id).map_err(ApiError::internal)?;
     let pool = state.pool().clone();
     let tool = Tool {
@@ -589,21 +659,30 @@ pub(crate) async fn run(
         store: DesignStore::new(pool, &access.org_id, std::sync::Arc::new(NativeScreens)),
         project,
     };
-    match tool.run(name, &Arguments(arguments)).await {
-        Ok(reply) => Ok(Some(reply)),
-        Err(Stop::Node) => Ok(None),
+    // JavaScript has one kind of number: `1.0` is the integer 1.
+    let arguments: Map<String, Value> = arguments
+        .iter()
+        .map(|(name, value)| (name.clone(), whole(value)))
+        .collect();
+    match tool.run(name, &Arguments(&arguments)).await {
+        Ok(reply) => Ok(reply),
+        Err(Stop::Refused(code, message)) => Ok(Reply::Refused(code, message)),
         Err(Stop::Failed(error)) => Err(error),
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::page;
+    use super::{page, whole};
+    use serde_json::json;
 
     #[test]
     fn a_page_counts_utf16_and_keeps_pairs_whole() {
-        assert_eq!(page("a😀b", 0, 2), Some(("a".into(), 4, Some(1))));
-        assert_eq!(page("a😀b", 1, 20), Some(("😀b".into(), 4, None)));
-        assert_eq!(page("abc", 9, 2), Some((String::new(), 3, None)));
+        assert_eq!(page("a😀b", 0, 2), ("a".into(), 4, Some(1)));
+        assert_eq!(page("a😀b", 1, 20), ("😀b".into(), 4, None));
+        assert_eq!(page("abc", 9, 2), (String::new(), 3, None));
+        assert_eq!(page("a😀b", 2, 20), ("\u{fffd}b".into(), 4, None));
+        assert_eq!(whole(&json!(2.0)), json!(2));
+        assert_eq!(whole(&json!(2.5)), json!(2.5));
     }
 }

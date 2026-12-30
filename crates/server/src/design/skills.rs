@@ -1,6 +1,5 @@
 //! `load_design_skill` and `read_design_skill_file` of the remote MCP (`agent/tools/load-skill.ts` over
-//! the shipped skills and the project's approved ones, `catalog/user-skills.ts`). `None` is a refusal,
-//! which Node words.
+//! the shipped skills and the project's approved ones, `catalog/user-skills.ts`), with its refusals.
 
 use std::collections::BTreeMap;
 
@@ -133,18 +132,38 @@ pub(crate) fn find<'a>(own: &'a [Own], id: &str) -> Option<Loaded<'a>> {
     })
 }
 
+/// Why a skill or one of its files is not served, as `AgentToolError` names it.
+pub(super) type Refusal = (&'static str, String);
+
+fn offered_skill<'a>(own: &'a [Own], id: &str) -> Result<Loaded<'a>, Refusal> {
+    find(own, id).ok_or_else(|| {
+        // A shipped one that is not ready says why.
+        match content::skills().iter().find(|skill| skill.id == id) {
+            Some(skill) => {
+                let reason = skill.reason.as_deref();
+                let reason = reason.unwrap_or("this skill is not available");
+                ("skill_unavailable", reason.to_owned())
+            }
+            None => (
+                "no_such_skill",
+                format!("there is no skill {id}; call load_skill without arguments to see them"),
+            ),
+        }
+    })
+}
+
 /// # Errors
 /// If the database fails.
 pub(super) async fn load(
     state: &AppState,
     access: &ProjectAccess,
     id: Option<&str>,
-) -> Result<Option<Value>, ApiError> {
+) -> Result<Result<Value, Refusal>, ApiError> {
     let own = own(state.pool(), &access.org_id, &access.project_id).await?;
     let Some(id) = id else {
-        return Ok(Some(json!({ "skills": offered(&own) })));
+        return Ok(Ok(json!({ "skills": offered(&own) })));
     };
-    Ok(find(&own, id).map(|skill| {
+    Ok(offered_skill(&own, id).map(|skill| {
         let files: Vec<&str> = skill
             .files
             .keys()
@@ -166,24 +185,23 @@ pub(super) async fn read_file(
     id: &str,
     path: &str,
     page: u64,
-) -> Result<Option<Value>, ApiError> {
+) -> Result<Result<Value, Refusal>, ApiError> {
     let own = own(state.pool(), &access.org_id, &access.project_id).await?;
-    let Some(skill) = find(&own, id) else {
-        return Ok(None);
-    };
-    let file = skill.files.get(path).copied().or_else(|| {
-        content::craft()
-            .find(|(name, _)| *name == path)
-            .map(|(_, text)| text)
-    });
-    Ok(file
-        .and_then(|text| content::page_of(text, page))
-        .map(|(text, pages)| {
-            let mut answer = json!({ "path": path, "content": text, "page": page, "pages": pages });
-            if page < pages as u64 {
-                let next = page + 1;
-                answer["more"] = format!("call read_skill_file again with page {next}").into();
-            }
-            answer
-        }))
+    Ok(offered_skill(&own, id).and_then(|skill| {
+        let file = skill.files.get(path).copied().or_else(|| {
+            content::craft()
+                .find(|(name, _)| *name == path)
+                .map(|(_, text)| text)
+        });
+        let text =
+            file.ok_or_else(|| ("no_such_file", format!("the skill {id} has no file {path}")))?;
+        let (text, pages) = content::page_of(text, page)
+            .ok_or_else(|| ("no_such_page", format!("{path} has no page {page}")))?;
+        let mut answer = json!({ "path": path, "content": text, "page": page, "pages": pages });
+        if page < pages as u64 {
+            let next = page + 1;
+            answer["more"] = format!("call read_skill_file again with page {next}").into();
+        }
+        Ok(answer)
+    }))
 }

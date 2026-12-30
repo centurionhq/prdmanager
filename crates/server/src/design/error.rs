@@ -39,6 +39,31 @@ pub enum DesignErrorCode {
     Database,
 }
 
+impl DesignErrorCode {
+    /// `DesignStoreErrorCode` of Node.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::NotFound => "not_found",
+            Self::InvalidPath => "invalid_path",
+            Self::InvalidContent => "invalid_content",
+            Self::FileExists => "file_exists",
+            Self::FileNotFound => "file_not_found",
+            Self::VersionConflict => "version_conflict",
+            Self::FileTooLarge => "file_too_large",
+            Self::TooManyFiles => "too_many_files",
+            Self::DesignTooLarge => "design_too_large",
+            Self::TextNotFound => "text_not_found",
+            Self::TextAmbiguous => "text_ambiguous",
+            Self::RevisionNotFound => "revision_not_found",
+            Self::ElementLocked => "element_locked",
+            Self::EditRejected => "edit_rejected",
+            Self::NothingToUndo => "nothing_to_undo",
+            Self::NothingToRedo => "nothing_to_redo",
+            Self::Database => "internal_error",
+        }
+    }
+}
+
 #[derive(Debug)]
 pub enum DesignError {
     Refused(DesignErrorCode, String),

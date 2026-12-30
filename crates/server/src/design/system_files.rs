@@ -366,37 +366,52 @@ fn declared_entries(archive: &[u8]) -> Option<usize> {
 }
 
 /// The document of an archive, still to be validated. Only the names this format has are accepted, so no
-/// path can lead anywhere, and every size is bounded.
-pub(super) fn unpack(archive: &[u8]) -> Option<Value> {
+/// path can lead anywhere, and every size is bounded. A refusal is worded as `unpackSystem` words it.
+pub(super) fn unpack(archive: &[u8]) -> Result<Value, &'static str> {
+    const UNREADABLE: &str = "not a design system archive";
+    const FOREIGN: &str = "the archive has a file that is not part of a design system";
+    const HUGE: &str = "the archive has a file that is too large";
     if archive.len() > MAX_ARCHIVE_BYTES {
-        return None;
+        return Err("the archive is too large");
     }
-    let mut zip = zip::ZipArchive::new(Cursor::new(archive)).ok()?;
-    if declared_entries(archive)? != zip.len() {
-        return None;
-    }
+    let mut zip = zip::ZipArchive::new(Cursor::new(archive)).map_err(|_| UNREADABLE)?;
+    let declared = declared_entries(archive).ok_or(UNREADABLE)?;
     let mut content = None;
     for at in 0..zip.len() {
-        let entry = zip.by_index(at).ok()?;
-        // `None` for a name that is no text.
-        let name = entry.name().ok()?.into_owned();
-        if !NAMES.contains(&name.as_str()) || entry.size() > MAX_ENTRY_BYTES {
-            return None;
+        let entry = zip.by_index(at).map_err(|_| UNREADABLE)?;
+        // An error is a name that is no text.
+        let name = entry.name().map_err(|_| FOREIGN)?.into_owned();
+        if !NAMES.contains(&name.as_str()) {
+            return Err(FOREIGN);
+        }
+        if entry.size() > MAX_ENTRY_BYTES {
+            return Err(HUGE);
         }
         if name == DOCUMENT {
-            let mut text = String::new();
+            let mut bytes = Vec::new();
             // The size the archive states is not to be trusted while inflating.
             entry
                 .take(MAX_ENTRY_BYTES + 1)
-                .read_to_string(&mut text)
-                .ok()?;
-            content = Some(text).filter(|text| text.len() as u64 <= MAX_ENTRY_BYTES);
+                .read_to_end(&mut bytes)
+                .map_err(|_| UNREADABLE)?;
+            if bytes.len() as u64 > MAX_ENTRY_BYTES {
+                return Err(HUGE);
+            }
+            content = Some(bytes);
         }
     }
-    let value: Value = serde_json::from_str(&content?).ok()?;
-    let file = value.as_object()?;
-    let known = file.len() <= 3 && file.get("format")? == FORMAT && file.get("version")? == 1;
-    known.then(|| file.get("document").cloned()).flatten()
+    // A name twice is read once.
+    if declared != zip.len() {
+        return Err(FOREIGN);
+    }
+    let content = content.ok_or("the archive has no design-system.json")?;
+    let value: Value = serde_json::from_slice(&content).map_err(|_| UNREADABLE)?;
+    let file = value.as_object().ok_or(UNREADABLE)?;
+    let known = file.len() <= 3
+        && file.get("format").is_some_and(|format| format == FORMAT)
+        && file.get("version").is_some_and(|version| version == 1);
+    let document = file.get("document").filter(|_| known);
+    document.cloned().ok_or(UNREADABLE)
 }
 
 #[cfg(test)]
@@ -421,6 +436,7 @@ mod tests {
         assert!(document.rules.contains("See this now"));
         assert_eq!(document.tokens.color.dark["--bg"], "#000000");
         assert_eq!(unpack(&pack(&document).unwrap()).unwrap()["name"], "Mine");
+        assert_eq!(unpack(b"no").unwrap_err(), "not a design system archive");
         assert!(
             tokens_to_tailwind(&document.tokens).contains("\"spacing\": {\n        \"1\": \"4px\"")
         );

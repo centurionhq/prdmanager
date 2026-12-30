@@ -630,6 +630,8 @@ describe.skipIf(!GATEWAY_BIN || !COLLAB_BIN)('gateway parity: the turns of Const
       await expect.poll(() => asked[side].length).toBe(1);
       expect((await post(side, 'messages', { message: 'otro' })).status).toBe(409);
       expect((await post(side, 'stop', { turnId: 't1' })).text).toBe('{"stopped":true}');
+      // No turn of that name: answered the same, by whoever runs them.
+      expect((await post(side, 'stop', { turnId: 'nadie' })).text).toBe('{"stopped":false}');
       stopped[side] = events((await running).text);
     }
     expect(normalized('rust', stopped.rust.at(-1))).toEqual(normalized('node', stopped.node.at(-1)));
