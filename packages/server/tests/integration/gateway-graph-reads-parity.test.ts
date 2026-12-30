@@ -96,6 +96,17 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: graph reads', () => {
     await parity.same(`${emptyBase}/tree?root=PRD-001`, { cookie: owner, status: 404 });
   });
 
+  test('the features-only tree and the branch without code (WO-1364)', async () => {
+    const get = async (path: string) => JSON.stringify(await parity.same(`${base}${path}`, { cookie: owner, status: 200 }));
+    for (const path of ['/tree?scope=features', '/tree?scope=features&root=PRD-001', '/branch/PRD-001?scope=orders', '/branch/WO-001?scope=orders']) {
+      const body = await get(path);
+      expect(body).toContain('PRD-001');
+      expect(body).not.toContain('code:');
+      expect(body.includes('WO-00')).toBe(path.includes('/branch/'));
+    }
+    for (const path of ['/tree?scope=other', '/branch/PRD-001?scope=other']) await parity.same(`${base}${path}`, { cookie: owner, status: 400 });
+  });
+
   test('search', async () => {
     await access('/search?q=b%C3%BAsqueda');
     const found = async (query: string) => ((await parity.same(`${base}/search?${query}`, { cookie: owner, status: 200 })) as { results: unknown[] }).results.length;

@@ -113,6 +113,13 @@ describe('GET .../commits and .../code-refs (WO-341)', () => {
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({ refs: [] });
 
+    const withoutVerdicts = await app.inject({
+      method: 'GET',
+      url: `/api/app/organizations/${org.slug}/projects/${project.slug}/code-refs?verdicts=0`,
+      headers: { ...AUTH_HOST(), cookie: ownerCookie },
+    });
+    expect([withoutVerdicts.statusCode, withoutVerdicts.json()]).toEqual([200, { refs: [] }]);
+
     await app.close();
   });
 });

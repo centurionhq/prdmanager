@@ -46,12 +46,19 @@ pub struct RefreshReport {
 /// If the database fails.
 pub async fn scan(conn: &mut PgConnection, project: &Project) -> Result<ScanResult, StoreError> {
     let rows = documents::list(conn, project.id).await?;
-    let published = rows
-        .iter()
-        .filter(|row| row.workflow_state == "published")
-        .filter_map(|row| Some((row.source_path.as_str(), row.published_raw.as_deref()?)));
-    let mut scan = scan_contents(published);
-    scan.ids.extend(rows.iter().map(|row| row.doc_id.clone()));
+    // Parsing every document takes hundreds of milliseconds: on a worker of the runtime it would stall
+    // the other requests queued on it.
+    let mut scan = tokio::task::spawn_blocking(move || {
+        let published = rows
+            .iter()
+            .filter(|row| row.workflow_state == "published")
+            .filter_map(|row| Some((row.source_path.as_str(), row.published_raw.as_deref()?)));
+        let mut scan = scan_contents(published);
+        scan.ids.extend(rows.iter().map(|row| row.doc_id.clone()));
+        scan
+    })
+    .await
+    .map_err(|error| StoreError::Refused(format!("scan failed: {error}")))?;
     scan.ids.extend(counters::last_ids(conn, project.id).await?);
     let mut seen = HashSet::new();
     scan.ids.retain(|id| seen.insert(id.clone()));
@@ -163,6 +170,7 @@ pub(super) fn with_hashes(governed: Vec<Governed>, input: &Input) -> Vec<Governe
 }
 
 struct Judged {
+    docs: Vec<ParsedDoc>,
     report: RefreshReport,
     baseline: drift::Baseline,
 }
@@ -196,7 +204,11 @@ async fn judge(conn: &mut PgConnection, project: &Project) -> Result<Judged, Sto
         has_blocking_issues: false,
     };
     report.has_blocking_issues = blocking(&report);
-    Ok(Judged { report, baseline })
+    Ok(Judged {
+        docs: input.docs,
+        report,
+        baseline,
+    })
 }
 
 fn blocking(report: &RefreshReport) -> bool {
@@ -214,6 +226,18 @@ pub async fn inspect(
     Ok(judge(conn, project).await?.report)
 }
 
+/// [`inspect`], and the documents it parsed: parsing them again with [`scan`] costs as much.
+///
+/// # Errors
+/// If the database fails.
+pub async fn inspect_with_docs(
+    conn: &mut PgConnection,
+    project: &Project,
+) -> Result<(RefreshReport, Vec<ParsedDoc>), StoreError> {
+    let judged = judge(conn, project).await?;
+    Ok((judged.report, judged.docs))
+}
+
 /// The report, applied: work order statuses, the baseline and `last_report`.
 ///
 /// # Errors
@@ -223,6 +247,7 @@ pub async fn refresh(tx: &mut EngineTx) -> Result<RefreshReport, StoreError> {
     let Judged {
         mut report,
         baseline,
+        ..
     } = judge(tx.conn(), &project).await?;
     let updates = std::mem::take(&mut report.work_order_updates);
     for update in updates {

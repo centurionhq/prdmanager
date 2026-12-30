@@ -151,6 +151,21 @@ const FULL_GRAPH: &str = concat!(
          [r IN rs | {from: startNode(r).ref, to: endNode(r).ref, type: type(r), status: r.status, reviewNeeded: coalesce(r.review_needed, false)}] AS edges"
 );
 
+/// The features-only tree (`?scope=features`): without work orders, code or commits, which have no
+/// documents below them.
+const FEATURES_GRAPH: &str = concat!(
+    "CALL { MATCH (n:Node) WHERE n.project_id = $projectId AND NOT n:WorkOrder RETURN collect(n) AS ns }
+  CALL {
+    MATCH (a:Node)-[r:EVOLVES_FROM|ARCHITECTS|PROVIDES_CONTEXT_FOR|INFORMS|JUSTIFIED_BY]->(b:Node)
+    WHERE a.project_id = $projectId AND b.project_id = $projectId AND NOT a:WorkOrder AND NOT b:WorkOrder
+    RETURN collect(r) AS rs
+  }
+  RETURN [n IN ns | ",
+    branch_node!("n"),
+    "] AS nodes,
+         [r IN rs | {from: startNode(r).ref, to: endNode(r).ref, type: type(r), status: r.status, reviewNeeded: coalesce(r.review_needed, false)}] AS edges"
+);
+
 const SEARCH: &str = concat!(
     "CALL db.idx.fulltext.queryNodes('Node', $query) YIELD node AS n, score
   WITH n, score WHERE n.project_id = $projectId AND (size($labels) = 0 OR any(l IN labels(n) WHERE l IN $labels))
@@ -237,13 +252,23 @@ pub(crate) struct Subgraph {
     pub(crate) edges: Vec<Value>,
 }
 
-async fn walk(state: &AppState, access: &ProjectAccess, id: &str) -> Result<Subgraph, ApiError> {
+/// What `?scope=orders` walks downwards: everything but the governed code.
+const ORDERS_DOWN: &str = branch_level!(
+    "<-[r:EVOLVES_FROM|ARCHITECTS|IMPLEMENTS|PROVIDES_CONTEXT_FOR|INFORMS|JUSTIFIED_BY|RESOLVES]-"
+);
+
+async fn walk(
+    state: &AppState,
+    access: &ProjectAccess,
+    id: &str,
+    levels: [&str; 2],
+) -> Result<Subgraph, ApiError> {
     let (mut nodes, mut edges) = (ById::default(), ById::default());
     let start = rows(state, access, BRANCH_START, vec![("id", text(id))]).await?;
     if let Some(row) = start.into_iter().next() {
         let [nid, node] = columns(row)?;
         nodes.set(&nid, node);
-        for level in BRANCH_LEVELS {
+        for level in levels {
             // CodeRef and Commit are leaves: only `:Node`s (ref = id) are expanded further.
             let mut seen = HashSet::from([id.to_owned()]);
             let mut frontier = vec![id.to_owned()];
@@ -286,10 +311,19 @@ pub(crate) async fn subgraph_of(
     access: &ProjectAccess,
     id: &str,
 ) -> Result<Subgraph, ApiError> {
+    subgraph_with(state, access, id, BRANCH_LEVELS).await
+}
+
+async fn subgraph_with(
+    state: &AppState,
+    access: &ProjectAccess,
+    id: &str,
+    levels: [&str; 2],
+) -> Result<Subgraph, ApiError> {
     let mut attempt = 1;
     loop {
         let before = version(state, access).await?;
-        let subgraph = walk(state, access, id).await?;
+        let subgraph = walk(state, access, id, levels).await?;
         if attempt >= BRANCH_ATTEMPTS || before == version(state, access).await? {
             return Ok(subgraph);
         }
@@ -318,10 +352,15 @@ async fn branch(
     State(state): State<AppState>,
     access: ProjectAccess,
     Path(path): Path<NodePath>,
+    query: Query,
 ) -> Result<Json<Value>, ApiError> {
     access.require(Action::View)?;
     let id = path.node_id;
-    let subgraph = subgraph_of(&state, &access, &id).await?;
+    let levels = match query.choice("scope", &["orders"])? {
+        Some(_) => [BRANCH_LEVELS[0], ORDERS_DOWN],
+        None => BRANCH_LEVELS,
+    };
+    let subgraph = subgraph_with(&state, &access, &id, levels).await?;
     if subgraph.nodes.is_empty() {
         return Err(missing(&id));
     }
@@ -498,7 +537,15 @@ pub(crate) async fn full_graph(
     state: &AppState,
     access: &ProjectAccess,
 ) -> Result<Subgraph, ApiError> {
-    let found = rows(state, access, FULL_GRAPH, Vec::new()).await?;
+    graph_of(state, access, FULL_GRAPH).await
+}
+
+async fn graph_of(
+    state: &AppState,
+    access: &ProjectAccess,
+    cypher: &str,
+) -> Result<Subgraph, ApiError> {
+    let found = rows(state, access, cypher, Vec::new()).await?;
     let mut graph = Subgraph {
         nodes: Vec::new(),
         edges: Vec::new(),
@@ -521,13 +568,24 @@ async fn full(
     Ok(Json(json!({ "nodes": graph.nodes, "edges": graph.edges })))
 }
 
+/// The nodes of the features-only tree; [`build_forest`] drops the edges that lose an end.
+fn keep_documents(graph: &mut Subgraph) {
+    graph.nodes.retain(|node| {
+        ["Feature", "Blueprint", "Artifact", "Feedback"]
+            .iter()
+            .any(|label| node["label"] == *label)
+    });
+}
+
 async fn tree(
     State(state): State<AppState>,
     access: ProjectAccess,
     query: Query,
 ) -> Result<Json<Value>, ApiError> {
     access.require(Action::View)?;
-    let graph = match doc_id(&query, "root")? {
+    let features = query.choice("scope", &["features"])?.is_some();
+    let mut graph = match doc_id(&query, "root")? {
+        None if features => graph_of(&state, &access, FEATURES_GRAPH).await?,
         None => full_graph(&state, &access).await?,
         Some(id) => {
             // An unknown root is a 404, not an empty tree.
@@ -537,6 +595,9 @@ async fn tree(
             subgraph_of(&state, &access, id).await?
         }
     };
+    if features {
+        keep_documents(&mut graph);
+    }
     Ok(Json(json!({ "forest": build_forest(&graph) })))
 }
 

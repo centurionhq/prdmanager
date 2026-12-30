@@ -27,8 +27,9 @@ export function getFullGraph(orgSlug: string, projectSlug: string): Promise<Subg
   return request<Subgraph>(`${graphBase(orgSlug, projectSlug)}/full`);
 }
 
-export function getTree(orgSlug: string, projectSlug: string, root?: string): Promise<TreeResponse> {
-  return request<TreeResponse>(`${graphBase(orgSlug, projectSlug)}/tree${buildQuery({ root })}`);
+/** With `scope: 'features'`, only what a features-only tree shows: no work orders, code or commits. */
+export function getTree(orgSlug: string, projectSlug: string, { root, scope }: { readonly root?: string; readonly scope?: 'features' } = {}): Promise<TreeResponse> {
+  return request<TreeResponse>(`${graphBase(orgSlug, projectSlug)}/tree${buildQuery({ root, scope })}`);
 }
 
 export function getNode(orgSlug: string, projectSlug: string, id: string): Promise<NodeDetail> {
@@ -68,9 +69,10 @@ export function searchGraph(orgSlug: string, projectSlug: string, q: string): Pr
 
 /** `GET .../graph/branch/:nodeId` (SDD-012, WO-337): one feature's own subtree (its blueprints, work
  * orders and artifacts) — same `Subgraph` shape as {@link getFullGraph}, just scoped to one root instead
- * of the whole project, for the tree view's focused-branch mode. */
-export function getFeatureBranch(orgSlug: string, projectSlug: string, nodeId: string): Promise<Subgraph> {
-  return request<Subgraph>(`${graphBase(orgSlug, projectSlug)}/branch/${encodeURIComponent(nodeId)}`);
+ * of the whole project, for the tree view's focused-branch mode. With `scope: 'orders'`, without its
+ * governed code. */
+export function getFeatureBranch(orgSlug: string, projectSlug: string, nodeId: string, scope?: 'orders'): Promise<Subgraph> {
+  return request<Subgraph>(`${graphBase(orgSlug, projectSlug)}/branch/${encodeURIComponent(nodeId)}${buildQuery({ scope })}`);
 }
 
 /** `POST .../drift/acknowledge` (WO-140): admin-only server-side, gated the same way client-side. */

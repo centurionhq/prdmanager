@@ -688,7 +688,7 @@ export function ProjectGraph(): ReactElement {
 
   const treeQuery = useApiQuery(
     `tree:${orgSlug}:${projectSlug}`,
-    () => getTree(orgSlug, projectSlug).then((response) => response.forest),
+    () => getTree(orgSlug, projectSlug, { scope: 'features' }).then((response) => response.forest),
     [orgSlug, projectSlug],
     (forest) => forest.length === 0,
   );
@@ -753,12 +753,14 @@ export function ProjectGraph(): ReactElement {
     (data) => data === null,
   );
   const detail = nodeQuery.data;
-  const isFeature = detail?.node.label === 'Feature';
+  // The tree already says which refs are features, so the branch does not wait for the node.
+  const featureRefs = useMemo(() => findFullNodes(forest), [forest]);
+  const isFeature = (selectedRef !== undefined && featureRefs.has(selectedRef)) || detail?.node.label === 'Feature';
   const isBlueprint = detail?.node.label === 'Blueprint';
 
   const branchQuery = useApiQuery<Subgraph | null>(
     isFeature && selectedRef ? `branch:${orgSlug}:${projectSlug}:${selectedRef}` : 'branch:none',
-    () => (isFeature && selectedRef ? getFeatureBranch(orgSlug, projectSlug, selectedRef) : Promise.resolve(null)),
+    () => (isFeature && selectedRef ? getFeatureBranch(orgSlug, projectSlug, selectedRef, 'orders') : Promise.resolve(null)),
     [orgSlug, projectSlug, selectedRef, isFeature],
     (data) => data === null,
   );

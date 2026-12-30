@@ -14,7 +14,7 @@ use uuid::Uuid;
 use crate::{
     engine::{self, Project, RefreshReport},
     error::ApiError,
-    rules::scan::ScanResult,
+    rules::{frontmatter_document::ParsedDoc, scan::ScanResult},
     state::AppState,
 };
 
@@ -59,6 +59,17 @@ pub(crate) async fn inspect(
 ) -> Result<RefreshReport, ApiError> {
     let mut tx = state.tenant(&project.org_id).await?;
     engine::inspect(&mut tx, project)
+        .await
+        .map_err(ApiError::internal)
+}
+
+/// [`inspect`] with the documents it parsed, for the reads that need both.
+pub(crate) async fn inspect_with_docs(
+    state: &AppState,
+    project: &Project,
+) -> Result<(RefreshReport, Vec<ParsedDoc>), ApiError> {
+    let mut tx = state.tenant(&project.org_id).await?;
+    engine::inspect_with_docs(&mut tx, project)
         .await
         .map_err(ApiError::internal)
 }

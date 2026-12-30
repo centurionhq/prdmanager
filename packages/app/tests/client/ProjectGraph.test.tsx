@@ -335,6 +335,17 @@ describe('ProjectGraph (árbol de features)', () => {
     expect(screen.getByRole('treeitem', { name: /FR-001/ })).toHaveProperty('ariaSelected', 'true');
   });
 
+  it('asks for the features-only tree, and for the branch without waiting for the node', async () => {
+    const tree = vi.spyOn(client, 'getTree').mockResolvedValue({ forest: FOREST });
+    vi.spyOn(client, 'getNode').mockReturnValue(new Promise(() => {}));
+    const branch = vi.spyOn(client, 'getFeatureBranch').mockResolvedValue(BRANCH);
+
+    renderPage('FR-001');
+
+    await waitFor(() => expect(branch).toHaveBeenCalledWith('acme', 'web', 'FR-001', 'orders'));
+    expect(tree).toHaveBeenCalledWith('acme', 'web', { scope: 'features' });
+  });
+
   it('shows blueprint/work-order counts from getFeatureBranch for a selected feature', async () => {
     vi.spyOn(client, 'getTree').mockResolvedValue({ forest: FOREST });
     vi.spyOn(client, 'getNode').mockImplementation((_o, _p, ref) => Promise.resolve(nodeDetailFor(ref)));
