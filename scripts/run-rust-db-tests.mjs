@@ -43,11 +43,14 @@ if (owner === env.DATABASE_MIGRATION_URL) {
 const port = env.PRDM_FALKORDB_TEST_PORT || '6380';
 const run = `r${process.pid}`;
 
+// A git hook runs with GIT_DIR and others set: a test that runs git would act on this repository.
+const inherited = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
+
 const result = spawnSync('cargo', ['test', '-p', 'prdm-server', ...targets.flatMap((name) => ['--test', name]), '--', '--ignored'], {
   cwd: ROOT,
   stdio: 'inherit',
   env: {
-    ...process.env,
+    ...inherited,
     PRDM_TEST_RUN: run,
     PRDM_TEST_OWNER_URL: owner,
     PRDM_TEST_APP_URL: app,
