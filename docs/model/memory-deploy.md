@@ -48,25 +48,15 @@ npm run measure:memory -- --scenario idle --check   # sale con 1 si la app pasa 
 | Clave | Qué limita | Quién lo comprueba |
 |---|---|---|
 | `appIdleMiB` | servidor, Postgres y grafo en reposo | `measure:memory --check`, a mano, sobre la instalación |
-| `gatewayIdleMiB` | proceso Rust en reposo | `crates/server/tests/memory_budget.rs` (`cargo test`) |
+| `gatewayIdleMiB` | proceso Rust en reposo, ya configurado | `crates/server/tests/memory_budget.rs` (`cargo test`) |
+| `gatewayMaxMiB` | tope del proceso Rust bajo carga (`MemoryMax` de su unit) | `crates/server/tests/memory_budget.rs` (`cargo test`) |
 | `graphPer100kNodesMiB` | datos de un grafo, por cada 100.000 nodos | `packages/core/tests/integration/memory-budget.test.ts` |
 
 Referencia del grafo: 421 MB con 100.000 documentos de 2,5 KB (la prueba publica 10.000 y escala).
 
-## Puerta de entrada en Rust (todavía no se instala)
+## Puerta de entrada en Rust
 
-La plantilla es `crates/server/deploy/prdm-gateway.service.template`. Cuando se instale:
-
-```bash
-cargo build --release
-sed "s#REPO_ROOT#$LIVE#g" crates/server/deploy/prdm-gateway.service.template > ~/.config/systemd/user/prdm-gateway.service
-systemctl --user daemon-reload && systemctl --user enable --now prdm-gateway.service
-curl -f http://127.0.0.1:4611/_gateway/health
-```
-
-Vuelta atrás: apuntar el front (ngrok o el proxy) otra vez al puerto de Node y
-`systemctl --user disable --now prdm-gateway.service`. Node no cambia. Una ruta ya migrada vuelve a Node quitando
-su prefijo en la puerta y reiniciándola.
+Se instala y se quita aparte: `gateway-deploy.md`.
 
 ## Vuelta atrás de los ajustes de memoria
 

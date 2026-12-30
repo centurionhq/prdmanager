@@ -9,7 +9,10 @@ use std::{net::SocketAddr, path::Path, str::FromStr, time::SystemTime};
 use axum::{routing::get, Router};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use hmac::{Hmac, Mac};
-use prdm_server::auth::{session_cookie_name, ProjectAccess, SessionAuth};
+use prdm_server::{
+    auth::{session_cookie_name, OrgAccess, ProjectAccess, Session, SessionAuth, Superadmin},
+    permissions::Action,
+};
 use sha2::Sha256;
 use sqlx::{postgres::PgConnectOptions, Connection, PgConnection, PgPool};
 
@@ -19,7 +22,9 @@ const SECRET: &str = "test-secret-test-secret-test-secret-0001";
 const SEED: &str = r#"
 INSERT INTO "user" (id, name, email, "createdAt", "updatedAt")
   SELECT u, u, u || '@example.test', now(), now()
-  FROM unnest(ARRAY['dev', 'boss', 'idle', 'outsider', 'late']) u;
+  FROM unnest(ARRAY['dev', 'boss', 'idle', 'outsider', 'late', 'root', 'bare']) u;
+UPDATE "user" SET "twoFactorEnabled" = true WHERE id = 'root';
+INSERT INTO platform_admins (user_id) VALUES ('root'), ('bare');
 INSERT INTO session (id, token, "userId", "expiresAt", "createdAt", "updatedAt")
   SELECT id, 'token-' || id, id,
          now() + CASE WHEN id = 'late' THEN interval '-1 minute' ELSE interval '1 day' END,
@@ -85,7 +90,23 @@ async fn database() -> PgPool {
 }
 
 async fn show(access: ProjectAccess) -> String {
-    format!("{} {} {:?}", access.user_id, access.org_id, access.role)
+    let publish = access.require(Action::Publish).is_ok();
+    format!(
+        "{} {} {:?} {publish}",
+        access.user_id, access.org_id, access.role
+    )
+}
+
+async fn me(session: Session) -> String {
+    session.email
+}
+
+async fn org(access: OrgAccess) -> String {
+    format!("{} {:?}", access.org_id, access.role)
+}
+
+async fn admin(Superadmin(session): Superadmin) -> String {
+    session.user_id
 }
 
 fn cookie(token: &str) -> String {
@@ -115,12 +136,21 @@ async fn a_session_opens_only_the_projects_its_user_can_see() {
     let server = support::serve(
         Router::new()
             .route("/{org_slug}/{project_slug}", get(show).post(show))
+            .route("/me", get(me))
+            .route("/org/{org_slug}", get(org))
+            .route("/admin", get(admin))
             .with_state(SessionAuth::new(pool, SECRET, name)),
     )
     .await;
 
-    for (user, expected) in [("dev", "dev o1 Developer"), ("boss", "boss o1 Admin")] {
-        let answer = call(server, "GET", "one/p", user).await;
+    for (path, user, expected) in [
+        ("one/p", "dev", "dev o1 Developer false"),
+        ("one/p", "boss", "boss o1 Admin true"),
+        ("me", "idle", "idle@example.test"),
+        ("org/one", "idle", "o1 Member"),
+        ("admin", "root", "root"),
+    ] {
+        let answer = call(server, "GET", path, user).await;
         assert_eq!(answer, (200, expected.to_owned()));
     }
     for (method, path, user, status) in [
@@ -131,6 +161,10 @@ async fn a_session_opens_only_the_projects_its_user_can_see() {
         ("GET", "two/p", "boss", 404),
         ("GET", "one/only-two", "boss", 404),
         ("POST", "one/p", "boss", 403),
+        ("GET", "me", "late", 401),
+        ("GET", "org/one", "outsider", 404),
+        ("GET", "admin", "boss", 403),
+        ("GET", "admin", "bare", 403),
     ] {
         let answer = call(server, method, path, user).await;
         assert_eq!(answer.0, status, "{method} {path} as {user}: {}", answer.1);

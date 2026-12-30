@@ -3,12 +3,27 @@
  * Runs the suites that need databases, in parallel over whatever `npm run test:services` left running and
  * serially otherwise. Every test runs either way. The graphs the run wrote are deleted when it ends.
  *
+ * The `db` run builds the Rust gateway for its parity suites (SDD-176); cargo does nothing when no Rust
+ * file changed. A `PRDM_GATEWAY_BIN` already set is used as it is.
+ *
  * Usage: node scripts/run-db-tests.mjs [vitest args]          the `db` Vitest project (npm run test:db)
  *        node scripts/run-db-tests.mjs e2e [playwright args]  the Playwright journey (npm run test:e2e)
  */
 import { spawnSync } from 'node:child_process';
+import { resolve } from 'node:path';
 import { availableDbWorkers, dropRunGraphs, ROOT, testEnv } from './test-workers.mjs';
 import { e2eWorkerCount } from './test-workers-lib.mjs';
+
+/** The binary, or `''` without a Rust toolchain. A build that fails stops the run. */
+function buildGateway() {
+  const build = spawnSync('cargo', ['build', '-j', '4', '-p', 'prdm-server'], { cwd: ROOT, stdio: 'inherit' });
+  if (build.error?.code === 'ENOENT') {
+    console.warn('WARNING: cargo not found, the Rust gateway parity tests are SKIPPED.');
+    return '';
+  }
+  if (build.status !== 0) process.exit(build.status ?? 1);
+  return resolve(ROOT, process.env.CARGO_TARGET_DIR || 'target', 'debug/prdm-server');
+}
 
 const [mode, ...rest] = process.argv.slice(2);
 const slots = await availableDbWorkers();
@@ -23,6 +38,7 @@ if (mode === 'e2e') {
   env.NODE_OPTIONS = '--conditions=@prdm/source';
 } else {
   args = ['vitest', 'run', '--project', 'db', ...process.argv.slice(2)];
+  env.PRDM_GATEWAY_BIN ||= buildGateway();
 }
 
 console.log(

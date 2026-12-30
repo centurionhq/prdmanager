@@ -1,0 +1,150 @@
+/**
+ * SDD-176: the Rust gateway answers the reads of designs as this server does.
+ */
+import { createTenantDb } from '@prdm/db';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { GATEWAY_BIN, openGatewayParity, type GatewayParity, type ParityUser } from '../helpers/gateway-parity.js';
+
+type Case = [string, ParityUser | undefined, number];
+
+describe.skipIf(!GATEWAY_BIN)('gateway parity: designs', () => {
+  let parity: GatewayParity;
+  let owner: ParityUser;
+  let viewer: ParityUser;
+  let outsider: ParityUser;
+  let base: string;
+  let emptyBase: string;
+  let project: Awaited<ReturnType<GatewayParity['project']>>;
+  let repos: ReturnType<ReturnType<typeof createTenantDb>['forOrg']>;
+  let designId: string;
+  let foreignDesignId: string;
+
+  const check = async (cases: Case[]) => {
+    for (const [url, user, status] of cases) await parity.same(url, { cookie: user?.cookie, status });
+  };
+  /** Who may read it, and who is refused how. */
+  const access = (url: string): Case[] => [
+    [url, viewer, 200],
+    [url, owner, 200],
+    [url, outsider, 404],
+    [url, undefined, 401],
+  ];
+
+  beforeAll(async () => {
+    parity = await openGatewayParity();
+    const org = await parity.organization();
+    const otherOrg = await parity.organization();
+    project = await parity.project(org.id);
+    const empty = await parity.project(org.id);
+    owner = await parity.user(org.id, 'owner');
+    viewer = await parity.user(org.id);
+    outsider = await parity.user(otherOrg.id, 'owner');
+    await parity.projectRole(project, viewer.id, 'viewer');
+    base = `/api/app/organizations/${org.slug}/projects/${project.slug}`;
+    emptyBase = `/api/app/organizations/${org.slug}/projects/${empty.slug}`;
+    repos = createTenantDb(parity.pg.appPool).forOrg(org.id);
+
+    const make = async (projectId: string, title: string) => (await repos.designs.create({ projectId, title, kind: 'web_prototype', createdBy: owner.id })).id;
+    designId = await make(project.id, 'Tablero «ñ»');
+    foreignDesignId = await make(empty.id, 'Ajeno');
+    await repos.designs.withLockedDesign(designId, async (locked) => {
+      await locked.putFile({ path: 'index.html', content: '<p data-id="a">uno</p>', createdBy: owner.id });
+      await locked.putFile({ path: 'Zeta.css', content: 'p {}', createdBy: owner.id });
+      await locked.addRevision({ origin: 'manual', summary: 'a mano', createdBy: owner.id });
+      await locked.addRevision({ origin: 'manual', summary: 'deshacer', createdBy: owner.id, historyStep: 'undo' });
+      await locked.addLock({ path: 'index.html', elementId: 'a', lockedBy: owner.id });
+    });
+  });
+  afterAll(() => parity?.close());
+
+  test('locks, share and the metrics of manual edits', async () => {
+    const locks = `${base}/designs/${designId}/locks`;
+    const share = `${base}/designs/${designId}/share`;
+    const metrics = `${base}/construir-metrics`;
+    await check([...access(locks), ...access(share), ...access(metrics)]);
+    await check([
+      [`${emptyBase}/construir-metrics`, owner, 200],
+      [`${base}/designs/${foreignDesignId}/locks`, owner, 404],
+      [`${base}/designs/${foreignDesignId}/share`, owner, 404],
+      [`${base}/designs/nope/locks`, owner, 404],
+      [`${base}/designs/nope/share`, viewer, 404],
+    ]);
+    const listed = (await parity.same(locks, { cookie: viewer.cookie, status: 200 })) as { locks: unknown[] };
+    expect(listed.locks).toHaveLength(1);
+    const totals = (await parity.same(metrics, { cookie: viewer.cookie, status: 200 })) as { totals: unknown };
+    expect(totals.totals).toEqual({ manualEdits: 2, undos: 1, redos: 0 });
+  });
+
+  test('the list and the detail of designs, with what is approved of each', async () => {
+    const list = `${base}/designs`;
+    const scope = repos.forProject(project.id);
+    const own = await repos.designSystems.create(project.id, {
+      document: { name: 'Propio', category: '' },
+      origin: { kind: 'manual' },
+      createdBy: owner.id,
+    });
+    // One approved design per source of a name: shipped, of the project, gone and none.
+    const systems = ['default', own.id, 'retirado', null];
+    let docId = '';
+    for (const [n, system] of systems.entries()) {
+      const { document } = await scope.documents.createDraft({
+        kind: 'PRD',
+        title: `Aviso ${n}`,
+        createdBy: owner.id,
+        buildContent: (id) => ({ sourcePath: `docs/prd/${id}.md`, renderedMarkdown: 'x', contentHash: 'x' }),
+      });
+      docId = document.docId;
+      await parity.pg.ownerPool.query(
+        `UPDATE documents SET workflow_state = 'published', published_version_id = (SELECT id FROM document_versions WHERE document_id = $1) WHERE id = $1`,
+        [document.id],
+      );
+      const design = n === 0 ? designId : (await repos.designs.create({ projectId: project.id, title: `Pantalla ${n}`, kind: 'landing', createdBy: owner.id })).id;
+      if (n > 0) await repos.designs.withLockedDesign(design, (locked) => locked.addRevision({ origin: 'manual', summary: 'x', createdBy: owner.id }));
+      await repos.designs.setDocument(design, document.id, n === 0 ? 'alcance' : null);
+      await repos.designs.approveDocumentDesigns({
+        projectId: project.id,
+        documentId: document.id,
+        designSystem: system === null ? null : { id: system, version: null, tokensCss: '' },
+        pinnedBy: owner.id,
+      });
+    }
+    await repos.designs.create({ projectId: project.id, title: 'Sin documento', kind: 'deck', createdBy: owner.id });
+
+    await check([...access(list), ...access(`${list}/${designId}`), ...access(`${list}?docId=${docId}`)]);
+    await check([
+      [`${emptyBase}/designs`, owner, 200],
+      [`${list}?conversationId=6f1b2c3d-1111-4222-8333-444455556666`, viewer, 200],
+      [`${list}?docId=PRD-999`, viewer, 404],
+      [`${list}?docId=`, viewer, 400],
+      [`${list}?conversationId=nope`, viewer, 400],
+      [`${list}?other=1`, viewer, 400],
+      [`${list}?other=1`, outsider, 404],
+      [`${list}/${foreignDesignId}`, owner, 404],
+      [`${list}/nope`, owner, 404],
+    ]);
+    const all = (await parity.same(list, { cookie: viewer.cookie, status: 200 })) as { designs: { approval: { designSystem: string | null } | null }[] };
+    expect(all.designs.map((design) => design.approval && design.approval.designSystem)).toEqual(['Neutral Modern', 'Propio', null, null, null]);
+  });
+
+  test('the skills and templates of the project itself', async () => {
+    const own = `${base}/catalog/own`;
+    const save = (type: 'skill' | 'template', name: string, files: Record<string, string>) =>
+      repos.userContent.save({ projectId: project.id, createdBy: viewer.id, type, name, whenToUse: 'Cuando «haga» falta', kinds: ['deck'], files });
+    // Paths whose order by length is not their order by letters.
+    const skill = await save('skill', 'Zurcir', { 'SKILL.md': '# x', 'b.md': 'b', 'aaaa.md': 'a' });
+    const template = await save('template', 'Acta', { 'index.html': '<p>x</p>' });
+    await repos.userContent.review(project.id, template.id, { version: 1, status: 'rejected', reviewedBy: owner.id, reason: 'no' });
+
+    await check([...access(own), ...access(`${own}/${skill.id}`), ...access(`${own}/${template.id}`)]);
+    await check([
+      [`${emptyBase}/catalog/own`, owner, 200],
+      [`${emptyBase}/catalog/own/${skill.id}`, owner, 404],
+      [`${own}/6f1b2c3d-1111-4222-8333-444455556666`, owner, 404],
+      [`${own}/nope`, owner, 404],
+    ]);
+    const listed = (await parity.same(own, { cookie: owner.cookie, status: 200 })) as { items: { name: string }[]; canReview: boolean };
+    expect([listed.items.map((item) => item.name), listed.canReview]).toEqual([['Acta', 'Zurcir'], true]);
+    const detail = (await parity.same(`${own}/${skill.id}`, { cookie: viewer.cookie, status: 200 })) as { files: unknown[] };
+    expect(detail.files).toHaveLength(3);
+  });
+});

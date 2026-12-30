@@ -1,0 +1,152 @@
+//! The routes served here, and what Node puts on every response: security headers
+//! (`packages/server/src/security-headers.ts`) and compression (`@fastify/compress`).
+
+use axum::{
+    extract::{Request, State},
+    http::{header, HeaderMap, HeaderName, HeaderValue},
+    middleware,
+    response::{IntoResponse, Response},
+    Router,
+};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use tower::ServiceExt;
+use tower_http::{
+    catch_panic::CatchPanicLayer,
+    compression::{
+        predicate::{Predicate, SizeAbove},
+        CompressionLayer, CompressionLevel,
+    },
+};
+
+use crate::{
+    construir, designs, documents,
+    error::ApiError,
+    files, graph_reads, history, orgs,
+    state::{AppState, Settings},
+};
+
+/// Every module's routes. A method a route does not serve goes to `proxy`, like every other path.
+pub(crate) fn router(settings: &Settings, proxy: Router) -> Router {
+    let headers = SecurityHeaders::new(settings);
+    Router::new()
+        .merge(files::router())
+        .merge(graph_reads::router())
+        .merge(documents::router())
+        .merge(history::router())
+        .merge(designs::router())
+        .merge(orgs::router())
+        .merge(construir::router())
+        .route_layer(CatchPanicLayer::custom(|_| {
+            ApiError::internal("a handler panicked").into_response()
+        }))
+        // As @fastify/compress: from 1024 bytes, and only what is worth it.
+        .route_layer(
+            CompressionLayer::new()
+                // Brotli's default, 11, takes seconds and tens of MB on a large graph.
+                .quality(CompressionLevel::Precise(4))
+                .compress_when(SizeAbove::new(1024).and(compressible)),
+        )
+        .route_layer(middleware::map_response_with_state(headers, finish))
+        // After the layers, so that proxied answers keep the headers of Node.
+        .method_not_allowed_fallback(move |request: Request| proxy.clone().oneshot(request))
+        .with_state(AppState::new(settings))
+}
+
+fn compressible(
+    _: axum::http::StatusCode,
+    _: axum::http::Version,
+    headers: &HeaderMap,
+    _: &axum::http::Extensions,
+) -> bool {
+    let Some(kind) = headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+    else {
+        return false;
+    };
+    let kind = kind.split(';').next().unwrap_or_default().trim();
+    kind != "text/event-stream"
+        && (kind.starts_with("text/")
+            || kind.ends_with("json")
+            || kind.ends_with("xml")
+            || matches!(
+                kind,
+                "application/javascript" | "application/octet-stream" | "application/wasm"
+            ))
+}
+
+/// The policy of Node is this, with a new style nonce between the two halves on every response.
+#[derive(Clone)]
+struct SecurityHeaders {
+    before_nonce: String,
+    after_nonce: String,
+    production: bool,
+}
+
+impl SecurityHeaders {
+    fn new(settings: &Settings) -> Self {
+        let public = &settings.public_url;
+        let scheme = if public.scheme() == "https" {
+            "wss"
+        } else {
+            "ws"
+        };
+        let host = public.host_str().unwrap_or_default();
+        let port = public
+            .port()
+            .map_or_else(String::new, |port| format!(":{port}"));
+        let preview = settings
+            .preview_origin
+            .as_ref()
+            .map_or_else(String::new, |origin| format!("; frame-src {origin}"));
+        Self {
+            before_nonce: "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-".into(),
+            after_nonce: format!(
+                "'; img-src 'self' data:; connect-src 'self' {scheme}://{host}{port}; \
+                 font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'{preview}"
+            ),
+            production: settings.node_env.as_deref() == Some("production"),
+        }
+    }
+}
+
+async fn finish(State(policy): State<SecurityHeaders>, mut response: Response) -> Response {
+    let mut nonce = [0_u8; 16];
+    if let Err(error) = getrandom::fill(&mut nonce) {
+        return ApiError::internal(error).into_response();
+    }
+    let csp = format!(
+        "{}{}{}",
+        policy.before_nonce,
+        STANDARD.encode(nonce),
+        policy.after_nonce
+    );
+    let headers = response.headers_mut();
+    // A handler that names its own policy keeps it: downloads are sandboxed.
+    if let Ok(csp) = HeaderValue::from_str(&csp) {
+        headers
+            .entry(header::CONTENT_SECURITY_POLICY)
+            .or_insert(csp);
+    }
+    let mut set = |name: HeaderName, value| headers.insert(name, HeaderValue::from_static(value));
+    set(header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    set(header::REFERRER_POLICY, "no-referrer");
+    if policy.production {
+        set(
+            header::STRICT_TRANSPORT_SECURITY,
+            "max-age=63072000; includeSubDomains; preload",
+        );
+    }
+    // Fastify names the charset, axum's `Json` does not. A download keeps its stored type.
+    if !headers.contains_key(header::CONTENT_DISPOSITION)
+        && headers
+            .get(header::CONTENT_TYPE)
+            .is_some_and(|value| value == "application/json")
+    {
+        headers.insert(
+            header::CONTENT_TYPE,
+            HeaderValue::from_static("application/json; charset=utf-8"),
+        );
+    }
+    response
+}

@@ -1,10 +1,18 @@
-//! WO-1233 (ADR-018): the gateway at rest stays within `docs/model/memory-budget.json`.
+//! WO-1233 and WO-1290 (ADR-018): the gateway at rest stays within `docs/model/memory-budget.json`,
+//! and its systemd unit caps it at the budgeted maximum.
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 
 const BUDGET: &str = include_str!("../../../docs/model/memory-budget.json");
+const UNIT: &str = include_str!("../deploy/prdm-gateway.service.template");
+
+#[test]
+fn the_unit_caps_the_gateway_at_its_budgeted_maximum() {
+    let max = number(BUDGET, "\"gatewayMaxMiB\"");
+    assert!(UNIT.contains(&format!("\nMemoryMax={max}M\n")));
+}
 
 struct Running(Child);
 
@@ -33,6 +41,15 @@ fn the_idle_gateway_stays_within_its_memory_budget() {
         Command::new(env!("CARGO_BIN_EXE_prdm-server"))
             .env_clear()
             .env("PRDM_GATEWAY_LISTEN", "127.0.0.1:0")
+            // As deployed: with these the routes are served here. Nothing connects until asked.
+            .env("DATABASE_URL", "postgres://unused@127.0.0.1:1/unused")
+            .env(
+                "BETTER_AUTH_SECRET",
+                "test-secret-test-secret-test-secret-0001",
+            )
+            .env("PRDM_PUBLIC_URL", "http://localhost:4601")
+            .env("FALKORDB_PASSWORD", "unused")
+            .env("DEEPSEEK_API_KEY", "unused")
             .stdout(Stdio::piped())
             .spawn()
             .unwrap(),
