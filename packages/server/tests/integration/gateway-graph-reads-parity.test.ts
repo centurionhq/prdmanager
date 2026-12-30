@@ -95,4 +95,20 @@ describe.skipIf(!GATEWAY_BIN)('gateway parity: graph reads', () => {
     await parity.same(`${emptyBase}/tree?other=1`, { cookie: owner, status: 200 });
     await parity.same(`${emptyBase}/tree?root=PRD-001`, { cookie: owner, status: 404 });
   });
+
+  test('search', async () => {
+    await access('/search?q=b%C3%BAsqueda');
+    const found = async (query: string) => ((await parity.same(`${base}/search?${query}`, { cookie: owner, status: 200 })) as { results: unknown[] }).results.length;
+    expect(await found('q=B%C3%9ASQUEDA+%C3%A1rbol')).toBeGreaterThan(3);
+    expect(await found('q=b%C3%BAsqueda&limit=1')).toBe(1);
+    expect(await found('q=b%C3%BAsqueda&label=Blueprint&limit=100')).toBe(1);
+    // Nothing to search for, stopwords only, and the syntax of the index.
+    for (const q of ['a', 'con+para+the', '%7C%40%28%29*%22%27-%7E%25%3A%5C', 'cancion', 'can%00ci%C3%B3n+2026', `${'x'.repeat(300)}`]) await found(`q=${q}`);
+    await found('q=hija&other=1&limit=0x10');
+    for (const query of ['', 'q=', `q=${'x'.repeat(301)}`, 'q=a&q=b', 'q=a&label=Commit', 'q=a&label=', 'q=a&limit=0', 'q=a&limit=101', 'q=a&limit=1.5']) {
+      await parity.same(`${base}/search?${query}`, { cookie: owner, status: 400 });
+    }
+    await parity.same(`${base}/search`, { cookie: outsider, status: 404 });
+    await parity.same(`${emptyBase}/search?q=algo`, { cookie: owner, status: 200 });
+  });
 });

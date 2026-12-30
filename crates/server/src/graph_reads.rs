@@ -5,6 +5,7 @@
 use std::{
     cmp::Ordering,
     collections::{HashMap, HashSet},
+    sync::LazyLock,
 };
 
 use axum::{
@@ -13,6 +14,7 @@ use axum::{
     Json, Router,
 };
 use falkordb::FalkorValue;
+use regex::Regex;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -36,6 +38,7 @@ macro_rules! route {
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
         .route(route!("tree"), get(tree))
+        .route(route!("search"), get(search))
         .route(route!("node/{node_id}"), get(node))
         .route(route!("branch/{node_id}"), get(branch))
 }
@@ -144,6 +147,15 @@ const FULL_GRAPH: &str = concat!(
     branch_node!("n"),
     "] AS nodes,
          [r IN rs | {from: startNode(r).ref, to: endNode(r).ref, type: type(r), status: r.status, reviewNeeded: coalesce(r.review_needed, false)}] AS edges"
+);
+
+const SEARCH: &str = concat!(
+    "CALL db.idx.fulltext.queryNodes('Node', $query) YIELD node AS n, score
+  WITH n, score WHERE n.project_id = $projectId AND (size($labels) = 0 OR any(l IN labels(n) WHERE l IN $labels))
+  RETURN n.id AS id, ",
+    label_of!("n"),
+    " AS label, n.title AS title, n.status AS status, score
+  ORDER BY score DESC LIMIT $limit"
 );
 
 const MAX_DEPTH: usize = 25;
@@ -374,6 +386,9 @@ fn locale_compare(a: &str, b: &str) -> Ordering {
     key(a).cmp(&key(b))
 }
 
+/// `NODE_LABELS` of the domain schema: the labels of documents.
+const NODE_LABELS: [&str; 5] = ["Feature", "Blueprint", "WorkOrder", "Artifact", "Feedback"];
+
 /// `LABEL_ORDER` of `packages/core/src/graph/tree.ts`; the first five but commits and code are roots.
 fn order_of(node: &Value) -> usize {
     const LABEL_ORDER: [&str; 7] = [
@@ -392,9 +407,7 @@ fn order_of(node: &Value) -> usize {
 }
 
 fn is_root_label(node: &Value) -> bool {
-    ["Feature", "Blueprint", "WorkOrder", "Artifact", "Feedback"]
-        .iter()
-        .any(|label| node["label"] == *label)
+    NODE_LABELS.iter().any(|label| node["label"] == *label)
 }
 
 fn reference(value: &Value) -> &str {
@@ -504,6 +517,59 @@ async fn tree(
         }
     };
     Ok(Json(json!({ "forest": build_forest(&graph) })))
+}
+
+/// `extractQueryTerms` of `search-terms.ts`: words of three letters or digits or more, without
+/// stopwords, at most 32.
+fn query_terms(text: &str) -> Vec<String> {
+    const MAX_TERMS: usize = 32;
+    const STOPWORDS: &str = "the and for with that this from are was were have has not but you your our can will into about \
+         los las del por para con una uno unos unas que como más pero sus ese esa esto este esta hay muy sin sobre \
+         entre cuando donde también porque desde hasta ser son fue era han tiene tienen puede pueden";
+    static WORD: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}]{3,}").ok());
+    let Some(word) = WORD.as_ref() else {
+        return Vec::new();
+    };
+    let mut seen: HashSet<&str> = STOPWORDS.split_ascii_whitespace().collect();
+    let lower = text.to_lowercase();
+    word.find_iter(&lower)
+        .map(|found| found.as_str())
+        .filter(|term| seen.insert(term))
+        .take(MAX_TERMS)
+        .map(str::to_owned)
+        .collect()
+}
+
+async fn search(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+    query: Query,
+) -> Result<Json<Value>, ApiError> {
+    access.require(Action::View)?;
+    let q = query.string("q", 1, 300)?.ok_or_else(invalid)?;
+    let label = query.choice("label", &NODE_LABELS)?;
+    let limit = query.int("limit", 1, 100)?.unwrap_or(10);
+    let terms = query_terms(q);
+    if terms.is_empty() {
+        return Ok(Json(json!({ "results": [] })));
+    }
+    // RediSearch syntax: `|` is OR; the terms are letters and digits only.
+    let params = vec![
+        ("query", text(&terms.join("|"))),
+        (
+            "labels",
+            FalkorValue::Array(label.into_iter().map(text).collect()),
+        ),
+        ("limit", FalkorValue::I64(limit)),
+    ];
+    let mut results = Vec::new();
+    for row in rows(&state, &access, SEARCH, params).await? {
+        let [id, label, title, status, score] = columns(row)?;
+        results.push(
+            json!({ "id": id, "label": label, "title": title, "status": status, "score": score }),
+        );
+    }
+    Ok(Json(json!({ "results": results })))
 }
 
 #[cfg(test)]
