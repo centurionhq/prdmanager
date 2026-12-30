@@ -1,9 +1,742 @@
 //! Reads of the graph other than the full one (SDD-176 phase 2). Add routes to [`router`]; see [`crate::auth`] and [`crate::state`].
+//! The routes and their Cypher are those of `packages/server/src/api/graph.ts` and
+//! `packages/core/src/graph/falkor`.
 
-use axum::Router;
+use std::{
+    cmp::Ordering,
+    collections::{HashMap, HashSet},
+    sync::LazyLock,
+};
 
-use crate::state::AppState;
+use axum::{
+    extract::{Path, State},
+    routing::get,
+    Json, Router,
+};
+use falkordb::FalkorValue;
+use regex::Regex;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::{
+    auth::ProjectAccess,
+    error::ApiError,
+    permissions::Action,
+    query::{invalid, Query},
+    state::AppState,
+};
+
+macro_rules! route {
+    ($rest:literal) => {
+        concat!(
+            "/api/app/organizations/{org_slug}/projects/{project_slug}/graph/",
+            $rest
+        )
+    };
+}
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
+        .route(route!("tree"), get(tree))
+        .route(route!("search"), get(search))
+        .route(route!("work-orders"), get(work_orders))
+        .route(route!("node/{node_id}"), get(node))
+        .route(route!("branch/{node_id}"), get(branch))
+}
+
+/// `LABEL_OF` of `queries.ts`.
+macro_rules! label_of {
+    ($v:literal) => {
+        concat!("[l IN labels(", $v, ") WHERE l <> 'Node'][0]")
+    };
+}
+
+/// One half per direction: two pattern comprehensions with a relationship variable in one `RETURN`
+/// give `[]` silently in this engine.
+macro_rules! link_half {
+    ($pattern:literal, $direction:literal) => {
+        concat!(
+            "CALL { WITH n OPTIONAL MATCH ",
+            $pattern,
+            " WHERE type(r) <> 'BELONGS_TO'
+    RETURN collect(CASE WHEN r IS NULL THEN null ELSE {type: type(r), direction: '",
+            $direction,
+            "', ref: m.ref, title: coalesce(m.title, m.subject, m.key, m.id), props: properties(r)} END) AS ",
+            $direction,
+            "Links }"
+        )
+    };
+}
+
+const GET_NODE: &str = concat!(
+    "MATCH (n:Node {project_id: $projectId, id: $id}) ",
+    link_half!("(n)-[r]->(m)", "out"),
+    " ",
+    link_half!("(n)<-[r]-(m)", "in"),
+    " RETURN n {.*, label: ",
+    label_of!("n"),
+    "} AS node, outLinks + inLinks AS links"
+);
+
+macro_rules! branch_node {
+    ($v:literal) => {
+        concat!(
+            "{ref: ",
+            $v,
+            ".ref, label: ",
+            label_of!($v),
+            ", kind: ",
+            $v,
+            ".kind, title: coalesce(",
+            $v,
+            ".title, ",
+            $v,
+            ".subject, ",
+            $v,
+            ".key, ",
+            $v,
+            ".id), status: ",
+            $v,
+            ".status, date: ",
+            $v,
+            ".date, sha: ",
+            $v,
+            ".sha}"
+        )
+    };
+}
+
+const BRANCH_START: &str = concat!(
+    "MATCH (start:Node {project_id: $projectId, id: $id}) WITH start AS found RETURN id(found) AS nid, ",
+    branch_node!("found"),
+    " AS node"
+);
+
+macro_rules! branch_level {
+    ($step:literal) => {
+        concat!(
+            "UNWIND $frontier AS i MATCH (a:Node {project_id: $projectId, id: i})",
+            $step,
+            "(x) WITH x AS found, r AS link RETURN id(found) AS xid, id(link) AS rid, ",
+            branch_node!("found"),
+            " AS node, {from: startNode(link).ref, to: endNode(link).ref, type: type(link), status: link.status, reviewNeeded: coalesce(link.review_needed, false)} AS edge"
+        )
+    };
+}
+
+/// Upwards (the document relations) and then downwards (also the code and the commits).
+const BRANCH_LEVELS: [&str; 2] = [
+    branch_level!(
+        "-[r:EVOLVES_FROM|ARCHITECTS|IMPLEMENTS|PROVIDES_CONTEXT_FOR|INFORMS|JUSTIFIED_BY]->"
+    ),
+    branch_level!(
+        "<-[r:EVOLVES_FROM|ARCHITECTS|IMPLEMENTS|PROVIDES_CONTEXT_FOR|INFORMS|JUSTIFIED_BY|GOVERNED_BY|RESOLVES]-"
+    ),
+];
+
+const PROJECT_VERSION: &str = "MATCH (p:Project {id: $projectId}) RETURN p.updated_at AS version";
+
+/// The `FULL_GRAPH` of `queries.ts`, as `crate::graph` answers it.
+const FULL_GRAPH: &str = concat!(
+    "CALL { MATCH (n) WHERE (n:Node OR n:CodeRef OR n:Commit) AND n.project_id = $projectId RETURN collect(n) AS ns }
+  CALL {
+    MATCH (a)-[r:EVOLVES_FROM|ARCHITECTS|IMPLEMENTS|PROVIDES_CONTEXT_FOR|INFORMS|JUSTIFIED_BY|GOVERNED_BY|RESOLVES]->(b)
+    WHERE a.project_id = $projectId AND b.project_id = $projectId
+    RETURN collect(r) AS rs
+  }
+  RETURN [n IN ns | ",
+    branch_node!("n"),
+    "] AS nodes,
+         [r IN rs | {from: startNode(r).ref, to: endNode(r).ref, type: type(r), status: r.status, reviewNeeded: coalesce(r.review_needed, false)}] AS edges"
+);
+
+const SEARCH: &str = concat!(
+    "CALL db.idx.fulltext.queryNodes('Node', $query) YIELD node AS n, score
+  WITH n, score WHERE n.project_id = $projectId AND (size($labels) = 0 OR any(l IN labels(n) WHERE l IN $labels))
+  RETURN n.id AS id, ",
+    label_of!("n"),
+    " AS label, n.title AS title, n.status AS status, score
+  ORDER BY score DESC LIMIT $limit"
+);
+
+const MAX_DEPTH: usize = 25;
+/// A branch takes several queries; if a publication lands in between, it is walked again.
+const BRANCH_ATTEMPTS: usize = 3;
+#[derive(Deserialize)]
+struct NodePath {
+    node_id: String,
+}
+
+/// A string parameter as `cleanParam` leaves it: a NUL makes the query fail.
+fn text(value: &str) -> FalkorValue {
+    FalkorValue::String(value.replace('\0', ""))
+}
+
+async fn rows(
+    state: &AppState,
+    access: &ProjectAccess,
+    cypher: &str,
+    params: Vec<(&str, FalkorValue)>,
+) -> Result<Vec<Vec<Value>>, ApiError> {
+    state
+        .graph_rows(&access.graph_project_id, cypher, params)
+        .await
+}
+
+/// The columns of a row, or a 500 if the query returned another number of them.
+fn columns<const N: usize>(row: Vec<Value>) -> Result<[Value; N], ApiError> {
+    row.try_into()
+        .map_err(|_| ApiError::internal("the graph query returned other columns"))
+}
+
+/// `mirrorPathFor` of `packages/core/src/graph/paths.ts`.
+fn mirror_path(id: &Value) -> Value {
+    format!(".prdm/remote/docs/{}.md", id.as_str().unwrap_or_default()).into()
+}
+
+/// `getNode` of the store: `{node, links}`, or `None` if there is no such node.
+async fn node_detail(
+    state: &AppState,
+    access: &ProjectAccess,
+    id: &str,
+) -> Result<Option<Value>, ApiError> {
+    let found = rows(state, access, GET_NODE, vec![("id", text(id))]).await?;
+    let Some(row) = found.into_iter().next() else {
+        return Ok(None);
+    };
+    let [mut node, links] = columns(row)?;
+    let mirror = mirror_path(&node["id"]);
+    if let Some(node) = node.as_object_mut() {
+        node.insert("mirrorPath".into(), mirror);
+    }
+    Ok(Some(json!({ "node": node, "links": links })))
+}
+
+/// Values by numeric id in the order they were first seen, like a JavaScript `Map`.
+#[derive(Default)]
+struct ById {
+    index: HashMap<i64, usize>,
+    values: Vec<Value>,
+}
+
+impl ById {
+    fn set(&mut self, id: &Value, value: Value) {
+        let id = id.as_i64().unwrap_or_default();
+        if let Some(&at) = self.index.get(&id) {
+            self.values[at] = value;
+        } else {
+            self.index.insert(id, self.values.len());
+            self.values.push(value);
+        }
+    }
+}
+
+struct Subgraph {
+    nodes: Vec<Value>,
+    edges: Vec<Value>,
+}
+
+async fn walk(state: &AppState, access: &ProjectAccess, id: &str) -> Result<Subgraph, ApiError> {
+    let (mut nodes, mut edges) = (ById::default(), ById::default());
+    let start = rows(state, access, BRANCH_START, vec![("id", text(id))]).await?;
+    if let Some(row) = start.into_iter().next() {
+        let [nid, node] = columns(row)?;
+        nodes.set(&nid, node);
+        for level in BRANCH_LEVELS {
+            // CodeRef and Commit are leaves: only `:Node`s (ref = id) are expanded further.
+            let mut seen = HashSet::from([id.to_owned()]);
+            let mut frontier = vec![id.to_owned()];
+            for _ in 0..MAX_DEPTH {
+                if frontier.is_empty() {
+                    break;
+                }
+                let param = FalkorValue::Array(frontier.iter().map(|id| text(id)).collect());
+                frontier = Vec::new();
+                for row in rows(state, access, level, vec![("frontier", param)]).await? {
+                    let [xid, rid, node, edge] = columns(row)?;
+                    if let Some(next) = node["ref"].as_str() {
+                        if seen.insert(next.to_owned()) {
+                            frontier.push(next.to_owned());
+                        }
+                    }
+                    nodes.set(&xid, node);
+                    edges.set(&rid, edge);
+                }
+            }
+        }
+    }
+    Ok(Subgraph {
+        nodes: nodes.values,
+        edges: edges.values,
+    })
+}
+
+async fn version(state: &AppState, access: &ProjectAccess) -> Result<Option<Value>, ApiError> {
+    let found = rows(state, access, PROJECT_VERSION, Vec::new()).await?;
+    Ok(found
+        .into_iter()
+        .next()
+        .and_then(|row| row.into_iter().next()))
+}
+
+/// `branch` of the store. It has no nodes if there is no such node.
+async fn subgraph_of(
+    state: &AppState,
+    access: &ProjectAccess,
+    id: &str,
+) -> Result<Subgraph, ApiError> {
+    let mut attempt = 1;
+    loop {
+        let before = version(state, access).await?;
+        let subgraph = walk(state, access, id).await?;
+        if attempt >= BRANCH_ATTEMPTS || before == version(state, access).await? {
+            return Ok(subgraph);
+        }
+        attempt += 1;
+    }
+}
+
+fn missing(id: &str) -> ApiError {
+    ApiError::not_found_because(format!("{id} not found"))
+}
+
+async fn node(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+    Path(path): Path<NodePath>,
+) -> Result<Json<Value>, ApiError> {
+    access.require(Action::View)?;
+    let id = path.node_id;
+    node_detail(&state, &access, &id)
+        .await?
+        .map(Json)
+        .ok_or_else(|| missing(&id))
+}
+
+async fn branch(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+    Path(path): Path<NodePath>,
+) -> Result<Json<Value>, ApiError> {
+    access.require(Action::View)?;
+    let id = path.node_id;
+    let subgraph = subgraph_of(&state, &access, &id).await?;
+    if subgraph.nodes.is_empty() {
+        return Err(missing(&id));
+    }
+    Ok(Json(
+        json!({ "nodes": subgraph.nodes, "edges": subgraph.edges }),
+    ))
+}
+
+/// `ID_PATTERN` of the domain schema.
+fn is_doc_id(id: &str) -> bool {
+    let kinds = ["MRD", "PRD", "FR", "BC", "SDD", "ADR", "WO", "ART", "FB"];
+    id.split_once('-').is_some_and(|(kind, number)| {
+        kinds.contains(&kind)
+            && (3..=9).contains(&number.len())
+            && number.bytes().all(|byte| byte.is_ascii_digit())
+    })
+}
+
+/// An optional `docId` of a query.
+fn doc_id<'a>(query: &'a Query, name: &'a str) -> Result<Option<&'a str>, ApiError> {
+    let value = query.text(name)?;
+    if value.is_some_and(|value| !is_doc_id(value)) {
+        return Err(invalid());
+    }
+    Ok(value)
+}
+
+/// The order of `String.prototype.localeCompare` in the default locale, for ASCII and the accented
+/// letters of Latin-1: punctuation, digits, letters; then accents; then lowercase first.
+fn locale_compare(a: &str, b: &str) -> Ordering {
+    const PUNCTUATION: &str = " _-,;:!?.'\"()[]{}@*/\\&#%`^+<=>|~$";
+    // Accented lowercase letters by accent, in the order the collation ranks the accents.
+    const ACCENTS: [(&str, &str); 6] = [
+        ("áéíóúý", "aeiouy"),
+        ("àèìòù", "aeiou"),
+        ("âêîôû", "aeiou"),
+        ("å", "a"),
+        ("äëïöüÿ", "aeiouy"),
+        ("ãñõç", "anoc"),
+    ];
+    // (letter or symbol, accent, case) of every character, compared one level at a time.
+    let key = |text: &str| {
+        let mut levels = (Vec::new(), Vec::new(), Vec::new());
+        for c in text.chars() {
+            let lower = c.to_lowercase().next().unwrap_or(c);
+            let (base, accent) = ACCENTS
+                .iter()
+                .zip(1_u8..)
+                .find_map(|((accented, plain), rank)| {
+                    let at = accented.chars().position(|a| a == lower)?;
+                    Some((plain.chars().nth(at)?, rank))
+                })
+                .unwrap_or((lower, 0));
+            let weight = match PUNCTUATION.chars().position(|p| p == base) {
+                Some(at) => (0, u32::try_from(at).unwrap_or_default()),
+                None if base.is_ascii_digit() => (1, u32::from(base)),
+                None => (2, u32::from(base)),
+            };
+            levels.0.push(weight);
+            levels.1.push(accent);
+            levels.2.push(c != lower);
+        }
+        levels
+    };
+    key(a).cmp(&key(b))
+}
+
+/// `NODE_LABELS` of the domain schema: the labels of documents.
+const NODE_LABELS: [&str; 5] = ["Feature", "Blueprint", "WorkOrder", "Artifact", "Feedback"];
+
+/// `WORK_ORDER_STATUSES` of the domain schema.
+const WORK_ORDER_STATUSES: [&str; 5] =
+    ["pending", "in_progress", "done", "out_of_sync", "archived"];
+
+/// `LABEL_ORDER` of `packages/core/src/graph/tree.ts`; the first five but commits and code are roots.
+fn order_of(node: &Value) -> usize {
+    const LABEL_ORDER: [&str; 7] = [
+        "Feature",
+        "Blueprint",
+        "WorkOrder",
+        "Commit",
+        "CodeRef",
+        "Artifact",
+        "Feedback",
+    ];
+    LABEL_ORDER
+        .iter()
+        .position(|label| node["label"] == *label)
+        .unwrap_or(LABEL_ORDER.len())
+}
+
+fn is_root_label(node: &Value) -> bool {
+    NODE_LABELS.iter().any(|label| node["label"] == *label)
+}
+
+fn reference(value: &Value) -> &str {
+    value.as_str().unwrap_or_default()
+}
+
+fn tree_order(a: &Value, b: &Value) -> Ordering {
+    order_of(a)
+        .cmp(&order_of(b))
+        .then_with(|| locale_compare(reference(&a["ref"]), reference(&b["ref"])))
+}
+
+/// The children of each node, already in order: the node and the edge that leads to it.
+type Children<'a> = HashMap<&'a str, Vec<(&'a Value, &'a Value)>>;
+
+fn visit<'a>(
+    node: &'a Value,
+    edge: Option<&Value>,
+    children: &Children<'a>,
+    rendered: &mut HashSet<&'a str>,
+) -> Value {
+    let id = reference(&node["ref"]);
+    let repeated = !rendered.insert(id);
+    let below: Vec<Value> = children
+        .get(id)
+        .filter(|_| !repeated)
+        .into_iter()
+        .flatten()
+        .map(|&(child, edge)| visit(child, Some(edge), children, rendered))
+        .collect();
+    let of_edge = |name: &str| edge.map_or(Value::Null, |edge| edge[name].clone());
+    json!({
+        "ref": node["ref"],
+        "label": node["label"],
+        "kind": node["kind"],
+        "title": node["title"],
+        "status": node["status"],
+        "via": of_edge("type"),
+        "edgeStatus": of_edge("status"),
+        "reviewNeeded": edge.is_some_and(|edge| edge["reviewNeeded"] == true),
+        "repeated": repeated,
+        "children": below,
+    })
+}
+
+/// `buildForest`: every edge points child -> parent, roots are document nodes without parents.
+fn build_forest(graph: &Subgraph) -> Vec<Value> {
+    let by_ref: HashMap<&str, &Value> = graph
+        .nodes
+        .iter()
+        .map(|node| (reference(&node["ref"]), node))
+        .collect();
+    let mut children = Children::new();
+    let mut has_parent = HashSet::new();
+    for edge in &graph.edges {
+        let (from, to) = (reference(&edge["from"]), reference(&edge["to"]));
+        let (Some(&child), true) = (by_ref.get(from), by_ref.contains_key(to)) else {
+            continue;
+        };
+        has_parent.insert(from);
+        children.entry(to).or_default().push((child, edge));
+    }
+    for siblings in children.values_mut() {
+        siblings.sort_by(|a, b| tree_order(a.0, b.0));
+    }
+    let mut roots: Vec<&Value> = graph
+        .nodes
+        .iter()
+        .filter(|node| is_root_label(node) && !has_parent.contains(reference(&node["ref"])))
+        .collect();
+    roots.sort_by(|a, b| tree_order(a, b));
+    let mut rendered = HashSet::new();
+    roots
+        .into_iter()
+        .map(|root| visit(root, None, &children, &mut rendered))
+        .collect()
+}
+
+async fn full_graph(state: &AppState, access: &ProjectAccess) -> Result<Subgraph, ApiError> {
+    let found = rows(state, access, FULL_GRAPH, Vec::new()).await?;
+    let mut graph = Subgraph {
+        nodes: Vec::new(),
+        edges: Vec::new(),
+    };
+    if let Some(row) = found.into_iter().next() {
+        if let [Value::Array(nodes), Value::Array(edges)] = columns(row)? {
+            graph = Subgraph { nodes, edges };
+        }
+    }
+    Ok(graph)
+}
+
+async fn tree(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+    query: Query,
+) -> Result<Json<Value>, ApiError> {
+    access.require(Action::View)?;
+    let graph = match doc_id(&query, "root")? {
+        None => full_graph(&state, &access).await?,
+        Some(id) => {
+            // An unknown root is a 404, not an empty tree.
+            if node_detail(&state, &access, id).await?.is_none() {
+                return Err(missing(id));
+            }
+            subgraph_of(&state, &access, id).await?
+        }
+    };
+    Ok(Json(json!({ "forest": build_forest(&graph) })))
+}
+
+/// `extractQueryTerms` of `search-terms.ts`: words of three letters or digits or more, without
+/// stopwords, at most 32.
+fn query_terms(text: &str) -> Vec<String> {
+    const MAX_TERMS: usize = 32;
+    const STOPWORDS: &str = "the and for with that this from are was were have has not but you your our can will into about \
+         los las del por para con una uno unos unas que como más pero sus ese esa esto este esta hay muy sin sobre \
+         entre cuando donde también porque desde hasta ser son fue era han tiene tienen puede pueden";
+    static WORD: LazyLock<Option<Regex>> = LazyLock::new(|| Regex::new(r"[\p{L}\p{N}]{3,}").ok());
+    let Some(word) = WORD.as_ref() else {
+        return Vec::new();
+    };
+    let mut seen: HashSet<&str> = STOPWORDS.split_ascii_whitespace().collect();
+    let lower = text.to_lowercase();
+    word.find_iter(&lower)
+        .map(|found| found.as_str())
+        .filter(|term| seen.insert(term))
+        .take(MAX_TERMS)
+        .map(str::to_owned)
+        .collect()
+}
+
+async fn search(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+    query: Query,
+) -> Result<Json<Value>, ApiError> {
+    access.require(Action::View)?;
+    let q = query.string("q", 1, 300)?.ok_or_else(invalid)?;
+    let label = query.choice("label", &NODE_LABELS)?;
+    let limit = query.int("limit", 1, 100)?.unwrap_or(10);
+    let terms = query_terms(q);
+    if terms.is_empty() {
+        return Ok(Json(json!({ "results": [] })));
+    }
+    // RediSearch syntax: `|` is OR; the terms are letters and digits only.
+    let params = vec![
+        ("query", text(&terms.join("|"))),
+        (
+            "labels",
+            FalkorValue::Array(label.into_iter().map(text).collect()),
+        ),
+        ("limit", FalkorValue::I64(limit)),
+    ];
+    let mut results = Vec::new();
+    for row in rows(&state, &access, SEARCH, params).await? {
+        let [id, label, title, status, score] = columns(row)?;
+        results.push(
+            json!({ "id": id, "label": label, "title": title, "status": status, "score": score }),
+        );
+    }
+    Ok(Json(json!({ "results": results })))
+}
+
+/// The filters of `workOrdersQuerySchema`, without the status.
+#[derive(Default)]
+struct WorkOrderFilter<'a> {
+    blueprint: Option<&'a str>,
+    actor_kind: Option<&'a str>,
+    assigned_to: Option<&'a str>,
+    q: Option<&'a str>,
+}
+
+/// The `WHERE` of `queryWorkOrdersCypher`. Only the active filters are written: this engine does not
+/// short-circuit `$p IS NULL OR <pattern>`, so an unused filter would still be evaluated per row.
+fn work_order_where(wo: &str, filter: &WorkOrderFilter, status: Option<&str>) -> String {
+    let blueprints =
+        format!("[({wo})-[:IMPLEMENTS]->(x:Blueprint {{project_id: $projectId}}) | x.id]");
+    let mut conditions = vec!["true".to_owned()];
+    if filter.blueprint.is_some() {
+        conditions.push(format!("$blueprint IN {blueprints}"));
+    }
+    if filter.assigned_to.is_some() {
+        conditions.push(format!("{wo}.assigned_to = $assignedTo"));
+    }
+    match filter.actor_kind {
+        Some("unassigned") => {
+            conditions.push(format!(
+                "({wo}.assigned_to IS NULL OR {wo}.assigned_to = '')"
+            ));
+        }
+        Some("agent") => conditions.push(format!("{wo}.assigned_to STARTS WITH 'agent:'")),
+        Some("dev") => conditions.push(format!("{wo}.assigned_to STARTS WITH 'dev:'")),
+        _ => {}
+    }
+    if filter.q.is_some() {
+        conditions.push(format!(
+            "(toLower({wo}.id) CONTAINS $q OR toLower(coalesce({wo}.title, '')) CONTAINS $q
+        OR toLower(coalesce({wo}.assigned_to, '')) CONTAINS $q OR any(y IN {blueprints} WHERE toLower(y) CONTAINS $q))"
+        ));
+    }
+    // The status filter, or what is left out without one.
+    if let Some(status) = status {
+        conditions.push(format!("{wo}.status {status}"));
+    }
+    conditions.join(" AND ")
+}
+
+/// The page, its total and the counts per status (which ignore the status filter).
+fn work_orders_cypher(filter: &WorkOrderFilter, by_status: bool) -> String {
+    let status = Some(if by_status {
+        "= $status"
+    } else {
+        "<> 'archived'"
+    });
+    let page = work_order_where("wo", filter, status);
+    let total = work_order_where("w2", filter, status);
+    let counted = work_order_where("w3", filter, None);
+    format!(
+        "CALL {{
+    MATCH (wo:WorkOrder {{project_id: $projectId}}) WHERE {page}
+    WITH wo ORDER BY wo.id SKIP $offset LIMIT $limit
+    OPTIONAL MATCH (wo)-[:IMPLEMENTS]->(bp:Blueprint {{project_id: $projectId}})
+    WITH wo, bp ORDER BY bp.id
+    WITH wo, collect(bp.id) AS blueprints
+    ORDER BY wo.id
+    RETURN collect({{id: wo.id, title: wo.title, status: wo.status, assignedTo: wo.assigned_to, sourcePath: wo.source_path, blueprints: blueprints}}) AS items
+  }}
+  CALL {{
+    MATCH (w2:WorkOrder {{project_id: $projectId}}) WHERE {total}
+    RETURN count(w2) AS total
+  }}
+  CALL {{
+    MATCH (w3:WorkOrder {{project_id: $projectId}}) WHERE {counted}
+    RETURN sum(CASE WHEN w3.status <> 'archived' THEN 1 ELSE 0 END) AS all,
+           sum(CASE WHEN w3.status = 'pending' THEN 1 ELSE 0 END) AS pending,
+           sum(CASE WHEN w3.status = 'in_progress' THEN 1 ELSE 0 END) AS in_progress,
+           sum(CASE WHEN w3.status = 'out_of_sync' THEN 1 ELSE 0 END) AS out_of_sync,
+           sum(CASE WHEN w3.status = 'done' THEN 1 ELSE 0 END) AS done,
+           sum(CASE WHEN w3.status = 'archived' THEN 1 ELSE 0 END) AS archived
+  }}
+  RETURN items, total,
+         {{all: all, pending: pending, in_progress: in_progress, out_of_sync: out_of_sync, done: done, archived: archived}} AS statusCounts"
+    )
+}
+
+/// `sum` gives floats, which JavaScript writes as integers.
+#[allow(clippy::cast_possible_truncation)]
+fn integers(mut counts: Value) -> Value {
+    if let Some(counts) = counts.as_object_mut() {
+        for count in counts.values_mut() {
+            *count = count.as_f64().map_or(0, |count| count as i64).into();
+        }
+    }
+    counts
+}
+
+async fn work_orders(
+    State(state): State<AppState>,
+    access: ProjectAccess,
+    query: Query,
+) -> Result<Json<Value>, ApiError> {
+    access.require(Action::View)?;
+    let status = query.choice("status", &WORK_ORDER_STATUSES)?;
+    let filter = WorkOrderFilter {
+        blueprint: doc_id(&query, "blueprint")?,
+        actor_kind: query.choice("actorKind", &["agent", "dev", "unassigned"])?,
+        assigned_to: query.string("assignedTo", 1, 200)?,
+        q: query.string("q", 1, 300)?,
+    };
+    let limit = query.int("limit", 1, 200)?.unwrap_or(25);
+    let offset = query.int("offset", 0, i64::MAX)?.unwrap_or(0);
+
+    let lower_q = filter.q.map(str::to_lowercase);
+    let mut params = vec![
+        ("limit", FalkorValue::I64(limit)),
+        ("offset", FalkorValue::I64(offset)),
+    ];
+    for (name, value) in [
+        ("status", status),
+        ("blueprint", filter.blueprint),
+        ("assignedTo", filter.assigned_to),
+        ("q", lower_q.as_deref()),
+    ] {
+        if let Some(value) = value {
+            params.push((name, text(value)));
+        }
+    }
+    let cypher = work_orders_cypher(&filter, status.is_some());
+    let found = rows(&state, &access, &cypher, params).await?;
+    let Some(row) = found.into_iter().next() else {
+        return Ok(Json(json!({
+            "items": [],
+            "total": 0,
+            "statusCounts": { "all": 0, "pending": 0, "in_progress": 0, "out_of_sync": 0, "done": 0, "archived": 0 },
+        })));
+    };
+    let [mut items, total, counts] = columns(row)?;
+    for item in items.as_array_mut().into_iter().flatten() {
+        let mirror = mirror_path(&item["id"]);
+        if let Some(item) = item.as_object_mut() {
+            item.insert("mirrorPath".into(), mirror);
+        }
+    }
+    Ok(Json(
+        json!({ "items": items, "total": total, "statusCounts": integers(counts) }),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn refs_are_sorted_as_node_sorts_them() {
+        // `[...].sort((a, b) => a.localeCompare(b))` on Node 24.
+        let node = [
+            "a_b", "a-b", "a.ts", "a/b", "a1", "a10", "a2", "ab", "aB", "Ab", "áb", "an", "añ",
+            "ao", "b", "B",
+        ];
+        let mut sorted = node;
+        sorted.reverse();
+        sorted.sort_by(|a, b| locale_compare(a, b));
+        assert_eq!(sorted, node);
+    }
 }
