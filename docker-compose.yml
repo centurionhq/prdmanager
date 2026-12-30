@@ -4,10 +4,11 @@ name: prdmanager
 # at 10000 rows without an error, time reads out at 1s, have no memory limit per query and no password.
 # THREAD_COUNT (by default one per core; OMP_THREAD_COUNT follows it) is 6 for memory (SDD-177): measured with 6000
 # nodes and 23000 relations on 12 cores, about 10 MiB less after publishing than with 12, at the price of ten
-# simultaneous text searches taking 16% longer.
+# simultaneous text searches taking 16% longer. The live `falkordb` runs 2: about 5 MiB less, with no latency change
+# measured at 6000 nodes (10 text, path and sort queries at once). `falkordb-test` keeps 6 for parallel workers.
 x-falkordb-common: &falkordb-common
   image: falkordb/falkordb:6.4.1@sha256:a3eb21e98edac51416f34ef149dd7fc449d74bfe0cbfba40d46018a79e9a925d
-  environment:
+  environment: &falkordb-env
     # The password goes unquoted into the server's arguments: no spaces (generate it with `openssl rand -hex 24`).
     VALKEY_ARGS: "--requirepass ${FALKORDB_PASSWORD:?FALKORDB_PASSWORD must be set in .env} --appendonly yes"
     FALKORDB_ARGS: "RESULTSET_SIZE -1 TIMEOUT_DEFAULT 30000 TIMEOUT_MAX 60000 QUERY_MEM_CAPACITY 268435456 THREAD_COUNT 6"
@@ -44,6 +45,9 @@ services:
   falkordb:
     <<: *falkordb-common
     container_name: prdmanager-falkordb
+    environment:
+      <<: *falkordb-env
+      FALKORDB_ARGS: "RESULTSET_SIZE -1 TIMEOUT_DEFAULT 30000 TIMEOUT_MAX 60000 QUERY_MEM_CAPACITY 268435456 THREAD_COUNT 2"
     ports:
       - "127.0.0.1:${PRDM_FALKORDB_PORT:-6379}:6379"
     volumes:

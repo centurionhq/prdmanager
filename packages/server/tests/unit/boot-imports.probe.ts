@@ -14,7 +14,7 @@ const { FalkorGraphDatabase } = await import('@prdm/core');
 const { createPool } = await import('@prdm/db');
 const { buildServer } = await import('../../src/build-server.js');
 const { resolveServerEnv } = await import('../../src/env.js');
-const { createRenderService } = await import('../../src/render/service.js');
+const { createRenderService, playwrightHeadlessShell } = await import('../../src/render/service.js');
 // The rest of what `main.ts` imports that reaches those libraries.
 const { createDeepSeekClient } = await import('../../src/agent/deepseek-client.js');
 await import('../../src/export/export-job.js');
@@ -35,6 +35,8 @@ const pool = createPool({ connectionString: env.databaseUrl });
 const graphDb = FalkorGraphDatabase.connect(env.falkor);
 const app = buildServer({ env, pool, graphDb, mailer: new NodemailerMailer(env.smtp), renderer: createRenderService(), llmClient: createDeepSeekClient({ apiKey: 'dummy' }) });
 await app.ready();
+// Finding the browser does not load the library here either: it happens on a request, not at boot (PRD-050).
+playwrightHeadlessShell();
 
 // The hook does not see every `require`; its cache does.
 const files = [...urls, ...Object.keys(createRequire(import.meta.url).cache)];
