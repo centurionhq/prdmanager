@@ -10,11 +10,11 @@
     {
       "label": "Node",
       "description": "Base label carried by every document-derived node, always combined with exactly one subtype label (Feature|Blueprint|WorkOrder|Artifact|Feedback). The `node_project_id` composite constraint and the `node_text_v2` fulltext index are declared on this label, not on the subtypes.",
-      "key_property": { "name": "id", "type": "STRING", "description": "Document id, e.g. PRD-002 (matches ID_PATTERN ^(MRD|PRD|FR|SDD|ADR|WO|ART|FB)-\\d{3,9}$). Unique only in combination with project_id (see x-prdm.constraints.node_project_id) -- this tool has no composite-key concept." },
+      "key_property": { "name": "id", "type": "STRING", "description": "Document id, e.g. PRD-002 (matches ID_PATTERN ^(MRD|PRD|FR|BC|SDD|ADR|WO|ART|FB)-\\d{3,9}$). Unique only in combination with project_id (see x-prdm.constraints.node_project_id) -- this tool has no composite-key concept." },
       "properties": [
         { "name": "ref", "type": "STRING", "description": "Always equal to id; the stable identifier returned to callers in search/branch/fullGraph/getNode/workOrderContext projections." },
         { "name": "project_id", "type": "STRING", "description": "Required. prj_ + 16 hex chars (ADR-002 D6); isolates this project's partition. Validated against PROJECT_ID_PATTERN before it reaches the fulltext query (ADR-002 D5)." },
-        { "name": "kind", "type": "STRING", "description": "Required. One of MRD|PRD|FR|SDD|ADR|WO|ART|FB (DocKind)." },
+        { "name": "kind", "type": "STRING", "description": "Required. One of MRD|PRD|FR|BC|SDD|ADR|WO|ART|FB (DocKind)." },
         { "name": "title", "type": "STRING", "description": "Required, 1-300 chars." },
         { "name": "body", "type": "STRING", "description": "Required. Normalized markdown body with frontmatter stripped." },
         { "name": "status", "type": "STRING", "description": "Required. Free string; default depends on label (draft/active/pending/new, see DEFAULT_STATUS). WorkOrder further constrains this to pending|in_progress|done|out_of_sync|archived." },
@@ -28,7 +28,7 @@
     },
     {
       "label": "Feature",
-      "description": "Product requirement: MRD, PRD or FR. Always also carries :Node. Default status: draft.",
+      "description": "Product requirement (MRD, PRD, FR) or business case (BC). Always also carries :Node. Default status: draft.",
       "key_property": { "name": "id", "type": "STRING", "description": "Inherited from :Node; see Node.key_property." },
       "properties": [
         { "name": "justified_by", "type": "LIST<STRING>", "description": "Required (always present; defaults to [] when the frontmatter key is omitted). Explicit ids of Feedback/Artifact that justify this feature; merged with the reverse of INFORMS/PROVIDES_CONTEXT_FOR to build JUSTIFIED_BY (ADR-002 D17)." },
@@ -37,7 +37,7 @@
         { "name": "close_reason", "type": "STRING", "description": "Optional (null unless force-closed). Free-form justification written by forceCloseFeature (SDD-018)." },
         { "name": "closed_forced", "type": "BOOLEAN", "description": "Required (defaults to false). True when this feature was closed via forceCloseFeature bypassing one or more otherwise-blocking readiness checks (SDD-018)." }
       ],
-      "metadata": { "baseLabel": "Node", "docKinds": ["MRD", "PRD", "FR"] }
+      "metadata": { "baseLabel": "Node", "docKinds": ["MRD", "PRD", "FR", "BC"] }
     },
     {
       "label": "Blueprint",
@@ -57,10 +57,12 @@
         { "name": "claimed_at", "type": "STRING", "description": "Optional (null when not claimed). ISO datetime." },
         { "name": "completed_at", "type": "STRING", "description": "Optional (null when not completed). ISO datetime." },
         { "name": "resolved_by", "type": "LIST<STRING>", "description": "Required (defaults to []). Commit SHAs that closed this work order." },
+        { "name": "commit_evidence", "type": "STRING", "description": "Optional (null when absent). verificada | declarada: what backs resolved_by." },
         { "name": "impacts_paths", "type": "LIST<STRING>", "description": "Required (defaults to []). Same shape as Blueprint.impacts_paths, scoped to this work order." },
         { "name": "source_task", "type": "STRING", "description": "Optional (null when absent). Free-form provenance string, max 64 chars." },
         { "name": "archived_at", "type": "STRING", "description": "Optional (null unless archived). ISO datetime written by archiveWorkOrder (SDD-018)." },
         { "name": "archived_by", "type": "STRING", "description": "Optional (null unless archived). Actor pattern agent:name | dev:name." },
+        { "name": "archive_category", "type": "STRING", "description": "Optional (null when absent). resuelto_sin_commit | descartada | duplicada." },
         { "name": "archive_reason", "type": "STRING", "description": "Optional (null when absent). Free-form justification written by archiveWorkOrder (SDD-018)." }
       ],
       "metadata": {
@@ -86,7 +88,11 @@
       "properties": [
         { "name": "source", "type": "STRING", "description": "Required (defaults to 'other'). Free string, max 60 chars (looser than Artifact.source, no enum)." },
         { "name": "customer", "type": "STRING", "description": "Optional (null when absent)." },
-        { "name": "root", "type": "BOOLEAN", "description": "Required (always present; defaults to false). Same lifecycle exemption as Artifact.root." }
+        { "name": "root", "type": "BOOLEAN", "description": "Required (always present; defaults to false). Same lifecycle exemption as Artifact.root." },
+        { "name": "closed_at", "type": "STRING", "description": "Optional (null when not closed). ISO datetime written by closeFeedback." },
+        { "name": "closed_by", "type": "STRING", "description": "Optional (null when not closed). Actor pattern agent:name | dev:name." },
+        { "name": "close_reason", "type": "STRING", "description": "Optional (null when not closed). Why the feedback was closed." },
+        { "name": "resolved_by", "type": "LIST<STRING>", "description": "Required (defaults to []). Free references (work order, pull request, sha)." }
       ],
       "metadata": { "baseLabel": "Node", "docKinds": ["FB"] }
     },
@@ -138,7 +144,10 @@
       "properties": [
         { "name": "name", "type": "STRING", "description": "Required." },
         { "name": "root_fingerprint", "type": "STRING", "description": "Required. Realpath of the checkout that currently owns this partition; a mismatch on writeSnapshot throws ProjectFingerprintMismatch unless `prdm project claim` reassigns it." },
-        { "name": "updated_at", "type": "STRING", "description": "Required. ISO datetime of the last writeSnapshot/claim." }
+        { "name": "updated_at", "type": "STRING", "description": "Required. ISO datetime of the last writeSnapshot/claim." },
+        { "name": "commits_branch", "type": "STRING", "description": "Optional. Branch of the last reported commit window." },
+        { "name": "commits_sha", "type": "STRING", "description": "Optional. Head sha of the last reported commit window." },
+        { "name": "commits_reported_at", "type": "STRING", "description": "Optional. ISO datetime of the last commit report." }
       ],
       "metadata": {}
     },
@@ -207,6 +216,13 @@
       "description": "Derived from the reverse of PROVIDES_CONTEXT_FOR plus the feature's own explicit `justified_by` (ADR-002 D17). See also JUSTIFIED_BY (Feature -> Feedback)."
     },
     {
+      "type": "JUSTIFIED_BY",
+      "start_node_label": "Feature",
+      "end_node_label": "Feature",
+      "properties": [],
+      "description": "A feature justified by another one (a PRD or FR by its business case), from its explicit `justified_by`."
+    },
+    {
       "type": "GOVERNED_BY",
       "start_node_label": "CodeRef",
       "end_node_label": "Blueprint",
@@ -261,7 +277,7 @@
   ],
   "x-prdm": {
     "compositeKeyLimitation": "mcp-neo4j-data-modeling@0.8.2's Node.key_property accepts exactly one property, so it cannot express this schema's composite (project_id, <key>) uniqueness constraints. Every node above uses its natural key (id/key/sha/version) as key_property; the real constraint (bare or composite) is listed in x-prdm.constraints, sourced 1:1 from packages/core/src/graph/migrations.ts V2_STATEMENTS.",
-    "docKindToLabel": { "MRD": "Feature", "PRD": "Feature", "FR": "Feature", "SDD": "Blueprint", "ADR": "Blueprint", "WO": "WorkOrder", "ART": "Artifact", "FB": "Feedback" },
+    "docKindToLabel": { "MRD": "Feature", "PRD": "Feature", "FR": "Feature", "BC": "Feature", "SDD": "Blueprint", "ADR": "Blueprint", "WO": "WorkOrder", "ART": "Artifact", "FB": "Feedback" },
     "migrations": [
       { "version": 1, "name": "initial_schema", "destructive": false },
       { "version": 2, "name": "multi_project", "destructive": true }
@@ -290,7 +306,7 @@
       }
     ],
     "belongsToStartLabels": ["Node (Feature|Blueprint|WorkOrder|Artifact|Feedback)", "CodeRef", "Commit", "Actor"],
-    "justifiedByEndLabels": ["Feedback", "Artifact"],
+    "justifiedByEndLabels": ["Feature", "Feedback", "Artifact"],
     "discrepancies": [
       "ADR-002 D5 states the node_text_v2 fulltext index 'incluye project_id con standard-no-stop-words', implying the analyzer is configured. The actual migration statement (V2_STATEMENTS in migrations.ts) has no OPTIONS clause, so 'standard-no-stop-words' is Neo4j's server default, not an explicit setting; confirmed via SHOW INDEXES against Neo4j 2026.08.1 community. Not a functional bug (the default matches D5), but D5 would silently stop being true if Neo4j ever changes its default analyzer. Reported, not fixed (migrations.ts is read-only for this WO).",
       "The pre-existing docs/model/graph-model.json (PRD-001-era) listed several graph properties that do not exist anywhere in code: Node.baseline_hash (baseline lives in a separate baseline.json file per project, per packages/core/src/sync/baseline.ts, never written to the graph) and WorkOrder.blueprint_hashes (a WO frontmatter field read by sync/monitor.ts and migrate/docs.ts, but explicitly excluded from the graph node's extraProps in parser/frontmatter.ts -- it is volatile status bookkeeping, not graph context). Both are omitted from this rewrite. Reported for visibility only; no source change made.",
