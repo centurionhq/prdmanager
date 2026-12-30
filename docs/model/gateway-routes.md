@@ -52,10 +52,12 @@ Con `PRDM_GATEWAY_DESIGN=1` (apagado por defecto) la puerta sirve (WO-1361):
   `validate_design`, `create_design`, `write_design_file`, `patch_design_file` y `read_design_system` con `design_id`.
 - Edición, diapositivas, ajustes, deshacer, rehacer, restaurar, candados, comentarios, vincular a documento,
   `documents/{id}/design-pins` y los sistemas de diseño propios.
+- `comments/send` y `design-jobs/{id}` (ver, cancelar y reintentar). El trabajo queda en la cola que toma el worker de
+  Node, con el límite diario de `PRDM_DESIGN_JOBS_PER_DAY`.
 
 Sigue en Node: `load_design_skill`, `read_design_skill_file`, `read_design_system` sin `design_id`, la lista y vista
 previa de sistemas, el catálogo (salvo los `GET` ya portados), importación, exportar un sistema como zip, conectores y
-datos en vivo (`connectors`, `designs/{id}/data`), la vista previa, `comments/send`, los trabajos de generación y
+datos en vivo (`connectors`, `designs/{id}/data`), la vista previa, la lista de trabajos y sus eventos, y
 copiar un diseño (que solo lo hacen las tarjetas del chat).
 
 ### Exportación (otro agente)

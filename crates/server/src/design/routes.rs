@@ -20,8 +20,8 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use super::{
-    comments, pin_routes, requests, system_routes, Author, DesignError, DesignStore, NativeScreens,
-    Origin,
+    comments, job_routes, pin_routes, requests, system_routes, Author, DesignError, DesignStore,
+    NativeScreens, Origin,
 };
 use crate::{
     auth::{ProjectAccess, Windows},
@@ -37,6 +37,9 @@ const BODY_LIMIT: usize = 1_048_576;
 
 /// The comments counted in the current minute, by person and by design.
 pub(super) type CommentRates = Arc<Mutex<Windows<(bool, String)>>>;
+
+#[derive(Debug, Clone, Copy)]
+struct JobsPerDay(i64);
 
 #[derive(Debug, Clone, Copy)]
 pub(super) enum Route {
@@ -61,6 +64,10 @@ pub(super) enum Route {
     Link,
     PinPreview,
     Approve,
+    SendComments,
+    Job,
+    CancelJob,
+    RetryJob,
 }
 
 macro_rules! project {
@@ -73,7 +80,8 @@ macro_rules! project {
 }
 
 /// `node` is the proxy, for what is not finished here.
-pub(crate) fn router(node: Router) -> Router<AppState> {
+/// `jobs_per_day` is `PRDM_DESIGN_JOBS_PER_DAY`.
+pub(crate) fn router(node: Router, jobs_per_day: i64) -> Router<AppState> {
     let get = |route| serve(MethodFilter::GET, route);
     let post = |route| serve(MethodFilter::POST, route);
     Router::new()
@@ -94,7 +102,19 @@ pub(crate) fn router(node: Router) -> Router<AppState> {
             project!("designs/{design_id}/comments"),
             get(Route::Comments).merge(post(Route::NewComment)),
         )
-        // `comments/send` queues a job of the designer: Node's, by the method it does not have here.
+        .route(
+            project!("designs/{design_id}/comments/send"),
+            post(Route::SendComments),
+        )
+        .route(project!("design-jobs/{job_id}"), get(Route::Job))
+        .route(
+            project!("design-jobs/{job_id}/cancel"),
+            post(Route::CancelJob),
+        )
+        .route(
+            project!("design-jobs/{job_id}/retry"),
+            post(Route::RetryJob),
+        )
         .route(
             project!("designs/{design_id}/comments/{comment_id}"),
             serve(MethodFilter::PATCH, Route::CommentStatus),
@@ -130,6 +150,7 @@ pub(crate) fn router(node: Router) -> Router<AppState> {
         )
         .route_layer(Extension(node))
         .route_layer(Extension(CommentRates::default()))
+        .route_layer(Extension(JobsPerDay(jobs_per_day)))
 }
 
 fn serve(method: MethodFilter, route: Route) -> MethodRouter<AppState> {
@@ -138,7 +159,8 @@ fn serve(method: MethodFilter, route: Route) -> MethodRouter<AppState> {
         move |State(state): State<AppState>,
               Extension(node): Extension<Router>,
               Extension(rates): Extension<CommentRates>,
-              request: Request| handle(route, state, node, rates, request),
+              Extension(JobsPerDay(per_day)): Extension<JobsPerDay>,
+              request: Request| handle(route, state, node, rates, per_day, request),
     )
 }
 
@@ -451,6 +473,7 @@ async fn run(
     mut parts: Parts,
     body: Bytes,
     rates: CommentRates,
+    per_day: i64,
 ) -> Result<Answer, Stop> {
     let access = ProjectAccess::from_request_parts(&mut parts, &state).await?;
     let params = RawPathParams::from_request_parts(&mut parts, &state)
@@ -490,6 +513,10 @@ async fn run(
         Route::Link => pin_routes::link(&call).await,
         Route::PinPreview => pin_routes::preview(&call).await,
         Route::Approve => pin_routes::approve(&call).await,
+        Route::SendComments => job_routes::send_comments(&call, per_day).await,
+        Route::Job => job_routes::detail(&call).await,
+        Route::CancelJob => job_routes::cancel(&call).await,
+        Route::RetryJob => job_routes::retry(&call, per_day).await,
     }
 }
 
@@ -498,6 +525,7 @@ async fn handle(
     state: AppState,
     node: Router,
     rates: CommentRates,
+    per_day: i64,
     request: Request,
 ) -> Response {
     let (parts, body) = request.into_parts();
@@ -508,7 +536,7 @@ async fn handle(
     };
     let again = Request::from_parts(parts.clone(), Body::from(body.clone()));
     // In its own task: a client that goes away does not stop a write half way, as in Node.
-    match tokio::spawn(run(route, state, parts, body, rates)).await {
+    match tokio::spawn(run(route, state, parts, body, rates, per_day)).await {
         Ok(Ok(Answer(status, Some(body)))) => (status, Json(body)).into_response(),
         Ok(Ok(Answer(status, None))) => status.into_response(),
         Ok(Err(Stop::Refuse(refusal))) => refusal.into_response(),

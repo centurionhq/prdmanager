@@ -11,6 +11,7 @@ mod edits;
 mod error;
 mod guard;
 mod history;
+mod job_routes;
 pub mod limits;
 mod locks;
 pub(crate) mod mcp;

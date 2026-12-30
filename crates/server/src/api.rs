@@ -45,7 +45,7 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
         })
         .unwrap_or_default();
     let design = if settings.design {
-        crate::design::routes::router(proxy.clone())
+        crate::design::routes::router(proxy.clone(), settings.design_jobs_per_day)
     } else {
         Router::new()
     };

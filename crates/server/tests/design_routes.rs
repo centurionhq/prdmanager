@@ -263,8 +263,40 @@ async fn what_the_gateway_writes_is_what_node_would() {
         )
         .await;
     assert_eq!(patched.1["comment"]["resolvedBy"], "u");
-    let send = json!({ "commentIds": [comment_id] });
-    assert_eq!(ana.post(&at("comments/send"), send).await, node());
+    // Resolved, it cannot be sent; open again, it queues one job, and only one per design.
+    let chosen = json!({ "commentIds": [comment_id] });
+    assert_eq!(ana.post(&at("comments/send"), chosen.clone()).await, node());
+    let reopen = Some(json!({ "status": "open" }));
+    ana.send(
+        Method::PATCH,
+        &at(&format!("comments/{comment_id}")),
+        reopen,
+    )
+    .await;
+    let (status, sent) = ana.post(&at("comments/send"), chosen.clone()).await;
+    assert_eq!(
+        (
+            status,
+            &sent["job"]["status"],
+            &sent["job"]["queuePosition"]
+        ),
+        (200, &json!("queued"), &json!(1)),
+        "{sent}"
+    );
+    assert_eq!(ana.post(&at("comments/send"), chosen).await, node());
+    let job = format!("design-jobs/{}", sent["job"]["id"].as_str().unwrap());
+    assert_eq!(ana.get(&job).await.1["job"], sent["job"]);
+    assert_eq!(ana.post(&format!("{job}/retry"), json!({})).await, node());
+    assert_eq!(vero.post(&format!("{job}/cancel"), json!({})).await.0, 403);
+    let (_, cancelled) = ana.post(&format!("{job}/cancel"), json!({})).await;
+    assert_eq!(cancelled["job"]["status"], "cancelled", "{cancelled}");
+    let (_, again) = ana.post(&format!("{job}/retry"), json!({})).await;
+    assert_eq!(again["job"]["status"], "queued", "{again}");
+    let job = format!(
+        "design-jobs/{}/cancel",
+        again["job"]["id"].as_str().unwrap()
+    );
+    ana.post(&job, json!({})).await;
 
     // Tweaks, undo, redo and restore, over the revision each was made on.
     let tweak =
