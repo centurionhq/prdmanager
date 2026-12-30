@@ -1,4 +1,4 @@
-use crate::encoding::read::{Error, Read};
+use crate::encoding::read::{MalformedKind, Error, Read};
 use crate::encoding::write::Write;
 use serde::de::Visitor;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -25,6 +25,15 @@ pub enum Any {
     Map(Arc<HashMap<String, Any>>),
 }
 
+/// prdm: how many arrays and maps may be inside one another in a decoded [Any].
+const MAX_DEPTH: u32 = 128;
+
+fn deeper(depth: u32) -> Result<u32, Error> {
+    depth
+        .checked_sub(1)
+        .ok_or(Error::Malformed(MalformedKind::Depth))
+}
+
 impl Any {
     #[inline]
     pub fn cast<T>(self) -> Result<T, Self>
@@ -37,6 +46,11 @@ impl Any {
     }
 
     pub fn decode<R: Read>(decoder: &mut R) -> Result<Self, Error> {
+        Self::decode_nested(decoder, MAX_DEPTH)
+    }
+
+    /// prdm: `decode` recurses once per level, so the input cannot set the depth of the stack.
+    fn decode_nested<R: Read>(decoder: &mut R, depth: u32) -> Result<Self, Error> {
         Ok(match decoder.read_u8()? {
             // CASE 127: undefined
             127 => Any::Undefined,
@@ -68,7 +82,7 @@ impl Any {
                 map.try_reserve(len)?;
                 for _ in 0..len {
                     let key = decoder.read_string()?;
-                    map.insert(key.to_owned(), Any::decode(decoder)?);
+                    map.insert(key.to_owned(), Any::decode_nested(decoder, deeper(depth)?)?);
                 }
                 Any::Map(Arc::new(map))
             }
@@ -80,7 +94,7 @@ impl Any {
                 let mut arr = Vec::new();
                 arr.try_reserve(len)?;
                 for _ in 0..len {
-                    arr.push(Any::decode(decoder)?);
+                    arr.push(Any::decode_nested(decoder, deeper(depth)?)?);
                 }
                 Any::Array(Arc::from(arr))
             }

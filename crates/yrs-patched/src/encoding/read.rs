@@ -43,6 +43,8 @@ pub enum MalformedKind {
     EmptyBlock,
     /// prdm: a client listed twice, or clocks past `u32::MAX`.
     Clocks,
+    /// prdm: arrays and maps nested too deep.
+    Depth,
 }
 
 impl Display for MalformedKind {
@@ -51,6 +53,7 @@ impl Display for MalformedKind {
             MalformedKind::Utf8 => write!(f, "invalid UTF-8 sequence"),
             MalformedKind::EmptyBlock => write!(f, "block cannot have 0 length"),
             MalformedKind::Clocks => write!(f, "repeated client or clock out of range"),
+            MalformedKind::Depth => write!(f, "value nested too deep"),
         }
     }
 }

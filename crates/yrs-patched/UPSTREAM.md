@@ -21,3 +21,5 @@ copied here, and fail.
 - **Repeated or wrapping clocks** (`update.rs`, `block_store.rs`, `id_set.rs`). A client listed twice in an
   update overwrote integrated blocks that were still linked (use-after-free); clocks past `u32::MAX` wrapped
   in release. Both are rejected on decode, and integration only writes over holes.
+- **Unbounded `Any` depth** (`any.rs`). Decoding recursed once per level of the input and could overflow the
+  stack, which aborts the process. Past 128 levels it is now an error.

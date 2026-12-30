@@ -100,3 +100,27 @@ fn clocks_past_the_end_of_u32() {
     let deletes = [0, 1, 1, 1, 0xff, 0xff, 0xff, 0xff, 0x0f, 2];
     assert!(Update::decode_v1(&deletes).is_err());
 }
+
+/// `Any::decode` recursed once per level of its input, without a limit.
+#[test]
+fn any_nested_past_the_limit() {
+    use crate::encoding::read::Cursor;
+    use crate::Any;
+    // One-element arrays, one inside the other, and a null.
+    let nested = |levels: usize| {
+        let mut bytes = [117, 1].repeat(levels);
+        bytes.push(126);
+        bytes
+    };
+    let decode = |bytes: Vec<u8>| {
+        std::thread::Builder::new()
+            .stack_size(2 << 20) // as a tokio worker
+            .spawn(move || Any::decode(&mut Cursor::new(&bytes)).is_ok())
+            .expect("a thread")
+            .join()
+            .expect("no panic")
+    };
+    assert!(decode(nested(128)));
+    assert!(!decode(nested(129)));
+    assert!(!decode(nested(1_000_000)));
+}
