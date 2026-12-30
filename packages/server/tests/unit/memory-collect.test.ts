@@ -1,6 +1,6 @@
 /** SDD-171 (PRD-050): recolección, con `docker`, `git`, `/proc` y `/sys` de mentira. */
 import { describe, expect, it } from 'vitest';
-import { assertSupportedHost, collectContainers, type CollectDeps } from '../../../../scripts/memory-collect.mjs';
+import { assertSupportedHost, collectContainers, collectProcesses, listCopies, type CollectDeps, type ProcessDeps } from '../../../../scripts/memory-collect.mjs';
 
 const enoent = (path: string) => Object.assign(new Error(`ENOENT ${path}`), { code: 'ENOENT' });
 
@@ -134,5 +134,128 @@ describe('assertSupportedHost', () => {
     ['linux', 'Ubuntu', false],
   ])('falla con mensaje en %s / %s / cgroup v2: %s', async (platform, os, cgroup) => {
     await expect(assertSupportedHost(host(os, cgroup), platform)).rejects.toThrow(/Linux con Docker nativo/);
+  });
+});
+
+const fail = (code: string) => Object.assign(new Error(code), { code });
+
+describe('listCopies', () => {
+  const porcelain = [
+    'worktree /repo\nHEAD abc\nbranch refs/heads/main',
+    'worktree /wt/a\nHEAD abc\ndetached',
+    'worktree /wt/gone\nHEAD abc\nprunable gitdir file points to non-existent location',
+    'worktree /bare\nbare',
+  ].join('\n\n');
+  const deps = {
+    exec: async () => `${porcelain}\n\n`,
+    realpath: async (path: string) => {
+      if (path === '/missing') throw fail('ENOENT');
+      return path === '/link' ? '/repo' : path;
+    },
+  };
+
+  it('toma las copias de git más las raíces dadas, sin repetir', async () => {
+    expect(await listCopies(deps, { repo: '/repo', roots: ['/link', '/other'] })).toEqual(['/repo', '/wt/a', '/other']);
+  });
+
+  it('una raíz dada que no existe es error', async () => {
+    await expect(listCopies(deps, { repo: '/repo', roots: ['/missing'] })).rejects.toThrow(/\/missing/);
+  });
+});
+
+interface FakeProcess {
+  ppid?: number;
+  argv: string[];
+  cwd?: string;
+  exe?: string;
+  pss?: number;
+  /** Lo que falla al leerlo: se fue, o es de otro usuario. */
+  gone?: boolean;
+  denied?: boolean;
+  noRollup?: boolean;
+}
+
+function fakeProc(processes: Record<number, FakeProcess>): ProcessDeps {
+  const find = (path: string) => {
+    const [, , pid, file] = path.split('/');
+    const found = processes[Number(pid)];
+    if (!found || found.gone) throw fail('ENOENT');
+    return { found, file, pid };
+  };
+  return {
+    readdir: async () => [...Object.keys(processes), 'self', 'meminfo'],
+    readFile: async (path) => {
+      const { found, file, pid } = find(path);
+      if (file === 'cmdline') return found.argv.map((arg) => `${arg}\0`).join('');
+      if (file === 'stat') return `${pid} (a) name) S ${found.ppid ?? 1} 0 0\n`;
+      if (found.denied) throw fail('EACCES');
+      if (found.noRollup) return '';
+      return `Pss: ${found.pss ?? 1} kB\nSwapPss: 0 kB\n`;
+    },
+    readlink: async (path) => {
+      const { found, file } = find(path);
+      if (found.denied) throw fail('EACCES');
+      return file === 'cwd' ? (found.cwd ?? '/repo') : (found.exe ?? '/usr/bin/node');
+    },
+  };
+}
+
+const SERVER = ['node', 'packages/server/src/main.ts'];
+
+describe('collectProcesses', () => {
+  const copies = ['/repo', '/repo/.claude/worktrees/b', '/wt/a'];
+
+  it('mide por PSS el servidor y los otros Node, sin contar la medición', async () => {
+    const deps = fakeProc({
+      10: { argv: SERVER, pss: 100 },
+      20: { argv: ['node', 'vite'], cwd: '/wt/a', pss: 2 },
+      30: { argv: ['node', 'scripts/measure-memory.mjs'], pss: 50 },
+      40: { argv: [], exe: '' },
+    });
+
+    const result = await collectProcesses(deps, { copies, selfPid: 30 });
+
+    expect(result.rows).toEqual([
+      { component: 'server', instance: '10', metric: 'pss', bytes: 102_400 },
+      { component: 'other-node', instance: '20', metric: 'pss', bytes: 2048 },
+    ]);
+    expect(result.testsRunning).toBe(false);
+  });
+
+  it('una copia está activa si tiene un proceso adentro, atribuido a la más profunda', async () => {
+    const deps = fakeProc({
+      10: { argv: ['bash'], exe: '/usr/bin/bash', cwd: '/repo/.claude/worktrees/b/src' },
+      20: { argv: ['claude'], exe: '/usr/bin/claude', cwd: '/wt/a' },
+      30: { argv: ['node', 'scripts/measure-memory.mjs'] },
+    });
+
+    expect((await collectProcesses(deps, { copies, selfPid: 30 })).copies).toEqual([
+      { path: '/repo', processes: 0 },
+      { path: '/repo/.claude/worktrees/b', processes: 1 },
+      { path: '/wt/a', processes: 1 },
+    ]);
+  });
+
+  it('avisa que hay pruebas corriendo', async () => {
+    const deps = fakeProc({ 10: { argv: ['node (vitest)'] } });
+
+    expect((await collectProcesses(deps, { copies, selfPid: 1 })).testsRunning).toBe(true);
+  });
+
+  it('ignora los procesos que ya se fueron y los ajenos que no se pueden mirar', async () => {
+    const deps = fakeProc({
+      10: { argv: SERVER, gone: true },
+      20: { argv: ['node', 'x.js'], denied: true },
+    });
+
+    expect((await collectProcesses(deps, { copies, selfPid: 1 })).rows).toEqual([]);
+  });
+
+  it('un servidor cuya memoria no se puede leer es error, no 0', async () => {
+    const denied = fakeProc({ 10: { argv: ['node', '/repo/packages/server/dist/main.js'], denied: true, exe: '/usr/bin/node' } });
+    denied.readlink = async () => '/usr/bin/node';
+    await expect(collectProcesses(denied, { copies, selfPid: 1 })).rejects.toThrow(/proceso 10/);
+
+    await expect(collectProcesses(fakeProc({ 10: { argv: SERVER, noRollup: true } }), { copies, selfPid: 1 })).rejects.toThrow(/Pss/);
   });
 });
