@@ -1,8 +1,9 @@
 //! The dispatch of a tool call (`executeAgentTool`). A tool's own schema and permission checks are its
 //! implementer's: it answers them with a [`ToolError`].
 
-use std::future::Future;
+use std::{future::Future, panic::AssertUnwindSafe};
 
+use futures_util::FutureExt;
 use serde_json::{json, Value};
 
 use crate::{message::ToolDefinition, surrogates::parse_js};
@@ -73,7 +74,7 @@ fn truncate(json: String, max: usize) -> String {
     format!("{kept}\n… [truncated: output exceeded {max} bytes; call the tool again with narrower arguments, such as sections or page for read_document]")
 }
 
-/// Never fails: one bad call does not abort a turn.
+/// Never fails: one bad call does not abort a turn, not even one that panics.
 pub async fn dispatch<T: Tools>(tools: &T, name: &str, arguments_json: &str) -> Dispatched {
     let Some(spec) = tools.specs().iter().find(|s| s.definition.name == name) else {
         return refused("unknown_tool", &format!("no such tool: {name}"));
@@ -86,12 +87,52 @@ pub async fn dispatch<T: Tools>(tools: &T, name: &str, arguments_json: &str) -> 
     let Some(arguments) = arguments else {
         return refused("invalid_arguments", "tool arguments were not valid JSON");
     };
-    match tools.run(name, arguments).await {
+    // Built inside the block, so a panic before the first poll is caught too.
+    let running = AssertUnwindSafe(async { tools.run(name, arguments).await }).catch_unwind();
+    let Ok(outcome) = running.await else {
+        tracing::error!(tool = spec.definition.name, "an agent tool panicked");
+        return refused("tool_error", "the tool failed unexpectedly");
+    };
+    match outcome {
         Ok(output) => Dispatched {
             result_json: truncate(output.to_string(), spec.max_output_bytes),
             ok: true,
             terminal: spec.terminal,
         },
         Err(error) => refused(&error.code, &error.message),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Panics(Vec<ToolSpec>);
+
+    impl Tools for Panics {
+        fn specs(&self) -> &[ToolSpec] {
+            &self.0
+        }
+
+        async fn run(&self, _: &str, _: Value) -> Result<Value, ToolError> {
+            panic!("a bug in a tool")
+        }
+    }
+
+    #[tokio::test]
+    async fn a_tool_that_panics_is_one_failed_call() {
+        let tools = Panics(vec![ToolSpec {
+            definition: ToolDefinition {
+                name: "boom".into(),
+                description: String::new(),
+                parameters: json!({}),
+            },
+            writes: false,
+            terminal: false,
+            max_output_bytes: DEFAULT_MAX_OUTPUT_BYTES,
+        }]);
+        let result = dispatch(&tools, "boom", "{}").await;
+        assert!(!result.ok);
+        assert!(result.result_json.contains("the tool failed unexpectedly"));
     }
 }

@@ -19,7 +19,7 @@ use tower_http::{
 };
 
 use crate::{
-    accounts, auth, construir, derived, designs, documents,
+    accounts, agent, auth, construir, derived, designs, documents,
     error::ApiError,
     files, graph_reads, history, mcp, orgs,
     state::{AppState, Settings},
@@ -52,6 +52,7 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
         .merge(designs::router())
         .merge(orgs::router())
         .merge(construir::router())
+        .merge(agent::router(settings))
         .merge(writes::router(proxy.clone()))
         .merge(sync::router(settings, trust_proxy, proxy.clone()))
         .merge(derived::router())

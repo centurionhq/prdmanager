@@ -1,6 +1,7 @@
 //! The always-on Rust front of the prdm server (SDD-175 phase 1).
 
 mod accounts;
+mod agent;
 mod api;
 pub mod auth;
 mod cli;

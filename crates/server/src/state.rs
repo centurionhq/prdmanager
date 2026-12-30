@@ -48,6 +48,8 @@ pub struct Settings {
     pub(crate) node_env: Option<String>,
     /// `/api/auth/*`, served here. `None`, the default, forwards it to Node.
     pub(crate) auth: Option<AuthRoutes>,
+    /// The chat of the document agent, served here. `None`, the default, forwards it to Node.
+    pub(crate) agent: Option<std::sync::Arc<crate::agent::Settings>>,
 }
 
 /// What `/api/auth/*` needs besides the rest.
@@ -139,6 +141,7 @@ impl Settings {
             falkor_url: format!("falkor://:{password}@{host}:{port}"),
             trusted_origins,
             auth,
+            agent: crate::agent::Settings::from_vars(var)?,
             namespace: var("FALKORDB_GRAPH_NAMESPACE"),
             node_env: var("NODE_ENV"),
         }))
