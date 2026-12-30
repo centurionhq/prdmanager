@@ -30,9 +30,13 @@ function findBlockForIndex(blocks: readonly SourceBlock[], index: number): Sourc
 
 function readCursorHeadIndex(ydoc: Y.Doc, cursor: unknown): number | null {
   if (typeof cursor !== 'object' || cursor === null || !('head' in cursor)) return null;
-  const relative = Y.createRelativePositionFromJSON((cursor as { head: unknown }).head);
-  const absolute = Y.createAbsolutePositionFromRelativePosition(relative, ydoc);
-  return absolute?.index ?? null;
+  // The value is another client's: whatever it is, it must not take this editor down.
+  try {
+    const relative = Y.createRelativePositionFromJSON((cursor as { head: unknown }).head);
+    return Y.createAbsolutePositionFromRelativePosition(relative, ydoc)?.index ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** Pure by design (WO-380): takes whatever `Awareness#getStates()` would return — a plain `Map` is enough
