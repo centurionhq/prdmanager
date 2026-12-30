@@ -10,6 +10,8 @@ export interface PgConfig {
   /** How long a caller waits for a connection before failing; without a limit an exhausted pool hangs
    * every request (and shutdown) forever. Defaults to 30s. */
   connectionTimeoutMs?: number;
+  /** Told about each connection Postgres drops; defaults to stderr. */
+  onConnectionError?: (message: string) => void;
 }
 
 const DEFAULT_CONNECTION_TIMEOUT_MS = 30_000;
@@ -27,7 +29,23 @@ export function createPool(config: PgConfig): Pool {
     max: config.maxConnections ?? 10,
     connectionTimeoutMillis: config.connectionTimeoutMs ?? DEFAULT_CONNECTION_TIMEOUT_MS,
   };
-  return new Pool(options);
+  const pool = new Pool(options);
+  handleConnectionErrors(pool, config.onConnectionError ?? ((message) => console.error(message)));
+  return pool;
+}
+
+/**
+ * A connection Postgres drops (restart, failover, `pg_terminate_backend`) emits `error`, which ends the
+ * process if nobody listens. `pg-pool` only listens while a client is idle, so each client gets its own
+ * listener for its whole life; the pool already discards a broken client on its own and opens another.
+ * Only the code is logged: the error object `pg-pool` hands over carries the client, password included.
+ */
+function handleConnectionErrors(pool: Pool, log: (message: string) => void): void {
+  pool.on('connect', (client) => {
+    client.on('error', (error: Error & { code?: string }) => log(`[prdm-db] Postgres connection lost (${error.code ?? error.name})`));
+  });
+  // The idle client's own listener already logged it.
+  pool.on('error', () => {});
 }
 
 /** Wraps a pool with the Drizzle query builder bound to this package's (still empty) schema. */
