@@ -3,6 +3,7 @@
 //! Construir conversation. Off unless `PRDM_GATEWAY_AGENT=1`. What writes the collaborative document
 //! (accepting a proposal, the turns of Construir) stays in Node.
 
+mod construir;
 mod conversations;
 mod document;
 mod prompt;
@@ -12,6 +13,8 @@ mod schema;
 mod store;
 mod tools;
 mod uploads;
+
+pub(crate) use document::sections;
 
 use std::{
     sync::{Arc, Mutex},
@@ -126,6 +129,7 @@ pub(crate) fn router(
 ) -> (Router<AppState>, Router<AppState>) {
     let off = || (Router::new(), Router::new());
     let exports_renderer = settings.exports.renderer;
+    let live_routes = settings.live_routes;
     let Some(settings) = settings.agent.clone() else {
         return off();
     };
@@ -151,26 +155,33 @@ pub(crate) fn router(
     });
     let agent =
         "/api/app/organizations/{org_slug}/projects/{project_slug}/documents/{doc_id}/agent";
-    let construir =
+    let construir_base =
         "/api/app/organizations/{org_slug}/projects/{project_slug}/construir/conversations";
     let relayed = Router::new()
         .route(
-            &format!("{construir}/{{conversation_id}}/messages"),
+            &format!("{construir_base}/{{conversation_id}}/messages"),
             post(relay::construir_turn),
         )
         .layer(Extension(relay::Upstream(upstream)))
         .layer(Extension(headers))
         .layer(Extension(shared.clone()));
+    // Construir reads and writes the live document, so it needs Rust to own the collaboration.
+    let construir = if live_routes {
+        construir::router(shared.clone())
+    } else {
+        Router::new()
+    };
     let routes = Router::new()
-        .route(construir, post(conversations::create))
+        .route(construir_base, post(conversations::create))
         .route(
-            &format!("{construir}/{{conversation_id}}/fork"),
+            &format!("{construir_base}/{{conversation_id}}/fork"),
             post(conversations::fork),
         )
         .route(&format!("{agent}/messages"), post(routes::message))
         .route(&format!("{agent}/stop"), post(routes::stop))
         .layer(Extension(shared))
-        .merge(uploads::router(renderer));
+        .merge(uploads::router(renderer))
+        .merge(construir);
     (routes, relayed)
 }
 

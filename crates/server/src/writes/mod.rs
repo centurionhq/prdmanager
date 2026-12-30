@@ -362,6 +362,35 @@ async fn call(state: AppState, mut parts: Parts, body: Bytes) -> Result<Call, St
     })
 }
 
+/// Feedback the person registers from Construir, as the app's own `submit_feedback` with `via`.
+pub(crate) async fn submit_construir_feedback(
+    state: AppState,
+    access: ProjectAccess,
+    parts: Parts,
+    text: &str,
+) -> Result<Value, ApiError> {
+    let body = serde_json::json!({ "text": text, "source": "construir" });
+    let call = Call {
+        project: Uuid::parse_str(&access.project_id).map_err(ApiError::internal)?,
+        state,
+        access,
+        parts,
+        body: Bytes::from(body.to_string()),
+        id: String::new(),
+        mcp: None,
+    };
+    let mut call = call;
+    call.parts.headers.insert(
+        header::CONTENT_TYPE,
+        header::HeaderValue::from_static("application/json"),
+    );
+    let done = feedback::submit_via(&call, Some("construir")).await;
+    done.map_err(|stop| match stop {
+        Stop::Refuse(error) | Stop::Failed(error) => error,
+        Stop::Node => ApiError::internal("the feedback could not be registered"),
+    })
+}
+
 async fn run(route: Route, state: AppState, parts: Parts, body: Bytes) -> Result<Value, Stop> {
     let call = call(state, parts, body).await?;
     match route {

@@ -1,7 +1,7 @@
 //! Reads of the Construir screens (SDD-176 phase 2). Add routes to [`router`]; see [`crate::auth`] and [`crate::state`].
 
 mod cards;
-mod conversations;
+pub(crate) mod conversations;
 mod document_agent;
 mod schema;
 mod token_value;
