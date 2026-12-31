@@ -872,8 +872,9 @@ export function ProjectGraph(): ReactElement {
               forest={visibleForest}
               selectedRef={selectedRef}
               driftRefs={driftRefs}
-              orphanRefs={orphanRefs}
+              orphanRefs={orphanFeatures ? orphanRefs : null}
               collapseSignal={collapseSignal}
+              expandAll
               onSelect={(ref) =>
                 navigate({ pathname: `/o/${orgSlug}/p/${projectSlug}/arbol/${ref}`, search: searchParams.toString() })
               }

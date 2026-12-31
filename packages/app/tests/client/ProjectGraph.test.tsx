@@ -764,8 +764,8 @@ describe('ProjectGraph (árbol de features)', () => {
 
     const row = await screen.findByRole('treeitem', { name: /FR-001/ });
     // WO-751 (T4): el punto ya no es el único portador -- el texto accesible acompaña al punto andon.
-    await waitFor(() => expect(within(row).getByText('Drift abierto')).toBeTruthy());
-    expect(within(screen.getByRole('treeitem', { name: /MRD-001/ })).queryByText('Drift abierto')).toBeNull();
+    await waitFor(() => expect(within(row).getByText('Con drift')).toBeTruthy());
+    expect(within(screen.getByRole('treeitem', { name: /MRD-001/ })).queryByText('Con drift')).toBeNull();
   });
 
   function mockTree(): void {

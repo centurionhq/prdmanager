@@ -1,0 +1,70 @@
+.kind {
+  display: inline-block;
+  min-width: 2.4rem;
+  padding: 1px var(--space-1);
+  border: 1px solid var(--apagado);
+  border-radius: var(--radius-plate);
+  background: var(--superficie);
+  color: var(--texto-secundario);
+  font: 600 var(--text-xs) / 1.35 var(--font-mono);
+  letter-spacing: 0.04em;
+  text-align: center;
+}
+
+.kindBc {
+  border-color: var(--grafito);
+  background: var(--grafito);
+  color: var(--blanco);
+}
+
+.kindPrd {
+  border-color: var(--grafito);
+  background: var(--relleno);
+  color: var(--grafito);
+}
+
+.kindBlueprint {
+  border-style: dashed;
+  color: var(--apagado);
+}
+
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.square {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-plate);
+}
+
+.withCode {
+  color: var(--senal-texto);
+}
+
+.withCode .square {
+  background: var(--senal);
+}
+
+.withoutCode {
+  color: var(--texto-secundario);
+}
+
+.withoutCode .square {
+  border: 1px dashed var(--apagado);
+}
+
+.drift {
+  color: var(--andon-texto);
+}
+
+.drift .square {
+  border: 1px solid var(--andon-texto);
+  background: var(--andon);
+}
