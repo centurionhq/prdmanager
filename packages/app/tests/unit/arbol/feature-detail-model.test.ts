@@ -54,6 +54,18 @@ describe('detail model', () => {
     expect(orderCounts(work)).toBe('3 órdenes · 1 hecha · 1 en curso o pendiente · 1 descartada');
   });
 
+  it('falls back to the declared commits of an order that no reported commit resolves', () => {
+    const declared = 'd'.repeat(40);
+    const orders = buildWork({
+      nodes: [node('WO-001', 'WorkOrder', 'done', { resolvedBy: ['c'.repeat(40), declared], commitEvidence: 'declarada', completedAt: '2026-11-22T10:00:00Z' })],
+      edges: [],
+    });
+    expect(orders.done).toMatchObject([{ commitSha: declared, commitCount: 2, declared: true }]);
+    expect(orders.commits.map((commit) => [commit.sha, commit.declared])).toEqual([[declared, true], ['c'.repeat(40), true]]);
+    expect(buildWhere([], orders).state).toBe('repository');
+    expect(buildWork(BRANCH).done).toMatchObject([{ commitSha: SHA, declared: false }]);
+  });
+
   it('maps paths by folder, with a path out of sync if any of its references is', () => {
     const where = buildWhere([ref('packages/app/src/a.ts', 'synced'), ref('packages/app/src/a.ts', 'out_of_sync'), ref('packages/app/src/b.ts', 'synced'), ref('README.md', null)], buildWork(BRANCH));
     expect(where.state).toBe('repository');

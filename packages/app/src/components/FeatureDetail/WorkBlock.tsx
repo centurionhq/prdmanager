@@ -33,6 +33,7 @@ function OrderRow({ order, links, repository }: RowProps & { readonly order: Ord
         {order.date ? <span className={styles.meta}>{formatDate(order.date)}</span> : null}
         {order.group === 'open' && order.assignedTo ? <span className={styles.meta}>{order.assignedTo}</span> : null}
         {order.commitSha ? <ShaRef sha={order.commitSha} shortLength={SHORT_SHA} repository={repository} /> : <span className={styles.noCommit}>sin commit registrado</span>}
+        {order.declared ? <span className={styles.meta}>declarado</span> : null}
         {order.commitCount > 1 ? <span className={styles.meta}>el más reciente de {order.commitCount} commits</span> : null}
       </div>
       <p className={styles.message}>{order.commitSubject ? `«${order.commitSubject}»` : toPlainTitle(order.title)}</p>
@@ -74,6 +75,7 @@ export function WorkBlock({ featureId, work, links, repository }: RowProps & { r
               <div className={styles.orderHead}>
                 <ShaRef sha={commit.sha} shortLength={SHORT_SHA} repository={repository} />
                 <span className={styles.message}>{commit.subject}</span>
+                {commit.declared ? <span className={styles.meta}>declarado</span> : null}
                 {commit.date ? <span className={styles.meta}>{formatDate(commit.date)}</span> : null}
               </div>
             )}

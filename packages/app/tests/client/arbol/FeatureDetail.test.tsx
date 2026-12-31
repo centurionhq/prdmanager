@@ -69,6 +69,17 @@ describe('FeatureDetail', () => {
     expect(await screen.findByText('Sin código todavía.')).toBeTruthy();
   });
 
+  it('shows the commit an order declared, labelled as such', async () => {
+    const declared = { ...graphNode('WO-700', 'WorkOrder', 'done'), resolvedBy: ['d'.repeat(40)] };
+    vi.spyOn(client, 'getFeatureBranch').mockResolvedValue({ nodes: [declared], edges: [] });
+    renderDetail();
+
+    await screen.findByText('La única orden quedó hecha.');
+    expect(screen.queryByText('sin commit registrado')).toBeNull();
+    expect(screen.getByText('declarado')).toBeTruthy();
+    expect(screen.queryByText('Sin el dato.')).toBeNull();
+  });
+
   it('draws a few orders and opens the rest a page at a time', async () => {
     vi.spyOn(client, 'getFeatureBranch').mockResolvedValue(branch(40));
     renderDetail();

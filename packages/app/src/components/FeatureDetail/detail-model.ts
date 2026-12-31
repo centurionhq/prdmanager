@@ -34,6 +34,8 @@ export interface OrderItem {
   readonly commitSha: string | null;
   readonly commitSubject: string | null;
   readonly commitCount: number;
+  /** The commit comes from what the order declared: no report has brought it. */
+  readonly declared: boolean;
   readonly date: string | null;
   readonly assignedTo: string | null;
   readonly archiveReason: string | null;
@@ -43,6 +45,7 @@ export interface CommitItem {
   readonly sha: string;
   readonly subject: string;
   readonly date: string | null;
+  readonly declared: boolean;
 }
 
 export interface WorkModel {
@@ -79,6 +82,7 @@ interface OrderNode extends SubgraphNode {
   readonly archiveReason?: string | null;
   readonly completedAt?: string | null;
   readonly archivedAt?: string | null;
+  readonly resolvedBy?: readonly string[] | null;
 }
 
 const CHAIN_EDGES = new Set(['JUSTIFIED_BY', 'EVOLVES_FROM']);
@@ -155,24 +159,31 @@ export function orderCounts(work: WorkModel): string {
 
 export function buildWork(branch: Subgraph): WorkModel {
   const nodes = new Map<string, OrderNode>(branch.nodes.map((node) => [node.ref, node]));
-  const commits: readonly CommitItem[] = branch.nodes
+  const reported: readonly CommitItem[] = branch.nodes
     .filter((node) => node.label === 'Commit')
-    .map((node) => ({ sha: node.sha || node.ref.replace(/^commit:/, ''), subject: node.title, date: node.date ?? null }))
-    .sort((a, b) => (Date.parse(b.date ?? '') || 0) - (Date.parse(a.date ?? '') || 0));
-  const subjects = new Map(commits.map((commit) => [commit.sha, commit.subject]));
-  const items = orderChainRows(branch)
+    .map((node) => ({ sha: node.sha || node.ref.replace(/^commit:/, ''), subject: node.title, date: node.date ?? null, declared: false }));
+  const subjects = new Map(reported.map((commit) => [commit.sha, commit.subject]));
+  const rows = orderChainRows(branch);
+  // A commit an order only declared has no RESOLVES edge: it is read from the order itself, newest last.
+  const declaredBy = new Map(rows.filter((row) => row.commitCount === 0).map((row) => [row.ref, [...(nodes.get(row.ref)?.resolvedBy ?? [])].reverse()]));
+  const declaredShas = [...new Set([...declaredBy.values()].flat())].filter((sha) => !subjects.has(sha));
+  const commits = [...reported, ...declaredShas.map((sha): CommitItem => ({ sha, subject: '', date: null, declared: true }))].sort((a, b) => (Date.parse(b.date ?? '') || 0) - (Date.parse(a.date ?? '') || 0));
+  const items = rows
     .map((row): OrderItem => {
       const node = nodes.get(row.ref);
       const group = groupOf(row.status);
       const closedAt = group === 'discarded' ? node?.archivedAt : node?.completedAt;
+      const declared = declaredBy.get(row.ref) ?? [];
+      const commitSha = row.landedSha ?? declared[0] ?? null;
       return {
         id: row.ref,
         title: row.title,
         status: row.status,
         group,
-        commitSha: row.landedSha,
-        commitSubject: row.landedSha === null ? null : (subjects.get(row.landedSha) ?? null),
-        commitCount: row.commitCount,
+        commitSha,
+        commitSubject: commitSha === null ? null : (subjects.get(commitSha) ?? null),
+        commitCount: row.commitCount || declared.length,
+        declared: row.landedSha === null && commitSha !== null,
         date: closedAt ?? row.landedAt,
         assignedTo: node?.assignedTo ?? null,
         archiveReason: node?.archiveReason ?? null,
