@@ -8,6 +8,10 @@
 // Centurion Factory `AppShell` instead of `OrgShell`'s own header. Three legacy paths (`/settings/tokens`,
 // `.../graph`, `.../settings`) redirect to their new home rather than disappear outright.
 //
+// SDD-186 (WO-1390): paths follow the language. The tree below is written once and `withLocalizedAliases` adds the
+// other spelling of each route; `LocalizedPaths` moves the URL to the current one. `.../settings` needs no route of its
+// own: it is the English form of `.../ajustes`.
+//
 // SDD-089/WO-697: the two account screens (perfil, tokens personales) live at the organization level
 // (`/o/:orgSlug/ajustes/{perfil,tokens-personales}`, under `OrgShell`) so they are reachable without
 // belonging to any project. The project-scoped paths they used to have stay as `Navigate` redirects, the
@@ -16,6 +20,8 @@ import { lazy, Suspense, type ComponentType, type ReactElement } from 'react';
 import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
 import { LoadingState } from '@prdm/ui';
 import { importOrReload } from './lib/lazy-screen.js';
+import { withLocalizedAliases } from './lib/localized-routes.js';
+import { LocalizedPaths } from './routes/LocalizedPaths.js';
 import { NotFound, OrgNotFound, ProjectNotFound } from './routes/NotFound.js';
 import { OrgShell } from './routes/OrgShell.js';
 import { ProjectAccountRedirect } from './routes/ProjectAccountRedirect.js';
@@ -72,6 +78,7 @@ const deckProjection = onDemand('deck-projection', () => import('./routes/constr
 // boundary is the last resort for when the chrome itself throws: no sidebar to keep, so no navigation either.
 export const routes: RouteObject[] = [
   {
+    element: <LocalizedPaths />,
     errorElement: <RootScreenError />,
     children: [
       { path: '/', element: <RootRedirect /> },
@@ -86,14 +93,14 @@ export const routes: RouteObject[] = [
         children: [
           {
             errorElement: <OrgScreenError />,
-            children: [
+            children: withLocalizedAliases([
               { index: true, element: projectsDashboard },
               { path: 'ajustes/miembros', element: orgMembersSettings },
               { path: 'ajustes/auditoria', element: orgAjustesAuditoria },
               { path: 'ajustes/perfil', element: ajustesPerfil },
               { path: 'ajustes/tokens-personales', element: personalTokensSettings },
               { path: '*', element: <OrgNotFound /> },
-            ],
+            ]),
           },
         ],
       },
@@ -103,7 +110,7 @@ export const routes: RouteObject[] = [
         children: [
           {
             errorElement: <ProjectScreenError />,
-            children: [
+            children: withLocalizedAliases([
               { index: true, element: planta },
               { path: 'construir', element: construir },
               { path: 'construir/negocio', element: <Navigate to="../construir?tipo=BC" replace /> },
@@ -129,10 +136,9 @@ export const routes: RouteObject[] = [
                   { path: 'auditoria', element: ajustesAuditoria },
                 ],
               },
-              { path: 'settings', element: <Navigate to="../ajustes/general" replace /> },
               { path: 'graph', element: <Navigate to="../arbol" replace /> },
               { path: '*', element: <ProjectNotFound /> },
-            ],
+            ]),
           },
         ],
       },

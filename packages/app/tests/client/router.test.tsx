@@ -281,7 +281,7 @@ describe('app router', () => {
       expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy();
       const exits = within(screen.getByRole('navigation', { name: 'Destinos del proyecto' }));
       expect(exits.getByRole('link', { name: 'Ir a la Planta' }).getAttribute('href')).toBe('/o/acme/p/web');
-      expect(exits.getByRole('link', { name: 'Ir a Documentos' }).getAttribute('href')).toBe('/o/acme/p/web/documents');
+      expect(exits.getByRole('link', { name: 'Ir a Documentos' }).getAttribute('href')).toBe('/o/acme/p/web/documentos');
       const group = within(screen.getByRole('group', { name: 'Código del error' }));
       expect(group.getByText(CODE)).toBeTruthy();
       expect(screen.queryByText(/Unexpected Application Error/)).toBeNull();

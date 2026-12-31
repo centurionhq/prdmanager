@@ -22,6 +22,7 @@ import { Outlet } from 'react-router';
 import { can, type PermissionSubject } from '@prdm/contracts';
 import { PageHeader, SubNav, type SubNavGroup, type SubNavItem } from '../components/index.js';
 import { projectBasePath } from '../components/shell/project-nav.js';
+import { localizePath } from '../lib/localized-path.js';
 import { useProjectShellContext } from './ProjectShell.js';
 import styles from './AjustesLayout.module.css';
 import { ajustesMessages } from './ajustes.messages.js';
@@ -38,15 +39,15 @@ function ajustesGroups(base: string, projectName: string, orgSlug: string, subje
     ...(can(subject, 'manage_project_settings') ? [{ to: `${base}/auditoria`, label: t.audit }] : []),
   ];
 
+  const accountItems: readonly SubNavItem[] = [
+    { to: `/o/${orgSlug}/ajustes/perfil`, label: t.profile },
+    { to: `/o/${orgSlug}/ajustes/tokens-personales`, label: t.personalTokens },
+  ];
+  const localized = (items: readonly SubNavItem[]) => items.map((item) => ({ ...item, to: localizePath(item.to) }));
+
   return [
-    { title: t.projectGroup(projectName), items: projectItems },
-    {
-      title: t.accountGroup,
-      items: [
-        { to: `/o/${orgSlug}/ajustes/perfil`, label: t.profile },
-        { to: `/o/${orgSlug}/ajustes/tokens-personales`, label: t.personalTokens },
-      ],
-    },
+    { title: t.projectGroup(projectName), items: localized(projectItems) },
+    { title: t.accountGroup, items: localized(accountItems) },
   ];
 }
 

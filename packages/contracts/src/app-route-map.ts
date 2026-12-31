@@ -44,6 +44,28 @@ const APP_ROUTE_PATTERNS = [
   '/o/:orgSlug/p/:projectSlug/ajustes/auditoria',
   '/o/:orgSlug/p/:projectSlug/settings',
   '/o/:orgSlug/p/:projectSlug/graph',
+  // SDD-186: the other spelling of each localized path. The Rust server reads this list too.
+  '/o/:orgSlug/settings/members',
+  '/o/:orgSlug/settings/audit',
+  '/o/:orgSlug/settings/profile',
+  '/o/:orgSlug/settings/personal-tokens',
+  '/o/:orgSlug/p/:projectSlug/build',
+  '/o/:orgSlug/p/:projectSlug/build/business',
+  '/o/:orgSlug/p/:projectSlug/build/developer',
+  '/o/:orgSlug/p/:projectSlug/build/projection/:designId',
+  '/o/:orgSlug/p/:projectSlug/build/product',
+  '/o/:orgSlug/p/:projectSlug/tree',
+  '/o/:orgSlug/p/:projectSlug/tree/:id',
+  '/o/:orgSlug/p/:projectSlug/documentos',
+  '/o/:orgSlug/p/:projectSlug/documentos/:docId',
+  '/o/:orgSlug/p/:projectSlug/orders',
+  '/o/:orgSlug/p/:projectSlug/inbox',
+  '/o/:orgSlug/p/:projectSlug/settings/general',
+  '/o/:orgSlug/p/:projectSlug/settings/members',
+  '/o/:orgSlug/p/:projectSlug/settings/tokens',
+  '/o/:orgSlug/p/:projectSlug/settings/personal-tokens',
+  '/o/:orgSlug/p/:projectSlug/settings/profile',
+  '/o/:orgSlug/p/:projectSlug/settings/audit',
 ];
 
 const APP_ROUTE_REGEXES = APP_ROUTE_PATTERNS.map((pattern) => {

@@ -14,6 +14,7 @@ import {
   type NotFoundPanelDestination,
 } from '../components/NotFoundPanel/NotFoundPanel.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
+import { localizePath } from '../lib/localized-path.js';
 import type { OrgShellContext } from './OrgShell.js';
 import styles from './RouteError.module.css';
 import { routeShellMessages } from './shell.messages.js';
@@ -80,7 +81,7 @@ export function ProjectScreenError(): ReactElement {
   const base = `/o/${orgSlug}/p/${projectSlug}`;
   const destinations = [
     { to: base, label: routeShellMessages().goToPlanta, end: true },
-    { to: `${base}/documents`, label: routeShellMessages().goToDocuments },
+    { to: localizePath(`${base}/documents`), label: routeShellMessages().goToDocuments },
   ];
   return <RouteErrorPlate destinations={destinations} />;
 }

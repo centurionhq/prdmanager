@@ -2,6 +2,7 @@ import { ChevronsUpDown } from 'lucide-react';
 import type { ReactElement } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
 import type { AppShellData } from './AppShell.js';
+import { localizePath } from '../../lib/localized-path.js';
 import { buildPrimaryNav, initialsFor, projectBasePath } from './project-nav.js';
 import styles from './Sidebar.module.css';
 import { shellMessages } from './shell.messages.js';
@@ -21,7 +22,7 @@ function DriftBadge({ to, base, count }: { readonly to: string; readonly base: s
 export function Sidebar({ data }: { readonly data: AppShellData }): ReactElement {
   const { pathname } = useLocation();
   const base = projectBasePath(data.orgSlug, data.projectSlug);
-  const isSettings = pathname.startsWith(`${base}/ajustes`);
+  const isSettings = pathname.startsWith(localizePath(`${base}/ajustes`));
   const items = buildPrimaryNav(data.orgSlug, data.projectSlug);
   const t = shellMessages();
 

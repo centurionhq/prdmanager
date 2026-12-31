@@ -18,6 +18,7 @@ import { FormNotice } from '../components/FormNotice.js';
 import { LoadingState } from '@prdm/ui';
 import formStyles from '../styles/forms.module.css';
 import styles from '../styles/dashboard.module.css';
+import { localizePath } from '../lib/localized-path.js';
 import { routeShellMessages } from './shell.messages.js';
 
 /** The paths the personal-tokens screen answers on: its organization-level home (SDD-089) and the two
@@ -138,7 +139,7 @@ export function OrgShell(): ReactElement {
   } else if (currentOrg) {
     switcher = <span className={styles.orgName}>{currentOrg.name}</span>;
   }
-  const tokensActive = isTokensPath(pathname);
+  const tokensActive = isTokensPath(localizePath(pathname, 'es'));
   // SDD-089/WO-697: Tokens points straight at the organization-level screen. Only the not-found branch
   // (no resolved organization to build a path from) falls back to the legacy entry point, which redirects.
   const tokensLink = (
@@ -183,13 +184,13 @@ export function OrgShell(): ReactElement {
           <NavLink to={`/o/${currentOrg.slug}`} end className={orgNavLinkClass}>
             {routeShellMessages().projects}
           </NavLink>
-          <NavLink to={`/o/${currentOrg.slug}/ajustes/miembros`} end className={orgNavLinkClass}>
+          <NavLink to={localizePath(`/o/${currentOrg.slug}/ajustes/miembros`)} end className={orgNavLinkClass}>
             {routeShellMessages().members}
           </NavLink>
-          <NavLink to={`/o/${currentOrg.slug}/ajustes/auditoria`} end className={orgNavLinkClass}>
+          <NavLink to={localizePath(`/o/${currentOrg.slug}/ajustes/auditoria`)} end className={orgNavLinkClass}>
             {routeShellMessages().audit}
           </NavLink>
-          <NavLink to={`/o/${currentOrg.slug}/ajustes/perfil`} end className={orgNavLinkClass}>
+          <NavLink to={localizePath(`/o/${currentOrg.slug}/ajustes/perfil`)} end className={orgNavLinkClass}>
             {routeShellMessages().profile}
           </NavLink>
           {tokensLink}

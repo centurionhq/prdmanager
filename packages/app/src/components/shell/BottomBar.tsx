@@ -2,23 +2,24 @@ import { ClipboardList, Ellipsis, Factory, FileText, Network, TriangleAlert, typ
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
 import type { AppShellData } from './AppShell.js';
+import { localizePath } from '../../lib/localized-path.js';
 import { buildPrimaryNav, projectBasePath } from './project-nav.js';
 import styles from './BottomBar.module.css';
 import { shellMessages } from './shell.messages.js';
 
-/** Keyed by the path suffix after the project base — `''` is the index (Planta) route. Deliberately
+/** Keyed by the Spanish path suffix after the project base — `''` is the index (Planta) route. Deliberately
  * excludes "Bandeja de entrada": the mock keeps the mobile bar to 5 slots plus "Más", same reasoning as
  * `design/centurion-factory/src/components/shell/BottomBar.tsx`'s own `ICONS` map. */
 const ICON_BY_SUFFIX = new Map<string, LucideIcon>([
   ['', Factory],
   ['/arbol', Network],
-  ['/documents', FileText],
+  ['/documentos', FileText],
   ['/ordenes', ClipboardList],
   ['/drift', TriangleAlert],
 ]);
 
 function suffixFor(to: string, base: string): string {
-  return to === base ? '' : to.slice(base.length);
+  return to === base ? '' : localizePath(to, 'es').slice(base.length);
 }
 
 function linkClass({ isActive }: { readonly isActive: boolean }): string {
