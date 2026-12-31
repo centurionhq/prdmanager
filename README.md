@@ -133,7 +133,7 @@ Set the token with `/plugin configure centurion@centurion`, restart Claude Code 
 
 ## Documentation
 
-- [Detailed guide](docs/guide.es.md) (Spanish, [translation wanted](https://github.com/centurionhq/prdmanager/issues/166)): lifecycle rules, CLI, CI, tests and environment variables.
+- [Detailed guide](docs/guide.md) ([Spanish](docs/guide.es.md)): lifecycle rules, CLI, CI, tests and environment variables.
 - [Operations](docs/model/node-removal.md) (Spanish): running as systemd units, deploying and rolling back.
 
 ## Contributing
@@ -142,11 +142,16 @@ Issues and pull requests are welcome. Good places to start:
 
 - [Chat labels for two design tools](https://github.com/centurionhq/prdmanager/issues/165)
 - [Mermaid diagrams in the document view](https://github.com/centurionhq/prdmanager/issues/167)
-- [Translate the detailed guide](https://github.com/centurionhq/prdmanager/issues/166)
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and [SECURITY.md](SECURITY.md) before reporting a vulnerability.
 
 If linking product decisions to code is something you want for your team, **star the repository**: it helps others find it.
+
+## Contributors
+
+Thanks to the people who help build prdmanager:
+
+- [Dansaem Song](https://github.com/Song-d-s): English translation of the detailed guide.
 
 ## License
 
