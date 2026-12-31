@@ -9,6 +9,7 @@ import { errorMessage } from '../../api/error-message.js';
 import { Button, EmptyState, ErrorState, Skeleton } from '../../components/index.js';
 import { formatRelative } from '../../lib/format-relative.js';
 import styles from './Preferences.module.css';
+import { construirMessages } from './construir.messages.js';
 
 export type ProjectPreference = ConstruirPreferenceList['preferences'][number];
 
@@ -46,15 +47,16 @@ export function Preferences({ orgSlug, projectSlug, version, onForget }: Prefere
     };
   }, [orgSlug, projectSlug, version, attempt]);
 
-  if (error !== null) return <ErrorState title="No pudimos cargar las preferencias" body={error} onRetry={retry} />;
+  const t = construirMessages();
+  if (error !== null) return <ErrorState title={t.preferencesFailed} body={error} onRetry={retry} />;
   if (preferences === null) return <Skeleton rows={3} />;
 
   return (
-    <section aria-label="Preferencias" className={styles.pane}>
-      <h2 className={styles.heading}>Preferencias</h2>
-      <p className={styles.lead}>Lo que el agente recuerda, con la prioridad más baja.</p>
+    <section aria-label={t.preferences} className={styles.pane}>
+      <h2 className={styles.heading}>{t.preferences}</h2>
+      <p className={styles.lead}>{t.preferencesLead}</p>
       {preferences.length === 0 ? (
-        <EmptyState title="Todavía no hay preferencias" body="Contale al agente en el chat cómo querés que haga las cosas y va a proponer recordarlo." />
+        <EmptyState title={t.noPreferences} body={t.noPreferencesBody} />
       ) : (
         <ul className={styles.list}>
           {preferences.map((preference) => (
@@ -66,7 +68,7 @@ export function Preferences({ orgSlug, projectSlug, version, onForget }: Prefere
                 </span>
               </span>
               <Button variant="ghost" onClick={() => onForget(preference)}>
-                Borrar
+                {t.delete}
               </Button>
             </li>
           ))}

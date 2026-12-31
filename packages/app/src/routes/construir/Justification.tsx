@@ -7,6 +7,7 @@ import { getConstruirJustification } from '../../api/construir.js';
 import { Button, IdTag } from '../../components/index.js';
 import { JustificationPicker } from '../../components/JustificationPicker/JustificationPicker.js';
 import styles from './DocumentPane.module.css';
+import { documentMessages } from './document.messages.js';
 
 export interface JustificationProps {
   readonly orgSlug: string;
@@ -17,8 +18,6 @@ export interface JustificationProps {
   readonly revision: number;
   readonly onJustify: (input: ConstruirJustifyInput) => Promise<void>;
 }
-
-const SUBJECT = { BC: 'este caso de negocio', MRD: 'este análisis de mercado' } as const;
 
 export function Justification({ orgSlug, projectSlug, conversationId, kind, revision, onJustify }: JustificationProps): ReactElement | null {
   const [options, setOptions] = useState<ConstruirJustificationOptions | null>(null);
@@ -40,21 +39,22 @@ export function Justification({ orgSlug, projectSlug, conversationId, kind, revi
 
   if (!options) return null;
   const { justifiedBy, candidates, canRegister } = options;
+  const t = documentMessages();
 
   return (
     <div className={styles.justification}>
       {justifiedBy.length > 0 ? (
         <p className={styles.linked}>
-          <span className={styles.muted}>Justificado por</span>
+          <span className={styles.muted}>{t.justifiedBy}</span>
           {justifiedBy.map((id) => (
             <IdTag key={id} id={id} />
           ))}
         </p>
       ) : null}
       <Button size="sm" variant={justifiedBy.length > 0 ? 'ghost' : 'secondary'} onClick={() => setOpen(true)}>
-        {justifiedBy.length > 0 ? 'Agregar justificación' : 'Justificar'}
+        {justifiedBy.length > 0 ? t.addJustification : t.justify}
       </Button>
-      <JustificationPicker subject={SUBJECT[kind]} open={open} candidates={candidates.filter((candidate) => !justifiedBy.includes(candidate.id))} canRegister={canRegister} onSubmit={onJustify} onClose={() => setOpen(false)} />
+      <JustificationPicker subject={kind === 'BC' ? t.subjectBC : t.subjectMRD} open={open} candidates={candidates.filter((candidate) => !justifiedBy.includes(candidate.id))} canRegister={canRegister} onSubmit={onJustify} onClose={() => setOpen(false)} />
     </div>
   );
 }

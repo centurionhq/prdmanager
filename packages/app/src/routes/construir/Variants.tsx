@@ -6,6 +6,7 @@ import type { ReactElement } from 'react';
 import { isDesignJobFinished, type ConstruirCard, type ConstruirCardAnswer, type DesignJob } from '@prdm/contracts';
 import { ActionCard } from '../../components/ActionCard/ActionCard.js';
 import { Button } from '../../components/Button/Button.js';
+import { construirMessages } from './construir.messages.js';
 
 export interface VariantsProps {
   readonly card: Extract<ConstruirCard, { action: 'choose_variant' }>;
@@ -23,21 +24,22 @@ export function variantsReady(card: VariantsProps['card'], designs: readonly { i
 export function Variants({ card, onAnswer, disabled }: VariantsProps): ReactElement {
   const choose = (variant: string): void => onAnswer({ cardId: card.id, kind: 'confirm', confirmed: true, variant });
   const [first, ...rest] = card.variants;
+  const t = construirMessages();
   return (
     <ActionCard
-      title="Elegí una variante"
-      accept={`Elegir ${LETTERS[0]}`}
+      title={t.chooseVariant}
+      accept={t.choose(LETTERS[0]!)}
       onAccept={() => choose(first!.designId)}
       other={rest.map((variant, at) => (
         <Button key={variant.designId} variant="primary" disabled={disabled} onClick={() => choose(variant.designId)}>
-          Elegir {LETTERS[at + 1]}
+          {t.choose(LETTERS[at + 1]!)}
         </Button>
       ))}
-      dismiss="Descartar"
+      dismiss={t.discard}
       onDismiss={() => onAnswer({ cardId: card.id, kind: 'confirm', confirmed: false })}
       disabled={disabled}
     >
-      <p>Cada una es una fila del lienzo. Las otras quedan en el historial.</p>
+      <p>{t.variantsBody}</p>
     </ActionCard>
   );
 }

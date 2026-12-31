@@ -2,6 +2,7 @@
 import type { LayerRow } from '../../../components/LayerTree/LayerTree.js';
 import { selectedElement } from '../../../components/DesignPreview/preview-protocol.js';
 import { attribute, bodyOf, findAllUnder, holds, matches, parentOf, parseScreen, tagOf, textOf } from './screen-dom.js';
+import { elementMessages } from './element.messages.js';
 
 /** A screen is untrusted and can be large: the tree stops here. */
 const ROWS_MAX = 500;
@@ -14,7 +15,6 @@ export interface Layer extends LayerRow {
   readonly label: string;
 }
 
-const NAMES: Readonly<Record<string, string>> = { a: 'Enlace', button: 'Botón', img: 'Imagen', p: 'Texto', span: 'Texto', li: 'Ítem', ul: 'Lista', ol: 'Lista', table: 'Tabla', h1: 'Título', h2: 'Título', h3: 'Título', h4: 'Título', nav: 'Navegación', header: 'Encabezado', footer: 'Pie', form: 'Formulario', input: 'Campo', select: 'Campo', textarea: 'Campo' };
 
 const isLayer = (element: Element): boolean => matches(element, LAYERED);
 
@@ -29,7 +29,8 @@ export function layersOf(html: string): Layer[] {
     const words = holds(element, LAYERED) ? '' : (attribute(element, 'alt') ?? textOf(element)).replace(/\s+/g, ' ').trim();
     const short = words.length > TEXT_MAX ? `${words.slice(0, TEXT_MAX)}…` : words;
     // A screen chooses its tags, `constructor` among them.
-    const kind = Object.hasOwn(NAMES, tag) ? NAMES[tag]! : 'Contenedor';
+    const { layers, layerContainer } = elementMessages();
+    const kind = Object.hasOwn(layers, tag) ? layers[tag]! : layerContainer;
     return { id, depth, name: short ? `${kind} «${short}»` : kind, label: selectedElement({ type: 'select', elementId: id, tag, text: words, session: '' }).label };
   });
 }

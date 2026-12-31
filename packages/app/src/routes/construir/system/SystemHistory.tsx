@@ -13,33 +13,34 @@ import { systemError } from './system-errors.js';
 import styles from './System.module.css';
 import { useSystem } from './use-system.js';
 import type { SystemStudio } from './use-system-studio.js';
-
-const DAY = new Intl.DateTimeFormat('es-AR', { day: '2-digit', month: '2-digit' });
-const TIME = new Intl.DateTimeFormat('es-AR', { hour: '2-digit', minute: '2-digit', hour12: false });
+import { systemMessages } from './system.messages.js';
+import { formatDate, formatTime } from '../../../i18n/index.js';
 
 function when(iso: string): string {
   const at = new Date(iso);
-  return `${at.toDateString() === new Date().toDateString() ? 'hoy' : DAY.format(at)} ${TIME.format(at)}`;
+  const day = at.toDateString() === new Date().toDateString() ? systemMessages().today : formatDate(at, { day: '2-digit', month: '2-digit' });
+  return `${day} ${formatTime(at)}`;
 }
 
 function Entry({ entry, me, head, busy, onView, onRestore }: { readonly entry: SystemVersion; readonly me: string | null; readonly head: boolean; readonly busy: boolean; readonly onView: () => void; readonly onRestore?: () => void }): ReactElement {
+  const t = systemMessages();
   return (
     <li className={styles.row}>
       <strong>v{entry.version}</strong>
       <span className={styles.name}>
-        <span>{entry.approvedAt ? `Aprobada ${when(entry.approvedAt)}` : 'Borrador'}</span>
+        <span>{entry.approvedAt ? t.approvedAt(when(entry.approvedAt)) : t.draft}</span>
         <span className={styles.meta}>
-          {entry.createdBy === me ? 'Vos' : 'Otra persona'} · {when(entry.createdAt)}
+          {entry.createdBy === me ? t.you : t.someoneElse} · {when(entry.createdAt)}
         </span>
       </span>
       {head ? (
-        <Button variant="ghost" size="sm" aria-label={`Ver la versión ${entry.version}`} onClick={onView}>
-          Ver
+        <Button variant="ghost" size="sm" aria-label={t.viewVersion(entry.version)} onClick={onView}>
+          {t.view}
         </Button>
       ) : null}
       {!head && onRestore ? (
-        <Button variant="ghost" size="sm" aria-label={`Restaurar la versión ${entry.version}`} disabled={busy} onClick={onRestore}>
-          Restaurar
+        <Button variant="ghost" size="sm" aria-label={t.restoreVersion(entry.version)} disabled={busy} onClick={onRestore}>
+          {t.restore}
         </Button>
       ) : null}
     </li>
@@ -69,6 +70,7 @@ export function SystemHistory({ studio, id, newer }: { readonly studio: SystemSt
     );
   }
 
+  const t = systemMessages();
   const view = (): void => studio.show({ kind: 'editor', id, name: system!.name });
 
   if (!system || !versions.data) {
@@ -77,13 +79,13 @@ export function SystemHistory({ studio, id, newer }: { readonly studio: SystemSt
   return (
     <div className={styles.stack}>
       <div className={styles.head}>
-        <h2 className={styles.title}>Historial</h2>
+        <h2 className={styles.title}>{t.history}</h2>
         <StatusBadge kind="designSystem" status={system.status} />
       </div>
       {newer !== undefined ? (
         <div className={styles.callout}>
-          <p>Hay una v{newer} de otra persona.</p>
-          <Button onClick={() => view()}>Ver v{newer}</Button>
+          <p>{t.newerVersion(newer)}</p>
+          <Button onClick={() => view()}>{t.viewNewer(newer)}</Button>
         </div>
       ) : null}
       {error ? (
@@ -91,7 +93,7 @@ export function SystemHistory({ studio, id, newer }: { readonly studio: SystemSt
           {error}
         </p>
       ) : null}
-      <ul className={styles.list} aria-label="Versiones">
+      <ul className={styles.list} aria-label={t.versions}>
         {versions.data.map((entry) => (
           <Entry key={entry.version} entry={entry} me={session.data?.user.id ?? null} head={entry.version === system.version} busy={busy} onView={view} onRestore={studio.canEdit ? () => goBack(entry.version) : undefined} />
         ))}
@@ -99,7 +101,7 @@ export function SystemHistory({ studio, id, newer }: { readonly studio: SystemSt
       <div className={styles.actions}>
         {studio.canEdit ? (
           <Button disabled={busy || system.version === 1} onClick={() => goBack()}>
-            Deshacer último cambio
+            {t.undoLast}
           </Button>
         ) : null}
       </div>

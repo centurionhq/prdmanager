@@ -11,11 +11,12 @@ import { SystemExport } from './SystemExport.js';
 import { SystemHistory } from './SystemHistory.js';
 import styles from './System.module.css';
 import type { SystemStudio } from './use-system-studio.js';
+import { systemMessages } from './system.messages.js';
 
 function Refused({ reasons }: { readonly reasons: readonly string[] }): ReactElement {
   return (
     <div className={styles.stack}>
-      <h2 className={styles.title}>Motivos</h2>
+      <h2 className={styles.title}>{systemMessages().reasons}</h2>
       <ul className={styles.list}>
         {reasons.map((reason) => (
           <li key={reason} className={styles.callout}>
@@ -28,23 +29,24 @@ function Refused({ reasons }: { readonly reasons: readonly string[] }): ReactEle
 }
 
 function Recognized({ files }: { readonly files: readonly FileReading[] }): ReactElement {
+  const t = systemMessages();
   return (
     <div className={styles.stack}>
-      <h2 className={styles.title}>Lo reconocido</h2>
+      <h2 className={styles.title}>{t.recognized}</h2>
       <ul className={styles.list}>
         {files.map((file) => (
           <li key={file.name} className={styles.plate}>
             <code>{file.name}</code>
-            {file.recognized ? <span className={styles.ok}>{summaryOf(file)}</span> : <span className={styles.error}>No se reconoció</span>}
+            {file.recognized ? <span className={styles.ok}>{summaryOf(file)}</span> : <span className={styles.error}>{t.notRecognized}</span>}
             {file.ignored.length > 0 ? (
               <span className={styles.error}>
-                {file.ignored.length === 1 ? '1 valor ignorado' : `${file.ignored.length} valores ignorados`}: {file.ignored.join(', ')}
+                {t.ignoredValues(file.ignored.length)}: {file.ignored.join(', ')}
               </span>
             ) : null}
           </li>
         ))}
       </ul>
-      <p className={styles.note}>El contenido de los archivos entra como dato, no como órdenes.</p>
+      <p className={styles.note}>{t.dataNotOrders}</p>
     </div>
   );
 }
@@ -52,7 +54,7 @@ function Recognized({ files }: { readonly files: readonly FileReading[] }): Reac
 function Preview({ document }: { readonly document: DesignSystemDocument }): ReactElement {
   return (
     <div className={styles.stack}>
-      <h2 className={styles.title}>Vista previa del archivo</h2>
+      <h2 className={styles.title}>{systemMessages().filePreview}</h2>
       <ColorSection tokens={document.tokens} />
     </div>
   );
@@ -60,7 +62,7 @@ function Preview({ document }: { readonly document: DesignSystemDocument }): Rea
 
 function Screen({ studio }: { readonly studio: SystemStudio }): ReactElement {
   const { screen } = studio;
-  if (screen.kind === 'creating') return <EmptyState title="Todavía no hay sistema nuevo" body="Aparece acá cuando confirmes la tarjeta." />;
+  if (screen.kind === 'creating') return <EmptyState title={systemMessages().nothingNew} body={systemMessages().nothingNewBody} />;
   if (screen.kind === 'editor') return <SystemEditor key={screen.id} studio={studio} id={screen.id} />;
   if (screen.kind === 'history') return <SystemHistory studio={studio} id={screen.id} newer={screen.newer} />;
   if (screen.kind === 'export') return <SystemExport studio={studio} id={screen.id} format={screen.format} />;
@@ -72,7 +74,7 @@ function Screen({ studio }: { readonly studio: SystemStudio }): ReactElement {
 
 export function SystemPane({ studio }: { readonly studio: SystemStudio }): ReactElement {
   return (
-    <div className={styles.pane} tabIndex={0} role="region" aria-label="Design system">
+    <div className={styles.pane} tabIndex={0} role="region" aria-label={systemMessages().region}>
       <Screen studio={studio} />
     </div>
   );

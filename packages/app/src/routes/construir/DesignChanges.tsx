@@ -15,6 +15,7 @@ import { readElement } from './element/element-source.js';
 import { elementName, type ElementName } from './design-work.js';
 import type { HandMove } from './element/use-element-toolbar.js';
 import type { ConstruirState, DesignCopy } from './turn-reducer.js';
+import { designMessages } from './design.messages.js';
 
 export interface DesignChangesProps {
   readonly orgSlug: string;
@@ -44,51 +45,33 @@ interface Step {
   readonly error?: string;
 }
 
-type PatchKind = NonNullable<ConstruirDesignEdit['element']>['changes'][number];
-const DONE: Readonly<Record<PatchKind, string>> = {
-  'set-text': 'el texto',
-  'set-rich-text': 'el formato',
-  'set-block': 'el formato',
-  'set-style': 'el estilo',
-  'set-link': 'el enlace',
-  'set-image': 'la imagen',
-  'set-attributes': 'los atributos',
-  'replace-element': 'el contenido',
-  remove: 'lo que había: quitó el elemento',
-  move: 'la posición',
-};
-
-const list = (items: readonly string[]): string => (items.length < 2 ? (items[0] ?? '') : `${items.slice(0, -1).join(', ')} y ${items.at(-1)}`);
-const screensOf = (count: number): string => (count === 1 ? '1 pantalla' : `${count} pantallas`);
-const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
-
-const SLIDES_DONE = { move: 'Reordenó las diapositivas', duplicate: 'Duplicó', delete: 'Borró' } as const;
-
 function whatChanged({ element, variables, screens, revision, slides, source }: ConstruirDesignEdit): string {
-  if (source) return `Cambió el código de ${source.path} · versión ${revision}`;
-  if (slides) return `${SLIDES_DONE[slides.action]}${slides.action === 'move' ? '' : ` «${slides.title}»`} · versión ${revision}`;
-  const what = element ? list([...new Set(element.changes.map((change) => DONE[change]))]) : `${list(variables.map((variable) => variable.name))} en ${screensOf(screens.length)}`;
-  return `Cambió ${what} · versión ${revision}`;
+  const t = designMessages();
+  if (source) return t.codeChanged(source.path, revision);
+  if (slides) return slides.action === 'move' ? t.slidesMoved(revision) : slides.action === 'duplicate' ? t.slidesDuplicated(slides.title, revision) : t.slidesDeleted(slides.title, revision);
+  const what = element ? t.list([...new Set(element.changes.map((change) => t.patches[change]))]) : t.inScreens(t.list(variables.map((variable) => variable.name)), screens.length);
+  return t.changed(what, revision);
 }
 
 function detail(edit: ConstruirDesignEdit, designs: readonly DesignProject[]): string[] {
   if (edit.element) return [edit.element.summary];
   if (edit.source) return [edit.source.summary];
+  const t = designMessages();
   if (edit.slides) {
     const { action, title, number, lostComments } = edit.slides;
-    if (action === 'move') return [`«${title}» quedó en el lugar ${number}.`];
-    if (action === 'duplicate') return [`La copia es la diapositiva ${number}.`];
+    if (action === 'move') return [t.slidePlaced(title, number)];
+    if (action === 'duplicate') return [t.slideCopyIs(number)];
     if (lostComments === 0) return [];
-    return [lostComments === 1 ? 'Su comentario quedó como «perdido»; no se descarta.' : `Sus ${lostComments} comentarios quedaron como «perdidos»; no se descartan.`];
+    return [t.lostComments(lostComments)];
   }
   const written = edit.literals.reduce((total, literal) => total + literal.count, 0);
   const differed = edit.variables.filter((variable) => new Set(variable.previous).size > 1).map((variable) => variable.name);
-  const others = designs.filter((design) => design.id !== edit.designId).map((design) => `«${design.title}»`);
+  const others = designs.filter((design) => design.id !== edit.designId).map((design) => t.quoted(design.title));
   return [
-    `${list(edit.screens)}.`,
-    ...(written > 0 ? [written === 1 ? '1 lugar escrito a mano, sin variable, quedó como estaba.' : `${written} lugares escritos a mano, sin variable, quedaron como estaban.`] : []),
-    ...(differed.length > 0 ? [`Las pantallas tenían valores distintos de ${list(differed)}: quedaron todas con el nuevo.`] : []),
-    ...(others.length > 0 ? [others.length === 1 ? `${others[0]} es otro diseño y no cambia.` : `${list(others)} son otros diseños y no cambian.`] : []),
+    `${t.list(edit.screens)}.`,
+    ...(written > 0 ? [t.handWritten(written)] : []),
+    ...(differed.length > 0 ? [t.differed(t.list(differed))] : []),
+    ...(others.length > 0 ? [t.otherDesigns(others)] : []),
   ];
 }
 
@@ -114,7 +97,7 @@ function Change({ orgSlug, projectSlug, designs, edit, design, name, disabled, s
         (error: unknown) => {
           const conflict = error instanceof ApiClientError && error.status === 409;
           const locked = conflict && error.code === 'element_locked';
-          const text = locked ? `Hay un elemento bloqueado que eso cambiaría: no se ${direction === 'undo' ? 'deshizo' : 'rehizo'} nada.` : errorMessage(error);
+          const text = locked ? designMessages().lockedStep(direction) : errorMessage(error);
           setStep((now) => (conflict && !locked ? { ...now, stale: true } : { ...now, error: text }));
         },
       )
@@ -124,32 +107,33 @@ function Change({ orgSlug, projectSlug, designs, edit, design, name, disabled, s
       });
   }
 
-  const meta = said === undefined ? whatChanged(edit) : `${said} · versión ${edit.revision}`;
+  const t = designMessages();
+  const meta = said === undefined ? whatChanged(edit) : t.saidAt(said, edit.revision);
 
   if (step.stale || design.revision > step.latest) {
     return (
       <DesignCard
-        title="Ya hay cambios posteriores"
+        title={t.laterTitle}
         meta={meta}
-        lines={['Deshacer desde acá tocaría otra cosa. Elegí la versión a la que querés volver.']}
-        action={{ label: 'Ver en Versiones', onClick: () => onVersions(edit.designId) }}
+        lines={[t.laterBody]}
+        action={{ label: t.seeInVersions, onClick: () => onVersions(edit.designId) }}
       />
     );
   }
   const many = !edit.element && edit.screens.length > 1 ? edit.screens.length : 0;
   const busy = disabled || pending;
   if (step.undone) {
-    const back = edit.slides ? 'Las diapositivas volvieron a como estaban.' : many ? `Las ${many} pantallas volvieron a como estaban.` : `${capital(edit.element ? name.the : 'la pantalla')} volvió a como estaba.`;
+    const back = edit.slides ? t.slidesBack : many ? t.screensBack(many) : t.thingBack(edit.element ? name.the : t.theScreen);
     return (
-      <DesignCard title="Cambio deshecho" meta={`Deshizo el cambio · versión ${step.latest}`} lines={[back]} action={{ label: 'Rehacer', icon: '↷', disabled: busy, onClick: () => walk('redo') }} error={step.error} />
+      <DesignCard title={t.undoneTitle} meta={t.undoneMeta(step.latest)} lines={[back]} action={{ label: t.redo, icon: '↷', disabled: busy, onClick: () => walk('redo') }} error={step.error} />
     );
   }
   return (
     <DesignCard
-      title={edit.slides ? (edit.slides.action === 'delete' ? 'Se puede deshacer' : 'Listo') : edit.element ? 'Listo' : `${screensOf(edit.screens.length)} ${edit.screens.length === 1 ? 'actualizada' : 'actualizadas'}`}
+      title={edit.slides ? (edit.slides.action === 'delete' ? t.canUndo : t.ready) : edit.element ? t.ready : t.updatedScreens(edit.screens.length)}
       meta={meta}
       lines={said === undefined ? detail(edit, designs) : []}
-      action={{ label: many ? `Deshacer en las ${many}` : 'Deshacer', icon: '↶', disabled: busy, onClick: () => walk('undo') }}
+      action={{ label: many ? t.undoInAll(many) : t.undo, icon: '↶', disabled: busy, onClick: () => walk('undo') }}
       error={step.error}
     />
   );
@@ -176,7 +160,7 @@ function Locked({ orgSlug, projectSlug, designId, path, elementId, onUnlocked, o
       const covering = here.filter((candidate) => lineage.includes(candidate.elementId));
       // One inside it also stops the change, and is not what the card offered to take off.
       if (covering.length === 0 && here.some((candidate) => element?.inside.includes(candidate.elementId))) {
-        setState({ error: 'El candado está en un elemento de adentro: desbloquealo desde el lienzo.' });
+        setState({ error: designMessages().innerLock });
         return;
       }
       for (const lock of covering) {
@@ -189,12 +173,13 @@ function Locked({ orgSlug, projectSlug, designId, path, elementId, onUnlocked, o
     }
   }
 
-  if (state.done) return <DesignCard title="No apliqué el cambio" lines={['Ya está desbloqueado. Tu pedido sigue acá.']} action={{ label: 'Reintentar', primary: true, onClick: onRetry }} />;
+  const t = designMessages();
+  if (state.done) return <DesignCard title={t.notApplied} lines={[t.unlockedBody]} action={{ label: t.retry, primary: true, onClick: onRetry }} />;
   return (
     <DesignCard
-      title="Elemento bloqueado"
-      lines={['Ni yo ni la edición a mano lo cambiamos hasta que lo desbloquees vos.']}
-      action={{ label: 'Desbloquear', disabled: state.pending, onClick: () => void unlock() }}
+      title={t.lockedElement}
+      lines={[t.lockedBody]}
+      action={{ label: t.unlock, disabled: state.pending, onClick: () => void unlock() }}
       error={state.error}
     />
   );
@@ -213,18 +198,19 @@ function Copied({ orgSlug, projectSlug, conversationId, copy, onChanged }: Copie
     discardDesignCopy(orgSlug, projectSlug, conversationId, copy.designId)
       .then(
         () => setState({ done: true }),
-        (error: unknown) => setState({ error: error instanceof ApiClientError && error.status === 409 ? 'La copia ya cambió: no se puede deshacer desde acá.' : errorMessage(error) }),
+        (error: unknown) => setState({ error: error instanceof ApiClientError && error.status === 409 ? designMessages().copyMovedOn : errorMessage(error) }),
       )
       .finally(onChanged);
   }
 
-  if (state.done) return <DesignCard title="Copia deshecha" lines={[`«${copy.title}» salió del lienzo.`]} />;
+  const t = designMessages();
+  if (state.done) return <DesignCard title={t.copyUndone} lines={[t.copyRemoved(copy.title)]} />;
   return (
     <DesignCard
-      title="Listo"
-      meta={`Creó «${copy.title}»`}
-      lines={[`Copiado de «${copy.sourceTitle}», versión ${copy.version}. Queda sin documento y sin versión aprobada.`]}
-      action={{ label: 'Deshacer', icon: '↶', disabled: state.pending, onClick: discard }}
+      title={t.ready}
+      meta={t.created(copy.title)}
+      lines={[t.copiedFrom(copy.sourceTitle, copy.version)]}
+      action={{ label: t.undo, icon: '↶', disabled: state.pending, onClick: discard }}
       error={state.error}
     />
   );
@@ -242,12 +228,12 @@ const NOT_ALLOWED = new Set(['edit_rejected', 'invalid_replacement', 'invalid_at
 
 /** Why the change was not made. */
 function refusal(code: string | undefined, name: ElementName | null): string {
-  const what = name?.the ?? 'los estilos';
-  if (code && NOT_ALLOWED.has(code)) return 'No se guardó: las pantallas no admiten código, manejadores ni direcciones de afuera. No cambió nada en el diseño.';
-  if (code === 'version_conflict') return `Alguien está editando ${name ? what : 'el diseño'}.`;
-  if (code === 'element_locked') return 'Hay un elemento bloqueado que ese cambio tocaría.';
-  if (code === 'design_busy') return 'El diseño se está generando.';
-  return `No pude cambiar ${what}.`;
+  const t = designMessages();
+  if (code && NOT_ALLOWED.has(code)) return t.notAllowed;
+  if (code === 'version_conflict') return name ? t.editingThing(name.the) : t.editingStyles;
+  if (code === 'element_locked') return t.lockedTouched;
+  if (code === 'design_busy') return t.designBusy;
+  return name ? t.couldNotThing(name.the) : t.couldNotStyles;
 }
 
 export function DesignChanges({ orgSlug, projectSlug, designs, state, label, onChanged, onVersions, onRetry, onUnlocked, moved = null, conversationId = null }: DesignChangesProps): ReactElement {
@@ -260,6 +246,7 @@ export function DesignChanges({ orgSlug, projectSlug, designs, state, label, onC
   const code = refusalCode(state.items);
 
   const movedDesign = moved && designs.find((candidate) => candidate.id === moved.designId);
+  const t = designMessages();
 
   return (
     <>
@@ -300,15 +287,15 @@ export function DesignChanges({ orgSlug, projectSlug, designs, state, label, onC
       ) : null}
       {work?.status === 'working' && state.busy ? (
         <DesignCard
-          title={name ? `Cambiando ${name.the}…` : 'Cambiando los estilos del diseño…'}
-          lines={[name ? 'Sólo se toca ese elemento.' : 'Sólo se tocan las pantallas de este diseño.']}
+          title={name ? t.changingThing(name.the) : t.changingStyles}
+          lines={[name ? t.onlyElement : t.onlyDesign]}
           working
         />
       ) : null}
       {notApplied && code === 'element_locked' && work.elementId ? (
         <Locked key={`${work.designId}:${work.elementId}`} orgSlug={orgSlug} projectSlug={projectSlug} designId={work.designId} path={work.screens[0]!} elementId={work.elementId} onUnlocked={onUnlocked} onRetry={onRetry} />
       ) : notApplied ? (
-        <DesignCard title="No apliqué el cambio" lines={[`${refusal(code, name)} Tu pedido sigue acá.`]} action={{ label: 'Reintentar', primary: true, onClick: onRetry }} />
+        <DesignCard title={t.notApplied} lines={[t.yourRequestStays(refusal(code, name))]} action={{ label: t.retry, primary: true, onClick: onRetry }} />
       ) : null}
     </>
   );

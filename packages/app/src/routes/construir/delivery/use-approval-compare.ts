@@ -8,6 +8,7 @@ import { requestDesignPreview } from '../../../api/design.js';
 import { errorMessage } from '../../../api/error-message.js';
 import type { BoardDesign, BoardScreen } from '../../../components/DesignBoard/DesignBoard.js';
 import { useLoad } from '../use-load.js';
+import { deliveryMessages } from './delivery.messages.js';
 
 export interface ApprovalCompared {
   readonly designs: readonly BoardDesign[];
@@ -46,8 +47,8 @@ export function useApprovalCompare(orgSlug: string, projectSlug: string, design:
         id: `approval-${at}-${design.id}`,
         title: path,
         screens: [
-          side(0, `Aprobada ${comparison.approved}`, change === 'added' ? `No existía en la versión ${comparison.approved}` : null),
-          side(1, `Actual ${comparison.current}`, change === 'removed' ? `Quitada en la versión ${comparison.current}` : null),
+          side(0, deliveryMessages().approvedSide(comparison.approved), change === 'added' ? deliveryMessages().didNotExist(comparison.approved) : null),
+          side(1, deliveryMessages().currentSide(comparison.current), change === 'removed' ? deliveryMessages().removedIn(comparison.current) : null),
         ],
         generating: false,
       };

@@ -10,6 +10,7 @@ import { documentHref } from '../../lib/document-href.js';
 import type { PanelKind } from './DesignPanel.js';
 import styles from './DesignPanel.module.css';
 import type { StepDirection } from './use-design-steps.js';
+import { designMessages } from './design.messages.js';
 
 export interface ScreenToolbarProps {
   readonly orgSlug: string;
@@ -28,28 +29,29 @@ export interface ScreenToolbarProps {
 }
 
 export function ScreenToolbar({ orgSlug, projectSlug, design, path, revision, panel, onPanel, onStep, canStep, onRelease }: ScreenToolbarProps): ReactElement {
+  const t = designMessages();
   const toggle = (kind: PanelKind) => (
     <Button size="sm" variant="ghost" aria-expanded={panel === kind} onClick={() => onPanel(panel === kind ? null : kind)}>
-      {kind === 'versions' ? 'Versiones' : 'Código'}
+      {kind === 'versions' ? t.versions : t.code}
     </Button>
   );
   return (
-    <div role="toolbar" aria-label="Pantalla elegida" className={styles.toolbar}>
+    <div role="toolbar" aria-label={t.chosenScreen} className={styles.toolbar}>
       <b className={styles.screenName}>
         {design.title} · {path}
       </b>
       {design.docId !== null && design.sectionAnchor ? (
         <span className={styles.illustrates}>
-          Ilustra: <Link to={documentHref(orgSlug, projectSlug, design.docId, `#${design.sectionAnchor}`)}>{design.sectionAnchor}</Link>
+          {t.illustrates} <Link to={documentHref(orgSlug, projectSlug, design.docId, `#${design.sectionAnchor}`)}>{design.sectionAnchor}</Link>
         </span>
       ) : null}
       <span className={styles.version}>v{revision}</span>
       {onStep ? (
         <>
-      <Button size="sm" variant="ghost" aria-label={`Deshacer en ${design.title} · ${path}`} title="Deshacer (Ctrl+Z)" disabled={!canStep} onClick={() => onStep('undo')}>
+      <Button size="sm" variant="ghost" aria-label={t.undoIn(design.title, path)} title={t.undoKeys} disabled={!canStep} onClick={() => onStep('undo')}>
         ↶
       </Button>
-      <Button size="sm" variant="ghost" aria-label={`Rehacer en ${design.title} · ${path}`} title="Rehacer (Ctrl+Shift+Z)" disabled={!canStep} onClick={() => onStep('redo')}>
+      <Button size="sm" variant="ghost" aria-label={t.redoIn(design.title, path)} title={t.redoKeys} disabled={!canStep} onClick={() => onStep('redo')}>
         ↷
       </Button>
         </>
@@ -57,7 +59,7 @@ export function ScreenToolbar({ orgSlug, projectSlug, design, path, revision, pa
       {toggle('versions')}
       {toggle('code')}
       {onRelease ? (
-        <Button size="sm" variant="ghost" aria-label="Soltar la pantalla" onClick={onRelease}>
+        <Button size="sm" variant="ghost" aria-label={t.releaseScreen} onClick={onRelease}>
           ×
         </Button>
       ) : null}

@@ -6,6 +6,7 @@ import { useState, type ReactElement } from 'react';
 import type { ConstruirCard, ConstruirCardAnswer } from '@prdm/contracts';
 import { ActionCard } from '../../components/ActionCard/ActionCard.js';
 import { TextField } from '../../components/index.js';
+import { construirMessages } from './construir.messages.js';
 
 export interface DuplicateCardProps {
   readonly card: Extract<ConstruirCard, { action: 'duplicate_design' }>;
@@ -18,18 +19,19 @@ const NAME_MAX = 200;
 export function DuplicateCard({ card, onAnswer, disabled }: DuplicateCardProps): ReactElement {
   const [name, setName] = useState(card.title);
   const written = name.replace(/\s+/g, ' ').trim();
+  const t = construirMessages();
 
   return (
     <ActionCard
-      title={`¿Duplico «${card.sourceTitle}»?`}
-      accept="Duplicar"
+      title={t.duplicateTitle(card.sourceTitle)}
+      accept={t.duplicate}
       onAccept={() => onAnswer({ cardId: card.id, kind: 'confirm', confirmed: true, name: written })}
-      dismiss="Ahora no"
+      dismiss={t.notNow}
       onDismiss={() => onAnswer({ cardId: card.id, kind: 'confirm', confirmed: false })}
       disabled={disabled || written === '' || written.length > NAME_MAX}
     >
-      <TextField label="Nombre de la copia" value={name} onChange={setName} />
-      <p>Se copia la versión actual ({card.version}). La copia queda sin documento y sin versión aprobada.</p>
+      <TextField label={t.copyName} value={name} onChange={setName} />
+      <p>{t.duplicateBody(card.version)}</p>
     </ActionCard>
   );
 }
