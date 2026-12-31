@@ -13,9 +13,11 @@ import { errorMessage } from '../api/error-message.js';
 import { useApiQuery } from '../api/use-api-query.js';
 import { Button, ErrorState, FilterChips, PageHeader, SearchField, SelectField, Severity, ShaRef, Skeleton, ToastProvider, Tooltip, useToast } from '../components/index.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
-import { formatDateTime } from '../lib/format-date.js';
+import { formatDateTime } from '../i18n/index.js';
 import { useProjectShellContext } from './ProjectShell.js';
 import { AcknowledgeModal } from './drift/AcknowledgeModal.js';
+import { driftIssueMessages } from './drift/drift-issue.messages.js';
+import { driftMessages } from './drift/drift.messages.js';
 import { EMPTY_FILTERS, PROJECT_TARGET, acknowledgeableTargets, filterIssues, groupIssues, type DriftFilters } from './drift/drift-groups.js';
 import { DriftIssuesList } from './drift/DriftIssuesList.js';
 import { ForcePushOverrideModal } from './drift/ForcePushOverrideModal.js';
@@ -24,17 +26,12 @@ import { ReportDetailModal } from './drift/ReportDetailModal.js';
 import { reportFreshness } from './drift/report-freshness.js';
 import styles from './drift/Drift.module.css';
 
-const BLUEPRINT_TIP = 'Un blueprint (SDD/ADR) es el diseño técnico que gobierna qué archivos y símbolos deben coincidir con él.';
-const REASON_TIP =
-  'La razón la reporta el motor: el archivo cambió, el archivo ya no existe, cambió el diseño después de este código o cambió la feature.';
-const REFRESH_REPORT_TITLE = 'Vuelve a leer el último reporte de CI; no dispara una corrida nueva.';
 /**
  * SDD-122 D1: the force-push override is the one irreversible action in this header. The label says the risk
- * class up front; this `title` says the consequence the product actually has (`force-push-overrides-repository.ts`):
- * one specific head_sha is authorized, the baseline moves to it and the authorization is consumed once.
+ * class up front; its `title` (`forcePushRisk`) says the consequence the product actually has
+ * (`force-push-overrides-repository.ts`): one specific head_sha is authorized, the baseline moves to it and
+ * the authorization is consumed once.
  */
-const FORCE_PUSH_RISK_TITLE =
-  'Acepta un reporte de CI sobre una historia reescrita: la línea base pasa a ese commit y el permiso se consume una sola vez.';
 
 function isActivationKey(key: string): boolean {
   return key === 'Enter' || key === ' ' || key === 'Spacebar';
@@ -45,10 +42,7 @@ function isActivationKey(key: string): boolean {
  * record. Without the server's report the sentence stops after the scope instead of inventing a remainder.
  */
 function acknowledgedMessage(target: string, count: number | null, remaining: number | null): string {
-  const scope = target === PROJECT_TARGET ? 'todo el proyecto' : target;
-  const counted = count === null ? '' : `: ${count} ${count === 1 ? 'issue' : 'issues'}`;
-  const head = `Reconociste ${scope}${counted}.`;
-  return remaining === null ? head : `${head} Quedan ${remaining} en el proyecto.`;
+  return driftMessages().acknowledged(target === PROJECT_TARGET ? null : target, count, remaining);
 }
 
 /** The history row is a click target of its own, and its commit cell now holds a copy button and a link
@@ -58,6 +52,7 @@ function isInteractiveTarget(target: EventTarget | null): boolean {
 }
 
 function DriftContent(): ReactElement {
+  const t = driftMessages();
   const { orgSlug, projectSlug, project, subject } = useProjectShellContext();
   useDocumentTitle('Drift');
   const { show } = useToast();
@@ -81,10 +76,10 @@ function DriftContent(): ReactElement {
 
   if (dashboardQuery.status === 'cargando' || issuesQuery.status === 'cargando') return <Skeleton rows={6} />;
   if (dashboardQuery.status === 'error') {
-    return <ErrorState title="No pudimos cargar el drift" body={errorMessage(dashboardQuery.error)} onRetry={dashboardQuery.retry} />;
+    return <ErrorState title={t.loadFailed} body={errorMessage(dashboardQuery.error)} onRetry={dashboardQuery.retry} />;
   }
   if (issuesQuery.status === 'error') {
-    return <ErrorState title="No pudimos cargar los issues de drift" body={errorMessage(issuesQuery.error)} onRetry={issuesQuery.retry} />;
+    return <ErrorState title={t.issuesLoadFailed} body={errorMessage(issuesQuery.error)} onRetry={issuesQuery.retry} />;
   }
 
   const dashboard = dashboardQuery.data ?? { official: null, previews: [], history: [] };
@@ -132,7 +127,7 @@ function DriftContent(): ReactElement {
     try {
       await authorizeForcePushOverride(orgSlug, projectSlug, headSha);
       setForcePushOpen(false);
-      show('Force-push autorizado', { tone: 'success' });
+      show(t.forcePushAuthorized, { tone: 'success' });
     } catch (err) {
       show(errorMessage(err));
     } finally {
@@ -153,7 +148,7 @@ function DriftContent(): ReactElement {
       await Promise.all([getDriftDashboard(orgSlug, projectSlug), getDriftIssues(orgSlug, projectSlug)]);
       dashboardQuery.retry();
       issuesQuery.retry();
-      show('Reporte releído', { tone: 'success' });
+      show(t.reportReread, { tone: 'success' });
     } catch (err) {
       show(errorMessage(err));
     } finally {
@@ -168,14 +163,14 @@ function DriftContent(): ReactElement {
         subtitle={
           official && freshness ? (
             <>
-              Reporte oficial de <span className="id">{official.branch ?? '(rama desconocida)'}</span> · commit{' '}
+              {t.officialReportOf} <span className="id">{official.branch ?? t.unknownBranch}</span> · commit{' '}
               <ShaRef sha={official.headSha} repository={repository} /> ·{' '}
               <Tooltip text={freshness.absolute}>
                 <span>{freshness.relative}</span>
               </Tooltip>
             </>
           ) : (
-            'Todavía no hay un reporte oficial verificado por CI para este proyecto.'
+            t.noOfficialReport
           )
         }
         actions={
@@ -184,29 +179,29 @@ function DriftContent(): ReactElement {
               type="button"
               variant="secondary"
               disabled={refreshingReport}
-              title={REFRESH_REPORT_TITLE}
-              aria-label={REFRESH_REPORT_TITLE}
+              title={t.refreshTitle}
+              aria-label={t.refreshTitle}
               onClick={() => void handleRefreshReport()}
             >
-              Actualizar reporte
+              {t.refreshReport}
             </Button>
             <Button
               type="button"
               variant="destructive"
               disabled={!can(subject, 'manage_ci_tokens')}
-              title={can(subject, 'manage_ci_tokens') ? FORCE_PUSH_RISK_TITLE : 'Requiere admin'}
+              title={can(subject, 'manage_ci_tokens') ? t.forcePushRisk : t.requiresAdmin}
               onClick={() => setForcePushOpen(true)}
             >
-              Autorizar force-push (destructivo)
+              {t.authorizeForcePushDestructive}
             </Button>
             <Button
               type="button"
               variant="primary"
               disabled={!canAcknowledge}
-              title={canAcknowledge ? undefined : 'Requiere admin'}
+              title={canAcknowledge ? undefined : t.requiresAdmin}
               onClick={() => openAcknowledge()}
             >
-              Reconocer drift
+              {t.acknowledgeDrift}
             </Button>
           </div>
         }
@@ -215,7 +210,7 @@ function DriftContent(): ReactElement {
       {!official ? (
         <div className={styles.awaitingOfficial}>
           <Severity severity="warning" />
-          <span>Esperando el primer reporte de CI verificado sobre la rama por defecto.</span>
+          <span>{t.awaitingFirstReport}</span>
         </div>
       ) : null}
 
@@ -223,13 +218,12 @@ function DriftContent(): ReactElement {
         <div className={styles.awaitingOfficial}>
           <Severity severity="warning" />
           <span>
-            El reporte oficial tiene {freshness.days} días ({freshness.absolute}). Los números pueden no reflejar el código
-            actual: se renueva cuando CI reporta un push sobre {official.branch ?? '(rama desconocida)'}.
+            {t.staleReport(freshness.days, freshness.absolute, official.branch ?? t.unknownBranch)}
           </span>
         </div>
       ) : null}
 
-      <section className={styles.summary} aria-label="Resumen de drift">
+      <section className={styles.summary} aria-label={t.summaryLabel}>
         <button
           type="button"
           aria-pressed={filters.severity === 'error'}
@@ -239,7 +233,7 @@ function DriftContent(): ReactElement {
           <div className={styles.summaryHeadline}>
             <span className={`${styles.summaryDot} ${styles.dotError}`} aria-hidden="true" />
             <span className={styles.summaryCount}>{errorCount}</span>
-            <span className={styles.summaryUnit}>errores</span>
+            <span className={styles.summaryUnit}>{t.errorsUnit}</span>
           </div>
         </button>
         <button
@@ -253,38 +247,41 @@ function DriftContent(): ReactElement {
           <div className={styles.summaryHeadline}>
             <span className={`${styles.summaryDot} ${styles.dotWarning}`} aria-hidden="true" />
             <span className={styles.summaryCount}>{warningCount}</span>
-            <span className={styles.summaryUnit}>avisos</span>
+            <span className={styles.summaryUnit}>{t.warningsUnit}</span>
           </div>
         </button>
       </section>
 
       <div className={styles.columns}>
         <div>
-          <h2 className={styles.sectionTitle}>Issues</h2>
+          <h2 className={styles.sectionTitle}>{t.issuesTitle}</h2>
           <p className={styles.legend}>
-            Un <Tooltip text={BLUEPRINT_TIP}><span>blueprint</span></Tooltip> (
-            <Tooltip text={BLUEPRINT_TIP}><span className="id">SDD-00N</span></Tooltip>) es el diseño que gobierna ese código. Cada fila dice qué
-            pasó y qué hacer; pasá el mouse por la{' '}
-            <Tooltip text={REASON_TIP}><span>razón</span></Tooltip> para ver el detalle.
+            {t.legendStart}
+            <Tooltip text={driftIssueMessages().blueprintTip}><span>{t.legendBlueprint}</span></Tooltip>
+            {t.legendOpen}
+            <Tooltip text={driftIssueMessages().blueprintTip}><span className="id">SDD-00N</span></Tooltip>
+            {t.legendMiddle}
+            <Tooltip text={t.reasonLegendTip}><span>{t.legendReason}</span></Tooltip>
+            {t.legendEnd}
           </p>
-          <div className={styles.filters} role="group" aria-label="Filtros de drift">
+          <div className={styles.filters} role="group" aria-label={t.filtersLabel}>
             <div className={styles.filterControls}>
               <FilterChips
-                label="Severidad"
+                label={t.severity}
                 value={filters.severity}
                 onChange={(severity) => setFilters((f) => ({ ...f, severity: severity as DriftFilters['severity'] }))}
                 options={[
-                  { value: 'all', label: 'Todas', count: issues.length },
-                  { value: 'error', label: 'Errores', count: errorCount },
-                  { value: 'warning', label: 'Avisos', count: warningCount },
+                  { value: 'all', label: t.all, count: issues.length },
+                  { value: 'error', label: t.errors, count: errorCount },
+                  { value: 'warning', label: t.warnings, count: warningCount },
                 ]}
               />
               <FilterChips
-                label="Tipo"
+                label={t.type}
                 value={filters.kind}
                 onChange={(kind) => setFilters((f) => ({ ...f, kind }))}
                 options={[
-                  { value: 'all', label: 'Todas', count: issues.length },
+                  { value: 'all', label: t.all, count: issues.length },
                   ...groupIssues(issues).map((g) => ({
                     value: g.kind,
                     label: g.label,
@@ -293,11 +290,11 @@ function DriftContent(): ReactElement {
                 ]}
               />
               <SelectField
-                label="Blueprint"
+                label={t.blueprint}
                 value={filters.blueprintId}
                 onChange={(blueprintId) => setFilters((f) => ({ ...f, blueprintId }))}
                 options={[
-                  { value: 'all', label: 'Todos los blueprints' },
+                  { value: 'all', label: t.allBlueprints },
                   // The filter stays a facet of `blueprintId`, so it lists blueprints only — an acknowledge
                   // target can also be a bare document id (SDD-111 D2), which does not belong in this control.
                   ...Array.from(new Set(issues.map((issue) => issue.blueprintId).filter((id): id is string => Boolean(id)))).map(
@@ -306,24 +303,24 @@ function DriftContent(): ReactElement {
                 ]}
               />
               <SearchField
-                label="Buscar en los issues"
+                label={t.searchLabel}
                 value={filters.query}
-                placeholder="id, ruta o mensaje"
+                placeholder={t.searchPlaceholder}
                 onChange={(query) => setFilters((f) => ({ ...f, query }))}
               />
             </div>
             <div className={styles.filterFooter}>
               <span className={styles.filterSummary}>
-                {filtered.length} de {issues.length} issues
+                {t.filterSummary(filtered.length, issues.length)}
               </span>
               {hasActiveFilters ? (
                 <Button type="button" variant="ghost" size="sm" onClick={() => setFilters(EMPTY_FILTERS)}>
-                  Limpiar filtros
+                  {t.clearFilters}
                 </Button>
               ) : null}
             </div>
           </div>
-          <div className={styles.issuesList} role="region" aria-label="Issues de drift">
+          <div className={styles.issuesList} role="region" aria-label={t.issuesRegion}>
             <DriftIssuesList
               issues={filtered}
               ackTargets={targets}
@@ -344,25 +341,25 @@ function DriftContent(): ReactElement {
           />
 
           <div>
-            <h2 className={styles.sectionTitle}>Historial</h2>
+            <h2 className={styles.sectionTitle}>{t.history}</h2>
             {dashboard.history.length === 0 ? (
-              <p>Todavía no se reportó ningún código para este proyecto.</p>
+              <p>{t.noHistory}</p>
             ) : (
               <table className={styles.historyTable}>
-                <caption className="visually-hidden">Historial de reportes de drift, del más reciente al más antiguo.</caption>
+                <caption className="visually-hidden">{t.historyCaption}</caption>
                 <thead>
                   <tr>
                     <th scope="col" className={styles.historyHeaderCell}>
-                      Fecha
+                      {t.date}
                     </th>
                     <th scope="col" className={styles.historyHeaderCell}>
-                      Commit
+                      {t.commit}
                     </th>
                     <th scope="col" className={styles.historyHeaderCell}>
-                      Token
+                      {t.token}
                     </th>
                     <th scope="col" className={`${styles.historyHeaderCell} ${styles.historyHeaderCellEnd}`}>
-                      Issues
+                      {t.issuesTitle}
                     </th>
                   </tr>
                 </thead>
@@ -382,7 +379,7 @@ function DriftContent(): ReactElement {
                         setReportId(report.id);
                       }}
                     >
-                      <td className={styles.historyCell}>{formatDateTime(report.createdAt)}</td>
+                      <td className={styles.historyCell}>{formatDateTime(report.createdAt, { timeZone: 'UTC' })}</td>
                       <td className={styles.historyCell}>
                         <ShaRef sha={report.headSha} repository={repository} />
                       </td>

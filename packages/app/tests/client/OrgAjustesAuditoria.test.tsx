@@ -49,7 +49,7 @@ describe('OrgAjustesAuditoria', () => {
       .mockResolvedValueOnce({ items: [entry({ id: 'e2', action: 'member.role_changed' })], nextCursor: null });
     renderPage();
 
-    expect(await screen.findByText('organization.invitation.created')).toBeTruthy();
+    expect(await screen.findByText('Invitación creada')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Cargar más' }));
 
     expect(await screen.findByText('member.role_changed')).toBeTruthy();
@@ -64,7 +64,7 @@ describe('OrgAjustesAuditoria', () => {
       .mockResolvedValueOnce({ items: [entry({ id: 'e2', action: 'member.role_changed' })], nextCursor: null });
     renderPage();
 
-    await screen.findByText('organization.invitation.created');
+    await screen.findByText('Invitación creada');
     // SDD-091 D5: the action is a select fed by the facets, and «Otra acción…» is the advanced field.
     await userEvent.selectOptions(screen.getByLabelText('Acción'), 'otra');
     await userEvent.type(screen.getByLabelText('Filtrar por acción'), 'member.role_changed');

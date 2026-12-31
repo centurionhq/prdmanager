@@ -49,11 +49,11 @@ describe('AjustesAuditoria', () => {
       .mockResolvedValueOnce({ items: [entry({ id: 'e2', action: 'drift.acknowledged' })], nextCursor: null });
     renderPage();
 
-    expect(await screen.findByText('document.published')).toBeTruthy();
+    expect(await screen.findByText('Documento publicado')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: 'Cargar más' }));
 
-    expect(await screen.findByText('drift.acknowledged')).toBeTruthy();
-    expect(screen.getByText('document.published')).toBeTruthy();
+    expect(await screen.findByText('Drift reconocido')).toBeTruthy();
+    expect(screen.getByText('Documento publicado')).toBeTruthy();
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Cargar más' })).toBeNull());
     expect(getLog).toHaveBeenNthCalledWith(2, 'acme', 'web', { action: undefined, cursor: 'cursor-2' });
   });
@@ -65,14 +65,14 @@ describe('AjustesAuditoria', () => {
       .mockResolvedValueOnce({ items: [entry({ id: 'e2', action: 'drift.acknowledged' })], nextCursor: null });
     renderPage();
 
-    await screen.findByText('document.published');
+    await screen.findByText('Documento publicado');
     // SDD-091 D5: the action is a select fed by the facets, and «Otra acción…» is the advanced field.
     await userEvent.selectOptions(screen.getByLabelText('Acción'), 'otra');
     await userEvent.type(screen.getByLabelText('Filtrar por acción'), 'drift.acknowledged');
     await userEvent.click(screen.getByRole('button', { name: 'Filtrar' }));
 
     await waitFor(() => expect(getLog).toHaveBeenLastCalledWith('acme', 'web', { action: 'drift.acknowledged' }));
-    expect(await screen.findByText('drift.acknowledged')).toBeTruthy();
+    expect(await screen.findByText('Drift reconocido')).toBeTruthy();
   });
 
   it('surfaces a server error with a retry action', async () => {
@@ -84,6 +84,6 @@ describe('AjustesAuditoria', () => {
     await screen.findByRole('alert');
     await userEvent.click(screen.getByRole('button', { name: 'Reintentar' }));
 
-    expect(await screen.findByText('document.published')).toBeTruthy();
+    expect(await screen.findByText('Documento publicado')).toBeTruthy();
   });
 });

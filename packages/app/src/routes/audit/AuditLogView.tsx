@@ -19,11 +19,13 @@ import type { AuditLogParams } from '../../api/audit.js';
 import { errorMessage } from '../../api/error-message.js';
 import { AuditLogTable } from '../audit-log-table.js';
 import { actorDisplay } from './actor-display.js';
+import { actionLabel, auditMessages } from './audit.messages.js';
 import {
   EMPTY_AUDIT_FILTERS,
   applyAuditFilters,
   formatActorValue,
   hasAuditFilters,
+  parseActorValue,
   parseAuditFilters,
   toAuditQuery,
   type AuditFilterState,
@@ -60,6 +62,7 @@ const ALL_ACTIONS = '';
 const ALL_ACTORS = '';
 
 export function AuditLogView({ load, loadFacets, scopeKey }: AuditLogViewProps): ReactElement {
+  const t = auditMessages();
   const [searchParams, setSearchParams] = useSearchParams();
   const filters = useMemo(() => parseAuditFilters(searchParams), [searchParams]);
   const [state, setState] = useState<State | null>(null);
@@ -174,16 +177,16 @@ export function AuditLogView({ load, loadFacets, scopeKey }: AuditLogViewProps):
   const exactAction = customAction || (filters.action !== '' && !actionInFacets);
 
   const actionOptions = [
-    { value: ALL_ACTIONS, label: 'Todas las acciones' },
-    ...facetActions.map((facet) => ({ value: facet.action, label: `${facet.action} (${facet.count})` })),
-    { value: CUSTOM_ACTION, label: 'Otra acción…' },
+    { value: ALL_ACTIONS, label: t.allActions },
+    ...facetActions.map((facet) => ({ value: facet.action, label: `${actionLabel(facet.action)} (${facet.count})` })),
+    { value: CUSTOM_ACTION, label: t.otherAction },
   ];
 
   const actorInFacets = filters.actor !== '' && facetActors.some((actor) => formatActorValue(actor) === filters.actor);
   const actorOptions = [
-    { value: ALL_ACTORS, label: 'Todas las personas' },
+    { value: ALL_ACTORS, label: t.allPeople },
     ...facetActors.map((actor) => ({ value: formatActorValue(actor), label: `${actorDisplay(actor).text} (${actor.count})` })),
-    ...(filters.actor !== '' && !actorInFacets ? [{ value: filters.actor, label: filters.actor }] : []),
+    ...(filters.actor !== '' && !actorInFacets ? [{ value: filters.actor, label: actorDisplay(parseActorValue(filters.actor) ?? { type: '', id: filters.actor }).text }] : []),
   ];
 
   const filtered = hasAuditFilters(filters);
@@ -194,7 +197,7 @@ export function AuditLogView({ load, loadFacets, scopeKey }: AuditLogViewProps):
       <form className={styles.filter} onSubmit={handleFilterSubmit} role="search">
         <div className={styles.filterField}>
           <SelectField
-            label="Acción"
+            label={t.action}
             value={exactAction ? CUSTOM_ACTION : filters.action}
             options={actionOptions}
             onChange={(value) => {
@@ -209,18 +212,18 @@ export function AuditLogView({ load, loadFacets, scopeKey }: AuditLogViewProps):
         </div>
         {exactAction ? (
           <div className={styles.filterField}>
-            <TextField label="Filtrar por acción" value={actionInput} onChange={setActionInput} placeholder="p. ej. document.published" />
+            <TextField label={t.filterByAction} value={actionInput} onChange={setActionInput} placeholder={t.actionPlaceholder} />
           </div>
         ) : null}
         <div className={styles.filterField}>
-          <TextField label="Desde" type="date" value={filters.from} max={filters.to || undefined} onChange={(value) => patchFilters({ from: value })} />
+          <TextField label={t.from} type="date" value={filters.from} max={filters.to || undefined} onChange={(value) => patchFilters({ from: value })} />
         </div>
         <div className={styles.filterField}>
-          <TextField label="Hasta" type="date" value={filters.to} onChange={(value) => patchFilters({ to: value })} />
+          <TextField label={t.to} type="date" value={filters.to} onChange={(value) => patchFilters({ to: value })} />
         </div>
         <div className={styles.filterField}>
           <SelectField
-            label="Persona"
+            label={t.person}
             value={filters.actor}
             options={actorOptions}
             onChange={(value) => patchFilters({ actor: value })}
@@ -229,7 +232,7 @@ export function AuditLogView({ load, loadFacets, scopeKey }: AuditLogViewProps):
         <div className={styles.filterActions}>
           {exactAction ? (
             <Button type="submit" variant="secondary">
-              Filtrar
+              {t.filter}
             </Button>
           ) : null}
           {filtered ? (
@@ -241,15 +244,15 @@ export function AuditLogView({ load, loadFacets, scopeKey }: AuditLogViewProps):
                 writeFilters(EMPTY_AUDIT_FILTERS);
               }}
             >
-              Quitar filtros
+              {t.clearFilters}
             </Button>
           ) : null}
         </div>
       </form>
 
-      {error ? <ErrorState title="No pudimos cargar la auditoría" body={error} onRetry={() => setRetryTick((tick) => tick + 1)} /> : null}
+      {error ? <ErrorState title={t.loadFailed} body={error} onRetry={() => setRetryTick((tick) => tick + 1)} /> : null}
       {!error && !state ? <Skeleton rows={5} /> : null}
-      {!error && state && state.items.length === 0 ? <EmptyState title="Todavía no hay actividad registrada" /> : null}
+      {!error && state && state.items.length === 0 ? <EmptyState title={t.empty} /> : null}
       {!error && state && state.items.length > 0 ? (
         <>
           <AuditLogTable items={state.items} />
@@ -257,12 +260,12 @@ export function AuditLogView({ load, loadFacets, scopeKey }: AuditLogViewProps):
             <div className={styles.more}>
               {total !== undefined ? (
                 <p className={styles.total}>
-                  Mostrando <span className="num">{state.items.length}</span> de <span className="num">{total}</span>
+                  {t.showing} <span className="num">{state.items.length}</span> {t.of} <span className="num">{total}</span>
                 </p>
               ) : null}
               {state.nextCursor ? (
                 <Button type="button" variant="secondary" disabled={loadingMore} onClick={() => void handleLoadMore()}>
-                  Cargar más
+                  {t.loadMore}
                 </Button>
               ) : null}
             </div>

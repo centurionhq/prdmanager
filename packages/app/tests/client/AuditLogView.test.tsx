@@ -68,14 +68,14 @@ describe('AuditLogView (WO-582, SDD-056)', () => {
     const load = loadOf({ items: [entry('a', 'document.published')], nextCursor: null });
     renderView(load);
 
-    expect(await screen.findByText('document.published')).toBeTruthy();
+    expect(await screen.findByText('Documento publicado')).toBeTruthy();
     expect(load).toHaveBeenCalledWith(NO_FILTER);
   });
 
   it('filters by the exact action typed, and offers to take the filter off once it is on', async () => {
     const load = loadOf({ items: [entry('a', 'document.published')], nextCursor: null });
     renderView(load);
-    await screen.findByText('document.published');
+    await screen.findByText('Documento publicado');
     expect(screen.queryByRole('button', { name: 'Quitar filtros' })).toBeNull();
 
     await userEvent.selectOptions(screen.getByLabelText('Acción'), 'otra');
@@ -163,13 +163,13 @@ describe('AuditLogView (WO-582, SDD-056)', () => {
 
     expect(cell.getAttribute('title')).toBe('user:u1');
     expect(screen.queryByText('u1')).toBeNull();
-    expect(screen.queryByText('user:u1')).toBeNull();
+    expect(screen.queryByText('usuario:u1')).toBeNull();
   });
 
   it('still draws tipo:id for an entry from an older server with no actor name (WO-695)', async () => {
     renderView(loadOf({ items: [entry('a', 'old.entry')], nextCursor: null }));
 
-    const cell = await screen.findByText('user:u1');
+    const cell = await screen.findByText('usuario:u1');
 
     expect(cell.getAttribute('title')).toBe('user:u1');
   });
@@ -188,15 +188,15 @@ describe('AuditLogView filters (WO-705, SDD-091)', () => {
   it('offers the actions the scope really has, with their counts, in the action select', async () => {
     renderView(loadOf({ items: [entry('a', 'document.published')], nextCursor: null }));
 
-    expect(await screen.findByRole('option', { name: 'document.published (12)' })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'drift.acknowledged (3)' })).toBeTruthy();
+    expect(await screen.findByRole('option', { name: 'Documento publicado (12)' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'Drift reconocido (3)' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Todas las acciones' })).toBeTruthy();
   });
 
   it('asks the server for the three filters together: action, date range and person', async () => {
     const load = loadOf({ items: [entry('a', 'document.published')], nextCursor: null });
     renderView(load);
-    await screen.findByText('document.published');
+    await screen.findByText('Documento publicado');
 
     await userEvent.selectOptions(screen.getByLabelText('Acción'), 'document.published');
     fireEvent.change(dateField('Desde'), { target: { value: '2026-03-01' } });
@@ -218,7 +218,7 @@ describe('AuditLogView filters (WO-705, SDD-091)', () => {
     renderView(loadOf({ items: [entry('a', 'document.published')], nextCursor: null }));
 
     expect(await screen.findByRole('option', { name: 'Ana Ríos (9)' })).toBeTruthy();
-    expect(screen.getByRole('option', { name: 'agent:claude (6)' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: 'agente:claude (6)' })).toBeTruthy();
     expect(screen.getByRole('option', { name: 'Todas las personas' })).toBeTruthy();
   });
 
@@ -232,7 +232,7 @@ describe('AuditLogView filters (WO-705, SDD-091)', () => {
   it('an older server that sends no total draws no total line, and nothing else changes', async () => {
     renderView(loadOf({ items: [entry('a', 'document.published')], nextCursor: null }));
 
-    await screen.findByText('document.published');
+    await screen.findByText('Documento publicado');
 
     expect(screen.queryByText(/Mostrando/)).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
@@ -254,14 +254,14 @@ describe('AuditLogView filters (WO-705, SDD-091)', () => {
     const load = loadOf({ items: [entry('a', 'document.published')], nextCursor: null });
     renderView(load, { initialEntry: '/auditoria?desde=ayer' });
 
-    expect(await screen.findByText('document.published')).toBeTruthy();
+    expect(await screen.findByText('Documento publicado')).toBeTruthy();
     expect(load).toHaveBeenCalledWith(NO_FILTER);
     expect(dateField('Desde').value).toBe('');
   });
 
   it('keeps the filter in the URL, so reloading it later reproduces the cut', async () => {
     const router = renderView(loadOf({ items: [entry('a', 'document.published')], nextCursor: null }));
-    await screen.findByText('document.published');
+    await screen.findByText('Documento publicado');
 
     await userEvent.selectOptions(screen.getByLabelText('Acción'), 'drift.acknowledged');
 
