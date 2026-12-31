@@ -45,6 +45,15 @@
   border-bottom: var(--rule);
 }
 
+.subTitle {
+  padding: var(--space-2) var(--space-4);
+  border-bottom: var(--rule-row);
+}
+
+.notice {
+  margin: 0;
+}
+
 .noSelection {
   margin: 0;
   padding: var(--space-4) var(--space-6);

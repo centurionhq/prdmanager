@@ -41,7 +41,7 @@ function Choice<T extends string>({ label, all, value, options, onChange }: { re
 }
 
 function Proportion({ total, closed, open, withoutCode }: ProjectProportion): ReactElement {
-  const parts = [`${closed} ${closed === 1 ? 'cerrada' : 'cerradas'}`, `${open} ${open === 1 ? 'abierta' : 'abiertas'}`, withoutCode === null ? null : `${withoutCode} sin código`].filter(Boolean);
+  const parts = [`${closed} ${closed === 1 ? 'cerrada' : 'cerradas'}`, `${open} ${open === 1 ? 'abierta' : 'abiertas'}`, withoutCode === null ? null : `${withoutCode} ${withoutCode === 1 ? 'abierta' : 'abiertas'} sin código`].filter(Boolean);
   return (
     <div className={styles.proportion}>
       <ProportionBar

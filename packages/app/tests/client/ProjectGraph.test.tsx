@@ -78,7 +78,7 @@ describe('ProjectGraph (árbol de features)', () => {
     expect(router.state.location.pathname).toBe(`${BASE}/BC-001`);
     expect(client.getTree).toHaveBeenCalledWith('acme', 'web', { scope: 'features' });
     expect(noRow('PRD-001')).toBeNull();
-    expect(within(screen.getByRole('tree', { name: 'Sin iniciativa (BC)' })).getByRole('treeitem', { name: /MRD-001/ })).toBeTruthy();
+    expect(within(screen.getByRole('tree', { name: 'Sin iniciativa (BC) · MRD' })).getByRole('treeitem', { name: /MRD-001/ })).toBeTruthy();
     expect(screen.queryByText('SDD-001')).toBeNull();
   });
 
@@ -100,7 +100,7 @@ describe('ProjectGraph (árbol de features)', () => {
 
     await detail('FR-001');
     expect(`${router.state.location.pathname}${router.state.location.search}`).toBe(`${BASE}/FR-001?q=alertas`);
-    expect(screen.getByText('web/arbol/FR-001?q=alertas')).toBeTruthy();
+    expect(screen.getByText(`${window.location.origin}${BASE}/FR-001?q=alertas`)).toBeTruthy();
   });
 
   it('writes the filters to the URL and counts what matches', async () => {
@@ -125,7 +125,7 @@ describe('ProjectGraph (árbol de features)', () => {
     await detail('FR-002');
     expect(within(row('FR-002')).getByText('Sin código')).toBeTruthy();
     expect(noRow('FR-001')).toBeNull();
-    expect(screen.getByText('Proyecto: 5 features · 1 cerrada · 4 abiertas · 0 sin código')).toBeTruthy();
+    expect(screen.getByText('Proyecto: 5 features · 1 cerrada · 4 abiertas · 0 abiertas sin código')).toBeTruthy();
   });
 
   it('shows no code marker nor filter when the server does not say which have none', async () => {
@@ -146,6 +146,29 @@ describe('ProjectGraph (árbol de features)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Limpiar el recorte' }));
     await detail('BC-001');
     expect(router.state.location.search).toBe('');
+  });
+
+  it('keeps each kind of «Sin iniciativa» under its own heading', async () => {
+    vi.spyOn(client, 'getTree').mockResolvedValue({ forest: [...FOREST, feature('PRD-009', 'PRD suelto'), feature('FR-009', 'FR suelta')] });
+    renderPage('/BC-001');
+    await detail('BC-001');
+
+    for (const [kind, ref] of [['MRD', 'MRD-001'], ['PRD', 'PRD-009'], ['FR', 'FR-009']] as const) {
+      expect(screen.getByRole('heading', { level: 3, name: kind })).toBeTruthy();
+      const tree = screen.getByRole('tree', { name: `Sin iniciativa (BC) · ${kind}` });
+      expect(within(tree).getAllByRole('treeitem').map((item) => item.getAttribute('data-ref'))).toEqual([ref]);
+    }
+  });
+
+  it('says the drift filter was not applied when the drift cannot be read, and lets it be cleared', async () => {
+    vi.spyOn(client, 'getDriftIssues').mockRejectedValue(new Error('drift down'));
+    const router = renderPage('/BC-001?drift=con');
+    await detail('BC-001');
+
+    expect(await screen.findByText(/No pudimos leer el drift/)).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Quitar el filtro de drift' }));
+    expect(router.state.location.search).toBe('');
+    expect(screen.queryByText(/No pudimos leer el drift/)).toBeNull();
   });
 
   it('"Contraer todo" closes every row', async () => {

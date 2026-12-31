@@ -3,8 +3,8 @@
  * BC → PRD → FR tree on the left and the story of the selected feature on the right. The selected id lives in
  * the path and the filters in the query, so the URL opens the same view anywhere.
  */
-import { useEffect, useMemo, useState, type ReactElement } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { Fragment, useEffect, useMemo, useState, type ReactElement } from 'react';
+import { useHref, useNavigate, useParams, useSearchParams } from 'react-router';
 import type { DriftIssueDto } from '@prdm/contracts';
 import { can } from '@prdm/contracts';
 import { getDriftIssues, getMetrics, getTree } from '../api/client.js';
@@ -54,6 +54,8 @@ export function ProjectGraph(): ReactElement {
   const selectedRef = id ?? (waiting ? undefined : result.matches[0]);
   const search = searchParams.toString();
   const treeHref = (ref: string): string => `/o/${orgSlug}/p/${projectSlug}/arbol/${ref}${search ? `?${search}` : ''}`;
+
+  const selectedHref = useHref(selectedRef ? treeHref(selectedRef) : '');
 
   // So that copying the URL works: what is shown is what it names.
   useEffect(() => {
@@ -112,7 +114,7 @@ export function ProjectGraph(): ReactElement {
         subtitle={
           selectedRef ? (
             <>
-              Este recorrido: <code className={`id ${styles.link}`}>{`${projectSlug}/arbol/${selectedRef}${search ? `?${search}` : ''}`}</code>
+              Este recorrido: <code className={`id ${styles.link}`}>{`${window.location.origin}${selectedHref}`}</code>
             </>
           ) : undefined
         }
@@ -126,6 +128,14 @@ export function ProjectGraph(): ReactElement {
         hasDriftData={driftData !== null}
         hasCodeData={orphanRefs !== null}
       />
+      {drift.status === 'error' && filters.drift ? (
+        <p role="status" className={styles.notice}>
+          No pudimos leer el drift, así que el filtro «{filters.drift} drift» no se aplicó.{' '}
+          <Button variant="ghost" size="sm" onClick={() => changeFilters({ drift: null })}>
+            Quitar el filtro de drift
+          </Button>
+        </p>
+      ) : null}
       <div className={styles.explorer}>
         <section className={styles.list} aria-label="BC, PRD y FR">
           <div className={styles.listHead}>
@@ -138,7 +148,13 @@ export function ProjectGraph(): ReactElement {
           {unassigned.length > 0 ? (
             <>
               <h2 className={`${styles.listTitle} ${styles.groupTitle}`}>Sin iniciativa (BC)</h2>
-              <FeatureTree {...treeProps} forest={unassigned} label="Sin iniciativa (BC)" />
+              {/* One tree per kind, so that two types are never level with each other. */}
+              {[...new Set(unassigned.map((node) => node.kind ?? ''))].map((kind) => (
+                <Fragment key={kind}>
+                  <h3 className={`${styles.listTitle} ${styles.subTitle}`}>{kind}</h3>
+                  <FeatureTree {...treeProps} forest={unassigned.filter((node) => (node.kind ?? '') === kind)} label={`Sin iniciativa (BC) · ${kind}`} />
+                </Fragment>
+              ))}
             </>
           ) : null}
           {initiatives.length + unassigned.length === 0 && !waiting ? (
