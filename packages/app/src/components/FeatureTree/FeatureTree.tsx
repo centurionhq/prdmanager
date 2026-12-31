@@ -153,7 +153,7 @@ export function FeatureTree({ forest, selectedRef, driftRefs, orphanRefs, collap
             onFocus={() => setFocusedRef(node.ref)}
             className={styles.row}
           >
-            <span aria-hidden="true" className={styles.chevron} onClick={hasChildren ? (event) => handleChevron(event, node.ref) : undefined}>
+            <span aria-hidden="true" data-branch={hasChildren || undefined} className={styles.chevron} onClick={hasChildren ? (event) => handleChevron(event, node.ref) : undefined}>
               {hasChildren ? (isOpen ? '−' : '+') : ''}
             </span>
             <KindTag kind={node.kind ?? '?'} />

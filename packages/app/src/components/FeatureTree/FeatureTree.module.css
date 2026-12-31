@@ -41,6 +41,17 @@
   font: 600 var(--text-sm) / 1.4 var(--font-mono);
 }
 
+/* A 44px target around the sign of a branch, without widening its column. */
+.chevron[data-branch] {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  margin: -13px -15px;
+}
+
 .text {
   display: flex;
   flex-direction: column;
