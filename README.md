@@ -5,6 +5,7 @@
 prdmanager is an AI-first SDLC: the business takes control of the product, and agents build it with the reason in front of them.
 
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSING.md)
+![Status: Beta](https://img.shields.io/badge/status-beta-orange.svg)
 [![Release](https://img.shields.io/github/v/release/centurionhq/prdmanager)](https://github.com/centurionhq/prdmanager/releases)
 [![Good first issues](https://img.shields.io/github/issues/centurionhq/prdmanager/good%20first%20issue)](https://github.com/centurionhq/prdmanager/contribute)
 
@@ -15,6 +16,8 @@ A self-hosted **product graph for AI-assisted development**: business case, requ
 ![Overview: each initiative and the station it is at](docs/images/overview.png)
 
 <sub>Screenshots use fictional demo data.</sub>
+
+> **prdmanager is in Beta.** Try it, break it and [tell us what you find](https://github.com/centurionhq/prdmanager/issues).
 
 ## Agile was built for another world
 
@@ -104,7 +107,7 @@ With the Claude Code plugin, step 4 is one sentence:
 
 The plugin ships three skills (`new-initiative`, `implement-wo`, `close-wo`) and hooks that check the `Refs:` trailer on commits and the commit before a work order is closed.
 
-> **Status:** early and under active development. The web app's interface is currently in Spanish ([help translate it](https://github.com/centurionhq/prdmanager/issues/168)).
+> **Status: Beta.** Under active development: expect rough edges and breaking changes. The web app's interface is currently in Spanish ([help translate it](https://github.com/centurionhq/prdmanager/issues/168)).
 
 ## Features
 
