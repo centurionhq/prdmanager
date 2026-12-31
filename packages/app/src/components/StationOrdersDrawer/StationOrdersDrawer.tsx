@@ -11,6 +11,7 @@ import { getFeatureBranch } from '../../api/client.js';
 import { errorMessage } from '../../api/error-message.js';
 import { Drawer, ErrorState, IdTag, Skeleton, StatusBadge, type StatusBadgeWorkOrderStatus } from '../index.js';
 import styles from './StationOrdersDrawer.module.css';
+import { plantaLineMessages } from '../../lib/planta-line.messages.js';
 
 /** `SubgraphNode.status` is a free `string | null`: only these reach `StatusBadge`, anything else is shown raw. */
 const WORK_ORDER_STATUSES: ReadonlySet<string> = new Set(['pending', 'in_progress', 'out_of_sync', 'done', 'archived']);
@@ -33,11 +34,8 @@ export interface StationOrdersDrawerProps {
 
 function summary(feature: FeatureLineDto): string {
   const { done, total, stopped } = feature.progress;
-  if (total === 0) return 'Sin órdenes activas';
-  const orders = `${total} ${total === 1 ? 'orden' : 'órdenes'}`;
-  const doneText = `${done} ${done === 1 ? 'hecha' : 'hechas'}`;
-  const stoppedText = `${stopped} ${stopped === 1 ? 'parada' : 'paradas'}`;
-  return `${orders} · ${doneText} · ${stoppedText}`;
+  const t = plantaLineMessages().drawer;
+  return total === 0 ? t.noActiveOrders : t.summary(total, done, stopped);
 }
 
 export function StationOrdersDrawer({ orgSlug, projectSlug, feature, open, panelId, onClose }: StationOrdersDrawerProps): ReactElement {
@@ -46,6 +44,7 @@ export function StationOrdersDrawer({ orgSlug, projectSlug, feature, open, panel
   // Until the effect runs, the stored answer may still be the previous initiative's.
   const state = stored.featureId === feature.id ? stored : loading(feature.id);
   const lastRequest = useRef(0);
+  const t = plantaLineMessages().drawer;
 
   function load(): void {
     const request = ++lastRequest.current;
@@ -69,9 +68,9 @@ export function StationOrdersDrawer({ orgSlug, projectSlug, feature, open, panel
       <div id={panelId} className={styles.ordersBody}>
         <p className={`num ${styles.ordersSummary}`}>{summary(feature)}</p>
         {state.status === 'cargando' ? <Skeleton rows={3} /> : null}
-        {state.status === 'error' ? <ErrorState title="No pudimos cargar las órdenes" body={state.error} onRetry={load} /> : null}
+        {state.status === 'error' ? <ErrorState title={t.loadError} body={state.error} onRetry={load} /> : null}
         {state.status === 'listo' && state.orders.length === 0 ? (
-          <p className={styles.ordersEmpty}>Todavía no hay órdenes para esta iniciativa.</p>
+          <p className={styles.ordersEmpty}>{t.empty}</p>
         ) : null}
         {state.status === 'listo' && state.orders.length > 0 ? (
           <ul role="list" className={styles.orderList}>

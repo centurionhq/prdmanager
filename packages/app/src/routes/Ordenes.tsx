@@ -42,7 +42,6 @@ import {
   ORDENES_ACTOR_SELF_OPTION,
   ORDENES_BLUEPRINT_ALL,
   ORDENES_DEFAULT_SORT,
-  ORDENES_NO_HANDLE_HINT,
   ORDENES_PAGE_SIZE,
   ORDENES_STATUS_OPTIONS,
   parseActorFilter,
@@ -57,6 +56,9 @@ import {
 } from './ordenes/ordenes-filters.js';
 import styles from './ordenes/Ordenes.module.css';
 import { useProjectShellContext } from './ProjectShell.js';
+import { localeTag } from '../i18n/index.js';
+import { batchFailureReason } from './ordenes/batch-failure.js';
+import { ordenesMessages } from './ordenes/ordenes.messages.js';
 
 /** Same breakpoint that makes `DataTable` stack and draw its own selection bar (`DataTable.tsx`). */
 const TABLE_STACKS_QUERY = '(max-width: 640px)';
@@ -88,7 +90,7 @@ function PlateSelect<T extends string>({
 
 function blueprintCell(order: WorkOrderSummary): ReactElement {
   const [first, ...rest] = order.blueprints;
-  if (!first) return <span className={styles.unassigned}>Sin blueprint</span>;
+  if (!first) return <span className={styles.unassigned}>{ordenesMessages().noBlueprint}</span>;
   return (
     <span>
       <IdTag id={first} />
@@ -103,41 +105,40 @@ const BATCH_LIMIT = 200;
 
 interface BatchFailure {
   readonly id: string;
-  readonly error: string;
+  /** The server's raw message; `batchFailureReason` explains it in the current locale. */
+  readonly error: string | undefined;
 }
 
 /**
  * One line for the toast: the count when everything went through, otherwise the count plus the items that
- * did not — named with the server's own message, capped so a 200-item failure stays readable (the full,
- * per-item list stays on the screen below).
+ * did not — with why, capped so a 200-item failure stays readable (the full, per-item list stays on the
+ * screen below).
  */
 function batchToastMessage(action: BatchOrderAction, applied: number, total: number, failures: readonly BatchFailure[]): string {
-  const archive = action === 'archive';
-  const singular = archive ? 'cancelada' : 'tomada';
-  const plural = archive ? 'canceladas' : 'tomadas';
-  if (failures.length === 0) return applied === 1 ? `1 orden ${singular}` : `${applied} órdenes ${plural}`;
+  const { batch } = ordenesMessages();
+  if (failures.length === 0) return batch.done(action, applied);
 
-  const named = failures.slice(0, 3).map((failure) => `${failure.id} (${failure.error})`).join(', ');
-  const rest = failures.length > 3 ? ` y ${failures.length - 3} más` : '';
-  return `${applied} de ${total} ${plural}; no se pudieron ${archive ? 'cancelar' : 'tomar'}: ${named}${rest}`;
+  const named = failures.slice(0, 3).map((failure) => batch.failedItem(failure.id, batchFailureReason(failure.error)));
+  return batch.partial(action, applied, total, named, failures.length - named.length);
 }
 
 function buildColumns(): readonly DataTableColumn<WorkOrderSummary>[] {
+  const { columns, unassigned } = ordenesMessages();
   return [
-    { key: 'id', header: 'Orden', render: (order) => <IdTag id={order.id} />, sortValue: (order) => order.id, width: '96px' },
-    { key: 'title', header: 'Título', render: (order) => order.title },
-    { key: 'blueprint', header: 'Blueprint', render: blueprintCell, sortValue: (order) => order.blueprints[0] ?? '', width: '128px' },
+    { key: 'id', header: columns.order, render: (order) => <IdTag id={order.id} />, sortValue: (order) => order.id, width: '96px' },
+    { key: 'title', header: columns.title, render: (order) => order.title },
+    { key: 'blueprint', header: columns.blueprint, render: blueprintCell, sortValue: (order) => order.blueprints[0] ?? '', width: '128px' },
     {
       key: 'status',
-      header: 'Estado',
+      header: columns.status,
       render: (order) => <StatusBadge kind="workOrder" status={asWorkOrderStatus(order.status)} />,
       sortValue: (order) => order.status,
       width: '160px',
     },
     {
       key: 'assignedTo',
-      header: 'Asignada a',
-      render: (order) => (order.assignedTo ? <span className="id">{order.assignedTo}</span> : <span className={styles.unassigned}>Sin asignar</span>),
+      header: columns.assignedTo,
+      render: (order) => (order.assignedTo ? <span className="id">{order.assignedTo}</span> : <span className={styles.unassigned}>{unassigned}</span>),
       sortValue: (order) => order.assignedTo ?? '',
       width: '140px',
     },
@@ -146,7 +147,8 @@ function buildColumns(): readonly DataTableColumn<WorkOrderSummary>[] {
 
 function OrdenesContent(): ReactElement {
   const { orgSlug, projectSlug } = useProjectShellContext();
-  useDocumentTitle('Órdenes de trabajo');
+  const t = ordenesMessages();
+  useDocumentTitle(t.title);
 
   const navigate = useNavigate();
   const { show } = useToast();
@@ -218,7 +220,7 @@ function OrdenesContent(): ReactElement {
   const blueprintIds = useMemo(() => {
     const ids = new Set(items.flatMap((order) => order.blueprints));
     if (blueprintId !== ORDENES_BLUEPRINT_ALL) ids.add(blueprintId);
-    return Array.from(ids).sort((a, b) => a.localeCompare(b, 'es'));
+    return Array.from(ids).sort((a, b) => a.localeCompare(b, localeTag()));
   }, [items, blueprintId]);
 
   function setParam(key: string, value: string | undefined, { replace = false, keepPage = false } = {}): void {
@@ -258,7 +260,7 @@ function OrdenesContent(): ReactElement {
    */
   async function runBatch(action: BatchOrderAction, input: BatchOrderInput): Promise<void> {
     if (selectedIds.length > BATCH_LIMIT) {
-      setBatchError(`El lote acepta hasta ${BATCH_LIMIT} órdenes. Quitá algunas de la selección y volvé a intentar.`);
+      setBatchError(t.batch.overLimit(BATCH_LIMIT));
       return;
     }
 
@@ -274,7 +276,7 @@ function OrdenesContent(): ReactElement {
       });
       const failures = result.results
         .filter((item) => !item.ok)
-        .map((item) => ({ id: item.id, error: item.error ?? 'el servidor no dijo por qué' }));
+        .map((item) => ({ id: item.id, error: item.error }));
       const applied = action === 'archive' ? result.archived : result.claimed;
 
       setBatchFailures(failures);
@@ -298,7 +300,7 @@ function OrdenesContent(): ReactElement {
 
   if (listQuery.status === 'cargando' && !data) return <Skeleton rows={8} columns={5} />;
   if (listQuery.status === 'error') {
-    return <ErrorState title="No pudimos cargar las órdenes de trabajo" body={errorMessage(listQuery.error)} onRetry={listQuery.retry} />;
+    return <ErrorState title={t.loadListError} body={errorMessage(listQuery.error)} onRetry={listQuery.retry} />;
   }
 
   const hasActiveFilter = status !== 'todas' || blueprintId !== ORDENES_BLUEPRINT_ALL || effectiveActor !== 'todos' || query !== '';
@@ -308,78 +310,78 @@ function OrdenesContent(): ReactElement {
   return (
     <div className={styles.page}>
       <PageHeader
-        title="Órdenes de trabajo"
-        subtitle={`${total} ${total === 1 ? 'orden' : 'órdenes'}`}
-        actions={<SearchField label="Buscar órdenes" value={query} onChange={(value) => setParam('q', parseQueryText(value), { replace: true })} placeholder="Buscar órdenes" />}
+        title={t.title}
+        subtitle={t.subtitle(total)}
+        actions={<SearchField label={t.search} value={query} onChange={(value) => setParam('q', parseQueryText(value), { replace: true })} placeholder={t.search} />}
       />
 
       {total === 0 && !hasActiveFilter ? (
         <EmptyState
-          title="Todavía no hay órdenes de trabajo para este proyecto"
-          body="Las órdenes no se crean a mano: se generan del checklist «## Tareas» de un blueprint publicado (un SDD o un ADR)."
-          action={{ label: 'Ir a Construir', onClick: goToConstruir }}
+          title={t.emptyTitle}
+          body={t.emptyBody}
+          action={{ label: t.goToConstruir, onClick: goToConstruir }}
         />
       ) : (
         <div className={styles.body}>
           <div className={styles.filtersBar}>
             <FilterChips
-              label="Estado"
+              label={t.columns.status}
               value={status}
               onChange={(value) => setParam('status', value === 'todas' ? undefined : value)}
               options={statusOptions}
             />
             <div className={styles.selects}>
-              <PlateSelect label="Blueprint" value={blueprintId} onChange={(value) => setParam('blueprint', value === ORDENES_BLUEPRINT_ALL ? undefined : value)}>
-                <option value={ORDENES_BLUEPRINT_ALL}>Blueprint: todos</option>
+              <PlateSelect label={t.columns.blueprint} value={blueprintId} onChange={(value) => setParam('blueprint', value === ORDENES_BLUEPRINT_ALL ? undefined : value)}>
+                <option value={ORDENES_BLUEPRINT_ALL}>{t.blueprintAll}</option>
                 {blueprintIds.map((id) => (
                   <option key={id} value={id}>
-                    Blueprint: {id}
+                    {t.blueprintOption(id)}
                   </option>
                 ))}
               </PlateSelect>
-              <PlateSelect label="Asignada a" value={effectiveActor} onChange={(value) => setParam('actor', value === 'todos' ? undefined : value)}>
+              <PlateSelect label={t.columns.assignedTo} value={effectiveActor} onChange={(value) => setParam('actor', value === 'todos' ? undefined : value)}>
                 {ORDENES_ACTOR_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>
                 ))}
                 <option value={ORDENES_ACTOR_SELF_OPTION.value} disabled={selfUnavailable}>
-                  {selfUnavailable ? `${ORDENES_ACTOR_SELF_OPTION.label} — ${ORDENES_NO_HANDLE_HINT}` : ORDENES_ACTOR_SELF_OPTION.label}
+                  {selfUnavailable ? `${ORDENES_ACTOR_SELF_OPTION.label} — ${t.noHandleHint}` : ORDENES_ACTOR_SELF_OPTION.label}
                 </option>
               </PlateSelect>
             </div>
-            {selfUnavailable ? <p className={styles.actorHint}>{ORDENES_NO_HANDLE_HINT}</p> : null}
+            {selfUnavailable ? <p className={styles.actorHint}>{t.noHandleHint}</p> : null}
           </div>
 
           {selected.size >= 2 ? (
-            <div className={styles.batchBar} role="group" aria-label="Acciones en lote">
+            <div className={styles.batchBar} role="group" aria-label={t.batch.actions}>
               {/* Canvas P8: once the table stacks, its own selection bar carries the count next to the
                   select-all, so the batch bar keeps only the actions here. */}
-              {tableStacks ? null : <span className={styles.batchCount}>{selected.size} órdenes seleccionadas</span>}
+              {tableStacks ? null : <span className={styles.batchCount}>{t.batch.selected(selected.size)}</span>}
               <Button type="button" variant="secondary" size="sm" onClick={() => setBatchAction('archive')}>
-                Cancelar seleccionadas
+                {t.batch.cancel}
               </Button>
               <Button type="button" variant="secondary" size="sm" onClick={() => setBatchAction('claim')}>
-                Tomar seleccionadas
+                {t.batch.claim}
               </Button>
               <Button type="button" variant="ghost" size="sm" onClick={() => setSelected(new Set())}>
-                Limpiar selección
+                {t.batch.clear}
               </Button>
             </div>
           ) : null}
 
           {batchFailures.length > 0 ? (
-            <ul aria-label="Órdenes que no se pudieron actualizar" className={styles.batchFailures}>
+            <ul aria-label={t.batch.failures} className={styles.batchFailures}>
               {batchFailures.map((failure) => (
                 <li key={failure.id}>
-                  <IdTag id={failure.id} /> — {failure.error}
+                  <IdTag id={failure.id} /> — {batchFailureReason(failure.error)}
                 </li>
               ))}
             </ul>
           ) : null}
 
           <DataTable
-            caption="Órdenes de trabajo"
+            caption={t.title}
             columns={buildColumns()}
             rows={rows}
             getRowId={(order) => order.id}
@@ -390,28 +392,28 @@ function OrdenesContent(): ReactElement {
             selection={{ selectedIds: selected, onChange: setSelected }}
             emptyState={
               <EmptyState
-                title="Ninguna orden coincide con estos filtros"
-                action={{ label: 'Quitar filtros', onClick: resetFilters }}
+                title={t.noMatches}
+                action={{ label: t.clearFilters, onClick: resetFilters }}
               />
             }
           />
 
           {total > 0 ? (
             <p className={styles.footer}>
-              Mostrando <span className="num">{items.length === 0 ? 0 : offset + items.length}</span> de <span className="num">{total}</span> órdenes
+              {t.showing} <span className="num">{items.length === 0 ? 0 : offset + items.length}</span> {t.showingOf} <span className="num">{total}</span> {t.showingUnit(total)}
             </p>
           ) : null}
 
           {totalPages > 1 ? (
             <div className={styles.pagination}>
               <Button variant="secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-                Página anterior
+                {t.previousPage}
               </Button>
               <span>
-                Página {page} de {totalPages}
+                {t.pageOf(page, totalPages)}
               </span>
               <Button variant="secondary" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>
-                Página siguiente
+                {t.nextPage}
               </Button>
             </div>
           ) : null}

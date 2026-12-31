@@ -16,6 +16,7 @@ import { ClaimOrderModal } from './ClaimOrderModal.js';
 import { CompleteOrderModal } from './CompleteOrderModal.js';
 import { asWorkOrderStatus } from './ordenes-filters.js';
 import styles from './OrderDrawer.module.css';
+import { ordenesMessages } from './ordenes.messages.js';
 
 export interface OrderDrawerProps {
   readonly orgSlug: string;
@@ -30,12 +31,10 @@ export interface OrderDrawerProps {
 /** `commit_not_verified_by_ci` is what the same rejection was called before FR-087. */
 const COMMIT_REJECTION_CODES: ReadonlySet<string> = new Set(['commit_rejected', 'commit_not_verified_by_ci']);
 
-function commitRejectedMessage(workOrderId: string): string {
-  return `El servidor rechazó ese commit. Su mensaje tiene que llevar el trailer Refs: ${workOrderId}; si el servidor todavía no lo conoce, pegá el SHA completo de 40 caracteres.`;
-}
-
 export function OrderDrawer({ orgSlug, projectSlug, workOrderId, onClose, onChanged }: OrderDrawerProps): ReactElement {
   const { show } = useToast();
+  const messages = ordenesMessages();
+  const t = messages.drawer;
   const [context, setContext] = useState<WorkOrderContextDto | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const profileQuery = useApiQuery('profile', () => getProfile(), []);
@@ -69,7 +68,7 @@ export function OrderDrawer({ orgSlug, projectSlug, workOrderId, onClose, onChan
       const result = await claimWorkOrder(orgSlug, projectSlug, workOrderId, assignee);
       setClaimOpen(false);
       onChanged();
-      show(`Orden tomada: asignada a ${result.assignedTo}`, { tone: 'success' });
+      show(t.claimed(result.assignedTo), { tone: 'success' });
       load();
     } catch (err) {
       setClaimError(errorMessage(err));
@@ -85,11 +84,11 @@ export function OrderDrawer({ orgSlug, projectSlug, workOrderId, onClose, onChan
       await completeWorkOrder(orgSlug, projectSlug, workOrderId, commitSha);
       onChanged();
       setCompleteOpen(false);
-      show('Orden completada', { tone: 'success' });
+      show(t.completed, { tone: 'success' });
       load();
     } catch (err) {
       const rejected = err instanceof ApiClientError && COMMIT_REJECTION_CODES.has(err.code);
-      setCompleteError(rejected ? commitRejectedMessage(workOrderId) : errorMessage(err));
+      setCompleteError(rejected ? t.commitRejected(workOrderId) : errorMessage(err));
     } finally {
       setCompleting(false);
     }
@@ -102,7 +101,7 @@ export function OrderDrawer({ orgSlug, projectSlug, workOrderId, onClose, onChan
       await archiveWorkOrder(orgSlug, projectSlug, workOrderId, input);
       setArchiveOpen(false);
       onChanged();
-      show('Orden cancelada', { tone: 'success' });
+      show(t.cancelled, { tone: 'success' });
       load();
     } catch (err) {
       // No silent hiding: whatever the server answered (missing `archive_work_order`, a lifecycle
@@ -130,24 +129,24 @@ export function OrderDrawer({ orgSlug, projectSlug, workOrderId, onClose, onChan
             <div className={styles.footer}>
               {canClaim ? (
                 <Button type="button" variant="primary" onClick={() => setClaimOpen(true)}>
-                  Tomar orden
+                  {messages.claim.title}
                 </Button>
               ) : null}
               {canComplete ? (
                 <Button type="button" variant="primary" onClick={() => setCompleteOpen(true)}>
-                  Completar
+                  {messages.complete.confirm}
                 </Button>
               ) : null}
               {canArchive ? (
                 <Button type="button" variant="secondary" onClick={() => setArchiveOpen(true)}>
-                  Cancelar orden
+                  {messages.archive.title}
                 </Button>
               ) : null}
             </div>
           ) : undefined
         }
       >
-        {loadError ? <ErrorState title="No pudimos cargar la orden" body={loadError} onRetry={load} /> : null}
+        {loadError ? <ErrorState title={t.loadError} body={loadError} onRetry={load} /> : null}
         {!context && !loadError ? <Skeleton rows={4} /> : null}
         {context ? (
           <div className={styles.body}>
@@ -166,10 +165,10 @@ export function OrderDrawer({ orgSlug, projectSlug, workOrderId, onClose, onChan
               <span className={styles.assignee}>
                 {context.workOrder.assignedTo ? (
                   <>
-                    Asignada a <span className="id">{context.workOrder.assignedTo}</span>
+                    {t.assignedTo} <span className="id">{context.workOrder.assignedTo}</span>
                   </>
                 ) : (
-                  'Sin asignar'
+                  messages.unassigned
                 )}
               </span>
             </div>
@@ -177,21 +176,21 @@ export function OrderDrawer({ orgSlug, projectSlug, workOrderId, onClose, onChan
             {context.drift.length > 0 ? (
               <div className={styles.driftBox}>
                 <Severity severity="error" />
-                <span>Esta orden quedó fuera de sincronía: revisá los criterios antes de retomarla.</span>
+                <span>{t.drift}</span>
               </div>
             ) : null}
 
             {status === 'archived' ? <CancellationSection workOrder={context.workOrder} /> : null}
 
             <section className={styles.section}>
-              <h3 className={styles.sectionTitle}>Objetivo</h3>
+              <h3 className={styles.sectionTitle}>{t.objective}</h3>
               <p className={styles.objective}>{context.workOrder.body}</p>
             </section>
 
             <section className={styles.section}>
-              <h3 className={styles.sectionTitle}>Criterios de aceptación</h3>
+              <h3 className={styles.sectionTitle}>{t.criteria}</h3>
               {context.workOrder.acceptanceCriteria.length === 0 ? (
-                <p className={styles.empty}>Esta orden no tiene criterios de aceptación explícitos.</p>
+                <p className={styles.empty}>{t.noCriteria}</p>
               ) : (
                 <ul className={styles.criteria}>
                   {context.workOrder.acceptanceCriteria.map((criterion) => (
@@ -202,16 +201,16 @@ export function OrderDrawer({ orgSlug, projectSlug, workOrderId, onClose, onChan
             </section>
 
             <section className={styles.section}>
-              <h3 className={styles.sectionTitle}>Código gobernado</h3>
+              <h3 className={styles.sectionTitle}>{t.code}</h3>
               {context.code.length === 0 ? (
-                <p className={styles.empty}>Todavía no hay código gobernado para esta orden.</p>
+                <p className={styles.empty}>{t.noCode}</p>
               ) : (
                 <ul className={styles.paths}>
                   {context.code.map((ref) => (
                     <li key={ref.key} className={styles.pathRow}>
                       <span className={`id ${styles.pathText}`}>{ref.path}</span>
                       <span className={[styles.pathStatus, ref.status === 'out_of_sync' ? styles.pathOutOfSync : styles.pathSynced].join(' ')}>
-                        {ref.status === 'out_of_sync' ? 'Fuera de sincronía' : 'Sincronizado'}
+                        {ref.status === 'out_of_sync' ? t.outOfSync : t.synced}
                       </span>
                     </li>
                   ))}
@@ -220,9 +219,9 @@ export function OrderDrawer({ orgSlug, projectSlug, workOrderId, onClose, onChan
             </section>
 
             <section className={styles.section}>
-              <h3 className={styles.sectionTitle}>Commits</h3>
+              <h3 className={styles.sectionTitle}>{t.commits}</h3>
               {context.commits.length === 0 ? (
-                <p className={styles.empty}>Todavía no hay commits para esta orden.</p>
+                <p className={styles.empty}>{t.noCommits}</p>
               ) : (
                 <ul className={styles.commits}>
                   {context.commits.map((commit) => (

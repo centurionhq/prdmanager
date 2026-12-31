@@ -11,6 +11,7 @@ import type { ApiQueryStatus } from '../../api/use-api-query.js';
 import { ErrorState, Skeleton } from '../../components/index.js';
 import { KpiItems } from './KpiItems.js';
 import styles from './KpiStrip.module.css';
+import { kpiMessages } from './kpi.messages.js';
 
 interface KpiStripProps {
   readonly metrics: SuccessMetricsDto | undefined;
@@ -27,18 +28,19 @@ interface KpiStripProps {
  * it) and, awaiting the first CI report, collapses into a single line that points at how to connect.
  */
 export function KpiStrip({ metrics, status, error, onRetry, awaitingFirstReport, orgSlug, projectSlug }: KpiStripProps): ReactElement {
+  const t = kpiMessages();
   if (status === 'error') {
     return (
-      <section aria-label="Indicadores de la planta" className={styles.kpiStrip}>
+      <section aria-label={t.indicators} className={styles.kpiStrip}>
         <div className={styles.stripPlate}>
-          <ErrorState title="No pudimos cargar los indicadores" body={errorMessage(error)} onRetry={onRetry} />
+          <ErrorState title={t.loadError} body={errorMessage(error)} onRetry={onRetry} />
         </div>
       </section>
     );
   }
   if (status === 'cargando' || metrics === undefined) {
     return (
-      <section aria-label="Indicadores de la planta" className={styles.kpiStrip}>
+      <section aria-label={t.indicators} className={styles.kpiStrip}>
         <div className={styles.stripPlate}>
           <Skeleton rows={1} columns={5} />
         </div>
@@ -47,11 +49,11 @@ export function KpiStrip({ metrics, status, error, onRetry, awaitingFirstReport,
   }
   if (awaitingFirstReport) {
     return (
-      <section aria-label="Indicadores de la planta" className={styles.kpiStrip}>
+      <section aria-label={t.indicators} className={styles.kpiStrip}>
         <div className={styles.stripPlate}>
-          <p className={styles.kpiFirstReport}>Todavía no hay reporte de CI: los indicadores llegan con el primero</p>
+          <p className={styles.kpiFirstReport}>{t.firstReport}</p>
           <Link className={styles.kpiFirstReportLink} to={`/o/${orgSlug}/p/${projectSlug}/construir/developer`}>
-            Conectar mi entorno
+            {t.connect}
           </Link>
         </div>
       </section>

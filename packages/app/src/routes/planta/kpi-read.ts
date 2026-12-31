@@ -3,6 +3,7 @@
  * separately (moved out of `Planta.tsx` by WO-874).
  */
 import type { SuccessMetricsDto } from '@prdm/contracts';
+import { kpiMessages } from './kpi.messages.js';
 
 export type UntracedCommits = SuccessMetricsDto['traceability']['untracedCommits'];
 export type UntracedCommit = UntracedCommits['items'][number];
@@ -80,7 +81,7 @@ export function readBusinessCaseBreakdown(traceability: SuccessMetricsDto['trace
 
 /** WO-742 (SDD-102 D5): the accessible name conjugates the verb; the visible note keeps its "faltan N" mechanic. */
 export function missingTracedCopy(missing: number): string {
-  return missing === 1 ? 'falta 1' : `faltan ${missing}`;
+  return kpiMessages().missingAccessible(missing);
 }
 
 /** The `total` of a long-tail block of the median (`unmeasured`, `slowest`) when there is something to say. */
