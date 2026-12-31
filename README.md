@@ -1,8 +1,41 @@
-# prdmanager — a product graph your coding agent can work from
+# prdmanager
 
-**Keep product decisions, designs, tasks and code connected, and let AI assistants use them over MCP.**
+**Your coding agent knows how to write the code. prdmanager tells it why.**
 
-prdmanager links business cases, requirements (PRDs), architecture documents (SDD/ADR), work orders, feedback and the files they govern in one graph. Claude Code, or any MCP client, reads the context of a task before writing code, and the server flags when documents and code drift apart.
+[![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSING.md)
+[![Release](https://img.shields.io/github/v/release/centurionhq/prdmanager)](https://github.com/centurionhq/prdmanager/releases)
+[![Good first issues](https://img.shields.io/github/issues/centurionhq/prdmanager/good%20first%20issue)](https://github.com/centurionhq/prdmanager/contribute)
+
+A self-hosted **product graph for AI-assisted development**: business case, requirements, architecture, work orders and code, linked together and served to Claude Code (or any MCP client) over MCP.
+
+[Quick start](#quick-start) · [How it works](#how-it-works) · [Connect Claude Code](#connect-claude-code) · [Contribute](#contributing)
+
+![Overview: each initiative and the station it is at](docs/images/overview.png)
+
+<sub>Screenshots use fictional demo data.</sub>
+
+## The problem
+
+Agents write code fast. The reasons behind that code live somewhere else: a doc nobody updated, a chat thread, a ticket that says "fix checkout". So the agent guesses, and weeks later nobody can answer:
+
+- Why does this code exist, and who asked for it?
+- Which requirement and which design decision does it follow?
+- Is that document still true?
+- What did the agent actually deliver, and in which commit?
+
+prdmanager turns those answers into data with rules, instead of habits people are expected to keep.
+
+## What it is for
+
+| Goal | How |
+|---|---|
+| **Nothing gets built without a reason** | A business case needs evidence and a requirement needs a business case before either is published. |
+| **The agent works with context, not guesses** | It claims a work order and receives the requirement, the architecture, the approved screens and the files it governs. |
+| **Every change is traceable** | Commits on governed code carry `Refs: WO-n`, and a work order is only completed with its commit. |
+| **Documents do not rot in silence** | When code and its design drift apart, it shows up in a report. |
+| **Decisions stay accountable** | Publishing needs the admin role. Cancelling work requires a name and a reason. |
+
+## How it works
 
 ```mermaid
 flowchart LR
@@ -16,13 +49,23 @@ flowchart LR
   AI[Claude Code / MCP client] -. reads context .-> WO
 ```
 
-![Overview: each initiative and the station it is at](docs/images/overview.png)
+1. **Capture** an idea or a piece of feedback.
+2. **Justify** it with a business case: problem, expected impact, success metric, cost.
+3. **Specify and design** it. Publishing the design turns its task list into work orders.
+4. **Build.** The agent claims a work order, reads its context and commits with `Refs: WO-n`.
+5. **Close** it with that commit. The chain from business case to code stays queryable.
 
-<sub>Screenshots use fictional demo data.</sub>
+With the Claude Code plugin, step 4 is one sentence:
 
-> **Status:** early and under active development. The web app's interface is currently in Spanish.
+```text
+> Implement WO-12
+```
 
-## What you get
+The plugin ships three skills (`new-initiative`, `implement-wo`, `close-wo`) and hooks that check the `Refs:` trailer on commits and the commit before a work order is closed.
+
+> **Status:** early and under active development. The web app's interface is currently in Spanish ([help translate it](https://github.com/centurionhq/prdmanager/issues/168)).
+
+## Features
 
 - **Traceability by rule.** Publishing a document checks its links and sections; a design produces its work orders from its task list.
 - **Context for agents.** An MCP server and a Claude Code plugin hand the agent the requirement, the architecture and the approved screens of the work order it is implementing.
@@ -90,12 +133,20 @@ Set the token with `/plugin configure centurion@centurion`, restart Claude Code 
 
 ## Documentation
 
-- [Detailed guide](docs/guide.es.md) (Spanish): lifecycle rules, CLI, CI, tests and environment variables.
+- [Detailed guide](docs/guide.es.md) (Spanish, [translation wanted](https://github.com/centurionhq/prdmanager/issues/166)): lifecycle rules, CLI, CI, tests and environment variables.
 - [Operations](docs/model/node-removal.md) (Spanish): running as systemd units, deploying and rolling back.
 
 ## Contributing
 
-Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and [SECURITY.md](SECURITY.md) before reporting a vulnerability.
+Issues and pull requests are welcome. Good places to start:
+
+- [Chat labels for two design tools](https://github.com/centurionhq/prdmanager/issues/165)
+- [Mermaid diagrams in the document view](https://github.com/centurionhq/prdmanager/issues/167)
+- [Translate the detailed guide](https://github.com/centurionhq/prdmanager/issues/166)
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and [SECURITY.md](SECURITY.md) before reporting a vulnerability.
+
+If linking product decisions to code is something you want for your team, **star the repository**: it helps others find it.
 
 ## License
 
