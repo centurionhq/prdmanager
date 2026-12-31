@@ -1,6 +1,6 @@
 /**
  * PRD-008 §4.3 (WO-408): pure orchestration pieces for `scripts/hooks/pre-commit`, split out the same
- * way WO-409 split `pre-push` from `pre-push-lib.mjs` -- so `packages/server/tests/unit/pre-commit-hook.
+ * way WO-409 split `pre-push` from `pre-push-lib.mjs` -- so `scripts/tests/pre-commit-hook.
  * test.ts` can exercise the staged-file filtering logic directly, without spawning git or running
  * typecheck/vitest for real. `scripts/hooks/pre-commit` itself stays a thin script that wires these pure
  * functions to real `spawnSync` calls.

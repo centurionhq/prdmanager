@@ -1,17 +1,15 @@
-# PRD-050 / SDD-179: systemd --user unit of the collaborative documents in Rust, a process apart from the
-# gateway. A template: nothing installs it, and it serves nothing until the gateway has
-# PRDM_GATEWAY_COLLAB_UPSTREAM and the database says Rust owns the collaboration.
-# How to enable and roll back: docs/model/collab-cutover.md. REPO_ROOT is the live checkout, after
-# `cargo build --release`.
+# systemd --user unit of the collaborative documents (`prdm-collab`), a process apart from the server so that a
+# deploy of one does not drop the open editors longer than it has to. A template: nothing installs it.
+# docs/model/node-removal.md. REPO_ROOT is the live checkout, after `cargo build --release`.
 
 [Unit]
-Description=prdmanager collaboration (prdm-collab, Rust) -- loopback only, behind the gateway
+Description=prdmanager collaboration (prdm-collab, Rust) -- loopback only, behind prdm-server
 After=network.target docker.service
 
 [Service]
 Type=simple
 WorkingDirectory=REPO_ROOT
-# The same file and so the same values as Node: DATABASE_URL, BETTER_AUTH_SECRET, PRDM_PUBLIC_URL,
+# Configuration: DATABASE_URL, BETTER_AUTH_SECRET, PRDM_PUBLIC_URL,
 # PRDM_TRUSTED_ORIGINS, PRDM_COLLAB_MAX_*, PRDM_COLLAB_INTERNAL_SECRET (without it there is no internal API,
 # on 127.0.0.1:4613).
 EnvironmentFile=REPO_ROOT/.env

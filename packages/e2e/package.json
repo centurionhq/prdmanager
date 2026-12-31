@@ -1,0 +1,23 @@
+{
+  "name": "@prdm/e2e",
+  "version": "0.2.0",
+  "description": "Playwright journeys over the Rust stack (prdm-server and prdm-collab) with a fake model",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "@prdm/contracts": "0.2.0"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "4.13.0",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "@playwright/test": "1.63.0",
+    "@types/pg": "8.23.1",
+    "falkordb": "6.6.2",
+    "fflate": "0.8.4",
+    "jose": "6.2.12",
+    "pg": "8.23.0"
+  }
+}

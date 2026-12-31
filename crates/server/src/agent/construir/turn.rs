@@ -452,9 +452,6 @@ async fn run(
         design: Arc::default(),
         org_slug: params.get("org_slug").cloned().unwrap_or_default(),
     };
-    if shared.settings.design_turns {
-        scope.design.offer_all();
-    }
     let events = Events::default();
     let learned = Arc::new(Learned::default());
     let side = Meter::default();

@@ -6,7 +6,7 @@ use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 
 const BUDGET: &str = include_str!("../../../docs/model/memory-budget.json");
-const UNIT: &str = include_str!("../deploy/prdm-gateway.service.template");
+const UNIT: &str = include_str!("../deploy/prdm-server.service.template");
 
 #[test]
 fn the_unit_caps_the_gateway_at_its_budgeted_maximum() {
@@ -41,7 +41,8 @@ fn the_idle_gateway_stays_within_its_memory_budget() {
         Command::new(env!("CARGO_BIN_EXE_prdm-server"))
             .env_clear()
             .env("PRDM_GATEWAY_LISTEN", "127.0.0.1:0")
-            // As deployed: with these the routes are served here. Nothing connects until asked.
+            // With these there are routes to build. The switches the server turns on by itself are off:
+            // several open a connection at startup, and nothing answers at these addresses.
             .env("DATABASE_URL", "postgres://unused@127.0.0.1:1/unused")
             .env(
                 "BETTER_AUTH_SECRET",
@@ -50,6 +51,13 @@ fn the_idle_gateway_stays_within_its_memory_budget() {
             .env("PRDM_PUBLIC_URL", "http://localhost:4601")
             .env("FALKORDB_PASSWORD", "unused")
             .env("DEEPSEEK_API_KEY", "unused")
+            .envs(
+                [
+                    "AGENT", "AUTH", "DESIGN", "EXPORTS", "LIVEDOC", "ROUTES", "STATIC",
+                ]
+                .map(|name| (format!("PRDM_GATEWAY_{name}"), "0")),
+            )
+            .env("PRDM_RUST_JOB_LANES", "")
             .stdout(Stdio::piped())
             .spawn()
             .unwrap(),

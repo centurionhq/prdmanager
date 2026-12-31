@@ -7,7 +7,6 @@ mod construir;
 mod conversations;
 pub(crate) mod document;
 mod prompt;
-mod relay;
 mod routes;
 pub(crate) mod schema;
 mod store;
@@ -37,9 +36,6 @@ pub(crate) struct Settings {
     requests_per_minute: u32,
     /// `PRDM_AGENT_DOCUMENT_REVIEW=1`: a second reader after what Construir writes.
     document_review: bool,
-    /// `PRDM_RUST_DESIGN_TURNS=1`: Construir turns about designs are answered here too. Off by default:
-    /// the tools of design systems, export, import and data sources are still only Node's.
-    design_turns: bool,
     /// One turn per person in this process, whichever chat asks.
     turns: Turns,
 }
@@ -103,7 +99,6 @@ impl Settings {
             reservation_tokens: positive(&var, "PRDM_AGENT_CHAT_RESERVATION_TOKENS", 160_000)?,
             requests_per_minute: positive(&var, "PRDM_AGENT_RPM_PER_USER", 10)?,
             document_review: var("PRDM_AGENT_DOCUMENT_REVIEW").as_deref() == Some("1"),
-            design_turns: var("PRDM_RUST_DESIGN_TURNS").as_deref() == Some("1"),
             turns: Turns::default(),
         })))
     }
@@ -135,11 +130,10 @@ pub(crate) async fn drain(settings: &Settings, now: bool) {
     }
 }
 
-/// The agent's routes, and apart the relay of Construir's turns to `upstream`, which goes after the
-/// gateway's layers: what Node answers comes back as it sent it.
+/// The agent's routes, and apart the turns of Construir, which go after the layers of the other routes:
+/// they finish their own answers.
 pub(crate) fn router(
     settings: &state::Settings,
-    upstream: axum::Router,
     headers: SecurityHeaders,
 ) -> (Router<AppState>, Router<AppState>) {
     let off = || (Router::new(), Router::new());
@@ -158,7 +152,7 @@ pub(crate) fn router(
     let llm = match deepseek::DeepSeek::new(config) {
         Ok(llm) => llm,
         Err(error) => {
-            tracing::error!(%error, "the agent chat is left to Node");
+            tracing::error!(%error, "the agent chat is not served");
             return off();
         }
     };
@@ -173,21 +167,15 @@ pub(crate) fn router(
         "/api/app/organizations/{org_slug}/projects/{project_slug}/documents/{doc_id}/agent";
     let construir_base =
         "/api/app/organizations/{org_slug}/projects/{project_slug}/construir/conversations";
-    // Construir reads and writes the live document, so it needs Rust to own the collaboration.
-    // Construir reads and writes the live document, so it is answered here only when Rust owns the
-    // collaboration; without it its turns are relayed to Node.
+    // Construir reads and writes the live document: served only with the live routes on.
     let turn = format!("{construir_base}/{{conversation_id}}");
-    let (construir, relayed) = if live_routes {
-        let upstream = relay::Upstream(upstream);
-        let relayed = construir::turns(shared.clone(), upstream, headers, &turn);
-        (construir::router(shared.clone()), relayed)
+    let (construir, turns) = if live_routes {
+        (
+            construir::router(shared.clone()),
+            construir::turns(shared.clone(), headers, &turn),
+        )
     } else {
-        let relayed = Router::new()
-            .route(&format!("{turn}/messages"), post(relay::construir_turn))
-            .layer(Extension(relay::Upstream(upstream)))
-            .layer(Extension(headers))
-            .layer(Extension(shared.clone()));
-        (Router::new(), relayed)
+        (Router::new(), Router::new())
     };
     let routes = Router::new()
         .route(construir_base, post(conversations::create))
@@ -200,7 +188,7 @@ pub(crate) fn router(
         .layer(Extension(shared))
         .merge(uploads::router(renderer))
         .merge(construir);
-    (routes, relayed)
+    (routes, turns)
 }
 
 #[cfg(test)]

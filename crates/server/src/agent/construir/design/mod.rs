@@ -201,35 +201,11 @@ pub(super) struct DesignTurn {
     pub(super) info: OnceLock<Info>,
     done: Mutex<Done>,
     talk_only: OnceLock<()>,
-    all: OnceLock<()>,
 }
 
 impl DesignTurn {
     pub(super) fn done(&self) -> MutexGuard<'_, Done> {
         self.done.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// With the turns over designs on, the tools of design systems, export, import, data sources and
-    /// own content are offered too.
-    pub(super) fn offer_all(&self) {
-        let _ = self.all.set(());
-    }
-
-    pub(super) fn offers(&self, name: &str) -> bool {
-        const ONLY_WITH_DESIGNS: [&str; 11] = [
-            "propose_variants",
-            "propose_variant_choice",
-            "list_data_sources",
-            "propose_own_content",
-            "propose_duplicate",
-            "propose_export",
-            "propose_import",
-            "find_design_systems",
-            "show_design_system",
-            "propose_design_system",
-            "edit_design_system",
-        ];
-        self.all.get().is_some() || !ONLY_WITH_DESIGNS.contains(&name)
     }
 
     /// The turn that follows a card with another card: it has nothing to do but say so.

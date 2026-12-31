@@ -9,7 +9,7 @@ import type { CliDeps } from '../program.js';
 function currentProjectId(root: string): string {
   try {
     const mode = detectProjectFileMode(root);
-    if (mode.kind === 'none') throw new CliError('no .prdm.yaml found; run `prdm init` or `prdm link` first');
+    if (mode.kind === 'none') throw new CliError('no .prdm.yaml found; run `prdm link` first');
     if (mode.kind === 'remote') return mode.file.project.id;
     return parseProjectFile(readFileSync(join(root, '.prdm.yaml'), 'utf8')).project.id;
   } catch (err) {

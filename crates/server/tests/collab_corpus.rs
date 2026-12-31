@@ -569,8 +569,7 @@ fn deeply_nested(guarded: bool) {
 /// clock past what the server has). The roots and contents are those of the schema; the origins reach into
 /// parts of the document they should not, and the second rewrites clocks of the first. `yrs` 0.28.2 then
 /// read freed memory; `crates/yrs-patched` discards the items that cross lists. Shrunk from random updates;
-/// without `MALLOC_PERTURB_` it usually went unnoticed, which is worse. The same bytes are in
-/// `collab_battery.mjs`.
+/// without `MALLOC_PERTURB_` it usually went unnoticed, which is worse.
 fn crossed_origins() {
     let updates: [&[u8]; 3] = [
         &[

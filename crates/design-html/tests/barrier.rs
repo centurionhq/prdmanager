@@ -1,4 +1,4 @@
-//! What the library must not let through or must refuse, without Node. Parity with the TypeScript is
+//! What the library must not let through or must refuse. What it answers to everything else is in
 //! `differential.rs`.
 
 use std::fs;
@@ -14,8 +14,7 @@ fn served(source: &str) -> String {
 
 #[test]
 fn serves_nothing_that_runs_or_leaves_from_the_hostile_screens() {
-    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../packages/server/tests/fixtures/malicious-design");
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/malicious-design");
     let mut read = 0;
     for entry in fs::read_dir(fixtures).expect("the fixtures") {
         let path = entry.expect("a fixture").path();

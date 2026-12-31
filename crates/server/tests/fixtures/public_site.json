@@ -1,0 +1,751 @@
+[
+ {
+  "method": "GET",
+  "path": "/",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "<!doctype html><head><meta name=\"csp-nonce\" content=\"\" /></head>"
+ },
+ {
+  "method": "HEAD",
+  "path": "/",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/index.html",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "text/html; charset=utf-8",
+   "cache-control": "public, max-age=0",
+   "etag": "W/\"40-18bcfe56800\"",
+   "last-modified": "Tue, 14 Nov 2023 22:13:20 GMT",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "<!doctype html><head><meta name=\"csp-nonce\" content=\"\" /></head>"
+ },
+ {
+  "method": "HEAD",
+  "path": "/index.html",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "text/html; charset=utf-8",
+   "cache-control": "public, max-age=0",
+   "etag": "W/\"40-18bcfe56800\"",
+   "last-modified": "Tue, 14 Nov 2023 22:13:20 GMT",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/login",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "<!doctype html><head><meta name=\"csp-nonce\" content=\"\" /></head>"
+ },
+ {
+  "method": "HEAD",
+  "path": "/login",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/o/acme/p/web/arbol/PRD-1?x=1",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "<!doctype html><head><meta name=\"csp-nonce\" content=\"\" /></head>"
+ },
+ {
+  "method": "HEAD",
+  "path": "/o/acme/p/web/arbol/PRD-1?x=1",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/o/acme/",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "<!doctype html><head><meta name=\"csp-nonce\" content=\"\" /></head>"
+ },
+ {
+  "method": "HEAD",
+  "path": "/o/acme/",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/nope",
+  "with": [],
+  "status": 404,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "<!doctype html><head><meta name=\"csp-nonce\" content=\"\" /></head>"
+ },
+ {
+  "method": "HEAD",
+  "path": "/nope",
+  "with": [],
+  "status": 404,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/assets/index-a1b2.js",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "application/javascript; charset=utf-8",
+   "cache-control": "public, max-age=31536000, immutable",
+   "etag": "W/\"a28-18bcfe56800\"",
+   "last-modified": "Tue, 14 Nov 2023 22:13:20 GMT",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "console.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\n"
+ },
+ {
+  "method": "HEAD",
+  "path": "/assets/index-a1b2.js",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "application/javascript; charset=utf-8",
+   "cache-control": "public, max-age=31536000, immutable",
+   "etag": "W/\"a28-18bcfe56800\"",
+   "last-modified": "Tue, 14 Nov 2023 22:13:20 GMT",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/assets/style-c3.css",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "text/css; charset=utf-8",
+   "cache-control": "public, max-age=31536000, immutable",
+   "etag": "W/\"6-18bcfe56800\"",
+   "last-modified": "Tue, 14 Nov 2023 22:13:20 GMT",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "body{}"
+ },
+ {
+  "method": "HEAD",
+  "path": "/assets/style-c3.css",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "text/css; charset=utf-8",
+   "cache-control": "public, max-age=31536000, immutable",
+   "etag": "W/\"6-18bcfe56800\"",
+   "last-modified": "Tue, 14 Nov 2023 22:13:20 GMT",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/assets/gone.js",
+  "with": [],
+  "status": 404,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "<!doctype html><head><meta name=\"csp-nonce\" content=\"\" /></head>"
+ },
+ {
+  "method": "HEAD",
+  "path": "/assets/gone.js",
+  "with": [],
+  "status": 404,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/assets",
+  "with": [],
+  "status": 404,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "<!doctype html><head><meta name=\"csp-nonce\" content=\"\" /></head>"
+ },
+ {
+  "method": "HEAD",
+  "path": "/assets",
+  "with": [],
+  "status": 404,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/favicon.svg",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "image/svg+xml",
+   "cache-control": "public, max-age=0",
+   "etag": "W/\"6-18bcfe56800\"",
+   "last-modified": "Tue, 14 Nov 2023 22:13:20 GMT",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "<svg/>"
+ },
+ {
+  "method": "HEAD",
+  "path": "/favicon.svg",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "image/svg+xml",
+   "cache-control": "public, max-age=0",
+   "etag": "W/\"6-18bcfe56800\"",
+   "last-modified": "Tue, 14 Nov 2023 22:13:20 GMT",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/a%20b.txt",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "text/plain; charset=utf-8",
+   "cache-control": "public, max-age=0",
+   "etag": "W/\"6-18bcfe56800\"",
+   "last-modified": "Tue, 14 Nov 2023 22:13:20 GMT",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "spaces"
+ },
+ {
+  "method": "HEAD",
+  "path": "/a%20b.txt",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "text/plain; charset=utf-8",
+   "cache-control": "public, max-age=0",
+   "etag": "W/\"6-18bcfe56800\"",
+   "last-modified": "Tue, 14 Nov 2023 22:13:20 GMT",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/assets/..%2f..%2fetc/passwd",
+  "with": [],
+  "status": 404,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "<!doctype html><head><meta name=\"csp-nonce\" content=\"\" /></head>"
+ },
+ {
+  "method": "HEAD",
+  "path": "/assets/..%2f..%2fetc/passwd",
+  "with": [],
+  "status": 404,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/api",
+  "with": [],
+  "status": 404,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "<!doctype html><head><meta name=\"csp-nonce\" content=\"\" /></head>"
+ },
+ {
+  "method": "HEAD",
+  "path": "/api",
+  "with": [],
+  "status": 404,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/api/health",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "application/json; charset=utf-8",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "{\"status\":\"ok\"}"
+ },
+ {
+  "method": "HEAD",
+  "path": "/api/health",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "application/json; charset=utf-8",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/api/health/turns",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "application/json; charset=utf-8",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "{\"busy\":false}"
+ },
+ {
+  "method": "HEAD",
+  "path": "/api/health/turns",
+  "with": [],
+  "status": 200,
+  "headers": {
+   "content-type": "application/json; charset=utf-8",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/api/nope",
+  "with": [],
+  "status": 404,
+  "headers": {
+   "content-type": "application/json; charset=utf-8",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"route not found\"}}"
+ },
+ {
+  "method": "HEAD",
+  "path": "/api/nope",
+  "with": [],
+  "status": 404,
+  "headers": {
+   "content-type": "application/json; charset=utf-8",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/collab-not",
+  "with": [],
+  "status": 404,
+  "headers": {
+   "content-type": "application/json; charset=utf-8",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"route not found\"}}"
+ },
+ {
+  "method": "HEAD",
+  "path": "/collab-not",
+  "with": [],
+  "status": 404,
+  "headers": {
+   "content-type": "application/json; charset=utf-8",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/api/app/nope",
+  "with": [],
+  "status": 404,
+  "headers": {
+   "content-type": "application/json; charset=utf-8",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"route not found\"}}"
+ },
+ {
+  "method": "HEAD",
+  "path": "/api/app/nope",
+  "with": [],
+  "status": 404,
+  "headers": {
+   "content-type": "application/json; charset=utf-8",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "POST",
+  "path": "/api/nope",
+  "with": [
+   [
+    "content-length",
+    "0"
+   ]
+  ],
+  "status": 404,
+  "headers": {
+   "content-type": "application/json; charset=utf-8",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "{\"error\":{\"code\":\"not_found\",\"message\":\"route not found\"}}"
+ },
+ {
+  "method": "POST",
+  "path": "/nope",
+  "with": [
+   [
+    "content-length",
+    "0"
+   ]
+  ],
+  "status": 404,
+  "headers": {
+   "content-type": "text/html",
+   "cache-control": "no-cache",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "<!doctype html><head><meta name=\"csp-nonce\" content=\"\" /></head>"
+ },
+ {
+  "method": "GET",
+  "path": "/assets/index-a1b2.js",
+  "with": [
+   [
+    "if-none-match",
+    "W/\"a28-18bcfe56800\""
+   ]
+  ],
+  "status": 304,
+  "headers": {
+   "cache-control": "public, max-age=31536000, immutable",
+   "etag": "W/\"a28-18bcfe56800\"",
+   "last-modified": "Tue, 14 Nov 2023 22:13:20 GMT",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/assets/index-a1b2.js",
+  "with": [
+   [
+    "if-modified-since",
+    "Tue, 14 Nov 2023 22:13:20 GMT"
+   ]
+  ],
+  "status": 304,
+  "headers": {
+   "cache-control": "public, max-age=31536000, immutable",
+   "etag": "W/\"a28-18bcfe56800\"",
+   "last-modified": "Tue, 14 Nov 2023 22:13:20 GMT",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": ""
+ },
+ {
+  "method": "GET",
+  "path": "/assets/index-a1b2.js",
+  "with": [
+   [
+    "if-none-match",
+    "W/\"0-0\""
+   ]
+  ],
+  "status": 200,
+  "headers": {
+   "content-type": "application/javascript; charset=utf-8",
+   "cache-control": "public, max-age=31536000, immutable",
+   "etag": "W/\"a28-18bcfe56800\"",
+   "last-modified": "Tue, 14 Nov 2023 22:13:20 GMT",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "console.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\nconsole.log('centurion');\n"
+ },
+ {
+  "method": "GET",
+  "path": "/plugins/centurion.git/info/refs?service=git-receive-pack",
+  "with": [],
+  "status": 403,
+  "headers": {
+   "content-type": "application/json; charset=utf-8",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "{\"error\":{\"code\":\"forbidden\",\"message\":\"this repository is read-only\"}}"
+ },
+ {
+  "method": "GET",
+  "path": "/plugins/centurion.git/info/refs",
+  "with": [],
+  "status": 403,
+  "headers": {
+   "content-type": "application/json; charset=utf-8",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "{\"error\":{\"code\":\"forbidden\",\"message\":\"this repository is read-only\"}}"
+ },
+ {
+  "method": "POST",
+  "path": "/plugins/centurion.git/git-receive-pack",
+  "with": [
+   [
+    "content-length",
+    "0"
+   ]
+  ],
+  "status": 403,
+  "headers": {
+   "content-type": "application/json; charset=utf-8",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "{\"error\":{\"code\":\"forbidden\",\"message\":\"this repository is read-only\"}}"
+ },
+ {
+  "method": "POST",
+  "path": "/plugins/centurion.git/git-upload-pack",
+  "with": [
+   [
+    "content-length",
+    "0"
+   ]
+  ],
+  "status": 400,
+  "headers": {
+   "content-type": "application/json; charset=utf-8",
+   "content-security-policy": "default-src 'self'; script-src 'self'; style-src 'self' 'nonce-'; img-src 'self' data:; connect-src 'self' wss://centurion.example; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+   "x-content-type-options": "nosniff",
+   "referrer-policy": "no-referrer",
+   "strict-transport-security": "max-age=63072000; includeSubDomains; preload"
+  },
+  "body": "{\"error\":{\"code\":\"validation_error\",\"message\":\"unsupported content-type\"}}"
+ }
+]

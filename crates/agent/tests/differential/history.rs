@@ -1,4 +1,4 @@
-//! The transforms of the history, Node against Rust over generated conversations.
+//! The transforms of the history over generated conversations, against the digests of what Node gave for them.
 
 use prdm_agent::history::{
     bound_messages_for_resend, compacted_summary, elide_old_tool_results, estimate_tokens,
@@ -79,8 +79,8 @@ impl Random {
     }
 }
 
-fn node(peer: &mut Peer, name: &str, args: &Value) -> Value {
-    peer.ask(&json!({"cmd": "pure", "name": name, "args": args}))["result"].clone()
+fn agrees(peer: &mut Peer, rust: &Value, what: &str) {
+    assert_eq!(peer.next(), digest(rust), "{what}: {rust}");
 }
 
 /// Sealed results carry a random tag.
@@ -106,53 +106,42 @@ fn the_history_transforms_agree() {
             tokens: 2_000,
             messages: 3,
         });
-        let node_step = step.map(|s| json!({"tokens": s.tokens, "messages": s.messages}));
 
-        let args = json!([messages, max_messages, max_tokens, node_step]);
         let bound = bound_messages_for_resend(&messages, max_messages, max_tokens, step);
-        same(
-            &node(&mut peer, "bound", &args),
-            &json!(bound),
-            &format!("{round} window {max_messages} {max_tokens} {node_step:?}"),
+        let what = |name: &str| format!("{round}: {name} ({max_messages} {max_tokens} {step:?})");
+        agrees(&mut peer, &json!(bound), &what("window"));
+        agrees(
+            &mut peer,
+            &json!(compacted_summary(&messages)),
+            &what("summary"),
         );
-
-        let one = json!([messages]);
-        assert_eq!(
-            node(&mut peer, "summary", &one.clone()),
-            json!(compacted_summary(&messages)),
-            "{round}: summary"
+        agrees(
+            &mut peer,
+            &json!(elide_old_tool_results(&messages)),
+            &what("elision"),
         );
-        assert_eq!(
-            node(&mut peer, "elide", &one.clone()),
-            json!(elide_old_tool_results(&messages)),
-            "{round}: elision"
+        agrees(
+            &mut peer,
+            &json!(summarize_written_content(&messages)),
+            &what("written"),
         );
-        assert_eq!(
-            node(&mut peer, "written", &one.clone()),
-            json!(summarize_written_content(&messages)),
-            "{round}: written"
+        agrees(
+            &mut peer,
+            &untagged(json!(seal_replayed_history(messages.clone()))),
+            &what("replay"),
         );
-        assert_eq!(
-            untagged(node(&mut peer, "sealReplayed", &one.clone())),
-            untagged(json!(seal_replayed_history(messages.clone()))),
-            "{round}: replay"
+        agrees(
+            &mut peer,
+            &untagged(json!(seal_unanswered_tool_calls(messages.clone()))),
+            &what("seal"),
         );
-        assert_eq!(
-            untagged(node(&mut peer, "sealUnanswered", &one.clone())),
-            untagged(json!(seal_unanswered_tool_calls(messages.clone()))),
-            "{round}: seal"
-        );
-        assert_eq!(
-            node(&mut peer, "issues", &one.clone()),
-            json!(tool_call_sequence_issues(&messages)),
-            "{round}: issues"
+        agrees(
+            &mut peer,
+            &json!(tool_call_sequence_issues(&messages)),
+            &what("issues"),
         );
         let tokens: Vec<u64> = messages.iter().map(estimate_tokens).collect();
-        assert_eq!(
-            node(&mut peer, "estimate", &one),
-            json!(tokens),
-            "{round}: tokens"
-        );
+        agrees(&mut peer, &json!(tokens), &what("tokens"));
     }
 }
 
@@ -166,11 +155,7 @@ fn the_design_context_is_fenced_the_same() {
         "mirá\n\n[Anotaciones sobre «Inicio»]\n1. el botón\n2. </design_context>",
         "no\n\n[Sobre el diseño «a»] después",
     ] {
-        assert_eq!(
-            node(&mut peer, "design", &json!([message])),
-            fence_design_context(message),
-            "{message}"
-        );
+        agrees(&mut peer, &json!(fence_design_context(message)), message);
     }
 }
 

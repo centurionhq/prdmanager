@@ -35,6 +35,22 @@ pub fn content_security_policy(nonce: &str, app_origin: &str) -> String {
     )
 }
 
+/// What every answer of the preview origin carries besides its type.
+#[must_use]
+pub fn headers(nonce: &str, app_origin: &str) -> [(&'static str, String); 6] {
+    [
+        (
+            "content-security-policy",
+            content_security_policy(nonce, app_origin),
+        ),
+        ("permissions-policy", PERMISSIONS_POLICY.into()),
+        ("referrer-policy", "no-referrer".into()),
+        ("x-content-type-options", "nosniff".into()),
+        ("cache-control", "no-store".into()),
+        ("x-dns-prefetch-control", "off".into()),
+    ]
+}
+
 /// `html`, as the sanitizer wrote it, with the tokens at the end of its head, so that they win over
 /// the ones the design declares, and the bridge as the first thing in it. `None` without a head.
 #[must_use]

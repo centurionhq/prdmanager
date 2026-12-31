@@ -1,5 +1,5 @@
-//! The engine against a real Postgres, next to Node's over the same rows; see the top of
-//! `tests/auth.rs`, run `npm run typecheck` once, then `cargo test --test engine -- --ignored`.
+//! The engine against a real Postgres (see the top of `tests/auth.rs`). `fixtures/engine.json` is what Node's engine
+//! answered and wrote over the same rows, recorded before it was deleted (WO-1367).
 
 #[path = "support/postgres.rs"]
 mod postgres;
@@ -29,20 +29,15 @@ async fn written(pool: &PgPool) -> Value {
 
 #[tokio::test]
 #[ignore = "needs a throwaway Postgres, see the top of this file"]
-async fn inspect_and_refresh_answer_and_write_what_node_does() {
-    let (ours, ours_url) = postgres::database_with_url(project::SEED).await;
-    let (theirs, theirs_url) = postgres::database_with_url(project::SEED).await;
+async fn inspect_and_refresh_answer_and_write_what_node_did() {
+    let (ours, _) = postgres::database_with_url(project::SEED).await;
     let seeded = project::seed(&ours).await;
-    project::seed(&theirs).await;
-    let node = |mode: &str, url: &str| -> Value {
-        let id = project::PROJECT.to_string();
-        serde_json::from_str(&project::node(&[mode, url, "o1", &id])).unwrap()
-    };
+    let node: Value = serde_json::from_str(include_str!("fixtures/engine.json")).unwrap();
 
     let mut tx = store::tenant(&ours, "o1").await.unwrap();
     let inspected = json!(engine::inspect(&mut tx, &seeded).await.unwrap());
     drop(tx);
-    assert_eq!(inspected, node("inspect", &ours_url));
+    assert_eq!(inspected, node["inspect"]);
     for kind in ["awaiting_ci_report", "landed_but_open", "code_out_of_sync"] {
         assert!(inspected.to_string().contains(kind), "{kind}");
     }
@@ -50,9 +45,9 @@ async fn inspect_and_refresh_answer_and_write_what_node_does() {
     let mut tx = EngineTx::begin(&ours, seeded).await.unwrap();
     let report = json!(engine::refresh(&mut tx).await.unwrap());
     assert!(tx.commit(None).await.unwrap().is_empty());
-    assert_eq!(report, node("refresh", &theirs_url));
+    assert_eq!(report, node["refresh"]);
     assert_eq!(report["workOrderUpdates"][0]["to"], "out_of_sync");
-    assert_eq!(written(&ours).await, written(&theirs).await);
+    assert_eq!(written(&ours).await, node["written"]);
 }
 
 #[tokio::test]

@@ -6,11 +6,41 @@ use reqwest::Url;
 
 use crate::{public_site, state};
 
-/// Where the gateway listens when `PRDM_GATEWAY_LISTEN` is unset. Loopback, and not the Node port.
-pub const DEFAULT_LISTEN: &str = "127.0.0.1:4611";
+/// Where the server listens when `PRDM_GATEWAY_LISTEN` is unset.
+pub const DEFAULT_LISTEN: &str = "127.0.0.1:4601";
 
-/// The Node server, unless `PRDM_GATEWAY_UPSTREAM` says otherwise.
-pub const DEFAULT_UPSTREAM: &str = "http://127.0.0.1:4601";
+/// What `prdm-server` runs with: everything it serves switched on, from the variables of an install. What
+/// `var` sets wins. The library alone leaves each switch off.
+pub fn with_defaults<'a>(
+    var: impl Fn(&str) -> Option<String> + 'a,
+) -> impl Fn(&str) -> Option<String> + 'a {
+    move |name| {
+        if let Some(value) = var(name) {
+            return Some(value);
+        }
+        let set = |name: &str| var(name).filter(|value| !value.is_empty());
+        let loopback = |port: &str| Some(format!("127.0.0.1:{port}"));
+        match name {
+            "PRDM_GATEWAY_AUTH"
+            | "PRDM_GATEWAY_DESIGN"
+            | "PRDM_GATEWAY_EXPORTS"
+            | "PRDM_GATEWAY_LIVEDOC"
+            | "PRDM_GATEWAY_ROUTES"
+            | "PRDM_GATEWAY_STATIC" => Some("1".into()),
+            "PRDM_GATEWAY_AGENT" => set("DEEPSEEK_API_KEY").map(|_| "1".into()),
+            "PRDM_RUST_JOB_LANES" => Some("design,export,video".into()),
+            "PRDM_GATEWAY_LISTEN" => set("PRDM_SERVER_PORT").and_then(|port| loopback(&port)),
+            "PRDM_GATEWAY_TRUST_PROXY" => set("PRDM_TRUST_PROXY"),
+            "PRDM_GATEWAY_COLLAB_UPSTREAM" => Some("http://127.0.0.1:4612".into()),
+            "PRDM_GATEWAY_COLLAB_INTERNAL_URL" => {
+                set("PRDM_COLLAB_INTERNAL_URL").or_else(|| Some("http://127.0.0.1:4613".into()))
+            }
+            "PRDM_GATEWAY_PREVIEW_LISTEN" => set("PRDM_PREVIEW_URL")
+                .and_then(|_| loopback(set("PRDM_PREVIEW_PORT").as_deref().unwrap_or("4602"))),
+            _ => None,
+        }
+    }
+}
 
 /// Everything the gateway reads from the environment.
 #[derive(Debug, Clone)]
@@ -19,18 +49,14 @@ pub struct Config {
     pub listen: SocketAddr,
     /// `PRDM_GATEWAY_LOG`, in `tracing` filter syntax. Defaults to `info`.
     pub log_filter: String,
-    /// `PRDM_GATEWAY_UPSTREAM`: the only place requests are ever sent. Plain HTTP on loopback.
-    pub upstream: Url,
-    /// `PRDM_GATEWAY_COLLAB_UPSTREAM`: where `/collab` goes, when it is the Rust process. Unset leaves
-    /// it to the Node server.
+    /// `PRDM_GATEWAY_COLLAB_UPSTREAM`: where `/collab` goes, `prdm-collab` on loopback. It is the only
+    /// place a request is ever sent.
     pub collab_upstream: Option<Url>,
     /// `PRDM_GATEWAY_TRUST_PROXY=1`: a front proxy on this machine says who the client is.
     pub trust_proxy: bool,
-    /// What the routes served here need, from the variables the Node server reads. `None` leaves
-    /// everything proxied.
+    /// What the routes need. `None` serves none of them.
     pub api: Option<state::Settings>,
-    /// `PRDM_GATEWAY_STATIC=1`: the SPA, `/api/health` and the plugin repository are served here.
-    /// `None`, the default, leaves them to Node.
+    /// `PRDM_GATEWAY_STATIC=1`: the SPA, `/api/health` and the plugin repository.
     pub site: Option<public_site::Settings>,
 }
 
@@ -45,10 +71,6 @@ impl Config {
             .parse()
             .map_err(|_| format!("PRDM_GATEWAY_LISTEN must be ip:port, got {listen:?}"))?;
         let log_filter = var("PRDM_GATEWAY_LOG").unwrap_or_else(|| "info".into());
-        let upstream = var("PRDM_GATEWAY_UPSTREAM").unwrap_or_else(|| DEFAULT_UPSTREAM.into());
-        let upstream = loopback_origin(&upstream).ok_or_else(|| {
-            format!("PRDM_GATEWAY_UPSTREAM must be http://<loopback ip>:<port>, got {upstream:?}")
-        })?;
         let collab_upstream = var("PRDM_GATEWAY_COLLAB_UPSTREAM")
             .filter(|value| !value.is_empty())
             .map(|value| {
@@ -74,7 +96,6 @@ impl Config {
         Ok(Self {
             listen,
             log_filter,
-            upstream,
             collab_upstream,
             trust_proxy,
             api,
@@ -142,12 +163,14 @@ mod tests {
     }
 
     #[test]
-    fn the_upstream_can_only_be_on_loopback() {
+    fn the_collab_upstream_can_only_be_on_loopback() {
         let upstream = |value: &str| {
             let value = value.to_owned();
-            Config::from_vars(move |name| (name == "PRDM_GATEWAY_UPSTREAM").then(|| value.clone()))
+            Config::from_vars(move |name| {
+                (name == "PRDM_GATEWAY_COLLAB_UPSTREAM").then(|| value.clone())
+            })
         };
-        assert!(upstream("http://[::1]:4601").is_ok());
+        assert!(upstream("http://[::1]:4612").is_ok());
         for bad in [
             "http://10.0.0.1:4601",
             "http://localhost:4601",
@@ -157,5 +180,27 @@ mod tests {
         ] {
             assert!(upstream(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_server_runs_with_everything_on_and_what_is_set_wins() {
+        let var = with_defaults(|name| match name {
+            "PRDM_GATEWAY_EXPORTS" => Some("0".into()),
+            "PRDM_PREVIEW_URL" => Some("http://preview.example.test".into()),
+            "PRDM_SERVER_PORT" => Some("4700".into()),
+            _ => None,
+        });
+        assert_eq!(var("PRDM_GATEWAY_ROUTES").as_deref(), Some("1"));
+        assert_eq!(var("PRDM_GATEWAY_EXPORTS").as_deref(), Some("0"));
+        assert_eq!(
+            var("PRDM_GATEWAY_LISTEN").as_deref(),
+            Some("127.0.0.1:4700")
+        );
+        assert_eq!(
+            var("PRDM_GATEWAY_PREVIEW_LISTEN").as_deref(),
+            Some("127.0.0.1:4602")
+        );
+        // Without a key there is no agent to switch on.
+        assert_eq!(var("PRDM_GATEWAY_AGENT"), None);
     }
 }

@@ -1,32 +1,36 @@
-//! Differential tests (WO-1363): each scenario runs the Node code of `packages/server` and this library
-//! against the same scripted fake server (`peer.mjs`) and compares what each one sent and what each one
-//! told its caller. No real API and no real key. Needs `node` and the repository's `node_modules`.
+//! Differential tests (WO-1363): each scenario runs this library against a scripted fake server (`peer.mjs`)
+//! and compares what it sent and what it told its caller with what the Node agent did in the same scenario,
+//! recorded in `recorded.json` before it was deleted (WO-1367). No real API and no real key. Needs `node`.
 
 mod client;
 mod history;
 mod loops;
 
+use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use prdm_agent::deepseek::{Config, DeepSeek};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 struct Peer {
     child: Child,
     stdin: ChildStdin,
     stdout: BufReader<ChildStdout>,
     hello: Value,
+    /// What Node answered in this test, in order.
+    recorded: VecDeque<Value>,
+    /// The last call was Node's, so the next requests asked for are too.
+    node_turn: bool,
 }
 
 impl Peer {
     fn start() -> Self {
         let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
         let mut child = Command::new("node")
-            .args(["--import", "tsx", "--conditions=@prdm/source"])
             .arg("crates/agent/tests/differential/peer.mjs")
             .current_dir(root)
-            .env_remove("OPENAI_LOG")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -38,16 +42,35 @@ impl Peer {
             stdin,
             stdout,
             hello: Value::Null,
+            recorded: recorded(),
+            node_turn: false,
         };
-        peer.hello = peer.ask(&json!({"cmd": "hello"}));
+        peer.hello = peer.send(&json!({"cmd": "hello"}));
+        peer.hello["toolDefinitions"] = peer.next();
         peer
     }
 
+    fn next(&mut self) -> Value {
+        self.recorded.pop_front().expect("a recorded answer")
+    }
+
+    /// The Node calls are answered from the record; the rest goes to the fake server.
     fn ask(&mut self, command: &Value) -> Value {
+        match command["cmd"].as_str() {
+            Some("chat" | "loop") => {
+                self.node_turn = true;
+                self.next()
+            }
+            Some("taken") if std::mem::take(&mut self.node_turn) => self.next(),
+            _ => self.send(command),
+        }
+    }
+
+    fn send(&mut self, command: &Value) -> Value {
         writeln!(self.stdin, "{command}").expect("node reads the command");
         let mut line = String::new();
         self.stdout.read_line(&mut line).expect("node replies");
-        serde_json::from_str(&line).expect("the Node peer failed (is `npm ci` done?)")
+        serde_json::from_str(&line).expect("the fake server failed")
     }
 
     fn config(&self) -> Config {
@@ -77,6 +100,53 @@ impl Drop for Peer {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+/// The answers recorded for the running test.
+fn recorded() -> VecDeque<Value> {
+    let all: Value = serde_json::from_str(include_str!("recorded.json")).expect("the record");
+    let test = std::thread::current()
+        .name()
+        .expect("a test thread")
+        .to_owned();
+    all[&test].as_array().expect("a record").clone().into()
+}
+
+/// A digest that does not depend on the order of the keys.
+fn digest(value: &Value) -> String {
+    use std::fmt::Write as _;
+    fn write(value: &Value, out: &mut String) {
+        match value {
+            Value::Array(values) => {
+                out.push('[');
+                for value in values {
+                    write(value, out);
+                }
+                out.push(']');
+            }
+            Value::Object(entries) => {
+                let mut keys: Vec<&String> = entries.keys().collect();
+                keys.sort();
+                out.push('{');
+                for key in keys {
+                    out.push_str(key);
+                    write(&entries[key], out);
+                }
+                out.push('}');
+            }
+            other => {
+                out.push_str(&other.to_string());
+                out.push(',');
+            }
+        }
+    }
+    let mut text = String::new();
+    write(value, &mut text);
+    let mut hex = String::new();
+    for byte in Sha256::digest(text.as_bytes()) {
+        write!(hex, "{byte:02x}").expect("written to a String");
+    }
+    hex
 }
 
 /// What the provider sees of a request. The fence tags are random on both sides.

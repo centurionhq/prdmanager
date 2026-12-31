@@ -12,11 +12,12 @@ pub async fn serve(app: Router) -> SocketAddr {
     address
 }
 
+/// The server with no database, tunnelling `/collab` to `collab`.
 #[allow(dead_code)] // not every test binary starts one
-pub async fn gateway(upstream: SocketAddr, trust_proxy: bool) -> SocketAddr {
-    let upstream = format!("http://{upstream}");
+pub async fn gateway(collab: SocketAddr, trust_proxy: bool) -> SocketAddr {
+    let collab = format!("http://{collab}");
     let config = prdm_server::config::Config::from_vars(|name| match name {
-        "PRDM_GATEWAY_UPSTREAM" => Some(upstream.clone()),
+        "PRDM_GATEWAY_COLLAB_UPSTREAM" => Some(collab.clone()),
         "PRDM_GATEWAY_TRUST_PROXY" => Some(u8::from(trust_proxy).to_string()),
         _ => None,
     })

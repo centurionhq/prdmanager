@@ -1,5 +1,4 @@
-//! Transparent reverse proxy to the Node server: HTTP, server-sent events and WebSocket. Bodies are
-//! streamed both ways as they arrive.
+//! What no route takes: `/collab` is tunnelled to `prdm-collab`, and everything else is not found.
 
 use std::{net::SocketAddr, time::Duration};
 
@@ -14,7 +13,12 @@ use hyper::upgrade::OnUpgrade;
 use hyper_util::rt::TokioIo;
 use reqwest::Url;
 
-use crate::{config::Config, forwarded};
+use crate::{
+    api::{finish, SecurityHeaders},
+    config::Config,
+    error::ApiError,
+    forwarded,
+};
 
 /// Headers that describe one connection, not the message (RFC 9110 §7.6.1).
 const HOP_BY_HOP: [&str; 9] = [
@@ -32,7 +36,7 @@ const HOP_BY_HOP: [&str; 9] = [
 #[derive(Clone)]
 struct Gateway {
     client: reqwest::Client,
-    upstream: Url,
+    headers: Option<SecurityHeaders>,
     collab_upstream: Option<Url>,
     trust_proxy: bool,
 }
@@ -45,15 +49,13 @@ pub(crate) fn router(config: &Config) -> Router {
         .http1_only()
         // Plain HTTP to loopback: without this the certificates of the system are loaded, which is memory.
         .tls_certs_only([])
-        // No overall timeout: event streams stay open for as long as both ends want.
+        // No overall timeout: the socket stays open for as long as both ends want.
         .connect_timeout(Duration::from_secs(5))
-        // Shorter than Node's keep-alive, so a reused connection is never one it has just closed.
-        .pool_idle_timeout(Duration::from_secs(4))
         .build()
         .expect("a client with no certificates has nothing that can fail to load");
     let gateway = Gateway {
         client,
-        upstream: config.upstream.clone(),
+        headers: config.api.as_ref().map(SecurityHeaders::new),
         collab_upstream: config.collab_upstream.clone(),
         trust_proxy: config.trust_proxy,
     };
@@ -65,17 +67,18 @@ async fn forward(
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     mut request: Request,
 ) -> Response {
-    // `CONNECT host:port` and `OPTIONS *` name no resource of the upstream.
-    if !request.uri().path().starts_with('/') || reads_otherwise(request.uri().path()) {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-    // Only path and query come from the request. Scheme, host and port are the configured ones.
-    let collab = gateway
+    let Some(mut url) = gateway
         .collab_upstream
-        .as_ref()
-        .filter(|_| request.uri().path() == "/collab");
-    let mut url = collab.unwrap_or(&gateway.upstream).clone();
-    url.set_path(request.uri().path());
+        .clone()
+        .filter(|_| request.uri().path() == "/collab")
+    else {
+        let refusal = ApiError::not_found_because("route not found").into_response();
+        return match gateway.headers {
+            Some(headers) => finish(State(headers), refusal).await,
+            None => refusal,
+        };
+    };
+    url.set_path("/collab");
     url.set_query(request.uri().query());
 
     let websocket = request.method() == Method::GET
@@ -123,21 +126,6 @@ async fn forward(
     let (mut parts, body) = axum::http::Response::from(response).into_parts();
     strip_hop_by_hop(&mut parts.headers);
     Response::from_parts(parts, Body::new(body))
-}
-
-/// Whether the upstream could read `path` as another one than the routes here were matched against:
-/// the URL sent to it resolves dot segments (`%2e%2e` too) and takes `\\` for `/`, and the router of
-/// Node decodes escapes. No client needs to escape a letter, a digit or `-._~`.
-fn reads_otherwise(path: &str) -> bool {
-    let needless_escape = path.split('%').skip(1).any(|after| {
-        after
-            .get(..2)
-            .and_then(|hex| u8::from_str_radix(hex, 16).ok())
-            .is_some_and(|byte| byte.is_ascii_alphanumeric() || b"-._~".contains(&byte))
-    });
-    needless_escape
-        || path.contains('\\')
-        || path.split('/').any(|segment| matches!(segment, "." | ".."))
 }
 
 /// Answers the client's upgrade with the upstream's and joins the two connections.

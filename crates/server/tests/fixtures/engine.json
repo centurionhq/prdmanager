@@ -1,0 +1,330 @@
+{
+  "inspect": {
+    "documents": 8,
+    "errors": [],
+    "issues": [
+      {
+        "kind": "code_out_of_sync",
+        "severity": "error",
+        "nodeId": "SDD-001",
+        "target": "src/a.ts",
+        "message": "src/a.ts is out of sync with SDD-001 (code_changed)"
+      },
+      {
+        "kind": "impacts_warning",
+        "severity": "warning",
+        "nodeId": "SDD-001",
+        "target": "src/b.ts#f",
+        "message": "impacts_paths pattern \"src/b.ts#f\" resolves to no file; narrow or remove the pattern (FR-006/SDD-072)"
+      },
+      {
+        "kind": "work_order_out_of_sync",
+        "severity": "error",
+        "nodeId": "WO-001",
+        "message": "WO-001 was completed against an older version of its blueprint"
+      },
+      {
+        "kind": "lifecycle_violation",
+        "severity": "warning",
+        "nodeId": "FR-001",
+        "message": "FR-001 is justified, but not by a PRD: link one via \"justified_by\" (or declare \"## Excepción de pasaje\" when its whole scope is a single change)"
+      },
+      {
+        "kind": "lifecycle_violation",
+        "severity": "warning",
+        "nodeId": "FR-001",
+        "message": "FR-001 is missing required section(s): ## Criterio de aceptación"
+      },
+      {
+        "kind": "landed_but_open",
+        "severity": "warning",
+        "nodeId": "WO-002",
+        "target": "abcdef1",
+        "message": "WO-002 is pending but commit abcdef1 already references it (Refs: WO-002)"
+      },
+      {
+        "kind": "awaiting_ci_report",
+        "severity": "warning",
+        "nodeId": "ADR-001",
+        "message": "ADR-001's impacts_paths changed since the last CI-verified code report (or none exists yet); its code governance baseline is left untouched until a new report arrives",
+        "suggestedImpactsPathsAdditions": [
+          "otro/nuevo.ts"
+        ]
+      }
+    ],
+    "governed": [
+      {
+        "blueprintId": "SDD-001",
+        "key": "src/a.ts",
+        "path": "src/a.ts",
+        "symbol": null,
+        "status": "out_of_sync",
+        "reason": "code_changed",
+        "hash": "h1"
+      },
+      {
+        "blueprintId": "SDD-001",
+        "key": "src/b.ts#f",
+        "path": "src/b.ts",
+        "symbol": "f",
+        "status": "out_of_sync",
+        "reason": "missing",
+        "hash": null
+      }
+    ],
+    "workOrderUpdates": [
+      {
+        "id": "WO-001",
+        "sourcePath": "docs/WO-001.md",
+        "from": "done",
+        "to": "out_of_sync"
+      }
+    ],
+    "baselineWritten": false,
+    "hasBlockingIssues": true
+  },
+  "refresh": {
+    "documents": 8,
+    "errors": [],
+    "issues": [
+      {
+        "kind": "code_out_of_sync",
+        "severity": "error",
+        "nodeId": "SDD-001",
+        "target": "src/a.ts",
+        "message": "src/a.ts is out of sync with SDD-001 (code_changed)"
+      },
+      {
+        "kind": "impacts_warning",
+        "severity": "warning",
+        "nodeId": "SDD-001",
+        "target": "src/b.ts#f",
+        "message": "impacts_paths pattern \"src/b.ts#f\" resolves to no file; narrow or remove the pattern (FR-006/SDD-072)"
+      },
+      {
+        "kind": "work_order_out_of_sync",
+        "severity": "error",
+        "nodeId": "WO-001",
+        "message": "WO-001 was completed against an older version of its blueprint"
+      },
+      {
+        "kind": "lifecycle_violation",
+        "severity": "warning",
+        "nodeId": "FR-001",
+        "message": "FR-001 is justified, but not by a PRD: link one via \"justified_by\" (or declare \"## Excepción de pasaje\" when its whole scope is a single change)"
+      },
+      {
+        "kind": "lifecycle_violation",
+        "severity": "warning",
+        "nodeId": "FR-001",
+        "message": "FR-001 is missing required section(s): ## Criterio de aceptación"
+      },
+      {
+        "kind": "landed_but_open",
+        "severity": "warning",
+        "nodeId": "WO-002",
+        "target": "abcdef1",
+        "message": "WO-002 is pending but commit abcdef1 already references it (Refs: WO-002)"
+      },
+      {
+        "kind": "awaiting_ci_report",
+        "severity": "warning",
+        "nodeId": "ADR-001",
+        "message": "ADR-001's impacts_paths changed since the last CI-verified code report (or none exists yet); its code governance baseline is left untouched until a new report arrives",
+        "suggestedImpactsPathsAdditions": [
+          "otro/nuevo.ts"
+        ]
+      }
+    ],
+    "governed": [
+      {
+        "blueprintId": "SDD-001",
+        "key": "src/a.ts",
+        "path": "src/a.ts",
+        "symbol": null,
+        "status": "out_of_sync",
+        "reason": "code_changed",
+        "hash": "h1"
+      },
+      {
+        "blueprintId": "SDD-001",
+        "key": "src/b.ts#f",
+        "path": "src/b.ts",
+        "symbol": "f",
+        "status": "out_of_sync",
+        "reason": "missing",
+        "hash": null
+      }
+    ],
+    "workOrderUpdates": [
+      {
+        "id": "WO-001",
+        "sourcePath": "docs/WO-001.md",
+        "from": "done",
+        "to": "out_of_sync"
+      }
+    ],
+    "baselineWritten": true,
+    "hasBlockingIssues": true
+  },
+  "written": {
+    "report": {
+      "errors": [],
+      "issues": [
+        {
+          "kind": "code_out_of_sync",
+          "nodeId": "SDD-001",
+          "target": "src/a.ts",
+          "message": "src/a.ts is out of sync with SDD-001 (code_changed)",
+          "severity": "error"
+        },
+        {
+          "kind": "impacts_warning",
+          "nodeId": "SDD-001",
+          "target": "src/b.ts#f",
+          "message": "impacts_paths pattern \"src/b.ts#f\" resolves to no file; narrow or remove the pattern (FR-006/SDD-072)",
+          "severity": "warning"
+        },
+        {
+          "kind": "work_order_out_of_sync",
+          "nodeId": "WO-001",
+          "message": "WO-001 was completed against an older version of its blueprint",
+          "severity": "error"
+        },
+        {
+          "kind": "lifecycle_violation",
+          "nodeId": "FR-001",
+          "message": "FR-001 is justified, but not by a PRD: link one via \"justified_by\" (or declare \"## Excepción de pasaje\" when its whole scope is a single change)",
+          "severity": "warning"
+        },
+        {
+          "kind": "lifecycle_violation",
+          "nodeId": "FR-001",
+          "message": "FR-001 is missing required section(s): ## Criterio de aceptación",
+          "severity": "warning"
+        },
+        {
+          "kind": "landed_but_open",
+          "nodeId": "WO-002",
+          "target": "abcdef1",
+          "message": "WO-002 is pending but commit abcdef1 already references it (Refs: WO-002)",
+          "severity": "warning"
+        },
+        {
+          "kind": "awaiting_ci_report",
+          "nodeId": "ADR-001",
+          "message": "ADR-001's impacts_paths changed since the last CI-verified code report (or none exists yet); its code governance baseline is left untouched until a new report arrives",
+          "severity": "warning",
+          "suggestedImpactsPathsAdditions": [
+            "otro/nuevo.ts"
+          ]
+        }
+      ],
+      "governed": [
+        {
+          "key": "src/a.ts",
+          "hash": "h1",
+          "path": "src/a.ts",
+          "reason": "code_changed",
+          "status": "out_of_sync",
+          "symbol": null,
+          "blueprintId": "SDD-001"
+        },
+        {
+          "key": "src/b.ts#f",
+          "hash": null,
+          "path": "src/b.ts",
+          "reason": "missing",
+          "status": "out_of_sync",
+          "symbol": "f",
+          "blueprintId": "SDD-001"
+        }
+      ],
+      "documents": 8,
+      "baselineWritten": true,
+      "workOrderUpdates": [
+        {
+          "id": "WO-001",
+          "to": "out_of_sync",
+          "from": "done",
+          "sourcePath": "docs/WO-001.md"
+        }
+      ],
+      "hasBlockingIssues": true
+    },
+    "version": 9,
+    "baseline": {
+      "docs": {
+        "BC-001": "dfc15361bef92bf9c5d3f492859ed517ed5ee197969c99b58740cedcbe915e86",
+        "FB-001": "eae9bdf12438907bf283f71aa7e3ae6e432f80aa6a2a8f87baaad7bcbe491ab0",
+        "FR-001": "316c2d53df1c649a81b6b82ccca17004c13f7c5c4f4d625055ec0fde7776e517",
+        "WO-001": "b556ac74abe5b854a92e3bc5a9e0124aea7bcd5c08c62fcf7cb734cdd665b9cc",
+        "WO-002": "ded10db4ba07a8b04d5210f4cd156a2e0681cfe3265957f701005ac152826679",
+        "ADR-001": "ec251923da6b8f970ae4d17aafb36ae0382cb72b098ac11713c791b3b4ad5fdf",
+        "ART-001": "4591ad7ab0a8c4240a0eb02b509fbe77fef702e2327212acb3a53a057bdce3a2",
+        "SDD-001": "635350de6e24a7f749af14d2ff486e421b1a468c61ebdaadd9a00be4d10d1599"
+      },
+      "governs": {
+        "ADR-001": {
+          "lib/a.ts": "z"
+        },
+        "SDD-001": {
+          "src/a.ts": "h0",
+          "src/b.ts#f": null
+        }
+      },
+      "version": 1
+    },
+    "versions": 9,
+    "documents": [
+      [
+        "ADR-001",
+        "---\nid: ADR-001\ntype: ADR\ntitle: \"T ADR-001\"\nstatus: active\narchitects: [FR-001]\nimpacts_paths: [\"lib/a.ts\"]\n---\n\n## Tareas\n\n- [ ] una\n",
+        "b2c502460dbd9a1de63a7a6e7106dc3a0971ea07b4737d18a9cfceb205cfc639",
+        "published"
+      ],
+      [
+        "ART-001",
+        "---\nid: ART-001\ntype: ART\ntitle: \"T ART-001\"\nprovides_context_for: [FR-001]\n---\n\ncontexto\n",
+        "6fd92dd32ecab15659e9fe8c8da90417b644220f7f0f03b6d5db0111498015d2",
+        "published"
+      ],
+      [
+        "BC-001",
+        "---\nid: BC-001\ntype: BC\ntitle: \"T BC-001\"\nstatus: approved\njustified_by: [FB-001]\ncreated_at: \"2026-01-02\"\n---\n\n## Problema\n\nx\n\n## Impacto esperado\n\nx\n\n## Métrica de éxito\n\nx\n\n## Costo estimado\n\nx\n",
+        "7c90ee75359e5b47116d05862dc018b5a35079ee73e30083aba3f2dd20bc46b3",
+        "published"
+      ],
+      [
+        "FB-001",
+        "---\nid: FB-001\ntype: FB\ntitle: \"T FB-001\"\nstatus: new\nsource: call\ninforms: [BC-001]\n---\n\nPedido con \"comillas\" y \\barra, {llaves} y 'una'.\n",
+        "05a16d2fc5c30ff855f46b422b355a917ac1afb87c8b08ee82f03acd799b2b3b",
+        "published"
+      ],
+      [
+        "FR-001",
+        "---\nid: FR-001\ntype: FR\ntitle: \"T FR-001\"\nstatus: approved\njustified_by: [BC-001]\n---\n\n## Alcance\n\nx\n",
+        "ad6d554b7d8717fe37000cfa51b100030836479c55fc8cfd7d8748cfc1c6867a",
+        "published"
+      ],
+      [
+        "SDD-001",
+        "---\nid: SDD-001\ntype: SDD\ntitle: \"T SDD-001\"\nstatus: active\narchitects: [FR-001]\nimpacts_paths: [\"src/**\"]\ntags: [a, b]\n---\n\n## Tareas\n\n- [ ] una\n",
+        "6262bdbb6aab0cd5ca8c02e826e686638b026fc16461f37340df97eaf9debc51",
+        "published"
+      ],
+      [
+        "WO-001",
+        "---\nid: WO-001\ntype: WO\ntitle: \"T WO-001\"\nstatus: \"out_of_sync\"\nimplements: [SDD-001]\nblueprint_hashes: {SDD-001: \"0000000000000000000000000000000000000000000000000000000000000000\"}\nsource_task: s1\nassigned_to: \"agent:uno\"\n---\n\nHecha.\n",
+        "4a63964e3dbd231cef6add4b6b206305925c5c5ea733201ecf165758d1187548",
+        "published"
+      ],
+      [
+        "WO-002",
+        "---\nid: WO-002\ntype: WO\ntitle: \"T WO-002\"\nstatus: pending\nimplements: [ADR-001]\nsource_task: s2\n---\n\nAbierta.\n",
+        "d96e2239c62115a2648633110aa3b454e0552377a3d405caf9b982b812bf2956",
+        "published"
+      ]
+    ]
+  }
+}

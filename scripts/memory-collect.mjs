@@ -157,7 +157,7 @@ async function readProcess(deps, pid) {
     const cwd = await readLink(deps, `/proc/${pid}/cwd`);
     // Sin permiso para ver el ejecutable queda lo que dice su línea de comando: así un servidor de otro
     // usuario no desaparece en silencio, su memoria falla al leerse.
-    const guessed = exe ?? (/(^|\/)node$/.test(argv[0]) ? argv[0] : null);
+    const guessed = exe ?? (/(^|\/)(node|prdm-server|prdm-collab)$/.test(argv[0]) ? argv[0] : null);
     return { pid, ppid, exe: guessed?.replace(/ \(deleted\)$/, '') ?? null, argv, cwd };
   } catch (error) {
     if (isGone(error)) return null;

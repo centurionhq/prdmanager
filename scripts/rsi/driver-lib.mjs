@@ -1,7 +1,7 @@
 /**
  * WO-588 / SDD-057: orchestration logic for `scripts/rsi/driver.mjs`, split out the same way
  * `scripts/hooks/pre-push-lib.mjs` is split from `scripts/hooks/pre-push` (PRD-039 "Mecanismo de
- * orquestación") -- so `packages/server/tests/unit/rsi-driver.test.ts` can exercise the guard/circuit-
+ * orquestación") -- so `scripts/tests/rsi-driver.test.ts` can exercise the guard/circuit-
  * breaker/pacing logic without ever spawning a real `claude -p` cycle. Every function takes its
  * side-effecting dependencies (filesystem, clock, the `claude` invocation itself) as injectable
  * parameters defaulting to the real ones.

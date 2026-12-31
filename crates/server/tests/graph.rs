@@ -1,5 +1,5 @@
-//! The graph the engine publishes, next to the one Node publishes from the same rows; see the top of
-//! `tests/engine.rs`. It also needs `PRDM_TEST_FALKOR_URL` (`redis://:password@127.0.0.1:port`).
+//! The graph the engine publishes; see the top of `tests/engine.rs`. `fixtures/graph.json` is the one Node published
+//! from the same rows, recorded before it was deleted (WO-1367). It also needs `PRDM_TEST_FALKOR_URL` (`redis://:password@127.0.0.1:port`).
 
 #[path = "support/postgres.rs"]
 mod postgres;
@@ -80,29 +80,35 @@ VALUES ('o1', '00000000-0000-0000-0000-000000000001', 'FB-002', 'FB', 'x', 'docs
 
 #[tokio::test]
 #[ignore = "needs a throwaway Postgres and FalkorDB, see the top of this file"]
-async fn publishes_the_graph_node_publishes() {
-    let (pool, database_url) = postgres::database_with_url(project::SEED).await;
+async fn publishes_the_graph_node_published() {
+    let (pool, _) = postgres::database_with_url(project::SEED).await;
     let seeded = project::seed(&pool).await;
     let mut tx = store::tenant(&pool, "o1").await.unwrap();
     sqlx::raw_sql(MORE).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
 
-    let suffix = std::process::id();
-    let (ours, theirs) = (format!("rust{suffix}"), format!("node{suffix}"));
-    let graph = GraphPublisher::new(&url(), Some(ours)).unwrap();
+    let graph = GraphPublisher::new(&url(), Some(format!("rust{}", std::process::id()))).unwrap();
     engine::republish(&pool, &graph, &seeded).await.unwrap();
-    let id = project::PROJECT.to_string();
-    project::node(&["publish", &database_url, "o1", &id, &url(), &theirs]);
 
     let mut conn = falkor().await;
     let key = graph.key(&seeded.graph_project_id);
-    let node_key = key.replace("rust", "node");
     let published = dump(&mut conn, &key).await;
-    let expected = dump(&mut conn, &node_key).await;
-    for (ours, theirs) in published.iter().zip(&expected) {
-        assert!(!theirs.is_empty());
-        assert_eq!(ours, theirs);
-    }
+    // The 600 generated artifacts are alike: the record keeps the first, the last and how many rows there were.
+    let generated = |row: &&String| {
+        row.split("ART-").nth(1).is_some_and(|rest| {
+            matches!(rest.get(..3), Some(id) if id.parse::<u16>().is_ok() && !["001", "101", "700"].contains(&id))
+        })
+    };
+    let node: serde_json::Value =
+        serde_json::from_str(include_str!("fixtures/graph.json")).unwrap();
+    let counts: Vec<usize> = published.iter().map(Vec::len).collect();
+    let kept: Vec<Vec<&String>> = published
+        .iter()
+        .map(|rows| rows.iter().filter(|row| !generated(row)).collect())
+        .collect();
+    assert!(counts.iter().all(|count| *count > 0));
+    assert_eq!(serde_json::json!(counts), node["counts"]);
+    assert_eq!(serde_json::json!(kept), node["rows"]);
     for kind in [
         "ASSIGNED_TO",
         "GOVERNED_BY",

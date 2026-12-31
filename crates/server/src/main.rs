@@ -1,4 +1,7 @@
-use prdm_server::{config::Config, ops::Invocation};
+use prdm_server::{
+    config::{with_defaults, Config},
+    ops::Invocation,
+};
 use tracing_subscriber::EnvFilter;
 
 #[cfg(target_os = "linux")]
@@ -11,7 +14,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Invocation::Serve { check, vars } => (check, vars),
         Invocation::Done(code) => std::process::exit(code),
     };
-    let config = Config::from_vars(|name| vars.get(name))?;
+    let config = Config::from_vars(with_defaults(|name| vars.get(name)))?;
     // Reads the environment, says whether it would serve its routes, and stops: nothing is opened.
     if check {
         if config.api.is_none() {
@@ -28,11 +31,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .init();
 
     if config.api.is_none() {
-        tracing::warn!("DATABASE_URL, BETTER_AUTH_SECRET, PRDM_PUBLIC_URL or FALKORDB_PASSWORD is unset: everything is proxied");
+        tracing::warn!("DATABASE_URL, BETTER_AUTH_SECRET, PRDM_PUBLIC_URL or FALKORDB_PASSWORD is unset: no route is served");
     }
     prdm_server::startup(&config).await;
     let listener = tokio::net::TcpListener::bind(config.listen).await?;
-    tracing::info!(address = %listener.local_addr()?, upstream = %config.upstream, "listening");
+    tracing::info!(address = %listener.local_addr()?, "listening");
     // The process runs until it is told to stop: it never exits on its own for being idle. It keeps
     // listening while the turns end, so that a new one is told why it is refused.
     let now = stop_signals()?;

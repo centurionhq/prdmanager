@@ -69,7 +69,7 @@ yaml-rust2 = { version = "=0.13.2", default-features = false }
 # crates/yrs-patched (`[patch.crates-io]` of the workspace).
 yrs = "=0.28.2"
 
-# SDD-179 go/no-go only: `examples/collab_proto.rs` and `tests/collab_corpus.rs`. The gateway does not get
+# SDD-179: `tests/collab_corpus.rs`. The gateway does not get
 # these features.
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 

@@ -69,7 +69,7 @@ fn loggable(path: &str) -> Cow<'_, str> {
     path.into()
 }
 
-/// Liveness of the gateway itself. Under its own prefix so it never hides a route of the Node server.
+/// Liveness of the process, with or without a database.
 pub const HEALTH_PATH: &str = "/_gateway/health";
 
 /// What the server does once before it listens, with the routes of accounts on: a platform admin
@@ -105,9 +105,8 @@ pub async fn drain_turns(config: &Config, now: bool) {
     }
 }
 
-/// The gateway's router: its own health, the reads it serves itself, and everything else to the Node
-/// server. Run it with [`serve`], or give it the
-/// peer's address some other way: the proxy needs it.
+/// The router of the server: its routes, the SPA, and `/collab` through to `prdm-collab`. Run it with
+/// [`serve`], or give it the peer's address some other way: the tunnel needs it.
 ///
 /// # Panics
 /// If the HTTP client cannot be built.
@@ -117,7 +116,7 @@ pub fn app(config: &Config) -> Router {
     if let Some(settings) = &config.api {
         router = router.merge(api::router(settings, config.trust_proxy, proxy.clone()));
     }
-    // What no route above takes: to Node, unless the flag says some of it is served here.
+    // What no route above takes: the site, or else the tunnel and the 404.
     let rest = match (&config.site, &config.api) {
         (Some(site), Some(api)) => public_site::router(site, api, config.trust_proxy, proxy),
         _ => proxy,

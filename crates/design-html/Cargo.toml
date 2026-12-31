@@ -1,5 +1,5 @@
 # The HTML of designs (SDD-142, SDD-144): parsing, element ids, sanitizing, patches and lint. It has no routes and
-# the gateway does not depend on it yet. Its results are held to Node's by tests/differential.rs.
+# the gateway does not depend on it yet. tests/differential.rs holds its results to the ones recorded against Node.
 [package]
 name = "prdm-design-html"
 version = "0.1.0"

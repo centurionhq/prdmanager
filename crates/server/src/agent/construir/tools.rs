@@ -1,9 +1,6 @@
 //! The tools of a turn of Construir (`construir/turn.ts`), bound to the person and their conversation.
 //! The model creates nothing: what would is a card that waits for the person's click. Only `edit_draft`
 //! writes, into the conversation's own draft, and what it writes can be undone.
-//!
-//! Without `PRDM_RUST_DESIGN_TURNS` only the proposal of a new design is offered of all that has to do
-//! with designs, and a turn about one is Node's (see [`super::turn`]).
 
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -717,7 +714,6 @@ impl Tools for ConstruirTools {
         }
         self.offered.get_or_init(|| {
             let mut offered = self.specs.clone();
-            offered.retain(|spec| self.scope.design.offers(&spec.definition.name));
             if self.designs {
                 offered.extend(design::specs(&self.scope.design, spec));
             }

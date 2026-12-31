@@ -15,7 +15,7 @@ use std::{
 use axum::{
     body::{Body, Bytes},
     extract::{ConnectInfo, Request, State},
-    http::{header, HeaderMap, HeaderValue, Method},
+    http::{header, HeaderMap, HeaderValue},
     response::{IntoResponse, Response},
     routing::{get, post},
     Router,
@@ -47,14 +47,6 @@ struct Repo {
     running: Semaphore,
     requests: Mutex<Windows<IpAddr>>,
     trust_proxy: bool,
-}
-
-pub(super) fn serves(method: &Method, path: &str) -> bool {
-    match path {
-        ADVERTISE => method == Method::GET,
-        UPLOAD_PACK | RECEIVE_PACK => method == Method::POST,
-        _ => false,
-    }
 }
 
 pub(super) fn router(directory: PathBuf, trust_proxy: bool) -> Router {
