@@ -1,11 +1,5 @@
-/* WO-751 (SDD-105 D5, decisión T2): el plano de texto corta a dos líneas -- el mismo corte del comp
-   (`.dos-lineas`) -- y el texto completo va en el `title` del mismo elemento. Nada de alto variable. */
+/* Un título se lee completo (PRD-049): envuelve las líneas que haga falta, nunca se corta. */
 .inline {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-  overflow: hidden;
   overflow-wrap: anywhere;
 }
 

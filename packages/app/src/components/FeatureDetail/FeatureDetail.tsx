@@ -36,9 +36,10 @@ export interface FeatureDetailProps {
   readonly canForceClose: boolean;
   /** This screen with another id open. */
   readonly treeHref: (id: string) => string;
+  readonly onClosed?: () => void;
 }
 
-export function FeatureDetail({ orgSlug, projectSlug, featureId, repositoryName, githubRepository, driftRefs, orphanRefs, canClose, canForceClose, treeHref }: FeatureDetailProps): ReactElement {
+export function FeatureDetail({ orgSlug, projectSlug, featureId, repositoryName, githubRepository, driftRefs, orphanRefs, canClose, canForceClose, treeHref, onClosed }: FeatureDetailProps): ReactElement {
   const [closureOpen, setClosureOpen] = useState(false);
   const scope = `${orgSlug}:${projectSlug}:${featureId}`;
   const node = useApiQuery<NodeDetail>(`node:${scope}`, () => getNode(orgSlug, projectSlug, featureId), [scope]);
@@ -130,6 +131,7 @@ export function FeatureDetail({ orgSlug, projectSlug, featureId, repositoryName,
           onClosed={() => {
             setClosureOpen(false);
             node.retry();
+            onClosed?.();
           }}
         />
       ) : null}

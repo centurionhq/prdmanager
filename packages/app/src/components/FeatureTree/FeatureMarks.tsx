@@ -7,6 +7,8 @@ import { StatusBadge, type StatusBadgeFeatureStatus } from '../StatusBadge/Statu
 import styles from './FeatureMarks.module.css';
 
 const FEATURE_STATUSES: readonly string[] = ['draft', 'proposed', 'approved', 'closed'] satisfies readonly StatusBadgeFeatureStatus[];
+/** The states of the documents that are not features (blueprints, artifacts). */
+const OTHER_STATUSES: Readonly<Record<string, string>> = { active: 'Activo', published: 'Publicado', in_review: 'En revisión', archived: 'Archivado' };
 const KIND_CLASS: Readonly<Record<string, string | undefined>> = { BC: styles.kindBc, PRD: styles.kindPrd, SDD: styles.kindBlueprint, ADR: styles.kindBlueprint };
 
 export function KindTag({ kind }: { readonly kind: string }): ReactElement {
@@ -16,7 +18,7 @@ export function KindTag({ kind }: { readonly kind: string }): ReactElement {
 export function FeatureState({ status }: { readonly status: string | null }): ReactElement | null {
   if (!status) return null;
   if (FEATURE_STATUSES.includes(status)) return <StatusBadge kind="feature" status={status as StatusBadgeFeatureStatus} />;
-  return <span className={styles.mark}>{status}</span>;
+  return <span className={styles.mark}>{OTHER_STATUSES[status] ?? status}</span>;
 }
 
 /** Whether a feature has code; `null` when nobody can tell: the server does not say, or it is a BC. */

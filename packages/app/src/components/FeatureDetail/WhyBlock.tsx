@@ -15,8 +15,10 @@ function DocRow({ doc, links }: { readonly doc: DocRef; readonly links: DetailLi
       <Link className={styles.docTitle} to={links.document(doc.id)}>
         <MarkdownInline text={doc.title} />
       </Link>
-      <span className="id">{doc.id}</span>
-      <FeatureState status={doc.status} />
+      <span className={styles.docFoot}>
+        <span className="id">{doc.id}</span>
+        <FeatureState status={doc.status} />
+      </span>
     </div>
   );
 }
