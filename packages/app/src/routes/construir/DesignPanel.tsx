@@ -14,6 +14,7 @@ import styles from './DesignPanel.module.css';
 import { RevisionList } from './RevisionList.js';
 import type { ViewedRevision } from './use-board-frames.js';
 import { useLoad } from './use-load.js';
+import { designMessages } from './design.messages.js';
 
 export type PanelKind = 'versions' | 'code';
 
@@ -57,7 +58,7 @@ function Versions({ orgSlug, projectSlug, design, viewing, onViewing, onChanged,
       },
       (error: unknown) => {
         setRestoring(false);
-        setRestoreError(error instanceof ApiClientError && error.status === 409 ? 'El diseño cambió desde entonces. Mirá las versiones de nuevo.' : errorMessage(error));
+        setRestoreError(error instanceof ApiClientError && error.status === 409 ? designMessages().movedOnSince : errorMessage(error));
         onChanged();
       },
     );
@@ -84,7 +85,7 @@ function Source({ orgSlug, projectSlug, design, path }: Common & { readonly path
   const source = useLoad(key, () => getDesignFile(orgSlug, projectSlug, design.id, path));
   if (source.dataKey !== key) return source.error ? <p role="alert">{errorMessage(source.error)}</p> : <Skeleton rows={6} />;
   return (
-    <pre className={styles.code} tabIndex={0} role="region" aria-label={`Código de ${path}`}>
+    <pre className={styles.code} tabIndex={0} role="region" aria-label={designMessages().codeOf(path)}>
       {source.data!.content}
     </pre>
   );
@@ -92,20 +93,21 @@ function Source({ orgSlug, projectSlug, design, path }: Common & { readonly path
 
 export function DesignPanel({ kind, onClose, ...props }: DesignPanelProps): ReactElement {
   const { design, path, viewing } = props;
-  const title = kind === 'versions' ? `Versiones · ${design.title}` : `Código · ${path}`;
+  const t = designMessages();
+  const title = kind === 'versions' ? t.versionsTitle(design.title) : t.codeTitle(path);
   return (
     <aside aria-label={title} className={styles.panel}>
       <div className={styles.head}>
         <h3 className={styles.title}>{title}</h3>
-        <Button size="sm" variant="ghost" aria-label="Cerrar panel" onClick={onClose}>
+        <Button size="sm" variant="ghost" aria-label={t.closePanel} onClick={onClose}>
           ×
         </Button>
       </div>
-      <div className={styles.body} tabIndex={0} role="region" aria-label="Contenido del panel">
+      <div className={styles.body} tabIndex={0} role="region" aria-label={t.panelContent}>
         {kind === 'versions' ? (
           <Versions key={design.id} {...props} />
         ) : viewing?.designId === design.id ? (
-          <p>El código de versiones anteriores no se muestra acá.</p>
+          <p>{t.oldCode}</p>
         ) : (
           <Source key={`${design.id}:${path}`} {...props} />
         )}

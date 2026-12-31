@@ -3,6 +3,8 @@
  * and the canvas both draw from it. It only lives while the turn and its result are news.
  */
 import type { ConstruirDesignEdit, ConstruirDesignProgress } from '@prdm/contracts';
+import { selectedElement } from '../../components/DesignPreview/preview-protocol.js';
+import { designMessages } from './design.messages.js';
 
 export interface DesignWork {
   readonly designId: string;
@@ -44,11 +46,18 @@ export interface ElementName {
   readonly this: string;
 }
 
-const FEMININE = new Set(['imagen', 'lista', 'tabla']);
+export type ElementNoun = 'element' | 'link' | 'button' | 'title' | 'image' | 'text' | 'item' | 'list' | 'table';
+
+/** One tag of each kind the frame's labels tell apart. */
+const TAG_OF: Readonly<Record<Exclude<ElementNoun, 'element'>, string>> = { link: 'a', button: 'button', title: 'h1', image: 'img', text: 'p', item: 'li', list: 'ul', table: 'table' };
 
 /** From the label of the picked element, as `selectedElement` makes it: its kind and what it says. */
-export function elementName(label: string | undefined): ElementName {
-  const kind = label?.split(' «')[0];
-  if (!kind || kind.startsWith('elemento ')) return { the: 'el elemento', this: 'este elemento' };
-  return FEMININE.has(kind) ? { the: `la ${kind}`, this: `esta ${kind}` } : { the: `el ${kind}`, this: `este ${kind}` };
+export function elementNoun(label: string | undefined): ElementNoun {
+  const found = Object.entries(TAG_OF).find(([, tag]) => {
+    const word = selectedElement({ type: 'select', elementId: 'kind', tag, text: '', session: '' }).label;
+    return label === word || (label?.startsWith(`${word} `) ?? false);
+  });
+  return (found?.[0] as ElementNoun | undefined) ?? 'element';
 }
+
+export const elementName = (label: string | undefined): ElementName => designMessages().nouns[elementNoun(label)];

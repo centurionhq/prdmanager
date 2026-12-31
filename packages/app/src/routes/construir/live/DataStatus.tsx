@@ -8,6 +8,7 @@ import { errorMessage } from '../../../api/error-message.js';
 import { useLoad } from '../use-load.js';
 import styles from './live.module.css';
 import { ago, hourOf } from './when.js';
+import { liveMessages } from './live.messages.js';
 
 export interface DataStatusProps {
   readonly orgSlug: string;
@@ -18,16 +19,14 @@ export interface DataStatusProps {
   readonly onRefreshed: () => void;
 }
 
-const lowerFirst = (name: string) => `${name.charAt(0).toLowerCase()}${name.slice(1)}`;
-const listed = (names: readonly string[]) => (names.length < 2 ? (names[0] ?? '') : `${names.slice(0, -1).join(', ')} y ${names.at(-1)}`);
-
 /** The worst is what is said: down, then old, then when the oldest was brought. */
 function summary({ sources }: DataSnapshot): string {
   const down = sources.filter((source) => source.freshness === 'down').length;
-  if (down > 0) return down === 1 ? 'Una fuente caída.' : `${down} fuentes caídas.`;
+  const t = liveMessages();
+  if (down > 0) return t.downSources(down);
   const oldest = sources.flatMap((source) => source.fetchedAt ?? []).sort()[0];
-  if (!oldest) return 'Todavía sin datos.';
-  return sources.some((source) => source.freshness === 'stale') ? `Datos de ${ago(oldest)}.` : `Datos actualizados ${ago(oldest)}.`;
+  if (!oldest) return t.noData;
+  return sources.some((source) => source.freshness === 'stale') ? t.staleData(ago(oldest)) : t.updatedData(ago(oldest));
 }
 
 export function DataStatus({ orgSlug, projectSlug, designId, revision, onRefreshed }: DataStatusProps): ReactElement | null {
@@ -55,30 +54,31 @@ export function DataStatus({ orgSlug, projectSlug, designId, revision, onRefresh
     }
   }
 
+  const t = liveMessages();
   const detail = (
     <>
-      <p className={styles.note}>Fuentes: {listed(data.sources.map((source) => lowerFirst(source.name)))}.</p>
-      <p className={styles.note}>Quien pueda ver un diseño conectado ve sus datos, aunque no tenga acceso a la fuente.</p>
+      <p className={styles.note}>{t.listedSources(data.sources.map((source) => source.name))}</p>
+      <p className={styles.note}>{t.whoSees}</p>
     </>
   );
 
   return (
-    <section aria-label="Datos del diseño" className={styles.status}>
+    <section aria-label={t.designData} className={styles.status}>
       <p role="status" className={styles.line}>
         {summary(data)}
       </p>
       <Button size="sm" disabled={asking} onClick={() => void refresh()}>
-        {data.sources.some((source) => source.freshness === 'down') ? 'Reintentar' : 'Actualizar'}
+        {data.sources.some((source) => source.freshness === 'down') ? t.retry : t.refresh}
       </Button>
       {compact ? (
         <details className={styles.more}>
-          <summary>Fuentes y quién las ve</summary>
+          <summary>{t.sourcesAndViewers}</summary>
           {detail}
         </details>
       ) : (
         detail
       )}
-      {data.retryAt ? <p className={styles.note}>Se actualizó hace poco. Probá a las {hourOf(data.retryAt)}.</p> : null}
+      {data.retryAt ? <p className={styles.note}>{t.updatedRecently(hourOf(data.retryAt))}</p> : null}
       {error ? <p role="alert">{error}</p> : null}
     </section>
   );

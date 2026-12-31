@@ -9,6 +9,7 @@ import { AgentChanges, AgentMark, AgentTrace, Button, SectionExplorer } from '..
 import styles from './DocumentPane.module.css';
 import { locateEdits } from './section-edits.js';
 import { splitSections, type Section } from './sections.js';
+import { documentMessages } from './document.messages.js';
 
 /** The agent's changes in this document and how to undo one of them. */
 export interface DocumentChanges {
@@ -73,13 +74,13 @@ export function DocumentBody({ markdown, changes, onUseAsContext, onWrite }: Doc
   };
   // Only what was asked from here is said here: the conversation reports its own.
   const restError = rest.some((edit) => edit.id === clicked) ? changes.error : null;
-  const others = <AgentChanges title="Otros cambios del agente" edits={rest} onUndo={undo} disabled={changes.disabled} error={restError} />;
+  const others = <AgentChanges title={documentMessages().otherChanges} edits={rest} onUndo={undo} disabled={changes.disabled} error={restError} />;
 
   if (sections.length === 0) {
     return (
       <>
         {others}
-        {markdown.trim() === '' ? <p className={styles.muted}>Todavía no tiene contenido.</p> : <MarkdownPreview body={markdown} />}
+        {markdown.trim() === '' ? <p className={styles.muted}>{documentMessages().noContent}</p> : <MarkdownPreview body={markdown} />}
       </>
     );
   }
@@ -124,8 +125,8 @@ export function DocumentBody({ markdown, changes, onUseAsContext, onWrite }: Doc
             {here.length === 0 && wrote.length > 0 ? (
               <AgentTrace place={section.title} changes={wrote.map(({ id, summary }) => ({ id, summary, from: told.get(id)!.from.title }))} />
             ) : null}
-            <Button variant="ghost" size="sm" className={styles.explore} aria-label={`Explorar la sección ${section.title}`} onClick={() => setExploring(keyOf(section))}>
-              Explorar
+            <Button variant="ghost" size="sm" className={styles.explore} aria-label={documentMessages().exploreSection(section.title)} onClick={() => setExploring(keyOf(section))}>
+              {documentMessages().explore}
             </Button>
           </div>
         );

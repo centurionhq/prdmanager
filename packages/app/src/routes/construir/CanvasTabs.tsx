@@ -21,6 +21,7 @@ import type { SystemStudio } from './system/use-system-studio.js';
 import { Connectors } from './live/Connectors.js';
 import { MediaDisabled } from './media/MediaDisabled.js';
 import type { UseDesigns } from './use-designs.js';
+import { construirMessages } from './construir.messages.js';
 
 export const DOCUMENT_TAB = 'document';
 export const DESIGN_TAB = 'design';
@@ -61,7 +62,8 @@ export interface CanvasTabsProps {
   readonly exporting?: ReactNode;
   /** The files attached to the conversation. */
   readonly attached?: ReactNode;
-  readonly onHand?: (text: string) => void;
+  /** `byPerson`: the thread names who did it. */
+  readonly onHand?: (text: string, byPerson?: boolean) => void;
   readonly onMoved?: (move: HandMove) => void;
   readonly present?: { readonly designId: string; readonly at: number } | null;
   readonly layers?: LayersRequest | null;
@@ -76,13 +78,14 @@ export interface CanvasTabsProps {
 export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, activeTab, onTab, selection, onSelection, openRequest = null, expanded = false, onExpanded, onAsk, work = null, onHand, onMoved, layers = null, present = null, exporting = null, attached = null, unlocks = 0, marks, onMarks, viewing, onViewing, comparing, onComparing, version, approval, catalog = null, readOnly = false, note = null }: CanvasTabsProps): ReactElement {
   const [goTo, setGoTo] = useState<{ key: string; at: number } | null>(null);
   const narrow = useMediaQuery('(max-width: 767px)');
+  const t = construirMessages();
   const reach = (key: string): void => setGoTo((last) => ({ key, at: (last?.at ?? 0) + 1 }));
 
   const tabs: TabDef[] = [
-    { id: DOCUMENT_TAB, label: 'Documento', panel: document, keepMounted: true },
+    { id: DOCUMENT_TAB, label: t.document, panel: document, keepMounted: true },
     {
       id: DESIGN_TAB,
-      label: 'Diseño',
+      label: t.tabDesign,
       // Stays mounted: coming back must not reload every screen nor lose the view.
       keepMounted: true,
       panel: (
@@ -92,7 +95,7 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, ac
     ...(readOnly ? [] : [
     {
       id: 'files',
-      label: 'Archivos',
+      label: t.tabFiles,
       panel: (
         <>
         {attached}
@@ -112,9 +115,9 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, ac
         </>
       ),
     },
-    { id: DATA_TAB, label: 'Datos', panel: <Connectors orgSlug={orgSlug} projectSlug={projectSlug} /> },
-    { id: SYSTEM_TAB, label: narrow ? 'Sistema' : 'Design system', panel: <SystemPane studio={studio} /> },
-    ...(catalog ? [{ id: CATALOG_TAB, label: 'Catálogo', panel: catalog }] : []),
+    { id: DATA_TAB, label: t.tabData, panel: <Connectors orgSlug={orgSlug} projectSlug={projectSlug} /> },
+    { id: SYSTEM_TAB, label: narrow ? t.tabSystemNarrow : t.tabSystem, panel: <SystemPane studio={studio} /> },
+    ...(catalog ? [{ id: CATALOG_TAB, label: t.tabCatalog, panel: catalog }] : []),
     ]),
   ];
 
@@ -122,11 +125,11 @@ export function CanvasTabs({ orgSlug, projectSlug, document, designs, studio, ac
     <div className={onExpanded ? `${styles.canvas} ${styles.expandable}` : styles.canvas}>
       {onExpanded ? (
         <Button variant="ghost" size="sm" className={styles.expand} onClick={() => onExpanded(!expanded)}>
-          {expanded ? 'Mostrar el chat' : 'Ampliar'}
+          {expanded ? t.showChat : t.widen}
         </Button>
       ) : null}
       <Tabs
-        ariaLabel="Lienzo"
+        ariaLabel={t.canvas}
         idPrefix="lienzo"
         activeId={activeTab}
         onChange={onTab}

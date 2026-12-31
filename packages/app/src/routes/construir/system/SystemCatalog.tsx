@@ -15,11 +15,12 @@ import { SystemFrame } from './SystemFrame.js';
 import { systemError } from './system-errors.js';
 import styles from './System.module.css';
 import type { SystemStudio } from './use-system-studio.js';
+import { systemMessages } from './system.messages.js';
 
 const ALL = '';
 
 function Row({ system, chosen, isDefault, onChoose }: { readonly system: SystemSummary; readonly chosen: boolean; readonly isDefault: boolean; readonly onChoose: () => void }): ReactElement {
-  const meta = [system.category, isDefault ? 'por defecto' : system.theme || (system.version > 1 ? `v${system.version}` : '')].filter(Boolean).join(' · ');
+  const meta = [system.category, isDefault ? systemMessages().byDefault : system.theme || (system.version > 1 ? `v${system.version}` : '')].filter(Boolean).join(' · ');
   return (
     <li>
       <button type="button" className={isDefault ? `${styles.system} ${styles.default}` : styles.system} aria-pressed={chosen} onClick={onChoose}>
@@ -47,8 +48,9 @@ export function SystemCatalog({ studio, query: asked = '' }: { readonly studio: 
   const key = `${studio.revision}:${attempt}`;
   const list = useLoad(key, () => listSystems(studio.orgSlug, studio.projectSlug));
 
+  const t = systemMessages();
   if (!list.data) {
-    return list.error ? <ErrorState title="No se pudo cargar el catálogo" body={systemError(list.error)} onRetry={() => setAttempt((n) => n + 1)} /> : <Skeleton rows={4} />;
+    return list.error ? <ErrorState title={t.catalogFailed} body={systemError(list.error)} onRetry={() => setAttempt((n) => n + 1)} /> : <Skeleton rows={4} />;
   }
   const { systems, categories, activeId } = list.data;
   const wanted = query.trim().toLowerCase();
@@ -58,16 +60,16 @@ export function SystemCatalog({ studio, query: asked = '' }: { readonly studio: 
 
   return (
     <div className={styles.stack}>
-      <SearchField label="Buscar design system" placeholder="Buscar design system" value={query} onChange={setQuery} />
+      <SearchField label={t.search} placeholder={t.search} value={query} onChange={setQuery} />
       {categories.length > 0 ? (
-        <ToggleChips label="Categoría" options={[{ value: ALL, label: 'Todos' }, ...categories.map((value) => ({ value, label: value }))]} value={category} onChange={(value) => setCategory(value ?? ALL)} />
+        <ToggleChips label={t.category} options={[{ value: ALL, label: t.all }, ...categories.map((value) => ({ value, label: value }))]} value={category} onChange={(value) => setCategory(value ?? ALL)} />
       ) : null}
       {shown.length === 0 ? (
         <EmptyState
-          title="Sin resultados"
-          body="Probá otra palabra o quitá el filtro."
+          title={t.noResults}
+          body={t.noResultsBody}
           action={{
-            label: 'Limpiar búsqueda',
+            label: t.clearSearch,
             onClick: () => {
               setQuery('');
               setCategory(ALL);
@@ -75,18 +77,18 @@ export function SystemCatalog({ studio, query: asked = '' }: { readonly studio: 
           }}
         />
       ) : (
-        <ul className={styles.list} aria-label="Design systems">
+        <ul className={styles.list} aria-label={t.systems}>
           {shown.map((system) => (
             <Row key={system.id} system={system} chosen={system.id === selected} isDefault={system.id === activeId} onChoose={() => setChosenId(system.id)} />
           ))}
         </ul>
       )}
       {chosen ? (
-        <section className={styles.chosen} aria-label={`Sistema elegido: ${chosen.name}`}>
+        <section className={styles.chosen} aria-label={t.chosenSystem(chosen.name)}>
           <SystemFrame studio={studio} id={chosen.id} version={chosen.version} name={chosen.name} />
         </section>
       ) : null}
-      <p className={styles.note}>Con qué estilo se generan los diseños. No cambia la interfaz de Centurion.</p>
+      <p className={styles.note}>{t.catalogNote}</p>
     </div>
   );
 }

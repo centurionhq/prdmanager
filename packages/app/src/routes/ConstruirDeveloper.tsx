@@ -20,6 +20,7 @@ import { PLUGIN_UPDATE_COMMAND, developerSetupSteps, type SetupStepId } from './
 import { installationState, type InstallationState } from './construir/installation-state.js';
 import styles from './ConstruirDeveloper.module.css';
 import { useProjectShellContext } from './ProjectShell.js';
+import { developerMessages } from './construir/developer.messages.js';
 
 const STEP_DONE: Readonly<Record<SetupStepId, (state: InstallationState) => boolean>> = {
   credencial: (state) => state.hasCredential,
@@ -31,13 +32,15 @@ const STEP_DONE: Readonly<Record<SetupStepId, (state: InstallationState) => bool
 };
 
 function stateLabel(state: InstallationState): string {
-  if (state.everConnected) return 'Conectado';
-  return state.hasCredential ? 'Credencial creada, falta instalar el plugin' : 'Sin conectar';
+  const t = developerMessages();
+  if (state.everConnected) return t.connected;
+  return state.hasCredential ? t.credentialOnly : t.disconnected;
 }
 
 export function ConstruirDeveloper(): ReactElement {
   const { orgSlug, projectSlug, project } = useProjectShellContext();
-  useDocumentTitle('Conectar tu entorno');
+  const t = developerMessages();
+  useDocumentTitle(t.documentTitle);
   const base = projectBasePath(orgSlug, projectSlug);
   const origin = window.location.origin;
 
@@ -50,11 +53,11 @@ export function ConstruirDeveloper(): ReactElement {
       <PageHeader
         eyebrow={
           <>
-            <Link to={base}>Planta</Link> / Conectar tu entorno
+            <Link to={base}>{t.plant}</Link> / {t.documentTitle}
           </>
         }
-        title="Conectar tu entorno a este proyecto"
-        subtitle="Cuatro pasos. Al final, Claude Code ve las órdenes de trabajo de este proyecto y puede tomarlas sin que le pegues el contexto a mano."
+        title={t.title}
+        subtitle={t.subtitle}
         actions={
           <span className={styles.status}>
             <span className={[styles.dot, state.everConnected ? styles.dotOn : null].filter(Boolean).join(' ')} aria-hidden="true" />
@@ -65,12 +68,12 @@ export function ConstruirDeveloper(): ReactElement {
 
       {tokensQuery.status === 'error' ? (
         <p role="status" className={styles.notice}>
-          No pudimos leer tus credenciales, así que no podemos decirte en qué paso estás. Los pasos de abajo valen igual.
+          {t.credentialsFailed}
         </p>
       ) : null}
 
       <div className={styles.columns}>
-        <ol aria-label="Pasos de puesta en marcha" className={styles.steps}>
+        <ol aria-label={t.stepsLabel} className={styles.steps}>
           {steps.map((step, index) => {
             const done = STEP_DONE[step.id](state);
             const current = state.currentStep === step.id;
@@ -82,17 +85,17 @@ export function ConstruirDeveloper(): ReactElement {
                 <div className={styles.stepBody}>
                   <div className={styles.stepHeading}>
                     <span className={styles.stepTitle}>{step.title}</span>
-                    <span className={styles.stepState}>{done ? 'Listo' : current ? 'Te toca esto' : 'Pendiente'}</span>
+                    <span className={styles.stepState}>{done ? t.done : current ? t.yourTurn : t.pending}</span>
                   </div>
                   <p className={styles.stepText}>{step.body}</p>
 
                   {step.id === 'credencial' ? (
                     <div className={styles.stepActions}>
                       {state.hasCredential ? (
-                        <Link to={`${base}/ajustes/tokens-personales`}>Ver mis credenciales</Link>
+                        <Link to={`${base}/ajustes/tokens-personales`}>{t.seeCredentials}</Link>
                       ) : (
                         <Link to={`${base}/ajustes/tokens-personales`} className={styles.cta}>
-                          Crear credencial
+                          {t.createCredential}
                         </Link>
                       )}
                     </div>
@@ -106,7 +109,7 @@ export function ConstruirDeveloper(): ReactElement {
                   ))}
 
                   {step.id === 'instalar' && state.hasCredential && !state.everConnected ? (
-                    <p className={styles.stepText}>Todavía no vimos ninguna conexión con esa credencial. En cuanto el plugin se conecte, los pasos se marcan solos.</p>
+                    <p className={styles.stepText}>{t.noConnectionYet}</p>
                   ) : null}
                 </div>
               </li>
@@ -114,40 +117,40 @@ export function ConstruirDeveloper(): ReactElement {
           })}
         </ol>
 
-        <aside aria-label="Datos de este proyecto" className={styles.aside}>
+        <aside aria-label={t.projectData} className={styles.aside}>
           <div className={styles.card}>
-            <span className={styles.cardTitle}>Datos de este proyecto</span>
+            <span className={styles.cardTitle}>{t.projectData}</span>
             <div className={styles.datum}>
-              <span className={styles.datumLabel}>Identificador del proyecto</span>
+              <span className={styles.datumLabel}>{t.projectId}</span>
               <IdTag id={project.graphProjectId} />
             </div>
             <div className={styles.datum}>
-              <span className={styles.datumLabel}>Servidor</span>
+              <span className={styles.datumLabel}>{t.server}</span>
               <IdTag id={origin} />
             </div>
             <div className={styles.datum}>
-              <span className={styles.datumLabel}>Rama oficial</span>
+              <span className={styles.datumLabel}>{t.officialBranch}</span>
               <IdTag id={project.settings.default_branch} />
             </div>
           </div>
 
           {project.awaitingFirstReport ? (
             <div className={styles.warning}>
-              <span className={styles.cardTitle}>El árbol va a estar vacío hasta el primer reporte</span>
-              <p className={styles.stepText}>Este proyecto todavía no recibió ningún reporte de integración continua. Hasta que corra el primero, el Árbol de features no muestra código.</p>
+              <span className={styles.cardTitle}>{t.emptyTree}</span>
+              <p className={styles.stepText}>{t.emptyTreeBody}</p>
             </div>
           ) : null}
 
           <div className={styles.card}>
-            <span className={styles.cardTitle}>Actualizar el plugin</span>
-            <p className={styles.stepText}>No se actualiza solo. Cuando cambie, corré esto y reiniciá Claude Code.</p>
-            <CopyBlock label="Comandos para actualizar el plugin" text={PLUGIN_UPDATE_COMMAND} />
+            <span className={styles.cardTitle}>{t.updatePlugin}</span>
+            <p className={styles.stepText}>{t.updatePluginBody}</p>
+            <CopyBlock label={t.updateCommands} text={PLUGIN_UPDATE_COMMAND} />
           </div>
 
           <div className={styles.after}>
-            <span className={styles.cardTitle}>Después de conectar</span>
-            <p className={styles.stepText}>Pedile a Claude Code las órdenes pendientes de este proyecto. Cada commit tiene que referenciar la orden que resuelve con una línea «Refs: WO-número». El plugin solo revisa los commits que hace Claude Code, y si no puede leer el mensaje avisa sin bloquear; en los que hacés a mano, agregala vos.</p>
-            <Link to={`${base}/ordenes`}>Ver órdenes pendientes</Link>
+            <span className={styles.cardTitle}>{t.afterConnecting}</span>
+            <p className={styles.stepText}>{t.afterBody}</p>
+            <Link to={`${base}/ordenes`}>{t.seeOrders}</Link>
           </div>
         </aside>
       </div>

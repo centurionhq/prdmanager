@@ -7,6 +7,7 @@ import { Swatch, type ToolbarItem, type ToolbarOption } from '../../../component
 import { isAll, type ColorToken, type Range, type SourceElement } from './element-source.js';
 import { ICONS } from './icons.js';
 import { ImagePanel, LinkPanel, TextPanel, type Destination } from './panels.js';
+import { elementMessages } from './element.messages.js';
 
 export type Mark = 'bold' | 'italic' | 'underline';
 export type Styles = Readonly<Partial<Record<string, string>>>;
@@ -39,37 +40,36 @@ export interface ItemsInput {
   readonly adjusting?: boolean;
 }
 
-export const BLOCK_NAMES: Readonly<Record<string, string>> = { p: 'Párrafo', h1: 'Título 1', h2: 'Título 2', h3: 'Título 3', h4: 'Título 4', li: 'Ítem', ul: 'Lista', ol: 'Lista numerada' };
-const SHORT_NAMES: Readonly<Record<string, string>> = { p: 'P', h1: 'T1', h2: 'T2', h3: 'T3', h4: 'T4' };
-export const KIND_NAMES = { text: 'Texto', button: 'Botón', image: 'Imagen', container: 'Contenedor', other: 'Elemento' } as const;
+export const blockName = (tag: string): string | undefined => elementMessages().blocks[tag];
+const shortName = (tag: string): string | undefined => elementMessages().shortBlocks[tag];
+export const kindName = (kind: SourceElement['kind']): string => elementMessages().kinds[kind];
 
 const SIZES = [12, 14, 16, 18, 20, 24, 28, 36, 48];
 const SPACES = [0, 4, 8, 16, 24, 32];
 const RADII = [0, 2, 4, 8, 16, 999];
 /** Where a design declares no colors of its own, and after them: named, so no hex lives in the app. */
-export const BASE_COLORS = [
-  ['Negro', 'black'],
-  ['Gris', 'gray'],
-  ['Blanco', 'white'],
-  ['Azul', 'navy'],
-  ['Verde', 'green'],
-  ['Rojo', 'crimson'],
-] as const;
+export const baseColors = (): readonly (readonly [string, string])[] => {
+  const names = elementMessages().colors;
+  return (['black', 'gray', 'white', 'navy', 'green', 'crimson'] as const).map((value) => [names[value], value] as const);
+};
 
 const px = (value: string | undefined): number | null => (value === undefined || value === '' ? null : Math.round(Number.parseFloat(value)));
 
-function colors(tokens: readonly ColorToken[], group: string | undefined, onSelect: (value: string | null) => void): ToolbarOption[] {
+/** `key` keeps the ids of two groups of colors apart; `name` is what their headings say. */
+function colors(tokens: readonly ColorToken[], section: { readonly key: string; readonly name: string } | undefined, onSelect: (value: string | null) => void): ToolbarOption[] {
+  const t = elementMessages();
+  const headed = (heading: string): string => (section === undefined ? heading : `${section.name} · ${heading}`);
   const option = (id: string, label: string, value: string, swatch: string, heading: string): ToolbarOption => ({
-    id: `${group ?? ''}${id}`,
+    id: `${section?.key ?? ''}${id}`,
     label,
-    group: group === undefined ? heading : `${group} · ${heading}`,
+    group: headed(heading),
     swatch,
     onSelect: () => onSelect(value),
   });
   return [
-    ...tokens.map((token) => option(token.name, token.name, `var(${token.name})`, token.value, 'Del diseño')),
-    ...BASE_COLORS.map(([label, value]) => option(value, label, value, value, 'Básicos')),
-    { id: `${group ?? ''}none`, label: 'Sin color propio', group: group === undefined ? 'Básicos' : `${group} · Básicos`, onSelect: () => onSelect(null) },
+    ...tokens.map((token) => option(token.name, token.name, `var(${token.name})`, token.value, t.fromDesign)),
+    ...baseColors().map(([label, value]) => option(value, label, value, value, t.basic)),
+    { id: `${section?.key ?? ''}none`, label: t.noOwnColor, group: headed(t.basic), onSelect: () => onSelect(null) },
   ];
 }
 
@@ -77,6 +77,7 @@ const chosen = (id: string, label: string, checked: boolean, onSelect: () => voi
 
 export function toolbarItems({ element, styles, range, tokens, destinations, compact, actions, adjusting = false }: ItemsInput): ToolbarItem[] {
   const { kind, tag, runs } = element;
+  const t = elementMessages();
   const size = px(styles['font-size']);
   const stretch = range && runs ? range : null;
   const marked = (mark: Mark): boolean => {
@@ -89,56 +90,56 @@ export function toolbarItems({ element, styles, range, tokens, destinations, com
   const mark = (id: Mark, label: string, text: ToolbarItem['text']): ToolbarItem => ({ id, label, text, pressed: marked(id), onPress: () => actions.mark(id) });
   const swatch = (value: string | undefined) => <Swatch color={value && value !== '' ? value : 'transparent'} />;
 
-  const color: ToolbarItem = { id: 'color', label: 'Color del texto', icon: swatch(styles.color), menu: colors(tokens, undefined, actions.color) };
-  const background: ToolbarItem = { id: 'background', label: 'Fondo', icon: swatch(styles['background-color']), menu: colors(tokens, undefined, (value) => actions.style({ 'background-color': value ?? '' })) };
+  const color: ToolbarItem = { id: 'color', label: t.textColor, icon: swatch(styles.color), menu: colors(tokens, undefined, actions.color) };
+  const background: ToolbarItem = { id: 'background', label: t.background, icon: swatch(styles['background-color']), menu: colors(tokens, undefined, (value) => actions.style({ 'background-color': value ?? '' })) };
   const align: ToolbarItem = {
     id: 'align',
-    label: 'Alineación',
+    label: t.align,
     icon: ICONS.align,
     menu: (
       [
-        ['left', 'Izquierda'],
-        ['center', 'Centro'],
-        ['right', 'Derecha'],
-        ['justify', 'Justificado'],
+        ['left', t.left],
+        ['center', t.center],
+        ['right', t.right],
+        ['justify', t.justify],
       ] as const
     ).map(([value, label]) => chosen(value, label, styles['text-align'] === value, () => actions.style({ 'text-align': value }))),
   };
   const link: ToolbarItem = {
     id: 'link',
-    label: 'Enlace',
+    label: t.link,
     icon: ICONS.link,
     panel: (close) => <LinkPanel destinations={destinations} current={element.href} close={close} onApply={actions.link} onRemove={() => actions.link(null)} />,
   };
-  const lock: ToolbarItem = { id: 'lock', label: 'Bloquear elemento', icon: ICONS.lock, pressed: false, onPress: actions.lock };
+  const lock: ToolbarItem = { id: 'lock', label: t.lockElement, icon: ICONS.lock, pressed: false, onPress: actions.lock };
   const tail: ToolbarItem[] = [
-    { id: 'comment', label: 'Comentar', icon: ICONS.comment, divided: true, more: true, panel: (close) => <TextPanel name="Comentar" label="Comentario" action="Comentar" value="" multiline required close={close} onApply={actions.comment} /> },
-    { id: 'adjust', label: 'Ajustes: abrir el inspector', icon: ICONS.adjust, pressed: adjusting, onPress: actions.adjust },
-    { id: 'ask', label: 'Pedir en el chat', icon: ICONS.ask, onPress: actions.ask },
+    { id: 'comment', label: t.comment, icon: ICONS.comment, divided: true, more: true, panel: (close) => <TextPanel name={t.comment} label={t.commentField} action={t.comment} value="" multiline required close={close} onApply={actions.comment} /> },
+    { id: 'adjust', label: t.adjust, icon: ICONS.adjust, pressed: adjusting, onPress: actions.adjust },
+    { id: 'ask', label: t.askInChat, icon: ICONS.ask, onPress: actions.ask },
   ];
   const sizeItem = (label: string, menu: ToolbarOption[], text: string): ToolbarItem => ({ id: 'style', label, text, menu });
 
   if (kind === 'text') {
     const block = element.listId !== null && tag === 'li' ? 'li' : tag;
     const turns = /^(p|h[1-6]|ul|ol)$/.test(tag);
-    const name = (compact ? SHORT_NAMES[block] : BLOCK_NAMES[block]) ?? (compact ? '' : 'Texto');
-    const blocks = (['p', 'h1', 'h2', 'h3', 'h4'] as const).map((value) => chosen(value, BLOCK_NAMES[value]!, tag === value, () => actions.block(value), 'Estilo'));
+    const name = (compact ? shortName(block) : blockName(block)) ?? (compact ? '' : t.text);
+    const blocks = (['p', 'h1', 'h2', 'h3', 'h4'] as const).map((value) => chosen(value, blockName(value)!, tag === value, () => actions.block(value), t.style));
     const listed = turns || element.listId !== null;
     return [
-      sizeItem('Estilo y tamaño del texto', [...(turns ? blocks : []), ...sizes('Tamaño')], [name, size].filter(Boolean).join(compact ? ' ' : name && size !== null ? ' · ' : '')),
-      mark('bold', 'Negrita', <b>B</b>),
-      { ...mark('italic', 'Cursiva', <i>I</i>), more: true },
-      { ...mark('underline', 'Subrayado', <u>U</u>), more: true },
+      sizeItem(t.styleAndSize, [...(turns ? blocks : []), ...sizes(t.size)], [name, size].filter(Boolean).join(compact ? ' ' : name && size !== null ? ' · ' : '')),
+      mark('bold', t.bold, <b>B</b>),
+      { ...mark('italic', t.italic, <i>I</i>), more: true },
+      { ...mark('underline', t.underline, <u>U</u>), more: true },
       color,
       ...(listed
         ? [
             {
               id: 'list',
-              label: 'Lista',
+              label: t.list,
               icon: ICONS.list,
               divided: true,
               more: true,
-              menu: [chosen('ul', 'Viñetas', tag === 'ul', () => actions.block('ul')), chosen('ol', 'Numerada', tag === 'ol', () => actions.block('ol')), chosen('p', 'Sin lista', !element.listId, () => actions.block('p'))],
+              menu: [chosen('ul', t.bulleted, tag === 'ul', () => actions.block('ul')), chosen('ol', t.numbered, tag === 'ol', () => actions.block('ol')), chosen('p', t.noList, !element.listId, () => actions.block('p'))],
             },
           ]
         : []),
@@ -150,16 +151,16 @@ export function toolbarItems({ element, styles, range, tokens, destinations, com
   }
   if (kind === 'button') {
     return [
-      sizeItem('Tamaño', sizes(), size === null ? 'Tamaño' : `${size}`),
-      { ...mark('bold', 'Negrita', <b>B</b>), more: true },
+      sizeItem(t.size, sizes(), size === null ? t.size : `${size}`),
+      { ...mark('bold', t.bold, <b>B</b>), more: true },
       {
         id: 'background',
-        label: 'Color de fondo',
+        label: t.backgroundColor,
         icon: swatch(styles['background-color']),
-        menu: [...colors(tokens, 'Fondo', (value) => actions.style({ 'background-color': value ?? '' })), ...colors(tokens, 'Texto', (value) => actions.style({ color: value ?? '' }))],
+        menu: [...colors(tokens, { key: 'Fondo', name: t.background }, (value) => actions.style({ 'background-color': value ?? '' })), ...colors(tokens, { key: 'Texto', name: t.text }, (value) => actions.style({ color: value ?? '' }))],
       },
       { ...align, divided: true, more: true },
-      tag === 'a' ? link : { ...link, panel: undefined, unavailable: 'Sólo un enlace puede llevar a otra pantalla.' },
+      tag === 'a' ? link : { ...link, panel: undefined, unavailable: t.onlyLinks },
       lock,
       ...tail,
     ];
@@ -171,11 +172,11 @@ export function toolbarItems({ element, styles, range, tokens, destinations, com
       right: { display: 'block', 'margin-left': 'auto', 'margin-right': '0' },
     };
     return [
-      { id: 'replace', label: 'Reemplazar imagen', icon: ICONS.image, panel: (close) => <ImagePanel close={close} onApply={actions.image} /> },
-      { id: 'alt', label: 'Texto alternativo', icon: ICONS.alt, panel: (close) => <TextPanel name="Texto alternativo" label="Qué muestra la imagen" action="Guardar" value={element.alt} close={close} onApply={actions.alt} /> },
-      { id: 'fit', label: 'Ajuste de la imagen', text: 'Ajuste', more: true, menu: [chosen('cover', 'Llenar', false, () => actions.style({ 'object-fit': 'cover' })), chosen('contain', 'Entera', false, () => actions.style({ 'object-fit': 'contain' }))] },
-      { id: 'radius', label: 'Radio de las esquinas', text: 'Radio', more: true, menu: RADII.map((value) => chosen(`${value}`, value === 999 ? 'Redondo' : `${value}`, px(styles['border-radius']) === value, () => actions.style({ 'border-radius': `${value}px` }))) },
-      { id: 'align', label: 'Alineación', icon: ICONS.align, divided: true, menu: [['left', 'Izquierda'], ['center', 'Centro'], ['right', 'Derecha']].map(([value, label]) => chosen(value!, label!, false, () => actions.style(margins[value!]!))) },
+      { id: 'replace', label: t.replaceImage, icon: ICONS.image, panel: (close) => <ImagePanel close={close} onApply={actions.image} /> },
+      { id: 'alt', label: t.altText, icon: ICONS.alt, panel: (close) => <TextPanel name={t.altText} label={t.imageShows} action={t.save} value={element.alt} close={close} onApply={actions.alt} /> },
+      { id: 'fit', label: t.imageFit, text: t.fit, more: true, menu: [chosen('cover', t.fill, false, () => actions.style({ 'object-fit': 'cover' })), chosen('contain', t.contain, false, () => actions.style({ 'object-fit': 'contain' }))] },
+      { id: 'radius', label: t.cornerRadius, text: t.radius, more: true, menu: RADII.map((value) => chosen(`${value}`, value === 999 ? t.round : `${value}`, px(styles['border-radius']) === value, () => actions.style({ 'border-radius': `${value}px` }))) },
+      { id: 'align', label: t.align, icon: ICONS.align, divided: true, menu: [['left', t.left], ['center', t.center], ['right', t.right]].map(([value, label]) => chosen(value!, label!, false, () => actions.style(margins[value!]!))) },
       lock,
       ...tail,
     ];
@@ -186,22 +187,22 @@ export function toolbarItems({ element, styles, range, tokens, destinations, com
     const flex = (id: 'row' | 'column', label: string): ToolbarItem => ({ id, label, icon: ICONS[id], pressed: direction === id, onPress: () => actions.style({ display: 'flex', 'flex-direction': id }) });
     return [
       background,
-      { id: 'padding', label: 'Espaciado interior', text: 'Margen', menu: spaces('padding') },
-      flex('row', 'En fila'),
-      { ...flex('column', 'En columna'), more: compact },
-      { id: 'gap', label: 'Separación', text: 'Separar', more: true, menu: spaces('gap') },
+      { id: 'padding', label: t.padding, text: t.margin, menu: spaces('padding') },
+      flex('row', t.inRow),
+      { ...flex('column', t.inColumn), more: compact },
+      { id: 'gap', label: t.gap, text: t.separate, more: true, menu: spaces('gap') },
       {
         id: 'align',
-        label: 'Alineación',
+        label: t.align,
         icon: ICONS.align,
         divided: true,
         more: true,
         menu: (
           [
-            ['flex-start', 'Al principio'],
-            ['center', 'Al centro'],
-            ['flex-end', 'Al final'],
-            ['stretch', 'Estirado'],
+            ['flex-start', t.atStart],
+            ['center', t.atCenter],
+            ['flex-end', t.atEnd],
+            ['stretch', t.stretched],
           ] as const
         ).map(([value, label]) => chosen(value, label, styles['align-items'] === value, () => actions.style({ 'align-items': value }))),
       },
@@ -214,8 +215,9 @@ export function toolbarItems({ element, styles, range, tokens, destinations, com
 
 /** A locked element: it can only be unlocked and talked about. */
 export function lockedItems(onUnlock: () => void, onComment: (body: string) => void): ToolbarItem[] {
+  const t = elementMessages();
   return [
-    { id: 'unlock', label: 'Desbloquear elemento', icon: ICONS.lock, labelled: true, pressed: true, onPress: onUnlock },
-    { id: 'comment', label: 'Comentar', icon: ICONS.comment, panel: (close) => <TextPanel name="Comentar" label="Comentario" action="Comentar" value="" multiline required close={close} onApply={onComment} /> },
+    { id: 'unlock', label: t.unlockElement, icon: ICONS.lock, labelled: true, pressed: true, onPress: onUnlock },
+    { id: 'comment', label: t.comment, icon: ICONS.comment, panel: (close) => <TextPanel name={t.comment} label={t.commentField} action={t.comment} value="" multiline required close={close} onApply={onComment} /> },
   ];
 }

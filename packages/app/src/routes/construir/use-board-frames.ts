@@ -10,6 +10,7 @@ import { getDesign, requestDesignPreview, requestDesignPreviews } from '../../ap
 import { errorMessage } from '../../api/error-message.js';
 import { frameKey } from '../../components/DesignBoard/board-layout.js';
 import type { BoardScreen } from '../../components/DesignBoard/DesignBoard.js';
+import { designMessages } from './design.messages.js';
 
 const AT_ONCE = 4;
 
@@ -124,7 +125,7 @@ export function useBoardFrames(orgSlug: string, projectSlug: string, designs: re
             ? [{ path: first.path, url: (await requestDesignPreview(orgSlug, projectSlug, first.id, { path: first.path, ...at })).url }]
             : await requestDesignPreviews(orgSlug, projectSlug, first.id, { paths: still.map((screen) => screen.path), ...at });
         const byPath = new Map(urls.map(({ path, url }) => [path, url]));
-        answered(({ path }) => ({ src: byPath.get(path) ?? null, error: byPath.has(path) ? null : 'No llegó la dirección de esta pantalla.' }));
+        answered(({ path }) => ({ src: byPath.get(path) ?? null, error: byPath.has(path) ? null : designMessages().noAddress }));
       } catch (error) {
         answered(() => ({ src: null, error: errorMessage(error) }));
       }

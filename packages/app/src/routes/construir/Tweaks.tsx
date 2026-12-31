@@ -17,6 +17,8 @@ import { colorTokens, type ColorToken } from './element/element-source.js';
 import styles from './element/ElementLayer.module.css';
 import type { StyleChange } from './element/use-changed-elements.js';
 import { useLoad } from './use-load.js';
+import { elementMessages } from './element/element.messages.js';
+import { designMessages } from './design.messages.js';
 
 export interface TweaksProps {
   readonly orgSlug: string;
@@ -47,13 +49,14 @@ export function Tweaks({ orgSlug, projectSlug, design, made, onTweaked, onChange
   const current = read.data && read.dataKey?.startsWith(`${design.id}:`) ? read.data : null;
   if (!current) return read.error ? <p role="alert">{errorMessage(read.error)}</p> : <Skeleton rows={4} />;
 
+  const t = designMessages();
   const colors = colorTokens(current.sources.map((source) => source.content));
   const accent = accentOf(colors);
-  if (!accent) return <p className={styles.inspectorNote}>Este diseño no declara un color de acento.</p>;
+  if (!accent) return <p className={styles.inspectorNote}>{t.noAccent}</p>;
   const like = colors.find((color) => color.name !== accent.name && sameColor(color.value, accent.value)) ?? accent;
   const declaring = current.sources.filter((source) => new RegExp(`(?<![\\w-])${accent.name}\\s*:`).test(source.content)).map((source) => source.path);
   // Declared by each screen for itself, there is no one file to name.
-  const declared = declaring.length === 1 ? declaring[0]! : 'cada una de las que lo declaran';
+  const declared = declaring.length === 1 ? declaring[0]! : t.everyDeclaring;
   const many = made && made.screens.length > 1 ? made.screens.length : 0;
 
   function pick(name: string): void {
@@ -64,7 +67,7 @@ export function Tweaks({ orgSlug, projectSlug, design, made, onTweaked, onChange
     tweakDesign(orgSlug, projectSlug, design.id, { expectedRevision: current!.revision, changes: [{ name: accent!.name, value }] })
       .then(
         ({ revision, screens }) => onTweaked({ designId: design.id, revision, screens, variables: [accent!.name] }),
-        (error: unknown) => setProblem(error instanceof ApiClientError && error.status === 409 ? 'El diseño cambió mientras tanto y no se guardó. Ya lo volvimos a leer.' : errorMessage(error)),
+        (error: unknown) => setProblem(error instanceof ApiClientError && error.status === 409 ? t.tweakMovedOn : errorMessage(error)),
       )
       .finally(() => {
         setSaving(false);
@@ -74,17 +77,17 @@ export function Tweaks({ orgSlug, projectSlug, design, made, onTweaked, onChange
 
   return (
     <>
-      <p className={styles.inspectorNote}>Valen para todas las pantallas de este diseño.</p>
+      <p className={styles.inspectorNote}>{t.forAllScreens}</p>
       <TokenPicker
-        label="Color de acento"
+        label={t.accentColor}
         options={colors.map((color) => ({ id: color.name, label: bare(color.name), swatch: color.value }))}
         selected={like.name}
-        note={{ text: `Token ${like.name}` }}
+        note={{ text: elementMessages().token(like.name) }}
         disabled={saving || busy || read.dataKey !== `${design.id}:${design.revision}`}
         onSelect={pick}
       />
       <p className={styles.inspectorNote}>
-        Se ve al instante en {current.screens === 1 ? 'la pantalla' : `las ${current.screens} pantallas`} y se guarda en {declared}.
+        {t.seenAndSaved(current.screens, declared)}
       </p>
       {problem !== null ? (
         <p role="alert" className={styles.conflict}>
@@ -94,7 +97,7 @@ export function Tweaks({ orgSlug, projectSlug, design, made, onTweaked, onChange
       {made ? (
         <Button size="sm" disabled={busy} onClick={onUndo}>
           <span aria-hidden="true">↶ </span>
-          {many ? `Deshacer en las ${many}` : 'Deshacer'}
+          {many ? t.undoInAll(many) : t.undo}
         </Button>
       ) : null}
     </>

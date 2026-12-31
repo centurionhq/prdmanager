@@ -4,6 +4,7 @@ import type { ConstruirConversation } from '@prdm/contracts';
 import { listConstruirConversations } from '../../api/construir.js';
 import { Button, ConversationList } from '../../components/index.js';
 import styles from './RecentConversations.module.css';
+import { construirMessages } from './construir.messages.js';
 
 export interface RecentConversationsProps {
   readonly orgSlug: string;
@@ -35,9 +36,9 @@ export function RecentConversations({ orgSlug, projectSlug, onOpen }: RecentConv
   if (failed) {
     return (
       <p role="status" className={styles.failed}>
-        No pudimos cargar tus conversaciones.
+        {construirMessages().conversationsFailed}
         <Button variant="ghost" size="sm" onClick={() => setAttempt((n) => n + 1)}>
-          Reintentar
+          {construirMessages().retry}
         </Button>
       </p>
     );

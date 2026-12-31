@@ -13,6 +13,7 @@ import { openDeckChannel, type DeckChannel } from './deck-channel.js';
 import { readSlides, SLIDE_KEYS, stepSlide, type SlideStep } from './deck-source.js';
 import styles from './Deck.module.css';
 import { usePreviewUrl } from './use-preview-url.js';
+import { deckMessages } from './deck.messages.js';
 
 function Projection({ orgSlug, projectSlug, designId, first }: { orgSlug: string; projectSlug: string; designId: string; first: number }): ReactElement {
   // The speaker says which revision it is on: the deck may change while it is presented.
@@ -59,11 +60,12 @@ function Projection({ orgSlug, projectSlug, designId, first }: { orgSlug: string
   }, [designId]);
 
   const error = address.error ?? source.error;
+  const t = deckMessages();
   return (
-    <main className={styles.projection} aria-label="Proyección">
-      {error !== null ? <p role="alert">No pudimos cargar la presentación: {errorMessage(error)}</p> : null}
+    <main className={styles.projection} aria-label={t.projection}>
+      {error !== null ? <p role="alert">{t.loadFailed(errorMessage(error))}</p> : null}
       {address.data && shown ? (
-        <SlideFrame src={address.data} title={`Proyección: diapositiva ${shown.number} en un marco aislado`} slideId={shown.id} presenting active fill onMessage={(message) => (message.type === 'slide-key' ? turn(message.to) : undefined)} />
+        <SlideFrame src={address.data} title={t.projectedSlide(shown.number)} slideId={shown.id} presenting active fill onMessage={(message) => (message.type === 'slide-key' ? turn(message.to) : undefined)} />
       ) : null}
     </main>
   );
@@ -76,7 +78,7 @@ export function DeckProjection(): ReactElement {
   if (design.error !== null) {
     return (
       <main className={styles.projection}>
-        <p role="alert">No pudimos cargar la presentación: {errorMessage(design.error)}</p>
+        <p role="alert">{deckMessages().loadFailed(errorMessage(design.error))}</p>
       </main>
     );
   }

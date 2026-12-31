@@ -9,6 +9,7 @@ import { ApiClientError } from '../../api/api-client-error.js';
 import { listAttachments, requestAnnotationCapture, uploadAttachment, type AttachmentView } from '../../api/attachments.js';
 import { errorMessage } from '../../api/error-message.js';
 import type { Attachments } from '../../components/ChatComposer/ChatComposer.js';
+import { construirMessages } from './construir.messages.js';
 
 export interface Refused {
   readonly name: string;
@@ -32,11 +33,12 @@ export interface UseAttachments {
 const FOR_THE_CARD = /\.(css|md|json|zip)$/i;
 
 function reasonOf(error: unknown, file: File): string {
-  if (/\.docx?$/i.test(file.name)) return 'Word no se admite';
+  const t = construirMessages();
+  if (/\.docx?$/i.test(file.name)) return t.noWord;
   if (!(error instanceof ApiClientError)) return errorMessage(error);
-  if (error.status === 413) return 'supera el tamaño admitido';
-  if (error.status === 409) return 'ya no entran más archivos';
-  if (error.status === 400) return 'tipo no admitido';
+  if (error.status === 413) return t.tooBig;
+  if (error.status === 409) return t.noMoreFiles;
+  if (error.status === 400) return t.badType;
   return errorMessage(error);
 }
 
@@ -100,7 +102,7 @@ export function useAttachments(orgSlug: string, projectSlug: string): UseAttachm
       try {
         await requestAnnotationCapture(orgSlug, projectSlug, conversationId, shot);
       } catch (error: unknown) {
-        if (started === generation.current) setRefused((current) => [...current, { name: `Captura de ${shot.path}`, reason: errorMessage(error) }]);
+        if (started === generation.current) setRefused((current) => [...current, { name: construirMessages().captureOf(shot.path), reason: errorMessage(error) }]);
       }
       if (started !== generation.current) return;
     }

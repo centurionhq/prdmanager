@@ -7,8 +7,10 @@ import { exportViewportSchema, type DesignProject, type ExportJob, type ExportRe
 import type { DesignExports } from '../../../api/export.js';
 import { Button } from '../../../components/Button/Button.js';
 import { CopyBlock } from '../../../components/CopyBlock/CopyBlock.js';
-import { FORMAT_LABELS, shortLabel, VIEWPORT_LABELS } from './formats.js';
+import { formatLabel, shortLabel, viewportLabel } from './formats.js';
 import styles from './Export.module.css';
+import { exchangeMessages } from './exchange.messages.js';
+import { formatNumber } from '../../../i18n/index.js';
 
 /** The order the canvas draws them in. */
 const ORDER = ['html', 'zip', 'markdown', 'png', 'pdf', 'pptx', 'react', 'webm', 'handoff'];
@@ -22,16 +24,18 @@ export interface ExportMenuProps {
   readonly handoffUrl?: (designId: string) => string;
 }
 
-const size = (bytes: number): string => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1).replace('.', ',')} MB`);
+const size = (bytes: number): string => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${formatNumber(bytes / 1024 / 1024, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`);
 
 function expiry(expiresAt: string): string {
   const hours = Math.round((Date.parse(expiresAt) - Date.now()) / 3_600_000);
-  if (hours < 1) return 'vence en menos de una hora';
-  return hours < 48 ? `vence en ${hours} h` : `vence en ${Math.round(hours / 24)} días`;
+  const t = exchangeMessages();
+  if (hours < 1) return t.expiresSoon;
+  return hours < 48 ? t.expiresHours(hours) : t.expiresDays(Math.round(hours / 24));
 }
 
 function Formats({ state, onExport }: Pick<ExportMenuProps, 'state' | 'onExport'>): ReactElement {
   const [sizes, setSizes] = useState(false);
+  const t = exchangeMessages();
   const sorted = [...state.capabilities].sort((a, b) => ORDER.indexOf(a.format) - ORDER.indexOf(b.format));
   return (
     <ul className={styles.list}>
@@ -48,15 +52,15 @@ function Formats({ state, onExport }: Pick<ExportMenuProps, 'state' | 'onExport'
               else onExport({ format: entry.format });
             }}
           >
-            <span>{FORMAT_LABELS[entry.format]}</span>
-            <span className={styles.meta}>{entry.available ? '→' : 'No disponible'}</span>
+            <span>{formatLabel(entry.format)}</span>
+            <span className={styles.meta}>{entry.available ? '→' : t.unavailable}</span>
           </button>
-          {entry.available ? null : <p className={styles.reason}>{entry.message}</p>}
+          {entry.available ? null : <p className={styles.reason}>{t.unavailableReason(entry.reason ?? '', entry.message ?? '')}</p>}
           {entry.format === 'png' && sizes ? (
             <div className={styles.sizes}>
               {exportViewportSchema.options.map((viewport) => (
                 <Button key={viewport} size="sm" onClick={() => onExport({ format: 'png', viewport })}>
-                  {VIEWPORT_LABELS[viewport]}
+                  {viewportLabel(viewport)}
                 </Button>
               ))}
             </div>
@@ -70,9 +74,10 @@ function Formats({ state, onExport }: Pick<ExportMenuProps, 'state' | 'onExport'
 function Downloads({ state, onExport, downloadUrl }: Pick<ExportMenuProps, 'state' | 'onExport' | 'downloadUrl'>): ReactElement | null {
   const made = state.exports.filter((job) => job.status === 'succeeded' || job.status === 'expired').sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   if (made.length === 0) return null;
+  const t = exchangeMessages();
   return (
     <>
-      <h3 className={styles.heading}>Descargas</h3>
+      <h3 className={styles.heading}>{t.downloads}</h3>
       <ul className={styles.list}>
         {made.map((job) => (
           <li key={job.id} className={styles.download}>
@@ -83,15 +88,15 @@ function Downloads({ state, onExport, downloadUrl }: Pick<ExportMenuProps, 'stat
                   {size(job.bytes ?? 0)}
                   {job.expiresAt ? ` · ${expiry(job.expiresAt)}` : ''}
                 </span>
-                <a className={styles.link} href={downloadUrl(job)} download={job.fileName} aria-label={`Descargar ${job.fileName}`}>
-                  Descargar
+                <a className={styles.link} href={downloadUrl(job)} download={job.fileName} aria-label={t.downloadFile(job.fileName)}>
+                  {t.download}
                 </a>
               </>
             ) : (
               <>
-                <span className={styles.meta}>venció</span>
-                <Button size="sm" aria-label={`Repetir ${shortLabel(job.format)}`} onClick={() => onExport({ format: job.format })}>
-                  Repetir
+                <span className={styles.meta}>{t.expired}</span>
+                <Button size="sm" aria-label={t.repeatFormat(shortLabel(job.format))} onClick={() => onExport({ format: job.format })}>
+                  {t.repeat}
                 </Button>
               </>
             )}
@@ -104,14 +109,15 @@ function Downloads({ state, onExport, downloadUrl }: Pick<ExportMenuProps, 'stat
 
 export function ExportMenu({ design, state, onExport, downloadUrl, error = null, handoffUrl }: ExportMenuProps): ReactElement {
   const [open, setOpen] = useState(false);
+  const t = exchangeMessages();
   return (
-    <section aria-label="Exportar" className={styles.menu}>
+    <section aria-label={t.export} className={styles.menu}>
       <div className={styles.head}>
         <span className={styles.title}>
           {design.title} · v{design.revision}
         </span>
         <Button size="sm" aria-expanded={open} onClick={() => setOpen((was) => !was)}>
-          Exportar
+          {t.export}
         </Button>
       </div>
       {error ? (
@@ -123,8 +129,8 @@ export function ExportMenu({ design, state, onExport, downloadUrl, error = null,
       <Downloads state={state} onExport={onExport} downloadUrl={downloadUrl} />
       {handoffUrl && state.exports.some((job) => job.format === 'handoff' && (job.status === 'succeeded' || job.status === 'expired')) ? (
         <>
-          <h3 className={styles.heading}>Enlace para el PRD</h3>
-          <CopyBlock label="Enlace para el PRD" text={handoffUrl(design.id)} />
+          <h3 className={styles.heading}>{t.prdLink}</h3>
+          <CopyBlock label={t.prdLink} text={handoffUrl(design.id)} />
         </>
       ) : null}
     </section>

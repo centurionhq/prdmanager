@@ -8,12 +8,7 @@ import { Inspector } from '../../components/Inspector/Inspector.js';
 import { ToggleChips } from '../../components/ToggleChips/ToggleChips.js';
 import { describeMarks, type Mark, type MarkTool } from './annotations.js';
 import styles from './DesignPanel.module.css';
-
-const TOOLS: readonly { readonly value: MarkTool; readonly label: string }[] = [
-  { value: 'rect', label: 'Recuadro' },
-  { value: 'arrow', label: 'Flecha' },
-  { value: 'text', label: 'Texto' },
-];
+import { designMessages } from './design.messages.js';
 
 export interface AnnotateProps {
   readonly marks: readonly Mark[];
@@ -26,17 +21,23 @@ export interface AnnotateProps {
 }
 
 export function Annotate({ marks, tool, onTool, onClear, onClose, ready }: AnnotateProps): ReactElement {
+  const t = designMessages();
+  const tools: readonly { readonly value: MarkTool; readonly label: string }[] = [
+    { value: 'rect', label: t.markRect },
+    { value: 'arrow', label: t.markArrow },
+    { value: 'text', label: t.markText },
+  ];
   return (
-    <Inspector title={`Anotaciones · ${marks.length}`} label="Anotaciones" onClose={onClose}>
-      <ToggleChips radio label="Herramienta" options={TOOLS} value={tool} onChange={(next) => next && onTool(next)} />
-      {ready ? null : <p>Elegí una pantalla para marcar encima.</p>}
-      <h3>Lo que se envía</h3>
-      <span>El agente no ve imágenes: recibe texto con los elementos marcados. Al enviar se adjunta además una captura con las marcas, para las personas.</span>
+    <Inspector title={t.annotationsCount(marks.length)} label={t.annotations} onClose={onClose}>
+      <ToggleChips radio label={t.tool} options={tools} value={tool} onChange={(next) => next && onTool(next)} />
+      {ready ? null : <p>{t.pickScreen}</p>}
+      <h3>{t.whatIsSent}</h3>
+      <span>{t.sentNote}</span>
       {marks.length > 0 ? (
         <>
           <pre className={styles.sent}>{describeMarks(marks)}</pre>
           <Button size="sm" onClick={onClear}>
-            Borrar marcas
+            {t.clearMarks}
           </Button>
         </>
       ) : null}

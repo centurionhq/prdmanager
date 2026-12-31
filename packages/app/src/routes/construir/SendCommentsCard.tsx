@@ -5,6 +5,7 @@
 import type { ReactElement } from 'react';
 import type { ConstruirCard, ConstruirCardAnswer } from '@prdm/contracts';
 import { ActionCard } from '../../components/ActionCard/ActionCard.js';
+import { construirMessages } from './construir.messages.js';
 
 export interface SendCommentsCardProps {
   readonly card: Extract<ConstruirCard, { action: 'send_comments' }>;
@@ -15,16 +16,17 @@ export interface SendCommentsCardProps {
 export function SendCommentsCard({ card, onAnswer, disabled }: SendCommentsCardProps): ReactElement {
   const count = card.commentIds.length;
   const answer = (confirmed: boolean): void => onAnswer({ cardId: card.id, kind: 'confirm', confirmed });
+  const t = construirMessages();
   return (
     <ActionCard
-      title={count === 1 ? 'Enviar 1 comentario' : `Enviar ${count} comentarios`}
-      accept="Enviar al agente"
+      title={t.sendComments(count)}
+      accept={t.sendToAgent}
       onAccept={() => answer(true)}
-      dismiss="Ahora no"
+      dismiss={t.notNow}
       onDismiss={() => answer(false)}
       disabled={disabled}
     >
-      <p>Los reviso juntos y te digo cuáles resolví.</p>
+      <p>{t.sendCommentsBody}</p>
     </ActionCard>
   );
 }
