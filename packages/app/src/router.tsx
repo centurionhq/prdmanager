@@ -16,47 +16,52 @@ import { lazy, Suspense, type ComponentType, type ReactElement } from 'react';
 import { createBrowserRouter, Navigate, type RouteObject } from 'react-router';
 import { LoadingState } from '@prdm/ui';
 import { importOrReload } from './lib/lazy-screen.js';
-import { AdminOrganizations } from './routes/AdminOrganizations.js';
-import { AjustesAuditoria } from './routes/AjustesAuditoria.js';
-import { AjustesGeneral } from './routes/AjustesGeneral.js';
-import { AjustesLayout } from './routes/AjustesLayout.js';
-import { AjustesMiembros } from './routes/AjustesMiembros.js';
-import { AjustesPerfil } from './routes/AjustesPerfil.js';
-import { AjustesTokens } from './routes/AjustesTokens.js';
-import { DocumentRedirect } from './routes/DocumentRedirect.js';
-import { DocumentsList } from './routes/DocumentsList.js';
-import { DriftDashboard } from './routes/DriftDashboard.js';
-import { Entrada } from './routes/Entrada.js';
-import { InviteAccept } from './routes/InviteAccept.js';
-import { Login } from './routes/Login.js';
 import { NotFound, OrgNotFound, ProjectNotFound } from './routes/NotFound.js';
-import { Ordenes } from './routes/Ordenes.js';
-import { OrgAjustesAuditoria } from './routes/OrgAjustesAuditoria.js';
-import { OrgMembersSettings } from './routes/OrgMembersSettings.js';
 import { OrgShell } from './routes/OrgShell.js';
-import { PersonalTokensSettings } from './routes/PersonalTokensSettings.js';
-import { Planta } from './routes/Planta.js';
 import { ProjectAccountRedirect } from './routes/ProjectAccountRedirect.js';
-import { ProjectGraph } from './routes/ProjectGraph.js';
 import { ProjectShell } from './routes/ProjectShell.js';
-import { ProjectsDashboard } from './routes/ProjectsDashboard.js';
 import { OrgScreenError, ProjectScreenError, RootScreenError } from './routes/RouteError.js';
-import { ResetPassword } from './routes/ResetPassword.js';
 import { RootRedirect } from './routes/RootRedirect.js';
 import { SettingsTokensRedirect } from './routes/SettingsTokensRedirect.js';
 import { commonMessages } from './components/common.messages.js';
 
-// SDD-173 (WO-1248): Construir carries the editor (CodeMirror, Yjs), more than half of the app's code. It and its
-// sibling screens download when first opened.
+// SDD-173 (WO-1248): screens download when first opened. Construir carries the editor (CodeMirror, Yjs), and every
+// screen carries its own three-language catalog; only the shells, redirects and error screens are in the first load.
+function ScreenFallback(): ReactElement {
+  // Resolved at render: the elements below are built before `main.tsx` sets the locale.
+  return <LoadingState label={commonMessages().loading} />;
+}
+
 function onDemand(name: string, load: () => Promise<ComponentType>): ReactElement {
   const Screen = lazy(() => importOrReload(name, load).then((component) => ({ default: component })));
   return (
-    <Suspense fallback={<LoadingState label={commonMessages().loading} />}>
+    <Suspense fallback={<ScreenFallback />}>
       <Screen />
     </Suspense>
   );
 }
 
+const adminOrganizations = onDemand('admin-organizations', () => import('./routes/AdminOrganizations.js').then((m) => m.AdminOrganizations));
+const ajustesAuditoria = onDemand('ajustes-auditoria', () => import('./routes/AjustesAuditoria.js').then((m) => m.AjustesAuditoria));
+const ajustesGeneral = onDemand('ajustes-general', () => import('./routes/AjustesGeneral.js').then((m) => m.AjustesGeneral));
+const ajustesLayout = onDemand('ajustes-layout', () => import('./routes/AjustesLayout.js').then((m) => m.AjustesLayout));
+const ajustesMiembros = onDemand('ajustes-miembros', () => import('./routes/AjustesMiembros.js').then((m) => m.AjustesMiembros));
+const ajustesPerfil = onDemand('ajustes-perfil', () => import('./routes/AjustesPerfil.js').then((m) => m.AjustesPerfil));
+const ajustesTokens = onDemand('ajustes-tokens', () => import('./routes/AjustesTokens.js').then((m) => m.AjustesTokens));
+const documentRedirect = onDemand('document-redirect', () => import('./routes/DocumentRedirect.js').then((m) => m.DocumentRedirect));
+const documentsList = onDemand('documents-list', () => import('./routes/DocumentsList.js').then((m) => m.DocumentsList));
+const driftDashboard = onDemand('drift-dashboard', () => import('./routes/DriftDashboard.js').then((m) => m.DriftDashboard));
+const entrada = onDemand('entrada', () => import('./routes/Entrada.js').then((m) => m.Entrada));
+const inviteAccept = onDemand('invite-accept', () => import('./routes/InviteAccept.js').then((m) => m.InviteAccept));
+const login = onDemand('login', () => import('./routes/Login.js').then((m) => m.Login));
+const ordenes = onDemand('ordenes', () => import('./routes/Ordenes.js').then((m) => m.Ordenes));
+const orgAjustesAuditoria = onDemand('org-ajustes-auditoria', () => import('./routes/OrgAjustesAuditoria.js').then((m) => m.OrgAjustesAuditoria));
+const orgMembersSettings = onDemand('org-members-settings', () => import('./routes/OrgMembersSettings.js').then((m) => m.OrgMembersSettings));
+const personalTokensSettings = onDemand('personal-tokens-settings', () => import('./routes/PersonalTokensSettings.js').then((m) => m.PersonalTokensSettings));
+const planta = onDemand('planta', () => import('./routes/Planta.js').then((m) => m.Planta));
+const projectGraph = onDemand('project-graph', () => import('./routes/ProjectGraph.js').then((m) => m.ProjectGraph));
+const projectsDashboard = onDemand('projects-dashboard', () => import('./routes/ProjectsDashboard.js').then((m) => m.ProjectsDashboard));
+const resetPassword = onDemand('reset-password', () => import('./routes/ResetPassword.js').then((m) => m.ResetPassword));
 const construir = onDemand('construir', () => import('./routes/Construir.js').then((m) => m.Construir));
 const construirDeveloper = onDemand('construir-developer', () => import('./routes/ConstruirDeveloper.js').then((m) => m.ConstruirDeveloper));
 const deckProjection = onDemand('deck-projection', () => import('./routes/construir/deck/DeckProjection.js').then((m) => m.DeckProjection));
@@ -70,10 +75,10 @@ export const routes: RouteObject[] = [
     errorElement: <RootScreenError />,
     children: [
       { path: '/', element: <RootRedirect /> },
-      { path: '/login', element: <Login /> },
-      { path: '/reset-password', element: <ResetPassword /> },
-      { path: '/invite/:id', element: <InviteAccept /> },
-      { path: '/admin', element: <AdminOrganizations /> },
+      { path: '/login', element: login },
+      { path: '/reset-password', element: resetPassword },
+      { path: '/invite/:id', element: inviteAccept },
+      { path: '/admin', element: adminOrganizations },
       { path: '/settings/tokens', element: <SettingsTokensRedirect /> },
       {
         path: '/o/:orgSlug',
@@ -82,11 +87,11 @@ export const routes: RouteObject[] = [
           {
             errorElement: <OrgScreenError />,
             children: [
-              { index: true, element: <ProjectsDashboard /> },
-              { path: 'ajustes/miembros', element: <OrgMembersSettings /> },
-              { path: 'ajustes/auditoria', element: <OrgAjustesAuditoria /> },
-              { path: 'ajustes/perfil', element: <AjustesPerfil /> },
-              { path: 'ajustes/tokens-personales', element: <PersonalTokensSettings /> },
+              { index: true, element: projectsDashboard },
+              { path: 'ajustes/miembros', element: orgMembersSettings },
+              { path: 'ajustes/auditoria', element: orgAjustesAuditoria },
+              { path: 'ajustes/perfil', element: ajustesPerfil },
+              { path: 'ajustes/tokens-personales', element: personalTokensSettings },
               { path: '*', element: <OrgNotFound /> },
             ],
           },
@@ -99,29 +104,29 @@ export const routes: RouteObject[] = [
           {
             errorElement: <ProjectScreenError />,
             children: [
-              { index: true, element: <Planta /> },
+              { index: true, element: planta },
               { path: 'construir', element: construir },
               { path: 'construir/negocio', element: <Navigate to="../construir?tipo=BC" replace /> },
               { path: 'construir/developer', element: construirDeveloper },
               { path: 'construir/proyeccion/:designId', element: deckProjection },
               { path: 'construir/producto', element: <Navigate to="../construir?tipo=PRD" replace /> },
-              { path: 'arbol/:id?', element: <ProjectGraph /> },
-              { path: 'documents', element: <DocumentsList /> },
-              { path: 'documents/:docId', element: <DocumentRedirect /> },
-              { path: 'ordenes', element: <Ordenes /> },
-              { path: 'drift', element: <DriftDashboard /> },
-              { path: 'entrada', element: <Entrada /> },
+              { path: 'arbol/:id?', element: projectGraph },
+              { path: 'documents', element: documentsList },
+              { path: 'documents/:docId', element: documentRedirect },
+              { path: 'ordenes', element: ordenes },
+              { path: 'drift', element: driftDashboard },
+              { path: 'entrada', element: entrada },
               {
                 path: 'ajustes',
-                element: <AjustesLayout />,
+                element: ajustesLayout,
                 children: [
                   { index: true, element: <Navigate to="general" replace /> },
-                  { path: 'general', element: <AjustesGeneral /> },
-                  { path: 'miembros', element: <AjustesMiembros /> },
-                  { path: 'tokens', element: <AjustesTokens /> },
+                  { path: 'general', element: ajustesGeneral },
+                  { path: 'miembros', element: ajustesMiembros },
+                  { path: 'tokens', element: ajustesTokens },
                   { path: 'tokens-personales', element: <ProjectAccountRedirect screen="tokens-personales" /> },
                   { path: 'perfil', element: <ProjectAccountRedirect screen="perfil" /> },
-                  { path: 'auditoria', element: <AjustesAuditoria /> },
+                  { path: 'auditoria', element: ajustesAuditoria },
                 ],
               },
               { path: 'settings', element: <Navigate to="../ajustes/general" replace /> },
