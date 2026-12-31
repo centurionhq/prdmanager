@@ -10,14 +10,10 @@
 import { useCallback, useMemo, useState, type ReactElement } from 'react';
 import { CircleCheck, CircleDashed } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
-import type { CodeRefDto, DriftIssueDto, ForceCloseBypassableCheckDto } from '@prdm/contracts';
-import { can, FORCE_CLOSE_BYPASSABLE_CHECKS } from '@prdm/contracts';
+import type { CodeRefDto, DriftIssueDto } from '@prdm/contracts';
+import { can } from '@prdm/contracts';
 import type { NodeDetail, NodeLink, NodeView, Subgraph, TreeNode } from '@prdm/core';
-import type { ClosureCheck, ClosureReadiness } from '@prdm/core';
 import {
-  closeFeature,
-  forceCloseFeature,
-  getClosureReadiness,
   getDriftIssues,
   getFeatureBranch,
   getMetrics,
@@ -26,10 +22,8 @@ import {
   listCodeRefs,
   listCommits,
   type CommitsPage,
-  type ForceCloseFeatureInput,
 } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
-import { useApiMutation } from '../api/use-api-mutation.js';
 import { useApiQuery } from '../api/use-api-query.js';
 import {
   Button,
@@ -39,7 +33,6 @@ import {
   FeatureTree,
   IdTag,
   MarkdownInline,
-  Modal,
   PageHeader,
   SearchField,
   ShaRef,
@@ -50,6 +43,7 @@ import {
   type StatusBadgeWorkOrderStatus,
   type StatusBadgeWorkflowStatus,
 } from '../components/index.js';
+import { ClosureModal } from '../components/FeatureDetail/ClosureModal.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { formatDateTime } from '../lib/format-date.js';
 import { chainSummary, orderChainRows, type OrderChainRow } from './arbol/order-chain.js';
@@ -549,121 +543,6 @@ function TraceabilityPanel({ detail, branch, codeRefs, commits, canClose, orders
         </section>
       ) : null}
     </div>
-  );
-}
-
-// --- ClosureModal: the "Cerrar feature" confirmation ---
-
-function CheckRow({ check }: { readonly check: ClosureCheck }): ReactElement {
-  return (
-    <li className={styles.checkRow}>
-      <span aria-hidden="true" className={check.ok ? styles.checkIcon : `${styles.checkIcon} ${styles.checkIconFail}`}>
-        {check.ok ? '✓' : '✗'}
-      </span>
-      <span className={check.ok ? styles.checkDetail : `${styles.checkDetail} ${styles.checkDetailFail}`}>{check.detail}</span>
-    </li>
-  );
-}
-
-const BYPASSABLE_CHECK_NAMES = new Set<string>(FORCE_CLOSE_BYPASSABLE_CHECKS);
-
-interface ClosureModalProps {
-  readonly open: boolean;
-  readonly orgSlug: string;
-  readonly projectSlug: string;
-  readonly featureId: string;
-  readonly featureTitle: string;
-  /** SDD-031/WO-463: `can(subject, 'force_close_feature')` -- same admin-only gate the endpoint itself
-   * enforces server-side; this only controls whether the escape hatch is *offered*. */
-  readonly canForceClose: boolean;
-  readonly onClose: () => void;
-  readonly onClosed: () => void;
-}
-
-function ClosureModal({ open, orgSlug, projectSlug, featureId, featureTitle, canForceClose, onClose, onClosed }: ClosureModalProps): ReactElement {
-  const [forceReason, setForceReason] = useState('');
-  const readinessQuery = useApiQuery<ClosureReadiness | null>(
-    open ? `closure-readiness:${orgSlug}:${projectSlug}:${featureId}` : 'closure-readiness:none',
-    () => (open ? getClosureReadiness(orgSlug, projectSlug, featureId) : Promise.resolve(null)),
-    [orgSlug, projectSlug, featureId, open],
-    (data) => data === null,
-  );
-  const mutation = useApiMutation(() => closeFeature(orgSlug, projectSlug, featureId));
-  const forceMutation = useApiMutation((input: ForceCloseFeatureInput) => forceCloseFeature(orgSlug, projectSlug, featureId, input));
-
-  async function handleConfirm(): Promise<void> {
-    await mutation.mutate(undefined);
-    onClosed();
-  }
-
-  async function handleForceConfirm(bypass: readonly ForceCloseBypassableCheckDto[]): Promise<void> {
-    await forceMutation.mutate({ reason: forceReason, bypass });
-    onClosed();
-  }
-
-  const readiness = readinessQuery.data;
-  const passCount = readiness?.checks.filter((check) => check.ok).length ?? 0;
-  // Never offers to bypass `feature_exists`/`feature_approved` (absent from BYPASSABLE_CHECK_NAMES) --
-  // the server rejects those regardless, so there'd be nothing honest to offer here.
-  const bypassableFailing = (readiness?.checks.filter((check) => !check.ok && BYPASSABLE_CHECK_NAMES.has(check.name)).map((check) => check.name as ForceCloseBypassableCheckDto) ?? []);
-  const showForceClose = canForceClose && readiness !== null && readiness !== undefined && !readiness.ready && bypassableFailing.length > 0;
-
-  return (
-    <Modal
-      open={open}
-      title="Cerrar feature"
-      description={`${featureId} ${featureTitle}`}
-      onClose={onClose}
-      footer={
-        <>
-          <Button type="button" variant="secondary" onClick={onClose}>
-            Cancelar
-          </Button>
-          {showForceClose ? (
-            <Button type="button" variant="destructive" disabled={forceReason.trim().length === 0 || forceMutation.status === 'cargando'} onClick={() => void handleForceConfirm(bypassableFailing)}>
-              Forzar cierre
-            </Button>
-          ) : null}
-          <Button type="button" variant="primary" disabled={!readiness?.ready || mutation.status === 'cargando'} onClick={() => void handleConfirm()}>
-            Confirmar cierre
-          </Button>
-        </>
-      }
-    >
-      {readinessQuery.status === 'cargando' ? <Skeleton rows={5} /> : null}
-      {readinessQuery.status === 'error' ? <ErrorState title="No pudimos revisar los checks de cierre" body={errorMessage(readinessQuery.error)} onRetry={readinessQuery.retry} /> : null}
-      {readiness ? (
-        <>
-          <p className={styles.readinessSummary}>
-            {passCount} de {readiness.checks.length} checks pasan
-          </p>
-          <ul className={styles.checkList}>
-            {readiness.checks.map((check) => (
-              <CheckRow key={check.name} check={check} />
-            ))}
-          </ul>
-          {mutation.status === 'error' ? <p role="alert">{errorMessage(mutation.error)}</p> : null}
-          {showForceClose ? (
-            <div className={styles.forceCloseSection}>
-              <p className={styles.forceCloseWarning}>
-                Forzar cierre va a saltear: {bypassableFailing.join(', ')}. Esta acción queda auditada.
-              </p>
-              <label htmlFor="force-close-reason" className={styles.readinessSummary}>
-                Motivo (obligatorio)
-              </label>
-              <textarea
-                id="force-close-reason"
-                className={styles.reasonInput}
-                value={forceReason}
-                onChange={(event) => setForceReason(event.target.value)}
-                rows={3}
-              />
-              {forceMutation.status === 'error' ? <p role="alert">{errorMessage(forceMutation.error)}</p> : null}
-            </div>
-          ) : null}
-        </>
-      ) : null}
-    </Modal>
   );
 }
 

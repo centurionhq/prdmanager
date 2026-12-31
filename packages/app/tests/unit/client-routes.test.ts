@@ -334,7 +334,7 @@ describe('listCodeRefs', () => {
     const spy = spyOnRequest().mockResolvedValue({ refs });
 
     await expect(listCodeRefs('acme', 'factory')).resolves.toEqual(refs);
-    expect(spy).toHaveBeenCalledWith('/api/app/organizations/acme/projects/factory/code-refs?verdicts=0');
+    expect(spy).toHaveBeenCalledWith('/api/app/organizations/acme/projects/factory/code-refs');
   });
 
   it('asks only for the blueprints it is given, and not at all for none (WO-1247)', async () => {
@@ -342,7 +342,7 @@ describe('listCodeRefs', () => {
 
     await listCodeRefs('acme', 'factory', ['SDD-001', 'ADR-002']);
     await expect(listCodeRefs('acme', 'factory', [])).resolves.toEqual([]);
-    expect(spy.mock.calls).toEqual([['/api/app/organizations/acme/projects/factory/code-refs?blueprints=SDD-001%2CADR-002&verdicts=0']]);
+    expect(spy.mock.calls).toEqual([['/api/app/organizations/acme/projects/factory/code-refs?blueprints=SDD-001%2CADR-002']]);
   });
 });
 

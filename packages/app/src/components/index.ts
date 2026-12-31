@@ -109,6 +109,9 @@ export type { TooltipProps } from './Tooltip/Tooltip';
 export { FeatureTree } from './FeatureTree/FeatureTree';
 export type { FeatureTreeProps } from './FeatureTree/FeatureTree';
 
+export { FeatureDetail } from './FeatureDetail/FeatureDetail';
+export type { FeatureDetailProps } from './FeatureDetail/FeatureDetail';
+
 export { MarkdownInline } from './MarkdownInline';
 export type { MarkdownInlineProps } from './MarkdownInline';
 

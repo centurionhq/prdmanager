@@ -550,7 +550,7 @@ describe('ProjectGraph (árbol de features)', () => {
     const pendingRow = screen.getByRole('row', { name: /WO-101/ });
     expect(within(pendingRow).getByText('Sin commit')).toBeTruthy();
 
-    expect(screen.getByText('src/a.ts')).toBeTruthy();
+    expect(await screen.findByText('src/a.ts')).toBeTruthy();
     expect(screen.getByText('doThing')).toBeTruthy();
   });
 
