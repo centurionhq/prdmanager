@@ -58,8 +58,8 @@ describe('developerSetupSteps (WO-857)', () => {
   });
 });
 
-describe('README (WO-1214)', () => {
-  const readme = readFileSync(resolve(import.meta.dirname, '../../../../README.md'), 'utf8');
+describe('detailed guide (WO-1214)', () => {
+  const readme = readFileSync(resolve(import.meta.dirname, '../../../../docs/guide.es.md'), 'utf8');
 
   it('gives the same command the screen gives to bring a new version of the plugin', () => {
     expect(readme).toContain(PLUGIN_UPDATE_COMMAND);
