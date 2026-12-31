@@ -21,3 +21,4 @@ npm run test:services     # throwaway FalkorDB and Postgres for tests
 - Conventional commits (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`, `perf:`, `ci:`).
 - Write pull requests in English.
 - Commits that touch governed code need a `Refs: WO-n` trailer. External contributors cannot create work orders: say so in the pull request and a maintainer will add it.
+- Contributions are licensed under Apache 2.0, see [LICENSING.md](LICENSING.md).
