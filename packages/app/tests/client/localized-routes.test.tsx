@@ -15,7 +15,7 @@ describe('localized routes', () => {
     vi.spyOn(client, 'listOrganizations').mockResolvedValue([makeOrgSummary()]);
     vi.spyOn(client, 'getProjectsOverview').mockResolvedValue([makeProjectOverview()]);
     vi.spyOn(client, 'getSession').mockResolvedValue(null);
-    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: null });
+    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: null, locale: null });
   });
 
   function mount(path: string) {

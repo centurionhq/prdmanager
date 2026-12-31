@@ -116,4 +116,13 @@ describe('authRequest()', () => {
       authRequest('/api/auth/sign-in/email', { method: 'POST', body: { email: 'a@example.test', password: 'wrong' } }),
     ).rejects.toMatchObject({ status: 401, message: 'Invalid email or password' });
   });
+
+  it('reads the app envelope of the rate limiter', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(429, { error: { code: 'rate_limited', message: 'too many requests' } }));
+
+    await expect(authRequest('/api/auth/sign-in/email', { method: 'POST', body: {} })).rejects.toMatchObject({
+      status: 429,
+      code: 'rate_limited',
+    });
+  });
 });

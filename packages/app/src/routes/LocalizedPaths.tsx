@@ -1,7 +1,8 @@
 /**
  * SDD-186 (WO-1390): the single redirect point for localized paths. Either spelling of a route renders its screen, and
- * the URL is replaced with the one of the current language, keeping query and hash. A language switch lands here too.
- * The screen stays mounted: `Navigate` sits next to the outlet instead of replacing it.
+ * the URL is replaced with the one of the current language, keeping query and hash. A language switch lands here too,
+ * after `LocaleProvider` has remounted the whole tree (screen state is lost). The redirect itself does not remount the
+ * screen: `Navigate` sits next to the outlet instead of replacing it.
  */
 import type { ReactElement } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router';

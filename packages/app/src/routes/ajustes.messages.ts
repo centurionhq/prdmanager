@@ -82,6 +82,7 @@ export const ajustesMessages = defineMessages({
       handlePlaceholder: 'tu-handle',
       handleHint: 'Se usa como tu identidad dev:<handle> al reclamar o cancelar Work Orders. Se puede setear una sola vez.',
       saveHandle: 'Guardar handle',
+      language: 'Idioma',
       signOut: 'Cerrar sesión',
     },
     tokens: {
@@ -178,6 +179,7 @@ export const ajustesMessages = defineMessages({
       handlePlaceholder: 'your-handle',
       handleHint: 'Used as your dev:<handle> identity when claiming or cancelling Work Orders. It can only be set once.',
       saveHandle: 'Save handle',
+      language: 'Language',
       signOut: 'Sign out',
     },
     tokens: {
@@ -274,6 +276,7 @@ export const ajustesMessages = defineMessages({
       handlePlaceholder: '你的-handle',
       handleHint: '认领或取消 Work Orders 时用作你的 dev:<handle> 身份。只能设置一次。',
       saveHandle: '保存 handle',
+      language: '语言',
       signOut: '退出登录',
     },
     tokens: {

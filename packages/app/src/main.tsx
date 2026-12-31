@@ -11,20 +11,21 @@ import { RouterProvider } from 'react-router/dom';
 import './styles/tokens.css';
 import './styles/base.css';
 import { router } from './router';
-import { detectLocale, LocaleProvider, setLocale } from './i18n/index.js';
+import { LocaleProvider } from './i18n/index.js';
+import { prepareLocale } from './lib/account-locale.js';
 
 const container = document.getElementById('root');
 if (!container) {
   throw new Error('root element (#root) not found in index.html');
 }
 
-// WO-1381: the account's locale is wired in by a later work order.
-setLocale(detectLocale(null, navigator.languages));
-
-createRoot(container).render(
-  <StrictMode>
-    <LocaleProvider>
-      <RouterProvider router={router} />
-    </LocaleProvider>
-  </StrictMode>,
-);
+// WO-1383: the language is settled before anything is drawn (see `account-locale.ts`).
+void prepareLocale().finally(() => {
+  createRoot(container).render(
+    <StrictMode>
+      <LocaleProvider>
+        <RouterProvider router={router} />
+      </LocaleProvider>
+    </StrictMode>,
+  );
+});

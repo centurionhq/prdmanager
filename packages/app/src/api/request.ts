@@ -215,7 +215,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
 /** Every `/api/auth/*` (better-auth) call in `./auth.ts` goes through this instead of {@link request}: no
  * CSRF handshake (better-auth's allowlisted surface isn't behind that hook) and better-auth's own error
- * shape. A `twoFactorRedirect: true` body on an otherwise-2xx response is treated as success here — it's
+ * shape, or the app's envelope when the request is throttled. A `twoFactorRedirect: true` body on an otherwise-2xx response is treated as success here — it's
  * a legitimate step in the sign-in flow, not an error — and left for the caller to branch on. */
 export async function authRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const init = await buildFetchInit(path, options, false);
@@ -229,6 +229,10 @@ export async function authRequest<T>(path: string, options: RequestOptions = {})
   }
 
   if (!response.ok) {
+    // The rate limiter in front of these routes answers with the app's envelope.
+    if (isAppErrorBody(body)) {
+      throw new ApiClientError(response.status, body.error.code, body.error.message);
+    }
     if (isAuthErrorBody(body)) {
       // better-auth's own code (`INVALID_EMAIL_OR_PASSWORD`, ...) is what `errorMessage` translates.
       throw new ApiClientError(response.status, body.code ?? 'unknown', body.message);

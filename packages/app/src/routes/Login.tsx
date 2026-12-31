@@ -18,6 +18,7 @@ import { errorMessage } from '../api/error-message.js';
 import { FormError } from '../components/FormError.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useFocusOnChange } from '../hooks/use-focus-on-change.js';
+import { applyAccountLocale } from '../lib/account-locale.js';
 import styles from '../styles/auth.module.css';
 import { accessMessages } from './access.messages.js';
 
@@ -82,6 +83,7 @@ export function Login(): ReactElement {
         return;
       }
       navigate('/', { replace: true });
+      void applyAccountLocale();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -98,6 +100,7 @@ export function Login(): ReactElement {
     try {
       await verifyTotpCode(code.trim());
       navigate('/', { replace: true });
+      void applyAccountLocale();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
