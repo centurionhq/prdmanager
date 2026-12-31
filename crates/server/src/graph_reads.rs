@@ -257,6 +257,43 @@ const ORDERS_DOWN: &str = branch_level!(
     "<-[r:EVOLVES_FROM|ARCHITECTS|IMPLEMENTS|PROVIDES_CONTEXT_FOR|INFORMS|JUSTIFIED_BY|RESOLVES]-"
 );
 
+/// What `?scope=orders` adds to each work order of a branch.
+const ORDER_FIELDS: &str = "UNWIND $ids AS i MATCH (n:WorkOrder {project_id: $projectId, id: i})
+  RETURN n.id, n.assigned_to, n.archive_reason, n.completed_at, n.archived_at, n.resolved_by, n.commit_evidence";
+
+async fn add_order_fields(
+    state: &AppState,
+    access: &ProjectAccess,
+    nodes: &mut [Value],
+) -> Result<(), ApiError> {
+    let ids = nodes
+        .iter()
+        .filter(|node| node["label"] == "WorkOrder")
+        .filter_map(|node| node["ref"].as_str().map(text))
+        .collect();
+    let found = rows(
+        state,
+        access,
+        ORDER_FIELDS,
+        vec![("ids", FalkorValue::Array(ids))],
+    )
+    .await?;
+    for row in found {
+        let [id, assigned_to, archive_reason, completed_at, archived_at, resolved_by, evidence] =
+            columns(row)?;
+        let node = nodes.iter_mut().find(|node| node["ref"] == id);
+        if let Some(node) = node.and_then(Value::as_object_mut) {
+            node.insert("assignedTo".into(), assigned_to);
+            node.insert("archiveReason".into(), archive_reason);
+            node.insert("completedAt".into(), completed_at);
+            node.insert("archivedAt".into(), archived_at);
+            node.insert("resolvedBy".into(), resolved_by);
+            node.insert("commitEvidence".into(), evidence);
+        }
+    }
+    Ok(())
+}
+
 async fn walk(
     state: &AppState,
     access: &ProjectAccess,
@@ -311,19 +348,27 @@ pub(crate) async fn subgraph_of(
     access: &ProjectAccess,
     id: &str,
 ) -> Result<Subgraph, ApiError> {
-    subgraph_with(state, access, id, BRANCH_LEVELS).await
+    subgraph_with(state, access, id, false).await
 }
 
 async fn subgraph_with(
     state: &AppState,
     access: &ProjectAccess,
     id: &str,
-    levels: [&str; 2],
+    orders: bool,
 ) -> Result<Subgraph, ApiError> {
+    let levels = if orders {
+        [BRANCH_LEVELS[0], ORDERS_DOWN]
+    } else {
+        BRANCH_LEVELS
+    };
     let mut attempt = 1;
     loop {
         let before = version(state, access).await?;
-        let subgraph = walk(state, access, id, levels).await?;
+        let mut subgraph = walk(state, access, id, levels).await?;
+        if orders {
+            add_order_fields(state, access, &mut subgraph.nodes).await?;
+        }
         if attempt >= BRANCH_ATTEMPTS || before == version(state, access).await? {
             return Ok(subgraph);
         }
@@ -356,11 +401,8 @@ async fn branch(
 ) -> Result<Json<Value>, ApiError> {
     access.require(Action::View)?;
     let id = path.node_id;
-    let levels = match query.choice("scope", &["orders"])? {
-        Some(_) => [BRANCH_LEVELS[0], ORDERS_DOWN],
-        None => BRANCH_LEVELS,
-    };
-    let subgraph = subgraph_with(&state, &access, &id, levels).await?;
+    let orders = query.choice("scope", &["orders"])?.is_some();
+    let subgraph = subgraph_with(&state, &access, &id, orders).await?;
     if subgraph.nodes.is_empty() {
         return Err(missing(&id));
     }

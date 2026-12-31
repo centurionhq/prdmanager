@@ -1,151 +1,73 @@
 import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { TreeNode } from '@prdm/core';
-import { FeatureTree } from '../../src/components/FeatureTree/FeatureTree.js';
+import { FeatureTree, type FeatureTreeProps } from '../../src/components/FeatureTree/FeatureTree.js';
 
-/**
- * WO-751 (SDD-105 D5/D6, decisiones T2/T3/T4 de prdm-pm): el maestro corta el título a dos líneas con CSS
- * y ofrece el texto completo en el `title` de la fila, sin degradar el nombre accesible del treeitem; la
- * sangría se topea a cuatro niveles con el nivel real en `aria-level`; y el punto de drift suma texto
- * accesible en vez de ser el único portador.
- */
-
-function feature(ref: string, title: string, children: TreeNode[] = []): TreeNode {
-  return { ref, label: 'Feature', kind: ref.split('-')[0] ?? null, title, status: 'approved', via: null, edgeStatus: null, reviewNeeded: false, repeated: false, children };
+function feature(ref: string, title: string, children: TreeNode[] = [], status = 'approved'): TreeNode {
+  return { ref, label: 'Feature', kind: ref.split('-')[0] ?? null, title, status, via: null, edgeStatus: null, reviewNeeded: false, repeated: false, children };
 }
 
-function renderTree(forest: readonly TreeNode[], overrides: { readonly driftRefs?: ReadonlySet<string> } = {}): void {
-  render(
-    <FeatureTree
-      forest={forest}
-      selectedRef={forest[0]?.ref ?? ''}
-      driftRefs={overrides.driftRefs ?? new Set()}
-      orphanRefs={new Set()}
-      collapseSignal={0}
-      onSelect={vi.fn()}
-    />,
-  );
+const LONG_TITLE = '**Árbol**: el panel de `packages/app/src/routes/ProjectGraph.tsx` dice lo que muestra, sin cortar el título por largo que sea';
+const FOREST = [feature('BC-001', 'Iniciativa', [feature('PRD-001', 'Producto', [feature('FR-001', LONG_TITLE)]), feature('PRD-002', 'Otro', [], 'closed')])];
+
+function renderTree(props: Partial<FeatureTreeProps> = {}) {
+  const onSelect = vi.fn();
+  render(<FeatureTree forest={FOREST} selectedRef="BC-001" driftRefs={new Set()} orphanRefs={null} collapseSignal={0} onSelect={onSelect} {...props} />);
+  return onSelect;
 }
 
-const LONG_MARKDOWN_TITLE = '**Árbol**: el panel de `packages/app/src/routes/ProjectGraph.tsx` dice lo que muestra';
+const row = (ref: string) => screen.getByRole('treeitem', { name: new RegExp(ref) });
 
-describe('FeatureTree · títulos legibles (WO-751)', () => {
-  it('ofrece el texto completo y plano en el `title` de la fila (T2)', () => {
-    renderTree([feature('FR-009', LONG_MARKDOWN_TITLE)]);
+describe('FeatureTree', () => {
+  it('opens only the path to the selected row, one level per step', () => {
+    renderTree({ selectedRef: 'FR-001' });
 
-    const row = screen.getByRole('treeitem', { name: /FR-009/ });
-    expect(row.getAttribute('title')).toBe('Árbol: el panel de packages/app/src/routes/ProjectGraph.tsx dice lo que muestra');
-    // El corte es CSS: el texto completo sigue en el DOM, así el nombre accesible no se degrada (D6).
-    expect(screen.getByRole('treeitem', { name: /dice lo que muestra$/ })).toBe(row);
+    expect([row('BC-001'), row('PRD-001'), row('FR-001')].map((item) => item.getAttribute('aria-level'))).toEqual(['1', '2', '3']);
+    expect(row('FR-001').getAttribute('aria-selected')).toBe('true');
   });
 
-  it('no corta el nombre accesible del treeitem cuando el título es largo', () => {
-    renderTree([feature('FR-009', LONG_MARKDOWN_TITLE)]);
+  it('writes type, whole title, id and state on the row, without markdown marks', () => {
+    renderTree({ selectedRef: 'FR-001' });
 
-    const row = screen.getByRole('treeitem', { name: /FR-009/ });
-    expect(row.textContent).toContain('dice lo que muestra');
-    expect(row.textContent).toContain('ProjectGraph.tsx');
+    const item = row('FR-001');
+    expect(item.textContent).toContain('FRÁrbol: el panel de packages/app/src/routes/ProjectGraph.tsx dice lo que muestra, sin cortar el título por largo que sea');
+    expect(item.querySelector('code')?.textContent).toBe('packages/app/src/routes/ProjectGraph.tsx');
+    expect(within(item).getByText('Aprobada')).toBeTruthy();
+    expect(within(row('PRD-002')).getByText('Cerrada')).toBeTruthy();
   });
 
-  it('deja el título en texto plano en el `title`, sin backticks ni asteriscos', () => {
-    renderTree([feature('FR-009', LONG_MARKDOWN_TITLE)]);
+  it('marks code and drift in words, and says nothing about code for a BC or without data', () => {
+    renderTree({ selectedRef: 'FR-001', orphanRefs: new Set(['PRD-002']), driftRefs: new Set(['FR-001']) });
 
-    const title = screen.getByRole('treeitem', { name: /FR-009/ }).getAttribute('title') ?? '';
-    expect(title).not.toContain('`');
-    expect(title).not.toContain('*');
-  });
-});
-
-describe('FeatureTree · sangría topeada (WO-751, T3)', () => {
-  const deep = feature('FR-006', 'Nivel seis', []);
-  const forest = [
-    feature('MRD-001', 'Nivel uno', [
-      feature('PRD-001', 'Nivel dos', [feature('BC-001', 'Nivel tres', [feature('BC-002', 'Nivel cuatro', [feature('PRD-002', 'Nivel cinco', [deep])])])]),
-    ]),
-  ];
-
-  it('topea la sangría a cuatro niveles pero conserva el nivel real en aria-level', () => {
-    renderTree(forest);
-
-    const row = screen.getByRole('treeitem', { name: /FR-006/ });
-    expect(row.getAttribute('aria-level')).toBe('6');
-    expect(Number(row.style.getPropertyValue('--depth'))).toBe(4);
+    expect(within(row('FR-001')).getByText('Con código')).toBeTruthy();
+    expect(within(row('FR-001')).getByText('Con drift')).toBeTruthy();
+    expect(within(row('PRD-002')).getByText('Sin código')).toBeTruthy();
+    expect(row('BC-001').textContent).not.toMatch(/código|drift/);
   });
 
-  it('no cambia la sangría de los niveles que no llegan al tope', () => {
-    renderTree(forest);
+  it('shows no code marker when the server does not say which have none', () => {
+    renderTree({ selectedRef: 'FR-001' });
 
-    expect(Number(screen.getByRole('treeitem', { name: /BC-001/ }).style.getPropertyValue('--depth'))).toBe(2);
-  });
-});
-
-describe('FeatureTree · maestro sin marcas crudas (WO-770, SDD-112 T6)', () => {
-  /** Un título con las dos marcas que el gate WO-752 midió en FR-024/FR-053: acentos graves y asteriscos. */
-  const MARKED_TITLE = 'La feature cerró en estado `closed` y **no** muestra marcas';
-  const MARKED_PLAIN = 'La feature cerró en estado closed y no muestra marcas';
-
-  it('pinta el título con su tramo de código en mono, sin backticks ni asteriscos', () => {
-    renderTree([feature('FR-024', MARKED_TITLE)]);
-
-    const row = screen.getByRole('treeitem', { name: /FR-024/ });
-    expect(row.querySelector('code')?.textContent).toBe('closed');
-    expect(row.textContent).not.toContain('`');
-    expect(row.textContent).not.toContain('**');
-    expect(row.textContent).toContain(MARKED_PLAIN);
+    expect(screen.queryByText(/Con código|Sin código/)).toBeNull();
   });
 
-  it('describe la fila con el texto plano completo, igual al `title` (T2)', () => {
-    renderTree([feature('FR-024', MARKED_TITLE)]);
+  it('walks the tree with the arrows and selects with Enter', async () => {
+    const onSelect = renderTree();
 
-    const row = screen.getByRole('treeitem', { name: /FR-024/ });
-    const describedBy = row.getAttribute('aria-describedby');
-    expect(describedBy).toBeTruthy();
-    const description = document.getElementById(describedBy ?? '');
-    expect(description).not.toBeNull();
-    expect(description?.textContent).toBe(MARKED_PLAIN);
-    expect(row.getAttribute('title')).toBe(description?.textContent);
+    row('BC-001').focus();
+    await userEvent.keyboard('{ArrowRight}{ArrowRight}{ArrowDown}{Enter}');
+
+    expect(document.activeElement).toBe(row('PRD-002'));
+    expect(onSelect).toHaveBeenLastCalledWith('PRD-002');
+    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');
+    expect(row('BC-001').getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('no duplica el título en el nombre accesible al sumar el texto descrito (D6)', () => {
-    renderTree([feature('FR-024', LONG_MARKDOWN_TITLE)]);
+  it('opens everything when filtering, and keeps one tab stop when the selection is elsewhere', () => {
+    renderTree({ expandAll: true, selectedRef: 'SDD-001' });
 
-    expect(screen.queryByRole('treeitem', { name: /dice lo que muestra[\s\S]*dice lo que muestra/ })).toBeNull();
-  });
-
-  it('deja un solo elemento enfocable por fila, y es la propia fila (sin Tooltip)', () => {
-    renderTree([feature('MRD-001', 'Raíz', [feature('FR-024', MARKED_TITLE)])]);
-
-    const selectedRow = screen.getByRole('treeitem', { name: /MRD-001/ });
-    expect(selectedRow.getAttribute('tabindex')).toBe('0');
-
-    for (const row of screen.getAllByRole('treeitem')) {
-      const focusables = Array.from(row.querySelectorAll<HTMLElement>('*')).filter((element) => element.tabIndex >= 0);
-      // Ningún descendiente suma un stop de tab: el único enfocable de cada fila es la fila misma
-      // (`tabIndex` 0 si está enfocada, -1 si no), así que ArrowUp/ArrowDown siguen mandando.
-      expect(focusables).toEqual([]);
-      expect(row.querySelectorAll('[tabindex], a, button, input, [contenteditable]')).toHaveLength(0);
-      expect(['0', '-1']).toContain(row.getAttribute('tabindex'));
-    }
-  });
-});
-
-describe('FeatureTree · drift (WO-751, T4)', () => {
-  const forest = [feature('MRD-001', 'Sin drift', [feature('FR-009', 'Con drift')])];
-
-  it('el punto de drift no es el único portador: la fila lleva texto accesible', () => {
-    renderTree(forest, { driftRefs: new Set(['FR-009']) });
-
-    const row = screen.getByRole('treeitem', { name: /FR-009/ });
-    expect(within(row).getByText('Drift abierto')).toBeTruthy();
-    expect(row.textContent).toContain('Drift abierto');
-    // El punto sigue siendo decorativo: quien lo ve de más no depende de él.
-    const dot = row.querySelector('[aria-hidden="true"]');
-    expect(dot).not.toBeNull();
-  });
-
-  it('una fila sin drift abierto no anuncia drift', () => {
-    renderTree(forest, { driftRefs: new Set(['FR-009']) });
-
-    expect(within(screen.getByRole('treeitem', { name: /MRD-001/ })).queryByText('Drift abierto')).toBeNull();
+    expect(screen.getAllByRole('treeitem')).toHaveLength(4);
+    expect(screen.getAllByRole('treeitem').map((item) => item.getAttribute('tabindex'))).toEqual(['0', '-1', '-1', '-1']);
   });
 });
