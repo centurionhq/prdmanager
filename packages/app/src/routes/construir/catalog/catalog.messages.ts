@@ -65,30 +65,30 @@ export const catalogMessages = defineMessages({
   },
   en: {
     types: { skill: 'Skill', template: 'Template', prompt: 'Prompt' },
-    statuses: { ready: 'Ready', needs_provider: 'Needs an external provider', needs_code: 'Needs to run code', no_content: 'Entry without content' },
+    statuses: { ready: 'Ready', needs_provider: 'Needs an external provider', needs_code: 'Requires code execution', no_content: 'No content' },
     ownStatuses: { pending: 'Pending', approved: 'Ready', rejected: 'Rejected' },
     all: 'All',
     skills: 'Skills',
     templates: 'Templates',
     prompts: 'Prompts',
     detailFailed: "We couldn't load the entry",
-    detail: (name) => `Entry ${name}`,
+    detail: (name) => `${name} details`,
     close: 'Close',
-    tools: (tools) => `Tools it asks for: ${tools}`,
+    tools: (tools) => `Required tools: ${tools}`,
     attribution: (author, license, source) => `Author: ${author} · License: ${license} · ${source}`,
     loadFailed: 'The catalog could not be loaded',
     catalog: 'Catalog',
     search: 'Search the catalog',
     kind: 'Entry type',
-    noneReady: (query) => `Nothing with “${query}” among the ready ones`,
-    noneReadyBody: (count) => `There are ${count} entries, none available.`,
+    noneReady: (query) => `No available entries match “${query}”`,
+    noneReadyBody: (count) => count === 1 ? 'There is 1 entry, but it isn’t available.' : `There are ${count} entries, none available.`,
     seeUnavailable: 'Show unavailable',
-    nothing: (query) => `Nothing with “${query}”`,
+    nothing: (query) => `No matches for “${query}”`,
     empty: 'No entries yet',
     tryAnother: 'Try another word or another type.',
     viewEntry: (name) => `View ${name}`,
     note: (_written, type, origin, status, by) => {
-      if (origin === 'user') return by ? `The project's own, by ${by}, approved by an admin.` : "The project's own, approved by an admin.";
+      if (origin === 'user') return by ? `Created for this project by ${by} and approved by an admin.` : 'Created for this project and approved by an admin.';
       if (type === 'template') return 'Example from the source, sanitized: it runs no scripts and requests nothing from outside.';
       if (type === 'prompt') return 'Prompt from the source, not adapted. It is not offered to the agent.';
       if (status !== 'ready') return 'From the source, not adapted. It is not offered to the agent.';
@@ -99,7 +99,7 @@ export const catalogMessages = defineMessages({
     view: 'View',
     sections: 'Catalog sections',
     gallery: 'Gallery',
-    own: 'Your own',
+    own: 'Custom',
     preferences: 'Preferences',
     approve: 'Approve',
     reject: 'Reject',
@@ -124,10 +124,10 @@ export const catalogMessages = defineMessages({
     noExamples: 'No examples yet',
     noExamplesBody: 'Save a design as a template by asking for it in the chat.',
     plainText: 'Plain text. Declarations of tools or permissions are ignored.',
-    ownFailed: "We couldn't load your own content",
+    ownFailed: "We couldn't load the custom content",
     adminOnly: 'Approving requires the admin role.',
-    noOwn: 'Nothing of your own yet',
-    noOwnBody: 'Attach your files and ask in the conversation to add them.',
+    noOwn: 'No custom content yet',
+    noOwnBody: 'Attach your files and ask in the chat to add them.',
   },
   zh: {
     types: { skill: '技能', template: '模板', prompt: '提示词' },
@@ -154,7 +154,7 @@ export const catalogMessages = defineMessages({
     tryAnother: '换个词或类型试试。',
     viewEntry: (name) => `查看 ${name}`,
     note: (_written, type, origin, status, by) => {
-      if (origin === 'user') return by ? `项目自有内容，由 ${by} 创建，已经管理员批准。` : '项目自有内容，已经管理员批准。';
+      if (origin === 'user') return by ? `本项目的自定义内容，由 ${by} 创建，已经管理员批准。` : '本项目的自定义内容，已经管理员批准。';
       if (type === 'template') return '来自原始来源的示例，已清理：不运行脚本，也不请求任何外部资源。';
       if (type === 'prompt') return '来自原始来源的提示词，未改编。不提供给智能体。';
       if (status !== 'ready') return '来自原始来源，未改编。不提供给智能体。';
@@ -165,13 +165,13 @@ export const catalogMessages = defineMessages({
     view: '查看',
     sections: '目录分区',
     gallery: '示例库',
-    own: '自有内容',
+    own: '自定义',
     preferences: '偏好',
     approve: '批准',
     reject: '拒绝',
     rejectReason: '原因（如拒绝）',
     optional: '可选',
-    uploadSkill: '上传自有技能',
+    uploadSkill: '上传自定义技能',
     saveTemplate: '保存为模板',
     sendForReview: '提交审核',
     cancel: '取消',
@@ -190,9 +190,9 @@ export const catalogMessages = defineMessages({
     noExamples: '还没有示例',
     noExamplesBody: '在对话中要求将设计保存为模板。',
     plainText: '纯文本。工具或权限声明会被忽略。',
-    ownFailed: '无法加载自有内容',
+    ownFailed: '无法加载自定义内容',
     adminOnly: '批准需要管理员角色。',
-    noOwn: '还没有自有内容',
+    noOwn: '还没有自定义内容',
     noOwnBody: '附上你的文件，并在对话中要求添加。',
   },
 });

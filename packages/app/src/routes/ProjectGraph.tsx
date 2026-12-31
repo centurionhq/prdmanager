@@ -276,7 +276,7 @@ function orderColumns(hrefOf: (docId: string) => string): readonly DataTableColu
       render: (row) =>
         row.status && WORK_ORDER_STATUSES.has(row.status as StatusBadgeWorkOrderStatus) ? <StatusBadge kind="workOrder" status={row.status as StatusBadgeWorkOrderStatus} /> : row.status ? statusLabel(row.status) : '—',
     },
-    { key: 'commit', header: 'Commit', width: '144px', stack: 'block', render: (row) => renderCommitCell(row) },
+    { key: 'commit', header: t.colCommit, width: '144px', stack: 'block', render: (row) => renderCommitCell(row) },
   ];
 }
 

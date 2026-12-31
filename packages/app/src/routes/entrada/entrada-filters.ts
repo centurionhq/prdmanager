@@ -9,6 +9,7 @@
 import type { InboxItemDto } from '@prdm/contracts';
 import { formatDate, localeTag } from '../../i18n/format.js';
 import { normalize, sortItems, type SortState } from '../../lib/filter-sort.js';
+import { arbolMessages } from '../arbol/arbol.messages.js';
 import { entradaMessages } from './entrada.messages.js';
 
 export type EntradaEstado = 'todos' | 'new' | 'triaged' | 'dismissed' | 'closed';
@@ -200,5 +201,8 @@ export function formatReceivedDate(iso: string): string {
 /** Human label of an inbox item's `status` (SDD-065 D7, `closed` per SDD-092 D7); unknown values pass through. */
 export function statusLabel(status: string): string {
   const labels = entradaMessages().status;
-  return Object.hasOwn(labels, status) ? labels[status as keyof typeof labels] : status;
+  if (Object.hasOwn(labels, status)) return labels[status as keyof typeof labels];
+  // Artifacts in the inbox carry a document status (`approved`, `draft`...), which the tree already names.
+  const documentLabels: Readonly<Record<string, string>> = arbolMessages().statuses;
+  return documentLabels[status] ?? status;
 }

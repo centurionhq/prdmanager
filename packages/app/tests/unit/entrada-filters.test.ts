@@ -281,6 +281,8 @@ describe('estado «closed» (SDD-092 D7)', () => {
     expect(statusLabel('triaged')).toBe('Triado');
     expect(statusLabel('dismissed')).toBe('Descartado');
     expect(statusLabel('duplicate')).toBe('Duplicado');
-    expect(statusLabel('archived')).toBe('archived');
+    // Artifacts listed in the inbox carry a document status.
+    expect(statusLabel('approved')).toBe('Aprobada');
+    expect(statusLabel('something-else')).toBe('something-else');
   });
 });
