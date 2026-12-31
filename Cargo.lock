@@ -2022,6 +2022,7 @@ dependencies = [
  "reqwest",
  "rmcp",
  "rpassword",
+ "rustix",
  "scrypt",
  "serde",
  "serde_json",
