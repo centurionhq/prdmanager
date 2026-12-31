@@ -3,12 +3,13 @@ import { Link } from 'react-router';
 import type { SuccessMetricsDto } from '@prdm/contracts';
 import { CommitsKpi, type CommitKpiKind } from './CommitsKpi.js';
 import { CommitsScopeNote } from './CommitsScopeNote.js';
-import { COUNT_FORMATTER, formatCommitRefsPercent, formatMedianResolution, formatPercent } from './format.js';
+import { formatCount, formatCommitRefsPercent, formatMedianResolution, formatPercent } from './format.js';
 import { KpiCell, type KpiCellProps } from './KpiCell.js';
 import { missingTracedCopy, readBusinessCaseBreakdown, readByClass, readCommitsWindow, readPositiveTotal, readUntracedCommits } from './kpi-read.js';
 import { SlowOrdersNote } from './SlowOrdersNote.js';
 import { UnmeasuredNote } from './UnmeasuredNote.js';
 import styles from './KpiStrip.module.css';
+import { kpiMessages } from './kpi.messages.js';
 
 interface KpiItemsProps {
   readonly metrics: SuccessMetricsDto;
@@ -17,6 +18,7 @@ interface KpiItemsProps {
 }
 
 export function KpiItems({ metrics, orgSlug, projectSlug }: KpiItemsProps): ReactElement {
+  const t = kpiMessages();
   const { featuresTotal, featuresTraced } = metrics.traceability;
   // SDD-079 D4: la invariante del servidor es featuresTraced + orphanFeatures.length === featuresTotal.
   // El faltante es la MISMA lista que filtra el Árbol, así que el número de acá y el del chip coinciden.
@@ -32,7 +34,7 @@ export function KpiItems({ metrics, orgSlug, projectSlug }: KpiItemsProps): Reac
   const businessCase = readBusinessCaseBreakdown(metrics.traceability);
   const businessCaseLine = businessCase ? (
     <span className={styles.kpiLabel}>
-      Business case: {businessCase.traced}/{businessCase.total}, fuera del denominador
+      {t.businessCase(businessCase.traced, businessCase.total)}
     </span>
   ) : null;
 
@@ -41,22 +43,22 @@ export function KpiItems({ metrics, orgSlug, projectSlug }: KpiItemsProps): Reac
 
   const traced: { readonly value: ReactNode; readonly summary: ReactNode } =
     featuresTotal === 0
-      ? { value: plain('Sin datos'), summary: null }
+      ? { value: plain(t.noData), summary: null }
       : missing === null
         ? { value: plain(ratio), summary: null }
         : missing === 0
-          ? { value: plain(ratio), summary: short('Todas trazadas') }
+          ? { value: plain(ratio), summary: short(t.allTraced) }
           : {
               value: (
                 <Link
                   className={`num ${styles.kpiValue}`}
                   to={treeHref}
-                  aria-label={`${featuresTraced} de ${featuresTotal} features del Árbol trazadas; ${missingTracedCopy(missing)}`}
+                  aria-label={t.treeLink(featuresTraced, featuresTotal, missingTracedCopy(missing))}
                 >
                   {ratio}
                 </Link>
               ),
-              summary: short(`faltan ${missing}`),
+              summary: short(t.missing(missing)),
             };
 
   const efficiency = metrics.agentHumanEfficiency;
@@ -71,9 +73,9 @@ export function KpiItems({ metrics, orgSlug, projectSlug }: KpiItemsProps): Reac
   );
   const items: readonly KpiCellProps[] = [
     {
-      label: 'Resolución mediana de una orden',
+      label: t.median,
       value: plain(formatMedianResolution(efficiency.medianResolutionHours)),
-      summary: unmeasuredTotal === null ? null : short(`${COUNT_FORMATTER.format(unmeasuredTotal)} ${unmeasuredTotal === 1 ? 'orden' : 'órdenes'} sin medición`),
+      summary: unmeasuredTotal === null ? null : short(t.unmeasuredShort(formatCount(unmeasuredTotal), unmeasuredTotal === 1)),
       detail: hasMedianDetail ? (
         <>
           <UnmeasuredNote efficiency={efficiency} orgSlug={orgSlug} projectSlug={projectSlug} />
@@ -81,19 +83,19 @@ export function KpiItems({ metrics, orgSlug, projectSlug }: KpiItemsProps): Reac
         </>
       ) : null,
     },
-    { label: 'Código sincronizado', value: plain(formatPercent(metrics.systemIntegrity.syncedPercent)), summary: null, detail: null },
-    { label: 'Features trazadas', value: traced.value, summary: traced.summary, detail: businessCaseLine },
+    { label: t.synced, value: plain(formatPercent(metrics.systemIntegrity.syncedPercent)), summary: null, detail: null },
+    { label: t.featuresTraced, value: traced.value, summary: traced.summary, detail: businessCaseLine },
     {
-      label: 'Commits trazados',
-      value: commitKpi('traced', 'Commits trazados', metrics.traceability.commitsTraced, formatPercent(metrics.traceability.commitPercent)),
+      label: t.commitsTraced,
+      value: commitKpi('traced', t.commitsTraced, metrics.traceability.commitsTraced, formatPercent(metrics.traceability.commitPercent)),
       summary: null,
       detail: commitsTotal === 0 ? null : <CommitsScopeNote commitsTotal={commitsTotal} window={commitsWindow} byClass={commitsByClass} />,
     },
-    { label: 'Commits con Refs', value: commitKpi('with_refs', 'Commits con Refs', metrics.traceability.commitsWithRefs, formatCommitRefsPercent(metrics.traceability)), summary: null, detail: null },
+    { label: t.commitsWithRefs, value: commitKpi('with_refs', t.commitsWithRefs, metrics.traceability.commitsWithRefs, formatCommitRefsPercent(metrics.traceability)), summary: null, detail: null },
   ];
 
   return (
-    <section aria-label="Indicadores de la planta" className={styles.kpiStrip}>
+    <section aria-label={t.indicators} className={styles.kpiStrip}>
       {items.map((item) => (
         <KpiCell key={item.label} {...item} />
       ))}

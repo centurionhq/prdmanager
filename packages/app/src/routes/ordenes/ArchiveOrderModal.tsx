@@ -7,6 +7,7 @@ import { useState, type ReactElement } from 'react';
 import { Button, Modal } from '../../components/index.js';
 import { ArchiveFields, EMPTY_ARCHIVE_DRAFT, toArchiveInput } from './ArchiveFields.js';
 import styles from './ArchiveOrderModal.module.css';
+import { ordenesMessages } from './ordenes.messages.js';
 
 export interface ArchiveOrderModalProps {
   readonly open: boolean;
@@ -21,6 +22,7 @@ export interface ArchiveOrderModalProps {
 export function ArchiveOrderModal({ open, workOrderId, submitting, error, onClose, onConfirm }: ArchiveOrderModalProps): ReactElement {
   const [draft, setDraft] = useState(EMPTY_ARCHIVE_DRAFT);
   const input = toArchiveInput(draft);
+  const t = ordenesMessages().archive;
 
   function handleClose(): void {
     setDraft(EMPTY_ARCHIVE_DRAFT);
@@ -31,16 +33,16 @@ export function ArchiveOrderModal({ open, workOrderId, submitting, error, onClos
     <Modal
       open={open}
       onClose={handleClose}
-      title="Cancelar orden"
-      description={`${workOrderId} sale de la lista activa y queda en solo lectura en el grafo.`}
+      title={t.title}
+      description={t.description(workOrderId)}
       size="sm"
       footer={
         <>
           <Button type="button" variant="secondary" onClick={handleClose}>
-            Volver
+            {t.back}
           </Button>
           <Button type="button" variant="primary" disabled={submitting || input === null} onClick={() => input && onConfirm(input)}>
-            Cancelar orden
+            {t.title}
           </Button>
         </>
       }

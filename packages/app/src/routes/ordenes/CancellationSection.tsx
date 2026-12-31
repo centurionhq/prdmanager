@@ -3,7 +3,7 @@
 import { useId, type ReactElement } from 'react';
 import type { WorkOrderContextDto } from '@prdm/contracts';
 import { formatDateTime } from '../../lib/format-date.js';
-import { CATEGORY_LABELS } from './ArchiveFields.js';
+import { ordenesMessages } from './ordenes.messages.js';
 import styles from './OrderDrawer.module.css';
 
 export interface CancellationSectionProps {
@@ -12,17 +12,18 @@ export interface CancellationSectionProps {
 
 export function CancellationSection({ workOrder }: CancellationSectionProps): ReactElement | null {
   const titleId = useId();
+  const t = ordenesMessages();
   const { archiveCategory, archiveReason, archivedBy, archivedAt } = workOrder;
-  const cancelled = [archivedBy ? `Cancelada por ${archivedBy}` : null, archivedAt ? formatDateTime(archivedAt) : null].filter(Boolean).join(' · ');
+  const cancelled = [archivedBy ? t.cancellation.by(archivedBy) : null, archivedAt ? formatDateTime(archivedAt) : null].filter(Boolean).join(' · ');
   if (!archiveCategory && !archiveReason && !cancelled) return null;
 
   return (
     <section className={styles.section} aria-labelledby={titleId}>
       <h3 id={titleId} className={styles.sectionTitle}>
-        Cancelación
+        {t.cancellation.title}
       </h3>
       {cancelled ? <p className={styles.cancellation}>{cancelled}</p> : null}
-      {archiveCategory ? <p className={styles.cancellation}>{CATEGORY_LABELS[archiveCategory]}</p> : null}
+      {archiveCategory ? <p className={styles.cancellation}>{t.archive.categories[archiveCategory]}</p> : null}
       {archiveReason ? <p className={styles.cancellation}>{archiveReason}</p> : null}
     </section>
   );

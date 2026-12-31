@@ -12,12 +12,13 @@ import { clearFilters, toggleHistory, type PlantaStopped, type PlantaViewState }
 import { STATION_META } from '../../lib/station-meta.js';
 import styles from './PlantaLine.module.css';
 import { usePlantaViewState } from './use-planta-view-state.js';
-
-const STOPPED_LABEL: Record<PlantaStopped, string> = { si: 'Solo detenidas', no: 'Sin las detenidas' };
+import { plantaLineMessages } from '../../lib/planta-line.messages.js';
 
 function activeFilters({ stations, stopped }: PlantaViewState): readonly string[] {
   const chosen = STATIONS.filter((station) => stations.includes(station)).map((station) => STATION_META[station].label);
-  return [...(chosen.length > 0 ? [`Estación: ${chosen.join(', ')}`] : []), ...(stopped ? [STOPPED_LABEL[stopped]] : [])];
+  const t = plantaLineMessages().line;
+  const stoppedLabel = stopped === 'si' ? t.onlyStopped : t.withoutStopped;
+  return [...(chosen.length > 0 ? [t.stationFilter(chosen)] : []), ...(stopped ? [stoppedLabel] : [])];
 }
 
 export interface PlantaLineProps {
@@ -53,13 +54,14 @@ export function PlantaLine({ orgSlug, projectSlug, lineBoard }: PlantaLineProps)
     update(clearFilters(state));
   };
 
+  const t = plantaLineMessages().line;
   const filters = activeFilters(state);
   const canClear = filters.length > 0 || state.query !== '';
   const canShowHistory = !state.history && result.historyCount > 0;
 
   const stationFilter = (
     <ColumnFilter
-      label="Estación"
+      label={t.station}
       options={STATIONS.map((station) => ({ value: station, label: STATION_META[station].label, count: result.stationCounts[station] }))}
       selected={state.stations}
       onChange={(next) => chooseStations(next as readonly Station[])}
@@ -68,28 +70,28 @@ export function PlantaLine({ orgSlug, projectSlug, lineBoard }: PlantaLineProps)
 
   const stoppedFilter = (
     <ColumnFilter
-      label="Detenida"
+      label={t.stoppedColumn}
       options={[
-        { value: 'si', label: 'Detenidas', count: result.stoppedCounts.si },
-        { value: 'no', label: 'No detenidas', count: result.stoppedCounts.no },
+        { value: 'si', label: t.stopped, count: result.stoppedCounts.si },
+        { value: 'no', label: t.notStopped, count: result.stoppedCounts.no },
       ]}
       selected={state.stopped ? [state.stopped] : []}
-      allLabel="Todas"
+      allLabel={t.all}
       onChange={(next) => update({ ...state, stopped: (next[0] ?? null) as PlantaStopped | null })}
     />
   );
 
   const emptyState = (
     <div className={styles.empty}>
-      <p>{canClear || canShowHistory ? 'Ninguna iniciativa coincide.' : 'Todavía no hay iniciativas en esta vista.'}</p>
-      {canShowHistory ? <Button onClick={showHistory}>Ver historial</Button> : null}
-      {canClear ? <Button onClick={clearFromEmpty}>Limpiar búsqueda y filtros</Button> : null}
+      <p>{canClear || canShowHistory ? t.noMatches : t.empty}</p>
+      {canShowHistory ? <Button onClick={showHistory}>{t.showHistory}</Button> : null}
+      {canClear ? <Button onClick={clearFromEmpty}>{t.clear}</Button> : null}
     </div>
   );
 
   return (
-    <section aria-label="La línea" className={styles.line}>
-      <h2 className={styles.title}>La línea</h2>
+    <section aria-label={t.title} className={styles.line}>
+      <h2 className={styles.title}>{t.title}</h2>
 
       <PlantaToolbar
         view={state.view}

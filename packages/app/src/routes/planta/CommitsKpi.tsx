@@ -1,25 +1,21 @@
 import { useId, useState, type ReactElement } from 'react';
 import { Drawer } from '../../components/index.js';
 import { formatDateTime } from '../../lib/format-date.js';
-import { plural, SHORT_SHA_LENGTH } from './format.js';
+import { SHORT_SHA_LENGTH } from './format.js';
 import type { UntracedCommit, UntracedCommits } from './kpi-read.js';
 import styles from './KpiStrip.module.css';
+import { kpiMessages } from './kpi.messages.js';
 
 export type CommitKpiKind = 'with_refs' | 'traced';
 
 const COMMIT_DRAWER_WIDTH = 640;
 
-const COMMIT_DEFINITION: Readonly<Record<CommitKpiKind, string>> = {
-  with_refs: 'Commits cuyo mensaje lleva el trailer Refs:; la lista son los que no lo llevan.',
-  traced: 'Commits cuya ref resuelve la cadena hasta una feature (WO → Blueprint → Feature); la lista son los que no la resuelven.',
-};
-
 /** WO-723 (SDD-095 D7): the class is read as text in its own column, never colour alone. */
-const COMMIT_CLASS_COPY: Readonly<Record<string, string>> = {
-  merge: 'merge',
-  bookkeeping: 'bookkeeping',
-  code: 'código',
-};
+function commitClassCopy(commitClass: string | undefined): string {
+  const { classes } = kpiMessages().commits;
+  if (!commitClass) return '—';
+  return Object.hasOwn(classes, commitClass) ? classes[commitClass as keyof typeof classes] : commitClass;
+}
 
 interface CommitsKpiProps {
   readonly kind: CommitKpiKind;
@@ -33,8 +29,9 @@ interface CommitsKpiProps {
 export function CommitsKpi({ kind, label, ratio, percent, commitsTotal, untraced }: CommitsKpiProps): ReactElement {
   const [open, setOpen] = useState(false);
   const panelId = useId();
+  const t = kpiMessages().commits;
 
-  if (commitsTotal === 0) return <span className={`num ${styles.kpiValue}`}>Sin datos</span>;
+  if (commitsTotal === 0) return <span className={`num ${styles.kpiValue}`}>{kpiMessages().noData}</span>;
 
   const missingRefs = untraced ? untraced.total - untraced.danglingRefs : 0;
   const hasList = untraced !== null && (kind === 'with_refs' ? missingRefs > 0 : untraced.total > 0);
@@ -60,16 +57,16 @@ export function CommitsKpi({ kind, label, ratio, percent, commitsTotal, untraced
       {hasList ? (
         <Drawer open={open} title={label} onClose={() => setOpen(false)} width={COMMIT_DRAWER_WIDTH}>
           <div id={panelId} className={styles.commitsBody}>
-            <p>{COMMIT_DEFINITION[kind]}</p>
+            <p>{t.definition[kind]}</p>
             <div className={styles.commitsCounts}>
               <p className="num">
-                {kind === 'with_refs' ? `${missingRefs} de ${commitsTotal} commits sin el trailer Refs:` : `${untraced.total} de ${commitsTotal} commits sin trazar`}
+                {kind === 'with_refs' ? t.missingRefs(missingRefs, commitsTotal) : t.untraced(untraced.total, commitsTotal)}
               </p>
-              {kind === 'traced' ? <p className="num">{plural(untraced.danglingRefs, 'ref colgante', 'refs colgantes')}</p> : null}
+              {kind === 'traced' ? <p className="num">{t.dangling(untraced.danglingRefs)}</p> : null}
             </div>
-            <p>Sólo las filas de clase código son trabajo; los merges y el bookkeeping no llevan Refs: por política.</p>
-            {rows.length === 0 ? <p>No hay commits en esta lista.</p> : <CommitsTable rows={rows} />}
-            {untraced.truncated ? <p>Se muestran los primeros {untraced.items.length} de {untraced.total}.</p> : null}
+            <p>{t.policy}</p>
+            {rows.length === 0 ? <p>{t.empty}</p> : <CommitsTable rows={rows} />}
+            {untraced.truncated ? <p>{t.truncated(untraced.items.length, untraced.total)}</p> : null}
           </div>
         </Drawer>
       ) : null}
@@ -78,17 +75,18 @@ export function CommitsKpi({ kind, label, ratio, percent, commitsTotal, untraced
 }
 
 function CommitsTable({ rows }: { readonly rows: readonly UntracedCommit[] }): ReactElement {
+  const t = kpiMessages().commits;
   return (
-    <div className={styles.commitsScroll} tabIndex={0} role="group" aria-label="Commits de la lista">
+    <div className={styles.commitsScroll} tabIndex={0} role="group" aria-label={t.list}>
       <table className={styles.commitsTable}>
         <thead>
           <tr>
-            <th scope="col">Commit</th>
-            <th scope="col">Clase</th>
-            <th scope="col">Asunto</th>
-            <th scope="col">Autor</th>
-            <th scope="col">Fecha</th>
-            <th scope="col">Archivos</th>
+            <th scope="col">{t.headers.commit}</th>
+            <th scope="col">{t.headers.kind}</th>
+            <th scope="col">{t.headers.subject}</th>
+            <th scope="col">{t.headers.author}</th>
+            <th scope="col">{t.headers.date}</th>
+            <th scope="col">{t.headers.files}</th>
           </tr>
         </thead>
         <tbody>
@@ -96,13 +94,13 @@ function CommitsTable({ rows }: { readonly rows: readonly UntracedCommit[] }): R
             <tr key={row.sha}>
               <td>
                 <span className="id">{row.sha.slice(0, SHORT_SHA_LENGTH)}</span>
-                {row.gap === 'dangling_refs' ? <span className={styles.commitDangling}> ref colgante</span> : null}
+                {row.gap === 'dangling_refs' ? <span className={styles.commitDangling}> {t.danglingTag}</span> : null}
               </td>
-              <td>{COMMIT_CLASS_COPY[row.class] ?? row.class ?? '—'}</td>
+              <td>{commitClassCopy(row.class)}</td>
               <td>{row.subject}</td>
               <td>{row.author}</td>
               <td>{formatDateTime(row.date)}</td>
-              <td className="num">{plural(row.files.length, 'archivo', 'archivos')}</td>
+              <td className="num">{t.files(row.files.length)}</td>
             </tr>
           ))}
         </tbody>

@@ -5,6 +5,7 @@
  */
 import type { ReactElement } from 'react';
 import styles from './PlantaPagination.module.css';
+import { plantaLineMessages } from '../../lib/planta-line.messages.js';
 
 export interface PlantaPaginationProps {
   /** Already within range: `applyPlantaView` brings an URL that points past the end back to the last page. */
@@ -20,18 +21,19 @@ export function PlantaPagination({ page, pageSize, total, onPageChange }: Planta
   const last = Math.min(page * pageSize, total);
   const isFirst = page <= 1;
   const isLast = last >= total;
+  const t = plantaLineMessages().pager;
 
   return (
-    <nav aria-label="Páginas de la línea" className={styles.pager}>
+    <nav aria-label={t.label} className={styles.pager}>
       <span className={`num ${styles.range}`} aria-live="polite" aria-atomic="true">
-        {first}–{last} de {total} iniciativas
+        {t.range(first, last, total)}
       </span>
       <span className={styles.buttons}>
         <button type="button" className={styles.button} aria-disabled={isFirst} onClick={() => (isFirst ? undefined : onPageChange(page - 1))}>
-          Anterior
+          {t.previous}
         </button>
         <button type="button" className={styles.button} aria-disabled={isLast} onClick={() => (isLast ? undefined : onPageChange(page + 1))}>
-          Siguiente
+          {t.next}
         </button>
       </span>
     </nav>

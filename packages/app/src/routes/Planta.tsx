@@ -15,10 +15,12 @@ import { KpiStrip } from './planta/KpiStrip.js';
 import { PlantaLine } from './planta/PlantaLine.js';
 import styles from './Planta.module.css';
 import { useProjectShellContext } from './ProjectShell.js';
+import { plantaLineMessages } from '../lib/planta-line.messages.js';
 
 export function Planta(): ReactElement {
   const { orgSlug, projectSlug, project } = useProjectShellContext();
-  useDocumentTitle('Planta');
+  const t = plantaLineMessages();
+  useDocumentTitle(t.title);
 
   const lineBoardQuery = useApiQuery(
     `line-board:${orgSlug}:${projectSlug}`,
@@ -31,7 +33,7 @@ export function Planta(): ReactElement {
 
   return (
     <div className={styles.page}>
-      <PageHeader title="Planta" />
+      <PageHeader title={t.title} />
 
       {lineBoard ? (
         <KpiStrip
@@ -52,9 +54,9 @@ export function Planta(): ReactElement {
 
       {lineBoardQuery.status === 'cargando' ? <Skeleton rows={6} /> : null}
 
-      {lineBoardQuery.status === 'error' ? <ErrorState title="No pudimos cargar la planta" body={errorMessage(lineBoardQuery.error)} onRetry={lineBoardQuery.retry} /> : null}
+      {lineBoardQuery.status === 'error' ? <ErrorState title={t.loadError} body={errorMessage(lineBoardQuery.error)} onRetry={lineBoardQuery.retry} /> : null}
 
-      {lineBoardQuery.status === 'vacio' ? <EmptyState title="Todavía no hay features en la línea" /> : null}
+      {lineBoardQuery.status === 'vacio' ? <EmptyState title={t.noFeatures} /> : null}
 
       {lineBoard ? <PlantaLine orgSlug={orgSlug} projectSlug={projectSlug} lineBoard={lineBoard} /> : null}
     </div>

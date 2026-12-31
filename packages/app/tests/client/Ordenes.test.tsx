@@ -629,12 +629,12 @@ describe('Ordenes', () => {
     expect(screen.queryByRole('group', { name: 'Acciones en lote' })).toBeNull();
   });
 
-  it('reports the per-item failures of a batch with the server\'s own message, without aborting the rest', async () => {
+  it('reports the per-item failures of a batch explaining each one (FB-293), without aborting the rest', async () => {
     const list = vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
     vi.spyOn(client, 'batchWorkOrders').mockResolvedValue({
       results: [
         { id: 'WO-301', ok: true },
-        { id: 'WO-310', ok: false, error: 'la orden no está en un estado archivable' },
+        { id: 'WO-310', ok: false, error: 'cannot archive WO-310: status is done, expected pending, in_progress or out_of_sync' },
       ],
       archived: 1,
       claimed: 0,
@@ -650,7 +650,7 @@ describe('Ordenes', () => {
     expect(await screen.findByText(/1 de 2 canceladas/)).toBeTruthy();
     const failures = screen.getByRole('list', { name: 'Órdenes que no se pudieron actualizar' });
     expect(within(failures).getByText('WO-310')).toBeTruthy();
-    expect(within(failures).getByText(/la orden no está en un estado archivable/)).toBeTruthy();
+    expect(within(failures).getByText(/su estado es «Hecha»/)).toBeTruthy();
     // Best-effort: the item that did archive still refreshes the list.
     await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(1));
   });
