@@ -1,6 +1,8 @@
 # prdmanager
 
-**Your coding agent knows how to write the code. prdmanager tells it why.**
+**Code is no longer the bottleneck. Deciding what to build is.**
+
+prdmanager is an AI-first SDLC: the business takes control of the product, and agents build it with the reason in front of them.
 
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSING.md)
 [![Release](https://img.shields.io/github/v/release/centurionhq/prdmanager)](https://github.com/centurionhq/prdmanager/releases)
@@ -8,13 +10,52 @@
 
 A self-hosted **product graph for AI-assisted development**: business case, requirements, architecture, work orders and code, linked together and served to Claude Code (or any MCP client) over MCP.
 
-[Quick start](#quick-start) · [How it works](#how-it-works) · [Connect Claude Code](#connect-claude-code) · [Contribute](#contributing)
+[Why](#agile-was-built-for-another-world) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Connect Claude Code](#connect-claude-code) · [Contribute](#contributing)
 
 ![Overview: each initiative and the station it is at](docs/images/overview.png)
 
 <sub>Screenshots use fictional demo data.</sub>
 
-## The problem
+## Agile was built for another world
+
+Sprints, story points and backlog grooming were designed around one constraint: writing software was slow and expensive. Agents removed it. Our take: Agile and Lean, as we practice them today, are done.
+
+What did not get any easier is knowing **what** to build, **why** it matters and **how** it should work. That is where human judgment belongs now.
+
+## Past vibe coding
+
+Vibe coding gets you a demo in an afternoon. Then the product grows: nobody remembers why a rule exists, the docs contradict the code, and every new prompt is a guess on top of the last one. Speed without direction does not scale.
+
+prdmanager is the method we are building to grow fast **and** make sense:
+
+| Step | People decide | AI does the heavy lifting |
+|---|---|---|
+| **1. Business case** | Is this worth doing? What would success look like? | Drafts the problem, impact, metric and cost from your idea |
+| **2. Product requirements** | What is in, what is out | Writes and refines them with you in a chat |
+| **3. Design** | How it should look and feel | Proposes screens you review and approve |
+| **4. Architecture** | Which trade-offs to accept | Turns the design into a task list |
+| **5. Build** | What ships | Agents implement each work order and trace it to its commit |
+
+The business gets its hands on the product again: whoever owns the problem can define it, see it designed and follow it down to the commit, without translating it through five meetings.
+
+It is built for teams that have to move fast and still answer for what they ship, from a two-person startup to a bank: self-hosted, with roles, approval gates and a trail from every commit back to the decision behind it.
+
+### See the product before it is built
+
+Designs live next to the requirement they illustrate. People review and approve the screens, and agents build from the approved version.
+
+![Checkout screens designed for a product requirement](docs/images/design.png)
+
+## One picture for every team
+
+Order for a whole company, not just for one developer and one agent:
+
+- **Know who is working on what, as they work.** Every person and agent claims their work order on the platform before starting, so the whole company sees who is on which task without a status meeting.
+- **No two on the same task.** A claimed work order cannot be claimed again.
+- **Shared intent.** Product, design and engineering edit the same documents together, live, and follow the same chain from business case to commit.
+- **Changes surface.** When code and its documents drift apart, the report says so before the next team builds on a stale assumption.
+
+## The problem it solves
 
 Agents write code fast. The reasons behind that code live somewhere else: a doc nobody updated, a chat thread, a ticket that says "fix checkout". So the agent guesses, and weeks later nobody can answer:
 
@@ -145,7 +186,7 @@ Issues and pull requests are welcome. Good places to start:
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first, and [SECURITY.md](SECURITY.md) before reporting a vulnerability.
 
-If linking product decisions to code is something you want for your team, **star the repository**: it helps others find it.
+If you think software should be directed by product judgment and built by agents, **star the repository**: it helps others find the method.
 
 ## Contributors
 
