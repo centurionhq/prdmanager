@@ -259,7 +259,7 @@ const ORDERS_DOWN: &str = branch_level!(
 
 /// What `?scope=orders` adds to each work order of a branch.
 const ORDER_FIELDS: &str = "UNWIND $ids AS i MATCH (n:WorkOrder {project_id: $projectId, id: i})
-  RETURN n.id, n.assigned_to, n.archive_reason, n.completed_at, n.archived_at";
+  RETURN n.id, n.assigned_to, n.archive_reason, n.completed_at, n.archived_at, n.resolved_by, n.commit_evidence";
 
 async fn add_order_fields(
     state: &AppState,
@@ -279,13 +279,16 @@ async fn add_order_fields(
     )
     .await?;
     for row in found {
-        let [id, assigned_to, archive_reason, completed_at, archived_at] = columns(row)?;
+        let [id, assigned_to, archive_reason, completed_at, archived_at, resolved_by, evidence] =
+            columns(row)?;
         let node = nodes.iter_mut().find(|node| node["ref"] == id);
         if let Some(node) = node.and_then(Value::as_object_mut) {
             node.insert("assignedTo".into(), assigned_to);
             node.insert("archiveReason".into(), archive_reason);
             node.insert("completedAt".into(), completed_at);
             node.insert("archivedAt".into(), archived_at);
+            node.insert("resolvedBy".into(), resolved_by);
+            node.insert("commitEvidence".into(), evidence);
         }
     }
     Ok(())
