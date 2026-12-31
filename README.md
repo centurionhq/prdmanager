@@ -16,6 +16,10 @@ flowchart LR
   AI[Claude Code / MCP client] -. reads context .-> WO
 ```
 
+![Overview: each initiative and the station it is at](docs/images/overview.png)
+
+<sub>Screenshots use fictional demo data.</sub>
+
 > **Status:** early and under active development. The web app's interface is currently in Spanish.
 
 ## What you get
@@ -27,6 +31,10 @@ flowchart LR
 - **Collaborative editing** of documents in real time.
 - **Built-in agent** that drafts and edits documents and screen designs from a chat (bring your own DeepSeek API key).
 - **Multi-organization**, with Postgres row level security.
+
+| Feature tree | Work orders |
+|---|---|
+| ![Feature tree with traceability](docs/images/feature-tree.png) | ![Work orders and who has them](docs/images/work-orders.png) |
 
 ## Stack
 
