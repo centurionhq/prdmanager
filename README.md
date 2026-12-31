@@ -90,7 +90,7 @@ Set the token with `/plugin configure centurion@centurion`, restart Claude Code 
 
 ## Documentation
 
-- [Detailed guide](docs/guide.es.md) (Spanish): lifecycle rules, CLI, CI, tests and environment variables.
+- [Detailed guide](docs/guide.md) ([Spanish](docs/guide.es.md)): lifecycle rules, CLI, CI, tests and environment variables.
 - [Operations](docs/model/node-removal.md) (Spanish): running as systemd units, deploying and rolling back.
 
 ## Contributing
