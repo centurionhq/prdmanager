@@ -23,12 +23,12 @@ describe('actorDisplay (WO-695, SDD-088 D4)', () => {
   it('falls back to tipo:id when the server sends no name', () => {
     const shown = actorDisplay({ type: 'user', id: 'u1' });
 
-    expect(shown.text).toBe('user:u1');
+    expect(shown.text).toBe('usuario:u1');
     expect(shown.title).toBe('user:u1');
   });
 
   it('treats a null or empty name as no name', () => {
-    expect(actorDisplay({ type: 'user', id: 'u1', name: null }).text).toBe('user:u1');
+    expect(actorDisplay({ type: 'user', id: 'u1', name: null }).text).toBe('usuario:u1');
     expect(actorDisplay({ type: 'token', id: 't1', name: '' }).text).toBe('token:t1');
   });
 

@@ -5,22 +5,28 @@
 import type { ReactElement } from 'react';
 import type { AuditLogEntryDto } from '@prdm/contracts';
 import { DataTable, type DataTableColumn } from '../components/index.js';
+import { localeTag } from '../i18n/index.js';
 import { actorDisplay } from './audit/actor-display.js';
+import { actionLabel, auditMessages } from './audit/audit.messages.js';
 
-const COLUMNS: readonly DataTableColumn<AuditLogEntryDto>[] = [
-  { key: 'createdAt', header: 'Cuándo', render: (row) => new Date(row.createdAt).toLocaleString('es-AR'), sortValue: (row) => row.createdAt },
-  {
-    key: 'actor',
-    header: 'Quién',
-    render: (row) => {
-      const { text, title } = actorDisplay(row.actor);
-      return <span title={title}>{text}</span>;
+function columns(): readonly DataTableColumn<AuditLogEntryDto>[] {
+  const t = auditMessages();
+  return [
+    { key: 'createdAt', header: t.when, render: (row) => new Date(row.createdAt).toLocaleString(localeTag()), sortValue: (row) => row.createdAt },
+    {
+      key: 'actor',
+      header: t.who,
+      render: (row) => {
+        const { text, title } = actorDisplay(row.actor);
+        return <span title={title}>{text}</span>;
+      },
     },
-  },
-  { key: 'action', header: 'Acción', render: (row) => row.action },
-  { key: 'target', header: 'Objetivo', render: (row) => row.target },
-];
+    // The raw code stays as the tooltip: it is what the exact-action filter takes.
+    { key: 'action', header: t.action, render: (row) => <span title={row.action}>{actionLabel(row.action)}</span> },
+    { key: 'target', header: t.target, render: (row) => row.target },
+  ];
+}
 
 export function AuditLogTable({ items }: { readonly items: readonly AuditLogEntryDto[] }): ReactElement {
-  return <DataTable caption="Registro de auditoría" columns={COLUMNS} rows={items} getRowId={(row) => row.id} />;
+  return <DataTable caption={auditMessages().tableCaption} columns={columns()} rows={items} getRowId={(row) => row.id} />;
 }

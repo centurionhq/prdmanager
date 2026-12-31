@@ -16,15 +16,17 @@ import { getProjectAuditFacets, getProjectAuditLog } from '../api/client.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useProjectShellContext } from './ProjectShell.js';
 import { AuditLogView } from './audit/AuditLogView.js';
+import { auditMessages } from './audit/audit.messages.js';
 import styles from './audit/AuditScreen.module.css';
 
 export function AjustesAuditoria(): ReactElement {
   const { orgSlug, projectSlug } = useProjectShellContext();
-  useDocumentTitle('Ajustes · auditoría');
+  const t = auditMessages();
+  useDocumentTitle(t.projectDocumentTitle);
 
   return (
     <div className={styles.screen}>
-      <SectionHeader title="Auditoría" subtitle="Lo que pasó en este proyecto, quién lo hizo y cuándo." />
+      <SectionHeader title={t.projectTitle} subtitle={t.projectSubtitle} />
       <AuditLogView
         scopeKey={`${orgSlug}/${projectSlug}`}
         load={(params) => getProjectAuditLog(orgSlug, projectSlug, params)}

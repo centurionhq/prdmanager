@@ -7,23 +7,16 @@
  * filtering and pagination. Still no React import here — the screen wires state, this file decides.
  */
 import type { DriftIssueDto } from '@prdm/contracts';
+import { normalize } from '../../lib/filter-sort.js';
+import { issueCopy } from './drift-issue-copy.js';
+import { driftIssueMessages, localizedRecord } from './drift-issue.messages.js';
 
-export const GROUP_LABELS: Readonly<Record<string, string>> = {
-  code_out_of_sync: 'Código fuera de sincronía',
-  work_order_out_of_sync: 'Órdenes fuera de sincronía',
-  landed_but_open: 'Órdenes ya aterrizadas',
-  broken_link: 'Enlaces rotos',
-  invalid_link_target: 'Enlaces a un destino inválido',
-  status_write_failed: 'Escritura de estado fallida',
-  lifecycle_violation: 'Ciclo de vida',
-  feature_changed: 'Features que cambiaron',
-  blueprint_changed: 'Blueprints que cambiaron',
-  deprecated_field: 'Campos deprecados',
-  impacts_warning: 'Avisos de impacts_paths',
-  awaiting_ci_report: 'Esperando reporte de CI',
-  feature_without_blueprint: 'Features sin diseño',
-  blueprint_without_feature: 'Diseños sin feature',
-};
+export { splitMessage, type MessageToken, type SplitMessageOptions } from './drift-tokens.js';
+
+export const GROUP_LABELS = localizedRecord(
+  Object.keys(driftIssueMessages().groups) as Array<keyof ReturnType<typeof driftIssueMessages>['groups']>,
+  (kind) => driftIssueMessages().groups[kind],
+);
 
 // The first two keep the exact relative order Drift.dc.html shows; the rest are interleaved by how
 // closely they relate. Any `kind` not listed here still gets its own group via `groupIssues`'s fallback.
@@ -45,9 +38,6 @@ const GROUP_ORDER: readonly string[] = [
   'blueprint_without_feature',
 ];
 
-/** Label shown for issues the attribution step could not bind to a blueprint (SDD-061 R1). */
-export const SUBGROUP_NO_BLUEPRINT_LABEL = 'Sin blueprint';
-
 /** Second level of the grouping: the issues of one `kind` that share one `blueprintId`. */
 export interface IssueSubgroup {
   readonly blueprintId: string | null;
@@ -65,9 +55,14 @@ function labelFor(kind: string): string {
   return GROUP_LABELS[kind] ?? kind;
 }
 
+/** Label shown for issues the attribution step could not bind to a blueprint (SDD-061 R1). */
+export function noBlueprintLabel(): string {
+  return driftIssueMessages().noBlueprint;
+}
+
 /** `blueprintId` or the explicit "Sin blueprint" label — an unattributed issue stays visible as such. */
 export function subgroupLabel(blueprintId: string | null): string {
-  return blueprintId ?? SUBGROUP_NO_BLUEPRINT_LABEL;
+  return blueprintId ?? noBlueprintLabel();
 }
 
 function subgroupsFor(kindIssues: readonly DriftIssueDto[]): readonly IssueSubgroup[] {
@@ -94,7 +89,7 @@ function subgroupsFor(kindIssues: readonly DriftIssueDto[]): readonly IssueSubgr
 
   // The unattributed subgroup is explicit and always last, so no issue is silently dropped.
   if (unattributed.length > 0) {
-    attributed.push({ blueprintId: null, label: SUBGROUP_NO_BLUEPRINT_LABEL, issues: unattributed });
+    attributed.push({ blueprintId: null, label: noBlueprintLabel(), issues: unattributed });
   }
 
   return attributed;
@@ -128,16 +123,16 @@ export interface DriftFilters {
 
 export const EMPTY_FILTERS: DriftFilters = { severity: 'all', kind: 'all', blueprintId: 'all', query: '' };
 
+/** Searches what the row shows, in the current locale, plus its ids and paths: never the raw engine message. */
 function matchesQuery(issue: DriftIssueDto, query: string): boolean {
-  const haystack = [issue.message, issue.nodeId, issue.target ?? '', issue.blueprintId ?? '', issue.featureIds.join(' ')]
-    .join('\n')
-    .toLowerCase();
-  return haystack.includes(query);
+  const copy = issueCopy(issue);
+  const haystack = [copy.headline, copy.action ?? '', issue.nodeId, issue.target ?? '', issue.blueprintId ?? '', issue.featureIds.join(' ')];
+  return normalize(haystack.join('\n')).includes(query);
 }
 
 /** ANDs every active facet; a blank/whitespace `query` does not filter (SDD-061 R2). */
 export function filterIssues(issues: readonly DriftIssueDto[], filters: DriftFilters): readonly DriftIssueDto[] {
-  const query = filters.query.trim().toLowerCase();
+  const query = normalize(filters.query.trim());
   return issues.filter((issue) => {
     if (filters.severity !== 'all' && issue.severity !== filters.severity) return false;
     if (filters.kind !== 'all' && issue.kind !== filters.kind) return false;
@@ -166,69 +161,6 @@ export function paginateIssues(
 ): PaginatedIssues {
   const shown = Math.max(visible, pageSize);
   return { visible: issues.slice(0, shown), remaining: Math.max(0, issues.length - shown) };
-}
-
-export interface MessageToken {
-  readonly text: string;
-  readonly mono: boolean;
-}
-
-export interface SplitMessageOptions {
-  /**
-   * Exact substrings the caller itself wrote into `message` and wants rendered as `.id` (SDD-107 D2). A
-   * commit sha is indistinguishable from any other 7-character hex word by pattern — widening the regex
-   * would also turn «defaced» into mono on the raw-message fallback — so whoever writes the sha names it here.
-   */
-  readonly literals?: readonly string[];
-}
-
-// Matches literal ids (WO-310, SDD-012, FR-002…) and repo paths / branch names (contain a "/").
-const MONO_TOKEN_PATTERN = /\b[A-Za-z0-9_.-]+\/[A-Za-z0-9_./-]+|\b[A-Z]{2,4}-\d+\b/g;
-
-interface MonoRange {
-  readonly start: number;
-  readonly end: number;
-}
-
-function literalRanges(message: string, literals: readonly string[]): readonly MonoRange[] {
-  const ranges: MonoRange[] = [];
-  for (const literal of literals) {
-    if (literal === '') continue;
-    let at = message.indexOf(literal);
-    while (at !== -1) {
-      ranges.push({ start: at, end: at + literal.length });
-      at = message.indexOf(literal, at + literal.length);
-    }
-  }
-  return ranges;
-}
-
-/**
- * Splits an issue message into plain/mono runs so ids, paths and the literals the caller declares render in
- * `.id` type. Ranges are non-overlapping: the first one wins on a tie, the rest stay part of that token.
- */
-export function splitMessage(message: string, options: SplitMessageOptions = {}): readonly MessageToken[] {
-  const ranges: MonoRange[] = [];
-  for (const match of message.matchAll(MONO_TOKEN_PATTERN)) {
-    const start = match.index ?? 0;
-    ranges.push({ start, end: start + match[0].length });
-  }
-  ranges.push(...literalRanges(message, options.literals ?? []));
-  ranges.sort((a, b) => a.start - b.start || b.end - a.end);
-
-  const tokens: MessageToken[] = [];
-  let cursor = 0;
-
-  for (const range of ranges) {
-    // A range already covered by the previous token (a literal inside a longer id) is not split again.
-    if (range.start < cursor) continue;
-    if (range.start > cursor) tokens.push({ text: message.slice(cursor, range.start), mono: false });
-    tokens.push({ text: message.slice(range.start, range.end), mono: true });
-    cursor = range.end;
-  }
-  if (cursor < message.length) tokens.push({ text: message.slice(cursor), mono: false });
-
-  return tokens;
 }
 
 export const PROJECT_TARGET = 'all';
@@ -266,10 +198,6 @@ export interface AcknowledgeTarget {
   readonly resolvable: number;
   /** Documents a confirmation advances: 1 for a document, N for {@link PROJECT_TARGET} (SDD-111 A4). */
   readonly documents: number;
-}
-
-function issueCountLabel(count: number): string {
-  return `${count} ${count === 1 ? 'issue' : 'issues'}`;
 }
 
 /**
@@ -319,7 +247,7 @@ export function acknowledgeableTargets(issues: readonly DriftIssueDto[]): readon
 
   const targets: AcknowledgeTarget[] = drafts.map((draft) => ({
     value: draft.value,
-    label: `${draft.value} · ${issueCountLabel(draft.count)}`,
+    label: `${draft.value} · ${driftIssueMessages().issueCount(draft.count)}`,
     count: draft.count,
     resolvable: draft.resolvable,
     documents: 1,
@@ -329,7 +257,7 @@ export function acknowledgeableTargets(issues: readonly DriftIssueDto[]): readon
     ...targets,
     {
       value: PROJECT_TARGET,
-      label: `Todo el proyecto · ${issueCountLabel(issues.length)}`,
+      label: `${driftIssueMessages().wholeProject} · ${driftIssueMessages().issueCount(issues.length)}`,
       count: issues.length,
       resolvable: issues.filter((issue) => RESOLVABLE_KINDS.has(issue.kind)).length,
       documents: targets.length,
