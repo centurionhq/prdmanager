@@ -10,7 +10,7 @@ use std::{
 
 use axum::{
     extract::{Request, State},
-    http::{header, HeaderMap, StatusCode},
+    http::{header, HeaderMap, Method, StatusCode},
     response::{IntoResponse, Response},
     Router,
 };
@@ -45,8 +45,11 @@ async fn serve(State(spa): State<Arc<Spa>>, request: Request) -> Response {
     if path == "/" {
         return shell(&spa, StatusCode::OK).await;
     }
-    if let Some(response) = file(&spa.root, &path, request.headers()).await {
-        return response;
+    // Only a read gets a file.
+    if matches!(*request.method(), Method::GET | Method::HEAD) {
+        if let Some(response) = file(&spa.root, &path, request.headers()).await {
+            return response;
+        }
     }
     let status = if is_app_route(raw) {
         StatusCode::OK

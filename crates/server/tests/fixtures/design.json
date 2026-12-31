@@ -1,0 +1,126 @@
+{
+ "list": [
+  {
+   "designId": "6c5cc0b9-87e1-41fc-93e2-bfdb96c87970",
+   "title": "T",
+   "kind": "web_prototype",
+   "revision": 8,
+   "documentId": "PRD-001",
+   "sectionAnchor": "s",
+   "approvedRevision": 8,
+   "updatedAt": "2026-12-30T23:52:42.120Z"
+  }
+ ],
+ "get": {
+  "designId": "6c5cc0b9-87e1-41fc-93e2-bfdb96c87970",
+  "title": "T",
+  "kind": "web_prototype",
+  "revision": 8,
+  "documentId": "PRD-001",
+  "sectionAnchor": "s",
+  "approvedRevision": 8,
+  "updatedAt": "2026-12-30T23:52:42.120Z",
+  "currentRevision": 8,
+  "files": [
+   {
+    "path": "index.html",
+    "version": 4,
+    "bytes": 221
+   },
+   {
+    "path": "s.css",
+    "version": 4,
+    "bytes": 57
+   }
+  ]
+ },
+ "content": "<!doctype html>\n<html><head><link rel=\"s",
+ "diff": {
+  "designId": "6c5cc0b9-87e1-41fc-93e2-bfdb96c87970",
+  "fromRevision": 1,
+  "toRevision": 8,
+  "added": [],
+  "removed": [],
+  "modified": [
+   "index.html",
+   "s.css"
+  ],
+  "tokensChanged": null
+ },
+ "issues": [],
+ "mcpComments": [
+  {
+   "number": 1,
+   "path": "index.html",
+   "author": "Ana",
+   "status": "open",
+   "anchorState": "current",
+   "body": "mirar",
+   "elementId": "text"
+  }
+ ],
+ "preview": {
+  "designs": [
+   {
+    "designId": "6c5cc0b9-87e1-41fc-93e2-bfdb96c87970",
+    "title": "T",
+    "revision": 8,
+    "generating": false,
+    "screens": 1,
+    "sectionAnchor": "s",
+    "designSystem": "Propio"
+   }
+  ],
+  "skipped": []
+ },
+ "tokensCss": ":root {\n  --bg: #fff;\n}\n",
+ "comments": [
+  {
+   "id": "55060da4-69a9-4e59-9008-6b754727744e",
+   "path": "index.html",
+   "anchor": {
+    "type": "element",
+    "elementId": "text"
+   },
+   "anchorState": "current",
+   "body": "mirar",
+   "status": "open",
+   "authorId": "u",
+   "authorName": "Ana",
+   "createdAt": "2026-12-30T23:52:41.984Z",
+   "resolvedAt": null,
+   "resolvedBy": null
+  }
+ ],
+ "system": {
+  "id": "576f8f41-3d31-4839-bb14-92691944ea0f",
+  "name": "Propio",
+  "category": "",
+  "version": 3,
+  "status": "draft",
+  "origin": {
+   "kind": "manual"
+  },
+  "approvedVersion": 2,
+  "document": {
+   "name": "Propio",
+   "category": "",
+   "rules": "",
+   "voice": "",
+   "imageRules": "",
+   "tokens": {
+    "color": {
+     "light": {},
+     "dark": {}
+    },
+    "typography": {},
+    "spacing": {},
+    "radius": {},
+    "shadow": {}
+   },
+   "components": []
+  },
+  "updatedAt": "2026-12-30T23:52:42.107Z"
+ },
+ "screen": "<!doctype html>\n<html><head><link rel=\"stylesheet\" href=\"s.css\"></head>\n<body data-cn-id=\"body\">\n<h1 data-cn-id=\"title\">Hola</h1>\n<h2 class=\"a\" data-cn-id=\"text\" style=\"color: red\">nuevo &lt;texto&gt;</h2>\n</body></html>\n"
+}

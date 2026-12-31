@@ -1,11 +1,10 @@
 //! `POST .../messages`, `.../card` and `.../stop` of a conversation. They are mounted outside the
-//! gateway's layers, because a turn that is about a design is relayed to Node as it came and answered as
-//! Node sent it; what is answered here is finished here.
+//! layers of the other routes, so they finish their own answers.
 
 use std::{collections::BTreeMap, sync::Arc};
 
 use axum::{
-    body::{to_bytes, Body},
+    body::to_bytes,
     extract::{FromRequestParts, Path, Request, State},
     http::request::Parts,
     response::{IntoResponse, Response},
@@ -19,7 +18,7 @@ use super::{
     uuid_param,
 };
 use crate::{
-    agent::{relay, routes, Shared},
+    agent::{routes, Shared},
     api::{finish, SecurityHeaders},
     auth::ProjectAccess,
     construir::{cards::CARD, schema::js_trim},
@@ -37,18 +36,11 @@ const MAX_FILES: usize = 5;
 
 type Params = Path<BTreeMap<String, String>>;
 
-/// Who may answer a turn from here, and how its requests go to Node.
+/// What a turn needs.
 #[derive(Clone)]
 pub(super) struct Gate {
     shared: Arc<Shared>,
-    upstream: relay::Upstream,
     headers: SecurityHeaders,
-}
-
-/// What a handler of this module found to do.
-enum Outcome {
-    Answered(Response),
-    Node(Parts, axum::body::Bytes),
 }
 
 fn invalid_body() -> ApiError {
@@ -67,28 +59,16 @@ async fn read(
     Ok((parts, body, access))
 }
 
-/// What a conversation has to do with designs.
-#[derive(Clone, Copy)]
-struct Designs {
-    /// It has some of its own.
-    own: bool,
-    /// It writes a blueprint of a project that has, whose approved screens the turn cites.
-    cites: bool,
-}
-
-/// The person's own conversation, with what decides who answers it.
+/// The person's own conversation.
 async fn conversation(
     state: &AppState,
     access: &ProjectAccess,
     params: &BTreeMap<String, String>,
-) -> Result<(Conversation, Designs), ApiError> {
+) -> Result<Conversation, ApiError> {
     let id = uuid_param(params, "conversation_id")?;
     let mut tx = state.tenant(&access.org_id).await?;
-    let found: Option<(Option<String>, Option<Value>, bool, bool)> = sqlx::query_as(
-        "SELECT d.doc_id, c.card, \
-                EXISTS(SELECT 1 FROM design_projects p WHERE p.conversation_id = c.id), \
-                coalesce(d.kind IN ('SDD', 'ADR') \
-                    AND EXISTS(SELECT 1 FROM design_projects p WHERE p.project_id = c.project_id), false) \
+    let found: Option<(Option<String>, Option<Value>)> = sqlx::query_as(
+        "SELECT d.doc_id, c.card \
          FROM agent_conversations c LEFT JOIN documents d ON d.id = c.document_id \
          WHERE c.org_id = $1 AND c.project_id = $2::uuid AND c.id = $3 AND c.owner_id = $4 \
            AND c.origin = 'construir'",
@@ -99,15 +79,14 @@ async fn conversation(
     .bind(&access.user_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let (document, card, own, cites) = found.ok_or_else(ApiError::not_found)?;
+    let (document, card) = found.ok_or_else(ApiError::not_found)?;
     // Read as Node reads it, its keys in the order of the schema.
     let card = card.as_ref().and_then(&*CARD);
-    let conversation = Conversation { id, document, card };
-    Ok((conversation, Designs { own, cites }))
+    Ok(Conversation { id, document, card })
 }
 
-/// `sendConstruirMessageInputSchema`; `None` in the second place when the turn is about a design.
-fn said(body: &[u8]) -> Result<(Said, bool), ApiError> {
+/// `sendConstruirMessageInputSchema`.
+fn said(body: &[u8]) -> Result<Said, ApiError> {
     let body: Value = serde_json::from_slice(body).map_err(|_| invalid_body())?;
     let body = body.as_object().ok_or_else(invalid_body)?;
     let within = |text: &str, max: usize| (1..=max).contains(&text.encode_utf16().count());
@@ -154,29 +133,19 @@ fn said(body: &[u8]) -> Result<(Said, bool), ApiError> {
     if design_system.is_some_and(|id| !within(id, 100)) {
         return Err(invalid_body());
     }
-    let design = body.contains_key("target") || body.contains_key("designSystemId");
-    let said = Said {
+    Ok(Said {
         message: message.to_owned(),
         preferred_kind: preferred_kind.map(str::to_owned),
         section: section.map(str::to_owned),
         files,
         target: pointed,
         design_system: design_system.map(str::to_owned),
-    };
-    Ok((said, design))
+    })
 }
 
 impl Gate {
-    pub(super) fn new(
-        shared: Arc<Shared>,
-        upstream: relay::Upstream,
-        headers: SecurityHeaders,
-    ) -> Self {
-        Self {
-            shared,
-            upstream,
-            headers,
-        }
+    pub(super) fn new(shared: Arc<Shared>, headers: SecurityHeaders) -> Self {
+        Self { shared, headers }
     }
 
     async fn message(
@@ -184,21 +153,16 @@ impl Gate {
         state: &AppState,
         params: BTreeMap<String, String>,
         request: Request,
-    ) -> Result<Outcome, ApiError> {
+    ) -> Result<Response, ApiError> {
         let (parts, body, access) = read(state, request, MAX_BODY).await?;
-        let (message, design) = said(&body)?;
-        let (conversation, designs) = conversation(state, &access, &params).await?;
-        if (design || designs.own || designs.cites) && !self.shared.settings.design_turns {
-            return Ok(Outcome::Node(parts, body));
-        }
+        let message = said(&body)?;
+        let conversation = conversation(state, &access, &params).await?;
         if let Some(limited) = routes::limited(&self.shared, &access.user_id) {
-            return Ok(Outcome::Answered(limited));
+            return Ok(limited);
         }
         let (state, shared) = (state.clone(), self.shared.clone());
         let asked = Asked::Message(message);
-        turn::start(state, shared, access, params, parts, conversation, asked)
-            .await
-            .map(Outcome::Answered)
+        turn::start(state, shared, access, params, parts, conversation, asked).await
     }
 
     async fn card(
@@ -206,36 +170,26 @@ impl Gate {
         state: &AppState,
         params: BTreeMap<String, String>,
         request: Request,
-    ) -> Result<Outcome, ApiError> {
+    ) -> Result<Response, ApiError> {
         let (parts, body, access) = read(state, request, MAX_CARD_BODY).await?;
         let given = serde_json::from_slice(&body)
             .ok()
             .and_then(|body| cards::given(&body))
             .ok_or_else(invalid_body)?;
-        let (conversation, designs) = conversation(state, &access, &params).await?;
-        let card = conversation.card.clone();
-        let relayed = (designs.own || designs.cites) && !self.shared.settings.design_turns;
-        let answers_designs = self.shared.settings.design_turns;
-        if card
-            .as_ref()
-            .is_some_and(|card| !cards::ours(card, answers_designs))
-            || relayed
-        {
-            return Ok(Outcome::Node(parts, body));
-        }
+        let conversation = conversation(state, &access, &params).await?;
         if let Some(limited) = routes::limited(&self.shared, &access.user_id) {
-            return Ok(Outcome::Answered(limited));
+            return Ok(limited);
         }
-        let card = card
+        let card = conversation
+            .card
+            .clone()
             .filter(|card| card["id"] == given.card_id.as_str())
             .ok_or_else(cards::not_pending)?;
         let has_document = conversation.document.is_some();
         let answer = cards::resolve(state, &access, &card, &given, has_document).await?;
         let (state, shared) = (state.clone(), self.shared.clone());
         let asked = Asked::Card { card, answer };
-        turn::start(state, shared, access, params, parts, conversation, asked)
-            .await
-            .map(Outcome::Answered)
+        turn::start(state, shared, access, params, parts, conversation, asked).await
     }
 
     async fn stop(
@@ -243,8 +197,8 @@ impl Gate {
         state: &AppState,
         params: BTreeMap<String, String>,
         request: Request,
-    ) -> Result<Outcome, ApiError> {
-        let (parts, body, access) = read(state, request, MAX_BODY).await?;
+    ) -> Result<Response, ApiError> {
+        let (_, body, access) = read(state, request, MAX_BODY).await?;
         let asked: Value = serde_json::from_slice(&body).map_err(|_| invalid_body())?;
         let turn = asked
             .as_object()
@@ -253,30 +207,18 @@ impl Gate {
             .map(js_trim)
             .filter(|id| routes::turn_id(id))
             .ok_or_else(invalid_body)?;
-        let (conversation, _) = conversation(state, &access, &params).await?;
+        let conversation = conversation(state, &access, &params).await?;
         let stopped = self
             .shared
             .settings
             .turns
             .stop(&access.user_id, &conversation.id.to_string(), turn)
             .await;
-        // With the turns over designs off, it may be one that Node is running.
-        if !stopped && !self.shared.settings.design_turns {
-            return Ok(Outcome::Node(parts, body));
-        }
-        let answer = Json(json!({ "stopped": stopped })).into_response();
-        Ok(Outcome::Answered(answer))
+        Ok(Json(json!({ "stopped": stopped })).into_response())
     }
 
-    async fn close(&self, outcome: Result<Outcome, ApiError>) -> Response {
-        let answered = match outcome {
-            Ok(Outcome::Answered(response)) => response,
-            Ok(Outcome::Node(parts, body)) => {
-                let request = Request::from_parts(parts, Body::from(body));
-                return relay::send(self.upstream.clone(), request).await;
-            }
-            Err(error) => error.into_response(),
-        };
+    async fn close(&self, outcome: Result<Response, ApiError>) -> Response {
+        let answered = outcome.unwrap_or_else(IntoResponse::into_response);
         finish(State(self.headers.clone()), answered).await
     }
 }
@@ -287,23 +229,8 @@ pub(super) async fn message(
     Path(params): Params,
     request: Request,
 ) -> Response {
-    let outcome = gate.message(&state, params.clone(), request).await;
-    match outcome {
-        // Node's turn holds the person's place here while it runs.
-        Ok(Outcome::Node(parts, body)) => {
-            let request = Request::from_parts(parts, Body::from(body));
-            relay::turn(
-                &state,
-                &gate.shared,
-                gate.upstream.clone(),
-                &gate.headers,
-                &params,
-                request,
-            )
-            .await
-        }
-        outcome => gate.close(outcome).await,
-    }
+    let outcome = gate.message(&state, params, request).await;
+    gate.close(outcome).await
 }
 
 pub(super) async fn card(
@@ -312,22 +239,8 @@ pub(super) async fn card(
     Path(params): Params,
     request: Request,
 ) -> Response {
-    let outcome = gate.card(&state, params.clone(), request).await;
-    match outcome {
-        Ok(Outcome::Node(parts, body)) => {
-            let request = Request::from_parts(parts, Body::from(body));
-            relay::turn(
-                &state,
-                &gate.shared,
-                gate.upstream.clone(),
-                &gate.headers,
-                &params,
-                request,
-            )
-            .await
-        }
-        outcome => gate.close(outcome).await,
-    }
+    let outcome = gate.card(&state, params, request).await;
+    gate.close(outcome).await
 }
 
 pub(super) async fn stop(

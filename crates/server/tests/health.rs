@@ -1,7 +1,7 @@
 mod support;
 
 #[tokio::test]
-async fn health_is_answered_by_the_gateway_even_without_the_upstream() {
+async fn health_is_answered_by_the_gateway_even_without_prdm_collab() {
     let gateway = support::gateway("127.0.0.1:1".parse().unwrap(), false).await;
 
     let response = reqwest::get(format!("http://{gateway}{}", prdm_server::HEALTH_PATH))

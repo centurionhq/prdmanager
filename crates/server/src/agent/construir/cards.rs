@@ -40,17 +40,6 @@ pub(super) fn not_pending() -> ApiError {
 /// `MAX_QUEUED_DESIGN_JOBS`.
 const MAX_QUEUED_JOBS: i64 = 5;
 
-/// The cards this server answers: those its tools leave, and with the turns over designs all of them.
-pub(super) fn ours(card: &Value, designs: bool) -> bool {
-    designs
-        || card["kind"] == "questions"
-        || matches!(
-            card["action"].as_str(),
-            Some("create_draft" | "create_feedback" | "save_preference" | "forget_preference")
-        )
-        || (card["action"] == "generate_design" && card["designId"].is_null())
-}
-
 pub(super) struct Given {
     pub(super) card_id: String,
     body: Map<String, Value>,

@@ -23,7 +23,7 @@ use axum::{
     body::{Body, Bytes},
     extract::State,
     http::HeaderMap,
-    routing::{any, post},
+    routing::post,
     Router,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -106,14 +106,6 @@ async fn complete(State(model): State<Model>, body: Bytes) -> Body {
 }
 
 /// Node running a turn of Construir: says a word and, unless told to end, nothing more.
-async fn node_turn(body: String) -> Body {
-    let first = futures_util::stream::iter([Ok::<_, Infallible>(Bytes::from_static(b"a medias"))]);
-    if body.contains("fin") {
-        return Body::from_stream(first);
-    }
-    Body::from_stream(first.chain(futures_util::stream::pending()))
-}
-
 struct Setup {
     gateway: SocketAddr,
     pool: PgPool,
@@ -150,17 +142,7 @@ async fn setup(extra: &[(&str, &str)]) -> Setup {
             .with_state(model.clone()),
     )
     .await;
-    let node = support::serve(
-        Router::new()
-            .route(
-                "/api/app/organizations/{org}/projects/{project}/construir/conversations/{id}/messages",
-                post(node_turn),
-            )
-            .fallback(any(|| async { "node" })),
-    )
-    .await;
     let vars: Vec<(String, String)> = [
-        ("PRDM_GATEWAY_UPSTREAM", format!("http://{node}")),
         ("DATABASE_URL", database),
         ("BETTER_AUTH_SECRET", SECRET.into()),
         ("PRDM_PUBLIC_URL", "http://localhost:4601".into()),
@@ -619,20 +601,24 @@ async fn a_conversation_of_construir_is_created_and_forked() {
 #[tokio::test]
 #[ignore = "needs Postgres, FalkorDB and node"]
 async fn both_chats_share_one_turn_per_person_and_a_shutdown_ends_it() {
-    let setup = setup(&[]).await;
-    let turn = "/00000000-0000-0000-0000-000000000000/messages";
+    // Nothing of Construir gets as far as the live document: nobody listens there.
+    let setup = setup(&[
+        ("PRDM_GATEWAY_LIVEDOC", "1"),
+        ("PRDM_GATEWAY_COLLAB_INTERNAL_URL", "http://127.0.0.1:1"),
+        (
+            "PRDM_COLLAB_INTERNAL_SECRET",
+            "0123456789abcdef0123456789abcdef",
+        ),
+    ])
+    .await;
+    let (_, created) = setup.made("", &json!({ "docId": "FR-001" })).await;
+    let turn = format!(
+        "/{}/messages",
+        created["conversation"]["id"].as_str().expect("an id")
+    );
+    let turn = turn.as_str();
     let message = json!({ "message": "hola" });
     let over = json!({ "message": "fin" });
-
-    // A turn of Construir holds the place while Node streams it.
-    let relayed = setup.construir(turn, &message).send().await.unwrap();
-    let (_, stream) = until_said(relayed).await;
-    let busy = setup.post("messages", &message).send().await.unwrap();
-    assert_eq!(busy.status(), 409);
-    drop(stream);
-    tokio::time::sleep(Duration::from_millis(500)).await;
-    let ended = setup.construir(turn, &over).send().await.unwrap();
-    assert_eq!(ended.text().await.unwrap(), "a medias");
 
     // And a turn of the document chat holds it against Construir.
     setup.say(vec![Reply::Hang]);

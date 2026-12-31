@@ -6,15 +6,13 @@
  * Usage: node scripts/run-rust-db-tests.mjs [test target...]   no target: all of them
  */
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { dropRunGraphs, ROOT, testDatabaseName, testEnv, withTestPostgres } from './test-workers.mjs';
 
 const TESTS = resolve(ROOT, 'crates', 'server', 'tests');
 /** Its ignored test measures memory, alone; it uses no database. */
 const MEASUREMENTS = ['collab_corpus'];
-/** They compare with the code of `packages/server`. */
-const NEED_NODE_SERVER = ['auth_shared', 'design_routes', 'engine', 'graph', 'public_site'];
 
 const withDatabase = readdirSync(TESTS)
   .filter((name) => name.endsWith('.rs') && readFileSync(resolve(TESTS, name), 'utf8').includes('#[ignore'))
@@ -23,11 +21,6 @@ const withDatabase = readdirSync(TESTS)
 
 const asked = process.argv.slice(2);
 let targets = withDatabase.filter((name) => asked.length === 0 || asked.includes(name));
-if (!existsSync(resolve(ROOT, 'packages', 'server', 'package.json'))) {
-  const skipped = targets.filter((name) => NEED_NODE_SERVER.includes(name));
-  if (skipped.length) console.warn(`WARNING: without packages/server, these are SKIPPED: ${skipped.join(', ')}.`);
-  targets = targets.filter((name) => !NEED_NODE_SERVER.includes(name));
-}
 if (targets.length === 0) process.exit(0);
 
 const env = testEnv();

@@ -49,7 +49,7 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
     } else {
         Router::new()
     };
-    let (agent_routes, agent_relay) = agent::router(settings, proxy.clone(), headers.clone());
+    let (agent_routes, agent_turns) = agent::router(settings, headers.clone());
     Router::new()
         .merge(files::router())
         .merge(graph_reads::router())
@@ -73,8 +73,8 @@ pub(crate) fn router(settings: &Settings, trust_proxy: bool, proxy: Router) -> R
         }))
         .route_layer(compression())
         .route_layer(middleware::map_response_with_state(headers.clone(), finish))
-        // After the layers: what MCP forwards must come back as Node sent it. It finishes its own answers.
-        .merge(agent_relay)
+        // After the layers: these finish their own answers.
+        .merge(agent_turns)
         .merge(mcp::router(
             proxy.clone(),
             headers,

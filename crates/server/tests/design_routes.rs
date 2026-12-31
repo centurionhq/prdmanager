@@ -1,15 +1,14 @@
-//! The design routes of the gateway against a real Postgres, and against what Node makes of the same data
-//! (`support/design_oracle.ts`). Needs `npm ci`, a throwaway Postgres (top of `tests/auth.rs`) and
-//! `cargo test --test design_routes -- --ignored`.
+//! The design routes of the gateway against a real Postgres. What the first story leaves behind is compared with
+//! `fixtures/design.json`: what Node read of the same writes, recorded before it was deleted (WO-1367). Needs a
+//! throwaway Postgres (top of `tests/auth.rs`) and `cargo test --test design_routes -- --ignored`.
 
 mod support;
 
 #[path = "support/postgres.rs"]
 mod postgres;
 
-use std::{net::SocketAddr, process::Command, sync::Arc};
+use std::{net::SocketAddr, sync::Arc};
 
-use axum::{routing::any, Router};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use hmac::{Hmac, Mac};
 use prdm_server::{
@@ -100,10 +99,8 @@ impl Client {
 }
 
 async fn gateway(database: &str, design: bool) -> SocketAddr {
-    let upstream = support::serve(Router::new().fallback(any(|| async { "node" }))).await;
     let config = prdm_server::config::Config::from_vars(|name| {
         Some(match name {
-            "PRDM_GATEWAY_UPSTREAM" => format!("http://{upstream}"),
             "DATABASE_URL" => database.to_owned(),
             "BETTER_AUTH_SECRET" => SECRET.into(),
             "PRDM_PUBLIC_URL" => "http://localhost".into(),
@@ -126,8 +123,7 @@ async fn design(store: &DesignStore, kind: &str, files: &[(&str, &str)]) -> Uuid
     id
 }
 
-/// One `tools/call`: the data inside the fence of its answer, the `{error, message}` of a refusal, or
-/// `"node"`.
+/// One `tools/call`: the data inside the fence of its answer, or the `{error, message}` of a refusal.
 async fn tool(gateway: SocketAddr, name: &str, arguments: Value) -> Value {
     let call = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call",
         "params": { "name": name, "arguments": arguments } });
@@ -144,9 +140,6 @@ async fn tool(gateway: SocketAddr, name: &str, arguments: Value) -> Value {
         .text()
         .await
         .unwrap();
-    if answer == "node" {
-        return answer.into();
-    }
     let data = answer.lines().find_map(|line| line.strip_prefix("data: {"));
     let message = data.map_or_else(|| answer.clone(), |rest| format!("{{{rest}"));
     let message: Value = serde_json::from_str(&message).unwrap_or_else(|_| panic!("{answer}"));
@@ -159,35 +152,19 @@ async fn tool(gateway: SocketAddr, name: &str, arguments: Value) -> Value {
     serde_json::from_str(text.lines().nth(2).unwrap()).unwrap()
 }
 
-/// What a path that is not served here looks like: the request went on to Node.
-fn node() -> (u16, Value) {
-    (200, Value::String("node".into()))
-}
-
-fn oracle(database: &str, request: &Value) -> Value {
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-    let run = Command::new("node")
-        .args(["--import", "tsx", "--conditions=@prdm/source"])
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tests/support/design_oracle.ts"
-        ))
-        .args([database, &request.to_string()])
-        .current_dir(root)
-        .output()
-        .expect("node runs");
-    assert!(
-        run.status.success(),
-        "{}",
-        String::from_utf8_lossy(&run.stderr)
-    );
-    serde_json::from_slice(&run.stdout).unwrap()
+/// The ids and the times are of each run.
+fn stable(value: &Value) -> Value {
+    let random = regex::Regex::new(
+        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z",
+    )
+    .unwrap();
+    serde_json::from_str(&random.replace_all(&value.to_string(), "*")).unwrap()
 }
 
 #[tokio::test]
 #[ignore = "needs a throwaway Postgres, see the top of this file"]
 #[allow(clippy::too_many_lines)] // one story, told in order
-async fn what_the_gateway_writes_is_what_node_would() {
+async fn what_the_gateway_writes_reads_as_it_did_in_node() {
     let (pool, database) = postgres::database_with_url(SEED).await;
     let off = gateway(&database, false).await;
     let gateway = gateway(&database, true).await;
@@ -196,7 +173,6 @@ async fn what_the_gateway_writes_is_what_node_would() {
     let store = DesignStore::new(pool, "o1", Arc::new(NativeScreens));
     let files = [("index.html", SCREEN), ("s.css", STYLE)];
     let id = design(&store, "web_prototype", &files).await;
-    let twin = design(&store, "web_prototype", &files).await;
     let at = |rest: &str| format!("designs/{id}/{rest}");
 
     let flag_off = Client {
@@ -204,7 +180,7 @@ async fn what_the_gateway_writes_is_what_node_would() {
         user: "u",
     };
     let undo = json!({ "expectedRevision": 1 });
-    assert_eq!(flag_off.post(&at("undo"), undo).await, node());
+    assert_eq!(flag_off.post(&at("undo"), undo).await.0, 404);
     let (status, file) = ana.get(&at("file?path=index.html")).await;
     assert_eq!((status, &file["file"]["version"]), (200, &json!(1)));
 
@@ -224,7 +200,6 @@ async fn what_the_gateway_writes_is_what_node_would() {
         (200, &json!("Ana"))
     );
 
-    // The same operations here and, over the twin, in Node's store.
     let edits = [
         set_text("text", "nuevo <texto>"),
         set_text("title", "prohibido"),
@@ -245,7 +220,6 @@ async fn what_the_gateway_writes_is_what_node_would() {
         applied.push(answer.0 == 200);
     }
     assert_eq!(applied, [true, false, false, true, true]);
-    store.lock(twin, "index.html", "title", "u").await.unwrap();
 
     let comment = |element: &str| json!({ "path": "index.html", "anchor": { "type": "element", "elementId": element }, "body": " mirar " });
     let (status, made) = ana.post(&at("comments"), comment("text")).await;
@@ -469,41 +443,38 @@ async fn what_the_gateway_writes_is_what_node_would() {
         2
     );
 
-    // What Node reads of all of it, and makes of the twin.
-    let asked: Vec<Value> = edits
-        .iter()
-        .map(|operation| json!({ "path": "index.html", "operations": [operation] }))
-        .collect();
-    let request = json!({ "org": "o1", "project": PROJECT, "design": id, "twin": twin, "system": system_id, "edits": asked });
-    let theirs = oracle(&database, &request);
-    assert_eq!(
-        theirs["outcomes"],
-        json!(["ok", "element_locked", "wrong_element", "ok", "ok"])
-    );
+    // What all of it reads like.
+    let node: Value = serde_json::from_str(include_str!("fixtures/design.json")).unwrap();
     let (_, listed) = ana.get(&at("comments")).await;
-    assert_eq!(skills, theirs["mcp"]["skills"]);
-    assert_eq!(skill, theirs["mcp"]["skill"]);
-    assert_eq!(seed, theirs["mcp"]["seed"]);
-    let (_, catalog) = ana.get("catalog").await;
-    assert_eq!(catalog["entries"], theirs["catalog"]);
-    assert_eq!(listed["comments"], theirs["comments"]);
-    assert_eq!(listed_designs["designs"], theirs["mcp"]["list"]);
-    assert_eq!(got, theirs["mcp"]["get"]);
-    assert_eq!(read["content"], theirs["mcp"]["content"]);
-    assert_eq!(diff, theirs["mcp"]["diff"]);
-    assert_eq!(validated["issues"], theirs["mcp"]["issues"]);
-    assert_eq!(commented["comments"], theirs["mcp"]["comments"]);
-    assert_eq!(preview, theirs["preview"]);
-    assert_eq!(tokens["tokensCss"], theirs["tokensCss"]);
-    let shipped = include_str!("../../../packages/design-content/systems/centurion/tokens.css");
-    assert_eq!(shipped, theirs["shippedCss"]);
-    let screen = |files: &Value| files[0][1].as_str().unwrap().to_owned();
-    assert_eq!(screen(&theirs["files"]), screen(&theirs["twin"]));
+    let (_, screen) = ana.get(&at("file?path=index.html")).await;
     assert_eq!(
         detail.as_object_mut().unwrap().remove("source"),
         Some("project".into())
     );
-    assert_eq!(detail, theirs["system"]);
+    for (name, ours) in [
+        ("comments", &listed["comments"]),
+        ("list", &listed_designs["designs"]),
+        ("get", &got),
+        ("content", &read["content"]),
+        ("diff", &diff),
+        ("issues", &validated["issues"]),
+        ("mcpComments", &commented["comments"]),
+        ("preview", &preview),
+        ("tokensCss", &tokens["tokensCss"]),
+        ("screen", &screen["file"]["content"]),
+        ("system", &detail),
+    ] {
+        assert_eq!(stable(ours), stable(&node[name]), "{name}");
+    }
+    // The shipped skills, as their files are.
+    assert!(skills["skills"].as_str().unwrap().contains("(deck)"));
+    assert_eq!(skill["skill"], "deck");
+    assert_eq!(
+        seed["content"],
+        include_str!("../../../packages/design-content/skills/deck/deck/seed.html")
+    );
+    let (_, catalog) = ana.get("catalog").await;
+    assert!(!catalog["entries"].as_array().unwrap().is_empty());
 }
 
 const DOC: &str =

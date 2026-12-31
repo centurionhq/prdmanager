@@ -67,19 +67,3 @@ pub async fn seed(pool: &PgPool) -> Project {
     tx.commit().await.unwrap();
     project
 }
-
-/// Runs `node_engine.mjs` and returns what it writes.
-pub fn node(args: &[&str]) -> String {
-    let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/support/node_engine.mjs");
-    let output = std::process::Command::new("node")
-        .arg(script)
-        .args(args)
-        .output()
-        .expect("node runs");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout).unwrap()
-}

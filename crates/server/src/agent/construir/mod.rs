@@ -24,7 +24,7 @@ use axum::{
 };
 use uuid::Uuid;
 
-use super::{relay, Shared};
+use super::Shared;
 use crate::{
     api::SecurityHeaders, auth::ProjectAccess, error::ApiError, livedoc::Doc, permissions::Action,
     state::AppState, store::audit,
@@ -67,11 +67,10 @@ pub(super) fn router(shared: Arc<Shared>) -> Router<AppState> {
 /// The turns of a conversation, under `conversation`. They finish their own answers.
 pub(super) fn turns(
     shared: Arc<Shared>,
-    upstream: relay::Upstream,
     headers: SecurityHeaders,
     conversation: &str,
 ) -> Router<AppState> {
-    let gate = routes::Gate::new(shared, upstream, headers);
+    let gate = routes::Gate::new(shared, headers);
     Router::new()
         .route(&format!("{conversation}/messages"), post(routes::message))
         .route(&format!("{conversation}/card"), post(routes::card))
