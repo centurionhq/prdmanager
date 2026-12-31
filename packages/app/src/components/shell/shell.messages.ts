@@ -1,0 +1,62 @@
+// WO-1384: the project shell and its navigation.
+import { defineMessages } from '../../i18n/messages.js';
+
+export const shellMessages = defineMessages({
+  es: {
+    skipToContent: 'Saltar al contenido',
+    nav: {
+      planta: { label: 'Planta', short: 'Planta' },
+      tree: { label: 'Árbol de features', short: 'Árbol' },
+      documents: { label: 'Documentos', short: 'Docs' },
+      orders: { label: 'Órdenes de trabajo', short: 'Órdenes' },
+      drift: { label: 'Drift', short: 'Drift' },
+      inbox: { label: 'Bandeja de entrada', short: 'Entrada' },
+    },
+    settings: 'Ajustes',
+    switchProject: 'Cambiar de proyecto',
+    switchProjectFrom: (project: string, org: string) => `Cambiar de proyecto. Actual: ${project} en ${org}`,
+    mainNav: 'Navegación principal',
+    mobileNav: 'Navegación móvil',
+    more: 'Más',
+    moreDestinations: 'Más destinos',
+    driftErrors: (count: number) => `${count} errores de drift`,
+  },
+  en: {
+    skipToContent: 'Skip to content',
+    nav: {
+      planta: { label: 'Floor', short: 'Floor' },
+      tree: { label: 'Feature tree', short: 'Tree' },
+      documents: { label: 'Documents', short: 'Docs' },
+      orders: { label: 'Work orders', short: 'Orders' },
+      drift: { label: 'Drift', short: 'Drift' },
+      inbox: { label: 'Inbox', short: 'Inbox' },
+    },
+    settings: 'Settings',
+    switchProject: 'Switch project',
+    switchProjectFrom: (project, org) => `Switch project. Current: ${project} in ${org}`,
+    mainNav: 'Main navigation',
+    mobileNav: 'Mobile navigation',
+    more: 'More',
+    moreDestinations: 'More destinations',
+    driftErrors: (count) => (count === 1 ? '1 Drift error' : `${count} Drift errors`),
+  },
+  zh: {
+    skipToContent: '跳到主要内容',
+    nav: {
+      planta: { label: '车间', short: '车间' },
+      tree: { label: '功能树', short: '功能树' },
+      documents: { label: '文档', short: '文档' },
+      orders: { label: '工单', short: '工单' },
+      drift: { label: 'Drift', short: 'Drift' },
+      inbox: { label: '收件箱', short: '收件箱' },
+    },
+    settings: '设置',
+    switchProject: '切换项目',
+    switchProjectFrom: (project, org) => `切换项目。当前：${org} 中的 ${project}`,
+    mainNav: '主导航',
+    mobileNav: '移动端导航',
+    more: '更多',
+    moreDestinations: '更多页面',
+    driftErrors: (count) => `${count} 个 Drift 错误`,
+  },
+});

@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import type { ConstruirDocumentEdit } from '@prdm/contracts';
 import { Button } from '../Button/Button';
 import styles from './AgentChanges.module.css';
+import { chatMessages } from '../chat.messages.js';
 
 export interface AgentChangesProps {
   readonly edits: readonly ConstruirDocumentEdit[];
@@ -25,7 +26,7 @@ function labelled(edits: readonly ConstruirDocumentEdit[]): { edit: ConstruirDoc
   });
 }
 
-export function AgentChanges({ edits, onUndo, error, disabled = false, title = 'Cambios del agente' }: AgentChangesProps): ReactElement | null {
+export function AgentChanges({ edits, onUndo, error, disabled = false, title = chatMessages().agentChanges }: AgentChangesProps): ReactElement | null {
   if (edits.length === 0) return null;
 
   return (
@@ -36,10 +37,10 @@ export function AgentChanges({ edits, onUndo, error, disabled = false, title = '
           <li key={edit.id} className={styles.change}>
             <span className={edit.undone ? styles.undoneSummary : styles.summary}>{label}</span>
             {edit.undone ? (
-              <span className={styles.undone}>Deshecho</span>
+              <span className={styles.undone}>{chatMessages().undone}</span>
             ) : (
-              <Button variant="ghost" size="sm" className={styles.undo} disabled={disabled} aria-label={`Deshacer: ${label}`} onClick={() => onUndo(edit.id)}>
-                Deshacer
+              <Button variant="ghost" size="sm" className={styles.undo} disabled={disabled} aria-label={chatMessages().undoNamed(label)} onClick={() => onUndo(edit.id)}>
+                {chatMessages().undo}
               </Button>
             )}
           </li>

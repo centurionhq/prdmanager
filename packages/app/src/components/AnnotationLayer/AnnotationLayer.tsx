@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState, type PointerEvent, type ReactElement } from 'react';
 import type { Box } from '../ElementToolbar/place-toolbar';
 import styles from './AnnotationLayer.module.css';
+import { canvasMessages } from '../canvas.messages.js';
 
 export interface AnnotationPoint {
   readonly x: number;
@@ -123,7 +124,7 @@ export function AnnotationLayer({ label, frame, scale, tool, shapes, noteMax, on
         {writing ? (
           <input
             autoFocus
-            aria-label="Nota de la marca"
+            aria-label={canvasMessages().markNote}
             className={styles.note}
             style={{ left: writing.x * scale, top: writing.y * scale }}
             value={text}

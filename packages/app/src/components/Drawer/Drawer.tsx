@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import { useId, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 import { useDialogController, useScrimClose } from '../../lib/use-dialog-controller';
 import styles from './Drawer.module.css';
+import { commonMessages } from '../common.messages.js';
 
 export interface DrawerProps {
   readonly open: boolean;
@@ -36,7 +37,7 @@ export function Drawer({ open, title, onClose, children, footer, width = 440 }: 
           <h2 id={titleId} className={styles.title}>
             {title}
           </h2>
-          <button type="button" aria-label="Cerrar" className={styles.close} onClick={onClose}>
+          <button type="button" aria-label={commonMessages().close} className={styles.close} onClick={onClose}>
             <X aria-hidden="true" size={20} />
           </button>
         </div>

@@ -1,6 +1,7 @@
 import { Search, X } from 'lucide-react';
 import { useId, type ChangeEvent, type ReactElement } from 'react';
 import styles from './SearchField.module.css';
+import { commonMessages } from '../common.messages.js';
 
 export interface SearchFieldProps {
   readonly label: string;
@@ -35,7 +36,7 @@ export function SearchField({ label, value, onChange, placeholder, hideLabel = t
           onChange={handleChange}
         />
         {value ? (
-          <button type="button" aria-label="Borrar búsqueda" className={styles.clear} onClick={() => onChange('')}>
+          <button type="button" aria-label={commonMessages().clearSearch} className={styles.clear} onClick={() => onChange('')}>
             <X aria-hidden="true" size={16} />
           </button>
         ) : null}

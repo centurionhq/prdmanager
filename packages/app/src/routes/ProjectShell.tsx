@@ -27,6 +27,7 @@ import { FormNotice } from '../components/FormNotice.js';
 import { NotFoundPanel } from '../components/NotFoundPanel/NotFoundPanel.js';
 import type { OrgShellContext } from './OrgShell.js';
 import formStyles from '../styles/forms.module.css';
+import { routeShellMessages } from './shell.messages.js';
 
 export interface ProjectShellContext extends OrgShellContext {
   projectSlug: string;
@@ -48,7 +49,8 @@ function asProjectRole(value: string): ProjectRole | undefined {
 interface Loaded {
   organizations: OrganizationSummary[];
   projects: ProjectOverviewDto[];
-  personName: string;
+  /** `null` without a session name or email: named at render time, in the current language. */
+  personName: string | null;
 }
 
 export function ProjectShell(): ReactElement {
@@ -66,7 +68,7 @@ export function ProjectShell(): ReactElement {
     Promise.all([listOrganizations(), getProjectsOverview(orgSlug), getSession()])
       .then(([organizations, projects, session]) => {
         if (cancelled) return;
-        setLoaded({ organizations, projects, personName: session?.user.name ?? session?.user.email ?? 'Vos' });
+        setLoaded({ organizations, projects, personName: session?.user.name ?? session?.user.email ?? null });
       })
       .catch((err: unknown) => {
         if (!cancelled) setError(errorMessage(err));
@@ -88,27 +90,28 @@ export function ProjectShell(): ReactElement {
   }
 
   if (!loaded) {
-    return <LoadingState label="Cargando proyecto…" />;
+    return <LoadingState label={routeShellMessages().loadingProject} />;
   }
 
   const currentOrg = loaded.organizations.find((org) => org.slug === orgSlug);
   const project = loaded.projects.find((p) => p.slug === projectSlug);
 
   if (!currentOrg) {
-    return <FormNotice title="Organización no encontrada" subtitle="No pertenecés a esta organización o no existe." />;
+    return <FormNotice title={routeShellMessages().orgNotFound} subtitle={routeShellMessages().orgNotFoundBody} />;
   }
 
   if (!project) {
     return (
       <NotFoundPanel
         brand="Centurion Factory"
-        title="Proyecto no encontrado"
-        body="No pertenecés a este proyecto o no existe."
-        action={{ to: `/o/${currentOrg.slug}`, label: `Ver los proyectos de ${currentOrg.name}` }}
+        title={routeShellMessages().projectNotFound}
+        body={routeShellMessages().projectNotFoundBody}
+        action={{ to: `/o/${currentOrg.slug}`, label: routeShellMessages().seeProjects(currentOrg.name) }}
       />
     );
   }
 
+  const personName = loaded.personName ?? routeShellMessages().you;
   const subject: PermissionSubject = { orgRole: currentOrg.role, projectRole: asProjectRole(project.myRole) };
   const context: ProjectShellContext = {
     orgSlug: currentOrg.slug,
@@ -117,14 +120,14 @@ export function ProjectShell(): ReactElement {
     projectSlug: project.slug,
     project,
     subject,
-    personName: loaded.personName,
+    personName,
   };
   const shellData: AppShellData = {
     orgSlug: currentOrg.slug,
     projectSlug: project.slug,
     orgName: currentOrg.name,
     projectName: project.name,
-    personName: loaded.personName,
+    personName,
     personRole: projectRoleLabel(project.myRole),
     driftErrorCount: project.driftErrors,
   };

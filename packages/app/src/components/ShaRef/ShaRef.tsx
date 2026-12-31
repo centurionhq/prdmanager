@@ -9,9 +9,10 @@
  * `note`, the sentence that says *which* commit is being shown when a work order has several.
  */
 import type { ReactElement } from 'react';
-import { COPY_FAILED_MESSAGE, copyButtonLabel, useCopyToClipboard } from '../CopyBlock/use-copy-to-clipboard.js';
+import { copyFailedMessage, copyButtonLabel, useCopyToClipboard } from '../CopyBlock/use-copy-to-clipboard.js';
 import { Button } from '../Button/Button.js';
 import styles from './ShaRef.module.css';
+import { commonMessages } from '../common.messages.js';
 
 export interface ShaRefProps {
   /** The full sha; what is shown is a truncation of it, but what is copied and linked is always the whole. */
@@ -39,7 +40,7 @@ export function ShaRef({ sha, repository, shortLength = SHORT_SHA_LENGTH, note }
   // screen reader which commit is about to land in the clipboard. Once copied, the name carries the
   // confirmation too — an `aria-label` overrides the visible text, so keeping the action name would hide the
   // outcome from assistive tech.
-  const action = state === 'copied' ? `Sha ${sha} copiado` : `Copiar el sha ${sha}`;
+  const action = state === 'copied' ? commonMessages().shaCopied(sha) : commonMessages().copySha(sha);
   const name = context ? `${action} (${context})` : action;
 
   return (
@@ -57,12 +58,12 @@ export function ShaRef({ sha, repository, shortLength = SHORT_SHA_LENGTH, note }
           target="_blank"
           rel="noopener noreferrer"
         >
-          Ver el commit en GitHub
+          {commonMessages().viewCommit}
         </a>
       ) : null}
       {state === 'failed' ? (
         <span role="status" className={styles.failed}>
-          {COPY_FAILED_MESSAGE}
+          {copyFailedMessage()}
         </span>
       ) : null}
     </span>

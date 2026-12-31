@@ -4,6 +4,7 @@ import { Link, NavLink, useLocation } from 'react-router';
 import type { AppShellData } from './AppShell.js';
 import { buildPrimaryNav, projectBasePath } from './project-nav.js';
 import styles from './BottomBar.module.css';
+import { shellMessages } from './shell.messages.js';
 
 /** Keyed by the path suffix after the project base — `''` is the index (Planta) route. Deliberately
  * excludes "Bandeja de entrada": the mock keeps the mobile bar to 5 slots plus "Más", same reasoning as
@@ -43,10 +44,11 @@ function MoreMenu({ base, orgSlug }: { readonly base: string; readonly orgSlug: 
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [open]);
 
+  const t = shellMessages();
   const moreItems = [
-    { to: `${base}/entrada`, label: 'Bandeja de entrada' },
-    { to: `${base}/ajustes/general`, label: 'Ajustes' },
-    { to: `/o/${orgSlug}`, label: 'Cambiar de proyecto' },
+    { to: `${base}/entrada`, label: t.nav.inbox.label },
+    { to: `${base}/ajustes/general`, label: t.settings },
+    { to: `/o/${orgSlug}`, label: t.switchProject },
   ];
 
   return (
@@ -60,10 +62,10 @@ function MoreMenu({ base, orgSlug }: { readonly base: string; readonly orgSlug: 
         onClick={() => setOpen((value) => !value)}
       >
         <Ellipsis aria-hidden="true" size={20} strokeWidth={2} />
-        <span>Más</span>
+        <span>{t.more}</span>
       </button>
       {open && (
-        <ul id={menuId} aria-label="Más destinos" className={styles.moreMenu}>
+        <ul id={menuId} aria-label={t.moreDestinations} className={styles.moreMenu}>
           {moreItems.map((item) => (
             <li key={item.to}>
               <Link to={item.to} className={styles.moreLink}>
@@ -82,7 +84,7 @@ export function BottomBar({ data }: { readonly data: AppShellData }): ReactEleme
   const mobileItems = buildPrimaryNav(data.orgSlug, data.projectSlug).filter((item) => ICON_BY_SUFFIX.has(suffixFor(item.to, base)));
 
   return (
-    <nav aria-label="Navegación móvil" className={styles.bar}>
+    <nav aria-label={shellMessages().mobileNav} className={styles.bar}>
       <ul className={styles.list}>
         {mobileItems.map((item) => {
           const Icon = ICON_BY_SUFFIX.get(suffixFor(item.to, base)) ?? Factory;

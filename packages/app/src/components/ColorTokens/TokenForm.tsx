@@ -3,6 +3,8 @@ import { useState, type FormEvent, type ReactElement } from 'react';
 import { Button } from '../Button/Button';
 import { TextField } from '../TextField/TextField';
 import styles from './ColorTokens.module.css';
+import { canvasMessages } from '../canvas.messages.js';
+import { commonMessages } from '../common.messages.js';
 
 export interface TokenFieldSpec {
   readonly key: string;
@@ -55,10 +57,10 @@ export function TokenForm({ title, fields, onSave, onCancel }: TokenFormProps): 
       ))}
       <div className={styles.formActions}>
         <Button type="submit" variant="primary" disabled={saving}>
-          Guardar versión
+          {canvasMessages().saveVersion}
         </Button>
         <Button variant="ghost" onClick={onCancel}>
-          Cancelar
+          {commonMessages().cancel}
         </Button>
       </div>
     </form>

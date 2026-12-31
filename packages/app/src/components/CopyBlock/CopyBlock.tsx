@@ -7,7 +7,7 @@
  * with every other copyable literal (WO-635).
  */
 import type { ReactElement } from 'react';
-import { COPY_FAILED_MESSAGE, copyButtonLabel, useCopyToClipboard } from './use-copy-to-clipboard.js';
+import { copyFailedMessage, copyButtonLabel, useCopyToClipboard } from './use-copy-to-clipboard.js';
 import styles from './CopyBlock.module.css';
 
 export interface CopyBlockProps {
@@ -32,7 +32,7 @@ export function CopyBlock({ label, text }: CopyBlockProps): ReactElement {
       </div>
       {state === 'failed' ? (
         <p role="status" className={styles.failed}>
-          {COPY_FAILED_MESSAGE}
+          {copyFailedMessage()}
         </p>
       ) : null}
     </div>

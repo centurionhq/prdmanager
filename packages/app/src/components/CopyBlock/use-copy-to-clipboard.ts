@@ -7,15 +7,16 @@
  * is the one thing worse than no button at all.
  */
 import { useEffect, useState } from 'react';
+import { commonMessages } from '../common.messages.js';
 
 export type CopyState = 'idle' | 'copied' | 'failed';
 
-/** What a failed copy says, verbatim: it names the fallback instead of blaming the person. */
-export const COPY_FAILED_MESSAGE = 'No pudimos usar el portapapeles. Seleccionalo y copialo a mano.';
+/** What a failed copy says: it names the fallback instead of blaming the person. */
+export const copyFailedMessage = (): string => commonMessages().copyFailed;
 
 /** The visible label of a copy button for each state. */
 export function copyButtonLabel(state: CopyState): string {
-  return state === 'copied' ? 'Copiado' : 'Copiar';
+  return state === 'copied' ? commonMessages().copied : commonMessages().copy;
 }
 
 export interface CopyToClipboardControls {

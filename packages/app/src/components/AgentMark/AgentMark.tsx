@@ -2,6 +2,7 @@
 import type { ReactElement } from 'react';
 import { Button } from '../Button/Button';
 import styles from './AgentMark.module.css';
+import { chatMessages } from '../chat.messages.js';
 
 export interface AgentMarkProps {
   /** The section it is shown in. */
@@ -17,10 +18,10 @@ export interface AgentMarkProps {
 
 export function AgentMark({ place, summary, onUndo, disabled = false, error = null, elsewhere = false }: AgentMarkProps): ReactElement {
   return (
-    <div role="group" aria-label={`Cambio del agente en ${place}`} className={styles.mark}>
-      <span className={styles.who}>Agente · {summary}</span>
-      <Button variant="ghost" size="sm" className={styles.undo} disabled={disabled} aria-label={elsewhere ? `Deshacer todo el cambio, también fuera de ${place}: ${summary}` : `Deshacer en ${place}: ${summary}`} onClick={onUndo}>
-        {elsewhere ? 'Deshacer todo el cambio' : 'Deshacer'}
+    <div role="group" aria-label={chatMessages().changeIn(place)} className={styles.mark}>
+      <span className={styles.who}>{chatMessages().agent} · {summary}</span>
+      <Button variant="ghost" size="sm" className={styles.undo} disabled={disabled} aria-label={elsewhere ? chatMessages().undoWholeLabel(place, summary) : chatMessages().undoInLabel(place, summary)} onClick={onUndo}>
+        {elsewhere ? chatMessages().undoWhole : chatMessages().undo}
       </Button>
       {error ? (
         <p role="alert" className={styles.error}>
@@ -41,9 +42,9 @@ export interface AgentTraceProps {
 /** A section a change also wrote, marked briefly: the change is told and undone once, where it starts. */
 export function AgentTrace({ place, changes }: AgentTraceProps): ReactElement {
   return (
-    <div role="group" aria-label={`Cambio del agente en ${place}`} className={styles.trace}>
-      Agente
-      <span className="visually-hidden">: {changes.map(({ summary, from }) => `parte de «${summary}», que se deshace entero desde ${from}`).join('; ')}</span>
+    <div role="group" aria-label={chatMessages().changeIn(place)} className={styles.trace}>
+      {chatMessages().agent}
+      <span className="visually-hidden">: {changes.map(({ summary, from }) => chatMessages().partOf(summary, from)).join('; ')}</span>
     </div>
   );
 }

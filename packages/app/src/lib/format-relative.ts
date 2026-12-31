@@ -8,6 +8,7 @@
  * the server reported (`report.createdAt`) and the one we are reading it. The screen must never derive age from
  * a fetch time (SDD-069 D1) — a refetch does not rejuvenate a report.
  */
+import { timeMessages } from './time.messages.js';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -19,10 +20,10 @@ export function formatRelative(iso: string, now: number = Date.now()): string {
   const then = Date.parse(iso);
   if (Number.isNaN(then)) return iso;
   const elapsed = now - then;
-  if (elapsed < MINUTE) return 'hace instantes';
-  if (elapsed < HOUR) return `hace ${Math.floor(elapsed / MINUTE)} min`;
-  if (elapsed < DAY) return `hace ${Math.floor(elapsed / HOUR)} h`;
-  return `hace ${Math.floor(elapsed / DAY)} d`;
+  if (elapsed < MINUTE) return timeMessages().instantsAgo;
+  if (elapsed < HOUR) return timeMessages().minutesAgo(Math.floor(elapsed / MINUTE));
+  if (elapsed < DAY) return timeMessages().hoursAgo(Math.floor(elapsed / HOUR));
+  return timeMessages().daysAgo(Math.floor(elapsed / DAY));
 }
 
 /** Complete days elapsed, `0` for anything under a day (or an unparseable date). Never negative: a future

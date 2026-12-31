@@ -5,6 +5,7 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
 import type { Box } from '../ElementToolbar/place-toolbar';
 import styles from './ResizeHandles.module.css';
+import { canvasMessages } from '../canvas.messages.js';
 
 export interface Size {
   readonly width: number;
@@ -80,7 +81,7 @@ export function ResizeHandles({ box, scale, onPreview, onResize }: ResizeHandles
             style={{ left: x < 0 ? box.x : box.x + box.width, top: y < 0 ? box.y : box.y + box.height }}
             tabIndex={keys ? 0 : -1}
             aria-hidden={keys ? undefined : true}
-            aria-label={keys ? `Redimensionar: ${natural().width} por ${natural().height}. Flechas para cambiar, Enter para guardar.` : undefined}
+            aria-label={keys ? canvasMessages().resize(natural().width, natural().height) : undefined}
             onKeyDown={keys ? keyDown : undefined}
             onBlur={keys ? save : undefined}
             onMouseDown={(event) => event.stopPropagation()}

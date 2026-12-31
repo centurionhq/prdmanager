@@ -44,13 +44,14 @@ import { OrgScreenError, ProjectScreenError, RootScreenError } from './routes/Ro
 import { ResetPassword } from './routes/ResetPassword.js';
 import { RootRedirect } from './routes/RootRedirect.js';
 import { SettingsTokensRedirect } from './routes/SettingsTokensRedirect.js';
+import { commonMessages } from './components/common.messages.js';
 
 // SDD-173 (WO-1248): Construir carries the editor (CodeMirror, Yjs), more than half of the app's code. It and its
 // sibling screens download when first opened.
 function onDemand(name: string, load: () => Promise<ComponentType>): ReactElement {
   const Screen = lazy(() => importOrReload(name, load).then((component) => ({ default: component })));
   return (
-    <Suspense fallback={<LoadingState label="Cargando…" />}>
+    <Suspense fallback={<LoadingState label={commonMessages().loading} />}>
       <Screen />
     </Suspense>
   );
