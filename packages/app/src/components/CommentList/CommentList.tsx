@@ -7,6 +7,7 @@ import type { ReactElement } from 'react';
 import type { DesignAnchorState } from '@prdm/contracts';
 import { Button } from '../Button/Button';
 import styles from './CommentList.module.css';
+import { canvasMessages } from '../canvas.messages.js';
 
 export interface CommentItem {
   readonly id: string;
@@ -26,9 +27,8 @@ export interface CommentListProps {
   readonly pending?: string | null;
 }
 
-const STATES: Readonly<Record<DesignAnchorState, string>> = { current: 'Vigente', moved: 'Movido', outdated: 'Desactualizado', lost: 'Perdido: ya no está' };
-
 export function CommentList({ comments, onGoTo, onResolve, pending = null }: CommentListProps): ReactElement {
+  const t = canvasMessages();
   return (
     <ol className={styles.list}>
       {comments.map((comment) => (
@@ -37,16 +37,16 @@ export function CommentList({ comments, onGoTo, onResolve, pending = null }: Com
             <b>
               {comment.number} · {comment.author}
             </b>
-            <span className={styles.state}>{comment.resolved ? 'Resuelto' : STATES[comment.anchorState]}</span>
+            <span className={styles.state}>{comment.resolved ? t.resolved : t.anchorStates[comment.anchorState]}</span>
           </span>
           <span className={styles.body}>{comment.body}</span>
           <Button size="sm" variant="ghost" className={styles.goTo} onClick={() => onGoTo(comment.id)}>
-            Ir a {comment.path}
+            {t.goTo(comment.path)}
           </Button>
           {comment.resolved ? null : (
             <span className={styles.actions}>
               <Button size="sm" disabled={pending === comment.id} onClick={() => onResolve(comment.id)}>
-                Resolver
+                {t.resolve}
               </Button>
             </span>
           )}

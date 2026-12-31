@@ -3,6 +3,7 @@
  * `PRIMARY_NAV`): the same six destinations, now built from the real `orgSlug`/`projectSlug` in the URL
  * instead of a hardcoded single-project mock.
  */
+import { shellMessages } from './shell.messages.js';
 export interface NavItem {
   readonly to: string;
   readonly label: string;
@@ -17,13 +18,14 @@ export function projectBasePath(orgSlug: string, projectSlug: string): string {
 
 export function buildPrimaryNav(orgSlug: string, projectSlug: string): readonly NavItem[] {
   const base = projectBasePath(orgSlug, projectSlug);
+  const { nav } = shellMessages();
   return [
-    { to: base, label: 'Planta', shortLabel: 'Planta', end: true },
-    { to: `${base}/arbol`, label: 'Árbol de features', shortLabel: 'Árbol', end: false },
-    { to: `${base}/documents`, label: 'Documentos', shortLabel: 'Docs', end: false },
-    { to: `${base}/ordenes`, label: 'Órdenes de trabajo', shortLabel: 'Órdenes', end: false },
-    { to: `${base}/drift`, label: 'Drift', shortLabel: 'Drift', end: false },
-    { to: `${base}/entrada`, label: 'Bandeja de entrada', shortLabel: 'Entrada', end: false },
+    { to: base, label: nav.planta.label, shortLabel: nav.planta.short, end: true },
+    { to: `${base}/arbol`, label: nav.tree.label, shortLabel: nav.tree.short, end: false },
+    { to: `${base}/documents`, label: nav.documents.label, shortLabel: nav.documents.short, end: false },
+    { to: `${base}/ordenes`, label: nav.orders.label, shortLabel: nav.orders.short, end: false },
+    { to: `${base}/drift`, label: nav.drift.label, shortLabel: nav.drift.short, end: false },
+    { to: `${base}/entrada`, label: nav.inbox.label, shortLabel: nav.inbox.short, end: false },
   ];
 }
 

@@ -3,6 +3,7 @@ import { useLayoutEffect, useRef, useState, type ReactElement } from 'react';
 import { DesignFrame } from '../DesignPreview/DesignFrame';
 import { isIsolatedPreviewUrl, type BridgeMessage } from '../DesignPreview/preview-protocol';
 import styles from './SlideNavigator.module.css';
+import { canvasMessages } from '../canvas.messages.js';
 
 export const SLIDE_WIDTH = 1280;
 export const SLIDE_HEIGHT = 720;
@@ -36,7 +37,7 @@ export function SlideFrame({ src, title, slideId, presenting = false, active = f
   }, [fill]);
 
   if (!isIsolatedPreviewUrl(src, window.location.origin)) {
-    return <p role="alert">No se muestra esta diapositiva: su dirección de vista previa no está aislada de Centurion.</p>;
+    return <p role="alert">{canvasMessages().notIsolatedSlide}</p>;
   }
   return (
     <div ref={box} className={fill ? `${styles.slide} ${styles.fill}` : styles.slide}>

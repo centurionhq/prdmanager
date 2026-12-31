@@ -6,6 +6,8 @@
 import type { ReactElement, ReactNode } from 'react';
 import { Button } from '../Button/Button';
 import styles from './Inspector.module.css';
+import { canvasMessages } from '../canvas.messages.js';
+import { commonMessages } from '../common.messages.js';
 
 export interface InspectorProps {
   readonly title: string;
@@ -19,11 +21,11 @@ export interface InspectorProps {
 
 export function Inspector({ title, onClose, children, label, side }: InspectorProps): ReactElement {
   return (
-    <aside aria-label={label ?? `Ajustes: ${title}`} className={side ? `${styles.inspector} ${styles.left}` : styles.inspector}>
+    <aside aria-label={label ?? canvasMessages().settingsOf(title)} className={side ? `${styles.inspector} ${styles.left}` : styles.inspector}>
       <div className={styles.head}>
         <h3 className={styles.title}>{title}</h3>
         <Button size="sm" variant="ghost" className={styles.close} onClick={onClose}>
-          Cerrar
+          {commonMessages().close}
         </Button>
       </div>
       <div className={styles.body}>{children}</div>

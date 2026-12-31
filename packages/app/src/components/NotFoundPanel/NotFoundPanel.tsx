@@ -10,8 +10,9 @@
 import { useEffect, useRef, type ReactElement, type ReactNode } from 'react';
 import { Link, NavLink } from 'react-router';
 import { Button } from '../Button/Button.js';
-import { COPY_FAILED_MESSAGE, copyButtonLabel, useCopyToClipboard } from '../CopyBlock/use-copy-to-clipboard.js';
+import { copyFailedMessage, copyButtonLabel, useCopyToClipboard } from '../CopyBlock/use-copy-to-clipboard.js';
 import styles from './NotFoundPanel.module.css';
+import { commonMessages } from '../common.messages.js';
 
 export interface NotFoundPanelAction {
   readonly to: string;
@@ -51,7 +52,7 @@ function ErrorCode({ label, value, note }: NonNullable<NotFoundPanelProps['code'
       <p className={styles.codeNote}>{note}</p>
       {state === 'failed' ? (
         <p role="status" className={styles.codeNote}>
-          {COPY_FAILED_MESSAGE}
+          {copyFailedMessage()}
         </p>
       ) : null}
     </div>
@@ -92,7 +93,7 @@ export function NotFoundPanel({
         {code ? <ErrorCode {...code} /> : null}
         {onRetry ? (
           <Button variant="primary" onClick={onRetry}>
-            Reintentar
+            {commonMessages().retry}
           </Button>
         ) : null}
         {action ? (
@@ -101,7 +102,7 @@ export function NotFoundPanel({
           </Link>
         ) : null}
         {destinations ? (
-          <nav aria-label="Destinos del proyecto" className={styles.destinations}>
+          <nav aria-label={commonMessages().projectDestinations} className={styles.destinations}>
             <ul className={styles.destinationList}>
               {destinations.map((item) => (
                 <li key={item.to}>

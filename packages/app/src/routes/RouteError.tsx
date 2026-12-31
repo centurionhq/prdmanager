@@ -16,13 +16,7 @@ import {
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import type { OrgShellContext } from './OrgShell.js';
 import styles from './RouteError.module.css';
-
-const ERROR_TITLE = 'No pudimos mostrar esta pantalla';
-const ERROR_MARK = 'Algo salió mal';
-const ERROR_BODY =
-  'El error es de esta pantalla, no de tu cuenta. El resto de la aplicación sigue funcionando: podés seguir desde otra sección.';
-const CODE_LABEL = 'Código del error';
-const CODE_NOTE = 'No incluye tus datos. Pasale este código a quien administra el proyecto.';
+import { routeShellMessages } from './shell.messages.js';
 
 /** The vitest runner also sets `DEV`; the raw detail must stay out of the DOM there (SDD-103 D4). */
 const SHOW_RAW_DETAIL = import.meta.env.DEV && import.meta.env.MODE !== 'test';
@@ -43,7 +37,8 @@ interface RouteErrorPlateProps {
 }
 
 function RouteErrorPlate({ action, destinations }: RouteErrorPlateProps): ReactElement {
-  useDocumentTitle(ERROR_TITLE);
+  const t = routeShellMessages();
+  useDocumentTitle(t.errorTitle);
   const error = useRouteError();
   const navigate = useNavigate();
   const location = useLocation();
@@ -63,10 +58,10 @@ function RouteErrorPlate({ action, destinations }: RouteErrorPlateProps): ReactE
     <>
       <NotFoundPanel
         alert
-        mark={ERROR_MARK}
-        title={ERROR_TITLE}
-        body={ERROR_BODY}
-        code={{ label: CODE_LABEL, value: code, note: CODE_NOTE }}
+        mark={t.errorMark}
+        title={t.errorTitle}
+        body={t.errorBody}
+        code={{ label: t.errorCode, value: code, note: t.errorCodeNote }}
         onRetry={retry}
         action={action}
         destinations={destinations}
@@ -84,8 +79,8 @@ export function ProjectScreenError(): ReactElement {
   const { orgSlug = '', projectSlug = '' } = useParams<{ orgSlug: string; projectSlug: string }>();
   const base = `/o/${orgSlug}/p/${projectSlug}`;
   const destinations = [
-    { to: base, label: 'Ir a la Planta', end: true },
-    { to: `${base}/documents`, label: 'Ir a Documentos' },
+    { to: base, label: routeShellMessages().goToPlanta, end: true },
+    { to: `${base}/documents`, label: routeShellMessages().goToDocuments },
   ];
   return <RouteErrorPlate destinations={destinations} />;
 }
@@ -94,7 +89,7 @@ export function OrgScreenError(): ReactElement {
   const { orgSlug = '' } = useParams<{ orgSlug: string }>();
   const context = useOutletContext<OrgShellContext | undefined>();
   const name = context?.currentOrg.name ?? orgSlug;
-  return <RouteErrorPlate action={{ to: `/o/${orgSlug}`, label: `Ver los proyectos de ${name}` }} />;
+  return <RouteErrorPlate action={{ to: `/o/${orgSlug}`, label: routeShellMessages().seeProjects(name) }} />;
 }
 
 /** Last resort (D1c): no chrome to keep, so no navigation either — just the plate and its retry. */

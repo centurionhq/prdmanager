@@ -5,6 +5,7 @@ import type { SortState } from '../../lib/filter-sort';
 import { toggleSort } from '../../lib/filter-sort';
 import { useMediaQuery } from '../../lib/use-media-query';
 import styles from './DataTable.module.css';
+import { commonMessages } from '../common.messages.js';
 
 export interface DataTableColumn<T> {
   readonly key: string;
@@ -84,11 +85,6 @@ function cellContent<T>(column: DataTableColumn<T>, row: T): ReactNode {
   return column.render(row);
 }
 
-function selectionAnnouncement(count: number): string {
-  if (count === 0) return 'Ninguna orden seleccionada';
-  return count === 1 ? '1 orden seleccionada' : `${count} órdenes seleccionadas`;
-}
-
 interface SelectAllCheckboxProps {
   readonly checked: boolean;
   readonly indeterminate: boolean;
@@ -105,7 +101,7 @@ function SelectAllCheckbox({ checked, indeterminate, onToggle }: SelectAllCheckb
       ref={ref}
       type="checkbox"
       className={styles.checkbox}
-      aria-label="Seleccionar todas las filas"
+      aria-label={commonMessages().selectAllRows}
       checked={checked}
       onChange={onToggle}
     />
@@ -140,11 +136,11 @@ function MobileSortBar<T>({ columns, sort, onSortChange }: MobileSortBarProps<T>
   return (
     <div className={styles.mobileSort}>
       <label htmlFor={selectId} className={styles.mobileSortLabel}>
-        Ordenar por
+        {commonMessages().sortBy}
       </label>
       <select id={selectId} className={styles.mobileSortSelect} value={sort?.key ?? ''} onChange={handleSelectChange}>
         <option value="" disabled>
-          Elegí una columna
+          {commonMessages().chooseColumn}
         </option>
         {sortableColumns.map((column) => (
           <option key={column.key} value={column.key}>
@@ -157,7 +153,7 @@ function MobileSortBar<T>({ columns, sort, onSortChange }: MobileSortBarProps<T>
         className={styles.mobileSortToggle}
         onClick={handleToggleDirection}
         disabled={!sort}
-        aria-label="Invertir orden"
+        aria-label={commonMessages().reverseOrder}
       >
         <SortIcon state={directionState} />
       </button>
@@ -225,9 +221,9 @@ export function DataTable<T>({
         <div className={styles.selectionBar}>
           <label className={styles.selectionBarLabel}>
             <SelectAllCheckbox checked={allSelected} indeterminate={selectedOnPage > 0 && !allSelected} onToggle={handleToggleAll} />
-            <span>Seleccionar todas las filas</span>
+            <span>{commonMessages().selectAllRows}</span>
           </label>
-          <span className={styles.selectionBarCount}>{selectionAnnouncement(selection.selectedIds.size)}</span>
+          <span className={styles.selectionBarCount}>{commonMessages().selected(selection.selectedIds.size)}</span>
         </div>
       ) : null}
       <table className={styles.table}>
@@ -293,7 +289,7 @@ export function DataTable<T>({
                       <input
                         type="checkbox"
                         className={styles.checkbox}
-                        aria-label={`Seleccionar ${rowId}`}
+                        aria-label={commonMessages().selectRow(rowId)}
                         checked={selected}
                         onChange={(event) => {
                           event.stopPropagation();
@@ -320,7 +316,7 @@ export function DataTable<T>({
       </table>
       {selection ? (
         <div role="status" className="visually-hidden">
-          {selectionAnnouncement(selection.selectedIds.size)}
+          {commonMessages().selected(selection.selectedIds.size)}
         </div>
       ) : null}
     </div>

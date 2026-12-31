@@ -18,6 +18,7 @@ import { FormNotice } from '../components/FormNotice.js';
 import { LoadingState } from '@prdm/ui';
 import formStyles from '../styles/forms.module.css';
 import styles from '../styles/dashboard.module.css';
+import { routeShellMessages } from './shell.messages.js';
 
 /** The paths the personal-tokens screen answers on: its organization-level home (SDD-089) and the two
  * legacy entry points (`/settings/tokens`, `.../p/:projectSlug/ajustes/tokens-personales`) that now
@@ -104,7 +105,7 @@ export function OrgShell(): ReactElement {
   }
 
   if (!organizations) {
-    return <LoadingState label="Cargando organizaciones…" />;
+    return <LoadingState label={routeShellMessages().loadingOrgs} />;
   }
 
   const currentOrg = organizations.find((org) => org.slug === orgSlug);
@@ -120,11 +121,11 @@ export function OrgShell(): ReactElement {
         className={styles.orgSwitcher}
         value={currentOrg?.slug ?? ''}
         onChange={(e) => void handleSwitch(e.target.value)}
-        aria-label="Organización"
+        aria-label={routeShellMessages().organization}
       >
         {currentOrg ? null : (
           <option value="" disabled>
-            Elegí una organización
+            {routeShellMessages().chooseOrg}
           </option>
         )}
         {organizations.map((org) => (
@@ -151,7 +152,7 @@ export function OrgShell(): ReactElement {
   );
   const signOutButton = (
     <button type="button" className={styles.signOutButton} onClick={() => void handleSignOut()}>
-      Cerrar sesión
+      {routeShellMessages().signOut}
     </button>
   );
 
@@ -167,7 +168,7 @@ export function OrgShell(): ReactElement {
           </nav>
         </header>
         <main className={styles.content}>
-          <FormNotice title="Organización no encontrada" subtitle="No pertenecés a esta organización o no existe." />
+          <FormNotice title={routeShellMessages().orgNotFound} subtitle={routeShellMessages().orgNotFoundBody} />
         </main>
       </div>
     );
@@ -180,16 +181,16 @@ export function OrgShell(): ReactElement {
         {switcher}
         <nav className={styles.nav}>
           <NavLink to={`/o/${currentOrg.slug}`} end className={orgNavLinkClass}>
-            Proyectos
+            {routeShellMessages().projects}
           </NavLink>
           <NavLink to={`/o/${currentOrg.slug}/ajustes/miembros`} end className={orgNavLinkClass}>
-            Miembros
+            {routeShellMessages().members}
           </NavLink>
           <NavLink to={`/o/${currentOrg.slug}/ajustes/auditoria`} end className={orgNavLinkClass}>
-            Auditoría
+            {routeShellMessages().audit}
           </NavLink>
           <NavLink to={`/o/${currentOrg.slug}/ajustes/perfil`} end className={orgNavLinkClass}>
-            Perfil
+            {routeShellMessages().profile}
           </NavLink>
           {tokensLink}
           {signOutButton}

@@ -11,6 +11,8 @@ import { isIsolatedPreviewUrl, type BridgeMessage } from '../DesignPreview/previ
 import { Skeleton } from '../Skeleton/Skeleton';
 import type { FrameBox } from './board-layout';
 import styles from './DesignBoard.module.css';
+import { canvasMessages } from '../canvas.messages.js';
+import { commonMessages } from '../common.messages.js';
 
 export type FrameState =
   | { readonly kind: 'placeholder' | 'loading' | 'generating' }
@@ -139,16 +141,17 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
   const [busy, setBusy] = useState<string | null>(null);
   const refused = state.kind === 'live' && state.src === busy;
   const generating = state.kind === 'generating';
-  const name = generating ? 'Pantalla nueva' : slide ? `${slide.number} · ${slide.title}` : box.path;
+  const t = canvasMessages();
+  const name = generating ? t.newScreen : slide ? `${slide.number} · ${slide.title}` : box.path;
   const shownSlide = slide && { id: slide.id, presenting: false };
   const isolated = state.kind !== 'live' || isIsolatedPreviewUrl(state.src, window.location.origin);
   const problem =
     state.kind === 'error'
       ? state.message
       : !isolated
-        ? 'No se muestra esta pantalla: su dirección de vista previa no está aislada de Centurion.'
+        ? t.notIsolatedScreen
         : refused
-          ? 'La vista previa está ocupada. Probá de nuevo en un momento.'
+          ? t.previewBusy
           : null;
   const deliver = (message: BridgeMessage): void => {
     if (place.current) onMessage(message, place.current);
@@ -167,7 +170,7 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
                 onRetry();
               }}
             >
-              Reintentar
+              {commonMessages().retry}
             </Button>
           ) : null}
         </div>
@@ -180,7 +183,7 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
           <DesignFrame
             key={src}
             src={src}
-            title={`Vista previa aislada de «${designTitle}» · ${name}`}
+            title={t.previewTitle(designTitle, name)}
             slide={shownSlide}
             style={{ width: box.width, height: box.height }}
             active={active}
@@ -200,7 +203,7 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
           <DesignFrame
             key={src}
             src={src}
-            title={`Cargando la versión nueva de «${designTitle}» (${name})`}
+            title={t.loadingVersion(designTitle, name)}
             slide={shownSlide}
             style={{ width: box.width, height: freshHeight, visibility: 'hidden', position: 'absolute', top: 0, left: 0 }}
             active={false}
@@ -209,7 +212,7 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
         ),
       );
     }
-    if (generating) return <p className={styles.marker}>Generando…</p>;
+    if (generating) return <p className={styles.marker}>{t.generating}</p>;
     if (state.kind === 'missing') return <p className={styles.marker}>{state.message}</p>;
     if (state.kind === 'loading') return <Skeleton rows={8} />;
     return <p className={styles.marker}>{name}</p>;
@@ -249,19 +252,19 @@ export function BoardFrame({ box, designTitle, state, active, covered, highlight
         }}
         onDragEnd={() => onSlideDrag?.(false)}
       >
-        {active ? `${name} · activa (Esc)` : name}
-        {mark ? <span className={styles[mark]}>{mark === 'working' ? ' · cambiando…' : ' · cambiado'}</span> : null}
+        {active ? t.activeScreen(name) : name}
+        {mark ? <span className={styles[mark]}>{mark === 'working' ? t.changing : t.changed}</span> : null}
       </div>
       <div ref={place} className={[styles.box, active ? styles.active : null, generating ? styles.generating : null, mark ? styles[`${mark}Box`] : null].filter(Boolean).join(' ')} style={{ width: box.width, height: box.height }}>
         {content()}
         {covered && !generating && problem === null ? (
-          <button type="button" data-cover="" className={styles.cover} aria-label={slide ? `Elegir la diapositiva ${name} de «${designTitle}»` : `Elegir la pantalla ${box.path} de «${designTitle}»`} onClick={onActivate} onFocus={onFocus} />
+          <button type="button" data-cover="" className={styles.cover} aria-label={slide ? t.chooseSlide(name, designTitle) : t.chooseScreen(box.path, designTitle)} onClick={onActivate} onFocus={onFocus} />
         ) : null}
       </div>
       {pins.map((pin) => {
         const at = placeOf(pin);
         return at ? (
-          <span key={pin.number} role="img" aria-label={`Comentario ${pin.number}`} className={styles.pin} style={{ ...at, transform: `translate(-50%, -50%) scale(${1 / scale})` }}>
+          <span key={pin.number} role="img" aria-label={t.comment(pin.number)} className={styles.pin} style={{ ...at, transform: `translate(-50%, -50%) scale(${1 / scale})` }}>
             {pin.number}
           </span>
         ) : null;

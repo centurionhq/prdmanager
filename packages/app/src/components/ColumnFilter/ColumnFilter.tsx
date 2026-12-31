@@ -2,6 +2,8 @@ import { ChevronDown } from 'lucide-react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type ReactElement } from 'react';
 import { CheckboxField } from '../CheckboxField/CheckboxField';
 import styles from './ColumnFilter.module.css';
+import { commonMessages } from '../common.messages.js';
+import { localeTag } from '../../i18n/format.js';
 
 export interface ColumnFilterOption {
   readonly value: string;
@@ -23,7 +25,7 @@ export interface ColumnFilterProps {
 const FOCUSABLE = 'a[href], button, input, select, textarea, label, [tabindex]:not([tabindex="-1"])';
 
 function accessibleName(label: string, options: readonly ColumnFilterOption[], selected: readonly string[]): string {
-  const base = `Filtrar por ${label.toLocaleLowerCase('es')}`;
+  const base = commonMessages().filterBy(label.toLocaleLowerCase(localeTag()));
   const active = options.filter((option) => selected.includes(option.value)).map((option) => option.label);
   return active.length > 0 ? `${base}: ${active.join(', ')}` : base;
 }
@@ -107,7 +109,7 @@ export function ColumnFilter({ label, options, selected, onChange, allLabel }: C
           ref={panelRef}
           id={panelId}
           role={allLabel === undefined ? 'group' : 'radiogroup'}
-          aria-label={`Filtro de ${label.toLocaleLowerCase('es')}`}
+          aria-label={commonMessages().filterOf(label.toLocaleLowerCase(localeTag()))}
           className={isAlignedEnd ? `${styles.panel} ${styles.panelEnd}` : styles.panel}
         >
           {allLabel === undefined ? null : (

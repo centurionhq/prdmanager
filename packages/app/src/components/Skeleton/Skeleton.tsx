@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import styles from './Skeleton.module.css';
+import { commonMessages } from '../common.messages.js';
 
 export interface SkeletonProps {
   readonly rows?: number;
@@ -19,7 +20,7 @@ function range(length: number): readonly number[] {
 export function Skeleton({ rows = DEFAULT_ROWS, columns }: SkeletonProps): ReactElement {
   return (
     <div className={styles.skeleton} aria-busy="true">
-      <span className="visually-hidden">Cargando…</span>
+      <span className="visually-hidden">{commonMessages().loading}</span>
       {range(rows).map((rowIndex) => (
         <div key={rowIndex} className={styles.row} data-skeleton-row="">
           {columns

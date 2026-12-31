@@ -9,8 +9,7 @@ import { NotFoundPanel } from '../components/NotFoundPanel/NotFoundPanel.js';
 import { buildPrimaryNav } from '../components/shell/project-nav.js';
 import { useOrgShellContext } from './OrgShell.js';
 import { useProjectShellContext } from './ProjectShell.js';
-
-const NOT_FOUND_TITLE = 'Página no encontrada';
+import { routeShellMessages } from './shell.messages.js';
 
 /** The attempted path as the person typed it; a malformed `%` sequence falls back to the raw pathname. */
 function useAttemptedPath(): string {
@@ -23,53 +22,58 @@ function useAttemptedPath(): string {
 }
 
 export function NotFound(): ReactElement {
-  useDocumentTitle(NOT_FOUND_TITLE);
+  useDocumentTitle(routeShellMessages().pageNotFound);
   const path = useAttemptedPath();
 
   return (
     <NotFoundPanel
       brand="prdm"
-      title="Esta dirección no existe"
+      title={routeShellMessages().addressNotFound}
       body={
         <>
-          La página <code>{path}</code> no existe en prdm.
+          {routeShellMessages().pageBefore}
+          <code>{path}</code>
+          {routeShellMessages().pageAfter}
         </>
       }
-      action={{ to: '/', label: 'Volver al inicio' }}
+      action={{ to: '/', label: routeShellMessages().backHome }}
     />
   );
 }
 
 export function OrgNotFound(): ReactElement {
-  useDocumentTitle(NOT_FOUND_TITLE);
+  useDocumentTitle(routeShellMessages().pageNotFound);
   const path = useAttemptedPath();
   const { orgSlug, currentOrg } = useOrgShellContext();
 
   return (
     <NotFoundPanel
-      title={`Esta sección no existe en ${currentOrg.name}`}
+      title={routeShellMessages().sectionNotFound(currentOrg.name)}
       body={
         <>
-          La dirección <code>{path}</code> no es una sección de la organización. Las pantallas de trabajo (Planta,
-          Árbol, Documentos, Órdenes, Drift, Bandeja de entrada) viven dentro de un proyecto.
+          {routeShellMessages().addressBefore}
+          <code>{path}</code>
+          {routeShellMessages().notASection}
         </>
       }
-      action={{ to: `/o/${orgSlug}`, label: `Ver los proyectos de ${currentOrg.name}` }}
+      action={{ to: `/o/${orgSlug}`, label: routeShellMessages().seeProjects(currentOrg.name) }}
     />
   );
 }
 
 export function ProjectNotFound(): ReactElement {
-  useDocumentTitle(NOT_FOUND_TITLE);
+  useDocumentTitle(routeShellMessages().pageNotFound);
   const path = useAttemptedPath();
   const { orgSlug, projectSlug, project } = useProjectShellContext();
 
   return (
     <NotFoundPanel
-      title={`Esta pantalla no existe en ${project.name}`}
+      title={routeShellMessages().screenNotFound(project.name)}
       body={
         <>
-          La dirección <code>{path}</code> no es una pantalla del proyecto.
+          {routeShellMessages().addressBefore}
+          <code>{path}</code>
+          {routeShellMessages().notAScreen}
         </>
       }
       destinations={buildPrimaryNav(orgSlug, projectSlug)}
