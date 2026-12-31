@@ -11,6 +11,7 @@
     "packages/*"
   ],
   "scripts": {
+    "setup": "node scripts/setup-env.mjs",
     "build": "tsc -b",
     "typecheck": "tsc -b && tsc -p tsconfig.test.json --noEmit && tsc -p packages/app/tsconfig.test.json --noEmit && tsc -p packages/ui/tsconfig.test.json --noEmit",
     "prdm": "tsx --conditions=@prdm/source packages/cli/src/index.ts",

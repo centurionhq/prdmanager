@@ -35,7 +35,7 @@ Scripts raíz: `npm run build`, `npm run typecheck`, `npm run dev`, `npm run prd
 Requiere Node 24 (con [nvm](https://github.com/nvm-sh/nvm): `nvm install`), Rust (`rustup`) y Docker.
 
 ```bash
-cp .env.example .env      # completar contraseñas y secretos (openssl rand -hex 32)
+npm run setup             # crea .env con secretos propios (no pisa uno existente)
 docker compose up -d      # FalkorDB, Postgres y Mailpit
 npm ci && npm run build && npm run build --workspace=@prdm/app
 npm run db:migrate        # el servidor no migra al arrancar

@@ -4,8 +4,16 @@
 
 prdmanager links business cases, requirements (PRDs), architecture documents (SDD/ADR), work orders, feedback and the files they govern in one graph. Claude Code, or any MCP client, reads the context of a task before writing code, and the server flags when documents and code drift apart.
 
-```
-Business case → PRD / Feature request → SDD / ADR → Work order → Commit (Refs: WO-12)
+```mermaid
+flowchart LR
+  BC[Business case] --> PRD[PRD / Feature request]
+  FB[Feedback] --> PRD
+  PRD --> SDD[SDD / ADR]
+  SDD --> WO[Work order]
+  WO --> C["Commit (Refs: WO-12)"]
+  SDD -. governs .-> Code[Files]
+  C --> Code
+  AI[Claude Code / MCP client] -. reads context .-> WO
 ```
 
 > **Status:** early and under active development. The web app's interface is currently in Spanish.
@@ -38,7 +46,7 @@ You need Node 24 (`nvm install`), Rust (`rustup`) and Docker.
 ```bash
 git clone https://github.com/centurionhq/prdmanager.git
 cd prdmanager
-cp .env.example .env      # fill in passwords and secrets (openssl rand -hex 32)
+npm run setup             # creates .env with its own secrets
 docker compose up -d      # FalkorDB, Postgres and Mailpit
 npm ci && npm run build && npm run build --workspace=@prdm/app
 npm run db:migrate        # the server does not migrate on startup
