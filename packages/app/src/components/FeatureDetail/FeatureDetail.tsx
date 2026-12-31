@@ -6,7 +6,7 @@
 import { useMemo, useState, type ReactElement } from 'react';
 import { Link } from 'react-router';
 import type { NodeDetail, Subgraph } from '@prdm/core';
-import type { ListedCodeRef } from '../../api/code-refs.js';
+import type { CodeRefDto, DriftIssueDto } from '@prdm/contracts';
 import { getFeatureBranch, getNode, listCodeRefs } from '../../api/client.js';
 import { errorMessage } from '../../api/error-message.js';
 import { useApiQuery, type ApiQueryState } from '../../api/use-api-query.js';
@@ -31,6 +31,8 @@ export interface FeatureDetailProps {
   readonly repositoryName: string;
   readonly githubRepository: string | null;
   readonly driftRefs: ReadonlySet<string>;
+  /** `null` while the drift report is not there: the paths are listed without a verdict. */
+  readonly driftIssues: readonly DriftIssueDto[] | null;
   readonly orphanRefs: ReadonlySet<string> | null;
   readonly canClose: boolean;
   readonly canForceClose: boolean;
@@ -39,7 +41,7 @@ export interface FeatureDetailProps {
   readonly onClosed?: () => void;
 }
 
-export function FeatureDetail({ orgSlug, projectSlug, featureId, repositoryName, githubRepository, driftRefs, orphanRefs, canClose, canForceClose, treeHref, onClosed }: FeatureDetailProps): ReactElement {
+export function FeatureDetail({ orgSlug, projectSlug, featureId, repositoryName, githubRepository, driftRefs, driftIssues, orphanRefs, canClose, canForceClose, treeHref, onClosed }: FeatureDetailProps): ReactElement {
   const [closureOpen, setClosureOpen] = useState(false);
   const scope = `${orgSlug}:${projectSlug}:${featureId}`;
   const node = useApiQuery<NodeDetail>(`node:${scope}`, () => getNode(orgSlug, projectSlug, featureId), [scope]);
@@ -48,7 +50,7 @@ export function FeatureDetail({ orgSlug, projectSlug, featureId, repositoryName,
   const work = useMemo(() => (branch.data ? buildWork(branch.data) : null), [branch.data]);
   const blueprintIds = why?.blueprints.map((doc) => doc.id);
   const blueprintKey = blueprintIds?.join();
-  const codeRefs = useApiQuery<readonly ListedCodeRef[] | null>(
+  const codeRefs = useApiQuery<readonly CodeRefDto[] | null>(
     blueprintKey === undefined ? 'code-refs:none' : `code-refs:${orgSlug}:${projectSlug}:${blueprintKey}`,
     () => (blueprintIds ? listCodeRefs(orgSlug, projectSlug, blueprintIds) : Promise.resolve(null)),
     [orgSlug, projectSlug, blueprintKey],
@@ -115,7 +117,7 @@ export function FeatureDetail({ orgSlug, projectSlug, featureId, repositoryName,
       </Block>
       <Block step="03" title="¿Dónde vive?">
         <FromBranch branch={branch} loading={`Cargando las rutas de ${featureId}…`} failed={<Absence title={`Las rutas de ${featureId} llegan con las órdenes.`} />}>
-          {work ? <Where featureId={featureId} codeRefs={codeRefs} work={work} repositoryName={repositoryName} /> : null}
+          {work ? <Where featureId={featureId} codeRefs={codeRefs} work={work} driftIssues={driftIssues} repositoryName={repositoryName} /> : null}
         </FromBranch>
       </Block>
 
@@ -145,8 +147,8 @@ function FromBranch({ branch, loading, failed, children }: { readonly branch: Ap
   return children ?? <Loading text={loading} rows={3} />;
 }
 
-function Where({ featureId, codeRefs, work, repositoryName }: { readonly featureId: string; readonly codeRefs: ApiQueryState<readonly ListedCodeRef[] | null>; readonly work: WorkModel; readonly repositoryName: string }): ReactElement {
+function Where({ featureId, codeRefs, work, driftIssues, repositoryName }: { readonly featureId: string; readonly codeRefs: ApiQueryState<readonly CodeRefDto[] | null>; readonly work: WorkModel; readonly driftIssues: readonly DriftIssueDto[] | null; readonly repositoryName: string }): ReactElement {
   if (codeRefs.status === 'error') return <ErrorState title={`No se pudieron leer las rutas de ${featureId}`} body={errorMessage(codeRefs.error)} onRetry={codeRefs.retry} />;
   if (!codeRefs.data) return <Loading text={`Cargando las rutas de ${featureId}…`} rows={2} />;
-  return <WhereBlock where={buildWhere(codeRefs.data, work)} repositoryName={repositoryName} />;
+  return <WhereBlock where={buildWhere(codeRefs.data, work, driftIssues)} repositoryName={repositoryName} />;
 }

@@ -3,8 +3,9 @@
  * (`?scope=orders`) and its governed code. Everything here is a count or a recorded fact: a missing record is
  * reported as missing, never as work that was not done.
  */
+import type { CodeRefDto, DriftIssueDto } from '@prdm/contracts';
 import type { Subgraph, SubgraphNode } from '@prdm/core';
-import type { ListedCodeRef } from '../../api/code-refs.js';
+
 import { orderChainRows } from '../../routes/arbol/order-chain.js';
 
 export interface DocRef {
@@ -82,7 +83,7 @@ export interface WhereModel {
   readonly folders: readonly FolderCount[];
   readonly outOfSync: readonly string[];
   readonly synced: readonly string[];
-  /** Paths the server gave no verdict for. */
+  /** Paths with no verdict yet: the drift report is not there. */
   readonly unverified: readonly string[];
 }
 
@@ -225,13 +226,23 @@ export function buildWork(branch: Subgraph): WorkModel {
 
 type PathState = 'synced' | 'out_of_sync' | 'unverified';
 
+const refId = (blueprintId: string, key: string): string => `${blueprintId}\n${key}`;
+
+/**
+ * The refs the drift report has out of sync. Each one raises an issue on its blueprint whose target is the
+ * ref's key: `code_out_of_sync`, or `impacts_warning` when a declared pattern resolves to no file.
+ */
+function driftedRefs(issues: readonly DriftIssueDto[]): ReadonlySet<string> {
+  return new Set(issues.flatMap((issue) => ((issue.kind === 'code_out_of_sync' || issue.kind === 'impacts_warning') && issue.target ? [refId(issue.nodeId, issue.target)] : [])));
+}
+
 /** One state per path: a single reference out of sync is enough to flag it. */
-function pathStates(refs: readonly ListedCodeRef[]): ReadonlyMap<string, PathState> {
+function pathStates(refs: readonly CodeRefDto[], issues: readonly DriftIssueDto[] | null): ReadonlyMap<string, PathState> {
+  const drifted = issues && driftedRefs(issues);
   const states = new Map<string, PathState>();
   for (const ref of refs) {
-    const verdict: PathState = ref.verdict?.status ?? 'unverified';
-    const current = states.get(ref.path);
-    if (current === undefined || verdict === 'out_of_sync' || (current === 'unverified' && verdict === 'synced')) states.set(ref.path, verdict);
+    if (states.get(ref.path) === 'out_of_sync') continue;
+    states.set(ref.path, drifted === null ? 'unverified' : drifted.has(refId(ref.blueprintId, ref.refKey)) ? 'out_of_sync' : 'synced');
   }
   return states;
 }
@@ -251,8 +262,8 @@ function topFolders(paths: readonly string[]): readonly string[] {
   return [...counts].sort(([, a], [, b]) => b - a).slice(0, TOP_FOLDERS).map(([folder]) => folder);
 }
 
-export function buildWhere(refs: readonly ListedCodeRef[], work: Pick<WorkModel, 'total' | 'commits'>): WhereModel {
-  const states = pathStates(refs);
+export function buildWhere(refs: readonly CodeRefDto[], work: Pick<WorkModel, 'total' | 'commits'>, issues: readonly DriftIssueDto[] | null): WhereModel {
+  const states = pathStates(refs, issues);
   const paths = [...states.keys()].sort();
   const inState = (state: PathState): readonly string[] => paths.filter((path) => states.get(path) === state);
   const folders = new Map<string, FolderCount>();

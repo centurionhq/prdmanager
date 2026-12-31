@@ -158,6 +158,7 @@ export function ProjectGraph(): ReactElement {
             repositoryName={project.settings.github_repository ?? project.name}
             githubRepository={project.settings.github_repository}
             driftRefs={driftRefs}
+            driftIssues={drift.data ?? null}
             orphanRefs={orphanRefs}
             canClose={can(subject, 'close_feature')}
             canForceClose={can(subject, 'force_close_feature')}

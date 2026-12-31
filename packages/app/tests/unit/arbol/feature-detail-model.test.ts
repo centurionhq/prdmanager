@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Subgraph, SubgraphEdge, SubgraphNode } from '@prdm/core';
-import type { ListedCodeRef } from '../../../src/api/code-refs.js';
+import type { CodeRefDto, DriftIssueDto } from '@prdm/contracts';
 import { buildWhere, buildWhy, buildWork, orderCounts } from '../../../src/components/FeatureDetail/detail-model.js';
 
 const node = (ref: string, label: string, status: string | null, extra: Record<string, unknown> = {}): SubgraphNode => ({ ref, label, kind: ref.split('-')[0]!, title: `Título ${ref}`, status, ...extra });
@@ -30,10 +30,10 @@ const BRANCH: Subgraph = {
   ],
 };
 
-const ref = (path: string, status: 'synced' | 'out_of_sync' | null): ListedCodeRef => ({
+const ref = (path: string): CodeRefDto => ({
   projectId: 'p', orgId: 'o', blueprintId: 'SDD-105', refKey: path, path, symbol: null, hash: null, hashAlgoVersion: 1, reportId: 'r', headSha: 'abc1234', updatedAt: '2026-01-01',
-  verdict: status ? { status, reason: status === 'synced' ? 'unchanged' : 'code_changed' } : null,
 });
+const issue = (target: string, kind: DriftIssueDto['kind'] = 'code_out_of_sync'): DriftIssueDto => ({ kind, severity: 'error', nodeId: 'SDD-105', target, message: 'drift', id: target, featureIds: ['FR-044'], blueprintId: 'SDD-105', station: null, detectedAt: '2026-01-01' });
 
 describe('detail model', () => {
   it('orders the justification chain BC first, with the feedback that justifies the initiative', () => {
@@ -86,20 +86,26 @@ describe('detail model', () => {
     });
     expect(orders.done).toMatchObject([{ commitSha: declared, commitCount: 2, declared: true }]);
     expect(orders.commits.map((commit) => [commit.sha, commit.declared])).toEqual([[declared, true], ['c'.repeat(40), true]]);
-    expect(buildWhere([], orders).state).toBe('repository');
+    expect(buildWhere([], orders, []).state).toBe('repository');
     expect(buildWork(BRANCH).done).toMatchObject([{ commitSha: SHA, declared: false }]);
   });
 
-  it('maps paths by folder, with a path out of sync if any of its references is', () => {
-    const where = buildWhere([ref('packages/app/src/a.ts', 'synced'), ref('packages/app/src/a.ts', 'out_of_sync'), ref('packages/app/src/b.ts', 'synced'), ref('README.md', null)], buildWork(BRANCH));
+  it('maps paths by folder, with a path out of sync if the drift report names any of its references', () => {
+    const refs = [ref('packages/app/src/a.ts'), { ...ref('packages/app/src/a.ts'), refKey: 'packages/app/src/a.ts#x' }, ref('packages/app/src/b.ts')];
+    const where = buildWhere(refs, buildWork(BRANCH), [issue('packages/app/src/a.ts#x'), issue('packages/app/src/b.ts', 'blueprint_changed')]);
     expect(where.state).toBe('repository');
-    expect(where.topFolders).toEqual(['packages/app', '(raíz)']);
+    expect(where.topFolders).toEqual(['packages/app']);
     expect(where.folders[0]).toMatchObject({ folder: 'packages/app/src', total: 2, synced: 1, outOfSync: 1 });
-    expect([where.outOfSync, where.synced, where.unverified]).toEqual([['packages/app/src/a.ts'], ['packages/app/src/b.ts'], ['README.md']]);
+    expect([where.outOfSync, where.synced, where.unverified]).toEqual([['packages/app/src/a.ts'], ['packages/app/src/b.ts'], []]);
+  });
+
+  it('gives no verdict while the drift report is not there', () => {
+    const where = buildWhere([ref('README.md')], buildWork(BRANCH), null);
+    expect([where.outOfSync, where.synced, where.unverified]).toEqual([[], [], ['README.md']]);
   });
 
   it('tells «sin código todavía» apart from «sin el dato»', () => {
-    expect(buildWhere([], { total: 0, commits: [] }).state).toBe('none');
-    expect(buildWhere([], { total: 2, commits: [] }).state).toBe('unknown');
+    expect(buildWhere([], { total: 0, commits: [] }, []).state).toBe('none');
+    expect(buildWhere([], { total: 2, commits: [] }, []).state).toBe('unknown');
   });
 });

@@ -25,7 +25,7 @@ function branch(orders: number): Subgraph {
 function renderDetail(): void {
   render(
     <MemoryRouter>
-      <FeatureDetail orgSlug="acme" projectSlug="web" featureId="FR-044" repositoryName="Web" githubRepository={null} driftRefs={new Set()} orphanRefs={null} canClose={false} canForceClose={false} treeHref={(id) => `/arbol/${id}`} />
+      <FeatureDetail orgSlug="acme" projectSlug="web" featureId="FR-044" repositoryName="Web" githubRepository={null} driftRefs={new Set()} driftIssues={[]} orphanRefs={null} canClose={false} canForceClose={false} treeHref={(id) => `/arbol/${id}`} />
     </MemoryRouter>,
   );
 }
