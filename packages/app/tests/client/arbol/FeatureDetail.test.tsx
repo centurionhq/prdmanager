@@ -80,6 +80,16 @@ describe('FeatureDetail', () => {
     expect(screen.queryByText('Sin el dato.')).toBeNull();
   });
 
+  it('lists the other feedback neutrally, without saying it closed anything', async () => {
+    const feedback = graphNode('FB-002', 'Feedback', 'closed');
+    vi.spyOn(client, 'getFeatureBranch').mockResolvedValue({ nodes: [...branch(0).nodes, feedback], edges: branch(0).edges });
+    renderDetail();
+
+    expect(await screen.findByRole('heading', { name: 'Feedback relacionado' })).toBeTruthy();
+    expect(screen.getByText('Cerrado')).toBeTruthy();
+    expect(screen.queryByText('Lo cerró')).toBeNull();
+  });
+
   it('draws a few orders and opens the rest a page at a time', async () => {
     vi.spyOn(client, 'getFeatureBranch').mockResolvedValue(branch(40));
     renderDetail();

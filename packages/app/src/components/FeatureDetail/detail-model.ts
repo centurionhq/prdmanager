@@ -15,13 +15,23 @@ export interface DocRef {
 }
 
 export interface WhyModel {
-  /** The documents the feature hangs from, BC first. */
+  /** What justifies it, directly or through its initiative: documents BC first, then artifacts and feedback. */
   readonly chain: readonly DocRef[];
-  /** The documents that justify it directly. */
+  /** What justifies it directly. */
   readonly justifiedBy: readonly DocRef[];
-  readonly closedFeedback: readonly DocRef[];
-  readonly openFeedback: readonly DocRef[];
+  /** A feature with nothing recorded that justifies it; never claimed of anything else. */
+  readonly unjustified: boolean;
+  /** The feedback of the branch that is not part of the justification. */
+  readonly relatedFeedback: readonly DocRef[];
+  /** Every blueprint of the branch: whose code «¿Dónde vive?» reads. */
   readonly blueprints: readonly DocRef[];
+  /** The blueprints that implement a feature. */
+  readonly implementers: readonly DocRef[];
+  /** Lineage (`EVOLVES_FROM`), which justifies nothing. */
+  readonly parents: readonly DocRef[];
+  readonly children: readonly DocRef[];
+  /** What a blueprint architects. */
+  readonly architects: readonly DocRef[];
 }
 
 export type OrderGroup = 'done' | 'open' | 'discarded';
@@ -85,8 +95,7 @@ interface OrderNode extends SubgraphNode {
   readonly resolvedBy?: readonly string[] | null;
 }
 
-const CHAIN_EDGES = new Set(['JUSTIFIED_BY', 'EVOLVES_FROM']);
-const KIND_ORDER = ['MRD', 'BC', 'PRD', 'FR'];
+const KIND_ORDER = ['MRD', 'BC', 'PRD', 'FR', 'SDD', 'ADR', 'ART', 'FB'];
 const TOP_FOLDERS = 3;
 
 function byId(left: { readonly id: string }, right: { readonly id: string }): number {
@@ -94,34 +103,53 @@ function byId(left: { readonly id: string }, right: { readonly id: string }): nu
 }
 
 function toDoc(node: SubgraphNode): DocRef {
-  return { id: node.ref, kind: node.kind ?? node.ref.split('-')[0] ?? '', title: node.title, status: node.status };
+  return { id: node.ref, kind: node.kind || (node.ref.split('-')[0] ?? ''), title: node.title, status: node.status };
 }
 
-/** The documents reached by following what justifies `featureId`, and what justifies that. */
-function ancestors(branch: Subgraph, featureId: string): ReadonlySet<string> {
+function targets(branch: Subgraph, from: readonly string[], type: string): readonly string[] {
+  return branch.edges.filter((edge) => edge.type === type && from.includes(edge.from)).map((edge) => edge.to);
+}
+
+/** Everything reached by following `JUSTIFIED_BY` from `roots`. */
+function justifiers(branch: Subgraph, roots: readonly string[]): readonly string[] {
   const found = new Set<string>();
-  let frontier = new Set([featureId]);
-  while (frontier.size > 0) {
-    const next = branch.edges.filter((edge) => CHAIN_EDGES.has(edge.type) && frontier.has(edge.from) && edge.to !== featureId && !found.has(edge.to)).map((edge) => edge.to);
-    for (const ref of next) found.add(ref);
-    frontier = new Set(next);
+  let frontier = roots;
+  while (frontier.length > 0) {
+    frontier = targets(branch, frontier, 'JUSTIFIED_BY').filter((ref) => !found.has(ref));
+    for (const ref of frontier) found.add(ref);
   }
-  return found;
+  return [...found];
 }
 
+/**
+ * A work order or a blueprint is justified through what it implements and architects. `EVOLVES_FROM` is
+ * lineage and is listed apart.
+ */
 export function buildWhy(branch: Subgraph, featureId: string): WhyModel {
-  const above = ancestors(branch, featureId);
-  const direct = new Set(branch.edges.filter((edge) => CHAIN_EDGES.has(edge.type) && edge.from === featureId).map((edge) => edge.to));
-  const docs = (predicate: (node: SubgraphNode) => boolean): readonly DocRef[] => branch.nodes.filter(predicate).map(toDoc).sort(byId);
-  const isDocument = (node: SubgraphNode): boolean => node.label === 'Feature' || node.label === 'Artifact';
-  const isFeedback = (node: SubgraphNode): boolean => node.label === 'Feedback';
-  const isClosed = (node: SubgraphNode): boolean => node.status === 'closed' || node.status === 'dismissed';
+  const self = branch.nodes.find((node) => node.ref === featureId);
+  const architects = new Set(self?.label === 'Blueprint' ? targets(branch, [featureId], 'ARCHITECTS') : []);
+  const implemented = targets(branch, [featureId], 'IMPLEMENTS');
+  const designed = targets(branch, implemented, 'ARCHITECTS');
+  const above = new Set([...implemented, ...designed, ...justifiers(branch, [featureId, ...architects, ...designed])]);
+  const docs = (predicate: (node: SubgraphNode) => boolean): readonly DocRef[] =>
+    branch.nodes
+      .filter((node) => node.ref !== featureId && predicate(node))
+      .map(toDoc)
+      .sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind) || byId(a, b));
+  const among = (refs: ReadonlySet<string>): readonly DocRef[] => docs((node) => refs.has(node.ref));
+  const chain = docs((node) => above.has(node.ref) && !architects.has(node.ref));
+  const chained = new Set(chain.map((doc) => doc.id));
+  const blueprints = docs((node) => node.label === 'Blueprint').concat(self?.label === 'Blueprint' ? [toDoc(self)] : []);
   return {
-    chain: [...docs((node) => isDocument(node) && above.has(node.ref))].sort((a, b) => KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind)),
-    justifiedBy: docs((node) => isDocument(node) && direct.has(node.ref)),
-    closedFeedback: docs((node) => isFeedback(node) && isClosed(node)),
-    openFeedback: docs((node) => isFeedback(node) && !isClosed(node)),
-    blueprints: docs((node) => node.label === 'Blueprint'),
+    chain,
+    justifiedBy: among(new Set(targets(branch, [featureId], 'JUSTIFIED_BY'))),
+    unjustified: self?.label === 'Feature' && chain.length === 0,
+    relatedFeedback: docs((node) => node.label === 'Feedback' && !chained.has(node.ref)),
+    blueprints,
+    implementers: self?.label === 'Feature' ? blueprints : [],
+    parents: among(new Set(targets(branch, [featureId], 'EVOLVES_FROM'))),
+    children: among(new Set(branch.edges.filter((edge) => edge.type === 'EVOLVES_FROM' && edge.to === featureId).map((edge) => edge.from))),
+    architects: among(architects),
   };
 }
 

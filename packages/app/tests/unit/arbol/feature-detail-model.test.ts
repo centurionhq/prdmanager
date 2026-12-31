@@ -36,13 +36,37 @@ const ref = (path: string, status: 'synced' | 'out_of_sync' | null): ListedCodeR
 });
 
 describe('detail model', () => {
-  it('orders the justification chain BC first and splits the feedback', () => {
+  it('orders the justification chain BC first, with the feedback that justifies the initiative', () => {
     const why = buildWhy(BRANCH, 'FR-044');
-    expect(why.chain.map((doc) => doc.id)).toEqual(['BC-037', 'PRD-010']);
+    expect(why.chain.map((doc) => doc.id)).toEqual(['BC-037', 'PRD-010', 'FB-001']);
     expect(why.justifiedBy.map((doc) => doc.id)).toEqual(['PRD-010']);
-    expect(why.closedFeedback.map((doc) => doc.id)).toEqual(['FB-001']);
-    expect(why.openFeedback.map((doc) => doc.id)).toEqual(['FB-002']);
-    expect(why.blueprints.map((doc) => doc.id)).toEqual(['SDD-105']);
+    expect(why.relatedFeedback.map((doc) => doc.id)).toEqual(['FB-002']);
+    expect(why.implementers.map((doc) => doc.id)).toEqual(['SDD-105']);
+    expect(why.unjustified).toBe(false);
+  });
+
+  it('counts feedback and artifacts as what justifies a document', () => {
+    const why = buildWhy(BRANCH, 'BC-037');
+    expect([why.chain.map((doc) => doc.id), why.justifiedBy.map((doc) => doc.id), why.unjustified]).toEqual([['FB-001'], ['FB-001'], false]);
+    expect(buildWhy({ nodes: [node('BC-001', 'Feature', 'approved')], edges: [] }, 'BC-001').unjustified).toBe(true);
+  });
+
+  it('reaches the justification of a work order or a blueprint through what it implements and architects', () => {
+    const branch = { ...BRANCH, edges: [...BRANCH.edges, edge('WO-749', 'SDD-105', 'IMPLEMENTS')] };
+    expect(buildWhy(branch, 'WO-749').chain.map((doc) => doc.id)).toEqual(['BC-037', 'PRD-010', 'FR-044', 'SDD-105', 'FB-001']);
+    const design = buildWhy(branch, 'SDD-105');
+    expect(design.architects.map((doc) => doc.id)).toEqual(['FR-044']);
+    expect(design.chain.map((doc) => doc.id)).toEqual(['BC-037', 'PRD-010', 'FB-001']);
+    expect([design.implementers, design.unjustified]).toEqual([[], false]);
+    expect(buildWhy(BRANCH, 'FB-002').unjustified).toBe(false);
+  });
+
+  it('keeps lineage apart from justification', () => {
+    const branch = { nodes: [node('FR-001', 'Feature', 'approved'), node('FR-002', 'Feature', 'approved')], edges: [edge('FR-002', 'FR-001', 'EVOLVES_FROM')] };
+    const parent = buildWhy(branch, 'FR-001');
+    expect([parent.children.map((doc) => doc.id), parent.chain, parent.unjustified]).toEqual([['FR-002'], [], true]);
+    const child = buildWhy(branch, 'FR-002');
+    expect([child.parents.map((doc) => doc.id), child.chain]).toEqual([['FR-001'], []]);
   });
 
   it('groups the orders by outcome and says it from the counts', () => {
