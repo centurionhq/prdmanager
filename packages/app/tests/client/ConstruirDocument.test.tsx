@@ -57,7 +57,7 @@ function renderSaved({ saved = detail(), document = DOCUMENT, myRole = 'admin' }
   vi.spyOn(client, 'listOrganizations').mockResolvedValue([makeOrgSummary({ role: 'member' })]);
   vi.spyOn(client, 'getProjectsOverview').mockResolvedValue([makeProjectOverview({ myRole })]);
   vi.spyOn(client, 'getSession').mockResolvedValue({ user: { id: 'u1', email: 'me@example.test', name: 'Ana Ríos' } });
-  vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: 'negocio' });
+  vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: 'negocio', locale: null });
   const getDocument = vi.spyOn(client, 'getDocument').mockResolvedValue(document);
   const get = vi.spyOn(construir, 'getConstruirConversation').mockResolvedValue(saved);
   const router = createMemoryRouter(routes, { initialEntries: [`${PATH}?conversacion=conv-1`] });

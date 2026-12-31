@@ -76,7 +76,7 @@ describe('app router', () => {
       vi.spyOn(client, 'listOrganizations').mockResolvedValue([makeOrgSummary()]);
       vi.spyOn(client, 'getProjectsOverview').mockResolvedValue([makeProjectOverview()]);
       vi.spyOn(client, 'getSession').mockResolvedValue(null);
-      vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: null });
+      vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: null, locale: null });
     });
 
     it('an unknown org-level path renders the org 404 inside the org header', async () => {
@@ -143,7 +143,7 @@ describe('app router', () => {
       vi.spyOn(client, 'listOrganizations').mockResolvedValue([makeOrgSummary()]);
       vi.spyOn(client, 'getProjectsOverview').mockResolvedValue([makeProjectOverview()]);
       vi.spyOn(client, 'getSession').mockResolvedValue(null);
-      vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: null });
+      vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: null, locale: null });
       vi.spyOn(client, 'listPersonalTokens').mockResolvedValue([]);
     });
 
@@ -182,7 +182,7 @@ describe('app router', () => {
       vi.spyOn(client, 'listOrganizations').mockResolvedValue([makeOrgSummary()]);
       vi.spyOn(client, 'getProjectsOverview').mockResolvedValue([makeProjectOverview()]);
       vi.spyOn(client, 'getSession').mockResolvedValue(null);
-      vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: null });
+      vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: null, locale: null });
 
       const router = createMemoryRouter(routes, { initialEntries: ['/o/acme/p/web/ajustes/perfil'] });
       render(<RouterProvider router={router} />);
@@ -253,7 +253,7 @@ describe('app router', () => {
       vi.spyOn(client, 'listOrganizations').mockResolvedValue([makeOrgSummary()]);
       vi.spyOn(client, 'getProjectsOverview').mockResolvedValue([makeProjectOverview()]);
       vi.spyOn(client, 'getSession').mockResolvedValue(null);
-      vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: null });
+      vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: null, locale: null });
       vi.spyOn(client, 'queryWorkOrders').mockResolvedValue({
         items: [],
         total: 0,

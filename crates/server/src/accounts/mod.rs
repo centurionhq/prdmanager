@@ -104,6 +104,7 @@ fn routes() -> Router<AppState> {
             "/api/app/profile/work-profile",
             post(profile::set_work_profile),
         )
+        .route("/api/app/profile/locale", post(profile::set_locale))
         .route("/api/v1/me", get(tokens::me))
         .route("/api/app/admin/organizations", post(organizations::create))
         .route(

@@ -39,7 +39,7 @@ function renderPath({ tokens = () => Promise.resolve([]), awaitingFirstReport = 
   vi.spyOn(client, 'listOrganizations').mockResolvedValue([makeOrgSummary()]);
   vi.spyOn(client, 'getProjectsOverview').mockResolvedValue([makeProjectOverview({ myRole: 'editor', graphProjectId: 'prj_0123456789abcdef', awaitingFirstReport })]);
   vi.spyOn(client, 'getSession').mockResolvedValue({ user: { id: 'u1', email: 'me@example.test', name: 'Ana Ríos' } });
-  vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: 'developer' });
+  vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: 'developer', locale: null });
   const listPersonalTokens = vi.spyOn(client, 'listPersonalTokens').mockImplementation(tokens);
 
   const router = createMemoryRouter(

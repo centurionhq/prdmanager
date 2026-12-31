@@ -1,4 +1,4 @@
-//! The writes of `profile.ts`: the handle, set once, and the work profile.
+//! The writes of the profile: the handle, set once, the work profile and the language.
 
 use std::sync::LazyLock;
 
@@ -76,4 +76,26 @@ pub(super) async fn set_work_profile(
     .execute(state.pool())
     .await?;
     Ok(Json(json!({ "workProfile": profile })))
+}
+
+/// The language of the interface, one of those `user_locale` takes. Like the work profile, a
+/// preference of the user: no organization and no audit row.
+pub(super) async fn set_locale(
+    State(state): State<AppState>,
+    session: Session,
+    payload: Payload,
+) -> Reply {
+    let locale = field(&payload, "locale")?;
+    if !matches!(locale, "en" | "zh" | "es") {
+        return Err(invalid());
+    }
+    sqlx::query(
+        "INSERT INTO user_locale (user_id, locale) VALUES ($1,$2)
+         ON CONFLICT (user_id) DO UPDATE SET locale = excluded.locale, updated_at = now()",
+    )
+    .bind(&session.user_id)
+    .bind(locale)
+    .execute(state.pool())
+    .await?;
+    Ok(Json(json!({ "locale": locale })))
 }

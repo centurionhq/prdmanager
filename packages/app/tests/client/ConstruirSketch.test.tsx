@@ -21,7 +21,7 @@ function renderConstruir() {
   vi.spyOn(client, 'listOrganizations').mockResolvedValue([makeOrgSummary({ role: 'member' })]);
   vi.spyOn(client, 'getProjectsOverview').mockResolvedValue([makeProjectOverview({ myRole: 'admin' })]);
   vi.spyOn(client, 'getSession').mockResolvedValue({ user: { id: 'u1', email: 'me@example.test', name: 'Ana Ríos' } });
-  vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: 'negocio' });
+  vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: 'negocio', locale: null });
   vi.spyOn(construir, 'getConstruirConversation').mockResolvedValue({
     conversation: { id: 'conv-1', title: 'Tablero', documentId: null, docId: null, createdAt: AT, updatedAt: AT },
     messages: [],
