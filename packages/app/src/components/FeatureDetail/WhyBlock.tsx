@@ -17,13 +17,11 @@ function DocRow({ doc, links }: { readonly doc: DocRef; readonly links: DetailLi
       </Link>
       <span className={styles.docFoot}>
         <span className="id">{doc.id}</span>
-        <FeatureState status={doc.status} />
+        <FeatureState kind={doc.kind} status={doc.status} />
       </span>
     </div>
   );
 }
-
-const FEEDBACK_STATES: Readonly<Record<string, string>> = { new: 'Abierto', triaged: 'Triado', closed: 'Cerrado', dismissed: 'Descartado' };
 
 function Feedback({ label, items, links }: { readonly label: string; readonly items: readonly DocRef[]; readonly links: DetailLinks }): ReactElement | null {
   if (items.length === 0) return null;
@@ -36,7 +34,7 @@ function Feedback({ label, items, links }: { readonly label: string; readonly it
             <Link className="id" to={links.document(item.id)} title={item.title}>
               {item.id}
             </Link>
-            {item.status ? <span className={styles.muted}>{FEEDBACK_STATES[item.status] ?? item.status}</span> : null}
+            <FeatureState kind={item.kind} status={item.status} />
           </span>
         )}
       </FoldedList>

@@ -22,10 +22,10 @@ function branch(orders: number): Subgraph {
   };
 }
 
-function renderDetail(): void {
+function renderDetail(featureId = 'FR-044'): void {
   render(
     <MemoryRouter>
-      <FeatureDetail orgSlug="acme" projectSlug="web" featureId="FR-044" repositoryName="Web" githubRepository={null} driftRefs={new Set()} driftIssues={[]} orphanRefs={null} canClose={false} canForceClose={false} treeHref={(id) => `/arbol/${id}`} />
+      <FeatureDetail orgSlug="acme" projectSlug="web" featureId={featureId} githubRepository={null} driftRefs={new Set()} driftIssues={[]} orphanRefs={null} canClose={false} canForceClose={false} treeHref={(id) => `/arbol/${id}`} />
     </MemoryRouter>,
   );
 }
@@ -88,6 +88,35 @@ describe('FeatureDetail', () => {
     expect(await screen.findByRole('heading', { name: 'Feedback relacionado' })).toBeTruthy();
     expect(screen.getByText('Cerrado')).toBeTruthy();
     expect(screen.queryByText('Lo cerró')).toBeNull();
+  });
+
+  it.each([
+    ['WO-700', 'WorkOrder', 'in_progress', 'En curso'],
+    ['FB-002', 'Feedback', 'triaged', 'Triado'],
+  ])('heads %s with its kind and its state in words', async (id, label, status, words) => {
+    vi.spyOn(client, 'getNode').mockResolvedValue({ node: { ...NODE.node, id, label: label as 'WorkOrder', kind: '', status }, links: [] });
+    vi.spyOn(client, 'getFeatureBranch').mockResolvedValue({ nodes: [], edges: [] });
+    renderDetail(id);
+
+    expect(await screen.findByText(words)).toBeTruthy();
+    expect(screen.getByText(id.split('-')[0]!)).toBeTruthy();
+    expect(screen.queryByText(status)).toBeNull();
+  });
+
+  it('says nothing about the reason of a discarded order when the server does not send it', async () => {
+    vi.spyOn(client, 'getFeatureBranch').mockResolvedValue({ nodes: [graphNode('WO-700', 'WorkOrder', 'archived')], edges: [] });
+    renderDetail();
+
+    await screen.findByText('La única orden se descartó.');
+    expect(screen.queryByText('Sin motivo registrado.')).toBeNull();
+  });
+
+  it('does not name a repository the project has not recorded', async () => {
+    vi.spyOn(client, 'getFeatureBranch').mockResolvedValue(branch(0));
+    vi.spyOn(client, 'listCodeRefs').mockResolvedValue([{ projectId: 'p', orgId: 'o', blueprintId: 'SDD-105', refKey: 'src/a.ts', path: 'src/a.ts', symbol: null, hash: null, hashAlgoVersion: 1, reportId: 'r', headSha: 'abc1234', updatedAt: '2026-01-01' }]);
+    renderDetail();
+
+    expect(await screen.findByText('El repositorio del proyecto · src')).toBeTruthy();
   });
 
   it('draws a few orders and opens the rest a page at a time', async () => {

@@ -49,7 +49,8 @@ export interface OrderItem {
   readonly declared: boolean;
   readonly date: string | null;
   readonly assignedTo: string | null;
-  readonly archiveReason: string | null;
+  /** `undefined`: the server does not send it, so nothing is known about it. */
+  readonly archiveReason: string | null | undefined;
 }
 
 export interface CommitItem {
@@ -215,7 +216,7 @@ export function buildWork(branch: Subgraph): WorkModel {
         declared: row.landedSha === null && commitSha !== null,
         date: closedAt ?? row.landedAt,
         assignedTo: node?.assignedTo ?? null,
-        archiveReason: node?.archiveReason ?? null,
+        archiveReason: node?.archiveReason,
       };
     })
     .sort(byRecency);

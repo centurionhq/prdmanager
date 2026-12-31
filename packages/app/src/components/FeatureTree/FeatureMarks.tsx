@@ -3,10 +3,12 @@
  * state, whether it has code and whether it has drift. Each one is a mark plus words, never colour alone.
  */
 import type { ReactElement } from 'react';
-import { StatusBadge, type StatusBadgeFeatureStatus } from '../StatusBadge/StatusBadge.js';
+import { StatusBadge, type StatusBadgeFeatureStatus, type StatusBadgeWorkOrderStatus } from '../StatusBadge/StatusBadge.js';
 import styles from './FeatureMarks.module.css';
 
 const FEATURE_STATUSES: readonly string[] = ['draft', 'proposed', 'approved', 'closed'] satisfies readonly StatusBadgeFeatureStatus[];
+const ORDER_STATUSES: readonly string[] = ['pending', 'in_progress', 'out_of_sync', 'done', 'archived'] satisfies readonly StatusBadgeWorkOrderStatus[];
+const FEEDBACK_STATUSES: Readonly<Record<string, string>> = { new: 'Abierto', triaged: 'Triado', closed: 'Cerrado', dismissed: 'Descartado' };
 /** The states of the documents that are not features (blueprints, artifacts). */
 const OTHER_STATUSES: Readonly<Record<string, string>> = { active: 'Activo', published: 'Publicado', in_review: 'En revisión', archived: 'Archivado' };
 const KIND_CLASS: Readonly<Record<string, string | undefined>> = { BC: styles.kindBc, PRD: styles.kindPrd, SDD: styles.kindBlueprint, ADR: styles.kindBlueprint };
@@ -15,8 +17,11 @@ export function KindTag({ kind }: { readonly kind: string }): ReactElement {
   return <span className={[styles.kind, KIND_CLASS[kind]].filter(Boolean).join(' ')}>{kind}</span>;
 }
 
-export function FeatureState({ status }: { readonly status: string | null }): ReactElement | null {
+/** `kind` tells apart the states of work orders and feedback, which share names with the features'. */
+export function FeatureState({ status, kind }: { readonly status: string | null; readonly kind?: string | null }): ReactElement | null {
   if (!status) return null;
+  if (kind === 'WO' && ORDER_STATUSES.includes(status)) return <StatusBadge kind="workOrder" status={status as StatusBadgeWorkOrderStatus} />;
+  if (kind === 'FB') return <span className={styles.mark}>{FEEDBACK_STATUSES[status] ?? status}</span>;
   if (FEATURE_STATUSES.includes(status)) return <StatusBadge kind="feature" status={status as StatusBadgeFeatureStatus} />;
   return <span className={styles.mark}>{OTHER_STATUSES[status] ?? status}</span>;
 }

@@ -7,14 +7,13 @@ import { Link } from 'react-router';
 import { formatDate } from '../../lib/format-date.js';
 import { toPlainTitle } from '../../lib/wo-title.js';
 import { ShaRef } from '../ShaRef/ShaRef.js';
-import { StatusBadge, type StatusBadgeWorkOrderStatus } from '../StatusBadge/StatusBadge.js';
+import { FeatureState } from '../FeatureTree/FeatureMarks.js';
 import { Absence } from './Block.js';
 import { orderCounts, type OrderItem, type WorkModel } from './detail-model.js';
 import { FoldedList } from './FoldedList.js';
 import type { DetailLinks } from './links.js';
 import styles from './FeatureDetail.module.css';
 
-const ORDER_STATUSES: readonly string[] = ['pending', 'in_progress', 'out_of_sync', 'done', 'archived'] satisfies readonly StatusBadgeWorkOrderStatus[];
 const SHORT_SHA = 7;
 
 interface RowProps {
@@ -29,7 +28,7 @@ function OrderRow({ order, links, repository }: RowProps & { readonly order: Ord
         <Link className={`id ${styles.orderId}`} to={links.document(order.id)}>
           {order.id}
         </Link>
-        {order.status && ORDER_STATUSES.includes(order.status) ? <StatusBadge kind="workOrder" status={order.status as StatusBadgeWorkOrderStatus} /> : <span>{order.status}</span>}
+        <FeatureState kind="WO" status={order.status} />
         {order.date ? <span className={styles.meta}>{formatDate(order.date)}</span> : null}
         {order.group === 'open' && order.assignedTo ? <span className={styles.meta}>{order.assignedTo}</span> : null}
         {order.commitSha ? <ShaRef sha={order.commitSha} shortLength={SHORT_SHA} repository={repository} /> : <span className={styles.noCommit}>sin commit registrado</span>}
@@ -37,7 +36,7 @@ function OrderRow({ order, links, repository }: RowProps & { readonly order: Ord
         {order.commitCount > 1 ? <span className={styles.meta}>el más reciente de {order.commitCount} commits</span> : null}
       </div>
       <p className={styles.message}>{order.commitSubject ? `«${order.commitSubject}»` : toPlainTitle(order.title)}</p>
-      {order.group === 'discarded' ? <p className={styles.reason}>{order.archiveReason ?? 'Sin motivo registrado.'}</p> : null}
+      {order.group === 'discarded' && order.archiveReason !== undefined ? <p className={styles.reason}>{order.archiveReason ?? 'Sin motivo registrado.'}</p> : null}
     </div>
   );
 }

@@ -27,8 +27,7 @@ export interface FeatureDetailProps {
   readonly orgSlug: string;
   readonly projectSlug: string;
   readonly featureId: string;
-  /** A project maps to one repository: what it is called, and `owner/repo` when the project knows it. */
-  readonly repositoryName: string;
+  /** A project maps to one repository; `owner/repo` when the project knows it. */
   readonly githubRepository: string | null;
   readonly driftRefs: ReadonlySet<string>;
   /** `null` while the drift report is not there: the paths are listed without a verdict. */
@@ -41,7 +40,7 @@ export interface FeatureDetailProps {
   readonly onClosed?: () => void;
 }
 
-export function FeatureDetail({ orgSlug, projectSlug, featureId, repositoryName, githubRepository, driftRefs, driftIssues, orphanRefs, canClose, canForceClose, treeHref, onClosed }: FeatureDetailProps): ReactElement {
+export function FeatureDetail({ orgSlug, projectSlug, featureId, githubRepository, driftRefs, driftIssues, orphanRefs, canClose, canForceClose, treeHref, onClosed }: FeatureDetailProps): ReactElement {
   const [closureOpen, setClosureOpen] = useState(false);
   const scope = `${orgSlug}:${projectSlug}:${featureId}`;
   const node = useApiQuery<NodeDetail>(`node:${scope}`, () => getNode(orgSlug, projectSlug, featureId), [scope]);
@@ -58,6 +57,8 @@ export function FeatureDetail({ orgSlug, projectSlug, featureId, repositoryName,
   const links = detailLinks(orgSlug, projectSlug, treeHref);
   const view = node.data?.node;
   const isFeature = view?.label === 'Feature';
+  // Work orders and feedback may come without a `kind`.
+  const kind = view ? view.kind || view.id.split('-')[0]! : '';
 
   return (
     <article className={styles.detail} aria-label={`Detalle de ${featureId}`}>
@@ -70,9 +71,9 @@ export function FeatureDetail({ orgSlug, projectSlug, featureId, repositoryName,
       {view ? (
         <header className={styles.head}>
           <div className={styles.headMarks}>
-            <KindTag kind={view.kind} />
+            <KindTag kind={kind} />
             <span className="id">{view.id}</span>
-            <FeatureState status={view.status} />
+            <FeatureState kind={kind} status={view.status} />
             {isFeature ? <CodeMark hasCode={codePresence(view.id, view.kind, orphanRefs)} /> : null}
             {driftRefs.has(view.id) ? <DriftMark /> : null}
           </div>
@@ -117,7 +118,7 @@ export function FeatureDetail({ orgSlug, projectSlug, featureId, repositoryName,
       </Block>
       <Block step="03" title="¿Dónde vive?">
         <FromBranch branch={branch} loading={`Cargando las rutas de ${featureId}…`} failed={<Absence title={`Las rutas de ${featureId} llegan con las órdenes.`} />}>
-          {work ? <Where featureId={featureId} codeRefs={codeRefs} work={work} driftIssues={driftIssues} repositoryName={repositoryName} /> : null}
+          {work ? <Where featureId={featureId} codeRefs={codeRefs} work={work} driftIssues={driftIssues} repository={githubRepository} /> : null}
         </FromBranch>
       </Block>
 
@@ -147,8 +148,8 @@ function FromBranch({ branch, loading, failed, children }: { readonly branch: Ap
   return children ?? <Loading text={loading} rows={3} />;
 }
 
-function Where({ featureId, codeRefs, work, driftIssues, repositoryName }: { readonly featureId: string; readonly codeRefs: ApiQueryState<readonly CodeRefDto[] | null>; readonly work: WorkModel; readonly driftIssues: readonly DriftIssueDto[] | null; readonly repositoryName: string }): ReactElement {
+function Where({ featureId, codeRefs, work, driftIssues, repository }: { readonly featureId: string; readonly codeRefs: ApiQueryState<readonly CodeRefDto[] | null>; readonly work: WorkModel; readonly driftIssues: readonly DriftIssueDto[] | null; readonly repository: string | null }): ReactElement {
   if (codeRefs.status === 'error') return <ErrorState title={`No se pudieron leer las rutas de ${featureId}`} body={errorMessage(codeRefs.error)} onRetry={codeRefs.retry} />;
   if (!codeRefs.data) return <Loading text={`Cargando las rutas de ${featureId}…`} rows={2} />;
-  return <WhereBlock where={buildWhere(codeRefs.data, work, driftIssues)} repositoryName={repositoryName} />;
+  return <WhereBlock where={buildWhere(codeRefs.data, work, driftIssues)} repository={repository} />;
 }

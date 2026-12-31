@@ -38,13 +38,19 @@ function Folder({ folder }: { readonly folder: FolderCount }): ReactElement {
   );
 }
 
-export function WhereBlock({ where, repositoryName }: { readonly where: WhereModel; readonly repositoryName: string }): ReactElement {
+export function WhereBlock({ where, repository }: { readonly where: WhereModel; readonly repository: string | null }): ReactElement {
   if (where.state === 'none') return <Absence title="Sin código todavía." body="Las rutas se agrupan por carpeta en cuanto una orden las toca." />;
   if (where.state === 'unknown') return <Absence title="Sin el dato." body="Hay órdenes, pero ninguna trae un commit declarado ni rutas. No quiere decir que no se haya hecho nada." />;
   return (
     <>
       <p className={styles.outcome}>
-        Repositorio <span className="id">{repositoryName}</span>
+        {repository ? (
+          <>
+            Repositorio <span className="id">{repository}</span>
+          </>
+        ) : (
+          'El repositorio del proyecto'
+        )}
         {where.topFolders.length > 0 ? ` · ${where.topFolders.join(', ')}` : ''}
       </p>
       {where.folders.length === 0 ? <p className={styles.muted}>Sin rutas de código gobernado registradas.</p> : null}

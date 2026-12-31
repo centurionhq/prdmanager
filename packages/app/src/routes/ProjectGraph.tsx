@@ -155,7 +155,6 @@ export function ProjectGraph(): ReactElement {
             orgSlug={orgSlug}
             projectSlug={projectSlug}
             featureId={selectedRef}
-            repositoryName={project.settings.github_repository ?? project.name}
             githubRepository={project.settings.github_repository}
             driftRefs={driftRefs}
             driftIssues={drift.data ?? null}
