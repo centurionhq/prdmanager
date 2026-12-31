@@ -34,9 +34,20 @@ fn number(text: &str, key: &str) -> u64 {
     digits.parse().expect(key)
 }
 
+/// How much of the binary counts as resident depends on how the page cache holds it: freshly built,
+/// it maps about 1 MiB more. Every run measures it read from disk, as a server that starts does.
+#[cfg(target_os = "linux")]
+fn drop_from_page_cache(path: &str) {
+    let file = std::fs::File::open(path).unwrap();
+    // Pages not yet written back cannot be dropped.
+    file.sync_all().unwrap();
+    rustix::fs::fadvise(&file, 0, None, rustix::fs::Advice::DontNeed).unwrap();
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn the_idle_gateway_stays_within_its_memory_budget() {
+    drop_from_page_cache(env!("CARGO_BIN_EXE_prdm-server"));
     let mut gateway = Running(
         Command::new(env!("CARGO_BIN_EXE_prdm-server"))
             .env_clear()

@@ -500,7 +500,27 @@ fn visit<'a>(
     })
 }
 
-/// `buildForest`: every edge points child -> parent, roots are document nodes without parents.
+/// The first, in tree order, of the cycle reached by going up from `id`; `id` has a parent.
+fn cycle_entry<'a>(
+    id: &'a str,
+    parents: &HashMap<&'a str, &'a str>,
+    by_ref: &HashMap<&'a str, &'a Value>,
+) -> Option<&'a Value> {
+    let mut path = vec![id];
+    let mut at = *parents.get(id)?;
+    while !path.contains(&at) {
+        path.push(at);
+        at = parents.get(at)?;
+    }
+    let start = path.iter().position(|seen| *seen == at)?;
+    path[start..]
+        .iter()
+        .filter_map(|id| by_ref.get(id).copied())
+        .min_by(|a, b| tree_order(a, b))
+}
+
+/// `buildForest`: every edge points child -> parent, roots are document nodes without parents. Links
+/// can form a cycle, which has no such node: each one left out is opened at one of its members.
 pub(crate) fn build_forest(graph: &Subgraph) -> Vec<Value> {
     let by_ref: HashMap<&str, &Value> = graph
         .nodes
@@ -508,13 +528,13 @@ pub(crate) fn build_forest(graph: &Subgraph) -> Vec<Value> {
         .map(|node| (reference(&node["ref"]), node))
         .collect();
     let mut children = Children::new();
-    let mut has_parent = HashSet::new();
+    let mut parents = HashMap::new();
     for edge in &graph.edges {
         let (from, to) = (reference(&edge["from"]), reference(&edge["to"]));
         let (Some(&child), true) = (by_ref.get(from), by_ref.contains_key(to)) else {
             continue;
         };
-        has_parent.insert(from);
+        parents.entry(from).or_insert(to);
         children.entry(to).or_default().push((child, edge));
     }
     for siblings in children.values_mut() {
@@ -523,14 +543,32 @@ pub(crate) fn build_forest(graph: &Subgraph) -> Vec<Value> {
     let mut roots: Vec<&Value> = graph
         .nodes
         .iter()
-        .filter(|node| is_root_label(node) && !has_parent.contains(reference(&node["ref"])))
+        .filter(|node| is_root_label(node) && !parents.contains_key(reference(&node["ref"])))
         .collect();
     roots.sort_by(|a, b| tree_order(a, b));
     let mut rendered = HashSet::new();
-    roots
+    let mut forest: Vec<Value> = roots
         .into_iter()
         .map(|root| visit(root, None, &children, &mut rendered))
-        .collect()
+        .collect();
+    let mut documents: Vec<&Value> = graph
+        .nodes
+        .iter()
+        .filter(|node| is_root_label(node))
+        .collect();
+    documents.sort_by(|a, b| tree_order(a, b));
+    for node in documents {
+        let id = reference(&node["ref"]);
+        if rendered.contains(id) {
+            continue;
+        }
+        if let Some(entry) = cycle_entry(id, &parents, &by_ref) {
+            if !rendered.contains(reference(&entry["ref"])) {
+                forest.push(visit(entry, None, &children, &mut rendered));
+            }
+        }
+    }
+    forest
 }
 
 pub(crate) async fn full_graph(
@@ -826,5 +864,35 @@ mod tests {
         sorted.reverse();
         sorted.sort_by(|a, b| locale_compare(a, b));
         assert_eq!(sorted, node);
+    }
+
+    #[test]
+    fn a_cycle_of_links_stays_in_the_tree() {
+        // A case justified by a feedback that informs its own PRD: no node of the three lacks a parent.
+        let node = |id: &str, label: &str| json!({ "ref": id, "label": label });
+        let edge = |from: &str, to: &str| json!({ "from": from, "to": to, "type": "X" });
+        let graph = Subgraph {
+            nodes: vec![
+                node("BC-001", "Feature"),
+                node("FB-001", "Feedback"),
+                node("FR-001", "Feature"),
+                node("PRD-001", "Feature"),
+            ],
+            edges: vec![
+                edge("BC-001", "FB-001"),
+                edge("FB-001", "PRD-001"),
+                edge("PRD-001", "BC-001"),
+                edge("FR-001", "PRD-001"),
+            ],
+        };
+        let forest = build_forest(&graph);
+        // It is opened at the first of the cycle, not at what hangs from it.
+        assert_eq!(forest.len(), 1);
+        assert_eq!(forest[0]["ref"], "BC-001");
+        let prd = &forest[0]["children"][0];
+        assert_eq!(prd["ref"], "PRD-001");
+        assert_eq!(prd["children"][0]["ref"], "FR-001");
+        assert_eq!(prd["children"][1]["ref"], "FB-001");
+        assert_eq!(prd["children"][1]["children"][0]["repeated"], true);
     }
 }
