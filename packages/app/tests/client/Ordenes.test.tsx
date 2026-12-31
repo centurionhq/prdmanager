@@ -384,7 +384,7 @@ describe('Ordenes', () => {
     vi.spyOn(client, 'completeWorkOrder').mockRejectedValue(new ApiClientError(409, 'conflict', 'la orden ya está hecha'));
     const modal = await submitCompletion();
 
-    expect((await within(modal).findByRole('alert')).textContent).toBe('la orden ya está hecha');
+    expect((await within(modal).findByRole('alert')).textContent).toBe('No se pudo completar porque choca con el estado actual. Detalle: la orden ya está hecha');
   });
 
   it('says the commit is declared, needs no CI wait and takes the full sha when unknown', async () => {
@@ -531,7 +531,7 @@ describe('Ordenes', () => {
     await fillArchiveForm(modal);
     await userEvent.click(within(modal).getByRole('button', { name: 'Cancelar orden' }));
 
-    expect(await screen.findByText('No tenés permiso para archivar órdenes en este proyecto.')).toBeTruthy();
+    expect(await screen.findByText('No tenés permiso para hacer esto.')).toBeTruthy();
   });
 
   it('explains that orders are generated from a blueprint checklist and offers «Ir a Construir»', async () => {
@@ -670,7 +670,7 @@ describe('Ordenes', () => {
 
     expect(await within(modal).findByRole('alert')).toHaveProperty(
       'textContent',
-      'No tenés permiso para archivar órdenes en este proyecto.',
+      'No tenés permiso para hacer esto.',
     );
     expect(list.mock.calls.length).toBe(1);
     expect(screen.getByRole('group', { name: 'Acciones en lote' })).toBeTruthy();

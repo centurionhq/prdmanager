@@ -48,6 +48,7 @@ import { InviteMemberForm } from './InviteMemberForm.js';
 import { useOrgShellContext } from './OrgShell.js';
 import { PersonCell } from './miembros/PersonCell.js';
 import styles from './OrgMembersSettings.module.css';
+import { memberMessages } from './members.messages.js';
 
 /** D3 (WO-718): one dialog, so one state. `role` is the plate's second line for a member; an invitation's is
  * fixed ("Invitación pendiente"), which is what it is. */
@@ -57,19 +58,19 @@ type ConfirmTarget =
 
 /** Copy of the two destructive gestures this screen confirms (WO-718): short title, the consequence as the
  * description, and the resource named by the dialog's own plate. Never a consequence the product does not have. */
-const REMOVE_MEMBER_COPY = {
-  title: 'Quitar de la organización',
-  description: 'Pierde el acceso a todos los proyectos de la organización. Podés volver a invitarlo cuando quieras.',
-  confirmLabel: 'Quitar',
-  busyLabel: 'Quitando',
-} as const;
+function removeMemberCopy() {
+  const t = memberMessages();
+  return { title: t.removeFromOrg, description: t.removeFromOrgDescription, confirmLabel: t.remove, busyLabel: t.removing };
+}
 
-const REVOKE_INVITE_COPY = {
-  title: 'Revocar invitación',
-  description: 'El enlace que le mandaste deja de funcionar. Podés invitarlo de nuevo cuando quieras.',
-  confirmLabel: 'Revocar invitación',
-  busyLabel: 'Revocando',
-} as const;
+function revokeInviteCopy() {
+  const t = memberMessages();
+  return { title: t.revokeInvite, description: t.revokeInviteDescription, confirmLabel: t.revokeInvite, busyLabel: t.revoking };
+}
+
+function invitationStatusLabel(status: string): string {
+  return (memberMessages().invitationStatus as Readonly<Record<string, string>>)[status] ?? status;
+}
 
 interface Loaded {
   members: OrganizationMember[];
@@ -92,6 +93,7 @@ async function countProjectsByMember(orgSlug: string, projects: ProjectSummary[]
 }
 
 export function OrgMembersSettings(): ReactElement {
+  const t = memberMessages();
   const { orgSlug, currentOrg } = useOrgShellContext();
   const canManage = isOrgAdmin(currentOrg.role);
   const [data, setData] = useState<Loaded | null>(null);
@@ -104,7 +106,7 @@ export function OrgMembersSettings(): ReactElement {
   const [confirmTarget, setConfirmTarget] = useState<ConfirmTarget | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
-  useDocumentTitle(`Miembros de ${currentOrg.name}`);
+  useDocumentTitle(t.orgTitle(currentOrg.name));
 
   async function reload(): Promise<void> {
     try {
@@ -191,7 +193,7 @@ export function OrgMembersSettings(): ReactElement {
     setRowError(null);
     try {
       await resendInvitation(orgSlug, invitationId);
-      showToast('Invitación reenviada');
+      showToast(t.resent);
     } catch (err) {
       setRowError(errorMessage(err));
     }
@@ -201,7 +203,7 @@ export function OrgMembersSettings(): ReactElement {
     setRowError(null);
     try {
       const result = await approveAccessRequest(orgSlug, request.id);
-      showToast(result?.alreadyMember === true ? `${request.email} ya es miembro: no se creó una invitación nueva.` : `Invitación enviada a ${request.email}`);
+      showToast(result?.alreadyMember === true ? t.alreadyMember(request.email) : t.sentTo(request.email));
       await reload();
     } catch (err) {
       setRowError(errorMessage(err));
@@ -232,30 +234,30 @@ export function OrgMembersSettings(): ReactElement {
   const ROLE_OPTIONS = ORG_ROLES.map((r) => ({ value: r, label: orgRoleLabel(r) }));
 
   const memberColumns: readonly DataTableColumn<OrganizationMember>[] = [
-    { key: 'person', header: 'Persona', render: (member) => <PersonCell name={member.name} email={member.email} you={member.userId === data.currentUserId} />, sortValue: (member) => member.name },
+    { key: 'person', header: t.person, render: (member) => <PersonCell name={member.name} email={member.email} you={member.userId === data.currentUserId} />, sortValue: (member) => member.name },
     {
       key: 'role',
-      header: 'Rol',
+      header: t.role,
       render: (member) =>
         canManage ? (
-          <SelectField label={`Rol de ${member.email}`} hideLabel value={member.role} options={ROLE_OPTIONS} onChange={(value) => void handleRoleChange(member.userId, value as OrgRole)} />
+          <SelectField label={t.roleOf(member.email)} hideLabel value={member.role} options={ROLE_OPTIONS} onChange={(value) => void handleRoleChange(member.userId, value as OrgRole)} />
         ) : (
           orgRoleLabel(member.role)
         ),
     },
-    { key: 'projects', header: 'Proyectos', align: 'end', render: (member) => data.projectCountByUserId.get(member.userId) ?? 0 },
+    { key: 'projects', header: t.projects, align: 'end', render: (member) => data.projectCountByUserId.get(member.userId) ?? 0 },
     ...(canManage
       ? [
           {
             key: 'actions',
-            header: 'Acciones',
+            header: t.actionsColumn,
             align: 'end' as const,
             render: (member: OrganizationMember) =>
               member.userId === data.currentUserId ? (
-                <span className={styles.cannotRemove}>No podés quitarte</span>
+                <span className={styles.cannotRemove}>{t.cannotRemoveSelf}</span>
               ) : (
-                <Button type="button" variant="destructive" size="sm" aria-label={`Quitar a ${member.email}`} onClick={() => askConfirmation({ kind: 'member', id: member.userId, email: member.email, role: member.role })}>
-                  Quitar
+                <Button type="button" variant="destructive" size="sm" aria-label={t.removeNamed(member.email)} onClick={() => askConfirmation({ kind: 'member', id: member.userId, email: member.email, role: member.role })}>
+                  {t.remove}
                 </Button>
               ),
           },
@@ -264,23 +266,23 @@ export function OrgMembersSettings(): ReactElement {
   ];
 
   const invitationColumns: readonly DataTableColumn<InvitationSummary>[] = [
-    { key: 'email', header: 'Email', render: (invitation) => invitation.email },
-    { key: 'role', header: 'Rol', render: (invitation) => orgRoleLabel(invitation.role) },
-    { key: 'status', header: 'Estado', render: (invitation) => invitation.status },
-    { key: 'expires', header: 'Vence', render: (invitation) => formatDate(invitation.expiresAt) },
+    { key: 'email', header: t.email, render: (invitation) => invitation.email },
+    { key: 'role', header: t.role, render: (invitation) => orgRoleLabel(invitation.role) },
+    { key: 'status', header: t.status, render: (invitation) => invitationStatusLabel(invitation.status) },
+    { key: 'expires', header: t.expires, render: (invitation) => formatDate(invitation.expiresAt) },
     {
       key: 'actions',
-      header: 'Acciones',
+      header: t.actionsColumn,
       align: 'end',
       render: (invitation) => (
         <span className={styles.rowActions}>
           {invitation.status === 'pending' ? (
-            <Button type="button" variant="ghost" size="sm" aria-label={`Reenviar a ${invitation.email}`} onClick={() => void handleResend(invitation.id)}>
-              Reenviar
+            <Button type="button" variant="ghost" size="sm" aria-label={t.resendTo(invitation.email)} onClick={() => void handleResend(invitation.id)}>
+              {t.resend}
             </Button>
           ) : null}
-          <Button type="button" variant="destructive" size="sm" aria-label={`Revocar la invitación de ${invitation.email}`} onClick={() => askConfirmation({ kind: 'invite', id: invitation.id, email: invitation.email })}>
-            Revocar
+          <Button type="button" variant="destructive" size="sm" aria-label={t.revokeInviteOf(invitation.email)} onClick={() => askConfirmation({ kind: 'invite', id: invitation.id, email: invitation.email })}>
+            {t.revoke}
           </Button>
         </span>
       ),
@@ -288,20 +290,20 @@ export function OrgMembersSettings(): ReactElement {
   ];
 
   const accessRequestColumns: readonly DataTableColumn<AccessRequest>[] = [
-    { key: 'person', header: 'Persona', render: (r) => (r.name ? `${r.name} · ${r.email}` : r.email), sortValue: (r) => r.email },
-    { key: 'message', header: 'Mensaje', render: (r) => r.message ?? 'Sin mensaje' },
-    { key: 'createdAt', header: 'Cuándo', render: (r) => formatDateTime(r.createdAt) },
+    { key: 'person', header: t.person, render: (r) => (r.name ? `${r.name} · ${r.email}` : r.email), sortValue: (r) => r.email },
+    { key: 'message', header: t.message, render: (r) => r.message ?? t.noMessage },
+    { key: 'createdAt', header: t.when, render: (r) => formatDateTime(r.createdAt) },
     {
       key: 'actions',
-      header: 'Acciones',
+      header: t.actionsColumn,
       align: 'end',
       render: (r) => (
         <span className={styles.rowActions}>
-          <Button type="button" variant="primary" size="sm" aria-label={`Aprobar la solicitud de ${r.email}`} onClick={() => void handleApprove(r)}>
-            Aprobar
+          <Button type="button" variant="primary" size="sm" aria-label={t.approveNamed(r.email)} onClick={() => void handleApprove(r)}>
+            {t.approve}
           </Button>
-          <Button type="button" variant="destructive" size="sm" aria-label={`Rechazar la solicitud de ${r.email}`} onClick={() => setRejectTarget(r)}>
-            Rechazar
+          <Button type="button" variant="destructive" size="sm" aria-label={t.rejectNamed(r.email)} onClick={() => setRejectTarget(r)}>
+            {t.reject}
           </Button>
         </span>
       ),
@@ -310,71 +312,71 @@ export function OrgMembersSettings(): ReactElement {
 
   // One dialog, two resources: the invite wording never claims irreversibility, because a person can always be
   // invited again (P5). The member copy is the default so the always-mounted dialog has real copy when closed.
-  const confirmCopy = confirmTarget?.kind === 'invite' ? REVOKE_INVITE_COPY : REMOVE_MEMBER_COPY;
+  const confirmCopy = confirmTarget?.kind === 'invite' ? revokeInviteCopy() : removeMemberCopy();
 
   return (
     <div className={styles.screen}>
       <PageHeader
-        title={`Miembros de ${currentOrg.name}`}
-        subtitle="Quién es parte de la organización y a qué proyectos accede."
+        title={t.orgTitle(currentOrg.name)}
+        subtitle={t.orgSubtitle}
         actions={
           canManage ? (
             <Button type="button" variant="primary" onClick={() => setInviting(true)}>
-              Invitar persona
+              {t.invitePerson}
             </Button>
           ) : undefined
         }
       />
       <FormError message={rowError} />
-      <DataTable caption="Miembros de la organización" columns={memberColumns} rows={data.members} getRowId={(member) => member.userId} />
+      <DataTable caption={t.orgMembersCaption} columns={memberColumns} rows={data.members} getRowId={(member) => member.userId} />
 
       {canManage ? (
         <>
           <section className={styles.invitations} aria-labelledby="org-invitations-title">
             <h2 id="org-invitations-title" className={styles.sectionTitle}>
-              Invitaciones pendientes
+              {t.pendingInvitations}
             </h2>
             {data.invitations.length === 0 ? (
-              <p className={styles.empty}>No hay invitaciones pendientes.</p>
+              <p className={styles.empty}>{t.noInvitations}</p>
             ) : (
-              <DataTable caption="Invitaciones pendientes" columns={invitationColumns} rows={data.invitations} getRowId={(invitation) => invitation.id} />
+              <DataTable caption={t.pendingInvitations} columns={invitationColumns} rows={data.invitations} getRowId={(invitation) => invitation.id} />
             )}
           </section>
 
           <section className={styles.accessRequests} aria-labelledby="org-access-requests-title">
             <h2 id="org-access-requests-title" className={styles.sectionTitle}>
-              Solicitudes de acceso
+              {t.accessRequests}
             </h2>
             {data.accessRequests.length === 0 ? (
-              <p className={styles.empty}>No hay solicitudes de acceso pendientes.</p>
+              <p className={styles.empty}>{t.noAccessRequests}</p>
             ) : (
-              <DataTable caption="Solicitudes de acceso" columns={accessRequestColumns} rows={data.accessRequests} getRowId={(r) => r.id} />
+              <DataTable caption={t.accessRequests} columns={accessRequestColumns} rows={data.accessRequests} getRowId={(r) => r.id} />
             )}
           </section>
 
           <Modal
             open={rejectTarget !== null}
-            title="Rechazar solicitud"
-            description={rejectTarget ? `La solicitud de ${rejectTarget.email} no va a generar una invitación.` : undefined}
+            title={t.rejectTitle}
+            description={rejectTarget ? t.rejectDescription(rejectTarget.email) : undefined}
             onClose={closeRejectDialog}
             footer={
               <>
                 <Button type="button" variant="secondary" onClick={closeRejectDialog}>
-                  Cancelar
+                  {t.cancel}
                 </Button>
                 <Button type="button" variant="destructive" onClick={() => void handleReject()}>
-                  Rechazar
+                  {t.reject}
                 </Button>
               </>
             }
           >
             <div className={styles.field}>
-              <label htmlFor="reject-reason">Motivo (opcional)</label>
+              <label htmlFor="reject-reason">{t.reason}</label>
               <textarea id="reject-reason" className={styles.textarea} maxLength={500} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} />
             </div>
           </Modal>
 
-          <Modal open={inviting} title="Invitar miembro" description="Le mandamos un enlace para que se sume a la organización." onClose={() => setInviting(false)}>
+          <Modal open={inviting} title={t.inviteMember} description={t.inviteDescription} onClose={() => setInviting(false)}>
             <InviteMemberForm
               orgSlug={orgSlug}
               projects={data.projects}
@@ -391,7 +393,7 @@ export function OrgMembersSettings(): ReactElement {
             open={confirmTarget !== null}
             title={confirmCopy.title}
             description={confirmCopy.description}
-            resource={confirmTarget ? { name: confirmTarget.email, meta: confirmTarget.kind === 'member' ? orgRoleLabel(confirmTarget.role) : 'Invitación pendiente' } : undefined}
+            resource={confirmTarget ? { name: confirmTarget.email, meta: confirmTarget.kind === 'member' ? orgRoleLabel(confirmTarget.role) : t.pendingInvitation } : undefined}
             confirmLabel={confirmCopy.confirmLabel}
             busyLabel={confirmCopy.busyLabel}
             error={confirmError}

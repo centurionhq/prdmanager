@@ -18,6 +18,7 @@
  * `better-auth`'s own errors are built from).
  */
 import { ApiClientError, type ApiErrorCode } from './api-client-error.js';
+import { apiMessages } from './api.messages.js';
 
 const CSRF_TOKEN_URL = '/api/app/csrf-token';
 const CSRF_HEADER = 'x-csrf-token';
@@ -172,7 +173,7 @@ export async function buildFetchInit(path: string, options: RequestOptions, incl
 /** The answer and its parsed body; with `timeoutMs`, both have to arrive within it. */
 async function send(path: string, init: RequestInit, timeoutMs: number | undefined): Promise<{ response: Response; body: unknown }> {
   const signal = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
-  const timedOut = () => new ApiClientError(0, 'unknown', 'El servidor tardó demasiado en responder. Probá de nuevo.');
+  const timedOut = () => new ApiClientError(0, 'request_timeout', apiMessages().codes.request_timeout);
   let response: Response;
   try {
     response = await fetch(path, signal ? { ...init, signal } : init);
@@ -229,7 +230,8 @@ export async function authRequest<T>(path: string, options: RequestOptions = {})
 
   if (!response.ok) {
     if (isAuthErrorBody(body)) {
-      throw new ApiClientError(response.status, 'unknown', body.message);
+      // better-auth's own code (`INVALID_EMAIL_OR_PASSWORD`, ...) is what `errorMessage` translates.
+      throw new ApiClientError(response.status, body.code ?? 'unknown', body.message);
     }
     throw new ApiClientError(response.status, 'unknown', `request to ${path} failed with status ${response.status}`);
   }

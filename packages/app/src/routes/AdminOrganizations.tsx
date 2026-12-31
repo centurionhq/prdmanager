@@ -29,6 +29,7 @@ import { Modal } from '../components/index.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import dashboardStyles from '../styles/dashboard.module.css';
 import styles from '../styles/forms.module.css';
+import { accessMessages } from './access.messages.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const CREATE_ORG_FORM_ID = 'admin-create-org-form';
@@ -40,6 +41,7 @@ function CreateOrganizationForm({
   onCreated: (org: AdminOrganizationSummary, ownerEmail: string) => void;
   onSubmittingChange: (submitting: boolean) => void;
 }): ReactElement {
+  const t = accessMessages();
   const [name, setName] = useState('');
   const [slug, setSlug] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
@@ -73,7 +75,7 @@ function CreateOrganizationForm({
   return (
     <form id={CREATE_ORG_FORM_ID} className={styles.field} onSubmit={handleSubmit} noValidate>
       <div className={styles.field}>
-        <label htmlFor="admin-org-name">Nombre</label>
+        <label htmlFor="admin-org-name">{t.name}</label>
         <input
           id="admin-org-name"
           type="text"
@@ -86,7 +88,7 @@ function CreateOrganizationForm({
         />
         {touched && !nameValid && (
           <span id="admin-org-name-hint" className={styles.hint}>
-            Ingresá un nombre.
+            {t.nameRequired}
           </span>
         )}
       </div>
@@ -104,12 +106,12 @@ function CreateOrganizationForm({
         />
         {touched && !slugValid && (
           <span id="admin-org-slug-hint" className={styles.hint}>
-            Minúsculas, números y guiones simples (coincide con {PROJECT_SLUG_PATTERN.source}).
+            {t.admin.slugRule(PROJECT_SLUG_PATTERN.source)}
           </span>
         )}
       </div>
       <div className={styles.field}>
-        <label htmlFor="admin-org-owner-email">Email del owner</label>
+        <label htmlFor="admin-org-owner-email">{t.admin.ownerEmail}</label>
         <input
           id="admin-org-owner-email"
           type="email"
@@ -122,23 +124,24 @@ function CreateOrganizationForm({
         />
         {touched && !emailValid && (
           <span id="admin-org-owner-email-hint" className={styles.hint}>
-            Ingresá un email válido.
+            {t.emailInvalid}
           </span>
         )}
       </div>
-      <p className={styles.hint}>El owner recibe una invitación por email. El contenido de esta organización se procesa con DeepSeek.</p>
+      <p className={styles.hint}>{t.admin.disclosure}</p>
       <FormError message={error} />
     </form>
   );
 }
 
 export function AdminOrganizations(): ReactElement {
+  const t = accessMessages();
   const [organizations, setOrganizations] = useState<AdminOrganizationSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
-  useDocumentTitle('Organizaciones');
+  useDocumentTitle(t.admin.title);
 
   useEffect(() => {
     listAllOrganizationsAsSuperadmin()
@@ -152,26 +155,26 @@ export function AdminOrganizations(): ReactElement {
     // SDD-006 "Dashboard (shell)": "Al crear una organización se informa que el contenido se procesa
     // con DeepSeek" — the create response carries no such flag today, so this is a static disclosure
     // rather than a server-supplied notice (checked first; see the WO-120 report).
-    setNotice(`Se invitó a ${ownerEmail} como owner. El contenido de esta organización se procesará automáticamente con DeepSeek.`);
+    setNotice(t.admin.invited(ownerEmail));
   }
 
   return (
     <div className={dashboardStyles.content}>
       <div className={styles.actions}>
-        <h1 className={styles.title}>Organizaciones</h1>
+        <h1 className={styles.title}>{t.admin.title}</h1>
         <button type="button" className={styles.primaryButton} onClick={() => setCreateOpen(true)}>
-          Crear organización
+          {t.admin.create}
         </button>
       </div>
       <FormError message={error} />
       {notice && <p className={styles.success}>{notice}</p>}
-      {!organizations && !error && <LoadingState label="Cargando organizaciones…" />}
+      {!organizations && !error && <LoadingState label={t.admin.loading} />}
       {organizations && (
         <div className={styles.tableWrap}>
           <table className={styles.table}>
             <thead>
               <tr>
-                <th>Nombre</th>
+                <th>{t.name}</th>
                 <th>Slug</th>
               </tr>
             </thead>
@@ -184,7 +187,7 @@ export function AdminOrganizations(): ReactElement {
               ))}
               {organizations.length === 0 && (
                 <tr>
-                  <td colSpan={2}>Todavía no se creó ninguna organización.</td>
+                  <td colSpan={2}>{t.admin.empty}</td>
                 </tr>
               )}
             </tbody>
@@ -194,15 +197,15 @@ export function AdminOrganizations(): ReactElement {
 
       <Modal
         open={createOpen}
-        title="Crear organización"
+        title={t.admin.create}
         onClose={() => setCreateOpen(false)}
         footer={
           <>
             <button type="button" className={styles.secondaryButton} onClick={() => setCreateOpen(false)}>
-              Cancelar
+              {t.cancel}
             </button>
             <button type="submit" form={CREATE_ORG_FORM_ID} className={styles.primaryButton} disabled={submitting}>
-              Crear e invitar
+              {t.admin.submit}
             </button>
           </>
         }

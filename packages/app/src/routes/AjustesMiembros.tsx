@@ -17,6 +17,7 @@ import { FormError } from '../components/FormError.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { ProjectMembersSection } from './ProjectMembersSection.js';
 import { useProjectShellContext } from './ProjectShell.js';
+import { ajustesMessages } from './ajustes.messages.js';
 
 interface Loaded {
   members: ProjectMemberDto[];
@@ -28,7 +29,7 @@ export function AjustesMiembros(): ReactElement {
   const { orgSlug, projectSlug, subject } = useProjectShellContext();
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useDocumentTitle('Ajustes · miembros');
+  useDocumentTitle(ajustesMessages().membersDocumentTitle);
 
   async function reload(): Promise<void> {
     try {

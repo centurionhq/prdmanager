@@ -9,13 +9,15 @@ import { Notice } from '../components/index.js';
 import { CiTokensSection } from './CiTokensSection.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useProjectShellContext } from './ProjectShell.js';
+import { ajustesMessages } from './ajustes.messages.js';
 
 export function AjustesTokens(): ReactElement {
+  const t = ajustesMessages().tokens;
   const { orgSlug, projectSlug, subject } = useProjectShellContext();
-  useDocumentTitle('Ajustes · tokens de CI');
+  useDocumentTitle(t.ciDocumentTitle);
 
   if (!can(subject, 'manage_ci_tokens')) {
-    return <Notice>No tenés permiso para gestionar tokens de CI en este proyecto.</Notice>;
+    return <Notice>{t.noPermission}</Notice>;
   }
 
   return <CiTokensSection orgSlug={orgSlug} projectSlug={projectSlug} />;

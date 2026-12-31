@@ -1,5 +1,6 @@
 /** Server-sent events read off a `fetch` response: frames can be split anywhere between chunks. */
 import { ApiClientError, type ApiErrorCode } from './api-client-error.js';
+import { apiMessages } from './api.messages.js';
 
 function drainFrames(buffer: string, onData: (data: unknown) => void): string {
   let rest = buffer;
@@ -31,7 +32,7 @@ export async function readSseStream(response: Response, onData: (data: unknown) 
   for (;;) {
     const { done, value } = await reader.read().catch((error: unknown) => {
       if (error instanceof DOMException && error.name === 'AbortError') throw error;
-      throw new ApiClientError(response.status, 'stream_interrupted', 'Se cortó la conexión con el servidor.');
+      throw new ApiClientError(response.status, 'stream_interrupted', apiMessages().codes.stream_interrupted);
     });
     if (done) break;
     buffer = drainFrames(buffer + decoder.decode(value, { stream: true }), onData);

@@ -88,7 +88,7 @@ describe('AjustesGeneral', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
 
-    expect(await screen.findByText('invalid branch')).toBeTruthy();
+    expect(await screen.findByText('Hay datos que no son válidos. Detalle: invalid branch')).toBeTruthy();
   });
 
   it('shows the nine settings fields with their values', () => {

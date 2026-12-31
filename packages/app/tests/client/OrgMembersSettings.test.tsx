@@ -140,7 +140,7 @@ describe('OrgMembersSettings', () => {
   it('surfaces a server error (e.g. last-owner rule) without crashing the page', async () => {
     vi.spyOn(client, 'listOrganizationMembers').mockResolvedValue(MEMBERS);
     vi.spyOn(client, 'listOrganizationInvitations').mockResolvedValue([]);
-    vi.spyOn(client, 'removeOrganizationMember').mockRejectedValue(new client.ApiClientError(403, 'forbidden', 'cannot remove the last owner'));
+    vi.spyOn(client, 'removeOrganizationMember').mockRejectedValue(new client.ApiClientError(403, 'forbidden', 'the last owner cannot be removed or demoted'));
     renderPage('admin');
 
     await screen.findByText('owner@example.test');
@@ -149,7 +149,7 @@ describe('OrgMembersSettings', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Quitar' }));
 
     // The error stays inside the dialog — no toast, no screen-level banner — with the action as "Reintentar".
-    expect(await screen.findByRole('alert')).toHaveProperty('textContent', expect.stringContaining('cannot remove the last owner'));
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', expect.stringContaining('No se puede quitar ni degradar al último dueño.'));
     expect(screen.getByRole('dialog', { name: 'Quitar de la organización' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy();
   });

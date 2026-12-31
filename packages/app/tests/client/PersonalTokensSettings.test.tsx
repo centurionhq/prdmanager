@@ -178,14 +178,14 @@ describe('PersonalTokensSettings', () => {
 
   it('keeps a failed revoke inside the dialog instead of replacing the whole screen', async () => {
     vi.spyOn(client, 'listPersonalTokens').mockResolvedValue([TOKEN]);
-    vi.spyOn(client, 'revokePersonalToken').mockRejectedValue(new client.ApiClientError(500, 'server_error', 'no pudimos revocar el token'));
+    vi.spyOn(client, 'revokePersonalToken').mockRejectedValue(new client.ApiClientError(500, 'internal_error', 'internal error'));
     renderPersonalTokens();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Revocar laptop' }));
     const dialog = await screen.findByRole('dialog', { name: 'Revocar token' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Revocar token' }));
 
-    expect(await screen.findByRole('alert')).toHaveProperty('textContent', expect.stringContaining('no pudimos revocar el token'));
+    expect(await screen.findByRole('alert')).toHaveProperty('textContent', expect.stringContaining('El servidor tuvo un error. Probá de nuevo.'));
     expect(screen.getByRole('dialog', { name: 'Revocar token' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy();
   });

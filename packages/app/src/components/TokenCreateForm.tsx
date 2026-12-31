@@ -11,6 +11,7 @@ import { errorMessage } from '../api/error-message.js';
 import { Button, Panel, TextField } from './index.js';
 import { FormError } from './FormError.js';
 import styles from './TokenCreateForm.module.css';
+import { tokenMessages } from './tokens.messages.js';
 
 const MILLISECONDS_PER_DAY = 24 * 60 * 60 * 1000;
 
@@ -40,6 +41,7 @@ export function TokenCreateForm({
   /** Closes the form without creating anything. */
   onCancel?: () => void;
 }): ReactElement {
+  const t = tokenMessages();
   const [name, setName] = useState('');
   const [scopes, setScopes] = useState<Set<TokenScopeDto>>(new Set());
   const [expiryDate, setExpiryDate] = useState(defaultExpiryDate());
@@ -83,11 +85,11 @@ export function TokenCreateForm({
   return (
     <Panel>
       <form className={styles.form} onSubmit={handleSubmit} noValidate>
-        <h3 className={styles.title}>Nuevo token</h3>
-        <TextField label="Nombre" value={name} onChange={setName} required error={touched && !nameValid ? 'Ingresá un nombre.' : null} />
+        <h3 className={styles.title}>{t.newToken}</h3>
+        <TextField label={t.name} value={name} onChange={setName} required error={touched && !nameValid ? t.nameRequired : null} />
 
         <fieldset className={styles.scopes} aria-describedby={touched && !scopesValid ? 'token-scopes-hint' : undefined}>
-          <legend className={styles.legend}>Scopes</legend>
+          <legend className={styles.legend}>{t.scopes}</legend>
           {availableScopes.map((scope) => (
             <label key={scope} className={styles.scope}>
               <input type="checkbox" checked={scopes.has(scope)} onChange={() => toggleScope(scope)} />
@@ -96,22 +98,22 @@ export function TokenCreateForm({
           ))}
           {touched && !scopesValid ? (
             <p id="token-scopes-hint" role="alert" className={styles.error}>
-              Elegí al menos un scope.
+              {t.scopeRequired}
             </p>
           ) : null}
         </fieldset>
 
-        <TextField label="Vence" type="date" value={expiryDate} onChange={setExpiryDate} required max={defaultExpiryDate()} hint={`Máximo ${MAX_TOKEN_TTL_DAYS} días.`} />
+        <TextField label={t.expires} type="date" value={expiryDate} onChange={setExpiryDate} required max={defaultExpiryDate()} hint={t.maxDays(MAX_TOKEN_TTL_DAYS)} />
 
         <FormError message={error} />
         <div className={styles.actions}>
           {onCancel ? (
             <Button type="button" variant="ghost" onClick={onCancel}>
-              Cancelar
+              {t.cancel}
             </Button>
           ) : null}
           <Button type="submit" variant="primary" disabled={submitting}>
-            Crear token
+            {t.create}
           </Button>
         </div>
       </form>

@@ -24,17 +24,17 @@ import {
 } from '../lib/project-settings-form.js';
 import { useProjectShellContext } from './ProjectShell.js';
 import styles from './AjustesGeneral.module.css';
-
-const NOT_LINKED = 'Sin vincular';
+import { ajustesMessages } from './ajustes.messages.js';
 
 export function AjustesGeneral(): ReactElement {
+  const t = ajustesMessages().general;
   const { orgSlug, projectSlug, project, currentOrg } = useProjectShellContext();
   const [form, setForm] = useState<ProjectSettingsForm>(() => toForm(project.settings));
   const [attempted, setAttempted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
-  useDocumentTitle('Ajustes · general');
+  useDocumentTitle(t.documentTitle);
 
   const errors = attempted ? validateForm(form) : {};
 
@@ -65,30 +65,30 @@ export function AjustesGeneral(): ReactElement {
 
   return (
     <div className={styles.screen}>
-      <SectionHeader title="General" subtitle="Datos del proyecto y su rama oficial." />
+      <SectionHeader title={t.title} subtitle={t.subtitle} />
 
       <Panel>
         <form className={styles.form} onSubmit={handleSubmit} noValidate>
-          <SettingsSection title="Identidad del proyecto" description="De dónde es el proyecto. Se ve acá; no se edita.">
-            <ReadOnlyField label="Proyecto" value={project.name} />
-            <ReadOnlyField label="Organización" value={currentOrg.name} />
-            <ReadOnlyField label="Identificador" value={project.slug} mono hint={`Es el que usás en los comandos: prdm link ${orgSlug}/${project.slug}.`} />
+          <SettingsSection title={t.identityTitle} description={t.identityDescription}>
+            <ReadOnlyField label={t.project} value={project.name} />
+            <ReadOnlyField label={t.organization} value={currentOrg.name} />
+            <ReadOnlyField label={t.identifier} value={project.slug} mono hint={t.identifierHint(`${orgSlug}/${project.slug}`)} />
           </SettingsSection>
 
-          <SettingsSection title="Rama oficial" description="Cuál es la rama oficial del proyecto.">
+          <SettingsSection title={t.branchTitle} description={t.branchDescription}>
             <TextField
-              label="Rama por defecto"
+              label={t.branch}
               value={form.defaultBranch}
               onChange={(defaultBranch) => patch({ defaultBranch })}
               required
               error={errors.defaultBranch}
-              hint="La baseline oficial de drift se calcula sobre esta rama."
+              hint={t.branchHint}
             />
           </SettingsSection>
 
           <SettingsSection
-            title="Carpetas por tipo de documento"
-            description="La carpeta de cada tipo dentro del proyecto. Vacío = se usa la carpeta por defecto del proyecto."
+            title={t.foldersTitle}
+            description={t.foldersDescription}
           >
             <div className={styles.grid}>
               {FOLDER_FIELDS.map(({ kind, label }) => (
@@ -104,116 +104,116 @@ export function AjustesGeneral(): ReactElement {
             </div>
           </SettingsSection>
 
-          <SettingsSection title="Archivos ignorados" description="Lo que el escáner saltea al buscar documentos.">
+          <SettingsSection title={t.ignoredTitle} description={t.ignoredDescription}>
             <TextField
-              label="Patrones ignorados"
+              label={t.patterns}
               value={form.ignore}
               onChange={(ignore) => patch({ ignore })}
               multiline
               rows={4}
               mono
-              hint="Un patrón por línea. Se comparan como glob contra la ruta de cada archivo."
+              hint={t.patternsHint}
             />
           </SettingsSection>
 
-          <SettingsSection title="Reglas de git" description="Qué se exige a los commits que tocan el proyecto.">
+          <SettingsSection title={t.gitTitle} description={t.gitDescription}>
             <TextField
-              label="Commits a mirar"
+              label={t.maxCommits}
               value={form.git.maxCommits}
               onChange={(maxCommits) => patch({ git: { ...form.git, maxCommits } })}
               inputMode="numeric"
               error={errors['git.maxCommits']}
-              hint="Cuántos commits hacia atrás mira el escaneo."
+              hint={t.maxCommitsHint}
             />
             <TextField
-              label="Exigir el trailer desde"
+              label={t.since}
               value={form.git.enforceRefsSince}
               onChange={(enforceRefsSince) => patch({ git: { ...form.git, enforceRefsSince } })}
               mono
               error={errors['git.enforceRefsSince']}
-              hint="Un sha de 7 a 40 caracteres hexadecimales. Vacío = se exige desde siempre; con un sha, los commits anteriores quedan exentos."
+              hint={t.sinceHint}
             />
             <CheckboxField
-              label="Exigir el trailer «Refs:» en cada commit que toca una ruta gobernada."
+              label={t.enforce}
               checked={form.git.enforceRefs}
               onChange={(enforceRefs) => patch({ git: { ...form.git, enforceRefs } })}
             />
           </SettingsSection>
 
-          <SettingsSection title="Triaje automático" description="Cuándo un feedback se enlaza solo a una feature.">
+          <SettingsSection title={t.triageTitle} description={t.triageDescription}>
             <div className={styles.grid}>
               <TextField
-                label="Puntaje mínimo del candidato"
+                label={t.minScore}
                 value={form.triage.autoLinkMinScore}
                 onChange={(autoLinkMinScore) => patch({ triage: { ...form.triage, autoLinkMinScore } })}
                 inputMode="decimal"
                 error={errors['triage.autoLinkMinScore']}
-                hint="El mejor candidato tiene que llegar a este puntaje para enlazarse solo. Más alto = menos enlaces automáticos."
+                hint={t.minScoreHint}
               />
               <TextField
-                label="Ventaja sobre el segundo"
+                label={t.margin}
                 value={form.triage.autoLinkMargin}
                 onChange={(autoLinkMargin) => patch({ triage: { ...form.triage, autoLinkMargin } })}
                 inputMode="decimal"
                 error={errors['triage.autoLinkMargin']}
-                hint="Cuántas veces tiene que superar el primero al segundo. Más alto = sólo enlaza si hay un ganador claro."
+                hint={t.marginHint}
               />
               <TextField
-                label="Candidatas a comparar"
+                label={t.maxCandidates}
                 value={form.triage.maxCandidates}
                 onChange={(maxCandidates) => patch({ triage: { ...form.triage, maxCandidates } })}
                 inputMode="numeric"
                 error={errors['triage.maxCandidates']}
-                hint="Cuántas features se buscan por cada texto. Más alto = más opciones para elegir a mano."
+                hint={t.maxCandidatesHint}
               />
               <TextField
-                label="Términos en común"
+                label={t.minTerms}
                 value={form.triage.minMatchedTerms}
                 onChange={(minMatchedTerms) => patch({ triage: { ...form.triage, minMatchedTerms } })}
                 inputMode="numeric"
                 error={errors['triage.minMatchedTerms']}
-                hint="Cuántos términos del texto tiene que compartir el candidato para confirmar el enlace. Más alto = más exigente."
+                hint={t.minTermsHint}
               />
             </div>
           </SettingsSection>
 
           <SettingsSection
-            title="Lo que decide otro proceso"
-            description="Se ve acá para entender el proyecto; no se edita desde el dashboard."
+            title={t.otherTitle}
+            description={t.otherDescription}
           >
             <ReadOnlyField
-              label="Documentos exentos del baseline"
-              value={grandfathered === '' ? 'Ninguno' : grandfathered}
+              label={t.grandfathered}
+              value={grandfathered === '' ? t.none : grandfathered}
               mono={grandfathered !== ''}
-              note="No se edita acá"
-              hint="Lo escribe el re-baseline de drift cuando exime un documento del baseline oficial."
+              note={t.notEditable}
+              hint={t.grandfatheredHint}
             />
             <ReadOnlyField
-              label="Repositorio de GitHub"
-              value={form.githubRepository === '' ? NOT_LINKED : form.githubRepository}
+              label={t.repository}
+              value={form.githubRepository === '' ? t.notLinked : form.githubRepository}
               mono
-              note="No se edita acá"
-              hint="Lo escribe la vinculación con GitHub (la app de GitHub), no el dashboard."
+              note={t.notEditable}
+              hint={t.repositoryHint}
             />
             <div className={styles.grid}>
               <ReadOnlyField
-                label="Id del repositorio"
-                value={form.githubRepositoryId === '' ? NOT_LINKED : form.githubRepositoryId}
+                label={t.repositoryId}
+                value={form.githubRepositoryId === '' ? t.notLinked : form.githubRepositoryId}
                 mono
-                hint="Lo escribe la vinculación con GitHub."
+                hint={t.linkHint}
               />
               <ReadOnlyField
-                label="Id del dueño en GitHub"
-                value={form.githubOwnerId === '' ? NOT_LINKED : form.githubOwnerId}
+                label={t.ownerId}
+                value={form.githubOwnerId === '' ? t.notLinked : form.githubOwnerId}
                 mono
-                hint="Lo escribe la vinculación con GitHub."
+                hint={t.linkHint}
               />
             </div>
             <ReadOnlyField
-              label="Versión del algoritmo de hash"
+              label={t.hashVersion}
               value={form.hashAlgoVersion}
               mono
-              hint="Lo fija el pipeline al calcular el hash de cada documento."
+              hint={t.hashHint}
             />
           </SettingsSection>
 
@@ -221,11 +221,11 @@ export function AjustesGeneral(): ReactElement {
           <div className={styles.actions}>
             {saved ? (
               <p role="status" className={styles.saved}>
-                Guardado.
+                {t.saved}
               </p>
             ) : null}
             <Button type="submit" variant="primary" disabled={submitting}>
-              Guardar
+              {t.save}
             </Button>
           </div>
         </form>

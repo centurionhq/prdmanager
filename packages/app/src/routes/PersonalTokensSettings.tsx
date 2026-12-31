@@ -27,8 +27,10 @@ import { TokenSecretPanel } from '../components/TokenSecretPanel.js';
 import { TokenTable } from '../components/TokenTable.js';
 import { useShellOrgSlug } from './OrgShell.js';
 import styles from './TokensScreen.module.css';
+import { ajustesMessages } from './ajustes.messages.js';
 
 export function PersonalTokensSettings(): ReactElement {
+  const t = ajustesMessages().tokens;
   const orgSlug = useShellOrgSlug();
   const [tokens, setTokens] = useState<TokenSummaryDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +39,7 @@ export function PersonalTokensSettings(): ReactElement {
   const [revokeTarget, setRevokeTarget] = useState<TokenSummaryDto | null>(null);
   const [revoking, setRevoking] = useState(false);
   const [revokeError, setRevokeError] = useState<string | null>(null);
-  useDocumentTitle('Tokens personales');
+  useDocumentTitle(t.personalTitle);
 
   useEffect(() => {
     let cancelled = false;
@@ -93,12 +95,12 @@ export function PersonalTokensSettings(): ReactElement {
   return (
     <div className={styles.screen}>
       <SectionHeader
-        title="Tokens personales"
-        subtitle="Credenciales tuyas para conectar tu asistente de código. No las compartas: identifican tus cambios."
+        title={t.personalTitle}
+        subtitle={t.personalSubtitle}
         actions={
           creating ? null : (
             <Button type="button" variant="primary" onClick={() => setCreating(true)}>
-              Crear token
+              {t.create}
             </Button>
           )
         }
@@ -110,11 +112,11 @@ export function PersonalTokensSettings(): ReactElement {
 
       <ConfirmDialog
         open={revokeTarget !== null}
-        title="Revocar token"
-        description="Deja de funcionar de inmediato. No se puede deshacer."
+        title={t.revoke}
+        description={t.personalRevokeDescription}
         resource={revokeTarget ? { name: revokeTarget.name, meta: tokenResourceMeta(revokeTarget) } : undefined}
-        confirmLabel="Revocar token"
-        busyLabel="Revocando"
+        confirmLabel={t.revoke}
+        busyLabel={t.revoking}
         error={revokeError}
         pending={revoking}
         onConfirm={() => {

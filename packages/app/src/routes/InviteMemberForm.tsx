@@ -11,6 +11,7 @@ import { errorMessage } from '../api/error-message.js';
 import { Button, SelectField, TextField } from '../components/index.js';
 import { FormError } from '../components/FormError.js';
 import styles from './InviteMemberForm.module.css';
+import { memberMessages } from './members.messages.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -21,7 +22,7 @@ interface GrantDraft {
 }
 
 const orgRoleOptions = (roles: readonly OrgRole[]) => roles.map((r) => ({ value: r, label: orgRoleLabel(r) }));
-const projectRoleOptions = PROJECT_ROLES.map((r) => ({ value: r, label: projectRoleLabel(r) }));
+const projectRoleOptions = () => PROJECT_ROLES.map((r) => ({ value: r, label: projectRoleLabel(r) }));
 
 export function InviteMemberForm({
   orgSlug,
@@ -37,6 +38,7 @@ export function InviteMemberForm({
   onInvited: () => void;
   onCancel?: () => void;
 }): ReactElement {
+  const t = memberMessages();
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<OrgRole>('member');
   const [grants, setGrants] = useState<Record<string, GrantDraft>>({});
@@ -82,12 +84,12 @@ export function InviteMemberForm({
 
   return (
     <form className={styles.form} onSubmit={handleSubmit} noValidate>
-      <TextField label="Email" type="email" value={email} onChange={setEmail} required error={touched && !emailValid ? 'Ingresá un email válido.' : null} />
-      <SelectField label="Rol en la organización" value={role} onChange={(value) => setRole(value as OrgRole)} options={orgRoleOptions(availableRoles)} />
+      <TextField label={t.email} type="email" value={email} onChange={setEmail} required error={touched && !emailValid ? t.emailInvalid : null} />
+      <SelectField label={t.orgRole} value={role} onChange={(value) => setRole(value as OrgRole)} options={orgRoleOptions(availableRoles)} />
 
       {projects.length > 0 ? (
         <fieldset className={styles.projects}>
-          <legend className={styles.legend}>Acceso a proyectos (opcional)</legend>
+          <legend className={styles.legend}>{t.projectAccess}</legend>
           {projects.map((project) => {
             const draft = draftFor(project.id);
             return (
@@ -97,7 +99,7 @@ export function InviteMemberForm({
                   <span>{project.name}</span>
                 </label>
                 {draft.enabled ? (
-                  <SelectField label={`Rol en ${project.name}`} hideLabel value={draft.role} onChange={(value) => updateGrant(project.id, { role: value as ProjectRole })} options={projectRoleOptions} />
+                  <SelectField label={t.roleInProject(project.name)} hideLabel value={draft.role} onChange={(value) => updateGrant(project.id, { role: value as ProjectRole })} options={projectRoleOptions()} />
                 ) : null}
               </div>
             );
@@ -105,16 +107,16 @@ export function InviteMemberForm({
         </fieldset>
       ) : null}
 
-      <p className={styles.note}>Le mandamos un enlace de un solo uso que vence en 7 días.</p>
+      <p className={styles.note}>{t.linkNote}</p>
       <FormError message={error} />
       <div className={styles.actions}>
         {onCancel ? (
           <Button type="button" variant="secondary" onClick={onCancel}>
-            Cancelar
+            {t.cancel}
           </Button>
         ) : null}
         <Button type="submit" variant="primary" disabled={submitting}>
-          Invitar
+          {t.invite}
         </Button>
       </div>
     </form>

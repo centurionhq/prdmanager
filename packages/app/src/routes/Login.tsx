@@ -19,6 +19,7 @@ import { FormError } from '../components/FormError.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useFocusOnChange } from '../hooks/use-focus-on-change.js';
 import styles from '../styles/auth.module.css';
+import { accessMessages } from './access.messages.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 // The server accepts `ACCESS_REQUEST_MESSAGE_MAX_LENGTH` (2000); the cap here is 1000 by product decision (P6).
@@ -26,28 +27,26 @@ const REQUEST_MESSAGE_MAX_LENGTH = 1000;
 const REQUEST_NAME_MAX_LENGTH = 120;
 
 function destinationCopy(destination: LoginDestination | null): { title: string; subtitle: string } {
+  const t = accessMessages().login;
   if (!destination) {
-    return { title: 'Entrá a tu organización', subtitle: 'Entrá con tu cuenta para ver tus organizaciones.' };
+    return { title: t.enterYourOrg, subtitle: t.enterToSee };
   }
   const { orgSlug, projSlug } = destination;
   return {
-    title: `Entrá a ${orgSlug}`,
-    subtitle: projSlug
-      ? `Vas a entrar al proyecto ${projSlug} de la organización ${orgSlug}.`
-      : `Vas a entrar a la organización ${orgSlug}.`,
+    title: t.enterOrg(orgSlug),
+    subtitle: projSlug ? t.enteringProject(projSlug, orgSlug) : t.enteringOrg(orgSlug),
   };
 }
 
 type Step = { kind: 'credentials' } | { kind: 'totp' } | { kind: 'request' } | { kind: 'request-sent' };
 
-const DOCUMENT_TITLES: Record<Step['kind'], string> = {
-  credentials: 'Iniciar sesión',
-  totp: 'Verificación en dos pasos',
-  request: 'Pedir acceso',
-  'request-sent': 'Pedido enviado',
-};
+function documentTitle(kind: Step['kind']): string {
+  const t = accessMessages().login;
+  return { credentials: t.title, totp: t.totpTitle, request: t.requestTitle, 'request-sent': t.sentTitle }[kind];
+}
 
 export function Login(): ReactElement {
+  const t = accessMessages();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const destination = loginDestinationFromNext(searchParams.get('next'));
@@ -125,7 +124,7 @@ export function Login(): ReactElement {
     }
   }
 
-  useDocumentTitle(DOCUMENT_TITLES[step.kind]);
+  useDocumentTitle(documentTitle(step.kind));
 
   if (destination && step.kind === 'request') {
     return (
@@ -164,7 +163,7 @@ export function Login(): ReactElement {
             <p className={styles.subtitle}>{copy.subtitle}</p>
           </div>
           <div className={styles.field}>
-            <label htmlFor="login-email">Email</label>
+            <label htmlFor="login-email">{t.email}</label>
             <input
               id="login-email"
               name="email"
@@ -179,12 +178,12 @@ export function Login(): ReactElement {
             />
             {touched && !emailValid && (
               <span id="login-email-hint" className={styles.hint}>
-                Ingresá un email válido.
+                {t.emailInvalid}
               </span>
             )}
           </div>
           <div className={styles.field}>
-            <label htmlFor="login-password">Contraseña</label>
+            <label htmlFor="login-password">{t.password}</label>
             <input
               id="login-password"
               name="password"
@@ -198,26 +197,26 @@ export function Login(): ReactElement {
           </div>
           <FormError message={error} />
           <button type="submit" className={styles.primaryButton} disabled={submitting}>
-            Entrar
+            {t.login.submit}
           </button>
           <div className={styles.actions}>
             <Link to="/reset-password" className={styles.link}>
-              Olvidé mi contraseña
+              {t.login.forgot}
             </Link>
           </div>
           {destination ? (
             <div className={styles.accessBlock}>
-              <div className={styles.accessLabel}>¿Todavía no tenés acceso?</div>
-              <p className={styles.hint}>Pedíselo a los administradores de {destination.orgSlug}.</p>
+              <div className={styles.accessLabel}>{t.login.noAccess}</div>
+              <p className={styles.hint}>{t.login.askAdmins(destination.orgSlug)}</p>
               <button type="button" className={styles.secondaryButton} onClick={() => setStep({ kind: 'request' })}>
-                Pedir acceso a {destination.orgSlug}
+                {t.login.requestAccessTo(destination.orgSlug)}
               </button>
             </div>
           ) : null}
         </div>
       </form>
       <footer className={styles.footer}>
-        <span>El acceso es por invitación: si todavía no tenés cuenta, pedile a quien te compartió el enlace que te invite.</span>
+        <span>{t.login.inviteOnly}</span>
         <span>Centurion Factory</span>
       </footer>
     </div>
@@ -233,6 +232,7 @@ interface TotpStepProps {
 }
 
 function TotpStep({ code, onCodeChange, onSubmit, error, submitting }: TotpStepProps): ReactElement {
+  const t = accessMessages();
   // Moves focus to this step's own heading so a screen-reader user is told the form changed instead of
   // silently landing in a code input with no context (Phase 3 UI/a11y review, HIGH finding).
   const headingRef = useFocusOnChange<HTMLHeadingElement>('totp');
@@ -243,12 +243,12 @@ function TotpStep({ code, onCodeChange, onSubmit, error, submitting }: TotpStepP
         <div className={styles.section}>
           <div className={styles.heading}>
             <h1 className={styles.title} ref={headingRef} tabIndex={-1}>
-              Verificación en dos pasos
+              {t.login.totpTitle}
             </h1>
-            <p className={styles.subtitle}>Ingresá el código de tu app de autenticación.</p>
+            <p className={styles.subtitle}>{t.login.totpHint}</p>
           </div>
           <div className={styles.field}>
-            <label htmlFor="totp-code">Código</label>
+            <label htmlFor="totp-code">{t.login.code}</label>
             <input
               id="totp-code"
               name="code"
@@ -261,7 +261,7 @@ function TotpStep({ code, onCodeChange, onSubmit, error, submitting }: TotpStepP
           </div>
           <FormError message={error} />
           <button type="submit" className={styles.primaryButton} disabled={submitting}>
-            Verificar
+            {t.login.verify}
           </button>
         </div>
       </form>
@@ -285,6 +285,7 @@ interface RequestStepProps {
 }
 
 function RequestStep(props: RequestStepProps): ReactElement {
+  const t = accessMessages();
   const { orgSlug, email, name, message, emailInvalid, error, submitting } = props;
   const headingRef = useFocusOnChange<HTMLHeadingElement>('request');
   return (
@@ -293,16 +294,16 @@ function RequestStep(props: RequestStepProps): ReactElement {
         <div className={styles.brand}>Centurion Factory</div>
         <div className={styles.section}>
           <button type="button" className={styles.linkButton} onClick={props.onBack}>
-            Volver
+            {t.login.back}
           </button>
           <div className={styles.heading}>
             <h1 className={styles.title} ref={headingRef} tabIndex={-1}>
-              Pedí acceso a {orgSlug}
+              {t.login.requestHeading(orgSlug)}
             </h1>
-            <p className={styles.subtitle}>Un administrador de la organización va a revisar tu pedido. No necesitás tener cuenta todavía.</p>
+            <p className={styles.subtitle}>{t.login.requestHint}</p>
           </div>
           <div className={styles.field}>
-            <label htmlFor="login-request-email">Email</label>
+            <label htmlFor="login-request-email">{t.email}</label>
             <input
               id="login-request-email"
               name="email"
@@ -316,12 +317,12 @@ function RequestStep(props: RequestStepProps): ReactElement {
             />
             {emailInvalid && (
               <span id="login-request-email-hint" className={styles.hint}>
-                Ingresá un email válido.
+                {t.emailInvalid}
               </span>
             )}
           </div>
           <div className={styles.field}>
-            <label htmlFor="login-request-name">Nombre (opcional)</label>
+            <label htmlFor="login-request-name">{t.login.optionalName}</label>
             <input
               id="login-request-name"
               name="name"
@@ -333,7 +334,7 @@ function RequestStep(props: RequestStepProps): ReactElement {
             />
           </div>
           <div className={styles.field}>
-            <label htmlFor="login-request-message">Mensaje (opcional)</label>
+            <label htmlFor="login-request-message">{t.login.optionalMessage}</label>
             <textarea
               id="login-request-message"
               name="message"
@@ -344,7 +345,7 @@ function RequestStep(props: RequestStepProps): ReactElement {
               onChange={(e) => props.onMessageChange(e.target.value)}
             />
             <span id="login-request-message-hint" className={styles.hint}>
-              Contales quién sos y para qué necesitás entrar.
+              {t.login.messageHint}
             </span>
             <span className={styles.counter}>
               {message.length}/{REQUEST_MESSAGE_MAX_LENGTH}
@@ -352,7 +353,7 @@ function RequestStep(props: RequestStepProps): ReactElement {
           </div>
           <FormError message={error} />
           <button type="submit" className={styles.primaryButton} disabled={submitting}>
-            Enviar pedido
+            {t.login.send}
           </button>
         </div>
       </form>
@@ -361,6 +362,7 @@ function RequestStep(props: RequestStepProps): ReactElement {
 }
 
 function RequestSentStep({ orgSlug, onBack }: { orgSlug: string; onBack: () => void }): ReactElement {
+  const t = accessMessages();
   const headingRef = useFocusOnChange<HTMLHeadingElement>('request-sent');
   return (
     <div className={styles.page}>
@@ -368,16 +370,16 @@ function RequestSentStep({ orgSlug, onBack }: { orgSlug: string; onBack: () => v
         <div className={styles.brand}>Centurion Factory</div>
         <div className={styles.section}>
           <h1 className={styles.title} ref={headingRef} tabIndex={-1}>
-            Pedido enviado
+            {t.login.sentTitle}
           </h1>
           <div className={styles.statusOk} role="status">
             <span>
-              <b>El pedido quedó registrado.</b> Un administrador de {orgSlug} lo ve en Ajustes → Miembros.
+              <b>{t.login.recorded}</b> {t.login.adminSees(orgSlug)}
             </span>
           </div>
-          <p className={styles.subtitle}>No hace falta que hagas nada más. Si ya tenés una invitación por email, podés usarla para crear tu cuenta.</p>
+          <p className={styles.subtitle}>{t.login.nothingElse}</p>
           <button type="button" className={styles.secondaryButton} onClick={onBack}>
-            Volver a entrar
+            {t.backToSignIn}
           </button>
         </div>
       </form>

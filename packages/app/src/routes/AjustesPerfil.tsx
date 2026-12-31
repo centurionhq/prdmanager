@@ -29,6 +29,7 @@ import { errorMessage } from '../api/error-message.js';
 import { FormError } from '../components/FormError.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import styles from './AjustesPerfil.module.css';
+import { ajustesMessages } from './ajustes.messages.js';
 
 function initialsOf(name: string): string {
   return name
@@ -40,6 +41,7 @@ function initialsOf(name: string): string {
 }
 
 export function AjustesPerfil(): ReactElement {
+  const t = ajustesMessages().profile;
   const navigate = useNavigate();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [handle, setHandle] = useState<string | null | undefined>(undefined);
@@ -47,7 +49,7 @@ export function AjustesPerfil(): ReactElement {
   const [submittingHandle, setSubmittingHandle] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [handleError, setHandleError] = useState<string | null>(null);
-  useDocumentTitle('Ajustes · perfil');
+  useDocumentTitle(t.documentTitle);
 
   useEffect(() => {
     getSession()
@@ -87,7 +89,7 @@ export function AjustesPerfil(): ReactElement {
 
   return (
     <div className={styles.screen}>
-      <SectionHeader title="Perfil" subtitle="Tu identidad en Centurion Factory." />
+      <SectionHeader title={t.title} subtitle={t.subtitle} />
       <FormError message={error} />
 
       {user ? (
@@ -105,27 +107,27 @@ export function AjustesPerfil(): ReactElement {
       <Panel>
         {user ? (
           <>
-            <ReadOnlyField label="Nombre" value={user.name} note="No se puede cambiar" />
-            <ReadOnlyField label="Email" value={user.email} note="No se puede cambiar" />
+            <ReadOnlyField label={t.name} value={user.name} note={t.readOnly} />
+            <ReadOnlyField label={t.email} value={user.email} note={t.readOnly} />
           </>
         ) : null}
 
         {handle !== undefined ? (
           handle !== null ? (
-            <ReadOnlyField label="Handle" value={handle} mono note={`Fijo: identifica tus commits como dev:${handle}`} />
+            <ReadOnlyField label={t.handle} value={handle} mono note={t.handleFixed(handle)} />
           ) : (
             <form className={styles.form} onSubmit={(e) => void handleSetHandle(e)} noValidate>
               <TextField
-                label="Handle"
+                label={t.handle}
                 value={handleInput}
                 onChange={setHandleInput}
-                placeholder="tu-handle"
+                placeholder={t.handlePlaceholder}
                 error={handleError}
-                hint="Se usa como tu identidad dev:<handle> al reclamar o cancelar Work Orders. Se puede setear una sola vez."
+                hint={t.handleHint}
               />
               <div className={styles.actions}>
                 <Button type="submit" variant="primary" disabled={submittingHandle || !handleInput.trim()}>
-                  Guardar handle
+                  {t.saveHandle}
                 </Button>
               </div>
             </form>
@@ -135,7 +137,7 @@ export function AjustesPerfil(): ReactElement {
 
       <div>
         <Button type="button" variant="destructive" onClick={() => void handleSignOut()}>
-          Cerrar sesión
+          {t.signOut}
         </Button>
       </div>
     </div>
