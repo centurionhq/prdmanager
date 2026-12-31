@@ -6,6 +6,7 @@
 import type { CodeRefDto, DriftIssueDto } from '@prdm/contracts';
 import type { Subgraph, SubgraphNode } from '@prdm/core';
 
+import { arbolMessages } from '../../routes/arbol/arbol.messages.js';
 import { orderChainRows } from '../../routes/arbol/order-chain.js';
 
 export interface DocRef {
@@ -166,25 +167,16 @@ function byRecency(left: OrderItem, right: OrderItem): number {
   return byDate !== 0 ? byDate : byId(right, left);
 }
 
-function plural(count: number, one: string, many: string): string {
-  return `${count} ${count === 1 ? one : many}`;
-}
-
 function outcomeOf(total: number, done: number, open: number): string {
-  if (total === 0) return 'Todavía no tiene órdenes.';
-  if (done === total) return total === 1 ? 'La única orden quedó hecha.' : `Las ${total} órdenes quedaron hechas.`;
-  if (done > 0) return `Quedaron hechas ${done} de ${total} órdenes.`;
-  if (open > 0) return `Todavía no figura ninguna orden hecha: ${plural(open, 'sigue abierta', 'siguen abiertas')}.`;
-  return total === 1 ? 'La única orden se descartó.' : `Las ${total} órdenes se descartaron.`;
+  const t = arbolMessages();
+  if (total === 0) return t.noOrdersYet;
+  if (done === total) return t.allDone(total);
+  if (done > 0) return t.someDone(done, total);
+  return open > 0 ? t.noneDone(open) : t.allDiscarded(total);
 }
 
 export function orderCounts(work: WorkModel): string {
-  return [
-    plural(work.total, 'orden', 'órdenes'),
-    plural(work.done.length, 'hecha', 'hechas'),
-    `${work.open.length} en curso o ${work.open.length === 1 ? 'pendiente' : 'pendientes'}`,
-    plural(work.discarded.length, 'descartada', 'descartadas'),
-  ].join(' · ');
+  return arbolMessages().orderCounts(work.total, work.done.length, work.open.length, work.discarded.length);
 }
 
 export function buildWork(branch: Subgraph): WorkModel {
@@ -250,7 +242,7 @@ function pathStates(refs: readonly CodeRefDto[], issues: readonly DriftIssueDto[
 
 function folderOf(path: string): string {
   const slash = path.lastIndexOf('/');
-  return slash === -1 ? '(raíz)' : path.slice(0, slash);
+  return slash === -1 ? arbolMessages().rootFolder : path.slice(0, slash);
 }
 
 /** The folders that hold most of the paths, two levels deep (`packages/app`). */

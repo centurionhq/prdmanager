@@ -10,10 +10,10 @@ import { useId, useState, type ReactElement } from 'react';
 import { Button, Modal, TextField } from '../../components/index.js';
 import { ArchiveFields, EMPTY_ARCHIVE_DRAFT, toArchiveInput } from './ArchiveFields.js';
 import styles from './BatchOrderModal.module.css';
+import { ordenesMessages } from './ordenes.messages.js';
 
 /** Same charset the server accepts for an actor (`@prdm/contracts`'s `ACTOR_PATTERN`, name part only). */
 const AGENT_NAME_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
-const AGENT_NAME_ERROR = 'Escribí el nombre del agente (letras, números, punto, guion o guion bajo, hasta 64).';
 export type BatchOrderAction = 'archive' | 'claim';
 
 export interface BatchOrderInput {
@@ -36,15 +36,12 @@ export interface BatchOrderModalProps {
 
 type ClaimMode = 'self' | 'agent';
 
-function selectedLabel(count: number): string {
-  return count === 1 ? 'La orden seleccionada' : `Las ${count} órdenes seleccionadas`;
-}
-
 export function BatchOrderModal({ action, ids, handle, submitting, error, onClose, onConfirm }: BatchOrderModalProps): ReactElement {
   const [draft, setDraft] = useState(EMPTY_ARCHIVE_DRAFT);
   const [chosenMode, setChosenMode] = useState<ClaimMode>('self');
   const [agentName, setAgentName] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
+  const { archive, claim } = ordenesMessages();
   const groupName = useId();
   const handleNoteId = useId();
   const isArchive = action === 'archive';
@@ -62,7 +59,7 @@ export function BatchOrderModal({ action, ids, handle, submitting, error, onClos
     }
     const name = agentName.trim();
     if (!AGENT_NAME_PATTERN.test(name)) {
-      setNameError(AGENT_NAME_ERROR);
+      setNameError(claim.agentNameError);
       return;
     }
     setNameError(null);
@@ -73,20 +70,18 @@ export function BatchOrderModal({ action, ids, handle, submitting, error, onClos
     <Modal
       open
       onClose={onClose}
-      title={isArchive ? 'Cancelar órdenes' : 'Tomar órdenes'}
+      title={isArchive ? archive.titleMany : claim.titleMany}
       description={
-        isArchive
-          ? `${selectedLabel(ids.length)} salen de la lista activa y quedan en solo lectura en el grafo.`
-          : `${selectedLabel(ids.length)} pasan a estar en curso, asignadas a quien elijas.`
+        isArchive ? archive.descriptionMany(ids.length) : claim.descriptionMany(ids.length)
       }
       size="sm"
       footer={
         <>
           <Button type="button" variant="secondary" onClick={onClose}>
-            {isArchive ? 'Volver' : 'Cancelar'}
+            {isArchive ? archive.back : claim.cancel}
           </Button>
           <Button type="button" variant="primary" disabled={submitting || (isArchive && archiveInput === null)} onClick={handleConfirm}>
-            {isArchive ? 'Cancelar órdenes' : 'Tomar órdenes'}
+            {isArchive ? archive.titleMany : claim.titleMany}
           </Button>
         </>
       }
@@ -97,7 +92,7 @@ export function BatchOrderModal({ action, ids, handle, submitting, error, onClos
         <>
           <div
             role="radiogroup"
-            aria-label="Asignar a"
+            aria-label={claim.assignTo}
             aria-describedby={handle === null ? handleNoteId : undefined}
             className={styles.group}
           >
@@ -109,23 +104,23 @@ export function BatchOrderModal({ action, ids, handle, submitting, error, onClos
                 checked={mode === 'self'}
                 onChange={() => setChosenMode('self')}
               />
-              {handle === null ? 'Yo (sin handle)' : `Yo (dev:${handle})`}
+              {handle === null ? claim.meWithoutHandle : claim.me(handle)}
             </label>
             <label className={styles.option}>
               <input type="radio" name={groupName} checked={mode === 'agent'} onChange={() => setChosenMode('agent')} />
-              Un agente…
+              {claim.anAgent}
             </label>
           </div>
-          {handle === null ? <p id={handleNoteId} className={styles.note}>Definí tu handle en Ajustes › Perfil.</p> : null}
+          {handle === null ? <p id={handleNoteId} className={styles.note}>{claim.setHandle}</p> : null}
           {mode === 'agent' ? (
             <TextField
-              label="Nombre del agente"
+              label={claim.agentName}
               value={agentName}
               onChange={(value) => {
                 setAgentName(value);
                 setNameError(null);
               }}
-              hint="Se asigna como agent:<nombre>."
+              hint={claim.agentHint}
               error={nameError}
             />
           ) : null}

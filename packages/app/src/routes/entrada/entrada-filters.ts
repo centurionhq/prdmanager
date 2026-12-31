@@ -7,7 +7,9 @@
  * reads it and `toEntradaSearchParams` writes it back, both falling back to the defaults below.
  */
 import type { InboxItemDto } from '@prdm/contracts';
+import { formatDate, localeTag } from '../../i18n/format.js';
 import { normalize, sortItems, type SortState } from '../../lib/filter-sort.js';
+import { entradaMessages } from './entrada.messages.js';
 
 export type EntradaEstado = 'todos' | 'new' | 'triaged' | 'dismissed' | 'closed';
 export type EntradaTipo = 'todos' | 'FB' | 'ART';
@@ -182,25 +184,21 @@ export function buildEntradaList(
 
 /** Distinct sources present, sorted, for the "Fuente" select. */
 export function inboxSources(items: readonly InboxItemDto[]): string[] {
-  return Array.from(new Set(items.map((item) => item.source))).sort((a, b) => a.localeCompare(b, 'es'));
+  return Array.from(new Set(items.map((item) => item.source))).sort((a, b) => a.localeCompare(b, localeTag()));
 }
 
 /**
- * `DD/MM/YYYY` straight from the ISO string's date part, with no `Date`/locale involved so the same
- * input renders identically in every environment (tests included). An unrecognized value passes through.
+ * The ISO string's date part as a numeric date of the current locale (`DD/MM/YYYY` in Spanish), read as UTC so
+ * the same input renders the same day in every environment. An unrecognized value passes through.
  */
 export function formatReceivedDate(iso: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
-  if (match === null || match[1] === undefined || match[2] === undefined || match[3] === undefined) return iso;
-  return `${match[3]}/${match[2]}/${match[1]}`;
+  if (match === null) return iso;
+  return formatDate(`${match[1]}-${match[2]}-${match[3]}T00:00:00.000Z`, { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' });
 }
 
 /** Human label of an inbox item's `status` (SDD-065 D7, `closed` per SDD-092 D7); unknown values pass through. */
 export function statusLabel(status: string): string {
-  if (status === 'new') return 'Sin triar';
-  if (status === 'triaged') return 'Triado';
-  if (status === 'dismissed') return 'Descartado';
-  if (status === 'duplicate') return 'Duplicado';
-  if (status === 'closed') return 'Cerrado';
-  return status;
+  const labels = entradaMessages().status;
+  return Object.hasOwn(labels, status) ? labels[status as keyof typeof labels] : status;
 }

@@ -17,15 +17,17 @@ import { getOrgAuditFacets, getOrgAuditLog } from '../api/client.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useOrgShellContext } from './OrgShell.js';
 import { AuditLogView } from './audit/AuditLogView.js';
+import { auditMessages } from './audit/audit.messages.js';
 import styles from './audit/AuditScreen.module.css';
 
 export function OrgAjustesAuditoria(): ReactElement {
   const { orgSlug, currentOrg } = useOrgShellContext();
-  useDocumentTitle('Auditoría de la organización');
+  const t = auditMessages();
+  useDocumentTitle(t.orgDocumentTitle);
 
   return (
     <div className={styles.screen}>
-      <PageHeader title={`Auditoría de ${currentOrg.name}`} subtitle="Lo que pasó en todos los proyectos y en la organización, quién lo hizo y cuándo." />
+      <PageHeader title={t.orgTitle(currentOrg.name)} subtitle={t.orgSubtitle} />
       <AuditLogView scopeKey={orgSlug} load={(params) => getOrgAuditLog(orgSlug, params)} loadFacets={() => getOrgAuditFacets(orgSlug)} />
     </div>
   );

@@ -14,6 +14,7 @@ import { FormError } from '../components/FormError.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useFocusOnChange } from '../hooks/use-focus-on-change.js';
 import styles from '../styles/auth.module.css';
+import { accessMessages } from './access.messages.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_PASSWORD_LENGTH = 12;
@@ -23,6 +24,7 @@ function Brand(): ReactElement {
 }
 
 function RequestResetForm(): ReactElement {
+  const t = accessMessages();
   const [email, setEmail] = useState('');
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -30,7 +32,7 @@ function RequestResetForm(): ReactElement {
   const [sent, setSent] = useState(false);
 
   const emailValid = EMAIL_PATTERN.test(email);
-  useDocumentTitle(sent ? 'Enlace enviado' : 'Recuperar acceso');
+  useDocumentTitle(sent ? t.reset.linkSent : t.reset.recover);
   // See Login.tsx's TotpStep for why focus (not a live region) is the fix here.
   const confirmationRef = useFocusOnChange<HTMLHeadingElement>(sent);
 
@@ -61,9 +63,9 @@ function RequestResetForm(): ReactElement {
           <Brand />
           <div className={styles.statusCard} role="status">
             <h1 className={styles.statusHeading} ref={confirmationRef} tabIndex={-1}>
-              Enlace enviado
+              {t.reset.linkSent}
             </h1>
-            <p className={styles.statusBody}>Revisá {email}. Si ese email existe en el sistema, el enlace vence pronto y sirve una sola vez.</p>
+            <p className={styles.statusBody}>{t.reset.checkEmail(email)}</p>
           </div>
         </div>
       </div>
@@ -76,11 +78,11 @@ function RequestResetForm(): ReactElement {
         <Brand />
         <div className={styles.section}>
           <div className={styles.heading}>
-            <h1 className={styles.title}>Recuperar acceso</h1>
-            <p className={styles.subtitle}>Te mandamos un enlace para elegir una contraseña nueva.</p>
+            <h1 className={styles.title}>{t.reset.recover}</h1>
+            <p className={styles.subtitle}>{t.reset.recoverHint}</p>
           </div>
           <div className={styles.field}>
-            <label htmlFor="reset-email">Email</label>
+            <label htmlFor="reset-email">{t.email}</label>
             <input
               id="reset-email"
               name="email"
@@ -95,17 +97,17 @@ function RequestResetForm(): ReactElement {
             />
             {touched && !emailValid && (
               <span id="reset-email-hint" className={styles.hint}>
-                Ingresá un email válido.
+                {t.emailInvalid}
               </span>
             )}
           </div>
           <FormError message={error} />
           <button type="submit" className={styles.primaryButton} disabled={submitting}>
-            Mandar enlace
+            {t.reset.sendLink}
           </button>
           <div className={styles.actions}>
             <Link to="/login" className={styles.link}>
-              Volver a entrar
+              {t.backToSignIn}
             </Link>
           </div>
         </div>
@@ -115,6 +117,7 @@ function RequestResetForm(): ReactElement {
 }
 
 function CompleteResetForm({ token }: { token: string }): ReactElement {
+  const t = accessMessages();
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [touched, setTouched] = useState(false);
@@ -124,7 +127,7 @@ function CompleteResetForm({ token }: { token: string }): ReactElement {
 
   const passwordValid = password.length >= MIN_PASSWORD_LENGTH;
   const confirmValid = confirmPassword === password;
-  useDocumentTitle(done ? 'Contraseña actualizada' : 'Elegí una contraseña nueva');
+  useDocumentTitle(done ? t.reset.updated : t.reset.choose);
   const confirmationRef = useFocusOnChange<HTMLHeadingElement>(done);
 
   async function handleSubmit(event: FormEvent): Promise<void> {
@@ -151,12 +154,12 @@ function CompleteResetForm({ token }: { token: string }): ReactElement {
           <Brand />
           <div className={styles.statusCard} role="status">
             <h1 className={styles.statusHeading} ref={confirmationRef} tabIndex={-1}>
-              Contraseña actualizada
+              {t.reset.updated}
             </h1>
-            <p className={styles.statusBody}>Ya podés iniciar sesión con tu nueva contraseña.</p>
+            <p className={styles.statusBody}>{t.reset.canSignIn}</p>
           </div>
           <Link to="/login" className={styles.primaryButton}>
-            Iniciar sesión
+            {t.reset.signIn}
           </Link>
         </div>
       </div>
@@ -169,11 +172,11 @@ function CompleteResetForm({ token }: { token: string }): ReactElement {
         <Brand />
         <div className={styles.section}>
           <div className={styles.heading}>
-            <h1 className={styles.title}>Elegí una contraseña nueva</h1>
-            <p className={styles.subtitle}>Mínimo {MIN_PASSWORD_LENGTH} caracteres. Al confirmar, cerramos tus otras sesiones.</p>
+            <h1 className={styles.title}>{t.reset.choose}</h1>
+            <p className={styles.subtitle}>{t.reset.rules(MIN_PASSWORD_LENGTH)}</p>
           </div>
           <div className={styles.field}>
-            <label htmlFor="new-password">Contraseña nueva</label>
+            <label htmlFor="new-password">{t.reset.newPassword}</label>
             <input
               id="new-password"
               name="password"
@@ -188,12 +191,12 @@ function CompleteResetForm({ token }: { token: string }): ReactElement {
             />
             {touched && !passwordValid && (
               <span id="new-password-hint" className={styles.hint}>
-                Mínimo {MIN_PASSWORD_LENGTH} caracteres.
+                {t.minLength(MIN_PASSWORD_LENGTH)}
               </span>
             )}
           </div>
           <div className={styles.field}>
-            <label htmlFor="confirm-password">Confirmar contraseña</label>
+            <label htmlFor="confirm-password">{t.reset.confirm}</label>
             <input
               id="confirm-password"
               name="confirmPassword"
@@ -208,13 +211,13 @@ function CompleteResetForm({ token }: { token: string }): ReactElement {
             />
             {touched && !confirmValid && (
               <span id="confirm-password-hint" className={styles.hint}>
-                Las contraseñas no coinciden.
+                {t.reset.mismatch}
               </span>
             )}
           </div>
           <FormError message={error} />
           <button type="submit" className={styles.primaryButton} disabled={submitting}>
-            Guardar
+            {t.reset.save}
           </button>
         </div>
       </form>

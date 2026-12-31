@@ -8,6 +8,7 @@ import { Link } from 'react-router';
 import type { NodeDetail, Subgraph } from '@prdm/core';
 import type { CodeRefDto, DriftIssueDto } from '@prdm/contracts';
 import { getFeatureBranch, getNode, listCodeRefs } from '../../api/client.js';
+import { arbolMessages } from '../../routes/arbol/arbol.messages.js';
 import { errorMessage } from '../../api/error-message.js';
 import { useApiQuery, type ApiQueryState } from '../../api/use-api-query.js';
 import { Button } from '../Button/Button.js';
@@ -41,6 +42,7 @@ export interface FeatureDetailProps {
 }
 
 export function FeatureDetail({ orgSlug, projectSlug, featureId, githubRepository, driftRefs, driftIssues, orphanRefs, canClose, canForceClose, treeHref, onClosed }: FeatureDetailProps): ReactElement {
+  const t = arbolMessages();
   const [closureOpen, setClosureOpen] = useState(false);
   const scope = `${orgSlug}:${projectSlug}:${featureId}`;
   const node = useApiQuery<NodeDetail>(`node:${scope}`, () => getNode(orgSlug, projectSlug, featureId), [scope]);
@@ -61,11 +63,11 @@ export function FeatureDetail({ orgSlug, projectSlug, featureId, githubRepositor
   const kind = view ? view.kind || view.id.split('-')[0]! : '';
 
   return (
-    <article className={styles.detail} aria-label={`Detalle de ${featureId}`}>
-      {node.status === 'error' ? <ErrorState title={`No pudimos cargar ${featureId}`} body={errorMessage(node.error)} onRetry={node.retry} /> : null}
+    <article className={styles.detail} aria-label={t.detailOf(featureId)}>
+      {node.status === 'error' ? <ErrorState title={t.loadFailed(featureId)} body={errorMessage(node.error)} onRetry={node.retry} /> : null}
       {node.status === 'cargando' ? (
         <div className={styles.head}>
-          <Loading text={`Cargando ${featureId}…`} rows={2} />
+          <Loading text={t.loadingDoc(featureId)} rows={2} />
         </div>
       ) : null}
       {view ? (
@@ -82,7 +84,7 @@ export function FeatureDetail({ orgSlug, projectSlug, featureId, githubRepositor
           </h2>
           {why && why.justifiedBy.length > 0 ? (
             <p className={styles.muted}>
-              La justifica{' '}
+              {t.justifiedBy}{' '}
               {why.justifiedBy.map((doc, index) => (
                 <span key={doc.id}>
                   {index > 0 ? ', ' : ''}
@@ -96,28 +98,28 @@ export function FeatureDetail({ orgSlug, projectSlug, featureId, githubRepositor
           ) : null}
           {canClose && isFeature && view.status !== 'closed' ? (
             <Button variant="secondary" className={styles.close} onClick={() => setClosureOpen(true)}>
-              Cerrar feature
+              {t.closeFeature}
             </Button>
           ) : null}
         </header>
       ) : null}
 
-      <Block step="01" title="¿Por qué existe?">
-        <FromBranch branch={branch} loading={`Cargando lo que justifica a ${featureId}…`} failed={<Absence title="La cadena que la justifica llega con las órdenes." />}>
+      <Block step="01" title={t.whyTitle}>
+        <FromBranch branch={branch} loading={t.loadingWhy(featureId)} failed={<Absence title={t.chainPending} />}>
           {why ? <WhyBlock why={why} links={links} /> : null}
         </FromBranch>
       </Block>
-      <Block step="02" title="¿Qué se hizo?">
+      <Block step="02" title={t.whatTitle}>
         <FromBranch
           branch={branch}
-          loading={`Cargando las órdenes de ${featureId}…`}
-          failed={<ErrorState title={`No se pudieron leer las órdenes de ${featureId}`} body="Sin esa lectura no hay desenlace ni órdenes por resultado. Reintentá para volver a pedirlas." onRetry={branch.retry} />}
+          loading={t.loadingOrders(featureId)}
+          failed={<ErrorState title={t.ordersFailed(featureId)} body={t.ordersFailedBody} onRetry={branch.retry} />}
         >
           {work ? <WorkBlock featureId={featureId} work={work} links={links} repository={githubRepository} /> : null}
         </FromBranch>
       </Block>
-      <Block step="03" title="¿Dónde vive?">
-        <FromBranch branch={branch} loading={`Cargando las rutas de ${featureId}…`} failed={<Absence title={`Las rutas de ${featureId} llegan con las órdenes.`} />}>
+      <Block step="03" title={t.whereTitle}>
+        <FromBranch branch={branch} loading={t.loadingPaths(featureId)} failed={<Absence title={t.pathsPending(featureId)} />}>
           {work ? <Where featureId={featureId} codeRefs={codeRefs} work={work} driftIssues={driftIssues} repository={githubRepository} /> : null}
         </FromBranch>
       </Block>
@@ -149,7 +151,7 @@ function FromBranch({ branch, loading, failed, children }: { readonly branch: Ap
 }
 
 function Where({ featureId, codeRefs, work, driftIssues, repository }: { readonly featureId: string; readonly codeRefs: ApiQueryState<readonly CodeRefDto[] | null>; readonly work: WorkModel; readonly driftIssues: readonly DriftIssueDto[] | null; readonly repository: string | null }): ReactElement {
-  if (codeRefs.status === 'error') return <ErrorState title={`No se pudieron leer las rutas de ${featureId}`} body={errorMessage(codeRefs.error)} onRetry={codeRefs.retry} />;
-  if (!codeRefs.data) return <Loading text={`Cargando las rutas de ${featureId}…`} rows={2} />;
+  if (codeRefs.status === 'error') return <ErrorState title={arbolMessages().pathsFailed(featureId)} body={errorMessage(codeRefs.error)} onRetry={codeRefs.retry} />;
+  if (!codeRefs.data) return <Loading text={arbolMessages().loadingPaths(featureId)} rows={2} />;
   return <WhereBlock where={buildWhere(codeRefs.data, work, driftIssues)} repository={repository} />;
 }

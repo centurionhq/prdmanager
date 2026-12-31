@@ -34,7 +34,7 @@ function renderAt(path: string) {
   vi.spyOn(client, 'listOrganizations').mockResolvedValue([makeOrgSummary({ role: 'member' })]);
   vi.spyOn(client, 'getProjectsOverview').mockResolvedValue([makeProjectOverview({ myRole: 'editor' })]);
   vi.spyOn(client, 'getSession').mockResolvedValue({ user: { id: 'u1', email: 'me@example.test', name: 'Ana Ríos' } });
-  vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: 'negocio' });
+  vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: 'negocio', locale: null });
   vi.spyOn(client, 'listDocuments').mockResolvedValue([]);
   vi.spyOn(construir, 'listConstruirConversations').mockResolvedValue({ conversations: [FORKED, ORIGINAL] });
   vi.spyOn(construir, 'getConstruirConversation').mockImplementation(async (_o, _p, id) => detailOf(id === 'conv-2' ? FORKED : ORIGINAL));

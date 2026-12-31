@@ -32,6 +32,7 @@ import { errorMessage } from '../api/error-message.js';
 import { newTurnId } from '../lib/turn-id.js';
 import { useCollabDocumentContext } from '../collab/collab-document-context.js';
 import styles from '../styles/agent-panel.module.css';
+import { chatMessages } from './chat.messages.js';
 
 export interface AgentPanelProps {
   subject: PermissionSubject;
@@ -63,34 +64,15 @@ const EMPTY_TURN: StreamingTurn = { text: '', activity: [], reasoningChars: 0, e
 /** WO-497: what the agent is doing, in words a person reading a PRD would use. `read_document` tells
  * nobody anything. An unmapped tool falls back to its own name rather than to silence — a future tool
  * showing up raw beats it showing up not at all. */
-const ACTIVITY_LABEL: Record<string, string> = {
-  read_document: 'Leyendo el documento',
-  search_project: 'Buscando en el proyecto',
-  get_node: 'Leyendo un nodo del grafo',
-  get_feature_branch: 'Siguiendo la rama de la feature',
-  get_template: 'Mirando la plantilla',
-  get_project_status: 'Revisando el estado del proyecto',
-  get_product_tree: 'Mirando el árbol del producto',
-  validate_document: 'Validando el documento',
-  propose_edit: 'Proponiendo un cambio',
-};
-
 export function activityLabel(toolName: string): string {
-  return ACTIVITY_LABEL[toolName] ?? toolName;
+  const labels: Readonly<Partial<Record<string, string>>> = chatMessages().activities;
+  return labels[toolName] ?? toolName;
 }
 
 /** WO-499: why a turn stopped, said plainly. `stop` is the normal ending and needs no announcement. */
-const FINISH_NOTICE: Partial<Record<AgentFinishReason, string>> = {
-  token_budget_exceeded: 'El agente se quedó sin presupuesto en este turno.',
-  max_iterations: 'El agente llegó al límite de pasos de este turno.',
-  truncated: 'La respuesta quedó cortada porque alcanzó el largo máximo.',
-  error: 'El turno se interrumpió por un error.',
-  aborted: 'Lo detuviste.',
-  interrupted: 'El turno se interrumpió porque el servidor se reinició.',
-};
-
 export function finishNotice(reason: AgentFinishReason | null | undefined): string | null {
-  return reason ? (FINISH_NOTICE[reason] ?? null) : null;
+  const notices: Partial<Record<AgentFinishReason, string>> = chatMessages().finish;
+  return reason ? (notices[reason] ?? null) : null;
 }
 
 /** WO-497: the phrase for whatever the turn is doing right now — the newest unfinished call, or a plain
@@ -99,20 +81,20 @@ export function finishNotice(reason: AgentFinishReason | null | undefined): stri
 export function currentActivity(turn: StreamingTurn): string {
   const running = [...turn.activity].reverse().find((a) => a.ok === undefined);
   if (running) return activityLabel(running.name);
-  if (turn.text !== '') return 'Escribiendo la respuesta';
+  if (turn.text !== '') return chatMessages().writing;
   // WO-524: a real distinction, not a cosmetic one. Reasoning tokens arriving means the model is
   // working through the problem; none at all means the request is still in flight and nothing has come
   // back yet. Both are quiet stretches, and telling them apart is the difference between a panel that
   // looks stalled and one that is honest about what is happening.
-  return turn.reasoningChars > 0 ? 'Pensando' : 'Esperando al modelo';
+  return turn.reasoningChars > 0 ? chatMessages().thinking : chatMessages().waiting;
 }
 
 /** Seconds under a minute, then minutes — enough precision to notice an abnormal wait without turning
  * the panel into a stopwatch. */
 export function formatElapsed(ms: number): string {
   const seconds = Math.round(ms / 1000);
-  if (seconds < 60) return `${seconds} s`;
-  return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+  if (seconds < 60) return chatMessages().seconds(seconds);
+  return chatMessages().minutes(Math.floor(seconds / 60), seconds % 60);
 }
 
 /** Three states, not two: succeeded, failed, and not recorded. */
@@ -164,6 +146,12 @@ export function applyStreamingEvent(prev: StreamingTurn, event: AgentSseEvent): 
   return prev;
 }
 
+/** An SSE `error` frame by its code; an unknown one keeps the server's words. */
+function errorText({ code, message }: { code: string; message: string }): string {
+  if (code === 'llm_error') return chatMessages().modelFailed(message);
+  return code === 'transcript_not_saved' ? chatMessages().transcriptNotSaved : message;
+}
+
 function ProposalCard({ proposal, canDecide, onAccept, onReject }: { proposal: AgentProposalDto; canDecide: boolean; onAccept: () => void; onReject: () => void }): ReactElement {
   const [busy, setBusy] = useState(false);
   const isPending = proposal.status === 'pending';
@@ -178,13 +166,13 @@ function ProposalCard({ proposal, canDecide, onAccept, onReject }: { proposal: A
   }
 
   return (
-    <div className={styles.proposalCard} aria-label={`Propuesta: ${proposal.summary}`}>
+    <div className={styles.proposalCard} aria-label={chatMessages().proposal(proposal.summary)}>
       <p className={styles.proposalHeader}>{proposal.summary}</p>
       {proposal.status !== 'pending' && (
         <p className={styles.proposalStatus}>
-          {proposal.status === 'accepted' && <span className={styles.proposalApplied}>Aplicado ✓</span>}
-          {proposal.status === 'rejected' && 'Rechazada'}
-          {proposal.status === 'stale' && 'Desactualizada: el texto cambió desde que se propuso'}
+          {proposal.status === 'accepted' && <span className={styles.proposalApplied}>{chatMessages().applied}</span>}
+          {proposal.status === 'rejected' && chatMessages().rejected}
+          {proposal.status === 'stale' && chatMessages().stale}
         </p>
       )}
       <pre className={styles.proposalDiff}>
@@ -200,16 +188,16 @@ function ProposalCard({ proposal, canDecide, onAccept, onReject }: { proposal: A
       {(proposal.fieldsSet || proposal.fieldsUnset) && (
         <p className={styles.fieldsChange}>
           {proposal.fieldsSet && Object.entries(proposal.fieldsSet).map(([key, value]) => `${key}: ${value}`).join(', ')}
-          {proposal.fieldsUnset && proposal.fieldsUnset.length > 0 && ` (quita: ${proposal.fieldsUnset.join(', ')})`}
+          {proposal.fieldsUnset && proposal.fieldsUnset.length > 0 && chatMessages().removes(proposal.fieldsUnset.join(', '))}
         </p>
       )}
       {canDecide && isPending && (
         <div className={styles.proposalActions}>
           <button type="button" className={styles.acceptButton} disabled={busy} onClick={() => void handle(onAccept)}>
-            Aceptar
+            {chatMessages().accept}
           </button>
           <button type="button" className={styles.rejectButton} disabled={busy} onClick={() => void handle(onReject)}>
-            Rechazar
+            {chatMessages().reject}
           </button>
         </div>
       )}
@@ -280,7 +268,7 @@ export function AgentPanel({ subject }: AgentPanelProps): ReactElement {
         docId,
         text,
         (evt) => {
-          if (evt.type === 'error') setError(evt.message);
+          if (evt.type === 'error') setError(errorText(evt));
           else setStreaming((prev) => applyStreamingEvent(prev ?? EMPTY_TURN, evt));
         },
         controller.signal,
@@ -308,7 +296,7 @@ export function AgentPanel({ subject }: AgentPanelProps): ReactElement {
     setStopped(true);
     abortRef.current?.abort();
     // Dropping the connection stops nothing on the server: it has to be told.
-    stopping.current = stopAgentTurn(orgSlug, projectSlug, docId, turnRef.current).catch(() => setError('No pudimos detenerlo en el servidor: puede que siga y se guarde.'));
+    stopping.current = stopAgentTurn(orgSlug, projectSlug, docId, turnRef.current).catch(() => setError(chatMessages().stopFailed));
   }
 
   async function handleAccept(proposalId: string): Promise<void> {
@@ -367,7 +355,7 @@ export function AgentPanel({ subject }: AgentPanelProps): ReactElement {
   }, [pendingProposals.length]);
 
   return (
-    <section className={styles.panel} aria-label="Agente">
+    <section className={styles.panel} aria-label={chatMessages().agent}>
       {error && (
         <p role="alert" className={styles.error}>
           {error}
@@ -377,7 +365,7 @@ export function AgentPanel({ subject }: AgentPanelProps): ReactElement {
       <ul className={styles.thread} aria-busy={busy}>
         {visibleMessages.map((message) => (
           <li key={message.id} className={message.role === 'assistant' ? styles.assistantBubble : styles.userBubble}>
-            {message.role === 'assistant' && <span className={styles.agentBadge}>Agente</span>}
+            {message.role === 'assistant' && <span className={styles.agentBadge}>{chatMessages().agent}</span>}
             <p className={styles.bubbleContent}>{message.content}</p>
           </li>
         ))}
@@ -391,7 +379,7 @@ export function AgentPanel({ subject }: AgentPanelProps): ReactElement {
               // not "fine". Painting it as success made three `propose_edit` calls that had actually
               // failed read as green — the exact opposite of what this trace exists to show.
               <span key={message.id} className={activityClass(message.toolOk, styles)}>
-                {activityLabel(message.toolName ?? 'herramienta')}
+                {activityLabel(message.toolName ?? chatMessages().tool)}
               </span>
             ))}
           </li>
@@ -406,7 +394,7 @@ export function AgentPanel({ subject }: AgentPanelProps): ReactElement {
 
         {streaming && (
           <li className={styles.assistantBubble}>
-            <span className={styles.agentBadge}>Agente</span>
+            <span className={styles.agentBadge}>{chatMessages().agent}</span>
 
             {/* WO-497: what it is doing, in words, with the server's own elapsed time. */}
             <div role="status" className={styles.activity}>
@@ -421,7 +409,7 @@ export function AgentPanel({ subject }: AgentPanelProps): ReactElement {
               .filter((a) => a.ok === false)
               .map((a) => (
                 <p key={a.id} role="alert" className={styles.toolFailure}>
-                  No se pudo completar «{activityLabel(a.name)}»{a.errorCode ? <span className={styles.toolFailureCode}>{a.errorCode}</span> : null}
+                  {chatMessages().couldNot(activityLabel(a.name))}{a.errorCode ? <span className={styles.toolFailureCode}>{a.errorCode}</span> : null}
                 </p>
               ))}
 
@@ -436,16 +424,16 @@ export function AgentPanel({ subject }: AgentPanelProps): ReactElement {
 
         {(streamingNotice ?? persistedFinish) !== null && !busy && (
           <li role="alert" className={styles.turnNotice}>
-            <p className={styles.turnNoticeText}>{stopped ? 'Lo detuviste. Lo que alcanzó a escribir quedó arriba.' : (streamingNotice ?? persistedFinish)}</p>
+            <p className={styles.turnNoticeText}>{stopped ? chatMessages().stopped : (streamingNotice ?? persistedFinish)}</p>
             {canRetry && !stopped && (
               <button type="button" className={styles.smallButton} onClick={() => void handleSend(lastSent ?? '')}>
-                Reintentar
+                {chatMessages().retry}
               </button>
             )}
           </li>
         )}
 
-        {visibleMessages.length === 0 && !streaming && pendingUserMessage === null && <li className={styles.empty}>Sin conversación todavía.</li>}
+        {visibleMessages.length === 0 && !streaming && pendingUserMessage === null && <li className={styles.empty}>{chatMessages().noConversation}</li>}
         <li ref={threadEndRef} aria-hidden="true" />
       </ul>
 
@@ -469,7 +457,7 @@ export function AgentPanel({ subject }: AgentPanelProps): ReactElement {
           }}
         >
           <label htmlFor="agent-message-draft" className={styles.srOnly}>
-            Mensaje para el agente
+            {chatMessages().messageToAgent}
           </label>
           <textarea
             id="agent-message-draft"
@@ -485,11 +473,11 @@ export function AgentPanel({ subject }: AgentPanelProps): ReactElement {
           />
           {busy ? (
             <button type="button" className={styles.smallButton} onClick={handleStop}>
-              Detener
+              {chatMessages().stop}
             </button>
           ) : (
             <button type="submit" className={styles.smallButton} disabled={!draft.trim()}>
-              Enviar
+              {chatMessages().send}
             </button>
           )}
         </form>

@@ -18,6 +18,8 @@ import { FormNotice } from '../components/FormNotice.js';
 import { LoadingState } from '@prdm/ui';
 import formStyles from '../styles/forms.module.css';
 import styles from '../styles/dashboard.module.css';
+import { localizePath } from '../lib/localized-path.js';
+import { routeShellMessages } from './shell.messages.js';
 
 /** The paths the personal-tokens screen answers on: its organization-level home (SDD-089) and the two
  * legacy entry points (`/settings/tokens`, `.../p/:projectSlug/ajustes/tokens-personales`) that now
@@ -104,7 +106,7 @@ export function OrgShell(): ReactElement {
   }
 
   if (!organizations) {
-    return <LoadingState label="Cargando organizaciones…" />;
+    return <LoadingState label={routeShellMessages().loadingOrgs} />;
   }
 
   const currentOrg = organizations.find((org) => org.slug === orgSlug);
@@ -120,11 +122,11 @@ export function OrgShell(): ReactElement {
         className={styles.orgSwitcher}
         value={currentOrg?.slug ?? ''}
         onChange={(e) => void handleSwitch(e.target.value)}
-        aria-label="Organización"
+        aria-label={routeShellMessages().organization}
       >
         {currentOrg ? null : (
           <option value="" disabled>
-            Elegí una organización
+            {routeShellMessages().chooseOrg}
           </option>
         )}
         {organizations.map((org) => (
@@ -137,7 +139,7 @@ export function OrgShell(): ReactElement {
   } else if (currentOrg) {
     switcher = <span className={styles.orgName}>{currentOrg.name}</span>;
   }
-  const tokensActive = isTokensPath(pathname);
+  const tokensActive = isTokensPath(localizePath(pathname, 'es'));
   // SDD-089/WO-697: Tokens points straight at the organization-level screen. Only the not-found branch
   // (no resolved organization to build a path from) falls back to the legacy entry point, which redirects.
   const tokensLink = (
@@ -146,12 +148,12 @@ export function OrgShell(): ReactElement {
       aria-current={tokensActive ? 'page' : undefined}
       className={tokensActive ? styles.active : undefined}
     >
-      Tokens
+      {routeShellMessages().tokens}
     </Link>
   );
   const signOutButton = (
     <button type="button" className={styles.signOutButton} onClick={() => void handleSignOut()}>
-      Cerrar sesión
+      {routeShellMessages().signOut}
     </button>
   );
 
@@ -167,7 +169,7 @@ export function OrgShell(): ReactElement {
           </nav>
         </header>
         <main className={styles.content}>
-          <FormNotice title="Organización no encontrada" subtitle="No pertenecés a esta organización o no existe." />
+          <FormNotice title={routeShellMessages().orgNotFound} subtitle={routeShellMessages().orgNotFoundBody} />
         </main>
       </div>
     );
@@ -180,16 +182,16 @@ export function OrgShell(): ReactElement {
         {switcher}
         <nav className={styles.nav}>
           <NavLink to={`/o/${currentOrg.slug}`} end className={orgNavLinkClass}>
-            Proyectos
+            {routeShellMessages().projects}
           </NavLink>
-          <NavLink to={`/o/${currentOrg.slug}/ajustes/miembros`} end className={orgNavLinkClass}>
-            Miembros
+          <NavLink to={localizePath(`/o/${currentOrg.slug}/ajustes/miembros`)} end className={orgNavLinkClass}>
+            {routeShellMessages().members}
           </NavLink>
-          <NavLink to={`/o/${currentOrg.slug}/ajustes/auditoria`} end className={orgNavLinkClass}>
-            Auditoría
+          <NavLink to={localizePath(`/o/${currentOrg.slug}/ajustes/auditoria`)} end className={orgNavLinkClass}>
+            {routeShellMessages().audit}
           </NavLink>
-          <NavLink to={`/o/${currentOrg.slug}/ajustes/perfil`} end className={orgNavLinkClass}>
-            Perfil
+          <NavLink to={localizePath(`/o/${currentOrg.slug}/ajustes/perfil`)} end className={orgNavLinkClass}>
+            {routeShellMessages().profile}
           </NavLink>
           {tokensLink}
           {signOutButton}

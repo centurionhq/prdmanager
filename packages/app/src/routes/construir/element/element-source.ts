@@ -5,6 +5,7 @@
  */
 import { designElementIdSchema, type DesignTextRun } from '@prdm/contracts';
 import { attribute, attributeNames, childrenOf, closest, findAllIn, findAllUnder, findIn, nextOf, parentOf, parseScreen, previousOf, tagOf, textOf, typeOf } from './screen-dom.js';
+import { elementMessages } from './element.messages.js';
 
 export type ElementKind = 'text' | 'button' | 'image' | 'container' | 'other';
 
@@ -110,12 +111,6 @@ function runsUnder(node: Node, marks: Omit<DesignTextRun, 'text'>): DesignTextRu
   return childrenOf(element).flatMap((child) => runsUnder(child, inner));
 }
 
-const SIBLING_NAMES: Readonly<Record<string, string>> = {
-  h1: 'el título', h2: 'el título', h3: 'el título', h4: 'el título', h5: 'el título', h6: 'el título',
-  p: 'el párrafo', a: 'el botón', button: 'el botón', img: 'la imagen', table: 'la tabla', ul: 'la lista', ol: 'la lista',
-  li: 'el ítem', nav: 'la navegación', header: 'el encabezado', footer: 'el pie', section: 'la sección', form: 'el formulario',
-};
-/** As many places as the screen is asked about at once. */
 const SIBLINGS_MAX = 60;
 
 export interface Siblings {
@@ -133,7 +128,7 @@ export function siblingsOf(source: string, elementId: string): Siblings | null {
     const found: { id: string; name: string }[] = [];
     for (let node = next(element); node && found.length < SIBLINGS_MAX; node = next(node)) {
       const id = idOf(node);
-      if (id !== null) found.push({ id, name: SIBLING_NAMES[tagOf(node)] ?? 'el bloque' });
+      if (id !== null) found.push({ id, name: elementMessages().siblings[tagOf(node)] ?? elementMessages().block });
     }
     return found;
   };

@@ -4,6 +4,7 @@ import { Button } from '../../../components/Button/Button.js';
 import { SelectField } from '../../../components/SelectField/SelectField.js';
 import { TextField } from '../../../components/TextField/TextField.js';
 import styles from './ElementLayer.module.css';
+import { elementMessages } from './element.messages.js';
 
 interface Common {
   readonly close: () => void;
@@ -17,18 +18,18 @@ export interface Destination {
 /** A destination is a screen or a section of this design: there is no field for an outside address. */
 export function LinkPanel({ destinations, current, onApply, onRemove, close }: Common & { readonly destinations: readonly Destination[]; readonly current: string; readonly onApply: (href: string) => void; readonly onRemove: () => void }): ReactElement {
   const [href, setHref] = useState(destinations.some(({ value }) => value === current) ? current : (destinations[0]?.value ?? ''));
-  if (destinations.length === 0) return <p className={styles.panelNote}>Este diseño no tiene otra pantalla ni secciones a las que enlazar.</p>;
+  if (destinations.length === 0) return <p className={styles.panelNote}>{elementMessages().noDestinations}</p>;
   function submit(event: FormEvent): void {
     event.preventDefault();
     close();
     onApply(href);
   }
   return (
-    <form role="dialog" aria-label="Enlace" className={styles.panel} onSubmit={submit}>
-      <SelectField label="Destino" value={href} options={destinations.map((option) => ({ ...option }))} onChange={setHref} />
+    <form role="dialog" aria-label={elementMessages().link} className={styles.panel} onSubmit={submit}>
+      <SelectField label={elementMessages().destination} value={href} options={destinations.map((option) => ({ ...option }))} onChange={setHref} />
       <div className={styles.panelActions}>
         <Button size="sm" variant="primary" type="submit">
-          Enlazar
+          {elementMessages().addLink}
         </Button>
         <Button
           size="sm"
@@ -38,7 +39,7 @@ export function LinkPanel({ destinations, current, onApply, onRemove, close }: C
             onRemove();
           }}
         >
-          Quitar enlace
+          {elementMessages().removeLink}
         </Button>
       </div>
     </form>
@@ -72,20 +73,20 @@ export function ImagePanel({ onApply, close }: Common & { readonly onApply: (src
   const [problem, setProblem] = useState<string | null>(null);
   function read(file: File | undefined): void {
     if (!file) return;
-    if (!IMAGE_TYPES.includes(file.type)) return setProblem('Elegí una imagen PNG, JPG, GIF, WebP o AVIF.');
-    if (file.size > IMAGE_MAX_BYTES) return setProblem('La imagen pesa más de 500 KB. Achicala y volvé a elegirla.');
+    if (!IMAGE_TYPES.includes(file.type)) return setProblem(elementMessages().pickImage);
+    if (file.size > IMAGE_MAX_BYTES) return setProblem(elementMessages().imageTooBig);
     const reader = new FileReader();
     reader.onload = () => {
       close();
       onApply(String(reader.result));
     };
-    reader.onerror = () => setProblem('No pudimos leer el archivo.');
+    reader.onerror = () => setProblem(elementMessages().fileFailed);
     reader.readAsDataURL(file);
   }
   return (
-    <div role="dialog" aria-label="Reemplazar imagen" className={styles.panel}>
+    <div role="dialog" aria-label={elementMessages().replaceImage} className={styles.panel}>
       <label className={styles.panelNote}>
-        Imagen nueva
+        {elementMessages().newImage}
         <input type="file" accept={IMAGE_TYPES.join(',')} onChange={(event) => read(event.target.files?.[0])} />
       </label>
       {problem !== null ? (

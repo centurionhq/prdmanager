@@ -6,6 +6,7 @@ import type { NodeDetail, Subgraph, TreeNode } from '@prdm/core';
 import { EMPTY_CAPACITIES } from '@prdm/contracts';
 import type { DriftIssueDto, SuccessMetricsDto } from '@prdm/contracts';
 import * as client from '../../src/api/client.js';
+import { setLocale } from '../../src/i18n/index.js';
 import { clearQueryCache } from '../../src/api/query-cache.js';
 import { ProjectGraph } from '../../src/routes/ProjectGraph.js';
 import { makeProjectShellContext } from './fixtures.js';
@@ -44,7 +45,7 @@ const BASE = '/o/acme/p/web/arbol';
 function renderPage(path = '', subject: Parameters<typeof makeProjectShellContext> = ['owner', 'admin']) {
   const context = makeProjectShellContext(...subject);
   const router = createMemoryRouter(
-    [{ path: '/o/:orgSlug/p/:projectSlug', element: <Outlet context={context} />, children: [{ path: 'arbol/:id?', element: <ProjectGraph /> }] }],
+    [{ path: '/o/:orgSlug/p/:projectSlug', element: <Outlet context={context} />, children: [{ path: 'arbol/:id?', element: <ProjectGraph /> }, { path: 'tree/:id?', element: <ProjectGraph /> }] }],
     { initialEntries: [`${BASE}${path}`] },
   );
   render(<RouterProvider router={router} />);
@@ -69,6 +70,18 @@ describe('ProjectGraph (árbol de features)', () => {
   afterEach(() => {
     vi.restoreAllMocks();
     clearQueryCache();
+  });
+
+  it('speaks the chosen language and names its paths in it', async () => {
+    setLocale('en');
+    const router = renderPage('/FR-001?estado=abierta');
+
+    await screen.findByRole('article', { name: 'Detail of FR-001' });
+    expect(screen.getByRole('heading', { name: 'Why does it exist?' })).toBeTruthy();
+    expect(screen.getByText(/Active filters:/).textContent).toContain('state open');
+    expect(screen.getByRole('button', { name: 'Collapse all' })).toBeTruthy();
+    await userEvent.click(row('FR-001'));
+    expect(router.state.location.pathname).toBe('/o/acme/p/web/tree/FR-001');
   });
 
   it('selects the first initiative, names it in the URL and keeps the rest of the tree closed', async () => {

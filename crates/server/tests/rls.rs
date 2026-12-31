@@ -26,7 +26,7 @@ const ONE: Uuid = Uuid::from_u128(1);
 const TENANT_TABLES_SEEDED: [&str; 3] = ["projects", "project_members", "documents"];
 
 /// The tables that belong to no organization. A new table is tenant data unless it is added here.
-const GLOBAL_TABLES: [&str; 15] = [
+const GLOBAL_TABLES: [&str; 16] = [
     // better-auth
     "account",
     "invitation",
@@ -38,6 +38,7 @@ const GLOBAL_TABLES: [&str; 15] = [
     "verification",
     // one row per user, who can belong to several organizations
     "retired_handles",
+    "user_locale",
     "user_profile",
     "user_work_profile",
     // the platform's own

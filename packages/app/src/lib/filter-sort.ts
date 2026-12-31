@@ -2,6 +2,7 @@
  * Generic search, filter and sort helpers shared by every list view (SDD-011).
  * Kept free of src/data imports so screens can compose them with their own row shapes.
  */
+import { localeTag } from '../i18n/format.js';
 
 const DIACRITICS_PATTERN = /[̀-ͯ]/g;
 
@@ -32,7 +33,7 @@ export function filterItems<T>(items: readonly T[], predicates: readonly ((item:
 function compareDefined(a: string | number, b: string | number): number {
   if (typeof a === 'number' && typeof b === 'number') return a - b;
   // `numeric`: ids grow past their zero padding (BC-999, BC-1000).
-  return String(a).localeCompare(String(b), 'es', { numeric: true });
+  return String(a).localeCompare(String(b), localeTag(), { numeric: true });
 }
 
 /**

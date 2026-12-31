@@ -5,6 +5,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactElement } from 'react';
 import type { TreeNode } from '@prdm/core';
+import { arbolMessages } from '../../routes/arbol/arbol.messages.js';
 import { MarkdownInline } from '../MarkdownInline.js';
 import { CodeMark, codePresence, DriftMark, FeatureState, KindTag } from './FeatureMarks.js';
 import styles from './FeatureTree.module.css';
@@ -78,7 +79,7 @@ export interface FeatureTreeProps {
   readonly onSelect: (ref: string) => void;
 }
 
-export function FeatureTree({ forest, selectedRef, driftRefs, orphanRefs, collapseSignal, expandAll = false, label = 'Árbol de features', onSelect }: FeatureTreeProps): ReactElement {
+export function FeatureTree({ forest, selectedRef, driftRefs, orphanRefs, collapseSignal, expandAll = false, label = arbolMessages().title, onSelect }: FeatureTreeProps): ReactElement {
   const initiallyOpen = (): ReadonlySet<string> => new Set(expandAll ? expandableRefs(forest) : (pathTo(forest, selectedRef) ?? []));
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(initiallyOpen);
   const [focusedRef, setFocusedRef] = useState(selectedRef);

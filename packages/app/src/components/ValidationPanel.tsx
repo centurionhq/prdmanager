@@ -14,6 +14,8 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { can, type PermissionSubject, type ValidationIssueSummary } from '@prdm/contracts';
 import { useCollabDocumentContext } from '../collab/collab-document-context.js';
 import { useStatelessMessage } from '../collab/use-stateless-message.js';
+import { documentMessages } from './document.messages.js';
+import { validationIssueMessage } from './validation-issue-message.js';
 import styles from '../styles/validation-panel.module.css';
 
 export interface ValidationPanelProps {
@@ -28,8 +30,6 @@ export interface ValidationPanelProps {
   onArchive: () => void;
 }
 
-const SEVERITY_LABEL: Record<ValidationIssueSummary['severity'], string> = { error: 'Errores', warning: 'Advertencias' };
-
 interface ValidationUpdatedPayload {
   type: 'validation:updated';
   issues: ValidationIssueSummary[];
@@ -42,14 +42,15 @@ export function ValidationPanel({ subject, initialIssues, canRequestReview, canP
   useEffect(() => setIssues(initialIssues), [initialIssues]);
   useStatelessMessage<ValidationUpdatedPayload>(provider, 'validation:updated', (payload) => setIssues(payload.issues));
 
+  const t = documentMessages().validation;
   const errors = issues?.filter((i) => i.severity === 'error') ?? [];
   const warnings = issues?.filter((i) => i.severity === 'warning') ?? [];
   const hasBlockingErrors = errors.length > 0;
-  const publishBlockedTooltip = hasBlockingErrors ? 'hay errores de validación bloqueantes' : undefined;
+  const publishBlockedTooltip = hasBlockingErrors ? t.blocked : undefined;
 
   return (
-    <section className={styles.panel} aria-label="Validación">
-      {errors.length === 0 && warnings.length === 0 && <p className={styles.ok}>Sin problemas de validación.</p>}
+    <section className={styles.panel} aria-label={t.title}>
+      {errors.length === 0 && warnings.length === 0 && <p className={styles.ok}>{t.ok}</p>}
 
       {(['error', 'warning'] as const).map((severity) => {
         const group = severity === 'error' ? errors : warnings;
@@ -57,12 +58,12 @@ export function ValidationPanel({ subject, initialIssues, canRequestReview, canP
         return (
           <div key={severity} className={styles.group}>
             <h3 className={severity === 'error' ? styles.groupTitleError : styles.groupTitleWarning}>
-              {SEVERITY_LABEL[severity]} ({group.length})
+              {severity === 'error' ? t.errors : t.warnings} ({group.length})
             </h3>
             <ul className={styles.issueList}>
               {group.map((issue, i) => (
                 <li key={i} className={styles.issue}>
-                  {issue.field && <code className={styles.field}>{issue.field}</code>} {issue.message}
+                  {issue.field && <code className={styles.field}>{issue.field}</code>} {validationIssueMessage(issue)}
                 </li>
               ))}
             </ul>
@@ -73,7 +74,7 @@ export function ValidationPanel({ subject, initialIssues, canRequestReview, canP
       <div className={styles.actions}>
         {canRequestReview && can(subject, 'request_review') && (
           <button type="button" className={styles.primaryButton} disabled={busy} onClick={onRequestReview}>
-            Solicitar revisión
+            {t.requestReview}
           </button>
         )}
         {canPublish && can(subject, 'publish') && (
@@ -86,7 +87,7 @@ export function ValidationPanel({ subject, initialIssues, canRequestReview, canP
               aria-describedby={hasBlockingErrors ? 'publish-blocked-reason' : undefined}
               onClick={onPublish}
             >
-              Publicar
+              {t.publish}
             </button>
             {/* Visible, not just a hover `title` a screen reader/keyboard-only user would never see — the
                 button's own `aria-describedby` points here when disabled for this reason. */}
@@ -99,7 +100,7 @@ export function ValidationPanel({ subject, initialIssues, canRequestReview, canP
         )}
         {canArchive && can(subject, 'archive') && (
           <button type="button" className={styles.secondaryButton} disabled={busy} onClick={onArchive}>
-            Archivar
+            {t.archive}
           </button>
         )}
       </div>

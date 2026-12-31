@@ -6,6 +6,8 @@ import type { ReactElement, ReactNode } from 'react';
 import type { DesignJobView, DesignQuota } from '../../api/design';
 import { Button } from '../Button/Button';
 import styles from './JobStatus.module.css';
+import { cardMessages } from '../cards.messages.js';
+import { commonMessages } from '../common.messages.js';
 
 export interface JobStatusProps {
   readonly title: string;
@@ -19,18 +21,24 @@ export interface JobStatusProps {
   readonly onOpen?: (designId: string) => void;
 }
 
-/** Codes are for logs; the person gets a sentence, and an unknown code a generic one. */
-const FAILURES: Readonly<Record<string, { readonly title: string; readonly body: string }>> = {
-  validation_failed: {
-    title: 'El diseño no pasó la comprobación',
-    body: 'Quedó algo que no se puede mostrar, como un recurso externo, y el agente no pudo quitarlo. El documento no cambió.',
-  },
-  element_locked: {
-    title: 'Lo pedido está bloqueado',
-    body: 'El cambio tocaba un elemento que alguien bloqueó, así que no se hizo. Desbloquealo para cambiarlo.',
-  },
-};
-const GENERIC_FAILURE = { title: 'No se pudo terminar el diseño', body: 'Lo que alcanzó a escribir quedó guardado. El documento no cambió.' };
+/** The server writes its progress in Spanish (`designgen`): the known labels are said again from what they name. */
+function progressText(label: string): string {
+  const t = cardMessages().progress;
+  const fixed: Readonly<Record<string, string>> = {
+    'Pensando el próximo cambio': t.thinking,
+    Revisando: t.reviewing,
+    'Revisando el diseño': t.reviewingDesign,
+    'Entregando la última versión completa': t.delivering,
+    'Leyendo la skill': t.readingSkill,
+  };
+  if (Object.hasOwn(fixed, label)) return fixed[label]!;
+  const match = /^(Leyendo|Escribiendo) (.+?)(?: \(cambio (\d+)\))?$/.exec(label);
+  if (!match) return t.other(label);
+  const [, verb, named = '', nth] = match;
+  const path = named === 'el diseño' ? t.theDesign : named;
+  if (verb === 'Leyendo') return t.reading(path);
+  return nth ? t.writingAgain(path, nth) : t.writing(path);
+}
 
 function Card({ title, children, alert = false }: { readonly title: string; readonly children: ReactNode; readonly alert?: boolean }): ReactElement {
   return (
@@ -43,21 +51,24 @@ function Card({ title, children, alert = false }: { readonly title: string; read
 
 function Progress({ job }: { readonly job: DesignJobView }): ReactElement {
   const { progress } = job;
-  const label = progress ? `Paso ${progress.step} de ${progress.total}` : 'Diseñando';
+  const t = cardMessages();
+  const label = progress ? t.step(progress.step, progress.total) : t.designing;
   return (
     <>
       <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={progress?.total} aria-valuenow={progress?.step} className={styles.track}>
         <div className={progress ? styles.fill : `${styles.fill} ${styles.unknown}`} style={progress ? { width: `${(progress.step / progress.total) * 100}%` } : undefined} />
       </div>
-      <p className={styles.text}>{progress ? `${label}: ${progress.label}. ` : ''}Sigue aunque cierres la pestaña.</p>
+      <p className={styles.text}>{progress ? `${label}: ${progressText(progress.label)}. ` : ''}
+        {t.keepsGoing}</p>
     </>
   );
 }
 
 export function JobStatus({ title, job, disabledReason = null, onCancel, onRetry, onDismiss, onOpen }: JobStatusProps): ReactElement | null {
+  const t = cardMessages();
   if (disabledReason !== null) {
     return (
-      <Card title="El diseño está apagado en este proyecto">
+      <Card title={t.designOff}>
         <p className={styles.text}>{disabledReason}</p>
       </Card>
     );
@@ -66,10 +77,10 @@ export function JobStatus({ title, job, disabledReason = null, onCancel, onRetry
   if (job.status === 'succeeded') {
     if (!onOpen) return null;
     return (
-      <Card title={`«${title}» está listo`}>
+      <Card title={t.ready(title)}>
         <div className={styles.actions}>
           <Button variant="primary" onClick={() => onOpen(job.designId)}>
-            Abrir diseño
+            {t.openDesign}
           </Button>
         </div>
       </Card>
@@ -78,23 +89,23 @@ export function JobStatus({ title, job, disabledReason = null, onCancel, onRetry
 
   const cancel = (
     <div className={styles.actions}>
-      <Button onClick={() => onCancel(job.id)}>Cancelar diseño</Button>
+      <Button onClick={() => onCancel(job.id)}>{t.cancelDesign}</Button>
     </div>
   );
   const retry = (
     <div className={styles.actions}>
       <Button variant="primary" onClick={() => onRetry(job.id)}>
-        Reintentar
+        {commonMessages().retry}
       </Button>
       <Button variant="ghost" onClick={() => onDismiss(job.id)}>
-        Descartar
+        {t.discard}
       </Button>
     </div>
   );
 
   if (job.status === 'running') {
     return (
-      <Card title={`Diseñando «${title}»`}>
+      <Card title={t.designingTitle(title)}>
         <Progress job={job} />
         {cancel}
       </Card>
@@ -102,28 +113,30 @@ export function JobStatus({ title, job, disabledReason = null, onCancel, onRetry
   }
   if (job.status === 'queued') {
     return (
-      <Card title={job.queuePosition === null ? 'En cola' : `En cola, puesto ${job.queuePosition}`}>
-        <p className={styles.text}>Se genera un diseño a la vez. «{title}» arranca solo cuando le toque.</p>
+      <Card title={job.queuePosition === null ? t.queued : t.queuedAt(job.queuePosition)}>
+        <p className={styles.text}>{t.oneAtATime(title)}</p>
         {cancel}
       </Card>
     );
   }
   if (job.status === 'cancelled') {
     return (
-      <Card title="Cancelaste el diseño">
-        <p className={styles.text}>Lo que alcanzó a escribir quedó guardado.</p>
+      <Card title={t.cancelled}>
+        <p className={styles.text}>{t.cancelledBody}</p>
         {retry}
       </Card>
     );
   }
   if (job.errorCode === 'quota_exhausted') {
     return (
-      <Card title="Se agotó el cupo de diseño de hoy">
-        <p className={styles.text}>Vuelve mañana. Lo generado queda guardado y el documento se sigue construyendo.</p>
+      <Card title={t.quotaTitle}>
+        <p className={styles.text}>{t.quotaBody}</p>
       </Card>
     );
   }
-  const failure = FAILURES[job.errorCode ?? ''] ?? GENERIC_FAILURE;
+  const failures: Readonly<Record<string, { readonly title: string; readonly body: string }>> = t.failures;
+  const code = job.errorCode ?? '';
+  const failure = Object.hasOwn(failures, code) ? failures[code]! : t.genericFailure;
   return (
     <Card title={failure.title} alert>
       <p className={styles.text}>{failure.body}</p>
@@ -138,7 +151,7 @@ function Meter({ label, used, limit }: { readonly label: string; readonly used: 
     <div className={styles.quota}>
       <span className={styles.quotaText}>
         <span>{label}</span>
-        <span>{percent} % usado</span>
+        <span>{cardMessages().percentUsed(percent)}</span>
       </span>
       <div role="meter" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className={styles.track}>
         <div className={styles.fill} style={{ width: `${percent}%` }} />
@@ -151,8 +164,8 @@ function Meter({ label, used, limit }: { readonly label: string; readonly used: 
 export function QuotaMeters({ quota }: { readonly quota: DesignQuota }): ReactElement {
   return (
     <div className={styles.quotas}>
-      <Meter label="Cupo de chat" used={quota.chat.used} limit={quota.chat.limit} />
-      <Meter label="Cupo de diseño" used={quota.design.used} limit={quota.design.limit} />
+      <Meter label={cardMessages().chatQuota} used={quota.chat.used} limit={quota.chat.limit} />
+      <Meter label={cardMessages().designQuota} used={quota.design.used} limit={quota.design.limit} />
     </div>
   );
 }

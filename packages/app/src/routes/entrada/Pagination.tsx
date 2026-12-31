@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import type { ReactElement } from 'react';
+import { entradaMessages } from './entrada.messages.js';
 import styles from './Pagination.module.css';
 
 export interface PaginationProps {
@@ -17,13 +18,14 @@ export interface PaginationProps {
 export function Pagination({ page, pageCount, total, pageSize, onChange }: PaginationProps): ReactElement | null {
   if (total === 0) return null;
 
+  const t = entradaMessages();
   const from = (page - 1) * pageSize + 1;
   const to = Math.min(page * pageSize, total);
 
   return (
-    <nav className={styles.pagination} aria-label="Paginación de la bandeja">
+    <nav className={styles.pagination} aria-label={t.paginationLabel}>
       <span className={`${styles.range} num`} aria-live="polite">
-        {from}–{to} de {total}
+        {t.range(from, to, total)}
       </span>
       <div className={styles.controls}>
         <button
@@ -31,19 +33,19 @@ export function Pagination({ page, pageCount, total, pageSize, onChange }: Pagin
           className={styles.button}
           onClick={() => onChange(page - 1)}
           disabled={page <= 1}
-          aria-label="Página anterior"
+          aria-label={t.previousPage}
         >
           <ChevronLeft aria-hidden="true" size={16} />
         </button>
         <span className={styles.page}>
-          Página {page} de {pageCount}
+          {t.pageOf(page, pageCount)}
         </span>
         <button
           type="button"
           className={styles.button}
           onClick={() => onChange(page + 1)}
           disabled={page >= pageCount}
-          aria-label="Página siguiente"
+          aria-label={t.nextPage}
         >
           <ChevronRight aria-hidden="true" size={16} />
         </button>

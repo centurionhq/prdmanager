@@ -5,6 +5,7 @@
 import type { KeyboardEvent, ReactElement } from 'react';
 import { Button } from '../Button/Button';
 import styles from './AnimationControls.module.css';
+import { canvasMessages } from '../canvas.messages.js';
 
 export type AnimationAction = 'play' | 'pause' | 'restart';
 export interface AnimationState {
@@ -19,6 +20,7 @@ export interface AnimationState {
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
 
 export function AnimationControls({ playing, time, duration, reduced, onAction }: AnimationState & { readonly onAction: (action: AnimationAction) => void }): ReactElement {
+  const t = canvasMessages();
   const toggle = () => onAction(playing ? 'pause' : 'play');
   function keyDown(event: KeyboardEvent): void {
     if (event.key !== ' ') return;
@@ -27,18 +29,18 @@ export function AnimationControls({ playing, time, duration, reduced, onAction }
     toggle();
   }
   return (
-    <div role="group" aria-label="Animación" className={styles.bar} onKeyDown={keyDown} onKeyUp={(event) => event.key === ' ' && event.preventDefault()}>
+    <div role="group" aria-label={t.animation} className={styles.bar} onKeyDown={keyDown} onKeyUp={(event) => event.key === ' ' && event.preventDefault()}>
       <Button size="sm" onClick={toggle}>
-        {playing ? 'Pausar' : 'Reproducir'}
+        {playing ? t.pause : t.play}
       </Button>
       <Button size="sm" onClick={() => onAction('restart')}>
-        Reiniciar
+        {t.restart}
       </Button>
       <span className={styles.time}>
         {clock(time)} / {clock(duration)}
       </span>
-      <span className={styles.hint}>Espacio: reproducir o pausar</span>
-      {reduced ? <p className={styles.note}>Tu sistema pide menos movimiento: empieza en pausa.</p> : null}
+      <span className={styles.hint}>{t.spaceHint}</span>
+      {reduced ? <p className={styles.note}>{t.reducedMotion}</p> : null}
     </div>
   );
 }

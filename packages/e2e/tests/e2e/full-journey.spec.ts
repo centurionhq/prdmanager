@@ -266,9 +266,9 @@ test('full product journey', async ({ browser }) => {
 
     await switchToValidationTab(pageAlice);
     await pageAlice.getByRole('button', { name: 'Solicitar revisión' }).click();
-    await expect(pageAlice.locator('p', { hasText: /in_review/ })).toBeVisible();
+    await expect(pageAlice.locator('p', { hasText: /En revisión/ })).toBeVisible();
     await publishFromReview(pageAlice);
-    await expect(pageAlice.locator('p', { hasText: /published/ })).toBeVisible();
+    await expect(pageAlice.locator('p', { hasText: /Publicado/ })).toBeVisible();
 
     fbDocIdRef = fbDocId;
   });
@@ -308,9 +308,9 @@ test('full product journey', async ({ browser }) => {
 
     await switchToValidationTab(pageAlice);
     await pageAlice.getByRole('button', { name: 'Solicitar revisión' }).click();
-    await expect(pageAlice.locator('p', { hasText: /in_review/ })).toBeVisible();
+    await expect(pageAlice.locator('p', { hasText: /En revisión/ })).toBeVisible();
     await publishFromReview(pageAlice);
-    await expect(pageAlice.locator('p', { hasText: /published/ })).toBeVisible();
+    await expect(pageAlice.locator('p', { hasText: /Publicado/ })).toBeVisible();
 
     bcDocIdRef = bcDocId;
   });
@@ -339,9 +339,9 @@ test('full product journey', async ({ browser }) => {
 
     await switchToValidationTab(pageAlice);
     await pageAlice.getByRole('button', { name: 'Solicitar revisión' }).click();
-    await expect(pageAlice.locator('p', { hasText: /in_review/ })).toBeVisible();
+    await expect(pageAlice.locator('p', { hasText: /En revisión/ })).toBeVisible();
     await publishFromReview(pageAlice);
-    await expect(pageAlice.locator('p', { hasText: /published/ })).toBeVisible();
+    await expect(pageAlice.locator('p', { hasText: /Publicado/ })).toBeVisible();
   });
 
   await test.step('Alice creates and publishes an SDD that architects the PRD', async () => {
@@ -374,9 +374,9 @@ test('full product journey', async ({ browser }) => {
 
     await switchToValidationTab(pageAlice);
     await pageAlice.getByRole('button', { name: 'Solicitar revisión' }).click();
-    await expect(pageAlice.locator('p', { hasText: /in_review/ })).toBeVisible();
+    await expect(pageAlice.locator('p', { hasText: /En revisión/ })).toBeVisible();
     await publishFromReview(pageAlice);
-    await expect(pageAlice.locator('p', { hasText: /published/ })).toBeVisible();
+    await expect(pageAlice.locator('p', { hasText: /Publicado/ })).toBeVisible();
     await expect(pageAlice.getByText(/Work orders generados: 1/)).toBeVisible();
   });
 

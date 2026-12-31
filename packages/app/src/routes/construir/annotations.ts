@@ -4,8 +4,9 @@
  * nothing in them can close the block or pose as part of it.
  */
 import type { AnnotationCapture, ConstruirTarget } from '@prdm/contracts';
-import { elementName } from './design-work.js';
+import { elementNoun } from './design-work.js';
 import type { Layer } from './element/design-layers.js';
+import { designMessages } from './design.messages.js';
 
 export type MarkTool = 'rect' | 'arrow' | 'text';
 
@@ -58,14 +59,19 @@ export const NOTE_MAX = 200;
 /** A drag shorter than this is a click. */
 const DRAG_MIN = 8;
 
+/** The words a label quotes, in any language's quotes. */
+const QUOTED = /[«“「](.*)[»”」]$/s;
+
 /** No bracket or quote, which is what delimits the block and the names, and no line break. */
-const plain = (text: string, max: number): string => text.replace(/[[\]«»·\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+const plain = (text: string, max: number): string => text.replace(/[[\]«»“”「」·\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
 function nameOf(layer: Layer | undefined): string {
-  if (!layer) return 'una zona vacía';
-  const words = plain(/«(.*)»$/s.exec(layer.label)?.[1] ?? '', NAME_MAX);
-  const the = layer.label.startsWith('elemento ') ? 'el contenedor' : elementName(layer.label).the;
-  return words === '' ? the : `${the} «${words}»`;
+  const t = designMessages();
+  if (!layer) return t.emptyZone;
+  const words = plain(QUOTED.exec(layer.label)?.[1] ?? '', NAME_MAX);
+  const noun = elementNoun(layer.label);
+  const { the } = t.nouns[noun === 'element' ? 'container' : noun];
+  return words === '' ? the : `${the} ${t.quoted(words)}`;
 }
 
 const contains = (rect: Placed, { x, y }: Point): boolean => x >= rect.x && x <= rect.x + rect.width && y >= rect.y && y <= rect.y + rect.height;
@@ -122,9 +128,9 @@ export function noted(marks: readonly Mark[], screen: Screen, point: Point, text
 }
 
 const SHAPES: Readonly<Record<MarkTool, (mark: Mark) => string>> = {
-  rect: ({ over }) => `Recuadro sobre ${over}`,
-  arrow: ({ over, into }) => `Flecha desde ${over} hasta ${into}`,
-  text: ({ over }) => `Texto sobre ${over}`,
+  rect: ({ over }) => designMessages().shapeRect(over),
+  arrow: ({ over, into }) => designMessages().shapeArrow(over, into!),
+  text: ({ over }) => designMessages().shapeText(over),
 };
 
 const screenKey = (mark: Pick<Mark, 'designId' | 'path' | 'slide'>): string => `${mark.designId}:${mark.path}:${mark.slide?.id ?? ''}`;
@@ -133,7 +139,7 @@ const screenKey = (mark: Pick<Mark, 'designId' | 'path' | 'slide'>): string => `
 export const onScreen = (mark: Mark, screen: Pick<Screen, 'designId' | 'path' | 'slide'>): boolean => screenKey(mark) === screenKey(screen);
 
 /** What a marked screen is called in words. */
-const screenName = ({ path, slide }: Mark): string => (slide ? `diapositiva ${slide.number}` : plain(path, NAME_MAX));
+const screenName = ({ path, slide }: Mark): string => (slide ? designMessages().slide(slide.number) : plain(path, NAME_MAX));
 
 /** Screen by screen, in the order they were first marked, numbered as `numbered` numbers them. */
 export function numbered(marks: readonly Mark[]): readonly (Mark & { readonly number: number })[] {
@@ -149,17 +155,18 @@ export function describeMarks(marks: readonly Mark[]): string {
   let screen = '';
   return numbered(marks)
     .flatMap((mark) => {
-      const heading = screenKey(mark) === screen ? [] : [several ? `${screenName(mark)} de «${plain(mark.title, NAME_MAX)}»` : screenName(mark)];
+      const heading = screenKey(mark) === screen ? [] : [several ? designMessages().screenOfDesign(screenName(mark), plain(mark.title, NAME_MAX)) : screenName(mark)];
       screen = screenKey(mark);
-      return [...heading, `${mark.number}. ${SHAPES[mark.tool](mark)}${mark.note ? `: «${mark.note}»` : ''}.`];
+      return [...heading, `${mark.number}. ${designMessages().noteLine(SHAPES[mark.tool](mark), mark.note)}`];
     })
     .join('\n');
 }
 
 export function annotationLabel(marks: readonly Mark[]): string {
   const screens = new Set(marks.map(screenKey)).size;
-  const where = screens === 1 ? screenName(marks[0]!) : `${screens} pantallas`;
-  return `${where} · ${marks.length === 1 ? '1 anotación' : `${marks.length} anotaciones`}`;
+  const t = designMessages();
+  const where = screens === 1 ? screenName(marks[0]!) : t.screens(screens);
+  return t.marksLabel(where, marks.length);
 }
 
 /** The server fences exactly this shape as data: see `agent/design-context.ts`. */

@@ -12,6 +12,7 @@ import { backgroundOf, colorNames, contrastFailures, judgeColor, ratioLabel, the
 import { TokenForm } from './TokenForm';
 import { resolveToken, tokenLabel } from './token-values';
 import styles from './ColorTokens.module.css';
+import { canvasMessages } from '../canvas.messages.js';
 
 export interface ColorTokensProps {
   readonly colors: ColorGroups;
@@ -19,10 +20,7 @@ export interface ColorTokensProps {
   readonly onSave?: (colors: ColorGroups) => Promise<void>;
 }
 
-const THEMES: readonly { value: Theme; label: string }[] = [
-  { value: 'light', label: 'Claro' },
-  { value: 'dark', label: 'Oscuro' },
-];
+const THEMES: readonly Theme[] = ['light', 'dark'];
 
 function Swatch({ colors, theme, name }: { readonly colors: ColorGroups; readonly theme: Theme; readonly name: string }): ReactElement {
   const paint = resolveToken('color', themeGroup(colors, theme)[name], themeGroup(colors, theme));
@@ -67,11 +65,12 @@ export function ColorTokens({ colors, onSave }: ColorTokensProps): ReactElement 
     onSave!(written(name, { [in_]: value, ...kept })).catch((error: unknown) => setFailure(error instanceof Error ? error.message : String(error)));
   }
 
-  if (names.length === 0) return <p className={styles.hint}>Este sistema no tiene colores.</p>;
+  if (names.length === 0) return <p className={styles.hint}>{canvasMessages().noColors}</p>;
+  const t = canvasMessages();
   return (
     <div className={styles.colors}>
-      {narrow ? <ToggleChips label="Tema" options={THEMES} value={theme} onChange={(next) => next && setTheme(next)} /> : null}
-      <ul className={styles.list} aria-label="Colores">
+      {narrow ? <ToggleChips label={t.theme} options={THEMES.map((value) => ({ value, label: t.themes[value] }))} value={theme} onChange={(next) => next && setTheme(next)} /> : null}
+      <ul className={styles.list} aria-label={t.colors}>
         {names.map((name) => {
           const shown: Theme = narrow ? theme : 'light';
           const judged = judgeColor(colors, shown, name);
@@ -92,8 +91,8 @@ export function ColorTokens({ colors, onSave }: ColorTokensProps): ReactElement 
               )}
               <span className={judged.kind === 'ratio' ? (judged.ok ? styles.ok : styles.bad) : styles.hint}>{ratioLabel(judged)}</span>
               {onSave ? (
-                <Button variant="ghost" size="sm" aria-label={`Editar ${tokenLabel(name)}`} onClick={() => setEditing(name)}>
-                  Editar
+                <Button variant="ghost" size="sm" aria-label={t.editToken(tokenLabel(name))} onClick={() => setEditing(name)}>
+                  {t.edit}
                 </Button>
               ) : null}
             </li>
@@ -103,10 +102,10 @@ export function ColorTokens({ colors, onSave }: ColorTokensProps): ReactElement 
       {onSave && editing !== null ? (
         <TokenForm
           key={editing}
-          title={`Editar ${tokenLabel(editing)}`}
+          title={t.editToken(tokenLabel(editing))}
           fields={[
-            { key: 'light', label: 'Claro', value: colors.light[editing] ?? '' },
-            { key: 'dark', label: 'Oscuro', value: colors.dark[editing] ?? '' },
+            { key: 'light', label: t.themes.light, value: colors.light[editing] ?? '' },
+            { key: 'dark', label: t.themes.dark, value: colors.dark[editing] ?? '' },
           ]}
           onSave={(values) => onSave(written(editing, values)).then(() => setEditing(null))}
           onCancel={() => setEditing(null)}
@@ -115,9 +114,9 @@ export function ColorTokens({ colors, onSave }: ColorTokensProps): ReactElement 
       {weakest ? (
         <div className={styles.warning} role="status">
           <p>
-            «{tokenLabel(weakest.name)}» no alcanza como texto{weakest.theme === 'dark' ? ' en oscuro' : ''}. Se puede guardar: usalo como marca.
+            {t.lowContrast(tokenLabel(weakest.name), weakest.theme === 'dark')}
           </p>
-          {onSave && offered ? <Button onClick={() => use(weakest.name, weakest.theme, offered)}>Usar {offered}</Button> : null}
+          {onSave && offered ? <Button onClick={() => use(weakest.name, weakest.theme, offered)}>{t.use(offered)}</Button> : null}
         </div>
       ) : null}
       {failure ? (

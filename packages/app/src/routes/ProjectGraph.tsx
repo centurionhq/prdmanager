@@ -12,13 +12,13 @@ import { errorMessage } from '../api/error-message.js';
 import { useApiQuery } from '../api/use-api-query.js';
 import { Button, EmptyState, ErrorState, FeatureDetail, FeatureTree, PageHeader, Skeleton } from '../components/index.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
+import { localizePath } from '../lib/localized-path.js';
+import { arbolMessages } from './arbol/arbol.messages.js';
 import { ExplorerHeader } from './arbol/ExplorerHeader.js';
 import { describeFilters, filterHierarchy, projectProportion, readFilters, writeFilters, type FeatureFilters } from './arbol/feature-filters.js';
 import { buildHierarchy } from './arbol/feature-hierarchy.js';
 import styles from './ProjectGraph.module.css';
 import { useProjectShellContext } from './ProjectShell.js';
-
-const TITLE = 'Árbol de features';
 
 export function ProjectGraph(): ReactElement {
   const { orgSlug, projectSlug, project, subject } = useProjectShellContext();
@@ -28,7 +28,8 @@ export function ProjectGraph(): ReactElement {
   const [collapseSignal, setCollapseSignal] = useState(0);
   const filters = useMemo(() => readFilters(searchParams), [searchParams]);
   const scope = `${orgSlug}:${projectSlug}`;
-  useDocumentTitle(TITLE);
+  const t = arbolMessages();
+  useDocumentTitle(t.title);
 
   const tree = useApiQuery(`tree:${scope}`, () => getTree(orgSlug, projectSlug, { scope: 'features' }).then((response) => response.forest), [scope]);
   const metrics = useApiQuery(`metrics:${scope}`, () => getMetrics(orgSlug, projectSlug), [scope], () => false);
@@ -53,7 +54,7 @@ export function ProjectGraph(): ReactElement {
   const waiting = (filters.drift !== null && drift.status === 'cargando') || (filters.sinCodigo && metrics.status === 'cargando');
   const selectedRef = id ?? (waiting ? undefined : result.matches[0]);
   const search = searchParams.toString();
-  const treeHref = (ref: string): string => `/o/${orgSlug}/p/${projectSlug}/arbol/${ref}${search ? `?${search}` : ''}`;
+  const treeHref = (ref: string): string => localizePath(`/o/${orgSlug}/p/${projectSlug}/arbol/${ref}${search ? `?${search}` : ''}`);
 
   const selectedHref = useHref(selectedRef ? treeHref(selectedRef) : '');
 
@@ -70,8 +71,8 @@ export function ProjectGraph(): ReactElement {
   if (tree.status === 'cargando') {
     return (
       <div className={styles.page}>
-        <PageHeader title={TITLE} />
-        <p role="status">Cargando el árbol de features…</p>
+        <PageHeader title={t.title} />
+        <p role="status">{t.loadingTree}</p>
         <div aria-hidden="true">
           <Skeleton rows={8} />
         </div>
@@ -82,8 +83,8 @@ export function ProjectGraph(): ReactElement {
   if (tree.status === 'error') {
     return (
       <div className={styles.page}>
-        <PageHeader title={TITLE} />
-        <ErrorState title="No pudimos cargar el árbol" body={errorMessage(tree.error)} onRetry={tree.retry} />
+        <PageHeader title={t.title} />
+        <ErrorState title={t.loadError} body={errorMessage(tree.error)} onRetry={tree.retry} />
       </div>
     );
   }
@@ -91,8 +92,8 @@ export function ProjectGraph(): ReactElement {
   if (hierarchy.initiatives.length + hierarchy.unassigned.length === 0) {
     return (
       <div className={styles.page}>
-        <PageHeader title={TITLE} />
-        <EmptyState title="Todavía no hay features" body="Cuando el proyecto tenga al menos una feature, va a aparecer acá." />
+        <PageHeader title={t.title} />
+        <EmptyState title={t.emptyTitle} body={t.emptyBody} />
       </div>
     );
   }
@@ -110,11 +111,11 @@ export function ProjectGraph(): ReactElement {
   return (
     <div className={styles.page}>
       <PageHeader
-        title={TITLE}
+        title={t.title}
         subtitle={
           selectedRef ? (
             <>
-              Este recorrido: <code className={`id ${styles.link}`}>{`${window.location.origin}${selectedHref}`}</code>
+              {t.thisView} <code className={`id ${styles.link}`}>{`${window.location.origin}${selectedHref}`}</code>
             </>
           ) : undefined
         }
@@ -130,38 +131,38 @@ export function ProjectGraph(): ReactElement {
       />
       {drift.status === 'error' && filters.drift ? (
         <p role="status" className={styles.notice}>
-          No pudimos leer el drift, así que el filtro «{filters.drift} drift» no se aplicó.{' '}
+          {t.driftNotApplied(t.filterDrift[filters.drift])}{' '}
           <Button variant="ghost" size="sm" onClick={() => changeFilters({ drift: null })}>
-            Quitar el filtro de drift
+            {t.removeDriftFilter}
           </Button>
         </p>
       ) : null}
       <div className={styles.explorer}>
-        <section className={styles.list} aria-label="BC, PRD y FR">
+        <section className={styles.list} aria-label={t.listLabel}>
           <div className={styles.listHead}>
             <h2 className={styles.listTitle}>BC → PRD → FR</h2>
             <Button variant="ghost" size="sm" onClick={() => setCollapseSignal((value) => value + 1)}>
-              Contraer todo
+              {t.collapseAll}
             </Button>
           </div>
           {initiatives.length > 0 ? <FeatureTree {...treeProps} forest={initiatives} /> : null}
           {unassigned.length > 0 ? (
             <>
-              <h2 className={`${styles.listTitle} ${styles.groupTitle}`}>Sin iniciativa (BC)</h2>
+              <h2 className={`${styles.listTitle} ${styles.groupTitle}`}>{t.unassigned}</h2>
               {/* One tree per kind, so that two types are never level with each other. */}
               {[...new Set(unassigned.map((node) => node.kind ?? ''))].map((kind) => (
                 <Fragment key={kind}>
                   <h3 className={`${styles.listTitle} ${styles.subTitle}`}>{kind}</h3>
-                  <FeatureTree {...treeProps} forest={unassigned.filter((node) => (node.kind ?? '') === kind)} label={`Sin iniciativa (BC) · ${kind}`} />
+                  <FeatureTree {...treeProps} forest={unassigned.filter((node) => (node.kind ?? '') === kind)} label={`${t.unassigned} · ${kind}`} />
                 </Fragment>
               ))}
             </>
           ) : null}
           {initiatives.length + unassigned.length === 0 && !waiting ? (
             <EmptyState
-              title="Ninguna feature entra en este recorte."
-              body="Quitá los filtros para volver a ver el árbol completo."
-              action={{ label: 'Limpiar el recorte', onClick: () => changeFilters({ tipo: null, estado: null, drift: null, q: '', sinCodigo: false }) }}
+              title={t.noMatchTitle}
+              body={t.noMatchBody}
+              action={{ label: t.clearView, onClick: () => changeFilters({ tipo: null, estado: null, drift: null, q: '', sinCodigo: false }) }}
             />
           ) : null}
         </section>
@@ -182,7 +183,7 @@ export function ProjectGraph(): ReactElement {
           />
         ) : (
           <p role="status" className={styles.noSelection}>
-            {waiting ? 'Cargando…' : 'Ninguna feature seleccionada. El árbol no tiene filas con estos filtros, así que no hay detalle para mostrar.'}
+            {waiting ? t.loading : t.noSelection}
           </p>
         )}
       </div>

@@ -5,6 +5,8 @@ import { FORCE_CLOSE_BYPASSABLE_CHECKS } from '@prdm/contracts';
 import type { ClosureCheck, ClosureReadiness } from '@prdm/core';
 import { closeFeature, forceCloseFeature, getClosureReadiness, type ForceCloseFeatureInput } from '../../api/client.js';
 import { errorMessage } from '../../api/error-message.js';
+import { arbolMessages } from '../../routes/arbol/arbol.messages.js';
+import { closureCheckDetail, closureCheckName } from '../../routes/arbol/closure-check-messages.js';
 import { useApiMutation } from '../../api/use-api-mutation.js';
 import { useApiQuery } from '../../api/use-api-query.js';
 import { Button } from '../Button/Button.js';
@@ -13,13 +15,13 @@ import { Modal } from '../Modal/Modal.js';
 import { Skeleton } from '../Skeleton/Skeleton.js';
 import styles from './ClosureModal.module.css';
 
-function CheckRow({ check }: { readonly check: ClosureCheck }): ReactElement {
+function CheckRow({ check, featureId }: { readonly check: ClosureCheck; readonly featureId: string }): ReactElement {
   return (
     <li className={styles.checkRow}>
       <span aria-hidden="true" className={check.ok ? styles.checkIcon : `${styles.checkIcon} ${styles.checkIconFail}`}>
         {check.ok ? '✓' : '✗'}
       </span>
-      <span className={check.ok ? styles.checkDetail : `${styles.checkDetail} ${styles.checkDetailFail}`}>{check.detail}</span>
+      <span className={check.ok ? styles.checkDetail : `${styles.checkDetail} ${styles.checkDetailFail}`}>{closureCheckDetail(check, featureId)}</span>
     </li>
   );
 }
@@ -40,6 +42,7 @@ interface ClosureModalProps {
 }
 
 export function ClosureModal({ open, orgSlug, projectSlug, featureId, featureTitle, canForceClose, onClose, onClosed }: ClosureModalProps): ReactElement {
+  const t = arbolMessages();
   const [forceReason, setForceReason] = useState('');
   const readinessQuery = useApiQuery<ClosureReadiness | null>(
     open ? `closure-readiness:${orgSlug}:${projectSlug}:${featureId}` : 'closure-readiness:none',
@@ -70,45 +73,45 @@ export function ClosureModal({ open, orgSlug, projectSlug, featureId, featureTit
   return (
     <Modal
       open={open}
-      title="Cerrar feature"
+      title={t.closeFeature}
       description={`${featureId} ${featureTitle}`}
       onClose={onClose}
       footer={
         <>
           <Button type="button" variant="secondary" onClick={onClose}>
-            Cancelar
+            {t.cancel}
           </Button>
           {showForceClose ? (
             <Button type="button" variant="destructive" disabled={forceReason.trim().length === 0 || forceMutation.status === 'cargando'} onClick={() => void handleForceConfirm(bypassableFailing)}>
-              Forzar cierre
+              {t.forceClose}
             </Button>
           ) : null}
           <Button type="button" variant="primary" disabled={!readiness?.ready || mutation.status === 'cargando'} onClick={() => void handleConfirm()}>
-            Confirmar cierre
+            {t.confirmClose}
           </Button>
         </>
       }
     >
       {readinessQuery.status === 'cargando' ? <Skeleton rows={5} /> : null}
-      {readinessQuery.status === 'error' ? <ErrorState title="No pudimos revisar los checks de cierre" body={errorMessage(readinessQuery.error)} onRetry={readinessQuery.retry} /> : null}
+      {readinessQuery.status === 'error' ? <ErrorState title={t.closureError} body={errorMessage(readinessQuery.error)} onRetry={readinessQuery.retry} /> : null}
       {readiness ? (
         <>
           <p className={styles.readinessSummary}>
-            {passCount} de {readiness.checks.length} checks pasan
+            {t.checksPassing(passCount, readiness.checks.length)}
           </p>
           <ul className={styles.checkList}>
             {readiness.checks.map((check) => (
-              <CheckRow key={check.name} check={check} />
+              <CheckRow key={check.name} check={check} featureId={featureId} />
             ))}
           </ul>
           {mutation.status === 'error' ? <p role="alert">{errorMessage(mutation.error)}</p> : null}
           {showForceClose ? (
             <div className={styles.forceCloseSection}>
               <p className={styles.forceCloseWarning}>
-                Forzar cierre va a saltear: {bypassableFailing.join(', ')}. Esta acción queda auditada.
+                {t.forceWarning(bypassableFailing.map(closureCheckName).join(', '))}
               </p>
               <label htmlFor="force-close-reason" className={styles.readinessSummary}>
-                Motivo (obligatorio)
+                {t.reason}
               </label>
               <textarea
                 id="force-close-reason"

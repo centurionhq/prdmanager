@@ -7,6 +7,8 @@ import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactElem
 import { Button } from '../Button/Button';
 import type { Box } from '../ElementToolbar/place-toolbar';
 import styles from './MoveHandle.module.css';
+import { canvasMessages } from '../canvas.messages.js';
+import { commonMessages } from '../common.messages.js';
 
 export interface MoveSibling {
   /** As it is said: «la tabla». */
@@ -40,8 +42,7 @@ function acrossOf(box: Box, others: readonly MoveSibling[]): boolean {
 }
 
 export function moveLabel(others: readonly MoveSibling[], at: number): string {
-  const text = at === 0 ? `Antes de ${others[0]!.name}` : `Después de ${others[at - 1]!.name}`;
-  return text.replace(' de el ', ' del ');
+  return at === 0 ? canvasMessages().before(others[0]!.name) : canvasMessages().after(others[at - 1]!.name);
 }
 
 export function MoveHandle({ name, box, others, at, onMove }: MoveHandleProps): ReactElement {
@@ -50,6 +51,7 @@ export function MoveHandle({ name, box, others, at, onMove }: MoveHandleProps): 
   const [chosen, setChosen] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const across = acrossOf(box, others);
+  const t = canvasMessages();
 
   function giveUp(): void {
     from.current = null;
@@ -98,7 +100,7 @@ export function MoveHandle({ name, box, others, at, onMove }: MoveHandleProps): 
         type="button"
         className={styles.grip}
         style={{ left: box.x, top: box.y + box.height / 2 }}
-        aria-label={`Mover ${name}. Flechas para elegir el lugar, Enter para guardar.`}
+        aria-label={t.moveElement(name)}
         onKeyDown={keyDown}
         // Activated with neither a pointer nor a key press of its own, as screen readers do.
         onClick={(event) => event.detail === 0 && chosen === null && setChosen(at)}
@@ -133,25 +135,25 @@ export function MoveHandle({ name, box, others, at, onMove }: MoveHandleProps): 
       </button>
       {line ? <span aria-hidden="true" className={styles.line} style={line} /> : null}
       {chosen !== null ? (
-        <div role="group" aria-label={`Moviendo ${name}`} className={styles.bar} onMouseDown={stop} onTouchStart={stop} onPointerDown={stop}>
+        <div role="group" aria-label={t.moving(name)} className={styles.bar} onMouseDown={stop} onTouchStart={stop} onPointerDown={stop}>
           <p role="status" className={styles.where}>
-            {chosen === at ? 'Donde está' : moveLabel(others, chosen)}
+            {chosen === at ? t.whereItIs : moveLabel(others, chosen)}
           </p>
           {dragging ? (
-            <p className={styles.where}>Soltá para guardar, Esc cancela</p>
+            <p className={styles.where}>{t.dropToSave}</p>
           ) : (
             <>
               <Button size="sm" disabled={chosen === 0} onClick={() => step(-1)}>
-                Subir
+                {t.raise}
               </Button>
               <Button size="sm" disabled={chosen === others.length} onClick={() => step(1)}>
-                Bajar
+                {t.lower}
               </Button>
               <Button size="sm" variant="primary" disabled={chosen === at} onClick={save}>
-                Guardar
+                {t.save}
               </Button>
               <Button size="sm" variant="ghost" onClick={() => setChosen(null)}>
-                Cancelar
+                {commonMessages().cancel}
               </Button>
             </>
           )}

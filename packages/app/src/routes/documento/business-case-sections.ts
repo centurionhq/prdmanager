@@ -8,6 +8,7 @@
  * exists (the template seeds all four), and the guide asks whether anything is *written under* it.
  */
 import { BC_REQUIRED_SECTIONS, emptySections, missingSections } from '@prdm/core/domain';
+import { documentoMessages } from './documento.messages.js';
 
 export interface BusinessCaseSectionCopy {
   /** The exact `## ...` heading in the document. */
@@ -17,18 +18,28 @@ export interface BusinessCaseSectionCopy {
   readonly hint: string;
 }
 
-const COPY_BY_HEADING: Readonly<Record<string, { label: string; hint: string }>> = {
-  '## Problema': { label: 'El problema', hint: 'Qué duele hoy y a quién. Sin proponer solución todavía.' },
-  '## Impacto esperado': { label: 'Qué cambia si lo hacemos', hint: 'El impacto esperado, en términos de quien sufre el problema.' },
-  '## Métrica de éxito': { label: 'Cómo sabremos que funcionó', hint: 'Una métrica con su valor de hoy y el que buscás. Si no se puede medir, decilo así.' },
-  '## Costo estimado': { label: 'Cuánto cuesta, a grandes rasgos', hint: 'Qué se toca y qué no. Orden de magnitud, no estimación fina.' },
+type SectionKey = keyof ReturnType<typeof documentoMessages>['sections'];
+
+/** Keys are the headings written in the document: data, never translated. */
+const KEY_BY_HEADING: Readonly<Record<string, SectionKey>> = {
+  '## Problema': 'problem',
+  '## Impacto esperado': 'impact',
+  '## Métrica de éxito': 'metric',
+  '## Costo estimado': 'cost',
 };
 
-export const BUSINESS_CASE_SECTIONS: readonly BusinessCaseSectionCopy[] = BC_REQUIRED_SECTIONS.map((heading) => ({
-  heading,
-  label: COPY_BY_HEADING[heading]?.label ?? heading.replace(/^#+\s*/, ''),
-  hint: COPY_BY_HEADING[heading]?.hint ?? '',
-}));
+export const BUSINESS_CASE_SECTIONS: readonly BusinessCaseSectionCopy[] = BC_REQUIRED_SECTIONS.map((heading) => {
+  const key = KEY_BY_HEADING[heading];
+  return {
+    heading,
+    get label() {
+      return key ? documentoMessages().sections[key].label : heading.replace(/^#+\s*/, '');
+    },
+    get hint() {
+      return key ? documentoMessages().sections[key].hint : '';
+    },
+  };
+});
 
 export interface BusinessCaseSectionState extends BusinessCaseSectionCopy {
   readonly written: boolean;

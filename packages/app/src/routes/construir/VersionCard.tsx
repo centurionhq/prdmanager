@@ -7,6 +7,7 @@ import { ApiClientError } from '../../api/api-client-error.js';
 import { restoreDesignRevision } from '../../api/design-revisions.js';
 import { errorMessage } from '../../api/error-message.js';
 import { ActionCard } from '../../components/ActionCard/ActionCard.js';
+import { construirMessages } from './construir.messages.js';
 
 export interface VersionCardProps {
   readonly orgSlug: string;
@@ -25,15 +26,16 @@ export function VersionCard({ orgSlug, projectSlug, designId, current, revision,
       await restoreDesignRevision(orgSlug, projectSlug, designId, revision, current);
     } catch (error: unknown) {
       onChanged();
-      throw new Error(error instanceof ApiClientError && error.status === 409 ? 'El diseño cambió desde entonces. Mirá las versiones de nuevo.' : errorMessage(error));
+      throw new Error(error instanceof ApiClientError && error.status === 409 ? construirMessages().designMovedOn : errorMessage(error));
     }
     onLeave();
     onChanged();
   }
 
+  const t = construirMessages();
   return (
-    <ActionCard title={`Estás viendo la versión ${revision}`} accept="Restaurar" onAccept={restore} dismiss="Volver a la actual" onDismiss={onLeave}>
-      <p>Restaurarla crea una versión nueva; no se pierde ninguna.</p>
+    <ActionCard title={t.viewingVersion(revision)} accept={t.restore} onAccept={restore} dismiss={t.backToCurrent} onDismiss={onLeave}>
+      <p>{t.restoreBody}</p>
     </ActionCard>
   );
 }

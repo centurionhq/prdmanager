@@ -2,10 +2,10 @@
  * mounted while an action is pending, so its field state starts fresh every time. */
 import { useId, useState, type ChangeEvent, type ReactElement } from 'react';
 import { Button, Modal } from '../../components/index.js';
+import { entradaMessages } from './entrada.messages.js';
 import styles from './TriageActionModal.module.css';
 
 const DUPLICATE_ID_PATTERN = /^[A-Z]{2,4}-\d{3,9}$/;
-const DUPLICATE_ID_ERROR = 'Ingresá el id del duplicado (por ejemplo FB-018).';
 
 export interface TriageActionInput {
   readonly reason?: string;
@@ -23,6 +23,7 @@ export interface TriageActionModalProps {
 }
 
 export function TriageActionModal({ mode, ids, targetLabel, submitting, error, onClose, onConfirm }: TriageActionModalProps): ReactElement {
+  const t = entradaMessages();
   const fieldId = useId();
   const [value, setValue] = useState('');
   const [touched, setTouched] = useState(false);
@@ -43,22 +44,22 @@ export function TriageActionModal({ mode, ids, targetLabel, submitting, error, o
     <Modal
       open
       onClose={onClose}
-      title={isDismiss ? 'Descartar ítem' : 'Marcar duplicado'}
+      title={isDismiss ? t.dismissTitle : t.markDuplicate}
       description={ids.length > 1 ? `${targetLabel} (${ids.join(', ')})` : targetLabel}
       footer={
         <>
           <Button type="button" variant="secondary" onClick={onClose}>
-            Cancelar
+            {t.cancel}
           </Button>
           <Button type="button" variant="primary" disabled={submitting} onClick={handleConfirm}>
-            {isDismiss ? 'Descartar' : 'Marcar duplicado'}
+            {isDismiss ? t.dismiss : t.markDuplicate}
           </Button>
         </>
       }
     >
       <div className={styles.field}>
         <label htmlFor={fieldId} className={styles.label}>
-          {isDismiss ? 'Motivo (opcional)' : 'Id del duplicado'}
+          {isDismiss ? t.reasonOptional : t.duplicateId}
         </label>
         {isDismiss ? (
           <textarea
@@ -77,7 +78,7 @@ export function TriageActionModal({ mode, ids, targetLabel, submitting, error, o
             onChange={(event: ChangeEvent<HTMLInputElement>) => setValue(event.target.value)}
           />
         )}
-        {touched && idInvalid ? <span className={styles.fieldError}>{DUPLICATE_ID_ERROR}</span> : null}
+        {touched && idInvalid ? <span className={styles.fieldError}>{t.duplicateIdError}</span> : null}
       </div>
       {error ? (
         <p className={styles.error} role="alert">

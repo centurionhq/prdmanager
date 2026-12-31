@@ -32,46 +32,56 @@ import { FormError } from '../components/FormError.js';
 import { projectRoleLabel } from '../lib/role-labels.js';
 import { PersonCell } from './miembros/PersonCell.js';
 import styles from './ProjectMembersSection.module.css';
+import { memberMessages } from './members.messages.js';
 
 /** SDD-006 §Permisos row labels worth surfacing on this screen, in the same order as the canvas's own
  * "Qué puede hacer cada rol" table — a curated subset of `PERMISSION_ACTIONS`, not every row in the SDD. */
-const ROLE_MATRIX_ROWS: readonly { label: string; action: PermissionAction }[] = [
-  { label: 'Ver', action: 'view' },
-  { label: 'Comentar', action: 'comment' },
-  { label: 'Editar documentos', action: 'edit_document' },
-  { label: 'Publicar', action: 'publish' },
-  { label: 'Tomar órdenes', action: 'claim_work_order' },
-  { label: 'Reconocer drift', action: 'acknowledge_drift' },
-  { label: 'Cerrar feature', action: 'close_feature' },
-  { label: 'Gestionar miembros', action: 'manage_members' },
-];
+const ROLE_MATRIX_ACTIONS = [
+  'view',
+  'comment',
+  'edit_document',
+  'publish',
+  'claim_work_order',
+  'acknowledge_drift',
+  'close_feature',
+  'manage_members',
+] as const satisfies readonly PermissionAction[];
 
-const ROLE_OPTIONS = PROJECT_ROLES.map((role) => ({ value: role, label: projectRoleLabel(role) }));
+const roleOptions = () => PROJECT_ROLES.map((role) => ({ value: role, label: projectRoleLabel(role) }));
 
-type MatrixRow = (typeof ROLE_MATRIX_ROWS)[number];
+interface MatrixRow {
+  readonly label: string;
+  readonly action: PermissionAction;
+}
 
-const MATRIX_COLUMNS: readonly DataTableColumn<MatrixRow>[] = [
-  { key: 'action', header: 'Acción', render: (row) => row.label },
-  ...PROJECT_ROLES.map(
-    (role): DataTableColumn<MatrixRow> => ({
-      key: role,
-      header: projectRoleLabel(role),
-      align: 'end',
-      render: (row) => (can({ projectRole: role }, row.action) ? 'Sí' : 'No'),
-    }),
-  ),
-];
+const matrixRows = (): readonly MatrixRow[] => ROLE_MATRIX_ACTIONS.map((action) => ({ action, label: memberMessages().actions[action] }));
+
+function matrixColumns(): readonly DataTableColumn<MatrixRow>[] {
+  const t = memberMessages();
+  return [
+    { key: 'action', header: t.action, render: (row) => row.label },
+    ...PROJECT_ROLES.map(
+      (role): DataTableColumn<MatrixRow> => ({
+        key: role,
+        header: projectRoleLabel(role),
+        align: 'end',
+        render: (row) => (can({ projectRole: role }, row.action) ? t.yes : t.no),
+      }),
+    ),
+  ];
+}
 
 function RoleMatrix(): ReactElement {
+  const t = memberMessages();
   return (
     <section className={styles.matrix} aria-labelledby="role-matrix-title">
       <div className={styles.matrixHeading}>
         <h3 id="role-matrix-title" className={styles.matrixTitle}>
-          Qué puede hacer cada rol
+          {t.matrixTitle}
         </h3>
-        <p className={styles.matrixHint}>Cada persona tiene un solo rol en este proyecto. Solo un admin puede cambiarlo.</p>
+        <p className={styles.matrixHint}>{t.matrixHint}</p>
       </div>
-      <DataTable caption="Qué puede hacer cada rol" columns={MATRIX_COLUMNS} rows={ROLE_MATRIX_ROWS} getRowId={(row) => row.action} />
+      <DataTable caption={t.matrixTitle} columns={matrixColumns()} rows={matrixRows()} getRowId={(row) => row.action} />
     </section>
   );
 }
@@ -93,6 +103,7 @@ export function ProjectMembersSection({
   currentUserId: string | null;
   onChanged: () => void;
 }): ReactElement {
+  const t = memberMessages();
   const [rowError, setRowError] = useState<string | null>(null);
   const [addUserId, setAddUserId] = useState('');
   const [addRole, setAddRole] = useState<ProjectRole>('viewer');
@@ -161,13 +172,13 @@ export function ProjectMembersSection({
   }
 
   const columns: readonly DataTableColumn<ProjectMemberDto>[] = [
-    { key: 'person', header: 'Persona', render: (member) => <PersonCell name={member.name} email={member.email} you={member.userId === currentUserId} />, sortValue: (member) => member.name },
+    { key: 'person', header: t.person, render: (member) => <PersonCell name={member.name} email={member.email} you={member.userId === currentUserId} />, sortValue: (member) => member.name },
     {
       key: 'role',
-      header: 'Rol',
+      header: t.role,
       render: (member) =>
         canManage ? (
-          <SelectField label={`Rol de ${member.email}`} hideLabel value={member.role} options={ROLE_OPTIONS} onChange={(value) => void handleRoleChange(member.userId, value as ProjectRole)} />
+          <SelectField label={t.roleOf(member.email)} hideLabel value={member.role} options={roleOptions()} onChange={(value) => void handleRoleChange(member.userId, value as ProjectRole)} />
         ) : (
           projectRoleLabel(member.role)
         ),
@@ -176,14 +187,14 @@ export function ProjectMembersSection({
       ? [
           {
             key: 'actions',
-            header: 'Acciones',
+            header: t.actionsColumn,
             align: 'end' as const,
             render: (member: ProjectMemberDto) =>
               member.userId === currentUserId ? (
-                <span className={styles.cannotRemove}>No podés quitarte</span>
+                <span className={styles.cannotRemove}>{t.cannotRemoveSelf}</span>
               ) : (
-                <Button type="button" variant="destructive" size="sm" aria-label={`Quitar a ${member.email}`} onClick={() => askRemove(member)}>
-                  Quitar
+                <Button type="button" variant="destructive" size="sm" aria-label={t.removeNamed(member.email)} onClick={() => askRemove(member)}>
+                  {t.remove}
                 </Button>
               ),
           },
@@ -194,36 +205,36 @@ export function ProjectMembersSection({
   return (
     <div className={styles.screen}>
       <SectionHeader
-        title="Miembros del proyecto"
-        subtitle="Quién puede ver, editar, publicar y reconocer drift en este proyecto."
+        title={t.projectTitle}
+        subtitle={t.projectSubtitle}
         actions={
           canManage && candidates.length > 0 ? (
             <Button type="button" variant="primary" onClick={() => setDialogOpen(true)}>
-              Agregar miembro
+              {t.addMember}
             </Button>
           ) : null
         }
       />
       <FormError message={rowError} />
-      <DataTable caption="Miembros del proyecto" columns={columns} rows={members} getRowId={(member) => member.userId} />
+      <DataTable caption={t.projectTitle} columns={columns} rows={members} getRowId={(member) => member.userId} />
 
       {canManage && candidates.length > 0 ? (
-        <Modal open={dialogOpen} title="Agregar miembro" description="Elegí a alguien de la organización y el rol que tendrá en este proyecto." onClose={() => setDialogOpen(false)}>
+        <Modal open={dialogOpen} title={t.addMember} description={t.addDescription} onClose={() => setDialogOpen(false)}>
           <form className={styles.form} onSubmit={handleAdd} noValidate>
             <SelectField
-              label="Miembro de la organización"
+              label={t.orgMember}
               value={addUserId}
               onChange={setAddUserId}
-              options={[{ value: '', label: 'Elegí un miembro' }, ...candidates.map((om) => ({ value: om.userId, label: om.email }))]}
+              options={[{ value: '', label: t.chooseMember }, ...candidates.map((om) => ({ value: om.userId, label: om.email }))]}
             />
-            <SelectField label="Rol" value={addRole} onChange={(value) => setAddRole(value as ProjectRole)} options={ROLE_OPTIONS} />
+            <SelectField label={t.role} value={addRole} onChange={(value) => setAddRole(value as ProjectRole)} options={roleOptions()} />
             <FormError message={addError} />
             <div className={styles.actions}>
               <Button type="button" variant="secondary" onClick={() => setDialogOpen(false)}>
-                Cancelar
+                {t.cancel}
               </Button>
               <Button type="submit" variant="primary" disabled={adding || !addUserId}>
-                Agregar
+                {t.add}
               </Button>
             </div>
           </form>
@@ -232,11 +243,11 @@ export function ProjectMembersSection({
 
       <ConfirmDialog
         open={removeTarget !== null}
-        title="Quitar del proyecto"
-        description="Pierde el acceso al proyecto y a sus documentos. Podés volver a invitarlo cuando quieras."
+        title={t.removeFromProject}
+        description={t.removeFromProjectDescription}
         resource={removeTarget ? { name: removeTarget.email, meta: projectRoleLabel(removeTarget.role) } : undefined}
-        confirmLabel="Quitar"
-        busyLabel="Quitando"
+        confirmLabel={t.remove}
+        busyLabel={t.removing}
         error={removeError}
         pending={removing}
         onConfirm={() => {

@@ -6,6 +6,7 @@
 import type { CSSProperties, ReactElement } from 'react';
 import { Button } from '../Button/Button';
 import styles from './CompareBar.module.css';
+import { canvasMessages } from '../canvas.messages.js';
 
 export interface Look {
   readonly text: string;
@@ -37,18 +38,20 @@ function chip({ styles: of }: Look): CSSProperties {
 }
 
 export function CompareBar({ before, after, title, disabled, onUndo }: CompareBarProps): ReactElement {
+  const t = canvasMessages();
   return (
-    <div role="group" aria-label="Antes y ahora" className={styles.bar}>
-      Antes{' '}
+    <div role="group" aria-label={t.beforeAndNow} className={styles.bar}>
+      {t.earlier}{' '}
       <span className={styles.chip} style={chip(before)}>
         {before.text.slice(0, TEXT_MAX)}
       </span>{' '}
-      Ahora{' '}
+      {t.now}{' '}
       <span className={styles.chip} style={chip(after)}>
         {after.text.slice(0, TEXT_MAX)}
       </span>
       <Button size="sm" disabled={disabled} onClick={onUndo}>
-        <span aria-hidden="true">↶ </span>Deshacer en «{title}»
+        <span aria-hidden="true">↶ </span>
+        {t.undoIn(title)}
       </Button>
     </div>
   );

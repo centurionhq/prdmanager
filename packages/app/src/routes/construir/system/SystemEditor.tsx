@@ -18,24 +18,33 @@ import { isStale, systemError } from './system-errors.js';
 import styles from './System.module.css';
 import { useSystem } from './use-system.js';
 import type { SystemStudio } from './use-system-studio.js';
+import { systemMessages } from './system.messages.js';
 
 type Category = 'color' | 'typography' | 'spacing' | 'radius' | 'scales' | 'components' | 'voice' | 'images';
 
-const WIDE: readonly { value: Category; label: string }[] = [
-  { value: 'color', label: 'Color' },
-  { value: 'typography', label: 'Tipografía' },
-  { value: 'spacing', label: 'Espaciado' },
-  { value: 'radius', label: 'Radios y sombras' },
-  { value: 'components', label: 'Componentes' },
-  { value: 'voice', label: 'Voz' },
-  { value: 'images', label: 'Imágenes' },
-];
-const NARROW: readonly { value: Category; label: string }[] = [
-  { value: 'color', label: 'Color' },
-  { value: 'scales', label: 'Escalas' },
-  { value: 'components', label: 'Componentes' },
-  { value: 'voice', label: 'Voz e imágenes' },
-];
+type Choice = { readonly value: Category; readonly label: string };
+
+const wide = (): readonly Choice[] => {
+  const { parts } = systemMessages();
+  return [
+    { value: 'color', label: parts.color },
+    { value: 'typography', label: parts.typography },
+    { value: 'spacing', label: parts.spacing },
+    { value: 'radius', label: parts.radius },
+    { value: 'components', label: parts.components },
+    { value: 'voice', label: parts.voice },
+    { value: 'images', label: parts.images },
+  ];
+};
+const narrowed = (): readonly Choice[] => {
+  const { parts } = systemMessages();
+  return [
+    { value: 'color', label: parts.color },
+    { value: 'scales', label: parts.scales },
+    { value: 'components', label: parts.components },
+    { value: 'voice', label: parts.voiceAndImages },
+  ];
+};
 const SCALES: Partial<Record<Category, readonly ScaleKind[]>> = {
   typography: ['typography'],
   spacing: ['spacing'],
@@ -76,15 +85,16 @@ export function SystemEditor({ studio, id }: { readonly studio: SystemStudio; re
   const { system, error, retry } = useSystem(studio, id);
   const narrow = useMediaQuery('(max-width: 767px)');
   const [category, setCategory] = useState<Category>('color');
+  const t = systemMessages();
   if (!system) {
     return (
       <div className={styles.stack}>
-        {error ? <ErrorState title="No se pudo abrir el sistema" body={systemError(error)} onRetry={retry} /> : <Skeleton rows={4} />}
+        {error ? <ErrorState title={t.openFailed} body={systemError(error)} onRetry={retry} /> : <Skeleton rows={4} />}
       </div>
     );
   }
   const own = system.source === 'project';
-  const categories = narrow ? NARROW : WIDE;
+  const categories = narrow ? narrowed() : wide();
   const shown = categories.some((entry) => entry.value === category) ? category : 'color';
 
   return (
@@ -92,27 +102,27 @@ export function SystemEditor({ studio, id }: { readonly studio: SystemStudio; re
       <div className={styles.head}>
         <div className={styles.name}>
           <h2 className={styles.title}>{system.name}</h2>
-          {own ? <span className={styles.meta}>versión {system.version}</span> : null}
+          {own ? <span className={styles.meta}>{t.version(system.version)}</span> : null}
         </div>
         <StatusBadge kind="designSystem" status={system.status} />
         {own ? (
           <Button variant="ghost" size="sm" onClick={() => studio.show({ kind: 'history', id })}>
-            Historial
+            {t.history}
           </Button>
         ) : null}
       </div>
       {!own || system.status === 'approved' ? (
         <div className={styles.callout}>
-          <p>Aprobado: sólo lectura.</p>
+          <p>{t.approvedReadOnly}</p>
         </div>
       ) : null}
       {system.document ? (
         <>
-          <ToggleChips label="Parte del sistema" options={categories} value={shown} onChange={(next) => next && setCategory(next)} />
+          <ToggleChips label={t.systemPart} options={categories} value={shown} onChange={(next) => next && setCategory(next)} />
           <Body key={system.id} studio={studio} system={system} document={system.document} category={shown} narrow={narrow} />
         </>
       ) : (
-        <p className={styles.note}>Este sistema no tiene un formato que se pueda abrir.</p>
+        <p className={styles.note}>{t.unknownFormat}</p>
       )}
     </div>
   );

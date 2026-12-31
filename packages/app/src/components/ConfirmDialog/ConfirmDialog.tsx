@@ -14,6 +14,7 @@ import { useCallback, useEffect, useRef, type ReactElement } from 'react';
 import { Button } from '../Button/Button';
 import { Modal } from '../Modal/Modal';
 import styles from './ConfirmDialog.module.css';
+import { commonMessages } from '../common.messages.js';
 
 export interface ConfirmDialogResource {
   readonly name: string;
@@ -59,7 +60,7 @@ export function ConfirmDialog({
     footerRef.current?.querySelector('button')?.focus();
   }, [open]);
 
-  const actionLabel = pending ? (busyLabel ?? confirmLabel) : error ? 'Reintentar' : confirmLabel;
+  const actionLabel = pending ? (busyLabel ?? confirmLabel) : error ? commonMessages().retry : confirmLabel;
 
   return (
     <Modal
@@ -70,7 +71,7 @@ export function ConfirmDialog({
       footer={
         <div ref={footerRef} className={styles.footer}>
           <Button type="button" variant="secondary" className={styles.button} disabled={pending} onClick={onCancel}>
-            Cancelar
+            {commonMessages().cancel}
           </Button>
           <Button type="button" variant="destructive" className={styles.button} disabled={pending} onClick={onConfirm}>
             {pending ? <span className={styles.spinner} aria-hidden="true" /> : null}

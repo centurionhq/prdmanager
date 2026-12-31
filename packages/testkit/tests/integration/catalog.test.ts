@@ -46,6 +46,8 @@ const ALLOWLISTED_TABLES = new Set([
   // orgs, and the profile is a routing preference that follows them across all of them, so there is
   // no meaningful single `org_id` to carry. It is never read for authorization.
   'user_work_profile',
+  // WO-1382: the language of the user's interface, 1:1 with `user` like `user_work_profile`.
+  'user_locale',
   // SDD-009 §Seguridad y costo (WO-168/175): the cross-org daily token/request cutoff that protects the
   // one shared DeepSeek key — see packages/db/src/schema/agent.ts's own module doc comment for why this
   // is structurally a platform-level counter (no single org_id could own a cross-tenant total) rather

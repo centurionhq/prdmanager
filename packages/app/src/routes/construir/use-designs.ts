@@ -9,6 +9,7 @@ import { ApiClientError } from '../../api/api-client-error.js';
 import { cancelDesignJob, listDesignJobs, listDesigns, listDocumentDesigns, retryDesignJob, type DesignJobs, type DesignJobView } from '../../api/design.js';
 import { errorMessage } from '../../api/error-message.js';
 import { usePoll } from './use-poll.js';
+import { construirMessages } from './construir.messages.js';
 
 interface State {
   /** What was read: the opened document, or else the conversation. */
@@ -94,7 +95,7 @@ export function useDesigns(orgSlug: string, projectSlug: string, conversationId:
     foreign: current?.foreign ?? [],
     // Newest first: a finished job is news only while it is the last thing that happened to its design.
     jobs: current?.jobs.jobs.filter((job, at, all) => !dismissed.includes(job.id) && (job.status !== 'succeeded' || all.findIndex((other) => other.designId === job.designId) === at)) ?? [],
-    disabledReason: current && !current.jobs.availability.enabled ? (current.jobs.availability.reason ?? 'No está disponible.') : null,
+    disabledReason: current && !current.jobs.availability.enabled ? construirMessages().designsUnavailable(current.jobs.availability.reason ?? null) : null,
     quota: current?.jobs.quota ?? null,
     error,
     reload,

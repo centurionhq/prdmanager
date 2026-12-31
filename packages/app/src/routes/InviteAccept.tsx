@@ -17,6 +17,7 @@ import { FormError } from '../components/FormError.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useFocusOnChange } from '../hooks/use-focus-on-change.js';
 import styles from '../styles/auth.module.css';
+import { accessMessages } from './access.messages.js';
 
 const MIN_PASSWORD_LENGTH = 12;
 
@@ -30,6 +31,7 @@ function readSecretFromHash(hash: string): string | null {
 }
 
 export function InviteAccept(): ReactElement {
+  const t = accessMessages();
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [secret, setSecret] = useState<string | null | undefined>(undefined);
@@ -51,16 +53,16 @@ export function InviteAccept(): ReactElement {
   const nameValid = isSignedIn ? true : name.trim().length > 0;
   const passwordValid = isSignedIn ? true : password.length >= MIN_PASSWORD_LENGTH;
   // Accepting opens no session: a new account signs in afterwards, on /login.
-  const acceptLabel = isSignedIn ? 'Aceptar invitación' : 'Crear cuenta';
+  const acceptLabel = isSignedIn ? t.invite.accept : t.invite.createAccount;
 
   const title =
     secret === undefined || isSignedIn === undefined
-      ? 'Cargando…'
+      ? t.loading
       : !secret
-        ? 'Enlace inválido'
+        ? t.invite.invalidLink
         : accepted
-          ? 'Invitación aceptada'
-          : 'Creá tu cuenta';
+          ? t.invite.accepted
+          : t.invite.createYours;
   useDocumentTitle(title);
   // See Login.tsx's TotpStep for why focus (not a live region) is the fix here — three of this screen's
   // four states swap the entire form for a message with no other signal that anything changed.
@@ -87,7 +89,7 @@ export function InviteAccept(): ReactElement {
   if (secret === undefined || isSignedIn === undefined) {
     return (
       <div className={styles.page}>
-        <p role="status">Cargando…</p>
+        <p role="status">{t.loading}</p>
       </div>
     );
   }
@@ -99,9 +101,9 @@ export function InviteAccept(): ReactElement {
           <Brand />
           <div className={styles.statusCard} role="status">
             <h1 className={styles.statusHeading} ref={headingRef} tabIndex={-1}>
-              Enlace inválido
+              {t.invite.invalidLink}
             </h1>
-            <p className={styles.statusBody}>Este enlace de invitación no es válido. Pedí que te reenvíen la invitación.</p>
+            <p className={styles.statusBody}>{t.invite.invalidBody}</p>
           </div>
         </div>
       </div>
@@ -115,9 +117,9 @@ export function InviteAccept(): ReactElement {
           <Brand />
           <div className={styles.statusCard} role="status">
             <h1 className={styles.statusHeading} ref={headingRef} tabIndex={-1}>
-              Invitación aceptada
+              {t.invite.accepted}
             </h1>
-            <p className={styles.statusBody}>{isSignedIn ? 'Te estamos redirigiendo…' : 'Tu cuenta está creada. Te llevamos a iniciar sesión…'}</p>
+            <p className={styles.statusBody}>{isSignedIn ? t.invite.redirecting : t.invite.created}</p>
           </div>
         </div>
       </div>
@@ -130,15 +132,15 @@ export function InviteAccept(): ReactElement {
         <Brand />
         <div className={styles.section}>
           <div className={styles.heading}>
-            <h1 className={styles.title}>Creá tu cuenta</h1>
+            <h1 className={styles.title}>{t.invite.createYours}</h1>
             <p className={styles.subtitle}>
-              {isSignedIn ? 'Ya iniciaste sesión: confirmá para unirte a la organización.' : 'Tu email ya viene fijado por la invitación.'}
+              {isSignedIn ? t.invite.signedIn : t.invite.emailFixed}
             </p>
           </div>
           {!isSignedIn && (
             <>
               <div className={styles.field}>
-                <label htmlFor="invite-name">Nombre</label>
+                <label htmlFor="invite-name">{t.name}</label>
                 <input
                   id="invite-name"
                   name="name"
@@ -152,12 +154,12 @@ export function InviteAccept(): ReactElement {
                 />
                 {touched && !nameValid && (
                   <span id="invite-name-hint" className={styles.hint}>
-                    Ingresá tu nombre.
+                    {t.yourNameRequired}
                   </span>
                 )}
               </div>
               <div className={styles.field}>
-                <label htmlFor="invite-password">Contraseña</label>
+                <label htmlFor="invite-password">{t.password}</label>
                 <input
                   id="invite-password"
                   name="password"
@@ -172,7 +174,7 @@ export function InviteAccept(): ReactElement {
                 />
                 {touched && !passwordValid && (
                   <span id="invite-password-hint" className={styles.hint}>
-                    Mínimo {MIN_PASSWORD_LENGTH} caracteres.
+                    {t.minLength(MIN_PASSWORD_LENGTH)}
                   </span>
                 )}
               </div>

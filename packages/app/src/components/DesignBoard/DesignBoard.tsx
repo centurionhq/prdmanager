@@ -21,6 +21,7 @@ import { BoardFrame, type BoardPin, type FrameState } from './BoardFrame';
 import { boardLayout, clampScale, DEVICES, fitView, frameKey, HEIGHT_MAX, NAME_HEIGHT, ZOOM_MAX, ZOOM_MIN, type Device, type FrameBox, type Size, type View } from './board-layout';
 import styles from './DesignBoard.module.css';
 import { liveFrames } from './frame-policy';
+import { canvasMessages } from '../canvas.messages.js';
 
 export interface BoardScreen {
   readonly path: string;
@@ -125,7 +126,7 @@ const DEVICE_OPTIONS = (Object.keys(DEVICES) as Device[]).map((value) => ({ valu
 type SlideStep = Extract<BridgeMessage, { type: 'slide-key' }>['to'];
 const SLIDE_STEPS: Readonly<Record<string, SlideStep>> = { ArrowRight: 'next', ArrowLeft: 'previous', PageDown: 'next', PageUp: 'previous', Home: 'first', End: 'last' };
 const ARROWS: Readonly<Record<string, readonly [number, number]>> = { ArrowLeft: [PAN_STEP, 0], ArrowRight: [-PAN_STEP, 0], ArrowUp: [0, PAN_STEP], ArrowDown: [0, -PAN_STEP] };
-const PAN_BUTTONS = [['Mover a la izquierda', '←', 'ArrowLeft'], ['Mover arriba', '↑', 'ArrowUp'], ['Mover abajo', '↓', 'ArrowDown'], ['Mover a la derecha', '→', 'ArrowRight']] as const;
+const PAN_BUTTONS = [['moveLeft', '←', 'ArrowLeft'], ['moveUp', '↑', 'ArrowUp'], ['moveDown', '↓', 'ArrowDown'], ['moveRight', '→', 'ArrowRight']] as const;
 
 /** What a screen is called on the board: a slide shares its file with the rest of the deck. */
 export const boardPath = ({ path, slide }: Pick<BoardScreen, 'path' | 'slide'>): string => (slide ? `${path}#${slide.id}` : path);
@@ -498,7 +499,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
     return screen.src === null ? { kind: 'loading' } : { kind: 'live', src: screen.src };
   }
 
-  if (layout.rows.length === 0) return <EmptyState title="Todavía no hay pantallas" body="Pedí un diseño en el chat y aparecen acá." />;
+  if (layout.rows.length === 0) return <EmptyState title={canvasMessages().noScreens} body={canvasMessages().noScreensBody} />;
 
   const screens = layout.frames.filter((frame) => frame.path !== GENERATING);
   const titleOf = (designId: string): string => designs.find((design) => design.id === designId)?.title ?? '';
@@ -518,7 +519,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
       <div className={styles.topBar}>
         {tools ? <div className={styles.tools}>{tools}</div> : null}
         <ToggleChips
-          label="Dispositivo"
+          label={canvasMessages().device}
           options={DEVICE_OPTIONS}
           value={device}
           onChange={(value) => {
@@ -535,7 +536,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
           className={styles.pane}
           tabIndex={0}
           role="application"
-          aria-label="Lienzo con todas las pantallas. Flechas para mover, más y menos para zoom, 0 para ajustar, Tab recorre las pantallas y Enter elige."
+          aria-label={canvasMessages().canvasHelp}
           onKeyDown={keyDown}
           onKeyUp={keyUp}
           // Focusing something out of view makes the browser scroll the clipped boxes under the board.
@@ -617,35 +618,35 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
             {overlay}
           </div>
         ) : null}
-        <div ref={controls} role="group" aria-label="Zoom y desplazamiento del lienzo" className={styles.controls}>
-          <Button size="sm" aria-label="Alejar" onClick={() => zoomCentred(view.current.scale / ZOOM_STEP)}>
+        <div ref={controls} role="group" aria-label={canvasMessages().zoomAndPan} className={styles.controls}>
+          <Button size="sm" aria-label={canvasMessages().zoomOut} onClick={() => zoomCentred(view.current.scale / ZOOM_STEP)}>
             −
           </Button>
-          <output aria-label="Zoom" className={styles.percent}>
-            {percent} %
+          <output aria-label={canvasMessages().zoom} className={styles.percent}>
+            {canvasMessages().percent(percent)}
           </output>
-          <Button size="sm" aria-label="Acercar" onClick={() => zoomCentred(view.current.scale * ZOOM_STEP)}>
+          <Button size="sm" aria-label={canvasMessages().zoomIn} onClick={() => zoomCentred(view.current.scale * ZOOM_STEP)}>
             +
           </Button>
-          <Button size="sm" aria-label="Ajustar todo (tecla 0)" onClick={() => fit(duration)}>
-            Ajustar todo
+          <Button size="sm" aria-label={canvasMessages().fitAllKey} onClick={() => fit(duration)}>
+            {canvasMessages().fitAll}
           </Button>
-          <Button size="sm" aria-label="Ver al 100 % (tecla 1)" onClick={() => zoomCentred(1)}>
-            100 %
+          <Button size="sm" aria-label={canvasMessages().actualSize} onClick={() => zoomCentred(1)}>
+            {canvasMessages().percent(100)}
           </Button>
           <SelectField
-            label="Ir a pantalla"
+            label={canvasMessages().goToScreen}
             hideLabel
             value=""
-            options={[{ value: '', label: `Ir a pantalla (${screens.length})` }, ...screens.map((box) => ({ value: box.key, label: `${titleOf(box.designId)} · ${nameOf(box)}` }))]}
+            options={[{ value: '', label: canvasMessages().goToScreenCount(screens.length) }, ...screens.map((box) => ({ value: box.key, label: `${titleOf(box.designId)} · ${nameOf(box)}` }))]}
             onChange={jump}
           />
-          <Button size="sm" className={styles.arrowsToggle} aria-label="Botones para mover" aria-expanded={arrows} onClick={() => setArrows(!arrows)}>
+          <Button size="sm" className={styles.arrowsToggle} aria-label={canvasMessages().moveButtons} aria-expanded={arrows} onClick={() => setArrows(!arrows)}>
             ✥
           </Button>
           {arrows
             ? PAN_BUTTONS.map(([label, symbol, key]) => (
-                <Button key={key} size="sm" className={styles.arrow} aria-label={label} onClick={() => panBy(...ARROWS[key]!)}>
+                <Button key={key} size="sm" className={styles.arrow} aria-label={canvasMessages()[label]} onClick={() => panBy(...ARROWS[key]!)}>
                   {symbol}
                 </Button>
               ))

@@ -5,6 +5,8 @@
  * WO-637) only has to render what these functions return and the whole contract is unit-testable.
  */
 
+import { driftMessages } from './drift.messages.js';
+
 export type BranchKind = 'pull-request' | 'branch' | 'unknown';
 
 export interface BranchDisplay {
@@ -44,8 +46,8 @@ function pullHref(repository: string | null, number: string): string | null {
 export function branchDisplay(branch: string | null, githubRepository: string | null): BranchDisplay {
   if (branch === null) {
     return {
-      label: '(rama desconocida)',
-      title: 'Rama del reporte: (desconocida)',
+      label: driftMessages().unknownBranch,
+      title: driftMessages().unknownBranchTitle,
       href: null,
       kind: 'unknown',
     };
@@ -55,7 +57,7 @@ export function branchDisplay(branch: string | null, githubRepository: string | 
   if (number !== null) {
     return {
       label: `PR #${number}`,
-      title: `Rama del reporte: ${branch}`,
+      title: driftMessages().branchTitle(branch),
       href: pullHref(githubRepository, number),
       kind: 'pull-request',
     };
@@ -63,7 +65,7 @@ export function branchDisplay(branch: string | null, githubRepository: string | 
 
   return {
     label: branch,
-    title: `Rama del reporte: ${branch}`,
+    title: driftMessages().branchTitle(branch),
     href: treeHref(githubRepository, branch),
     kind: 'branch',
   };

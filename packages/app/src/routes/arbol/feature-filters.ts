@@ -3,6 +3,7 @@
  * opens the same view. A filter whose data the server has not answered with is not applied.
  */
 import type { TreeNode } from '@prdm/core';
+import { arbolMessages } from './arbol.messages.js';
 import { flattenFeatures, type FeatureHierarchy } from './feature-hierarchy.js';
 import { filterForest, matchesQuery, normalizeQuery } from './tree-search.js';
 
@@ -56,12 +57,13 @@ function applicable(filters: FeatureFilters, data: FilterData): FeatureFilters {
 /** The active recorte in words; empty when nothing is filtered. */
 export function describeFilters(filters: FeatureFilters, data: FilterData): readonly string[] {
   const active = applicable(filters, data);
+  const t = arbolMessages();
   return [
     active.q.trim() ? `q=${active.q.trim()}` : null,
-    active.tipo ? `tipo ${active.tipo}` : null,
-    active.estado ? `estado ${active.estado}` : null,
-    active.drift ? `${active.drift} drift` : null,
-    active.sinCodigo ? 'sin código' : null,
+    active.tipo ? t.filterType(active.tipo) : null,
+    active.estado ? t.filterState[active.estado] : null,
+    active.drift ? t.filterDrift[active.drift] : null,
+    active.sinCodigo ? t.filterNoCode : null,
   ].filter((part): part is string => part !== null);
 }
 

@@ -5,7 +5,9 @@
  */
 import type { TokenSummaryDto } from '@prdm/contracts';
 import { formatDate } from './format-date.js';
+import { tokenMessages } from '../components/tokens.messages.js';
 
 export function tokenResourceMeta(token: TokenSummaryDto): string {
-  return `${token.prefix} · ${token.lastUsedAt ? `Último uso ${formatDate(token.lastUsedAt)}` : 'Sin usar'}`;
+  const t = tokenMessages();
+  return `${token.prefix} · ${token.lastUsedAt ? t.lastUsedOn(formatDate(token.lastUsedAt)) : t.neverUsed}`;
 }

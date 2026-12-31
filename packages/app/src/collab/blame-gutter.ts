@@ -21,6 +21,7 @@ import { EditorView, GutterMarker, gutter, showTooltip, ViewPlugin } from '@code
 import type { Tooltip } from '@codemirror/view';
 import { StateEffect, StateField } from '@codemirror/state';
 import type { BlameResult } from '@prdm/collab';
+import { editorMessages } from '../editor/editor.messages.js';
 import { relativeDate } from '../lib/relative-date.js';
 
 export { relativeDate };
@@ -77,15 +78,16 @@ export function initial(name: string): string {
  * user-id -> name lookup of its own); good enough for the accessible label until a later WO wires a
  * shared user-directory lookup, and still far more useful than nothing. */
 export function describeAttribution(attribution: NonNullable<BlameResult['lines'][number]['attribution']>): { short: string; full: string } {
-  const who = attribution.userId ?? attribution.onBehalfOf ?? attribution.agentId ?? 'desconocido';
+  const t = editorMessages();
+  const who = attribution.userId ?? attribution.onBehalfOf ?? attribution.agentId ?? t.unknownAuthor;
   const when = relativeDate(attribution.receivedAt);
   if (attribution.actorKind === 'agent') {
-    const acceptedBy = attribution.onBehalfOf ?? 'desconocido';
-    return { short: initial(attribution.agentId ?? 'A'), full: `Agente (aceptado por ${acceptedBy}) · ${when}` };
+    const acceptedBy = attribution.onBehalfOf ?? t.unknownAuthor;
+    return { short: initial(attribution.agentId ?? 'A'), full: `${t.agentAcceptedBy(acceptedBy)} · ${when}` };
   }
   if (attribution.actorKind === 'system') {
     const onBehalfOf = attribution.onBehalfOf;
-    return { short: 'S', full: onBehalfOf ? `Sistema (en nombre de ${onBehalfOf}) · ${when}` : `Sistema · ${when}` };
+    return { short: 'S', full: `${onBehalfOf ? t.systemOnBehalf(onBehalfOf) : t.system} · ${when}` };
   }
   return { short: initial(who), full: `${who} · ${when}` };
 }

@@ -15,6 +15,7 @@ import { base64, changedNames, changedValues, readFiles, summaryOf, totalOf } fr
 import styles from './System.module.css';
 import { useSystem } from './use-system.js';
 import type { SystemStudio } from './use-system-studio.js';
+import { systemMessages } from './system.messages.js';
 
 const NAME_MAX = 80;
 
@@ -49,18 +50,18 @@ function Create(props: Props<'create'>): ReactElement {
   // The name is the field's: the server writes that one, not a proposed one.
   const { name: _ignored, ...proposed } = change.changes ?? {};
   const changed = changing(proposed);
-  const from = change.from ? `Parte de ${change.from.name}` : 'Arranca vacío';
+  const t = systemMessages();
   return (
     <ActionCard
-      title="Crear design system (borrador)"
-      accept="Crear borrador"
+      title={t.createTitle}
+      accept={t.createDraft}
       disabled={disabled || name.trim() === ''}
-      dismiss="No crear"
+      dismiss={t.dontCreate}
       onDismiss={decline}
       onAccept={() => accept({ name: name.trim() })}
     >
-      <TextField label="Nombre" value={name} onChange={(value) => setName(value.slice(0, NAME_MAX))} />
-      <p>{changed ? `${from} y cambia ${changed}.` : `${from}.`}</p>
+      <TextField label={t.name} value={name} onChange={(value) => setName(value.slice(0, NAME_MAX))} />
+      <p>{t.basedOn(change.from?.name ?? null, changed)}</p>
       <Values changes={proposed} />
     </ActionCard>
   );
@@ -72,15 +73,18 @@ function FromSource(props: Props<'from_source'>): ReactElement {
   const [name, setName] = useState(card.title.slice(0, NAME_MAX));
   const { accept, decline } = answering(props);
   const { request } = change;
+  const t = systemMessages();
   return (
-    <ActionCard title="Crear design system (borrador)" accept="Crear borrador" disabled={disabled || name.trim() === ''} dismiss="No crear" onDismiss={decline} onAccept={() => accept({ name: name.trim() })}>
-      <TextField label="Nombre" value={name} onChange={(value) => setName(value.slice(0, NAME_MAX))} />
+    <ActionCard title={t.createTitle} accept={t.createDraft} disabled={disabled || name.trim() === ''} dismiss={t.dontCreate} onDismiss={decline} onAccept={() => accept({ name: name.trim() })}>
+      <TextField label={t.name} value={name} onChange={(value) => setName(value.slice(0, NAME_MAX))} />
       <p>
-        Leo los estilos de <code>{request.source === 'url' ? request.url : request.repository}</code> y queda como borrador.
-        {request.source === 'repository' ? ' No se clona ni se ejecuta nada.' : ''}
+        {t.readStyles}
+        <code>{request.source === 'url' ? request.url : request.repository}</code>
+        {t.staysDraft}
+        {request.source === 'repository' ? t.nothingCloned : ''}
       </p>
       {request.source === 'repository' ? (
-        <ul className={styles.values} aria-label="Archivos a leer">
+        <ul className={styles.values} aria-label={t.filesToRead}>
           {request.paths.map((path) => (
             <li key={path}>
               <code>{path}</code>
@@ -98,19 +102,17 @@ function Duplicate(props: Props<'duplicate'>): ReactElement {
   const { accept, decline } = answering(props);
   const changed = changing(change.changes);
   const approved = system?.status !== 'draft';
+  const t = systemMessages();
   return (
     <ActionCard
-      title={approved ? `${card.title} está aprobado` : `Duplicar «${card.title}»`}
-      accept="Duplicar como borrador"
+      title={approved ? t.isApproved(card.title) : t.duplicateTitle(card.title)}
+      accept={t.duplicateAsDraft}
       disabled={disabled}
-      dismiss="No"
+      dismiss={t.no}
       onDismiss={decline}
       onAccept={() => accept()}
     >
-      <p>
-        {approved ? 'No se edita en el lugar. ' : ''}
-        {changed ? `Se duplica como borrador y ahí cambia ${changed}.` : 'Se duplica como borrador.'}
-      </p>
+      <p>{t.duplicated(approved, changed)}</p>
       <Values changes={change.changes} />
     </ActionCard>
   );
@@ -120,7 +122,7 @@ function Values({ changes }: { readonly changes: DesignSystemChanges | undefined
   const values = changedValues(changes);
   if (values.length === 0) return null;
   return (
-    <ul className={styles.values} aria-label="Valores propuestos">
+    <ul className={styles.values} aria-label={systemMessages().proposedValues}>
       {values.map(({ label, value }) => (
         <li key={label}>
           {label}: <code>{value}</code>
@@ -133,8 +135,9 @@ function Values({ changes }: { readonly changes: DesignSystemChanges | undefined
 function Edit(props: Props<'edit'>): ReactElement {
   const { card, change, disabled } = props;
   const { accept, decline } = answering(props);
+  const t = systemMessages();
   return (
-    <ActionCard title={`Guardar versión ${change.version + 1} de «${card.title}»`} accept="Guardar versión" disabled={disabled} dismiss="Cancelar" onDismiss={decline} onAccept={() => accept()}>
+    <ActionCard title={t.saveVersionOf(change.version + 1, card.title)} accept={t.saveVersion} disabled={disabled} dismiss={t.cancel} onDismiss={decline} onAccept={() => accept()}>
       <Values changes={change.changes} />
     </ActionCard>
   );
@@ -144,17 +147,18 @@ function Approve(props: Props<'approve'>): ReactElement {
   const { card, change, studio, disabled } = props;
   const { system, error } = useSystem(studio, change.systemId);
   const { accept, decline } = answering(props);
+  const t = systemMessages();
   if (!studio.canApprove) {
     return (
-      <ActionCard title="No podés aprobar" accept="Aprobar" disabled onAccept={() => {}}>
-        <p>Pide rol de administrador del proyecto. El borrador se puede seguir editando.</p>
+      <ActionCard title={t.cannotApprove} accept={t.approve} disabled onAccept={() => {}}>
+        <p>{t.needsAdmin}</p>
       </ActionCard>
     );
   }
   const warnings = system?.document ? contrastWarnings(system.document.tokens.color) : [];
   return (
-    <ActionCard title={`Aprobar ${card.title} v${change.version}`} accept="Aprobar" disabled={disabled || !system} dismiss="Cancelar" onDismiss={decline} onAccept={() => accept()}>
-      <p>Queda tu nombre y la hora. Yo no puedo aprobar: lo confirmás vos.</p>
+    <ActionCard title={t.approveTitle(card.title, change.version)} accept={t.approve} disabled={disabled || !system} dismiss={t.cancel} onDismiss={decline} onAccept={() => accept()}>
+      <p>{t.yourName}</p>
       {warnings.map((warning) => (
         <p key={warning} className={styles.callout}>
           {warning}
@@ -169,10 +173,11 @@ function Activate(props: Props<'activate'>): ReactElement {
   const { card, change, studio, disabled } = props;
   const { accept, decline } = answering(props);
   const refused = change.adminOnly && !studio.canApprove;
+  const t = systemMessages();
   return (
-    <ActionCard title={`Fijar «${card.title}» por defecto`} accept="Fijar por defecto" disabled={disabled || refused} dismiss="Cancelar" onDismiss={decline} onAccept={() => accept()}>
-      <p>Los diseños nuevos del proyecto lo usan. Pide rol de administrador y un sistema aprobado.</p>
-      {refused ? <p className={styles.callout}>No podés: lo tiene que fijar un administrador del proyecto.</p> : null}
+    <ActionCard title={t.activateTitle(card.title)} accept={t.setDefault} disabled={disabled || refused} dismiss={t.cancel} onDismiss={decline} onAccept={() => accept()}>
+      <p>{t.activateBody}</p>
+      {refused ? <p className={styles.callout}>{t.cannotActivate}</p> : null}
     </ActionCard>
   );
 }
@@ -208,8 +213,9 @@ function useAnalysis<T>(key: string | null, run: () => Promise<T>, shown: (read:
 }
 
 function sentence(files: readonly FileReading[]): string {
-  const ignored = files.filter((file) => file.ignored.length > 0).map((file) => `${file.ignored.length === 1 ? '1 valor' : `${file.ignored.length} valores`} de ${file.name} ${file.ignored.length === 1 ? 'se ignora' : 'se ignoran'}.`);
-  const unread = files.filter((file) => !file.recognized).map((file) => `${file.name} no se reconoce.`);
+  const t = systemMessages();
+  const ignored = files.filter((file) => file.ignored.length > 0).map((file) => t.ignored(file.ignored.length, file.name));
+  const unread = files.filter((file) => !file.recognized).map((file) => t.notRecognizedFile(file.name));
   return [`${summaryOf(totalOf(files))}.`, ...ignored, ...unread].join(' ');
 }
 
@@ -227,37 +233,40 @@ function FromFiles(props: Props<'from_files'>): ReactElement {
     (reason) => studio.show({ kind: 'refused', reasons: [reason] }),
   );
 
+  const t = systemMessages();
+
   if (texts.length === 0 || failed) {
     return (
-      <Unready title={failed ? 'No se creó nada' : 'Crear borrador desde archivos'} accept="Crear borrador" dismiss="No crear" onDismiss={decline}>
-        <p>{failed ? 'Ningún archivo trae tokens que pueda leer. Los motivos están a la derecha.' : 'Adjuntá CSS de variables, DESIGN.md o JSON de tokens.'}</p>
+      <Unready title={failed ? t.nothingCreated : t.fromFilesTitle} accept={t.createDraft} dismiss={t.dontCreate} onDismiss={decline}>
+        <p>{failed ? t.noTokens : t.attachSources}</p>
       </Unready>
     );
   }
   return (
     <ActionCard
-      title={`Crear borrador desde ${texts.length === 1 ? '1 archivo' : `${texts.length} archivos`}`}
-      accept="Crear borrador"
+      title={t.fromFiles(texts.length)}
+      accept={t.createDraft}
       disabled={disabled || !read}
-      dismiss="No crear"
+      dismiss={t.dontCreate}
       onDismiss={decline}
       onAccept={() => accept({ files: read!.files })}
     >
-      <p>Se llama «{card.title}».</p>
-      <p>{read ? sentence(read.readings) : 'Leyendo los archivos…'}</p>
+      <p>{t.calledAs(card.title)}</p>
+      <p>{read ? sentence(read.readings) : t.readingFiles}</p>
     </ActionCard>
   );
 }
 
 function ImportReady({ file, document, ...props }: SystemCardProps & { readonly file: string; readonly document: { name: string; tokens: number; components: number; archive: string } }): ReactElement {
-  const [name, setName] = useState(`${document.name} (importado)`.slice(0, NAME_MAX));
+  const t = systemMessages();
+  const [name, setName] = useState(t.imported(document.name).slice(0, NAME_MAX));
   const { accept, decline } = answering(props);
   return (
-    <ActionCard title="Importar como borrador" accept="Importar" disabled={props.disabled} dismiss="Cancelar" onDismiss={decline} onAccept={() => accept({ archive: document.archive, ...(name.trim() ? { name: name.trim() } : {}) })}>
+    <ActionCard title={t.importTitle} accept={t.import} disabled={props.disabled} dismiss={t.cancel} onDismiss={decline} onAccept={() => accept({ archive: document.archive, ...(name.trim() ? { name: name.trim() } : {}) })}>
       <p>
-        <code>{file}</code> · {document.tokens} tokens, {document.components} componentes.
+        <code>{file}</code> · {t.importSummary(document.tokens, document.components)}
       </p>
-      <TextField label="Nombre" value={name} onChange={(value) => setName(value.slice(0, NAME_MAX))} />
+      <TextField label={t.name} value={name} onChange={(value) => setName(value.slice(0, NAME_MAX))} />
     </ActionCard>
   );
 }
@@ -276,10 +285,12 @@ function Import(props: Props<'import'>): ReactElement {
     (reason) => studio.show({ kind: 'refused', reasons: [reason] }),
   );
 
+  const t = systemMessages();
+
   if (!file || failed || !read) {
     return (
-      <Unready title={failed ? 'No se importó nada' : 'Importar como borrador'} accept="Importar" dismiss="Cancelar" onDismiss={decline}>
-        <p>{failed ? 'El archivo no es un design system válido. A la derecha está el motivo.' : file ? 'Leyendo el archivo…' : 'Adjuntá el .zip.'}</p>
+      <Unready title={failed ? t.nothingImported : t.importTitle} accept={t.import} dismiss={t.cancel} onDismiss={decline}>
+        <p>{failed ? t.invalidArchive : file ? t.readingFile : t.attachZip}</p>
       </Unready>
     );
   }

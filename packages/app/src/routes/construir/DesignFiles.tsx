@@ -6,6 +6,7 @@ import { errorMessage } from '../../api/error-message.js';
 import { Skeleton } from '../../components/index.js';
 import styles from './CanvasTabs.module.css';
 import { useLoad } from './use-load.js';
+import { designMessages } from './design.messages.js';
 
 export interface DesignFilesProps {
   readonly orgSlug: string;
@@ -20,7 +21,8 @@ export function DesignFiles({ orgSlug, projectSlug, designs, onOpen }: DesignFil
   const key = designs.map((design) => `${design.id}:${design.revision}`).join();
   const { data, error } = useLoad<DesignDetail[]>(key, () => Promise.all(designs.map((design) => getDesign(orgSlug, projectSlug, design.id))));
 
-  if (designs.length === 0) return <p className={styles.note}>Todavía no hay archivos.</p>;
+  const t = designMessages();
+  if (designs.length === 0) return <p className={styles.note}>{t.noFiles}</p>;
   if (!data) return error ? <p role="alert" className={styles.note}>{errorMessage(error)}</p> : <Skeleton rows={4} />;
 
   const files = data.flatMap((detail) => detail.files.map((file) => ({ ...file, design: detail.design })));
@@ -29,7 +31,7 @@ export function DesignFiles({ orgSlug, projectSlug, designs, onOpen }: DesignFil
   return (
     <div className={styles.files}>
       <p className={styles.note}>
-        {files.length} {files.length === 1 ? 'archivo' : 'archivos'} · {kilobytes(total)}
+        {t.files(files.length, kilobytes(total))}
       </p>
       <ul className={styles.fileList}>
         {files.map((file) => (

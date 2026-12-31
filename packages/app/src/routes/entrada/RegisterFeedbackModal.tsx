@@ -2,6 +2,7 @@
  * arrive through the MCP or the CLI. */
 import { useId, useState, type ChangeEvent, type ReactElement } from 'react';
 import { Button, Modal } from '../../components/index.js';
+import { entradaMessages } from './entrada.messages.js';
 import styles from './RegisterFeedbackModal.module.css';
 
 export interface RegisterFeedbackModalProps {
@@ -13,6 +14,7 @@ export interface RegisterFeedbackModalProps {
 }
 
 export function RegisterFeedbackModal({ open, submitting, error, onClose, onConfirm }: RegisterFeedbackModalProps): ReactElement {
+  const t = entradaMessages();
   const sourceId = useId();
   const titleId = useId();
   const textId = useId();
@@ -53,41 +55,41 @@ export function RegisterFeedbackModal({ open, submitting, error, onClose, onConf
     <Modal
       open={open}
       onClose={handleClose}
-      title="Registrar feedback"
+      title={t.registerFeedback}
       footer={
         <>
           <Button type="button" variant="secondary" onClick={handleClose}>
-            Cancelar
+            {t.cancel}
           </Button>
           <Button type="button" variant="primary" disabled={submitting} onClick={handleConfirm}>
-            Registrar feedback
+            {t.registerFeedback}
           </Button>
         </>
       }
     >
       <div className={styles.field}>
         <label htmlFor={sourceId} className={styles.label}>
-          Fuente
+          {t.source}
         </label>
         <input id={sourceId} className={styles.input} value={source} onChange={(event: ChangeEvent<HTMLInputElement>) => setSource(event.target.value)} />
-        {touched && source.trim().length === 0 ? <span className={styles.error}>Ingresá de dónde viene el feedback (Slack, email, reunión…).</span> : null}
+        {touched && source.trim().length === 0 ? <span className={styles.error}>{t.sourceRequired}</span> : null}
       </div>
       <div className={styles.field}>
         <label htmlFor={titleId} className={styles.label}>
-          Título (opcional)
+          {t.titleOptional}
         </label>
         <input id={titleId} className={styles.input} value={title} onChange={(event: ChangeEvent<HTMLInputElement>) => setTitle(event.target.value)} />
       </div>
       <div className={styles.field}>
         <label htmlFor={textId} className={styles.label}>
-          Texto
+          {t.text}
         </label>
         <textarea id={textId} className={styles.textarea} value={text} onChange={(event: ChangeEvent<HTMLTextAreaElement>) => setText(event.target.value)} />
-        {touched && text.trim().length === 0 ? <span className={styles.error}>Pegá el texto del feedback.</span> : null}
+        {touched && text.trim().length === 0 ? <span className={styles.error}>{t.textRequired}</span> : null}
       </div>
       <div className={styles.field}>
         <label htmlFor={customerId} className={styles.label}>
-          Cliente (opcional)
+          {t.customerOptional}
         </label>
         <input id={customerId} className={styles.input} value={customer} onChange={(event: ChangeEvent<HTMLInputElement>) => setCustomer(event.target.value)} />
       </div>

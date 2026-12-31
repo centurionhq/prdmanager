@@ -4,6 +4,7 @@
  */
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactElement } from 'react';
 import styles from './LayerTree.module.css';
+import { canvasMessages } from '../canvas.messages.js';
 
 export interface LayerRow {
   readonly id: string;
@@ -48,7 +49,7 @@ export function LayerTree({ rows, selected, onSelect }: LayerTreeProps): ReactEl
   }
 
   return (
-    <ul ref={list} role="tree" aria-label="Capas" className={styles.tree}>
+    <ul ref={list} role="tree" aria-label={canvasMessages().layers} className={styles.tree}>
       {rows.map((row, index) => (
         <li
           key={row.id}

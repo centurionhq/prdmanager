@@ -355,7 +355,7 @@ describe('Entrada', () => {
       // The failure stays on screen after the toast dismisses: Entrada has no persistent list behind it.
       const failures = await screen.findByRole('list', { name: 'Ítems que no se pudieron actualizar' });
       expect(within(failures).getByText(/ART-002/)).toBeTruthy();
-      expect(within(failures).getByText(/pending_republish/)).toBeTruthy();
+      expect(within(failures).getByText(/copia de trabajo colaborativa/)).toBeTruthy();
       expect(screen.queryByText(/seleccionados$/)).toBeNull();
     });
 
@@ -371,7 +371,7 @@ describe('Entrada', () => {
         action: 'dismiss',
         results: [
           { id: 'FB-101', ok: true },
-          { id: 'FB-102', ok: false, error: 'cannot dismiss FB-102: status is triaged, expected new' },
+          { id: 'FB-102', ok: false, error: 'FB-102 is "closed"; only new or triaged feedback can be dismissed' },
           { id: 'ART-103', ok: false, error: 'pending_republish' },
         ],
         ok: 1,
@@ -390,8 +390,8 @@ describe('Entrada', () => {
       const failures = await screen.findByRole('list', { name: 'Ítems que no se pudieron actualizar' });
       // Outside role="status": the toast is one clamped 480px line and auto-dismisses after 4s.
       expect(failures.closest('[role="status"]')).toBeNull();
-      expect(within(failures).getByText(/cannot dismiss FB-102: status is triaged, expected new/)).toBeTruthy();
-      expect(within(failures).getByText(/pending_republish/)).toBeTruthy();
+      expect(within(failures).getByText(/FB-102 está en «Cerrado»/)).toBeTruthy();
+      expect(within(failures).getByText(/copia de trabajo colaborativa/)).toBeTruthy();
     });
 
     it('drops the previous batch failures when another batch starts', async () => {

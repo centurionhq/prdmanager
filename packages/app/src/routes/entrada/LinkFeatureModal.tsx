@@ -7,13 +7,14 @@ import type { CandidateDto, InboxItemDto } from '@prdm/contracts';
 import { ApiClientError, getFeedbackCandidates, triageFeedback } from '../../api/client.js';
 import { errorMessage } from '../../api/error-message.js';
 import { Button, ErrorState, Modal, Skeleton } from '../../components/index.js';
+import { entradaMessages } from './entrada.messages.js';
 import styles from './LinkFeatureModal.module.css';
 
-const REASON_LABEL: Record<CandidateDto['reason'], string> = {
-  mention: 'menciona esta feature',
-  score: 'coincide por puntaje',
-  none: '',
-};
+function reasonLabel(reason: CandidateDto['reason']): string {
+  const t = entradaMessages();
+  const labels: Record<CandidateDto['reason'], string> = { mention: t.mentionsFeature, score: t.scoreMatch, none: '' };
+  return labels[reason];
+}
 
 export interface LinkFeatureModalProps {
   readonly orgSlug: string;
@@ -24,6 +25,7 @@ export interface LinkFeatureModalProps {
 }
 
 export function LinkFeatureModal({ orgSlug, projectSlug, item, onClose, onLinked }: LinkFeatureModalProps): ReactElement {
+  const t = entradaMessages();
   const groupName = useId();
   const [candidates, setCandidates] = useState<CandidateDto[] | null>(null);
   const [selected, setSelected] = useState<string | undefined>(undefined);
@@ -74,26 +76,26 @@ export function LinkFeatureModal({ orgSlug, projectSlug, item, onClose, onLinked
     <Modal
       open={Boolean(item)}
       onClose={onClose}
-      title="Enlazar a feature"
+      title={t.linkToFeature}
       description={item ? `${item.id} ${item.title}` : undefined}
       footer={
         <>
           <Button type="button" variant="secondary" onClick={onClose}>
-            Cancelar
+            {t.cancel}
           </Button>
           {candidates && candidates.length > 0 ? (
             <Button type="button" variant="primary" disabled={!selected || submitting} onClick={() => void handleConfirm()}>
-              Enlazar
+              {t.link}
             </Button>
           ) : null}
         </>
       }
     >
-      {loadError ? <ErrorState title="No pudimos cargar las candidatas" body={loadError} onRetry={load} /> : null}
+      {loadError ? <ErrorState title={t.candidatesLoadFailed} body={loadError} onRetry={load} /> : null}
       {!candidates && !loadError ? <Skeleton rows={3} /> : null}
-      {candidates && candidates.length === 0 ? <p className={styles.empty}>Todavía no hay candidatas sugeridas para este feedback.</p> : null}
+      {candidates && candidates.length === 0 ? <p className={styles.empty}>{t.noCandidates}</p> : null}
       {candidates && candidates.length > 0 ? (
-        <div role="radiogroup" aria-label="Candidatas" className={styles.candidateList}>
+        <div role="radiogroup" aria-label={t.candidates} className={styles.candidateList}>
           {candidates.map((candidate) => (
             <label key={candidate.featureId} className={styles.candidateOption}>
               <input
@@ -106,8 +108,8 @@ export function LinkFeatureModal({ orgSlug, projectSlug, item, onClose, onLinked
               <span className={styles.candidateInfo}>
                 <span className="id">{candidate.featureId}</span>
                 <span className={styles.candidateReason}>
-                  {REASON_LABEL[candidate.reason]}
-                  {candidate === candidates[0] ? <span className={styles.bestMatch}>Mejor coincidencia</span> : null}
+                  {reasonLabel(candidate.reason)}
+                  {candidate === candidates[0] ? <span className={styles.bestMatch}>{t.bestMatch}</span> : null}
                 </span>
                 <span className="num">{candidate.score.toFixed(2)}</span>
               </span>
@@ -117,7 +119,7 @@ export function LinkFeatureModal({ orgSlug, projectSlug, item, onClose, onLinked
       ) : null}
       {pendingRepublish ? (
         <p className={styles.pendingRepublish} role="alert">
-          {item?.id} tiene una copia de trabajo colaborativa activa: el enlace se va a aplicar recién cuando se republique el documento.
+          {t.pendingRepublishLink(item?.id ?? '')}
         </p>
       ) : null}
       {submitError ? (

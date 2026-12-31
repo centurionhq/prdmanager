@@ -10,6 +10,7 @@ import { TextField } from '../../../components/TextField/TextField.js';
 import { SystemFrame } from './SystemFrame.js';
 import styles from './System.module.css';
 import type { SystemStudio } from './use-system-studio.js';
+import { systemMessages } from './system.messages.js';
 
 export type ContentKind = 'components' | 'voice' | 'images';
 
@@ -43,10 +44,10 @@ function TextEditor({ label, value, mono, onSave, onCancel }: { readonly label: 
       <TextField label={label} multiline rows={8} mono={mono} value={text} onChange={setText} error={error} />
       <div className={styles.actions}>
         <Button type="submit" variant="primary" disabled={saving}>
-          Guardar versión
+          {systemMessages().saveVersion}
         </Button>
         <Button variant="ghost" onClick={onCancel}>
-          Cancelar
+          {systemMessages().cancel}
         </Button>
       </div>
     </form>
@@ -77,18 +78,19 @@ function Prose({ title, value, empty, edit, onSave }: { readonly title: string; 
 function Components({ studio, id, version, document, onSave }: Omit<ContentSectionProps, 'kind'>): ReactElement {
   const [editing, setEditing] = useState<string | null>(null);
   const { components } = document;
-  if (components.length === 0) return <p className={styles.note}>Este sistema no tiene componentes de muestra.</p>;
+  const t = systemMessages();
+  if (components.length === 0) return <p className={styles.note}>{t.noComponents}</p>;
   const chosen = components.find((component) => component.name === editing);
   return (
     <div className={styles.stack}>
       <SystemFrame studio={studio} id={id} version={version} name={document.name} />
-      <p className={styles.note}>El HTML se sanea y sólo se ve en este marco aislado.</p>
+      <p className={styles.note}>{t.sanitized}</p>
       {onSave && chosen ? (
         <div className={styles.stack}>
-          <SelectField label="Componente" value={chosen.name} onChange={setEditing} options={components.map((component) => ({ value: component.name, label: component.name }))} />
+          <SelectField label={t.component} value={chosen.name} onChange={setEditing} options={components.map((component) => ({ value: component.name, label: component.name }))} />
           <TextEditor
             key={chosen.name}
-            label={`HTML de ${chosen.name}`}
+            label={t.htmlOf(chosen.name)}
             mono
             value={chosen.markup}
             onSave={(markup) => onSave({ components: components.map((component) => (component.name === chosen.name ? { ...component, markup } : component)) })}
@@ -97,7 +99,7 @@ function Components({ studio, id, version, document, onSave }: Omit<ContentSecti
         </div>
       ) : onSave ? (
         <Button className={styles.start} onClick={() => setEditing(components[0]!.name)}>
-          Editar HTML
+          {t.editHtml}
         </Button>
       ) : null}
     </div>
@@ -106,9 +108,10 @@ function Components({ studio, id, version, document, onSave }: Omit<ContentSecti
 
 export function ContentSection({ kind, ...props }: ContentSectionProps): ReactElement {
   const { document, onSave } = props;
+  const t = systemMessages();
   if (kind === 'components') return <Components {...props} />;
   if (kind === 'voice') {
-    return <Prose title="Voz" value={document.voice} empty="Sin reglas de voz." edit="Editar texto" onSave={onSave && ((voice) => onSave({ voice }))} />;
+    return <Prose title={t.voice} value={document.voice} empty={t.noVoice} edit={t.editText} onSave={onSave && ((voice) => onSave({ voice }))} />;
   }
-  return <Prose title="Imágenes" value={document.imageRules} empty="Sin reglas de imágenes. Los binarios llegan con los adjuntos." edit="Editar reglas" onSave={onSave && ((imageRules) => onSave({ imageRules }))} />;
+  return <Prose title={t.images} value={document.imageRules} empty={t.noImages} edit={t.editRules} onSave={onSave && ((imageRules) => onSave({ imageRules }))} />;
 }

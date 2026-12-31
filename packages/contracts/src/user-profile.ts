@@ -30,10 +30,24 @@ export const workProfileSchema = z.enum(WORK_PROFILES);
 export const setWorkProfileInputSchema = z.object({ workProfile: workProfileSchema });
 export type SetWorkProfileInput = z.infer<typeof setWorkProfileInputSchema>;
 
+/**
+ * `POST /api/app/profile/locale` input and the `locale` half of `GET /api/app/profile` (WO-1382): the
+ * language of the caller's interface. Kept in sync by hand with the CHECK constraint of `user_locale` and
+ * with `set_locale` (`crates/server/src/accounts/profile.rs`).
+ */
+export const LOCALES = ['en', 'zh', 'es'] as const;
+export const localeSchema = z.enum(LOCALES);
+export type Locale = z.infer<typeof localeSchema>;
+
+export const setLocaleInputSchema = z.object({ locale: localeSchema });
+export type SetLocaleInput = z.infer<typeof setLocaleInputSchema>;
+
 /** `workProfile: null` means "has not chosen yet" -- a state the entry band renders on purpose (it asks),
- * so there is no default to guess and nothing that could flash the wrong one. */
+ * so there is no default to guess and nothing that could flash the wrong one. `locale: null` is the same
+ * for the language. */
 export const profileResponseSchema = z.object({
   handle: z.string().nullable(),
   workProfile: workProfileSchema.nullable(),
+  locale: localeSchema.nullable(),
 });
 export type ProfileResponse = z.infer<typeof profileResponseSchema>;

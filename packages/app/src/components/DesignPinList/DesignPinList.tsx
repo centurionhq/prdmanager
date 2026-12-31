@@ -6,12 +6,14 @@ import type { ReactElement } from 'react';
 import type { DesignPinCandidate } from '@prdm/contracts';
 import { sectionName } from '../../lib/section-name.js';
 import styles from './DesignPinList.module.css';
+import { cardMessages } from '../cards.messages.js';
 
 function detail({ generating, revision, screens, sectionAnchor, designSystem }: DesignPinCandidate): string {
-  if (generating) return `Se está generando la ${revision + 1}: se fija la ${revision}, la última terminada`;
-  const parts = [screens === 1 ? '1 pantalla' : `${screens} pantallas`];
-  if (sectionAnchor) parts.push(`sección ${sectionName(sectionAnchor)}`);
-  if (designSystem) parts.push(`design system ${designSystem}`);
+  const t = cardMessages();
+  if (generating) return t.generatingPin(revision + 1, revision);
+  const parts = [t.screens(screens)];
+  if (sectionAnchor) parts.push(t.section(sectionName(sectionAnchor)));
+  if (designSystem) parts.push(t.designSystem(designSystem));
   return parts.join(' · ');
 }
 
@@ -20,7 +22,7 @@ export function DesignPinList({ designs }: { readonly designs: readonly DesignPi
     <ul className={styles.list}>
       {designs.map((design) => (
         <li key={design.designId} className={styles.item}>
-          <b>{`${design.title} · versión ${design.revision}`}</b>
+          <b>{cardMessages().titleVersion(design.title, design.revision)}</b>
           <span className={styles.detail}>{detail(design)}</span>
         </li>
       ))}

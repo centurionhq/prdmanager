@@ -60,9 +60,9 @@ test('cada pantalla de Ajustes muestra contenido real, en escritorio y a 375 px,
     // así que la línea que se busca es su propio subtítulo (estaba roja en main desde ese merge).
     { name: 'Tokens personales', url: () => `${project()}/tokens-personales`, heading: 'Tokens personales', level: 2, content: /Credenciales tuyas/ },
     { name: 'Perfil', url: () => `${project()}/perfil`, heading: 'Perfil', level: 2, content: 'Email' },
-    { name: 'Auditoría del proyecto', url: () => `${project()}/auditoria`, heading: 'Auditoría', level: 2, content: 'token.ci.created', inTable: true },
+    { name: 'Auditoría del proyecto', url: () => `${project()}/auditoria`, heading: 'Auditoría', level: 2, content: 'Token de CI creado', inTable: true },
     { name: 'Miembros de la organización', url: () => `${org()}/miembros`, heading: /^Miembros de /, level: 1, content: 'Invitaciones pendientes' },
-    { name: 'Auditoría de la organización', url: () => `${org()}/auditoria`, heading: /^Auditoría de /, level: 1, content: 'token.ci.created', inTable: true },
+    { name: 'Auditoría de la organización', url: () => `${org()}/auditoria`, heading: /^Auditoría de /, level: 1, content: 'Token de CI creado', inTable: true },
   ];
 
   for (const viewport of [{ width: 1440, height: 900 }, { width: 375, height: 812 }]) {
@@ -141,7 +141,7 @@ test('invitar a alguien desde la organización: el diálogo se cierra y la invit
   expect((await enviada).status()).toBe(200);
 
   await expect(page.getByRole('dialog')).toBeHidden();
-  await expect(page.getByRole('row', { name: /nueva\.persona@example\.test/ })).toContainText('pending');
+  await expect(page.getByRole('row', { name: /nueva\.persona@example\.test/ })).toContainText('Pendiente');
 });
 
 test('la subnavegación agrupada lleva a cada destino y marca dónde estás', async () => {
@@ -167,7 +167,7 @@ test('la auditoría acota por la acción real y deja el filtro en la URL (SDD-09
   await page.goto(`${project()}/auditoria`);
 
   const action = page.getByLabel('Acción');
-  const realAction = action.getByRole('option', { name: /^token\.ci\.created \(\d+\)$/ });
+  const realAction = action.getByRole('option', { name: /^Token de CI creado \(\d+\)$/ });
   await expect(realAction).toHaveCount(1);
   await expect(page.getByLabel('Persona').getByRole('option', { name: 'Todas las personas' })).toHaveCount(1);
   await expect(page.getByText(/^Mostrando \d+ de \d+$/)).toBeVisible();
@@ -175,7 +175,7 @@ test('la auditoría acota por la acción real y deja el filtro en la URL (SDD-09
   await action.selectOption((await realAction.getAttribute('value')) ?? 'token.ci.created');
 
   await expect(page).toHaveURL(/accion=token\.ci\.created/);
-  await expect(page.getByRole('table').getByText('token.ci.created').first()).toBeVisible();
+  await expect(page.getByRole('table').getByText('Token de CI creado').first()).toBeVisible();
   await expect(page.getByRole('button', { name: 'Quitar filtros' })).toBeVisible();
 });
 

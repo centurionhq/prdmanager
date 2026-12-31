@@ -2,27 +2,22 @@
  * Human-readable copy for a Drift issue (SDD-059, WO-625). The raw engine `message` is a stable contract
  * (`packages/core/src/sync/monitor.ts`) and the issue `id` is derived from it server-side
  * (`packages/server/src/api/project-drift-issues.ts:59`), so it is never rewritten — this module only turns
- * it into Spanish copy at render time. Pure and React-free, same convention as `drift-groups.ts`, from
+ * it into copy in the current locale at render time. Pure and React-free, same convention as `drift-groups.ts`, from
  * which it borrows `splitMessage`/`MessageToken` so ids and paths keep rendering in monospace.
  */
 import type { DriftIssueDto } from '@prdm/contracts';
-import { splitMessage, type MessageToken } from './drift-groups.js';
-
-/** Explanation shown for a blueprint id in an issue's glossary. */
-const BLUEPRINT_TIP =
-  'Un blueprint (SDD/ADR) es el diseño técnico que gobierna qué archivos y símbolos deben coincidir con él.';
+import { driftIssueMessages, localizedRecord } from './drift-issue.messages.js';
+import { splitMessage, type MessageToken } from './drift-tokens.js';
 
 /**
- * `GovernedReason` (`packages/core/src/sync/monitor.ts:52`) to the Spanish clause appended to a
+ * `GovernedReason` (`packages/core/src/sync/monitor.ts:52`) to the clause appended to a
  * `code_out_of_sync` headline. `unchanged`, `new` and `resolved_by_commit` never describe an
  * `out_of_sync` issue, so they get no entry here and `reasonFromMessage` treats them as unknown.
  */
-export const REASON_LABELS: Readonly<Record<string, string>> = {
-  code_changed: 'el archivo cambió desde la última vez que se reconoció',
-  missing: 'el archivo ya no existe en el repositorio',
-  blueprint_changed: 'el diseño cambió después de este código',
-  feature_changed: 'la feature de la que depende cambió',
-};
+export const REASON_LABELS = localizedRecord(
+  Object.keys(driftIssueMessages().reasons) as Array<keyof ReturnType<typeof driftIssueMessages>['reasons']>,
+  (reason) => driftIssueMessages().reasons[reason],
+);
 
 // Only the governed-reason enum between parentheses at the very end of the message, e.g. `(code_changed)`.
 const REASON_PATTERN = /\(([a-z_]+)\)$/;
@@ -54,20 +49,20 @@ function codeOutOfSyncHeadline(issue: DriftIssueDto): string {
   const blueprint = blueprintOrNode(issue);
   const target = issue.target;
   if (target === undefined) {
-    return `El blueprint ${blueprint} está fuera de sincronía con su código (${issue.message})`;
+    return driftIssueMessages().outOfSyncRaw(blueprint, issue.message);
   }
-  const base = `El archivo ${target} no coincide con ${blueprint}`;
+  const base = driftIssueMessages().fileMismatch(target, blueprint);
   const reason = reasonFromMessage(issue.message);
   if (reason === null) return base;
   const label = REASON_LABELS[reason];
-  return label === undefined ? base : `${base}, porque ${label}`;
+  return label === undefined ? base : driftIssueMessages().because(base, label);
 }
 
 /** `broken_link` names the dangling target, or falls back to the raw message when there is none. */
 function brokenLinkHeadline(issue: DriftIssueDto): string {
   const target = issue.target;
-  if (target === undefined) return `El documento ${issue.nodeId} tiene un enlace roto (${issue.message})`;
-  return `El documento ${issue.nodeId} enlaza a ${target}, que ya no existe`;
+  if (target === undefined) return driftIssueMessages().brokenLinkRaw(issue.nodeId, issue.message);
+  return driftIssueMessages().brokenLink(issue.nodeId, target);
 }
 
 const SHORT_SHA_LENGTH = 7;
@@ -75,8 +70,8 @@ const SHORT_SHA_LENGTH = 7;
 /** `landed_but_open` names the short sha of the commit that already references the open work order. */
 function landedButOpenHeadline(issue: DriftIssueDto): string {
   const target = issue.target;
-  if (target === undefined || target === '') return 'Ya aterrizada: un commit del reporte la referencia en main';
-  return `Ya aterrizada: el commit ${target.slice(0, SHORT_SHA_LENGTH)} la referencia en main`;
+  if (target === undefined || target === '') return driftIssueMessages().landedUnknown;
+  return driftIssueMessages().landed(target.slice(0, SHORT_SHA_LENGTH));
 }
 
 /**
@@ -91,70 +86,51 @@ function monoLiteralsFor(issue: DriftIssueDto): readonly string[] {
   return [target.slice(0, SHORT_SHA_LENGTH)];
 }
 
+type Messages = ReturnType<typeof driftIssueMessages>;
+type Kind = keyof Messages['actions'];
+
+interface KindCopy {
+  readonly headline: (issue: DriftIssueDto) => string;
+  readonly action: string | null;
+}
+
+function kindCopy(kind: Kind, headline: (issue: DriftIssueDto) => string): KindCopy {
+  return {
+    headline,
+    get action() {
+      return driftIssueMessages().actions[kind];
+    },
+  };
+}
+
+function namingNode(kind: keyof Messages['headlines']): KindCopy {
+  return kindCopy(kind, (issue) => driftIssueMessages().headlines[kind](issue.nodeId));
+}
+
+function namingBlueprint(kind: 'impacts_warning' | 'awaiting_ci_report'): KindCopy {
+  return kindCopy(kind, (issue) => driftIssueMessages().headlines[kind](blueprintOrNode(issue)));
+}
+
 /**
- * One row per `IssueKind` (`packages/core/src/sync/monitor.ts:18`): the Spanish headline and the suggested
+ * One row per `IssueKind` (`packages/core/src/sync/monitor.ts:18`): the headline and the suggested
  * action shown as "Qué hacer:". `headline` always names the real issue values, never a literal placeholder;
  * `action: null` is reserved for the unknown-kind fallback, where there is nothing safe to suggest.
  */
-export const KIND_COPY: Readonly<
-  Record<string, { readonly headline: (issue: DriftIssueDto) => string; readonly action: string | null }>
-> = {
-  code_out_of_sync: {
-    headline: codeOutOfSyncHeadline,
-    action: 'Actualizá el código o, si el cambio es correcto, reconocé el drift',
-  },
-  blueprint_changed: {
-    headline: (issue) => `El blueprint ${issue.nodeId} cambió desde la última vez que se reconoció`,
-    action: 'Revisá los blueprints y órdenes que dependen de él y volvé a reconocer',
-  },
-  feature_changed: {
-    headline: (issue) => `La feature ${issue.nodeId} cambió desde su última versión reconocida`,
-    action: 'Revisá los blueprints que la arquitectan',
-  },
-  work_order_out_of_sync: {
-    headline: (issue) => `La orden ${issue.nodeId} se completó contra una versión anterior de su blueprint`,
-    action: 'Volvé a completarla o reconocela individualmente',
-  },
-  impacts_warning: {
-    headline: (issue) => `Un patrón de impacts_paths del blueprint ${blueprintOrNode(issue)} no resuelve a nada en disco`,
-    action: 'Corregí el impacts_paths del blueprint',
-  },
-  awaiting_ci_report: {
-    headline: (issue) => `El blueprint ${blueprintOrNode(issue)} espera un reporte de CI que cubra sus paths`,
-    action: 'Esperá el próximo reporte o disparalo',
-  },
-  broken_link: {
-    headline: brokenLinkHeadline,
-    action: 'Corregí o quitá el enlace',
-  },
-  invalid_link_target: {
-    headline: (issue) => `Un enlace del documento ${issue.nodeId} apunta al tipo de documento equivocado`,
-    action: 'Apuntá el enlace al tipo correcto',
-  },
-  deprecated_field: {
-    headline: (issue) => `El documento ${issue.nodeId} usa un campo deprecado`,
-    action: 'Corré prdm migrate docs',
-  },
-  lifecycle_violation: {
-    headline: (issue) => `El documento ${issue.nodeId} no cumple una regla de ciclo de vida`,
-    action: 'Completá la relación o el campo que exige la regla',
-  },
-  status_write_failed: {
-    headline: (issue) => `No se pudo escribir el estado del documento ${issue.nodeId}`,
-    action: 'Reintentá; si persiste, revisá el estado del proyecto',
-  },
-  landed_but_open: {
-    headline: landedButOpenHeadline,
-    action: 'Completala con ese sha',
-  },
-  feature_without_blueprint: {
-    headline: (issue) => `La feature ${issue.nodeId} está aprobada y ningún blueprint la arquitecta`,
-    action: 'Escribí el diseño (SDD/ADR) que la declare en "architects"',
-  },
-  blueprint_without_feature: {
-    headline: (issue) => `El blueprint ${issue.nodeId} no declara qué PRD o feature diseña`,
-    action: 'Agregá en "architects" el PRD o la feature que diseña',
-  },
+export const KIND_COPY: Readonly<Record<string, KindCopy>> = {
+  code_out_of_sync: kindCopy('code_out_of_sync', codeOutOfSyncHeadline),
+  blueprint_changed: namingNode('blueprint_changed'),
+  feature_changed: namingNode('feature_changed'),
+  work_order_out_of_sync: namingNode('work_order_out_of_sync'),
+  impacts_warning: namingBlueprint('impacts_warning'),
+  awaiting_ci_report: namingBlueprint('awaiting_ci_report'),
+  broken_link: kindCopy('broken_link', brokenLinkHeadline),
+  invalid_link_target: namingNode('invalid_link_target'),
+  deprecated_field: namingNode('deprecated_field'),
+  lifecycle_violation: namingNode('lifecycle_violation'),
+  status_write_failed: namingNode('status_write_failed'),
+  landed_but_open: kindCopy('landed_but_open', landedButOpenHeadline),
+  feature_without_blueprint: namingNode('feature_without_blueprint'),
+  blueprint_without_feature: namingNode('blueprint_without_feature'),
 };
 
 export interface GlossaryTerm {
@@ -176,10 +152,10 @@ export interface IssueCopy {
  */
 function glossaryFor(issue: DriftIssueDto, reason: string | null): readonly GlossaryTerm[] {
   const terms: GlossaryTerm[] = [];
-  if (issue.blueprintId !== null) terms.push({ term: issue.blueprintId, tip: BLUEPRINT_TIP });
+  if (issue.blueprintId !== null) terms.push({ term: issue.blueprintId, tip: driftIssueMessages().blueprintTip });
   if (reason !== null) {
     const label = REASON_LABELS[reason];
-    if (label !== undefined) terms.push({ term: reason, tip: `Razón detectada: ${label}.` });
+    if (label !== undefined) terms.push({ term: reason, tip: driftIssueMessages().reasonTip(label) });
   }
   return terms;
 }
@@ -190,7 +166,7 @@ function glossaryFor(issue: DriftIssueDto, reason: string | null): readonly Glos
  */
 export function issueCopy(issue: DriftIssueDto): IssueCopy {
   const copy = KIND_COPY[issue.kind];
-  const headline = copy ? copy.headline(issue) : issue.message;
+  const headline = copy ? copy.headline(issue) : driftIssueMessages().unknownKind(issue.message);
   const action = copy ? copy.action : null;
   return {
     headline,

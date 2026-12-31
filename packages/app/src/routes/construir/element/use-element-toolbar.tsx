@@ -13,7 +13,7 @@ import type { ElementLayer, LayerView } from '../../../components/DesignBoard/De
 import type { BridgeSend } from '../../../components/DesignPreview/DesignFrame.js';
 import type { BridgeMessage } from '../../../components/DesignPreview/preview-protocol.js';
 import { CompareBar, type Look } from '../../../components/CompareBar/CompareBar.js';
-import { elementName } from '../design-work.js';
+import { designMessages } from '../design.messages.js';
 import { ElementToolbar } from '../../../components/ElementToolbar/ElementToolbar.js';
 import { MoveHandle, moveLabel } from '../../../components/MoveHandle/MoveHandle.js';
 import { ResizeHandles, type Size } from '../../../components/ResizeHandles/ResizeHandles.js';
@@ -23,7 +23,8 @@ import { anchorsOf, colorTokens, formatRuns, isAll, readElement, relativeTo, sib
 import { ICONS } from './icons.js';
 import { lengthTokens } from './design-values.js';
 import { ElementInspector, textOf, type InspectorActions } from './ElementInspector.js';
-import { BLOCK_NAMES, KIND_NAMES, lockedItems, toolbarItems, type ElementActions, type Mark, type Styles } from './toolbar-items.js';
+import { blockName, kindName, lockedItems, toolbarItems, type ElementActions, type Mark, type Styles } from './toolbar-items.js';
+import { elementMessages } from './element.messages.js';
 
 /** A person reordered an element (WO-951): what the chat says of it, and takes back. */
 export interface HandMove {
@@ -99,9 +100,6 @@ interface Notice {
   readonly problem: boolean;
 }
 
-const LOCKED = 'Hay un elemento bloqueado que ese cambio tocaría: no se guardó nada. Desbloquealo para cambiarlo.';
-const MOVED_ON = 'La pantalla cambió mientras tanto y tu cambio no se guardó. Ya la volvimos a leer.';
-const WHOLE = 'Este texto tiene otra estructura: el formato se aplica a todo el elemento.';
 const SHORTCUTS: Readonly<Record<string, Mark>> = { b: 'bold', i: 'italic', u: 'underline' };
 const PREVIEWED = new Set<string>(DESIGN_PREVIEW_STYLE_PROPERTIES);
 /** The changes a sample of the element can show. */
@@ -109,10 +107,11 @@ const COMPARED = new Set<DesignPatchOperation['kind']>(['set-style', 'set-text',
 
 function reason(error: unknown): string {
   if (!(error instanceof ApiClientError) || error.status !== 409) return errorMessage(error);
-  return error.code === 'element_locked' ? LOCKED : MOVED_ON;
+  return error.code === 'element_locked' ? elementMessages().lockedSave : elementMessages().movedOn;
 }
 
 export function useElementToolbar({ orgSlug, projectSlug, target, compact, onChanged, onWritten, onReselect, onAsk, onGone, mark, inspecting = false, onInspect, onHand, onMoved, onUndo, onCommented, unlocks = 0 }: ElementToolbarInput): ElementToolbarState {
+  const t = elementMessages();
   const link = useRef<BridgeSend | null>(null);
   const bar = useRef<HTMLDivElement>(null);
   const [tick, setTick] = useState(0);
@@ -165,7 +164,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
   const look = (): Look | null => {
     if (!element || Object.keys(styleNow).length === 0) return null;
     const words = element.runs?.map((run) => run.text).join('').trim();
-    return { text: words || KIND_NAMES[element.kind], styles: styleNow };
+    return { text: words || kindName(element.kind), styles: styleNow };
   };
 
   useEffect(() => {
@@ -196,7 +195,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
   useEffect(() => {
     if (elementKey !== null) setGone(null);
     if (!missing) return;
-    setGone(`El elemento que habías elegido ya no está en ${target!.path}.`);
+    setGone(t.goneFrom(target!.path));
     onGone?.();
   }, [elementKey, missing]);
 
@@ -208,7 +207,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
     if (!place) return false;
     // Nothing is written over a version that is being read, and it is said rather than swallowed.
     if ((!at && !fresh) || writing.current) {
-      say('Todavía estamos guardando y leyendo la pantalla. Probá de nuevo en un momento.');
+      say(t.stillSaving);
       return false;
     }
     writing.current = true;
@@ -240,11 +239,11 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
       (error: unknown) => {
         send?.({ type: 'revert', elementId });
         send?.({ type: 'inspect', elementId });
-        if (pickedNow.current === writtenKey && typed !== undefined && reason(error) === MOVED_ON) {
+        if (pickedNow.current === writtenKey && typed !== undefined && reason(error) === t.movedOn) {
           setConflict({ key: writtenKey, text: typed });
           onInspect?.(true);
         } else if (pickedNow.current === writtenKey) say(reason(error), true);
-        else setLost(`En ${path} de «${written.title}»: ${reason(error)}`);
+        else setLost(t.lostIn(path, written.title, reason(error)));
         if (error instanceof ApiClientError && error.code === 'element_locked') setLockTick((n) => n + 1);
         finish();
       },
@@ -254,20 +253,21 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
 
   /** As the chat says it: «el título», «el botón». */
   function nameOf(elementId: string): string {
-    if (element === null || target?.elementId !== elementId) return 'el elemento';
-    if (/^h[1-6]$/.test(element.tag)) return 'el título';
-    return elementName(KIND_NAMES[element.kind].toLowerCase()).the;
+    const { nouns } = designMessages();
+    if (element === null || target?.elementId !== elementId) return nouns.element.the;
+    if (/^h[1-6]$/.test(element.tag)) return nouns.title.the;
+    return nouns[element.kind === 'other' ? 'element' : element.kind].the;
   }
 
   /** «Avisar», or «el botón» when it shows no words. */
   function quoted(): string {
     const words = element?.runs?.map((run) => run.text).join('').trim();
-    return words ? `«${words.slice(0, 40)}»` : nameOf(target!.elementId);
+    return words ? designMessages().quoted(words.slice(0, 40)) : nameOf(target!.elementId);
   }
 
   function movedText({ targetId, position }: Extract<DesignPatchOperation, { kind: 'move' }>): string {
-    const beside = siblings?.others.find((other) => other.id === targetId)?.name ?? 'otro elemento';
-    return `Moviste ${quoted()} ${position === 'before' ? 'antes de' : 'después de'} ${beside}`.replace(' de el ', ' del ');
+    const beside = siblings?.others.find((other) => other.id === targetId)?.name ?? t.anotherElement;
+    return t.moved(quoted(), position === 'before', beside);
   }
 
   /** Puts the element with `at` of its siblings before it. */
@@ -301,11 +301,11 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
     // Read by now, if it was not when the writing started.
     const at = written.current?.elementId === elementId ? written.current : target?.elementId === elementId && current && element?.runs && lockedBy === null ? here() : null;
     written.current = null;
-    const problem = !at ? 'este texto no se puede escribir sobre la pantalla, o todavía la estábamos leyendo' : textOf(at.runs) !== before ? 'la pantalla cambió mientras tanto' : writing.current ? 'todavía estábamos guardando' : null;
+    const problem = !at ? t.cannotType : textOf(at.runs) !== before ? t.screenMovedOn : writing.current ? t.wasSaving : null;
     if (problem === null) return void writeText(at!, text);
     // What was typed is said back, never dropped in silence.
     link.current?.({ type: 'revert', elementId });
-    say(`No se guardó «${text}»: ${problem}. Volvé a escribirlo.`, true);
+    say(t.notSaved(text, problem), true);
   }
 
   /** The element's text, keeping the format of what was not touched. */
@@ -336,7 +336,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
   };
 
   /** Said when a range was selected and the format goes to the whole element instead. */
-  const whole = picked && element?.runs === null ? WHOLE : undefined;
+  const whole = picked && element?.runs === null ? t.wholeFormat : undefined;
 
   const actions: ElementActions = {
     style,
@@ -361,7 +361,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
     link: (href) => {
       if (!element) return;
       if (element.tag === 'a') return write([{ kind: 'set-link', id: target!.elementId, href: href ?? '#' }]);
-      if (element.runs === null) return say('Este texto tiene otra estructura y no se le puede poner un enlace sin perderla.', true);
+      if (element.runs === null) return say(t.cannotLink, true);
       const over = stretch() ?? { start: 0, end: element.runs.reduce((total, run) => total + run.text.length, 0) };
       rewrite({ href }, over);
     },
@@ -372,7 +372,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
       lockDesignElement(orgSlug, projectSlug, locked.id, { path, elementId }).then(
         () => {
           setLockTick((n) => n + 1);
-          say('Elemento bloqueado: ni a mano ni el agente lo cambian hasta que lo desbloquees.');
+          say(t.locked);
         },
         (error: unknown) => say(errorMessage(error), true),
       );
@@ -381,10 +381,10 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
       const { design: commented, path, elementId } = target!;
       commentOnElement(orgSlug, projectSlug, commented.id, { path, elementId, body }).then(
         () => {
-          say('Comentario guardado.');
+          say(t.commentSaved);
           onCommented?.();
         },
-        (error: unknown) => say(`No se guardó el comentario «${body}»: ${errorMessage(error)}`, true),
+        (error: unknown) => say(t.commentNotSaved(body, errorMessage(error)), true),
       );
     },
     ask: onAsk,
@@ -425,7 +425,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
     unlockDesignElement(orgSlug, projectSlug, unlocked.id, { path, elementId: lockedBy! }).then(
       () => {
         setLockTick((n) => n + 1);
-        say('Elemento desbloqueado.');
+        say(t.unlocked);
       },
       (error: unknown) => say(errorMessage(error), true),
     );
@@ -435,7 +435,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
     current && target
       ? [
           ...current.screens.filter((path) => path !== target.path).map((path) => ({ value: relativeTo(target.path, path), label: path })),
-          ...anchorsOf(current.file.content).map((id) => ({ value: `#${id}`, label: `Sección #${id}` })),
+          ...anchorsOf(current.file.content).map((id) => ({ value: `#${id}`, label: t.section(id) })),
         ]
       : [];
 
@@ -480,19 +480,19 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
 
   function render({ rects, bounds, scale }: LayerView): ReactElement {
     const box = rects.get(target!.elementId);
-    const kind = element ? KIND_NAMES[element.kind] : null;
+    const kind = element ? kindName(element.kind) : null;
     const words = element?.runs?.map((run) => run.text).join('').trim() ?? '';
-    const detail = element?.kind === 'text' ? BLOCK_NAMES[element.tag] : element?.kind === 'image' ? element.alt && `«${element.alt}»` : element?.kind === 'button' ? words && `«${words.slice(0, 40)}»` : '';
-    const name = lockedBy !== null ? `${kind} bloqueado` : [kind, detail].filter(Boolean).join(' · ');
+    const detail = element?.kind === 'text' ? blockName(element.tag) : element?.kind === 'image' ? element.alt && designMessages().quoted(element.alt) : element?.kind === 'button' ? words && designMessages().quoted(words.slice(0, 40)) : '';
+    const name = lockedBy !== null ? t.kindLocked(kind!) : [kind, detail].filter(Boolean).join(' · ');
     const own = notice && notice.key === elementKey ? notice : null;
-    const writing = typing === target!.elementId ? 'Editando texto · Enter guarda, Esc cancela' : conflict?.key === elementKey ? 'Cambió mientras editabas' : undefined;
+    const writing = typing === target!.elementId ? t.typing : conflict?.key === elementKey ? t.changedWhileEditing : undefined;
     const items = element && (lockedBy !== null ? lockedItems(unlock, actions.comment) : toolbarItems({ element, styles: styleNow, range: picked, tokens: colorTokens([current!.file.content, ...current!.sheets]), destinations, compact, actions, adjusting: inspecting }));
     // An element moved out of view takes its bar with it; a canvas that cannot be measured hides nothing.
     const visible = box && (bounds.width === 0 || (box.x + box.width > 0 && box.y + box.height > bounds.top && box.x < bounds.width && box.y < bounds.height));
     return (
       <>
         {held.filter((id) => id !== target!.elementId && rects.has(id)).map((id) => (
-          <span key={id} role="img" aria-label="Elemento bloqueado" className={styles.badge} style={{ left: rects.get(id)!.x + rects.get(id)!.width - 22, top: rects.get(id)!.y }}>
+          <span key={id} role="img" aria-label={t.lockedElement} className={styles.badge} style={{ left: rects.get(id)!.x + rects.get(id)!.width - 22, top: rects.get(id)!.y }}>
             {ICONS.lock}
           </span>
         ))}
@@ -528,7 +528,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
             <ElementToolbar
               key={elementKey}
               ref={bar}
-              name={lockedBy !== null ? 'Elemento bloqueado' : kind!}
+              name={lockedBy !== null ? t.lockedElement : kind!}
               items={items}
               anchor={box}
               bounds={bounds}
@@ -563,7 +563,7 @@ export function useElementToolbar({ orgSlug, projectSlug, target, compact, onCha
   const inspector =
     inspecting && target && element && !wholeScreen
       ? {
-          title: KIND_NAMES[element.kind],
+          title: kindName(element.kind),
           body: (
             <ElementInspector
               key={elementKey}

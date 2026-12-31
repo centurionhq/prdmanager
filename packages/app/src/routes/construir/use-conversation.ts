@@ -12,6 +12,7 @@ import { errorMessage } from '../../api/error-message.js';
 import { answerText } from './card-reading.js';
 import { isExchangeCard } from './import/ExchangeCard.js';
 import { INITIAL_STATE, turnReducer, type ConstruirState } from './turn-reducer.js';
+import { construirMessages } from './construir.messages.js';
 
 /** The design system that is open and the names of the attached files. */
 export interface MessageExtra {
@@ -166,7 +167,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
       if (superseded()) return;
       if (detail?.messages.at(-1)?.finishReason) return dispatch({ type: 'hydrate', detail });
     }
-    dispatch({ type: 'failed', code: 'turn_lost', message: 'No supimos cómo terminó.' });
+    dispatch({ type: 'failed', code: 'turn_lost', message: construirMessages().turnLost });
   }
 
   async function run(turn: (signal: AbortSignal, turnId: string) => Promise<void>, onFailure?: () => void): Promise<void> {
@@ -231,7 +232,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
           if (!(err instanceof ApiClientError && err.status === 409)) throw err;
           await reread();
           // A card can also be refused while still pending (an export already queued): then the reason is the news.
-          dispatch({ type: 'failed', code: err.code, message: err.message === 'that card is no longer pending' || !saysWhy(card) ? 'Esa tarjeta ya no estaba pendiente. Así quedó la conversación.' : err.message });
+          dispatch({ type: 'failed', code: err.code, message: err.message === 'that card is no longer pending' || !saysWhy(card) ? construirMessages().cardGone : construirMessages().cardRefused(err.message) });
         }
       },
       // Refused before streaming anything, so the card was not consumed: put it back to answer it again.
@@ -256,7 +257,7 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
       dispatch({ type: 'hydrate', detail });
       await refresh(id);
     } catch {
-      if (!superseded()) dispatch({ type: 'failed', code: 'stop_failed', message: 'No pudimos detenerlo en el servidor: puede que siga y se guarde.' });
+      if (!superseded()) dispatch({ type: 'failed', code: 'stop_failed', message: construirMessages().stopFailed });
     }
   }
 
@@ -282,7 +283,8 @@ export function useConversation(orgSlug: string, projectSlug: string, savedId: s
         (err: unknown) => {
           if (idRef.current !== id) return;
           const changed = err instanceof ApiClientError && err.status === 409;
-          setUndoError(`No se pudo deshacer: ${changed ? 'ese texto o el documento cambió desde entonces, así que quedó como está.' : errorMessage(err)}`);
+          const t = construirMessages();
+          setUndoError(t.undoFailed(changed ? t.undoMovedOn : errorMessage(err)));
         },
       )
       .finally(() => setUndoing(false));

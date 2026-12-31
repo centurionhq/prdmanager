@@ -13,6 +13,7 @@ import { useCollabDocumentContext } from '../collab/collab-document-context.js';
 import { useStatelessMessage } from '../collab/use-stateless-message.js';
 import { resolveOpenThreadHighlights, setCommentHighlights } from '../collab/comment-highlight.js';
 import { errorMessage } from '../api/error-message.js';
+import { documentMessages } from './document.messages.js';
 import styles from '../styles/comments-panel.module.css';
 
 export interface CommentsPanelProps {
@@ -47,6 +48,7 @@ export function CommentsPanel({ subject }: CommentsPanelProps): ReactElement {
     editorView.dispatch({ effects: setCommentHighlights.of(highlights) });
   }, [provider, editorView, threads]);
 
+  const t = documentMessages().comments;
   const canComment = can(subject, 'comment');
   // Delete is shown to any commenter (never hidden based on `delete_others_comments` here) — the server
   // always re-checks authorship/role on every call (SDD-008: "Acciones siempre por HTTP con rol
@@ -103,11 +105,11 @@ export function CommentsPanel({ subject }: CommentsPanelProps): ReactElement {
   }
 
   return (
-    <section className={styles.panel} aria-label="Comentarios">
-      <div className={styles.filters} role="group" aria-label="Filtrar comentarios">
+    <section className={styles.panel} aria-label={t.title}>
+      <div className={styles.filters} role="group" aria-label={t.filter}>
         {(['open', 'resolved', 'all'] as const).map((value) => (
           <button key={value} type="button" className={filter === value ? styles.filterActive : styles.filter} onClick={() => setFilter(value)}>
-            {value === 'open' ? 'Abiertos' : value === 'resolved' ? 'Resueltos' : 'Todos'}
+            {t[value]}
           </button>
         ))}
       </div>
@@ -122,15 +124,15 @@ export function CommentsPanel({ subject }: CommentsPanelProps): ReactElement {
         {visibleThreads.map((thread) => (
           <li key={thread.id} className={thread.id === selectedThreadId ? styles.threadSelected : styles.thread}>
             <button type="button" className={styles.quotedText} onClick={() => jumpToThread(thread)}>
-              {thread.quotedText ?? 'texto eliminado'}
+              {thread.quotedText ?? t.deletedText}
             </button>
             <ul className={styles.commentList}>
               {thread.comments.map((comment) => (
                 <li key={comment.id} className={styles.comment}>
-                  <p className={styles.commentBody}>{comment.body ?? '[comentario eliminado]'}</p>
+                  <p className={styles.commentBody}>{comment.body ?? t.deletedComment}</p>
                   {!comment.deletedAt && canComment && (
                     <button type="button" className={styles.linkButton} onClick={() => handleDelete(thread.id, comment.id)}>
-                      Borrar
+                      {t.delete}
                     </button>
                   )}
                 </li>
@@ -148,12 +150,12 @@ export function CommentsPanel({ subject }: CommentsPanelProps): ReactElement {
                 <input
                   type="text"
                   className={styles.replyInput}
-                  aria-label={`Responder al hilo sobre "${thread.quotedText ?? 'texto eliminado'}"`}
+                  aria-label={t.replyTo(thread.quotedText ?? t.deletedText)}
                   value={replyDrafts[thread.id] ?? ''}
                   onChange={(e) => setReplyDrafts((prev) => ({ ...prev, [thread.id]: e.target.value }))}
                 />
                 <button type="submit" className={styles.smallButton}>
-                  Responder
+                  {t.reply}
                 </button>
               </form>
             )}
@@ -162,18 +164,18 @@ export function CommentsPanel({ subject }: CommentsPanelProps): ReactElement {
               <div className={styles.threadActions}>
                 {thread.status === 'open' ? (
                   <button type="button" className={styles.smallButton} onClick={() => handleResolve(thread.id)}>
-                    Resolver
+                    {t.resolve}
                   </button>
                 ) : (
                   <button type="button" className={styles.smallButton} onClick={() => handleReopen(thread.id)}>
-                    Reabrir
+                    {t.reopen}
                   </button>
                 )}
               </div>
             )}
           </li>
         ))}
-        {visibleThreads.length === 0 && <li className={styles.empty}>Sin comentarios.</li>}
+        {visibleThreads.length === 0 && <li className={styles.empty}>{t.empty}</li>}
       </ul>
     </section>
   );

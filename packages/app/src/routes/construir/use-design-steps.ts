@@ -7,6 +7,7 @@ import type { DesignProject } from '@prdm/contracts';
 import { ApiClientError } from '../../api/api-client-error.js';
 import { getDesign, stepDesign } from '../../api/design.js';
 import { errorMessage } from '../../api/error-message.js';
+import { designMessages } from './design.messages.js';
 
 export type StepDirection = 'undo' | 'redo';
 
@@ -14,11 +15,6 @@ export interface StepNotice {
   readonly designId: string;
   readonly text: string;
 }
-
-const WORDS: Record<StepDirection, { readonly to: string; readonly refused: string }> = {
-  undo: { to: 'deshacer', refused: 'no se deshizo nada' },
-  redo: { to: 'rehacer', refused: 'no se rehizo nada' },
-};
 
 export interface DesignSteps {
   readonly pending: boolean;
@@ -37,12 +33,11 @@ export function useDesignSteps(orgSlug: string, projectSlug: string, onChanged: 
 
   async function reason(design: DesignProject, direction: StepDirection, sent: number, error: unknown): Promise<string> {
     if (!(error instanceof ApiClientError) || error.status !== 409) return errorMessage(error);
-    if (error.code === 'element_locked') return `En «${design.title}» hay un elemento bloqueado que eso cambiaría, así que ${WORDS[direction].refused}.`;
+    if (error.code === 'element_locked') return designMessages().stepLocked(design.title, direction);
     // The same answer for «it moved on» and «there is nothing further»: the revision tells them apart.
     const { design: now } = await getDesign(orgSlug, projectSlug, design.id);
-    return now.revision === sent
-      ? `No hay nada para ${WORDS[direction].to} en «${design.title}».`
-      : `«${design.title}» cambió mientras tanto y ${WORDS[direction].refused}. Ya lo volvimos a leer.`;
+    const t = designMessages();
+    return now.revision === sent ? t.nothingToStep(design.title, direction) : t.stepMovedOn(design.title, direction);
   }
 
   function step(design: DesignProject, direction: StepDirection): void {

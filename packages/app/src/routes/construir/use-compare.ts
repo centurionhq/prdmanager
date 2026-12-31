@@ -9,6 +9,7 @@ import { errorMessage } from '../../api/error-message.js';
 import { frameKey } from '../../components/DesignBoard/board-layout.js';
 import type { BoardDesign } from '../../components/DesignBoard/DesignBoard.js';
 import { useLoad } from './use-load.js';
+import { designMessages } from './design.messages.js';
 
 export interface Comparison {
   readonly designId: string;
@@ -41,8 +42,8 @@ export function useCompare(orgSlug: string, projectSlug: string, design: DesignP
       {
         // No `:`, which is what separates a design from its screen in a frame's key.
         id: `compare-${design.id}`,
-        title: `${design.title} · comparando versión ${comparison.revision} y ${design.revision}`,
-        screens: [comparison.revision, design.revision].map((revision, index) => ({ path: `${comparison.path} · versión ${revision}`, src: addresses[index]?.src ?? null, error: addresses[index]?.error ?? null })),
+        title: designMessages().comparing(design.title, comparison.revision, design.revision),
+        screens: [comparison.revision, design.revision].map((revision, index) => ({ path: designMessages().screenVersion(comparison.path, revision), src: addresses[index]?.src ?? null, error: addresses[index]?.error ?? null })),
         generating: false,
       },
     ],

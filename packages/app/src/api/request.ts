@@ -18,6 +18,7 @@
  * `better-auth`'s own errors are built from).
  */
 import { ApiClientError, type ApiErrorCode } from './api-client-error.js';
+import { apiMessages } from './api.messages.js';
 
 const CSRF_TOKEN_URL = '/api/app/csrf-token';
 const CSRF_HEADER = 'x-csrf-token';
@@ -172,7 +173,7 @@ export async function buildFetchInit(path: string, options: RequestOptions, incl
 /** The answer and its parsed body; with `timeoutMs`, both have to arrive within it. */
 async function send(path: string, init: RequestInit, timeoutMs: number | undefined): Promise<{ response: Response; body: unknown }> {
   const signal = timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs);
-  const timedOut = () => new ApiClientError(0, 'unknown', 'El servidor tardó demasiado en responder. Probá de nuevo.');
+  const timedOut = () => new ApiClientError(0, 'request_timeout', apiMessages().codes.request_timeout);
   let response: Response;
   try {
     response = await fetch(path, signal ? { ...init, signal } : init);
@@ -214,7 +215,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
 /** Every `/api/auth/*` (better-auth) call in `./auth.ts` goes through this instead of {@link request}: no
  * CSRF handshake (better-auth's allowlisted surface isn't behind that hook) and better-auth's own error
- * shape. A `twoFactorRedirect: true` body on an otherwise-2xx response is treated as success here — it's
+ * shape, or the app's envelope when the request is throttled. A `twoFactorRedirect: true` body on an otherwise-2xx response is treated as success here — it's
  * a legitimate step in the sign-in flow, not an error — and left for the caller to branch on. */
 export async function authRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const init = await buildFetchInit(path, options, false);
@@ -228,8 +229,13 @@ export async function authRequest<T>(path: string, options: RequestOptions = {})
   }
 
   if (!response.ok) {
+    // The rate limiter in front of these routes answers with the app's envelope.
+    if (isAppErrorBody(body)) {
+      throw new ApiClientError(response.status, body.error.code, body.error.message);
+    }
     if (isAuthErrorBody(body)) {
-      throw new ApiClientError(response.status, 'unknown', body.message);
+      // better-auth's own code (`INVALID_EMAIL_OR_PASSWORD`, ...) is what `errorMessage` translates.
+      throw new ApiClientError(response.status, body.code ?? 'unknown', body.message);
     }
     throw new ApiClientError(response.status, 'unknown', `request to ${path} failed with status ${response.status}`);
   }

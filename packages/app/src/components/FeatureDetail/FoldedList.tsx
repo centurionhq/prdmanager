@@ -4,6 +4,7 @@
  */
 import { useState, type ReactElement, type ReactNode } from 'react';
 import { Button } from '../Button/Button.js';
+import { arbolMessages } from '../../routes/arbol/arbol.messages.js';
 import styles from './FeatureDetail.module.css';
 
 const PAGE_SIZE = 25;
@@ -13,17 +14,17 @@ export interface FoldedListProps<T> {
   readonly items: readonly T[];
   readonly getKey: (item: T) => string;
   readonly children: (item: T) => ReactNode;
-  /** What is counted, in singular and plural. */
-  readonly noun: readonly [string, string];
+  /** A count of what is listed, in words («3 órdenes»). */
+  readonly counted: (count: number) => string;
   /** How many are drawn before anyone asks. */
   readonly initial?: number;
   readonly className?: string;
 }
 
-export function FoldedList<T>({ items, getKey, children, noun, initial = DEFAULT_SHOWN, className = styles.list }: FoldedListProps<T>): ReactElement {
+export function FoldedList<T>({ items, getKey, children, counted, initial = DEFAULT_SHOWN, className = styles.list }: FoldedListProps<T>): ReactElement {
   const [shown, setShown] = useState(initial);
   const hidden = Math.max(items.length - shown, 0);
-  const counted = `${hidden} ${hidden === 1 ? noun[0] : noun[1]}`;
+  const t = arbolMessages();
   return (
     <>
       {shown > 0 ? (
@@ -35,7 +36,7 @@ export function FoldedList<T>({ items, getKey, children, noun, initial = DEFAULT
       ) : null}
       {hidden > 0 ? (
         <Button variant="secondary" size="sm" className={styles.fold} onClick={() => setShown(shown + PAGE_SIZE)}>
-          {shown > 0 ? `+ ${counted} · abrir` : `${counted} · abrir`}
+          {shown > 0 ? t.openMore(counted(hidden)) : t.open(counted(hidden))}
         </Button>
       ) : null}
     </>

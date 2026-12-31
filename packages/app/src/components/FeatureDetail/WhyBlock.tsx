@@ -6,6 +6,7 @@ import { MarkdownInline } from '../MarkdownInline.js';
 import type { DocRef, WhyModel } from './detail-model.js';
 import { FoldedList } from './FoldedList.js';
 import type { DetailLinks } from './links.js';
+import { arbolMessages } from '../../routes/arbol/arbol.messages.js';
 import styles from './FeatureDetail.module.css';
 
 function DocRow({ doc, links }: { readonly doc: DocRef; readonly links: DetailLinks }): ReactElement {
@@ -28,7 +29,7 @@ function Feedback({ label, items, links }: { readonly label: string; readonly it
   return (
     <>
       <h4 className={styles.label}>{label}</h4>
-      <FoldedList items={items} getKey={(item) => item.id} noun={['feedback', 'feedbacks']} className={styles.chips}>
+      <FoldedList items={items} getKey={(item) => item.id} counted={arbolMessages().feedbackCount} className={styles.chips}>
         {(item) => (
           <span className={styles.chip}>
             <Link className="id" to={links.document(item.id)} title={item.title}>
@@ -42,12 +43,12 @@ function Feedback({ label, items, links }: { readonly label: string; readonly it
   );
 }
 
-function Documents({ label, docs, noun, links }: { readonly label: string; readonly docs: readonly DocRef[]; readonly noun: readonly [string, string]; readonly links: DetailLinks }): ReactElement | null {
+function Documents({ label, docs, counted, links }: { readonly label: string; readonly docs: readonly DocRef[]; readonly counted: (count: number) => string; readonly links: DetailLinks }): ReactElement | null {
   if (docs.length === 0) return null;
   return (
     <>
       <h4 className={styles.label}>{label}</h4>
-      <FoldedList items={docs} getKey={(doc) => doc.id} noun={noun}>
+      <FoldedList items={docs} getKey={(doc) => doc.id} counted={counted}>
         {(doc) => <DocRow doc={doc} links={links} />}
       </FoldedList>
     </>
@@ -55,20 +56,21 @@ function Documents({ label, docs, noun, links }: { readonly label: string; reado
 }
 
 export function WhyBlock({ why, links }: { readonly why: WhyModel; readonly links: DetailLinks }): ReactElement {
+  const t = arbolMessages();
   return (
     <>
-      <Documents label="Arquitecta a" docs={why.architects} noun={['documento', 'documentos']} links={links} />
-      <Documents label="Lo justifica" docs={why.chain} noun={['documento', 'documentos']} links={links} />
+      <Documents label={t.architects} docs={why.architects} counted={t.documentCount} links={links} />
+      <Documents label={t.itsJustification} docs={why.chain} counted={t.documentCount} links={links} />
       {why.unjustified ? (
         <>
-          <h4 className={styles.label}>Lo justifica</h4>
-          <p className={styles.muted}>No hay un documento registrado que la justifique.</p>
+          <h4 className={styles.label}>{t.itsJustification}</h4>
+          <p className={styles.muted}>{t.unjustified}</p>
         </>
       ) : null}
-      <Documents label="Hija de" docs={why.parents} noun={['feature', 'features']} links={links} />
-      <Documents label="Features hijas" docs={why.children} noun={['feature', 'features']} links={links} />
-      <Feedback label="Feedback relacionado" items={why.relatedFeedback} links={links} />
-      <Documents label="Lo implementan" docs={why.implementers} noun={['diseño', 'diseños']} links={links} />
+      <Documents label={t.childOf} docs={why.parents} counted={t.featureCount} links={links} />
+      <Documents label={t.childFeatures} docs={why.children} counted={t.featureCount} links={links} />
+      <Feedback label={t.relatedFeedback} items={why.relatedFeedback} links={links} />
+      <Documents label={t.implementers} docs={why.implementers} counted={t.designCount} links={links} />
     </>
   );
 }

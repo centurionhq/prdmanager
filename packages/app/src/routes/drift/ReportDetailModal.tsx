@@ -6,6 +6,8 @@ import { getDriftReportDetail } from '../../api/client.js';
 import { errorMessage } from '../../api/error-message.js';
 import { ErrorState, Modal, Severity, Skeleton, Tooltip } from '../../components/index.js';
 import { splitMessage } from './drift-groups.js';
+import { driftIssueMessages } from './drift-issue.messages.js';
+import { driftMessages } from './drift.messages.js';
 import { issueCopy, REASON_LABELS, type GlossaryTerm, type IssueCopy } from './drift-issue-copy.js';
 import { branchDisplay } from './previews.js';
 import styles from './ReportDetailModal.module.css';
@@ -97,13 +99,13 @@ function ReportMeta({
       ) : (
         <span title={display.title}>{display.label}</span>
       )}{' '}
-      · <span className="id">{detail.headSha.slice(0, 12)}</span> · {detail.tokenName} · {detail.issueCount}{' '}
-      {detail.issueCount === 1 ? 'issue' : 'issues'}
+      · <span className="id">{detail.headSha.slice(0, 12)}</span> · {detail.tokenName} · {driftIssueMessages().issueCount(detail.issueCount)}
     </p>
   );
 }
 
 export function ReportDetailModal({ orgSlug, projectSlug, reportId, githubRepository, onClose }: ReportDetailModalProps): ReactElement {
+  const t = driftMessages();
   const [detail, setDetail] = useState<DriftReportDetailDto | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -122,14 +124,14 @@ export function ReportDetailModal({ orgSlug, projectSlug, reportId, githubReposi
   }, [orgSlug, projectSlug, reportId]);
 
   return (
-    <Modal open={Boolean(reportId)} onClose={onClose} title="Detalle del reporte">
-      {error ? <ErrorState title="No pudimos cargar el reporte" body={error} onRetry={load} /> : null}
+    <Modal open={Boolean(reportId)} onClose={onClose} title={t.reportDetail}>
+      {error ? <ErrorState title={t.reportLoadFailed} body={error} onRetry={load} /> : null}
       {!detail && !error ? <Skeleton rows={4} /> : null}
       {detail ? (
         <>
           <ReportMeta detail={detail} githubRepository={githubRepository} />
           {detail.issues.length === 0 ? (
-            <p className={styles.empty}>Este reporte no encontró issues.</p>
+            <p className={styles.empty}>{t.reportEmpty}</p>
           ) : (
             <ul className={styles.list}>
               {detail.issues.map((issue) => {
@@ -139,7 +141,7 @@ export function ReportDetailModal({ orgSlug, projectSlug, reportId, githubReposi
                     <Severity severity={issue.severity} />
                     <div className={styles.issueBody}>
                       <Headline issue={issue} copy={copy} />
-                      {copy.action !== null ? <div className={styles.issueAction}>Qué hacer: {copy.action}</div> : null}
+                      {copy.action !== null ? <div className={styles.issueAction}>{t.whatToDo(copy.action)}</div> : null}
                     </div>
                   </li>
                 );

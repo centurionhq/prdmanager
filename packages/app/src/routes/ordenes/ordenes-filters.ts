@@ -6,6 +6,7 @@
 import type { WorkOrderQueryFilter, WorkOrderSummary } from '@prdm/core';
 import type { StatusBadgeWorkOrderStatus } from '../../components/index.js';
 import { sortItems, type SortState } from '../../lib/filter-sort.js';
+import { ordenesMessages } from './ordenes.messages.js';
 
 const KNOWN_WORK_ORDER_STATUSES: readonly StatusBadgeWorkOrderStatus[] = ['pending', 'in_progress', 'out_of_sync', 'done', 'archived'];
 
@@ -23,32 +24,40 @@ export interface OrdenesStatusOption {
   readonly label: string;
 }
 
-export const ORDENES_STATUS_OPTIONS: readonly OrdenesStatusOption[] = [
-  { value: 'todas', label: 'Todas' },
-  { value: 'pending', label: 'Pendientes' },
-  { value: 'in_progress', label: 'En curso' },
-  { value: 'out_of_sync', label: 'Fuera de sincronía' },
-  { value: 'done', label: 'Hechas' },
-  { value: 'archived', label: 'Canceladas' },
-];
+/** The label is a getter so it is read in the locale current at render time. */
+function statusOption(value: OrdenesStatusFilter): OrdenesStatusOption {
+  return {
+    value,
+    get label() {
+      return ordenesMessages().statusFilter[value];
+    },
+  };
+}
+
+export const ORDENES_STATUS_OPTIONS: readonly OrdenesStatusOption[] = (
+  ['todas', 'pending', 'in_progress', 'out_of_sync', 'done', 'archived'] as const
+).map(statusOption);
 
 export interface OrdenesActorOption {
   readonly value: OrdenesActorFilter;
   readonly label: string;
 }
 
-export const ORDENES_ACTOR_OPTIONS: readonly OrdenesActorOption[] = [
-  { value: 'todos', label: 'Asignada a: todos' },
-  { value: 'agentes', label: 'Asignada a: agentes' },
-  { value: 'developers', label: 'Asignada a: developers' },
-  { value: 'sin-asignar', label: 'Asignada a: sin asignar' },
-];
+function actorOption(value: OrdenesActorFilter): OrdenesActorOption {
+  return {
+    value,
+    get label() {
+      return ordenesMessages().actor[value];
+    },
+  };
+}
+
+export const ORDENES_ACTOR_OPTIONS: readonly OrdenesActorOption[] = (['todos', 'agentes', 'developers', 'sin-asignar'] as const).map(actorOption);
 
 export const ORDENES_BLUEPRINT_ALL = 'todos';
 
 /** Offered only when the session has a handle (the screen decides); kept out of `ORDENES_ACTOR_OPTIONS`. */
-export const ORDENES_ACTOR_SELF_OPTION: OrdenesActorOption = { value: 'mio', label: 'Asignada a: mí' };
-export const ORDENES_NO_HANDLE_HINT = 'Definí tu handle en Ajustes › Perfil';
+export const ORDENES_ACTOR_SELF_OPTION: OrdenesActorOption = actorOption('mio');
 
 export const ORDENES_PAGE_SIZE = 25;
 

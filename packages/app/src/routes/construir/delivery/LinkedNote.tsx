@@ -8,6 +8,7 @@ import { linkDesignDocument } from '../../../api/design.js';
 import { Button } from '../../../components/Button/Button.js';
 import { sectionName } from '../../../lib/section-name.js';
 import styles from './delivery.module.css';
+import { deliveryMessages } from './delivery.messages.js';
 
 export interface Linked {
   readonly designId: string;
@@ -21,7 +22,8 @@ export interface Linked {
 export function LinkedNote({ orgSlug, projectSlug, linked, onUndone }: { readonly orgSlug: string; readonly projectSlug: string; readonly linked: Linked; readonly onUndone: () => void }): ReactElement {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const where = linked.sectionAnchor ? `, sección ${sectionName(linked.sectionAnchor)}` : '';
+  const t = deliveryMessages();
+  const section = linked.sectionAnchor ? sectionName(linked.sectionAnchor) : null;
   async function undo(): Promise<void> {
     setBusy(true);
     try {
@@ -34,9 +36,9 @@ export function LinkedNote({ orgSlug, projectSlug, linked, onUndone }: { readonl
   }
   return (
     <div className={styles.note}>
-      <p role="status">{`Asocié «${linked.title}» a ${linked.docId}${where}`}</p>
+      <p role="status">{t.linked(linked.title, linked.docId, section)}</p>
       <Button variant="ghost" size="sm" disabled={busy} onClick={() => void undo()}>
-        Deshacer
+        {t.undo}
       </Button>
       {error ? <p role="alert">{error}</p> : null}
     </div>

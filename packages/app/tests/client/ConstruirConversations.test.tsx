@@ -37,7 +37,7 @@ function renderAt(path: string, list: () => Promise<{ conversations: ConstruirCo
   vi.spyOn(client, 'listOrganizations').mockResolvedValue([makeOrgSummary({ role: 'member' })]);
   vi.spyOn(client, 'getProjectsOverview').mockResolvedValue([makeProjectOverview({ myRole: 'editor' })]);
   vi.spyOn(client, 'getSession').mockResolvedValue({ user: { id: 'u1', email: 'me@example.test', name: 'Ana Ríos' } });
-  vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: 'negocio' });
+  vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: 'negocio', locale: null });
   vi.spyOn(client, 'listDocuments').mockResolvedValue([]);
   const listed = vi.spyOn(construir, 'listConstruirConversations').mockImplementation(list);
   const read = vi.spyOn(construir, 'getConstruirConversation').mockResolvedValue(DETAIL);
