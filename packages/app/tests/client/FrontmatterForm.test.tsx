@@ -82,7 +82,7 @@ describe('FrontmatterForm', () => {
     await userEvent.tab();
 
     const implementsField = screen.getByLabelText('Implementa').closest('div');
-    expect(implementsField?.querySelector('[role="alert"]')?.textContent).toMatch(/invalid document id/i);
+    expect(implementsField?.querySelector('[role="alert"]')?.textContent).toMatch(/id de documento no válido/i);
     expect(ydoc.getMap('fm').get('implements')).toEqual(['not-an-id']);
   });
 

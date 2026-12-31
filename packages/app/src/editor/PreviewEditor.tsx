@@ -18,6 +18,7 @@ import type { Awareness } from 'y-protocols/awareness';
 import type { BlockKind, EditableRun, SourceBlock } from './source-map.js';
 import { classifyCached } from './parse-cache.js';
 import { runDisplayText, runPrefixLength } from './run-text.js';
+import { editorMessages } from './editor.messages.js';
 import { usePreviewInput } from './use-preview-input.js';
 import { usePreviewSelection } from './use-preview-selection.js';
 import { useRemoteCursors } from './remote-cursors.js';
@@ -224,7 +225,7 @@ const ListItem = memo(function ListItem({ source, block, highlights }: BlockRend
             announcing "tarea completada, not checked" for a still-pending task (the previous static
             label, regardless of state) directly contradicts the checkbox's own native checked/unchecked
             announcement. */}
-        <input type="checkbox" checked={block.taskChecked ?? false} readOnly aria-label={block.taskChecked ? 'Tarea completada' : 'Tarea pendiente'} />
+        <input type="checkbox" checked={block.taskChecked ?? false} readOnly aria-label={block.taskChecked ? editorMessages().taskDone : editorMessages().taskPending} />
         {renderRuns(source, block.runs, highlights)}
         <MarginSlot />
       </li>
@@ -255,7 +256,7 @@ const IslandBlock = memo(function IslandBlock({ source, block, onEditInMarkdown 
     <div data-testid="island" data-block-from={block.from} data-block-to={block.to}>
       <MarkdownPreview body={source.slice(block.from, block.to)} />
       <button type="button" onClick={() => onEditInMarkdown?.(block.from)}>
-        Editar en Markdown
+        {editorMessages().editInMarkdown}
       </button>
     </div>
   );
@@ -311,7 +312,7 @@ interface CommentTriggerProps {
 function CommentTrigger({ onCapture }: CommentTriggerProps): ReactElement {
   return (
     <button type="button" onMouseDown={(event) => event.preventDefault()} onClick={onCapture}>
-      Comentar selección
+      {editorMessages().commentSelection}
     </button>
   );
 }
@@ -336,13 +337,13 @@ function CommentForm({ range, onCreateComment, onCancel }: CommentFormProps): Re
 
   return (
     <form onSubmit={handleSubmit} onMouseDown={(event) => event.preventDefault()}>
-      <label htmlFor="preview-new-comment-body">Nuevo comentario</label>
+      <label htmlFor="preview-new-comment-body">{editorMessages().newComment}</label>
       <input id="preview-new-comment-body" type="text" value={body} onChange={(event) => setBody(event.target.value)} autoFocus />
       <button type="submit" disabled={!body.trim()}>
-        Comentar
+        {editorMessages().comment}
       </button>
       <button type="button" onClick={onCancel}>
-        Cancelar
+        {editorMessages().cancel}
       </button>
     </form>
   );
@@ -421,7 +422,7 @@ export function PreviewEditor({
         data-testid="preview-editor"
         role="textbox"
         aria-multiline="true"
-        aria-label="Cuerpo del documento"
+        aria-label={editorMessages().bodyLabel}
         aria-readonly={readOnly}
         contentEditable={!readOnly}
         suppressContentEditableWarning

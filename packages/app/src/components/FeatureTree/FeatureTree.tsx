@@ -9,6 +9,7 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type K
 import type { TreeNode } from '@prdm/core';
 import { toPlainTitle } from '../../lib/wo-title.js';
 import { MarkdownInline } from '../MarkdownInline.js';
+import { arbolMessages } from '../../routes/arbol/arbol.messages.js';
 import styles from './FeatureTree.module.css';
 
 const MOVE_KEYS = new Set(['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight', 'Home', 'End']);
@@ -149,7 +150,7 @@ export function FeatureTree({ forest, selectedRef, driftRefs, orphanRefs, collap
   }
 
   return (
-    <div ref={treeRef} role="tree" aria-label="Árbol de features" onKeyDown={handleKeyDown} className={styles.tree}>
+    <div ref={treeRef} role="tree" aria-label={arbolMessages().title} onKeyDown={handleKeyDown} className={styles.tree}>
       {rows.map((row) => {
         const isSelected = row.node.ref === selectedRef;
         const isClosed = row.node.status === 'closed';
@@ -190,12 +191,12 @@ export function FeatureTree({ forest, selectedRef, driftRefs, orphanRefs, collap
             <span id={titleId} className="visually-hidden">
               {plainTitle}
             </span>
-            {orphanRefs.has(row.node.ref) ? <span className={styles.orphanBadge}>Sin código</span> : null}
+            {orphanRefs.has(row.node.ref) ? <span className={styles.orphanBadge}>{arbolMessages().treeOrphan}</span> : null}
             {driftRefs.has(row.node.ref) ? (
               <span className={styles.drift}>
                 <span aria-hidden="true" className={styles.driftDot} />
                 {/* WO-751 (T4): el punto no es el único portador -- el texto accesible lo acompaña. */}
-                <span className="visually-hidden">Drift abierto</span>
+                <span className="visually-hidden">{arbolMessages().openDrift}</span>
               </span>
             ) : null}
           </div>

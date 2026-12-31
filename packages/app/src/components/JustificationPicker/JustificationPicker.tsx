@@ -6,6 +6,7 @@ import { IdTag } from '../IdTag/IdTag';
 import { Modal } from '../Modal/Modal';
 import { SearchField } from '../SearchField/SearchField';
 import { TextField } from '../TextField/TextField';
+import { documentMessages } from '../document.messages.js';
 import styles from './JustificationPicker.module.css';
 
 export interface JustificationCandidate {
@@ -29,13 +30,14 @@ export interface JustificationPickerProps {
  * Where the person says what justifies a business case or a MRD (WO-987): existing feedback and artifacts, or their
  * own words, registered as feedback. It only reports the choice; nothing is written until a button is clicked.
  */
-export function JustificationPicker({ open, candidates, canRegister, subject = 'este caso de negocio', onSubmit, onClose }: JustificationPickerProps): ReactElement {
+export function JustificationPicker({ open, candidates, canRegister, subject = documentMessages().justification.defaultSubject, onSubmit, onClose }: JustificationPickerProps): ReactElement {
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<readonly string[]>([]);
   const [words, setWords] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const t = documentMessages().justification;
   const needle = query.trim().toLowerCase();
   const shown = candidates.filter((candidate) => `${candidate.id} ${candidate.title}`.toLowerCase().includes(needle));
 
@@ -56,10 +58,10 @@ export function JustificationPicker({ open, candidates, canRegister, subject = '
   }
 
   return (
-    <Modal open={open} title={`Qué justifica ${subject}`} description="Elegí lo que ya está registrado o contalo con tus palabras. Lo decidís vos: el agente no puede hacerlo." onClose={onClose}>
+    <Modal open={open} title={t.title(subject)} description={t.description} onClose={onClose}>
       {candidates.length > 0 ? (
-        <section className={styles.section} aria-label="Feedback y artefactos del proyecto">
-          <SearchField label="Buscar feedback o artefactos" placeholder="Buscar" value={query} onChange={setQuery} />
+        <section className={styles.section} aria-label={t.existing}>
+          <SearchField label={t.search} placeholder={t.searchPlaceholder} value={query} onChange={setQuery} />
           <div className={styles.list}>
             {shown.map((candidate) => (
               <CheckboxField
@@ -74,28 +76,28 @@ export function JustificationPicker({ open, candidates, canRegister, subject = '
                 }
               />
             ))}
-            {shown.length === 0 ? <p className={styles.muted}>Nada coincide con la búsqueda.</p> : null}
+            {shown.length === 0 ? <p className={styles.muted}>{t.noMatch}</p> : null}
           </div>
           <Button variant="primary" disabled={busy || chosen.length === 0} onClick={() => void submit({ ids: [...chosen] })}>
-            Usar como justificación
+            {t.use}
           </Button>
         </section>
       ) : (
-        <p className={styles.muted}>Todavía no hay feedback ni artefactos en el proyecto.</p>
+        <p className={styles.muted}>{t.none}</p>
       )}
 
       {canRegister ? (
-        <section className={`${styles.section} ${styles.words}`} aria-label="Registrar con tus palabras">
-          <TextField label="Contalo con tus palabras" hint="Qué viste o quién lo pidió. Queda registrado como feedback a tu nombre." multiline rows={3} value={words} onChange={setWords} />
+        <section className={`${styles.section} ${styles.words}`} aria-label={t.registerLabel}>
+          <TextField label={t.words} hint={t.wordsHint} multiline rows={3} value={words} onChange={setWords} />
           <Button disabled={busy || words.trim() === ''} onClick={() => void submit({ text: words.trim() })}>
-            Registrar y usar
+            {t.register}
           </Button>
         </section>
       ) : null}
 
       {error ? (
         <p role="alert" className={styles.error}>
-          No se pudo guardar la justificación. {error}
+          {t.error(error)}
         </p>
       ) : null}
     </Modal>

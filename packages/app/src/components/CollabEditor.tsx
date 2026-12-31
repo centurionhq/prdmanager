@@ -41,13 +41,8 @@ import { PreviewEditor } from '../editor/PreviewEditor.js';
 import { usePreviewReadOnly } from '../editor/use-preview-readonly.js';
 import { previewReadOnlyBanner } from '../editor/preview-readonly.js';
 import { DocumentStateBanner } from './DocumentStateBanner/DocumentStateBanner.js';
+import { editorMessages } from '../editor/editor.messages.js';
 import styles from '../styles/editor.module.css';
-
-const STATUS_LABEL: Record<string, string> = {
-  connecting: 'Conectando…',
-  connected: 'Conectado',
-  disconnected: 'Desconectado',
-};
 
 export interface CollabEditorProps {
   subject: PermissionSubject;
@@ -209,20 +204,22 @@ export function CollabEditor({ subject, archived = false }: CollabEditorProps): 
   // A closed document also reads as disconnected, but nothing is going to reconnect or be resent.
   const banner = state.closedByServer ? 'cerrado' : previewReadOnlyBanner(previewReadOnlyInputs);
 
+  const t = editorMessages();
+
   return (
     <div className={styles.editorShell}>
       <div className={styles.statusBar} role="status">
         <span className={styles.statusDot} data-status={state.status} aria-hidden="true" />
-        <span>{STATUS_LABEL[state.status] ?? state.status}</span>
-        {state.saved && <span className={styles.synced}>Sincronizado</span>}
-        {!state.saved && state.synced && <span>Sin sincronizar</span>}
+        <span>{t.status[state.status]}</span>
+        {state.saved && <span className={styles.synced}>{t.synced}</span>}
+        {!state.saved && state.synced && <span>{t.notSynced}</span>}
         {codeMirrorReadOnly && (
           <span className={styles.readOnlyBadge} role="alert">
-            Solo lectura
+            {t.readOnly}
           </span>
         )}
         {state.presence.length > 0 && (
-          <span className={styles.presence} aria-label="Personas conectadas">
+          <span className={styles.presence} aria-label={t.presence}>
             {state.presence.map((p) => (
               <span key={p.clientId} className={styles.presenceChip} style={{ borderColor: p.color, color: p.color }}>
                 {p.name}
@@ -232,7 +229,7 @@ export function CollabEditor({ subject, archived = false }: CollabEditorProps): 
         )}
         {canComment && selection && !showCommentForm && (
           <button type="button" className={styles.commentTrigger} onClick={() => setShowCommentForm(true)}>
-            Comentar selección
+            {t.commentSelection}
           </button>
         )}
       </div>
@@ -240,7 +237,7 @@ export function CollabEditor({ subject, archived = false }: CollabEditorProps): 
       {banner && <DocumentStateBanner variant={banner} />}
 
       <div className={styles.tabsBar}>
-        <div role="tablist" aria-label="Modo del editor" className={styles.tabs}>
+        <div role="tablist" aria-label={t.modes} className={styles.tabs}>
           <button
             type="button"
             role="tab"
@@ -250,7 +247,7 @@ export function CollabEditor({ subject, archived = false }: CollabEditorProps): 
             className={showPreview ? styles.tabActive : styles.tab}
             onClick={() => setShowPreview(true)}
           >
-            Vista previa
+            {t.preview}
           </button>
           <button
             type="button"
@@ -264,19 +261,19 @@ export function CollabEditor({ subject, archived = false }: CollabEditorProps): 
             Markdown
           </button>
         </div>
-        <span className={styles.authorNote}>Autoría por bloque</span>
+        <span className={styles.authorNote}>{t.blockAuthorship}</span>
       </div>
 
       {canComment && selection && showCommentForm && (
         <form className={styles.commentForm} onSubmit={(event: FormEvent) => void handleCreateComment(event)}>
           <label htmlFor="new-comment-body" className={styles.srOnly}>
-            Nuevo comentario
+            {t.newComment}
           </label>
           <input
             id="new-comment-body"
             type="text"
             className={styles.commentInput}
-            aria-label="Nuevo comentario"
+            aria-label={t.newComment}
             autoFocus
             value={commentDraft}
             onChange={(e) => setCommentDraft(e.target.value)}
@@ -287,10 +284,10 @@ export function CollabEditor({ subject, archived = false }: CollabEditorProps): 
             }}
           />
           <button type="submit" className={styles.smallButton} disabled={commentBusy || !commentDraft.trim()}>
-            Comentar
+            {t.comment}
           </button>
           <button type="button" className={styles.smallButton} onClick={closeCommentForm}>
-            Cancelar
+            {t.cancel}
           </button>
         </form>
       )}
@@ -322,7 +319,7 @@ export function CollabEditor({ subject, archived = false }: CollabEditorProps): 
         data-testid="collab-editor-container"
         hidden={showPreview}
       />
-      {!editorReady && <p className={styles.loading}>Cargando editor…</p>}
+      {!editorReady && <p className={styles.loading}>{t.loading}</p>}
     </div>
   );
 }

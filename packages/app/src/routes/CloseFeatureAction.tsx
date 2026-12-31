@@ -12,6 +12,8 @@ import type { ClosureReadiness } from '@prdm/core';
 import { closeFeature, getClosureReadiness } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { FormError } from '../components/FormError.js';
+import { closureCheckDetail } from './arbol/closure-check-messages.js';
+import { documentoMessages } from './documento/documento.messages.js';
 import formStyles from '../styles/forms.module.css';
 
 export function CloseFeatureAction({ orgSlug, projectSlug, docId, onClosed }: { orgSlug: string; projectSlug: string; docId: string; onClosed: () => void }): ReactElement {
@@ -19,6 +21,8 @@ export function CloseFeatureAction({ orgSlug, projectSlug, docId, onClosed }: { 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [closed, setClosed] = useState(false);
+
+  const t = documentoMessages();
 
   async function handleOpen(): Promise<void> {
     setError(null);
@@ -48,34 +52,34 @@ export function CloseFeatureAction({ orgSlug, projectSlug, docId, onClosed }: { 
   }
 
   if (closed) {
-    return <p className={formStyles.success}>Feature cerrada.</p>;
+    return <p className={formStyles.success}>{t.featureClosed}</p>;
   }
 
   if (!readiness) {
     return (
       <button type="button" className={formStyles.secondaryButton} disabled={busy} onClick={() => void handleOpen()}>
-        Cerrar feature
+        {t.closeFeature}
       </button>
     );
   }
 
   return (
-    <div className={formStyles.card} role="dialog" aria-label="Confirmar cierre de feature">
-      <h3 className={formStyles.title}>Confirmar cierre de {docId}</h3>
+    <div className={formStyles.card} role="dialog" aria-label={t.confirmClosureLabel}>
+      <h3 className={formStyles.title}>{t.confirmClosureOf(docId)}</h3>
       <ul>
         {readiness.checks.map((check) => (
           <li key={check.name}>
-            {check.ok ? '✓' : '✗'} {check.detail}
+            {check.ok ? '✓' : '✗'} {closureCheckDetail(check, docId)}
           </li>
         ))}
       </ul>
       <FormError message={error} />
       <div className={formStyles.actions}>
         <button type="button" className={formStyles.secondaryButton} disabled={busy} onClick={() => setReadiness(null)}>
-          Cancelar
+          {t.cancel}
         </button>
         <button type="button" className={formStyles.primaryButton} disabled={busy || !readiness.ready} onClick={() => void handleConfirm()}>
-          Confirmar cierre
+          {t.confirmClosure}
         </button>
       </div>
     </div>

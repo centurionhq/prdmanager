@@ -399,7 +399,7 @@ describe('ProjectGraph (árbol de features)', () => {
     renderPage('FR-001');
     await userEvent.click(await screen.findByRole('button', { name: 'Cerrar feature' }));
 
-    expect(await screen.findByText('Hay drift')).toBeTruthy();
+    expect(await screen.findByText(/Hay drift/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Confirmar cierre' })).toHaveProperty('disabled', true);
   });
 
@@ -414,7 +414,7 @@ describe('ProjectGraph (árbol de features)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Cerrar feature' }));
 
     const forceButton = await screen.findByRole('button', { name: 'Forzar cierre' });
-    expect(screen.getByText(/va a saltear: project_clean/)).toBeTruthy();
+    expect(screen.getByText(/va a saltear: proyecto sin errores/)).toBeTruthy();
     expect(forceButton).toHaveProperty('disabled', true);
 
     await userEvent.type(screen.getByLabelText('Motivo (obligatorio)'), 'Drift preexistente, no relacionado');
