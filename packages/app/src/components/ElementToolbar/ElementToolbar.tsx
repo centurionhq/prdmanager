@@ -26,8 +26,6 @@ export interface ToolbarItem {
   /** What is drawn in the button. */
   readonly icon?: ReactNode;
   readonly text?: ReactNode;
-  /** Shows the label beside the icon. */
-  readonly labelled?: boolean;
   readonly pressed?: boolean;
   /** Why it cannot be used: it stays reachable and says so. */
   readonly unavailable?: string;
@@ -253,7 +251,6 @@ export function ElementToolbar({ name, items, anchor, bounds, compact = false, o
             >
               {item.icon}
               {item.text}
-              {item.labelled ? <span>{item.label.split(' ')[0]}</span> : null}
               {item.menu && item.id !== MORE ? <span aria-hidden="true">▾</span> : null}
             </button>
           </Fragment>

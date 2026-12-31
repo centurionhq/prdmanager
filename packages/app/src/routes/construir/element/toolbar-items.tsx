@@ -217,7 +217,7 @@ export function toolbarItems({ element, styles, range, tokens, destinations, com
 export function lockedItems(onUnlock: () => void, onComment: (body: string) => void): ToolbarItem[] {
   const t = elementMessages();
   return [
-    { id: 'unlock', label: t.unlockElement, icon: ICONS.lock, labelled: true, pressed: true, onPress: onUnlock },
+    { id: 'unlock', label: t.unlockElement, icon: ICONS.lock, text: <span>{t.unlock}</span>, pressed: true, onPress: onUnlock },
     { id: 'comment', label: t.comment, icon: ICONS.comment, panel: (close) => <TextPanel name={t.comment} label={t.commentField} action={t.comment} value="" multiline required close={close} onApply={onComment} /> },
   ];
 }

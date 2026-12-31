@@ -70,6 +70,7 @@ export const elementMessages = defineMessages({
     atEnd: 'Al final',
     stretched: 'Estirado',
     unlockElement: 'Desbloquear elemento',
+    unlock: 'Desbloquear',
 
     noDestinations: 'Este diseño no tiene otra pantalla ni secciones a las que enlazar.',
     destination: 'Destino',
@@ -184,6 +185,7 @@ export const elementMessages = defineMessages({
     atEnd: 'End',
     stretched: 'Stretch',
     unlockElement: 'Unlock element',
+    unlock: 'Unlock',
 
     noDestinations: 'This design has no other screen or section to link to.',
     destination: 'Destination',
@@ -298,6 +300,7 @@ export const elementMessages = defineMessages({
     atEnd: '末尾对齐',
     stretched: '拉伸',
     unlockElement: '解锁元素',
+    unlock: '解锁',
 
     noDestinations: '此设计没有其他可链接的页面或章节。',
     destination: '目标',

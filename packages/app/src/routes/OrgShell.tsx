@@ -148,7 +148,7 @@ export function OrgShell(): ReactElement {
       aria-current={tokensActive ? 'page' : undefined}
       className={tokensActive ? styles.active : undefined}
     >
-      Tokens
+      {routeShellMessages().tokens}
     </Link>
   );
   const signOutButton = (

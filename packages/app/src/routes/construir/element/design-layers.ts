@@ -1,5 +1,6 @@
 /** The layers of a screen, from its source: the elements that have an id, named as the person would (WO-954). */
 import type { LayerRow } from '../../../components/LayerTree/LayerTree.js';
+import { canvasMessages } from '../../../components/canvas.messages.js';
 import { selectedElement } from '../../../components/DesignPreview/preview-protocol.js';
 import { attribute, bodyOf, findAllUnder, holds, matches, parentOf, parseScreen, tagOf, textOf } from './screen-dom.js';
 import { elementMessages } from './element.messages.js';
@@ -31,6 +32,6 @@ export function layersOf(html: string): Layer[] {
     // A screen chooses its tags, `constructor` among them.
     const { layers, layerContainer } = elementMessages();
     const kind = Object.hasOwn(layers, tag) ? layers[tag]! : layerContainer;
-    return { id, depth, name: short ? `${kind} «${short}»` : kind, label: selectedElement({ type: 'select', elementId: id, tag, text: words, session: '' }).label };
+    return { id, depth, name: short ? canvasMessages().quotedElement(kind, short) : kind, label: selectedElement({ type: 'select', elementId: id, tag, text: words, session: '' }).label };
   });
 }

@@ -20,8 +20,8 @@ export interface JustificationPickerProps {
   readonly candidates: readonly JustificationCandidate[];
   /** Whether the person may register a feedback with their own words. */
   readonly canRegister: boolean;
-  /** How the dialog names what is being justified. */
-  readonly subject?: string;
+  /** The dialog's question, a whole sentence: languages do not all build it around the same noun. */
+  readonly title?: string;
   readonly onSubmit: (input: { ids: string[] } | { text: string }) => Promise<void>;
   readonly onClose: () => void;
 }
@@ -30,7 +30,7 @@ export interface JustificationPickerProps {
  * Where the person says what justifies a business case or a MRD (WO-987): existing feedback and artifacts, or their
  * own words, registered as feedback. It only reports the choice; nothing is written until a button is clicked.
  */
-export function JustificationPicker({ open, candidates, canRegister, subject = documentMessages().justification.defaultSubject, onSubmit, onClose }: JustificationPickerProps): ReactElement {
+export function JustificationPicker({ open, candidates, canRegister, title = documentMessages().justification.defaultTitle, onSubmit, onClose }: JustificationPickerProps): ReactElement {
   const [query, setQuery] = useState('');
   const [chosen, setChosen] = useState<readonly string[]>([]);
   const [words, setWords] = useState('');
@@ -58,7 +58,7 @@ export function JustificationPicker({ open, candidates, canRegister, subject = d
   }
 
   return (
-    <Modal open={open} title={t.title(subject)} description={t.description} onClose={onClose}>
+    <Modal open={open} title={title} description={t.description} onClose={onClose}>
       {candidates.length > 0 ? (
         <section className={styles.section} aria-label={t.existing}>
           <SearchField label={t.search} placeholder={t.searchPlaceholder} value={query} onChange={setQuery} />

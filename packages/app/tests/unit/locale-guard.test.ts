@@ -10,6 +10,9 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { selectedElement } from '../../src/components/DesignPreview/preview-protocol.js';
+import { setLocale } from '../../src/i18n/locale.js';
+import { elementNoun } from '../../src/routes/construir/design-work.js';
 
 const SRC = resolve(import.meta.dirname, '../../src');
 
@@ -46,5 +49,20 @@ describe('locale guard (WO-633, SDD-069)', () => {
       offenders(readFileSync(file, 'utf8')).map((line) => `${relative(SRC, file)}:${line}`),
     );
     expect(found).toEqual([]);
+  });
+
+  // WO-1391: a fixed locale tag shows Argentine dates to everybody. `i18n/` is where the tags live.
+  it('finds no hardcoded es-AR outside i18n', () => {
+    const found = files.filter((file) => !relative(SRC, file).startsWith('i18n') && /['"`]es-AR['"`]/.test(readFileSync(file, 'utf8')));
+    expect(found.map((file) => relative(SRC, file))).toEqual([]);
+  });
+
+  it('tells what was picked from its label in every language (WO-1391)', () => {
+    for (const locale of ['es', 'en', 'zh'] as const) {
+      setLocale(locale);
+      const { label } = selectedElement({ type: 'select', elementId: 'b', tag: 'button', text: 'OK', session: '' });
+      expect(elementNoun(label), locale).toBe('button');
+    }
+    setLocale('es');
   });
 });

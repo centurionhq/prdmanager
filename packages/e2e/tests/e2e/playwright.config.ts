@@ -19,5 +19,7 @@ export default defineConfig({
   // small Yjs updates (one per keystroke `page.keyboard.type()` sends) draining through the server —
   // generous on purpose, never a substitute for the real-event waits themselves.
   expect: { timeout: 30_000 },
+  // WO-1391: the app follows the browser's language, and the journeys assert Spanish copy and paths.
+  use: { locale: 'es-AR' },
   reporter: [['list']],
 });

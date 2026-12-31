@@ -59,13 +59,16 @@ export const NOTE_MAX = 200;
 /** A drag shorter than this is a click. */
 const DRAG_MIN = 8;
 
+/** The words a label quotes, in any language's quotes. */
+const QUOTED = /[«“「](.*)[»”」]$/s;
+
 /** No bracket or quote, which is what delimits the block and the names, and no line break. */
-const plain = (text: string, max: number): string => text.replace(/[[\]«»·\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
+const plain = (text: string, max: number): string => text.replace(/[[\]«»“”「」·\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max);
 
 function nameOf(layer: Layer | undefined): string {
   const t = designMessages();
   if (!layer) return t.emptyZone;
-  const words = plain(/«(.*)»$/s.exec(layer.label)?.[1] ?? '', NAME_MAX);
+  const words = plain(QUOTED.exec(layer.label)?.[1] ?? '', NAME_MAX);
   const noun = elementNoun(layer.label);
   const { the } = t.nouns[noun === 'element' ? 'container' : noun];
   return words === '' ? the : `${the} ${t.quoted(words)}`;

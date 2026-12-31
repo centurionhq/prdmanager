@@ -54,7 +54,7 @@ export function Justification({ orgSlug, projectSlug, conversationId, kind, revi
       <Button size="sm" variant={justifiedBy.length > 0 ? 'ghost' : 'secondary'} onClick={() => setOpen(true)}>
         {justifiedBy.length > 0 ? t.addJustification : t.justify}
       </Button>
-      <JustificationPicker subject={kind === 'BC' ? t.subjectBC : t.subjectMRD} open={open} candidates={candidates.filter((candidate) => !justifiedBy.includes(candidate.id))} canRegister={canRegister} onSubmit={onJustify} onClose={() => setOpen(false)} />
+      <JustificationPicker title={kind === 'BC' ? t.justifyTitleBC : t.justifyTitleMRD} open={open} candidates={candidates.filter((candidate) => !justifiedBy.includes(candidate.id))} canRegister={canRegister} onSubmit={onJustify} onClose={() => setOpen(false)} />
     </div>
   );
 }

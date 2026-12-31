@@ -3,6 +3,7 @@
  * and the canvas both draw from it. It only lives while the turn and its result are news.
  */
 import type { ConstruirDesignEdit, ConstruirDesignProgress } from '@prdm/contracts';
+import { canvasMessages } from '../../components/canvas.messages.js';
 import { selectedElement } from '../../components/DesignPreview/preview-protocol.js';
 import { designMessages } from './design.messages.js';
 
@@ -55,7 +56,9 @@ const TAG_OF: Readonly<Record<Exclude<ElementNoun, 'element'>, string>> = { link
 export function elementNoun(label: string | undefined): ElementNoun {
   const found = Object.entries(TAG_OF).find(([, tag]) => {
     const word = selectedElement({ type: 'select', elementId: 'kind', tag, text: '', session: '' }).label;
-    return label === word || (label?.startsWith(`${word} `) ?? false);
+    // How a label that quotes words starts, which each language punctuates its own way.
+    const quoting = canvasMessages().quotedElement(word, '').slice(0, -1);
+    return label === word || (label?.startsWith(quoting) ?? false);
   });
   return (found?.[0] as ElementNoun | undefined) ?? 'element';
 }

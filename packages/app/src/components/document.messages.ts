@@ -130,8 +130,7 @@ export const documentMessages = defineMessages({
       save: 'Guardar',
     },
     justification: {
-      defaultSubject: 'este caso de negocio',
-      title: (subject: string) => `Qué justifica ${subject}`,
+      defaultTitle: 'Qué justifica este caso de negocio',
       description: 'Elegí lo que ya está registrado o contalo con tus palabras. Lo decidís vos: el agente no puede hacerlo.',
       existing: 'Feedback y artefactos del proyecto',
       search: 'Buscar feedback o artefactos',
@@ -272,8 +271,7 @@ export const documentMessages = defineMessages({
       save: 'Save',
     },
     justification: {
-      defaultSubject: 'this business case',
-      title: (subject) => `What justifies ${subject}`,
+      defaultTitle: 'What justifies this business case',
       description: "Pick something already recorded or say it in your own words. It's your call: the agent can't do it.",
       existing: "Project's feedback and artifacts",
       search: 'Search feedback or artifacts',
@@ -413,8 +411,7 @@ export const documentMessages = defineMessages({
       save: '保存',
     },
     justification: {
-      defaultSubject: '这个商业论证',
-      title: (subject) => `${subject}的依据是什么`,
+      defaultTitle: '这个商业论证的依据是什么',
       description: '选择已记录的内容，或用你自己的话说明。由你决定：智能体无法代劳。',
       existing: '项目中的反馈和资料',
       search: '搜索反馈或资料',
