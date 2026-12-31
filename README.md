@@ -40,6 +40,21 @@ The business gets its hands on the product again: whoever owns the problem can d
 
 It is built for teams that have to move fast and still answer for what they ship, from a two-person startup to a bank: self-hosted, with roles, approval gates and a trail from every commit back to the decision behind it.
 
+### See the product before it is built
+
+Designs live next to the requirement they illustrate. People review and approve the screens, and agents build from the approved version.
+
+![Checkout screens designed for a product requirement](docs/images/design.png)
+
+## One picture for every team
+
+Order for a whole company, not just for one developer and one agent:
+
+- **Know who is working on what, as they work.** Every person and agent claims their work order on the platform before starting, so the whole company sees who is on which task without a status meeting.
+- **No two on the same task.** A claimed work order cannot be claimed again.
+- **Shared intent.** Product, design and engineering edit the same documents together, live, and follow the same chain from business case to commit.
+- **Changes surface.** When code and its documents drift apart, the report says so before the next team builds on a stale assumption.
+
 ## The problem it solves
 
 Agents write code fast. The reasons behind that code live somewhere else: a doc nobody updated, a chat thread, a ticket that says "fix checkout". So the agent guesses, and weeks later nobody can answer:
