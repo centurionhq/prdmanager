@@ -42,7 +42,7 @@ npm run db:migrate        # el servidor no migra al arrancar
 npm run dev               # prdm-collab, prdm-server (:4601) y Vite (:5173); un Ctrl-C detiene todo
 ```
 
-El primer superadministrador se crea con `cargo run -p prdm-server -- bootstrap-superadmin`. Instalar el servidor como units de systemd, desplegar y volver atrás: `docs/model/node-removal.md`.
+El primer superadministrador se crea con `npm run bootstrap` (pide un código de una app de autenticación). La app se abre en `http://127.0.0.1:4601`; en el servidor de Vite (`:5173`) el inicio de sesión se rechaza. Instalar el servidor como units de systemd, desplegar y volver atrás: `docs/model/node-removal.md`.
 
 ## Ciclo de Vida Determinista
 
