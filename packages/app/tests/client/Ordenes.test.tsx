@@ -100,7 +100,7 @@ async function openBatch(action: 'Cancelar' | 'Tomar'): Promise<HTMLElement> {
 describe('Ordenes', () => {
   beforeEach(() => {
     clearQueryCache();
-    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: null });
+    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: null, locale: null });
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -210,7 +210,7 @@ describe('Ordenes', () => {
   });
 
   it('filters "Asignada a: mí" by the session handle', async () => {
-    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: 'martin', workProfile: null });
+    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: 'martin', workProfile: null, locale: null });
     const list = vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
     renderPage();
     await screen.findByText('WO-304');
@@ -294,7 +294,7 @@ describe('Ordenes', () => {
   });
 
   it('opens the drawer with the real context and claims a pending order as the session handle', async () => {
-    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: 'ana', workProfile: null });
+    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: 'ana', workProfile: null, locale: null });
     const claim = vi.spyOn(client, 'claimWorkOrder').mockResolvedValue(claimResult('dev:ana'));
     const dialog = await openClaimDialog();
 
@@ -384,7 +384,7 @@ describe('Ordenes', () => {
     vi.spyOn(client, 'completeWorkOrder').mockRejectedValue(new ApiClientError(409, 'conflict', 'la orden ya está hecha'));
     const modal = await submitCompletion();
 
-    expect((await within(modal).findByRole('alert')).textContent).toBe('la orden ya está hecha');
+    expect((await within(modal).findByRole('alert')).textContent).toBe('No se pudo completar porque choca con el estado actual. Detalle: la orden ya está hecha');
   });
 
   it('says the commit is declared, needs no CI wait and takes the full sha when unknown', async () => {
@@ -531,7 +531,7 @@ describe('Ordenes', () => {
     await fillArchiveForm(modal);
     await userEvent.click(within(modal).getByRole('button', { name: 'Cancelar orden' }));
 
-    expect(await screen.findByText('No tenés permiso para archivar órdenes en este proyecto.')).toBeTruthy();
+    expect(await screen.findByText('No tenés permiso para hacer esto.')).toBeTruthy();
   });
 
   it('explains that orders are generated from a blueprint checklist and offers «Ir a Construir»', async () => {
@@ -629,12 +629,12 @@ describe('Ordenes', () => {
     expect(screen.queryByRole('group', { name: 'Acciones en lote' })).toBeNull();
   });
 
-  it('reports the per-item failures of a batch with the server\'s own message, without aborting the rest', async () => {
+  it('reports the per-item failures of a batch explaining each one (FB-293), without aborting the rest', async () => {
     const list = vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
     vi.spyOn(client, 'batchWorkOrders').mockResolvedValue({
       results: [
         { id: 'WO-301', ok: true },
-        { id: 'WO-310', ok: false, error: 'la orden no está en un estado archivable' },
+        { id: 'WO-310', ok: false, error: 'cannot archive WO-310: status is done, expected pending, in_progress or out_of_sync' },
       ],
       archived: 1,
       claimed: 0,
@@ -650,7 +650,7 @@ describe('Ordenes', () => {
     expect(await screen.findByText(/1 de 2 canceladas/)).toBeTruthy();
     const failures = screen.getByRole('list', { name: 'Órdenes que no se pudieron actualizar' });
     expect(within(failures).getByText('WO-310')).toBeTruthy();
-    expect(within(failures).getByText(/la orden no está en un estado archivable/)).toBeTruthy();
+    expect(within(failures).getByText(/su estado es «Hecha»/)).toBeTruthy();
     // Best-effort: the item that did archive still refreshes the list.
     await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(1));
   });
@@ -670,7 +670,7 @@ describe('Ordenes', () => {
 
     expect(await within(modal).findByRole('alert')).toHaveProperty(
       'textContent',
-      'No tenés permiso para archivar órdenes en este proyecto.',
+      'No tenés permiso para hacer esto.',
     );
     expect(list.mock.calls.length).toBe(1);
     expect(screen.getByRole('group', { name: 'Acciones en lote' })).toBeTruthy();
@@ -691,7 +691,7 @@ describe('Ordenes', () => {
   });
 
   it('takes the whole selection in one batch, defaulting to the session handle', async () => {
-    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: 'ana', workProfile: null });
+    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: 'ana', workProfile: null, locale: null });
     vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
     const batch = vi.spyOn(client, 'batchWorkOrders').mockResolvedValue({
       results: [

@@ -7,6 +7,8 @@
 import { useEffect, useId, useState, type ChangeEvent, type ReactElement } from 'react';
 import { Button, Modal, ShaRef } from '../../components/index.js';
 import { PROJECT_TARGET, type AcknowledgeTarget } from './drift-groups.js';
+import { driftMessages } from './drift.messages.js';
+import { driftIssueMessages } from './drift-issue.messages.js';
 import styles from './AcknowledgeModal.module.css';
 
 export interface AcknowledgeModalProps {
@@ -23,48 +25,34 @@ export interface AcknowledgeModalProps {
   readonly onConfirm: (target: string) => void;
 }
 
-function issueNoun(count: number): string {
-  return count === 1 ? 'issue' : 'issues';
-}
-
 /**
  * The second number of SDD-111 A1: acknowledging moves `baseline.docs[id]`/`governs[bp]`, which resolves the
  * code and finished-work-order issues but not the ones that depend on the graph or on a work order's state
  * (`core/src/sync/monitor.ts:215-229`). Saying only the total would promise more than the action delivers.
  */
 function breakdownFor(count: number, resolvable: number): string {
+  const t = driftMessages();
   const remaining = count - resolvable;
-  if (count === 0) return 'Este target no tiene issues en el reporte actual.';
-  if (resolvable === 0) {
-    return count === 1
-      ? 'El único issue no se resuelve al reconocer: depende del grafo o del estado de una orden, no de la línea base (ciclo de vida, impacts_paths o ya aterrizadas).'
-      : `Ninguno de los ${count} issues se resuelve al reconocer: dependen del grafo o del estado de una orden, no de la línea base (ciclo de vida, impacts_paths o ya aterrizadas).`;
-  }
-  if (remaining === 0) {
-    return count === 1
-      ? 'El único issue se resuelve al reconocer: es código u orden fuera de sincronía.'
-      : `Los ${count} issues se resuelven al reconocer: son código y órdenes fuera de sincronía.`;
-  }
-  return `${resolvable} se ${resolvable === 1 ? 'resuelve' : 'resuelven'} al reconocer (código y órdenes fuera de sincronía); ${remaining} no ${remaining === 1 ? 'depende' : 'dependen'} de la línea base (ciclo de vida, impacts_paths o ya aterrizadas).`;
+  if (count === 0) return t.noTargetIssues;
+  if (resolvable === 0) return t.nothingResolves(count);
+  if (remaining === 0) return t.allResolve(count);
+  return t.someResolve(resolvable, remaining);
 }
 
 /** Names the document and how many issues it carries, then the A1 breakdown, in one sentence pair. */
 function explanationFor(target: AcknowledgeTarget): string {
-  const moved =
-    target.count === 1
-      ? 'se reconoce su único issue'
-      : `se reconocen sus ${target.count} issues juntos`;
+  const t = driftMessages();
   const head =
     target.value === PROJECT_TARGET
-      ? `Es el reconocimiento más amplio: avanza la línea base de ${target.documents === 1 ? 'el único documento' : `los ${target.documents} documentos`} del proyecto y ${moved}.`
-      : `La línea base de ${target.value} avanza al último commit reportado: ${moved}.`;
+      ? t.projectExplanation(target.documents, target.count)
+      : t.documentExplanation(target.value, target.count);
   return `${head} ${breakdownFor(target.count, target.resolvable)}`;
 }
 
 /** The confirm button states the scope it is about to move, never a generic "Reconocer drift". */
 function confirmLabelFor(target: AcknowledgeTarget): string {
-  if (target.value === PROJECT_TARGET) return 'Reconocer todo el proyecto';
-  return `Reconocer ${target.count} ${issueNoun(target.count)}`;
+  if (target.value === PROJECT_TARGET) return driftMessages().acknowledgeProject;
+  return driftMessages().acknowledgeCount(target.count);
 }
 
 export function AcknowledgeModal({
@@ -79,6 +67,7 @@ export function AcknowledgeModal({
 }: AcknowledgeModalProps): ReactElement {
   const [target, setTarget] = useState(initialTarget ?? targets[0]?.value ?? PROJECT_TARGET);
   const [understood, setUnderstood] = useState(false);
+  const t = driftMessages();
   const selectId = useId();
   const checkboxId = useId();
 
@@ -101,16 +90,16 @@ export function AcknowledgeModal({
   return (
     <Modal
       open={open}
-      title="Reconocer drift"
+      title={t.acknowledgeDrift}
       onClose={onClose}
       footer={
         open ? (
           <div className={styles.footer}>
             <Button type="button" variant="secondary" onClick={onClose}>
-              Cancelar
+              {t.cancel}
             </Button>
             <Button type="button" variant="primary" disabled={blocked} onClick={() => current && onConfirm(current.value)}>
-              {submitting ? 'Reconociendo…' : current ? confirmLabelFor(current) : 'Reconocer'}
+              {submitting ? t.acknowledging : current ? confirmLabelFor(current) : t.acknowledge}
             </Button>
           </div>
         ) : undefined
@@ -120,7 +109,7 @@ export function AcknowledgeModal({
         <>
           <div className={styles.field}>
             <label htmlFor={selectId} className={styles.label}>
-              Qué reconocer
+              {t.whatToAcknowledge}
             </label>
             <select
               id={selectId}
@@ -138,20 +127,19 @@ export function AcknowledgeModal({
 
           {current ? (
             <dl className={styles.summary}>
-              <dt className={styles.summaryTerm}>{projectWide ? 'Alcance' : 'Documento'}</dt>
+              <dt className={styles.summaryTerm}>{projectWide ? t.scope : t.document}</dt>
               <dd className={styles.summaryValue}>
-                {projectWide ? 'Todo el proyecto' : <span className="id">{current.value}</span>}
+                {projectWide ? driftIssueMessages().wholeProject : <span className="id">{current.value}</span>}
               </dd>
 
-              <dt className={styles.summaryTerm}>Issues que cubre</dt>
+              <dt className={styles.summaryTerm}>{t.issuesCovered}</dt>
               <dd className={styles.summaryValue}>
-                {current.count} {issueNoun(current.count)}
-                {projectWide ? ` en ${current.documents} ${current.documents === 1 ? 'documento' : 'documentos'}` : null}
+                {t.covered(current.count, projectWide ? current.documents : null)}
               </dd>
 
-              <dt className={styles.summaryTerm}>Avanza al commit</dt>
+              <dt className={styles.summaryTerm}>{t.advancesTo}</dt>
               <dd className={styles.summaryValue}>
-                {commitSha ? <ShaRef sha={commitSha} repository={repository} /> : 'el último commit reportado'}
+                {commitSha ? <ShaRef sha={commitSha} repository={repository} /> : t.lastReportedCommit}
               </dd>
             </dl>
           ) : null}
@@ -159,7 +147,8 @@ export function AcknowledgeModal({
           {projectWide ? (
             <div className={styles.warning}>
               <p className={styles.warningText}>
-                <strong>Es el reconocimiento más amplio.</strong> Si no revisaste todos, reconocelos de a uno.
+                <strong>{t.broadestStrong}</strong>
+                {t.broadestRest}
               </p>
             </div>
           ) : null}
@@ -176,13 +165,12 @@ export function AcknowledgeModal({
                 onChange={(event) => setUnderstood(event.target.checked)}
               />
               <label htmlFor={checkboxId} className={styles.checkboxLabel}>
-                Entiendo que avanza la línea base de todo el proyecto ({current.documents}{' '}
-                {current.documents === 1 ? 'documento' : 'documentos'})
+                {t.understood(current.documents)}
               </label>
             </div>
           ) : null}
 
-          <p className={styles.audit}>Queda registrado en el historial de drift.</p>
+          <p className={styles.audit}>{t.recordedInDriftHistory}</p>
         </>
       ) : null}
     </Modal>

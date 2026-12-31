@@ -5,6 +5,7 @@
  * The shapes are the contract's, shared with the server that serves the bridge.
  */
 import { designBridgeMessageSchema, type DesignBridgeMessage } from '@prdm/contracts';
+import { canvasMessages } from '../canvas.messages.js';
 
 /** What of an element's text names it in the chip. */
 const LABEL_TEXT_MAX = 60;
@@ -23,13 +24,13 @@ export interface SelectedElement {
   readonly label: string;
 }
 
-const KINDS: Readonly<Record<string, string>> = { a: 'enlace', button: 'botón', h1: 'título', h2: 'título', h3: 'título', img: 'imagen', p: 'texto', span: 'texto', li: 'ítem', ul: 'lista', ol: 'lista', table: 'tabla' };
-
 export function selectedElement({ elementId, tag, text }: Extract<BridgeMessage, { type: 'select' }>): SelectedElement {
   // A screen chooses its tags, `constructor` among them.
-  const kind = Object.hasOwn(KINDS, tag) ? KINDS[tag]! : `elemento ${tag}`;
+  const t = canvasMessages();
+  const kinds: Readonly<Record<string, string>> = t.elementKinds;
+  const kind = Object.hasOwn(kinds, tag) ? kinds[tag]! : t.element(tag);
   const short = text.length > LABEL_TEXT_MAX ? `${text.slice(0, LABEL_TEXT_MAX)}…` : text;
-  return { elementId, label: short === '' ? kind : `${kind} «${short}»` };
+  return { elementId, label: short === '' ? kind : t.quotedElement(kind, short) };
 }
 
 /** A design may only be framed from an http(s) origin other than the app's (ADR-013 D1). */

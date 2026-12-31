@@ -4,6 +4,8 @@
  */
 import { contrastOfColors } from '@prdm/contracts';
 import { resolveToken, tokenLabel, type TokenGroup } from './token-values';
+import { canvasMessages } from '../canvas.messages.js';
+import { formatNumber } from '../../i18n/format.js';
 
 export type Theme = 'light' | 'dark';
 
@@ -38,11 +40,12 @@ export function judgeColor(colors: ColorGroups, theme: Theme, name: string): Jud
 }
 
 export function ratioLabel(judgement: Judgement): string {
-  if (judgement.kind === 'not-text') return 'fondo o borde';
-  if (judgement.kind === 'unreadable') return 'no se puede calcular';
-  if (judgement.kind === 'missing') return 'sin valor';
-  const ratio = judgement.ratio.toFixed(1).replace('.', ',');
-  return `${ratio}:1 · ${judgement.ok ? 'cumple AA' : 'no alcanza'}`;
+  const t = canvasMessages();
+  if (judgement.kind === 'not-text') return t.backgroundOrBorder;
+  if (judgement.kind === 'unreadable') return t.cannotCompute;
+  if (judgement.kind === 'missing') return t.noValue;
+  const ratio = formatNumber(judgement.ratio, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  return `${ratio}:1 · ${judgement.ok ? t.meetsAA : t.failsAA}`;
 }
 
 export const colorNames = (colors: ColorGroups): string[] => [...new Set([...Object.keys(colors.light), ...Object.keys(colors.dark)])];
@@ -65,6 +68,6 @@ export function contrastFailures(colors: ColorGroups): ContrastFailure[] {
 export function contrastWarnings(colors: ColorGroups): string[] {
   const names = [...new Set(contrastFailures(colors).map((failure) => tokenLabel(failure.name)))];
   if (names.length === 0) return [];
-  const listed = names.map((name) => `«${name}»`).join(', ');
-  return [`${names.length === 1 ? '1 color no alcanza' : `${names.length} colores no alcanzan`} contraste AA (${listed}).`];
+  const t = canvasMessages();
+  return [t.contrastWarning(names.length, names.map((name) => t.quoted(name)).join(t.listSeparator))];
 }

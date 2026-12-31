@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactElement } from 'react';
 import { Button } from '../Button/Button';
 import styles from './SketchPad.module.css';
+import { canvasMessages } from '../canvas.messages.js';
 
 export type Stroke = readonly (readonly [number, number])[];
 
@@ -67,22 +68,22 @@ export function SketchPad({ onAttach, onClose }: { readonly onAttach: (svg: stri
   }
 
   return (
-    <section ref={pad} tabIndex={-1} aria-label="Boceto · dibujá acá" className={styles.pad} onKeyDown={keyDown}>
-      <p className={styles.name}>Boceto · dibujá acá · activa (Esc)</p>
-      <svg role="img" aria-label="Boceto" viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className={styles.surface} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+    <section ref={pad} tabIndex={-1} aria-label={canvasMessages().sketchPad} className={styles.pad} onKeyDown={keyDown}>
+      <p className={styles.name}>{canvasMessages().sketchPadActive}</p>
+      <svg role="img" aria-label={canvasMessages().sketch} viewBox={`0 0 ${WIDTH} ${HEIGHT}`} className={styles.surface} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
         {strokes.map((stroke, index) => (
           <polyline key={index} points={points(stroke)} />
         ))}
       </svg>
       <div className={styles.actions}>
         <Button size="sm" disabled={strokes.length === 0} onClick={() => setStrokes((all) => all.slice(0, -1))}>
-          Deshacer
+          {canvasMessages().undo}
         </Button>
         <Button size="sm" disabled={strokes.length === 0} onClick={() => setStrokes([])}>
-          Borrar todo
+          {canvasMessages().clearAll}
         </Button>
         <Button size="sm" variant="primary" disabled={strokes.length === 0} onClick={() => onAttach(sketchSvg(strokes))}>
-          Adjuntar al mensaje
+          {canvasMessages().attachToMessage}
         </Button>
       </div>
     </section>

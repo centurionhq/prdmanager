@@ -3,6 +3,7 @@ import { AGENT_USER_MESSAGE_MAX_LENGTH } from '@prdm/contracts';
 import { Button } from '../Button/Button';
 import { SKETCH_FILE_NAME } from '../SketchPad/SketchPad';
 import styles from './ChatComposer.module.css';
+import { chatMessages } from '../chat.messages.js';
 
 export interface ChatComposerProps {
   readonly onSend: (text: string) => void;
@@ -81,7 +82,7 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
         <span className={styles.context}>
           <span className={styles.contextLabel}>{context.label}</span>
           <button type="button" className={styles.remove}
-            aria-label="Quitar del contexto"
+            aria-label={chatMessages().removeContext}
             onClick={() => {
               context.onRemove();
               field.current?.focus();
@@ -95,11 +96,11 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
         <span className={styles.files}>
           {files.map((file) => (
             <span key={`${file.name}:${file.lastModified}`} className={styles.context}>
-              <span className={styles.contextLabel}>{file.name === SKETCH_FILE_NAME ? 'Boceto' : file.name}</span>
+              <span className={styles.contextLabel}>{file.name === SKETCH_FILE_NAME ? chatMessages().sketch : file.name}</span>
               <button
                 type="button"
                 className={styles.remove}
-                aria-label={file.name === SKETCH_FILE_NAME ? 'Quitar boceto' : `Quitar ${file.name}`}
+                aria-label={file.name === SKETCH_FILE_NAME ? chatMessages().removeSketch : chatMessages().removeFile(file.name)}
                 onClick={() => {
                   attachments!.onRemove(file);
                   field.current?.focus();
@@ -111,17 +112,17 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
           ))}
         </span>
       ) : null}
-      {image ? <p className={styles.notice}>El modelo no ve imágenes. «{image.name}» se puede usar dentro del diseño; sólo sé su nombre y tamaño.</p> : null}
-      {sketch ? <p className={styles.notice}>El modelo no ve el dibujo: describilo en el mensaje. El boceto queda adjunto.</p> : null}
-      {sketch && text.trim() === '' ? <p className={styles.notice}>Falta la descripción: sin ella no sé qué hay en el boceto.</p> : null}
+      {image ? <p className={styles.notice}>{chatMessages().imageNotice(image.name)}</p> : null}
+      {sketch ? <p className={styles.notice}>{chatMessages().sketchNotice}</p> : null}
+      {sketch && text.trim() === '' ? <p className={styles.notice}>{chatMessages().sketchMissingText}</p> : null}
       <textarea
         ref={field}
         className={styles.field}
-        aria-label="Mensaje"
+        aria-label={chatMessages().message}
         rows={rows}
         autoFocus={autoFocus}
         maxLength={AGENT_USER_MESSAGE_MAX_LENGTH - reserved}
-        placeholder={busy || disabled || files.length === 0 ? placeholder : sketch ? 'Describí el boceto' : 'Contá qué hacer con estos archivos'}
+        placeholder={busy || disabled || files.length === 0 ? placeholder : sketch ? chatMessages().describeSketch : chatMessages().describeFiles}
         value={text}
         disabled={disabled}
         onChange={(event) => setText(event.target.value)}
@@ -144,18 +145,18 @@ export function ChatComposer({ onSend, placeholder, busy = false, onStop, disabl
               }}
             />
             <Button variant="ghost" className={styles.attach} disabled={disabled} onClick={() => picker.current?.click()}>
-              Adjuntar
+              {chatMessages().attach}
             </Button>
           </>
         ) : null}
         {busy && onStop ? (
           // Distinct keys: reusing the node would let the click on "Detener" submit what is being written.
           <Button key="stop" onClick={onStop}>
-            Detener
+            {chatMessages().stop}
           </Button>
         ) : (
           <Button key="send" type="submit" variant="primary" disabled={!canSend}>
-            Enviar
+            {chatMessages().send}
           </Button>
         )}
       </div>

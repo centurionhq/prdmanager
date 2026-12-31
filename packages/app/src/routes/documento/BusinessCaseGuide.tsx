@@ -9,6 +9,7 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { useCollabDocumentContext } from '../../collab/collab-document-context.js';
 import { businessCaseSectionStates } from './business-case-sections.js';
+import { documentoMessages } from './documento.messages.js';
 import styles from './BusinessCaseGuide.module.css';
 
 export function BusinessCaseGuide(): ReactElement {
@@ -24,15 +25,16 @@ export function BusinessCaseGuide(): ReactElement {
     return () => text.unobserve(sync);
   }, [provider]);
 
+  const t = documentoMessages();
   const sections = businessCaseSectionStates(body);
   const written = sections.filter((section) => section.written).length;
 
   return (
-    <aside aria-label="Guía del caso de negocio" className={styles.guide}>
+    <aside aria-label={t.guideLabel} className={styles.guide}>
       <div className={styles.heading}>
-        <span className={styles.title}>Cuatro cosas, en orden</span>
+        <span className={styles.title}>{t.guideTitle}</span>
         <span className={`num ${styles.progress}`}>
-          {written} de {sections.length} escritas
+          {t.guideProgress(written, sections.length)}
         </span>
       </div>
 
@@ -54,7 +56,7 @@ export function BusinessCaseGuide(): ReactElement {
       </ol>
 
       <p className={styles.aside}>
-        Cuando lo publiques, esta iniciativa queda aprobada y recién ahí alguien puede escribir los requisitos colgados de ella. Sin este documento publicado, esos requisitos no arrancan.
+        {t.guideAside}
       </p>
     </aside>
   );

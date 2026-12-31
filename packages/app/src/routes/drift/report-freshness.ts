@@ -8,7 +8,7 @@
  * the server reported (`report.createdAt`) and the one we are reading it. Nothing here may derive age from a
  * fetch time (SDD-069 D1): a refetch does not rejuvenate a report, it only re-reads it.
  */
-import { formatDateTime } from '../../lib/format-date.js';
+import { formatDateTime } from '../../i18n/format.js';
 import { ageInDays, formatRelative } from '../../lib/format-relative.js';
 
 /**
@@ -35,7 +35,7 @@ export function reportFreshness(iso: string, now: number = Date.now()): ReportFr
   return {
     days,
     relative: formatRelative(iso, now),
-    absolute: formatDateTime(iso),
+    absolute: formatDateTime(iso, { timeZone: 'UTC' }),
     stale: days >= REPORT_STALE_AFTER_DAYS,
   };
 }

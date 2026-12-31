@@ -22,13 +22,24 @@
  */
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';
+import { localeSchema } from '@prdm/contracts';
 import type { AuthUser } from '../api/auth.js';
-import { Button, Panel, ReadOnlyField, SectionHeader, TextField } from '../components/index.js';
-import { getProfile, getSession, setProfileHandle, signOut } from '../api/client.js';
+import { Button, Panel, ReadOnlyField, SectionHeader, SelectField, TextField } from '../components/index.js';
+import { getProfile, getSession, setLocale as saveLocale, setProfileHandle, signOut } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { FormError } from '../components/FormError.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
+import { getLocale, setLocale } from '../i18n/index.js';
+import { rememberLocale } from '../lib/account-locale.js';
 import styles from './AjustesPerfil.module.css';
+import { ajustesMessages } from './ajustes.messages.js';
+
+/** Each language is named in itself, so it can be found from any other. */
+const LANGUAGE_OPTIONS = [
+  { value: 'en', label: 'English' },
+  { value: 'zh', label: '中文' },
+  { value: 'es', label: 'Español' },
+] as const;
 
 function initialsOf(name: string): string {
   return name
@@ -40,6 +51,7 @@ function initialsOf(name: string): string {
 }
 
 export function AjustesPerfil(): ReactElement {
+  const t = ajustesMessages().profile;
   const navigate = useNavigate();
   const [user, setUser] = useState<AuthUser | null>(null);
   const [handle, setHandle] = useState<string | null | undefined>(undefined);
@@ -47,7 +59,8 @@ export function AjustesPerfil(): ReactElement {
   const [submittingHandle, setSubmittingHandle] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [handleError, setHandleError] = useState<string | null>(null);
-  useDocumentTitle('Ajustes · perfil');
+  const [savingLocale, setSavingLocale] = useState(false);
+  useDocumentTitle(t.documentTitle);
 
   useEffect(() => {
     getSession()
@@ -85,9 +98,25 @@ export function AjustesPerfil(): ReactElement {
     }
   }
 
+  /** Applies only once saved: the app remounts in the new language, and a failed save leaves it as it was. */
+  async function handleLanguage(value: string): Promise<void> {
+    setError(null);
+    setSavingLocale(true);
+    try {
+      const locale = localeSchema.parse(value);
+      await saveLocale({ locale });
+      rememberLocale(locale);
+      setLocale(locale);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSavingLocale(false);
+    }
+  }
+
   return (
     <div className={styles.screen}>
-      <SectionHeader title="Perfil" subtitle="Tu identidad en Centurion Factory." />
+      <SectionHeader title={t.title} subtitle={t.subtitle} />
       <FormError message={error} />
 
       {user ? (
@@ -105,37 +134,45 @@ export function AjustesPerfil(): ReactElement {
       <Panel>
         {user ? (
           <>
-            <ReadOnlyField label="Nombre" value={user.name} note="No se puede cambiar" />
-            <ReadOnlyField label="Email" value={user.email} note="No se puede cambiar" />
+            <ReadOnlyField label={t.name} value={user.name} note={t.readOnly} />
+            <ReadOnlyField label={t.email} value={user.email} note={t.readOnly} />
           </>
         ) : null}
 
         {handle !== undefined ? (
           handle !== null ? (
-            <ReadOnlyField label="Handle" value={handle} mono note={`Fijo: identifica tus commits como dev:${handle}`} />
+            <ReadOnlyField label={t.handle} value={handle} mono note={t.handleFixed(handle)} />
           ) : (
             <form className={styles.form} onSubmit={(e) => void handleSetHandle(e)} noValidate>
               <TextField
-                label="Handle"
+                label={t.handle}
                 value={handleInput}
                 onChange={setHandleInput}
-                placeholder="tu-handle"
+                placeholder={t.handlePlaceholder}
                 error={handleError}
-                hint="Se usa como tu identidad dev:<handle> al reclamar o cancelar Work Orders. Se puede setear una sola vez."
+                hint={t.handleHint}
               />
               <div className={styles.actions}>
                 <Button type="submit" variant="primary" disabled={submittingHandle || !handleInput.trim()}>
-                  Guardar handle
+                  {t.saveHandle}
                 </Button>
               </div>
             </form>
           )
         ) : null}
+
+        <SelectField
+          label={t.language}
+          value={getLocale()}
+          options={LANGUAGE_OPTIONS}
+          onChange={(value) => void handleLanguage(value)}
+          disabled={savingLocale}
+        />
       </Panel>
 
       <div>
         <Button type="button" variant="destructive" onClick={() => void handleSignOut()}>
-          Cerrar sesión
+          {t.signOut}
         </Button>
       </div>
     </div>

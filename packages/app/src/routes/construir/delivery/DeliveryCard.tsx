@@ -10,6 +10,7 @@ import { Button } from '../../../components/Button/Button.js';
 import { DesignPinList } from '../../../components/DesignPinList/DesignPinList.js';
 import { formatShortDate } from '../../../lib/format-date.js';
 import { sectionName } from '../../../lib/section-name.js';
+import { deliveryMessages } from './delivery.messages.js';
 
 type Card = Extract<ConstruirCard, { action: 'link_design' | 'unlink_design' | 'publish_document' | 'approve_designs' | 'approval_denied' }>;
 
@@ -28,10 +29,11 @@ function PublishCard({ card, reply, disabled }: { readonly card: PublishDocument
   const generating = card.designs.filter((design) => design.generating);
   const [only] = generating;
   const one = generating.length === 1 && only ? only : null;
-  const accept = one ? `Publicar con la versión ${one.revision}` : generating.length > 0 ? 'Publicar con las versiones terminadas' : 'Publicar y fijar';
+  const t = deliveryMessages();
+  const accept = one ? t.publishWithVersion(one.revision) : generating.length > 0 ? t.publishFinished : t.publishAndPin;
   return (
     <ActionCard
-      title={`¿Publico ${card.docId} con estos diseños?`}
+      title={t.publishTitle(card.docId)}
       accept={accept}
       onAccept={() => reply(true)}
       disabled={disabled}
@@ -39,106 +41,106 @@ function PublishCard({ card, reply, disabled }: { readonly card: PublishDocument
         ? {
             other: (
               <Button variant="secondary" disabled={disabled} onClick={() => reply(false)}>
-                {one ? `Esperar a la ${one.revision + 1}` : 'Esperar'}
+                {one ? t.waitFor(one.revision + 1) : t.wait}
               </Button>
             ),
           }
-        : { dismiss: 'Todavía no', onDismiss: () => reply(false) })}
+        : { dismiss: t.notYet, onDismiss: () => reply(false) })}
     >
-      <p>Quien construya va a leer estas versiones, aunque después sigas editando.</p>
+      <p>{t.buildersRead}</p>
       <DesignPinList designs={card.designs} />
       {card.skipped.map((title) => (
-        <p key={title}>{`«${title}» todavía no tiene pantallas y no se fija.`}</p>
+        <p key={title}>{t.noScreensYet(title)}</p>
       ))}
-      {one ? <p>{`Si querés que entre la ${one.revision + 1}, esperá a que termine.`}</p> : null}
+      {one ? <p>{t.ifYouWant(one.revision + 1)}</p> : null}
     </ActionCard>
   );
 }
 
-const counted = (count: number, one: string, many: string): string | null => (count === 0 ? null : `${count} ${count === 1 ? one : many}`);
-
 function whatChanges({ changes, replaces }: ApproveDesignsCard['designs'][number]): string {
+  const t = deliveryMessages();
   const said = changes
-    ? [counted(changes.modified, 'pantalla modificada', 'pantallas modificadas'), counted(changes.added, changes.modified ? 'agregada' : 'pantalla agregada', 'agregadas'), counted(changes.removed, 'quitada', 'quitadas')]
+    ? [changes.modified && t.modified(changes.modified), changes.added && t.added(changes.added, changes.modified > 0), changes.removed && t.removed(changes.removed)]
         .filter(Boolean)
         .join(', ')
     : '';
-  return [said, `reemplaza a la ${replaces}`].filter(Boolean).join(' · ');
+  return [said, t.replaces(replaces)].filter(Boolean).join(' · ');
 }
 
 function ApproveCard({ card, reply, disabled }: { readonly card: ApproveDesignsCard; readonly reply: Reply; readonly disabled: boolean }): ReactElement {
   const [first] = card.designs;
   const replacing = card.designs.length === 1 && first!.replaces !== undefined ? first! : null;
+  const t = deliveryMessages();
   return (
     <ActionCard
-      title={replacing ? `¿Apruebo la versión ${replacing.revision} para ${card.docId}?` : '¿Apruebo las versiones actuales?'}
-      accept={replacing ? 'Aprobar esta versión' : 'Aprobar estas versiones'}
+      title={replacing ? t.approveVersionTitle(replacing.revision, card.docId) : t.approveAllTitle}
+      accept={replacing ? t.approveThis : t.approveThese}
       onAccept={() => reply(true)}
-      dismiss={replacing ? 'Seguir editando' : 'Ahora no'}
+      dismiss={replacing ? t.keepEditing : t.notNow}
       onDismiss={() => reply(false)}
       disabled={disabled}
     >
       {replacing ? (
         <>
           <p>
-            <b>{`Queda fijada la versión ${replacing.revision}`}</b>
+            <b>{t.pinned(replacing.revision)}</b>
           </p>
           <p>{whatChanges(replacing)}</p>
         </>
       ) : (
         <DesignPinList designs={card.designs} />
       )}
-      <p>La aprobación es tuya, el agente no aprueba. Queda en la auditoría.</p>
+      <p>{t.yourApproval}</p>
     </ActionCard>
   );
 }
 
 function Denied({ approved }: { readonly approved: number | null }): ReactElement {
   const titleId = useId();
+  const t = deliveryMessages();
   return (
     <section aria-labelledby={titleId} className={styles.card}>
-      <strong id={titleId}>No podés aprobar esta versión</strong>
-      <p>
-        {`Aprobar pide permiso de publicación. Pedíselo a un admin del proyecto.${approved === null ? '' : ` Quien construye sigue viendo la versión ${approved}.`}`}
-      </p>
+      <strong id={titleId}>{t.cannotApprove}</strong>
+      <p>{t.askAdmin(approved)}</p>
     </section>
   );
 }
 
 export function DeliveryCard({ card, onAnswer, disabled }: DeliveryCardProps): ReactElement {
   const reply: Reply = (confirmed, extra) => onAnswer({ cardId: card.id, kind: 'confirm', confirmed, ...extra });
+  const t = deliveryMessages();
   if (card.action === 'publish_document') return <PublishCard card={card} reply={reply} disabled={disabled} />;
   if (card.action === 'approve_designs') return <ApproveCard card={card} reply={reply} disabled={disabled} />;
   if (card.action === 'approval_denied') return <Denied approved={card.approved} />;
   if (card.action === 'unlink_design') {
     return (
-      <ActionCard title={`¿Desasocio «${card.title}» de ${card.docId}?`} accept="Desasociar" onAccept={() => reply(true)} dismiss="Dejarlo" onDismiss={() => reply(false)} disabled={disabled}>
-        <p>El diseño no se borra. Quien construya deja de verlo en sus órdenes.</p>
-        {card.approved ? <p>{`La versión ${card.approved.revision}, aprobada el ${formatShortDate(card.approved.approvedAt)}, queda registrada.`}</p> : null}
+      <ActionCard title={t.unlinkTitle(card.title, card.docId)} accept={t.unlink} onAccept={() => reply(true)} dismiss={t.keep} onDismiss={() => reply(false)} disabled={disabled}>
+        <p>{t.unlinkBody}</p>
+        {card.approved ? <p>{t.recorded(card.approved.revision, formatShortDate(card.approved.approvedAt))}</p> : null}
       </ActionCard>
     );
   }
   return (
     <ActionCard
-      title={`¿Asocio «${card.title}» a ${card.docId}?`}
-      accept="Asociar"
+      title={t.linkTitle(card.title, card.docId)}
+      accept={t.link}
       onAccept={() => reply(true)}
       disabled={disabled}
       other={
         <Button variant="secondary" disabled={disabled} onClick={() => reply(false, { otherSection: true })}>
-          Elegir otra sección
+          {t.otherSection}
         </Button>
       }
-      dismiss="Ahora no"
+      dismiss={t.notNow}
       onDismiss={() => reply(false)}
     >
       <p>
         {card.sectionAnchor ? (
           <>
-            Va a ilustrar la sección <b>{sectionName(card.sectionAnchor)}</b>.{' '}
+            {t.willIllustrate} <b>{sectionName(card.sectionAnchor)}</b>.{' '}
           </>
         ) : null}
-        Al publicar se fija la versión que tenga en ese momento.
+        {t.pinnedOnPublish}
       </p>
     </ActionCard>
   );

@@ -46,6 +46,8 @@ import { approvedCaption, designStatus } from './delivery/design-status.js';
 import { useApprovalCompare } from './delivery/use-approval-compare.js';
 import { useBoardFrames, type ViewedRevision } from './use-board-frames.js';
 import { useDesignSteps, type StepDirection } from './use-design-steps.js';
+import { designMessages } from './design.messages.js';
+import { selectedElement } from '../../components/DesignPreview/preview-protocol.js';
 
 export interface BoardSelection {
   readonly designId: string;
@@ -58,12 +60,15 @@ export interface BoardSelection {
 /** What a click and a drag on the board do (canvas `Construir-Lienzo*.dc.html`). */
 export type BoardMode = 'select' | 'edit' | 'comment' | 'annotate';
 
-const MODES: readonly { readonly value: BoardMode; readonly label: string }[] = [
-  { value: 'select', label: 'Seleccionar' },
-  { value: 'edit', label: 'Editar' },
-  { value: 'comment', label: 'Comentar' },
-  { value: 'annotate', label: 'Anotar' },
-];
+const modes = (): readonly { readonly value: BoardMode; readonly label: string }[] => {
+  const t = designMessages();
+  return [
+    { value: 'select', label: t.select },
+    { value: 'edit', label: t.edit },
+    { value: 'comment', label: t.comment },
+    { value: 'annotate', label: t.annotate },
+  ];
+};
 
 /** `at` tells one request from the next. */
 export interface OpenRequest {
@@ -92,7 +97,8 @@ export interface DesignTabProps {
   readonly onAsk?: () => void;
   readonly work?: DesignWork | null;
   /** Says in the chat what the person changed here by hand. */
-  readonly onHand?: (text: string) => void;
+  /** `byPerson`: the thread names who did it. */
+  readonly onHand?: (text: string, byPerson?: boolean) => void;
   readonly onMoved?: (move: HandMove) => void;
   /** The earlier version being looked at, and the one beside the current one: the chat speaks of them too. */
   readonly viewing: ViewedRevision | null;
@@ -122,9 +128,10 @@ function partsOf(key: string): { designId: string; path: string; slide?: string 
 
 /** Said over the element itself (SDD-161, states 06, 07 and 11 of the drawing). */
 function elementMark({ status, revision }: DesignWork): ElementMark | undefined {
-  if (status === 'working') return { tone: 'working', text: 'El agente lo está cambiando…' };
-  if (status === 'done') return revision === null ? undefined : { tone: 'done', text: `Cambiado por el agente · v${revision}`, revision };
-  return status === 'failed' ? { tone: 'unchanged', text: 'Sin cambios del agente' } : undefined;
+  const t = designMessages();
+  if (status === 'working') return { tone: 'working', text: t.agentWorking };
+  if (status === 'done') return revision === null ? undefined : { tone: 'done', text: t.agentDone(revision), revision };
+  return status === 'failed' ? { tone: 'unchanged', text: t.agentUnchanged } : undefined;
 }
 
 /** Each screen with the elements a change of a shared style reached. */
@@ -143,6 +150,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
   const [against, setAgainst] = useState<DesignApprovalCompare | null>(null);
   const [live, setLive] = useState<readonly string[]>([]);
   const isMobile = useMediaQuery('(max-width: 767px)');
+  const t = designMessages();
   const [panel, setPanel] = useState<PanelKind | null>(null);
   const [mode, setMode] = useState<BoardMode>('select');
   /** The column of the mode itself: the comments, or the marks. */
@@ -244,7 +252,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
   const presented = presenting !== null && deckIds.includes(presenting) ? designOf(presenting) : undefined;
   const presentButton = deckId ? (
     <Button size="sm" onClick={() => setPresenting(deckId)}>
-      Presentar
+      {t.present}
     </Button>
   ) : null;
   const chosen = designOf(selection?.designId);
@@ -253,8 +261,8 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
   const slideEdit = useSlideEdit(orgSlug, projectSlug, {
     onDone: ({ designId, revision, kind, slide }) => {
       steps.note(designId, revision);
-      const done = kind === 'move' ? `movió «${slide.title}» al lugar ${slide.number}` : kind === 'delete' ? `borró «${slide.title}»` : `duplicó una diapositiva`;
-      onHand?.(`editó a mano las diapositivas: ${done} · versión ${revision}`);
+      const done = kind === 'move' ? t.slideMoved(slide.title, slide.number) : kind === 'delete' ? t.slideDeleted(slide.title) : t.slideDuplicated;
+      onHand?.(t.handSlides(done, revision), true);
       // The one that goes leaves its neighbour chosen.
       if (kind === 'delete') {
         const slides = decks[designId] ?? [];
@@ -311,13 +319,13 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     compact: isMobile,
     onChanged,
     onWritten: steps.note,
-    onReselect: (id) => onSelection({ ...selection!, element: { elementId: id, label: 'lista' } }),
+    onReselect: (id) => onSelection({ ...selection!, element: { elementId: id, label: selectedElement({ type: 'select', elementId: id, tag: 'ul', text: '', session: '' }).label } }),
     onAsk,
     onGone: () => onSelection({ ...selection!, element: null }),
     mark: onElement ? elementMark(news) : undefined,
     inspecting: inspecting && panel === null,
     onInspect: inspect,
-    onHand: (what, revision) => onHand?.(`editó ${what} a mano · versión ${revision}`),
+    onHand: (what, revision) => onHand?.(t.handElement(what, revision), true),
     onMoved,
     onUndo: () => step('undo'),
     onCommented: comments.reload,
@@ -349,7 +357,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
           return (
             <AnnotationLayer
               key={active}
-              label={`Marcas sobre ${chosenSlide ? `la diapositiva ${chosenSlide.number}` : target.path}`}
+              label={chosenSlide ? t.marksOnSlide(chosenSlide.number) : t.marksOn(target.path)}
               frame={view.frame}
               scale={view.scale}
               tool={tool}
@@ -493,9 +501,9 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     <>
       {frames.error !== null ? (
         <p role="alert" className={styles.note}>
-          No pudimos cargar las pantallas: {frames.error}{' '}
+          {t.screensFailed(frames.error)}{' '}
           <Button size="sm" variant="ghost" onClick={frames.reload}>
-            Volver a cargar
+            {t.reload}
           </Button>
         </p>
       ) : null}
@@ -504,20 +512,18 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
           <span>
             {viewing!.approved ? (
               <>
-                <b>Estás viendo la versión aprobada ({viewing!.revision}). Sólo lectura.</b>
+                <b>{t.viewingApproved(viewing!.revision)}</b>
                 <span className={panelStyles.note}>{approvedCaption(viewed)}</span>
               </>
             ) : (
               <>
-                <b>
-                  Estás viendo la versión {viewing!.revision} de «{viewed.title}»
-                </b>
-                <span className={panelStyles.note}>En una versión anterior no se edita.</span>
+                <b>{t.viewingVersionOf(viewing!.revision, viewed.title)}</b>
+                <span className={panelStyles.note}>{t.oldReadOnly}</span>
               </>
             )}
           </span>
           <Button size="sm" onClick={() => setViewing(null)}>
-            Volver a la actual
+            {t.backToCurrent}
           </Button>
         </p>
       ) : null}
@@ -533,7 +539,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
       ) : null}
       <div className={panelStyles.area} data-element-area="" onKeyDown={shortcut}>
       {layersOpen ? (
-        <Inspector title="Capas" label="Capas" side="left" onClose={() => setLayered(null)}>
+        <Inspector title={t.layers} label={t.layers} side="left" onClose={() => setLayered(null)}>
           <LayerTree
             rows={rows}
             selected={elementId ?? null}
@@ -575,10 +581,10 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
             onRetry={approved.retry}
             onSelectElement={() => {}}
             onNavigate={() => {}}
-            tools={<p className={deliveryStyles.compareTitle}>{`${comparedApproval.title} · aprobada ${against.approved} y actual ${against.current}`}</p>}
+            tools={<p className={deliveryStyles.compareTitle}>{t.approvedVsCurrent(comparedApproval.title, against.approved, against.current)}</p>}
             actions={
               <Button size="sm" onClick={() => setAgainst(null)}>
-                Salir de comparar
+                {t.stopComparing}
               </Button>
             }
           />
@@ -595,17 +601,17 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
           onRetry={compared.retry}
           onSelectElement={() => {}}
           onNavigate={() => {}}
-          tools={<ToggleChips label="Modo" options={MODES} value={mode} onChange={changeMode} />}
+          tools={<ToggleChips label={t.mode} options={modes()} value={mode} onChange={changeMode} />}
           actions={
             <Button size="sm" onClick={() => onComparing(null)}>
-              Salir de comparar
+              {t.stopComparing}
             </Button>
           }
         />
       ) : (
       <DesignBoard
         layer={annotation ?? bar.layer}
-        tools={readOnly ? null : <ToggleChips label="Modo" options={MODES} value={mode} onChange={changeMode} />}
+        tools={readOnly ? null : <ToggleChips label={t.mode} options={modes()} value={mode} onChange={changeMode} />}
         designs={boardDesigns.map((design) => ({
           ...design,
           status: statusOf(design.id),
@@ -644,7 +650,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
               orgSlug={orgSlug}
               projectSlug={projectSlug}
               design={chosen}
-              path={chosenSlide ? `diapositiva ${chosenSlide.number}` : selection!.path}
+              path={chosenSlide ? t.slide(chosenSlide.number) : selection!.path}
               revision={viewing?.designId === chosen.id ? viewing.revision : chosen.revision}
               panel={panel}
               onPanel={openPanel}
@@ -673,14 +679,14 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
         </DeckSide>
       ) : null}
       {bar.inspector ? (
-        <Inspector title={isMobile ? `${bar.inspector.title} · propiedades` : bar.inspector.title} onClose={() => setInspecting(false)}>
+        <Inspector title={isMobile ? t.properties(bar.inspector.title) : bar.inspector.title} onClose={() => setInspecting(false)}>
           {bar.inspector.body}
         </Inspector>
       ) : null}
       {mode === 'comment' && modePanel && !panel ? <DesignComments state={comments} designs={ordered} onGoTo={goToComment} onClose={() => setModePanel(false)} /> : null}
       {mode === 'annotate' && modePanel && !panel ? <Annotate marks={marks} tool={tool} onTool={setTool} onClear={() => onMarks([])} onClose={() => setModePanel(false)} ready={marking} /> : null}
       {inspecting && !panel && chosen && (elementId === undefined || bar.wholeScreen) && viewing?.designId !== chosen.id ? (
-        <Inspector title={`Ajustes · ${chosen.title}`} onClose={() => setInspecting(false)}>
+        <Inspector title={t.tweaks(chosen.title)} onClose={() => setInspecting(false)}>
           <Tweaks
             key={chosen.id}
             orgSlug={orgSlug}
@@ -690,7 +696,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
             onTweaked={(change) => {
               steps.note(change.designId, change.revision);
               setTweaked(change);
-              onHand?.(`Ajuste del diseño guardado a mano: versión ${change.revision}`);
+              onHand?.(t.handTweak(change.revision));
             }}
             onChanged={onChanged}
             onUndo={() => {

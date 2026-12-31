@@ -2,9 +2,10 @@
 import { DESIGN_SYSTEM_UPLOAD, type DesignSystemChanges, type DesignSystemFile } from '@prdm/contracts';
 import type { FileReading } from '../../../api/design-system.js';
 import { tokenLabel } from '../../../components/ColorTokens/token-values.js';
+import { systemMessages } from './system.messages.js';
 
 export const base64 = async (file: Blob): Promise<string> => {
-  if (file.size > DESIGN_SYSTEM_UPLOAD.maxArchiveBytes) throw new Error('El archivo supera el tope de 1 MB.');
+  if (file.size > DESIGN_SYSTEM_UPLOAD.maxArchiveBytes) throw new Error(systemMessages().errors.archiveTooLarge);
   const bytes = new Uint8Array(await file.arrayBuffer());
   let binary = '';
   for (let at = 0; at < bytes.length; at += 0x8000) binary += String.fromCharCode(...bytes.subarray(at, at + 0x8000));
@@ -15,8 +16,8 @@ export const base64 = async (file: Blob): Promise<string> => {
 export const safeName = (name: string): string => name.replace(/[^\w. -]/g, '_').slice(-100);
 
 export async function readFiles(files: readonly File[]): Promise<DesignSystemFile[]> {
-  if (files.length > DESIGN_SYSTEM_UPLOAD.maxFiles) throw new Error(`Son hasta ${DESIGN_SYSTEM_UPLOAD.maxFiles} archivos.`);
-  const tooLarge = new Error('Un archivo de texto es demasiado grande.');
+  if (files.length > DESIGN_SYSTEM_UPLOAD.maxFiles) throw new Error(systemMessages().tooManyFiles(DESIGN_SYSTEM_UPLOAD.maxFiles));
+  const tooLarge = new Error(systemMessages().textFileTooLarge);
   if (files.some((file) => file.size > 4 * DESIGN_SYSTEM_UPLOAD.maxChars)) throw tooLarge;
   const read = await Promise.all(files.map(async (file) => ({ name: safeName(file.name), content: await file.text() })));
   if (read.some((file) => file.content.length > DESIGN_SYSTEM_UPLOAD.maxChars)) throw tooLarge;
@@ -25,19 +26,11 @@ export async function readFiles(files: readonly File[]): Promise<DesignSystemFil
 
 type Counts = Pick<FileReading, 'colors' | 'typography' | 'spacing' | 'radius' | 'shadow' | 'prose'>;
 
-const COUNTED: readonly (readonly [keyof Omit<Counts, 'prose'>, string, string])[] = [
-  ['colors', 'color', 'colores'],
-  ['typography', 'de tipografía', 'de tipografía'],
-  ['spacing', 'espaciado', 'espaciados'],
-  ['radius', 'radio', 'radios'],
-  ['shadow', 'sombra', 'sombras'],
-];
+const COUNTED = ['colors', 'typography', 'spacing', 'radius', 'shadow'] as const;
 
 export function summaryOf(counts: Counts): string {
-  const parts = COUNTED.flatMap(([key, one, many]) => (counts[key] > 0 ? [`${counts[key]} ${counts[key] === 1 ? one : many}`] : []));
-  if (counts.prose) parts.push('reglas y voz, como texto');
-  const listed = parts.join(', ') || 'Nada que leer';
-  return listed.charAt(0).toUpperCase() + listed.slice(1);
+  const counted = COUNTED.flatMap((key) => (counts[key] > 0 ? [[key, counts[key]] as const] : []));
+  return systemMessages().summary(counted, counts.prose);
 }
 
 export const totalOf = (files: readonly FileReading[]): Counts =>
@@ -54,26 +47,19 @@ export const totalOf = (files: readonly FileReading[]): Counts =>
   );
 
 const GROUPS = ['typography', 'spacing', 'radius', 'shadow'] as const;
-const PARTS = [
-  ['name', 'el nombre'],
-  ['category', 'la categoría'],
-  ['rules', 'las reglas'],
-  ['voice', 'la voz'],
-  ['imageRules', 'las reglas de imágenes'],
-] as const;
+const PARTS = ['name', 'category', 'rules', 'voice', 'imageRules'] as const;
 
 /** Every value a proposal sets, so what is confirmed can be read. */
 export function changedValues(changes: DesignSystemChanges = {}): { label: string; value: string }[] {
-  const colors = (['light', 'dark'] as const).flatMap((theme) =>
-    Object.entries(changes.color?.[theme] ?? {}).map(([token, value]) => ({ label: `${tokenLabel(token)} (${theme === 'light' ? 'claro' : 'oscuro'})`, value })),
-  );
+  const t = systemMessages();
+  const colors = (['light', 'dark'] as const).flatMap((theme) => Object.entries(changes.color?.[theme] ?? {}).map(([token, value]) => ({ label: t.themed(tokenLabel(token), t.themes[theme]), value })));
   const tokens = GROUPS.flatMap((group) => Object.entries(changes[group] ?? {}).map(([token, value]) => ({ label: tokenLabel(token), value })));
-  const parts = PARTS.flatMap(([key, label]) => (changes[key] === undefined ? [] : [{ label: label.replace(/^(el|la|las) /, ''), value: changes[key] }]));
+  const parts = PARTS.flatMap((key) => (changes[key] === undefined ? [] : [{ label: t.partLabels[key], value: changes[key] }]));
   return [...colors, ...tokens, ...parts];
 }
 
 export function changedNames(changes: DesignSystemChanges = {}): string[] {
   const tokens = [...Object.keys(changes.color?.light ?? {}), ...Object.keys(changes.color?.dark ?? {}), ...GROUPS.flatMap((group) => Object.keys(changes[group] ?? {}))];
-  const parts = PARTS.flatMap(([key, label]) => (changes[key] === undefined ? [] : [label]));
+  const parts = PARTS.flatMap((key) => (changes[key] === undefined ? [] : [systemMessages().changedParts[key]]));
   return [...new Set(tokens.map(tokenLabel)), ...parts];
 }

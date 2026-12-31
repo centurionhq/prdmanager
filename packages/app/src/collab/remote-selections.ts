@@ -8,6 +8,7 @@ import { Decoration, EditorView, ViewPlugin, WidgetType, type DecorationSet, typ
 import { yRemoteSelectionsTheme } from 'y-codemirror.next';
 import type { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
+import { editorMessages } from '../editor/editor.messages.js';
 
 const peersChanged = Annotation.define<boolean>();
 
@@ -66,7 +67,7 @@ function peerDecorations(ytext: Y.Text, awareness: Awareness, length: number): D
       const mark = Decoration.mark({ class: 'cm-ySelection', attributes: { style: `background-color: ${user.colorLight ?? `${color}33`}` } });
       ranges.push(mark.range(Math.min(anchor, head), Math.max(anchor, head)));
     }
-    ranges.push(Decoration.widget({ widget: new CaretWidget(color, user.name ?? 'Anonymous'), side: head > anchor ? -1 : 1 }).range(head));
+    ranges.push(Decoration.widget({ widget: new CaretWidget(color, user.name ?? editorMessages().collaborator), side: head > anchor ? -1 : 1 }).range(head));
   });
   return Decoration.set(ranges, true);
 }

@@ -10,6 +10,7 @@ import type { ReactElement, ReactNode } from 'react';
 import { BottomBar } from './BottomBar.js';
 import { Sidebar } from './Sidebar.js';
 import styles from './AppShell.module.css';
+import { shellMessages } from './shell.messages.js';
 
 export interface AppShellData {
   readonly orgSlug: string;
@@ -25,7 +26,7 @@ export function AppShell({ data, children }: { readonly data: AppShellData; read
   return (
     <div className={styles.shell}>
       <a className={styles.skipLink} href="#contenido">
-        Saltar al contenido
+        {shellMessages().skipToContent}
       </a>
       <Sidebar data={data} />
       <main id="contenido" className={styles.main} tabIndex={-1}>

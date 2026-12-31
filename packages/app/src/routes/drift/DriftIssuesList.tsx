@@ -2,16 +2,10 @@
 import { useState, type ReactElement, type ReactNode } from 'react';
 import type { DriftIssueDto } from '@prdm/contracts';
 import { Button, IdTag, Severity, Tooltip } from '../../components/index.js';
+import { driftMessages } from './drift.messages.js';
 import { acknowledgeTargetFor, groupIssues, PAGE_SIZE, paginateIssues, splitMessage, type AcknowledgeTarget, type IssueGroup } from './drift-groups.js';
 import { issueCopy, REASON_LABELS, type GlossaryTerm, type IssueCopy } from './drift-issue-copy.js';
 import styles from './Drift.module.css';
-
-/**
- * Rows whose document cannot be acknowledged from the row itself (SDD-111 D4). Acknowledge is per document, and
- * a work order row does not carry the document the server needs — its blueprint's subgroup does.
- */
-const NO_ROW_TARGET_TIP =
-  'Esta fila no se reconoce sola. «Reconocer» avanza la línea base de un documento entero: usá el subgrupo de su blueprint o «Todo el proyecto».';
 
 /** Subgroups start open until this many rows are on the page; the rest start closed and draw nothing (WO-1244). */
 const OPEN_ROW_BUDGET = 150;
@@ -31,10 +25,6 @@ function openByDefault(groups: readonly IssueGroup[]): ReadonlySet<string> {
     }
   }
   return open;
-}
-
-function issueNoun(count: number): string {
-  return count === 1 ? 'issue' : 'issues';
 }
 
 function blueprintTipFor(issue: DriftIssueDto, copy: IssueCopy): string | undefined {
@@ -117,6 +107,7 @@ export function DriftIssuesList({
   acknowledging = null,
   onAcknowledgeRequest,
 }: DriftIssuesListProps): ReactElement {
+  const t = driftMessages();
   const groups = groupIssues(issues);
   const [visibleBySubgroup, setVisibleBySubgroup] = useState<Record<string, number>>({});
   /** What the person opened or closed; groups are keyed by kind, subgroups by `subgroupKey`. */
@@ -136,7 +127,7 @@ export function DriftIssuesList({
   }
 
   if (groups.length === 0) {
-    return <p>No hay drift pendiente de revisar.</p>;
+    return <p>{t.noPendingDrift}</p>;
   }
 
   return (
@@ -182,14 +173,14 @@ export function DriftIssuesList({
                         size="sm"
                         className={styles.subgroupAction}
                         disabled={acknowledging === action.value}
-                        aria-label={`Reconocer ${action.count === 1 ? 'el issue' : `los ${action.count} issues`} de ${action.value}`}
+                        aria-label={t.acknowledgeSubgroupLabel(action.count, action.value)}
                         onClick={(event) => requestAcknowledge(event, action.value)}
                       >
                         {acknowledging === action.value
-                          ? 'Reconociendo…'
+                          ? t.acknowledging
                           : action.count === 1
-                            ? 'Reconocer'
-                            : `Reconocer los ${action.count} issues`}
+                            ? t.acknowledge
+                            : t.acknowledgeAll(action.count)}
                       </Button>
                     ) : null}
                   </summary>
@@ -205,7 +196,7 @@ export function DriftIssuesList({
                             <li
                               key={issue.id}
                               className={styles.issueRow}
-                              title={canAcknowledge && !rowAction ? NO_ROW_TARGET_TIP : undefined}
+                              title={canAcknowledge && !rowAction ? t.noRowTarget : undefined}
                             >
                               <Severity severity={issue.severity} />
                               <div className={styles.issueBody}>
@@ -215,7 +206,7 @@ export function DriftIssuesList({
                                     <BlueprintCell issue={issue} tip={blueprintTipFor(issue, copy)} />
                                   </span>
                                 </span>
-                                {copy.action !== null ? <div className={styles.issueAction}>Qué hacer: {copy.action}</div> : null}
+                                {copy.action !== null ? <div className={styles.issueAction}>{t.whatToDo(copy.action)}</div> : null}
                               </div>
                               {rowAction ? (
                                 <span className={styles.issueAck}>
@@ -224,14 +215,14 @@ export function DriftIssuesList({
                                     size="sm"
                                     disabled={acknowledging === rowAction.value}
                                     // A row never suggests it acknowledges one issue: it carries the document's count.
-                                    aria-label={`Reconocer ${rowAction.value}: cubre ${rowAction.count} ${issueNoun(rowAction.count)}`}
+                                    aria-label={t.acknowledgeRowLabel(rowAction.value, rowAction.count)}
                                     onClick={() => onAcknowledgeRequest(rowAction.value)}
                                   >
                                     {acknowledging === rowAction.value ? (
-                                      'Reconociendo…'
+                                      t.acknowledging
                                     ) : (
                                       <>
-                                        Reconocer <span className={styles.issueAckCount}>{rowAction.count}</span>
+                                        {t.acknowledge} <span className={styles.issueAckCount}>{rowAction.count}</span>
                                       </>
                                     )}
                                   </Button>
@@ -253,7 +244,7 @@ export function DriftIssuesList({
                               }))
                             }
                           >
-                            Mostrar {PAGE_SIZE} más (quedan {paginated.remaining})
+                            {t.showMore(PAGE_SIZE, paginated.remaining)}
                           </Button>
                         </div>
                       )}

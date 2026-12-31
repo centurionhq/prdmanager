@@ -9,6 +9,7 @@ import { CommentList } from '../../components/CommentList/CommentList.js';
 import { Inspector } from '../../components/Inspector/Inspector.js';
 import { Skeleton } from '../../components/Skeleton/Skeleton.js';
 import type { NumberedComment, UseDesignComments } from './use-design-comments.js';
+import { designMessages } from './design.messages.js';
 
 export interface DesignCommentsProps {
   readonly state: UseDesignComments;
@@ -20,18 +21,19 @@ export interface DesignCommentsProps {
 export function DesignComments({ state, designs, onGoTo, onClose }: DesignCommentsProps): ReactElement {
   const { comments, loadError, actionError, pending, reload, resolve } = state;
   const open = comments?.filter((comment) => comment.status === 'open').length;
+  const t = designMessages();
   const find = (id: string): NumberedComment => comments!.find((comment) => comment.id === id)!;
   // With more than one design, a screen's name does not say which one.
   const pathOf = (comment: NumberedComment): string =>
-    designs.length > 1 ? `${comment.path} de «${designs.find((design) => design.id === comment.designId)?.title ?? ''}»` : comment.path;
+    designs.length > 1 ? t.commentPathIn(comment.path, designs.find((design) => design.id === comment.designId)?.title ?? '') : comment.path;
 
   return (
-    <Inspector title={open === undefined ? 'Comentarios' : `Comentarios · ${open}`} label="Comentarios" onClose={onClose}>
+    <Inspector title={open === undefined ? t.comments : t.commentsCount(open)} label={t.comments} onClose={onClose}>
       {loadError !== null ? (
         <p role="alert">
-          No pudimos cargar los comentarios: {loadError}{' '}
+          {t.commentsFailed(loadError)}{' '}
           <Button size="sm" variant="ghost" onClick={reload}>
-            Volver a cargar
+            {t.reload}
           </Button>
         </p>
       ) : null}
@@ -41,7 +43,7 @@ export function DesignComments({ state, designs, onGoTo, onClose }: DesignCommen
           <Skeleton rows={3} />
         ) : null
       ) : comments.length === 0 ? (
-        <p>Todavía no hay comentarios. Elegí un elemento y usá «Comentar» en su barra.</p>
+        <p>{t.noComments}</p>
       ) : (
         <CommentList
           comments={comments.map((comment) => ({ id: comment.id, number: comment.number, author: comment.authorName, anchorState: comment.anchorState, body: comment.body, path: pathOf(comment), resolved: comment.status === 'resolved' }))}

@@ -13,10 +13,12 @@ import { errorMessage } from '../api/error-message.js';
 import { FormError } from '../components/FormError.js';
 import { FormNotice } from '../components/FormNotice.js';
 import formStyles from '../styles/forms.module.css';
+import { accessMessages } from './access.messages.js';
 
 type Status = { kind: 'loading' } | { kind: 'redirect'; to: string } | { kind: 'no-organization' } | { kind: 'error'; message: string };
 
 export function SettingsTokensRedirect(): ReactElement {
+  const t = accessMessages();
   const [status, setStatus] = useState<Status>({ kind: 'loading' });
 
   useEffect(() => {
@@ -40,14 +42,14 @@ export function SettingsTokensRedirect(): ReactElement {
     };
   }, []);
 
-  if (status.kind === 'loading') return <LoadingState label="Redirigiendo…" />;
+  if (status.kind === 'loading') return <LoadingState label={t.redirecting} />;
   if (status.kind === 'redirect') return <Navigate to={status.to} replace />;
 
   if (status.kind === 'no-organization') {
     return (
       <FormNotice
-        title="Todavía no pertenecés a ninguna organización"
-        subtitle="Pedile a quien administra que te sume a una organización para gestionar tus tokens personales."
+        title={t.noOrganization.title}
+        subtitle={t.noOrganization.tokens}
       />
     );
   }

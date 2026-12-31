@@ -40,6 +40,8 @@ import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useProjectShellContext } from './ProjectShell.js';
 import { LinkFeatureModal } from './entrada/LinkFeatureModal.js';
 import { ItemDrawer } from './entrada/ItemDrawer.js';
+import { entradaMessages } from './entrada/entrada.messages.js';
+import { triageFailureText } from './entrada/triage-failure.js';
 import { Pagination } from './entrada/Pagination.js';
 import { RegisterFeedbackModal } from './entrada/RegisterFeedbackModal.js';
 import {
@@ -60,19 +62,25 @@ import {
 import { TriageActionModal, type TriageActionInput } from './entrada/TriageActionModal.js';
 import styles from './entrada/Entrada.module.css';
 
-const ESTADO_OPTIONS: readonly { value: EntradaEstado; label: string }[] = [
-  { value: 'todos', label: 'Todos' },
-  { value: 'new', label: 'Sin triar' },
-  { value: 'triaged', label: 'Triados' },
-  { value: 'dismissed', label: 'Descartados' },
-  { value: 'closed', label: 'Cerrados' },
-];
+function estadoOptions(): readonly { value: EntradaEstado; label: string }[] {
+  const t = entradaMessages();
+  return [
+    { value: 'todos', label: t.estadoAll },
+    { value: 'new', label: t.status.new },
+    { value: 'triaged', label: t.estadoTriaged },
+    { value: 'dismissed', label: t.estadoDismissed },
+    { value: 'closed', label: t.estadoClosed },
+  ];
+}
 
-const TIPO_OPTIONS: readonly { value: EntradaTipo; label: string }[] = [
-  { value: 'todos', label: 'Tipo: todos' },
-  { value: 'FB', label: 'Tipo: FB' },
-  { value: 'ART', label: 'Tipo: ART' },
-];
+function tipoOptions(): readonly { value: EntradaTipo; label: string }[] {
+  const t = entradaMessages();
+  return [
+    { value: 'todos', label: t.typeAll },
+    { value: 'FB', label: t.typeOf('FB') },
+    { value: 'ART', label: t.typeOf('ART') },
+  ];
+}
 
 /** The triage action waiting for its confirmation: one row (`ids` has one entry) or the batch selection. */
 interface PendingAction {
@@ -102,11 +110,12 @@ function AutomaticGroup({
   readonly onToggle: () => void;
   readonly children: ReactNode;
 }): ReactElement {
+  const t = entradaMessages();
   return (
-    <section className={styles.automaticGroup} aria-label="Ítems automáticos">
+    <section className={styles.automaticGroup} aria-label={t.automaticItems}>
       <button type="button" className={styles.automaticToggle} aria-expanded={open} onClick={onToggle}>
         {open ? <ChevronUp aria-hidden="true" size={16} /> : <ChevronDown aria-hidden="true" size={16} />}
-        Automáticos ({count})
+        {t.automatic(count)}
       </button>
       {open ? children : null}
     </section>
@@ -114,8 +123,9 @@ function AutomaticGroup({
 }
 
 function EntradaContent(): ReactElement {
+  const t = entradaMessages();
   const { orgSlug, projectSlug } = useProjectShellContext();
-  useDocumentTitle('Bandeja de entrada');
+  useDocumentTitle(t.title);
   const { show } = useToast();
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -198,24 +208,26 @@ function EntradaContent(): ReactElement {
     const id = pending.ids[0] ?? '';
     if (pending.mode === 'dismiss') {
       await dismissFeedback(orgSlug, projectSlug, id, { reason: input.reason });
-      finishAction(`${id} descartado`, 'success');
+      finishAction(t.dismissedToast(id), 'success');
       return;
     }
     const duplicateOf = input.duplicateOf ?? '';
     await markDuplicate(orgSlug, projectSlug, id, { duplicateOf });
-    finishAction(`${id} marcado como duplicado de ${duplicateOf}`, 'success');
+    finishAction(t.duplicateToast(id, duplicateOf), 'success');
   }
 
   async function runBatch(pending: PendingAction, input: TriageActionInput): Promise<void> {
     const result = await triageBatch(orgSlug, projectSlug, { action: pending.mode, ids: [...pending.ids], reason: input.reason, duplicateOf: input.duplicateOf });
-    const failures = result.results.filter((r) => !r.ok).map((r) => ({ id: r.id, error: r.error ?? 'error' }));
+    const failures = result.results
+      .filter((r) => !r.ok)
+      .map((r) => ({ id: r.id, error: triageFailureText(r.error ?? '') ?? t.failureGeneric }));
     // The toast clamps to one 480px line, so the reasons also go to a list that outlives it.
     setBatchFailures(failures);
     if (result.failed === 0) {
-      finishAction(`${result.ok} ítems ${pending.mode === 'dismiss' ? 'descartados' : 'marcados como duplicados'}`, 'success');
+      finishAction(t.batchDone(result.ok, pending.mode), 'success');
       return;
     }
-    finishAction(`${result.ok} actualizados; ${result.failed} no se pudieron actualizar: ${failures.map((f) => `${f.id} (${f.error})`).join(', ')}`, 'neutral');
+    finishAction(t.batchPartial(result.ok, result.failed, failures.map((f) => `${f.id} (${f.error})`).join(', ')), 'neutral');
   }
 
   async function handleActionConfirm(input: TriageActionInput): Promise<void> {
@@ -226,8 +238,11 @@ function EntradaContent(): ReactElement {
       if (action.batch) await runBatch(action, input);
       else await runSingle(action, input);
     } catch (err) {
-      if (err instanceof ApiClientError && err.status === PENDING_REPUBLISH_STATUS) {
-        setActionError(`${action.ids.join(', ')} tiene una copia de trabajo colaborativa activa: el ${action.mode === 'dismiss' ? 'descarte' : 'cambio'} se va a aplicar recién cuando se republique el documento.`);
+      const known = err instanceof ApiClientError ? triageFailureText(err.message) : null;
+      if (known !== null) {
+        setActionError(known);
+      } else if (err instanceof ApiClientError && err.status === PENDING_REPUBLISH_STATUS) {
+        setActionError(t.pendingRepublishAction(action.ids.join(', '), action.mode));
       } else {
         setActionError(errorMessage(err));
       }
@@ -242,7 +257,7 @@ function EntradaContent(): ReactElement {
     try {
       await submitFeedback(orgSlug, projectSlug, input);
       setRegisterOpen(false);
-      show('Feedback registrado', { tone: 'success' });
+      show(t.feedbackRegistered, { tone: 'success' });
       listQuery.retry();
     } catch (err) {
       setRegisterError(errorMessage(err));
@@ -253,20 +268,20 @@ function EntradaContent(): ReactElement {
 
   function handleLinked(featureId: string): void {
     setLinkTarget(undefined);
-    show(`Feedback enlazado a ${featureId}`, { tone: 'success' });
+    show(t.feedbackLinked(featureId), { tone: 'success' });
     listQuery.retry();
   }
 
   const columns: readonly DataTableColumn<InboxItemDto>[] = [
     {
       key: 'select',
-      header: 'Seleccionar',
+      header: t.select,
       render: (item) => (
         <input
           type="checkbox"
           className={styles.checkbox}
           name={`select-${item.id}`}
-          aria-label={`Seleccionar ${item.id}`}
+          aria-label={t.selectItem(item.id)}
           checked={selected.has(item.id)}
           onClick={(event) => event.stopPropagation()}
           onChange={() => toggleSelected(item.id)}
@@ -274,13 +289,13 @@ function EntradaContent(): ReactElement {
       ),
       width: '96px',
     },
-    { key: 'id', header: 'Id', render: (item) => <IdTag id={item.id} />, sortValue: (item) => item.id, width: '96px' },
-    { key: 'kind', header: 'Tipo', render: (item) => item.kind, sortValue: (item) => item.kind, width: '64px' },
-    { key: 'title', header: 'Título', render: (item) => item.title },
-    { key: 'source', header: 'Fuente', render: (item) => item.source, sortValue: (item) => item.source, width: '140px' },
+    { key: 'id', header: t.id, render: (item) => <IdTag id={item.id} />, sortValue: (item) => item.id, width: '96px' },
+    { key: 'kind', header: t.type, render: (item) => item.kind, sortValue: (item) => item.kind, width: '64px' },
+    { key: 'title', header: t.itemTitle, render: (item) => item.title },
+    { key: 'source', header: t.source, render: (item) => item.source, sortValue: (item) => item.source, width: '140px' },
     {
       key: 'receivedAt',
-      header: 'Recibido',
+      header: t.received,
       render: (item) => (
         <time className={`${styles.date} num`} dateTime={item.receivedAt}>
           {formatReceivedDate(item.receivedAt)}
@@ -291,7 +306,7 @@ function EntradaContent(): ReactElement {
     },
     {
       key: 'status',
-      header: 'Estado',
+      header: t.state,
       render: (item) => (
         <span className={styles.status}>
           {item.status === 'new' ? <span className={styles.statusDotNew} aria-hidden="true" /> : null}
@@ -303,7 +318,7 @@ function EntradaContent(): ReactElement {
     },
     {
       key: 'actions',
-      header: 'Acciones',
+      header: t.actions,
       render: (item) =>
         item.status === 'dismissed' || item.status === 'duplicate' ? null : (
           <div className={styles.rowActions}>
@@ -312,38 +327,38 @@ function EntradaContent(): ReactElement {
                 type="button"
                 variant="primary"
                 size="sm"
-                aria-label={`Enlazar ${item.id} a una feature`}
+                aria-label={t.linkItem(item.id)}
                 onClick={(event) => {
                   event.stopPropagation();
                   setLinkTarget(item);
                 }}
               >
-                Enlazar a feature
+                {t.linkToFeature}
               </Button>
             ) : null}
             <Button
               type="button"
               variant="secondary"
               size="sm"
-              aria-label={`Descartar ${item.id}`}
+              aria-label={t.dismissItem(item.id)}
               onClick={(event) => {
                 event.stopPropagation();
                 openAction('dismiss', [item.id], false);
               }}
             >
-              Descartar
+              {t.dismiss}
             </Button>
             <Button
               type="button"
               variant="secondary"
               size="sm"
-              aria-label={`Marcar duplicado ${item.id}`}
+              aria-label={t.markDuplicateItem(item.id)}
               onClick={(event) => {
                 event.stopPropagation();
                 openAction('duplicate', [item.id], false);
               }}
             >
-              Marcar duplicado
+              {t.markDuplicate}
             </Button>
           </div>
         ),
@@ -353,45 +368,45 @@ function EntradaContent(): ReactElement {
 
   if (listQuery.status === 'cargando') return <Skeleton rows={6} columns={5} />;
   if (listQuery.status === 'error') {
-    return <ErrorState title="No pudimos cargar la bandeja de entrada" body={errorMessage(listQuery.error)} onRetry={listQuery.retry} />;
+    return <ErrorState title={t.loadFailed} body={errorMessage(listQuery.error)} onRetry={listQuery.retry} />;
   }
 
   return (
     <div className={styles.page}>
       <PageHeader
-        title="Bandeja de entrada"
-        subtitle="Feedback y artifacts que todavía no justifican una feature"
+        title={t.title}
+        subtitle={t.subtitle}
         actions={
           <Button type="button" variant="secondary" onClick={() => setRegisterOpen(true)}>
-            Registrar feedback
+            {t.registerFeedback}
           </Button>
         }
       />
 
       {items.length === 0 ? (
-        <EmptyState title="Todavía no hay feedback ni artifacts para este proyecto" />
+        <EmptyState title={t.empty} />
       ) : (
         <div className={styles.body}>
           <p className="visually-hidden" role="status" aria-live="polite">
-            {selected.size > 0 ? `${selected.size} ítems seleccionados` : ''}
+            {selected.size > 0 ? t.selectedAnnouncement(selected.size) : ''}
           </p>
           <div className={styles.filtersBar}>
             <FilterChips
-              label="Estado"
+              label={t.state}
               value={query.estado}
               onChange={(value) => updateQuery({ estado: value as EntradaEstado, page: 1 })}
-              options={ESTADO_OPTIONS.map((option) => ({ value: option.value, label: option.label, count: counts[option.value] }))}
+              options={estadoOptions().map((option) => ({ value: option.value, label: option.label, count: counts[option.value] }))}
             />
             <div className={styles.selectWrapper}>
               <select
                 id="entrada-tipo"
                 name="tipo"
-                aria-label="Tipo"
+                aria-label={t.type}
                 className={styles.select}
                 value={query.tipo}
                 onChange={(event: ChangeEvent<HTMLSelectElement>) => updateQuery({ tipo: event.target.value as EntradaTipo, page: 1 })}
               >
-                {TIPO_OPTIONS.map((option) => (
+                {tipoOptions().map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>
@@ -401,18 +416,18 @@ function EntradaContent(): ReactElement {
             </div>
             <div className={styles.selectWrapper}>
               <SelectField
-                label="Fuente"
+                label={t.source}
                 hideLabel
                 value={query.fuente}
-                options={[{ value: ALL_SOURCES, label: 'Todas las fuentes' }, ...sources.map((source) => ({ value: source, label: source }))]}
+                options={[{ value: ALL_SOURCES, label: t.allSources }, ...sources.map((source) => ({ value: source, label: source }))]}
                 onChange={(value) => updateQuery({ fuente: value, page: 1 })}
               />
             </div>
             <div className={styles.searchWrapper}>
               <SearchField
-                label="Buscar en la bandeja"
+                label={t.searchLabel}
                 value={query.q}
-                placeholder="Buscar por id, título o texto"
+                placeholder={t.searchPlaceholder}
                 onChange={(value) => updateQuery({ q: value, page: 1 })}
               />
             </div>
@@ -420,21 +435,21 @@ function EntradaContent(): ReactElement {
 
           {selected.size > 0 ? (
             <div className={styles.batchBar}>
-              <span className={styles.batchCount}>{selected.size} seleccionados</span>
+              <span className={styles.batchCount}>{t.selectedCount(selected.size)}</span>
               <Button type="button" variant="secondary" size="sm" onClick={() => openAction('dismiss', selectedIds, true)}>
-                Descartar seleccionados
+                {t.dismissSelected}
               </Button>
               <Button type="button" variant="secondary" size="sm" onClick={() => openAction('duplicate', selectedIds, true)}>
-                Marcar duplicados
+                {t.markDuplicates}
               </Button>
               <Button type="button" variant="secondary" size="sm" onClick={() => setSelected(new Set())}>
-                Limpiar selección
+                {t.clearSelection}
               </Button>
             </div>
           ) : null}
 
           {batchFailures.length > 0 ? (
-            <ul aria-label="Ítems que no se pudieron actualizar" className={styles.batchFailures}>
+            <ul aria-label={t.failuresLabel} className={styles.batchFailures}>
               {batchFailures.map((failure) => (
                 <li key={failure.id}>
                   <IdTag id={failure.id} /> — {failure.error}
@@ -444,7 +459,7 @@ function EntradaContent(): ReactElement {
           ) : null}
 
           <DataTable
-            caption="Bandeja de entrada"
+            caption={t.title}
             columns={columns}
             rows={rows}
             getRowId={(item) => item.id}
@@ -458,9 +473,7 @@ function EntradaContent(): ReactElement {
             emptyState={
               <EmptyState
                 title={
-                  matchCount === 0
-                    ? 'Ningún ítem coincide con estos filtros'
-                    : 'Los ítems que coinciden son automáticos; mirá el bloque de abajo'
+                  matchCount === 0 ? t.noMatch : t.onlyAutomaticMatch
                 }
               />
             }
@@ -476,14 +489,14 @@ function EntradaContent(): ReactElement {
 
           {serverTotal > items.length ? (
             <p className={styles.truncatedNote}>
-              Se muestran los primeros {items.length} de {serverTotal} ítems.
+              {t.truncated(items.length, serverTotal)}
             </p>
           ) : null}
 
           {list.automatic.length > 0 ? (
             <AutomaticGroup count={list.automatic.length} open={automaticOpen} onToggle={() => setAutomaticOpen((open) => !open)}>
               <DataTable
-                caption="Ítems automáticos"
+                caption={t.automaticItems}
                 columns={columns}
                 rows={list.automatic}
                 getRowId={(item) => item.id}
@@ -503,7 +516,7 @@ function EntradaContent(): ReactElement {
         <TriageActionModal
           mode={action.mode}
           ids={action.ids}
-          targetLabel={!action.batch ? (action.ids[0] ?? '') : `${action.ids.length} ítems seleccionados`}
+          targetLabel={!action.batch ? (action.ids[0] ?? '') : t.selectedItems(action.ids.length)}
           submitting={actionSubmitting}
           error={actionError}
           onClose={closeAction}

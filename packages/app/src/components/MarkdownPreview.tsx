@@ -26,6 +26,7 @@
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import type { ReactElement } from 'react';
+import { documentMessages } from './document.messages.js';
 
 interface UrlTransformNode {
   tagName: string;
@@ -55,7 +56,7 @@ const components: Components = {
   ),
   input: ({ type, checked, ...rest }) =>
     type === 'checkbox' ? (
-      <input {...rest} type="checkbox" checked={checked} aria-label={checked ? 'Tarea completada' : 'Tarea pendiente'} />
+      <input {...rest} type="checkbox" checked={checked} aria-label={checked ? documentMessages().preview.taskDone : documentMessages().preview.taskPending} />
     ) : (
       <input {...rest} type={type} checked={checked} />
     ),

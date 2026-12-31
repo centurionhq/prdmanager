@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CatalogEntry } from '@prdm/contracts';
 import { ApiClientError } from '../../src/api/api-client-error.js';
 import * as api from '../../src/api/catalog.js';
+import { setLocale } from '../../src/i18n/locale.js';
 import { CatalogList } from '../../src/routes/construir/catalog/CatalogList.js';
 
 const entry = (over: Partial<CatalogEntry>): CatalogEntry => ({ id: 'a', type: 'skill', name: 'Panel', when: 'Cifras', kinds: [], tools: [], status: 'ready', reason: null, origin: 'own', ...over });
@@ -55,5 +56,15 @@ describe('CatalogList (WO-1033)', () => {
     show();
     await userEvent.click(await screen.findByRole('button', { name: 'Reintentar' }));
     expect(await screen.findByText('Todavía no hay fichas')).toBeTruthy();
+  });
+
+  it('searches what the row shows in the language of the person (WO-1385)', async () => {
+    setLocale('en');
+    vi.spyOn(api, 'getCatalog').mockResolvedValue({ entries: [PANEL, VIDEO] });
+    show();
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search the catalog' }).catch(() => screen.findByRole('textbox', { name: 'Search the catalog' })), 'external provider');
+    await userEvent.click(screen.getByRole('button', { name: 'Show unavailable' }));
+    expect(names()).toEqual([expect.stringContaining('PromptNeeds an external providerView')]);
+    setLocale('es');
   });
 });

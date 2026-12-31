@@ -13,6 +13,7 @@ import { SLIDE_KEYS, stepSlide, type Slide, type SlideStep } from './deck-source
 import styles from './Deck.module.css';
 import { SlideNotes } from './SlideNotes.js';
 import { usePreviewUrl } from './use-preview-url.js';
+import { deckMessages } from './deck.messages.js';
 
 export interface DeckViewProps {
   readonly orgSlug: string;
@@ -85,36 +86,37 @@ export function DeckView({ orgSlug, projectSlug, designId, revision, slides, sta
   }, []);
 
   if (!slide) return null;
+  const t = deckMessages();
   const next = slides[slide.number];
 
   return (
-    <div ref={view} className={styles.presenter} role="group" aria-label="Presentación" tabIndex={-1}>
+    <div ref={view} className={styles.presenter} role="group" aria-label={t.presentation} tabIndex={-1}>
       <div className={styles.presenterHead}>
-        <h2 className={styles.title}>Vista del orador</h2>
+        <h2 className={styles.title}>{t.speakerView}</h2>
         <span className={styles.time}>
-          {slide.number} de {slides.length} · <time>{clock(seconds)}</time>
+          {t.position(slide.number, slides.length)} · <time>{clock(seconds)}</time>
         </span>
         <Button size="sm" onClick={() => window.open(`${projectBasePath(orgSlug, projectSlug)}/construir/proyeccion/${encodeURIComponent(designId)}`, 'cn-proyeccion', 'noopener')}>
-          Abrir proyección
+          {t.openProjection}
         </Button>
         <Button size="sm" variant="ghost" onClick={onExit}>
-          Salir
+          {t.exit}
         </Button>
       </div>
       {address.error !== null ? (
         <p role="alert" className={styles.hint}>
-          No pudimos cargar la presentación: {errorMessage(address.error)}
+          {t.loadFailed(errorMessage(address.error))}
         </p>
       ) : null}
       {address.data ? (
-        <SlideFrame src={address.data} title={`Diapositiva ${slide.number} en un marco aislado`} slideId={slide.id} presenting active onMessage={(message) => (message.type === 'slide-key' ? step(message.to) : message.type === 'escape' ? onExit() : undefined)} />
+        <SlideFrame src={address.data} title={t.slideFrame(slide.number)} slideId={slide.id} presenting active onMessage={(message) => (message.type === 'slide-key' ? step(message.to) : message.type === 'escape' ? onExit() : undefined)} />
       ) : null}
       <SlideNavigator number={slide.number} total={slides.length} onStep={step} />
       <div className={styles.below}>
         {next && address.data ? (
           <div className={styles.next}>
-            <h3 className={styles.label}>Sigue</h3>
-            <SlideFrame src={address.data} title={`Sigue: diapositiva ${next.number} en un marco aislado`} slideId={next.id} />
+            <h3 className={styles.label}>{t.next}</h3>
+            <SlideFrame src={address.data} title={t.nextFrame(next.number)} slideId={next.id} />
           </div>
         ) : null}
         <SlideNotes notes={slide.notes} />

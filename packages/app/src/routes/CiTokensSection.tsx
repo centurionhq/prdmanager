@@ -23,8 +23,10 @@ import { TokenCreateForm } from '../components/TokenCreateForm.js';
 import { TokenSecretPanel } from '../components/TokenSecretPanel.js';
 import { TokenTable } from '../components/TokenTable.js';
 import styles from './TokensScreen.module.css';
+import { ajustesMessages } from './ajustes.messages.js';
 
 export function CiTokensSection({ orgSlug, projectSlug }: { orgSlug: string; projectSlug: string }): ReactElement {
+  const t = ajustesMessages().tokens;
   const [tokens, setTokens] = useState<TokenSummaryDto[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [justCreated, setJustCreated] = useState<CreatedTokenResponse | null>(null);
@@ -76,12 +78,12 @@ export function CiTokensSection({ orgSlug, projectSlug }: { orgSlug: string; pro
   return (
     <div className={styles.screen}>
       <SectionHeader
-        title="Tokens de CI"
-        subtitle="La baseline oficial depende de la rama por defecto del proyecto y de un token de CI verificado por OIDC."
+        title={t.ciTitle}
+        subtitle={t.ciSubtitle}
         actions={
           creating ? null : (
             <Button type="button" variant="primary" onClick={() => setCreating(true)}>
-              Crear token
+              {t.create}
             </Button>
           )
         }
@@ -93,11 +95,11 @@ export function CiTokensSection({ orgSlug, projectSlug }: { orgSlug: string; pro
 
       <ConfirmDialog
         open={revokeTarget !== null}
-        title="Revocar token"
-        description="Deja de funcionar de inmediato. Si lo usa tu pipeline, vas a tener que generar uno nuevo y actualizar el secreto. No se puede deshacer."
+        title={t.revoke}
+        description={t.ciRevokeDescription}
         resource={revokeTarget ? { name: revokeTarget.name, meta: tokenResourceMeta(revokeTarget) } : undefined}
-        confirmLabel="Revocar token"
-        busyLabel="Revocando"
+        confirmLabel={t.revoke}
+        busyLabel={t.revoking}
         error={revokeError}
         pending={revoking}
         onConfirm={() => {

@@ -393,8 +393,13 @@ async fn profile(State(state): State<AppState>, session: Session) -> Reply {
             .bind(&session.user_id)
             .fetch_optional(state.pool())
             .await?;
+    let locale: Option<String> =
+        sqlx::query_scalar("SELECT locale FROM user_locale WHERE user_id = $1")
+            .bind(&session.user_id)
+            .fetch_optional(state.pool())
+            .await?;
     Ok(Json(
-        json!({ "handle": handle, "workProfile": work_profile }),
+        json!({ "handle": handle, "workProfile": work_profile, "locale": locale }),
     ))
 }
 

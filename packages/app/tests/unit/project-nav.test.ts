@@ -14,7 +14,7 @@ describe('buildPrimaryNav', () => {
     expect(items.map((item) => item.to)).toEqual([
       '/o/acme/p/factory',
       '/o/acme/p/factory/arbol',
-      '/o/acme/p/factory/documents',
+      '/o/acme/p/factory/documentos',
       '/o/acme/p/factory/ordenes',
       '/o/acme/p/factory/drift',
       '/o/acme/p/factory/entrada',

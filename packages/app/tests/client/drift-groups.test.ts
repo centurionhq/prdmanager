@@ -3,7 +3,7 @@ import type { DriftIssueDto } from '@prdm/contracts';
 import {
   EMPTY_FILTERS,
   PAGE_SIZE,
-  SUBGROUP_NO_BLUEPRINT_LABEL,
+  noBlueprintLabel,
   acknowledgeTargetFor,
   acknowledgeableTargets,
   filterIssues,
@@ -54,7 +54,7 @@ describe('subgroupLabel', () => {
     expect(subgroupLabel('SDD-012')).toBe('SDD-012');
   });
   test('falls back to the explicit "Sin blueprint" label', () => {
-    expect(subgroupLabel(null)).toBe(SUBGROUP_NO_BLUEPRINT_LABEL);
+    expect(subgroupLabel(null)).toBe(noBlueprintLabel());
   });
 });
 
@@ -81,7 +81,7 @@ describe('groupIssues', () => {
     const last = group.subgroups.at(-1);
 
     expect(last?.blueprintId).toBeNull();
-    expect(last?.label).toBe(SUBGROUP_NO_BLUEPRINT_LABEL);
+    expect(last?.label).toBe(noBlueprintLabel());
     expect(last?.issues).toHaveLength(6);
     expect(last?.issues.every((i) => i.blueprintId === null)).toBe(true);
     // No issue is lost, none is mixed into an attributed subgroup.
@@ -218,6 +218,11 @@ describe('filterIssues', () => {
     expect(filterIssues(issues, { ...EMPTY_FILTERS, query: 'PRD-041.MD' })).toHaveLength(1);
     expect(filterIssues(issues, { ...EMPTY_FILTERS, query: 'adr-004' }).map((i) => i.nodeId)).toEqual(['ADR-004']);
     expect(filterIssues(issues, { ...EMPTY_FILTERS, query: 'sdd-012' })).toHaveLength(1);
+  });
+
+  test('query matches the translated text the row shows, not the raw engine message (FB-300)', () => {
+    expect(filterIssues(issues, { ...EMPTY_FILTERS, query: 'codigo' }).length).toBeGreaterThan(0);
+    expect(filterIssues(issues, { ...EMPTY_FILTERS, query: 'out of sync' })).toHaveLength(0);
   });
 
   test('a blank or whitespace-only query does not filter', () => {

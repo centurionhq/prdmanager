@@ -9,6 +9,7 @@ import { errorMessage } from '../../api/error-message.js';
 import { Button } from '../../components/index.js';
 import { forkedFrom } from '../../components/ConversationList/ConversationList.js';
 import styles from './ForkAction.module.css';
+import { construirMessages } from './construir.messages.js';
 
 export interface ForkActionProps {
   readonly orgSlug: string;
@@ -19,8 +20,8 @@ export interface ForkActionProps {
 }
 
 function reason(error: unknown): string {
-  if (error instanceof ApiClientError && error.status === 429) return 'Llegaste al máximo de bifurcaciones por ahora.';
-  if (error instanceof ApiClientError && error.status === 409) return 'Hasta ese mensaje no hay nada completo para copiar.';
+  if (error instanceof ApiClientError && error.status === 429) return construirMessages().forkLimit;
+  if (error instanceof ApiClientError && error.status === 409) return construirMessages().forkNothing;
   return errorMessage(error);
 }
 
@@ -44,7 +45,7 @@ export function ForkAction({ orgSlug, projectSlug, conversationId, messageId, on
         if (here.current) onForked(copy.id);
       },
       (refusal: unknown) => {
-        setError(`No se pudo bifurcar: ${reason(refusal)}`);
+        setError(construirMessages().forkFailed(reason(refusal)));
         setBusy(false);
       },
     );
@@ -53,7 +54,7 @@ export function ForkAction({ orgSlug, projectSlug, conversationId, messageId, on
   return (
     <div className={styles.fork}>
       <Button size="sm" onClick={fork} disabled={busy}>
-        Bifurcar desde acá
+        {construirMessages().fork}
       </Button>
       {error ? (
         <p role="alert" className={styles.error}>
@@ -91,9 +92,9 @@ export function ForkNotice({ orgSlug, projectSlug, forkedFromId, onOpen }: ForkN
   return (
     <div className={styles.notice}>
       <strong>{origin}</strong>
-      <p className={styles.lead}>Las propuestas pendientes no se copian y no gasta cupo.</p>
+      <p className={styles.lead}>{construirMessages().forkPending}</p>
       <Button size="sm" variant="ghost" onClick={() => onOpen(forkedFromId)}>
-        Ir a la original
+        {construirMessages().goToOriginal}
       </Button>
     </div>
   );

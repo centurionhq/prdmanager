@@ -8,6 +8,7 @@ import { editSlides } from '../../../api/design.js';
 import { errorMessage } from '../../../api/error-message.js';
 import { Button } from '../../../components/Button/Button.js';
 import type { Slide } from './deck-source.js';
+import { deckMessages } from './deck.messages.js';
 
 export interface SlideChange {
   readonly designId: string;
@@ -62,20 +63,21 @@ export interface DeckEditProps {
 }
 
 export function DeckEdit({ slide, total, busy, onRun }: DeckEditProps): ReactElement {
+  const t = deckMessages();
   const move = (to: number): void => onRun({ kind: 'move', slideId: slide.id, to });
   return (
     <>
       <Button size="sm" disabled={busy || slide.number === 1} onClick={() => move(slide.number - 1)}>
-        Subir (Alt+↑)
+        {t.up}
       </Button>
       <Button size="sm" disabled={busy || slide.number >= total} onClick={() => move(slide.number + 1)}>
-        Bajar (Alt+↓)
+        {t.down}
       </Button>
       <Button size="sm" disabled={busy} onClick={() => onRun({ kind: 'duplicate', slideId: slide.id })}>
-        Duplicar
+        {t.duplicate}
       </Button>
       <Button size="sm" variant="destructive" disabled={busy || total === 1} onClick={() => onRun({ kind: 'delete', slideId: slide.id })}>
-        Borrar
+        {t.delete}
       </Button>
     </>
   );

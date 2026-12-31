@@ -12,6 +12,7 @@ import type { TokenSummaryDto } from '@prdm/contracts';
 import { formatDate } from '../lib/format-date.js';
 import { Button, DataTable, EmptyState, IdTag, type DataTableColumn } from './index.js';
 import styles from './TokenTable.module.css';
+import { tokenMessages } from './tokens.messages.js';
 
 type TokenState = 'activo' | 'vencido' | 'revocado';
 
@@ -21,17 +22,16 @@ function stateOf(token: TokenSummaryDto): TokenState {
   return 'activo';
 }
 
-const STATE_LABEL: Readonly<Record<TokenState, string>> = { activo: 'Activo', vencido: 'Vencido', revocado: 'Revocado' };
-
 export function TokenTable({ tokens, onRevoke }: { tokens: TokenSummaryDto[]; onRevoke: (token: TokenSummaryDto) => void }): ReactElement {
+  const t = tokenMessages();
   if (tokens.length === 0) {
-    return <EmptyState title="Todavía no hay tokens." body="Cuando crees uno, aparece acá con su alcance y su vencimiento." />;
+    return <EmptyState title={t.emptyTitle} body={t.emptyBody} />;
   }
 
   const columns: readonly DataTableColumn<TokenSummaryDto>[] = [
     {
       key: 'name',
-      header: 'Nombre',
+      header: t.name,
       render: (token) => (
         <span className={styles.name}>
           <span className={styles.nameMain}>{token.name}</span>
@@ -40,10 +40,10 @@ export function TokenTable({ tokens, onRevoke }: { tokens: TokenSummaryDto[]; on
       ),
       sortValue: (token) => token.name,
     },
-    { key: 'prefix', header: 'Prefijo', render: (token) => <IdTag id={token.prefix} tone="muted" /> },
+    { key: 'prefix', header: t.prefix, render: (token) => <IdTag id={token.prefix} tone="muted" /> },
     {
       key: 'scopes',
-      header: 'Alcance',
+      header: t.scope,
       stack: 'block',
       render: (token) => (
         <span className={styles.scopes}>
@@ -55,21 +55,21 @@ export function TokenTable({ tokens, onRevoke }: { tokens: TokenSummaryDto[]; on
         </span>
       ),
     },
-    { key: 'expires', header: 'Vence', render: (token) => formatDate(token.expiresAt), sortValue: (token) => token.expiresAt },
-    { key: 'used', header: 'Último uso', render: (token) => (token.lastUsedAt ? formatDate(token.lastUsedAt) : 'Sin usar') },
-    { key: 'state', header: 'Estado', render: (token) => STATE_LABEL[stateOf(token)] },
+    { key: 'expires', header: t.expires, render: (token) => formatDate(token.expiresAt), sortValue: (token) => token.expiresAt },
+    { key: 'used', header: t.lastUsed, render: (token) => (token.lastUsedAt ? formatDate(token.lastUsedAt) : t.neverUsed) },
+    { key: 'state', header: t.status, render: (token) => t.state[stateOf(token)] },
     {
       key: 'actions',
-      header: 'Acciones',
+      header: t.actions,
       align: 'end',
       render: (token) =>
         token.revokedAt ? null : (
-          <Button type="button" variant="destructive" size="sm" aria-label={`Revocar ${token.name}`} onClick={() => onRevoke(token)}>
-            Revocar
+          <Button type="button" variant="destructive" size="sm" aria-label={t.revokeNamed(token.name)} onClick={() => onRevoke(token)}>
+            {t.revoke}
           </Button>
         ),
     },
   ];
 
-  return <DataTable caption="Tokens" columns={columns} rows={tokens} getRowId={(token) => token.id} />;
+  return <DataTable caption={t.caption} columns={columns} rows={tokens} getRowId={(token) => token.id} />;
 }

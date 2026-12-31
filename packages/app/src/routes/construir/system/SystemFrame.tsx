@@ -9,6 +9,7 @@ import { useLoad } from '../use-load.js';
 import { systemError } from './system-errors.js';
 import styles from './System.module.css';
 import type { SystemStudio } from './use-system-studio.js';
+import { systemMessages } from './system.messages.js';
 
 export interface SystemFrameProps {
   readonly studio: SystemStudio;
@@ -21,5 +22,5 @@ export function SystemFrame({ studio, id, version, name }: SystemFrameProps): Re
   const key = `${id}:${version}`;
   const preview = useLoad(key, () => previewSystem(studio.orgSlug, studio.projectSlug, id));
   if (preview.dataKey !== key) return preview.error ? <p className={styles.note}>{systemError(preview.error)}</p> : <Skeleton rows={3} />;
-  return <iframe key={key} className={styles.frame} title={`Vista previa aislada de «${name}»`} src={preview.data!.url} sandbox="allow-scripts" referrerPolicy="no-referrer" />;
+  return <iframe key={key} className={styles.frame} title={systemMessages().isolatedPreview(name)} src={preview.data!.url} sandbox="allow-scripts" referrerPolicy="no-referrer" />;
 }

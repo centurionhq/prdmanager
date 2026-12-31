@@ -7,6 +7,7 @@ import { AGENT_USER_MESSAGE_MAX_LENGTH, type ConstruirCard, type ConstruirCardAn
 import { Button } from '../Button/Button';
 import styles from './QuestionCard.module.css';
 import { CONSTRUIR_KINDS } from '../../lib/construir-kinds.js';
+import { cardMessages } from '../cards.messages.js';
 
 export interface QuestionCardProps {
   /** Design system, export and import cards have their own components: they are not drawn here. */
@@ -47,7 +48,7 @@ interface QuestionProps {
 }
 
 function Question({ question, draft, disabled, onChange }: QuestionProps): ReactElement {
-  const textLabel = `${question.options.length > 0 ? 'Otra respuesta' : 'Tu respuesta'}: ${question.prompt}`;
+  const textLabel = `${question.options.length > 0 ? cardMessages().otherAnswer : cardMessages().yourAnswer}: ${question.prompt}`;
 
   return (
     <fieldset className={styles.question} disabled={disabled}>
@@ -63,7 +64,7 @@ function Question({ question, draft, disabled, onChange }: QuestionProps): React
               onClick={() => onChange(toggle(draft, option.id, question.multiple === true))}
             >
               <span>{option.label}</span>
-              {option.id === question.recommendedOptionId ? <span className={styles.recommended}>Recomendada</span> : null}
+              {option.id === question.recommendedOptionId ? <span className={styles.recommended}>{cardMessages().recommended}</span> : null}
               {option.description ? <span className={styles.description}>{option.description}</span> : null}
             </button>
           ))}
@@ -72,7 +73,7 @@ function Question({ question, draft, disabled, onChange }: QuestionProps): React
       <input
         className={styles.text}
         aria-label={textLabel}
-        placeholder={question.options.length > 0 ? 'O escribí otra respuesta' : 'Escribí tu respuesta'}
+        placeholder={question.options.length > 0 ? cardMessages().writeOther : cardMessages().write}
         maxLength={AGENT_USER_MESSAGE_MAX_LENGTH}
         value={draft.text}
         onChange={(event) => onChange({ text: event.target.value, optionIds: event.target.value === '' ? draft.optionIds : [] })}
@@ -100,9 +101,9 @@ function Questions({ card, onAnswer, disabled }: { card: QuestionsCard; onAnswer
   return (
     <form aria-labelledby={titleId} className={styles.card} onSubmit={handleSubmit}>
       <div className={styles.header}>
-        <strong id={titleId}>{count === 1 ? 'Una pregunta' : `${count} preguntas`} antes de escribir</strong>
+        <strong id={titleId}>{cardMessages().beforeWriting(count)}</strong>
         <span className={styles.count}>
-          {answers.length} de {count}
+          {cardMessages().answered(answers.length, count)}
         </span>
       </div>
       {card.questions.map((question) => (
@@ -114,59 +115,53 @@ function Questions({ card, onAnswer, disabled }: { card: QuestionsCard; onAnswer
           onChange={(draft) => setDrafts((previous) => ({ ...previous, [question.id]: draft }))}
         />
       ))}
-      <p className={styles.hint}>Lo que no sepas queda como pregunta abierta.</p>
+      <p className={styles.hint}>{cardMessages().openQuestion}</p>
       <div className={styles.actions}>
         {hasRecommendation ? (
           <Button disabled={disabled} onClick={() => onAnswer({ cardId: card.id, kind: 'questions', answers: withRecommended })}>
-            Usar lo recomendado
+            {cardMessages().useRecommended}
           </Button>
         ) : null}
         <Button type="submit" variant="primary" disabled={disabled || answers.length === 0}>
-          Responder
+          {cardMessages().answer}
         </Button>
       </div>
     </form>
   );
 }
 
-const DESIGN_KINDS: Readonly<Record<Extract<ConfirmCard, { action: 'generate_design' }>['designKind'], string>> = {
-  web_prototype: 'prototipo web',
-  mobile_app: 'app móvil',
-  wireframe: 'wireframe',
-  dashboard: 'tablero',
-  landing: 'página de presentación',
-  document: 'documento maquetado',
-  deck: 'presentación',
-  graphic: 'pieza gráfica',
-  email: 'correo',
-};
+type DesignKind = Extract<ConfirmCard, { action: 'generate_design' }>['designKind'];
+
+const designKind = (kind: DesignKind): string => cardMessages().designKinds[kind];
 
 /** What the draft will be born linked to, one line each: it is part of what the person confirms. */
 function linksText(card: Extract<ConfirmCard, { action: 'create_draft' }>): string | null {
-  const parents = [card.initiativeId, card.prdId].filter(Boolean).join(' y ');
+  const t = cardMessages();
+  const parents = [card.initiativeId, card.prdId].filter(Boolean).join(t.and);
   const lines = [
-    parents && `Cuelga de ${parents}`,
-    card.passageException && `Sin PRD: ${card.passageException}`,
-    card.architects && `Diseña ${card.architects.join(', ')}`,
-    card.impactsPaths && `Rutas que gobierna: ${card.impactsPaths.join(', ')}`,
-    card.justifiedBy && `Justificado por ${card.justifiedBy.join(', ')}`,
-    card.providesContextFor && `Da contexto a ${card.providesContextFor.join(', ')}`,
+    parents && t.hangsFrom(parents),
+    card.passageException && t.noPrd(card.passageException),
+    card.architects && t.designs(card.architects.join(', ')),
+    card.impactsPaths && t.governs(card.impactsPaths.join(', ')),
+    card.justifiedBy && t.justifiedBy(card.justifiedBy.join(', ')),
+    card.providesContextFor && t.contextFor(card.providesContextFor.join(', ')),
   ].filter(Boolean);
   return lines.length > 0 ? lines.join('\n') : null;
 }
 
 function confirmCopy(card: ConfirmCard): { heading: string; body: string | null; accept: string } {
+  const t = cardMessages();
   if (card.action === 'generate_design') {
     return card.designId
-      ? { heading: 'Cambiar el diseño', body: card.brief, accept: 'Cambiar diseño' }
-      : { heading: `Generar un diseño: ${DESIGN_KINDS[card.designKind]}`, body: card.brief, accept: 'Generar diseño' };
+      ? { heading: t.changeDesignHeading, body: card.brief, accept: t.changeDesign }
+      : { heading: t.generateDesignHeading(designKind(card.designKind)), body: card.brief, accept: t.generateDesign };
   }
   if (card.action === 'generate_variants') {
-    const each = card.variants.map((variant, at) => `Variante ${'ABC'[at]}, ${variant.name}: ${variant.brief}`);
-    return { heading: `${card.variants.length} variantes de un diseño: ${DESIGN_KINDS[card.designKind]}`, body: [card.brief, ...each].join('\n'), accept: 'Generar variantes' };
+    const each = card.variants.map((variant, at) => t.variant('ABC'[at] ?? '', variant.name, variant.brief));
+    return { heading: t.variantsHeading(card.variants.length, designKind(card.designKind)), body: [card.brief, ...each].join('\n'), accept: t.generateVariants };
   }
-  if (card.action === 'create_feedback') return { heading: 'Registrar en la bandeja de entrada', body: card.body, accept: 'Registrar' };
-  return { heading: CONSTRUIR_KINDS[card.documentKind].heading, body: linksText(card), accept: 'Crear borrador' };
+  if (card.action === 'create_feedback') return { heading: t.registerHeading, body: card.body, accept: t.register };
+  return { heading: CONSTRUIR_KINDS[card.documentKind].heading, body: linksText(card), accept: t.createDraft };
 }
 
 function Confirmation({ card, onAnswer, disabled }: { card: ConfirmCard; onAnswer: QuestionCardProps['onAnswer']; disabled: boolean }): ReactElement {
@@ -180,9 +175,9 @@ function Confirmation({ card, onAnswer, disabled }: { card: ConfirmCard; onAnswe
       <strong id={headingId}>{heading}</strong>
       <p className={styles.title}>{card.title}</p>
       {body ? <p className={styles.body}>{body}</p> : null}
-      <p className={styles.hint}>No se crea nada hasta que confirmes.</p>
+      <p className={styles.hint}>{cardMessages().nothingYet}</p>
       <div className={styles.actions}>
-        <Button onClick={() => onAnswer({ cardId: card.id, kind: 'confirm', confirmed: false })}>Ahora no</Button>
+        <Button onClick={() => onAnswer({ cardId: card.id, kind: 'confirm', confirmed: false })}>{cardMessages().notNow}</Button>
         <Button variant="primary" onClick={() => onAnswer({ cardId: card.id, kind: 'confirm', confirmed: true })}>
           {accept}
         </Button>

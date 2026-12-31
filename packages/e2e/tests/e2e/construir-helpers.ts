@@ -262,10 +262,10 @@ export async function buildAndPublish(page: Page, draft: Draft): Promise<string>
   const docId = (await page.locator('p', { hasText: /^(BC|PRD)-\d+ · / }).textContent())!.split(' ')[0]!;
   await expect(page.getByRole('tab', { name: 'Validación' })).toHaveAttribute('aria-selected', 'true');
   await page.getByRole('button', { name: 'Solicitar revisión' }).click();
-  await expect(page.locator('p', { hasText: /in_review/ })).toBeVisible();
+  await expect(page.locator('p', { hasText: /En revisión/ })).toBeVisible();
   await page.getByRole('button', { name: 'Publicar' }).click();
   await page.getByRole('button', { name: /^Publicar versión \d+$/ }).click();
-  await expect(page.locator('p', { hasText: /published/ })).toBeVisible();
+  await expect(page.locator('p', { hasText: /Publicado/ })).toBeVisible();
   await shot(page, `${prefix}-8-publicado`);
   return docId;
 }

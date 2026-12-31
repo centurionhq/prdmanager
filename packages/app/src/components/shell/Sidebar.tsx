@@ -2,8 +2,10 @@ import { ChevronsUpDown } from 'lucide-react';
 import type { ReactElement } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
 import type { AppShellData } from './AppShell.js';
+import { localizePath } from '../../lib/localized-path.js';
 import { buildPrimaryNav, initialsFor, projectBasePath } from './project-nav.js';
 import styles from './Sidebar.module.css';
+import { shellMessages } from './shell.messages.js';
 
 function DriftBadge({ to, base, count }: { readonly to: string; readonly base: string; readonly count: number }): ReactElement | null {
   if (to !== `${base}/drift` || count <= 0) return null;
@@ -12,7 +14,7 @@ function DriftBadge({ to, base, count }: { readonly to: string; readonly base: s
       <span aria-hidden="true" className="num">
         {count}
       </span>
-      <span className="visually-hidden">{count} errores de drift</span>
+      <span className="visually-hidden">{shellMessages().driftErrors(count)}</span>
     </span>
   );
 }
@@ -20,8 +22,9 @@ function DriftBadge({ to, base, count }: { readonly to: string; readonly base: s
 export function Sidebar({ data }: { readonly data: AppShellData }): ReactElement {
   const { pathname } = useLocation();
   const base = projectBasePath(data.orgSlug, data.projectSlug);
-  const isSettings = pathname.startsWith(`${base}/ajustes`);
+  const isSettings = pathname.startsWith(localizePath(`${base}/ajustes`));
   const items = buildPrimaryNav(data.orgSlug, data.projectSlug);
+  const t = shellMessages();
 
   return (
     <aside className={styles.sidebar}>
@@ -29,7 +32,7 @@ export function Sidebar({ data }: { readonly data: AppShellData }): ReactElement
       <Link
         to={`/o/${data.orgSlug}`}
         className={styles.switcher}
-        aria-label={`Cambiar de proyecto. Actual: ${data.projectName} en ${data.orgName}`}
+        aria-label={t.switchProjectFrom(data.projectName, data.orgName)}
       >
         <span className={styles.switcherText}>
           <span className={styles.switcherOrg}>{data.orgName}</span>
@@ -37,7 +40,7 @@ export function Sidebar({ data }: { readonly data: AppShellData }): ReactElement
         </span>
         <ChevronsUpDown aria-hidden="true" size={16} strokeWidth={2} className={styles.switcherIcon} />
       </Link>
-      <nav aria-label="Navegación principal">
+      <nav aria-label={t.mainNav}>
         <ul className={styles.list}>
           {items.map((item) => (
             <li key={item.to}>
@@ -55,7 +58,7 @@ export function Sidebar({ data }: { readonly data: AppShellData }): ReactElement
           className={isSettings ? `${styles.link} ${styles.active}` : styles.link}
           aria-current={isSettings ? 'page' : undefined}
         >
-          Ajustes
+          {t.settings}
         </Link>
         <div className={styles.person}>
           <span className={styles.avatar} aria-hidden="true">

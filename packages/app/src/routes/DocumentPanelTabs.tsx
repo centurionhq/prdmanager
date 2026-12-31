@@ -10,6 +10,7 @@ import { AgentPanel } from '../components/AgentPanel.js';
 import { CommentsPanel } from '../components/CommentsPanel.js';
 import { VersionsPanel } from '../components/VersionsPanel.js';
 import { ValidationPanel } from '../components/ValidationPanel.js';
+import { documentoMessages } from './documento/documento.messages.js';
 import styles from './DocumentPanelTabs.module.css';
 
 const TAB_IDS: readonly string[] = ['agente', 'comentarios', 'versiones', 'validacion'];
@@ -42,21 +43,23 @@ export function DocumentPanelTabs({
 }: DocumentPanelTabsProps): ReactElement {
   const [activeId, setActiveId] = useState(TAB_IDS.find((tab) => tab === initialTab) ?? 'agente');
 
+  const t = documentoMessages();
+
   return (
     <div className={styles.card}>
       <Tabs
-        ariaLabel="Panel del documento"
+        ariaLabel={t.panelLabel}
         idPrefix="document-panel"
         activeId={activeId}
         onChange={setActiveId}
         tabs={[
           // WO-501: kept mounted so switching tabs mid-turn no longer aborts the agent's answer.
-          { id: 'agente', label: 'Agente', panel: <AgentPanel subject={subject} />, keepMounted: true },
-          { id: 'comentarios', label: 'Comentarios', panel: <CommentsPanel subject={subject} /> },
-          { id: 'versiones', label: 'Versiones', panel: <VersionsPanel subject={subject} /> },
+          { id: 'agente', label: t.tabAgent, panel: <AgentPanel subject={subject} />, keepMounted: true },
+          { id: 'comentarios', label: t.tabComments, panel: <CommentsPanel subject={subject} /> },
+          { id: 'versiones', label: t.tabVersions, panel: <VersionsPanel subject={subject} /> },
           {
             id: 'validacion',
-            label: 'Validación',
+            label: t.tabValidation,
             panel: (
               <ValidationPanel
                 subject={subject}

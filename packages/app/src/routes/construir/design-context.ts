@@ -4,6 +4,7 @@
  * text, which the history shows, and as the ids of the `target` field, which the server checks (SDD-161).
  */
 import type { ConstruirTarget } from '@prdm/contracts';
+import { designMessages } from './design.messages.js';
 
 export interface DesignContext {
   readonly designId: string;
@@ -24,7 +25,8 @@ function plain(text: string): string {
 
 export function contextLabel({ title, path, element, slide }: DesignContext): string {
   const about = element ? ` · ${plain(element.label)}` : '';
-  return slide === undefined ? `Diseño: ${plain(title)} · ${plain(path)}${about}` : `Diapositiva ${slide}${about}`;
+  const t = designMessages();
+  return slide === undefined ? `${t.designContext(plain(title), plain(path))}${about}` : `${t.slideContext(slide)}${about}`;
 }
 
 /** The server fences exactly this shape as data (WO-1119): the screen travels inside the quoted name. */

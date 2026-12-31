@@ -236,9 +236,9 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
 
     await switchToValidationTab(page);
     await page.getByRole('button', { name: 'Solicitar revisión' }).click();
-    await expect(page.locator('p', { hasText: /in_review/ })).toBeVisible();
+    await expect(page.locator('p', { hasText: /En revisión/ })).toBeVisible();
     await publishFromReview(page);
-    await expect(page.locator('p', { hasText: /published/ })).toBeVisible();
+    await expect(page.locator('p', { hasText: /Publicado/ })).toBeVisible();
 
     // SDD-023's `checkFeatureBusinessCase` requires a PRD's justification to resolve to an *approved BC*,
     // not just any Feedback -- so the FB above only justifies the BC, and the PRD is justified by the BC
@@ -269,7 +269,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
 
     await switchToValidationTab(page);
     await page.getByRole('button', { name: 'Solicitar revisión' }).click();
-    await expect(page.locator('p', { hasText: /in_review/ })).toBeVisible();
+    await expect(page.locator('p', { hasText: /En revisión/ })).toBeVisible();
     // `PublishReviewModal`'s validation summary comes from `doc.lastValidation`, only refreshed by
     // `DocumentDetail`'s own `reload()` -- `openPublishReview` itself doesn't trigger one. A hard reload
     // here forces a fresh fetch instead of risking a `Publicar` click racing whatever `lastValidation`
@@ -279,7 +279,7 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
     await page.reload();
     await switchToValidationTab(page);
     await publishFromReview(page);
-    await expect(page.locator('p', { hasText: /published/ })).toBeVisible();
+    await expect(page.locator('p', { hasText: /Publicado/ })).toBeVisible();
 
     await page.goto(`${baseUrl}/o/${org.slug}/p/${project.slug}/construir?documento=${prdDocId}&editor=1`);
     await page.getByLabel('Justificado por').fill(bcDocId);
@@ -291,9 +291,9 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
   await test.step('Planta: publishing the now-justified PRD shows it at the real Producto station', async () => {
     await switchToValidationTab(page);
     await page.getByRole('button', { name: 'Solicitar revisión' }).click();
-    await expect(page.locator('p', { hasText: /in_review/ })).toBeVisible();
+    await expect(page.locator('p', { hasText: /En revisión/ })).toBeVisible();
     await publishFromReview(page);
-    await expect(page.locator('p', { hasText: /published/ })).toBeVisible();
+    await expect(page.locator('p', { hasText: /Publicado/ })).toBeVisible();
 
     // WO-443 (SDD-024 §4.4): a PRD whose `justified_by` resolves to a present BC no longer gets its own
     // top-level row -- it collapses into `FeatureLine.children` of that BC's row (`PlantaRail.tsx`'s
@@ -385,9 +385,9 @@ test('Planta/Entrada/Órdenes real-data flows, with a failing securitypolicyviol
 
     await switchToValidationTab(page);
     await page.getByRole('button', { name: 'Solicitar revisión' }).click();
-    await expect(page.locator('p', { hasText: /in_review/ })).toBeVisible();
+    await expect(page.locator('p', { hasText: /En revisión/ })).toBeVisible();
     await publishFromReview(page);
-    await expect(page.locator('p', { hasText: /published/ })).toBeVisible();
+    await expect(page.locator('p', { hasText: /Publicado/ })).toBeVisible();
     await expect(page.getByText(new RegExp(`Work orders generados: ${SDD_TASKS.length}`))).toBeVisible();
 
     const res = await page.request.get(`${baseUrl}/api/app/organizations/${org.slug}/projects/${project.slug}/documents?kind=WO`);

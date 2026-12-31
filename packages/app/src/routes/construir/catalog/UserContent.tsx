@@ -9,9 +9,10 @@ import { errorMessage } from '../../../api/error-message.js';
 import { EmptyState, ErrorState, Skeleton } from '../../../components/index.js';
 import { useLoad } from '../use-load.js';
 import styles from './Catalog.module.css';
-import { TYPE_LABELS } from './labels.js';
+import { typeLabel } from './labels.js';
+import { catalogMessages } from './catalog.messages.js';
 
-const OWN_STATUS: Record<UserContentStatus, string> = { pending: 'Pendiente', approved: 'Lista', rejected: 'Rechazada' };
+const ownStatus = (status: UserContentStatus): string => catalogMessages().ownStatuses[status];
 
 export interface UserContentProps {
   readonly orgSlug: string;
@@ -26,9 +27,9 @@ function Source({ detail }: { readonly detail: UserContentDetail }): ReactElemen
   return (
     <section aria-label={`${detail.name} v${detail.version}`} className={styles.detail}>
       <h2 className={styles.heading}>
-        {detail.name} v{detail.version} <span className={styles.status}>{OWN_STATUS[detail.status]}</span>
+        {detail.name} v{detail.version} <span className={styles.status}>{ownStatus(detail.status)}</span>
       </h2>
-      <p className={styles.meta}>Texto plano. Las declaraciones de herramientas o permisos se ignoran.</p>
+      <p className={styles.meta}>{catalogMessages().plainText}</p>
       {detail.files.map((file) => (
         <div key={file.path}>
           {detail.files.length > 1 ? <p className={styles.meta}>{file.path}</p> : null}
@@ -49,8 +50,9 @@ export function UserContent({ orgSlug, projectSlug, version = 0, reviewing = nul
     const [list, detail] = await Promise.all([getOwnContent(orgSlug, projectSlug), reviewing ? getOwnContentDetail(orgSlug, projectSlug, reviewing) : null]);
     return { list, detail };
   });
+  const t = catalogMessages();
   if (loaded.dataKey !== key || !loaded.data) {
-    return loaded.error ? <ErrorState title="No pudimos cargar lo propio" body={errorMessage(loaded.error)} onRetry={() => setAttempt((n) => n + 1)} /> : <Skeleton rows={3} />;
+    return loaded.error ? <ErrorState title={t.ownFailed} body={errorMessage(loaded.error)} onRetry={() => setAttempt((n) => n + 1)} /> : <Skeleton rows={3} />;
   }
   const { list, detail } = loaded.data;
 
@@ -58,12 +60,12 @@ export function UserContent({ orgSlug, projectSlug, version = 0, reviewing = nul
     <div className={styles.pane}>
       {list.canReview ? null : (
         <p role="note" className={styles.meta}>
-          Aprobar pide rol de administrador.
+          {t.adminOnly}
         </p>
       )}
       {detail ? <Source detail={detail} /> : null}
       {list.items.length === 0 ? (
-        <EmptyState title="Nada propio todavía" body="Adjuntá tus archivos y pedí en la conversación que las sume." />
+        <EmptyState title={t.noOwn} body={t.noOwnBody} />
       ) : (
         <ul className={styles.list}>
           {list.items.map((item) => (
@@ -71,11 +73,11 @@ export function UserContent({ orgSlug, projectSlug, version = 0, reviewing = nul
               <span className={styles.text}>
                 {item.name}
                 <span className={styles.meta}>
-                  {TYPE_LABELS[item.type]} · {item.createdByName} · v{item.version}
+                  {typeLabel(item.type)} · {item.createdByName} · v{item.version}
                   {item.reason ? ` · ${item.reason}` : ''}
                 </span>
               </span>
-              <span className={item.status === 'approved' ? styles.ready : styles.status}>{OWN_STATUS[item.status]}</span>
+              <span className={item.status === 'approved' ? styles.ready : styles.status}>{ownStatus(item.status)}</span>
             </li>
           ))}
         </ul>

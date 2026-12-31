@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { ConstruirCard, ConstruirConversationDetail, ConstruirMessage } from '@prdm/contracts';
+import { setLocale } from '../../src/i18n/locale.js';
 import { answerText, readableMessages } from '../../src/routes/construir/card-reading.js';
 import { INITIAL_STATE, turnReducer } from '../../src/routes/construir/turn-reducer.js';
 
@@ -159,5 +160,18 @@ describe('design system cards (WO-1012, WO-1014)', () => {
     expect(state.systemView).toEqual({ view: { view: 'catalog', query: 'azul' }, at: 1 });
     expect(turnReducer(state, { type: 'event', event: { type: 'design_system', view: { view: 'catalog' } } }).systemView?.at).toBe(2);
     expect(turnReducer(state, { type: 'reset' }).systemView).toBeNull();
+  });
+});
+
+describe('the server writes Spanish: another language reads it in its own words (WO-1385)', () => {
+  afterEach(() => setLocale('es'));
+
+  it('says the confirmations and the recommended option in English, keeping what was written', () => {
+    setLocale('en');
+    const args = { documentKind: 'BC', title: 'Avisar atrasos' };
+    expect(shown(transcript('propose_draft', args, 'Confirmé: se creó el borrador BC-014 (BC).'))).toBe('Confirmed: the draft BC-014 “Avisar atrasos” was created.');
+    expect(shown(transcript('ask_user', { questions: QUESTIONS }, 'Mis respuestas:\n- Pregunta 1: opción 1 (la recomendada)\n- Pregunta 2: sin respuesta, queda abierta'))).toBe(
+      '¿Quién lo sufre?\nEl equipo (recommended)\n\n¿Desde cuándo?\nNo answer, left open',
+    );
   });
 });

@@ -7,25 +7,27 @@ import type { ReactElement } from 'react';
 import { Link } from 'react-router';
 import { projectBasePath } from '../shell/project-nav.js';
 import styles from './PlantaDoors.module.css';
+import { plantaLineMessages } from '../../lib/planta-line.messages.js';
 
 export interface PlantaDoorsProps {
   readonly orgSlug: string;
   readonly projectSlug: string;
 }
 
-const DOORS = [
-  { action: 'Conectar Claude Code o un agente', purpose: 'para tomar un PRD y construir', destination: 'construir/developer' },
-  { action: 'Escribir un PRD o definiciones', purpose: null, destination: 'construir' },
-] as const;
-
 export function PlantaDoors({ orgSlug, projectSlug }: PlantaDoorsProps): ReactElement {
+  const t = plantaLineMessages().doors;
+  const doors = [
+    { action: t.connect, purpose: t.connectPurpose, destination: 'construir/developer' },
+    { action: t.write, purpose: null, destination: 'construir' },
+  ];
+
   return (
     <nav aria-labelledby="planta-puertas-titulo" className={styles.band}>
       <h2 id="planta-puertas-titulo" className={styles.title}>
-        Conectá Claude Code o escribí un PRD
+        {t.title}
       </h2>
       <div className={styles.doors}>
-        {DOORS.map(({ action, purpose, destination }) => (
+        {doors.map(({ action, purpose, destination }) => (
           <Link key={destination} to={`${projectBasePath(orgSlug, projectSlug)}/${destination}`} className={styles.door}>
             <span className={styles.text}>
               <span className={styles.action}>{action}</span>

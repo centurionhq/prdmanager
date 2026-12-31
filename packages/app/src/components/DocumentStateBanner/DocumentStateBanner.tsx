@@ -5,6 +5,7 @@
  */
 import { Archive, Box, Lock, Unplug, WifiOff } from 'lucide-react';
 import type { ReactElement } from 'react';
+import { documentMessages } from '../document.messages.js';
 import styles from './DocumentStateBanner.module.css';
 
 export type DocumentBannerVariant = 'generado' | 'archivado' | 'solo_lectura' | 'desconectado' | 'cerrado';
@@ -12,14 +13,6 @@ export type DocumentBannerVariant = 'generado' | 'archivado' | 'solo_lectura' | 
 export interface DocumentStateBannerProps {
   readonly variant: DocumentBannerVariant;
 }
-
-const COPY: Record<DocumentBannerVariant, string> = {
-  generado: 'Este documento lo escribió el motor (feedback o work order). Es de solo lectura: solo cambia con operaciones del engine.',
-  archivado: 'Archivado: ningún documento publicado lo enlaza ya. Sigue en el grafo, de solo lectura.',
-  solo_lectura: 'Ves la copia de trabajo en solo lectura: tu rol puede comentar pero no editar.',
-  desconectado: 'Se cortó la conexión en tiempo real. Reconectando… Los cambios locales se reenvían al volver.',
-  cerrado: 'El servidor cerró este documento y ya no guarda lo que escribas. Lo que no había llegado a guardar sigue solo en esta pestaña: copialo antes de recargar o salir de esta pantalla.',
-};
 
 const ICON: Record<DocumentBannerVariant, typeof Box> = {
   generado: Box,
@@ -45,7 +38,7 @@ export function DocumentStateBanner({ variant }: DocumentStateBannerProps): Reac
   return (
     <div className={className} role={variant === 'desconectado' || variant === 'cerrado' ? 'alert' : 'status'}>
       <Icon aria-hidden="true" size={18} className={styles.icon} />
-      <span>{COPY[variant]}</span>
+      <span>{documentMessages().banner[variant]}</span>
     </div>
   );
 }

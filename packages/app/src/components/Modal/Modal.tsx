@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import { useId, type ReactElement, type ReactNode } from 'react';
 import { useDialogController, useScrimClose } from '../../lib/use-dialog-controller';
 import styles from './Modal.module.css';
+import { commonMessages } from '../common.messages.js';
 
 export type ModalSize = 'sm' | 'md' | 'lg';
 
@@ -43,7 +44,7 @@ export function Modal({ open, title, description, onClose, children, footer, siz
           <h2 id={titleId} className={styles.title}>
             {title}
           </h2>
-          <button type="button" aria-label="Cerrar" className={styles.close} onClick={onClose}>
+          <button type="button" aria-label={commonMessages().close} className={styles.close} onClick={onClose}>
             <X aria-hidden="true" size={20} />
           </button>
         </div>

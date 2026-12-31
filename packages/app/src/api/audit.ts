@@ -7,6 +7,7 @@
 import { auditFacetsSchema, auditLogPageSchema, type AuditFacetsDto, type AuditLogEntryDto } from '@prdm/contracts';
 import { buildQuery } from './build-query.js';
 import { request } from './request.js';
+import { apiMessages } from './api.messages.js';
 
 export interface AuditLogParams {
   readonly action?: string;
@@ -45,7 +46,7 @@ function auditLogQuery(params: AuditLogParams): string {
  * render (which is how the wrong assumption about this shape reached production). */
 function readPage(body: unknown): AuditLogPage {
   const parsed = auditLogPageSchema.safeParse(body);
-  if (!parsed.success) throw new Error('La respuesta del registro de auditoría no tiene el formato esperado.');
+  if (!parsed.success) throw new Error(apiMessages().auditShape);
   const page: AuditLogPage = { items: parsed.data.entries, nextCursor: parsed.data.nextCursor };
   // `total` is optional in the contract (SDD-091 D4): an older server does not send it, and then the key is not
   // invented here either, so the screen can tell "no total" apart from "0 entries".
@@ -66,7 +67,7 @@ export function getOrgAuditLog(orgSlug: string, params: AuditLogParams = {}): Pr
  * is what feeds the action and person selects: the filter offers the actions that exist, not a memorised list. */
 function readFacets(body: unknown): AuditFacetsDto {
   const parsed = auditFacetsSchema.safeParse(body);
-  if (!parsed.success) throw new Error('Las facetas del registro de auditoría no tienen el formato esperado.');
+  if (!parsed.success) throw new Error(apiMessages().auditFacetsShape);
   return parsed.data;
 }
 

@@ -6,6 +6,7 @@
 import { useId, useState, type ChangeEvent, type ReactElement } from 'react';
 import { Button, Modal } from '../../components/index.js';
 import styles from './AcknowledgeModal.module.css';
+import { driftMessages } from './drift.messages.js';
 
 const SHA_PATTERN = /^[0-9a-f]{7,40}$/i;
 
@@ -18,6 +19,7 @@ export interface ForcePushOverrideModalProps {
 
 export function ForcePushOverrideModal({ open, submitting, onClose, onConfirm }: ForcePushOverrideModalProps): ReactElement {
   const [headSha, setHeadSha] = useState('');
+  const t = driftMessages();
   const inputId = useId();
   const isValid = SHA_PATTERN.test(headSha.trim());
 
@@ -33,28 +35,28 @@ export function ForcePushOverrideModal({ open, submitting, onClose, onConfirm }:
   return (
     <Modal
       open={open}
-      title="Autorizar force-push"
+      title={t.forcePushTitle}
       onClose={handleClose}
       footer={
         <>
           <Button type="button" variant="secondary" onClick={handleClose}>
-            Cancelar
+            {t.cancel}
           </Button>
           <Button type="button" variant="destructive" disabled={submitting || !isValid} onClick={() => onConfirm(headSha.trim())}>
-            Autorizar
+            {t.authorize}
           </Button>
         </>
       }
     >
       <div className={styles.field}>
         <label htmlFor={inputId} className={styles.label}>
-          Commit (head_sha) a autorizar
+          {t.headShaLabel}
         </label>
         <input
           id={inputId}
           type="text"
           className={styles.select}
-          placeholder="ej. 821e376..."
+          placeholder={t.headShaPlaceholder}
           value={headSha}
           onChange={handleChange}
           autoComplete="off"
@@ -62,11 +64,11 @@ export function ForcePushOverrideModal({ open, submitting, onClose, onConfirm }:
         />
       </div>
       <p className={styles.explanation}>
-        El reporte de CI para este commit fue rechazado porque su historial no verificó como un fast-forward de la línea base
-        registrada. Pegá el sha exacto que reportó el job de CI que falló (visible en su log, o con <code>git log</code> en la
-        rama que se pusheó).
+        {t.forcePushExplanation}
+        <code>git log</code>
+        {t.forcePushExplanationEnd}
       </p>
-      <p className={styles.audit}>Queda registrado en el historial de auditoría.</p>
+      <p className={styles.audit}>{t.recordedInAudit}</p>
     </Modal>
   );
 }

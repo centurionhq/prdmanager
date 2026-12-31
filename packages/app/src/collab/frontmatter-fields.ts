@@ -15,6 +15,7 @@
  */
 import { artifactSchema, blueprintSchema, businessCaseSchema, featureSchema, feedbackSchema, type DocKind } from '@prdm/core/domain';
 import type { FrontmatterValue } from '@prdm/collab';
+import { documentMessages } from '../components/document.messages.js';
 
 export type FrontmatterWidget = 'text' | 'id-list' | 'string-list' | 'boolean';
 
@@ -27,49 +28,51 @@ export interface FrontmatterFieldDescriptor {
   hint?: string;
 }
 
-const TITLE_FIELD: FrontmatterFieldDescriptor = { key: 'title', label: 'Título', widget: 'text' };
-const TAGS_FIELD: FrontmatterFieldDescriptor = { key: 'tags', label: 'Etiquetas', widget: 'string-list', hint: 'separadas por coma' };
+type FieldKey = keyof ReturnType<typeof documentMessages>['fields'];
+type HintKey = keyof ReturnType<typeof documentMessages>['hints'];
+
+/** Label and hint are getters: these descriptors are module constants and the locale can change. */
+function field(key: FieldKey, widget: FrontmatterWidget, hint?: HintKey): FrontmatterFieldDescriptor {
+  return {
+    key,
+    widget,
+    get label() {
+      return documentMessages().fields[key];
+    },
+    get hint() {
+      return hint ? documentMessages().hints[hint] : undefined;
+    },
+  };
+}
+
+const TITLE_FIELD = field('title', 'text');
+const TAGS_FIELD = field('tags', 'string-list', 'commaSeparated');
 
 const FEATURE_FIELDS: FrontmatterFieldDescriptor[] = [
   TITLE_FIELD,
   TAGS_FIELD,
-  { key: 'implements', label: 'Implementa', widget: 'id-list', hint: 'ids separados por coma, p. ej. SDD-001' },
-  { key: 'evolves_from', label: 'Evoluciona de', widget: 'id-list', hint: 'ids separados por coma' },
-  { key: 'justified_by', label: 'Justificado por', widget: 'id-list', hint: 'ids separados por coma' },
+  field('implements', 'id-list', 'idsExample'),
+  field('evolves_from', 'id-list', 'ids'),
+  field('justified_by', 'id-list', 'ids'),
 ];
 
 /** A BC is justified exactly like a Feature (`checkBusinessCase` reuses `hasJustification`), but by a Feedback
  * or an Artifact rather than by another BC -- and it neither implements nor evolves from anything, so those two
  * relation fields would only be noise here. Without `justified_by` on this form there is nowhere in the whole
  * UI to justify a BC, and an unjustified BC can never be published (SDD-053). */
-const BUSINESS_CASE_FIELDS: FrontmatterFieldDescriptor[] = [
-  TITLE_FIELD,
-  TAGS_FIELD,
-  { key: 'justified_by', label: 'Justificado por', widget: 'id-list', hint: 'el feedback o artefacto del que sale, p. ej. FB-026' },
-];
+const BUSINESS_CASE_FIELDS: FrontmatterFieldDescriptor[] = [TITLE_FIELD, TAGS_FIELD, field('justified_by', 'id-list', 'justification')];
 
-const BLUEPRINT_FIELDS: FrontmatterFieldDescriptor[] = [
-  TITLE_FIELD,
-  TAGS_FIELD,
-  { key: 'architects', label: 'Arquitecta a', widget: 'id-list', hint: 'ids separados por coma, al menos uno' },
-  { key: 'impacts_paths', label: 'Rutas impactadas', widget: 'string-list', hint: 'rutas separadas por coma' },
-];
+const BLUEPRINT_FIELDS: FrontmatterFieldDescriptor[] = [TITLE_FIELD, TAGS_FIELD, field('architects', 'id-list', 'atLeastOne'), field('impacts_paths', 'string-list', 'paths')];
 
-const ARTIFACT_FIELDS: FrontmatterFieldDescriptor[] = [
-  TITLE_FIELD,
-  TAGS_FIELD,
-  { key: 'source', label: 'Fuente', widget: 'text' },
-  { key: 'provides_context_for', label: 'Da contexto a', widget: 'id-list', hint: 'ids separados por coma' },
-  { key: 'root', label: 'Raíz (excepción de ciclo de vida)', widget: 'boolean' },
-];
+const ARTIFACT_FIELDS: FrontmatterFieldDescriptor[] = [TITLE_FIELD, TAGS_FIELD, field('source', 'text'), field('provides_context_for', 'id-list', 'ids'), field('root', 'boolean')];
 
 const FEEDBACK_FIELDS: FrontmatterFieldDescriptor[] = [
   TITLE_FIELD,
   TAGS_FIELD,
-  { key: 'source', label: 'Fuente', widget: 'text' },
-  { key: 'customer', label: 'Cliente', widget: 'text' },
-  { key: 'informs', label: 'Informa a', widget: 'id-list', hint: 'ids separados por coma' },
-  { key: 'root', label: 'Raíz (excepción de ciclo de vida)', widget: 'boolean' },
+  field('source', 'text'),
+  field('customer', 'text'),
+  field('informs', 'id-list', 'ids'),
+  field('root', 'boolean'),
 ];
 
 /** `[]` for `'WO'` — a work order is only ever generated from a blueprint's task list (SDD-002), never
@@ -128,6 +131,17 @@ export interface FrontmatterValidationIssue {
   message: string;
 }
 
+/** The schema writes English: its own messages are matched by text, the rest by zod's issue code. */
+function fieldErrorMessage(code: string, raw: string): string {
+  const t = documentMessages().fieldErrors;
+  if (raw.startsWith('invalid document id')) return t.id;
+  if (raw.startsWith('title must not contain')) return t.titleCharacters;
+  if (raw.startsWith('a blueprint must architect')) return t.architects;
+  if (code === 'too_small' || code === 'invalid_type') return t.tooShort;
+  if (code === 'too_big') return t.tooLong;
+  return t.invalid;
+}
+
 /** Validates `fields` (the form's own editable keys only) against the real `@prdm/core/domain` schema for
  * `kind`, merged with harmless placeholders for the server-managed keys the schema also requires — issues
  * on those synthetic keys are never surfaced (this form can't fix them, and they're never really wrong). */
@@ -139,5 +153,5 @@ export function validateFrontmatterFields(kind: DocKind, fields: Record<string, 
   if (result.success) return [];
   return result.error.issues
     .filter((issue) => typeof issue.path[0] === 'string' && editableKeys.has(issue.path[0]))
-    .map((issue) => ({ field: String(issue.path[0]), message: issue.message }));
+    .map((issue) => ({ field: String(issue.path[0]), message: fieldErrorMessage(issue.code, issue.message) }));
 }

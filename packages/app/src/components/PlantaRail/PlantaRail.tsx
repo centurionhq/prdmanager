@@ -12,6 +12,7 @@ import type { PlantaSortKey } from '../../lib/planta-view-state.js';
 import { STATION_META } from '../../lib/station-meta.js';
 import { Tooltip } from '../Tooltip/Tooltip';
 import styles from './PlantaRail.module.css';
+import { plantaLineMessages } from '../../lib/planta-line.messages.js';
 
 export const ordersPanelId = (id: string): string => `linea-ordenes-${id}`;
 
@@ -51,34 +52,38 @@ function nextSort(key: PlantaSortKey, active: 'asc' | 'desc' | undefined): SortS
   return { key, direction: active === 'asc' ? 'desc' : 'asc' };
 }
 
-const DIRECTION = { asc: { arrow: '↑', name: 'ascendente' }, desc: { arrow: '↓', name: 'descendente' } };
+const ARROW = { asc: '↑', desc: '↓' };
 
 function SortHeader({ label, sortKey, sort, onSortChange }: SortHeaderProps): ReactElement {
   const active = sort?.key === sortKey ? sort.direction : undefined;
+  const t = plantaLineMessages().rail;
+  const direction = active === 'asc' ? t.ascending : t.descending;
   return (
     <button
       type="button"
       className={active ? `${styles.sort} ${styles.sortActive}` : styles.sort}
-      aria-label={active ? `Ordenar por ${label}: ${DIRECTION[active].name}` : `Ordenar por ${label}`}
+      aria-label={active ? t.sortedBy(label, direction) : t.sortBy(label)}
       onClick={() => onSortChange(nextSort(sortKey, active))}
     >
       {label}
-      <span aria-hidden="true">{active ? DIRECTION[active].arrow : '↕'}</span>
+      <span aria-hidden="true">{active ? ARROW[active] : '↕'}</span>
     </button>
   );
 }
 
 function progressLabel(feature: FeatureLineDto): string {
   const { done, total, stopped } = feature.progress;
-  if (total === 0) return 'Sin órdenes activas';
+  const t = plantaLineMessages().rail;
+  if (total === 0) return t.noActiveOrders;
   const base = `${done}/${total}`;
-  return stopped > 0 ? `${base} · ${stopped} ${stopped === 1 ? 'parada' : 'paradas'}` : base;
+  return stopped > 0 ? t.progressStopped(base, stopped) : base;
 }
 
 /** A BC names its PRD/FR; a PRD names the BCs it hangs from. */
-function related({ feature, parentIds }: PlantaRow): { readonly ids: readonly string[]; readonly relation: string; readonly none: string } {
-  if (feature.kind === 'BC') return { ids: feature.children.map((child) => child.id), relation: 'incluye', none: 'sin PRD/FR todavía' };
-  return { ids: parentIds, relation: 'parte de', none: 'sin caso de negocio' };
+function related({ feature, parentIds }: PlantaRow): { readonly ids: readonly string[]; readonly relation: (ids: string) => string; readonly none: string } {
+  const t = plantaLineMessages().rail;
+  if (feature.kind === 'BC') return { ids: feature.children.map((child) => child.id), relation: t.includes, none: t.noChildren };
+  return { ids: parentIds, relation: t.partOf, none: t.noBusinessCase };
 }
 
 /**
@@ -86,11 +91,12 @@ function related({ feature, parentIds }: PlantaRow): { readonly ids: readonly st
  * WCAG 1.4.1) and the related ids.
  */
 function rowName(row: PlantaRow): string {
+  const t = plantaLineMessages().rail;
   const { feature } = row;
   const { ids, relation, none } = related(row);
-  const stop = feature.andonStation === undefined ? [] : [`línea detenida en ${STATION_META[feature.andonStation].label}`];
-  const links = ids.length > 0 ? `${relation} ${ids.join(', ')}` : none;
-  return [`${feature.id} ${feature.title}`, `estación ${STATION_META[lineStation(feature)].label}`, ...stop, links].join(', ');
+  const stop = feature.andonStation === undefined ? [] : [t.lineStoppedAt(STATION_META[feature.andonStation].label)];
+  const links = ids.length > 0 ? relation(ids.join(t.listSeparator)) : none;
+  return [`${feature.id} ${feature.title}`, t.rowStation(STATION_META[lineStation(feature)].label), ...stop, links].join(t.listSeparator);
 }
 
 function markerTone(feature: FeatureLineDto): string {
@@ -110,7 +116,8 @@ interface StationHeadProps {
 /** The station name filters by station; its count of stopped initiatives narrows to them (FR-090). */
 function StationHead({ station, stopped, explored, selected, onToggle, onExplore }: StationHeadProps): ReactElement {
   const { label, help } = STATION_META[station];
-  const word = stopped === 1 ? 'detenida' : 'detenidas';
+  const t = plantaLineMessages().rail;
+  const word = t.stoppedWord(stopped);
   const counted = `${stopped} ${word}`;
   return (
     <span className={stopped > 0 ? `${styles.station} ${styles.stationStopped}` : styles.station}>
@@ -122,7 +129,7 @@ function StationHead({ station, stopped, explored, selected, onToggle, onExplore
           type="button"
           className={styles.count}
           aria-current={explored ? 'true' : undefined}
-          aria-label={`${counted} en ${label}: filtrar la línea de detenidas`}
+          aria-label={t.exploreStopped(counted, label)}
           onClick={() => onExplore(station)}
         >
           <span aria-hidden="true" className={styles.countDot} />
@@ -147,6 +154,7 @@ function RailRow({ row, orgSlug, projectSlug, openOrdersId, onToggleOrders }: Ra
   const reached = STATIONS.indexOf(feature.station);
   const meta = STATION_META[station];
 
+  const t = plantaLineMessages().rail;
   const progress = progressLabel(feature);
   const { ids, none } = related(row);
   const stopped = row.stoppedBy ?? feature;
@@ -175,7 +183,7 @@ function RailRow({ row, orgSlug, projectSlug, openOrdersId, onToggleOrders }: Ra
           className={styles.orders}
           aria-expanded={openOrdersId === feature.id}
           aria-controls={ordersPanelId(feature.id)}
-          aria-label={`${feature.id} ${feature.title}: ver órdenes (${progress})`}
+          aria-label={t.viewOrders(feature.id, feature.title, progress)}
           onClick={() => onToggleOrders(feature)}
         >
           <span className="num">{progress}</span>
@@ -186,9 +194,9 @@ function RailRow({ row, orgSlug, projectSlug, openOrdersId, onToggleOrders }: Ra
           <Link
             to={`/o/${orgSlug}/p/${projectSlug}/drift?feature=${encodeURIComponent(stopped.id)}`}
             className={styles.stop}
-            aria-label={`${stopped.id} ${stopped.title}, línea detenida en ${STATION_META[feature.andonStation].label}. Ver drift.`}
+            aria-label={t.stopLink(stopped.id, stopped.title, STATION_META[feature.andonStation].label)}
           >
-            detenida en {STATION_META[feature.andonStation].label}
+            {t.stoppedAt(STATION_META[feature.andonStation].label)}
           </Link>
         )}
       </span>
@@ -199,19 +207,20 @@ function RailRow({ row, orgSlug, projectSlug, openOrdersId, onToggleOrders }: Ra
 export function PlantaRail(props: PlantaRailProps): ReactElement {
   const { rows, sort, onSortChange, selectedStations, onToggleStation, stationFilter, stoppedFilter, emptyState } = props;
   const sorting = { sort, onSortChange };
+  const t = plantaLineMessages();
 
   return (
     <div className={styles.rail}>
-      <div role="group" aria-label="Ordenar y filtrar" className={`${styles.grid} ${styles.controls}`}>
-        <span className={styles.controlsLabel}>Ordenar</span>
+      <div role="group" aria-label={t.rail.controls} className={`${styles.grid} ${styles.controls}`}>
+        <span className={styles.controlsLabel}>{t.rail.sort}</span>
         <span className={`${styles.column} ${styles.headId}`}>
-          <SortHeader label="Id" sortKey="id" {...sorting} />
+          <SortHeader label={t.rail.id} sortKey="id" {...sorting} />
         </span>
         <span className={`${styles.column} ${styles.headTitle}`}>
-          <SortHeader label="Iniciativa" sortKey="iniciativa" {...sorting} />
+          <SortHeader label={t.rail.initiative} sortKey="iniciativa" {...sorting} />
         </span>
         <span className={`${styles.column} ${styles.headStation}`}>
-          <SortHeader label="Estación" sortKey="estacion" {...sorting} />
+          <SortHeader label={t.line.station} sortKey="estacion" {...sorting} />
           {stationFilter}
         </span>
         {STATIONS.map((station) => (
@@ -226,10 +235,10 @@ export function PlantaRail(props: PlantaRailProps): ReactElement {
           />
         ))}
         <span className={`${styles.column} ${styles.headProgress}`}>
-          <SortHeader label="Avance" sortKey="avance" {...sorting} />
+          <SortHeader label={t.rail.progress} sortKey="avance" {...sorting} />
         </span>
         <span className={`${styles.column} ${styles.headStopped}`}>
-          <SortHeader label="Detenida" sortKey="detenida" {...sorting} />
+          <SortHeader label={t.line.stoppedColumn} sortKey="detenida" {...sorting} />
           {stoppedFilter}
         </span>
       </div>
@@ -238,7 +247,7 @@ export function PlantaRail(props: PlantaRailProps): ReactElement {
         emptyState
       ) : (
         // `list-style: none` drops the list semantics in some screen readers; the role keeps them.
-        <ul role="list" aria-label="Iniciativas" className={styles.rows}>
+        <ul role="list" aria-label={t.rail.initiatives} className={styles.rows}>
           {rows.map((row) => (
             <RailRow key={row.feature.id} row={row} {...props} />
           ))}

@@ -3,20 +3,15 @@ import { ARCHIVE_CATEGORIES, type ArchiveCategory, type ArchiveWorkOrderInput } 
 import { useId, type ChangeEvent, type ReactElement } from 'react';
 import { SelectField, type SelectOption } from '../../components/index.js';
 import styles from './ArchiveOrderModal.module.css';
+import { ordenesMessages } from './ordenes.messages.js';
 
 /** Mirrors `archiveWorkOrderInputSchema`'s own cap, so the client never sends a body the server rejects. */
 const REASON_MAX_LENGTH = 2000;
 
-export const CATEGORY_LABELS: Record<ArchiveCategory, string> = {
-  resuelto_sin_commit: 'Resuelta sin commit',
-  descartada: 'Descartada',
-  duplicada: 'Duplicada',
-};
-
-const CATEGORY_OPTIONS: readonly SelectOption[] = [
-  { value: '', label: 'Elegí una categoría' },
-  ...ARCHIVE_CATEGORIES.map((category) => ({ value: category, label: CATEGORY_LABELS[category] })),
-];
+function categoryOptions(): readonly SelectOption[] {
+  const { chooseCategory, categories } = ordenesMessages().archive;
+  return [{ value: '', label: chooseCategory }, ...ARCHIVE_CATEGORIES.map((category) => ({ value: category, label: categories[category] }))];
+}
 
 export interface ArchiveDraft {
   readonly category: ArchiveCategory | '';
@@ -38,18 +33,19 @@ export interface ArchiveFieldsProps {
 
 export function ArchiveFields({ draft, onChange }: ArchiveFieldsProps): ReactElement {
   const reasonId = useId();
+  const t = ordenesMessages().archive;
 
   return (
     <div className={styles.fields}>
       <SelectField
-        label="Categoría"
+        label={t.category}
         value={draft.category}
-        options={CATEGORY_OPTIONS}
+        options={categoryOptions()}
         onChange={(value) => onChange({ ...draft, category: value as ArchiveDraft['category'] })}
       />
       <div className={styles.field}>
         <label htmlFor={reasonId} className={styles.label}>
-          Motivo
+          {t.reason}
         </label>
         <textarea
           id={reasonId}

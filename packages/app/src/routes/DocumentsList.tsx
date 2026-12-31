@@ -37,53 +37,38 @@ import { projectBasePath } from '../components/shell/project-nav.js';
 import { searchItems, sortItems, type SortState } from '../lib/filter-sort.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useProjectShellContext } from './ProjectShell.js';
+import { documentoMessages } from './documento/documento.messages.js';
 import { NewDocumentModal } from './new-document-modal.js';
 import styles from './DocumentsList.module.css';
 import { documentHref } from '../lib/document-href.js';
 
 const PAGE_SIZE = 10;
 
-const KIND_LABEL: Record<DocumentKind, string> = {
-  MRD: 'Mercado',
-  PRD: 'Producto',
-  FR: 'Feature request',
-  BC: 'Caso de negocio',
-  SDD: 'Blueprint',
-  ADR: 'Decisión',
-  WO: 'Orden de trabajo',
-  ART: 'Artefacto',
-  FB: 'Feedback',
-};
-
-const STATE_LABEL: Record<DocumentWorkflowState, string> = {
-  draft: 'Borrador',
-  in_review: 'En revisión',
-  published: 'Publicado',
-  archived: 'Archivado',
-};
-
-const KIND_OPTIONS = [{ value: '', label: 'Todos' }, ...DOCUMENT_KINDS.map((kind) => ({ value: kind, label: kind }))];
+function kindOptions(): { value: string; label: string }[] {
+  return [{ value: '', label: documentoMessages().all }, ...DOCUMENT_KINDS.map((kind) => ({ value: kind, label: kind }))];
+}
 
 function columns(orgSlug: string, projectSlug: string): readonly DataTableColumn<DocumentSummary>[] {
+  const t = documentoMessages();
   return [
     {
       key: 'docId',
-      header: 'Id',
+      header: t.colId,
       render: (row) => <IdTag id={row.docId} />,
       sortValue: (row) => row.docId,
       rowLink: (row) => documentHref(orgSlug, projectSlug, row.docId),
     },
-    { key: 'kind', header: 'Tipo', render: (row) => KIND_LABEL[row.kind], sortValue: (row) => KIND_LABEL[row.kind] },
-    { key: 'title', header: 'Título', render: (row) => row.title, sortValue: (row) => row.title },
+    { key: 'kind', header: t.colKind, render: (row) => t.kinds[row.kind], sortValue: (row) => t.kinds[row.kind] },
+    { key: 'title', header: t.colTitle, render: (row) => row.title, sortValue: (row) => row.title },
     {
       key: 'workflowState',
-      header: 'Estado de flujo',
+      header: t.colState,
       render: (row) => <StatusBadge kind="workflow" status={row.workflowState} />,
-      sortValue: (row) => STATE_LABEL[row.workflowState],
+      sortValue: (row) => t.states[row.workflowState],
     },
     {
       key: 'updatedAt',
-      header: 'Actualizado',
+      header: t.colUpdated,
       align: 'end',
       render: (row) => relativeDate(row.updatedAt),
       sortValue: (row) => row.updatedAt,
@@ -98,7 +83,8 @@ export function DocumentsList(): ReactElement {
   const [stateFilter, setStateFilter] = useState<DocumentWorkflowState | ''>('');
   const [sort, setSort] = useState<SortState<string>>({ key: 'updatedAt', direction: 'desc' });
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
-  useDocumentTitle('Documentos');
+  const t = documentoMessages();
+  useDocumentTitle(t.documents);
   const navigate = useNavigate();
 
   const query = useApiQuery(
@@ -126,14 +112,14 @@ export function DocumentsList(): ReactElement {
   return (
     <div className={styles.page}>
       <PageHeader
-        title="Documentos"
-        subtitle={`Mercado, producto, feature requests, blueprints, decisiones, feedback y artefactos de ${project.name}`}
+        title={t.documents}
+        subtitle={t.listSubtitle(project.name)}
         actions={
           canCreate ? (
             <>
               <NewDocumentModal orgSlug={orgSlug} projectSlug={projectSlug} filteredKind={kindFilter || undefined} onCreated={() => query.retry()} />
               <Button type="button" variant="primary" onClick={openConstruir}>
-                Nuevo documento
+                {t.newDocument}
               </Button>
             </>
           ) : undefined
@@ -142,12 +128,12 @@ export function DocumentsList(): ReactElement {
 
       <div className={styles.filters}>
         <div className={styles.search}>
-          <SearchField label="Buscar por id o título" value={search} onChange={setSearch} placeholder="Buscar por id o título" hideLabel={false} />
+          <SearchField label={t.search} value={search} onChange={setSearch} placeholder={t.search} hideLabel={false} />
         </div>
-        <FilterChips label="Tipo" options={KIND_OPTIONS} value={kindFilter} onChange={(value) => setKindFilter(value as DocumentKind | '')} />
+        <FilterChips label={t.colKind} options={kindOptions()} value={kindFilter} onChange={(value) => setKindFilter(value as DocumentKind | '')} />
         <div className={styles.stateField}>
           <label htmlFor="documents-filter-state" className={styles.stateLabel}>
-            Estado
+            {t.state}
           </label>
           <select
             id="documents-filter-state"
@@ -155,10 +141,10 @@ export function DocumentsList(): ReactElement {
             value={stateFilter}
             onChange={(e) => setStateFilter(e.target.value as DocumentWorkflowState | '')}
           >
-            <option value="">Todos los estados</option>
+            <option value="">{t.allStates}</option>
             {DOCUMENT_WORKFLOW_STATES.map((state) => (
               <option key={state} value={state}>
-                {STATE_LABEL[state]}
+                {t.states[state]}
               </option>
             ))}
           </select>
@@ -166,27 +152,27 @@ export function DocumentsList(): ReactElement {
       </div>
 
       {query.status === 'cargando' && <Skeleton rows={5} />}
-      {query.status === 'error' && <ErrorState title="No pudimos cargar los documentos" body={errorMessage(query.error)} onRetry={query.retry} />}
-      {query.status === 'vacio' && <EmptyState title="Todavía no hay documentos en este proyecto" />}
+      {query.status === 'error' && <ErrorState title={t.loadListError} body={errorMessage(query.error)} onRetry={query.retry} />}
+      {query.status === 'vacio' && <EmptyState title={t.empty} />}
 
       {query.status === 'listo' && (
         <>
           <DataTable
-            caption="Documentos"
+            caption={t.documents}
             columns={columns(orgSlug, projectSlug)}
             rows={visible}
             getRowId={(row) => row.id}
             sort={sort}
             onSortChange={setSort}
-            emptyState={<span>No hay documentos que coincidan con la búsqueda.</span>}
+            emptyState={<span>{t.noMatches}</span>}
           />
           <div className={styles.footer}>
             <span className={styles.count}>
-              {sorted.length} documento{sorted.length === 1 ? '' : 's'} · mostrando {visible.length}
+              {t.count(sorted.length, visible.length)}
             </span>
             {visibleCount < sorted.length && (
               <button type="button" className={styles.stateSelect} onClick={() => setVisibleCount((count) => count + PAGE_SIZE)}>
-                Mostrar {Math.min(PAGE_SIZE, sorted.length - visibleCount)} más
+                {t.showMore(Math.min(PAGE_SIZE, sorted.length - visibleCount))}
               </button>
             )}
           </div>

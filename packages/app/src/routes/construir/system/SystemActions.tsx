@@ -10,6 +10,7 @@ import { Button } from '../../../components/Button/Button.js';
 import { systemError } from './system-errors.js';
 import styles from './System.module.css';
 import type { SystemRequest, SystemStudio } from './use-system-studio.js';
+import { systemMessages } from './system.messages.js';
 
 /** Runs a call and turns its refusal into what the card shows. */
 async function writing<T>(work: Promise<T>): Promise<T> {
@@ -26,20 +27,21 @@ interface CardProps<K extends SystemRequest['kind']> {
 }
 
 function OfferDefault({ studio, request }: CardProps<'offer-default'>): ReactElement {
+  const t = systemMessages();
   return (
     <ActionCard
-      title="¿Fijarlo por defecto?"
-      accept="Fijar por defecto"
-      dismiss="Ahora no"
+      title={t.offerDefault}
+      accept={t.setDefault}
+      dismiss={t.notNow}
       onDismiss={() => studio.ask(null)}
       onAccept={async () => {
         await writing(activateSystem(studio.orgSlug, studio.projectSlug, request.id));
         studio.ask(null);
-        studio.say({ tone: 'ok', text: `«${request.name}» es el sistema por defecto` });
+        studio.say({ tone: 'ok', text: t.isDefault(request.name) });
         studio.changed();
       }}
     >
-      <p>Los diseños nuevos usarían {request.name}.</p>
+      <p>{t.newDesignsWould(request.name)}</p>
     </ActionCard>
   );
 }
@@ -49,6 +51,7 @@ function Exported({ studio, request }: CardProps<'exported'>): ReactElement {
   const take = () => writing(exportSystem(studio.orgSlug, studio.projectSlug, request.id, format));
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const t = systemMessages();
 
   async function copy(): Promise<void> {
     setError(null);
@@ -56,14 +59,14 @@ function Exported({ studio, request }: CardProps<'exported'>): ReactElement {
       await navigator.clipboard.writeText(await (await take()).blob.text());
       setCopied(true);
     } catch {
-      setError('No se pudo copiar. Descargalo.');
+      setError(t.copyFailed);
     }
   }
 
   return (
     <ActionCard
-      title={`${request.name} v${request.version} · exportado`}
-      accept="Descargar"
+      title={t.exported(request.name, request.version)}
+      accept={t.download}
       onAccept={async () => {
         const { blob, filename } = await take();
         const url = URL.createObjectURL(blob);
@@ -73,9 +76,9 @@ function Exported({ studio, request }: CardProps<'exported'>): ReactElement {
         link.click();
         URL.revokeObjectURL(url);
       }}
-      other={format === 'zip' ? null : <Button onClick={() => void copy()}>{copied ? 'Copiado' : 'Copiar'}</Button>}
+      other={format === 'zip' ? null : <Button onClick={() => void copy()}>{copied ? t.copied : t.copy}</Button>}
     >
-      <p>Está a la derecha. También en JSON, Tailwind o .zip.</p>
+      <p>{t.onTheRight}</p>
       {error ? <p role="alert">{error}</p> : null}
     </ActionCard>
   );

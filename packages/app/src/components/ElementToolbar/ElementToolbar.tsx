@@ -6,6 +6,7 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactElement, type ReactNode, type Ref } from 'react';
 import styles from './ElementToolbar.module.css';
 import { placeToolbar, type Bounds, type Box } from './place-toolbar';
+import { canvasMessages } from '../canvas.messages.js';
 
 export interface ToolbarOption {
   readonly id: string;
@@ -25,8 +26,6 @@ export interface ToolbarItem {
   /** What is drawn in the button. */
   readonly icon?: ReactNode;
   readonly text?: ReactNode;
-  /** Shows the label beside the icon. */
-  readonly labelled?: boolean;
   readonly pressed?: boolean;
   /** Why it cannot be used: it stays reachable and says so. */
   readonly unavailable?: string;
@@ -77,7 +76,7 @@ export function ElementToolbar({ name, items, anchor, bounds, compact = false, o
   const popoverId = useId();
 
   const rest = compact ? items.filter((item) => item.more) : [];
-  const row: readonly ToolbarItem[] = compact ? [...items.filter((item) => !item.more), ...(rest.length > 0 ? [{ id: MORE, label: 'Más controles', icon: moreIcon, menu: [] }] : [])] : items;
+  const row: readonly ToolbarItem[] = compact ? [...items.filter((item) => !item.more), ...(rest.length > 0 ? [{ id: MORE, label: canvasMessages().moreControls, icon: moreIcon, menu: [] }] : [])] : items;
   const tabStop = Math.min(current, row.length - 1);
   const opened = open === null ? null : open === MORE ? row.find((item) => item.id === MORE) : items.find((item) => item.id === open);
 
@@ -230,7 +229,7 @@ export function ElementToolbar({ name, items, anchor, bounds, compact = false, o
           else if (ref) ref.current = node;
         }}
         role="toolbar"
-        aria-label={`Editar: ${name}`}
+        aria-label={canvasMessages().editElement(name)}
         className={styles.bar}
       >
         {row.map((item, at) => (
@@ -252,7 +251,6 @@ export function ElementToolbar({ name, items, anchor, bounds, compact = false, o
             >
               {item.icon}
               {item.text}
-              {item.labelled ? <span>{item.label.split(' ')[0]}</span> : null}
               {item.menu && item.id !== MORE ? <span aria-hidden="true">▾</span> : null}
             </button>
           </Fragment>

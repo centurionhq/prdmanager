@@ -59,17 +59,17 @@ import { useSystemStudio, type SystemStudio } from './construir/system/use-syste
 import { useConversation, type MessageExtra, type UseConversation } from './construir/use-conversation.js';
 import { useDesigns, type UseDesigns } from './construir/use-designs.js';
 import { useProjectShellContext } from './ProjectShell.js';
-
-const KINDS: readonly { value: ConstruirDocumentKind; label: string }[] = construirDocumentKindSchema.options.map((value) => ({ value, label: CONSTRUIR_KINDS[value].chip }));
+import { construirMessages } from './construir/construir.messages.js';
 
 function NoPermission({ documentsPath }: { readonly documentsPath: string }): ReactElement {
   const navigate = useNavigate();
+  const t = construirMessages();
   return (
     <div className={styles.blocked}>
-      <h1 className={styles.blockedTitle}>No podés construir en este proyecto</h1>
-      <p className={styles.lead}>Para construir conversando necesitás permiso de edición y de uso del agente. Pedíselos a un admin del proyecto. No se creó nada.</p>
+      <h1 className={styles.blockedTitle}>{t.noPermissionTitle}</h1>
+      <p className={styles.lead}>{t.noPermissionBody}</p>
       <Button variant="primary" onClick={() => void navigate(documentsPath)}>
-        Ver documentos
+        {t.viewDocuments}
       </Button>
     </div>
   );
@@ -90,11 +90,12 @@ function ReadOnlyDocument({ documentRef }: { readonly documentRef: string }): Re
   const [comparing, setComparing] = useState<Comparison | null>(null);
   const designs = useDesigns(orgSlug, projectSlug, null, 0, documentRef);
   const studio = useSystemStudio(orgSlug, projectSlug, subject);
+  const t = construirMessages();
 
   const notice = (
     <div className={styles.blocked}>
-      <h1 className={styles.blockedTitle}>No podés construir en este proyecto</h1>
-      <p className={styles.lead}>Podés leer el documento y ver sus diseños. Para cambiarlos conversando necesitás permiso de edición y de uso del agente: pedíselos a un admin del proyecto.</p>
+      <h1 className={styles.blockedTitle}>{t.noPermissionTitle}</h1>
+      <p className={styles.lead}>{t.readOnlyBody}</p>
     </div>
   );
   const pane = (
@@ -110,7 +111,7 @@ function ReadOnlyDocument({ documentRef }: { readonly documentRef: string }): Re
     return (
       <div className={styles.workspace}>
         <div className={styles.column}>{notice}</div>
-        <aside aria-label="Documento" className={`${styles.document} ${styles.wide}`}>
+        <aside aria-label={t.document} className={`${styles.document} ${styles.wide}`}>
           {canvas}
         </aside>
       </div>
@@ -119,14 +120,14 @@ function ReadOnlyDocument({ documentRef }: { readonly documentRef: string }): Re
   return (
     <div className={`${styles.workspace} ${styles.stacked}`}>
       <Tabs
-        ariaLabel="Vista"
+        ariaLabel={t.view}
         idPrefix="construir"
         activeId={view}
         onChange={setView}
         classNames={{ wrapper: styles.views, tablist: styles.tablist, tab: (selected) => (selected ? styles.tabSelected! : styles.tab!), panel: styles.panel }}
         tabs={[
-          { id: 'chat', label: 'Conversación', panel: notice },
-          { id: 'document', label: 'Documento', panel: canvas, keepMounted: true },
+          { id: 'chat', label: t.conversation, panel: notice },
+          { id: 'document', label: t.document, panel: canvas, keepMounted: true },
         ]}
       />
     </div>
@@ -143,12 +144,14 @@ interface EntryProps {
 }
 
 function Entry({ kind, onKind, onSend, attachments, earlier }: EntryProps): ReactElement {
+  const t = construirMessages();
+  const kinds = construirDocumentKindSchema.options.map((value) => ({ value, label: CONSTRUIR_KINDS[value].chip }));
   return (
     <div className={styles.entry}>
-      <h1 className={styles.entryTitle}>¿Qué querés construir o diseñar?</h1>
-      <p className={styles.lead}>Con o sin documento, contalo como lo dirías. El agente propone qué documento o diseño es, pregunta lo que falta y lo escribe a la vista.</p>
-      <ChatComposer onSend={onSend} attachments={attachments} rows={4} placeholder="Contá qué problema querés resolver o qué querés diseñar" />
-      <ToggleChips label="Qué querés armar (opcional)" options={KINDS} value={kind} onChange={onKind} />
+      <h1 className={styles.entryTitle}>{t.entryTitle}</h1>
+      <p className={styles.lead}>{t.entryLead}</p>
+      <ChatComposer onSend={onSend} attachments={attachments} rows={4} placeholder={t.entryPlaceholder} />
+      <ToggleChips label={t.entryKinds} options={kinds} value={kind} onChange={onKind} />
       {earlier}
     </div>
   );
@@ -172,11 +175,12 @@ function messageExtra(systemId: string | undefined, files: readonly File[]): Mes
 }
 
 function ConversationHeader({ conversation, onNew }: Pick<WorkspaceProps, 'conversation' | 'onNew'>): ReactElement {
+  const t = construirMessages();
   return (
     <header className={styles.header}>
-      <h1 className={styles.title}>{conversation.conversation?.title ?? 'Conversación'}</h1>
+      <h1 className={styles.title}>{conversation.conversation?.title ?? t.conversation}</h1>
       <Button variant="ghost" onClick={onNew}>
-        Nueva conversación
+        {t.newConversation}
       </Button>
     </header>
   );
@@ -226,7 +230,7 @@ function DesignJobs({ designs, onOpen }: { readonly designs: UseDesigns; readonl
     <>
       {designs.disabledReason !== null ? <JobStatus title="" job={null} disabledReason={designs.disabledReason} {...actions} /> : null}
       {designs.jobs.map((job) => (
-        <JobStatus key={job.id} title={designs.designs.find((design) => design.id === job.designId)?.title ?? 'Diseño'} job={job} {...actions} />
+        <JobStatus key={job.id} title={designs.designs.find((design) => design.id === job.designId)?.title ?? construirMessages().design} job={job} {...actions} />
       ))}
     </>
   );
@@ -242,12 +246,13 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
     if (proposal?.change.operation === 'from_files' || proposal?.change.operation === 'import') attachments.files.forEach(attachments.onRemove);
     answer(given);
   };
-  const about = !context ? 'Contá qué cambiar o preguntá algo' : `Pedí un cambio a ${context.element ? elementName(context.element.label).this : 'este diseño'}`;
+  const t = construirMessages();
+  const about = !context ? t.askAnything : t.askAbout(context.element ? elementName(context.element.label).this : t.thisDesign);
   const marked = marks.length > 0;
-  const placeholder = quotaSpent ? 'Sin cupo hasta mañana' : state.busy ? 'Esperá a que termine, o detenelo' : marked ? 'Pedí un cambio a lo marcado' : about;
+  const placeholder = quotaSpent ? t.quotaSpent : state.busy ? t.waitOrStop : marked ? t.askAboutMarks : about;
 
   return (
-    <section aria-label="Conversación con el agente" className={styles.chat}>
+    <section aria-label={t.chatRegion} className={styles.chat}>
       <ChatThread
         items={state.items}
         busy={state.busy}
@@ -256,7 +261,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
         finishReason={state.finishReason}
         error={state.error}
         afterMessage={afterMessage}
-        onContinue={() => send('Seguí desde donde quedaste.', null)}
+        onContinue={() => send(t.continueMessage, null)}
       >
         {state.plan ? <TaskPlan plan={state.plan} stopped={state.finishReason === 'aborted' || state.finishReason === 'interrupted'} /> : null}
         <AgentChanges edits={state.edits} onUndo={undo} error={undoError} disabled={state.busy || undoing} />
@@ -311,10 +316,10 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
             // A picked element has its own bar by the element: the keyboard stays with it (SDD-163, E-9).
             ? { label: contextLabel(context), onRemove: onRemoveContext, keepFocus: context.element !== null }
             : openSystem
-              ? { label: `Sistema: ${openSystem.name}`, onRemove: onRemoveSystem }
+              ? { label: t.systemContext(openSystem.name), onRemove: onRemoveSystem }
               : section === null
                 ? null
-                : { label: `Sección: ${section}`, onRemove: () => onSection(null) }
+                : { label: t.sectionContext(section), onRemove: () => onSection(null) }
         }
         reserved={marked ? annotationSuffix(marks).length : context ? contextSuffix(context).length : 0}
       />
@@ -325,6 +330,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
 function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: WorkspaceProps): ReactElement {
   const { orgSlug, projectSlug, project, subject, personName } = useProjectShellContext();
   const { state, revision, undo, undoing, undoError } = conversation;
+  const t = construirMessages();
   const isMobile = useMediaQuery(MOBILE_QUERY);
   const [params] = useSearchParams();
   const editing = params.has('editor') || params.has('panel');
@@ -538,9 +544,9 @@ function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: Wo
         copying ? (
           <ActionCard
             key={copying.id}
-            title="Crear diseño desde el ejemplo"
-            accept="Crear diseño"
-            dismiss="No"
+            title={t.createFromExample}
+            accept={t.createDesign}
+            dismiss={t.no}
             onDismiss={() => setCopying(null)}
             onAccept={async () => {
               await createFromTemplate(orgSlug, projectSlug, copying.id, conversation.conversationId ?? null).catch((error: unknown) => {
@@ -549,17 +555,17 @@ function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: Wo
               setCopying(null);
               designs.reload();
               setActiveTab(DESIGN_TAB);
-              conversation.note(`${personName} creó un diseño desde «${copying.name}»`, 'done');
+              conversation.note(t.createdFromExample(personName, copying.name), 'done');
             }}
           >
-            <p>Se copia «{copying.name}» a este proyecto. Después lo ajustamos.</p>
+            <p>{t.copyExample(copying.name)}</p>
           </ActionCard>
         ) : forgetting ? (
           <ActionCard
             key={forgetting.id}
-            title="Borrar preferencia"
-            accept="Borrar"
-            dismiss="Cancelar"
+            title={t.forgetPreference}
+            accept={t.delete}
+            dismiss={t.cancel}
             onDismiss={() => setForgetting(null)}
             onAccept={async () => {
               await deleteConstruirPreference(orgSlug, projectSlug, forgetting.id).catch((error: unknown) => {
@@ -567,10 +573,10 @@ function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: Wo
               });
               setForgetting(null);
               setForgotten((n) => n + 1);
-              conversation.note(`${personName} borró una preferencia`, 'done');
+              conversation.note(t.deletedPreference(personName), 'done');
             }}
           >
-            <p>«{forgetting.text}» Deja de contar desde el próximo turno.</p>
+            <p>{t.forgetBody(forgetting.text)}</p>
           </ActionCard>
         ) : null
       }
@@ -654,7 +660,7 @@ function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: Wo
     ) : null;
   const imported = state.card?.kind === 'confirm' && state.card.action === 'create_imported_design' && conversation.conversationId ? state.card : null;
   const board = designs.available ? (
-    <CanvasTabs note={foreign ? 'Este diseño viene de otra conversación: acá podés verlo y editarlo a mano.' : null} orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} present={state.present} onMoved={setMoved} onHand={(text) => conversation.note(text.startsWith('editó ') ? `${personName} ${text}` : text, text.startsWith('editó ') ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} marks={marks} onMarks={setMarks} viewing={viewing} onViewing={setViewing} comparing={comparing} onComparing={setComparing} version={state.version} approval={state.approval} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} catalog={
+    <CanvasTabs note={foreign ? t.foreignDesign : null} orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} present={state.present} onMoved={setMoved} onHand={(text, byPerson) => conversation.note(byPerson ? t.handNote(personName, text) : text, byPerson ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} marks={marks} onMarks={setMarks} viewing={viewing} onViewing={setViewing} comparing={comparing} onComparing={setComparing} version={state.version} approval={state.approval} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} catalog={
       <CatalogPane
         orgSlug={orgSlug}
         projectSlug={projectSlug}
@@ -684,9 +690,9 @@ function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: Wo
     <>
       {designs.error !== null ? (
         <p role="status" className={styles.designError}>
-          No pudimos cargar los diseños: {designs.error}{' '}
+          {t.designsFailed(designs.error)}{' '}
           <Button size="sm" variant="ghost" onClick={designs.reload}>
-            Volver a cargar
+            {t.reload}
           </Button>
         </p>
       ) : null}
@@ -714,7 +720,7 @@ function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: Wo
     </>
   );
   const hasDesigns = designs.designs.length > 0;
-  const canvasName = hasDesigns ? 'Lienzo' : 'Documento';
+  const canvasName = hasDesigns ? t.canvas : t.document;
 
   if (!isMobile) {
     return (
@@ -723,7 +729,7 @@ function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: Wo
           {header}
           {chat}
         </div>
-        <aside aria-label={hasDesigns ? 'Lienzo' : 'Documento vivo'} className={[styles.document, hasDesigns ? styles.wide : null, expanded ? styles.expanded : null].filter(Boolean).join(' ')}>
+        <aside aria-label={hasDesigns ? t.canvas : t.liveDocument} className={[styles.document, hasDesigns ? styles.wide : null, expanded ? styles.expanded : null].filter(Boolean).join(' ')}>
           {canvas}
         </aside>
       </div>
@@ -734,17 +740,17 @@ function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: Wo
     <div className={`${styles.workspace} ${styles.stacked}`}>
       {header}
       <Tabs
-        ariaLabel="Vista"
+        ariaLabel={t.view}
         idPrefix="construir"
         activeId={view}
         onChange={setView}
         classNames={{ wrapper: styles.views, tablist: styles.tablist, tab: (selected) => (selected ? styles.tabSelected! : styles.tab!), panel: styles.panel }}
         tabs={[
           // Both stay mounted: switching views must not drop the turn or the live document.
-          { id: 'chat', label: 'Conversación', panel: chat, keepMounted: true },
+          { id: 'chat', label: t.conversation, panel: chat, keepMounted: true },
           {
             id: 'document',
-            label: unseen > 0 ? `${canvasName} (${unseen} ${unseen === 1 ? 'cambio' : 'cambios'})` : canvasName,
+            label: unseen > 0 ? t.canvasWithChanges(canvasName, unseen) : canvasName,
             panel: canvas,
             keepMounted: true,
           },
@@ -799,7 +805,8 @@ function useDocumentConversation(orgSlug: string, projectSlug: string, documentR
 
 function ConstruirScreen({ documentRef }: { readonly documentRef: string | null }): ReactElement {
   const { orgSlug, projectSlug, subject } = useProjectShellContext();
-  useDocumentTitle(documentRef ?? 'Construir');
+  const t = construirMessages();
+  useDocumentTitle(documentRef ?? t.pageTitle);
   const [params, setParams] = useSearchParams();
   const preselected = construirDocumentKindSchema.safeParse(params.get('tipo'));
   const [kind, setKind] = useState<ConstruirDocumentKind | null>(preselected.success ? preselected.data : null);
@@ -855,8 +862,8 @@ function ConstruirScreen({ documentRef }: { readonly documentRef: string | null 
   if (conversation.restoreError) {
     return (
       <div className={styles.entry}>
-        <ErrorState title="No pudimos abrir la conversación" body={conversation.restoreError} onRetry={conversation.retryRestore} />
-        <Button onClick={startOver}>Nueva conversación</Button>
+        <ErrorState title={t.openFailed} body={conversation.restoreError} onRetry={conversation.retryRestore} />
+        <Button onClick={startOver}>{t.newConversation}</Button>
       </div>
     );
   }

@@ -4,9 +4,9 @@
 import { useId, useState, type ReactElement } from 'react';
 import { Button, Modal, TextField } from '../../components/index.js';
 import styles from './ClaimOrderModal.module.css';
+import { ordenesMessages } from './ordenes.messages.js';
 
 const AGENT_NAME_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
-const AGENT_NAME_ERROR = 'Escribí el nombre del agente (letras, números, punto, guion o guion bajo, hasta 64).';
 
 type ClaimMode = 'self' | 'agent';
 
@@ -26,6 +26,7 @@ export function ClaimOrderModal({ open, workOrderId, handle, submitting, error, 
   const [chosenMode, setChosenMode] = useState<ClaimMode>('self');
   const [agentName, setAgentName] = useState('');
   const [nameError, setNameError] = useState<string | null>(null);
+  const { claim } = ordenesMessages();
   const groupName = useId();
   const handleNoteId = useId();
 
@@ -45,7 +46,7 @@ export function ClaimOrderModal({ open, workOrderId, handle, submitting, error, 
     }
     const name = agentName.trim();
     if (!AGENT_NAME_PATTERN.test(name)) {
-      setNameError(AGENT_NAME_ERROR);
+      setNameError(claim.agentNameError);
       return;
     }
     setNameError(null);
@@ -56,23 +57,23 @@ export function ClaimOrderModal({ open, workOrderId, handle, submitting, error, 
     <Modal
       open={open}
       onClose={handleClose}
-      title="Tomar orden"
-      description={`${workOrderId} pasa a estar en curso, asignada a quien elijas.`}
+      title={claim.title}
+      description={claim.description(workOrderId)}
       size="sm"
       footer={
         <>
           <Button type="button" variant="secondary" onClick={handleClose}>
-            Cancelar
+            {claim.cancel}
           </Button>
           <Button type="button" variant="primary" disabled={submitting} onClick={handleConfirm}>
-            Tomar orden
+            {claim.title}
           </Button>
         </>
       }
     >
       <div
         role="radiogroup"
-        aria-label="Asignar a"
+        aria-label={claim.assignTo}
         aria-describedby={handle === null ? handleNoteId : undefined}
         className={styles.group}
       >
@@ -84,23 +85,23 @@ export function ClaimOrderModal({ open, workOrderId, handle, submitting, error, 
             checked={mode === 'self'}
             onChange={() => setChosenMode('self')}
           />
-          {handle === null ? 'Yo (sin handle)' : `Yo (dev:${handle})`}
+          {handle === null ? claim.meWithoutHandle : claim.me(handle)}
         </label>
         <label className={styles.option}>
           <input type="radio" name={groupName} checked={mode === 'agent'} onChange={() => setChosenMode('agent')} />
-          Un agente…
+          {claim.anAgent}
         </label>
       </div>
-      {handle === null ? <p id={handleNoteId} className={styles.note}>Definí tu handle en Ajustes › Perfil.</p> : null}
+      {handle === null ? <p id={handleNoteId} className={styles.note}>{claim.setHandle}</p> : null}
       {mode === 'agent' ? (
         <TextField
-          label="Nombre del agente"
+          label={claim.agentName}
           value={agentName}
           onChange={(value) => {
             setAgentName(value);
             setNameError(null);
           }}
-          hint="Se asigna como agent:<nombre>."
+          hint={claim.agentHint}
           error={nameError}
         />
       ) : null}

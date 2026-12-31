@@ -5,6 +5,7 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { MarkdownPreview } from '../MarkdownPreview';
 import { Button } from '../Button/Button';
+import { documentMessages } from '../document.messages.js';
 import styles from './SectionExplorer.module.css';
 
 export interface SectionExplorerProps {
@@ -36,17 +37,19 @@ export function SectionExplorer({ section, position, total, editable, onClose, o
     else setRefused(true);
   }
 
+  const t = documentMessages().section;
+
   return (
-    <section aria-label={`Sección ${section.title}`} className={styles.explorer}>
+    <section aria-label={t.label(section.title)} className={styles.explorer}>
       <div className={styles.bar}>
         {/* While writing, leaving goes through Guardar or Cancelar, so a draft is never dropped by accident. */}
         {draft === null ? (
           <Button variant="ghost" size="sm" onClick={onClose}>
-            Ver todo el documento
+            {t.seeAll}
           </Button>
         ) : null}
         <span className="num">
-          Sección {position} de {total}
+          {t.position(position, total)}
         </span>
       </div>
       <h3 ref={titleRef} tabIndex={-1} className={styles.title}>
@@ -54,34 +57,34 @@ export function SectionExplorer({ section, position, total, editable, onClose, o
       </h3>
       {draft === null ? (
         <>
-          {section.content === '' ? <p className={styles.muted}>Todavía no tiene contenido.</p> : <MarkdownPreview body={section.content} />}
+          {section.content === '' ? <p className={styles.muted}>{t.empty}</p> : <MarkdownPreview body={section.content} />}
           <div className={styles.actions}>
             {onUseAsContext ? (
               <Button size="sm" onClick={onUseAsContext}>
-              Usar como contexto
+              {t.useAsContext}
             </Button>
             ) : null}
             {editable ? (
               <Button size="sm" onClick={() => setDraft({ opened: section.content, text: section.content })}>
-                Editar
+                {t.edit}
               </Button>
             ) : null}
           </div>
         </>
       ) : (
         <>
-          <textarea className={styles.field} aria-label="Texto de la sección" autoFocus rows={10} value={draft.text} onChange={(event) => setDraft({ ...draft, text: event.target.value })} />
+          <textarea className={styles.field} aria-label={t.textLabel} autoFocus rows={10} value={draft.text} onChange={(event) => setDraft({ ...draft, text: event.target.value })} />
           {refused ? (
             <p role="alert" className={styles.refused}>
-              No se guardó: la sección cambió mientras escribías o se perdió la conexión. Copiá tu texto, cancelá y volvé a editarla.
+              {t.refused}
             </p>
           ) : null}
           <div className={styles.actions}>
             <Button size="sm" variant="primary" onClick={() => save(draft)}>
-              Guardar
+              {t.save}
             </Button>
             <Button size="sm" variant="ghost" onClick={stopEditing}>
-              Cancelar
+              {documentMessages().cancel}
             </Button>
           </div>
         </>
