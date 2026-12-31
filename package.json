@@ -1,7 +1,7 @@
 {
   "name": "prdmanager",
   "version": "0.2.0",
-  "description": "Product & Context Graph Engine (PRD-001/PRD-002): Feature Tree, Blueprints, Work Orders and drift detection on FalkorDB, exposed via MCP",
+  "description": "Product & Context Graph Engine (PRD-001/PRD-002): Feature Tree, Blueprints, Work Orders and drift detection, exposed via MCP",
   "type": "module",
   "private": true,
   "engines": {
@@ -12,17 +12,13 @@
   ],
   "scripts": {
     "build": "tsc -b",
-    "typecheck": "tsc -b && tsc -p tsconfig.test.json --noEmit && tsc -p packages/web/tsconfig.test-client.json --noEmit && tsc -p packages/app/tsconfig.test.json --noEmit && tsc -p packages/ui/tsconfig.test.json --noEmit",
+    "typecheck": "tsc -b && tsc -p tsconfig.test.json --noEmit && tsc -p packages/app/tsconfig.test.json --noEmit && tsc -p packages/ui/tsconfig.test.json --noEmit",
     "prdm": "tsx --conditions=@prdm/source packages/cli/src/index.ts",
-    "mcp": "tsx --conditions=@prdm/source packages/mcp/src/server.ts",
-    "mcp:dist": "node packages/mcp/dist/server.js",
-    "web:api": "tsx --conditions=@prdm/source packages/web/src/server.ts",
-    "server": "tsx --conditions=@prdm/source packages/server/src/main.ts",
-    "web": "node packages/web/dist/server/server.js",
-    "dev": "node packages/server/scripts/dev.mjs",
-    "graph:rebuild": "node --env-file=.env --import tsx --conditions=@prdm/source packages/server/src/cli/run-rebuild-graph.ts",
-    "db:migrate": "npm run db:migrate --workspace=@prdm/db",
-    "collab:owner": "node --env-file=.env --import tsx --conditions=@prdm/source packages/server/src/cli/run-collab-owner.ts",
+    "server": "cargo run -p prdm-server",
+    "dev": "node scripts/dev.mjs",
+    "graph:rebuild": "cargo run -p prdm-server -- graph-rebuild",
+    "db:migrate": "cargo run -p prdm-server -- migrate",
+    "collab:owner": "cargo run -p prdm-server -- collab-owner",
     "test": "npm run test:unit && npm run test:db",
     "test:unit": "vitest run --project unit-node --project unit-jsdom",
     "test:db": "node scripts/run-db-tests.mjs",
@@ -41,10 +37,5 @@
     "tsx": "4.23.13",
     "typescript": "7.0.2",
     "vitest": "4.1.12"
-  },
-  "overrides": {
-    "pptxgenjs": {
-      "image-size": "2.4.0"
-    }
   }
 }

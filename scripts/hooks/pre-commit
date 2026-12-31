@@ -22,7 +22,7 @@
  * read-only build/test commands.
  *
  * The staged-file filtering and the concurrent run live in `./pre-commit-lib.mjs`, which
- * `packages/server/tests/unit/pre-commit-hook.test.ts` exercises directly against fakes. That same test
+ * `scripts/tests/pre-commit-hook.test.ts` exercises directly against fakes. That same test
  * also spawns this file against an isolated `git init` fixture (via `GIT_DIR`/`GIT_WORK_TREE` overrides),
  * with fake `npm`/`npx` first on the PATH, to check what it runs without running it for real.
  */

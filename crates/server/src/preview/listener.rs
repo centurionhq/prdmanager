@@ -8,7 +8,7 @@ use std::{
 
 use axum::{
     extract::State,
-    http::{header, HeaderName, Method, StatusCode, Uri},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode, Uri},
     response::{IntoResponse, Response},
     Router,
 };
@@ -60,19 +60,15 @@ pub(crate) fn listener(state: AppState, secret: &str, app_origin: &str) -> Route
 
 impl Preview {
     fn answer(&self, status: StatusCode, kind: &str, nonce: &str, body: String) -> Response {
-        let csp = page::content_security_policy(nonce, &self.app_origin);
-        let headers: [(HeaderName, String); 7] = [
-            (header::CONTENT_TYPE, kind.into()),
-            (header::CONTENT_SECURITY_POLICY, csp),
-            (
-                HeaderName::from_static("permissions-policy"),
-                page::PERMISSIONS_POLICY.into(),
-            ),
-            (header::REFERRER_POLICY, "no-referrer".into()),
-            (header::X_CONTENT_TYPE_OPTIONS, "nosniff".into()),
-            (header::CACHE_CONTROL, "no-store".into()),
-            (header::X_DNS_PREFETCH_CONTROL, "off".into()),
-        ];
+        let mut headers = HeaderMap::new();
+        let ours = std::iter::once(("content-type", kind.to_owned()))
+            .chain(page::headers(nonce, &self.app_origin));
+        for (name, value) in ours {
+            // The origin of the app is a parsed URL and the rest is fixed.
+            if let Ok(value) = HeaderValue::from_str(&value) {
+                headers.insert(name, value);
+            }
+        }
         (status, headers, body).into_response()
     }
 

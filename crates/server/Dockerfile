@@ -1,12 +1,11 @@
 # syntax=docker/dockerfile:1.7
-# PRD-050 (WO-1367): the image of the Rust server, the replacement of packages/server/Dockerfile. Built with the
-# repository root as context: `docker build -f crates/server/Dockerfile .`
+# PRD-050 (WO-1367): the image of the server. Built with the repository root as context:
+# `docker build -f crates/server/Dockerfile .`
 #
 # One image, two processes: `prdm-server` (CMD) and `prdm-collab`, which writes the collaborative documents. Both
 # talk over loopback, so run the second one in the network namespace of the first
-# (`--network container:<server>`, or `network_mode: "service:<server>"` in Compose) and give the server
-# PRDM_GATEWAY_LIVEDOC=1, PRDM_GATEWAY_COLLAB_UPSTREAM=http://127.0.0.1:4612,
-# PRDM_GATEWAY_COLLAB_INTERNAL_URL=http://127.0.0.1:4613 and, both, PRDM_COLLAB_INTERNAL_SECRET.
+# (`--network container:<server>`, or `network_mode: "service:<server>"` in Compose) and give both the same
+# PRDM_COLLAB_INTERNAL_SECRET.
 #
 # Also needed at run time: DATABASE_URL, BETTER_AUTH_SECRET, PRDM_PUBLIC_URL, FALKORDB_PASSWORD (FALKORDB_HOST with
 # PRDM_ALLOW_REMOTE_FALKORDB=1 when it is another container) and SMTP_*. The schema: `prdm-server migrate` with
@@ -46,17 +45,8 @@ USER prdm
 RUN git init --quiet && git add plugins \
   && git -c user.name=prdm -c user.email=prdm@localhost commit --quiet -m plugins
 
-# What needs no second process or key is served here. There is no Node server: what a flag leaves to it goes to a
-# closed port, not back to this one (the default upstream is 4601).
 ENV NODE_ENV=production \
-    PRDM_GATEWAY_LISTEN=0.0.0.0:4601 \
-    PRDM_GATEWAY_UPSTREAM=http://127.0.0.1:9 \
-    PRDM_GATEWAY_STATIC=1 \
-    PRDM_GATEWAY_HEALTH=1 \
-    PRDM_GATEWAY_AUTH=1 \
-    PRDM_GATEWAY_ROUTES=1 \
-    PRDM_GATEWAY_DESIGN=1 \
-    PRDM_GATEWAY_EXPORTS=1
+    PRDM_GATEWAY_LISTEN=0.0.0.0:4601
 # 4602 serves design previews, with PRDM_PREVIEW_URL and PRDM_GATEWAY_PREVIEW_LISTEN=0.0.0.0:4602.
 EXPOSE 4601 4602
 HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 CMD ["prdm-server", "smoke-check"]

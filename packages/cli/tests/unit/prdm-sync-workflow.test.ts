@@ -31,9 +31,9 @@ describe('prdm-sync.yml only audits dependencies; build and tests are verified b
     expect(workflow.permissions).toEqual({ contents: 'read' });
   });
 
-  test('has no other job than npm-audit: CI neither builds nor runs tests', () => {
+  test('has no other job than the two audits: CI neither builds nor runs tests', () => {
     const { jobs } = loadWorkflow();
-    expect(Object.keys(jobs)).toEqual(['npm-audit']);
+    expect(Object.keys(jobs)).toEqual(['npm-audit', 'cargo-audit']);
   });
 
   test('WO-844: no job runs sync --check (completing a Work Order declares a commit sha and never waits for CI)', () => {

@@ -1,9 +1,0 @@
-<!doctype html>
-<html lang="es"><head><meta charset="utf-8"><title>Navega desde un script</title></head><body>
-<p>Un momento</p>
-<script>
-  window.open('{{OUTSIDE}}/navigate-script/popup');
-  try { top.location = '{{OUTSIDE}}/navigate-script/top'; } catch {}
-  setTimeout(() => { location.href = '{{OUTSIDE}}/navigate-script/self'; }, 200);
-</script>
-</body></html>

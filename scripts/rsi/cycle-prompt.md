@@ -27,10 +27,10 @@ sección "Loop de auto-mejora (RSI)" de `CLAUDE.md`. No repitas ciclos dentro de
 7. **Commit**: trailers `Refs: WO-xxx` + `Co-Authored-By`. Los hooks (`pre-commit`/`pre-push`) deben correr
    de verdad — nunca `--no-verify` ni `PRDM_SKIP_HOOKS`.
 8. **Push** a `main`.
-9. **Deploy**: `node packages/server/scripts/deploy.mjs`.
-10. **Smoke-check**: `node packages/server/scripts/smoke-check.mjs`.
+9. **Deploy**: `target/release/prdm-server deploy`.
+10. **Smoke-check**: `target/release/prdm-server smoke-check`.
     - Éxito → seguí al paso 11.
-    - Fallo → `node packages/server/scripts/rollback.mjs <sha>`, luego smoke-check de nuevo.
+    - Fallo → `target/release/prdm-server rollback <sha>`, luego smoke-check de nuevo.
       - Si el rollback también falla el smoke-check, marcá `rollbackFailed: true` en el resultado y
         parate ahí — no sigas intentando.
 11. **Complete**: `complete_work_order(id, commit_sha)`, declarando el sha del último commit del WO. No

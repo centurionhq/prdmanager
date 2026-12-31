@@ -1,6 +1,6 @@
 /**
  * Parallel test runs: how many workers, and which databases each one uses. Pure functions, tested by
- * `packages/server/tests/unit/test-workers.test.ts`; the probes that touch Docker services live in
+ * `scripts/tests/test-workers.test.ts`; the probes that touch Docker services live in
  * `test-workers.mjs`.
  *
  * `db`-project tests (and the Playwright journey) wipe the Postgres database they use, so they only run in

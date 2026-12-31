@@ -44,7 +44,7 @@ function listProjectFiles(project) {
 async function main() {
   // `expandDirectories: false` mirrors fast-glob (tinyglobby's default would turn this pattern into
   // `packages/*/tests/**/*.test.{ts,tsx}/**`, matching nothing).
-  const allTestFiles = await glob('packages/*/tests/**/*.test.{ts,tsx}', { cwd: ROOT, absolute: true, expandDirectories: false });
+  const allTestFiles = await glob(['packages/*/tests/**/*.test.{ts,tsx}', 'scripts/tests/**/*.test.{ts,tsx}'], { cwd: ROOT, absolute: true, expandDirectories: false });
   const byFile = new Map(allTestFiles.map((file) => [resolve(file), []]));
 
   for (const project of PROJECTS) {

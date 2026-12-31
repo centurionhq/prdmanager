@@ -1,7 +1,0 @@
-# Drop-in of prdm-server.service while the gateway is in front of it (docs/model/gateway-deploy.md):
-# ~/.config/systemd/user/prdm-server.service.d/gateway.conf. Removing it gives Node its port back.
-# What is set here wins over the `.env` that Node reads with `--env-file`.
-[Service]
-Environment=PRDM_SERVER_PORT=4610
-# The gateway is now the proxy Node believes about the client's address.
-Environment=PRDM_TRUST_PROXY=1

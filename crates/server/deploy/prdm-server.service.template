@@ -1,0 +1,25 @@
+# systemd --user unit of the server: the app, its API, the MCP, design previews and the background jobs. The
+# collaborative documents are `prdm-collab.service`. A template: nothing installs it. How to install it,
+# switch an install that still runs Node and roll back: docs/model/node-removal.md. REPO_ROOT is the live
+# checkout, after `cargo build --release`.
+
+[Unit]
+Description=prdmanager server (prdm-server, Rust) -- loopback only
+After=network.target docker.service prdm-collab.service
+
+[Service]
+Type=simple
+WorkingDirectory=REPO_ROOT
+# Configuration: DATABASE_URL, BETTER_AUTH_SECRET, PRDM_PUBLIC_URL,
+# FALKORDB_PASSWORD, DEEPSEEK_API_KEY... What it sets wins over the `Environment=` lines.
+EnvironmentFile=REPO_ROOT/.env
+Environment=PRDM_GATEWAY_LISTEN=127.0.0.1:4601
+# `tailscale serve` (or ngrok) on this machine says who the client is.
+Environment=PRDM_GATEWAY_TRUST_PROXY=1
+ExecStart=REPO_ROOT/target/release/prdm-server
+MemoryMax=512M
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

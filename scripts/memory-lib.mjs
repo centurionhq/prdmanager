@@ -76,17 +76,11 @@ export function isInside(root, path) {
 
 const isNode = (process) => process.exe !== null && basename(process.exe) === 'node';
 
-/** El backend: la entrada de Node (fuente o compilada) o el binario en Rust, `prdm-server`. */
+/** El backend son los binarios en Rust: `prdm-server` y `prdm-collab`. */
 function isServer(process) {
-  if (process.exe !== null && basename(process.exe) === 'prdm-server') return true;
-  if (!isNode(process)) return false;
-  const inPackage = process.cwd?.endsWith('/packages/server') ?? false;
-  return process.argv.some(
-    (arg) => /(^|\/)packages\/server\/(src\/main\.ts|dist\/main\.js)$/.test(arg) || (inPackage && /^(\.\/)?(src\/main\.ts|dist\/main\.js)$/.test(arg)),
-  );
+  return process.exe !== null && ['prdm-server', 'prdm-collab'].includes(basename(process.exe));
 }
-
-/** Editores y sesiones de Claude Code: no se cuentan. */
+/** Herramientas del puesto de trabajo, que no son parte de lo que se mide. */
 const isWorkstationTool = (process) => process.argv.some((arg) => /\.vscode|\.cursor|tsserver|claude-code|(^|\/)claude$/.test(arg));
 
 /** @param {Array<{ pid: number, ppid: number }>} processes @param {number[]} roots */

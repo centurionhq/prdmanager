@@ -5,14 +5,20 @@
  * known elements and nothing that points outside, so scripts, imported fonts and handlers do not survive.
  * A deck's slides are lifted into the body, each with its id, which is our deck format.
  *
- * Run from the repository root: npx tsx --conditions=@prdm/source packages/design-content/scripts/import-templates.mjs
+ * Run from the repository root: node packages/design-content/scripts/import-templates.mjs
  */
+import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parse, serialize } from 'parse5';
-import { sanitizeDesignHtml } from '../../server/src/design/sanitize.ts';
 
 const PACKAGE_DIR = resolve(import.meta.dirname, '..');
+
+/** The server's own sanitizer, over `crates/server/examples/e2e_seed.rs`. */
+function sanitized(source) {
+  const run = ['run', '-q', '-p', 'prdm-server', '--example', 'e2e_seed'];
+  return JSON.parse(execFileSync('cargo', run, { cwd: PACKAGE_DIR, input: JSON.stringify({ op: 'sanitize', source }), encoding: 'utf8' })).html;
+}
 
 export const TEMPLATES = [
   ['analytics-panel', 'dashboard', 'Panel de métricas', 'Cifras, un gráfico y una tabla reciente', 'dashboard'],
@@ -72,7 +78,7 @@ export async function importTemplates({ packageDir = PACKAGE_DIR } = {}) {
   for (const [id, source, name, when, kind] of TEMPLATES) {
     const upstream = `design-templates/${source}`;
     const original = renamed(await readFile(join(packageDir, 'upstream', upstream, 'example.html'), 'utf8'));
-    const html = sanitizeDesignHtml(kind === 'deck' ? asDeck(original) : original, 'index.html');
+    const html = sanitized(kind === 'deck' ? asDeck(original) : original);
     const dir = join(packageDir, 'templates', id);
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, 'index.html'), html);

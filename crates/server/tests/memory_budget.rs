@@ -6,7 +6,7 @@ use std::net::TcpStream;
 use std::process::{Child, Command, Stdio};
 
 const BUDGET: &str = include_str!("../../../docs/model/memory-budget.json");
-const UNIT: &str = include_str!("../deploy/prdm-gateway.service.template");
+const UNIT: &str = include_str!("../deploy/prdm-server.service.template");
 
 #[test]
 fn the_unit_caps_the_gateway_at_its_budgeted_maximum() {

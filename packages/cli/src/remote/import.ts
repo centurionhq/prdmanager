@@ -35,7 +35,7 @@ export interface LocalImportPayload {
 async function readLocalDocuments(root: string, ignore: string[]): Promise<{ sourcePath: string; content: string }[]> {
   const scan = await scanDocuments(root, ignore);
   if (scan.errors.length > 0) {
-    throw new CliError(`fix ${scan.errors.length} invalid document(s) before importing (run "prdm lint"): ${scan.errors.map((e) => `${e.path}: ${e.error}`).join('; ')}`);
+    throw new CliError(`fix ${scan.errors.length} invalid document(s) before importing: ${scan.errors.map((e) => `${e.path}: ${e.error}`).join('; ')}`);
   }
   const documents: { sourcePath: string; content: string }[] = [];
   for (const doc of scan.docs) {

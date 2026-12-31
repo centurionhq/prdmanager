@@ -1,5 +1,5 @@
 /** Type declarations for driver-lib.mjs's exports (WO-588) — picked up automatically for `.mjs` under
- * `nodenext` module resolution, so `packages/server/tests/unit/rsi-driver.test.ts` typechecks. Every
+ * `nodenext` module resolution, so `scripts/tests/rsi-driver.test.ts` typechecks. Every
  * path here is always a plain string (never a Buffer/URL, unlike `fs`'s own broader `PathLike`), so the
  * injectable deps below use plain `string`-keyed signatures rather than `typeof fs.existsSync` etc. --
  * matching how the real code actually calls them and how the tests' in-memory fakes are shaped. */

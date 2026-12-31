@@ -1,6 +1,6 @@
 /**
  * PRD-008 §4.4 (WO-409): orchestration logic for `scripts/hooks/pre-push`, pulled into its own module so
- * it can be exercised by `packages/server/tests/unit/pre-push-hook.test.ts` without ever running the real
+ * it can be exercised by `scripts/tests/pre-push-hook.test.ts` without ever running the real
  * (expensive) build/test/e2e stages. Every function here takes its side-effecting dependencies (env,
  * clock, logger, filesystem) as injectable parameters defaulting to the real ones, so the tests can pass
  * fakes instead of monkey-patching globals.
@@ -155,38 +155,24 @@ export function rustTestTargets(changedFiles) {
 }
 
 /**
- * The gateway parity suites live in `packages/server`: none once it is deleted.
- *
- * @param {string} root
- * @param {{ existsSync?: (p: string) => boolean, readdirSync?: (p: string) => string[] }} [options]
- */
-export function hasGatewaySuites(root, options = {}) {
-  const { existsSync = fs.existsSync, readdirSync = fs.readdirSync } = options;
-  const directory = path.join(root, 'packages', 'server', 'tests', 'integration');
-  return existsSync(directory) && readdirSync(directory).some((name) => name.startsWith('gateway'));
-}
-
-/**
  * Which stages a push runs, given what it changes: only the tests related to that. The whole e2e journey,
  * and every test, run by hand (`npm test`, `npm run test:e2e`) or with `PRDM_PUSH_FULL=1`.
  *
  * @param {string[] | null} changedFiles - `null` when they cannot be known: then everything runs.
  * @param {NodeJS.ProcessEnv} [env]
- * @returns {{ full: boolean, unit: boolean, db: boolean, schema: boolean, gateway: boolean, rust: string[] | 'all', testProjects: boolean }}
+ * @returns {{ full: boolean, unit: boolean, db: boolean, schema: boolean, rust: string[] | 'all', testProjects: boolean }}
  */
 export function planPush(changedFiles, env = process.env) {
   if (changedFiles === null || env.PRDM_PUSH_FULL === '1') {
-    return { full: true, unit: true, db: true, schema: false, gateway: false, rust: 'all', testProjects: true };
+    return { full: true, unit: true, db: true, schema: false, rust: 'all', testProjects: true };
   }
   const code = changedFiles.some((file) => /\.(ts|tsx|js|mjs|json)$/.test(file));
   return {
     full: false,
     unit: code,
     db: code,
-    // Vitest follows imports only, and nothing imports these: the database package's suites stand for them.
+    // Vitest follows imports only, and nothing imports these: the schema suites of the testkit stand for them.
     schema: changedFiles.some((file) => /^(packages\/db\/migrations\/|docker\/postgres\/|docker-compose\.yml$)/.test(file)),
-    // The Rust gateway has no module graph Vitest can follow: its parity suites stand for it.
-    gateway: changedFiles.some((file) => file.startsWith('crates/server/') && !file.endsWith('.md')),
     rust: rustTestTargets(changedFiles),
     testProjects: changedFiles.some((file) => /\.test\.tsx?$/.test(file) || file.endsWith('vitest.config.ts')),
   };
