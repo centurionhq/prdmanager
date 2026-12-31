@@ -48,7 +48,7 @@ describe('DocumentWorkbench', () => {
     renderPage(baseDoc(), 'viewer');
 
     expect(await screen.findByRole('heading', { name: 'Feature A' })).toBeTruthy();
-    expect(screen.getByText('PRD-001 · PRD · draft')).toBeTruthy();
+    expect(screen.getByText('PRD-001 · PRD · Borrador')).toBeTruthy();
     expect(screen.getByText(/Body/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Solicitar revisión' })).toBeNull();
   });
@@ -170,7 +170,7 @@ describe('DocumentWorkbench', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Cerrar feature' }));
     await waitFor(() => expect(readiness).toHaveBeenCalledWith('acme', 'web', 'PRD-001'));
-    expect(await screen.findByText(/PRD-001 is approved/)).toBeTruthy();
+    expect(await screen.findByText(/PRD-001 está aprobada/)).toBeTruthy();
 
     await userEvent.click(screen.getByRole('button', { name: 'Confirmar cierre' }));
     await waitFor(() => expect(close).toHaveBeenCalledWith('acme', 'web', 'PRD-001'));
@@ -193,7 +193,7 @@ describe('DocumentWorkbench', () => {
     });
 
     await userEvent.click(screen.getByRole('button', { name: 'Cerrar feature' }));
-    expect(await screen.findByText(/pending work order/)).toBeTruthy();
+    expect(await screen.findByText(/órdenes de trabajo pendientes/)).toBeTruthy();
     expect((screen.getByRole('button', { name: 'Confirmar cierre' }) as HTMLButtonElement).disabled).toBe(true);
   });
 

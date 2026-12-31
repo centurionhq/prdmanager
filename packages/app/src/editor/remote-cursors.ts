@@ -13,6 +13,7 @@ import * as Y from 'yjs';
 import type { Awareness } from 'y-protocols/awareness';
 import { resolveActiveSelection } from './use-preview-selection.js';
 import type { SourceBlock } from './source-map.js';
+import { editorMessages } from './editor.messages.js';
 
 export interface RemoteCursorMarker {
   clientId: number;
@@ -21,7 +22,6 @@ export interface RemoteCursorMarker {
   blockFrom: number;
 }
 
-const DEFAULT_NAME = 'Colaborador';
 const DEFAULT_COLOR = 'var(--apagado)';
 
 function findBlockForIndex(blocks: readonly SourceBlock[], index: number): SourceBlock | null {
@@ -55,7 +55,7 @@ export function resolveRemoteCursorPositions(
     const block = findBlockForIndex(blocks, headIndex);
     if (!block) continue;
     const user = state.user as { name?: string; color?: string } | undefined;
-    markers.push({ clientId, name: user?.name ?? DEFAULT_NAME, color: user?.color ?? DEFAULT_COLOR, blockFrom: block.from });
+    markers.push({ clientId, name: user?.name ?? editorMessages().collaborator, color: user?.color ?? DEFAULT_COLOR, blockFrom: block.from });
   }
   return markers;
 }

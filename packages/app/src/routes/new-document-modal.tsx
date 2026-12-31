@@ -9,6 +9,7 @@ import { Button, Modal } from '../components/index.js';
 import { createDocument } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { useApiMutation } from '../api/use-api-mutation.js';
+import { documentoMessages } from './documento/documento.messages.js';
 import formStyles from '../styles/forms.module.css';
 
 export interface NewDocumentModalProps {
@@ -31,6 +32,7 @@ export function NewDocumentModal({ orgSlug, projectSlug, filteredKind, onCreated
     invalidate: [`documents:${orgSlug}:${projectSlug}`],
   });
 
+  const t = documentoMessages();
   const titleValid = documentTitleSchema.safeParse(title).success;
 
   function start(): void {
@@ -57,12 +59,12 @@ export function NewDocumentModal({ orgSlug, projectSlug, filteredKind, onCreated
   return (
     <>
       <Button type="button" variant="secondary" onClick={start}>
-        Crear a mano
+        {t.createByHand}
       </Button>
-      <Modal open={open} title="Crear a mano" onClose={close}>
+      <Modal open={open} title={t.createByHand} onClose={close}>
         <form onSubmit={(event) => void handleSubmit(event)} noValidate>
           <div className={formStyles.field}>
-            <label htmlFor="new-document-kind">Tipo de documento</label>
+            <label htmlFor="new-document-kind">{t.documentKind}</label>
             <select id="new-document-kind" value={kind} onChange={(e) => setKind(e.target.value as DocumentKind)}>
               {MANUAL_KINDS.map((k) => (
                 <option key={k} value={k}>
@@ -72,7 +74,7 @@ export function NewDocumentModal({ orgSlug, projectSlug, filteredKind, onCreated
             </select>
           </div>
           <div className={formStyles.field}>
-            <label htmlFor="new-document-title">Título</label>
+            <label htmlFor="new-document-title">{t.colTitle}</label>
             <input
               id="new-document-title"
               type="text"
@@ -85,7 +87,7 @@ export function NewDocumentModal({ orgSlug, projectSlug, filteredKind, onCreated
             />
             {touched && !titleValid && (
               <span id="new-document-title-hint" className={formStyles.hint}>
-                Ingresá un título (máx. 300 caracteres).
+                {t.titleRequired}
               </span>
             )}
           </div>
@@ -96,10 +98,10 @@ export function NewDocumentModal({ orgSlug, projectSlug, filteredKind, onCreated
           )}
           <div className={formStyles.actions}>
             <Button type="button" variant="secondary" onClick={close}>
-              Cancelar
+              {t.cancel}
             </Button>
             <Button type="submit" variant="primary" disabled={mutation.status === 'cargando'}>
-              Crear
+              {t.create}
             </Button>
           </div>
         </form>

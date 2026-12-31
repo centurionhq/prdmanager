@@ -14,6 +14,7 @@ import * as Y from 'yjs';
 import { blameGutterExtension } from './blame-gutter.js';
 import { commentHighlightExtension } from './comment-highlight.js';
 import { remoteSelections } from './remote-selections.js';
+import { editorMessages } from '../editor/editor.messages.js';
 
 export interface BuildEditorExtensionsOptions {
   provider: HocuspocusProvider;
@@ -40,7 +41,7 @@ export function buildEditorExtensions(opts: BuildEditorExtensionsOptions): Exten
     // WO-369/WO-387 (accessibility gate): CodeMirror already marks `.cm-content` `role="textbox"
     // aria-multiline="true"` on its own, but ships no accessible name at all — axe's
     // "aria-input-field-name" (serious) on every document's Markdown tab otherwise.
-    EditorView.contentAttributes.of({ 'aria-label': 'Cuerpo del documento (Markdown)' }),
+    EditorView.contentAttributes.of({ 'aria-label': editorMessages().markdownBodyLabel }),
     blameGutterExtension,
     commentHighlightExtension,
   ];

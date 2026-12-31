@@ -21,6 +21,7 @@ import { FormError } from '../../components/FormError.js';
 import { useDocumentTitle } from '../../hooks/use-document-title.js';
 import { documentBody } from '../../lib/document-body.js';
 import { useProjectShellContext } from '../ProjectShell.js';
+import { documentoMessages } from './documento.messages.js';
 import formStyles from '../../styles/forms.module.css';
 import styles from './DocumentWorkbench.module.css';
 
@@ -66,7 +67,8 @@ export function DocumentWorkbench({ docId, initialTab = null, back = null, title
   const [busy, setBusy] = useState(false);
   const [workOrders, setWorkOrders] = useState<WorkOrdersOutcome | undefined>(undefined);
   const [reviewOpen, setReviewOpen] = useState(false);
-  useDocumentTitle(doc ? doc.docId : 'Documento');
+  const t = documentoMessages();
+  useDocumentTitle(doc ? doc.docId : t.document);
 
   async function reload(): Promise<void> {
     try {
@@ -86,7 +88,7 @@ export function DocumentWorkbench({ docId, initialTab = null, back = null, title
   // WO-467 (SDD-034/PRD-015): both states happen before `doc` exists, so before we know its origin --
   // they necessarily cover the collab branch too. `ErrorState` is what makes the failure recoverable
   // (`FormError` had no retry at all) and `Skeleton` replaces `@prdm/ui`'s Stark-HUD `LoadingState`.
-  if (error) return <ErrorState title="No pudimos cargar el documento" body={error} onRetry={() => void reload()} />;
+  if (error) return <ErrorState title={t.loadError} body={error} onRetry={() => void reload()} />;
   if (!doc) return <Skeleton rows={8} />;
 
   const id = docId;
@@ -170,7 +172,7 @@ export function DocumentWorkbench({ docId, initialTab = null, back = null, title
         <StatusBadge kind="workflow" status={doc.workflowState} />
       </div>
       <p className={formStyles.subtitle}>
-        {doc.docId} · {doc.kind} · {doc.workflowState}
+        {doc.docId} · {doc.kind} · {t.states[doc.workflowState]}
       </p>
 
       <FormError message={actionError} />
@@ -183,17 +185,17 @@ export function DocumentWorkbench({ docId, initialTab = null, back = null, title
           <>
             {canRequestReview && (
               <Button type="button" variant="primary" disabled={busy} onClick={() => void handleRequestReview()}>
-                Solicitar revisión
+                {t.requestReview}
               </Button>
             )}
             {canPublish && (
               <Button type="button" variant="primary" disabled={busy} onClick={openPublishReview}>
-                Publicar
+                {t.publish}
               </Button>
             )}
             {canArchive && (
               <Button type="button" variant="secondary" disabled={busy} onClick={() => void handleArchive()}>
-                Archivar
+                {t.archive}
               </Button>
             )}
           </>
@@ -203,14 +205,14 @@ export function DocumentWorkbench({ docId, initialTab = null, back = null, title
 
       {isBlueprint && doc.workflowState === 'published' && workOrders && !workOrders.generated && (
         <div role="alert" className={formStyles.error}>
-          <p>No se pudieron generar los work orders: {workOrders.error}</p>
+          <p>{t.workOrdersFailed(workOrders.error ?? '')}</p>
           <Button type="button" variant="secondary" disabled={busy} onClick={() => void handleRetryWorkOrders()}>
-            Reintentar generación de work orders
+            {t.retryWorkOrders}
           </Button>
         </div>
       )}
       {isBlueprint && doc.workflowState === 'published' && workOrders?.generated && (
-        <p className={formStyles.success}>Work orders generados: {workOrders.created}</p>
+        <p className={formStyles.success}>{t.workOrdersGenerated(workOrders.created)}</p>
       )}
 
       {latestVersion && (
@@ -269,7 +271,7 @@ export function DocumentWorkbench({ docId, initialTab = null, back = null, title
             </ul>
           )}
           {body.trim() === '' ? (
-            <EmptyState title="Este documento todavía no tiene contenido" body="Se creó sin cuerpo. Cuando el motor o un autor le escriba algo, va a aparecer acá." />
+            <EmptyState title={t.noContentTitle} body={t.noContentBody} />
           ) : (
             <article className={styles.readingBody}>
               <MarkdownPreview body={body} />

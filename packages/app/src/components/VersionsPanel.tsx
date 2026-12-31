@@ -9,22 +9,12 @@ import { getDocumentVersionDiff, listDocumentVersions, restoreDocumentVersion, s
 import { useCollabDocumentContext } from '../collab/collab-document-context.js';
 import { errorMessage } from '../api/error-message.js';
 import { formatDateTime } from '../lib/format-date.js';
+import { documentMessages } from './document.messages.js';
 import styles from '../styles/versions-panel.module.css';
 
 export interface VersionsPanelProps {
   subject: PermissionSubject;
 }
-
-const REASON_LABEL: Record<DocumentVersionListItem['reason'], string> = {
-  manual: 'Manual',
-  review_request: 'Solicitud de revisión',
-  published: 'Publicación',
-  agent_accept: 'Propuesta de agente aceptada',
-  agent_edit: 'Cambio del agente',
-  restore: 'Restauración',
-  engine_write: 'Escritura del motor',
-  import: 'Importación',
-};
 
 export function VersionsPanel({ subject }: VersionsPanelProps): ReactElement {
   const { orgSlug, projectSlug, docId } = useCollabDocumentContext();
@@ -98,11 +88,12 @@ export function VersionsPanel({ subject }: VersionsPanelProps): ReactElement {
     }
   }
 
+  const t = documentMessages().versions;
   const canEdit = can(subject, 'edit_document');
   const canRestore = can(subject, 'restore_version');
 
   return (
-    <section className={styles.panel} aria-label="Versiones">
+    <section className={styles.panel} aria-label={t.title}>
       {error && (
         <p role="alert" className={styles.error}>
           {error}
@@ -114,13 +105,13 @@ export function VersionsPanel({ subject }: VersionsPanelProps): ReactElement {
           <input
             type="text"
             className={styles.input}
-            placeholder="Etiqueta de la versión"
-            aria-label="Etiqueta de la versión"
+            placeholder={t.label}
+            aria-label={t.label}
             value={label}
             onChange={(e) => setLabel(e.target.value)}
           />
           <button type="submit" className={styles.smallButton} disabled={busy || !label.trim()}>
-            Guardar versión
+            {t.save}
           </button>
         </form>
       )}
@@ -131,40 +122,40 @@ export function VersionsPanel({ subject }: VersionsPanelProps): ReactElement {
             <label className={styles.itemLabel}>
               <input type="checkbox" checked={selected?.includes(version.versionNo) ?? false} onChange={() => toggleSelect(version.versionNo)} />
               <span>
-                v{version.versionNo} · {version.label ?? REASON_LABEL[version.reason]}
+                v{version.versionNo} · {version.label ?? t.reasons[version.reason]}
               </span>
             </label>
             <span className={styles.meta}>
-              {REASON_LABEL[version.reason]} · {formatDateTime(version.createdAt)} · {version.contributors.join(', ') || 'sin contribuyentes'}
+              {t.reasons[version.reason]} · {formatDateTime(version.createdAt)} · {version.contributors.join(', ') || t.noContributors}
             </span>
             {canRestore &&
               (confirmingRestore === version.versionNo ? (
                 <span className={styles.confirmRow}>
                   <button type="button" className={styles.smallButton} disabled={busy} onClick={() => void handleRestore(version.versionNo)}>
-                    Confirmar restauración
+                    {t.confirmRestore}
                   </button>
                   <button type="button" className={styles.linkButton} onClick={() => setConfirmingRestore(null)}>
-                    Cancelar
+                    {documentMessages().cancel}
                   </button>
                 </span>
               ) : (
                 <button type="button" className={styles.linkButton} onClick={() => setConfirmingRestore(version.versionNo)}>
-                  Restaurar
+                  {t.restore}
                 </button>
               ))}
           </li>
         ))}
-        {versions.length === 0 && <li className={styles.empty}>Sin versiones todavía.</li>}
+        {versions.length === 0 && <li className={styles.empty}>{t.empty}</li>}
       </ul>
 
       {selected && selected[0] !== selected[1] && (
         <button type="button" className={styles.smallButton} onClick={() => void handleShowDiff()}>
-          Comparar v{Math.min(...selected)} → v{Math.max(...selected)}
+          {t.compare(Math.min(...selected), Math.max(...selected))}
         </button>
       )}
 
       {diff && (
-        <pre className={styles.diff} aria-label={`Diferencias entre la versión ${diff.from.versionNo} y la ${diff.to.versionNo}`}>
+        <pre className={styles.diff} aria-label={t.diffLabel(diff.from.versionNo, diff.to.versionNo)}>
           {diff.diff.map((op, i) => (
             <div key={i} className={op.type === 'added' ? styles.diffAdded : op.type === 'removed' ? styles.diffRemoved : styles.diffEqual}>
               {op.type === 'added' ? '+ ' : op.type === 'removed' ? '- ' : '  '}

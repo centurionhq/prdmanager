@@ -52,6 +52,9 @@ import {
 } from '../components/index.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { formatDateTime } from '../lib/format-date.js';
+import { arbolMessages } from './arbol/arbol.messages.js';
+import { closureCheckDetail, closureCheckName } from './arbol/closure-check-messages.js';
+import { fillSlots } from './arbol/fill-slots.js';
 import { chainSummary, orderChainRows, type OrderChainRow } from './arbol/order-chain.js';
 import { countMatches, filterForestByQuery } from './arbol/tree-search.js';
 import styles from './ProjectGraph.module.css';
@@ -154,6 +157,12 @@ function keepOnlyOrphans(nodes: readonly TreeNode[], orphanRefs: ReadonlySet<str
 
 // --- TraceabilityPanel: the right-hand detail for the selected node ---
 
+function statusLabel(status: string): string {
+  const t = arbolMessages();
+  const labels: Readonly<Record<string, string>> = t.statuses;
+  return labels[status] ?? t.unknownStatus;
+}
+
 function renderStatus(view: NodeView): ReactElement {
   if (view.label === 'Feature' && FEATURE_STATUSES.has(view.status as StatusBadgeFeatureStatus)) {
     return <StatusBadge kind="feature" status={view.status as StatusBadgeFeatureStatus} />;
@@ -164,7 +173,7 @@ function renderStatus(view: NodeView): ReactElement {
   if (WORKFLOW_STATUSES.has(view.status as StatusBadgeWorkflowStatus)) {
     return <StatusBadge kind="workflow" status={view.status as StatusBadgeWorkflowStatus} />;
   }
-  return <span className={styles.statusFallback}>{view.status}</span>;
+  return <span className={styles.statusFallback}>{statusLabel(view.status)}</span>;
 }
 
 interface PanelOrderRow extends OrderChainRow {
@@ -204,7 +213,7 @@ function byMostRecentOrder(left: PanelOrderRow, right: PanelOrderRow): number {
 /** WO-747 (SDD-104 D2): el SDD de la orden, enlazado a su documento. `/documento/<SDD>` del blueprint es,
  * en la app, Construir con ese documento (`documentHref`); el id no se deriva de la convención de la rama. */
 function renderSddCell(row: OrderChainRow, hrefOf: (docId: string) => string): ReactElement {
-  if (row.sdds.length === 0) return <span className={styles.sddMissing}>Sin blueprint</span>;
+  if (row.sdds.length === 0) return <span className={styles.sddMissing}>{arbolMessages().noBlueprint}</span>;
   return (
     <span className={styles.sddCell}>
       {row.sdds.map((sdd) => (
@@ -230,21 +239,21 @@ function renderCommitCell(row: OrderChainRow): ReactElement {
       <span className={styles.commitCell}>
         <span className={styles.commitLine}>
           <CircleDashed aria-hidden="true" size={14} className={styles.commitMarkOff} />
-          <span className={styles.commitMissing}>Sin commit</span>
+          <span className={styles.commitMissing}>{arbolMessages().noCommit}</span>
         </span>
       </span>
     );
   }
   // Con un solo commit no hay nada que desambiguar: el sha habla por sí solo (D4).
-  const note = row.commitCount > 1 ? `el más reciente de ${row.commitCount} commits que resuelven esta orden` : undefined;
+  const note = row.commitCount > 1 ? arbolMessages().latestOf(row.commitCount) : undefined;
   return (
     <span className={styles.commitCell}>
       <span className={styles.commitLine}>
         <CircleCheck aria-hidden="true" size={14} className={styles.commitMarkOn} />
         <ShaRef sha={row.landedSha} shortLength={SHORT_COMMIT_LENGTH} note={note} />
-        {row.commitCount > 1 ? <span className={styles.commitCount}>· {row.commitCount} commits</span> : null}
+        {row.commitCount > 1 ? <span className={styles.commitCount}>{arbolMessages().commitCount(row.commitCount)}</span> : null}
       </span>
-      <span className={styles.commitNote}>aterrizado en main</span>
+      <span className={styles.commitNote}>{arbolMessages().landed}</span>
       {row.landedAt !== null ? <span className={styles.commitWhen}>{formatDateTime(row.landedAt)}</span> : null}
     </span>
   );
@@ -253,18 +262,19 @@ function renderCommitCell(row: OrderChainRow): ReactElement {
 /** WO-747 (C1 de prdm-pm): Orden (72) · Título (flexible) · SDD (80) · Estado (104) · Commit (144), sin
  * Fecha. Las columnas dependen del proyecto para el enlace al documento, así que se arman por panel. */
 function orderColumns(hrefOf: (docId: string) => string): readonly DataTableColumn<PanelOrderRow>[] {
+  const t = arbolMessages();
   return [
-    { key: 'ref', header: 'Orden', width: '72px', render: (row) => <IdTag id={row.ref} /> },
+    { key: 'ref', header: t.colOrder, width: '72px', render: (row) => <IdTag id={row.ref} /> },
     // WO-751 (SDD-105 D5/T1): el título es markdown -- la celda pinta el texto plano con los tramos de
     // código como pieza mono, en vez de imprimir `**`, acentos graves y rutas crudas (FB-263).
-    { key: 'title', header: 'Título', render: (row) => <MarkdownInline text={row.title} /> },
+    { key: 'title', header: t.colTitle, render: (row) => <MarkdownInline text={row.title} /> },
     { key: 'sdds', header: 'SDD', width: '80px', render: (row) => renderSddCell(row, hrefOf) },
     {
       key: 'status',
-      header: 'Estado',
+      header: t.colStatus,
       width: '104px',
       render: (row) =>
-        row.status && WORK_ORDER_STATUSES.has(row.status as StatusBadgeWorkOrderStatus) ? <StatusBadge kind="workOrder" status={row.status as StatusBadgeWorkOrderStatus} /> : (row.status ?? '—'),
+        row.status && WORK_ORDER_STATUSES.has(row.status as StatusBadgeWorkOrderStatus) ? <StatusBadge kind="workOrder" status={row.status as StatusBadgeWorkOrderStatus} /> : row.status ? statusLabel(row.status) : '—',
     },
     { key: 'commit', header: 'Commit', width: '144px', stack: 'block', render: (row) => renderCommitCell(row) },
   ];
@@ -295,10 +305,12 @@ function matchesCodeFilter(ref: CodeRefDto, needle: string): boolean {
   return ref.path.toLowerCase().includes(needle) || (ref.symbol?.toLowerCase().includes(needle) ?? false);
 }
 
-const CODE_COLUMNS: readonly DataTableColumn<CodeRefRow>[] = [
-  { key: 'path', header: 'Ruta', render: (row) => <span className="id">{row.path}</span> },
-  { key: 'symbol', header: 'Símbolo', render: (row) => row.symbol ?? '—' },
-];
+function codeColumns(): readonly DataTableColumn<CodeRefRow>[] {
+  return [
+    { key: 'path', header: arbolMessages().colPath, render: (row) => <span className="id">{row.path}</span> },
+    { key: 'symbol', header: arbolMessages().colSymbol, render: (row) => row.symbol ?? '—' },
+  ];
+}
 
 interface TraceabilityPanelProps {
   readonly detail: NodeDetail;
@@ -314,6 +326,7 @@ interface TraceabilityPanelProps {
 
 function TraceabilityPanel({ detail, branch, codeRefs, commits, canClose, ordersHref, hrefOf, onOpenClosure }: TraceabilityPanelProps): ReactElement {
   const { node: view, links } = detail;
+  const t = arbolMessages();
   const parent = relatedRefs(links, 'EVOLVES_FROM', 'out')[0];
   const children = relatedRefs(links, 'EVOLVES_FROM', 'in');
   const origin = [...relatedRefs(links, 'JUSTIFIED_BY', 'out'), ...relatedRefs(links, 'PROVIDES_CONTEXT_FOR', 'out'), ...relatedRefs(links, 'INFORMS', 'out')];
@@ -386,103 +399,102 @@ function TraceabilityPanel({ detail, branch, codeRefs, commits, canClose, orders
           <h2 className={styles.panelTitle}>{view.title}</h2>
           {parent ? (
             <p className={styles.panelLineage}>
-              Hija de <IdTag id={parent.ref} />
+              {t.childOf} <IdTag id={parent.ref} />
             </p>
           ) : null}
           {architects ? (
             <p className={styles.panelLineage}>
-              Arquitecta a <IdTag id={architects.ref} />
+              {t.architects} <IdTag id={architects.ref} />
             </p>
           ) : null}
         </div>
         {canClose ? (
           <Button type="button" variant="secondary" onClick={onOpenClosure}>
-            Cerrar feature
+            {t.closeFeature}
           </Button>
         ) : null}
       </header>
 
-      <section aria-label="Trazabilidad">
-        <h3 className={styles.sectionTitle}>Trazabilidad</h3>
+      <section aria-label={t.traceability}>
+        <h3 className={styles.sectionTitle}>{t.traceability}</h3>
         {hasTraceabilityContent ? (
           <dl className={styles.traceGrid}>
             {origin.length > 0 ? (
               <div>
-                <dt className={styles.traceLabel}>Origen</dt>
+                <dt className={styles.traceLabel}>{t.origin}</dt>
                 <dd className={styles.traceValue}>{origin.map((link) => link.ref).join(', ')}</dd>
               </div>
             ) : null}
             {children.length > 0 ? (
               <div>
-                <dt className={styles.traceLabel}>Features hijas</dt>
+                <dt className={styles.traceLabel}>{t.childFeatures}</dt>
                 <dd className={styles.traceValue}>{children.map((link) => link.ref).join(', ')}</dd>
               </div>
             ) : null}
             {blueprintsIn.length > 0 || branch ? (
               <div>
-                <dt className={styles.traceLabel}>Blueprints</dt>
+                <dt className={styles.traceLabel}>{t.blueprints}</dt>
                 <dd className={`num ${styles.traceValueNum}`}>{branch ? branchBlueprints.length : blueprintsIn.length}</dd>
               </div>
             ) : null}
             {workOrdersIn.length > 0 || branch ? (
               <div>
-                <dt className={styles.traceLabel}>Órdenes</dt>
-                <dd className={`num ${styles.traceValueNum}`}>{branch ? `${doneWorkOrders} de ${branchWorkOrders.length} hechas` : workOrdersIn.length}</dd>
+                <dt className={styles.traceLabel}>{t.orders}</dt>
+                <dd className={`num ${styles.traceValueNum}`}>{branch ? t.ordersDone(doneWorkOrders, branchWorkOrders.length) : workOrdersIn.length}</dd>
                 {branch && branchWorkOrders.length > 0 ? (
                   <Link to={ordersHref} className={styles.ordersLink}>
-                    Ver las {branchWorkOrders.length} órdenes
+                    {t.seeOrders(branchWorkOrders.length)}
                   </Link>
                 ) : null}
               </div>
             ) : null}
             {codeRefs ? (
               <div>
-                <dt className={styles.traceLabel}>Código</dt>
+                <dt className={styles.traceLabel}>{t.code}</dt>
                 <dd className={`num ${styles.traceValueCode}`}>
-                  {relatedCodeRefs.length} {relatedCodeRefs.length === 1 ? 'referencia' : 'referencias'}
+                  {t.references(relatedCodeRefs.length)}
                 </dd>
               </div>
             ) : null}
             {commits ? (
               <div>
-                <dt className={styles.traceLabel}>Commits</dt>
+                <dt className={styles.traceLabel}>{t.commits}</dt>
                 {/* WO-789 (SDD-120 D6): el contador ya no afirma aterrizaje. `relatedCommits` cuenta los
                     commits cuyos `refs` nombran los blueprints de este documento, que casi siempre son 0
                     porque los trailers son `Refs: WO-xxx`: decir «0 aterrizados en main» al lado de filas
                     «aterrizado en main» era una contradicción de copy, no un dato. */}
                 <dd className={`num ${styles.traceValueNum}`}>
-                  {relatedCommits.length} con Refs: a este documento
+                  {t.commitsWithRefs(relatedCommits.length)}
                 </dd>
               </div>
             ) : null}
           </dl>
         ) : (
           <EmptyState
-            title="Todavía no hay trazabilidad"
-            body="Este documento no tiene blueprints, órdenes ni commits vinculados todavía. A medida que el trabajo avance -- un SDD que lo architecte, una orden que se genere -- va a aparecer acá."
+            title={t.noTraceTitle}
+            body={t.noTraceBody}
           />
         )}
       </section>
 
       {branch && orderRows.length > 0 ? (
-        <section aria-label="Órdenes de la feature">
-          <h3 className={styles.sectionTitle}>Órdenes recientes</h3>
+        <section aria-label={t.featureOrders}>
+          <h3 className={styles.sectionTitle}>{t.recentOrders}</h3>
           {/* WO-747 (D5, C5): el resumen de la cadena, sobre todas las órdenes del branch. Sin pendientes no
               hay nada que resumir: la línea no se dibuja. */}
           {ordersChain.pending > 0 ? (
             <p className={styles.chainSummary}>
-              <span className="num">{ordersChain.landed}</span> de <span className="num">{ordersChain.pending}</span>{' '}
-              {ordersChain.pending === 1 ? 'orden pendiente ya tiene' : 'órdenes pendientes ya tienen'} commit
+              {fillSlots(t.pendingLanded(ordersChain.pending), { landed: <span className="num">{ordersChain.landed}</span>, pending: <span className="num">{ordersChain.pending}</span> })}
             </p>
           ) : null}
-          <DataTable caption={`Órdenes de ${view.id}`} columns={orderTableColumns} rows={orderRows} getRowId={(row) => row.ref} />
+          <DataTable caption={t.ordersCaption(view.id)} columns={orderTableColumns} rows={orderRows} getRowId={(row) => row.ref} />
           {hiddenOrders > 0 ? (
             <p className={styles.ordersRecorte}>
               <span>
-                Mostrando las <span className="num">{ORDER_LIMIT}</span> órdenes más recientes de <span className="num">{allOrderRows.length}</span>
+                {fillSlots(t.showingRecentOrders, { limit: <span className="num">{ORDER_LIMIT}</span>, total: <span className="num">{allOrderRows.length}</span> })}
               </span>
               <Link to={ordersHref} className={styles.ordersLink}>
-                Ver las {allOrderRows.length} órdenes en la cola
+                {t.seeOrdersInQueue(allOrderRows.length)}
               </Link>
             </p>
           ) : null}
@@ -492,57 +504,56 @@ function TraceabilityPanel({ detail, branch, codeRefs, commits, canClose, orders
           <p className={styles.chainLegend}>
             <span className={styles.chainLegendItem}>
               <CircleCheck aria-hidden="true" size={14} className={styles.commitMarkOn} />
-              aterrizado en main
+              {t.landed}
             </span>
             <span className={styles.chainLegendItem}>
               <CircleDashed aria-hidden="true" size={14} className={styles.commitMarkOff} />
-              sin commit
+              {t.noCommitLegend}
             </span>
             <span className={styles.chainLegendNote}>
-              Las órdenes sin commit todavía no tienen un commit con el trailer <span className="id">Refs: WO-xxx</span>.
+              {fillSlots(t.noCommitNote, { trailer: <span className="id">Refs: WO-xxx</span> })}
             </span>
-            <span className={styles.chainLegendNote}>La marca no cierra ni cambia el estado de la orden.</span>
+            <span className={styles.chainLegendNote}>{t.markNote}</span>
           </p>
         </section>
       ) : null}
 
       {relatedCodeRefs.length > 0 ? (
-        <section aria-label="Código gobernado">
-          <h3 className={styles.sectionTitle}>Código gobernado</h3>
+        <section aria-label={t.governedCode}>
+          <h3 className={styles.sectionTitle}>{t.governedCode}</h3>
           {/* WO-769 (C7): el filtro acota en memoria el conjunto completo y nunca deja montar más de 25
               filas. Con el campo vacío la sección es la muestra por fecha de C6. */}
           <div className={styles.codeFilterRow}>
             <SearchField
-              label="Filtrar por ruta o símbolo"
+              label={t.filterCode}
               value={codeFilter}
               onChange={(value) => setCodeFilterState({ viewId: view.id, text: value })}
-              placeholder="Filtrar por ruta o símbolo"
+              placeholder={t.filterCode}
               hideLabel={false}
             />
             {codeNeedle !== '' ? (
               <Button type="button" variant="ghost" onClick={() => setCodeFilterState({ viewId: view.id, text: '' })}>
-                Limpiar
+                {t.clear}
               </Button>
             ) : null}
           </div>
           <DataTable
-            caption={`Código gobernado por ${view.id}`}
-            columns={CODE_COLUMNS}
+            caption={t.governedBy(view.id)}
+            columns={codeColumns()}
             rows={codeRows}
             getRowId={(row) => row.rowId}
-            emptyState={codeNeedle !== '' ? <span>Ninguna referencia coincide con «{codeFilter.trim()}».</span> : null}
+            emptyState={codeNeedle !== '' ? <span>{t.noReference(codeFilter.trim())}</span> : null}
           />
           {codeNeedle !== '' ? (
             <p className={styles.ordersRecorte}>
               <span>
-                Mostrando <span className="num">{codeRows.length}</span> de <span className="num">{matchingCodeRefs.length}</span> coincidencias de{' '}
-                <span className="num">{orderedCodeRefs.length}</span> referencias
+                {fillSlots(t.showingMatches, { shown: <span className="num">{codeRows.length}</span>, matches: <span className="num">{matchingCodeRefs.length}</span>, total: <span className="num">{orderedCodeRefs.length}</span> })}
               </span>
             </p>
           ) : orderedCodeRefs.length > CODE_LIMIT ? (
             <p className={styles.ordersRecorte}>
               <span>
-                Mostrando las <span className="num">{CODE_LIMIT}</span> referencias más recientes de <span className="num">{orderedCodeRefs.length}</span>
+                {fillSlots(t.showingRecentRefs, { limit: <span className="num">{CODE_LIMIT}</span>, total: <span className="num">{orderedCodeRefs.length}</span> })}
               </span>
             </p>
           ) : null}
@@ -554,13 +565,13 @@ function TraceabilityPanel({ detail, branch, codeRefs, commits, canClose, orders
 
 // --- ClosureModal: the "Cerrar feature" confirmation ---
 
-function CheckRow({ check }: { readonly check: ClosureCheck }): ReactElement {
+function CheckRow({ check, featureId }: { readonly check: ClosureCheck; readonly featureId: string }): ReactElement {
   return (
     <li className={styles.checkRow}>
       <span aria-hidden="true" className={check.ok ? styles.checkIcon : `${styles.checkIcon} ${styles.checkIconFail}`}>
         {check.ok ? '✓' : '✗'}
       </span>
-      <span className={check.ok ? styles.checkDetail : `${styles.checkDetail} ${styles.checkDetailFail}`}>{check.detail}</span>
+      <span className={check.ok ? styles.checkDetail : `${styles.checkDetail} ${styles.checkDetailFail}`}>{closureCheckDetail(check, featureId)}</span>
     </li>
   );
 }
@@ -582,6 +593,7 @@ interface ClosureModalProps {
 
 function ClosureModal({ open, orgSlug, projectSlug, featureId, featureTitle, canForceClose, onClose, onClosed }: ClosureModalProps): ReactElement {
   const [forceReason, setForceReason] = useState('');
+  const t = arbolMessages();
   const readinessQuery = useApiQuery<ClosureReadiness | null>(
     open ? `closure-readiness:${orgSlug}:${projectSlug}:${featureId}` : 'closure-readiness:none',
     () => (open ? getClosureReadiness(orgSlug, projectSlug, featureId) : Promise.resolve(null)),
@@ -611,45 +623,45 @@ function ClosureModal({ open, orgSlug, projectSlug, featureId, featureTitle, can
   return (
     <Modal
       open={open}
-      title="Cerrar feature"
+      title={t.closeFeature}
       description={`${featureId} ${featureTitle}`}
       onClose={onClose}
       footer={
         <>
           <Button type="button" variant="secondary" onClick={onClose}>
-            Cancelar
+            {t.cancel}
           </Button>
           {showForceClose ? (
             <Button type="button" variant="destructive" disabled={forceReason.trim().length === 0 || forceMutation.status === 'cargando'} onClick={() => void handleForceConfirm(bypassableFailing)}>
-              Forzar cierre
+              {t.forceClose}
             </Button>
           ) : null}
           <Button type="button" variant="primary" disabled={!readiness?.ready || mutation.status === 'cargando'} onClick={() => void handleConfirm()}>
-            Confirmar cierre
+            {t.confirmClose}
           </Button>
         </>
       }
     >
       {readinessQuery.status === 'cargando' ? <Skeleton rows={5} /> : null}
-      {readinessQuery.status === 'error' ? <ErrorState title="No pudimos revisar los checks de cierre" body={errorMessage(readinessQuery.error)} onRetry={readinessQuery.retry} /> : null}
+      {readinessQuery.status === 'error' ? <ErrorState title={t.closureError} body={errorMessage(readinessQuery.error)} onRetry={readinessQuery.retry} /> : null}
       {readiness ? (
         <>
           <p className={styles.readinessSummary}>
-            {passCount} de {readiness.checks.length} checks pasan
+            {t.checksPassing(passCount, readiness.checks.length)}
           </p>
           <ul className={styles.checkList}>
             {readiness.checks.map((check) => (
-              <CheckRow key={check.name} check={check} />
+              <CheckRow key={check.name} check={check} featureId={featureId} />
             ))}
           </ul>
           {mutation.status === 'error' ? <p role="alert">{errorMessage(mutation.error)}</p> : null}
           {showForceClose ? (
             <div className={styles.forceCloseSection}>
               <p className={styles.forceCloseWarning}>
-                Forzar cierre va a saltear: {bypassableFailing.join(', ')}. Esta acción queda auditada.
+                {t.forceWarning(bypassableFailing.map(closureCheckName).join(', '))}
               </p>
               <label htmlFor="force-close-reason" className={styles.readinessSummary}>
-                Motivo (obligatorio)
+                {t.reason}
               </label>
               <textarea
                 id="force-close-reason"
@@ -684,7 +696,8 @@ export function ProjectGraph(): ReactElement {
   const query = searchParams.get('q') ?? '';
   const trimmedQuery = query.trim();
   const searching = trimmedQuery !== '';
-  useDocumentTitle('Árbol de features');
+  const t = arbolMessages();
+  useDocumentTitle(t.title);
 
   const treeQuery = useApiQuery(
     `tree:${orgSlug}:${projectSlug}`,
@@ -786,10 +799,10 @@ export function ProjectGraph(): ReactElement {
   if (treeQuery.status === 'cargando') {
     return (
       <div>
-        <PageHeader title="Árbol de features" />
+        <PageHeader title={t.title} />
         <div className={styles.loadingRegion}>
           <p role="status" className={styles.loadingText}>
-            Cargando el árbol de features…
+            {t.loadingTree}
           </p>
           <div aria-hidden="true">
             <Skeleton rows={8} />
@@ -802,8 +815,8 @@ export function ProjectGraph(): ReactElement {
   if (treeQuery.status === 'error') {
     return (
       <div>
-        <PageHeader title="Árbol de features" />
-        <ErrorState title="No pudimos cargar el árbol" body={errorMessage(treeQuery.error)} onRetry={treeQuery.retry} />
+        <PageHeader title={t.title} />
+        <ErrorState title={t.loadError} body={errorMessage(treeQuery.error)} onRetry={treeQuery.retry} />
       </div>
     );
   }
@@ -811,8 +824,8 @@ export function ProjectGraph(): ReactElement {
   if (treeQuery.status === 'vacio' || !selectedRef) {
     return (
       <div>
-        <PageHeader title="Árbol de features" />
-        <EmptyState title="Todavía no hay features" body="Cuando el proyecto tenga al menos una feature, va a aparecer acá." />
+        <PageHeader title={t.title} />
+        <EmptyState title={t.emptyTitle} body={t.emptyBody} />
       </div>
     );
   }
@@ -822,22 +835,22 @@ export function ProjectGraph(): ReactElement {
 
   return (
     <div>
-      <PageHeader title="Árbol de features" subtitle="De la visión de mercado a cada feature request" />
+      <PageHeader title={t.title} subtitle={t.subtitle} />
       <div className={styles.layout}>
         <div className={styles.treeColumn}>
           <div className={styles.treeSearch}>
-            <SearchField label="Buscar por id o título" value={query} onChange={setQuery} placeholder="Buscar por id o título" />
+            <SearchField label={t.search} value={query} onChange={setQuery} placeholder={t.search} />
           </div>
           {showCodeFilter ? (
             <div className={styles.treeHeaderRow}>
               <Button type="button" variant={sinCodigo ? 'primary' : 'secondary'} aria-pressed={sinCodigo} onClick={toggleSinCodigo}>
-                Sin código ({orphanRefs.size})
+                {t.withoutCode} ({orphanRefs.size})
               </Button>
               {/* P3 (WO-749): el `role="status"` que existía acá quedaba vacío con el filtro apagado --
                   una región viva muda. Ahora sólo existe cuando tiene algo que anunciar. */}
               {sinCodigo ? (
                 <span className={styles.treeCount} role="status">
-                  {orphanRefs.size} {orphanRefs.size === 1 ? 'feature' : 'features'} sin código
+                  {t.featuresWithoutCode(orphanRefs.size)}
                 </span>
               ) : null}
             </div>
@@ -848,24 +861,20 @@ export function ProjectGraph(): ReactElement {
                 que ya usaba la búsqueda. Sin filtro queda el conteo de siempre. */}
             <span className={styles.treeCount} aria-live="polite">
               {filterActive ? (
-                <>
-                  <span className="num">{matchCount}</span> resultados de <span className="num">{totalFeatures}</span> features
-                </>
+                fillSlots(t.resultsOf, { n: <span className="num">{matchCount}</span>, total: <span className="num">{totalFeatures}</span> })
               ) : (
-                <>
-                  <span className="num">{totalFeatures}</span> features, <span className="num">{closedFeatures}</span> cerradas
-                </>
+                fillSlots(t.featureCounts, { total: <span className="num">{totalFeatures}</span>, closed: <span className="num">{closedFeatures}</span> })
               )}
             </span>
             <Button type="button" variant="ghost" onClick={() => setCollapseSignal((value) => value + 1)}>
-              Contraer todo
+              {t.collapseAll}
             </Button>
           </div>
           {searching && matchCount === 0 ? (
             <EmptyState
-              title={`Sin resultados para «${trimmedQuery}»`}
-              body="Probá con otra palabra: la búsqueda mira el id y el título de cada feature."
-              action={{ label: 'Limpiar búsqueda', onClick: () => setQuery('') }}
+              title={t.noResults(trimmedQuery)}
+              body={t.noResultsBody}
+              action={{ label: t.clearSearch, onClick: () => setQuery('') }}
             />
           ) : (
             <FeatureTree
@@ -884,14 +893,14 @@ export function ProjectGraph(): ReactElement {
           {nodeQuery.status === 'cargando' ? (
             <div className={styles.loadingRegion}>
               <p role="status" className={styles.loadingText}>
-                Cargando las órdenes y la trazabilidad de <span className="id">{selectedRef}</span>…
+                {fillSlots(t.loadingNode, { ref: <span className="id">{selectedRef}</span> })}
               </p>
               <div aria-hidden="true">
                 <Skeleton rows={6} />
               </div>
             </div>
           ) : null}
-          {nodeQuery.status === 'error' ? <ErrorState title="No pudimos cargar el nodo" body={errorMessage(nodeQuery.error)} onRetry={nodeQuery.retry} /> : null}
+          {nodeQuery.status === 'error' ? <ErrorState title={t.nodeError} body={errorMessage(nodeQuery.error)} onRetry={nodeQuery.retry} /> : null}
           {detail ? (
             <TraceabilityPanel
               detail={detail}

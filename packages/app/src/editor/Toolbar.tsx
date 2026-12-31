@@ -15,21 +15,29 @@ import { useId, useRef, useState, type FormEvent, type KeyboardEvent, type Mouse
 import { Button } from '../components/Button/Button.js';
 import { insertLink, isProtectedTareasHeading, setBlockType, toggleMark, toggleTask, type Splice } from './edit-ops.js';
 import type { SourceBlock } from './source-map.js';
+import { editorMessages } from './editor.messages.js';
 import styles from './Toolbar.module.css';
 
 export type ToggleableMark = 'strong' | 'emphasis' | 'strikethrough';
 
-const MARK_LABEL: Readonly<Record<ToggleableMark, string>> = { strong: 'Negrita', emphasis: 'Cursiva', strikethrough: 'Tachado' };
+function markLabel(mark: ToggleableMark): string {
+  const t = editorMessages();
+  return { strong: t.bold, emphasis: t.italic, strikethrough: t.strikethrough }[mark];
+}
+
 const MARK_DELIMITER: Readonly<Record<ToggleableMark, string>> = { strong: '**', emphasis: '*', strikethrough: '~~' };
 
 type BlockStyleKind = 'paragraph' | 'heading1' | 'heading2' | 'heading3';
 
-const BLOCK_STYLE_OPTIONS: readonly { readonly kind: BlockStyleKind; readonly label: string }[] = [
-  { kind: 'paragraph', label: 'Párrafo' },
-  { kind: 'heading1', label: 'Título 1' },
-  { kind: 'heading2', label: 'Título 2' },
-  { kind: 'heading3', label: 'Título 3' },
-];
+function blockStyleOptions(): readonly { readonly kind: BlockStyleKind; readonly label: string }[] {
+  const t = editorMessages();
+  return [
+    { kind: 'paragraph', label: t.paragraph },
+    { kind: 'heading1', label: t.heading(1) },
+    { kind: 'heading2', label: t.heading(2) },
+    { kind: 'heading3', label: t.heading(3) },
+  ];
+}
 
 /** Maps a keyboard event to the mark it toggles (`Ctrl`/`Cmd`+`B`/`I`), or `null` for anything else.
  * `PreviewEditor.tsx` wires this to its container's `keydown` — the toolbar buttons themselves are never
@@ -90,14 +98,14 @@ function LinkPopover({ onSubmit, onCancel }: LinkPopoverProps): ReactElement {
   return (
     <form className={styles.linkPopover} onKeyDown={handleKeyDown} onSubmit={handleSubmit}>
       <label className={styles.srOnly} htmlFor={inputId}>
-        URL del enlace
+        {editorMessages().linkUrl}
       </label>
       <input id={inputId} className={styles.linkInput} value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://…" autoFocus />
       <Button type="submit" variant="secondary" size="sm">
-        Insertar
+        {editorMessages().insert}
       </Button>
       <Button type="button" variant="ghost" size="sm" onMouseDown={keepFocus} onClick={onCancel}>
-        Cancelar
+        {editorMessages().cancel}
       </Button>
     </form>
   );
@@ -193,9 +201,9 @@ export function Toolbar({ source, activeBlock, selectionRange, onApplySplice }: 
   }
 
   return (
-    <div ref={toolbarRef} role="toolbar" aria-label="Formato" tabIndex={-1} className={styles.toolbar} onKeyDown={handleRovingFocus}>
+    <div ref={toolbarRef} role="toolbar" aria-label={editorMessages().format} tabIndex={-1} className={styles.toolbar} onKeyDown={handleRovingFocus}>
       <div className={styles.group}>
-        {BLOCK_STYLE_OPTIONS.map((option) => (
+        {blockStyleOptions().map((option) => (
           <button
             key={option.kind}
             type="button"
@@ -214,8 +222,8 @@ export function Toolbar({ source, activeBlock, selectionRange, onApplySplice }: 
         <button
           key={mark}
           type="button"
-          title={MARK_LABEL[mark]}
-          aria-label={MARK_LABEL[mark]}
+          title={markLabel(mark)}
+          aria-label={markLabel(mark)}
           aria-pressed={activeBlock ? isMarkActive(activeBlock, selectionRange?.from ?? 0, selectionRange?.to ?? 0, mark) : false}
           disabled={markDisabled}
           className={[styles.button, activeBlock && isMarkActive(activeBlock, selectionRange?.from ?? 0, selectionRange?.to ?? 0, mark) ? styles.pressed : null]
@@ -230,8 +238,8 @@ export function Toolbar({ source, activeBlock, selectionRange, onApplySplice }: 
       <span className={styles.divider} aria-hidden="true" />
       <button
         type="button"
-        title="Tarea"
-        aria-label="Tarea"
+        title={editorMessages().task}
+        aria-label={editorMessages().task}
         aria-pressed={activeBlock?.kind === 'task-item' && (activeBlock.taskChecked ?? false)}
         disabled={taskDisabled}
         className={styles.button}
@@ -244,8 +252,8 @@ export function Toolbar({ source, activeBlock, selectionRange, onApplySplice }: 
       <button
         ref={linkButtonRef}
         type="button"
-        title="Enlace"
-        aria-label="Enlace"
+        title={editorMessages().link}
+        aria-label={editorMessages().link}
         className={styles.button}
         disabled={linkDisabled}
         onMouseDown={keepFocus}

@@ -13,6 +13,7 @@ import { diffFrontmatterKeys, extractTaskLines, summarizePublishDiff, type Publi
 import { Button } from '../Button/Button.js';
 import { DesignPinList } from '../DesignPinList/DesignPinList.js';
 import { Modal } from '../Modal/Modal.js';
+import { documentMessages } from '../document.messages.js';
 import styles from './PublishReviewModal.module.css';
 
 export interface PublishReviewModalProps {
@@ -113,6 +114,7 @@ export function PublishReviewModal({
     };
   }, [open, orgSlug, projectSlug, docId, kind]);
 
+  const t = documentMessages().review;
   const errors = validation?.filter((issue) => issue.severity === 'error') ?? [];
   const warnings = validation?.filter((issue) => issue.severity === 'warning') ?? [];
   const newTaskCount = review?.diff?.newTaskCount ?? review?.fallbackTasks.length ?? 0;
@@ -123,26 +125,26 @@ export function PublishReviewModal({
       open={open}
       onClose={onClose}
       size="lg"
-      title="Revisar antes de publicar"
-      description={`Congelás la versión ${currentVersion.versionNo} en el estado en que está ahora. Publicar la vuelve la copia oficial que leen los developers.`}
+      title={t.title}
+      description={t.description(currentVersion.versionNo)}
       footer={
         <>
           <Button type="button" variant="secondary" onClick={onClose}>
-            Volver a editar
+            {t.backToEdit}
           </Button>
           <Button type="button" variant="primary" disabled={busy} onClick={onConfirm}>
-            {`Publicar versión ${currentVersion.versionNo}`}
+            {t.publishVersion(currentVersion.versionNo)}
           </Button>
         </>
       }
     >
       {loadError && (
         <p role="alert" className={styles.loadError}>
-          No pudimos calcular la comparación con la versión publicada: {loadError}
+          {t.compareError(loadError)}
         </p>
       )}
 
-      {!review && !loadError && <p className={styles.loading}>Calculando cambios…</p>}
+      {!review && !loadError && <p className={styles.loading}>{t.calculating}</p>}
 
       {review && (
         <div className={styles.grid}>
@@ -152,37 +154,34 @@ export function PublishReviewModal({
               {review.diff && review.diff.frontmatter.length > 0 ? (
                 <DiffLines ops={review.diff.frontmatter} />
               ) : (
-                <p className={styles.hint}>Sin cambios de frontmatter.</p>
+                <p className={styles.hint}>{t.noFrontmatterChanges}</p>
               )}
               {review.diff?.impactsPathsChanged && (
                 <p role="alert" className={styles.impactsWarning}>
-                  <strong>impacts_paths cambió.</strong> Vuelve a hashear el gobierno de este documento; cualquier orden de trabajo abierta contra la
-                  versión anterior queda fuera de sincronía y hay que reconciliarla.
+                  <strong>{t.impactsChanged}</strong> {t.impactsBody}
                 </p>
               )}
             </section>
 
             <section className={styles.section}>
-              <h3 className={styles.sectionTitle}>## Tareas</h3>
+              <h3 className={styles.sectionTitle}>{t.tasksTitle}</h3>
               {review.diff && review.diff.tasks.length > 0 ? (
                 <DiffLines ops={review.diff.tasks} />
               ) : review.fallbackTasks.length > 0 ? (
                 <DiffLines ops={review.fallbackTasks.map((line) => ({ type: 'added', line }))} />
               ) : (
-                <p className={styles.hint}>Sin tareas nuevas.</p>
+                <p className={styles.hint}>{t.noNewTasks}</p>
               )}
               {generatesWorkOrders && (
                 <p className={styles.hint}>
-                  {newTaskCount} tarea{newTaskCount === 1 ? '' : 's'} nueva{newTaskCount === 1 ? '' : 's'} {newTaskCount === 1 ? 'va' : 'van'} a generar {newTaskCount}{' '}
-                  orden
-                  {newTaskCount === 1 ? '' : 'es'} de trabajo al publicar.
+                  {t.newTasks(newTaskCount)}
                 </p>
               )}
             </section>
 
             {review.frontmatterKeyChanges.length > 0 && (
               <section className={styles.section}>
-                <h3 className={styles.sectionTitle}>Links y campos agregados desde la versión publicada</h3>
+                <h3 className={styles.sectionTitle}>{t.linksTitle}</h3>
                 <ul className={styles.linksList}>
                   {review.frontmatterKeyChanges.map((change) => (
                     <li key={change.key} className={styles.linksItem}>
@@ -199,41 +198,43 @@ export function PublishReviewModal({
 
           <aside className={styles.aside}>
             <div className={styles.card}>
-              <h3 className={styles.sectionTitle}>Qué va a pasar</h3>
+              <h3 className={styles.sectionTitle}>{t.whatHappens}</h3>
               <ul className={styles.bulletList}>
-                <li>El estado pasa a <strong>published</strong></li>
                 <li>
-                  Se congela la versión {currentVersion.versionNo}, motivo <code>published</code>
+                  {t.stateChanges} <strong>{t.published}</strong>
+                </li>
+                <li>
+                  {t.versionFrozen(currentVersion.versionNo)} <code>{t.publishReason}</code>
                 </li>
                 {generatesWorkOrders && (
                   <li>
-                    Se generan {newTaskCount} orden{newTaskCount === 1 ? '' : 'es'} de trabajo nueva{newTaskCount === 1 ? '' : 's'}
+                    {t.ordersGenerated(newTaskCount)}
                   </li>
                 )}
-                <li>Los developers ven esta versión por MCP a partir de ahora</li>
+                <li>{t.developersSee}</li>
               </ul>
             </div>
 
             {pinsError && (
               <p role="alert" className={styles.loadError}>
-                No pudimos ver qué diseños se van a fijar: {pinsError}
+                {t.pinsError(pinsError)}
               </p>
             )}
             {pins.length > 0 && (
               <div className={styles.card}>
-                <h3 className={styles.sectionTitle}>Diseños que se van a fijar ({pins.length})</h3>
+                <h3 className={styles.sectionTitle}>{t.pinsTitle(pins.length)}</h3>
                 <DesignPinList designs={pins} />
-                <p className={styles.hint}>Para sacar uno, pedí en la conversación que lo desasocie.</p>
+                <p className={styles.hint}>{t.pinsHint}</p>
               </div>
             )}
 
             <div className={styles.card}>
-              <h3 className={styles.sectionTitle}>Validación</h3>
+              <h3 className={styles.sectionTitle}>{documentMessages().validation.title}</h3>
               {errors.length === 0 && warnings.length === 0 ? (
-                <p className={styles.ok}>0 errores, 0 avisos</p>
+                <p className={styles.ok}>{t.noIssues}</p>
               ) : (
                 <p className={errors.length > 0 ? styles.validationError : styles.ok}>
-                  {errors.length} error{errors.length === 1 ? '' : 'es'}, {warnings.length} aviso{warnings.length === 1 ? '' : 's'}
+                  {t.issueCounts(errors.length, warnings.length)}
                 </p>
               )}
             </div>
