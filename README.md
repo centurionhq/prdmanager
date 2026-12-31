@@ -99,4 +99,4 @@ Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) fi
 
 ## License
 
-No license has been chosen for this repository yet, so all rights are reserved. Third-party content keeps its own licenses; see [`packages/design-content/NOTICE`](packages/design-content/NOTICE).
+[Apache 2.0](LICENSE), except `ee/` and `enterprise/` folders, which are reserved. Third-party content keeps its own licenses. Details in [LICENSING.md](LICENSING.md).
