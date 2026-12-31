@@ -1,0 +1,12 @@
+name: Bug
+description: Something does not work as described
+labels: [bug]
+body:
+  - type: textarea
+    attributes: {label: What happened, description: "What you did, what you expected and what you got. Remove any secret from logs."}
+    validations: {required: true}
+  - type: textarea
+    attributes: {label: How to reproduce}
+    validations: {required: true}
+  - type: input
+    attributes: {label: Version or commit}
