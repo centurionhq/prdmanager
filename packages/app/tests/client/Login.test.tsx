@@ -46,7 +46,7 @@ describe('Login', () => {
 
   it('shows the server error message when sign-in fails', async () => {
     const { ApiClientError } = client;
-    vi.spyOn(client, 'signInWithPassword').mockRejectedValue(new ApiClientError(401, 'unauthorized', 'Invalid email or password'));
+    vi.spyOn(client, 'signInWithPassword').mockRejectedValue(new ApiClientError(401, 'INVALID_EMAIL_OR_PASSWORD', 'Invalid email or password'));
     renderLogin();
 
     await userEvent.type(screen.getByLabelText('Email'), 'a@example.test');
@@ -54,7 +54,7 @@ describe('Login', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Entrar' }));
 
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toBe('Invalid email or password');
+    expect(alert.textContent).toBe('El email o la contraseña no son correctos.');
   });
 
   it('switches to the TOTP step when the server reports twoFactorRedirect', async () => {
@@ -180,14 +180,14 @@ describe('Login', () => {
     });
 
     it('shows the server error tied to the form and keeps what was typed', async () => {
-      vi.spyOn(client, 'createAccessRequest').mockRejectedValue(new client.ApiClientError(500, 'unknown', 'no pudimos registrar tu pedido'));
+      vi.spyOn(client, 'createAccessRequest').mockRejectedValue(new client.ApiClientError(500, 'internal_error', 'internal error'));
       await openRequestStep();
 
       await userEvent.type(screen.getByLabelText('Email'), 'nueva@example.test');
       await userEvent.click(screen.getByRole('button', { name: 'Enviar pedido' }));
 
       const alert = await screen.findByRole('alert');
-      expect(alert.textContent).toBe('no pudimos registrar tu pedido');
+      expect(alert.textContent).toBe('El servidor tuvo un error. Probá de nuevo.');
       expect((screen.getByLabelText('Email') as HTMLInputElement).value).toBe('nueva@example.test');
     });
 

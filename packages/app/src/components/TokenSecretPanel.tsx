@@ -11,16 +11,18 @@
 import type { ReactElement } from 'react';
 import { Button, CopyBlock } from './index.js';
 import styles from './TokenSecretPanel.module.css';
+import { tokenMessages } from './tokens.messages.js';
 
 export function TokenSecretPanel({ secret, onDismiss }: { secret: string; onDismiss: () => void }): ReactElement {
+  const t = tokenMessages();
   return (
     <div className={styles.panel} role="alert">
-      <span className={styles.title}>Token creado</span>
-      <p className={styles.text}>Copialo ahora. Por seguridad no lo vamos a volver a mostrar.</p>
-      <CopyBlock label="Token recién creado" text={secret} />
+      <span className={styles.title}>{t.createdTitle}</span>
+      <p className={styles.text}>{t.copyNow}</p>
+      <CopyBlock label={t.justCreated} text={secret} />
       <div className={styles.actions}>
         <Button type="button" variant="ghost" onClick={onDismiss}>
-          Ya lo guardé
+          {t.saved}
         </Button>
       </div>
     </div>

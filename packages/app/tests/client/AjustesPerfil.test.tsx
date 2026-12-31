@@ -61,7 +61,7 @@ describe('AjustesPerfil (WO-432)', () => {
     await userEvent.type(input, 'tano');
     await userEvent.click(screen.getByRole('button', { name: 'Guardar handle' }));
 
-    expect(await screen.findByText('handle "tano" is not available')).toBeTruthy();
+    expect(await screen.findByText('El handle «tano» no está disponible.')).toBeTruthy();
   });
 
   it('muestra el Nombre como dato de solo lectura con la leyenda del Email (WO-608)', async () => {

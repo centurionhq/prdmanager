@@ -24,40 +24,43 @@ import { PageHeader, SubNav, type SubNavGroup, type SubNavItem } from '../compon
 import { projectBasePath } from '../components/shell/project-nav.js';
 import { useProjectShellContext } from './ProjectShell.js';
 import styles from './AjustesLayout.module.css';
+import { ajustesMessages } from './ajustes.messages.js';
 
 /** Only destinations that exist, grouped as the approved canvas groups them (`AjustesGeneral.dc.html`). The
  * project group keeps the routes it always had; the account group points at the organization-level screens
  * (SDD-089), which is where those two screens moved. */
 function ajustesGroups(base: string, projectName: string, orgSlug: string, subject: PermissionSubject): readonly SubNavGroup[] {
+  const t = ajustesMessages().layout;
   const projectItems: readonly SubNavItem[] = [
-    { to: `${base}/general`, label: 'General' },
-    ...(can(subject, 'manage_members') ? [{ to: `${base}/miembros`, label: 'Miembros' }] : []),
-    ...(can(subject, 'manage_ci_tokens') ? [{ to: `${base}/tokens`, label: 'Tokens de CI' }] : []),
-    ...(can(subject, 'manage_project_settings') ? [{ to: `${base}/auditoria`, label: 'Auditoría' }] : []),
+    { to: `${base}/general`, label: t.general },
+    ...(can(subject, 'manage_members') ? [{ to: `${base}/miembros`, label: t.members }] : []),
+    ...(can(subject, 'manage_ci_tokens') ? [{ to: `${base}/tokens`, label: t.ciTokens }] : []),
+    ...(can(subject, 'manage_project_settings') ? [{ to: `${base}/auditoria`, label: t.audit }] : []),
   ];
 
   return [
-    { title: `Proyecto ${projectName}`, items: projectItems },
+    { title: t.projectGroup(projectName), items: projectItems },
     {
-      title: 'Tu cuenta',
+      title: t.accountGroup,
       items: [
-        { to: `/o/${orgSlug}/ajustes/perfil`, label: 'Perfil' },
-        { to: `/o/${orgSlug}/ajustes/tokens-personales`, label: 'Tokens personales' },
+        { to: `/o/${orgSlug}/ajustes/perfil`, label: t.profile },
+        { to: `/o/${orgSlug}/ajustes/tokens-personales`, label: t.personalTokens },
       ],
     },
   ];
 }
 
 export function AjustesLayout(): ReactElement {
+  const t = ajustesMessages();
   const context = useProjectShellContext();
   const { orgSlug, projectSlug, project, currentOrg, subject } = context;
   const base = `${projectBasePath(orgSlug, projectSlug)}/ajustes`;
 
   return (
     <div className={styles.page}>
-      <PageHeader title="Ajustes" subtitle={`Proyecto ${project.name}, organización ${currentOrg.name}`} />
+      <PageHeader title={t.title} subtitle={t.layout.subtitle(project.name, currentOrg.name)} />
       <div className={styles.layout}>
-        <SubNav label="Ajustes" groups={ajustesGroups(base, project.name, orgSlug, subject)} />
+        <SubNav label={t.title} groups={ajustesGroups(base, project.name, orgSlug, subject)} />
         <section className={styles.section}>
           <Outlet context={context} />
         </section>

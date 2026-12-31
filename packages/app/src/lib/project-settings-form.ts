@@ -5,16 +5,57 @@
  * stricter -- or looser -- than the endpoint. Pure: no React.
  */
 import type { ProjectSettings } from '@prdm/contracts';
+import { settingsFormMessages } from './project-settings-form.messages.js';
 
 export const FOLDER_FIELDS = [
-  { kind: 'MRD', label: 'Mercado (MRD)' },
-  { kind: 'PRD', label: 'Producto (PRD)' },
-  { kind: 'FR', label: 'Feature request (FR)' },
-  { kind: 'SDD', label: 'Blueprint (SDD)' },
-  { kind: 'ADR', label: 'Decisión (ADR)' },
-  { kind: 'WO', label: 'Orden de trabajo (WO)' },
-  { kind: 'ART', label: 'Artefacto (ART)' },
-  { kind: 'FB', label: 'Feedback (FB)' },
+  {
+    kind: 'MRD',
+    get label() {
+      return settingsFormMessages().folders.MRD;
+    },
+  },
+  {
+    kind: 'PRD',
+    get label() {
+      return settingsFormMessages().folders.PRD;
+    },
+  },
+  {
+    kind: 'FR',
+    get label() {
+      return settingsFormMessages().folders.FR;
+    },
+  },
+  {
+    kind: 'SDD',
+    get label() {
+      return settingsFormMessages().folders.SDD;
+    },
+  },
+  {
+    kind: 'ADR',
+    get label() {
+      return settingsFormMessages().folders.ADR;
+    },
+  },
+  {
+    kind: 'WO',
+    get label() {
+      return settingsFormMessages().folders.WO;
+    },
+  },
+  {
+    kind: 'ART',
+    get label() {
+      return settingsFormMessages().folders.ART;
+    },
+  },
+  {
+    kind: 'FB',
+    get label() {
+      return settingsFormMessages().folders.FB;
+    },
+  },
 ] as const;
 export type FolderKind = (typeof FOLDER_FIELDS)[number]['kind'];
 
@@ -124,65 +165,62 @@ export function toSettings(form: ProjectSettingsForm): ProjectSettings {
   };
 }
 
-const NOT_A_NUMBER = 'Escribí un número.';
-const NOT_AN_INTEGER = 'Escribí un número entero.';
-const POSITIVE_INTEGER = 'Escribí un número entero mayor que 0.';
-
 /** `null` when the text is a number; otherwise the message every numeric field shares. */
 function parseNumber(text: string): number | string {
   const trimmed = text.trim();
   const value = Number(trimmed);
-  return trimmed === '' || !Number.isFinite(value) ? NOT_A_NUMBER : value;
+  return trimmed === '' || !Number.isFinite(value) ? settingsFormMessages().notANumber : value;
 }
 
 function checkInteger(text: string, check: (value: number) => string | undefined): string | undefined {
   const value = parseNumber(text);
   if (typeof value === 'string') return value;
-  if (!Number.isInteger(value)) return NOT_AN_INTEGER;
+  if (!Number.isInteger(value)) return settingsFormMessages().notAnInteger;
   return check(value);
 }
 
 function checkPositiveInteger(text: string): string | undefined {
   const value = Number(text.trim());
-  return text.trim() !== '' && Number.isInteger(value) && value > 0 ? undefined : POSITIVE_INTEGER;
+  return text.trim() !== '' && Number.isInteger(value) && value > 0 ? undefined : settingsFormMessages().positiveInteger;
 }
 
 export function validateForm(form: ProjectSettingsForm): ProjectSettingsFormErrors {
+  const t = settingsFormMessages();
   const errors: Record<string, string | undefined> = {};
 
   const branch = form.defaultBranch.trim();
-  if (branch === '') errors.defaultBranch = 'Escribí el nombre de la rama.';
-  else if (branch.length > MAX_BRANCH_LENGTH) errors.defaultBranch = `La rama no puede tener más de ${MAX_BRANCH_LENGTH} caracteres.`;
+  if (branch === '') errors.defaultBranch = t.branchRequired;
+  else if (branch.length > MAX_BRANCH_LENGTH) errors.defaultBranch = t.branchTooLong(MAX_BRANCH_LENGTH);
 
   for (const { kind, label } of FOLDER_FIELDS) {
     const raw = form.folders[kind];
-    if (raw !== '' && raw.trim() === '') errors[`folders.${kind}`] = `Escribí la carpeta de ${label}, o dejala vacía para no definirla.`;
+    if (raw !== '' && raw.trim() === '') errors[`folders.${kind}`] = t.folderBlank(label);
   }
 
   errors['git.maxCommits'] = checkInteger(form.git.maxCommits, (value) =>
-    value < 1 || value > MAX_COMMITS_LIMIT ? `El número tiene que estar entre 1 y ${MAX_COMMITS_LIMIT}.` : undefined,
+    value < 1 || value > MAX_COMMITS_LIMIT ? t.between(1, MAX_COMMITS_LIMIT) : undefined,
   );
   const since = form.git.enforceRefsSince.trim();
   if (since !== '' && !SHA_PATTERN.test(since)) {
-    errors['git.enforceRefsSince'] = 'Escribí un sha de 7 a 40 caracteres hexadecimales, o dejá el campo vacío.';
+    errors['git.enforceRefsSince'] = t.sha;
   }
 
   const score = parseNumber(form.triage.autoLinkMinScore);
   if (typeof score === 'string') errors['triage.autoLinkMinScore'] = score;
-  else if (score <= 0) errors['triage.autoLinkMinScore'] = 'El número tiene que ser mayor que 0.';
+  else if (score <= 0) errors['triage.autoLinkMinScore'] = t.greaterThanZero;
   const margin = parseNumber(form.triage.autoLinkMargin);
   if (typeof margin === 'string') errors['triage.autoLinkMargin'] = margin;
-  else if (margin < 1) errors['triage.autoLinkMargin'] = 'El número tiene que ser igual o mayor que 1.';
+  else if (margin < 1) errors['triage.autoLinkMargin'] = t.atLeastOne;
   errors['triage.maxCandidates'] = checkInteger(form.triage.maxCandidates, (value) =>
-    value < 1 || value > MAX_CANDIDATES_LIMIT ? `El número tiene que estar entre 1 y ${MAX_CANDIDATES_LIMIT}.` : undefined,
+    value < 1 || value > MAX_CANDIDATES_LIMIT ? t.between(1, MAX_CANDIDATES_LIMIT) : undefined,
   );
   errors['triage.minMatchedTerms'] = checkInteger(form.triage.minMatchedTerms, (value) =>
-    value < 0 ? 'El número tiene que ser igual o mayor que 0.' : undefined,
+    value < 0 ? t.atLeastZero : undefined,
   );
 
   const repository = form.githubRepository.trim();
   if (repository !== '' && !GITHUB_REPOSITORY_PATTERN.test(repository)) {
-    errors.githubRepository = 'Escribí un repositorio con la forma owner/repo.';
+    errors.githubRepository = t.repository;
   }
   if (form.githubRepositoryId.trim() !== '') errors.githubRepositoryId = checkPositiveInteger(form.githubRepositoryId);
   if (form.githubOwnerId.trim() !== '') errors.githubOwnerId = checkPositiveInteger(form.githubOwnerId);

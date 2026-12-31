@@ -1,5 +1,6 @@
 import type { ReactElement } from 'react';
 import styles from './PersonCell.module.css';
+import { memberMessages } from '../members.messages.js';
 
 export interface PersonCellProps {
   readonly name: string;
@@ -25,7 +26,7 @@ export function PersonCell({ name, email, you = false }: PersonCellProps): React
       <span className={styles.text}>
         <span className={styles.name}>
           {name}
-          {you ? <span className={styles.you}>Vos</span> : null}
+          {you ? <span className={styles.you}>{memberMessages().you}</span> : null}
         </span>
         <span className={styles.email}>{email}</span>
       </span>

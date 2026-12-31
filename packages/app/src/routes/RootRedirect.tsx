@@ -11,10 +11,12 @@ import { errorMessage } from '../api/error-message.js';
 import { FormError } from '../components/FormError.js';
 import { FormNotice } from '../components/FormNotice.js';
 import styles from '../styles/forms.module.css';
+import { accessMessages } from './access.messages.js';
 
 type Status = { kind: 'loading' } | { kind: 'no-organizations' } | { kind: 'error'; message: string };
 
 export function RootRedirect(): ReactElement {
+  const t = accessMessages();
   const navigate = useNavigate();
   const [status, setStatus] = useState<Status>({ kind: 'loading' });
 
@@ -50,7 +52,7 @@ export function RootRedirect(): ReactElement {
   if (status.kind === 'loading') {
     return (
       <div className={styles.page}>
-        <p role="status">Cargando…</p>
+        <p role="status">{t.loading}</p>
       </div>
     );
   }
@@ -58,8 +60,8 @@ export function RootRedirect(): ReactElement {
   if (status.kind === 'no-organizations') {
     return (
       <FormNotice
-        title="Todavía no pertenecés a ninguna organización"
-        subtitle="Pedile a un administrador que te invite, o esperá el enlace de invitación por email."
+        title={t.noOrganization.title}
+        subtitle={t.noOrganization.waitInvite}
       />
     );
   }
