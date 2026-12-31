@@ -33,6 +33,7 @@ import {
   resendInvitation,
   searchGraph,
   setWorkProfile,
+  setLocale,
   submitFeedback,
   triageBatch,
   triageFeedback,
@@ -470,6 +471,15 @@ describe('setWorkProfile', () => {
 
     await expect(setWorkProfile({ workProfile: 'producto' })).resolves.toEqual({ workProfile: 'producto' });
     expect(spy).toHaveBeenCalledWith('/api/app/profile/work-profile', { method: 'POST', body: { workProfile: 'producto' } });
+  });
+});
+
+describe('setLocale', () => {
+  it('POSTs the chosen language to /api/app/profile/locale and returns the stored one', async () => {
+    const spy = spyOnRequest().mockResolvedValue({ locale: 'zh' });
+
+    await expect(setLocale({ locale: 'zh' })).resolves.toEqual({ locale: 'zh' });
+    expect(spy).toHaveBeenCalledWith('/api/app/profile/locale', { method: 'POST', body: { locale: 'zh' } });
   });
 });
 

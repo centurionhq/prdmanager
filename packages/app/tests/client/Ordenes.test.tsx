@@ -100,7 +100,7 @@ async function openBatch(action: 'Cancelar' | 'Tomar'): Promise<HTMLElement> {
 describe('Ordenes', () => {
   beforeEach(() => {
     clearQueryCache();
-    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: null });
+    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: null, locale: null });
   });
   afterEach(() => {
     vi.restoreAllMocks();
@@ -210,7 +210,7 @@ describe('Ordenes', () => {
   });
 
   it('filters "Asignada a: mí" by the session handle', async () => {
-    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: 'martin', workProfile: null });
+    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: 'martin', workProfile: null, locale: null });
     const list = vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
     renderPage();
     await screen.findByText('WO-304');
@@ -294,7 +294,7 @@ describe('Ordenes', () => {
   });
 
   it('opens the drawer with the real context and claims a pending order as the session handle', async () => {
-    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: 'ana', workProfile: null });
+    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: 'ana', workProfile: null, locale: null });
     const claim = vi.spyOn(client, 'claimWorkOrder').mockResolvedValue(claimResult('dev:ana'));
     const dialog = await openClaimDialog();
 
@@ -691,7 +691,7 @@ describe('Ordenes', () => {
   });
 
   it('takes the whole selection in one batch, defaulting to the session handle', async () => {
-    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: 'ana', workProfile: null });
+    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: 'ana', workProfile: null, locale: null });
     vi.spyOn(client, 'queryWorkOrders').mockResolvedValue(page(ORDERS));
     const batch = vi.spyOn(client, 'batchWorkOrders').mockResolvedValue({
       results: [
