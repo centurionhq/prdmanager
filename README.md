@@ -41,7 +41,7 @@ flowchart LR
 
 ## Quick start
 
-You need Node 24 (`nvm install`), Rust (`rustup`) and Docker.
+You need Node 24 (`nvm install`), Rust (`rustup`) and Docker. The first Rust build takes a few minutes.
 
 ```bash
 git clone https://github.com/centurionhq/prdmanager.git
@@ -50,10 +50,11 @@ npm run setup             # creates .env with its own secrets
 docker compose up -d      # FalkorDB, Postgres and Mailpit
 npm ci && npm run build && npm run build --workspace=@prdm/app
 npm run db:migrate        # the server does not migrate on startup
-npm run dev               # prdm-collab, prdm-server (:4601) and Vite (:5173)
+npm run bootstrap         # first superadmin; asks for a code from an authenticator app
+npm run dev               # prdm-collab, prdm-server and Vite
 ```
 
-Create the first superadmin with `cargo run -p prdm-server -- bootstrap-superadmin`.
+Open **http://127.0.0.1:4601** and sign in. Use that address: the Vite server on `:5173` is not a trusted origin, so signing in there is rejected.
 
 The chat agent stays off until `DEEPSEEK_API_KEY` is set in `.env`.
 
