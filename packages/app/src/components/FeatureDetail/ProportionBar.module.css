@@ -1,0 +1,27 @@
+.bar {
+  display: block;
+  width: 100%;
+  height: 8px;
+  border-radius: var(--radius-plate);
+  background: var(--relleno);
+}
+
+.closed {
+  fill: var(--apagado);
+}
+
+.open {
+  fill: var(--cianotipo);
+}
+
+.missing {
+  fill: var(--regla);
+}
+
+.synced {
+  fill: var(--senal);
+}
+
+.outOfSync {
+  fill: var(--andon);
+}

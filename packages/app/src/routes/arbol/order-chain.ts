@@ -15,8 +15,8 @@
  * - `commitCount`: cuántos commits resuelven la orden — la celda declara «· N commits» y con eso se sabe que
  *   el sha mostrado es uno de varios (D4).
  *
- * Vive acá y no dentro de `ProjectGraph.tsx` porque ese archivo es el hotspot de la pantalla y porque el
- * contrato se testea sin montar React (SDD-104 D6).
+ * Vive acá, fuera de la pantalla, porque el
+ * contrato se testea sin montar React (SDD-104 D6). Lo consume el modelo del detalle (`components/FeatureDetail`).
  */
 import type { Subgraph, SubgraphEdge, SubgraphNode } from '@prdm/core';
 
@@ -32,16 +32,6 @@ export interface OrderChainRow {
   /** Cuántos commits `RESOLVES` resuelven esta orden: 0 sin commit, N con varios. */
   readonly commitCount: number;
 }
-
-export interface ChainSummary {
-  /** Órdenes del branch que todavía no se cerraron: `pending`, `in_progress` o `out_of_sync` (D5). */
-  readonly pending: number;
-  /** De esas pendientes, cuántas ya tienen commit aterrizado (D5). */
-  readonly landed: number;
-}
-
-/** Los estados que D5 cuenta como «pendientes»; `done` y `archived` quedan afuera del resumen. */
-const PENDING_STATUSES = new Set<string>(['pending', 'in_progress', 'out_of_sync']);
 
 /** El nodo Commit del grafo se indexa como `commit:<7 primeros del sha>` (`MERGE_COMMITS`). */
 const COMMIT_REF_PREFIX = 'commit:';
@@ -139,10 +129,4 @@ export function orderChainRows(subgraph: Subgraph | null): readonly OrderChainRo
         commitCount: commits.length,
       };
     });
-}
-
-/** «N de M órdenes pendientes ya tienen commit» (D5): M las pendientes, N las que ya tienen commit. */
-export function chainSummary(rows: readonly OrderChainRow[]): ChainSummary {
-  const pending = rows.filter((row) => row.status !== null && PENDING_STATUSES.has(row.status));
-  return { pending: pending.length, landed: pending.filter((row) => row.landedSha !== null).length };
 }

@@ -1,6 +1,6 @@
 import type { Subgraph, SubgraphEdge, SubgraphNode } from '@prdm/core';
 import { describe, expect, it } from 'vitest';
-import { chainSummary, orderChainRows } from '../../src/routes/arbol/order-chain.js';
+import { orderChainRows } from '../../src/routes/arbol/order-chain.js';
 
 /**
  * WO-747 (SDD-104 D1/D6) + WO-789 (SDD-120 D2/D4/D10): la cadena SDD-rama de una feature, medida sobre el
@@ -210,24 +210,3 @@ describe('orderChainRows', () => {
     expect(orderChainRows({ nodes: [], edges: [] })).toEqual([]);
   });
 });
-
-describe('chainSummary', () => {
-  const rows = [
-    { ref: 'WO-1', title: '', status: 'pending', sdds: [], landedSha: 'aaa1111', landedAt: null, commitCount: 1 },
-    { ref: 'WO-2', title: '', status: 'pending', sdds: [], landedSha: null, landedAt: null, commitCount: 0 },
-    { ref: 'WO-3', title: '', status: 'in_progress', sdds: [], landedSha: 'bbb2222', landedAt: null, commitCount: 1 },
-    { ref: 'WO-4', title: '', status: 'out_of_sync', sdds: [], landedSha: null, landedAt: null, commitCount: 0 },
-    // Una orden ya hecha no está pendiente: no entra ni en el numerador ni en el denominador (D5).
-    { ref: 'WO-5', title: '', status: 'done', sdds: [], landedSha: 'ccc3333', landedAt: null, commitCount: 3 },
-  ];
-
-  it('cuenta las pendientes y cuántas de ellas ya tienen commit (D5)', () => {
-    expect(chainSummary(rows)).toEqual({ pending: 4, landed: 2 });
-  });
-
-  it('sin órdenes pendientes el resumen es cero de cero, no un error', () => {
-    expect(chainSummary([])).toEqual({ pending: 0, landed: 0 });
-    expect(chainSummary(rows.filter((row) => row.status === 'done'))).toEqual({ pending: 0, landed: 0 });
-  });
-});
-
