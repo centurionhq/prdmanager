@@ -11,8 +11,8 @@ import { defineMessages } from '../../i18n/index.js';
 
 export const plantaMessages = defineMessages({
   es: { title: 'Planta', orders: (n: number) => (n === 1 ? '1 orden' : `${n} órdenes`) },
-  en: { title: 'Floor', orders: (n) => (n === 1 ? '1 order' : `${n} orders`) },
-  zh: { title: '车间', orders: (n) => `${n} 个工单` },
+  en: { title: 'Production line', orders: (n) => (n === 1 ? '1 order' : `${n} orders`) },
+  zh: { title: '生产线', orders: (n) => `${n} 个工单` },
 });
 
 // In a component or a function:

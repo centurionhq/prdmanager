@@ -29,13 +29,13 @@ const messages = defineMessages<Record<ConstruirDocumentKind, ConstruirKindCopy>
     ART: { chip: 'Artifact', heading: 'This is an artifact' },
   },
   zh: {
-    BC: { chip: '业务论证', heading: '这是一个业务论证' },
+    BC: { chip: '商业论证', heading: '这是一个商业论证' },
     PRD: { chip: 'PRD', heading: '这是一份 PRD' },
     MRD: { chip: '市场', heading: '这是一份市场分析' },
-    FR: { chip: '功能需求', heading: '这是一个功能需求' },
+    FR: { chip: '功能请求', heading: '这是一个功能请求' },
     SDD: { chip: '技术设计', heading: '这是一份技术设计' },
     ADR: { chip: '决策', heading: '这是一项架构决策' },
-    ART: { chip: '制品', heading: '这是一个制品' },
+    ART: { chip: '资料', heading: '这是一个资料' },
   },
 });
 

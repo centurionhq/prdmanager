@@ -76,9 +76,9 @@ describe('ProjectGraph (árbol de features)', () => {
     setLocale('en');
     const router = renderPage('/FR-001?estado=abierta');
 
-    await screen.findByRole('article', { name: 'Detail of FR-001' });
+    await screen.findByRole('article', { name: 'Details of FR-001' });
     expect(screen.getByRole('heading', { name: 'Why does it exist?' })).toBeTruthy();
-    expect(screen.getByText(/Active filters:/).textContent).toContain('state open');
+    expect(screen.getByText(/Active filters:/).textContent).toContain('status open');
     expect(screen.getByRole('button', { name: 'Collapse all' })).toBeTruthy();
     await userEvent.click(row('FR-001'));
     expect(router.state.location.pathname).toBe('/o/acme/p/web/tree/FR-001');

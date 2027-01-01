@@ -80,7 +80,7 @@ export const tokenMessages = defineMessages({
     newToken: '新建令牌',
     nameRequired: '请输入名称。',
     scopes: '权限范围',
-    scopeRequired: '请至少选择一项权限。',
+    scopeRequired: '请至少选择一项权限范围。',
     maxDays: (days) => `最长 ${days} 天。`,
     cancel: '取消',
     create: '创建令牌',

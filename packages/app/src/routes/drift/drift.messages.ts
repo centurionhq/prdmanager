@@ -126,14 +126,14 @@ export const driftMessages = defineMessages({
   en: {
     reasonLegendTip:
       'The engine reports the reason: the file changed, the file no longer exists, the design changed after this code, or the feature changed.',
-    refreshTitle: 'Reads the latest CI report again; it does not start a new run.',
-    forcePushRisk: 'Accepts a CI report over rewritten history: the baseline moves to that commit and the permission is used only once.',
+    refreshTitle: 'Reads the latest CI report again; it doesn’t start a new run.',
+    forcePushRisk: 'Accepts a CI report from rewritten history: the baseline moves to that commit and the permission is used only once.',
     acknowledged: (scope, count, remaining) => {
       const counted = count === null ? '' : `: ${count} ${noun(count)}`;
       const head = `You acknowledged ${scope ?? 'the whole project'}${counted}.`;
       return remaining === null ? head : `${head} ${remaining} left in the project.`;
     },
-    loadFailed: "We couldn't load the drift",
+    loadFailed: "We couldn't load drift data",
     issuesLoadFailed: "We couldn't load the drift issues",
     forcePushAuthorized: 'Force-push authorized',
     reportReread: 'Report reloaded',
@@ -166,7 +166,7 @@ export const driftMessages = defineMessages({
     blueprint: 'Blueprint',
     allBlueprints: 'All blueprints',
     searchLabel: 'Search issues',
-    searchPlaceholder: 'id, path or message',
+    searchPlaceholder: 'ID, path or message',
     filterSummary: (shown, total) => `${shown} of ${total} issues`,
     clearFilters: 'Clear filters',
     issuesRegion: 'Drift issues',
@@ -191,7 +191,7 @@ export const driftMessages = defineMessages({
     noTargetIssues: 'This target has no issues in the current report.',
     nothingResolves: (count) =>
       count === 1
-        ? 'Acknowledging does not resolve the only issue: it depends on the graph or on the state of a work order, not on the baseline (lifecycle, impacts_paths or already landed).'
+        ? 'Acknowledging won’t resolve this issue: it depends on the graph or on the state of a work order, not on the baseline (lifecycle, impacts_paths or already landed).'
         : `Acknowledging resolves none of the ${count} issues: they depend on the graph or on the state of a work order, not on the baseline (lifecycle, impacts_paths or already landed).`,
     allResolve: (count) =>
       count === 1
@@ -225,7 +225,7 @@ export const driftMessages = defineMessages({
     headShaLabel: 'Commit (head_sha) to authorize',
     headShaPlaceholder: 'e.g. 821e376...',
     forcePushExplanation:
-      'The CI report for this commit was rejected because its history did not verify as a fast-forward of the registered baseline. Paste the exact sha reported by the failed CI job (visible in its log, or with ',
+      'The CI report for this commit was rejected because its history couldn’t be verified as a fast-forward of the recorded baseline. Paste the exact SHA reported by the failed CI job (visible in its log, or with ',
     forcePushExplanationEnd: ' on the branch that was pushed).',
     recordedInAudit: 'This is recorded in the audit log.',
 
@@ -245,7 +245,7 @@ export const driftMessages = defineMessages({
   zh: {
     reasonLegendTip: '原因由引擎报告：文件发生了变更、文件已不存在、设计在这段代码之后发生了变更，或功能发生了变更。',
     refreshTitle: '重新读取最新的 CI 报告；不会触发新的运行。',
-    forcePushRisk: '接受基于改写历史的 CI 报告：基线将移到该 commit，且授权仅能使用一次。',
+    forcePushRisk: '接受基于改写历史的 CI 报告：基线将移到该提交，且授权仅能使用一次。',
     acknowledged: (scope, count, remaining) => {
       const counted = count === null ? '' : `：${count} 个问题`;
       const head = `已确认 ${scope ?? '整个项目'}${counted}。`;
@@ -254,7 +254,7 @@ export const driftMessages = defineMessages({
     loadFailed: '无法加载 Drift',
     issuesLoadFailed: '无法加载 Drift 问题',
     forcePushAuthorized: '已授权 force-push',
-    reportReread: '报告已重新读取',
+    reportReread: '报告已刷新',
     officialReportOf: '正式报告分支',
     unknownBranch: '（未知分支）',
     noOfficialReport: '该项目还没有经 CI 验证的正式报告。',
@@ -284,7 +284,7 @@ export const driftMessages = defineMessages({
     blueprint: '蓝图',
     allBlueprints: '所有蓝图',
     searchLabel: '搜索问题',
-    searchPlaceholder: 'id、路径或消息',
+    searchPlaceholder: 'ID、路径或消息',
     filterSummary: (shown, total) => `显示 ${shown} / ${total} 个问题`,
     clearFilters: '清除筛选',
     issuesRegion: 'Drift 问题',
@@ -292,7 +292,7 @@ export const driftMessages = defineMessages({
     noHistory: '该项目尚未报告过任何代码。',
     historyCaption: 'Drift 报告历史，按时间从新到旧。',
     date: '日期',
-    commit: 'Commit',
+    commit: '提交',
     token: '令牌',
 
     noRowTarget: '此行无法单独确认。“确认”会推进整个文档的基线：请使用其蓝图子分组或“整个项目”。',
@@ -312,7 +312,7 @@ export const driftMessages = defineMessages({
     someResolve: (resolvable, remaining) =>
       `确认后会解决 ${resolvable} 个（不同步的代码和工单）；另有 ${remaining} 个与基线无关（生命周期、impacts_paths 或已合入）。`,
     projectExplanation: (documents, count) => `这是范围最大的确认：将推进项目中全部 ${documents} 个文档的基线，并一次确认 ${count} 个问题。`,
-    documentExplanation: (target, count) => `${target} 的基线将推进到最后报告的 commit：一次确认它的 ${count} 个问题。`,
+    documentExplanation: (target, count) => `${target} 的基线将推进到最后报告的提交：一次确认它的 ${count} 个问题。`,
     acknowledgeProject: '确认整个项目',
     acknowledgeCount: (count) => `确认 ${count} 个问题`,
     cancel: '取消',
@@ -321,8 +321,8 @@ export const driftMessages = defineMessages({
     document: '文档',
     issuesCovered: '涵盖的问题',
     covered: (count, documents) => (documents === null ? `${count} 个问题` : `${documents} 个文档中的 ${count} 个问题`),
-    advancesTo: '推进到 commit',
-    lastReportedCommit: '最后报告的 commit',
+    advancesTo: '推进到提交',
+    lastReportedCommit: '最后报告的提交',
     broadestStrong: '这是范围最大的确认。',
     broadestRest: '如果还没有逐一检查，请一个一个地确认。',
     understood: (documents) => `我了解这将推进整个项目的基线（${documents} 个文档）`,
@@ -330,10 +330,10 @@ export const driftMessages = defineMessages({
 
     forcePushTitle: '授权 force-push',
     authorize: '授权',
-    headShaLabel: '要授权的 commit（head_sha）',
+    headShaLabel: '要授权的提交（head_sha）',
     headShaPlaceholder: '例如 821e376...',
     forcePushExplanation:
-      '此 commit 的 CI 报告被拒绝，因为其历史未能验证为已登记基线的 fast-forward。请粘贴失败的 CI 任务报告的完整 sha（可在其日志中查看，或在推送的分支上运行 ',
+      '此提交的 CI 报告被拒绝，因为其历史未能验证为已登记基线的 fast-forward。请粘贴失败的 CI 任务报告的完整 SHA（可在其日志中查看，或在推送的分支上运行 ',
     forcePushExplanationEnd: '）。',
     recordedInAudit: '此操作会记录在审计日志中。',
 

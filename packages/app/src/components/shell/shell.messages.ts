@@ -24,7 +24,7 @@ export const shellMessages = defineMessages({
   en: {
     skipToContent: 'Skip to content',
     nav: {
-      planta: { label: 'Floor', short: 'Floor' },
+      planta: { label: 'Production line', short: 'Line' },
       tree: { label: 'Feature tree', short: 'Tree' },
       documents: { label: 'Documents', short: 'Docs' },
       orders: { label: 'Work orders', short: 'Orders' },
@@ -43,7 +43,7 @@ export const shellMessages = defineMessages({
   zh: {
     skipToContent: '跳到主要内容',
     nav: {
-      planta: { label: '车间', short: '车间' },
+      planta: { label: '生产线', short: '产线' },
       tree: { label: '功能树', short: '功能树' },
       documents: { label: '文档', short: '文档' },
       orders: { label: '工单', short: '工单' },
