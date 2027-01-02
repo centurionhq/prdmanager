@@ -5,6 +5,7 @@ mod budget;
 pub mod content;
 mod critique;
 mod data;
+mod frame;
 mod job;
 mod model;
 mod plan;

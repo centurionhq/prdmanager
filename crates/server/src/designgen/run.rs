@@ -18,6 +18,7 @@ use tokio::sync::{mpsc, watch};
 use super::{
     budget::{Margins, Reservation, BUDGET_EVENT},
     data::{self, borrowed},
+    frame::label_problems,
     job::{
         failure, internal, with_contract, Critique, PassOptions, Request, CHECKPOINT,
         MAX_CONTINUATIONS, MAX_CORRECTIONS, MAX_ITERATIONS, PINNED, REPLAYED, STEPS, WRAP_UP_NOTE,
@@ -117,6 +118,8 @@ fn stopped_short(finish: FinishReason) -> Option<&'static str> {
 }
 
 pub(super) struct Checked {
+    /// State names and menu entries that are not those of the contract.
+    labels: Vec<String>,
     issues: Vec<Issue>,
     findings: Vec<Finding>,
     unchanged: bool,
@@ -124,7 +127,10 @@ pub(super) struct Checked {
 
 impl Checked {
     pub(super) fn is_clean(&self) -> bool {
-        self.issues.is_empty() && self.findings.is_empty() && !self.unchanged
+        self.issues.is_empty()
+            && self.findings.is_empty()
+            && self.labels.is_empty()
+            && !self.unchanged
     }
 
     pub(super) fn correction(&self) -> String {
@@ -143,6 +149,12 @@ impl Checked {
             parts.push(format!(
                 "The design cannot be delivered yet. Fix each of these:\n{}",
                 fence_untrusted("design_check", &lines.join("\n"))
+            ));
+        }
+        if !self.labels.is_empty() {
+            parts.push(format!(
+                "Use the names of the contract. Fix each of these:\n{}",
+                fence_untrusted("design_labels", &self.labels.join("\n"))
             ));
         }
         parts.push(render_findings_for_model(&self.findings));
@@ -392,6 +404,7 @@ impl<L: Llm> Run<L> {
     }
 
     /// The checks that need no model, over what the stage answers for.
+    #[allow(clippy::case_sensitive_file_extension_comparisons)] // as the store tells a screen
     pub(super) async fn check(
         &mut self,
         stage: &Stage,
@@ -420,7 +433,17 @@ impl<L: Llm> Run<L> {
         if let Stage::Screen(screen) = stage {
             findings.retain(|finding| finding.path == screen.path);
         }
+        let labels = files
+            .iter()
+            .filter(|(path, _)| path.ends_with(".html"))
+            .filter(|(path, _)| match stage {
+                Stage::Whole => true,
+                Stage::Screen(screen) => **path == screen.path,
+            })
+            .flat_map(|(path, content)| label_problems(path, content, &self.contract))
+            .collect();
         Ok(Checked {
+            labels,
             issues,
             findings,
             unchanged: change && self.revision().await? == since,
@@ -474,7 +497,7 @@ impl<L: Llm> Run<L> {
             }
             self.report(3, "Revisando").await;
             let checked = self.check(stage, change, base).await?;
-            if checked.issues.is_empty() && checked.findings.is_empty() && !checked.unchanged {
+            if checked.is_clean() {
                 return done(None, Vec::new());
             }
             // Nothing was written because what was asked is locked: asking again changes nothing.
@@ -637,6 +660,7 @@ impl<L: Llm> Run<L> {
         if planning.failure.is_some() || self.signal.aborted() {
             return Ok(planning);
         }
+        self.set_frame().await?;
         if self.plan.is_some() {
             return self.write_screens(base, planning.charged).await;
         }

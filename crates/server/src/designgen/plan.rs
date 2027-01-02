@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use super::{
+    frame::{HEADER_MARKER, MENU_MARKER},
     job::{failure, PassOptions, PINNED},
     run::Run,
     tools::{self, JobTools},
@@ -29,7 +30,7 @@ const PLAN_ITERATIONS: u32 = 4;
 
 const PLAN_NOTE: &str = "Plan this design before anything is written: call save_design_plan once and write no files. Do not load a skill now; say which one fits in \"skill\".
 - screens: only the screens this request asks to make or remake, one entry each: path (ending in .html; a new design starts at index.html), title, content (everything that goes on it, from the brief and the document) and menu (false for a screen without the menu, such as a sign in).
-- menu and header: only when the request asks for navigation or a header the screens share; otherwise leave them out.
+- menu and header: only when the request asks for navigation or a header the screens share; otherwise leave them out. The server draws the menu as <nav class=\"cn-menu\"> with one link for each entry and puts the header inside <header class=\"cn-header\">, where {{title}} stands for each screen's title: style both in css.
 - states: the names of the states the screens show, one name for each state.
 - css: a short stylesheet for what the screens share, using the design system's tokens.
 - assumptions: what you supposed because neither the brief nor the document says it.";
@@ -122,8 +123,27 @@ impl Contract {
             "screens": screens, "menu": self.menu, "header": self.header,
             "states": self.states, "css": self.css, "assumptions": self.assumptions,
         });
+        let mut told = vec![
+            "The shared contract of this design. Every screen keeps to it: the same names, states and look."
+                .to_owned(),
+        ];
+        if !self.menu.is_empty() {
+            told.push(format!("Where the menu goes write {MENU_MARKER}, never a menu of your own: the server puts it there."));
+        }
+        if !self.header.is_empty() {
+            told.push(format!(
+                "Where the header goes write {HEADER_MARKER}: the server puts it there."
+            ));
+        }
+        if !self.css.is_empty() {
+            told.push("The server adds the contract's css to the head of each screen: use it, do not write it again.".to_owned());
+        }
+        if !self.states.is_empty() {
+            told.push("Put each state label alone in an element with class=\"cn-state\", with exactly a name of the contract.".to_owned());
+        }
         Some(format!(
-            "The shared contract of this design. Every screen keeps to it: the same names, states and look.\n{}",
+            "{}\n{}",
+            told.join("\n"),
             fence_untrusted("design_contract", &shared.to_string())
         ))
     }

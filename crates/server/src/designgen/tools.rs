@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{content::System, data, plan::PLAN_TOOL};
+use super::{content::System, data, frame::Frame, plan::PLAN_TOOL};
 use crate::{
     agent::{document, schema},
     design::{
@@ -225,6 +225,10 @@ pub(crate) struct Memory {
     ledger: Ledger,
     writes: usize,
     refusals: usize,
+    /// What the screens are framed with as they are saved.
+    pub frame: Frame,
+    /// Locked blocks of the frame that were left as they were: not the model's refusals.
+    pub kept: BTreeMap<String, LockedElement>,
     /// What a person locked and the designer tried to change.
     pub refused: BTreeMap<String, LockedElement>,
     /// The comments the model says it resolved.
@@ -517,28 +521,27 @@ impl JobTools {
         }
         let author = self.claim_write()?;
         let (store, design) = (&self.store, self.design);
+        let piece = if name == "patch_design_file" {
+            text(input, "replacement")
+        } else {
+            text(input, "content")
+        };
+        let piece = self
+            .framed(path, piece)
+            .await
+            .map_err(|error| self.store_error(error))?;
         let written = match name {
-            "create_design_file" => {
-                store
-                    .write_file(design, path, text(input, "content"), None, &author)
-                    .await
-            }
+            "create_design_file" => store.write_file(design, path, &piece, None, &author).await,
             "append_design_file" => {
                 store
-                    .append_file(
-                        design,
-                        path,
-                        text(input, "content"),
-                        version(input),
-                        &author,
-                    )
+                    .append_file(design, path, &piece, version(input), &author)
                     .await
             }
             "patch_design_file" => {
                 let replace = Patch {
                     path: path.to_owned(),
                     expected_text: text(input, "expectedText").to_owned(),
-                    replacement: text(input, "replacement").to_owned(),
+                    replacement: piece,
                     occurrence: whole(&input["occurrence"]).and_then(|n| usize::try_from(n).ok()),
                 };
                 store

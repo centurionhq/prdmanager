@@ -572,7 +572,15 @@ async fn run_job<L: Llm>(
     let outcome = run.produce(&asked, base).await;
     *phase = run.phase;
     run.settle_quota(outcome.charged).await?;
-    let refused: Vec<_> = run.tools.memory().refused.values().cloned().collect();
+    let refused: Vec<_> = {
+        let memory = run.tools.memory();
+        memory
+            .refused
+            .values()
+            .chain(memory.kept.values())
+            .cloned()
+            .collect()
+    };
     if !refused.is_empty() {
         run.emit(&json!({ "type": "locked", "elements": refused }))
             .await?;

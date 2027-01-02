@@ -3,10 +3,13 @@
 //! checked, saved and marked before the next one. It is still one job, and one that resumes skips what is
 //! done.
 
+use std::collections::BTreeSet;
+
 use prdm_agent::{fence_untrusted, Llm, Message};
 use serde_json::{json, Value};
 
 use super::{
+    frame::Frame,
     job::{failure, with_contract, PINNED, RESUMED_NOTE},
     plan::Screen,
     run::{Outcome, Run},
@@ -29,6 +32,21 @@ impl<L: Llm> Run<L> {
         self.plan
             .as_ref()
             .map_or(&[], |plan| plan.contract.screens.as_slice())
+    }
+
+    /// What the screens are framed with: the contract, and the screens there are or will be.
+    pub(super) async fn set_frame(&self) -> Result<(), JobError> {
+        let mut screens: BTreeSet<String> = self.files().await?.into_keys().collect();
+        screens.extend(
+            self.planned_screens()
+                .iter()
+                .map(|screen| screen.path.clone()),
+        );
+        self.tools.memory().frame = Frame {
+            contract: self.contract.clone(),
+            screens,
+        };
+        Ok(())
     }
 
     /// Starts the conversation of one part of the job over, with what an earlier attempt stored of it.
@@ -64,6 +82,9 @@ impl<L: Llm> Run<L> {
             at + 1,
             fence_untrusted("design_screen", &what.to_string())
         );
+        if screen.menu == Some(false) {
+            ask.push_str("\nThis screen has no menu: write no menu marker.");
+        }
         for part in [self.loaded_skill(), self.document_section.clone()]
             .into_iter()
             .flatten()
@@ -130,6 +151,12 @@ impl<L: Llm> Run<L> {
             let failed = Some(failure("screens_left_out"));
             return Ok(Outcome::new(charged, failed, Vec::new()));
         }
+        // The screens written before this job get the entries it added to the menu.
+        let files = self.files().await?;
+        self.tools
+            .sync_menus(self.tools.design, &files)
+            .await
+            .map_err(super::job::internal)?;
         let ask = self.whole_ask();
         self.open_segment(Some(of), ask);
         let checked = self.check(&Stage::Whole, false, base).await?;

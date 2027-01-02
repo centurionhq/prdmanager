@@ -360,6 +360,10 @@ async fn the_life_of_design_jobs() {
         "save_design_plan",
         &json!({
             "skill": "dashboard",
+            "menu": [
+                { "label": "Lista", "path": "index.html" },
+                { "label": "Detalle", "path": "detail.html" },
+            ],
             "screens": [
                 { "path": "index.html", "title": "Lista", "content": "La lista" },
                 { "path": "detail.html", "title": "Detalle", "content": "El detalle" },
@@ -370,9 +374,10 @@ async fn the_life_of_design_jobs() {
         "create_design_file",
         &json!({ "path": "detail.html", "content": PAGE }),
     );
+    let framed = PAGE.replace("<main>", "<!-- cn:menu --><main>");
     let llm = scripted(vec![
         both,
-        creates(PAGE),
+        creates(&framed),
         says("done"),
         fails(),
         fails(),
@@ -389,6 +394,9 @@ async fn the_life_of_design_jobs() {
     // The second screen starts without the first one's calls.
     assert!(!asked[3].contains("create_design_file"), "{}", asked[3]);
     assert!(asked[5].contains("detail.html"), "{}", asked[5]);
+    let saved = file(&pool, two.design_id).await.unwrap();
+    assert!(saved.contains("aria-current=\"page\""), "{saved}");
+    assert!(!saved.contains("cn:menu"), "{saved}");
 
     // Two screens in a day that only has room for one: it says so and makes that one.
     let short_day = queued(&queue, json!({ "brief": "Two screens" })).await;
