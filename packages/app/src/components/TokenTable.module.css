@@ -141,11 +141,9 @@
   border-radius: var(--radius-plate);
 }
 
-/* A prefix is long and has nowhere to break; without this it runs over the next column. */
 .prefix {
   display: inline-block;
-  max-width: 14ch;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
 .prefix > * {
@@ -153,5 +151,4 @@
   background: var(--relleno);
   border: var(--rule-row);
   border-radius: var(--radius-plate);
-  white-space: normal;
 }

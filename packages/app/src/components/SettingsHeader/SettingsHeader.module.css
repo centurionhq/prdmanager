@@ -29,6 +29,7 @@
   font-stretch: var(--stretch-wide);
   font-weight: 600;
   line-height: 1.15;
+  overflow-wrap: anywhere;
 }
 
 .subtitle {

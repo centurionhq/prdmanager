@@ -9,10 +9,10 @@
  * when the action filter changes mid-load.
  *
  * SDD-056/PRD-036: the body (filter, table, pagination) is `audit/AuditLogView`, shared with the project's
- * screen. It lives in `OrgShell`, not under the project's Ajustes layout, so it keeps its own `h1`.
+ * screen. It lives in `OrgShell`, outside the Ajustes side menu, with the same head as the Ajustes screens.
  */
 import type { ReactElement } from 'react';
-import { PageHeader } from '../components/index.js';
+import { SettingsHeader } from '../components/index.js';
 import { getOrgAuditFacets, getOrgAuditLog } from '../api/client.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useOrgShellContext } from './OrgShell.js';
@@ -27,7 +27,7 @@ export function OrgAjustesAuditoria(): ReactElement {
 
   return (
     <div className={styles.screen}>
-      <PageHeader title={t.orgTitle(currentOrg.name)} subtitle={t.orgSubtitle} />
+      <SettingsHeader group="organization" title={t.orgTitle(currentOrg.name)} subtitle={t.orgSubtitle} />
       <AuditLogView scopeKey={orgSlug} recordDescription={t.orgRecordHelp} load={(params) => getOrgAuditLog(orgSlug, params)} loadFacets={() => getOrgAuditFacets(orgSlug)} />
     </div>
   );

@@ -1,0 +1,47 @@
+/** The kinds of thing an audit entry can point at. */
+import { defineMessages } from '../../i18n/messages.js';
+
+export const targetMessages = defineMessages({
+  es: {
+    accessRequest: 'Solicitud de acceso',
+    catalogEntry: 'Entrada del catálogo',
+    commit: 'Commit',
+    connector: 'Conector',
+    design: 'Diseño',
+    designSystem: 'Design system',
+    document: 'Documento',
+    invitation: 'Invitación',
+    person: 'Persona',
+    preference: 'Preferencia',
+    project: 'Proyecto',
+    token: 'Token',
+  },
+  en: {
+    accessRequest: 'Access request',
+    catalogEntry: 'Catalog entry',
+    commit: 'Commit',
+    connector: 'Connector',
+    design: 'Design',
+    designSystem: 'Design system',
+    document: 'Document',
+    invitation: 'Invitation',
+    person: 'Person',
+    preference: 'Preference',
+    project: 'Project',
+    token: 'Token',
+  },
+  zh: {
+    accessRequest: '访问申请',
+    catalogEntry: '目录条目',
+    commit: '提交',
+    connector: '连接器',
+    design: '设计',
+    designSystem: '设计系统',
+    document: '文档',
+    invitation: '邀请',
+    person: '人员',
+    preference: '偏好',
+    project: '项目',
+    token: '令牌',
+  },
+});

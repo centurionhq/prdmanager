@@ -3,8 +3,8 @@ import { settingsNavMessages } from '../SettingsNav/settings-nav.messages.js';
 import styles from './SettingsHeader.module.css';
 
 export interface SettingsHeaderProps {
-  /** Which group of the Ajustes menu the screen belongs to. */
-  readonly group: 'account' | 'project';
+  /** What the breadcrumb says the screen belongs to; `organization` screens are not in the Ajustes menu. */
+  readonly group: 'account' | 'project' | 'organization';
   readonly title: string;
   readonly subtitle: ReactNode;
   /** The screen's primary action, on the right. */
@@ -18,7 +18,7 @@ export function SettingsHeader({ group, title, subtitle, actions }: SettingsHead
     <header className={styles.header}>
       <div className={styles.text}>
         <p className={styles.crumb}>
-          {t.label} · {group === 'account' ? t.account : t.project}
+          {t.label} · {t[group]}
         </p>
         <h1 className={styles.title}>{title}</h1>
         <p className={styles.subtitle}>{subtitle}</p>

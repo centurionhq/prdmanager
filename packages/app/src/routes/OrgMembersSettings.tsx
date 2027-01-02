@@ -12,8 +12,8 @@
  * `ProjectMembersSection` does, and a "Reenviar" action on pending invitations (`resendInvitation`,
  * WO-343) with its own short-lived confirmation banner.
  *
- * SDD-056/PRD-036: rebuilt on the design-system pieces (`PageHeader`, `DataTable`, `Modal`, `SelectField`,
- * `Button`). It lives in `OrgShell`, not under the project's Ajustes layout, so it keeps its own `h1`. Same
+ * SDD-056/PRD-036: rebuilt on the design-system pieces (`SettingsHeader`, `NumberedCard`, `DataTable`, `Modal`, `SelectField`,
+ * `Button`). It lives in `OrgShell`, outside the Ajustes side menu. Same
  * requests, same rules; the invite form opens from the primary action instead of sitting under the tables.
  *
  * SDD-062/WO-718: removing a member and revoking an invitation are the same destructive gesture on two
@@ -40,7 +40,7 @@ import {
 import { errorMessage } from '../api/error-message.js';
 import { isOrgAdmin } from '../auth/org-role.js';
 import { orgRoleLabel } from '../lib/role-labels.js';
-import { Button, ConfirmDialog, DataTable, Modal, Notice, PageHeader, SelectField, Skeleton, type DataTableColumn } from '../components/index.js';
+import { Button, ConfirmDialog, DataTable, Modal, Notice, NumberedCard, SelectField, SettingsHeader, Skeleton, type DataTableColumn } from '../components/index.js';
 import { FormError } from '../components/FormError.js';
 import { formatDate, formatDateTime } from '../lib/format-date.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
@@ -266,7 +266,7 @@ export function OrgMembersSettings(): ReactElement {
   ];
 
   const invitationColumns: readonly DataTableColumn<InvitationSummary>[] = [
-    { key: 'email', header: t.email, render: (invitation) => invitation.email },
+    { key: 'email', header: t.email, render: (invitation) => <span className={styles.wrap}>{invitation.email}</span> },
     { key: 'role', header: t.role, render: (invitation) => orgRoleLabel(invitation.role) },
     { key: 'status', header: t.status, render: (invitation) => invitationStatusLabel(invitation.status) },
     { key: 'expires', header: t.expires, render: (invitation) => formatDate(invitation.expiresAt) },
@@ -290,8 +290,8 @@ export function OrgMembersSettings(): ReactElement {
   ];
 
   const accessRequestColumns: readonly DataTableColumn<AccessRequest>[] = [
-    { key: 'person', header: t.person, render: (r) => (r.name ? `${r.name} · ${r.email}` : r.email), sortValue: (r) => r.email },
-    { key: 'message', header: t.message, render: (r) => r.message ?? t.noMessage },
+    { key: 'person', header: t.person, render: (r) => <span className={styles.wrap}>{r.name ? `${r.name} · ${r.email}` : r.email}</span>, sortValue: (r) => r.email },
+    { key: 'message', header: t.message, render: (r) => <span className={styles.wrap}>{r.message ?? t.noMessage}</span> },
     { key: 'createdAt', header: t.when, render: (r) => formatDateTime(r.createdAt) },
     {
       key: 'actions',
@@ -316,7 +316,8 @@ export function OrgMembersSettings(): ReactElement {
 
   return (
     <div className={styles.screen}>
-      <PageHeader
+      <SettingsHeader
+        group="organization"
         title={t.orgTitle(currentOrg.name)}
         subtitle={t.orgSubtitle}
         actions={
@@ -328,44 +329,40 @@ export function OrgMembersSettings(): ReactElement {
         }
       />
       <FormError message={rowError} />
-      {canManage ? (
-        <div className={styles.roles}>
-          <p>{t.orgRolesNote}</p>
-          <dl>
-            {ORG_ROLES.map((role) => (
-              <div key={role}>
-                <dt>{orgRoleLabel(role)}</dt>
-                <dd>{t.orgRoleHelp[role]}</dd>
-              </div>
-            ))}
-          </dl>
-        </div>
-      ) : null}
-      <DataTable caption={t.orgMembersCaption} columns={memberColumns} rows={data.members} getRowId={(member) => member.userId} />
+      <NumberedCard number="01" title={t.orgMembersCaption}>
+        {canManage ? (
+          <div className={styles.roles}>
+            <p>{t.orgRolesNote}</p>
+            <dl>
+              {ORG_ROLES.map((role) => (
+                <div key={role}>
+                  <dt>{orgRoleLabel(role)}</dt>
+                  <dd>{t.orgRoleHelp[role]}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ) : null}
+        <DataTable caption={t.orgMembersCaption} columns={memberColumns} rows={data.members} getRowId={(member) => member.userId} />
+      </NumberedCard>
 
       {canManage ? (
         <>
-          <section className={styles.invitations} aria-labelledby="org-invitations-title">
-            <h2 id="org-invitations-title" className={styles.sectionTitle}>
-              {t.pendingInvitations}
-            </h2>
+          <NumberedCard number="02" title={t.pendingInvitations}>
             {data.invitations.length === 0 ? (
               <p className={styles.empty}>{t.noInvitations}</p>
             ) : (
               <DataTable caption={t.pendingInvitations} columns={invitationColumns} rows={data.invitations} getRowId={(invitation) => invitation.id} />
             )}
-          </section>
+          </NumberedCard>
 
-          <section className={styles.accessRequests} aria-labelledby="org-access-requests-title">
-            <h2 id="org-access-requests-title" className={styles.sectionTitle}>
-              {t.accessRequests}
-            </h2>
+          <NumberedCard number="03" title={t.accessRequests}>
             {data.accessRequests.length === 0 ? (
               <p className={styles.empty}>{t.noAccessRequests}</p>
             ) : (
               <DataTable caption={t.accessRequests} columns={accessRequestColumns} rows={data.accessRequests} getRowId={(r) => r.id} />
             )}
-          </section>
+          </NumberedCard>
 
           <Modal
             open={rejectTarget !== null}
