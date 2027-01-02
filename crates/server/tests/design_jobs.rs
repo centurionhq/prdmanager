@@ -498,3 +498,61 @@ async fn the_life_of_design_jobs() {
     let settled = events.iter().find(|e| e["type"] == "comments").unwrap();
     assert_eq!(settled["resolved"], json!([comment]), "{events:?}");
 }
+
+fn plans_screens(paths: &[&str]) -> Vec<LlmEvent> {
+    let screens: Vec<Value> = paths
+        .iter()
+        .map(|path| json!({ "path": path, "title": path, "content": "La lista" }))
+        .collect();
+    calls(
+        "save_design_plan",
+        &json!({ "skill": "dashboard", "screens": screens }),
+    )
+}
+
+fn writes(path: &str) -> Vec<LlmEvent> {
+    calls(
+        "create_design_file",
+        &json!({ "path": path, "content": PAGE }),
+    )
+}
+
+/// A new design with these screens.
+async fn made(pool: &PgPool, queue: &Queue, paths: &[&str]) -> Job {
+    let job = queued(queue, json!({ "brief": "Screens" })).await;
+    let mut answers = vec![plans_screens(paths)];
+    for path in paths {
+        answers.extend([writes(path), says("done")]);
+    }
+    answers.push(says(VERDICT));
+    let (status, events) = run(pool, queue, job.id, &scripted(answers), None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+    job
+}
+
+async fn again(queue: &Queue, design: Uuid) -> Job {
+    let add = NewJob::new(design, json!({ "brief": "Make the screens again" }), "u");
+    queue.create(&add, &limit()).await.unwrap().unwrap()
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres"]
+async fn screens_remade_have_to_be_written() {
+    let pool = postgres::database(SEED).await;
+    let queue = Queue::new(pool.clone(), "o1");
+    let first = made(&pool, &queue, &["index.html", "detail.html"]).await;
+
+    // A screen that was there is not done because the model says so.
+    let job = again(&queue, first.design_id).await;
+    let llm = scripted(vec![
+        plans_screens(&["index.html"]),
+        says("done"),
+        says("done"),
+        says("done"),
+    ]);
+    let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
+    assert_eq!(status, "failed", "{events:?}");
+    let code = queue.find(job.id).await.unwrap().unwrap().error_code;
+    assert_eq!(code.as_deref(), Some("no_changes"));
+    assert!(events.iter().all(|e| e["type"] != "screen_done"));
+}

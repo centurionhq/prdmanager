@@ -143,6 +143,10 @@ impl<L: Llm> Run<L> {
             if fatal.is_some() || self.signal.aborted() {
                 return Ok(Outcome::new(charged, fatal, Vec::new()));
             }
+            if !self.wrote(&path, base).await? {
+                let failed = Some(failure("no_changes"));
+                return Ok(Outcome::new(charged, failed, Vec::new()));
+            }
             self.emit(&json!({ "type": SCREEN_DONE_EVENT, "screen": at + 1, "screens": of, "path": path }))
                 .await?;
             self.done.insert(at);

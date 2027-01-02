@@ -81,6 +81,12 @@ impl<L: Llm> Run<L> {
         Ok(ask)
     }
 
+    /// Whether this job, over all its attempts, changed `path`.
+    pub(super) async fn wrote(&self, path: &str, base: i32) -> Result<bool, JobError> {
+        let touched = self.touched(base).await?;
+        Ok(touched.is_some_and(|(paths, _)| paths.contains(path)))
+    }
+
     /// What this job changed, and the files as they were before it: since its first write, or `base` if it
     /// has written nothing. `None` when there is nothing to compare with.
     pub(super) async fn touched(
@@ -94,12 +100,14 @@ impl<L: Llm> Run<L> {
             .map(|r| r.number - 1)
             .min()
             .unwrap_or(base);
-        let Some(before) = revisions.iter().find(|r| r.number == since) else {
-            return Ok(None);
+        // A new design has no revision before its first: there were no files.
+        let before = match revisions.iter().find(|r| r.number == since) {
+            Some(before) => data::files_of(self.pool(), self.org(), self.tools.design, before)
+                .await
+                .map_err(internal)?,
+            None if since == 0 => BTreeMap::new(),
+            None => return Ok(None),
         };
-        let before = data::files_of(self.pool(), self.org(), self.tools.design, before)
-            .await
-            .map_err(internal)?;
         let paths = self
             .files()
             .await?

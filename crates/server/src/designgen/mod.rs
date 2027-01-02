@@ -3,6 +3,7 @@
 
 mod budget;
 mod change;
+mod check;
 pub mod content;
 mod critique;
 mod data;

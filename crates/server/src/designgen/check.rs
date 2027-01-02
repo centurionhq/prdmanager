@@ -1,0 +1,162 @@
+//! The checks that need no model, and what is said of them to the designer.
+
+use std::collections::BTreeMap;
+
+use prdm_agent::{fence_untrusted, Llm};
+use prdm_design_html::{
+    lint::{lint_design, render_findings_for_model, Finding, Severity},
+    validate::{validate_design, Issue},
+};
+
+use super::{data::borrowed, frame::label_problems, plan::Screen, run::Run, screens::Stage};
+use crate::jobs::JobError;
+
+/// Stands for a planned screen that is not written yet.
+const STAND_IN: &str = "<!doctype html><html><head></head><body></body></html>";
+
+pub(super) struct Checked {
+    /// State names and menu entries that are not those of the contract.
+    labels: Vec<String>,
+    pub(super) issues: Vec<Issue>,
+    pub(super) findings: Vec<Finding>,
+    pub(super) unchanged: bool,
+}
+
+impl Checked {
+    pub(super) fn is_clean(&self) -> bool {
+        self.issues.is_empty()
+            && self.findings.is_empty()
+            && self.labels.is_empty()
+            && !self.unchanged
+    }
+
+    pub(super) fn correction(&self) -> String {
+        let mut parts = Vec::new();
+        if self.unchanged {
+            parts.push(
+                "Nothing was written. Make the change asked for with patch_design_file.".to_owned(),
+            );
+        }
+        if !self.issues.is_empty() {
+            let lines: Vec<String> = self
+                .issues
+                .iter()
+                .map(|i| format!("{} in {}: {}", i.code, i.path, i.message))
+                .collect();
+            parts.push(format!(
+                "The design cannot be delivered yet. Fix each of these:\n{}",
+                fence_untrusted("design_check", &lines.join("\n"))
+            ));
+        }
+        if !self.labels.is_empty() {
+            parts.push(format!(
+                "Use the names of the contract. Fix each of these:\n{}",
+                fence_untrusted("design_labels", &self.labels.join("\n"))
+            ));
+        }
+        parts.push(render_findings_for_model(&self.findings));
+        parts.retain(|part| !part.is_empty());
+        parts.join("\n\n")
+    }
+}
+
+impl<L: Llm> Run<L> {
+    pub(super) fn p0(&self, files: &BTreeMap<String, String>) -> Vec<Finding> {
+        let mut findings = lint_design(&borrowed(files), &self.colors);
+        findings.retain(|finding| finding.severity == Severity::P0);
+        findings
+    }
+
+    fn deck(&self) -> bool {
+        self.tools.kind == "deck"
+    }
+
+    /// The checks that need no model, over what the stage answers for.
+    #[allow(clippy::case_sensitive_file_extension_comparisons)] // as the store tells a screen
+    pub(super) async fn check(
+        &mut self,
+        stage: &Stage,
+        change: bool,
+        since: i32,
+    ) -> Result<Checked, JobError> {
+        let files = self.files().await?;
+        let mut issues = match stage {
+            Stage::Whole => self.issues(&files, self.planned_screens()),
+            Stage::Screen(screen) => {
+                // The screens still to come are stood in for: a link to one is not broken.
+                let mut all = files.clone();
+                for other in self.planned_screens() {
+                    if other.path != screen.path {
+                        all.entry(other.path.clone())
+                            .or_insert_with(|| STAND_IN.to_owned());
+                    }
+                }
+                let mut found = self.issues(&all, std::slice::from_ref(screen));
+                found.retain(|issue| issue.path == screen.path);
+                found
+            }
+        };
+        issues.dedup_by(|a, b| a.path == b.path && a.code == b.code && a.message == b.message);
+        let mut findings = self.p0(&files);
+        // A change answers for what it touched, and for what it broke elsewhere.
+        let touched = if change {
+            self.touched(since).await?
+        } else {
+            None
+        };
+        if let Some((paths, before)) = &touched {
+            let old = self.issues(before, &[]);
+            issues.retain(|issue| paths.contains(&issue.path) || !old.contains(issue));
+            findings.retain(|finding| paths.contains(&finding.path));
+        }
+        if let Stage::Screen(screen) = stage {
+            findings.retain(|finding| finding.path == screen.path);
+        }
+        let labels = files
+            .iter()
+            .filter(|(path, _)| path.ends_with(".html"))
+            .filter(|(path, _)| match stage {
+                Stage::Whole => true,
+                Stage::Screen(screen) => **path == screen.path,
+            })
+            .filter(|(path, _)| {
+                touched
+                    .as_ref()
+                    .is_none_or(|(paths, _)| paths.contains(*path))
+            })
+            .flat_map(|(path, content)| label_problems(path, content, &self.contract))
+            .collect();
+        // A screen that was there before is not made just by being there.
+        let unwritten = match stage {
+            Stage::Screen(screen) => {
+                files.contains_key(&screen.path) && !self.wrote(&screen.path, since).await?
+            }
+            Stage::Whole => false,
+        };
+        Ok(Checked {
+            labels,
+            issues,
+            findings,
+            unchanged: unwritten || (change && self.revision().await? == since),
+        })
+    }
+
+    /// What keeps the files from being delivered, planned screens that are missing among them.
+    pub(super) fn issues(
+        &self,
+        files: &BTreeMap<String, String>,
+        planned: &[Screen],
+    ) -> Vec<Issue> {
+        let mut issues = validate_design(&borrowed(files), self.deck());
+        for screen in planned {
+            if !files.contains_key(&screen.path) {
+                issues.push(Issue {
+                    path: screen.path.clone(),
+                    code: "missing_screen",
+                    message: "the planned screen was not written".to_owned(),
+                });
+            }
+        }
+        issues
+    }
+}
