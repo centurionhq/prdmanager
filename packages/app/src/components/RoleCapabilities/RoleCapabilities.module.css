@@ -1,0 +1,92 @@
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.heading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: 700;
+}
+
+.hint {
+  margin: 0;
+  max-width: 72ch;
+  font-size: var(--text-sm);
+  color: var(--apagado);
+}
+
+.scroll {
+  position: relative;
+  overflow-x: auto;
+  border-top: var(--rule);
+}
+
+.scroll:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+.table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm);
+}
+
+.table th,
+.table td {
+  padding: var(--space-3) var(--space-2);
+  border-bottom: var(--rule-row);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.table thead th {
+  border-bottom: var(--rule);
+  font-weight: 400;
+  color: var(--apagado);
+}
+
+.table tbody th {
+  font-weight: 600;
+}
+
+/* The capability name stays visible while the role columns scroll. */
+.table th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--superficie);
+}
+
+.yes {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+}
+
+.mark {
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--senal);
+}
+
+.no {
+  color: var(--apagado);
+}
+
+@media (max-width: 767px) {
+  /* Long names wrap so that the role columns get room on a phone. */
+  .table th:first-child {
+    max-width: 9rem;
+    white-space: normal;
+  }
+}
