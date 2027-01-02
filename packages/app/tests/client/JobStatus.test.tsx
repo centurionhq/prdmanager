@@ -43,6 +43,13 @@ describe('JobStatus', () => {
     expect(onDismiss).toHaveBeenCalledWith('j1');
   });
 
+  it.each(['no_changes', 'interrupted', 'internal_error', 'forbidden', 'invalid_request'])('says what happened and what to do for %s', (errorCode) => {
+    setup({ job: { ...JOB, status: 'failed', errorCode } });
+    const said = screen.getByRole('alert').textContent;
+    expect(said).not.toContain('No se pudo terminar el diseño');
+    expect(said).not.toContain('parte más chica');
+  });
+
   it('never prints an unknown error code', () => {
     setup({ job: { ...JOB, status: 'failed', errorCode: 'ECONNRESET_at_provider' } });
     expect(screen.getByRole('alert').textContent).not.toContain('ECONNRESET');

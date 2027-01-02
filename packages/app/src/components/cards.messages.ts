@@ -51,6 +51,11 @@ export const cardMessages = defineMessages({
     notNow: 'Ahora no',
 
     failures: {
+      no_changes: { reason: 'El diseñador terminó sin cambiar nada.', todo: 'Pedilo de nuevo en el chat diciendo qué pantalla y qué querés distinto.' },
+      interrupted: { reason: 'El servidor se interrumpió varias veces mientras diseñaba.', todo: 'Reintentá.' },
+      internal_error: { reason: 'Falló algo en el servidor.', todo: 'Reintentá. Si vuelve a pasar, avisá a quien administra el servidor.' },
+      forbidden: { reason: 'Ya no tenés permiso para diseñar en este proyecto.', todo: 'Pedí acceso a quien administra el proyecto.' },
+      invalid_request: { reason: 'El pedido no se pudo leer o el diseño ya no está.', todo: 'Pedilo de nuevo en el chat.' },
       validation_failed: {
         reason: 'El diseño no pasó la comprobación: quedó algo que no se puede mostrar, como un recurso externo.',
         todo: 'Reintentá. Si vuelve a pasar, pedilo sin recursos externos.',
@@ -66,7 +71,7 @@ export const cardMessages = defineMessages({
       element_locked: { reason: 'El cambio tocaba un elemento que alguien bloqueó, así que no se hizo.', todo: 'Desbloquealo para cambiarlo.' },
       llm_error: { reason: 'El modelo no respondió.', todo: 'Reintentá en unos minutos.' },
     },
-    genericFailure: { reason: 'No se pudo terminar el diseño.', todo: 'Reintentá. Si vuelve a fallar, pedí una parte más chica.' },
+    genericFailure: { reason: 'No se pudo terminar el diseño.', todo: 'Reintentá. Si vuelve a fallar, pedilo de nuevo en el chat.' },
     job: {
       neverStarted: 'Cancelaste el diseño antes de que empezara',
       nothingSpent: 'No se escribió nada ni se usaron tokens.',
@@ -191,6 +196,11 @@ export const cardMessages = defineMessages({
     notNow: 'Not now',
 
     failures: {
+      no_changes: { reason: 'The designer finished without changing anything.', todo: 'Ask again in the chat, saying which screen and what you want different.' },
+      interrupted: { reason: 'The server was interrupted several times while designing.', todo: 'Retry.' },
+      internal_error: { reason: 'Something failed on the server.', todo: 'Retry. If it happens again, tell whoever runs the server.' },
+      forbidden: { reason: 'You no longer have permission to design in this project.', todo: 'Ask whoever manages the project for access.' },
+      invalid_request: { reason: 'The request couldn’t be read, or the design is gone.', todo: 'Ask for it again in the chat.' },
       validation_failed: {
         reason: 'The design didn’t pass the check: something that can’t be shown, such as an external resource, was left in.',
         todo: 'Retry. If it happens again, ask for it without external resources.',
@@ -206,7 +216,7 @@ export const cardMessages = defineMessages({
       element_locked: { reason: 'The change touched an element someone locked, so it wasn’t made.', todo: 'Unlock it to change it.' },
       llm_error: { reason: 'The model didn’t answer.', todo: 'Retry in a few minutes.' },
     },
-    genericFailure: { reason: 'The design couldn’t be finished.', todo: 'Retry. If it fails again, ask for a smaller part.' },
+    genericFailure: { reason: 'The design couldn’t be finished.', todo: 'Retry. If it fails again, ask for it again in the chat.' },
     job: {
       neverStarted: 'You cancelled the design before it started',
       nothingSpent: 'Nothing was written and no tokens were used.',
@@ -330,6 +340,11 @@ export const cardMessages = defineMessages({
     notNow: '暂不',
 
     failures: {
+      no_changes: { reason: '设计器结束时没有做任何修改。', todo: '请在聊天中重新提出，说明哪个页面、需要改成什么样。' },
+      interrupted: { reason: '设计过程中服务器多次中断。', todo: '请重试。' },
+      internal_error: { reason: '服务器出错。', todo: '请重试。如果再次出现，请告知服务器管理员。' },
+      forbidden: { reason: '您已没有在此项目中设计的权限。', todo: '请向项目管理员申请权限。' },
+      invalid_request: { reason: '无法读取该请求，或设计已不存在。', todo: '请在聊天中重新提出。' },
       validation_failed: { reason: '设计未通过检查：其中残留了无法显示的内容（例如外部资源）。', todo: '请重试。如果再次发生，请要求不使用外部资源。' },
       output_cut_twice: { reason: '回答连续两次被截断。', todo: '请重试：将从未完成处继续。如果再次被截断，请减少该页面的内容。' },
       output_cut: { reason: '回答被截断的次数过多。', todo: '请缩小请求范围。' },
@@ -339,7 +354,7 @@ export const cardMessages = defineMessages({
       element_locked: { reason: '该更改涉及他人锁定的元素，因此未执行。', todo: '解锁后才能修改。' },
       llm_error: { reason: '模型没有响应。', todo: '请几分钟后重试。' },
     },
-    genericFailure: { reason: '设计未能完成。', todo: '请重试。如果再次失败，请缩小请求范围。' },
+    genericFailure: { reason: '设计未能完成。', todo: '请重试。如果再次失败，请在聊天中重新提出。' },
     job: {
       neverStarted: '你在设计开始前取消了它',
       nothingSpent: '未写入任何内容，也未消耗 tokens。',
