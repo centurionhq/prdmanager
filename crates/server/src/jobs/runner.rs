@@ -111,6 +111,10 @@ struct Run {
 
 impl Run {
     async fn run(self, id: Uuid) -> sqlx::Result<()> {
+        // Before this one asks for its share of the day.
+        if let Err(error) = self.queue.release_ended().await {
+            tracing::error!(%error, "what ended jobs held could not be given back");
+        }
         let Some(job) = self.queue.find(id).await? else {
             return Ok(());
         };
@@ -122,11 +126,7 @@ impl Run {
             self.stopping.borrow().then_some(Abort::Stopped)
         };
         let (cause, failure) = match skip {
-            Some(cause) => {
-                // Nothing will run it: what a dead owner left reserved is given back here.
-                self.queue.release_quota(id).await?;
-                (Some(cause), None)
-            }
+            Some(cause) => (Some(cause), None),
             None => self.handle(job.clone(), abort, aborted).await,
         };
         let status = match (cause, failure) {
@@ -139,7 +139,12 @@ impl Run {
             }
             (None, Some(error)) => Status::Failed(error.code),
         };
-        self.queue.finish(id, &self.owner, &status).await?;
+        let over = !matches!(status, Status::Queued);
+        // Whatever a handler left unsettled, or no handler ran to settle. Not when the job is no longer
+        // ours: what it holds is then its successor's.
+        if self.queue.finish(id, &self.owner, &status).await? && over {
+            self.queue.release_quota(id).await?;
+        }
         Ok(())
     }
 

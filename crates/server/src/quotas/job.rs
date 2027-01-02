@@ -41,7 +41,7 @@ pub async fn settle_job(
         "SELECT data->>'holder', data->>'day', (data->>'tokens')::bigint FROM ( \
            SELECT DISTINCT ON (data->>'holder') data FROM agent_job_events \
            WHERE job_id = $1 AND data->>'type' IN ($2, $3) ORDER BY data->>'holder', seq DESC) latest \
-         WHERE data->>'type' = $2 AND ($4::text IS NULL OR data->>'holder' = $4)",
+         WHERE data->>'type' = $2 AND data->>'holder' IS NOT NULL AND ($4::text IS NULL OR data->>'holder' = $4)",
     )
     .bind(job)
     .bind(RESERVATION_EVENT)
@@ -69,4 +69,30 @@ pub async fn settle_job(
         reconcile_in(&mut tx, org, tokens, spent, day, Bucket::Design, breakdown).await?;
     }
     tx.commit().await
+}
+
+/// Settles what ended jobs of the organization still hold of `day`: the claim fails a job whose last
+/// attempt died without running anything, so nobody else would.
+///
+/// # Errors
+/// If the database fails.
+pub async fn settle_ended(pool: &PgPool, org: &str, day: NaiveDate) -> Result<(), sqlx::Error> {
+    let mut tx = tenant(pool, org).await?;
+    let jobs: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT j.id FROM agent_jobs j JOIN agent_job_events e ON e.job_id = j.id \
+         WHERE j.kind = 'design' AND j.status IN ('succeeded', 'failed', 'cancelled') \
+         AND e.data->>'type' = $1 AND e.data->>'day' = $3 AND NOT EXISTS ( \
+           SELECT 1 FROM agent_job_events s WHERE s.job_id = j.id AND s.seq > e.seq \
+           AND s.data->>'type' = $2 AND s.data->>'holder' = e.data->>'holder')",
+    )
+    .bind(RESERVATION_EVENT)
+    .bind(SETTLED_EVENT)
+    .bind(day.to_string())
+    .fetch_all(&mut *tx)
+    .await?;
+    drop(tx);
+    for job in jobs {
+        settle_job(pool, org, job, None, None, Breakdown::default()).await?;
+    }
+    Ok(())
 }

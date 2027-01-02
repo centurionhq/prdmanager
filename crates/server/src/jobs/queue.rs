@@ -296,6 +296,11 @@ impl Queue {
         quotas::settle_job(&self.pool, &self.org_id, job, None, None, none).await
     }
 
+    /// Gives back what jobs that ended without settling still hold of today's quota.
+    pub(super) async fn release_ended(&self) -> sqlx::Result<()> {
+        quotas::settle_ended(&self.pool, &self.org_id, quotas::today()).await
+    }
+
     /// `None` when the organization has already created `limit.max` jobs since `limit.since`.
     ///
     /// # Errors

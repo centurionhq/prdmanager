@@ -20,7 +20,7 @@ use crate::{
     error::ApiError,
     jobs::{queue_position, Job, JobKind, JobsError, Limit, NewJob, Queue},
     permissions::Action,
-    quotas::{today, usage},
+    quotas::{settle_ended, today, usage},
 };
 
 /// `MAX_QUEUED_DESIGN_JOBS`: the queue is one for every organization.
@@ -340,6 +340,8 @@ pub(super) async fn list(call: &Call) -> Result<Answer, Stop> {
             jobs.push(view(call, &job).await?);
         }
     }
+    // A job that died on its last attempt is failed without a handler: nothing else gives its share back.
+    settle_ended(call.state.pool(), &call.access.org_id, today()).await?;
     let (chat, design) = usage(call.state.pool(), &call.access.org_id, today()).await?;
     let enabled = call.env.model;
     let (waiting, created) = queue.standing(&limit(call)).await?;

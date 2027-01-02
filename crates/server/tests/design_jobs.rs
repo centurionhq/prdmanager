@@ -654,6 +654,44 @@ async fn a_dead_attempt_does_not_keep_the_quota() {
     let (status, _) = run(&pool, &queue, gone.id, &scripted(Vec::new()), None).await;
     assert_eq!(status, "cancelled");
     assert_eq!(quotas::usage(&pool, "o1", today).await.unwrap().1, design);
+
+    // Failed by the claim on its last attempt: no handler, and still given back, once.
+    let dead_end = queued(&queue, json!({ "brief": "Dead end" })).await;
+    quotas::reserve(&pool, "o1", 400_000, &limits, today, quotas::Bucket::Design)
+        .await
+        .unwrap()
+        .unwrap();
+    let held = quotas::reservation_event(dead, today, 400_000);
+    queue.append_event(dead_end.id, &held).await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.org_id', 'o1', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE agent_jobs SET status = 'failed', error_code = 'interrupted' WHERE id = $1",
+    )
+    .bind(dead_end.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    for _ in 0..2 {
+        quotas::settle_ended(&pool, "o1", today).await.unwrap();
+        assert_eq!(quotas::usage(&pool, "o1", today).await.unwrap().1, design);
+    }
+
+    // Taken over, and failing before its handler gets to what is held.
+    let broken = queued(&queue, json!({})).await;
+    quotas::reserve(&pool, "o1", 400_000, &limits, today, quotas::Bucket::Design)
+        .await
+        .unwrap()
+        .unwrap();
+    let held = quotas::reservation_event(dead, today, 400_000);
+    queue.append_event(broken.id, &held).await.unwrap();
+    let (status, _) = run(&pool, &queue, broken.id, &scripted(Vec::new()), None).await;
+    assert_eq!(status, "failed");
+    assert_eq!(quotas::usage(&pool, "o1", today).await.unwrap().1, design);
 }
 
 /// A request to rename a menu entry stays renamed, here and on the screens it did not write.

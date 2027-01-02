@@ -8,7 +8,7 @@ use sqlx::{PgConnection, PgPool};
 use crate::store::tenant;
 
 mod job;
-pub use job::{reservation_event, settle_job};
+pub use job::{reservation_event, settle_ended, settle_job};
 
 /// Which quota of the organization the work spends against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
