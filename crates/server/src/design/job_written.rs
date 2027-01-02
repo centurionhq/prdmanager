@@ -6,9 +6,13 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{rows, write::REVISION_EVENT, Author, DesignError, DesignStore, Origin};
+use super::{
+    history, rows,
+    write::{Writing, REVISION_EVENT},
+    Author, DesignError, DesignStore, Origin,
+};
 use crate::{
-    jobs::{Job, Queue},
+    jobs::{append_event_in, Job},
     store::tenant,
 };
 
@@ -175,68 +179,86 @@ pub(super) async fn state(pool: &PgPool, org: &str, job: &Job) -> sqlx::Result<(
     Ok((state, left))
 }
 
-pub(super) async fn record(pool: &PgPool, org: &str, job: Uuid, action: &str) -> sqlx::Result<()> {
-    let data = json!({ "type": DECISION_EVENT, "action": action });
-    Queue::new(pool.clone(), org)
-        .append_event(job, &data)
-        .await
-        .map(drop)
+/// Why a decision was not taken.
+#[derive(Debug)]
+pub(super) enum Refusal {
+    Conflict,
+    Failed(DesignError),
+}
+
+impl<E: Into<DesignError>> From<E> for Refusal {
+    fn from(error: E) -> Self {
+        Self::Failed(error.into())
+    }
 }
 
 impl DesignStore {
-    /// Takes every file out of the design, as one revision, if it is still at `expected_revision`.
-    async fn empty(
+    /// Keeps or discards what a cancelled job wrote. The design's row is held from the look at its state
+    /// to the commit, and the files, what its screens share and the decision are written together or not
+    /// at all. A new design is emptied.
+    pub(super) async fn decide(
         &self,
-        design: Uuid,
-        expected_revision: i32,
-        author: &Author,
-    ) -> Result<(), DesignError> {
-        let mut writing = self.writing(design).await?;
-        writing.assert_revision(Some(expected_revision))?;
-        for file in rows::list_files(&mut writing.tx, design).await? {
-            rows::delete_file(&mut writing.tx, design, &file.path).await?;
+        pool: &PgPool,
+        job: &Job,
+        discard: bool,
+        user: &str,
+    ) -> Result<(), Refusal> {
+        let mut writing = self.writing(job.design_id).await?;
+        let (state, left) = state(pool, &self.org_id, job).await?;
+        let (action, base) = match (discard, state, left.span) {
+            (false, State::Kept, _) | (true, State::Discarded, _) => return Ok(()),
+            (false, State::Undecided | State::KeepOnly, _) => ("keep", None),
+            (true, State::Undecided, Some((base, _))) => ("discard", Some(base)),
+            _ => return Err(Refusal::Conflict),
+        };
+        if let Some(base) = base {
+            put_back_before(&mut writing, job, base, user).await?;
         }
-        writing.revise(author).await?;
-        self.keep(writing).await
+        let data = json!({ "type": DECISION_EVENT, "action": action });
+        append_event_in(&mut writing.tx, &self.org_id, job.id, &data).await?;
+        self.keep(writing).await?;
+        Ok(())
     }
 }
 
-/// Puts the design back as it was before the job, and with it what its screens share. The store refuses
-/// when the design moved on meanwhile or a locked element would change.
-pub(super) async fn discard(
-    store: &DesignStore,
-    pool: &PgPool,
-    org: &str,
+/// The files of revision `base`, none for a new design, and what its screens shared then.
+async fn put_back_before(
+    writing: &mut Writing<'_>,
     job: &Job,
-    (base, last): (i32, i32),
+    base: i32,
     user: &str,
 ) -> Result<(), DesignError> {
     let design = job.design_id;
-    if base == 0 {
-        let author = Author::new(user, Origin::Restore, "cancelled job discarded");
-        store.empty(design, last, &author).await?;
+    let summary = if base == 0 {
+        for file in rows::list_files(&mut writing.tx, design).await? {
+            rows::delete_file(&mut writing.tx, design, &file.path).await?;
+        }
+        "cancelled job discarded".to_owned()
     } else {
-        store
-            .restore_revision(design, base, user, Some(last))
-            .await?;
-    }
-    let mut tx = tenant(pool, org).await?;
+        let target = rows::find_revision(&mut writing.tx, design, base)
+            .await?
+            .ok_or(sqlx::Error::RowNotFound)?;
+        history::put_back(writing, &target, user).await?;
+        format!("restored revision {base}")
+    };
+    writing
+        .revise(&Author::new(user, Origin::Restore, &summary))
+        .await?;
     // What the job found when it first changed the contract; a new design had none.
     let before: Option<Value> = sqlx::query_scalar(
         "SELECT data->'contract' FROM agent_job_events WHERE job_id = $1 \
          AND data->>'type' = 'contract_before' ORDER BY seq LIMIT 1",
     )
     .bind(job.id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut *writing.tx)
     .await?;
     if base == 0 || before.is_some() {
         let before = before.filter(|contract| base != 0 && !contract.is_null());
         sqlx::query("UPDATE design_projects SET contract = $2 WHERE id = $1")
             .bind(design)
             .bind(before)
-            .execute(&mut *tx)
+            .execute(&mut *writing.tx)
             .await?;
-        tx.commit().await?;
     }
     Ok(())
 }

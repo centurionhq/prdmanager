@@ -725,6 +725,18 @@ async fn what_a_cancelled_job_wrote_is_kept_or_discarded() {
     still_running(&pool, job).await;
     assert_eq!(ana.post(&at(job), discard.clone()).await.0, 409);
 
+    // A decision that cannot be recorded changes nothing of the design.
+    let stuck = design(&store, "web_prototype", &[("index.html", &page("Fija"))]).await;
+    let job = cancelled_job(&pool, stuck, &[&page("Escrita")]).await;
+    owner(&database, "ALTER TABLE agent_job_events ADD CONSTRAINT no_decision CHECK (data->>'type' <> 'written') NOT VALID").await;
+    assert_eq!(ana.post(&at(job), discard.clone()).await.0, 500);
+    assert!(content(stuck).await.unwrap().contains("Escrita"));
+    owner(
+        &database,
+        "ALTER TABLE agent_job_events DROP CONSTRAINT no_decision",
+    )
+    .await;
+
     // Nothing written.
     let job = cancelled_job(&pool, old, &[]).await;
     let (_, seen) = ana.get(&of(job)).await;
@@ -745,4 +757,18 @@ async fn still_running(pool: &sqlx::PgPool, job: Uuid) {
         .await
         .unwrap();
     tx.commit().await.unwrap();
+}
+
+/// Runs `sql` as the owner of the schema of the database at `url`.
+async fn owner(url: &str, sql: &'static str) {
+    let (_, name) = url.rsplit_once('/').unwrap();
+    let options: sqlx::postgres::PgConnectOptions = std::env::var("PRDM_TEST_OWNER_URL")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut connection: sqlx::PgConnection =
+        sqlx::Connection::connect_with(&options.database(name))
+            .await
+            .unwrap();
+    sqlx::raw_sql(sql).execute(&mut connection).await.unwrap();
 }

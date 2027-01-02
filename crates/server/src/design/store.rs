@@ -149,7 +149,7 @@ pub(super) fn patched(content: &str, patch: &Patch) -> Result<String, DesignErro
 #[derive(Clone)]
 pub struct DesignStore {
     pool: PgPool,
-    org_id: String,
+    pub(super) org_id: String,
     pub(super) screens: Arc<dyn Screens>,
     /// The job whose writes these are.
     job: Option<Uuid>,

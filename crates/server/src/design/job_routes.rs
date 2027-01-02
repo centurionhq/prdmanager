@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::{
-    job_written::{self, State},
+    job_written::{self, Refusal},
     requests,
     routes::{invalid_query, invalid_request, ok, Answer, Call, Stop},
     DesignError,
@@ -263,28 +263,16 @@ pub(super) async fn written(call: &Call) -> Result<Answer, Stop> {
     if job.status != "cancelled" {
         return Err(ApiError::conflict(NOT_CANCELLED).into());
     }
-    let (pool, org) = (call.state.pool(), &call.access.org_id);
-    let (state, left) = job_written::state(pool, org, &job).await?;
-    match (action, state) {
-        ("keep", State::Kept) | ("discard", State::Discarded) => {}
-        ("keep", State::Undecided | State::KeepOnly) => {
-            job_written::record(pool, org, job.id, action).await?;
-        }
-        ("discard", State::Undecided) => {
-            let span = left.span.ok_or_else(|| ApiError::conflict(NO_DISCARD))?;
-            let user = &call.access.user_id;
-            job_written::discard(&call.store(), pool, org, &job, span, user)
-                .await
-                // Locked or changed since it was looked at: it is the same answer.
-                .map_err(|error| match error {
-                    DesignError::Database(error) => Stop::from(error),
-                    DesignError::Refused(..) => ApiError::conflict(NO_DISCARD).into(),
-                })?;
-            job_written::record(pool, org, job.id, action).await?;
-        }
-        ("keep", _) => return Err(ApiError::conflict(NO_KEEP).into()),
-        _ => return Err(ApiError::conflict(NO_DISCARD).into()),
-    }
+    let discard = action == "discard";
+    call.store()
+        .decide(call.state.pool(), &job, discard, &call.access.user_id)
+        .await
+        .map_err(|refusal| match refusal {
+            Refusal::Failed(DesignError::Database(error)) => Stop::from(error),
+            // Locked or changed since it was looked at: it is the same answer.
+            _ if discard => ApiError::conflict(NO_DISCARD).into(),
+            _ => ApiError::conflict(NO_KEEP).into(),
+        })?;
     ok(json!({ "job": view(call, &job).await? }))
 }
 
