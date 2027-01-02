@@ -4,8 +4,8 @@ use std::{collections::VecDeque, sync::Mutex};
 
 use prdm_agent::{
     run_agent_loop, Abort, CallOptions, ChatRequest, Event, Hooks, Limits, Llm, LlmEvent,
-    LlmFinish, LoopInput, LoopResult, Message, Meter, ReasoningEffort, Signal, ToolError, ToolSpec,
-    Tools,
+    LlmFinish, LoopInput, LoopResult, Message, Meter, ReasoningEffort, Signal, ToolDefinition,
+    ToolError, ToolSpec, Tools,
 };
 use serde_json::Value;
 
@@ -48,15 +48,31 @@ impl Llm for Scripted {
     }
 }
 
-struct NoTools;
+/// One tool on offer; no scripted reply gets as far as running it.
+struct Offer(Vec<ToolSpec>);
 
-impl Tools for NoTools {
+impl Offer {
+    fn new() -> Self {
+        Self(vec![ToolSpec {
+            definition: ToolDefinition {
+                name: "echo".into(),
+                description: "Returns its text.".into(),
+                parameters: serde_json::json!({"type": "object"}),
+            },
+            writes: false,
+            terminal: false,
+            max_output_bytes: 100,
+        }])
+    }
+}
+
+impl Tools for Offer {
     fn specs(&self) -> &[ToolSpec] {
-        &[]
+        &self.0
     }
 
-    async fn run(&self, _: &str, _: Value) -> Result<Value, ToolError> {
-        unreachable!("no tool is offered")
+    async fn run(&self, _: &str, arguments: Value) -> Result<Value, ToolError> {
+        Ok(arguments)
     }
 }
 
@@ -73,7 +89,7 @@ async fn run<H: Hooks>(llm: &Scripted, hooks: &H, limits: Limits) -> (LoopResult
     let (_abort, signal) = Abort::new();
     let input = LoopInput {
         llm,
-        tools: &NoTools,
+        tools: &Offer::new(),
         hooks,
         checkpoint: &(),
         messages: vec![Message::user("hacelo")],
@@ -132,4 +148,21 @@ async fn each_call_takes_its_own_options_and_falls_back_to_the_turns() {
     );
     assert_eq!(asked[1].phase, None);
     assert_eq!(asked[1].max_tokens, 20_000);
+}
+
+#[tokio::test]
+async fn a_tool_call_is_told_as_soon_as_it_starts() {
+    let mut reply = vec![LlmEvent::ToolCallStart {
+        id: "c1".into(),
+        name: "echo".into(),
+    }];
+    reply.extend(answer(LlmFinish::Stop));
+    let llm = Scripted::new([reply]);
+
+    let (_, events) = run(&llm, &(), Limits::default()).await;
+
+    assert_eq!(
+        serde_json::to_value(&events[1]).unwrap(),
+        serde_json::json!({"type": "tool_call_start", "id": "c1", "name": "echo"})
+    );
 }

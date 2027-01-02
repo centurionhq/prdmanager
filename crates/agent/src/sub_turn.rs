@@ -114,7 +114,7 @@ pub async fn run_sub_turn<L: Llm, T: Tools>(
             LlmEvent::ToolCall { tool_call } => calls.push(tool_call),
             LlmEvent::Done { finish_reason } => reason = Some(finish_reason),
             LlmEvent::Error { .. } => failed = true,
-            LlmEvent::Usage(_) => {}
+            LlmEvent::ToolCallStart { .. } | LlmEvent::Usage(_) => {}
         })
         .await;
         let ended = match reason {

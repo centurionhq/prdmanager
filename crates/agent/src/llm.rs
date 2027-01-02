@@ -37,6 +37,12 @@ pub enum LlmEvent {
         chars: u64,
         text: String,
     },
+    /// A call the model began to write: its arguments are still coming, and [`LlmEvent::ToolCall`] may
+    /// never follow if the answer fails or is aborted.
+    ToolCallStart {
+        id: String,
+        name: String,
+    },
     ToolCall {
         tool_call: ToolCall,
     },
@@ -135,7 +141,8 @@ pub(crate) async fn metered_call<L: Llm>(
             LlmEvent::ToolCall { tool_call } => {
                 output += utf16_len(&tool_call.name) + utf16_len(&tool_call.arguments_json);
             }
-            LlmEvent::Done { .. } | LlmEvent::Error { .. } => {}
+            // The whole call is counted when it arrives.
+            LlmEvent::ToolCallStart { .. } | LlmEvent::Done { .. } | LlmEvent::Error { .. } => {}
         }
         emit(event);
     })

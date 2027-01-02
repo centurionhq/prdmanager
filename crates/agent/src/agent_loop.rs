@@ -192,6 +192,11 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
                     reply.text.push_str(&text);
                     emit(Event::Token { text });
                 }
+                LlmEvent::ToolCallStart { id, name } => {
+                    if offers_tools {
+                        emit(Event::ToolCallStart { id, name });
+                    }
+                }
                 // A call with no tools offered has nothing to run: it is not even shown.
                 LlmEvent::ToolCall { tool_call } => {
                     if offers_tools {

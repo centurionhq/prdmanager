@@ -29,6 +29,11 @@ pub enum Event {
     Token {
         text: String,
     },
+    /// The model began to write a call; `tool_call` with the same `id` follows once it is whole.
+    ToolCallStart {
+        id: String,
+        name: String,
+    },
     ToolCall {
         tool_call: ToolCall,
     },

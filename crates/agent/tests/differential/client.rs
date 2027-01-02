@@ -3,7 +3,9 @@
 use std::time::Duration;
 
 use prdm_agent::deepseek::DeepSeek;
-use prdm_agent::{Abort, AbortReason, ChatRequest, Llm, Message, ReasoningEffort, ToolDefinition};
+use prdm_agent::{
+    Abort, AbortReason, ChatRequest, Llm, LlmEvent, Message, ReasoningEffort, ToolDefinition,
+};
 use serde_json::{json, Value};
 
 use super::*;
@@ -37,6 +39,10 @@ async fn rust_events(llm: &DeepSeek, input: &Value, abort: &Value) -> Vec<Value>
     }
     let mut events = vec![];
     let mut emit = |event| {
+        // Newer than the Node client this compares with.
+        if matches!(event, LlmEvent::ToolCallStart { .. }) {
+            return;
+        }
         events.push(json!(event));
         if Some(events.len() as u64) == after {
             trigger.abort(AbortReason::Stopped);
