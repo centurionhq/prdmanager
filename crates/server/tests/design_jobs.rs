@@ -574,3 +574,33 @@ async fn screens_remade_have_to_be_written() {
     let code = queue.find(job.id).await.unwrap().unwrap().error_code;
     assert_eq!(code.as_deref(), Some("llm_error"));
 }
+
+/// A process that died holding its reservation: the attempt that takes over gives it back.
+#[tokio::test]
+#[ignore = "needs Postgres"]
+async fn a_dead_attempt_does_not_keep_the_quota() {
+    let pool = postgres::database(SEED).await;
+    let queue = Queue::new(pool.clone(), "o1");
+    let job = queued(&queue, json!({ "brief": "A list of orders" })).await;
+    let limits = quotas::Limits::default();
+    let today = quotas::today();
+    quotas::reserve(&pool, "o1", 400_000, &limits, today, quotas::Bucket::Design)
+        .await
+        .unwrap()
+        .unwrap();
+    let held = json!({ "type": "reservation", "day": today.to_string(), "tokens": 400_000 });
+    queue.append_event(job.id, &held).await.unwrap();
+    let spent = json!({ "type": "usage", "totalTokens": 500 });
+    queue.append_event(job.id, &spent).await.unwrap();
+    let llm = scripted(vec![
+        plans(),
+        loads(),
+        creates(PAGE),
+        says("done"),
+        says(VERDICT),
+    ]);
+    let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+    let (_, design) = quotas::usage(&pool, "o1", today).await.unwrap();
+    assert_eq!(design, 500 + 5 * 110);
+}

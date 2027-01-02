@@ -13,7 +13,7 @@ use sqlx::PgPool;
 use tokio::sync::{mpsc, watch};
 
 use super::{
-    budget::{Margins, Reservation, BUDGET_EVENT},
+    budget::{Margins, Reservation, Unsettled, BUDGET_EVENT},
     data::{self, borrowed},
     job::{
         failure, internal, with_contract, Critique, PassOptions, Request, CHECKPOINT,
@@ -168,6 +168,7 @@ impl<L: Llm> Run<L> {
     pub(super) async fn restore(&mut self) -> Result<(), JobError> {
         let mut seq = 0;
         let mut prior = 0;
+        let mut unsettled = Unsettled::default();
         loop {
             let events = self
                 .queue
@@ -179,6 +180,7 @@ impl<L: Llm> Run<L> {
             };
             seq = *last;
             for (_, data) in &events {
+                unsettled.read(data);
                 let number = |key: &str| data[key].as_u64().and_then(|n| usize::try_from(n).ok());
                 match data["type"].as_str() {
                     Some("usage") => prior += data["totalTokens"].as_u64().unwrap_or(0),
@@ -201,6 +203,7 @@ impl<L: Llm> Run<L> {
             }
         }
         self.llm.prior = prior;
+        self.release(unsettled).await?;
         for call in self
             .stored
             .values()
