@@ -102,7 +102,7 @@ export function useDesigns(orgSlug: string, projectSlug: string, conversationId:
     designs: current?.designs ?? [],
     foreign: current?.foreign ?? [],
     // Newest first: a finished or settled job is news only while it is the last thing that happened to its design.
-    jobs: current?.jobs.jobs.filter((job, at, all) => !dismissed.includes(job.id) && (!(isSettled(job) || job.status === 'failed') || all.findIndex((other) => other.designId === job.designId) === at)) ?? [],
+    jobs: current?.jobs.jobs.filter((job, at, all) => !dismissed.includes(job.id) && (!(isSettled(job) || job.status === 'failed' || job.status === 'cancelled') || all.findIndex((other) => other.designId === job.designId) === at)) ?? [],
     disabledReason: current && !current.jobs.availability.enabled ? construirMessages().designsUnavailable(current.jobs.availability.reason ?? null) : null,
     quota: current?.jobs.quota ?? null,
     room: current?.jobs.room,

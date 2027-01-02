@@ -328,6 +328,14 @@ describe('Construir — canvas tabs (WO-942)', () => {
     expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
   });
 
+  it('drops a cancelled card once a newer job of the same design exists', async () => {
+    const cancelled = { ...JOB, status: 'cancelled' as const, finishedAt: AT };
+    const retried = { ...JOB, id: 'j2', status: 'succeeded' as const, finishedAt: AT };
+    renderConstruir({ jobs: [{ ...JOBS, jobs: [retried, cancelled] }] });
+    expect(await screen.findByRole('button', { name: 'Abrir diseño' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+  });
+
   it('says why design is off', async () => {
     renderConstruir({ designs: [], jobs: [{ ...JOBS, availability: { enabled: false, reason: 'No hay proveedor de modelo configurado.' } }] });
     expect(await screen.findByText('No hay proveedor de modelo configurado.')).toBeTruthy();
