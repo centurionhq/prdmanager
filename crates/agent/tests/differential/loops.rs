@@ -5,8 +5,8 @@ use std::sync::Mutex;
 
 use prdm_agent::history::ResendStep;
 use prdm_agent::{
-    run_agent_loop, Abort, AbortReason, Checkpoint, Hooks, Limits, LoopInput, Message, Meter,
-    Signal, ToolDefinition, ToolError, ToolSpec, Tools, WrapUp, DEFAULT_MAX_OUTPUT_BYTES,
+    run_agent_loop, Abort, AbortReason, Checkpoint, Event, Hooks, Limits, LoopInput, Message,
+    Meter, Signal, ToolDefinition, ToolError, ToolSpec, Tools, WrapUp, DEFAULT_MAX_OUTPUT_BYTES,
 };
 use serde_json::{json, Value};
 
@@ -146,6 +146,10 @@ async fn both_loops(
     };
     let mut events = vec![];
     let result = run_agent_loop(input, &mut |event| {
+        // Newer than the Node loop this compares with.
+        if matches!(event, Event::ToolCallStart { .. }) {
+            return;
+        }
         events.push(json!(event));
         if Some(events.len()) == abort_after {
             abort.abort(AbortReason::Stopped);
@@ -233,7 +237,6 @@ async fn a_whole_turn_of_the_agent_loop() {
         finish("length"),
         usage(900),
     ]);
-    let all_thought = ok(vec![think, finish("length"), usage(900)]);
     let broke = json!({"status": 402, "chunks": []});
     let big = format!("{{\"text\":\"{}\"}}", "ñ<x".repeat(9_000));
     let none = json!({});
@@ -243,13 +246,6 @@ async fn a_whole_turn_of_the_agent_loop() {
             "tools then answer",
             json!([tools, answer()]),
             none.clone(),
-            None,
-            "stop",
-        ),
-        (
-            "cut, goes on",
-            json!([cut, all_thought, answer()]),
-            json!({"maxContinuations": 2}),
             None,
             "stop",
         ),

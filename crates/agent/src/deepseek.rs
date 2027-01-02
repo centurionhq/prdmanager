@@ -401,18 +401,25 @@ impl Turn {
         }
     }
 
-    fn tool_call(&mut self, delta: &Value) {
+    fn tool_call(&mut self, delta: &Value, emit: &mut (dyn FnMut(LlmEvent) + Send)) {
         let index = delta["index"].as_i64();
         let at = self
             .calls
             .iter()
             .position(|c| c.index == index)
             .unwrap_or_else(|| {
+                let (id, name) = (text(&delta["id"]), text(&delta["function"]["name"]));
+                if !name.is_empty() {
+                    emit(LlmEvent::ToolCallStart {
+                        id: id.into(),
+                        name: name.into(),
+                    });
+                }
                 self.calls.push(Accumulated {
                     index,
                     call: ToolCall {
-                        id: text(&delta["id"]).into(),
-                        name: text(&delta["function"]["name"]).into(),
+                        id: id.into(),
+                        name: name.into(),
                         arguments_json: String::new(),
                     },
                     arguments: Joiner::default(),
@@ -450,7 +457,7 @@ impl Turn {
         let (content, _) = self.content.push(text(&delta["content"]));
         self.token(&content, emit);
         for call in delta["tool_calls"].as_array().into_iter().flatten() {
-            self.tool_call(call);
+            self.tool_call(call, emit);
         }
         if truthy(&choice["finish_reason"]) {
             self.finish = Some(match text(&choice["finish_reason"]) {
@@ -500,5 +507,31 @@ fn usage(usage: &Value) -> Usage {
         cache_hit_tokens: count("prompt_cache_hit_tokens"),
         cache_miss_tokens: count("prompt_cache_miss_tokens"),
         reasoning_tokens: usage["completion_tokens_details"]["reasoning_tokens"].as_u64(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tool_call_is_announced_once_as_soon_as_it_is_named() {
+        let mut turn = Turn::default();
+        let mut events = vec![];
+        let mut emit = |event| events.push(event);
+        let first = json!({"index": 0, "id": "c1", "function": {"name": "echo", "arguments": "{"}});
+        turn.tool_call(&first, &mut emit);
+        turn.tool_call(
+            &json!({"index": 0, "function": {"arguments": "}"}}),
+            &mut emit,
+        );
+
+        assert_eq!(
+            events,
+            [LlmEvent::ToolCallStart {
+                id: "c1".into(),
+                name: "echo".into(),
+            }]
+        );
     }
 }

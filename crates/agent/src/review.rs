@@ -73,6 +73,7 @@ pub async fn review_document<L: Llm>(llm: &L, document: &str, signal: &Signal) -
         tools: &[],
         max_tokens: REVIEW_MAX_TOKENS,
         reasoning_effort: Some(ReasoningEffort::Low),
+        phase: None,
     };
     let mut answer = String::new();
     let mut reported = None;

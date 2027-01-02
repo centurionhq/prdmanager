@@ -1,0 +1,197 @@
+//! What each call of a loop asks of the model, and what the loop says while it answers.
+
+use std::{collections::VecDeque, sync::Mutex};
+
+use prdm_agent::{
+    run_agent_loop, Abort, CallOptions, ChatRequest, Event, FinishReason, Hooks, Limits, Llm,
+    LlmEvent, LlmFinish, LoopInput, LoopResult, Message, Meter, ReasoningEffort, Signal,
+    ToolDefinition, ToolError, ToolSpec, Tools,
+};
+use serde_json::Value;
+
+/// What a call asked for.
+#[derive(Debug, PartialEq)]
+struct Asked {
+    phase: Option<&'static str>,
+    effort: Option<ReasoningEffort>,
+    max_tokens: u64,
+}
+
+struct Scripted {
+    replies: Mutex<VecDeque<Vec<LlmEvent>>>,
+    asked: Mutex<Vec<Asked>>,
+}
+
+impl Scripted {
+    fn new(replies: impl IntoIterator<Item = Vec<LlmEvent>>) -> Self {
+        Self {
+            replies: Mutex::new(replies.into_iter().collect()),
+            asked: Mutex::default(),
+        }
+    }
+}
+
+impl Llm for Scripted {
+    async fn stream_chat(
+        &self,
+        request: ChatRequest<'_>,
+        _: &Signal,
+        emit: &mut (dyn FnMut(LlmEvent) + Send),
+    ) {
+        self.asked.lock().unwrap().push(Asked {
+            phase: request.phase,
+            effort: request.reasoning_effort,
+            max_tokens: request.max_tokens,
+        });
+        let reply = self.replies.lock().unwrap().pop_front();
+        reply.expect("a scripted reply").into_iter().for_each(emit);
+    }
+}
+
+/// One tool on offer; no scripted reply gets as far as running it.
+struct Offer(Vec<ToolSpec>);
+
+impl Offer {
+    fn new() -> Self {
+        Self(vec![ToolSpec {
+            definition: ToolDefinition {
+                name: "echo".into(),
+                description: "Returns its text.".into(),
+                parameters: serde_json::json!({"type": "object"}),
+            },
+            writes: false,
+            terminal: false,
+            max_output_bytes: 100,
+        }])
+    }
+}
+
+impl Tools for Offer {
+    fn specs(&self) -> &[ToolSpec] {
+        &self.0
+    }
+
+    async fn run(&self, _: &str, arguments: Value) -> Result<Value, ToolError> {
+        Ok(arguments)
+    }
+}
+
+fn answer(finish_reason: LlmFinish) -> Vec<LlmEvent> {
+    vec![
+        LlmEvent::Token {
+            text: "texto".into(),
+        },
+        LlmEvent::Done { finish_reason },
+    ]
+}
+
+async fn run<H: Hooks>(llm: &Scripted, hooks: &H, limits: Limits) -> (LoopResult, Vec<Event>) {
+    let (_abort, signal) = Abort::new();
+    let input = LoopInput {
+        llm,
+        tools: &Offer::new(),
+        hooks,
+        checkpoint: &(),
+        messages: vec![Message::user("hacelo")],
+        model: None,
+        limits,
+        reasoning_effort: Some(ReasoningEffort::High),
+        signal,
+        side: Meter::default(),
+    };
+    let mut events = vec![];
+    let result = run_agent_loop(input, &mut |event| events.push(event)).await;
+    (result, events)
+}
+
+fn continuing(max_continuations: u32) -> Limits {
+    Limits {
+        max_continuations,
+        ..Limits::default()
+    }
+}
+
+struct Phased;
+
+impl Hooks for Phased {
+    fn call_options(&self, call: u32) -> CallOptions {
+        if call == 0 {
+            CallOptions {
+                phase: Some("plan"),
+                reasoning_effort: Some(ReasoningEffort::Max),
+                max_tokens: Some(1_234),
+            }
+        } else {
+            CallOptions::default()
+        }
+    }
+}
+
+#[tokio::test]
+async fn each_call_takes_its_own_options_and_falls_back_to_the_turns() {
+    let llm = Scripted::new([answer(LlmFinish::Length), answer(LlmFinish::Stop)]);
+    let limits = Limits {
+        max_completion_tokens: 20_000,
+        ..continuing(1)
+    };
+
+    run(&llm, &Phased, limits).await;
+
+    let asked = llm.asked.lock().unwrap();
+    assert_eq!(
+        asked[0],
+        Asked {
+            phase: Some("plan"),
+            effort: Some(ReasoningEffort::Max),
+            max_tokens: 1_234,
+        }
+    );
+    assert_eq!(asked[1].phase, None);
+    assert_eq!(asked[1].max_tokens, 20_000);
+}
+
+#[tokio::test]
+async fn a_tool_call_is_told_as_soon_as_it_starts() {
+    let mut reply = vec![LlmEvent::ToolCallStart {
+        id: "c1".into(),
+        name: "echo".into(),
+    }];
+    reply.extend(answer(LlmFinish::Stop));
+    let llm = Scripted::new([reply]);
+
+    let (_, events) = run(&llm, &(), Limits::default()).await;
+
+    assert_eq!(
+        serde_json::to_value(&events[1]).unwrap(),
+        serde_json::json!({"type": "tool_call_start", "id": "c1", "name": "echo"})
+    );
+}
+
+#[tokio::test]
+async fn a_cut_answer_is_retried_once_without_reasoning_and_then_goes_on() {
+    let llm = Scripted::new([
+        answer(LlmFinish::Length),
+        answer(LlmFinish::Stop),
+        answer(LlmFinish::Stop),
+    ]);
+
+    let (result, _) = run(&llm, &Phased, continuing(4)).await;
+
+    assert_eq!(result.finish_reason, FinishReason::Stop);
+    let asked = llm.asked.lock().unwrap();
+    assert_eq!(asked[1].effort, Some(ReasoningEffort::None));
+}
+
+#[tokio::test]
+async fn two_cuts_in_a_row_stop_the_turn_with_their_own_reason() {
+    let llm = Scripted::new([answer(LlmFinish::Length), answer(LlmFinish::Length)]);
+
+    let (result, events) = run(&llm, &(), continuing(4)).await;
+
+    assert_eq!(result.finish_reason, FinishReason::TruncatedTwice);
+    assert_eq!(llm.asked.lock().unwrap().len(), 2);
+    assert_eq!(
+        serde_json::to_value(events.last()).unwrap(),
+        serde_json::json!({"type": "done", "finishReason": "truncated_twice"})
+    );
+}

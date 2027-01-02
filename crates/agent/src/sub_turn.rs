@@ -106,6 +106,7 @@ pub async fn run_sub_turn<L: Llm, T: Tools>(
             tools: &definitions,
             max_tokens: input.max_completion_tokens.min(left),
             reasoning_effort: None,
+            phase: None,
         };
         metered_call(llm, request, signal, &meter, &mut |event| match event {
             LlmEvent::Token { text: said } => text.push_str(&said),
@@ -113,7 +114,7 @@ pub async fn run_sub_turn<L: Llm, T: Tools>(
             LlmEvent::ToolCall { tool_call } => calls.push(tool_call),
             LlmEvent::Done { finish_reason } => reason = Some(finish_reason),
             LlmEvent::Error { .. } => failed = true,
-            LlmEvent::Usage(_) => {}
+            LlmEvent::ToolCallStart { .. } | LlmEvent::Usage(_) => {}
         })
         .await;
         let ended = match reason {

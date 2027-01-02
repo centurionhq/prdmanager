@@ -37,6 +37,12 @@ pub enum LlmEvent {
         chars: u64,
         text: String,
     },
+    /// A call the model began to write: its arguments are still coming, and [`LlmEvent::ToolCall`] may
+    /// never follow if the answer fails or is aborted.
+    ToolCallStart {
+        id: String,
+        name: String,
+    },
     ToolCall {
         tool_call: ToolCall,
     },
@@ -60,12 +66,24 @@ pub enum ReasoningEffort {
     Max,
 }
 
+/// What one call of a loop asks for beyond the turn's settings. What is `None` keeps those.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CallOptions {
+    /// A name for the step the turn is in, for who records or routes calls. Never sent to the provider.
+    pub phase: Option<&'static str>,
+    pub reasoning_effort: Option<ReasoningEffort>,
+    /// Replaces [`crate::Limits::max_completion_tokens`]; the turn's budget still bounds it.
+    pub max_tokens: Option<u64>,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct ChatRequest<'a> {
     pub messages: &'a [Message],
     pub tools: &'a [ToolDefinition],
     pub max_tokens: u64,
     pub reasoning_effort: Option<ReasoningEffort>,
+    /// See [`CallOptions::phase`].
+    pub phase: Option<&'static str>,
 }
 
 pub trait Llm: Send + Sync {
@@ -123,7 +141,8 @@ pub(crate) async fn metered_call<L: Llm>(
             LlmEvent::ToolCall { tool_call } => {
                 output += utf16_len(&tool_call.name) + utf16_len(&tool_call.arguments_json);
             }
-            LlmEvent::Done { .. } | LlmEvent::Error { .. } => {}
+            // The whole call is counted when it arrives.
+            LlmEvent::ToolCallStart { .. } | LlmEvent::Done { .. } | LlmEvent::Error { .. } => {}
         }
         emit(event);
     })
