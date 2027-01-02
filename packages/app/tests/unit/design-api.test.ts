@@ -40,6 +40,13 @@ describe('design API (WO-943)', () => {
     await expect(api.listDesignJobs('acme', 'web', 'c')).resolves.toEqual(body);
   });
 
+  it('reads the phase, the tokens and what was saved of a job (WO-1425)', async () => {
+    const job = { ...JOB, progress: { step: 1, total: 3, label: 'x', phase: 'screen', screen: 1, screens: 2, file: 'a.html', cut: true }, usage: { used: 10, budget: 100 }, saved: ['a.html'] };
+    const body = { jobs: [job], availability: { enabled: true, reason: null }, quota: null };
+    answers(body);
+    await expect(api.listDesignJobs('acme', 'web', 'c')).resolves.toEqual(body);
+  });
+
   it('asks for the addresses of several screens in one request (WO-1127)', async () => {
     const urls = [{ path: 'a.html', url: 'https://p.example.test/a' }, { path: 'b.html', url: 'https://p.example.test/b' }];
     const call = answers({ urls, revision: 2, expiresAt: '2026-12-28T00:00:00Z' });
