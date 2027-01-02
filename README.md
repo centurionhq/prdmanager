@@ -8,6 +8,8 @@ prdmanager is an AI-first SDLC: the business takes control of the product, and a
 ![Status: Beta](https://img.shields.io/badge/status-beta-orange.svg)
 [![Release](https://img.shields.io/github/v/release/centurionhq/prdmanager)](https://github.com/centurionhq/prdmanager/releases)
 [![Good first issues](https://img.shields.io/github/issues/centurionhq/prdmanager/good%20first%20issue)](https://github.com/centurionhq/prdmanager/contribute)
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-centurionhq-prdmanager-4fc80cf2/badge.svg)](https://www.tensorblock.co/mcp/servers/github-centurionhq-prdmanager-4fc80cf2)
+
 
 A self-hosted **product graph for AI-assisted development**: business case, requirements, architecture, work orders and code, linked together and served to Claude Code (or any MCP client) over MCP.
 
