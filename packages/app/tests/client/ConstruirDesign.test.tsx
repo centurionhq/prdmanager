@@ -320,6 +320,14 @@ describe('Construir — canvas tabs (WO-942)', () => {
     expect(await screen.findByText('En «Panel de atrasos» hay un elemento bloqueado que eso cambiaría, así que no se deshizo nada.')).toBeTruthy();
   });
 
+  it('drops a failed card once a newer job of the same design exists', async () => {
+    const failed = { ...JOB, status: 'failed' as const, errorCode: 'llm_error', finishedAt: AT };
+    const retried = { ...JOB, id: 'j2', status: 'succeeded' as const, finishedAt: AT };
+    renderConstruir({ jobs: [{ ...JOBS, jobs: [retried, failed] }] });
+    expect(await screen.findByRole('button', { name: 'Abrir diseño' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+  });
+
   it('says why design is off', async () => {
     renderConstruir({ designs: [], jobs: [{ ...JOBS, availability: { enabled: false, reason: 'No hay proveedor de modelo configurado.' } }] });
     expect(await screen.findByText('No hay proveedor de modelo configurado.')).toBeTruthy();
