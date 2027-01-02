@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { isDesignJobFinished, type DesignProject } from '@prdm/contracts';
 import { ApiClientError } from '../../api/api-client-error.js';
-import { cancelDesignJob, listDesignJobs, listDesigns, listDocumentDesigns, retryDesignJob, type DesignJobs, type DesignJobView } from '../../api/design.js';
+import { cancelDesignJob, listDesignJobs, listDesigns, listDocumentDesigns, retryDesignJob, settleDesignJob, type DesignJobs, type DesignJobView } from '../../api/design.js';
 import { errorMessage } from '../../api/error-message.js';
 import { usePoll } from './use-poll.js';
 import { construirMessages } from './construir.messages.js';
@@ -20,6 +20,11 @@ interface State {
 }
 
 const NO_JOBS: DesignJobs = { jobs: [], availability: { enabled: true, reason: null }, quota: null };
+
+/** Nothing left to do about it: it finished, or what it wrote was kept or discarded. */
+function isSettled(job: DesignJobView): boolean {
+  return job.status === 'succeeded' || job.written === 'kept' || job.written === 'discarded';
+}
 
 export interface UseDesigns {
   /** `false` until the server has answered with designs and jobs. */
@@ -36,6 +41,8 @@ export interface UseDesigns {
   readonly cancel: (jobId: string) => void;
   readonly retry: (jobId: string) => void;
   readonly dismiss: (jobId: string) => void;
+  /** Keeps or discards what a cancelled job wrote. */
+  readonly settle: (jobId: string, action: 'keep' | 'discard') => void;
 }
 
 export function useDesigns(orgSlug: string, projectSlug: string, conversationId: string | null, revision: number, docId: string | null = null): UseDesigns {
@@ -93,8 +100,8 @@ export function useDesigns(orgSlug: string, projectSlug: string, conversationId:
     available: current !== null,
     designs: current?.designs ?? [],
     foreign: current?.foreign ?? [],
-    // Newest first: a finished job is news only while it is the last thing that happened to its design.
-    jobs: current?.jobs.jobs.filter((job, at, all) => !dismissed.includes(job.id) && (job.status !== 'succeeded' || all.findIndex((other) => other.designId === job.designId) === at)) ?? [],
+    // Newest first: a finished or settled job is news only while it is the last thing that happened to its design.
+    jobs: current?.jobs.jobs.filter((job, at, all) => !dismissed.includes(job.id) && (!isSettled(job) || all.findIndex((other) => other.designId === job.designId) === at)) ?? [],
     disabledReason: current && !current.jobs.availability.enabled ? construirMessages().designsUnavailable(current.jobs.availability.reason ?? null) : null,
     quota: current?.jobs.quota ?? null,
     error,
@@ -102,5 +109,12 @@ export function useDesigns(orgSlug: string, projectSlug: string, conversationId:
     cancel: (jobId) => act(cancelDesignJob(orgSlug, projectSlug, jobId)),
     retry: (jobId) => act(retryDesignJob(orgSlug, projectSlug, jobId)),
     dismiss: (jobId) => setDismissed((ids) => [...ids, jobId]),
+    settle: (jobId, action) =>
+      act(
+        settleDesignJob(orgSlug, projectSlug, jobId, action).catch((err: unknown) => {
+          // 409: the design moved on; reading again says that it can only be kept.
+          if (!(err instanceof ApiClientError && err.status === 409)) throw err;
+        }),
+      ),
   };
 }

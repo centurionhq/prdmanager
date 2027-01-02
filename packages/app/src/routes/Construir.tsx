@@ -225,7 +225,7 @@ interface ChatProps {
 
 /** The design jobs, in the thread where they were asked for. */
 function DesignJobs({ designs, onOpen }: { readonly designs: UseDesigns; readonly onOpen: (designId: string) => void }): ReactElement {
-  const actions = { onCancel: designs.cancel, onRetry: designs.retry, onDismiss: designs.dismiss, onOpen };
+  const actions = { onCancel: designs.cancel, onRetry: designs.retry, onDismiss: designs.dismiss, onSettle: designs.settle, onOpen };
   return (
     <>
       {designs.disabledReason !== null ? <JobStatus title="" job={null} disabledReason={designs.disabledReason} {...actions} /> : null}

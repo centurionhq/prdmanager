@@ -7,7 +7,7 @@ import { JobStatus, QuotaMeters, type JobStatusProps } from '../../src/component
 const JOB = { id: 'j1', designId: 'd1', status: 'running' as const, attempt: 1, queuePosition: null, errorCode: null, createdAt: '2026-12-28T10:00:00Z', startedAt: '2026-12-28T10:00:00Z', finishedAt: null };
 
 function setup(props: Partial<JobStatusProps> = {}) {
-  const handlers = { onCancel: vi.fn(), onRetry: vi.fn(), onDismiss: vi.fn() };
+  const handlers = { onCancel: vi.fn(), onRetry: vi.fn(), onDismiss: vi.fn(), onSettle: vi.fn() };
   const view = render(<JobStatus title="Panel de atrasos" job={JOB} {...handlers} {...props} />);
   return { ...view, ...handlers };
 }
@@ -117,6 +117,60 @@ describe('JobStatus progress and failure (WO-1425)', () => {
     setup({ job: { ...JOB, status: 'failed', errorCode: 'output_cut' } });
     expect(screen.getByRole('alert').textContent).toContain('Lo que alcanzó a escribir quedó guardado.');
     expect(screen.getByRole('alert').textContent).not.toContain('Consumo');
+  });
+});
+
+describe('JobStatus of a cancelled job (WO-1427)', () => {
+  const cancelled = { ...JOB, status: 'cancelled' as const, finishedAt: '2026-12-28T10:03:02Z', saved: ['general.html'], usage: { used: 262_000, budget: 800_000 } };
+  const text = () => screen.getByRole('status').textContent;
+
+  it('offers to keep or discard what a new design has, and says what discarding does', async () => {
+    const { onSettle } = setup({ job: { ...cancelled, written: 'undecided', designIsNew: true } });
+    expect(text()).toContain('Cancelaste el diseño');
+    expect(text()).toContain('Quedó guardada 1 pantalla: general.html.');
+    expect(text()).toContain('262.000 de 800.000 tokens · 3 min 02 s');
+    expect(text()).toContain('el diseño queda vacío');
+    await userEvent.click(screen.getByRole('button', { name: 'Conservar' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Descartar' }));
+    expect(onSettle.mock.calls).toEqual([['j1', 'keep'], ['j1', 'discard']]);
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+  });
+
+  it('speaks of a change when the design already existed', () => {
+    setup({ job: { ...cancelled, written: 'undecided', designIsNew: false } });
+    expect(text()).toContain('Cancelaste el cambio');
+    expect(text()).toContain('lo que alcanzó a escribir en general.html.');
+    expect(text()).toContain('vuelve a como estaba');
+  });
+
+  it('only keeps once discarding is not possible', () => {
+    setup({ job: { ...cancelled, written: 'keep_only' } });
+    expect(text()).toContain('No se puede descartar');
+    expect(screen.getByRole('button', { name: 'Conservar' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Descartar' })).toBeNull();
+  });
+
+  it('says what was chosen', async () => {
+    const onOpen = vi.fn();
+    const first = setup({ job: { ...cancelled, written: 'kept' }, onOpen });
+    expect(text()).toContain('Conservaste lo escrito1 pantalla: general.html.');
+    await userEvent.click(screen.getByRole('button', { name: 'Abrir diseño' }));
+    expect(onOpen).toHaveBeenCalledWith('d1');
+    first.unmount();
+    setup({ job: { ...cancelled, written: 'discarded', designIsNew: true } });
+    expect(text()).toContain('Descartaste lo escritoEl diseño quedó vacío.');
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it.each([
+    ['a new server', { written: 'none' as const }],
+    ['an older server', {}],
+  ])('says it never started, with %s', (_, extra) => {
+    setup({ job: { ...JOB, status: 'cancelled', startedAt: null, ...extra } });
+    expect(text()).toContain('antes de que empezara');
+    expect(text()).toContain('No se escribió nada ni se usaron tokens.');
+    expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Cerrar' })).toBeTruthy();
   });
 });
 

@@ -8,7 +8,7 @@ import { setLocale } from '../../src/i18n/index.js';
 const JOB = { id: 'j1', designId: 'd1', status: 'running' as const, attempt: 1, queuePosition: null, errorCode: null, createdAt: '2026-12-28T10:00:00Z', startedAt: null, finishedAt: null };
 
 function job(label: string) {
-  const handlers = { onCancel: vi.fn(), onRetry: vi.fn(), onDismiss: vi.fn() };
+  const handlers = { onCancel: vi.fn(), onRetry: vi.fn(), onDismiss: vi.fn(), onSettle: vi.fn() };
   return <JobStatus title="Panel" job={{ ...JOB, progress: { step: 2, total: 4, label } }} {...handlers} />;
 }
 

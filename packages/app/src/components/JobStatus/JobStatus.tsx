@@ -8,6 +8,7 @@ import { Button } from '../Button/Button';
 import styles from './JobStatus.module.css';
 import { cardMessages } from '../cards.messages.js';
 import { commonMessages } from '../common.messages.js';
+import { CancelledJob } from './CancelledJob';
 import { Card } from './Card';
 import { FailedJob } from './FailedJob';
 import { RunningJob } from './RunningJob';
@@ -20,11 +21,13 @@ export interface JobStatusProps {
   readonly onCancel: (jobId: string) => void;
   readonly onRetry: (jobId: string) => void;
   readonly onDismiss: (jobId: string) => void;
+  /** Keeps or discards what a cancelled job wrote. */
+  readonly onSettle: (jobId: string, action: 'keep' | 'discard') => void;
   /** Shows what a finished job made; without it a finished job says nothing. */
   readonly onOpen?: (designId: string) => void;
 }
 
-export function JobStatus({ title, job, disabledReason = null, onCancel, onRetry, onDismiss, onOpen }: JobStatusProps): ReactElement | null {
+export function JobStatus({ title, job, disabledReason = null, onCancel, onRetry, onDismiss, onSettle, onOpen }: JobStatusProps): ReactElement | null {
   const t = cardMessages();
   if (disabledReason !== null) {
     return (
@@ -78,14 +81,7 @@ export function JobStatus({ title, job, disabledReason = null, onCancel, onRetry
       </Card>
     );
   }
-  if (job.status === 'cancelled') {
-    return (
-      <Card title={t.cancelled}>
-        <p className={styles.text}>{t.cancelledBody}</p>
-        {retry}
-      </Card>
-    );
-  }
+  if (job.status === 'cancelled') return <CancelledJob job={job} retry={retry} onSettle={onSettle} onOpen={onOpen} />;
   if (job.errorCode === 'quota_exhausted') {
     return (
       <Card title={t.quotaTitle}>

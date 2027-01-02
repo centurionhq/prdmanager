@@ -78,6 +78,13 @@ describe('design API (WO-943)', () => {
     expect(call()[1]?.method).toBe('POST');
   });
 
+  it('keeps or discards what a cancelled job wrote (WO-1427)', async () => {
+    const call = answers({});
+    await api.settleDesignJob('acme', 'web', 'j1', 'discard');
+    expect(call()[0]).toBe(`${BASE}/design-jobs/j1/written`);
+    expect(call()[1]).toMatchObject({ method: 'POST', body: JSON.stringify({ action: 'discard' }) });
+  });
+
   it('rejects a swatch that is not a plain colour', async () => {
     answers({ systems: [{ id: 'x', name: 'X', category: 'Producto', theme: 'claro', swatches: ['url(//evil)'], source: 'shipped', status: 'approved', version: 1 }], categories: [], activeId: 'x' });
     await expect(listSystems('acme', 'web')).rejects.toThrow('unexpected shape');
