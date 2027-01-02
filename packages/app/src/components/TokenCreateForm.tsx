@@ -8,7 +8,7 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { MAX_TOKEN_TTL_DAYS, type TokenScopeDto } from '@prdm/contracts';
 import { errorMessage } from '../api/error-message.js';
-import { Button, Panel, TextField } from './index.js';
+import { Button, NumberedCard, TextField } from './index.js';
 import { FormError } from './FormError.js';
 import styles from './TokenCreateForm.module.css';
 import { tokenMessages } from './tokens.messages.js';
@@ -83,10 +83,12 @@ export function TokenCreateForm({
   }
 
   return (
-    <Panel>
+    <NumberedCard title={t.newToken}>
       <form className={styles.form} onSubmit={handleSubmit} noValidate>
-        <h3 className={styles.title}>{t.newToken}</h3>
-        <TextField label={t.name} value={name} onChange={setName} required error={touched && !nameValid ? t.nameRequired : null} />
+        <div className={styles.grid}>
+          <TextField label={t.name} value={name} onChange={setName} required error={touched && !nameValid ? t.nameRequired : null} />
+          <TextField label={t.expires} type="date" value={expiryDate} onChange={setExpiryDate} required max={defaultExpiryDate()} hint={t.maxDays(MAX_TOKEN_TTL_DAYS)} />
+        </div>
 
         <fieldset className={styles.scopes} aria-describedby={touched && !scopesValid ? 'token-scopes-hint' : undefined}>
           <legend className={styles.legend}>{t.scopes}</legend>
@@ -103,8 +105,6 @@ export function TokenCreateForm({
           ) : null}
         </fieldset>
 
-        <TextField label={t.expires} type="date" value={expiryDate} onChange={setExpiryDate} required max={defaultExpiryDate()} hint={t.maxDays(MAX_TOKEN_TTL_DAYS)} />
-
         <FormError message={error} />
         <div className={styles.actions}>
           {onCancel ? (
@@ -117,6 +117,6 @@ export function TokenCreateForm({
           </Button>
         </div>
       </form>
-    </Panel>
+    </NumberedCard>
   );
 }

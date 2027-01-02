@@ -211,7 +211,7 @@ describe('app router', () => {
       const router = createMemoryRouter(routes, { initialEntries: ['/o/centurionhq/ajustes/tokens-personales'] });
       render(<RouterProvider router={router} />);
 
-      expect(await screen.findByRole('heading', { level: 2, name: 'Tokens personales' })).toBeTruthy();
+      expect(await screen.findByRole('heading', { level: 1, name: 'Tokens personales' })).toBeTruthy();
       await waitFor(() => expect(listTokens).toHaveBeenCalledWith('centurionhq'));
       expect(router.state.location.pathname).toBe('/o/centurionhq/ajustes/tokens-personales');
       expect(listProjects).not.toHaveBeenCalled();

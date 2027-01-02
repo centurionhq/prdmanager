@@ -50,8 +50,8 @@ export function TokenTable({ tokens, onRevoke }: { tokens: TokenSummaryDto[]; on
         </span>
       ),
     },
-    { key: 'expires', header: t.expires, render: (token) => formatDate(token.expiresAt), sortValue: (token) => token.expiresAt },
-    { key: 'used', header: t.lastUsed, render: (token) => (token.lastUsedAt ? formatDate(token.lastUsedAt) : t.never) },
+    { key: 'expires', header: t.expires, render: (token) => <span className={styles.date}>{formatDate(token.expiresAt)}</span>, sortValue: (token) => token.expiresAt },
+    { key: 'used', header: t.lastUsed, render: (token) => (token.lastUsedAt ? <span className={styles.date}>{formatDate(token.lastUsedAt)}</span> : t.never) },
     {
       key: 'state',
       header: t.status,
@@ -70,7 +70,9 @@ export function TokenTable({ tokens, onRevoke }: { tokens: TokenSummaryDto[]; on
       header: t.actions,
       align: 'end',
       render: (token) =>
-        token.revokedAt ? null : (
+        token.revokedAt ? (
+          <span aria-hidden="true">—</span>
+        ) : (
           <Button type="button" variant="destructive" size="sm" aria-label={t.revokeNamed(token.name)} onClick={() => onRevoke(token)}>
             {t.revoke}
           </Button>
@@ -78,5 +80,9 @@ export function TokenTable({ tokens, onRevoke }: { tokens: TokenSummaryDto[]; on
     },
   ];
 
-  return <DataTable caption={t.caption} columns={columns} rows={tokens} getRowId={(token) => token.id} />;
+  return (
+    <div className={styles.table}>
+      <DataTable caption={t.caption} columns={columns} rows={tokens} getRowId={(token) => token.id} />
+    </div>
+  );
 }

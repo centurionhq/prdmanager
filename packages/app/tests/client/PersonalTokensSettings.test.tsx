@@ -133,12 +133,12 @@ describe('PersonalTokensSettings', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('has no second level-one heading of its own: the page already has its h1', async () => {
+  it('heads the screen with its own h1', async () => {
     vi.spyOn(client, 'listPersonalTokens').mockResolvedValue([]);
     renderPersonalTokens();
 
-    expect(await screen.findByRole('heading', { level: 2, name: 'Tokens personales' })).toBeTruthy();
-    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Tokens personales' })).toBeTruthy();
+
   });
 
   /** SDD-062/WO-718 D1: the table no longer revokes anything. The click opens the confirmation, the dialog

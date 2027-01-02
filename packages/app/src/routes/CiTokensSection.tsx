@@ -16,7 +16,7 @@ import type { CreatedTokenResponse, TokenScopeDto, TokenSummaryDto } from '@prdm
 import { createCiToken, listCiTokens, revokeCiToken } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { CI_TOKEN_SCOPES } from '../auth/token-scopes.js';
-import { Button, ConfirmDialog, SectionHeader, Skeleton } from '../components/index.js';
+import { Button, ConfirmDialog, NumberedCard, SettingsHeader, Skeleton } from '../components/index.js';
 import { FormError } from '../components/FormError.js';
 import { tokenResourceMeta } from '../lib/token-resource.js';
 import { TokenCreateForm } from '../components/TokenCreateForm.js';
@@ -77,7 +77,8 @@ export function CiTokensSection({ orgSlug, projectSlug }: { orgSlug: string; pro
 
   return (
     <div className={styles.screen}>
-      <SectionHeader
+      <SettingsHeader
+        group="project"
         title={t.ciTitle}
         subtitle={t.ciSubtitle}
         actions={
@@ -91,7 +92,11 @@ export function CiTokensSection({ orgSlug, projectSlug }: { orgSlug: string; pro
       <FormError message={error} />
       {justCreated ? <TokenSecretPanel secret={justCreated.secret} onDismiss={() => setJustCreated(null)} /> : null}
       {creating ? <TokenCreateForm availableScopes={CI_TOKEN_SCOPES} onCreate={handleCreate} onCancel={() => setCreating(false)} /> : null}
-      {!tokens ? <Skeleton rows={3} /> : <TokenTable tokens={tokens} onRevoke={askRevoke} />}
+      <NumberedCard number="01" title={t.ciCardTitle} flush>
+        <div className={styles.flush}>
+          {!tokens ? <Skeleton rows={3} /> : <TokenTable tokens={tokens} onRevoke={askRevoke} />}
+        </div>
+      </NumberedCard>
 
       <ConfirmDialog
         open={revokeTarget !== null}

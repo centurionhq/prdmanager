@@ -46,3 +46,8 @@
   color: var(--apagado);
   overflow-wrap: anywhere;
 }
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-sm);
+}

@@ -1,11 +1,99 @@
+/* Above the width where `DataTable` stacks its rows: the ruled head of the design. */
+@media (min-width: 641px) {
+  .table th {
+    padding-block: var(--space-3);
+    font-size: var(--text-xs);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .table th button {
+    text-transform: uppercase;
+  }
+
+  .table th:first-child,
+  .table td:first-child {
+    padding-left: var(--cell-edge, 0);
+  }
+
+  .table th:last-child,
+  .table td:last-child {
+    padding-right: var(--cell-edge, 0);
+  }
+
+  .table thead {
+    background: var(--cell-head, transparent);
+  }
+
+  .table tbody tr:last-child {
+    border-bottom: 0;
+  }
+}
+
+/* Stacked, each token reads as in the design: name and prefix, scopes, both dates, state and «Revocar». */
+@media (max-width: 640px) {
+  .table {
+    padding-inline: var(--cell-edge, 0);
+  }
+
+  .table tbody tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-2) var(--space-3);
+    align-items: center;
+  }
+
+  .table tr > td:nth-child(n) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--space-1);
+    text-align: left;
+  }
+
+  .table tr > td:nth-child(2),
+  .table tr > td:nth-child(7) {
+    align-items: flex-end;
+  }
+
+  .table tr > td:nth-child(3) {
+    grid-column: 1 / -1;
+  }
+
+  .table tr > td:nth-child(n)::before {
+    content: attr(data-label);
+    text-transform: uppercase;
+  }
+
+  .table tr > td:nth-child(1)::before,
+  .table tr > td:nth-child(2)::before,
+  .table tr > td:nth-child(6)::before,
+  .table tr > td:nth-child(7)::before {
+    content: none;
+  }
+}
+
 .name {
   font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.date {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
 }
 
 .state {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  padding: 2px var(--space-2);
+  border: var(--rule);
+  border-radius: var(--radius-plate);
+  font-size: var(--text-xs);
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -40,9 +128,17 @@
   border-radius: var(--radius-plate);
 }
 
-/* A CI prefix is long and has nowhere to break; without this it pushes «Revocar» out of view at 1280 px. */
+/* A prefix is long and has nowhere to break; without this it runs over the next column. */
 .prefix {
   display: inline-block;
   max-width: 14ch;
   overflow-wrap: anywhere;
+}
+
+.prefix > * {
+  padding: 2px var(--space-2);
+  background: var(--relleno);
+  border: var(--rule-row);
+  border-radius: var(--radius-plate);
+  white-space: normal;
 }

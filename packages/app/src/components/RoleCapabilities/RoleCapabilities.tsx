@@ -39,17 +39,20 @@ function Answer({ allowed }: { readonly allowed: boolean }): ReactElement {
  * matrix. Under a narrow screen the table scrolls sideways inside its own region (focusable, so a keyboard can
  * scroll it) while the capability names stay put.
  */
-export function RoleCapabilities(): ReactElement {
+export function RoleCapabilities({ labelledBy }: { readonly labelledBy?: string }): ReactElement {
   const t = roleCapabilitiesMessages();
-  const titleId = useId();
+  const ownTitleId = useId();
+  const titleId = labelledBy ?? ownTitleId;
   return (
     <section className={styles.section}>
-      <div className={styles.heading}>
-        <h3 id={titleId} className={styles.title}>
-          {t.title}
-        </h3>
-        <p className={styles.hint}>{t.hint}</p>
-      </div>
+      {labelledBy ? null : (
+        <div className={styles.heading}>
+          <h3 id={titleId} className={styles.title}>
+            {t.title}
+          </h3>
+          <p className={styles.hint}>{t.hint}</p>
+        </div>
+      )}
       <div className={styles.scroll} role="region" aria-labelledby={titleId} tabIndex={0}>
         <table className={styles.table}>
           <caption className="visually-hidden">{t.title}</caption>

@@ -8,20 +8,21 @@
  * "No podés quitarte" — the server would reject it anyway via its own last-admin-style checks, this is
  * purely a clearer client-side affordance) and the "qué puede hacer cada rol" table (`RoleCapabilities`).
  *
- * SDD-056/PRD-036: rebuilt on the design-system pieces against `AjustesMiembros.dc.html`: `SectionHeader` with
- * the primary action, `DataTable`, and the add form in a `Modal`. Same requests, same rules.
+ * SDD-190: drawn as the approved Ajustes design: `SettingsHeader` and three numbered cards (people, add a person,
+ * what each role can do). The header's action takes you to the add form. Same requests, same rules.
  *
  * SDD-062/WO-718 D1: "Quitar" no longer removes anybody directly. It opens the `ConfirmDialog` — which names
  * the person and their role in this project — and the same request runs from the dialog's confirm button. A
  * failed removal stays inside the dialog, because the person is still a member.
  */
-import { useState, type FormEvent, type ReactElement } from 'react';
+import { useId, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { PROJECT_ROLES, type OrganizationMember, type ProjectMemberDto, type ProjectRole } from '@prdm/contracts';
 import { addProjectMember, removeProjectMember, updateProjectMemberRole } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
-import { Button, ConfirmDialog, DataTable, Modal, SectionHeader, SelectField, type DataTableColumn } from '../components/index.js';
+import { Button, ConfirmDialog, DataTable, NumberedCard, SelectField, SettingsHeader, type DataTableColumn } from '../components/index.js';
 import { FormError } from '../components/FormError.js';
 import { RoleCapabilities } from '../components/RoleCapabilities/RoleCapabilities.js';
+import { roleCapabilitiesMessages } from '../components/RoleCapabilities/role-capabilities.messages.js';
 import { projectRoleLabel } from '../lib/role-labels.js';
 import { PersonCell } from './miembros/PersonCell.js';
 import styles from './ProjectMembersSection.module.css';
@@ -52,7 +53,8 @@ export function ProjectMembersSection({
   const [addRole, setAddRole] = useState<ProjectRole>('viewer');
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const addForm = useRef<HTMLFormElement>(null);
+  const rolesTitleId = useId();
   const [removeTarget, setRemoveTarget] = useState<ProjectMemberDto | null>(null);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
@@ -105,7 +107,6 @@ export function ProjectMembersSection({
       await addProjectMember(orgSlug, projectSlug, { userId: addUserId, role: addRole });
       setAddUserId('');
       setAddRole('viewer');
-      setDialogOpen(false);
       onChanged();
     } catch (err) {
       setAddError(errorMessage(err));
@@ -115,7 +116,7 @@ export function ProjectMembersSection({
   }
 
   const columns: readonly DataTableColumn<ProjectMemberDto>[] = [
-    { key: 'person', header: t.person, render: (member) => <PersonCell name={member.name} email={member.email} you={member.userId === currentUserId} />, sortValue: (member) => member.name },
+    { key: 'person', header: t.person, render: (member) => <PersonCell plain name={member.name} email={member.email} you={member.userId === currentUserId} />, sortValue: (member) => member.name },
     {
       key: 'role',
       header: t.role,
@@ -123,7 +124,7 @@ export function ProjectMembersSection({
         canManage ? (
           <SelectField label={t.roleOf(member.email)} hideLabel value={member.role} options={roleOptions()} onChange={(value) => void handleRoleChange(member.userId, value as ProjectRole)} />
         ) : (
-          projectRoleLabel(member.role)
+          <span className={styles.roleTag}>{projectRoleLabel(member.role)}</span>
         ),
     },
     ...(canManage
@@ -145,44 +146,58 @@ export function ProjectMembersSection({
       : []),
   ];
 
+  const canAdd = canManage && candidates.length > 0;
+  const roles = roleCapabilitiesMessages();
+
   return (
     <div className={styles.screen}>
-      <SectionHeader
+      <SettingsHeader
+        group="project"
         title={t.projectTitle}
         subtitle={t.projectSubtitle}
         actions={
-          canManage && candidates.length > 0 ? (
-            <Button type="button" variant="primary" onClick={() => setDialogOpen(true)}>
+          canAdd ? (
+            <Button type="button" variant="primary" onClick={() => addForm.current?.querySelector('select')?.focus()}>
               {t.addMember}
             </Button>
           ) : null
         }
       />
       <FormError message={rowError} />
-      <DataTable caption={t.projectTitle} columns={columns} rows={members} getRowId={(member) => member.userId} />
 
-      {canManage && candidates.length > 0 ? (
-        <Modal open={dialogOpen} title={t.addMember} description={t.addDescription} onClose={() => setDialogOpen(false)}>
-          <form className={styles.form} onSubmit={handleAdd} noValidate>
-            <SelectField
-              label={t.orgMember}
-              value={addUserId}
-              onChange={setAddUserId}
-              options={[{ value: '', label: t.chooseMember }, ...candidates.map((om) => ({ value: om.userId, label: om.email }))]}
-            />
-            <SelectField label={t.role} value={addRole} onChange={(value) => setAddRole(value as ProjectRole)} options={roleOptions()} />
-            <FormError message={addError} />
-            <div className={styles.actions}>
-              <Button type="button" variant="secondary" onClick={() => setDialogOpen(false)}>
-                {t.cancel}
-              </Button>
-              <Button type="submit" variant="primary" disabled={adding || !addUserId}>
-                {t.add}
-              </Button>
-            </div>
-          </form>
-        </Modal>
+      <NumberedCard number="01" title={t.peopleTitle} description={canManage ? t.peopleDescription : undefined}>
+        <div className={styles.people}>
+          <DataTable caption={t.peopleTitle} columns={columns} rows={members} getRowId={(member) => member.userId} />
+        </div>
+      </NumberedCard>
+
+      {canManage ? (
+        <NumberedCard number="02" title={t.addTitle} description={t.addDescription}>
+          {canAdd ? (
+            <form ref={addForm} className={styles.form} onSubmit={handleAdd} noValidate>
+              <div className={styles.fields}>
+                <SelectField
+                  label={t.orgMember}
+                  value={addUserId}
+                  onChange={setAddUserId}
+                  options={[{ value: '', label: t.chooseMember }, ...candidates.map((om) => ({ value: om.userId, label: om.email }))]}
+                />
+                <SelectField label={t.role} value={addRole} onChange={(value) => setAddRole(value as ProjectRole)} options={roleOptions()} />
+                <Button type="submit" className={styles.submit} disabled={adding || !addUserId}>
+                  {t.add}
+                </Button>
+              </div>
+              <FormError message={addError} />
+            </form>
+          ) : (
+            <p className={styles.note}>{t.everyoneIn}</p>
+          )}
+        </NumberedCard>
       ) : null}
+
+      <NumberedCard number={canManage ? '03' : '02'} title={roles.title} description={roles.hint} titleId={rolesTitleId}>
+        <RoleCapabilities labelledBy={rolesTitleId} />
+      </NumberedCard>
 
       <ConfirmDialog
         open={removeTarget !== null}
@@ -198,8 +213,6 @@ export function ProjectMembersSection({
         }}
         onCancel={cancelRemove}
       />
-
-      <RoleCapabilities />
     </div>
   );
 }
