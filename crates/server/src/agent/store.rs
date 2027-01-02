@@ -19,6 +19,9 @@ use crate::{
 
 /// What of a conversation is read to be resent.
 const HISTORY_LIMIT: i64 = 100;
+/// The start of what is read moves in steps of this many messages: one that moved with every turn would
+/// change the head of every call, and none of it would be read from the cache.
+const HISTORY_STEP: i64 = 20;
 
 /// Only a code: a database's message carries what was being written.
 fn code(error: &sqlx::Error) -> StoreError {
@@ -109,6 +112,7 @@ struct Row {
     tool_call_id: Option<String>,
     tool_name: Option<String>,
     reasoning_content: Option<String>,
+    tool_ok: Option<bool>,
 }
 
 impl Transcript {
@@ -177,16 +181,20 @@ impl Transcript {
             .ok_or_else(|| ApiError::internal("no conversation"))?;
         let mut tx = tenant(&self.pool, &self.org).await?;
         let rows: Vec<Row> = sqlx::query_as(
-            "SELECT role::text, content, tool_calls, tool_call_id, tool_name, reasoning_content \
-             FROM agent_messages WHERE conversation_id = $1 ORDER BY seq DESC LIMIT $2",
+            "SELECT role::text, content, tool_calls, tool_call_id, tool_name, reasoning_content, tool_ok \
+             FROM agent_messages WHERE conversation_id = $1 AND seq > \
+             (SELECT (greatest(coalesce(max(seq), 0) - $2, 0) + $3 - 1) / $3 * $3 \
+              FROM agent_messages WHERE conversation_id = $1) ORDER BY seq",
         )
         .bind(id)
         .bind(HISTORY_LIMIT)
+        .bind(HISTORY_STEP)
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
         rows.into_iter()
-            .rev()
+            // A result whose call was left out is refused by the provider.
+            .skip_while(|row| row.role == "tool")
             .map(|row| {
                 let role: Role =
                     serde_json::from_value(Value::String(row.role)).map_err(ApiError::internal)?;
@@ -195,6 +203,7 @@ impl Transcript {
                 message.tool_call_id = row.tool_call_id;
                 message.name = row.tool_name;
                 message.reasoning_content = row.reasoning_content;
+                message.tool_ok = row.tool_ok;
                 Ok(message)
             })
             .collect()

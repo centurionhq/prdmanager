@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use serde_json::{json, Map, Value};
 
+pub use crate::compaction::compacted_summary;
 use crate::{
     fence::tool_result,
     message::{utf16_len, Message, Role, ToolCall},
@@ -45,51 +46,6 @@ pub fn estimate_tokens(message: &Message) -> u64 {
 
 fn signed_tokens(message: &Message) -> i64 {
     i64::try_from(estimate_tokens(message)).unwrap_or(i64::MAX)
-}
-
-fn first_units(text: &str, limit: usize) -> &str {
-    let mut units = 0;
-    let end = text.char_indices().find(|(_, c)| {
-        units += c.len_utf16();
-        units > limit
-    });
-    end.map_or(text, |(at, _)| &text[..at])
-}
-
-/// One message standing for everything that fell outside the window.
-#[must_use]
-pub fn compacted_summary(dropped: &[Message]) -> Option<Message> {
-    if dropped.is_empty() {
-        return None;
-    }
-    let asked: Vec<String> = dropped
-        .iter()
-        .filter(|m| m.role == Role::User)
-        .map(|m| m.content.trim())
-        .filter(|c| !c.is_empty())
-        .map(|c| format!("\"{}\"", first_units(c, 200)))
-        .collect();
-    let mut tools: Vec<&str> = vec![];
-    for message in dropped.iter().filter(|m| m.role == Role::Tool) {
-        let name = message.name.as_deref().unwrap_or("herramienta");
-        if !tools.contains(&name) {
-            tools.push(name);
-        }
-    }
-    let mut lines = vec![format!(
-        "[Resumen de {} mensajes anteriores de esta conversación, recortados por tamaño. La conversación completa sigue visible para el usuario.]",
-        dropped.len()
-    )];
-    if !asked.is_empty() {
-        lines.push(format!("Lo que se pidió antes: {}", asked.join(" | ")));
-    }
-    if !tools.is_empty() {
-        lines.push(format!(
-            "Herramientas ya usadas: {}. No hace falta repetirlas salvo que necesites datos nuevos.",
-            tools.join(", ")
-        ));
-    }
-    Some(Message::user(lines.join("\n")))
 }
 
 /// A `tool` answers a specific call: the cut moves back to the first message that stands on its own.
@@ -200,10 +156,58 @@ pub fn elide_old_tool_results(messages: &[Message]) -> Vec<Message> {
         .collect()
 }
 
+/// Takes out, at any depth, the texts of an edit that was applied, and says how long each was.
+fn omit_long_texts(value: &mut Value) -> bool {
+    let mut any = false;
+    match value {
+        Value::Object(object) => {
+            let mut omitted = Map::new();
+            object.retain(|name, held| {
+                let length = held.as_str().map(utf16_len);
+                let long = length.filter(|&l| l >= MIN_SUMMARIZED_CHARS);
+                if let Some(length) = long {
+                    omitted.insert(name.clone(), json!(length));
+                }
+                long.is_none()
+            });
+            for held in object.values_mut() {
+                any |= omit_long_texts(held);
+            }
+            if !omitted.is_empty() {
+                object.insert("omittedFromHistory".into(), Value::Object(omitted));
+                any = true;
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                any |= omit_long_texts(item);
+            }
+        }
+        _ => {}
+    }
+    any
+}
+
+fn summarize_edit(call: &ToolCall) -> ToolCall {
+    let Some(mut arguments) = parse_js(&call.arguments_json) else {
+        return call.clone();
+    };
+    if !omit_long_texts(&mut arguments) {
+        return call.clone();
+    }
+    ToolCall {
+        arguments_json: arguments.to_string(),
+        ..call.clone()
+    }
+}
+
 fn summarize_call(call: &ToolCall) -> ToolCall {
     let names: &[&str] = match call.name.as_str() {
         "create_design_file" | "append_design_file" => &["content"],
         "patch_design_file" => &["expectedText", "replacement"],
+        "edit_draft" | "edit_design_element" | "edit_design_source" | "edit_design_system" => {
+            return summarize_edit(call)
+        }
         _ => return call.clone(),
     };
     let Some(Value::Object(mut arguments)) = parse_js(&call.arguments_json) else {
@@ -227,7 +231,7 @@ fn summarize_call(call: &ToolCall) -> ToolCall {
     }
 }
 
-/// What the agent already wrote is in the design's files: the argument is taken out and its size said. A
+/// What the agent already wrote is in the document or the design's files: the argument is taken out and its size said. A
 /// call that failed keeps its content, since nothing else holds it.
 #[must_use]
 pub fn summarize_written_content(messages: &[Message]) -> Vec<Message> {

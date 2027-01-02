@@ -217,11 +217,11 @@ impl DesignTurn {
         self.talk_only.get().is_some()
     }
 
-    pub(super) fn specs(&self) -> impl Iterator<Item = &'static prdm_agent::ToolDefinition> {
-        let names = self.info.get().map_or_else(Vec::new, Info::tools);
-        names
-            .into_iter()
-            .filter_map(|name| SHARED.design_tools.iter().find(|tool| tool.name == name))
+    /// Whether a tool of the designs has something to work on in this turn.
+    pub(super) fn applies(&self, name: &str) -> bool {
+        self.info
+            .get()
+            .is_some_and(|info| info.tools().contains(&name))
     }
 
     fn progress(&self, status: &str) -> Option<Value> {
@@ -535,10 +535,11 @@ impl ConstruirTools {
     }
 }
 
-/// The specs of the design tools, made as those of the rest.
+/// The specs of the design tools, made as those of the rest. All of them, whatever the turn is about: a
+/// list that changed with it would change the head of every call, and none of it would be read from the
+/// cache. Which of them work is judged when they are called.
 pub(super) fn specs(
-    turn: &DesignTurn,
     spec: fn(&prdm_agent::ToolDefinition) -> ToolSpec,
-) -> Vec<ToolSpec> {
-    turn.specs().map(spec).collect()
+) -> impl Iterator<Item = ToolSpec> {
+    SHARED.design_tools.iter().map(spec)
 }

@@ -247,6 +247,7 @@ impl<L: prdm_agent::Llm> Run<L> {
                 phase: Some("plan"),
                 reasoning_effort: Some(phases.plan),
                 max_tokens: Some(phases.max_output),
+                ..CallOptions::default()
             }),
             checkpoint: &(),
             caller: self.caller(),

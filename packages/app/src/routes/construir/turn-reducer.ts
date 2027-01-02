@@ -36,7 +36,15 @@ export interface NoteItem {
   readonly status: 'done' | 'skipped';
 }
 
-export type ThreadItem = { readonly kind: 'user' | 'agent'; readonly id: string; readonly text: string } | ActivityItem | NoteItem;
+/** What the turn above spent, and the conversation up to there (SDD-192 E12). */
+export interface SpentItem {
+  readonly kind: 'spent';
+  readonly id: string;
+  readonly turn: number;
+  readonly total: number;
+}
+
+export type ThreadItem = { readonly kind: 'user' | 'agent'; readonly id: string; readonly text: string } | ActivityItem | NoteItem | SpentItem;
 
 export type DesignCopy = Omit<Extract<ConstruirEvent, { type: 'design_copy' }>, 'type'>;
 
@@ -57,6 +65,9 @@ export interface ConstruirState {
   /** Both as the server reports them, never a client-side stopwatch. */
   readonly elapsedMs: number;
   readonly reasoningChars: number;
+  /** Tokens the turn under way has spent, and the conversation before it. */
+  readonly turnTokens: number;
+  readonly totalTokens: number;
   /** The agent message still receiving tokens. */
   readonly openMessageId: string | null;
   readonly sequence: number;
@@ -119,6 +130,8 @@ export const INITIAL_STATE: ConstruirState = {
   error: null,
   elapsedMs: 0,
   reasoningChars: 0,
+  turnTokens: 0,
+  totalTokens: 0,
   openMessageId: null,
   sequence: 0,
   systemView: null,
@@ -129,7 +142,40 @@ export const INITIAL_STATE: ConstruirState = {
   approval: null,
 };
 
-const NEW_TURN = { busy: true, finishReason: null, error: null, elapsedMs: 0, reasoningChars: 0, openMessageId: null, card: null, designWork: null } as const;
+const NEW_TURN = { busy: true, finishReason: null, error: null, elapsedMs: 0, reasoningChars: 0, openMessageId: null, card: null, designWork: null, turnTokens: 0 } as const;
+
+/** Closes the count of a turn under its last item; a turn that called no model says nothing. */
+function counted(state: ConstruirState): ConstruirState {
+  if (state.turnTokens === 0) return state;
+  const sequence = state.sequence + 1;
+  const total = state.totalTokens + state.turnTokens;
+  const item: SpentItem = { kind: 'spent', id: `local-${sequence}`, turn: state.turnTokens, total };
+  return { ...state, sequence, items: [...state.items, item], turnTokens: 0, totalTokens: total };
+}
+
+/** The saved thread, with the count under each turn that spent something. */
+function restored(messages: readonly ConstruirMessage[]): Pick<ConstruirState, 'items' | 'totalTokens'> {
+  const items: ThreadItem[] = [];
+  let turn = 0;
+  let total = 0;
+  const close = (): void => {
+    if (turn === 0) return;
+    total += turn;
+    items.push({ kind: 'spent', id: `spent-${items.length}`, turn, total });
+    turn = 0;
+  };
+  // Counted over every message: some of them are not shown.
+  const shown = new Map(readableMessages(messages).map((message) => [message.id, message]));
+  for (const message of messages) {
+    if (message.role === 'user') close();
+    turn += message.totalTokens ?? 0;
+    const readable = shown.get(message.id);
+    const item = readable ? toItem(readable) : null;
+    if (item) items.push(item);
+  }
+  close();
+  return { items, totalTokens: total };
+}
 
 /** The loop's own word for a call that never ran. A saved result comes fenced as data: its JSON is the line that
  * opens an object. */
@@ -186,7 +232,7 @@ function applyEvent(state: ConstruirState, event: ConstruirEvent): ConstruirStat
       return { ...state, items: state.items.map((item) => (item.kind === 'activity' && item.id === event.toolCall.id ? { ...item, ...outcome } : item)) };
     }
     case 'usage':
-      return state;
+      return { ...state, turnTokens: state.turnTokens + event.totalTokens };
     case 'reasoning':
       return { ...state, reasoningChars: state.reasoningChars + event.chars };
     case 'heartbeat':
@@ -194,7 +240,7 @@ function applyEvent(state: ConstruirState, event: ConstruirEvent): ConstruirStat
     case 'error':
       return { ...state, error: { code: event.code, message: event.message } };
     case 'done':
-      return { ...state, busy: false, openMessageId: null, finishReason: event.finishReason, items: settle(state.items) };
+      return counted({ ...state, busy: false, openMessageId: null, finishReason: event.finishReason, items: settle(state.items) });
     case 'plan':
       return { ...state, plan: event.plan };
     case 'card':
@@ -254,7 +300,7 @@ export function turnReducer(state: ConstruirState, action: ConstruirAction): Con
     case 'hydrate':
       return {
         ...INITIAL_STATE,
-        items: readableMessages(action.detail.messages).flatMap((message) => toItem(message) ?? []),
+        ...restored(action.detail.messages),
         plan: action.detail.plan,
         card: action.detail.card,
         edits: action.detail.edits ?? [],
@@ -276,11 +322,11 @@ export function turnReducer(state: ConstruirState, action: ConstruirAction): Con
     case 'event':
       return applyEvent(state, action.event);
     case 'stream_closed':
-      return state.busy ? { ...state, busy: false, openMessageId: null, finishReason: 'error', items: settle(state.items), designWork: interrupted(state.designWork, 'failed') } : state;
+      return state.busy ? counted({ ...state, busy: false, openMessageId: null, finishReason: 'error', items: settle(state.items), designWork: interrupted(state.designWork, 'failed') }) : state;
     case 'stopped':
-      return { ...state, busy: false, openMessageId: null, finishReason: 'aborted', items: settle(state.items), designWork: interrupted(state.designWork, 'stopped') };
+      return counted({ ...state, busy: false, openMessageId: null, finishReason: 'aborted', items: settle(state.items), designWork: interrupted(state.designWork, 'stopped') });
     case 'failed':
-      return { ...state, busy: false, openMessageId: null, error: { code: action.code, message: action.message }, items: settle(state.items), designWork: interrupted(state.designWork, 'failed') };
+      return counted({ ...state, busy: false, openMessageId: null, error: { code: action.code, message: action.message }, items: settle(state.items), designWork: interrupted(state.designWork, 'failed') });
     case 'undone':
       // The requirements were read over text that is no longer there.
       return { ...state, edits: upsert(state.edits, action.edit), requirements: null };

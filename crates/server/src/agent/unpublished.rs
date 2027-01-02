@@ -10,6 +10,9 @@ use crate::{auth::ProjectAccess, state::AppState, store::documents};
 
 /// The most recently changed are listed, and the rest counted.
 const MAX_LISTED: i64 = 100;
+/// Bytes of rows in the list: under what a tool may answer, which would cut it mid way.
+const MAX_LISTED_BYTES: usize = 16 * 1024;
+const MAX_TITLE_CHARS: usize = 120;
 
 /// Id, kind, title and state of every document that is not published.
 pub(super) async fn list(state: &AppState, access: &ProjectAccess) -> Result<Value, sqlx::Error> {
@@ -24,14 +27,26 @@ pub(super) async fn list(state: &AppState, access: &ProjectAccess) -> Result<Val
     .bind(MAX_LISTED)
     .fetch_all(&mut *tx)
     .await?;
+    Ok(listing(rows))
+}
+
+/// `total` and `truncated` go first, so that nothing that cuts the answer can hide them.
+fn listing(rows: Vec<(String, String, String, String, i64)>) -> Value {
     let total = rows.first().map_or(0, |row| row.4);
+    let mut size = 0;
     let listed: Vec<Value> = rows
         .into_iter()
         .map(|(id, kind, title, state, _)| {
+            let title: String = title.chars().take(MAX_TITLE_CHARS).collect();
             json!({ "id": id, "kind": kind, "title": title, "workflowState": state })
         })
+        .take_while(|row| {
+            size += row.to_string().len() + 1;
+            size <= MAX_LISTED_BYTES
+        })
         .collect();
-    Ok(json!({ "documents": listed, "total": total }))
+    let truncated = i64::try_from(listed.len()).is_ok_and(|listed| listed < total);
+    json!({ "total": total, "truncated": truncated, "documents": listed })
 }
 
 /// A document of the project the graph does not hold.
@@ -110,4 +125,32 @@ pub(super) async fn with_body(
         }
         said
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_list_stays_whole_json_and_says_it_was_cut() {
+        let row = |n: usize| {
+            let title = "\"ñ".repeat(400);
+            (format!("BC-{n}"), "BC".into(), title, "draft".into(), 100)
+        };
+        let said = listing((0..100).map(row).collect()).to_string();
+
+        assert!(said.len() <= prdm_agent::DEFAULT_MAX_OUTPUT_BYTES);
+        assert!(
+            said.starts_with(r#"{"total":100,"truncated":true,"#),
+            "{said}"
+        );
+        let whole = listing(vec![(
+            "BC-1".into(),
+            "BC".into(),
+            "t".into(),
+            "draft".into(),
+            1,
+        )]);
+        assert_eq!(whole["truncated"], false);
+    }
 }

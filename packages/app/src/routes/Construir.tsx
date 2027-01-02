@@ -58,6 +58,8 @@ import { useSystemCanvas } from './construir/system/use-system-canvas.js';
 import { useSystemStudio, type SystemStudio } from './construir/system/use-system-studio.js';
 import { useConversation, type MessageExtra, type UseConversation } from './construir/use-conversation.js';
 import { useDesigns, type UseDesigns } from './construir/use-designs.js';
+import { usePoll } from './construir/use-poll.js';
+import { exceedsQueue } from '../components/QuestionCard/DesignsCard.js';
 import { useProjectShellContext } from './ProjectShell.js';
 import { construirMessages } from './construir/construir.messages.js';
 
@@ -229,7 +231,8 @@ function DesignJobs({ designs, onOpen }: { readonly designs: UseDesigns; readonl
   return (
     <>
       {designs.disabledReason !== null ? <JobStatus title="" job={null} disabledReason={designs.disabledReason} {...actions} /> : null}
-      {designs.jobs.map((job) => (
+      {/* In the order they were asked, as the conversation reads. */}
+      {[...designs.jobs].reverse().map((job) => (
         <JobStatus key={job.id} title={designs.designs.find((design) => design.id === job.designId)?.title ?? construirMessages().design} job={job} {...actions} />
       ))}
     </>
@@ -247,6 +250,15 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
     answer(given);
   };
   const t = construirMessages();
+  const many = state.card?.kind === 'confirm' && state.card.action === 'generate_design' && state.card.alsoDesigns ? state.card : null;
+  // The room left is read when the card arrives, and again while the card waits for the queue.
+  useEffect(() => {
+    if (many) designs.reload();
+  }, [many?.id]);
+  usePoll(many !== null && exceedsQueue(many, designs.room), many?.id ?? '', async () => {
+    designs.reload();
+    return false;
+  });
   const about = !context ? t.askAnything : t.askAbout(context.element ? elementName(context.element.label).this : t.thisDesign);
   const marked = marks.length > 0;
   const placeholder = quotaSpent ? t.quotaSpent : state.busy ? t.waitOrStop : marked ? t.askAboutMarks : about;
@@ -266,7 +278,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
         {state.plan ? <TaskPlan plan={state.plan} stopped={state.finishReason === 'aborted' || state.finishReason === 'interrupted'} /> : null}
         <AgentChanges edits={state.edits} onUndo={undo} error={undoError} disabled={state.busy || undoing} />
         {linkedNote}
-        {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
+        {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} room={designs.room} /> : null}
         {state.card && isDeliveryCard(state.card) ? <DeliveryCard key={state.card.id} card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         {state.card && isContentCard(state.card) ? <ContentCard key={state.card.id} card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         {state.card && isExchangeCard(state.card) ? <ExchangeCard key={state.card.id} card={state.card} onAnswer={answer} disabled={state.busy} /> : null}

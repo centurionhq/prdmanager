@@ -274,3 +274,100 @@ async fn the_turn_says_how_the_job_of_each_design_stands() {
     assert!(block.contains("is available"), "{block}");
     assert!(block.contains("attached no design"), "{block}");
 }
+
+/// 60 exchanges said before: more than what is read and more than what is resent.
+const LONG: &str = r"
+INSERT INTO agent_messages (org_id, conversation_id, seq, role, content, created_at)
+  SELECT 'o1', id, n, (CASE WHEN n % 2 = 1 THEN 'user' ELSE 'assistant' END)::agent_message_role,
+         'mensaje ' || n, now()
+  FROM agent_conversations, generate_series(1, 121) n;
+";
+
+#[tokio::test]
+#[ignore = "needs Postgres, FalkorDB and node"]
+async fn the_head_of_a_long_conversation_stays_put_from_one_turn_to_the_next() {
+    let setup = gateway().await;
+    let conversation = conversation(&setup).await;
+    sqlx::raw_sql(LONG).execute(&setup.pool).await.unwrap();
+
+    turn(&setup, &conversation, &json!({ "message": "una" })).await;
+    turn(&setup, &conversation, &json!({ "message": "otra" })).await;
+
+    let asked = setup.model.asked.lock().unwrap();
+    let head = |call: &Value| call["messages"].as_array().unwrap()[..6].to_vec();
+    assert_eq!(head(&asked[0]), head(&asked[1]));
+    assert!(head(&asked[0])[1]["content"]
+        .as_str()
+        .unwrap()
+        .starts_with("[Resumen de "));
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres, FalkorDB and node"]
+async fn the_tools_offered_are_the_same_whatever_the_turn_is_about() {
+    let setup = gateway().await;
+    let conversation = conversation(&setup).await;
+    setup.say(vec![Reply::Calls(vec![design_proposal("Pedidos")])]);
+    let asked = turn(&setup, &conversation, &json!({ "message": "diseñalo" })).await;
+    confirm(&setup, &conversation, &asked).await;
+    sqlx::query("UPDATE design_projects SET revision = 1")
+        .execute(&setup.pool)
+        .await
+        .unwrap();
+    setup.say(vec![Reply::Calls(vec![("read_design_element", json!({}))])]);
+
+    let seen = results(&turn(&setup, &conversation, &json!({ "message": "mirá" })).await);
+
+    assert_eq!(seen[0].1["error"]["code"], "not_available_now", "{seen:?}");
+    let asked = setup.model.asked.lock().unwrap();
+    let tools = |call: &Value| call["tools"].clone();
+    assert!(asked.len() > 1);
+    assert!(asked.iter().all(|call| tools(call) == tools(&asked[0])));
+}
+
+fn three_designs() -> (&'static str, Value) {
+    let design = |title: &str| json!({ "title": title, "designKind": "web_prototype", "brief": "La pantalla." });
+    let mut first = design("General");
+    first["alsoDesigns"] = json!([design("Miembros"), design("Auditoría")]);
+    ("propose_design", first)
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres, FalkorDB and node"]
+async fn one_card_queues_several_designs_in_order_or_none_when_the_queue_is_short() {
+    let setup = gateway().await;
+    let conversation = conversation(&setup).await;
+    setup.say(vec![Reply::Calls(vec![three_designs()])]);
+    let asked = turn(&setup, &conversation, &json!({ "message": "diseñalos" })).await;
+
+    let answered = confirm(&setup, &conversation, &asked).await;
+
+    let said: String = answered
+        .iter()
+        .filter(|event| event["type"] == "token")
+        .map(|event| event["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        said,
+        "Encolé 3 diseños: General, Miembros y Auditoría. Se generan de a uno."
+    );
+    let queued = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT d.title FROM agent_jobs j JOIN design_projects d ON d.id = j.design_id \
+             ORDER BY j.created_at",
+        )
+        .fetch_all(&setup.pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(queued().await, ["General", "Miembros", "Auditoría"]);
+
+    // Two places left in the queue: none of the three goes in, and the card stays.
+    setup.say(vec![Reply::Calls(vec![three_designs()])]);
+    let asked = turn(&setup, &conversation, &json!({ "message": "otra vez" })).await;
+    let card = asked.iter().find(|event| event["type"] == "card").unwrap();
+    let body = json!({ "cardId": card["card"]["id"], "kind": "confirm", "confirmed": true });
+    let response = setup.construir(&format!("{conversation}/card"), &body);
+    assert_eq!(response.send().await.unwrap().status(), 429);
+    assert_eq!(queued().await.len(), 3);
+}

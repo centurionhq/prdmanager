@@ -88,6 +88,8 @@ struct Message {
     tool_name: Option<String>,
     tool_ok: Option<bool>,
     finish_reason: Option<String>,
+    /// What the model call that wrote it spent; only an agent message has it.
+    total_tokens: Option<i32>,
     #[serde(serialize_with = "serialize_iso")]
     created_at: DateTime<Utc>,
 }
@@ -306,7 +308,7 @@ pub(super) async fn detail(
         .ok_or_else(ApiError::not_found)?;
     let messages: Vec<Message> = sqlx::query_as(
         "SELECT id::text, role::text AS role, content, tool_calls, tool_call_id, tool_name, tool_ok,
-                finish_reason, created_at
+                finish_reason, total_tokens, created_at
          FROM agent_messages WHERE org_id = $1 AND conversation_id = $2::uuid ORDER BY seq",
     )
     .bind(&access.org_id)

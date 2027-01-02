@@ -5,6 +5,7 @@ import { Button } from '../Button/Button';
 import { MarkdownPreview } from '../MarkdownPreview';
 import styles from './ChatThread.module.css';
 import { chatMessages } from '../chat.messages.js';
+import { formatNumber } from '../../i18n/format.js';
 
 export interface ChatThreadProps {
   readonly items: ConstruirState['items'];
@@ -123,6 +124,9 @@ const Item = memo(function Item({ item, conflict }: { readonly item: ThreadItem;
         <span>{said.text}</span>
       </p>
     );
+  }
+  if (item.kind === 'spent') {
+    return <p className={styles.spent}>{chatMessages().spent(formatNumber(item.turn), formatNumber(item.total))}</p>;
   }
   if (item.kind === 'activity') {
     return (

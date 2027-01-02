@@ -1,0 +1,41 @@
+{
+  "window": {
+    "since": "2027-01-02",
+    "until": null,
+    "first": "2027-01-02",
+    "last": "2027-01-02"
+  },
+  "total": {
+    "conversations": 1,
+    "turns": 26,
+    "turnsWithoutCalls": 0,
+    "calls": 55,
+    "promptTokens": 1463654,
+    "cacheHitTokens": 728320,
+    "cacheHitPercentOfPrompt": 49.8,
+    "completionTokens": 31304,
+    "reasoningTokens": 13119,
+    "totalTokens": 1494958,
+    "tokensPerCall": 27181,
+    "tokensPerTurn": {
+      "min": 25606,
+      "median": 52969,
+      "mean": 57498,
+      "max": 138330
+    },
+    "callsPerTurn": {
+      "min": 1,
+      "median": 2,
+      "mean": 2,
+      "max": 5
+    },
+    "finishReasons": {
+      "awaiting_user": 14,
+      "stop": 11,
+      "aborted": 1
+    },
+    "designJobs": 12,
+    "tokensPerDesignJob": 124580,
+    "callsPerDesignJob": 4.6
+  }
+}

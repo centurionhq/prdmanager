@@ -16,8 +16,9 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use prdm_agent::{
-    begin_turn, sse_frame, Caller, Event, FinishReason, Hooks, Limits, Message, Meter, Metered,
-    Prepared, Signal, Transcript as _, TurnDeps, TurnGuard,
+    begin_turn, history::ResendStep, sse_frame, CallOptions, Caller, Event, FinishReason, Hooks,
+    Limits, Message, Meter, Metered, Prepared, Signal, Tools as _, Transcript as _, TurnDeps,
+    TurnGuard,
 };
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
@@ -28,6 +29,7 @@ use super::{
     compose::{self, DesignScope, Preference, TurnBlock},
     design, requirements, research,
     tools::{ConstruirTools, Events, Scope},
+    turn_log::{fingerprint, TurnLog},
 };
 use crate::{
     agent::{
@@ -41,6 +43,12 @@ use crate::{
     livedoc::Doc,
     quotas,
     state::AppState,
+};
+
+/// How far the cut of a long conversation moves at a time, so that its head stays in the cache.
+const RESEND_STEP: ResendStep = ResendStep {
+    tokens: 25_000,
+    messages: 16,
 };
 
 /// What the person sent.
@@ -71,6 +79,8 @@ pub(super) struct Conversation {
 #[derive(Default)]
 struct Learned {
     research: OnceLock<String>,
+    /// The fingerprint of the instructions of this turn.
+    instructions: OnceLock<String>,
 }
 
 struct TurnHooks<'a> {
@@ -97,6 +107,13 @@ impl TurnHooks<'_> {
 }
 
 impl Hooks for TurnHooks<'_> {
+    fn call_options(&self, _call: u32) -> CallOptions {
+        CallOptions {
+            no_tool_calls: self.scope.design.talks_only(),
+            ..CallOptions::default()
+        }
+    }
+
     fn check_tool(&self) -> Option<&str> {
         Some("check_requirements")
     }
@@ -170,6 +187,8 @@ struct Effect {
     answered_card: Value,
     research: Option<String>,
     card: Option<Value>,
+    /// See [`cards::Made::reply`].
+    reply: Option<String>,
 }
 
 /// Everything a turn owns.
@@ -273,6 +292,7 @@ async fn answer(
             opening: made.opening,
             research: made.research,
             card: made.card,
+            reply: made.reply,
         }),
         Err(cards::Failed::NothingMade(error)) => {
             let mut tx = state.tenant(&access.org_id).await?;
@@ -312,22 +332,23 @@ async fn queued(
 ) {
     let saved = async {
         let effect = made?;
+        let reply = effect.reply.as_deref().unwrap_or(reply).to_owned();
         let mut opening = effect.opening;
         if let Some(card) = effect.card {
             opening.push(leave_card(scope, card).await?);
         }
         let said = [
             Message::user(effect.message.message),
-            Message::assistant(reply),
+            Message::assistant(reply.as_str()),
         ];
         transcript
             .append(&said, Some(FinishReason::Stop))
             .await
             .map_err(|error| ApiError::internal(error.0))?;
-        Ok::<_, ApiError>(opening)
+        Ok::<_, ApiError>((opening, reply))
     };
-    let opening = match saved.await {
-        Ok(opening) => opening,
+    let (opening, reply) = match saved.await {
+        Ok(saved) => saved,
         Err(error) => {
             let _ = ready.send(Err(error));
             return;
@@ -336,7 +357,7 @@ async fn queued(
     let _ = ready.send(Ok(()));
     let events = opening.into_iter().map(Event::Custom).chain([
         Event::MessageStart,
-        Event::Token { text: reply.into() },
+        Event::Token { text: reply },
         Event::Done {
             finish_reason: FinishReason::Stop,
         },
@@ -455,12 +476,14 @@ async fn prepare(
         opening.push(leave_card(scope, card).await?);
         scope.design.talk_only();
     }
+    let system_prompt = compose::system(&json!({
+        "name": project.name,
+        "slug": param("project_slug"),
+        "orgSlug": param("org_slug"),
+    }));
+    let _ = learned.instructions.set(fingerprint(&system_prompt));
     Ok(Prepared {
-        system_prompt: compose::system(&json!({
-            "name": project.name,
-            "slug": param("project_slug"),
-            "orgSlug": param("org_slug"),
-        })),
+        system_prompt,
         prior: transcript.history().await?,
         user_message: said.message,
         turn_context: Some(match screens {
@@ -519,6 +542,7 @@ async fn run(
     let limits = Limits {
         max_completion_tokens: prdm_agent::deepseek::MAX_OUTPUT_TOKENS,
         max_continuations: routes::MAX_CONTINUATIONS,
+        resend_step: Some(RESEND_STEP),
         continue_instruction: routes::CONTINUE_INSTRUCTION.into(),
         ..Limits::default()
     };
@@ -537,7 +561,7 @@ async fn run(
         limits,
         reasoning_effort: None,
         signal: guard.signal.clone(),
-        side,
+        side: side.clone(),
     };
     if let Asked::Card { card, answer: with } = &asked {
         if let Some(reply) = cards::queued_reply(card, with) {
@@ -563,6 +587,7 @@ async fn run(
                 answered_card: Value::Null,
                 research: None,
                 card: None,
+                reply: None,
             },
             Asked::Card { card, answer: with } => {
                 let by = cards::Answering {
@@ -588,14 +613,20 @@ async fn run(
     };
     let _ = ready.send(Ok(()));
     let auth = SessionAuth::from_ref_state(&state);
+    let mut log = TurnLog::default();
     // A reader that went away is ignored: the turn is saved all the same.
     let mut emit = |event| {
+        log.see(&event);
         let _ = frames.send(sse_frame(&event));
     };
     tokio::select! {
         _ = started.run(&mut emit) => {}
         never = routes::watch_session(&auth, &headers, &shared, &access.user_id) => match never {},
     }
+    let offered: Vec<_> = tools.specs().iter().map(|spec| &spec.definition).collect();
+    let instructions = learned.instructions.get().map_or("", String::as_str);
+    let span = tracing::info_span!("chat_turn", conversation = %conversation.id);
+    span.in_scope(|| log.write(&side.usages(), instructions, &offered));
     transcript.touch().await;
     // Freed before the stream closes, so the next message is not refused.
     drop(guard);

@@ -292,6 +292,7 @@ impl<L: Llm> Run<L> {
             phase: Some(self.phase),
             reasoning_effort: Some(effort),
             max_tokens: Some(phases.max_output),
+            ..CallOptions::default()
         });
         let base: Vec<Message> = self.messages[PINNED..].to_vec();
         let store = Store {
