@@ -39,3 +39,10 @@
   border: var(--rule);
   border-radius: var(--radius-plate);
 }
+
+/* A CI prefix is long and has nowhere to break; without this it pushes «Revocar» out of view at 1280 px. */
+.prefix {
+  display: inline-block;
+  max-width: 14ch;
+  overflow-wrap: anywhere;
+}

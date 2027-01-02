@@ -35,7 +35,7 @@ export function TokenTable({ tokens, onRevoke }: { tokens: TokenSummaryDto[]; on
       render: (token) => <span className={styles.name}>{token.name}</span>,
       sortValue: (token) => token.name,
     },
-    { key: 'prefix', header: t.prefix, render: (token) => <IdTag id={token.prefix} tone="muted" /> },
+    { key: 'prefix', header: t.prefix, render: (token) => <span className={styles.prefix}><IdTag id={token.prefix} tone="muted" /></span> },
     {
       key: 'scopes',
       header: t.scope,
