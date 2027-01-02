@@ -1,0 +1,49 @@
+.group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.option {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  background: var(--superficie);
+  border: var(--rule);
+  border-radius: var(--radius-plate);
+  color: var(--grafito);
+  font-family: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.option:hover:not(:disabled) {
+  background: var(--relleno);
+}
+
+.option:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
+/* The chosen one is told by its border, weight and filled mark: never by colour alone. */
+.chosen {
+  border-color: var(--grafito);
+  font-weight: 600;
+}
+
+.mark {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border: 1px solid var(--apagado);
+}
+
+.chosen .mark {
+  background: var(--grafito);
+  border-color: var(--grafito);
+}
