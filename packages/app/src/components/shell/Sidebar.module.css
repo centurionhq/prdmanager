@@ -7,6 +7,8 @@
   gap: var(--space-6);
   padding: var(--space-6) var(--space-4);
   border-right: var(--rule);
+  /* The user menu opens over the content. */
+  z-index: 6;
 }
 
 .brand {
@@ -85,10 +87,7 @@
 }
 
 .person {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: var(--space-3) var(--space-2) 0;
+  padding-top: var(--space-2);
   border-top: var(--rule);
 }
 

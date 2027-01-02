@@ -68,7 +68,9 @@
   position: absolute;
   right: var(--space-2);
   bottom: calc(100% + var(--space-2));
-  min-width: 220px;
+  width: min(18rem, calc(100vw - var(--space-4)));
+  max-height: calc(100vh - var(--bottom-bar-height) - var(--space-8));
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   padding: var(--space-1) 0;
@@ -91,4 +93,8 @@
   background: var(--relleno);
   color: var(--grafito);
   text-decoration: none;
+}
+
+.moreAccount {
+  border-top: var(--rule);
 }

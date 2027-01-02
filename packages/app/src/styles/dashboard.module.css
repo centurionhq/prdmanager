@@ -76,28 +76,6 @@
   font-weight: 600;
 }
 
-.signOutButton {
-  height: var(--control-height);
-  background: var(--superficie);
-  border: var(--rule);
-  color: var(--grafito);
-  border-radius: var(--radius-plate);
-  padding: 0 var(--space-4);
-  cursor: pointer;
-  font-family: inherit;
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.signOutButton:hover {
-  background: var(--relleno);
-}
-
-.signOutButton:focus-visible {
-  outline: none;
-  box-shadow: var(--focus-ring);
-}
-
 .content {
   flex: 1;
   padding: var(--space-8);

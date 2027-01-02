@@ -1,6 +1,6 @@
 /**
  * Layout for every `/o/:orgSlug/*` route (SDD-006 §Dashboard shell, WO-117): the org switcher, the
- * primary nav (projects / members / audit / profile / personal tokens / sign out) and an `<Outlet>` for the
+ * primary nav (projects / members / audit / profile / personal tokens), the user menu and an `<Outlet>` for the
  * nested screen. Nested routes read the resolved organization via `useOrgShellContext()` instead of
  * re-fetching `listOrganizations()` themselves.
  *
@@ -11,10 +11,11 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext, useParams } from 'react-router';
 import type { OrganizationSummary } from '@prdm/contracts';
-import { listOrganizations, setActiveOrganization, signOut } from '../api/client.js';
+import { listOrganizations, setActiveOrganization } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { FormError } from '../components/FormError.js';
 import { FormNotice } from '../components/FormNotice.js';
+import { UserMenu } from '../components/UserMenu/UserMenu.js';
 import { LoadingState } from '@prdm/ui';
 import formStyles from '../styles/forms.module.css';
 import styles from '../styles/dashboard.module.css';
@@ -90,11 +91,6 @@ export function OrgShell(): ReactElement {
     }
   }
 
-  async function handleSignOut(): Promise<void> {
-    await signOut();
-    navigate('/login', { replace: true });
-  }
-
   if (error) {
     return (
       <div className={formStyles.page}>
@@ -151,12 +147,6 @@ export function OrgShell(): ReactElement {
       {routeShellMessages().tokens}
     </Link>
   );
-  const signOutButton = (
-    <button type="button" className={styles.signOutButton} onClick={() => void handleSignOut()}>
-      {routeShellMessages().signOut}
-    </button>
-  );
-
   if (!currentOrg) {
     return (
       <div className={styles.shell}>
@@ -165,7 +155,7 @@ export function OrgShell(): ReactElement {
           {switcher}
           <nav className={styles.nav}>
             {tokensLink}
-            {signOutButton}
+            <UserMenu placement="down" />
           </nav>
         </header>
         <main className={styles.content}>
@@ -194,7 +184,7 @@ export function OrgShell(): ReactElement {
             {routeShellMessages().profile}
           </NavLink>
           {tokensLink}
-          {signOutButton}
+          <UserMenu placement="down" profileTo={`/o/${currentOrg.slug}/ajustes/perfil`} />
         </nav>
       </header>
       <main className={styles.content}>

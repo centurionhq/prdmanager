@@ -2,6 +2,7 @@ import { ClipboardList, Ellipsis, Factory, FileText, Network, TriangleAlert, typ
 import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
 import type { AppShellData } from './AppShell.js';
+import { UserMenuItems } from '../UserMenu/UserMenuItems.js';
 import { localizePath } from '../../lib/localized-path.js';
 import { buildPrimaryNav, projectBasePath } from './project-nav.js';
 import styles from './BottomBar.module.css';
@@ -74,6 +75,9 @@ function MoreMenu({ base, orgSlug }: { readonly base: string; readonly orgSlug: 
               </Link>
             </li>
           ))}
+          <li className={styles.moreAccount}>
+            <UserMenuItems profileTo={`/o/${orgSlug}/ajustes/perfil`} />
+          </li>
         </ul>
       )}
     </>
