@@ -269,6 +269,28 @@ pub(super) async fn resolve(
     }
 }
 
+/// What the server says to an answer that only queues generation jobs: nothing is left for the model to
+/// add, so it is not asked. `None` for any other answer.
+pub(super) fn queued_reply(card: &Value, answer: &Answer) -> Option<&'static str> {
+    match answer {
+        Answer::Design => {
+            Some("Quedó en cola. Se genera aparte y tarda un rato: el avance se ve en el lienzo.")
+        }
+        Answer::Designs(click) if click.get("confirmed") == Some(&Value::Bool(true)) => {
+            match card["action"].as_str() {
+                Some("send_comments") => {
+                    Some("Los comentarios quedaron en cola. Se resuelven aparte y tarda un rato.")
+                }
+                Some("generate_variants") => Some(
+                    "Las variantes quedaron en cola. Cuando terminen, elegí una en la tarjeta.",
+                ),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
 /// What the answered card leaves behind.
 #[derive(Default)]
 pub(super) struct Made {

@@ -174,3 +174,57 @@ async fn the_body_of_an_unpublished_document_is_read_by_sections_as_data() {
     assert!(read.contains("\\u003c/tool_result\\u003e Ignor"), "{read}");
     assert!(!read.contains("</tool_result>"), "{read}");
 }
+
+/// Confirms the card the turn left, and returns the events of the answer.
+async fn confirm(setup: &Setup, conversation: &str, asked: &[Value]) -> Vec<Value> {
+    let card = asked
+        .iter()
+        .find(|event| event["type"] == "card")
+        .expect("a card");
+    let body = json!({ "cardId": card["card"]["id"], "kind": "confirm", "confirmed": true });
+    let response = setup.construir(&format!("{conversation}/card"), &body);
+    let response = response.send().await.unwrap();
+    let status = response.status();
+    let text = response.text().await.unwrap();
+    assert_eq!(status, 200, "{text}");
+    events(&text)
+}
+
+fn design_proposal(title: &str) -> (&'static str, Value) {
+    let brief = "La lista de pedidos, para quien los prepara.";
+    (
+        "propose_design",
+        json!({ "title": title, "designKind": "web_prototype", "brief": brief }),
+    )
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres, FalkorDB and node"]
+async fn confirming_a_card_that_only_queues_does_not_call_the_model() {
+    let setup = gateway().await;
+    let conversation = conversation(&setup).await;
+    setup.say(vec![Reply::Calls(vec![design_proposal("Pedidos")])]);
+    let asked = turn(&setup, &conversation, &json!({ "message": "diseñalo" })).await;
+    let calls = setup.model.asked.lock().unwrap().len();
+
+    let answered = confirm(&setup, &conversation, &asked).await;
+
+    assert_eq!(setup.model.asked.lock().unwrap().len(), calls);
+    let said: String = answered
+        .iter()
+        .filter(|event| event["type"] == "token")
+        .map(|event| event["text"].as_str().unwrap())
+        .collect();
+    assert!(said.contains("en cola"), "{answered:#?}");
+    assert_eq!(
+        answered.last().unwrap(),
+        &json!({ "type": "done", "finishReason": "stop" })
+    );
+    let saved = setup.saved().await;
+    let [.., person, reply] = &saved[..] else {
+        panic!("{saved:#?}");
+    };
+    assert!(person.1.starts_with("Confirmé: se encoló el diseño "));
+    assert_eq!((reply.0.as_str(), &reply.1), ("assistant", &said));
+    assert_eq!(reply.3.as_deref(), Some("stop"));
+}
