@@ -74,6 +74,8 @@ enum Stop {
     Failed {
         status: Option<StatusCode>,
         cause: &'static str,
+        /// The provider's code and message, fit for the log.
+        reason: Option<String>,
     },
 }
 
@@ -81,7 +83,56 @@ const fn failed(cause: &'static str) -> Stop {
     Stop::Failed {
         status: None,
         cause,
+        reason: None,
     }
+}
+
+const MAX_REASON_CHARS: usize = 200;
+/// A run this long that is also in the request is taken for the provider quoting it.
+const ECHO_CHARS: usize = 24;
+
+/// `error.code` and `error.message` of what the provider answered, without what could be the request's or
+/// the key's: quoted text, masked or whole keys, and a message that repeats the request.
+fn provider_reason(answer: &Value, api_key: &str, request: &str) -> Option<String> {
+    let error = &answer["error"];
+    let code = [&error["code"], &error["type"]]
+        .into_iter()
+        .find_map(Value::as_str)
+        .unwrap_or_default();
+    let message = text(&error["message"]);
+    let chars: Vec<char> = message.chars().take(MAX_REASON_CHARS).collect();
+    let echoes = chars
+        .windows(ECHO_CHARS)
+        .any(|run| request.contains(&run.iter().collect::<String>()));
+    let mut quoted = false;
+    let unquoted: String = chars
+        .into_iter()
+        .filter(|&c| {
+            let mark = matches!(c, '"' | '`' | '\'');
+            quoted ^= mark;
+            !mark && !quoted
+        })
+        .collect();
+    let words: Vec<&str> = unquoted
+        .split_whitespace()
+        .map(|word| {
+            let secret = word.contains("sk-")
+                || word.contains("**")
+                || (!api_key.is_empty() && word.contains(api_key));
+            if secret {
+                "[redacted]"
+            } else {
+                word
+            }
+        })
+        .collect();
+    let message = if echoes {
+        "[omitted: quotes the request]".to_owned()
+    } else {
+        words.join(" ")
+    };
+    let reason = format!("{code} {message}").trim().to_owned();
+    (!reason.is_empty()).then_some(reason)
 }
 
 impl DeepSeek {
@@ -103,6 +154,15 @@ impl DeepSeek {
     #[must_use]
     pub fn takes_images(&self) -> bool {
         VISION_MODELS.contains(&self.config.model.as_str())
+    }
+
+    async fn reason_of(&self, response: Response, request: &str) -> Option<String> {
+        let answer = tokio::time::timeout(self.config.idle_timeout, response.bytes())
+            .await
+            .ok()?
+            .ok()?;
+        let answer = serde_json::from_slice(&answer).ok()?;
+        provider_reason(&answer, &self.config.api_key, request)
     }
 
     /// The request and the SDK's retry policy: once, and only while no response body has been read.
@@ -131,14 +191,25 @@ impl DeepSeek {
             let (stop, wait) = match outcome {
                 Ok(Ok(response)) if response.status().is_success() => return Ok(response),
                 Ok(Ok(response)) => {
-                    let stop = Stop::Failed {
-                        status: Some(response.status()),
-                        cause: "status",
+                    let status = Some(response.status());
+                    let (retry, wait) = (should_retry(&response), retry_after(&response));
+                    let reason = if retry && attempt < MAX_RETRIES {
+                        None
+                    } else {
+                        tokio::select! {
+                            reason = self.reason_of(response, &body) => reason,
+                            () = signal.fired() => return Err(Stop::Aborted),
+                        }
                     };
-                    if !should_retry(&response) {
+                    let stop = Stop::Failed {
+                        status,
+                        cause: "status",
+                        reason,
+                    };
+                    if !retry {
                         return Err(stop);
                     }
-                    (stop, retry_after(&response))
+                    (stop, wait)
                 }
                 Ok(Err(_)) => (failed("connection"), None),
                 Err(_) => (failed("timeout"), None),
@@ -195,6 +266,10 @@ impl DeepSeek {
 }
 
 impl Llm for DeepSeek {
+    fn model(&self) -> &str {
+        &self.config.model
+    }
+
     async fn stream_chat(
         &self,
         request: ChatRequest<'_>,
@@ -204,8 +279,17 @@ impl Llm for DeepSeek {
         let mut turn = Turn::default();
         let result = async {
             let body = request_body(&self.config.model, &request).to_string();
-            let response = self.send(body, signal).await?;
-            self.consume(response, signal, &mut turn, emit).await
+            let response = self.send(body.clone(), signal).await?;
+            let read = self.consume(response, signal, &mut turn, emit).await;
+            // An error sent inside the stream is explained the same way.
+            read.map_err(|stop| match (stop, turn.error.take()) {
+                (Stop::Failed { status, cause, .. }, Some(error)) => Stop::Failed {
+                    status,
+                    cause,
+                    reason: provider_reason(&error, &self.config.api_key, &body),
+                },
+                (stop, _) => stop,
+            })
         }
         .await;
         match result {
@@ -217,10 +301,15 @@ impl Llm for DeepSeek {
                     finish_reason: LlmFinish::Aborted,
                 });
             }
-            Err(Stop::Failed { status, cause }) => {
+            Err(Stop::Failed {
+                status,
+                cause,
+                reason,
+            }) => {
                 tracing::error!(
                     status = status.map(|s| s.as_u16()),
                     cause,
+                    reason,
                     "deepseek call failed"
                 );
                 let message = if status == Some(StatusCode::PAYMENT_REQUIRED) {
@@ -370,6 +459,8 @@ struct Turn {
     suppressing: bool,
     calls: Vec<Accumulated>,
     finish: Option<LlmFinish>,
+    /// The chunk that reported an error.
+    error: Option<Value>,
 }
 
 impl Turn {
@@ -439,6 +530,7 @@ impl Turn {
         let chunk: Value =
             serde_json::from_str(&mark(&frame.data)).map_err(|_| failed("malformed chunk"))?;
         if frame.name.as_deref() == Some("error") || truthy(&chunk["error"]) {
+            self.error = Some(chunk);
             return Err(failed("error in the stream"));
         }
         // `chunk.choices[0]` throws in Node when there is no `choices`.
@@ -513,6 +605,24 @@ fn usage(usage: &Value) -> Usage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_logged_reason_carries_no_key_and_nothing_of_the_request() {
+        let reason = |message: &str| {
+            let answer = json!({"error": {"code": "invalid_request_error", "message": message}});
+            let request = r#"{"messages":[{"content":"the secret plan for the next quarter"}]}"#;
+            provider_reason(&answer, "sk-abc", request).unwrap()
+        };
+
+        assert_eq!(
+            reason("Your api key: ****abcd is invalid, not 'hola'"),
+            "invalid_request_error Your api key: [redacted] is invalid, not"
+        );
+        assert_eq!(
+            reason("Bad content: the secret plan for the next quarter"),
+            "invalid_request_error [omitted: quotes the request]"
+        );
+    }
 
     #[test]
     fn a_tool_call_is_announced_once_as_soon_as_it_is_named() {

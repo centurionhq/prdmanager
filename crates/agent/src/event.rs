@@ -3,7 +3,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::message::ToolCall;
+use crate::{llm::CallRecord, message::ToolCall};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -51,6 +51,8 @@ pub enum Event {
         prompt_tokens: u64,
         completion_tokens: u64,
         total_tokens: u64,
+        #[serde(flatten)]
+        call: CallRecord,
     },
     /// The volume of the reasoning, never its text.
     Reasoning {

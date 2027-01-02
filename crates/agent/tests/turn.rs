@@ -7,8 +7,8 @@ use std::{
 };
 
 use prdm_agent::{
-    begin_turn, sse_frame, BeginError, ChatRequest, Event, FinishReason, Hooks, Limits, Llm,
-    LlmEvent, LlmFinish, Message, Meter, Prepared, Quota, QuotaError, Refused, Role, Signal,
+    begin_turn, sse_frame, BeginError, Caller, ChatRequest, Event, FinishReason, Hooks, Limits,
+    Llm, LlmEvent, LlmFinish, Message, Meter, Prepared, Quota, QuotaError, Refused, Role, Signal,
     StoreError, TokenBreakdown, ToolCall, ToolDefinition, ToolError, ToolSpec, Tools, Transcript,
     TurnDeps, Turns, Usage,
 };
@@ -169,6 +169,7 @@ async fn run(llm: &Scripted, book: &Book, signal: Signal) -> (Vec<Value>, Finish
         hooks: &Route,
         quota: book,
         transcript: book,
+        caller: Caller::default(),
         model: Some("deepseek-flash".into()),
         reservation_tokens: 160_000,
         limits: Limits::default(),
@@ -209,8 +210,8 @@ async fn a_turn_is_streamed_saved_as_it_goes_and_charged() {
         [
             "plan",
             "message_start",
-            "tool_call",
             "usage",
+            "tool_call",
             "tool_result",
             "token",
             "usage",
@@ -328,6 +329,7 @@ async fn a_turn_that_cannot_begin_keeps_no_quota() {
             hooks: &(),
             quota: &book,
             transcript: &book,
+            caller: Caller::default(),
             model: None,
             reservation_tokens: 1_000,
             limits: Limits::default(),
@@ -364,4 +366,31 @@ async fn a_transcript_that_cannot_be_saved_is_said_on_the_stream() {
         }),
         "event: done\ndata: {\"type\":\"done\",\"finishReason\":\"stop\"}\n\n"
     );
+}
+
+#[tokio::test]
+async fn a_turn_the_provider_failed_is_saved_as_an_error_with_what_was_said() {
+    let said = LlmEvent::Token {
+        text: "A med".into(),
+    };
+    let broke = LlmEvent::Error {
+        code: "llm_error",
+        message: "no disponible",
+    };
+    for (events, text) in [(vec![said, broke.clone()], "A med"), (vec![broke], "")] {
+        let llm = Scripted(Mutex::new([events].into()));
+        let book = Book::default();
+        let (_guard, signal) = guard_signal(&Turns::default());
+        let (events, finish) = run(&llm, &book, signal).await;
+
+        assert_eq!(finish, FinishReason::Error);
+        assert_eq!(
+            events.last().unwrap(),
+            &json!({"type": "done", "finishReason": "error"})
+        );
+        let batches = book.batches.lock().unwrap();
+        let (messages, saved) = batches.last().unwrap();
+        assert_eq!(*saved, Some(FinishReason::Error));
+        assert_eq!(messages.last().unwrap().content, text);
+    }
 }

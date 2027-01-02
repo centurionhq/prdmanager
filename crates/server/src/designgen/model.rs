@@ -34,6 +34,10 @@ pub(super) struct Recorded<L> {
 }
 
 impl<L: Llm> Llm for Recorded<L> {
+    fn model(&self) -> &str {
+        self.shared.llm.model()
+    }
+
     async fn stream_chat(
         &self,
         request: ChatRequest<'_>,
@@ -67,7 +71,17 @@ impl<L: Llm> Llm for Recorded<L> {
                 message: "forbidden",
             });
         }
-        let mut data = json!({ "type": "usage", "call": call });
+        let mut data = json!({
+            "type": "usage",
+            "call": call,
+            "agent": "designer",
+            "job": self.job,
+            "phase": request.phase,
+            "attempt": request.attempt,
+            "model": self.model(),
+            "effort": request.reasoning_effort,
+            "maxTokens": request.max_tokens,
+        });
         if let Some(usage) = spent {
             self.usages
                 .lock()

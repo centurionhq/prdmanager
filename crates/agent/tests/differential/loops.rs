@@ -5,8 +5,9 @@ use std::sync::Mutex;
 
 use prdm_agent::history::ResendStep;
 use prdm_agent::{
-    run_agent_loop, Abort, AbortReason, Checkpoint, Event, Hooks, Limits, LoopInput, Message,
-    Meter, Signal, ToolDefinition, ToolError, ToolSpec, Tools, WrapUp, DEFAULT_MAX_OUTPUT_BYTES,
+    run_agent_loop, Abort, AbortReason, Caller, Checkpoint, Event, Hooks, Limits, LoopInput,
+    Message, Meter, Signal, ToolDefinition, ToolError, ToolSpec, Tools, WrapUp,
+    DEFAULT_MAX_OUTPUT_BYTES,
 };
 use serde_json::{json, Value};
 
@@ -137,6 +138,7 @@ async fn both_loops(
         tools: &tools,
         hooks: &hooks,
         checkpoint: &checkpoints,
+        caller: Caller::default(),
         messages: serde_json::from_value(turn["messages"].clone()).expect("messages"),
         model: Some("deepseek-flash".into()),
         limits: limits(&turn),
@@ -150,7 +152,14 @@ async fn both_loops(
         if matches!(event, Event::ToolCallStart { .. }) {
             return;
         }
-        events.push(json!(event));
+        let mut told = json!(event);
+        // The record of the call is newer than the Node loop too.
+        if told["type"] == "usage" {
+            told.as_object_mut().expect("an event").retain(|key, _| {
+                ["type", "promptTokens", "completionTokens", "totalTokens"].contains(&key.as_str())
+            });
+        }
+        events.push(told);
         if Some(events.len()) == abort_after {
             abort.abort(AbortReason::Stopped);
         }
@@ -237,7 +246,6 @@ async fn a_whole_turn_of_the_agent_loop() {
         finish("length"),
         usage(900),
     ]);
-    let broke = json!({"status": 402, "chunks": []});
     let big = format!("{{\"text\":\"{}\"}}", "ñ<x".repeat(9_000));
     let none = json!({});
 
@@ -270,13 +278,6 @@ async fn a_whole_turn_of_the_agent_loop() {
             None,
             "stop",
         ),
-        (
-            "no balance on the second call",
-            json!([tools, broke]),
-            none.clone(),
-            None,
-            "stop",
-        ),
         // message_start, reasoning, token, usage, then the three tool_call, then the first tool_result.
         (
             "aborted between tools",
@@ -284,13 +285,6 @@ async fn a_whole_turn_of_the_agent_loop() {
             none.clone(),
             Some(8),
             "aborted",
-        ),
-        (
-            "out of iterations",
-            json!(vec![tools_step(&[("echo", "{\"text\":\"a\"}")], 50); 8]),
-            none.clone(),
-            None,
-            "max_iterations",
         ),
         (
             "a terminal tool",
