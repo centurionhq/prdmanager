@@ -43,6 +43,13 @@ describe('JobStatus', () => {
     expect(onDismiss).toHaveBeenCalledWith('j1');
   });
 
+  it.each(['no_changes', 'interrupted', 'internal_error', 'forbidden', 'invalid_request'])('says what happened and what to do for %s', (errorCode) => {
+    setup({ job: { ...JOB, status: 'failed', errorCode } });
+    const said = screen.getByRole('alert').textContent;
+    expect(said).not.toContain('No se pudo terminar el diseño');
+    expect(said).not.toContain('parte más chica');
+  });
+
   it('never prints an unknown error code', () => {
     setup({ job: { ...JOB, status: 'failed', errorCode: 'ECONNRESET_at_provider' } });
     expect(screen.getByRole('alert').textContent).not.toContain('ECONNRESET');
@@ -58,6 +65,16 @@ describe('JobStatus', () => {
     setup({ job: { ...JOB, status: 'cancelled' } });
     expect(screen.getByText('Cancelaste el diseño')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy();
+  });
+
+  it('says in plain words what a finished design still has to be looked at for', () => {
+    setup({ job: { ...JOB, status: 'succeeded', notes: ['review_failed', 'broken_table', 'unknown_note'] }, onOpen: vi.fn() });
+    expect(screen.getByText('«Panel de atrasos» está listo, con cosas para revisar')).toBeTruthy();
+    expect(screen.getByText(/encontró problemas que no se llegaron a corregir/)).toBeTruthy();
+    expect(screen.getByText(/columnas desacomodadas/)).toBeTruthy();
+    expect(screen.getByText(/pedí en el chat/)).toBeTruthy();
+    expect(screen.queryByText(/unknown_note/)).toBeNull();
+    expect(screen.getAllByRole('button')).toHaveLength(1);
   });
 
   it('says nothing about a finished design', () => {

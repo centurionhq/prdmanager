@@ -13,7 +13,7 @@ use sqlx::PgPool;
 use tokio::sync::{mpsc, watch};
 
 use super::{
-    budget::{Margins, Reservation, Unsettled, BUDGET_EVENT},
+    budget::{Margins, Reservation, BUDGET_EVENT},
     data::{self, borrowed},
     job::{
         failure, internal, with_contract, Critique, PassOptions, Request, CHECKPOINT,
@@ -22,11 +22,13 @@ use super::{
     model::{resendable, Recorded, Store},
     plan::{Contract, Plan, PLAN_EVENT},
     screens::{Stage, SCREEN_DONE_EVENT},
-    tools::JobTools,
+    tables,
+    tools::{JobTools, PassCounts},
 };
 use crate::{
     design::{Author, DesignError, Origin},
     jobs::{self, Job, JobError, Queue},
+    quotas::{self, Breakdown},
 };
 
 pub(super) struct Run<L> {
@@ -181,7 +183,6 @@ impl<L: Llm> Run<L> {
     pub(super) async fn restore(&mut self) -> Result<(), JobError> {
         let mut seq = 0;
         let mut prior = 0;
-        let mut unsettled = Unsettled::default();
         loop {
             let events = self
                 .queue
@@ -193,7 +194,6 @@ impl<L: Llm> Run<L> {
             };
             seq = *last;
             for (_, data) in &events {
-                unsettled.read(data);
                 let number = |key: &str| data[key].as_u64().and_then(|n| usize::try_from(n).ok());
                 match data["type"].as_str() {
                     Some("usage") => prior += data["totalTokens"].as_u64().unwrap_or(0),
@@ -216,7 +216,17 @@ impl<L: Llm> Run<L> {
             }
         }
         self.llm.prior = prior;
-        self.release(unsettled).await?;
+        // What an attempt that never got to settle still holds is given back.
+        quotas::settle_job(
+            self.pool(),
+            self.org(),
+            self.job.id,
+            None,
+            None,
+            Breakdown::default(),
+        )
+        .await
+        .map_err(internal)?;
         for call in self
             .stored
             .values()
@@ -362,12 +372,13 @@ impl<L: Llm> Run<L> {
         stage: &Stage,
         change: bool,
         base: i32,
-        budget: u64,
+        (mut budget, mut spare): (u64, u64),
     ) -> Result<Outcome, JobError> {
         let mut spent = 0;
         let mut correction = 0;
         loop {
             self.attempt = correction;
+            self.tools.memory().pass = (!change).then(PassCounts::default);
             let Turn {
                 charged,
                 failed,
@@ -401,6 +412,10 @@ impl<L: Llm> Run<L> {
                     return done(Some(failure(cause)), Vec::new());
                 }
                 return done(None, checked.findings);
+            }
+            // What is kept for the review is spent on writing only to make the design deliverable.
+            if !checked.issues.is_empty() && budget.saturating_sub(spent) < self.margins.headroom {
+                budget += std::mem::take(&mut spare);
             }
             let out = budget.saturating_sub(spent) < self.margins.headroom;
             if correction >= MAX_CORRECTIONS || out || self.loop_signal.aborted() {
@@ -596,13 +611,14 @@ impl<L: Llm> Run<L> {
             ("screen", "Preparando el diseño")
         };
         self.report(1, phase, label).await;
-        let left = self.left_of_total(planning.charged);
-        let mut made = self.generate(&Stage::Whole, change, base, left).await?;
+        let budget = self.writable(planning.charged, change);
+        let mut made = self.generate(&Stage::Whole, change, base, budget).await?;
         made.charged += planning.charged;
         Ok(made)
     }
 
     /// The generation and then its review, within what was reserved.
+    #[allow(clippy::case_sensitive_file_extension_comparisons)] // as the store tells a screen
     pub(super) async fn produce(&mut self, asked: &Request, base: i32) -> Outcome {
         let made = async {
             let made = self.write(asked.change, base).await?;
@@ -630,6 +646,10 @@ impl<L: Llm> Run<L> {
                     }
                 } else {
                     tracing::error!("the design could not be reviewed");
+                    self.emit(&json!({
+                        "type": "critique", "passed": false, "stoppedBy": "error", "rounds": 0,
+                    }))
+                    .await?;
                 }
                 // Cancelled while it was being corrected.
                 if self.cause() == Some(jobs::Abort::Cancelled) {
@@ -642,6 +662,11 @@ impl<L: Llm> Run<L> {
                 .collect();
             let widths = self.narrow.iter();
             named.extend(widths.map(|(path, id)| json!({ "id": id, "path": path })));
+            for (path, content) in self.files().await? {
+                if path.ends_with(".html") && !tables::problems(&path, &content).is_empty() {
+                    named.push(json!({ "id": "broken_table", "path": path }));
+                }
+            }
             if !named.is_empty() && !self.signal.aborted() {
                 self.emit(&json!({ "type": "warnings", "findings": named }))
                     .await?;

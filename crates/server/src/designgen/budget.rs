@@ -6,19 +6,16 @@ use std::sync::atomic::Ordering;
 
 use chrono::NaiveDate;
 use prdm_agent::Llm;
-use serde_json::{json, Value};
+use serde_json::json;
 
 use super::{job::failure, run::Run};
 use crate::{
-    jobs::JobError,
+    jobs::{self, JobError},
     quotas::{self, Breakdown, Bucket},
 };
 
 pub(super) const BUDGET_EVENT: &str = "budget";
 pub(super) const PLAN_FIT_EVENT: &str = "plan_fit";
-/// What the job holds of the day's quota, stored so that an attempt that takes over from a dead process
-/// can give it back. Zero tokens once it was settled.
-pub(super) const RESERVATION_EVENT: &str = "reservation";
 /// What the job may spend over all its attempts, for who follows it (`design/job_written.rs`).
 const TOTAL_EVENT: &str = "job_budget";
 
@@ -45,31 +42,6 @@ impl Margins {
             wrap_up_below: headroom + unit * 3 / 40,
             min_revision: headroom + headroom / 4,
             closing_overrun: headroom + headroom.min(16_000),
-        }
-    }
-}
-
-/// What an attempt that never settled left reserved, and what it spent of it.
-#[derive(Debug, Default)]
-pub(super) struct Unsettled {
-    held: Option<(NaiveDate, u64)>,
-    spent: u64,
-}
-
-impl Unsettled {
-    /// Follows the stored events of a job, in order.
-    pub(super) fn read(&mut self, event: &Value) {
-        match event["type"].as_str() {
-            Some("usage") => self.spent += event["totalTokens"].as_u64().unwrap_or(0),
-            Some(RESERVATION_EVENT) => {
-                let tokens = event["tokens"].as_u64().filter(|tokens| *tokens > 0);
-                let day = event["day"].as_str().and_then(|day| day.parse().ok());
-                self.held = day.zip(tokens);
-                if self.held.is_none() {
-                    self.spent = 0;
-                }
-            }
-            _ => {}
         }
     }
 }
@@ -104,35 +76,15 @@ impl<L: Llm> Run<L> {
         .is_ok();
         if taken {
             self.reservation.tokens += tokens;
-            self.store_reservation(self.reservation.tokens).await?;
+            self.store_reservation().await?;
         }
         Ok(taken)
     }
 
-    async fn store_reservation(&self, tokens: u64) -> Result<(), JobError> {
-        let day = self.reservation.day.to_string();
-        self.emit(&json!({ "type": RESERVATION_EVENT, "day": day, "tokens": tokens }))
+    async fn store_reservation(&self) -> Result<(), JobError> {
+        let Reservation { day, tokens } = self.reservation;
+        self.emit(&quotas::reservation_event(self.llm.holder, day, tokens))
             .await
-    }
-
-    /// Settles what a dead process left reserved: what it spent stays spent, the rest is free again.
-    pub(super) async fn release(&self, left: Unsettled) -> Result<(), JobError> {
-        let Some((day, tokens)) = left.held else {
-            return Ok(());
-        };
-        // Said first: failing in between keeps it reserved rather than giving it back twice.
-        self.store_reservation(0).await?;
-        quotas::reconcile(
-            self.pool(),
-            self.org(),
-            signed(tokens),
-            signed(left.spent),
-            day,
-            Bucket::Design,
-            Breakdown::default(),
-        )
-        .await
-        .map_err(super::job::internal)
     }
 
     /// Before anything is asked of the model: one unit of budget has to be in today's quota. What earlier
@@ -156,6 +108,8 @@ impl<L: Llm> Run<L> {
             // It comes back tomorrow: there is nothing to retry now.
             return Err(failure("quota_exhausted"));
         }
+        // Said even when nothing more was taken: what this attempt spends is settled against it.
+        self.store_reservation().await?;
         self.set_total(prior + self.reservation.tokens).await
     }
 
@@ -194,6 +148,20 @@ impl<L: Llm> Run<L> {
         self.reservation.tokens.saturating_sub(charged)
     }
 
+    /// What writing may spend beyond the `charged` of this attempt, and what is kept from it so that a
+    /// new design can be reviewed and corrected once: about a third of a unit, never more than half of
+    /// what is left.
+    pub(super) fn writable(&self, charged: u64, change: bool) -> (u64, u64) {
+        let left = self.left_of_total(charged);
+        let kept = match self.llm.shared.options.critique {
+            Some(review) if !change => (self.margins.unit * 7 / 20)
+                .min(review.max_tokens)
+                .min(left / 2),
+            _ => 0,
+        };
+        (left - kept, kept)
+    }
+
     /// Settles the quota by what was really spent.
     pub(super) async fn settle_quota(&self, charged: u64) -> Result<(), JobError> {
         let mut breakdown = Breakdown::default();
@@ -203,14 +171,16 @@ impl<L: Llm> Run<L> {
             breakdown.cache_miss += count(usage.cache_miss_tokens);
             breakdown.reasoning += count(usage.reasoning_tokens);
         }
-        self.store_reservation(0).await?;
-        quotas::reconcile(
+        // An attempt that lost its lease leaves it to whoever took the job over.
+        if self.cause() == Some(jobs::Abort::Lost) {
+            return Ok(());
+        }
+        quotas::settle_job(
             self.pool(),
             self.org(),
-            signed(self.reservation.tokens),
-            signed(charged),
-            self.reservation.day,
-            Bucket::Design,
+            self.job.id,
+            Some(self.llm.holder),
+            Some(signed(charged)),
             breakdown,
         )
         .await

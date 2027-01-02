@@ -1,6 +1,8 @@
 //! One write of a design: the transaction that holds its row, and the checks of `store.ts`.
 
+use serde_json::json;
 use sqlx::{Postgres, Transaction};
+use uuid::Uuid;
 
 use super::{
     error::{DesignError, DesignErrorCode as Code},
@@ -9,14 +11,18 @@ use super::{
     rows::{self, Design, DesignFile, FileMeta, NewRevision},
     Author, Screens,
 };
+use crate::jobs;
 
 const SUMMARY_MAX_LENGTH: usize = 500;
+/// A revision a job made (`design/job_written.rs`).
+pub(super) const REVISION_EVENT: &str = "revision";
 
 pub(super) struct Writing<'a> {
     pub tx: Transaction<'static, Postgres>,
     pub design: Design,
     pub screens: &'a dyn Screens,
     pub held: Held,
+    pub job: Option<Uuid>,
 }
 
 /// `summary.slice(0, 500)`, which counts UTF-16 units.
@@ -168,7 +174,12 @@ impl Writing<'_> {
     }
 
     pub async fn record(&mut self, revision: NewRevision<'_>) -> sqlx::Result<i32> {
-        rows::add_revision(&mut self.tx, &self.design, revision).await
+        let number = rows::add_revision(&mut self.tx, &self.design, revision).await?;
+        if let Some(job) = self.job {
+            let data = json!({ "type": REVISION_EVENT, "number": number });
+            jobs::append_event_in(&mut self.tx, &self.design.org_id, job, &data).await?;
+        }
+        Ok(number)
     }
 
     pub async fn save(

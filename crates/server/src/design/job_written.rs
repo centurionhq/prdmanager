@@ -6,9 +6,13 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{rows, Author, DesignError, DesignStore, Origin};
+use super::{
+    history, rows,
+    write::{Writing, REVISION_EVENT},
+    Author, DesignError, DesignStore, Origin,
+};
 use crate::{
-    jobs::{Job, Queue},
+    jobs::{append_event_in, Job},
     store::tenant,
 };
 
@@ -63,22 +67,16 @@ pub(super) struct Left {
     pub screens: Vec<String>,
 }
 
-/// A job that never started wrote nothing. Its writes are the designer's revisions, asked by the same
-/// person, made while it ran.
+/// Its writes are the revisions noted on it as they were made: a person's restore, undo or write by
+/// any other way meanwhile is not among them.
 pub(super) async fn left(pool: &PgPool, org: &str, job: &Job) -> sqlx::Result<Left> {
-    let Some(started) = job.started_at else {
-        return Ok(Left::default());
-    };
     let mut tx = tenant(pool, org).await?;
     let (first, last): (Option<i32>, Option<i32>) = sqlx::query_as(
-        "SELECT min(number) FILTER (WHERE origin::text = 'agent' AND created_by = $4), max(number) \
-         FROM design_revisions WHERE design_id = $1 AND created_at >= $2 \
-         AND created_at <= coalesce($3, now())",
+        "SELECT min((data->>'number')::int), max((data->>'number')::int) \
+         FROM agent_job_events WHERE job_id = $1 AND data->>'type' = $2",
     )
-    .bind(job.design_id)
-    .bind(started)
-    .bind(job.finished_at)
-    .bind(&job.requested_by)
+    .bind(job.id)
+    .bind(REVISION_EVENT)
     .fetch_one(&mut *tx)
     .await?;
     let (Some(first), Some(last)) = (first, last) else {
@@ -128,22 +126,23 @@ pub(super) async fn design_is_new(pool: &PgPool, org: &str, job: &Job) -> sqlx::
     .await
 }
 
-/// Every revision since the job's first write is its own and made while it ran, nothing was locked
-/// since it started, and no other job is on the design.
-async fn discardable(pool: &PgPool, org: &str, job: &Job, span: (i32, i32)) -> sqlx::Result<bool> {
+/// Every revision since the job's first write is its own, nothing was locked since it started, and no
+/// other job is on the design.
+async fn discardable(pool: &PgPool, org: &str, job: &Job, base: i32) -> sqlx::Result<bool> {
     let mut tx = tenant(pool, org).await?;
     sqlx::query_scalar(
-        "SELECT NOT EXISTS (SELECT 1 FROM design_revisions WHERE design_id = $1 AND number > $2 \
-           AND (number > $3 OR created_by <> $5 OR origin::text NOT IN ('agent', 'restore'))) \
-         AND NOT EXISTS (SELECT 1 FROM design_element_locks WHERE design_id = $1 AND locked_at >= $4) \
+        "SELECT NOT EXISTS (SELECT 1 FROM design_revisions r WHERE r.design_id = $1 AND r.number > $2 \
+           AND NOT EXISTS (SELECT 1 FROM agent_job_events e WHERE e.job_id = $4 \
+             AND e.data->>'type' = $5 AND (e.data->>'number')::int = r.number)) \
+         AND NOT EXISTS (SELECT 1 FROM design_element_locks WHERE design_id = $1 AND locked_at >= $3) \
          AND NOT EXISTS (SELECT 1 FROM agent_jobs WHERE design_id = $1 AND kind = 'design' \
            AND status IN ('queued', 'running'))",
     )
     .bind(job.design_id)
-    .bind(span.0)
-    .bind(span.1)
+    .bind(base)
     .bind(job.started_at)
-    .bind(&job.requested_by)
+    .bind(job.id)
+    .bind(REVISION_EVENT)
     .fetch_one(&mut *tx)
     .await
 }
@@ -169,7 +168,7 @@ pub(super) async fn state(pool: &PgPool, org: &str, job: &Job) -> sqlx::Result<(
         }
         (Some(_), _) => State::Kept,
         (None, Some(span)) if left.changed => {
-            if discardable(pool, org, job, span).await? {
+            if discardable(pool, org, job, span.0).await? {
                 State::Undecided
             } else {
                 State::KeepOnly
@@ -180,68 +179,86 @@ pub(super) async fn state(pool: &PgPool, org: &str, job: &Job) -> sqlx::Result<(
     Ok((state, left))
 }
 
-pub(super) async fn record(pool: &PgPool, org: &str, job: Uuid, action: &str) -> sqlx::Result<()> {
-    let data = json!({ "type": DECISION_EVENT, "action": action });
-    Queue::new(pool.clone(), org)
-        .append_event(job, &data)
-        .await
-        .map(drop)
+/// Why a decision was not taken.
+#[derive(Debug)]
+pub(super) enum Refusal {
+    Conflict,
+    Failed(DesignError),
+}
+
+impl<E: Into<DesignError>> From<E> for Refusal {
+    fn from(error: E) -> Self {
+        Self::Failed(error.into())
+    }
 }
 
 impl DesignStore {
-    /// Takes every file out of the design, as one revision, if it is still at `expected_revision`.
-    async fn empty(
+    /// Keeps or discards what a cancelled job wrote. The design's row is held from the look at its state
+    /// to the commit, and the files, what its screens share and the decision are written together or not
+    /// at all. A new design is emptied.
+    pub(super) async fn decide(
         &self,
-        design: Uuid,
-        expected_revision: i32,
-        author: &Author,
-    ) -> Result<(), DesignError> {
-        let mut writing = self.writing(design).await?;
-        writing.assert_revision(Some(expected_revision))?;
-        for file in rows::list_files(&mut writing.tx, design).await? {
-            rows::delete_file(&mut writing.tx, design, &file.path).await?;
+        pool: &PgPool,
+        job: &Job,
+        discard: bool,
+        user: &str,
+    ) -> Result<(), Refusal> {
+        let mut writing = self.writing(job.design_id).await?;
+        let (state, left) = state(pool, &self.org_id, job).await?;
+        let (action, base) = match (discard, state, left.span) {
+            (false, State::Kept, _) | (true, State::Discarded, _) => return Ok(()),
+            (false, State::Undecided | State::KeepOnly, _) => ("keep", None),
+            (true, State::Undecided, Some((base, _))) => ("discard", Some(base)),
+            _ => return Err(Refusal::Conflict),
+        };
+        if let Some(base) = base {
+            put_back_before(&mut writing, job, base, user).await?;
         }
-        writing.revise(author).await?;
-        self.keep(writing).await
+        let data = json!({ "type": DECISION_EVENT, "action": action });
+        append_event_in(&mut writing.tx, &self.org_id, job.id, &data).await?;
+        self.keep(writing).await?;
+        Ok(())
     }
 }
 
-/// Puts the design back as it was before the job, and with it what its screens share. The store refuses
-/// when the design moved on meanwhile or a locked element would change.
-pub(super) async fn discard(
-    store: &DesignStore,
-    pool: &PgPool,
-    org: &str,
+/// The files of revision `base`, none for a new design, and what its screens shared then.
+async fn put_back_before(
+    writing: &mut Writing<'_>,
     job: &Job,
-    (base, last): (i32, i32),
+    base: i32,
     user: &str,
 ) -> Result<(), DesignError> {
     let design = job.design_id;
-    if base == 0 {
-        let author = Author::new(user, Origin::Restore, "cancelled job discarded");
-        store.empty(design, last, &author).await?;
+    let summary = if base == 0 {
+        for file in rows::list_files(&mut writing.tx, design).await? {
+            rows::delete_file(&mut writing.tx, design, &file.path).await?;
+        }
+        "cancelled job discarded".to_owned()
     } else {
-        store
-            .restore_revision(design, base, user, Some(last))
-            .await?;
-    }
-    let mut tx = tenant(pool, org).await?;
+        let target = rows::find_revision(&mut writing.tx, design, base)
+            .await?
+            .ok_or(sqlx::Error::RowNotFound)?;
+        history::put_back(writing, &target, user).await?;
+        format!("restored revision {base}")
+    };
+    writing
+        .revise(&Author::new(user, Origin::Restore, &summary))
+        .await?;
     // What the job found when it first changed the contract; a new design had none.
     let before: Option<Value> = sqlx::query_scalar(
         "SELECT data->'contract' FROM agent_job_events WHERE job_id = $1 \
          AND data->>'type' = 'contract_before' ORDER BY seq LIMIT 1",
     )
     .bind(job.id)
-    .fetch_optional(&mut *tx)
+    .fetch_optional(&mut *writing.tx)
     .await?;
     if base == 0 || before.is_some() {
         let before = before.filter(|contract| base != 0 && !contract.is_null());
         sqlx::query("UPDATE design_projects SET contract = $2 WHERE id = $1")
             .bind(design)
             .bind(before)
-            .execute(&mut *tx)
+            .execute(&mut *writing.tx)
             .await?;
-        tx.commit().await?;
     }
     Ok(())
 }

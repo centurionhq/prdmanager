@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::{
-    job_written::{self, State},
+    job_written::{self, Refusal},
     requests,
     routes::{invalid_query, invalid_request, ok, Answer, Call, Stop},
     DesignError,
@@ -76,8 +76,40 @@ pub(super) async fn view(call: &Call, job: &Job) -> Result<Value, Stop> {
     } else if finished {
         answer["saved"] = job_written::left(pool, org, job).await?.screens.into();
     }
+    if job.status == "succeeded" {
+        let review = queue(call).latest_event_of_type(job.id, "critique").await?;
+        let warnings = queue(call).latest_event_of_type(job.id, "warnings").await?;
+        let notes = notes(review.as_ref(), warnings.as_ref());
+        if !notes.is_empty() {
+            answer["notes"] = notes.into();
+        }
+    }
     answer["designIsNew"] = job_written::design_is_new(pool, org, job).await?.into();
     Ok(answer)
+}
+
+/// The warnings a person is told of, beside the review's.
+const TOLD: [&str; 3] = ["broken_table", "narrow_overflow", "narrow_unchecked"];
+
+/// What a delivered design still has to be looked at for: a review it did not pass or never got, and the
+/// checks that were left failing.
+fn notes(review: Option<&Value>, warnings: Option<&Value>) -> Vec<&'static str> {
+    let mut notes = Vec::new();
+    // A review that passed and then kept an earlier version is not a failed one.
+    if let Some(review) = review.filter(|r| r["passed"] == false && r["stoppedBy"] != "passed") {
+        notes.push(if review["rounds"] == 0 {
+            "review_skipped"
+        } else {
+            "review_failed"
+        });
+    }
+    let found = warnings.and_then(|w| w["findings"].as_array());
+    notes.extend(
+        TOLD.into_iter().filter(|told| {
+            found.is_some_and(|all| all.iter().any(|finding| finding["id"] == *told))
+        }),
+    );
+    notes
 }
 
 const PHASES: [&str; 5] = ["planning", "screen", "checking", "critique", "change"];
@@ -263,28 +295,16 @@ pub(super) async fn written(call: &Call) -> Result<Answer, Stop> {
     if job.status != "cancelled" {
         return Err(ApiError::conflict(NOT_CANCELLED).into());
     }
-    let (pool, org) = (call.state.pool(), &call.access.org_id);
-    let (state, left) = job_written::state(pool, org, &job).await?;
-    match (action, state) {
-        ("keep", State::Kept) | ("discard", State::Discarded) => {}
-        ("keep", State::Undecided | State::KeepOnly) => {
-            job_written::record(pool, org, job.id, action).await?;
-        }
-        ("discard", State::Undecided) => {
-            let span = left.span.ok_or_else(|| ApiError::conflict(NO_DISCARD))?;
-            let user = &call.access.user_id;
-            job_written::discard(&call.store(), pool, org, &job, span, user)
-                .await
-                // Locked or changed since it was looked at: it is the same answer.
-                .map_err(|error| match error {
-                    DesignError::Database(error) => Stop::from(error),
-                    DesignError::Refused(..) => ApiError::conflict(NO_DISCARD).into(),
-                })?;
-            job_written::record(pool, org, job.id, action).await?;
-        }
-        ("keep", _) => return Err(ApiError::conflict(NO_KEEP).into()),
-        _ => return Err(ApiError::conflict(NO_DISCARD).into()),
-    }
+    let discard = action == "discard";
+    call.store()
+        .decide(call.state.pool(), &job, discard, &call.access.user_id)
+        .await
+        .map_err(|refusal| match refusal {
+            Refusal::Failed(DesignError::Database(error)) => Stop::from(error),
+            // Locked or changed since it was looked at: it is the same answer.
+            _ if discard => ApiError::conflict(NO_DISCARD).into(),
+            _ => ApiError::conflict(NO_KEEP).into(),
+        })?;
     ok(json!({ "job": view(call, &job).await? }))
 }
 
@@ -341,6 +361,23 @@ pub(super) async fn list(call: &Call) -> Result<Answer, Stop> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_delivered_design_says_what_is_left_to_look_at() {
+        let review = |passed: bool, rounds: u8| json!({ "passed": passed, "rounds": rounds, "stoppedBy": "no_revision" });
+        let warnings = json!({ "findings": [
+            { "id": "contrast", "path": "a.html" },
+            { "id": "broken_table", "path": "a.html" },
+            { "id": "broken_table", "path": "b.html" },
+        ] });
+        assert_eq!(
+            notes(Some(&review(false, 1)), Some(&warnings)),
+            ["review_failed", "broken_table"]
+        );
+        assert_eq!(notes(Some(&review(false, 0)), None), ["review_skipped"]);
+        assert!(notes(Some(&review(true, 1)), None).is_empty());
+        assert!(notes(None, None).is_empty());
+    }
 
     #[test]
     fn progress_says_only_phases_the_client_knows() {

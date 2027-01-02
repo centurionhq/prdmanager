@@ -7,7 +7,10 @@ use sqlx::{types::Json, PgConnection, PgPool, Postgres, Transaction};
 use uuid::Uuid;
 
 use super::Lane;
-use crate::design::NewDesign;
+use crate::{
+    design::NewDesign,
+    quotas::{self, Breakdown},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JobKind {
@@ -234,6 +237,29 @@ async fn insert(conn: &mut PgConnection, org: &str, job: &NewJob) -> sqlx::Resul
     .await
 }
 
+/// [`Queue::append_event`] within a transaction of the organization.
+pub(crate) async fn append_event_in(
+    conn: &mut PgConnection,
+    org: &str,
+    job: Uuid,
+    data: &Value,
+) -> sqlx::Result<i32> {
+    // The job's row orders its writers, so `seq` has no gaps and no repeats.
+    sqlx::query("SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE")
+        .bind(job)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query_scalar(
+        "INSERT INTO agent_job_events (org_id, job_id, seq, data) \
+         SELECT $1, $2, coalesce(max(seq), 0) + 1, $3 FROM agent_job_events WHERE job_id = $2 RETURNING seq",
+    )
+    .bind(org)
+    .bind(job)
+    .bind(Json(data))
+    .fetch_one(conn)
+    .await
+}
+
 /// The jobs of one organization.
 #[derive(Clone)]
 pub struct Queue {
@@ -262,6 +288,12 @@ impl Queue {
             .execute(&mut *tx)
             .await?;
         Ok(tx)
+    }
+
+    /// Gives back what the job still holds of the day's quota.
+    pub(super) async fn release_quota(&self, job: Uuid) -> sqlx::Result<()> {
+        let none = Breakdown::default();
+        quotas::settle_job(&self.pool, &self.org_id, job, None, None, none).await
     }
 
     /// `None` when the organization has already created `limit.max` jobs since `limit.since`.
@@ -450,20 +482,7 @@ impl Queue {
     /// If the database fails.
     pub async fn append_event(&self, job: Uuid, data: &Value) -> sqlx::Result<i32> {
         let mut tx = self.tenant().await?;
-        // The job's row orders its writers, so `seq` has no gaps and no repeats.
-        sqlx::query("SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE")
-            .bind(job)
-            .execute(&mut *tx)
-            .await?;
-        let seq = sqlx::query_scalar(
-            "INSERT INTO agent_job_events (org_id, job_id, seq, data) \
-             SELECT $1, $2, coalesce(max(seq), 0) + 1, $3 FROM agent_job_events WHERE job_id = $2 RETURNING seq",
-        )
-        .bind(&self.org_id)
-        .bind(job)
-        .bind(Json(data))
-        .fetch_one(&mut *tx)
-        .await?;
+        let seq = append_event_in(&mut tx, &self.org_id, job, data).await?;
         tx.commit().await?;
         Ok(seq)
     }

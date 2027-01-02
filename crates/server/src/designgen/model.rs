@@ -26,6 +26,8 @@ pub(super) struct Recorded<L> {
     pub(super) shared: Arc<Shared<L>>,
     pub(super) queue: Queue,
     pub(super) job: Uuid,
+    /// This attempt, as its reservation and its calls are noted.
+    pub(super) holder: Uuid,
     pub(super) org: String,
     pub(super) project: Uuid,
     pub(super) user: String,
@@ -134,6 +136,7 @@ impl<L: Llm> Llm for Recorded<L> {
             "call": call,
             "agent": "designer",
             "job": self.job,
+            "holder": self.holder,
             "phase": request.phase,
             "attempt": request.attempt,
             "model": self.model(),

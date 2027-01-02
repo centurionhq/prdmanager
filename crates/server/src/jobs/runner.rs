@@ -122,7 +122,11 @@ impl Run {
             self.stopping.borrow().then_some(Abort::Stopped)
         };
         let (cause, failure) = match skip {
-            Some(cause) => (Some(cause), None),
+            Some(cause) => {
+                // Nothing will run it: what a dead owner left reserved is given back here.
+                self.queue.release_quota(id).await?;
+                (Some(cause), None)
+            }
             None => self.handle(job.clone(), abort, aborted).await,
         };
         let status = match (cause, failure) {

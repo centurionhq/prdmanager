@@ -16,6 +16,7 @@ use super::{
     renames::after_change,
     run::Run,
     screens::Stage,
+    tables,
 };
 use crate::jobs::JobError;
 
@@ -27,6 +28,8 @@ pub(super) struct Checked {
     wide: Vec<TooWide>,
     /// State names and menu entries that are not those of the contract.
     labels: Vec<String>,
+    /// Rows and cells that a style takes out of their table.
+    tables: Vec<String>,
     pub(super) issues: Vec<Issue>,
     pub(super) findings: Vec<Finding>,
     pub(super) unchanged: bool,
@@ -38,6 +41,7 @@ impl Checked {
             && self.findings.is_empty()
             && self.labels.is_empty()
             && self.wide.is_empty()
+            && self.tables.is_empty()
             && !self.unchanged
     }
 
@@ -63,6 +67,12 @@ impl Checked {
             parts.push(format!(
                 "Use the names of the contract, unless the request asks to rename them. Fix each of these:\n{}",
                 fence_untrusted("design_labels", &self.labels.join("\n"))
+            ));
+        }
+        if !self.tables.is_empty() {
+            parts.push(format!(
+                "These tables are broken: their columns do not line up. Fix each of these:\n{}",
+                fence_untrusted("design_tables", &self.tables.join("\n"))
             ));
         }
         parts.extend(narrow::correction(&self.wide));
@@ -173,8 +183,13 @@ impl<L: Llm> Run<L> {
                     .is_none_or(|(paths, _)| paths.contains(*path))
             })
             .collect();
+        let tables = measured
+            .iter()
+            .flat_map(|path| tables::problems(path, &files[path.as_str()]))
+            .collect();
         let wide = self.too_wide(&files, &measured).await;
         Ok(Checked {
+            tables,
             wide,
             labels,
             issues,

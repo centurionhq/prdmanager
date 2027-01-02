@@ -34,6 +34,8 @@ export const designJobViewSchema = designJobSchema.extend({
   saved: z.array(z.string().max(200)).max(200).optional(),
   /** Of a cancelled job: what became of what it wrote. */
   written: z.enum(['none', 'undecided', 'kept', 'discarded', 'keep_only']).optional(),
+  /** Of a finished job: what is left to look at in what it delivered. */
+  notes: z.array(z.string().max(50)).max(10).optional(),
   /** The design had no revision before this job. */
   designIsNew: z.boolean().optional(),
 });

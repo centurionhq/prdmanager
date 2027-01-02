@@ -70,6 +70,8 @@ Hard rules:
 8. A reviewer scores what you deliver. When told what it found, change the files so that each point is solved without dropping what was asked.
 9. Every screen must also work on a 375 px wide phone, with no horizontal scrolling of the page: keep the skill's @media rules and add yours, stack columns, let rows and navigation wrap, and let a wide table scroll inside its own box. A slide of a deck is exempt.
 
+Write each screen once, whole, with create_design_file. Do not read it back or polish it: patch only to fix what a check or the reviewer reports, or to make the change asked for.
+
 When you are done, answer in one sentence without calling tools.";
 
 /// The review of what a job delivers (`PRDM_DESIGN_CRITIQUE*`).
@@ -431,7 +433,7 @@ async fn prepare<L: Llm>(
     }
     about["brief"] = asked.brief.as_str().into();
     let about = about.to_string();
-    let store = DesignStore::new(pool.clone(), &org, Arc::new(NativeScreens));
+    let store = DesignStore::new(pool.clone(), &org, Arc::new(NativeScreens)).for_job(job.id);
     let locks = store.list_locks(job.design_id).await.map_err(internal)?;
     let ask = request_text(asked.change, &about, block, &locks);
     // A contract that cannot be read is as none: the job goes on.
@@ -477,6 +479,7 @@ async fn prepare<L: Llm>(
             shared: shared.clone(),
             queue: queue.clone(),
             job: job.id,
+            holder: Uuid::new_v4(),
             org,
             project,
             user: job.requested_by.clone(),

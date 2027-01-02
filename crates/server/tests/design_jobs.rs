@@ -403,7 +403,12 @@ async fn the_life_of_design_jobs() {
     let asked = llm.asked.lock().unwrap().clone();
     assert!(asked[1].contains("already loaded"), "{}", asked[1]);
     // The second screen starts without the first one's calls.
-    assert!(!asked[3].contains("create_design_file"), "{}", asked[3]);
+    let call = "\"id\":\"create_design_file\"";
+    assert!(
+        asked[2].contains(call) && !asked[3].contains(call),
+        "{}",
+        asked[3]
+    );
     assert!(asked[5].contains("detail.html"), "{}", asked[5]);
     let saved = file(&pool, two.design_id).await.unwrap();
     assert!(saved.contains("aria-current=\"page\""), "{saved}");
@@ -599,9 +604,10 @@ async fn a_dead_attempt_does_not_keep_the_quota() {
         .await
         .unwrap()
         .unwrap();
-    let held = json!({ "type": "reservation", "day": today.to_string(), "tokens": 400_000 });
+    let dead = Uuid::from_u128(7);
+    let held = quotas::reservation_event(dead, today, 400_000);
     queue.append_event(job.id, &held).await.unwrap();
-    let spent = json!({ "type": "usage", "totalTokens": 500 });
+    let spent = json!({ "type": "usage", "holder": dead, "totalTokens": 500 });
     queue.append_event(job.id, &spent).await.unwrap();
     let llm = scripted(vec![
         plans(),
@@ -614,6 +620,40 @@ async fn a_dead_attempt_does_not_keep_the_quota() {
     assert_eq!(status, "succeeded", "{events:?}");
     let (_, design) = quotas::usage(&pool, "o1", today).await.unwrap();
     assert_eq!(design, 500 + 5 * 110);
+
+    // The dead one comes back to settle: it was settled for it, and nothing moves.
+    let none = quotas::Breakdown::default();
+    quotas::settle_job(&pool, "o1", job.id, Some(dead), Some(500), none)
+        .await
+        .unwrap();
+    assert_eq!(quotas::usage(&pool, "o1", today).await.unwrap().1, design);
+
+    // Cancelled while its owner was gone: nothing runs it, and it is given back all the same.
+    let gone = queued(&queue, json!({ "brief": "Gone" })).await;
+    quotas::reserve(&pool, "o1", 400_000, &limits, today, quotas::Bucket::Design)
+        .await
+        .unwrap()
+        .unwrap();
+    let held = quotas::reservation_event(dead, today, 400_000);
+    queue.append_event(gone.id, &held).await.unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.org_id', 'o1', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE agent_jobs SET status = 'running', attempt = 1, cancel_requested = true, \
+         started_at = now(), lease_owner = 'dead', lease_expires_at = now() - interval '1 minute' \
+         WHERE id = $1",
+    )
+    .bind(gone.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let (status, _) = run(&pool, &queue, gone.id, &scripted(Vec::new()), None).await;
+    assert_eq!(status, "cancelled");
+    assert_eq!(quotas::usage(&pool, "o1", today).await.unwrap().1, design);
 }
 
 /// A request to rename a menu entry stays renamed, here and on the screens it did not write.
@@ -756,4 +796,63 @@ async fn the_document_section_reaches_the_plan_and_the_review() {
         assert!(asked[call].contains("Solo dos idiomas"), "{}", asked[call]);
         assert!(!asked[call].contains("## Otra"), "{}", asked[call]);
     }
+}
+
+/// A new screen is not polished with the budget its review needs, and a file that fits an answer is read
+/// whole, however little of it is asked for.
+#[tokio::test]
+#[ignore = "needs Postgres"]
+async fn writing_leaves_the_review_its_budget() {
+    let pool = postgres::database(SEED).await;
+    let queue = Queue::new(pool.clone(), "o1");
+    let job = queued(&queue, json!({ "brief": "A list of orders" })).await;
+    let read = calls(
+        "read_design_file",
+        &json!({ "path": "index.html", "offset": 0, "limit": 40 }),
+    );
+    let mut answers = vec![plans(), loads(), creates(PAGE)];
+    answers.extend((0..4).map(|_| read.clone()));
+    answers.extend([says("done"), says(VERDICT)]);
+    let llm = scripted(answers);
+    let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+    let asked = llm.asked.lock().unwrap();
+    // The whole file, and no fourth time.
+    assert!(asked[4].contains("</body></html>"), "{}", asked[4]);
+    assert!(!asked[5].contains("read_limit"), "{}", asked[5]);
+    assert!(asked[7].contains("read_limit"), "{}", asked[7]);
+}
+
+/// A row that a style takes out of its table goes back to the designer.
+#[tokio::test]
+#[ignore = "needs Postgres"]
+async fn a_broken_table_is_not_passed_over() {
+    let pool = postgres::database(SEED).await;
+    let queue = Queue::new(pool.clone(), "o1");
+    let job = queued(&queue, json!({ "brief": "A list of orders" })).await;
+    let broken = PAGE.replace(
+        "<h1>",
+        "<style>.link{display:block}</style><table><tr class=\"link\"><td>x</td></tr></table><h1>",
+    );
+    let fixed = calls(
+        "patch_design_file",
+        &json!({ "path": "index.html", "expectedText": "class=\"link\"", "replacement": "class=\"late\"" }),
+    );
+    let llm = scripted(vec![
+        plans(),
+        loads(),
+        creates(&broken),
+        says("done"),
+        fixed,
+        says("done"),
+        says(VERDICT),
+    ]);
+    let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+    let told = llm.asked.lock().unwrap()[4].clone();
+    assert!(told.contains("design_tables"), "{told}");
+    assert!(
+        !format!("{events:?}").contains("broken_table"),
+        "{events:?}"
+    );
 }
