@@ -1,33 +1,31 @@
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::atomic::{AtomicUsize, Ordering},
 };
 
 use prdm_agent::{
-    fence_untrusted,
-    history::{seal_replayed_history, ResendStep},
-    run_agent_loop, run_sub_turn, Caller, Checkpoint, Event, Limits, Llm, LoopInput, Message,
-    Meter, Signal, SubTurn, SubTurnFinish, WrapUp, SUB_TURN_DEFAULT_COMPLETION_TOKENS,
+    fence_untrusted, history::ResendStep, run_agent_loop, CallOptions, Caller, Checkpoint, Event,
+    FinishReason, Limits, Llm, LoopInput, Message, Meter, Signal, WrapUp,
 };
 use prdm_design_html::{
-    contrast::check_contrast,
     lint::{lint_design, render_findings_for_model, Finding, Severity},
     validate::{validate_design, Issue},
 };
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tokio::sync::{mpsc, watch};
-use tracing::Instrument;
 
 use super::{
+    budget::{Margins, Reservation, BUDGET_EVENT},
     data::{self, borrowed},
+    frame::label_problems,
     job::{
-        failure, internal, Critique, Request, CHECKPOINT, CLOSING_OVERRUN, FINAL_ANSWER_HEADROOM,
-        MAX_COMPLETION_TOKENS, MAX_CONTINUATIONS, MAX_CORRECTIONS, MAX_ITERATIONS, MIN_REVISION,
-        PINNED, REPLAYED, RESUMED_NOTE, STEPS, WRAP_UP_BELOW, WRAP_UP_NOTE,
+        failure, internal, with_contract, Critique, PassOptions, Request, CHECKPOINT,
+        MAX_CONTINUATIONS, MAX_CORRECTIONS, MAX_ITERATIONS, PINNED, REPLAYED, STEPS, WRAP_UP_NOTE,
     },
-    model::{resendable, NoTools, Progress, Recorded, Store},
-    review,
+    model::{resendable, Progress, Recorded, Store},
+    plan::{Contract, Plan, Screen, PLAN_EVENT},
+    screens::{Stage, SCREEN_DONE_EVENT},
     tools::JobTools,
 };
 use crate::{
@@ -39,6 +37,22 @@ pub(super) struct Run<L> {
     pub(super) llm: Recorded<L>,
     pub(super) tools: JobTools,
     pub(super) messages: Vec<Message>,
+    /// The request, without the contract or the plan.
+    pub(super) ask: String,
+    /// What the screens share, as saved with the design.
+    pub(super) contract: Contract,
+    pub(super) plan: Option<Plan>,
+    /// The part of the job being written: a screen of the plan, or the whole after them.
+    pub(super) segment: Option<usize>,
+    /// The screens the comments sent with the request are on.
+    pub(super) commented: BTreeSet<String>,
+    /// What an earlier attempt stored, by part, until that part is opened.
+    pub(super) stored: HashMap<Option<usize>, Vec<Message>>,
+    /// The screens of the plan that are written.
+    pub(super) done: BTreeSet<usize>,
+    pub(super) document_section: Option<String>,
+    pub(super) margins: Margins,
+    pub(super) reservation: Reservation,
     pub(super) colors: Vec<String>,
     /// What was asked and what it is judged against, for the reviewer.
     pub(super) about: String,
@@ -48,6 +62,10 @@ pub(super) struct Run<L> {
     /// How many messages after the pinned ones are stored.
     pub(super) saved: AtomicUsize,
     pub(super) progress: Progress,
+    /// The step the job is in, said with each call and in the log.
+    pub(super) phase: &'static str,
+    /// How many corrections the current pass is: 0 for the first.
+    pub(super) attempt: u32,
     /// Why the runner told the job to stop.
     pub(super) cause: watch::Receiver<Option<jobs::Abort>>,
     /// Fired when the job has to stop.
@@ -64,7 +82,7 @@ pub(super) struct Outcome {
 }
 
 impl Outcome {
-    fn new(charged: u64, failure: Option<JobError>, findings: Vec<Finding>) -> Self {
+    pub(super) fn new(charged: u64, failure: Option<JobError>, findings: Vec<Finding>) -> Self {
         Self {
             charged,
             failure,
@@ -73,31 +91,51 @@ impl Outcome {
     }
 }
 
-struct Scored {
-    turn: prdm_agent::SubTurnResult,
-    spent: u64,
-    contrast: prdm_design_html::contrast::Report,
-    /// Screens that could be drawn, and those the reviewer was shown.
-    drawn: usize,
-    shown: usize,
+/// How one pass over the design ended.
+struct Turn {
+    charged: u64,
+    /// The model failed.
+    failed: bool,
+    finish: FinishReason,
 }
 
-struct Verdicts<'a> {
-    rounds: &'a [review::Round],
-    /// What each scoring looked at: its revision and findings.
-    versions: &'a [(i32, Vec<Finding>)],
-    screens: usize,
-    stopped_by: &'static str,
+/// Stands for a planned screen that is not written yet.
+const STAND_IN: &str = "<!doctype html><html><head></head><body></body></html>";
+
+/// Whether a screen was left half written, or there is none.
+fn unfinished_in(files: &BTreeMap<String, String>) -> bool {
+    validate_design(&borrowed(files), false)
+        .iter()
+        .any(|i| i.code == "no_screen" || i.code == "incomplete_document")
 }
 
-struct Checked {
+/// The cause of a pass that stopped short of its own end.
+fn stopped_short(finish: FinishReason) -> Option<&'static str> {
+    match finish {
+        FinishReason::TruncatedTwice => Some("output_cut_twice"),
+        FinishReason::Truncated => Some("output_cut"),
+        FinishReason::MaxIterations => Some("max_iterations"),
+        _ => None,
+    }
+}
+
+pub(super) struct Checked {
+    /// State names and menu entries that are not those of the contract.
+    labels: Vec<String>,
     issues: Vec<Issue>,
     findings: Vec<Finding>,
     unchanged: bool,
 }
 
 impl Checked {
-    fn correction(&self) -> String {
+    pub(super) fn is_clean(&self) -> bool {
+        self.issues.is_empty()
+            && self.findings.is_empty()
+            && self.labels.is_empty()
+            && !self.unchanged
+    }
+
+    pub(super) fn correction(&self) -> String {
         let mut parts = Vec::new();
         if self.unchanged {
             parts.push(
@@ -115,6 +153,12 @@ impl Checked {
                 fence_untrusted("design_check", &lines.join("\n"))
             ));
         }
+        if !self.labels.is_empty() {
+            parts.push(format!(
+                "Use the names of the contract. Fix each of these:\n{}",
+                fence_untrusted("design_labels", &self.labels.join("\n"))
+            ));
+        }
         parts.push(render_findings_for_model(&self.findings));
         parts.retain(|part| !part.is_empty());
         parts.join("\n\n")
@@ -130,7 +174,7 @@ impl<L: Llm> Run<L> {
         &self.tools.org
     }
 
-    fn cause(&self) -> Option<jobs::Abort> {
+    pub(super) fn cause(&self) -> Option<jobs::Abort> {
         *self.cause.borrow()
     }
 
@@ -142,10 +186,17 @@ impl<L: Llm> Run<L> {
             .map_err(internal)
     }
 
-    async fn report(&mut self, step: u32, label: &str) {
+    pub(super) async fn report(&mut self, step: u32, label: &str) {
         self.progress
             .report(&self.queue, self.job.id, step, label)
             .await;
+    }
+
+    pub(super) async fn save_contract(&self) -> Result<(), JobError> {
+        let contract = serde_json::to_value(&self.contract).map_err(internal)?;
+        data::save_contract(self.pool(), self.org(), self.tools.design, &contract)
+            .await
+            .map_err(internal)
     }
 
     pub(super) async fn files(&self) -> Result<BTreeMap<String, String>, JobError> {
@@ -154,13 +205,13 @@ impl<L: Llm> Run<L> {
             .map_err(internal)
     }
 
-    async fn revision(&self) -> Result<i32, JobError> {
+    pub(super) async fn revision(&self) -> Result<i32, JobError> {
         data::current_revision(self.pool(), self.org(), self.tools.design)
             .await
             .map_err(internal)
     }
 
-    async fn revisions(&self) -> Result<Vec<data::Revision>, JobError> {
+    pub(super) async fn revisions(&self) -> Result<Vec<data::Revision>, JobError> {
         data::revisions(self.pool(), self.org(), self.tools.design, self.job.id)
             .await
             .map_err(internal)
@@ -176,10 +227,10 @@ impl<L: Llm> Run<L> {
         self.tools.kind == "deck"
     }
 
-    /// Puts back what an earlier attempt of this job had done, so it goes on instead of starting over.
+    /// Reads what an earlier attempt of this job had done, so it goes on instead of starting over.
     pub(super) async fn restore(&mut self) -> Result<(), JobError> {
-        let mut stored: Vec<Message> = Vec::new();
         let mut seq = 0;
+        let mut prior = 0;
         loop {
             let events = self
                 .queue
@@ -191,28 +242,42 @@ impl<L: Llm> Run<L> {
             };
             seq = *last;
             for (_, data) in &events {
-                if data["type"] == CHECKPOINT {
-                    let messages: Vec<Message> =
-                        serde_json::from_value(data["messages"].clone()).map_err(internal)?;
-                    stored.extend(messages);
+                let number = |key: &str| data[key].as_u64().and_then(|n| usize::try_from(n).ok());
+                match data["type"].as_str() {
+                    Some("usage") => prior += data["totalTokens"].as_u64().unwrap_or(0),
+                    Some(BUDGET_EVENT) => self.llm.warned.store(true, Ordering::Relaxed),
+                    Some(PLAN_EVENT) => self.plan = serde_json::from_value(data.clone()).ok(),
+                    Some(SCREEN_DONE_EVENT) => {
+                        self.done
+                            .extend(number("screen").and_then(|n| n.checked_sub(1)));
+                    }
+                    Some(CHECKPOINT) => {
+                        let messages: Vec<Message> =
+                            serde_json::from_value(data["messages"].clone()).map_err(internal)?;
+                        self.stored
+                            .entry(number("segment"))
+                            .or_default()
+                            .extend(messages);
+                    }
+                    _ => {}
                 }
             }
         }
-        if stored.is_empty() {
-            return Ok(());
-        }
-        for call in stored.iter().flat_map(|message| &message.tool_calls) {
+        self.llm.prior = prior;
+        for call in self
+            .stored
+            .values()
+            .flatten()
+            .flat_map(|message| &message.tool_calls)
+        {
             if REPLAYED.contains(&call.name.as_str()) {
                 prdm_agent::dispatch(&self.tools, &call.name, &call.arguments_json).await;
             }
         }
-        self.saved.store(stored.len(), Ordering::Relaxed);
-        self.messages.extend(seal_replayed_history(stored));
-        self.messages.push(Message::user(RESUMED_NOTE));
         Ok(())
     }
 
-    fn caller(&self) -> Caller {
+    pub(super) fn caller(&self) -> Caller {
         Caller {
             agent: "designer",
             id: self.job.id.to_string(),
@@ -220,18 +285,26 @@ impl<L: Llm> Run<L> {
     }
 
     /// One pass of the model over the design, until it stops calling tools or the model fails.
-    async fn pass(&mut self, max_tokens: u64) -> (u64, Vec<Message>, bool) {
+    async fn pass(&mut self, max_tokens: u64) -> (Turn, Vec<Message>) {
+        let phases = self.llm.shared.options.phases;
+        let effort = phases.write;
+        let hooks = PassOptions(CallOptions {
+            phase: Some(self.phase),
+            reasoning_effort: Some(effort),
+            max_tokens: Some(phases.max_output),
+        });
         let base: Vec<Message> = self.messages[PINNED..].to_vec();
         let store = Store {
             queue: &self.queue,
             job: self.job.id,
             saved: &self.saved,
+            segment: self.segment,
             base: &base,
         };
         let input = LoopInput {
             llm: &self.llm,
             tools: &self.tools,
-            hooks: &(),
+            hooks: &hooks,
             checkpoint: &store,
             caller: self.caller(),
             messages: self.messages.clone(),
@@ -239,21 +312,24 @@ impl<L: Llm> Run<L> {
             limits: Limits {
                 max_iterations: MAX_ITERATIONS,
                 max_tokens_per_turn: max_tokens,
-                max_completion_tokens: MAX_COMPLETION_TOKENS,
+                max_completion_tokens: phases.max_output,
                 max_continuations: MAX_CONTINUATIONS,
+                // Nobody reads the last words of a design job.
+                closing_answer: false,
                 // The rules, the turn context and the brief: nothing else says what is being made.
                 pinned_messages: PINNED,
                 resend_step: Some(ResendStep {
                     tokens: 25_000,
                     messages: 16,
                 }),
+                final_answer_headroom: self.margins.headroom,
                 wrap_up: Some(WrapUp {
-                    below: WRAP_UP_BELOW,
+                    below: self.margins.wrap_up_below,
                     content: WRAP_UP_NOTE.to_owned(),
                 }),
                 ..Limits::default()
             },
-            reasoning_effort: None,
+            reasoning_effort: Some(effort),
             signal: self.loop_signal.clone(),
             side: Meter::default(),
         };
@@ -287,51 +363,130 @@ impl<L: Llm> Run<L> {
             failed
         };
         let (result, failed) = tokio::join!(looping, reading);
-        (result.charged_tokens, result.new_messages, failed)
+        let turn = Turn {
+            charged: result.charged_tokens,
+            failed,
+            finish: result.finish_reason,
+        };
+        (turn, result.new_messages)
     }
 
     /// A pass, and once more if the model failed: what it had confirmed stays in the conversation.
-    async fn designer_turn(&mut self, max_tokens: u64) -> (u64, bool) {
+    async fn designer_turn(&mut self, max_tokens: u64) -> Turn {
         let mut charged = 0;
         let mut attempt = 0;
         loop {
-            let (spent, new_messages, failed) = self.pass(max_tokens.saturating_sub(charged)).await;
-            charged += spent;
+            let (mut turn, new_messages) = self.pass(max_tokens.saturating_sub(charged)).await;
+            charged += turn.charged;
+            turn.charged = charged;
             self.messages.extend(resendable(&new_messages));
             Store {
                 queue: &self.queue,
                 job: self.job.id,
                 saved: &self.saved,
+                segment: self.segment,
                 base: &self.messages[PINNED..],
             }
             .save(&[])
             .await;
             let over = attempt > 0
                 || self.loop_signal.aborted()
-                || self.llm.refused.load(Ordering::Relaxed);
-            if !failed || over {
-                return (charged, failed);
+                || self.llm.refused.load(Ordering::Relaxed)
+                // The answers were cut twice in a row: asking again would only be paid for.
+                || turn.finish == FinishReason::TruncatedTwice;
+            if !turn.failed || over {
+                return turn;
             }
             attempt += 1;
             tokio::select! {
                 () = tokio::time::sleep(self.llm.shared.options.retry_delay) => {}
-                () = self.signal.fired() => return (charged, true),
+                () = self.signal.fired() => return Turn { failed: true, ..turn },
             }
         }
     }
 
-    async fn check(&mut self, change: bool, since: i32) -> Result<Checked, JobError> {
+    /// The checks that need no model, over what the stage answers for.
+    #[allow(clippy::case_sensitive_file_extension_comparisons)] // as the store tells a screen
+    pub(super) async fn check(
+        &mut self,
+        stage: &Stage,
+        change: bool,
+        since: i32,
+    ) -> Result<Checked, JobError> {
         let files = self.files().await?;
+        let mut issues = match stage {
+            Stage::Whole => self.issues(&files, self.planned_screens()),
+            Stage::Screen(screen) => {
+                // The screens still to come are stood in for: a link to one is not broken.
+                let mut all = files.clone();
+                for other in self.planned_screens() {
+                    if other.path != screen.path {
+                        all.entry(other.path.clone())
+                            .or_insert_with(|| STAND_IN.to_owned());
+                    }
+                }
+                let mut found = self.issues(&all, std::slice::from_ref(screen));
+                found.retain(|issue| issue.path == screen.path);
+                found
+            }
+        };
+        issues.dedup_by(|a, b| a.path == b.path && a.code == b.code && a.message == b.message);
+        let mut findings = self.p0(&files);
+        // A change answers for what it touched, and for what it broke elsewhere.
+        let touched = if change {
+            self.touched(since).await?
+        } else {
+            None
+        };
+        if let Some((paths, before)) = &touched {
+            let old = self.issues(before, &[]);
+            issues.retain(|issue| paths.contains(&issue.path) || !old.contains(issue));
+            findings.retain(|finding| paths.contains(&finding.path));
+        }
+        if let Stage::Screen(screen) = stage {
+            findings.retain(|finding| finding.path == screen.path);
+        }
+        let labels = files
+            .iter()
+            .filter(|(path, _)| path.ends_with(".html"))
+            .filter(|(path, _)| match stage {
+                Stage::Whole => true,
+                Stage::Screen(screen) => **path == screen.path,
+            })
+            .filter(|(path, _)| {
+                touched
+                    .as_ref()
+                    .is_none_or(|(paths, _)| paths.contains(*path))
+            })
+            .flat_map(|(path, content)| label_problems(path, content, &self.contract))
+            .collect();
         Ok(Checked {
-            issues: validate_design(&borrowed(&files), self.deck()),
-            findings: self.p0(&files),
+            labels,
+            issues,
+            findings,
             unchanged: change && self.revision().await? == since,
         })
     }
 
+    /// What keeps the files from being delivered, planned screens that are missing among them.
+    fn issues(&self, files: &BTreeMap<String, String>, planned: &[Screen]) -> Vec<Issue> {
+        let mut issues = validate_design(&borrowed(files), self.deck());
+        for screen in planned {
+            if !files.contains_key(&screen.path) {
+                issues.push(Issue {
+                    path: screen.path.clone(),
+                    code: "missing_screen",
+                    message: "the planned screen was not written".to_owned(),
+                });
+            }
+        }
+        issues
+    }
+
     /// Writes, checks and corrects within `budget`.
-    async fn generate(
+    pub(super) async fn generate(
         &mut self,
+        stage: &Stage,
         change: bool,
         base: i32,
         budget: u64,
@@ -339,27 +494,42 @@ impl<L: Llm> Run<L> {
         let mut spent = 0;
         let mut correction = 0;
         loop {
-            let (charged, failed) = self.designer_turn(budget.saturating_sub(spent)).await;
+            self.attempt = correction;
+            let Turn {
+                charged,
+                failed,
+                finish,
+            } = self.designer_turn(budget.saturating_sub(spent)).await;
             spent += charged;
             let done = |failure, findings| Ok(Outcome::new(spent, failure, findings));
             // The runner settles a cancelled or stopped job by itself.
             if self.signal.aborted() {
                 return done(None, Vec::new());
             }
+            if finish == FinishReason::TruncatedTwice {
+                return done(Some(failure("output_cut_twice")), Vec::new());
+            }
             // A pass the lock refusals cut short is judged by what it left.
             if failed && !self.loop_signal.aborted() {
                 return done(Some(JobError::new("llm_error", true)), Vec::new());
             }
             self.report(3, "Revisando").await;
-            let checked = self.check(change, base).await?;
-            if checked.issues.is_empty() && checked.findings.is_empty() && !checked.unchanged {
+            let checked = self.check(stage, change, base).await?;
+            if checked.is_clean() {
                 return done(None, Vec::new());
             }
             // Nothing was written because what was asked is locked: asking again changes nothing.
             if checked.unchanged && !self.tools.memory().refused.is_empty() {
                 return done(Some(failure("element_locked")), Vec::new());
             }
-            let out = budget.saturating_sub(spent) < FINAL_ANSWER_HEADROOM;
+            // A pass that hit a limit is not asked to correct: what it left is judged as it is.
+            if let Some(cause) = stopped_short(finish) {
+                if !checked.issues.is_empty() || checked.unchanged {
+                    return done(Some(failure(cause)), Vec::new());
+                }
+                return done(None, checked.findings);
+            }
+            let out = budget.saturating_sub(spent) < self.margins.headroom;
             if correction >= MAX_CORRECTIONS || out || self.loop_signal.aborted() {
                 if !checked.issues.is_empty() {
                     let code = if out {
@@ -380,227 +550,15 @@ impl<L: Llm> Run<L> {
         }
     }
 
-    /// Puts the design back as `target` had it, unless a person changed it since.
-    async fn put_back(&self, target: i32, restored: &mut HashSet<i32>) -> bool {
-        let Ok(revisions) = self.revisions().await else {
-            return false;
-        };
-        let later: Vec<&data::Revision> = revisions.iter().filter(|r| r.number > target).collect();
-        if later.is_empty()
-            || later
-                .iter()
-                .any(|r| r.origin != "agent" && !restored.contains(&r.number))
-        {
-            return false;
-        }
-        let head = later.iter().map(|r| r.number).max();
-        match self.restore_revision(target, head).await {
-            Ok(revision) => {
-                restored.insert(revision);
-                true
-            }
-            Err(error) => {
-                tracing::error!(code = ?error.code(), "a design could not be put back after its review");
-                false
-            }
-        }
-    }
-
-    async fn restore_revision(&self, number: i32, head: Option<i32>) -> Result<i32, DesignError> {
+    pub(super) async fn restore_revision(
+        &self,
+        number: i32,
+        head: Option<i32>,
+    ) -> Result<i32, DesignError> {
         self.tools
             .store
             .restore_revision(self.tools.design, number, &self.job.requested_by, head)
             .await
-    }
-
-    /// One scoring of the design as it is now, with its screens when the model takes images.
-    async fn score(&self, max_tokens: u64) -> Result<Scored, JobError> {
-        let all = self.files().await?;
-        let sources: BTreeMap<String, String> = all
-            .iter()
-            .filter(|(path, _)| {
-                [".html", ".css", ".svg"]
-                    .iter()
-                    .any(|end| path.ends_with(end))
-            })
-            .map(|(path, content)| (path.clone(), content.clone()))
-            .collect();
-        let files = borrowed(&sources);
-        let contrast = check_contrast(&files);
-        let mut shots = if self.llm.shared.options.vision {
-            review::screenshots(&all, &self.tools.kind).await
-        } else {
-            Vec::new()
-        };
-        let drawn = shots.len();
-        let mut spent = 0;
-        loop {
-            let shown = shots.len();
-            let input = SubTurn {
-                system: review::system(shown > 0),
-                prompt: review::prompt(&files, &contrast, &self.rules, &self.about, &shots),
-                images: shots.drain(..).map(|shot| shot.image).collect(),
-                max_tokens: max_tokens.saturating_sub(spent),
-                max_iterations: 1,
-                max_completion_tokens: review::MAX_VERDICT_TOKENS
-                    .max(SUB_TURN_DEFAULT_COMPLETION_TOKENS),
-            };
-            let turn = run_sub_turn(&self.llm, &NoTools, input, &self.signal)
-                .instrument(self.caller().span())
-                .await
-                .map_err(internal)?;
-            spent += turn.charged_tokens;
-            // A provider that refuses the pictures still reads the source.
-            if turn.finish != SubTurnFinish::Error || shown == 0 {
-                return Ok(Scored {
-                    turn,
-                    spent,
-                    contrast,
-                    drawn,
-                    shown,
-                });
-            }
-        }
-    }
-
-    /// Keeps the best version and says how the review went. The findings are those of the version put
-    /// back, when one was.
-    async fn close_review(
-        &self,
-        verdict: Verdicts<'_>,
-        restored: &mut HashSet<i32>,
-    ) -> Result<Option<Vec<Finding>>, JobError> {
-        let Verdicts {
-            rounds,
-            versions,
-            screens,
-            stopped_by,
-        } = verdict;
-        // A correction that scored worse than an earlier version does not stay.
-        let found: Vec<usize> = versions.iter().map(|(_, f)| f.len()).collect();
-        let best = review::best_round(rounds, &found);
-        let kept = best + 1 < rounds.len() && self.put_back(versions[best].0, restored).await;
-        let marks: Vec<Value> = rounds.iter().map(review::Round::scores).collect();
-        let mut event = json!({
-            "type": "critique", "passed": stopped_by == "passed" && !kept,
-            "stoppedBy": stopped_by, "rounds": rounds.len(), "screens": screens, "scores": marks,
-        });
-        if kept {
-            event["kept"] = (best + 1).into();
-        }
-        self.emit(&event).await?;
-        Ok(kept.then(|| versions[best].1.clone()))
-    }
-
-    /// Scores a design that can already be delivered and has the designer fix what was found (R4.7).
-    /// Whatever fails here, the design stays as it last could be delivered.
-    async fn critique(
-        &mut self,
-        config: Critique,
-        delivered: Vec<Finding>,
-    ) -> Result<Outcome, JobError> {
-        let mut reviewer = 0;
-        let mut revisions_spent = 0;
-        let mut charged = 0;
-        let mut scored = 0;
-        let mut findings = delivered;
-        let mut deliverable = self.revision().await?;
-        // What each scoring looked at: the delivered design and then each correction.
-        let mut versions = vec![(deliverable, findings.clone())];
-        // The revisions the review itself put back: going back over one of them loses nobody's work.
-        let mut restored = HashSet::new();
-        let mut rounds: Vec<review::Round> = Vec::new();
-        let mut screens = 0;
-        self.report(3, "Revisando el diseño").await;
-        let stopped_by = loop {
-            if rounds.len() >= config.max_rounds {
-                break "max_rounds";
-            }
-            let Scored {
-                turn,
-                spent,
-                contrast,
-                drawn,
-                shown,
-            } = self
-                .score(config.max_tokens.saturating_sub(charged))
-                .await?;
-            charged += spent;
-            reviewer += spent;
-            screens = shown;
-            match turn.finish {
-                SubTurnFinish::TokenBudgetExceeded => break "max_tokens",
-                SubTurnFinish::Aborted => break "aborted",
-                SubTurnFinish::Error => break "error",
-                _ => {}
-            }
-            let Some(verdict) = review::parse_verdict(&turn.text) else {
-                break "unreadable";
-            };
-            let round = review::Round {
-                verdict,
-                contrast,
-                drawn,
-                screens,
-            };
-            let passed = round.passes();
-            let told = round.render_for_model();
-            rounds.push(round);
-            if passed {
-                break "passed";
-            }
-            if rounds.len() == config.max_rounds {
-                break "max_rounds";
-            }
-            if charged >= config.max_tokens {
-                break "max_tokens";
-            }
-            // The corrected design has to be scored again: what a scoring costs is kept for that.
-            scored += 1;
-            let budget = (config.max_tokens - charged)
-                .checked_sub(reviewer / scored + CLOSING_OVERRUN)
-                .filter(|budget| *budget >= MIN_REVISION);
-            let Some(budget) = budget else {
-                break "no_revision";
-            };
-            self.emit(&json!({ "type": "progress", "step": STEPS, "total": STEPS, "label": "Corrigiendo lo observado" }))
-                .await?;
-            self.messages.push(Message::user(told));
-            let outcome = self.generate(false, deliverable, budget).await?;
-            revisions_spent += outcome.charged;
-            charged += outcome.charged;
-            if self.signal.aborted() {
-                break "no_revision";
-            }
-            if outcome.failure.is_some() {
-                self.put_back(deliverable, &mut restored).await;
-                break "no_revision";
-            }
-            let revision = self.revision().await?;
-            // Nothing was changed: scoring the same source again would only be paid for.
-            if revision == deliverable {
-                break "no_revision";
-            }
-            deliverable = revision;
-            if !outcome.findings.is_empty() {
-                findings = outcome.findings;
-            }
-            versions.push((revision, findings.clone()));
-            self.emit(&json!({ "type": "progress", "step": STEPS, "total": STEPS, "label": "Revisando el diseño" }))
-                .await?;
-        };
-        if !self.signal.aborted() {
-            let verdict = Verdicts {
-                rounds: &rounds,
-                versions: &versions,
-                screens,
-                stopped_by,
-            };
-            if let Some(best) = self.close_review(verdict, &mut restored).await? {
-                findings = best;
-            }
-        }
-        Ok(Outcome::new(reviewer + revisions_spent, None, findings))
     }
 
     /// What a job that did not succeed leaves behind. With `deliver`, the latest complete revision it
@@ -624,9 +582,10 @@ impl<L: Llm> Run<L> {
         }
         let latest = revisions.first().map(|r| r.number);
         if deliver {
-            for revision in written {
+            for revision in &written {
                 let files = data::files_of(pool, org, design, revision).await?;
-                if !validate_design(&borrowed(&files), self.deck()).is_empty() {
+                // A planned design is delivered only with all its screens.
+                if !self.issues(&files, self.planned_screens()).is_empty() {
                     continue;
                 }
                 if Some(revision.number) != latest {
@@ -636,11 +595,18 @@ impl<L: Llm> Run<L> {
             }
         }
         let current = data::files(pool, org, design).await?;
-        let unfinished = validate_design(&borrowed(&current), false)
-            .iter()
-            .any(|i| i.code == "no_screen" || i.code == "incomplete_document");
-        if !unfinished {
+        if !unfinished_in(&current) {
             return Ok(false);
+        }
+        // The screens finished before this one stay: back to the last time nothing was half written.
+        for revision in written {
+            if Some(revision.number) == latest {
+                continue;
+            }
+            if !unfinished_in(&data::files_of(pool, org, design, revision).await?) {
+                self.restore_revision(revision.number, latest).await?;
+                return Ok(false);
+            }
         }
         if revisions.iter().any(|r| r.number == first - 1) {
             self.restore_revision(first - 1, latest).await?;
@@ -661,7 +627,7 @@ impl<L: Llm> Run<L> {
     }
 
     /// Whether a complete version was delivered; a salvage that is refused leaves the job as it ended.
-    async fn try_salvage(&self, deliver: bool) -> bool {
+    pub(super) async fn try_salvage(&self, deliver: bool) -> bool {
         self.salvage(deliver).await.unwrap_or_else(|error| {
             tracing::error!(code = ?error.code(), "a design could not be put back after its job failed");
             false
@@ -693,24 +659,64 @@ impl<L: Llm> Run<L> {
         Ok(Outcome::new(made.charged, None, findings))
     }
 
-    /// The generation and then its review, within `budget`.
-    pub(super) async fn produce(&mut self, asked: &Request, base: i32, budget: u64) -> Outcome {
+    /// Plans a new design before it is written. A change has no plan, and a job that an earlier attempt
+    /// or version started writing as one piece goes on as it was.
+    async fn planned(&mut self, change: bool) -> Result<Outcome, JobError> {
+        let started = !self.stored.is_empty();
+        let mut made = Outcome::new(0, None, Vec::new());
+        if !change && !started && self.plan.is_none() {
+            let (spent, failure) = self.make_plan(self.left_of_total(0)).await?;
+            made = Outcome::new(spent, failure, Vec::new());
+        }
+        self.phase = "write";
+        Ok(made)
+    }
+
+    /// Writes the planned screens one by one, or the whole request as one piece without a plan.
+    async fn write(&mut self, change: bool, base: i32) -> Result<Outcome, JobError> {
+        let planning = self.planned(change).await?;
+        if planning.failure.is_some() || self.signal.aborted() {
+            return Ok(planning);
+        }
+        self.set_frame().await?;
+        if self.plan.is_some() {
+            return self.write_screens(base, planning.charged).await;
+        }
+        let ask = if change {
+            self.change_ask().await?
+        } else {
+            with_contract(&self.ask, &self.contract)
+        };
+        self.open_segment(None, ask);
+        let left = self.left_of_total(planning.charged);
+        let mut made = self.generate(&Stage::Whole, change, base, left).await?;
+        made.charged += planning.charged;
+        Ok(made)
+    }
+
+    /// The generation and then its review, within what was reserved.
+    pub(super) async fn produce(&mut self, asked: &Request, base: i32) -> Outcome {
         let made = async {
-            let made = self.generate(asked.change, base, budget).await?;
+            let made = self.write(asked.change, base).await?;
             let made = self.settle(made).await?;
             if made.failure.is_some() || self.signal.aborted() {
                 return Ok(made);
             }
             let (mut charged, mut findings) = (made.charged, made.findings);
-            if let Some(config) = self.llm.shared.options.critique {
+            // A change is not reviewed: only a new design is.
+            if let Some(config) = self.llm.shared.options.critique.filter(|_| !asked.change) {
                 let config = Critique {
-                    max_tokens: config.max_tokens.min(budget.saturating_sub(charged)),
+                    max_tokens: config.max_tokens.min(self.left_of_total(charged)),
                     ..config
                 };
                 // Whatever fails here, the design stays delivered.
                 if let Ok(reviewed) = self.critique(config, findings.clone()).await {
                     charged += reviewed.charged;
                     findings = reviewed.findings;
+                    // The design stays as it was delivered, and the job says why it stopped.
+                    if reviewed.failure.is_some() {
+                        return Ok(Outcome::new(charged, reviewed.failure, Vec::new()));
+                    }
                 } else {
                     tracing::error!("the design could not be reviewed");
                 }
@@ -730,7 +736,7 @@ impl<L: Llm> Run<L> {
             Ok::<_, JobError>(Outcome::new(charged, None, Vec::new()))
         }
         .await;
-        // What was spent is not known: the whole reservation stands.
-        made.unwrap_or_else(|error| Outcome::new(budget, Some(error), Vec::new()))
+        // An error of ours costs what the calls cost, not the whole reservation.
+        made.unwrap_or_else(|error| Outcome::new(self.llm.spent(), Some(error), Vec::new()))
     }
 }

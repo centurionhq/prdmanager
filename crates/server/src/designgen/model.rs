@@ -3,7 +3,7 @@
 use std::{
     collections::HashMap,
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         Arc, Mutex, PoisonError,
     },
     time::Instant,
@@ -16,6 +16,7 @@ use prdm_agent::{
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::budget::BUDGET_EVENT;
 use super::job::{may_design, Shared, CHECKPOINT, STEPS};
 use crate::jobs::Queue;
 
@@ -30,7 +31,45 @@ pub(super) struct Recorded<L> {
     pub(super) user: String,
     pub(super) calls: AtomicUsize,
     pub(super) refused: AtomicBool,
+    /// What earlier attempts of the job spent.
+    pub(super) prior: u64,
+    /// The budget of the job over all its attempts.
+    pub(super) total: AtomicU64,
+    /// Whether the person was told that the budget is running out.
+    pub(super) warned: AtomicBool,
     pub(super) usages: Mutex<Vec<Usage>>,
+}
+
+impl<L> Recorded<L> {
+    pub(super) fn usages(&self) -> Vec<Usage> {
+        self.usages
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// What the provider reported of this attempt.
+    pub(super) fn spent(&self) -> u64 {
+        self.usages().iter().map(|usage| usage.total_tokens).sum()
+    }
+
+    /// Says once, at 80 % of the budget, that it is running out.
+    async fn warn_budget(&self) {
+        let (used, budget) = (
+            self.prior + self.spent(),
+            self.total.load(Ordering::Relaxed),
+        );
+        if budget == 0
+            || used.saturating_mul(5) < budget.saturating_mul(4)
+            || self.warned.swap(true, Ordering::Relaxed)
+        {
+            return;
+        }
+        let data = json!({ "type": BUDGET_EVENT, "used": used, "budget": budget });
+        if self.queue.append_event(self.job, &data).await.is_err() {
+            tracing::error!("a design job could not say its budget is running out");
+        }
+    }
 }
 
 impl<L: Llm> Llm for Recorded<L> {
@@ -101,6 +140,7 @@ impl<L: Llm> Llm for Recorded<L> {
         if self.queue.append_event(self.job, &data).await.is_err() {
             tracing::error!("a design job could not record a call");
         }
+        self.warn_budget().await;
     }
 }
 
@@ -109,6 +149,8 @@ pub(super) struct Store<'a> {
     pub(super) queue: &'a Queue,
     pub(super) job: Uuid,
     pub(super) saved: &'a AtomicUsize,
+    /// The part of the job the messages are of, so only its own are restored.
+    pub(super) segment: Option<usize>,
     /// What the run already holds after the pinned messages.
     pub(super) base: &'a [Message],
 }
@@ -136,7 +178,10 @@ impl Checkpoint for Store<'_> {
         if transcript.len() <= saved {
             return;
         }
-        let data = json!({ "type": CHECKPOINT, "messages": &transcript[saved..] });
+        let mut data = json!({ "type": CHECKPOINT, "messages": &transcript[saved..] });
+        if let Some(segment) = self.segment {
+            data["segment"] = segment.into();
+        }
         // Losing it only costs a retry.
         if self.queue.append_event(self.job, &data).await.is_ok() {
             self.saved.store(transcript.len(), Ordering::Relaxed);

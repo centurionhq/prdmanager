@@ -1,20 +1,26 @@
 //! Design generation (SDD-141, SDD-142): the jobs of the `design` lane, over the loop of `prdm-agent`.
 //! Off unless `PRDM_RUST_JOB_LANES` names `design`; the Node server reads it too and leaves the lane alone.
 
+mod budget;
+mod change;
 pub mod content;
+mod critique;
 mod data;
+mod frame;
 mod job;
 mod model;
+mod plan;
 pub mod prompt;
 mod review;
 mod run;
+mod screens;
 mod tools;
 pub(crate) use tools::code;
 
 use std::{sync::Arc, time::Duration};
 
-pub use job::{handler, Critique, Options};
-use prdm_agent::deepseek;
+pub use job::{handler, Critique, Options, Phases};
+use prdm_agent::{deepseek, ReasoningEffort};
 
 use crate::{
     jobs::{rust_lanes, Lane, LaneOwner, Runner, RunnerOptions, RUST_LANES_VAR},
@@ -30,9 +36,11 @@ pub(crate) struct Settings {
     base_url: Option<String>,
     model: Option<String>,
     quotas: Limits,
-    reservation: i64,
+    screen_budget: u64,
+    change_budget: u64,
     concurrency: i32,
     critique: Option<Critique>,
+    phases: Phases,
 }
 
 impl Settings {
@@ -82,15 +90,40 @@ impl Settings {
                 max_rounds: rounds.parse().unwrap_or(2),
                 max_tokens: u64::try_from(tokens).unwrap_or_default(),
             });
+        let effort = |name: &str, default: ReasoningEffort| {
+            Ok::<_, String>(
+                match one_of(name, &["default", "none", "low", "high", "max"], "default")?.as_str()
+                {
+                    "none" => ReasoningEffort::None,
+                    "low" => ReasoningEffort::Low,
+                    "high" => ReasoningEffort::High,
+                    "max" => ReasoningEffort::Max,
+                    _ => default,
+                },
+            )
+        };
+        let standard = Phases::default();
+        let max_output = positive(
+            "PRDM_DESIGN_MAX_OUTPUT_TOKENS",
+            i64::try_from(standard.max_output).unwrap_or(i64::MAX),
+        )?;
+        let phases = Phases {
+            plan: effort("PRDM_DESIGN_EFFORT_PLAN", standard.plan)?,
+            write: effort("PRDM_DESIGN_EFFORT_WRITE", standard.write)?,
+            critique: effort("PRDM_DESIGN_EFFORT_CRITIQUE", standard.critique)?,
+            max_output: u64::try_from(max_output).unwrap_or(standard.max_output),
+        };
         Ok(Some(Arc::new(Self {
             api_key,
             base_url: var("DEEPSEEK_BASE_URL"),
             model: var("DEEPSEEK_MODEL"),
             quotas,
-            reservation: positive("PRDM_AGENT_DESIGN_RESERVATION_TOKENS", 250_000)?,
+            screen_budget: positive("PRDM_DESIGN_SCREEN_TOKENS", 400_000)?.unsigned_abs(),
+            change_budget: positive("PRDM_DESIGN_CHANGE_TOKENS", 150_000)?.unsigned_abs(),
             concurrency: i32::try_from(positive("PRDM_DESIGN_JOB_CONCURRENCY", 1)?)
                 .map_err(|_| "PRDM_DESIGN_JOB_CONCURRENCY must be a positive integer")?,
             critique,
+            phases,
         })))
     }
 }
@@ -118,8 +151,10 @@ pub(crate) async fn start(api: &crate::state::Settings) {
         model: llm.model().to_owned(),
         vision: llm.takes_images(),
         quotas: settings.quotas,
-        reservation: settings.reservation,
+        screen_budget: settings.screen_budget,
+        change_budget: settings.change_budget,
         critique: settings.critique,
+        phases: settings.phases,
         retry_delay: RETRY_DELAY,
     };
     let pool = AppState::new(api, false).pool().clone();

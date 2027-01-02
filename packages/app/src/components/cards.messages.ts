@@ -49,6 +49,26 @@ export const cardMessages = defineMessages({
         title: 'El diseño no pasó la comprobación',
         body: 'Quedó algo que no se puede mostrar, como un recurso externo, y el agente no pudo quitarlo. El documento no cambió.',
       },
+      output_cut_twice: {
+        title: 'El diseñador se cortó dos veces seguidas',
+        body: 'Sus respuestas superaron el límite de salida dos veces y se detuvo para no gastar de más. Lo terminado quedó guardado. Pedí una parte más chica.',
+      },
+      output_cut: {
+        title: 'El diseño quedó incompleto',
+        body: 'Las respuestas se cortaron demasiadas veces. Lo terminado quedó guardado. Pedí una parte más chica.',
+      },
+      max_iterations: {
+        title: 'El diseño quedó incompleto',
+        body: 'El diseñador llegó al máximo de pasos sin terminar. Lo terminado quedó guardado. Pedí una parte más chica.',
+      },
+      screens_left_out: {
+        title: 'No entraron todas las pantallas',
+        body: 'El cupo de diseño de hoy no alcanzaba para todas. Las terminadas quedaron guardadas: pedí las que faltan más adelante.',
+      },
+      job_budget_exceeded: {
+        title: 'Se agotó el presupuesto del diseño',
+        body: 'Lo terminado quedó guardado. Pedí lo que falta por partes.',
+      },
       element_locked: {
         title: 'Lo pedido está bloqueado',
         body: 'El cambio tocaba un elemento que alguien bloqueó, así que no se hizo. Desbloquealo para cambiarlo.',
@@ -141,6 +161,26 @@ export const cardMessages = defineMessages({
         title: 'The design didn’t pass the check',
         body: 'Something that can’t be shown, such as an external resource, was left in and the agent couldn’t remove it. The document didn’t change.',
       },
+      output_cut_twice: {
+        title: 'The designer was cut off twice in a row',
+        body: 'Its answers went over the output limit twice, so it stopped before spending more. What was finished is saved. Ask for a smaller part.',
+      },
+      output_cut: {
+        title: 'The design was left unfinished',
+        body: 'The answers were cut off too many times. What was finished is saved. Ask for a smaller part.',
+      },
+      max_iterations: {
+        title: 'The design was left unfinished',
+        body: 'The designer reached its step limit before finishing. What was finished is saved. Ask for a smaller part.',
+      },
+      screens_left_out: {
+        title: 'Not every screen fit',
+        body: 'Today’s design quota was not enough for all of them. The finished ones are saved: ask for the rest later.',
+      },
+      job_budget_exceeded: {
+        title: 'The design used up its budget',
+        body: 'What was finished is saved. Ask for what is missing in parts.',
+      },
       element_locked: {
         title: 'What you asked for is locked',
         body: 'The change touched an element someone locked, so it wasn’t made. Unlock it to change it.',
@@ -231,6 +271,26 @@ export const cardMessages = defineMessages({
       validation_failed: {
         title: '设计未通过检查',
         body: '其中残留了无法显示的内容（例如外部资源），智能体未能移除。文档未发生变化。',
+      },
+      output_cut_twice: {
+        title: '设计器连续两次被截断',
+        body: '回答连续两次超出输出上限，为避免继续消耗已停止。已完成的内容已保存。请缩小请求范围。',
+      },
+      output_cut: {
+        title: '设计未完成',
+        body: '回答被截断的次数过多。已完成的内容已保存。请缩小请求范围。',
+      },
+      max_iterations: {
+        title: '设计未完成',
+        body: '设计器达到步数上限仍未完成。已完成的内容已保存。请缩小请求范围。',
+      },
+      screens_left_out: {
+        title: '并非所有页面都能生成',
+        body: '今天的设计额度不足以生成全部页面。已完成的页面已保存，其余请稍后再提出。',
+      },
+      job_budget_exceeded: {
+        title: '设计预算已用完',
+        body: '已完成的内容已保存。请分批提出剩余部分。',
       },
       element_locked: {
         title: '请求涉及的内容已锁定',

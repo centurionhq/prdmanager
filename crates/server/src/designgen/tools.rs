@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{content::System, data};
+use super::{content::System, data, frame::Frame, plan::PLAN_TOOL};
 use crate::{
     agent::{document, schema},
     design::{
@@ -46,6 +46,29 @@ static DEFINITIONS: LazyLock<Vec<Definition>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../shared/design-job-tools.json"))
         .expect("design-job-tools.json is generated")
 });
+
+fn spec(d: &Definition) -> ToolSpec {
+    ToolSpec {
+        definition: ToolDefinition {
+            name: d.name.clone(),
+            description: d.description.clone(),
+            parameters: d.parameters.clone(),
+        },
+        writes: d.writes,
+        // A saved plan ends its call: nothing more is asked of the planner.
+        terminal: d.name == PLAN_TOOL,
+        max_output_bytes: d.max_output_bytes,
+    }
+}
+
+/// What the planning call may do.
+pub(crate) fn plan_specs() -> Vec<ToolSpec> {
+    DEFINITIONS
+        .iter()
+        .filter(|d| d.name == PLAN_TOOL || d.name == "read_document")
+        .map(spec)
+        .collect()
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -200,8 +223,14 @@ impl Ledger {
 #[derive(Default)]
 pub(crate) struct Memory {
     ledger: Ledger,
+    /// A change may write without loading a skill.
+    skill_optional: bool,
     writes: usize,
     refusals: usize,
+    /// What the screens are framed with as they are saved.
+    pub frame: Frame,
+    /// Locked blocks of the frame that were left as they were: not the model's refusals.
+    pub kept: BTreeMap<String, LockedElement>,
     /// What a person locked and the designer tried to change.
     pub refused: BTreeMap<String, LockedElement>,
     /// The comments the model says it resolved.
@@ -240,6 +269,7 @@ pub(crate) struct Scope {
     pub request: String,
     pub conversation: Option<Uuid>,
     pub document: Option<Uuid>,
+    pub change: bool,
 }
 
 impl JobTools {
@@ -258,18 +288,10 @@ impl JobTools {
     ) -> Self {
         let specs = DEFINITIONS
             .iter()
+            .filter(|d| d.name != PLAN_TOOL)
             .filter(|d| d.name != "read_document" || scope.document.is_some())
             .filter(|d| d.name != "report_resolved_comments" || !comments.is_empty())
-            .map(|d| ToolSpec {
-                definition: ToolDefinition {
-                    name: d.name.clone(),
-                    description: d.description.clone(),
-                    parameters: d.parameters.clone(),
-                },
-                writes: d.writes,
-                terminal: false,
-                max_output_bytes: d.max_output_bytes,
-            })
+            .map(spec)
             .collect();
         Self {
             pool,
@@ -289,6 +311,7 @@ impl JobTools {
             stop,
             memory: Mutex::new(Memory {
                 writes,
+                skill_optional: scope.change,
                 ..Memory::default()
             }),
             specs,
@@ -418,7 +441,7 @@ impl JobTools {
     /// Before anything is written: the skill was read and the job may still write.
     fn claim_write(&self) -> Result<Author, ToolError> {
         let mut memory = self.memory();
-        if let Some(blocker) = memory.ledger.blocker() {
+        if let Some(blocker) = memory.ledger.blocker().filter(|_| !memory.skill_optional) {
             return Err(refused("skill_not_read", blocker));
         }
         memory.writes += 1;
@@ -502,28 +525,27 @@ impl JobTools {
         }
         let author = self.claim_write()?;
         let (store, design) = (&self.store, self.design);
+        let piece = if name == "patch_design_file" {
+            text(input, "replacement")
+        } else {
+            text(input, "content")
+        };
+        let piece = self
+            .framed(path, piece)
+            .await
+            .map_err(|error| self.store_error(error))?;
         let written = match name {
-            "create_design_file" => {
-                store
-                    .write_file(design, path, text(input, "content"), None, &author)
-                    .await
-            }
+            "create_design_file" => store.write_file(design, path, &piece, None, &author).await,
             "append_design_file" => {
                 store
-                    .append_file(
-                        design,
-                        path,
-                        text(input, "content"),
-                        version(input),
-                        &author,
-                    )
+                    .append_file(design, path, &piece, version(input), &author)
                     .await
             }
             "patch_design_file" => {
                 let replace = Patch {
                     path: path.to_owned(),
                     expected_text: text(input, "expectedText").to_owned(),
-                    replacement: text(input, "replacement").to_owned(),
+                    replacement: piece,
                     occurrence: whole(&input["occurrence"]).and_then(|n| usize::try_from(n).ok()),
                 };
                 store
@@ -559,7 +581,7 @@ impl JobTools {
             })
     }
 
-    fn load_skill(&self, input: &Value) -> Result<Value, ToolError> {
+    pub(super) fn load_skill(&self, input: &Value) -> Result<Value, ToolError> {
         let Some(id) = input["skill"].as_str() else {
             return Ok(json!({ "skills": self.skills.index() }));
         };

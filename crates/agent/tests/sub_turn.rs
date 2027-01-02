@@ -3,27 +3,31 @@
 use std::{collections::VecDeque, sync::Mutex};
 
 use prdm_agent::{
-    review_document, run_sub_turn, Abort, ChatRequest, Llm, LlmEvent, LlmFinish, ReviewRule,
-    Signal, SubTurn, SubTurnFinish, TerminalTool, ToolCall, ToolDefinition, ToolError, ToolSpec,
-    Tools, Usage, DEFAULT_MAX_OUTPUT_BYTES,
+    review_document, run_sub_turn, Abort, ChatRequest, Llm, LlmEvent, LlmFinish, ReasoningEffort,
+    ReviewRule, Signal, SubTurn, SubTurnFinish, TerminalTool, ToolCall, ToolDefinition, ToolError,
+    ToolSpec, Tools, Usage, DEFAULT_MAX_OUTPUT_BYTES,
 };
 use serde_json::{json, Value};
 
-struct Scripted(Mutex<VecDeque<Vec<LlmEvent>>>);
+struct Scripted(
+    Mutex<VecDeque<Vec<LlmEvent>>>,
+    Mutex<Vec<Option<ReasoningEffort>>>,
+);
 
 impl Scripted {
     fn new(replies: impl IntoIterator<Item = Vec<LlmEvent>>) -> Self {
-        Self(Mutex::new(replies.into_iter().collect()))
+        Self(Mutex::new(replies.into_iter().collect()), Mutex::default())
     }
 }
 
 impl Llm for Scripted {
     async fn stream_chat(
         &self,
-        _: ChatRequest<'_>,
+        request: ChatRequest<'_>,
         _: &Signal,
         emit: &mut (dyn FnMut(LlmEvent) + Send),
     ) {
+        self.1.lock().unwrap().push(request.reasoning_effort);
         let reply = self
             .0
             .lock()
@@ -97,6 +101,8 @@ fn input(max_tokens: u64) -> SubTurn {
         max_tokens,
         max_iterations: 3,
         max_completion_tokens: 8_000,
+        reasoning_effort: Some(ReasoningEffort::Low),
+        phase: Some("critique"),
     }
 }
 
@@ -137,4 +143,35 @@ async fn a_review_keeps_only_what_quotes_the_document() {
     assert_eq!(findings[0].rule, ReviewRule::InventedMetric);
     assert_eq!(review.tokens, 100);
     assert!(review_document(&llm, "x", &signal).await.findings.is_none());
+}
+
+fn cut() -> Vec<LlmEvent> {
+    vec![LlmEvent::Done {
+        finish_reason: LlmFinish::Length,
+    }]
+}
+
+#[tokio::test]
+async fn a_cut_answer_is_asked_again_without_reasoning_and_the_second_cut_ends_it() {
+    let (_abort, signal) = Abort::new();
+    let llm = Scripted::new([cut(), says("shorter")]);
+    let mut asked = input(100_000);
+    asked.max_iterations = 1;
+    let result = run_sub_turn(&llm, &Look::new(false), asked.clone(), &signal)
+        .await
+        .unwrap();
+    assert_eq!(
+        (result.finish, result.text.as_str()),
+        (SubTurnFinish::Stop, "shorter")
+    );
+    assert_eq!(
+        *llm.1.lock().unwrap(),
+        [Some(ReasoningEffort::Low), Some(ReasoningEffort::None)]
+    );
+
+    let llm = Scripted::new([cut(), cut()]);
+    let result = run_sub_turn(&llm, &Look::new(false), asked, &signal)
+        .await
+        .unwrap();
+    assert_eq!(result.finish, SubTurnFinish::TruncatedTwice);
 }
