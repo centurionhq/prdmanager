@@ -228,3 +228,41 @@ async fn confirming_a_card_that_only_queues_does_not_call_the_model() {
     assert_eq!((reply.0.as_str(), &reply.1), ("assistant", &said));
     assert_eq!(reply.3.as_deref(), Some("stop"));
 }
+
+/// What the server told the model of this turn, in its last call.
+fn turn_block(setup: &Setup) -> String {
+    let asked = setup.model.asked.lock().unwrap();
+    asked.last().unwrap()["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|message| message["content"].as_str())
+        .rfind(|content| content.starts_with("State of this turn"))
+        .expect("a turn block")
+        .to_owned()
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres, FalkorDB and node"]
+async fn the_turn_says_how_the_job_of_each_design_stands() {
+    let setup = gateway().await;
+    let conversation = conversation(&setup).await;
+    setup.say(vec![Reply::Calls(vec![design_proposal("Pedidos")])]);
+    let asked = turn(&setup, &conversation, &json!({ "message": "diseñalo" })).await;
+    confirm(&setup, &conversation, &asked).await;
+
+    turn(&setup, &conversation, &json!({ "message": "¿cómo va?" })).await;
+    let block = turn_block(&setup);
+    assert!(block.contains(r#""job":{"status":"queued"}"#), "{block}");
+
+    sqlx::query("UPDATE agent_jobs SET status = 'failed', error_code = 'provider_error'")
+        .execute(&setup.pool)
+        .await
+        .unwrap();
+    turn(&setup, &conversation, &json!({ "message": "¿y ahora?" })).await;
+    let block = turn_block(&setup);
+    assert!(
+        block.contains(r#""job":{"status":"failed","error":"provider_error"}"#),
+        "{block}"
+    );
+}
