@@ -14,8 +14,28 @@ import { request } from './request.js';
 const count = z.number().int().nonnegative();
 
 export const designJobViewSchema = designJobSchema.extend({
-  /** The step being done, when the job reports one. */
-  progress: z.object({ step: count, total: z.number().int().positive(), label: z.string().max(200) }).optional(),
+  /** The step being done, when the job reports one. An older server sends only the step and its label. */
+  progress: z
+    .object({
+      step: count,
+      total: z.number().int().positive(),
+      label: z.string().max(200),
+      phase: z.enum(['planning', 'screen', 'checking', 'critique', 'change']).optional(),
+      screen: z.number().int().positive().optional(),
+      screens: z.number().int().positive().optional(),
+      file: z.string().max(200).optional(),
+      /** A cut answer is being retried. */
+      cut: z.boolean().optional(),
+    })
+    .optional(),
+  /** Tokens spent by the job over what it may spend. */
+  usage: z.object({ used: count, budget: count }).optional(),
+  /** The screens the job left written. */
+  saved: z.array(z.string().max(200)).max(200).optional(),
+  /** Of a cancelled job: what became of what it wrote. */
+  written: z.enum(['none', 'undecided', 'kept', 'discarded', 'keep_only']).optional(),
+  /** The design had no revision before this job. */
+  designIsNew: z.boolean().optional(),
 });
 export type DesignJobView = z.infer<typeof designJobViewSchema>;
 
@@ -94,6 +114,11 @@ export function cancelDesignJob(orgSlug: string, projectSlug: string, jobId: str
 
 export function retryDesignJob(orgSlug: string, projectSlug: string, jobId: string): Promise<void> {
   return actOnJob(orgSlug, projectSlug, jobId, 'retry');
+}
+
+/** Keeps or discards what a cancelled job wrote; 409 once the design moved on and it cannot be discarded. */
+export async function settleDesignJob(orgSlug: string, projectSlug: string, jobId: string, action: 'keep' | 'discard'): Promise<void> {
+  await request<unknown>(`${projectApiPath(orgSlug, projectSlug)}/design-jobs/${encodeURIComponent(jobId)}/written`, { method: 'POST', body: { action } });
 }
 
 /** Back and forth over the revisions (WO-949). `expectedRevision` refuses it (409) if the design moved on. */
