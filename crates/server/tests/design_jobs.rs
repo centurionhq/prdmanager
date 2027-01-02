@@ -599,9 +599,10 @@ async fn a_dead_attempt_does_not_keep_the_quota() {
         .await
         .unwrap()
         .unwrap();
-    let held = json!({ "type": "reservation", "day": today.to_string(), "tokens": 400_000 });
+    let dead = Uuid::from_u128(7);
+    let held = quotas::reservation_event(dead, today, 400_000);
     queue.append_event(job.id, &held).await.unwrap();
-    let spent = json!({ "type": "usage", "totalTokens": 500 });
+    let spent = json!({ "type": "usage", "holder": dead, "totalTokens": 500 });
     queue.append_event(job.id, &spent).await.unwrap();
     let llm = scripted(vec![
         plans(),
@@ -614,6 +615,13 @@ async fn a_dead_attempt_does_not_keep_the_quota() {
     assert_eq!(status, "succeeded", "{events:?}");
     let (_, design) = quotas::usage(&pool, "o1", today).await.unwrap();
     assert_eq!(design, 500 + 5 * 110);
+
+    // The dead one comes back to settle: it was settled for it, and nothing moves.
+    let none = quotas::Breakdown::default();
+    quotas::settle_job(&pool, "o1", job.id, Some(dead), Some(500), none)
+        .await
+        .unwrap();
+    assert_eq!(quotas::usage(&pool, "o1", today).await.unwrap().1, design);
 }
 
 /// A request to rename a menu entry stays renamed, here and on the screens it did not write.

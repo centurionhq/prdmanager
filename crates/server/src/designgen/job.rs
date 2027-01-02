@@ -477,6 +477,7 @@ async fn prepare<L: Llm>(
             shared: shared.clone(),
             queue: queue.clone(),
             job: job.id,
+            holder: Uuid::new_v4(),
             org,
             project,
             user: job.requested_by.clone(),
