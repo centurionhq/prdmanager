@@ -596,6 +596,25 @@ async fn screens_remade_have_to_be_written() {
     assert_eq!(code.as_deref(), Some("llm_error"));
 }
 
+/// What the claim does to a job whose last attempt died.
+async fn interrupted(pool: &sqlx::PgPool, job: Uuid, at: chrono::DateTime<chrono::Utc>) {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.org_id', 'o1', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE agent_jobs SET status = 'failed', error_code = 'interrupted', finished_at = $2 \
+         WHERE id = $1",
+    )
+    .bind(job)
+    .bind(at)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
 /// A process that died holding its reservation: the attempt that takes over gives it back.
 #[tokio::test]
 #[ignore = "needs Postgres"]
@@ -668,19 +687,16 @@ async fn a_dead_attempt_does_not_keep_the_quota() {
         .unwrap();
     let held = quotas::reservation_event(dead, today, 400_000);
     queue.append_event(dead_end.id, &held).await.unwrap();
-    let mut tx = pool.begin().await.unwrap();
-    sqlx::query("SELECT set_config('app.org_id', 'o1', true)")
-        .execute(&mut *tx)
-        .await
-        .unwrap();
-    sqlx::query(
-        "UPDATE agent_jobs SET status = 'failed', error_code = 'interrupted' WHERE id = $1",
+    // Ended before the day it cannot hold it, and is not looked at.
+    interrupted(
+        &pool,
+        dead_end.id,
+        chrono::Utc::now() - chrono::Duration::days(1),
     )
-    .bind(dead_end.id)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
+    .await;
+    quotas::settle_ended(&pool, "o1", today).await.unwrap();
+    assert!(quotas::usage(&pool, "o1", today).await.unwrap().1 > design);
+    interrupted(&pool, dead_end.id, chrono::Utc::now()).await;
     for _ in 0..2 {
         quotas::settle_ended(&pool, "o1", today).await.unwrap();
         assert_eq!(quotas::usage(&pool, "o1", today).await.unwrap().1, design);

@@ -81,6 +81,7 @@ pub async fn settle_ended(pool: &PgPool, org: &str, day: NaiveDate) -> Result<()
     let jobs: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT j.id FROM agent_jobs j JOIN agent_job_events e ON e.job_id = j.id \
          WHERE j.kind = 'design' AND j.status IN ('succeeded', 'failed', 'cancelled') \
+         AND j.finished_at >= ($3::date)::timestamp AT TIME ZONE 'UTC' \
          AND e.data->>'type' = $1 AND e.data->>'day' = $3 AND NOT EXISTS ( \
            SELECT 1 FROM agent_job_events s WHERE s.job_id = j.id AND s.seq > e.seq \
            AND s.data->>'type' = $2 AND s.data->>'holder' = e.data->>'holder')",
