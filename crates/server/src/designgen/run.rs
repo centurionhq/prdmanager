@@ -22,6 +22,7 @@ use super::{
     model::{resendable, Recorded, Store},
     plan::{Contract, Plan, PLAN_EVENT},
     screens::{Stage, SCREEN_DONE_EVENT},
+    tables,
     tools::{JobTools, PassCounts},
 };
 use crate::{
@@ -617,6 +618,7 @@ impl<L: Llm> Run<L> {
     }
 
     /// The generation and then its review, within what was reserved.
+    #[allow(clippy::case_sensitive_file_extension_comparisons)] // as the store tells a screen
     pub(super) async fn produce(&mut self, asked: &Request, base: i32) -> Outcome {
         let made = async {
             let made = self.write(asked.change, base).await?;
@@ -644,6 +646,10 @@ impl<L: Llm> Run<L> {
                     }
                 } else {
                     tracing::error!("the design could not be reviewed");
+                    self.emit(&json!({
+                        "type": "critique", "passed": false, "stoppedBy": "error", "rounds": 0,
+                    }))
+                    .await?;
                 }
                 // Cancelled while it was being corrected.
                 if self.cause() == Some(jobs::Abort::Cancelled) {
@@ -656,6 +662,11 @@ impl<L: Llm> Run<L> {
                 .collect();
             let widths = self.narrow.iter();
             named.extend(widths.map(|(path, id)| json!({ "id": id, "path": path })));
+            for (path, content) in self.files().await? {
+                if path.ends_with(".html") && !tables::problems(&path, &content).is_empty() {
+                    named.push(json!({ "id": "broken_table", "path": path }));
+                }
+            }
             if !named.is_empty() && !self.signal.aborted() {
                 self.emit(&json!({ "type": "warnings", "findings": named }))
                     .await?;

@@ -67,6 +67,16 @@ describe('JobStatus', () => {
     expect(screen.getByRole('button', { name: 'Reintentar' })).toBeTruthy();
   });
 
+  it('says in plain words what a finished design still has to be looked at for', () => {
+    setup({ job: { ...JOB, status: 'succeeded', notes: ['review_failed', 'broken_table', 'unknown_note'] }, onOpen: vi.fn() });
+    expect(screen.getByText('«Panel de atrasos» está listo, con cosas para revisar')).toBeTruthy();
+    expect(screen.getByText(/encontró problemas que no se llegaron a corregir/)).toBeTruthy();
+    expect(screen.getByText(/columnas desacomodadas/)).toBeTruthy();
+    expect(screen.getByText(/pedí en el chat/)).toBeTruthy();
+    expect(screen.queryByText(/unknown_note/)).toBeNull();
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+  });
+
   it('says nothing about a finished design', () => {
     const { container } = setup({ job: { ...JOB, status: 'succeeded' } });
     expect(container.textContent).toBe('');

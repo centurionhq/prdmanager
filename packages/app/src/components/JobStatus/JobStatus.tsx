@@ -9,7 +9,7 @@ import styles from './JobStatus.module.css';
 import { cardMessages } from '../cards.messages.js';
 import { commonMessages } from '../common.messages.js';
 import { CancelledJob } from './CancelledJob';
-import { Card } from './Card';
+import { Card, Warning } from './Card';
 import { FailedJob } from './FailedJob';
 import { RunningJob } from './RunningJob';
 
@@ -39,8 +39,18 @@ export function JobStatus({ title, job, disabledReason = null, onCancel, onRetry
   if (!job) return null;
   if (job.status === 'succeeded') {
     if (!onOpen) return null;
+    const said: Readonly<Record<string, string>> = t.notes;
+    const notes = (job.notes ?? []).filter((note) => Object.hasOwn(said, note));
     return (
-      <Card title={t.ready(title)}>
+      <Card title={notes.length > 0 ? t.readyWithNotes(title) : t.ready(title)}>
+        {notes.length > 0 ? (
+          <>
+            {notes.map((note) => (
+              <Warning key={note}>{said[note]}</Warning>
+            ))}
+            <p className={styles.text}>{t.notesTodo}</p>
+          </>
+        ) : null}
         <div className={styles.actions}>
           <Button variant="primary" onClick={() => onOpen(job.designId)}>
             {t.openDesign}

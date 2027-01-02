@@ -50,6 +50,15 @@ export const cardMessages = defineMessages({
     nothingYet: 'No se crea nada hasta que confirmes.',
     notNow: 'Ahora no',
 
+    readyWithNotes: (title: string) => `«${title}» está listo, con cosas para revisar`,
+    notes: {
+      review_failed: 'La revisión de calidad encontró problemas que no se llegaron a corregir.',
+      review_skipped: 'No se pudo hacer la revisión de calidad.',
+      broken_table: 'Una tabla quedó con las columnas desacomodadas.',
+      narrow_overflow: 'Alguna pantalla no entra en el ancho de un teléfono.',
+      narrow_unchecked: 'No se pudo comprobar cómo se ve en un teléfono.',
+    },
+    notesTodo: 'Mirá el diseño y pedí en el chat que arregle lo que veas mal.',
     failures: {
       no_changes: { reason: 'El diseñador terminó sin cambiar nada.', todo: 'Pedilo de nuevo en el chat diciendo qué pantalla y qué querés distinto.' },
       interrupted: { reason: 'El servidor se interrumpió varias veces mientras diseñaba.', todo: 'Reintentá.' },
@@ -195,6 +204,15 @@ export const cardMessages = defineMessages({
     nothingYet: 'Nothing is created until you confirm.',
     notNow: 'Not now',
 
+    readyWithNotes: (title: string) => `“${title}” is ready, with things to check`,
+    notes: {
+      review_failed: 'The quality review found problems that weren’t fixed.',
+      review_skipped: 'The quality review couldn’t be done.',
+      broken_table: 'A table’s columns came out misaligned.',
+      narrow_overflow: 'A screen doesn’t fit the width of a phone.',
+      narrow_unchecked: 'How it looks on a phone couldn’t be checked.',
+    },
+    notesTodo: 'Look at the design and ask in the chat to fix what looks wrong.',
     failures: {
       no_changes: { reason: 'The designer finished without changing anything.', todo: 'Ask again in the chat, saying which screen and what you want different.' },
       interrupted: { reason: 'The server was interrupted several times while designing.', todo: 'Retry.' },
@@ -339,6 +357,15 @@ export const cardMessages = defineMessages({
     nothingYet: '在你确认之前不会创建任何内容。',
     notNow: '暂不',
 
+    readyWithNotes: (title: string) => `“${title}”已完成，但有需要检查的地方`,
+    notes: {
+      review_failed: '质量审查发现了未能修复的问题。',
+      review_skipped: '未能进行质量审查。',
+      broken_table: '某个表格的列错位了。',
+      narrow_overflow: '某个页面超出了手机屏幕宽度。',
+      narrow_unchecked: '无法检查在手机上的显示效果。',
+    },
+    notesTodo: '请查看设计，并在聊天中要求修复有问题的地方。',
     failures: {
       no_changes: { reason: '设计器结束时没有做任何修改。', todo: '请在聊天中重新提出，说明哪个页面、需要改成什么样。' },
       interrupted: { reason: '设计过程中服务器多次中断。', todo: '请重试。' },

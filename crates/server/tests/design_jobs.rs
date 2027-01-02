@@ -822,3 +822,37 @@ async fn writing_leaves_the_review_its_budget() {
     assert!(!asked[5].contains("read_limit"), "{}", asked[5]);
     assert!(asked[7].contains("read_limit"), "{}", asked[7]);
 }
+
+/// A row that a style takes out of its table goes back to the designer.
+#[tokio::test]
+#[ignore = "needs Postgres"]
+async fn a_broken_table_is_not_passed_over() {
+    let pool = postgres::database(SEED).await;
+    let queue = Queue::new(pool.clone(), "o1");
+    let job = queued(&queue, json!({ "brief": "A list of orders" })).await;
+    let broken = PAGE.replace(
+        "<h1>",
+        "<style>.link{display:block}</style><table><tr class=\"link\"><td>x</td></tr></table><h1>",
+    );
+    let fixed = calls(
+        "patch_design_file",
+        &json!({ "path": "index.html", "expectedText": "class=\"link\"", "replacement": "class=\"late\"" }),
+    );
+    let llm = scripted(vec![
+        plans(),
+        loads(),
+        creates(&broken),
+        says("done"),
+        fixed,
+        says("done"),
+        says(VERDICT),
+    ]);
+    let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+    let told = llm.asked.lock().unwrap()[4].clone();
+    assert!(told.contains("design_tables"), "{told}");
+    assert!(
+        !format!("{events:?}").contains("broken_table"),
+        "{events:?}"
+    );
+}

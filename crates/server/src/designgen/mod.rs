@@ -18,6 +18,7 @@ mod review;
 mod run;
 mod screens;
 mod section;
+mod tables;
 mod tools;
 pub(crate) use tools::code;
 
