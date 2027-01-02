@@ -74,7 +74,7 @@ enum Stop {
     Failed {
         status: Option<StatusCode>,
         cause: &'static str,
-        /// The provider's code and message, fit for the log.
+        /// The provider's error code and type.
         reason: Option<String>,
     },
 }
@@ -87,52 +87,22 @@ const fn failed(cause: &'static str) -> Stop {
     }
 }
 
-const MAX_REASON_CHARS: usize = 200;
-/// A run this long that is also in the request is taken for the provider quoting it.
-const ECHO_CHARS: usize = 24;
+const MAX_TAG_CHARS: usize = 64;
 
-/// `error.code` and `error.message` of what the provider answered, without what could be the request's or
-/// the key's: quoted text, masked or whole keys, and a message that repeats the request.
-fn provider_reason(answer: &Value, api_key: &str, request: &str) -> Option<String> {
-    let error = &answer["error"];
-    let code = [&error["code"], &error["type"]]
-        .into_iter()
-        .find_map(Value::as_str)
-        .unwrap_or_default();
-    let message = text(&error["message"]);
-    let chars: Vec<char> = message.chars().take(MAX_REASON_CHARS).collect();
-    let echoes = chars
-        .windows(ECHO_CHARS)
-        .any(|run| request.contains(&run.iter().collect::<String>()));
-    let mut quoted = false;
-    let unquoted: String = chars
-        .into_iter()
-        .filter(|&c| {
-            let mark = matches!(c, '"' | '`' | '\'');
-            quoted ^= mark;
-            !mark && !quoted
+/// `error.code` and `error.type` of what the provider answered. Never its message, which may quote the
+/// request or the key; a value that does not read as a tag is left out too.
+fn provider_reason(answer: &Value) -> Option<String> {
+    let tags: Vec<&str> = ["code", "type"]
+        .iter()
+        .filter_map(|field| answer["error"][field].as_str())
+        .filter(|tag| {
+            (1..=MAX_TAG_CHARS).contains(&tag.len())
+                && tag
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
         })
         .collect();
-    let words: Vec<&str> = unquoted
-        .split_whitespace()
-        .map(|word| {
-            let secret = word.contains("sk-")
-                || word.contains("**")
-                || (!api_key.is_empty() && word.contains(api_key));
-            if secret {
-                "[redacted]"
-            } else {
-                word
-            }
-        })
-        .collect();
-    let message = if echoes {
-        "[omitted: quotes the request]".to_owned()
-    } else {
-        words.join(" ")
-    };
-    let reason = format!("{code} {message}").trim().to_owned();
-    (!reason.is_empty()).then_some(reason)
+    (!tags.is_empty()).then(|| tags.join(" "))
 }
 
 impl DeepSeek {
@@ -156,13 +126,13 @@ impl DeepSeek {
         VISION_MODELS.contains(&self.config.model.as_str())
     }
 
-    async fn reason_of(&self, response: Response, request: &str) -> Option<String> {
+    async fn reason_of(&self, response: Response) -> Option<String> {
         let answer = tokio::time::timeout(self.config.idle_timeout, response.bytes())
             .await
             .ok()?
             .ok()?;
         let answer = serde_json::from_slice(&answer).ok()?;
-        provider_reason(&answer, &self.config.api_key, request)
+        provider_reason(&answer)
     }
 
     /// The request and the SDK's retry policy: once, and only while no response body has been read.
@@ -197,7 +167,7 @@ impl DeepSeek {
                         None
                     } else {
                         tokio::select! {
-                            reason = self.reason_of(response, &body) => reason,
+                            reason = self.reason_of(response) => reason,
                             () = signal.fired() => return Err(Stop::Aborted),
                         }
                     };
@@ -279,14 +249,14 @@ impl Llm for DeepSeek {
         let mut turn = Turn::default();
         let result = async {
             let body = request_body(&self.config.model, &request).to_string();
-            let response = self.send(body.clone(), signal).await?;
+            let response = self.send(body, signal).await?;
             let read = self.consume(response, signal, &mut turn, emit).await;
             // An error sent inside the stream is explained the same way.
             read.map_err(|stop| match (stop, turn.error.take()) {
                 (Stop::Failed { status, cause, .. }, Some(error)) => Stop::Failed {
                     status,
                     cause,
-                    reason: provider_reason(&error, &self.config.api_key, &body),
+                    reason: provider_reason(&error),
                 },
                 (stop, _) => stop,
             })
@@ -607,21 +577,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_logged_reason_carries_no_key_and_nothing_of_the_request() {
-        let reason = |message: &str| {
-            let answer = json!({"error": {"code": "invalid_request_error", "message": message}});
-            let request = r#"{"messages":[{"content":"the secret plan for the next quarter"}]}"#;
-            provider_reason(&answer, "sk-abc", request).unwrap()
-        };
-
+    fn the_logged_reason_is_the_code_and_the_type_and_never_the_message() {
+        let answer = json!({"error": {
+            "code": "invalid_request_error",
+            "type": "bad.request-1",
+            "message": "Can't parse 'hunter2secret'",
+        }});
         assert_eq!(
-            reason("Your api key: ****abcd is invalid, not 'hola'"),
-            "invalid_request_error Your api key: [redacted] is invalid, not"
+            provider_reason(&answer).unwrap(),
+            "invalid_request_error bad.request-1"
         );
-        assert_eq!(
-            reason("Bad content: the secret plan for the next quarter"),
-            "invalid_request_error [omitted: quotes the request]"
-        );
+        let prose = json!({"error": {"code": "hunter2 secret", "type": "x".repeat(65)}});
+        assert_eq!(provider_reason(&prose), None);
     }
 
     #[test]
