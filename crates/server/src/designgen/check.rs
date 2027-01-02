@@ -9,7 +9,12 @@ use prdm_design_html::{
 };
 
 use super::{
-    data::borrowed, frame::label_problems, plan::Screen, renames::after_change, run::Run,
+    data::borrowed,
+    frame::label_problems,
+    narrow::{self, TooWide},
+    plan::Screen,
+    renames::after_change,
+    run::Run,
     screens::Stage,
 };
 use crate::jobs::JobError;
@@ -18,6 +23,8 @@ use crate::jobs::JobError;
 const STAND_IN: &str = "<!doctype html><html><head></head><body></body></html>";
 
 pub(super) struct Checked {
+    /// The screens that do not fit a 375 px wide phone.
+    wide: Vec<TooWide>,
     /// State names and menu entries that are not those of the contract.
     labels: Vec<String>,
     pub(super) issues: Vec<Issue>,
@@ -30,6 +37,7 @@ impl Checked {
         self.issues.is_empty()
             && self.findings.is_empty()
             && self.labels.is_empty()
+            && self.wide.is_empty()
             && !self.unchanged
     }
 
@@ -57,6 +65,7 @@ impl Checked {
                 fence_untrusted("design_labels", &self.labels.join("\n"))
             ));
         }
+        parts.extend(narrow::correction(&self.wide));
         parts.push(render_findings_for_model(&self.findings));
         parts.retain(|part| !part.is_empty());
         parts.join("\n\n")
@@ -150,7 +159,23 @@ impl<L: Llm> Run<L> {
             }
             Stage::Whole => false,
         };
+        // Only the screens the stage answers for, and of a change those it wrote.
+        let measured: Vec<&String> = files
+            .keys()
+            .filter(|path| path.ends_with(".html"))
+            .filter(|path| match stage {
+                Stage::Whole => true,
+                Stage::Screen(screen) => **path == screen.path,
+            })
+            .filter(|path| {
+                touched
+                    .as_ref()
+                    .is_none_or(|(paths, _)| paths.contains(*path))
+            })
+            .collect();
+        let wide = self.too_wide(&files, &measured).await;
         Ok(Checked {
+            wide,
             labels,
             issues,
             findings,

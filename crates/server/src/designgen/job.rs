@@ -496,6 +496,7 @@ async fn prepare<L: Llm>(
         commented,
         stored: HashMap::new(),
         done: BTreeSet::new(),
+        narrow: BTreeMap::new(),
         // What the document says of the part being designed; nothing fills it yet.
         document_section: None,
         margins: Margins::of(0),

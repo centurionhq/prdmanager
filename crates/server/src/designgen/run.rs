@@ -46,6 +46,8 @@ pub(super) struct Run<L> {
     pub(super) stored: HashMap<Option<usize>, Vec<Message>>,
     /// The screens of the plan that are written.
     pub(super) done: BTreeSet<usize>,
+    /// The screens last measured as not fitting a phone, or not measured, by path.
+    pub(super) narrow: BTreeMap<String, &'static str>,
     pub(super) document_section: Option<String>,
     pub(super) margins: Margins,
     pub(super) reservation: Reservation,
@@ -629,11 +631,13 @@ impl<L: Llm> Run<L> {
                     self.try_salvage(false).await;
                 }
             }
-            if !findings.is_empty() && !self.signal.aborted() {
-                let named: Vec<Value> = findings
-                    .iter()
-                    .map(|f| json!({ "id": f.id, "path": f.path }))
-                    .collect();
+            let mut named: Vec<Value> = findings
+                .iter()
+                .map(|f| json!({ "id": f.id, "path": f.path }))
+                .collect();
+            let widths = self.narrow.iter();
+            named.extend(widths.map(|(path, id)| json!({ "id": id, "path": path })));
+            if !named.is_empty() && !self.signal.aborted() {
                 self.emit(&json!({ "type": "warnings", "findings": named }))
                     .await?;
             }

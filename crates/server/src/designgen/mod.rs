@@ -10,6 +10,7 @@ mod data;
 mod frame;
 mod job;
 mod model;
+mod narrow;
 mod plan;
 pub mod prompt;
 mod renames;

@@ -673,3 +673,29 @@ async fn a_change_renames_what_the_screens_share() {
         assert!(saved.content.contains(">Ficha</a>"), "{}", saved.content);
     }
 }
+
+/// A screen wider than a phone goes back to the designer, or is said to be unchecked without a browser.
+#[tokio::test]
+#[ignore = "needs Postgres"]
+async fn a_screen_wider_than_a_phone_is_not_passed_over() {
+    let pool = postgres::database(SEED).await;
+    let queue = Queue::new(pool.clone(), "o1");
+    let brief = json!({ "brief": "A list of orders" });
+    let job = queued(&queue, brief).await;
+    let wide = PAGE.replace("<main>", "<main style=\"width:900px\">");
+    let mut answers = vec![plans(), loads(), creates(&wide)];
+    // With a browser it is asked again as a screen and again as a design; without, never.
+    answers.extend((0..6).map(|_| says("done")));
+    answers.push(says(VERDICT));
+    let llm = scripted(answers);
+    let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
+    let asked = llm.asked.lock().unwrap().join("");
+    let warnings = events.iter().find(|e| e["type"] == "warnings");
+    let warnings = warnings.map_or_else(String::new, ToString::to_string);
+    if warnings.contains("narrow_unchecked") {
+        assert!(!asked.contains("design_narrow"));
+    } else {
+        assert!(asked.contains("design_narrow"), "{status} {events:?}");
+        assert!(warnings.contains("narrow_overflow"), "{events:?}");
+    }
+}
