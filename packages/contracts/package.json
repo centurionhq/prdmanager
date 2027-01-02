@@ -1,6 +1,6 @@
 {
   "name": "@prdm/contracts",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Isomorphic zod DTOs shared between packages/server and packages/app (PRD-005)",
   "type": "module",
   "private": true,
