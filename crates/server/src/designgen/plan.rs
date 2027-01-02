@@ -204,7 +204,21 @@ fn read_plan(arguments: Value) -> Result<Plan, ToolError> {
         ));
     }
     plan.contract.screens = screens;
+    plan.contract.css = unescaped(plan.contract.css);
+    plan.contract.header = unescaped(plan.contract.header);
     Ok(plan)
+}
+
+/// A model at times escapes a long string twice: it arrives as one line with `\n` written out, which in
+/// CSS breaks every rule after the first. Text with real line breaks is left as it came.
+fn unescaped(text: String) -> String {
+    if text.contains('\n') || !text.contains("\\n") {
+        return text;
+    }
+    text.replace("\\r", "")
+        .replace("\\n", "\n")
+        .replace("\\t", "\t")
+        .replace("\\\"", "\"")
 }
 
 /// The tools of the planning call: the document and the plan itself.
@@ -367,6 +381,19 @@ mod tests {
             title: title.into(),
             ..Screen::default()
         }
+    }
+
+    #[test]
+    fn a_doubly_escaped_style_is_read_as_lines() {
+        let css = r#":root {\n\t--a: 1;\n}\nbody { font-family: \"Inter\"; }"#;
+        let plan = read_plan(json!({ "screens": [], "css": css })).unwrap();
+        assert_eq!(
+            plan.contract.css,
+            ":root {\n\t--a: 1;\n}\nbody { font-family: \"Inter\"; }"
+        );
+        // Text that has its line breaks keeps what it wrote, escapes included.
+        let kept = "a::after { content: \"\\n\" }\n.b {}";
+        assert_eq!(unescaped(kept.into()), kept);
     }
 
     #[test]
