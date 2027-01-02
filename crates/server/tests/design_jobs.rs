@@ -198,7 +198,8 @@ async fn run_with(
     }));
     let mut cancel_after = cancel_after;
     let mut status = String::new();
-    for _ in 0..200 {
+    // A guard against a job that hangs, far above what a loaded machine takes with a browser.
+    for _ in 0..2400 {
         if cancel_after.is_some_and(|calls| llm.asked.lock().unwrap().len() >= calls) {
             cancel_after = None;
             queue.request_cancel(job).await.unwrap();
@@ -209,6 +210,10 @@ async fn run_with(
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    assert!(
+        !matches!(status.as_str(), "queued" | "running"),
+        "the job did not end in time: {status}"
+    );
     // Stopped, not aborted: the claim of an aborted tick still runs, and takes the next job for nobody.
     drop(stop);
     running.await.unwrap();

@@ -20,6 +20,7 @@ use super::{
         MAX_CONTINUATIONS, MAX_CORRECTIONS, MAX_ITERATIONS, PINNED, REPLAYED, STEPS, WRAP_UP_NOTE,
     },
     model::{resendable, Recorded, Store},
+    narrow::Measured,
     plan::{Contract, Plan, PLAN_EVENT},
     screens::{Stage, SCREEN_DONE_EVENT},
     tables,
@@ -50,6 +51,7 @@ pub(super) struct Run<L> {
     pub(super) done: BTreeSet<usize>,
     /// The screens last measured as not fitting a phone, or not measured, by path.
     pub(super) narrow: BTreeMap<String, &'static str>,
+    pub(super) measured: Measured,
     pub(super) document_section: Option<String>,
     pub(super) margins: Margins,
     pub(super) reservation: Reservation,

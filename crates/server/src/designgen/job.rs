@@ -27,6 +27,7 @@ use super::{
     content::{self, System},
     data,
     model::Recorded,
+    narrow::Measured,
     plan::Contract,
     prompt,
     run::Run,
@@ -505,6 +506,7 @@ async fn prepare<L: Llm>(
         stored: HashMap::new(),
         done: BTreeSet::new(),
         narrow: BTreeMap::new(),
+        measured: Measured::default(),
         document_section,
         margins: Margins::of(0),
         reservation: Reservation {
