@@ -142,6 +142,22 @@ async fn queued(queue: &Queue, request: Value) -> Job {
         .unwrap()
 }
 
+fn options() -> Options {
+    Options {
+        model: "fake".into(),
+        vision: false,
+        quotas: quotas::Limits::default(),
+        screen_budget: 400_000,
+        change_budget: 150_000,
+        critique: Some(Critique {
+            max_rounds: 2,
+            max_tokens: 200_000,
+        }),
+        phases: Phases::default(),
+        retry_delay: Duration::from_millis(1),
+    }
+}
+
 /// Runs the lane over `job` until it is no longer waiting or running, cancelling it once the model has
 /// been asked `cancel_after` times.
 async fn run(
@@ -151,18 +167,17 @@ async fn run(
     llm: &Arc<Scripted>,
     cancel_after: Option<usize>,
 ) -> (String, Vec<Value>) {
-    let options = Options {
-        model: "fake".into(),
-        vision: false,
-        quotas: quotas::Limits::default(),
-        reservation: 250_000,
-        critique: Some(Critique {
-            max_rounds: 2,
-            max_tokens: 200_000,
-        }),
-        phases: Phases::default(),
-        retry_delay: Duration::from_millis(1),
-    };
+    run_with(options(), pool, queue, job, llm, cancel_after).await
+}
+
+async fn run_with(
+    options: Options,
+    pool: &PgPool,
+    queue: &Queue,
+    job: Uuid,
+    llm: &Arc<Scripted>,
+    cancel_after: Option<usize>,
+) -> (String, Vec<Value>) {
     let owner = LaneOwner::acquire(pool, Lane::Design)
         .await
         .unwrap()
@@ -374,6 +389,26 @@ async fn the_life_of_design_jobs() {
     // The second screen starts without the first one's calls.
     assert!(!asked[3].contains("create_design_file"), "{}", asked[3]);
     assert!(asked[5].contains("detail.html"), "{}", asked[5]);
+
+    // Two screens in a day that only has room for one: it says so and makes that one.
+    let short_day = queued(&queue, json!({ "brief": "Two screens" })).await;
+    let mut tight = options();
+    tight.quotas.daily_design_per_org = 600_000;
+    let two_screens = calls(
+        "save_design_plan",
+        &json!({ "screens": [
+            { "path": "index.html", "title": "Lista", "content": "La lista" },
+            { "path": "detail.html", "title": "Detalle", "content": "El detalle" },
+        ] }),
+    );
+    let llm = scripted(vec![two_screens, loads(), creates(PAGE), says("done")]);
+    let (status, events) = run_with(tight, &pool, &queue, short_day.id, &llm, None).await;
+    assert_eq!(status, "failed", "{events:?}");
+    let code = queue.find(short_day.id).await.unwrap().unwrap().error_code;
+    assert_eq!(code.as_deref(), Some("screens_left_out"));
+    let fit = events.iter().find(|e| e["type"] == "plan_fit").unwrap();
+    assert_eq!((&fit["screens"], &fit["fit"]), (&json!(2), &json!(1)));
+    assert!(file(&pool, short_day.design_id).await.is_some());
 
     // A later request on a design reads its contract and only adds to it.
     let more = queued(&queue, json!({ "brief": "Orders" })).await;

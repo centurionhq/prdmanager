@@ -7,7 +7,7 @@ use prdm_agent::{fence_untrusted, Llm, Message};
 use serde_json::{json, Value};
 
 use super::{
-    job::{failure, with_contract, FINAL_ANSWER_HEADROOM, PINNED, RESUMED_NOTE},
+    job::{failure, with_contract, PINNED, RESUMED_NOTE},
     plan::Screen,
     run::{Outcome, Run},
 };
@@ -87,20 +87,22 @@ impl<L: Llm> Run<L> {
         )
     }
 
-    /// Makes the screens that are not done yet, then checks the design as a whole.
+    /// Makes the screens that are not done yet, then checks the design as a whole. `charged` is what
+    /// planning them cost.
     pub(super) async fn write_screens(
         &mut self,
         base: i32,
-        budget: u64,
+        mut charged: u64,
     ) -> Result<Outcome, JobError> {
         let screens = self.planned_screens().to_vec();
         let of = screens.len();
-        let mut charged = 0;
-        for (at, screen) in screens.into_iter().enumerate() {
+        let fit = self.fit_screens().await?;
+        for (at, screen) in screens.into_iter().enumerate().take(fit) {
             if self.done.contains(&at) {
                 continue;
             }
-            if budget.saturating_sub(charged) < FINAL_ANSWER_HEADROOM {
+            let left = self.left_of_total(charged).min(self.margins.unit);
+            if left < self.margins.headroom {
                 let failed = Some(failure("job_budget_exceeded"));
                 return Ok(Outcome::new(charged, failed, Vec::new()));
             }
@@ -110,7 +112,7 @@ impl<L: Llm> Run<L> {
                 .await;
             let path = screen.path.clone();
             let made = self
-                .generate(&Stage::Screen(screen), false, base, budget - charged)
+                .generate(&Stage::Screen(screen), false, base, left)
                 .await?;
             charged += made.charged;
             // What a screen could not get right is judged with the whole design.
@@ -124,6 +126,10 @@ impl<L: Llm> Run<L> {
                 .await?;
             self.done.insert(at);
         }
+        if fit < of {
+            let failed = Some(failure("screens_left_out"));
+            return Ok(Outcome::new(charged, failed, Vec::new()));
+        }
         let ask = self.whole_ask();
         self.open_segment(Some(of), ask);
         let checked = self.check(&Stage::Whole, false, base).await?;
@@ -132,7 +138,7 @@ impl<L: Llm> Run<L> {
         }
         self.messages.push(Message::user(checked.correction()));
         let mut made = self
-            .generate(&Stage::Whole, false, base, budget.saturating_sub(charged))
+            .generate(&Stage::Whole, false, base, self.left_of_total(charged))
             .await?;
         made.charged += charged;
         Ok(made)

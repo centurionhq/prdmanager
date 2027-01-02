@@ -238,6 +238,7 @@ impl<L: prdm_agent::Llm> Run<L> {
                 max_completion_tokens: phases.max_output,
                 max_continuations: 1,
                 closing_answer: false,
+                final_answer_headroom: self.margins.headroom,
                 pinned_messages: PINNED,
                 ..Limits::default()
             },

@@ -6,8 +6,8 @@
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
-        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+        Arc, Mutex,
     },
     time::Duration,
 };
@@ -23,6 +23,7 @@ use tokio::sync::watch;
 use uuid::Uuid;
 
 use super::{
+    budget::{Margins, Reservation},
     content::{self, System},
     data,
     model::{Progress, Recorded},
@@ -35,7 +36,7 @@ use crate::{
     design::{DesignStore, Lock, NativeScreens},
     jobs::{self, Handler, Job, JobContext, JobError, Queue},
     permissions::{can, Action},
-    quotas::{self, Breakdown, Bucket, Limits as Quotas},
+    quotas::{self, Limits as Quotas},
 };
 
 /// Skill, files and corrections take far more steps than a chat turn.
@@ -44,16 +45,7 @@ pub(super) const MAX_CONTINUATIONS: u32 = 4;
 pub(super) const STEPS: u32 = 3;
 /// How many times a design that cannot be delivered, or has P0 findings, goes back.
 pub(super) const MAX_CORRECTIONS: u32 = 2;
-/// The agent loop's own: what the last answer of a turn is kept for, and may cost.
-pub(super) const FINAL_ANSWER_HEADROOM: u64 = 40_000;
-pub(super) const FINAL_ANSWER_MAX: u64 = 16_000;
-/// With less than this left, the designer is told to close what it is writing.
-pub(super) const WRAP_UP_BELOW: u64 = FINAL_ANSWER_HEADROOM + 30_000;
 pub(super) const WRAP_UP_NOTE: &str = "You are running out of budget. Now: make every screen a whole document that ends with </body></html>, in as few writes as possible, read nothing else, and finish.";
-/// Less than this and a correction could only answer without tools.
-pub(super) const MIN_REVISION: u64 = FINAL_ANSWER_HEADROOM + 10_000;
-/// What a turn's closing call may cost beyond what was left for it: kept apart from a correction.
-pub(super) const CLOSING_OVERRUN: u64 = FINAL_ANSWER_HEADROOM + FINAL_ANSWER_MAX;
 /// Rules, turn context and the request itself.
 pub(super) const PINNED: usize = 3;
 pub(super) const BRIEF_MAX: usize = 8_000;
@@ -127,8 +119,10 @@ pub struct Options {
     /// Whether the model takes images: it is then shown the screens as they are drawn.
     pub vision: bool,
     pub quotas: Quotas,
-    /// `PRDM_AGENT_DESIGN_RESERVATION_TOKENS`.
-    pub reservation: i64,
+    /// `PRDM_DESIGN_SCREEN_TOKENS`: the budget of a new screen, its plan and review included.
+    pub screen_budget: u64,
+    /// `PRDM_DESIGN_CHANGE_TOKENS`: the budget of a change.
+    pub change_budget: u64,
     pub critique: Option<Critique>,
     pub phases: Phases,
     /// A model call that fails is tried once more after this.
@@ -477,6 +471,9 @@ async fn prepare<L: Llm>(
             user: job.requested_by.clone(),
             calls: AtomicUsize::new(0),
             refused: AtomicBool::new(false),
+            prior: 0,
+            total: AtomicU64::new(0),
+            warned: AtomicBool::new(false),
             usages: Mutex::default(),
         },
         tools,
@@ -493,6 +490,11 @@ async fn prepare<L: Llm>(
         done: BTreeSet::new(),
         // What the document says of the part being designed; nothing fills it yet.
         document_section: None,
+        margins: Margins::of(0),
+        reservation: Reservation {
+            day: quotas::today(),
+            tokens: 0,
+        },
         colors,
         about,
         rules,
@@ -554,21 +556,6 @@ async fn generate_design<L: Llm + 'static>(
     done
 }
 
-/// What may be reserved: the review's ceiling on top of the generation's own, trimmed near the daily
-/// limits but never below the generation's.
-fn reservation(options: &Options) -> i64 {
-    let extra = options
-        .critique
-        .map_or(0, |c| i64::try_from(c.max_tokens).unwrap_or(i64::MAX));
-    let ceiling = options
-        .quotas
-        .daily_design_per_org
-        .min(options.quotas.daily_global);
-    options
-        .reservation
-        .max(options.reservation.saturating_add(extra).min(ceiling))
-}
-
 async fn run_job<L: Llm>(
     shared: &Arc<Shared<L>>,
     job: Job,
@@ -581,49 +568,10 @@ async fn run_job<L: Llm>(
     let (mut run, asked, base) =
         prepare(shared, job, cause, signal, loop_stop, loop_signal).await?;
     run.restore().await?;
-    let (pool, org) = (shared.pool.clone(), run.tools.org.clone());
-    let reserved = reservation(&shared.options);
-    let day = quotas::today();
-    quotas::reserve(
-        &pool,
-        &org,
-        reserved,
-        &shared.options.quotas,
-        day,
-        Bucket::Design,
-    )
-    .await
-    .map_err(internal)?
-    // It comes back tomorrow: there is nothing to retry now.
-    .map_err(|_| failure("quota_exhausted"))?;
-    let budget = u64::try_from(reserved).unwrap_or(0);
-    let outcome = run.produce(&asked, base, budget).await;
+    run.reserve_unit(asked.change).await?;
+    let outcome = run.produce(&asked, base).await;
     *phase = run.phase;
-    let mut breakdown = Breakdown::default();
-    let count = |tokens: Option<u64>| i64::try_from(tokens.unwrap_or(0)).unwrap_or(i64::MAX);
-    for usage in run
-        .llm
-        .usages
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner)
-        .iter()
-    {
-        breakdown.cache_hit += count(usage.cache_hit_tokens);
-        breakdown.cache_miss += count(usage.cache_miss_tokens);
-        breakdown.reasoning += count(usage.reasoning_tokens);
-    }
-    let charged = i64::try_from(outcome.charged).unwrap_or(i64::MAX);
-    quotas::reconcile(
-        &pool,
-        &org,
-        reserved,
-        charged,
-        day,
-        Bucket::Design,
-        breakdown,
-    )
-    .await
-    .map_err(internal)?;
+    run.settle_quota(outcome.charged).await?;
     let refused: Vec<_> = run.tools.memory().refused.values().cloned().collect();
     if !refused.is_empty() {
         run.emit(&json!({ "type": "locked", "elements": refused }))

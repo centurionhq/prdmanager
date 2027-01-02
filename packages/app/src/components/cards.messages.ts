@@ -61,6 +61,14 @@ export const cardMessages = defineMessages({
         title: 'El diseño quedó incompleto',
         body: 'El diseñador llegó al máximo de pasos sin terminar. Lo terminado quedó guardado. Pedí una parte más chica.',
       },
+      screens_left_out: {
+        title: 'No entraron todas las pantallas',
+        body: 'El cupo de diseño de hoy no alcanzaba para todas. Las terminadas quedaron guardadas: pedí las que faltan más adelante.',
+      },
+      job_budget_exceeded: {
+        title: 'Se agotó el presupuesto del diseño',
+        body: 'Lo terminado quedó guardado. Pedí lo que falta por partes.',
+      },
       element_locked: {
         title: 'Lo pedido está bloqueado',
         body: 'El cambio tocaba un elemento que alguien bloqueó, así que no se hizo. Desbloquealo para cambiarlo.',
@@ -165,6 +173,14 @@ export const cardMessages = defineMessages({
         title: 'The design was left unfinished',
         body: 'The designer reached its step limit before finishing. What was finished is saved. Ask for a smaller part.',
       },
+      screens_left_out: {
+        title: 'Not every screen fit',
+        body: 'Today’s design quota was not enough for all of them. The finished ones are saved: ask for the rest later.',
+      },
+      job_budget_exceeded: {
+        title: 'The design used up its budget',
+        body: 'What was finished is saved. Ask for what is missing in parts.',
+      },
       element_locked: {
         title: 'What you asked for is locked',
         body: 'The change touched an element someone locked, so it wasn’t made. Unlock it to change it.',
@@ -267,6 +283,14 @@ export const cardMessages = defineMessages({
       max_iterations: {
         title: '设计未完成',
         body: '设计器达到步数上限仍未完成。已完成的内容已保存。请缩小请求范围。',
+      },
+      screens_left_out: {
+        title: '并非所有页面都能生成',
+        body: '今天的设计额度不足以生成全部页面。已完成的页面已保存，其余请稍后再提出。',
+      },
+      job_budget_exceeded: {
+        title: '设计预算已用完',
+        body: '已完成的内容已保存。请分批提出剩余部分。',
       },
       element_locked: {
         title: '请求涉及的内容已锁定',

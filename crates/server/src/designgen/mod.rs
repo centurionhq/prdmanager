@@ -1,6 +1,7 @@
 //! Design generation (SDD-141, SDD-142): the jobs of the `design` lane, over the loop of `prdm-agent`.
 //! Off unless `PRDM_RUST_JOB_LANES` names `design`; the Node server reads it too and leaves the lane alone.
 
+mod budget;
 pub mod content;
 mod critique;
 mod data;
@@ -33,7 +34,8 @@ pub(crate) struct Settings {
     base_url: Option<String>,
     model: Option<String>,
     quotas: Limits,
-    reservation: i64,
+    screen_budget: u64,
+    change_budget: u64,
     concurrency: i32,
     critique: Option<Critique>,
     phases: Phases,
@@ -114,7 +116,8 @@ impl Settings {
             base_url: var("DEEPSEEK_BASE_URL"),
             model: var("DEEPSEEK_MODEL"),
             quotas,
-            reservation: positive("PRDM_AGENT_DESIGN_RESERVATION_TOKENS", 250_000)?,
+            screen_budget: positive("PRDM_DESIGN_SCREEN_TOKENS", 400_000)?.unsigned_abs(),
+            change_budget: positive("PRDM_DESIGN_CHANGE_TOKENS", 150_000)?.unsigned_abs(),
             concurrency: i32::try_from(positive("PRDM_DESIGN_JOB_CONCURRENCY", 1)?)
                 .map_err(|_| "PRDM_DESIGN_JOB_CONCURRENCY must be a positive integer")?,
             critique,
@@ -146,7 +149,8 @@ pub(crate) async fn start(api: &crate::state::Settings) {
         model: llm.model().to_owned(),
         vision: llm.takes_images(),
         quotas: settings.quotas,
-        reservation: settings.reservation,
+        screen_budget: settings.screen_budget,
+        change_budget: settings.change_budget,
         critique: settings.critique,
         phases: settings.phases,
         retry_delay: RETRY_DELAY,

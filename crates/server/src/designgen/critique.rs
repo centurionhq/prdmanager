@@ -10,7 +10,7 @@ use tracing::Instrument;
 
 use super::{
     data::{self, borrowed},
-    job::{failure, internal, Critique, CLOSING_OVERRUN, MIN_REVISION, STEPS},
+    job::{failure, internal, Critique, STEPS},
     model::NoTools,
     review,
     run::{Outcome, Run},
@@ -214,8 +214,8 @@ impl<L: Llm> Run<L> {
             // The corrected design has to be scored again: what a scoring costs is kept for that.
             scored += 1;
             let budget = (config.max_tokens - charged)
-                .checked_sub(reviewer / scored + CLOSING_OVERRUN)
-                .filter(|budget| *budget >= MIN_REVISION);
+                .checked_sub(reviewer / scored + self.margins.closing_overrun)
+                .filter(|budget| *budget >= self.margins.min_revision);
             let Some(budget) = budget else {
                 break "no_revision";
             };

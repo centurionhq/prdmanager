@@ -54,6 +54,8 @@ pub struct Limits {
     /// Whether running out of iterations asks for one last answer without tools: off where nobody
     /// reads what the model says.
     pub closing_answer: bool,
+    /// With less than this left of the turn's budget, the last answer is asked for without tools.
+    pub final_answer_headroom: u64,
 }
 
 impl Default for Limits {
@@ -69,6 +71,7 @@ impl Default for Limits {
             max_continuations: 0,
             continue_instruction: CONTINUE_INSTRUCTION.into(),
             closing_answer: true,
+            final_answer_headroom: FINAL_ANSWER_HEADROOM_TOKENS,
         }
     }
 }
@@ -315,7 +318,7 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
             if self.input.signal.aborted() {
                 return FinishReason::Aborted;
             }
-            if self.left() < FINAL_ANSWER_HEADROOM_TOKENS {
+            if self.left() < limits.final_answer_headroom {
                 let reason = FinishReason::TokenBudgetExceeded;
                 return self.final_answer(reason, retrying, emit).await;
             }
@@ -504,7 +507,12 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
             .call(
                 &resend,
                 &[],
-                FINAL_ANSWER_MAX_COMPLETION_TOKENS,
+                // A small budget's last answer stays within what was kept for it.
+                FINAL_ANSWER_MAX_COMPLETION_TOKENS.min(
+                    limits
+                        .final_answer_headroom
+                        .max(DEFAULT_MAX_COMPLETION_TOKENS),
+                ),
                 CallOptions {
                     reasoning_effort: retrying.then_some(ReasoningEffort::None),
                     ..CallOptions::default()

@@ -16,11 +16,11 @@ use sqlx::PgPool;
 use tokio::sync::{mpsc, watch};
 
 use super::{
+    budget::{Margins, Reservation, BUDGET_EVENT},
     data::{self, borrowed},
     job::{
         failure, internal, with_contract, Critique, PassOptions, Request, CHECKPOINT,
-        FINAL_ANSWER_HEADROOM, MAX_CONTINUATIONS, MAX_CORRECTIONS, MAX_ITERATIONS, PINNED,
-        REPLAYED, STEPS, WRAP_UP_BELOW, WRAP_UP_NOTE,
+        MAX_CONTINUATIONS, MAX_CORRECTIONS, MAX_ITERATIONS, PINNED, REPLAYED, STEPS, WRAP_UP_NOTE,
     },
     model::{resendable, Progress, Recorded, Store},
     plan::{Contract, Plan, Screen, PLAN_EVENT},
@@ -48,6 +48,8 @@ pub(super) struct Run<L> {
     /// The screens of the plan that are written.
     pub(super) done: BTreeSet<usize>,
     pub(super) document_section: Option<String>,
+    pub(super) margins: Margins,
+    pub(super) reservation: Reservation,
     pub(super) colors: Vec<String>,
     /// What was asked and what it is judged against, for the reviewer.
     pub(super) about: String,
@@ -214,6 +216,7 @@ impl<L: Llm> Run<L> {
     /// Reads what an earlier attempt of this job had done, so it goes on instead of starting over.
     pub(super) async fn restore(&mut self) -> Result<(), JobError> {
         let mut seq = 0;
+        let mut prior = 0;
         loop {
             let events = self
                 .queue
@@ -227,6 +230,8 @@ impl<L: Llm> Run<L> {
             for (_, data) in &events {
                 let number = |key: &str| data[key].as_u64().and_then(|n| usize::try_from(n).ok());
                 match data["type"].as_str() {
+                    Some("usage") => prior += data["totalTokens"].as_u64().unwrap_or(0),
+                    Some(BUDGET_EVENT) => self.llm.warned.store(true, Ordering::Relaxed),
                     Some(PLAN_EVENT) => self.plan = serde_json::from_value(data.clone()).ok(),
                     Some(SCREEN_DONE_EVENT) => {
                         self.done
@@ -244,6 +249,7 @@ impl<L: Llm> Run<L> {
                 }
             }
         }
+        self.llm.prior = prior;
         for call in self
             .stored
             .values()
@@ -302,8 +308,9 @@ impl<L: Llm> Run<L> {
                     tokens: 25_000,
                     messages: 16,
                 }),
+                final_answer_headroom: self.margins.headroom,
                 wrap_up: Some(WrapUp {
-                    below: WRAP_UP_BELOW,
+                    below: self.margins.wrap_up_below,
                     content: WRAP_UP_NOTE.to_owned(),
                 }),
                 ..Limits::default()
@@ -481,7 +488,7 @@ impl<L: Llm> Run<L> {
                 }
                 return done(None, checked.findings);
             }
-            let out = budget.saturating_sub(spent) < FINAL_ANSWER_HEADROOM;
+            let out = budget.saturating_sub(spent) < self.margins.headroom;
             if correction >= MAX_CORRECTIONS || out || self.loop_signal.aborted() {
                 if !checked.issues.is_empty() {
                     let code = if out {
@@ -613,11 +620,11 @@ impl<L: Llm> Run<L> {
 
     /// Plans a new design before it is written. A change has no plan, and a job that an earlier attempt
     /// or version started writing as one piece goes on as it was.
-    async fn planned(&mut self, change: bool, budget: u64) -> Result<Outcome, JobError> {
+    async fn planned(&mut self, change: bool) -> Result<Outcome, JobError> {
         let started = !self.stored.is_empty();
         let mut made = Outcome::new(0, None, Vec::new());
         if !change && !started && self.plan.is_none() {
-            let (spent, failure) = self.make_plan(budget).await?;
+            let (spent, failure) = self.make_plan(self.left_of_total(0)).await?;
             made = Outcome::new(spent, failure, Vec::new());
         }
         self.phase = "write";
@@ -625,27 +632,26 @@ impl<L: Llm> Run<L> {
     }
 
     /// Writes the planned screens one by one, or the whole request as one piece without a plan.
-    async fn write(&mut self, change: bool, base: i32, budget: u64) -> Result<Outcome, JobError> {
-        let planning = self.planned(change, budget).await?;
+    async fn write(&mut self, change: bool, base: i32) -> Result<Outcome, JobError> {
+        let planning = self.planned(change).await?;
         if planning.failure.is_some() || self.signal.aborted() {
             return Ok(planning);
         }
-        let left = budget.saturating_sub(planning.charged);
-        let mut made = if self.plan.is_some() {
-            self.write_screens(base, left).await?
-        } else {
-            let ask = with_contract(&self.ask, &self.contract);
-            self.open_segment(None, ask);
-            self.generate(&Stage::Whole, change, base, left).await?
-        };
+        if self.plan.is_some() {
+            return self.write_screens(base, planning.charged).await;
+        }
+        let ask = with_contract(&self.ask, &self.contract);
+        self.open_segment(None, ask);
+        let left = self.left_of_total(planning.charged);
+        let mut made = self.generate(&Stage::Whole, change, base, left).await?;
         made.charged += planning.charged;
         Ok(made)
     }
 
-    /// The generation and then its review, within `budget`.
-    pub(super) async fn produce(&mut self, asked: &Request, base: i32, budget: u64) -> Outcome {
+    /// The generation and then its review, within what was reserved.
+    pub(super) async fn produce(&mut self, asked: &Request, base: i32) -> Outcome {
         let made = async {
-            let made = self.write(asked.change, base, budget).await?;
+            let made = self.write(asked.change, base).await?;
             let made = self.settle(made).await?;
             if made.failure.is_some() || self.signal.aborted() {
                 return Ok(made);
@@ -653,7 +659,7 @@ impl<L: Llm> Run<L> {
             let (mut charged, mut findings) = (made.charged, made.findings);
             if let Some(config) = self.llm.shared.options.critique {
                 let config = Critique {
-                    max_tokens: config.max_tokens.min(budget.saturating_sub(charged)),
+                    max_tokens: config.max_tokens.min(self.left_of_total(charged)),
                     ..config
                 };
                 // Whatever fails here, the design stays delivered.
@@ -683,7 +689,7 @@ impl<L: Llm> Run<L> {
             Ok::<_, JobError>(Outcome::new(charged, None, Vec::new()))
         }
         .await;
-        // What was spent is not known: the whole reservation stands.
-        made.unwrap_or_else(|error| Outcome::new(budget, Some(error), Vec::new()))
+        // An error of ours costs what the calls cost, not the whole reservation.
+        made.unwrap_or_else(|error| Outcome::new(self.llm.spent(), Some(error), Vec::new()))
     }
 }
