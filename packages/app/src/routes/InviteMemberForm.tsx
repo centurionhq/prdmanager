@@ -85,7 +85,7 @@ export function InviteMemberForm({
   return (
     <form className={styles.form} onSubmit={handleSubmit} noValidate>
       <TextField label={t.email} type="email" value={email} onChange={setEmail} required error={touched && !emailValid ? t.emailInvalid : null} />
-      <SelectField label={t.orgRole} value={role} onChange={(value) => setRole(value as OrgRole)} options={orgRoleOptions(availableRoles)} />
+      <SelectField label={t.orgRole} value={role} onChange={(value) => setRole(value as OrgRole)} options={orgRoleOptions(availableRoles)} hint={t.orgRoleHelp[role]} />
 
       {projects.length > 0 ? (
         <fieldset className={styles.projects}>
@@ -99,7 +99,7 @@ export function InviteMemberForm({
                   <span>{project.name}</span>
                 </label>
                 {draft.enabled ? (
-                  <SelectField label={t.roleInProject(project.name)} hideLabel value={draft.role} onChange={(value) => updateGrant(project.id, { role: value as ProjectRole })} options={projectRoleOptions()} />
+                  <SelectField label={t.roleInProject(project.name)} hideLabel value={draft.role} onChange={(value) => updateGrant(project.id, { role: value as ProjectRole })} options={projectRoleOptions()} hint={t.projectRoleHelp[draft.role]} />
                 ) : null}
               </div>
             );

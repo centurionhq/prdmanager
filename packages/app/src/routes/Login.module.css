@@ -1,0 +1,88 @@
+/* The first sign-in step (canvas `ingreso.html`): the form and, beside it, the app language. */
+.card {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  width: 100%;
+  max-width: 920px;
+  background: var(--superficie);
+  border: var(--rule);
+  border-radius: var(--radius-plate);
+}
+
+.main,
+.side {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: var(--space-8);
+}
+
+.main {
+  gap: var(--space-6);
+}
+
+.side {
+  gap: var(--space-4);
+  background: var(--relleno);
+  border-left: var(--rule);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 600;
+  font-stretch: var(--stretch-wide);
+  letter-spacing: 0.02em;
+}
+
+.mark {
+  width: 10px;
+  height: 10px;
+  background: var(--grafito);
+}
+
+.lede {
+  margin: 0;
+  color: var(--texto-secundario);
+}
+
+.sideTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--texto-secundario);
+}
+
+.sideMark {
+  width: 8px;
+  height: 8px;
+  background: var(--grafito);
+}
+
+.note {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--apagado);
+}
+
+@media (max-width: 900px) {
+  .card {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .side {
+    border-left: 0;
+    border-top: var(--rule);
+  }
+
+  .main,
+  .side {
+    padding: var(--space-6);
+  }
+}

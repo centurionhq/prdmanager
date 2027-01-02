@@ -51,5 +51,5 @@ export function SettingsNav({ orgSlug, project }: SettingsNavProps): ReactElemen
     });
   }
 
-  return <SubNav label={t.label} groups={groups} />;
+  return <SubNav label={t.label} heading={t.label} groups={groups} />;
 }

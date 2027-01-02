@@ -53,14 +53,14 @@ test('cada pantalla de Ajustes muestra contenido real, en escritorio y a 375 px,
   // SDD-091/WO-705: en la auditoría el `token.ci.created` también aparece como opción del filtro de acción, así
   // que ahí el contenido se busca dentro de la tabla — lo que esta spec verifica es que la pantalla muestre la fila.
   const screens: Array<{ name: string; url: () => string; heading: string | RegExp; level: 1 | 2; content: string | RegExp; inTable?: boolean }> = [
-    { name: 'General', url: () => `${project()}/general`, heading: 'General', level: 2, content: 'Rama por defecto' },
-    { name: 'Miembros del proyecto', url: () => `${project()}/miembros`, heading: 'Miembros del proyecto', level: 2, content: 'Qué puede hacer cada rol' },
-    { name: 'Tokens de CI', url: () => `${project()}/tokens`, heading: 'Tokens de CI', level: 2, content: 'e2e-ci' },
+    { name: 'General', url: () => `${project()}/general`, heading: 'General', level: 1, content: 'Rama por defecto' },
+    { name: 'Miembros del proyecto', url: () => `${project()}/miembros`, heading: 'Miembros', level: 1, content: 'Qué puede hacer cada rol' },
+    { name: 'Tokens de CI', url: () => `${project()}/tokens`, heading: 'Tokens de CI', level: 1, content: 'e2e-ci' },
     // SDD-089 (WO-697) movió Tokens personales al nivel de cuenta: la pantalla ya no muestra la organización,
     // así que la línea que se busca es su propio subtítulo (estaba roja en main desde ese merge).
-    { name: 'Tokens personales', url: () => `${project()}/tokens-personales`, heading: 'Tokens personales', level: 2, content: /Te identifican/ },
-    { name: 'Perfil', url: () => `${project()}/perfil`, heading: 'Perfil', level: 2, content: 'Email' },
-    { name: 'Auditoría del proyecto', url: () => `${project()}/auditoria`, heading: 'Auditoría', level: 2, content: 'Token de CI creado', inTable: true },
+    { name: 'Tokens personales', url: () => `${project()}/tokens-personales`, heading: 'Tokens personales', level: 1, content: /Te identifican/ },
+    { name: 'Perfil', url: () => `${project()}/perfil`, heading: 'Perfil', level: 1, content: 'Correo electrónico' },
+    { name: 'Auditoría del proyecto', url: () => `${project()}/auditoria`, heading: 'Auditoría', level: 1, content: 'Token de CI creado', inTable: true },
     { name: 'Miembros de la organización', url: () => `${org()}/miembros`, heading: /^Miembros de /, level: 1, content: 'Invitaciones pendientes' },
     { name: 'Auditoría de la organización', url: () => `${org()}/auditoria`, heading: /^Auditoría de /, level: 1, content: 'Token de CI creado', inTable: true },
   ];

@@ -18,6 +18,7 @@
   color: var(--grafito);
   font-family: inherit;
   font-size: var(--text-sm);
+  font-weight: 600;
   cursor: pointer;
 }
 
@@ -31,9 +32,10 @@
 }
 
 /* The chosen one is told by its border, weight and filled mark: never by colour alone. */
-.chosen {
+.chosen,
+.chosen:hover:not(:disabled) {
+  background: var(--seleccion);
   border-color: var(--grafito);
-  font-weight: 600;
 }
 
 .mark {
@@ -46,4 +48,24 @@
 .chosen .mark {
   background: var(--grafito);
   border-color: var(--grafito);
+}
+
+.compact .option {
+  flex: 0 0 auto;
+  font-size: var(--text-xs);
+}
+
+.list {
+  flex-direction: column;
+}
+
+.list .option {
+  flex: none;
+  justify-content: flex-start;
+  padding: 0 var(--space-4);
+}
+
+.large .option {
+  font-size: var(--text-md);
+  font-stretch: var(--stretch-wide);
 }

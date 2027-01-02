@@ -41,6 +41,8 @@ export interface DataTableProps<T> {
   readonly emptyState?: ReactNode;
   /** Opt-in multi-select: prepends a checkbox column and a select-all header checkbox. */
   readonly selection?: DataTableSelection;
+  /** `ruled`: framed, with a shaded head in small caps and rows aligned to the top. */
+  readonly variant?: 'plain' | 'ruled';
 }
 
 const MOBILE_QUERY = '(max-width: 640px)';
@@ -176,6 +178,7 @@ export function DataTable<T>({
   selectedId,
   emptyState,
   selection,
+  variant = 'plain',
 }: DataTableProps<T>): ReactElement {
   const isMobile = useMediaQuery(MOBILE_QUERY);
   const primaryColumn = columns.find(isPrimaryColumn);
@@ -215,7 +218,7 @@ export function DataTable<T>({
   }
 
   return (
-    <div className={styles.wrapper}>
+    <div className={variant === 'ruled' ? `${styles.wrapper} ${styles.ruled}` : styles.wrapper}>
       {onSortChange ? <MobileSortBar columns={columns} sort={sort} onSortChange={onSortChange} /> : null}
       {selection && isMobile ? (
         <div className={styles.selectionBar}>

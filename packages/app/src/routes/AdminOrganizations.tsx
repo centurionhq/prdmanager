@@ -25,6 +25,7 @@ import { LoadingState } from '@prdm/ui';
 import { createOrganizationAsSuperadmin, listAllOrganizationsAsSuperadmin, type AdminOrganizationSummary } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { FormError } from '../components/FormError.js';
+import { LanguageBlock } from '../components/LanguagePicker/LanguageBlock.js';
 import { Modal } from '../components/index.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import dashboardStyles from '../styles/dashboard.module.css';
@@ -194,6 +195,7 @@ export function AdminOrganizations(): ReactElement {
           </table>
         </div>
       )}
+      <LanguageBlock />
 
       <Modal
         open={createOpen}

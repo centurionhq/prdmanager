@@ -18,10 +18,11 @@ import type { CreatedTokenResponse, TokenScopeDto, TokenSummaryDto } from '@prdm
 import { createPersonalToken, listPersonalTokens, revokePersonalToken } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { PERSONAL_TOKEN_SCOPES } from '../auth/token-scopes.js';
-import { Button, ConfirmDialog, SectionHeader, Skeleton } from '../components/index.js';
+import { Button, ConfirmDialog, NumberedCard, SettingsHeader, Skeleton } from '../components/index.js';
 import { FormError } from '../components/FormError.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { tokenResourceMeta } from '../lib/token-resource.js';
+import { tokenMessages } from '../components/tokens.messages.js';
 import { TokenCreateForm } from '../components/TokenCreateForm.js';
 import { TokenSecretPanel } from '../components/TokenSecretPanel.js';
 import { TokenTable } from '../components/TokenTable.js';
@@ -94,7 +95,8 @@ export function PersonalTokensSettings(): ReactElement {
 
   return (
     <div className={styles.screen}>
-      <SectionHeader
+      <SettingsHeader
+        group="account"
         title={t.personalTitle}
         subtitle={t.personalSubtitle}
         actions={
@@ -107,8 +109,10 @@ export function PersonalTokensSettings(): ReactElement {
       />
 
       {justCreated ? <TokenSecretPanel secret={justCreated.secret} onDismiss={() => setJustCreated(null)} /> : null}
-      {creating ? <TokenCreateForm availableScopes={PERSONAL_TOKEN_SCOPES} onCreate={handleCreate} onCancel={() => setCreating(false)} /> : null}
-      {!tokens ? <Skeleton rows={3} /> : <TokenTable tokens={tokens} onRevoke={askRevoke} />}
+      {creating ? <TokenCreateForm personal availableScopes={PERSONAL_TOKEN_SCOPES} onCreate={handleCreate} onCancel={() => setCreating(false)} /> : null}
+      <NumberedCard number="01" title={t.personalCardTitle} description={tokenMessages().prefixHelp}>
+        {!tokens ? <Skeleton rows={3} /> : <TokenTable tokens={tokens} onRevoke={askRevoke} />}
+      </NumberedCard>
 
       <ConfirmDialog
         open={revokeTarget !== null}

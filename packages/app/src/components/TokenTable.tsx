@@ -16,6 +16,13 @@ import { tokenMessages } from './tokens.messages.js';
 
 type TokenState = 'activo' | 'vencido' | 'revocado';
 
+/** The scheme and a few characters: enough to tell tokens apart on one line. The whole prefix is the tooltip. */
+const SHORT_PREFIX_LENGTH = 13;
+
+function shortPrefix(prefix: string): string {
+  return prefix.length > SHORT_PREFIX_LENGTH + 1 ? `${prefix.slice(0, SHORT_PREFIX_LENGTH)}…` : prefix;
+}
+
 function stateOf(token: TokenSummaryDto): TokenState {
   if (token.revokedAt) return 'revocado';
   if (new Date(token.expiresAt).getTime() < Date.now()) return 'vencido';
@@ -24,6 +31,8 @@ function stateOf(token: TokenSummaryDto): TokenState {
 
 export function TokenTable({ tokens, onRevoke }: { tokens: TokenSummaryDto[]; onRevoke: (token: TokenSummaryDto) => void }): ReactElement {
   const t = tokenMessages();
+  // The server's list is of strings: a scope this build does not know shows only its raw name.
+  const scopeLabels: Partial<Record<string, { readonly label: string }>> = t.scopeInfo;
   if (tokens.length === 0) {
     return <EmptyState title={t.emptyTitle} body={t.emptyBody} />;
   }
@@ -35,7 +44,7 @@ export function TokenTable({ tokens, onRevoke }: { tokens: TokenSummaryDto[]; on
       render: (token) => <span className={styles.name}>{token.name}</span>,
       sortValue: (token) => token.name,
     },
-    { key: 'prefix', header: t.prefix, render: (token) => <span className={styles.prefix}><IdTag id={token.prefix} tone="muted" /></span> },
+    { key: 'prefix', header: t.prefix, render: (token) => <span className={styles.prefix} title={token.prefix}><IdTag id={shortPrefix(token.prefix)} tone="muted" /></span> },
     {
       key: 'scopes',
       header: t.scope,
@@ -43,15 +52,16 @@ export function TokenTable({ tokens, onRevoke }: { tokens: TokenSummaryDto[]; on
       render: (token) => (
         <span className={styles.scopes}>
           {token.scopes.map((scope) => (
-            <span key={scope} className={`id ${styles.scope}`}>
-              {scope}
+            <span key={scope} className={styles.scopeItem}>
+              <span className={`id ${styles.scope}`}>{scope}</span>
+              <span className={styles.scopeLabel}>{scopeLabels[scope]?.label}</span>
             </span>
           ))}
         </span>
       ),
     },
-    { key: 'expires', header: t.expires, render: (token) => formatDate(token.expiresAt), sortValue: (token) => token.expiresAt },
-    { key: 'used', header: t.lastUsed, render: (token) => (token.lastUsedAt ? formatDate(token.lastUsedAt) : t.never) },
+    { key: 'expires', header: t.expires, render: (token) => <span className={styles.date}>{formatDate(token.expiresAt)}</span>, sortValue: (token) => token.expiresAt },
+    { key: 'used', header: t.lastUsed, render: (token) => (token.lastUsedAt ? <span className={styles.date}>{formatDate(token.lastUsedAt)}</span> : t.never) },
     {
       key: 'state',
       header: t.status,
@@ -70,7 +80,9 @@ export function TokenTable({ tokens, onRevoke }: { tokens: TokenSummaryDto[]; on
       header: t.actions,
       align: 'end',
       render: (token) =>
-        token.revokedAt ? null : (
+        token.revokedAt ? (
+          <span aria-hidden="true">—</span>
+        ) : (
           <Button type="button" variant="destructive" size="sm" aria-label={t.revokeNamed(token.name)} onClick={() => onRevoke(token)}>
             {t.revoke}
           </Button>
@@ -78,5 +90,9 @@ export function TokenTable({ tokens, onRevoke }: { tokens: TokenSummaryDto[]; on
     },
   ];
 
-  return <DataTable caption={t.caption} columns={columns} rows={tokens} getRowId={(token) => token.id} />;
+  return (
+    <div className={styles.table}>
+      <DataTable caption={t.caption} columns={columns} rows={tokens} getRowId={(token) => token.id} />
+    </div>
+  );
 }

@@ -19,11 +19,15 @@ export interface LanguagePickerProps {
   readonly value: Locale;
   readonly onChange: (locale: Locale) => void;
   readonly disabled?: boolean;
+  /** `row` shares the width; `compact` keeps each one to its name; `list` stacks them, `list-lg` in larger type. */
+  readonly layout?: 'row' | 'compact' | 'list' | 'list-lg';
 }
 
-export function LanguagePicker({ label, value, onChange, disabled }: LanguagePickerProps): ReactElement {
+const LAYOUT_CLASS = { row: '', compact: styles.compact, list: styles.list, 'list-lg': `${styles.list} ${styles.large}` } as const;
+
+export function LanguagePicker({ label, value, onChange, disabled, layout = 'row' }: LanguagePickerProps): ReactElement {
   return (
-    <div role="group" aria-label={label} className={styles.group}>
+    <div role="group" aria-label={label} className={`${styles.group} ${LAYOUT_CLASS[layout]}`}>
       {LANGUAGES.map((language) => {
         const chosen = language.value === value;
         return (

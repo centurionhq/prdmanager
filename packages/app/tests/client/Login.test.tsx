@@ -129,7 +129,6 @@ describe('Login', () => {
       const text = screen.getByRole('contentinfo').textContent ?? '';
       expect(text).not.toMatch(/prdmanager/);
       expect(text).not.toMatch(/\d+\.\d+\.\d+/);
-      expect(text).toContain('Centurion Factory');
       expect(text).toContain('El acceso es por invitación: si todavía no tenés cuenta, pedile a quien te compartió el enlace que te invite.');
     });
   });

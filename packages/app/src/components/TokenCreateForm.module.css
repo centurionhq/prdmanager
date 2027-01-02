@@ -4,10 +4,11 @@
   gap: var(--space-4);
 }
 
-.title {
-  margin: 0;
-  font-size: var(--text-md);
-  font-weight: 700;
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-4) var(--space-6);
+  align-items: start;
 }
 
 .scopes {
@@ -29,10 +30,34 @@
 
 .scope {
   display: flex;
-  align-items: center;
-  gap: var(--space-2);
+  align-items: flex-start;
+  gap: var(--space-3);
   min-height: var(--hit-target);
   font-size: var(--text-sm);
+}
+
+/* Level with the first line of its text. */
+.scope input {
+  margin-top: 0.25rem;
+}
+
+.scopeText {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.scopeName {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+
+.scopeHelp {
+  max-width: 72ch;
+  color: var(--apagado);
 }
 
 .error {
@@ -48,6 +73,10 @@
 }
 
 @media (max-width: 767px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .actions {
     flex-direction: column-reverse;
     align-items: stretch;

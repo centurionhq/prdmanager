@@ -88,6 +88,12 @@ export type { ReadOnlyFieldProps } from './ReadOnlyField/ReadOnlyField';
 export { Notice } from './Notice/Notice';
 export type { NoticeProps } from './Notice/Notice';
 
+export { NumberedCard } from './NumberedCard/NumberedCard';
+export type { NumberedCardProps } from './NumberedCard/NumberedCard';
+
+export { SettingsHeader } from './SettingsHeader/SettingsHeader';
+export type { SettingsHeaderProps } from './SettingsHeader/SettingsHeader';
+
 export { Panel } from './Panel/Panel';
 export type { PanelProps } from './Panel/Panel';
 

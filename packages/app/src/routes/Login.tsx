@@ -17,11 +17,15 @@ import { loginDestinationFromNext, type LoginDestination } from '../api/request.
 import { errorMessage } from '../api/error-message.js';
 import { FormError } from '../components/FormError.js';
 import { LanguagePicker } from '../components/LanguagePicker/LanguagePicker.js';
+import { LanguageBlock } from '../components/LanguagePicker/LanguageBlock.js';
+import { useKeptOnLanguageChange } from '../components/LanguagePicker/use-kept-on-language-change.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useFocusOnChange } from '../hooks/use-focus-on-change.js';
+import { useIsSignedIn } from '../hooks/use-is-signed-in.js';
 import { getLocale } from '../i18n/index.js';
 import { applyAccountLocale, chooseBrowserLocale } from '../lib/account-locale.js';
 import styles from '../styles/auth.module.css';
+import entry from './Login.module.css';
 import { accessMessages } from './access.messages.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -54,16 +58,16 @@ export function Login(): ReactElement {
   const [searchParams] = useSearchParams();
   const destination = loginDestinationFromNext(searchParams.get('next'));
   const copy = destinationCopy(destination);
-  const [step, setStep] = useState<Step>({ kind: 'credentials' });
+  const [step, setStep] = useKeptOnLanguageChange<Step>('login.step', { kind: 'credentials' });
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [requestEmail, setRequestEmail] = useState('');
-  const [requestName, setRequestName] = useState('');
-  const [requestMessage, setRequestMessage] = useState('');
+  const [requestEmail, setRequestEmail] = useKeptOnLanguageChange('login.request.email', '');
+  const [requestName, setRequestName] = useKeptOnLanguageChange('login.request.name', '');
+  const [requestMessage, setRequestMessage] = useKeptOnLanguageChange('login.request.message', '');
   const [requestTouched, setRequestTouched] = useState(false);
   const [requestSubmitting, setRequestSubmitting] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
@@ -160,13 +164,17 @@ export function Login(): ReactElement {
 
   return (
     <div className={styles.page}>
-      <form className={styles.card} onSubmit={handleCredentialsSubmit} noValidate>
-        <div className={styles.brand}>Centurion Factory</div>
-        <div className={styles.section}>
+      <div className={entry.card}>
+        <div className={entry.main}>
+          <div className={entry.brand}>
+            <span className={entry.mark} aria-hidden="true" />
+            Centurion Factory
+          </div>
           <div className={styles.heading}>
             <h1 className={styles.title}>{copy.title}</h1>
-            <p className={styles.subtitle}>{copy.subtitle}</p>
+            <p className={entry.lede}>{copy.subtitle}</p>
           </div>
+          <form className={styles.section} onSubmit={handleCredentialsSubmit} noValidate>
           <div className={styles.field}>
             <label htmlFor="login-email">{t.email}</label>
             <input
@@ -204,11 +212,10 @@ export function Login(): ReactElement {
           <button type="submit" className={styles.primaryButton} disabled={submitting}>
             {t.login.submit}
           </button>
-          <div className={styles.actions}>
-            <Link to="/reset-password" className={styles.link}>
-              {t.login.forgot}
-            </Link>
-          </div>
+          </form>
+          <Link to="/reset-password" className={styles.link}>
+            {t.login.forgot}
+          </Link>
           {destination ? (
             <div className={styles.accessBlock}>
               <div className={styles.accessLabel}>{t.login.noAccess}</div>
@@ -218,17 +225,17 @@ export function Login(): ReactElement {
               </button>
             </div>
           ) : null}
-          <div className={styles.accessBlock}>
-            <div className={styles.accessLabel}>{t.login.appLanguage}</div>
-            <LanguagePicker label={t.login.appLanguage} value={getLocale()} onChange={chooseBrowserLocale} />
-            <p className={styles.hint}>{t.login.languageHint}</p>
-          </div>
+          <footer className={entry.note}>{t.login.inviteOnly}</footer>
         </div>
-      </form>
-      <footer className={styles.footer}>
-        <span>{t.login.inviteOnly}</span>
-        <span>Centurion Factory</span>
-      </footer>
+        <aside className={entry.side} aria-labelledby="login-language">
+          <h2 id="login-language" className={entry.sideTitle}>
+            <span className={entry.sideMark} aria-hidden="true" />
+            {t.login.appLanguage}
+          </h2>
+          <LanguagePicker label={t.login.appLanguage} layout="list" value={getLocale()} onChange={chooseBrowserLocale} />
+          <p className={entry.note}>{t.login.languageHint}</p>
+        </aside>
+      </div>
     </div>
   );
 }
@@ -243,6 +250,8 @@ interface TotpStepProps {
 
 function TotpStep({ code, onCodeChange, onSubmit, error, submitting }: TotpStepProps): ReactElement {
   const t = accessMessages();
+  const [changingLanguage, setChangingLanguage] = useState(false);
+  const signedIn = useIsSignedIn();
   // Moves focus to this step's own heading so a screen-reader user is told the form changed instead of
   // silently landing in a code input with no context (Phase 3 UI/a11y review, HIGH finding).
   const headingRef = useFocusOnChange<HTMLHeadingElement>('totp');
@@ -270,9 +279,10 @@ function TotpStep({ code, onCodeChange, onSubmit, error, submitting }: TotpStepP
             />
           </div>
           <FormError message={error} />
-          <button type="submit" className={styles.primaryButton} disabled={submitting}>
+          <button type="submit" className={styles.primaryButton} disabled={submitting || changingLanguage}>
             {t.login.verify}
           </button>
+          <LanguageBlock hint={!signedIn} disabled={submitting} onBusyChange={setChangingLanguage} />
         </div>
       </form>
     </div>
@@ -296,6 +306,8 @@ interface RequestStepProps {
 
 function RequestStep(props: RequestStepProps): ReactElement {
   const t = accessMessages();
+  const [changingLanguage, setChangingLanguage] = useState(false);
+  const signedIn = useIsSignedIn();
   const { orgSlug, email, name, message, emailInvalid, error, submitting } = props;
   const headingRef = useFocusOnChange<HTMLHeadingElement>('request');
   return (
@@ -362,9 +374,10 @@ function RequestStep(props: RequestStepProps): ReactElement {
             </span>
           </div>
           <FormError message={error} />
-          <button type="submit" className={styles.primaryButton} disabled={submitting}>
+          <button type="submit" className={styles.primaryButton} disabled={submitting || changingLanguage}>
             {t.login.send}
           </button>
+          <LanguageBlock hint={!signedIn} disabled={submitting} onBusyChange={setChangingLanguage} />
         </div>
       </form>
     </div>
@@ -373,6 +386,7 @@ function RequestStep(props: RequestStepProps): ReactElement {
 
 function RequestSentStep({ orgSlug, onBack }: { orgSlug: string; onBack: () => void }): ReactElement {
   const t = accessMessages();
+  const signedIn = useIsSignedIn();
   const headingRef = useFocusOnChange<HTMLHeadingElement>('request-sent');
   return (
     <div className={styles.page}>
@@ -391,6 +405,7 @@ function RequestSentStep({ orgSlug, onBack }: { orgSlug: string; onBack: () => v
           <button type="button" className={styles.secondaryButton} onClick={onBack}>
             {t.backToSignIn}
           </button>
+          <LanguageBlock hint={!signedIn} />
         </div>
       </form>
     </div>

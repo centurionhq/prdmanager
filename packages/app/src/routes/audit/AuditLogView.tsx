@@ -14,7 +14,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from 'react';
 import { useSearchParams } from 'react-router';
 import type { AuditFacetsDto, AuditLogEntryDto } from '@prdm/contracts';
-import { Button, EmptyState, ErrorState, SelectField, Skeleton, TextField } from '../../components/index.js';
+import { Button, EmptyState, ErrorState, NumberedCard, SelectField, Skeleton, TextField } from '../../components/index.js';
 import type { AuditLogParams } from '../../api/audit.js';
 import { errorMessage } from '../../api/error-message.js';
 import { AuditLogTable } from '../audit-log-table.js';
@@ -24,7 +24,6 @@ import {
   EMPTY_AUDIT_FILTERS,
   applyAuditFilters,
   formatActorValue,
-  hasAuditFilters,
   parseActorValue,
   parseAuditFilters,
   toAuditQuery,
@@ -48,6 +47,8 @@ export interface AuditLogViewProps {
   readonly loadFacets?: () => Promise<AuditFacetsDto>;
   /** Changes when the screen now shows a different log (another project or organisation): resets everything. */
   readonly scopeKey: string;
+  /** The sentence over the table: what a row of this log is. */
+  readonly recordDescription: string;
 }
 
 interface State {
@@ -61,7 +62,7 @@ const CUSTOM_ACTION = 'otra';
 const ALL_ACTIONS = '';
 const ALL_ACTORS = '';
 
-export function AuditLogView({ load, loadFacets, scopeKey }: AuditLogViewProps): ReactElement {
+export function AuditLogView({ load, loadFacets, scopeKey, recordDescription }: AuditLogViewProps): ReactElement {
   const t = auditMessages();
   const [searchParams, setSearchParams] = useSearchParams();
   const filters = useMemo(() => parseAuditFilters(searchParams), [searchParams]);
@@ -189,56 +190,55 @@ export function AuditLogView({ load, loadFacets, scopeKey }: AuditLogViewProps):
     ...(filters.actor !== '' && !actorInFacets ? [{ value: filters.actor, label: actorDisplay(parseActorValue(filters.actor) ?? { type: '', id: filters.actor }).text }] : []),
   ];
 
-  const filtered = hasAuditFilters(filters);
   const total = state?.total;
 
   return (
     <div className={styles.view}>
-      <form className={styles.filter} onSubmit={handleFilterSubmit} role="search">
-        <div className={styles.filterField}>
-          <SelectField
-            label={t.action}
-            value={exactAction ? CUSTOM_ACTION : filters.action}
-            options={actionOptions}
-            onChange={(value) => {
-              if (value === CUSTOM_ACTION) {
-                setCustomAction(true);
-                return;
-              }
-              setCustomAction(false);
-              patchFilters({ action: value });
-            }}
-          />
-        </div>
-        {exactAction ? (
+      <NumberedCard head="inline" number="01" title={t.filtersTitle} description={t.filtersHelp}>
+        <form className={styles.filter} onSubmit={handleFilterSubmit} role="search">
           <div className={styles.filterField}>
-            <TextField label={t.filterByAction} value={actionInput} onChange={setActionInput} placeholder={t.actionPlaceholder} />
+            <SelectField
+              label={t.action}
+              value={exactAction ? CUSTOM_ACTION : filters.action}
+              options={actionOptions}
+              onChange={(value) => {
+                if (value === CUSTOM_ACTION) {
+                  setCustomAction(true);
+                  return;
+                }
+                setCustomAction(false);
+                patchFilters({ action: value });
+              }}
+            />
           </div>
-        ) : null}
-        <div className={styles.filterField}>
-          <TextField label={t.from} type="date" value={filters.from} max={filters.to || undefined} onChange={(value) => patchFilters({ from: value })} />
-        </div>
-        <div className={styles.filterField}>
-          <TextField label={t.to} type="date" value={filters.to} onChange={(value) => patchFilters({ to: value })} />
-        </div>
-        <div className={styles.filterField}>
-          <SelectField
-            label={t.person}
-            value={filters.actor}
-            options={actorOptions}
-            onChange={(value) => patchFilters({ actor: value })}
-          />
-        </div>
-        <div className={styles.filterActions}>
           {exactAction ? (
-            <Button type="submit" variant="secondary">
-              {t.filter}
-            </Button>
+            <div className={styles.filterField}>
+              <TextField label={t.filterByAction} value={actionInput} onChange={setActionInput} placeholder={t.actionPlaceholder} />
+            </div>
           ) : null}
-          {filtered ? (
+          <div className={styles.filterField}>
+            <SelectField
+              label={t.person}
+              value={filters.actor}
+              options={actorOptions}
+              onChange={(value) => patchFilters({ actor: value })}
+            />
+          </div>
+          <div className={styles.dateField}>
+            <TextField mono label={t.from} type="date" value={filters.from} max={filters.to || undefined} onChange={(value) => patchFilters({ from: value })} />
+          </div>
+          <div className={styles.dateField}>
+            <TextField mono label={t.to} type="date" value={filters.to} onChange={(value) => patchFilters({ to: value })} />
+          </div>
+          <div className={styles.filterActions}>
+            {exactAction ? (
+              <Button type="submit" variant="secondary">
+                {t.filter}
+              </Button>
+            ) : null}
             <Button
               type="button"
-              variant="ghost"
+              variant="secondary"
               onClick={() => {
                 setCustomAction(false);
                 writeFilters(EMPTY_AUDIT_FILTERS);
@@ -246,32 +246,37 @@ export function AuditLogView({ load, loadFacets, scopeKey }: AuditLogViewProps):
             >
               {t.clearFilters}
             </Button>
-          ) : null}
-        </div>
-      </form>
+          </div>
+        </form>
+      </NumberedCard>
 
-      {error ? <ErrorState title={t.loadFailed} body={error} onRetry={() => setRetryTick((tick) => tick + 1)} /> : null}
-      {!error && !state ? <Skeleton rows={5} /> : null}
-      {!error && state && state.items.length === 0 ? <EmptyState title={t.empty} /> : null}
-      {!error && state && state.items.length > 0 ? (
-        <>
-          <AuditLogTable items={state.items} />
-          {total !== undefined || state.nextCursor ? (
-            <div className={styles.more}>
-              {total !== undefined ? (
-                <p className={styles.total}>
-                  {t.showing} <span className="num">{state.items.length}</span> {t.of} <span className="num">{total}</span>
-                </p>
-              ) : null}
-              {state.nextCursor ? (
-                <Button type="button" variant="secondary" disabled={loadingMore} onClick={() => void handleLoadMore()}>
-                  {t.loadMore}
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-        </>
-      ) : null}
+      <NumberedCard head="stacked" number="02" title={t.recordTitle} description={recordDescription}>
+        {error ? <ErrorState title={t.loadFailed} body={error} onRetry={() => setRetryTick((tick) => tick + 1)} /> : null}
+        {!error && !state ? <Skeleton rows={5} /> : null}
+        {!error && state && state.items.length === 0 ? <EmptyState title={t.empty} /> : null}
+        {!error && state && state.items.length > 0 ? (
+          <>
+            <AuditLogTable items={state.items} />
+            {total !== undefined || state.nextCursor ? (
+              <div className={styles.more}>
+                {total !== undefined ? (
+                  <p className={styles.total}>
+                    {t.showing} <span className="num">{state.items.length}</span> {t.of} <span className="num">{total}</span>
+                  </p>
+                ) : null}
+                {state.nextCursor ? (
+                  <>
+                    <Button type="button" variant="secondary" disabled={loadingMore} onClick={() => void handleLoadMore()}>
+                      {t.loadMore}
+                    </Button>
+                    <p className={styles.total}>{t.loadMoreHelp}</p>
+                  </>
+                ) : null}
+              </div>
+            ) : null}
+          </>
+        ) : null}
+      </NumberedCard>
     </div>
   );
 }

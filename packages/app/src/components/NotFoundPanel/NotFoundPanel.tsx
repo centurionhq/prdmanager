@@ -35,6 +35,8 @@ export interface NotFoundPanelProps {
   readonly alert?: boolean;
   readonly action?: NotFoundPanelAction;
   readonly destinations?: readonly NotFoundPanelDestination[];
+  /** Last thing on the plate: the language, on the plates that have no menu around them. */
+  readonly footer?: ReactNode;
 }
 
 function ErrorCode({ label, value, note }: NonNullable<NotFoundPanelProps['code']>): ReactElement {
@@ -69,6 +71,7 @@ export function NotFoundPanel({
   alert = false,
   action,
   destinations,
+  footer,
 }: NotFoundPanelProps): ReactElement {
   const titleRef = useRef<HTMLHeadingElement>(null);
 
@@ -118,6 +121,7 @@ export function NotFoundPanel({
             </ul>
           </nav>
         ) : null}
+        {footer}
       </div>
     </div>
   );

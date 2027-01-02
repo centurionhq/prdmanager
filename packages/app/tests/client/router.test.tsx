@@ -191,6 +191,19 @@ describe('app router', () => {
       expect(await screen.findByRole('heading', { name: 'Perfil' })).toBeTruthy();
     });
 
+    it('keeps the project sidebar, not the organization header, on an account screen opened from a project', async () => {
+      vi.spyOn(client, 'listOrganizations').mockResolvedValue([makeOrgSummary()]);
+      vi.spyOn(client, 'getProjectsOverview').mockResolvedValue([makeProjectOverview()]);
+      vi.spyOn(client, 'getSession').mockResolvedValue(null);
+      vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: null, locale: null });
+
+      render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/o/acme/ajustes/perfil?proyecto=web'] })} />);
+
+      expect(await screen.findByRole('navigation', { name: 'Navegación principal' })).toBeTruthy();
+      expect(screen.getByRole('group', { name: 'Este proyecto' })).toBeTruthy();
+      expect(screen.queryByRole('link', { name: 'Proyectos' })).toBeNull();
+    });
+
     it('redirects the project-scoped tokens-personales to the organization one', async () => {
       vi.spyOn(client, 'listOrganizations').mockResolvedValue([makeOrgSummary()]);
       vi.spyOn(client, 'getProjectsOverview').mockResolvedValue([makeProjectOverview()]);
@@ -211,7 +224,7 @@ describe('app router', () => {
       const router = createMemoryRouter(routes, { initialEntries: ['/o/centurionhq/ajustes/tokens-personales'] });
       render(<RouterProvider router={router} />);
 
-      expect(await screen.findByRole('heading', { level: 2, name: 'Tokens personales' })).toBeTruthy();
+      expect(await screen.findByRole('heading', { level: 1, name: 'Tokens personales' })).toBeTruthy();
       await waitFor(() => expect(listTokens).toHaveBeenCalledWith('centurionhq'));
       expect(router.state.location.pathname).toBe('/o/centurionhq/ajustes/tokens-personales');
       expect(listProjects).not.toHaveBeenCalled();

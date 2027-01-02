@@ -84,6 +84,16 @@
   gap: var(--space-6);
 }
 
+/* A full-bleed screen brings its own column, which has to reach the bottom of the window. */
+.shell:has(> .content > [data-full-bleed]) {
+  min-height: 100dvh;
+}
+
+.content:has(> [data-full-bleed]) {
+  padding: 0;
+  gap: 0;
+}
+
 .contentHeader {
   display: flex;
   align-items: center;
@@ -153,5 +163,9 @@
 
   .content {
     padding: var(--space-4);
+  }
+
+  .content:has(> [data-full-bleed]) {
+    padding: 0;
   }
 }

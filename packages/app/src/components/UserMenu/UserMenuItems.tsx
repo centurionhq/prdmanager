@@ -48,20 +48,32 @@ export function UserMenuItems({ profileTo }: UserMenuItemsProps): ReactElement {
     <div className={styles.items}>
       {profileTo ? (
         <Link to={localizePath(profileTo)} className={styles.item}>
-          <span className={styles.name}>{t.profile}</span>
-          <span className={styles.hint}>{t.profileHint}</span>
+          <ItemText name={t.profile} hint={t.profileHint} />
         </Link>
       ) : null}
       <div className={styles.block}>
-        <span className={styles.name}>{t.language}</span>
+        <span className={styles.label}>{t.language}</span>
         <span className={styles.hint}>{t.languageHint}</span>
-        <LanguagePicker label={t.language} value={getLocale()} onChange={changeLanguage} disabled={busy} />
+        <LanguagePicker label={t.language} layout="compact" value={getLocale()} onChange={changeLanguage} disabled={busy} />
         <FormError message={error} />
       </div>
       <button type="button" className={styles.item} disabled={busy} onClick={leave}>
-        <span className={styles.name}>{t.signOut}</span>
-        <span className={styles.hint}>{t.signOutHint}</span>
+        <ItemText name={t.signOut} hint={t.signOutHint} />
       </button>
     </div>
+  );
+}
+
+function ItemText({ name, hint }: { readonly name: string; readonly hint: string }): ReactElement {
+  return (
+    <>
+      <span className={styles.text}>
+        <span className={styles.name}>{name}</span>
+        <span className={styles.hint}>{hint}</span>
+      </span>
+      <span className={styles.go} aria-hidden="true">
+        →
+      </span>
+    </>
   );
 }

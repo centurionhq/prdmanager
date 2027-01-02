@@ -1,13 +1,30 @@
 .screen {
+  --text-hint: var(--text-sm);
+  --weight-check-label: 600;
   display: flex;
   flex-direction: column;
   gap: var(--space-6);
 }
 
+.fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+/* A field alone on its row takes all of it. */
+.wide {
+  grid-column: 1 / -1;
+}
+
 .grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-4);
+  gap: var(--space-4) var(--space-6);
 }
 
 .saved {
@@ -22,7 +39,72 @@
   color: var(--apagado);
 }
 
-/* «Avanzado»: the same surface a Panel has, folded to its title and one sentence. */
+.repo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  background: var(--relleno);
+  border: var(--rule-row);
+  border-radius: var(--radius-input);
+}
+
+.repoLine {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.repoName {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.repoId {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--texto-secundario);
+}
+
+.repoHint {
+  font-size: var(--text-hint);
+  color: var(--apagado);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 2px var(--space-2);
+  background: var(--superficie);
+  border: var(--rule);
+  border-radius: var(--radius-plate);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.markOn,
+.markOff {
+  width: 8px;
+  height: 8px;
+}
+
+.markOn {
+  background: var(--senal);
+}
+
+.markOff {
+  border: 1px solid var(--apagado);
+}
+
+.enforce {
+  padding-top: var(--space-4);
+  border-top: var(--rule-row);
+}
+
+/* «Avanzado»: the same card, folded to its number, title and one sentence. */
 .advanced {
   background: var(--superficie);
   border: var(--rule);
@@ -30,20 +112,56 @@
 }
 
 .summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
   min-height: var(--hit-target);
   padding: var(--space-4) var(--space-6);
   cursor: pointer;
+  list-style: none;
+}
+
+.summary::-webkit-details-marker {
+  display: none;
+}
+
+.summaryNumber {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--apagado);
+}
+
+.summaryHead {
+  display: grid;
+  flex: 1;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+  min-width: 0;
 }
 
 .summaryTitle {
-  font-size: var(--text-md);
-  font-weight: 700;
+  font-size: var(--text-lg);
+  font-stretch: var(--stretch-wide);
+  font-weight: 600;
 }
 
 .summaryText {
-  display: block;
+  grid-column: 1 / -1;
   font-size: var(--text-sm);
   color: var(--apagado);
+}
+
+.chevron {
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--texto-secundario);
+}
+
+.advanced[open] .chevron {
+  transform: rotate(90deg);
 }
 
 .advancedBody {
