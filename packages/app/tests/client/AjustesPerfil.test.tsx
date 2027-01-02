@@ -79,6 +79,15 @@ describe('AjustesPerfil (WO-432)', () => {
     expect(screen.queryByRole('textbox', { name: 'Nombre y apellido' })).toBeNull();
   });
 
+  it('warns that changing the language reloads the screen (WO-1409)', () => {
+    vi.spyOn(client, 'getSession').mockResolvedValue(null);
+    vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: null, locale: null });
+
+    renderAjustesPerfil();
+
+    expect(screen.getByText(/la pantalla se recarga/)).toBeTruthy();
+  });
+
   it('saves the chosen language in the account and applies it (WO-1383)', async () => {
     vi.spyOn(client, 'getSession').mockResolvedValue({ user: { id: 'u1', email: 'tano@example.com', name: 'Tano' } });
     vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: null, locale: null });

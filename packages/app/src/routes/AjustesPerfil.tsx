@@ -153,6 +153,7 @@ export function AjustesPerfil(): ReactElement {
               onChange={(locale) => void handleLanguage(locale)}
               disabled={savingLocale}
             />
+            <p className={styles.note}>{t.languageReload}</p>
           </NumberedCard>
 
           <NumberedCard head="plain" title={t.session}>
