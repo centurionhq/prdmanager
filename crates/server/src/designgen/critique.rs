@@ -14,6 +14,7 @@ use super::{
     model::NoTools,
     review,
     run::{Outcome, Run},
+    screens::Stage,
 };
 use crate::jobs::JobError;
 
@@ -222,7 +223,9 @@ impl<L: Llm> Run<L> {
                 .await?;
             self.messages.push(Message::user(told));
             self.phase = "patch";
-            let outcome = self.generate(false, deliverable, budget).await?;
+            let outcome = self
+                .generate(&Stage::Whole, false, deliverable, budget)
+                .await?;
             revisions_spent += outcome.charged;
             charged += outcome.charged;
             if self.signal.aborted() {

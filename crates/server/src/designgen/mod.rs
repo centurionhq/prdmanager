@@ -10,6 +10,7 @@ mod plan;
 pub mod prompt;
 mod review;
 mod run;
+mod screens;
 mod tools;
 pub(crate) use tools::code;
 

@@ -109,6 +109,8 @@ pub(super) struct Store<'a> {
     pub(super) queue: &'a Queue,
     pub(super) job: Uuid,
     pub(super) saved: &'a AtomicUsize,
+    /// The part of the job the messages are of, so only its own are restored.
+    pub(super) segment: Option<usize>,
     /// What the run already holds after the pinned messages.
     pub(super) base: &'a [Message],
 }
@@ -136,7 +138,10 @@ impl Checkpoint for Store<'_> {
         if transcript.len() <= saved {
             return;
         }
-        let data = json!({ "type": CHECKPOINT, "messages": &transcript[saved..] });
+        let mut data = json!({ "type": CHECKPOINT, "messages": &transcript[saved..] });
+        if let Some(segment) = self.segment {
+            data["segment"] = segment.into();
+        }
         // Losing it only costs a retry.
         if self.queue.append_event(self.job, &data).await.is_ok() {
             self.saved.store(transcript.len(), Ordering::Relaxed);

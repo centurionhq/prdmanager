@@ -574,7 +574,7 @@ impl JobTools {
             })
     }
 
-    fn load_skill(&self, input: &Value) -> Result<Value, ToolError> {
+    pub(super) fn load_skill(&self, input: &Value) -> Result<Value, ToolError> {
         let Some(id) = input["skill"].as_str() else {
             return Ok(json!({ "skills": self.skills.index() }));
         };

@@ -1,0 +1,140 @@
+//! One screen at a time (SDD-191, ADR-019 E4). The code, not the model, splits the request: after the
+//! plan each screen is made from a fresh context (rules, skill, contract, what goes on it and the request),
+//! checked, saved and marked before the next one. It is still one job, and one that resumes skips what is
+//! done.
+
+use prdm_agent::{fence_untrusted, Llm, Message};
+use serde_json::{json, Value};
+
+use super::{
+    job::{failure, with_contract, FINAL_ANSWER_HEADROOM, PINNED, RESUMED_NOTE},
+    plan::Screen,
+    run::{Outcome, Run},
+};
+use crate::jobs::JobError;
+
+pub(super) const SCREEN_DONE_EVENT: &str = "screen_done";
+
+/// What a pass is asked to leave right.
+#[derive(Debug, Clone)]
+pub(super) enum Stage {
+    /// The design as a whole.
+    Whole,
+    /// One screen of the plan.
+    Screen(Screen),
+}
+
+impl<L: Llm> Run<L> {
+    pub(super) fn planned_screens(&self) -> &[Screen] {
+        self.plan
+            .as_ref()
+            .map_or(&[], |plan| plan.contract.screens.as_slice())
+    }
+
+    /// Starts the conversation of one part of the job over, with what an earlier attempt stored of it.
+    pub(super) fn open_segment(&mut self, segment: Option<usize>, ask: String) {
+        self.segment = segment;
+        self.messages.truncate(PINNED - 1);
+        self.messages.push(Message::user(ask));
+        let stored = self.stored.remove(&segment).unwrap_or_default();
+        self.saved
+            .store(stored.len(), std::sync::atomic::Ordering::Relaxed);
+        if !stored.is_empty() {
+            self.messages
+                .extend(prdm_agent::history::seal_replayed_history(stored));
+            self.messages.push(Message::user(RESUMED_NOTE));
+        }
+    }
+
+    /// The skill the plan chose, loaded for a screen without a call of the model.
+    fn loaded_skill(&self) -> Option<String> {
+        let id = self.plan.as_ref()?.skill.as_deref()?;
+        let loaded = self.tools.load_skill(&json!({ "skill": id })).ok()?;
+        Some(format!(
+            "The skill {id} is already loaded, do not load it again:\n{loaded}"
+        ))
+    }
+
+    fn screen_ask(&self, at: usize, screen: &Screen) -> String {
+        let of = self.planned_screens().len();
+        let what = json!({ "path": screen.path, "title": screen.title, "content": screen.content });
+        let mut ask = format!(
+            "{}\n\nMake one screen of this design now, number {} of {of}. Write only its file: the other screens are made on their own, so link to them by their path and do not write them.\n{}",
+            with_contract(&self.ask, &self.contract),
+            at + 1,
+            fence_untrusted("design_screen", &what.to_string())
+        );
+        for part in [self.loaded_skill(), self.document_section.clone()]
+            .into_iter()
+            .flatten()
+        {
+            ask = format!("{ask}\n\n{part}");
+        }
+        ask
+    }
+
+    /// What is asked once every screen is written: only what the checks or the reviewer find.
+    fn whole_ask(&self) -> String {
+        let screens: Vec<Value> = self
+            .planned_screens()
+            .iter()
+            .map(|screen| json!({ "path": screen.path, "title": screen.title }))
+            .collect();
+        format!(
+            "{}\n\nThe planned screens were made one by one. Read what you need with read_design_file and fix what is said below.\n{}",
+            with_contract(&self.ask, &self.contract),
+            fence_untrusted("design_plan", &Value::from(screens).to_string())
+        )
+    }
+
+    /// Makes the screens that are not done yet, then checks the design as a whole.
+    pub(super) async fn write_screens(
+        &mut self,
+        base: i32,
+        budget: u64,
+    ) -> Result<Outcome, JobError> {
+        let screens = self.planned_screens().to_vec();
+        let of = screens.len();
+        let mut charged = 0;
+        for (at, screen) in screens.into_iter().enumerate() {
+            if self.done.contains(&at) {
+                continue;
+            }
+            if budget.saturating_sub(charged) < FINAL_ANSWER_HEADROOM {
+                let failed = Some(failure("job_budget_exceeded"));
+                return Ok(Outcome::new(charged, failed, Vec::new()));
+            }
+            let ask = self.screen_ask(at, &screen);
+            self.open_segment(Some(at), ask);
+            self.report(2, &format!("Escribiendo {}", screen.path))
+                .await;
+            let path = screen.path.clone();
+            let made = self
+                .generate(&Stage::Screen(screen), false, base, budget - charged)
+                .await?;
+            charged += made.charged;
+            // What a screen could not get right is judged with the whole design.
+            let fatal = made
+                .failure
+                .filter(|failed| failed.code != "validation_failed");
+            if fatal.is_some() || self.signal.aborted() {
+                return Ok(Outcome::new(charged, fatal, Vec::new()));
+            }
+            self.emit(&json!({ "type": SCREEN_DONE_EVENT, "screen": at + 1, "screens": of, "path": path }))
+                .await?;
+            self.done.insert(at);
+        }
+        let ask = self.whole_ask();
+        self.open_segment(Some(of), ask);
+        let checked = self.check(&Stage::Whole, false, base).await?;
+        if checked.is_clean() {
+            return Ok(Outcome::new(charged, None, Vec::new()));
+        }
+        self.messages.push(Message::user(checked.correction()));
+        let mut made = self
+            .generate(&Stage::Whole, false, base, budget.saturating_sub(charged))
+            .await?;
+        made.charged += charged;
+        Ok(made)
+    }
+}

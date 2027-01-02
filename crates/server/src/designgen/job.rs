@@ -4,7 +4,7 @@
 //! spends from the design quota, and an attempt goes on from what the earlier ones stored.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex, PoisonError,
@@ -487,6 +487,11 @@ async fn prepare<L: Llm>(
         ask,
         contract,
         plan: None,
+        segment: None,
+        stored: HashMap::new(),
+        done: BTreeSet::new(),
+        // What the document says of the part being designed; nothing fills it yet.
+        document_section: None,
         colors,
         about,
         rules,

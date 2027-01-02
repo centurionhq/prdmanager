@@ -338,6 +338,42 @@ async fn the_life_of_design_jobs() {
     let code = queue.find(half.id).await.unwrap().unwrap().error_code;
     assert_eq!(code.as_deref(), Some("output_cut_twice"));
 
+    // Two screens: each from a fresh context, and a resumed job does not redo the finished one.
+    let two = queued(&queue, json!({ "brief": "Two screens" })).await;
+    let both = calls(
+        "save_design_plan",
+        &json!({
+            "skill": "dashboard",
+            "screens": [
+                { "path": "index.html", "title": "Lista", "content": "La lista" },
+                { "path": "detail.html", "title": "Detalle", "content": "El detalle" },
+            ],
+        }),
+    );
+    let detail = calls(
+        "create_design_file",
+        &json!({ "path": "detail.html", "content": PAGE }),
+    );
+    let llm = scripted(vec![
+        both,
+        creates(PAGE),
+        says("done"),
+        fails(),
+        fails(),
+        detail,
+        says("done"),
+        says(VERDICT),
+    ]);
+    let (status, events) = run(&pool, &queue, two.id, &llm, None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+    let done = events.iter().filter(|e| e["type"] == "screen_done").count();
+    assert_eq!(done, 2, "{events:?}");
+    let asked = llm.asked.lock().unwrap().clone();
+    assert!(asked[1].contains("already loaded"), "{}", asked[1]);
+    // The second screen starts without the first one's calls.
+    assert!(!asked[3].contains("create_design_file"), "{}", asked[3]);
+    assert!(asked[5].contains("detail.html"), "{}", asked[5]);
+
     // A later request on a design reads its contract and only adds to it.
     let more = queued(&queue, json!({ "brief": "Orders" })).await;
     let llm = scripted(vec![

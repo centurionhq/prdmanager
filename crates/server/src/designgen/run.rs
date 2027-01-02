@@ -1,13 +1,11 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet, HashMap},
     sync::atomic::{AtomicUsize, Ordering},
 };
 
 use prdm_agent::{
-    fence_untrusted,
-    history::{seal_replayed_history, ResendStep},
-    run_agent_loop, CallOptions, Caller, Checkpoint, Event, FinishReason, Limits, Llm, LoopInput,
-    Message, Meter, Signal, WrapUp,
+    fence_untrusted, history::ResendStep, run_agent_loop, CallOptions, Caller, Checkpoint, Event,
+    FinishReason, Limits, Llm, LoopInput, Message, Meter, Signal, WrapUp,
 };
 use prdm_design_html::{
     lint::{lint_design, render_findings_for_model, Finding, Severity},
@@ -22,10 +20,11 @@ use super::{
     job::{
         failure, internal, with_contract, Critique, PassOptions, Request, CHECKPOINT,
         FINAL_ANSWER_HEADROOM, MAX_CONTINUATIONS, MAX_CORRECTIONS, MAX_ITERATIONS, PINNED,
-        REPLAYED, RESUMED_NOTE, STEPS, WRAP_UP_BELOW, WRAP_UP_NOTE,
+        REPLAYED, STEPS, WRAP_UP_BELOW, WRAP_UP_NOTE,
     },
     model::{resendable, Progress, Recorded, Store},
-    plan::{Contract, Plan, PLAN_EVENT},
+    plan::{Contract, Plan, Screen, PLAN_EVENT},
+    screens::{Stage, SCREEN_DONE_EVENT},
     tools::JobTools,
 };
 use crate::{
@@ -42,6 +41,13 @@ pub(super) struct Run<L> {
     /// What the screens share, as saved with the design.
     pub(super) contract: Contract,
     pub(super) plan: Option<Plan>,
+    /// The part of the job being written: a screen of the plan, or the whole after them.
+    pub(super) segment: Option<usize>,
+    /// What an earlier attempt stored, by part, until that part is opened.
+    pub(super) stored: HashMap<Option<usize>, Vec<Message>>,
+    /// The screens of the plan that are written.
+    pub(super) done: BTreeSet<usize>,
+    pub(super) document_section: Option<String>,
     pub(super) colors: Vec<String>,
     /// What was asked and what it is judged against, for the reviewer.
     pub(super) about: String,
@@ -88,6 +94,16 @@ struct Turn {
     finish: FinishReason,
 }
 
+/// Stands for a planned screen that is not written yet.
+const STAND_IN: &str = "<!doctype html><html><head></head><body></body></html>";
+
+/// Whether a screen was left half written, or there is none.
+fn unfinished_in(files: &BTreeMap<String, String>) -> bool {
+    validate_design(&borrowed(files), false)
+        .iter()
+        .any(|i| i.code == "no_screen" || i.code == "incomplete_document")
+}
+
 /// The cause of a pass that stopped short of its own end.
 fn stopped_short(finish: FinishReason) -> Option<&'static str> {
     match finish {
@@ -98,14 +114,18 @@ fn stopped_short(finish: FinishReason) -> Option<&'static str> {
     }
 }
 
-struct Checked {
+pub(super) struct Checked {
     issues: Vec<Issue>,
     findings: Vec<Finding>,
     unchanged: bool,
 }
 
 impl Checked {
-    fn correction(&self) -> String {
+    pub(super) fn is_clean(&self) -> bool {
+        self.issues.is_empty() && self.findings.is_empty() && !self.unchanged
+    }
+
+    pub(super) fn correction(&self) -> String {
         let mut parts = Vec::new();
         if self.unchanged {
             parts.push(
@@ -191,9 +211,8 @@ impl<L: Llm> Run<L> {
         self.tools.kind == "deck"
     }
 
-    /// Puts back what an earlier attempt of this job had done, so it goes on instead of starting over.
+    /// Reads what an earlier attempt of this job had done, so it goes on instead of starting over.
     pub(super) async fn restore(&mut self) -> Result<(), JobError> {
-        let mut stored: Vec<Message> = Vec::new();
         let mut seq = 0;
         loop {
             let events = self
@@ -206,27 +225,35 @@ impl<L: Llm> Run<L> {
             };
             seq = *last;
             for (_, data) in &events {
-                if data["type"] == PLAN_EVENT {
-                    self.plan = serde_json::from_value(data.clone()).ok();
-                }
-                if data["type"] == CHECKPOINT {
-                    let messages: Vec<Message> =
-                        serde_json::from_value(data["messages"].clone()).map_err(internal)?;
-                    stored.extend(messages);
+                let number = |key: &str| data[key].as_u64().and_then(|n| usize::try_from(n).ok());
+                match data["type"].as_str() {
+                    Some(PLAN_EVENT) => self.plan = serde_json::from_value(data.clone()).ok(),
+                    Some(SCREEN_DONE_EVENT) => {
+                        self.done
+                            .extend(number("screen").and_then(|n| n.checked_sub(1)));
+                    }
+                    Some(CHECKPOINT) => {
+                        let messages: Vec<Message> =
+                            serde_json::from_value(data["messages"].clone()).map_err(internal)?;
+                        self.stored
+                            .entry(number("segment"))
+                            .or_default()
+                            .extend(messages);
+                    }
+                    _ => {}
                 }
             }
         }
-        if stored.is_empty() {
-            return Ok(());
-        }
-        for call in stored.iter().flat_map(|message| &message.tool_calls) {
+        for call in self
+            .stored
+            .values()
+            .flatten()
+            .flat_map(|message| &message.tool_calls)
+        {
             if REPLAYED.contains(&call.name.as_str()) {
                 prdm_agent::dispatch(&self.tools, &call.name, &call.arguments_json).await;
             }
         }
-        self.saved.store(stored.len(), Ordering::Relaxed);
-        self.messages.extend(seal_replayed_history(stored));
-        self.messages.push(Message::user(RESUMED_NOTE));
         Ok(())
     }
 
@@ -251,6 +278,7 @@ impl<L: Llm> Run<L> {
             queue: &self.queue,
             job: self.job.id,
             saved: &self.saved,
+            segment: self.segment,
             base: &base,
         };
         let input = LoopInput {
@@ -335,6 +363,7 @@ impl<L: Llm> Run<L> {
                 queue: &self.queue,
                 job: self.job.id,
                 saved: &self.saved,
+                segment: self.segment,
                 base: &self.messages[PINNED..],
             }
             .save(&[])
@@ -355,18 +384,61 @@ impl<L: Llm> Run<L> {
         }
     }
 
-    async fn check(&mut self, change: bool, since: i32) -> Result<Checked, JobError> {
+    /// The checks that need no model, over what the stage answers for.
+    pub(super) async fn check(
+        &mut self,
+        stage: &Stage,
+        change: bool,
+        since: i32,
+    ) -> Result<Checked, JobError> {
         let files = self.files().await?;
+        let mut issues = match stage {
+            Stage::Whole => self.issues(&files, self.planned_screens()),
+            Stage::Screen(screen) => {
+                // The screens still to come are stood in for: a link to one is not broken.
+                let mut all = files.clone();
+                for other in self.planned_screens() {
+                    if other.path != screen.path {
+                        all.entry(other.path.clone())
+                            .or_insert_with(|| STAND_IN.to_owned());
+                    }
+                }
+                let mut found = self.issues(&all, std::slice::from_ref(screen));
+                found.retain(|issue| issue.path == screen.path);
+                found
+            }
+        };
+        issues.dedup_by(|a, b| a.path == b.path && a.code == b.code && a.message == b.message);
+        let mut findings = self.p0(&files);
+        if let Stage::Screen(screen) = stage {
+            findings.retain(|finding| finding.path == screen.path);
+        }
         Ok(Checked {
-            issues: validate_design(&borrowed(&files), self.deck()),
-            findings: self.p0(&files),
+            issues,
+            findings,
             unchanged: change && self.revision().await? == since,
         })
+    }
+
+    /// What keeps the files from being delivered, planned screens that are missing among them.
+    fn issues(&self, files: &BTreeMap<String, String>, planned: &[Screen]) -> Vec<Issue> {
+        let mut issues = validate_design(&borrowed(files), self.deck());
+        for screen in planned {
+            if !files.contains_key(&screen.path) {
+                issues.push(Issue {
+                    path: screen.path.clone(),
+                    code: "missing_screen",
+                    message: "the planned screen was not written".to_owned(),
+                });
+            }
+        }
+        issues
     }
 
     /// Writes, checks and corrects within `budget`.
     pub(super) async fn generate(
         &mut self,
+        stage: &Stage,
         change: bool,
         base: i32,
         budget: u64,
@@ -394,7 +466,7 @@ impl<L: Llm> Run<L> {
                 return done(Some(JobError::new("llm_error", true)), Vec::new());
             }
             self.report(3, "Revisando").await;
-            let checked = self.check(change, base).await?;
+            let checked = self.check(stage, change, base).await?;
             if checked.issues.is_empty() && checked.findings.is_empty() && !checked.unchanged {
                 return done(None, Vec::new());
             }
@@ -462,9 +534,10 @@ impl<L: Llm> Run<L> {
         }
         let latest = revisions.first().map(|r| r.number);
         if deliver {
-            for revision in written {
+            for revision in &written {
                 let files = data::files_of(pool, org, design, revision).await?;
-                if !validate_design(&borrowed(&files), self.deck()).is_empty() {
+                // A planned design is delivered only with all its screens.
+                if !self.issues(&files, self.planned_screens()).is_empty() {
                     continue;
                 }
                 if Some(revision.number) != latest {
@@ -474,11 +547,18 @@ impl<L: Llm> Run<L> {
             }
         }
         let current = data::files(pool, org, design).await?;
-        let unfinished = validate_design(&borrowed(&current), false)
-            .iter()
-            .any(|i| i.code == "no_screen" || i.code == "incomplete_document");
-        if !unfinished {
+        if !unfinished_in(&current) {
             return Ok(false);
+        }
+        // The screens finished before this one stay: back to the last time nothing was half written.
+        for revision in written {
+            if Some(revision.number) == latest {
+                continue;
+            }
+            if !unfinished_in(&data::files_of(pool, org, design, revision).await?) {
+                self.restore_revision(revision.number, latest).await?;
+                return Ok(false);
+            }
         }
         if revisions.iter().any(|r| r.number == first - 1) {
             self.restore_revision(first - 1, latest).await?;
@@ -532,45 +612,40 @@ impl<L: Llm> Run<L> {
     }
 
     /// Plans a new design before it is written. A change has no plan, and a job that an earlier attempt
-    /// or version started writing goes on as it was.
-    async fn planned(&mut self, change: bool, budget: u64) -> Result<Option<Outcome>, JobError> {
-        let started = self.messages.len() > PINNED;
-        if change || (self.plan.is_none() && started) {
-            return Ok(None);
-        }
-        let mut charged = 0;
-        if self.plan.is_none() {
+    /// or version started writing as one piece goes on as it was.
+    async fn planned(&mut self, change: bool, budget: u64) -> Result<Outcome, JobError> {
+        let started = !self.stored.is_empty();
+        let mut made = Outcome::new(0, None, Vec::new());
+        if !change && !started && self.plan.is_none() {
             let (spent, failure) = self.make_plan(budget).await?;
-            charged = spent;
-            if failure.is_some() || self.signal.aborted() {
-                return Ok(Some(Outcome::new(charged, failure, Vec::new())));
-            }
-        }
-        if let Some(plan) = &self.plan {
-            let screens = serde_json::to_string(&plan.contract.screens).map_err(internal)?;
-            let ask = format!(
-                "{}\n\nThe planned screens. Make each of them:\n{}",
-                with_contract(&self.ask, &self.contract),
-                fence_untrusted("design_plan", &screens)
-            );
-            self.messages[PINNED - 1] = Message::user(ask);
+            made = Outcome::new(spent, failure, Vec::new());
         }
         self.phase = "write";
-        Ok(Some(Outcome::new(charged, None, Vec::new())))
+        Ok(made)
+    }
+
+    /// Writes the planned screens one by one, or the whole request as one piece without a plan.
+    async fn write(&mut self, change: bool, base: i32, budget: u64) -> Result<Outcome, JobError> {
+        let planning = self.planned(change, budget).await?;
+        if planning.failure.is_some() || self.signal.aborted() {
+            return Ok(planning);
+        }
+        let left = budget.saturating_sub(planning.charged);
+        let mut made = if self.plan.is_some() {
+            self.write_screens(base, left).await?
+        } else {
+            let ask = with_contract(&self.ask, &self.contract);
+            self.open_segment(None, ask);
+            self.generate(&Stage::Whole, change, base, left).await?
+        };
+        made.charged += planning.charged;
+        Ok(made)
     }
 
     /// The generation and then its review, within `budget`.
     pub(super) async fn produce(&mut self, asked: &Request, base: i32, budget: u64) -> Outcome {
         let made = async {
-            let planning = self.planned(asked.change, budget).await?;
-            let planned = planning.as_ref().map_or(0, |p| p.charged);
-            if let Some(ended) = planning.filter(|p| p.failure.is_some() || self.signal.aborted()) {
-                return Ok(ended);
-            }
-            let mut made = self
-                .generate(asked.change, base, budget.saturating_sub(planned))
-                .await?;
-            made.charged += planned;
+            let made = self.write(asked.change, base, budget).await?;
             let made = self.settle(made).await?;
             if made.failure.is_some() || self.signal.aborted() {
                 return Ok(made);
