@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -31,8 +31,8 @@ const FULL_SETTINGS = {
   hash_algo_version: 2,
 };
 
-function renderAjustesGeneral(defaultBranch = 'main') {
-  const settings = projectSettingsSchema.parse({ ...FULL_SETTINGS, default_branch: defaultBranch });
+function renderAjustesGeneral(overrides: Record<string, unknown> = {}) {
+  const settings = projectSettingsSchema.parse({ ...FULL_SETTINGS, ...overrides });
   const context = makeProjectShellContext('admin');
   const project = makeProjectOverview({ ...context.project, settings });
   const router = createMemoryRouter(
@@ -54,14 +54,14 @@ describe('AjustesGeneral', () => {
   });
 
   it('shows the project identity and its current default branch', () => {
-    renderAjustesGeneral('main');
+    renderAjustesGeneral();
 
     expect(screen.getByText('Web')).toBeTruthy();
     expect(screen.getByLabelText('Rama por defecto')).toHaveProperty('value', 'main');
   });
 
   it('saves a new default branch', async () => {
-    renderAjustesGeneral('main');
+    renderAjustesGeneral();
     const update = vi.spyOn(client, 'updateProjectSettings').mockImplementation(async (_orgSlug, _projectSlug, input) => ({
       id: 'proj1',
       slug: 'web',
@@ -74,7 +74,7 @@ describe('AjustesGeneral', () => {
     const input = screen.getByLabelText('Rama por defecto');
     await userEvent.clear(input);
     await userEvent.type(input, 'develop');
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     await waitFor(() =>
       expect(update).toHaveBeenCalledWith('acme', 'web', { settings: expect.objectContaining({ default_branch: 'develop' }) }),
@@ -83,16 +83,16 @@ describe('AjustesGeneral', () => {
   });
 
   it('surfaces a server error without crashing', async () => {
-    renderAjustesGeneral('main');
+    renderAjustesGeneral();
     vi.spyOn(client, 'updateProjectSettings').mockRejectedValue(new client.ApiClientError(422, 'validation_error', 'invalid branch'));
 
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     expect(await screen.findByText('Hay datos que no son válidos. Detalle: invalid branch')).toBeTruthy();
   });
 
-  it('shows the nine settings fields with their values', () => {
-    renderAjustesGeneral('main');
+  it('shows the editable settings fields with their values', () => {
+    renderAjustesGeneral();
 
     expect(screen.getByLabelText('Rama por defecto')).toHaveProperty('value', 'main');
     const folderLabels = {
@@ -109,17 +109,17 @@ describe('AjustesGeneral', () => {
       expect(screen.getByLabelText(label)).toHaveProperty('value', FOLDERS[kind as keyof typeof FOLDERS]);
     }
     expect(screen.getByLabelText('Patrones ignorados')).toHaveProperty('value', 'node_modules/**\ndist/**');
-    expect(screen.getByLabelText('Commits a mirar')).toHaveProperty('value', '250');
-    expect(screen.getByLabelText('Exigir el trailer desde')).toHaveProperty('value', 'abc1234');
+    expect(screen.getByLabelText('Cuántos commits revisar')).toHaveProperty('value', '250');
+    expect(screen.getByLabelText('Desde qué commit exigir el trailer «Refs:»')).toHaveProperty('value', 'abc1234');
     expect(screen.getByLabelText('Puntaje mínimo del candidato')).toHaveProperty('value', '0.5');
     expect(screen.getByLabelText('Ventaja sobre el segundo')).toHaveProperty('value', '1.05');
     expect(screen.getByLabelText('Candidatas a comparar')).toHaveProperty('value', '5');
     expect(screen.getByLabelText('Términos en común')).toHaveProperty('value', '2');
-    expect(screen.getByRole('checkbox', { name: /Exigir el trailer/ })).toHaveProperty('checked', true);
+    expect(screen.getByRole('checkbox', { name: /en todo commit/ })).toHaveProperty('checked', true);
   });
 
   it('sends the complete settings object with only the edited fields changed', async () => {
-    renderAjustesGeneral('main');
+    renderAjustesGeneral();
     const update = vi.spyOn(client, 'updateProjectSettings').mockImplementation(async (_orgSlug, _projectSlug, input) => ({
       id: 'proj1',
       slug: 'web',
@@ -135,8 +135,8 @@ describe('AjustesGeneral', () => {
     const score = screen.getByLabelText('Puntaje mínimo del candidato');
     await userEvent.clear(score);
     await userEvent.type(score, '0.8');
-    await userEvent.click(screen.getByRole('checkbox', { name: /Exigir el trailer/ }));
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await userEvent.click(screen.getByRole('checkbox', { name: /en todo commit/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
     expect(update).toHaveBeenCalledWith('acme', 'web', {
@@ -156,31 +156,87 @@ describe('AjustesGeneral', () => {
   });
 
   it('does not send an invalid sha and explains why', async () => {
-    renderAjustesGeneral('main');
+    renderAjustesGeneral();
     const update = vi.spyOn(client, 'updateProjectSettings');
 
-    const since = screen.getByLabelText('Exigir el trailer desde');
+    const since = screen.getByLabelText('Desde qué commit exigir el trailer «Refs:»');
     await userEvent.clear(since);
     await userEvent.type(since, 'zzz');
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     expect(await screen.findByText('Escribí un sha de 7 a 40 caracteres hexadecimales, o dejá el campo vacío.')).toBeTruthy();
     expect(update).not.toHaveBeenCalled();
   });
 
-  it('shows what another process decides without an editable input', () => {
-    renderAjustesGeneral('main');
+  it('keeps folders, ignored files and the triage numbers inside «Avanzado», folded', () => {
+    renderAjustesGeneral();
 
-    const readOnly = {
-      'Documentos exentos del baseline': 'PRD-001',
-      'Repositorio de GitHub': 'acme/web',
-      'Id del repositorio': '42',
-      'Id del dueño en GitHub': '7',
-      'Versión del algoritmo de hash': '2',
-    };
-    for (const [name, value] of Object.entries(readOnly)) {
-      expect(screen.queryByRole('textbox', { name })).toBeNull();
-      expect(within(screen.getByRole('group', { name })).getByText(value)).toBeTruthy();
+    const advanced = screen.getByText('Avanzado').closest('details') as HTMLDetailsElement;
+    expect(advanced.open).toBe(false);
+    for (const label of ['Decisión (ADR)', 'Patrones ignorados', 'Puntaje mínimo del candidato', 'Términos en común']) {
+      expect(advanced.contains(screen.getByLabelText(label))).toBe(true);
     }
+    for (const label of ['Rama por defecto', 'Cuántos commits revisar']) {
+      expect(advanced.contains(screen.getByLabelText(label))).toBe(false);
+    }
+  });
+
+  it('shows GitHub only as connected or not, and nothing another process decides', () => {
+    renderAjustesGeneral();
+
+    expect(screen.getByText('Conectado')).toBeTruthy();
+    expect(screen.queryByText('acme/web')).toBeNull();
+    expect(screen.queryByText('Lo que decide otro proceso')).toBeNull();
+    expect(screen.queryByText('Documentos exentos del baseline')).toBeNull();
+    expect(screen.queryByText('Versión del algoritmo de hash')).toBeNull();
+  });
+
+  it('says GitHub is not connected when there is no repository', () => {
+    renderAjustesGeneral({ github_repository: null });
+
+    expect(screen.getByText('No conectado')).toBeTruthy();
+  });
+
+  it('opens «Avanzado» when saving finds an error inside it', async () => {
+    renderAjustesGeneral();
+
+    await userEvent.clear(screen.getByLabelText('Candidatas a comparar'));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+
+    expect((screen.getByText('Avanzado').closest('details') as HTMLDetailsElement).open).toBe(true);
+  });
+
+  const checked = () => screen.queryAllByRole('radio').filter((radio) => radio.getAttribute('aria-checked') === 'true');
+
+  it.each([
+    [0.5, 1.05, /Solo casos claros/],
+    [0.25, 1, /Más amplio/],
+    [1_000_000, 1.05, /Nunca/],
+  ])('marks the triage choice that matches score %s and margin %s', (score, margin, name) => {
+    renderAjustesGeneral({ triage: { ...FULL_SETTINGS.triage, auto_link_min_score: score, auto_link_margin: margin } });
+
+    expect(checked()).toEqual([screen.getByRole('radio', { name })]);
+  });
+
+  it('shows «personalizado», with no choice marked, for any other numbers', () => {
+    renderAjustesGeneral({ triage: { ...FULL_SETTINGS.triage, auto_link_min_score: 0.8 } });
+
+    expect(checked()).toEqual([]);
+    expect(screen.getByText(/Personalizado/)).toBeTruthy();
+  });
+
+  it.each([
+    [/Nunca/, '1000000', '1.05'],
+    [/Más amplio/, '0.25', '1'],
+    [/Solo casos claros/, '0.5', '1.05'],
+  ])('writes the numbers of %s without touching candidates or terms', async (name, score, margin) => {
+    renderAjustesGeneral({ triage: { auto_link_min_score: 0.8, auto_link_margin: 1.05, max_candidates: 9, min_matched_terms: 4 } });
+
+    await userEvent.click(screen.getByRole('radio', { name }));
+
+    expect(screen.getByLabelText('Puntaje mínimo del candidato')).toHaveProperty('value', score);
+    expect(screen.getByLabelText('Ventaja sobre el segundo')).toHaveProperty('value', margin);
+    expect(screen.getByLabelText('Candidatas a comparar')).toHaveProperty('value', '9');
+    expect(screen.getByLabelText('Términos en común')).toHaveProperty('value', '4');
   });
 });

@@ -31,7 +31,7 @@ describe('misc screens', () => {
   it('AjustesGeneral shows the real project identity', () => {
     renderWithProjectContext(<AjustesGeneral />);
     // SDD-056: the identity is now read-only fields under their labels, no longer a heading with the name.
-    expect(within(screen.getByRole('group', { name: 'Proyecto' })).getByText('Web')).toBeTruthy();
+    expect(within(screen.getByRole('group', { name: 'Nombre del proyecto' })).getByText('Web')).toBeTruthy();
     expect(within(screen.getByRole('group', { name: 'Organización' })).getByText('Acme')).toBeTruthy();
   });
 
