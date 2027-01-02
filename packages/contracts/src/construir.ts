@@ -289,6 +289,7 @@ export const CONSTRUIR_TOOL_NAMES = [
   'read_document',
   'search_project',
   'get_node',
+  'list_documents',
   'get_feature_branch',
   'get_template',
   'validate_document',

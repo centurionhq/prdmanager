@@ -10,7 +10,7 @@ use prdm_agent::{ToolDefinition, ToolError, ToolSpec, Tools, DEFAULT_MAX_OUTPUT_
 use serde_json::{json, Map, Value};
 use sqlx::types::Json;
 
-use super::{document, schema, store, store::Transcript};
+use super::{document, schema, store, store::Transcript, unpublished};
 use crate::{
     auth::ProjectAccess,
     derived, graph_reads,
@@ -509,6 +509,17 @@ impl DocTools<'_> {
         )
     }
 
+    /// A node the graph does not hold may be a document that is not published.
+    async fn unpublished_node(&self, input: &Value) -> Result<Value, ToolError> {
+        let found = unpublished::find(&self.state, &self.access, text(input, "id"))
+            .await
+            .map_err(failed)?;
+        Ok(found.map_or_else(
+            || json!({ "found": false }),
+            |document| unpublished::node(&document),
+        ))
+    }
+
     async fn answer(&self, name: &str, input: &Value) -> Result<Value, ToolError> {
         let (state, access) = (&self.state, &self.access);
         match name {
@@ -528,20 +539,29 @@ impl DocTools<'_> {
                 let found = graph_reads::node_detail(state, access, text(input, "id"))
                     .await
                     .map_err(failed)?;
-                Ok(found.map_or_else(
-                    || json!({ "found": false }),
-                    |found| {
-                        let body = input["includeBody"] == true;
-                        json!({ "found": true, "links": found["links"], "node": structural(&found["node"], body) })
-                    },
-                ))
+                let Some(found) = found else {
+                    return self.unpublished_node(input).await;
+                };
+                let body = input["includeBody"] == true;
+                Ok(
+                    json!({ "found": true, "links": found["links"], "node": structural(&found["node"], body) }),
+                )
             }
+            "list_documents" => unpublished::list(state, access).await.map_err(failed),
             "search_project" => {
                 let limit = input["limit"].as_i64().unwrap_or(10);
                 let hits =
                     graph_reads::search_hits(state, access, text(input, "query"), None, limit)
                         .await
                         .map_err(failed)?;
+                if hits.is_empty() {
+                    // Nothing found is not «does not exist»: the model says what it looked for and where.
+                    return Ok(json!({
+                        "hits": hits,
+                        "query": text(input, "query"),
+                        "note": "only published documents are searched",
+                    }));
+                }
                 Ok(json!({ "hits": hits }))
             }
             "get_feature_branch" => {
