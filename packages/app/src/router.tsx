@@ -48,6 +48,7 @@ function onDemand(name: string, load: () => Promise<ComponentType>): ReactElemen
 }
 
 const adminOrganizations = onDemand('admin-organizations', () => import('./routes/AdminOrganizations.js').then((m) => m.AdminOrganizations));
+const ajustesCuentaLayout = onDemand('ajustes-cuenta-layout', () => import('./routes/AjustesCuentaLayout.js').then((m) => m.AjustesCuentaLayout));
 const ajustesAuditoria = onDemand('ajustes-auditoria', () => import('./routes/AjustesAuditoria.js').then((m) => m.AjustesAuditoria));
 const ajustesGeneral = onDemand('ajustes-general', () => import('./routes/AjustesGeneral.js').then((m) => m.AjustesGeneral));
 const ajustesLayout = onDemand('ajustes-layout', () => import('./routes/AjustesLayout.js').then((m) => m.AjustesLayout));
@@ -97,8 +98,14 @@ export const routes: RouteObject[] = [
               { index: true, element: projectsDashboard },
               { path: 'ajustes/miembros', element: orgMembersSettings },
               { path: 'ajustes/auditoria', element: orgAjustesAuditoria },
-              { path: 'ajustes/perfil', element: ajustesPerfil },
-              { path: 'ajustes/tokens-personales', element: personalTokensSettings },
+              {
+                element: ajustesCuentaLayout,
+                // Aliased here: a route without a path is not walked into by the outer call.
+                children: withLocalizedAliases([
+                  { path: 'ajustes/perfil', element: ajustesPerfil },
+                  { path: 'ajustes/tokens-personales', element: personalTokensSettings },
+                ]),
+              },
               { path: '*', element: <OrgNotFound /> },
             ]),
           },

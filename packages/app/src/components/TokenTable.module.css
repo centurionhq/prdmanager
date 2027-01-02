@@ -1,17 +1,30 @@
 .name {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.nameMain {
   font-weight: 600;
 }
 
-.nameMeta {
-  font-size: var(--text-xs);
-  color: var(--apagado);
+.state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+/* The word says the state; the square only helps to scan the column. */
+.mark {
+  width: 8px;
+  height: 8px;
+}
+
+.activo {
+  background: var(--senal);
+}
+
+.vencido {
+  background: var(--andon);
+}
+
+.revocado {
+  background: var(--paro);
 }
 
 .scopes {
@@ -25,4 +38,11 @@
   background: var(--relleno);
   border: var(--rule);
   border-radius: var(--radius-plate);
+}
+
+/* A CI prefix is long and has nowhere to break; without this it pushes «Revocar» out of view at 1280 px. */
+.prefix {
+  display: inline-block;
+  max-width: 14ch;
+  overflow-wrap: anywhere;
 }

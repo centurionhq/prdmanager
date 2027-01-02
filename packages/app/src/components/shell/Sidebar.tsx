@@ -2,6 +2,8 @@ import { ChevronsUpDown } from 'lucide-react';
 import type { ReactElement } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
 import type { AppShellData } from './AppShell.js';
+import { UserMenu } from '../UserMenu/UserMenu.js';
+import { accountPath } from '../SettingsNav/account-path.js';
 import { localizePath } from '../../lib/localized-path.js';
 import { buildPrimaryNav, initialsFor, projectBasePath } from './project-nav.js';
 import styles from './Sidebar.module.css';
@@ -61,13 +63,15 @@ export function Sidebar({ data }: { readonly data: AppShellData }): ReactElement
           {t.settings}
         </Link>
         <div className={styles.person}>
-          <span className={styles.avatar} aria-hidden="true">
-            {initialsFor(data.personName)}
-          </span>
-          <span className={styles.personText}>
-            <span className={styles.personName}>{data.personName}</span>
-            <span className={styles.personRole}>{data.personRole}</span>
-          </span>
+          <UserMenu placement="up" profileTo={accountPath(data.orgSlug, 'perfil', data.projectSlug)}>
+            <span className={styles.avatar} aria-hidden="true">
+              {initialsFor(data.personName)}
+            </span>
+            <span className={styles.personText}>
+              <span className={styles.personName}>{data.personName}</span>
+              <span className={styles.personRole}>{data.personRole}</span>
+            </span>
+          </UserMenu>
         </div>
       </div>
     </aside>

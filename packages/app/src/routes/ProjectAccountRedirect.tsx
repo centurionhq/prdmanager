@@ -12,7 +12,8 @@
  * from the shell context instead of guessing a default.
  */
 import type { ReactElement } from 'react';
-import { Navigate } from 'react-router';
+import { Navigate, useParams } from 'react-router';
+import { accountPath } from '../components/SettingsNav/account-path.js';
 import { useOrgShellContext } from './OrgShell.js';
 
 /** The two account screens that moved to `/o/:orgSlug/ajustes/<screen>`. */
@@ -20,5 +21,6 @@ export type ProjectAccountScreen = 'perfil' | 'tokens-personales';
 
 export function ProjectAccountRedirect({ screen }: { readonly screen: ProjectAccountScreen }): ReactElement {
   const { orgSlug } = useOrgShellContext();
-  return <Navigate to={`/o/${orgSlug}/ajustes/${screen}`} replace />;
+  const { projectSlug } = useParams<{ projectSlug: string }>();
+  return <Navigate to={accountPath(orgSlug, screen, projectSlug)} replace />;
 }

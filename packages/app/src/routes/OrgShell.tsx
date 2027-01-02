@@ -1,6 +1,6 @@
 /**
  * Layout for every `/o/:orgSlug/*` route (SDD-006 §Dashboard shell, WO-117): the org switcher, the
- * primary nav (projects / members / audit / profile / personal tokens / sign out) and an `<Outlet>` for the
+ * primary nav (projects / members / audit / profile / personal tokens), the user menu and an `<Outlet>` for the
  * nested screen. Nested routes read the resolved organization via `useOrgShellContext()` instead of
  * re-fetching `listOrganizations()` themselves.
  *
@@ -11,10 +11,11 @@
 import { useEffect, useState, type ReactElement } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext, useParams } from 'react-router';
 import type { OrganizationSummary } from '@prdm/contracts';
-import { listOrganizations, setActiveOrganization, signOut } from '../api/client.js';
+import { listOrganizations, setActiveOrganization } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { FormError } from '../components/FormError.js';
 import { FormNotice } from '../components/FormNotice.js';
+import { UserMenu } from '../components/UserMenu/UserMenu.js';
 import { LoadingState } from '@prdm/ui';
 import formStyles from '../styles/forms.module.css';
 import styles from '../styles/dashboard.module.css';
@@ -61,7 +62,7 @@ export function useShellOrgSlug(): string {
 
 export function OrgShell(): ReactElement {
   const { orgSlug } = useParams<{ orgSlug: string }>();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const [organizations, setOrganizations] = useState<OrganizationSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -88,11 +89,6 @@ export function OrgShell(): ReactElement {
     } finally {
       navigate(`/o/${next.slug}`);
     }
-  }
-
-  async function handleSignOut(): Promise<void> {
-    await signOut();
-    navigate('/login', { replace: true });
   }
 
   if (error) {
@@ -144,19 +140,13 @@ export function OrgShell(): ReactElement {
   // (no resolved organization to build a path from) falls back to the legacy entry point, which redirects.
   const tokensLink = (
     <Link
-      to={currentOrg ? `/o/${currentOrg.slug}/ajustes/tokens-personales` : '/settings/tokens'}
+      to={currentOrg ? `/o/${currentOrg.slug}/ajustes/tokens-personales${search}` : '/settings/tokens'}
       aria-current={tokensActive ? 'page' : undefined}
       className={tokensActive ? styles.active : undefined}
     >
       {routeShellMessages().tokens}
     </Link>
   );
-  const signOutButton = (
-    <button type="button" className={styles.signOutButton} onClick={() => void handleSignOut()}>
-      {routeShellMessages().signOut}
-    </button>
-  );
-
   if (!currentOrg) {
     return (
       <div className={styles.shell}>
@@ -165,7 +155,7 @@ export function OrgShell(): ReactElement {
           {switcher}
           <nav className={styles.nav}>
             {tokensLink}
-            {signOutButton}
+            <UserMenu placement="down" />
           </nav>
         </header>
         <main className={styles.content}>
@@ -190,11 +180,11 @@ export function OrgShell(): ReactElement {
           <NavLink to={localizePath(`/o/${currentOrg.slug}/ajustes/auditoria`)} end className={orgNavLinkClass}>
             {routeShellMessages().audit}
           </NavLink>
-          <NavLink to={localizePath(`/o/${currentOrg.slug}/ajustes/perfil`)} end className={orgNavLinkClass}>
+          <NavLink to={`${localizePath(`/o/${currentOrg.slug}/ajustes/perfil`)}${search}`} end className={orgNavLinkClass}>
             {routeShellMessages().profile}
           </NavLink>
           {tokensLink}
-          {signOutButton}
+          <UserMenu placement="down" profileTo={`/o/${currentOrg.slug}/ajustes/perfil${search}`} />
         </nav>
       </header>
       <main className={styles.content}>

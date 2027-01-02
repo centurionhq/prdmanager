@@ -16,39 +16,22 @@
  * database, `packages/db/src/schema/user-profile.ts`), so once `getProfile` reports one, this screen only
  * ever displays it — never a second form to change it.
  *
- * SDD-056/PRD-036: rebuilt on the design-system pieces against `AjustesPerfil.dc.html`. Same behaviour. Two
- * things the canvas draws are left out because nothing backs them: an editable name (see WO-365 above) and
- * "Verificación en dos pasos", which has no endpoint; PRD-036 adds no functionality to Ajustes.
+ * SDD-189/PRD-056: shows exactly name, email, handle, language and signing out; the language is chosen with the
+ * app's one `LanguagePicker`.
  */
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';
-import { localeSchema } from '@prdm/contracts';
 import type { AuthUser } from '../api/auth.js';
-import { Button, Panel, ReadOnlyField, SectionHeader, SelectField, TextField } from '../components/index.js';
-import { getProfile, getSession, setLocale as saveLocale, setProfileHandle, signOut } from '../api/client.js';
+import { Button, Panel, ReadOnlyField, SectionHeader, TextField } from '../components/index.js';
+import { getProfile, getSession, setProfileHandle, signOut } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { FormError } from '../components/FormError.js';
+import { LanguagePicker } from '../components/LanguagePicker/LanguagePicker.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
-import { getLocale, setLocale } from '../i18n/index.js';
-import { rememberLocale } from '../lib/account-locale.js';
+import { getLocale, type Locale } from '../i18n/index.js';
+import { saveAccountLocale } from '../lib/account-locale.js';
 import styles from './AjustesPerfil.module.css';
 import { ajustesMessages } from './ajustes.messages.js';
-
-/** Each language is named in itself, so it can be found from any other. */
-const LANGUAGE_OPTIONS = [
-  { value: 'en', label: 'English' },
-  { value: 'zh', label: '中文' },
-  { value: 'es', label: 'Español' },
-] as const;
-
-function initialsOf(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part.charAt(0).toUpperCase())
-    .join('');
-}
 
 export function AjustesPerfil(): ReactElement {
   const t = ajustesMessages().profile;
@@ -99,14 +82,11 @@ export function AjustesPerfil(): ReactElement {
   }
 
   /** Applies only once saved: the app remounts in the new language, and a failed save leaves it as it was. */
-  async function handleLanguage(value: string): Promise<void> {
+  async function handleLanguage(locale: Locale): Promise<void> {
     setError(null);
     setSavingLocale(true);
     try {
-      const locale = localeSchema.parse(value);
-      await saveLocale({ locale });
-      rememberLocale(locale);
-      setLocale(locale);
+      await saveAccountLocale(locale);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -118,18 +98,6 @@ export function AjustesPerfil(): ReactElement {
     <div className={styles.screen}>
       <SectionHeader title={t.title} subtitle={t.subtitle} />
       <FormError message={error} />
-
-      {user ? (
-        <div className={styles.identity}>
-          <span className={styles.avatar} aria-hidden="true">
-            {initialsOf(user.name)}
-          </span>
-          <div className={styles.identityText}>
-            <span className={styles.identityName}>{user.name}</span>
-            {handle ? <span className={`id ${styles.identityHandle}`}>dev:{handle}</span> : null}
-          </div>
-        </div>
-      ) : null}
 
       <Panel>
         {user ? (
@@ -161,13 +129,10 @@ export function AjustesPerfil(): ReactElement {
           )
         ) : null}
 
-        <SelectField
-          label={t.language}
-          value={getLocale()}
-          options={LANGUAGE_OPTIONS}
-          onChange={(value) => void handleLanguage(value)}
-          disabled={savingLocale}
-        />
+        <div className={styles.language}>
+          <span className={styles.label}>{t.language}</span>
+          <LanguagePicker label={t.language} value={getLocale()} onChange={(locale) => void handleLanguage(locale)} disabled={savingLocale} />
+        </div>
       </Panel>
 
       <div>

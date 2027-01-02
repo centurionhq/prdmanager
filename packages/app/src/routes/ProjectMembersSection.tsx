@@ -6,8 +6,7 @@
  *
  * WO-363 additions: nobody can remove themselves from the table (`currentUserId`, mirroring the canvas's
  * "No podés quitarte" — the server would reject it anyway via its own last-admin-style checks, this is
- * purely a clearer client-side affordance) and a static "qué puede hacer cada rol" matrix, derived
- * straight from `@prdm/contracts`'s own `can()`/`PERMISSION_MATRIX` rather than a hand-kept copy of it.
+ * purely a clearer client-side affordance) and the "qué puede hacer cada rol" table (`RoleCapabilities`).
  *
  * SDD-056/PRD-036: rebuilt on the design-system pieces against `AjustesMiembros.dc.html`: `SectionHeader` with
  * the primary action, `DataTable`, and the add form in a `Modal`. Same requests, same rules.
@@ -17,74 +16,18 @@
  * failed removal stays inside the dialog, because the person is still a member.
  */
 import { useState, type FormEvent, type ReactElement } from 'react';
-import {
-  can,
-  PROJECT_ROLES,
-  type OrganizationMember,
-  type PermissionAction,
-  type ProjectMemberDto,
-  type ProjectRole,
-} from '@prdm/contracts';
+import { PROJECT_ROLES, type OrganizationMember, type ProjectMemberDto, type ProjectRole } from '@prdm/contracts';
 import { addProjectMember, removeProjectMember, updateProjectMemberRole } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { Button, ConfirmDialog, DataTable, Modal, SectionHeader, SelectField, type DataTableColumn } from '../components/index.js';
 import { FormError } from '../components/FormError.js';
+import { RoleCapabilities } from '../components/RoleCapabilities/RoleCapabilities.js';
 import { projectRoleLabel } from '../lib/role-labels.js';
 import { PersonCell } from './miembros/PersonCell.js';
 import styles from './ProjectMembersSection.module.css';
 import { memberMessages } from './members.messages.js';
 
-/** SDD-006 §Permisos row labels worth surfacing on this screen, in the same order as the canvas's own
- * "Qué puede hacer cada rol" table — a curated subset of `PERMISSION_ACTIONS`, not every row in the SDD. */
-const ROLE_MATRIX_ACTIONS = [
-  'view',
-  'comment',
-  'edit_document',
-  'publish',
-  'claim_work_order',
-  'acknowledge_drift',
-  'close_feature',
-  'manage_members',
-] as const satisfies readonly PermissionAction[];
-
 const roleOptions = () => PROJECT_ROLES.map((role) => ({ value: role, label: projectRoleLabel(role) }));
-
-interface MatrixRow {
-  readonly label: string;
-  readonly action: PermissionAction;
-}
-
-const matrixRows = (): readonly MatrixRow[] => ROLE_MATRIX_ACTIONS.map((action) => ({ action, label: memberMessages().actions[action] }));
-
-function matrixColumns(): readonly DataTableColumn<MatrixRow>[] {
-  const t = memberMessages();
-  return [
-    { key: 'action', header: t.action, render: (row) => row.label },
-    ...PROJECT_ROLES.map(
-      (role): DataTableColumn<MatrixRow> => ({
-        key: role,
-        header: projectRoleLabel(role),
-        align: 'end',
-        render: (row) => (can({ projectRole: role }, row.action) ? t.yes : t.no),
-      }),
-    ),
-  ];
-}
-
-function RoleMatrix(): ReactElement {
-  const t = memberMessages();
-  return (
-    <section className={styles.matrix} aria-labelledby="role-matrix-title">
-      <div className={styles.matrixHeading}>
-        <h3 id="role-matrix-title" className={styles.matrixTitle}>
-          {t.matrixTitle}
-        </h3>
-        <p className={styles.matrixHint}>{t.matrixHint}</p>
-      </div>
-      <DataTable caption={t.matrixTitle} columns={matrixColumns()} rows={matrixRows()} getRowId={(row) => row.action} />
-    </section>
-  );
-}
 
 export function ProjectMembersSection({
   orgSlug,
@@ -256,7 +199,7 @@ export function ProjectMembersSection({
         onCancel={cancelRemove}
       />
 
-      <RoleMatrix />
+      <RoleCapabilities />
     </div>
   );
 }

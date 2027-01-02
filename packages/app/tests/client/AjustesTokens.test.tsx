@@ -71,12 +71,12 @@ describe('AjustesTokens', () => {
     expect(revoke).toHaveBeenCalledTimes(1);
   });
 
-  it('explains that the official baseline depends on the default branch and an OIDC-verified token, not a chosen branch', async () => {
+  it('says what a CI token is for, and offers no branch to choose', async () => {
     vi.spyOn(client, 'listCiTokens').mockResolvedValue([]);
     renderAjustesTokens('member', 'admin');
 
     await screen.findByRole('heading', { name: 'Tokens de CI' });
-    expect(screen.getByText(/rama por defecto del proyecto y de un token de CI verificado por OIDC/)).toBeTruthy();
+    expect(screen.getByText(/informe el estado oficial de la rama por defecto/)).toBeTruthy();
     expect(screen.queryByLabelText('Rama')).toBeNull();
   });
 

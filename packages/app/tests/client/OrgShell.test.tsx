@@ -72,7 +72,7 @@ describe('OrgShell', () => {
     expect(within(select).getByRole('option', { name: 'Acme' })).toBeTruthy();
     expect(within(select).getByRole('option', { name: 'Other Co' })).toBeTruthy();
     expect(within(select).queryByRole('option', { name: /nope/ })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Cerrar sesión' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Tu cuenta' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Tokens' })).toBeTruthy();
     for (const name of ['Proyectos', 'Miembros', 'Auditoría', 'Perfil']) {
       expect(screen.queryByRole('link', { name })).toBeNull();
@@ -125,7 +125,8 @@ describe('OrgShell', () => {
     renderShell();
 
     await screen.findByText('projects dashboard');
-    await userEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Tu cuenta' }));
+    await userEvent.click(screen.getByRole('button', { name: /Cerrar sesión/ }));
 
     expect(await screen.findByText('login screen')).toBeTruthy();
   });

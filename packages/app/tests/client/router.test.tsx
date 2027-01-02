@@ -132,7 +132,7 @@ describe('app router', () => {
       const router = createMemoryRouter(routes, { initialEntries: ['/o/acme/p/web/ajustes/general'] });
       render(<RouterProvider router={router} />);
 
-      const group = await screen.findByRole('group', { name: 'Proyecto' });
+      const group = await screen.findByRole('group', { name: 'Nombre del proyecto' });
       expect(within(group).getByText('Web')).toBeTruthy();
       expect(screen.queryByRole('heading', { name: SECTION_404 })).toBeNull();
     });

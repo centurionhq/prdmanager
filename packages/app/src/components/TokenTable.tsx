@@ -32,15 +32,10 @@ export function TokenTable({ tokens, onRevoke }: { tokens: TokenSummaryDto[]; on
     {
       key: 'name',
       header: t.name,
-      render: (token) => (
-        <span className={styles.name}>
-          <span className={styles.nameMain}>{token.name}</span>
-          <span className={styles.nameMeta}>{[token.createdByName, formatDate(token.createdAt)].filter(Boolean).join(', ')}</span>
-        </span>
-      ),
+      render: (token) => <span className={styles.name}>{token.name}</span>,
       sortValue: (token) => token.name,
     },
-    { key: 'prefix', header: t.prefix, render: (token) => <IdTag id={token.prefix} tone="muted" /> },
+    { key: 'prefix', header: t.prefix, render: (token) => <span className={styles.prefix}><IdTag id={token.prefix} tone="muted" /></span> },
     {
       key: 'scopes',
       header: t.scope,
@@ -56,8 +51,20 @@ export function TokenTable({ tokens, onRevoke }: { tokens: TokenSummaryDto[]; on
       ),
     },
     { key: 'expires', header: t.expires, render: (token) => formatDate(token.expiresAt), sortValue: (token) => token.expiresAt },
-    { key: 'used', header: t.lastUsed, render: (token) => (token.lastUsedAt ? formatDate(token.lastUsedAt) : t.neverUsed) },
-    { key: 'state', header: t.status, render: (token) => t.state[stateOf(token)] },
+    { key: 'used', header: t.lastUsed, render: (token) => (token.lastUsedAt ? formatDate(token.lastUsedAt) : t.never) },
+    {
+      key: 'state',
+      header: t.status,
+      render: (token) => {
+        const state = stateOf(token);
+        return (
+          <span className={styles.state}>
+            <span className={`${styles.mark} ${styles[state]}`} aria-hidden="true" />
+            {t.state[state]}
+          </span>
+        );
+      },
+    },
     {
       key: 'actions',
       header: t.actions,

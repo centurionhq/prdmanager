@@ -58,7 +58,7 @@ test('cada pantalla de Ajustes muestra contenido real, en escritorio y a 375 px,
     { name: 'Tokens de CI', url: () => `${project()}/tokens`, heading: 'Tokens de CI', level: 2, content: 'e2e-ci' },
     // SDD-089 (WO-697) movió Tokens personales al nivel de cuenta: la pantalla ya no muestra la organización,
     // así que la línea que se busca es su propio subtítulo (estaba roja en main desde ese merge).
-    { name: 'Tokens personales', url: () => `${project()}/tokens-personales`, heading: 'Tokens personales', level: 2, content: /Credenciales tuyas/ },
+    { name: 'Tokens personales', url: () => `${project()}/tokens-personales`, heading: 'Tokens personales', level: 2, content: /Te identifican/ },
     { name: 'Perfil', url: () => `${project()}/perfil`, heading: 'Perfil', level: 2, content: 'Email' },
     { name: 'Auditoría del proyecto', url: () => `${project()}/auditoria`, heading: 'Auditoría', level: 2, content: 'Token de CI creado', inTable: true },
     { name: 'Miembros de la organización', url: () => `${org()}/miembros`, heading: /^Miembros de /, level: 1, content: 'Invitaciones pendientes' },
@@ -150,11 +150,19 @@ test('la subnavegación agrupada lleva a cada destino y marca dónde estás', as
 
   const nav = page.getByRole('navigation', { name: 'Ajustes' });
   await expect(nav.getByRole('link')).toHaveCount(6);
+  await expect(nav.getByRole('group').nth(0)).toHaveAccessibleName('Mi cuenta');
+  await expect(nav.getByRole('group').nth(1)).toHaveAccessibleName('Este proyecto');
   await expect(nav.getByRole('link', { name: 'General' })).toHaveAttribute('aria-current', 'page');
   await nav.getByRole('link', { name: 'Auditoría' }).click();
   await expect(page).toHaveURL(/\/ajustes\/auditoria$/);
   await expect(nav.getByRole('link', { name: 'Auditoría' })).toHaveAttribute('aria-current', 'page');
   await expect(nav.getByRole('link', { name: 'General' })).not.toHaveAttribute('aria-current', 'page');
+
+  // Las pantallas de la cuenta muestran el mismo menú, con el proyecto del que se viene (WO-1403).
+  await nav.getByRole('link', { name: 'Perfil' }).click();
+  await expect(page).toHaveURL(/\/ajustes\/perfil\?proyecto=/);
+  await expect(nav.getByRole('link')).toHaveCount(6);
+  await expect(nav.getByRole('link', { name: 'Perfil' })).toHaveAttribute('aria-current', 'page');
 });
 
 /**
@@ -169,7 +177,7 @@ test('la auditoría acota por la acción real y deja el filtro en la URL (SDD-09
   const action = page.getByLabel('Acción');
   const realAction = action.getByRole('option', { name: /^Token de CI creado \(\d+\)$/ });
   await expect(realAction).toHaveCount(1);
-  await expect(page.getByLabel('Persona').getByRole('option', { name: 'Todas las personas' })).toHaveCount(1);
+  await expect(page.getByLabel('Persona', { exact: true }).getByRole('option', { name: 'Todas las personas' })).toHaveCount(1);
   await expect(page.getByText(/^Mostrando \d+ de \d+$/)).toBeVisible();
 
   await action.selectOption((await realAction.getAttribute('value')) ?? 'token.ci.created');
@@ -205,4 +213,53 @@ test('confirmar una acción destructiva: nombra el recurso, enfoca Cancelar y no
   await confirmacion.getByRole('button', { name: 'Cancelar' }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.getByRole('row', { name: /e2e-ci/ })).toContainText('Activo');
+});
+
+/** PRD-056: el idioma se cambia en dos clics como máximo desde cualquier pantalla (WO-1407). */
+test('el idioma se cambia en dos clics desde una pantalla del proyecto, y queda en la cuenta', async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${project()}/general`);
+
+  await page.getByRole('button', { name: /Tu cuenta/ }).click();
+  await page.getByRole('button', { name: 'English' }).click();
+
+  await expect(page).toHaveURL(/\/settings\/general$/);
+  await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('navigation', { name: 'Settings' })).toBeVisible();
+
+  await page.getByRole('button', { name: /Your account/ }).click();
+  await page.getByRole('button', { name: 'Español' }).click();
+  await expect(page.getByRole('navigation', { name: 'Ajustes' })).toBeVisible();
+});
+
+test('a 375 px el idioma está en «Más», sin desborde', async () => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`${project()}/general`);
+
+  await page.getByRole('button', { name: 'Más' }).click();
+  expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
+  await page.getByRole('button', { name: '中文' }).click();
+  await expect(page.getByRole('navigation', { name: '设置' })).toBeVisible();
+  expect(await sidewaysOverflow(page)).toBeLessThanOrEqual(0);
+
+  await page.getByRole('button', { name: '更多' }).click();
+  await page.getByRole('button', { name: 'Español' }).click();
+  await expect(page.getByRole('navigation', { name: 'Ajustes' })).toBeVisible();
+});
+
+test('sin sesión, el idioma se elige en la pantalla de ingreso y el navegador lo recuerda', async ({ browser }) => {
+  const context = await browser.newContext({ locale: 'es-AR', viewport: { width: 375, height: 812 } });
+  const anonymous = await context.newPage();
+  try {
+    await anonymous.goto(`${journey.baseUrl}/login`);
+    await anonymous.getByRole('button', { name: 'English' }).click();
+
+    await expect(anonymous.getByRole('button', { name: 'Sign in' })).toBeVisible();
+    await anonymous.reload();
+    await expect(anonymous.getByRole('group', { name: 'App language' })).toBeVisible();
+    expect(await sidewaysOverflow(anonymous)).toBeLessThanOrEqual(0);
+  } finally {
+    await context.close();
+  }
 });
