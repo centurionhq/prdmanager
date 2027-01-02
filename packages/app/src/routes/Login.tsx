@@ -17,6 +17,8 @@ import { loginDestinationFromNext, type LoginDestination } from '../api/request.
 import { errorMessage } from '../api/error-message.js';
 import { FormError } from '../components/FormError.js';
 import { LanguagePicker } from '../components/LanguagePicker/LanguagePicker.js';
+import { LanguageBlock } from '../components/LanguagePicker/LanguageBlock.js';
+import { useKeptOnLanguageChange } from '../components/LanguagePicker/use-kept-on-language-change.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useFocusOnChange } from '../hooks/use-focus-on-change.js';
 import { getLocale } from '../i18n/index.js';
@@ -55,16 +57,16 @@ export function Login(): ReactElement {
   const [searchParams] = useSearchParams();
   const destination = loginDestinationFromNext(searchParams.get('next'));
   const copy = destinationCopy(destination);
-  const [step, setStep] = useState<Step>({ kind: 'credentials' });
+  const [step, setStep] = useKeptOnLanguageChange<Step>('login.step', { kind: 'credentials' });
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [requestEmail, setRequestEmail] = useState('');
-  const [requestName, setRequestName] = useState('');
-  const [requestMessage, setRequestMessage] = useState('');
+  const [requestEmail, setRequestEmail] = useKeptOnLanguageChange('login.request.email', '');
+  const [requestName, setRequestName] = useKeptOnLanguageChange('login.request.name', '');
+  const [requestMessage, setRequestMessage] = useKeptOnLanguageChange('login.request.message', '');
   const [requestTouched, setRequestTouched] = useState(false);
   const [requestSubmitting, setRequestSubmitting] = useState(false);
   const [requestError, setRequestError] = useState<string | null>(null);
@@ -277,6 +279,7 @@ function TotpStep({ code, onCodeChange, onSubmit, error, submitting }: TotpStepP
           <button type="submit" className={styles.primaryButton} disabled={submitting}>
             {t.login.verify}
           </button>
+          <LanguageBlock hint disabled={submitting} />
         </div>
       </form>
     </div>
@@ -369,6 +372,7 @@ function RequestStep(props: RequestStepProps): ReactElement {
           <button type="submit" className={styles.primaryButton} disabled={submitting}>
             {t.login.send}
           </button>
+          <LanguageBlock hint disabled={submitting} />
         </div>
       </form>
     </div>
@@ -395,6 +399,7 @@ function RequestSentStep({ orgSlug, onBack }: { orgSlug: string; onBack: () => v
           <button type="button" className={styles.secondaryButton} onClick={onBack}>
             {t.backToSignIn}
           </button>
+          <LanguageBlock hint />
         </div>
       </form>
     </div>

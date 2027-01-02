@@ -1,0 +1,21 @@
+/* The sign-in screen's own language block (canvas `ingreso.html`), for the other screens without a user menu. */
+.block {
+  align-self: stretch;
+  max-width: 30rem;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--regla);
+}
+
+.label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.hint {
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--apagado);
+}
