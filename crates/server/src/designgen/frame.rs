@@ -15,7 +15,7 @@ use prdm_design_html::{
 use uuid::Uuid;
 
 use super::{
-    plan::Contract,
+    plan::{Contract, MenuItem},
     tools::{JobTools, LockedElement},
 };
 use crate::design::{Author, DesignError, DesignErrorCode, Origin, Patch};
@@ -79,18 +79,6 @@ pub(super) fn block(source: &str, (tag, class): (&str, &str)) -> Option<Range<us
     None
 }
 
-/// A block without the ids the store adds, to compare it with what would be written.
-fn without_ids(block: &str) -> String {
-    let mut kept = String::new();
-    let mut rest = block;
-    while let Some((before, after)) = rest.split_once(" data-cn-id=\"") {
-        kept.push_str(before);
-        rest = after.split_once('"').map_or("", |(_, rest)| rest);
-    }
-    kept.push_str(rest);
-    kept
-}
-
 /// The id of a locked element inside the block.
 fn locked_in<'a>(block: &str, locked: &'a [String]) -> Option<&'a String> {
     locked
@@ -103,24 +91,50 @@ impl Frame {
         if self.contract.menu.is_empty() {
             return None;
         }
-        let up = "../".repeat(path.matches('/').count());
         let items: String = self
             .contract
             .menu
             .iter()
-            .map(|item| {
-                let label = escape(&item.label);
-                if item.path == path {
-                    let to = escape(&item.path);
-                    format!("<a href=\"{up}{to}\" aria-current=\"page\">{label}</a>")
-                } else if self.screens.contains(&item.path) {
-                    format!("<a href=\"{up}{}\">{label}</a>", escape(&item.path))
-                } else {
-                    format!("<span aria-disabled=\"true\">{label}</span>")
-                }
-            })
+            .map(|item| self.entry(item, path))
             .collect();
         Some(format!("<nav class=\"cn-menu\">{items}</nav>"))
+    }
+
+    fn entry(&self, item: &MenuItem, path: &str) -> String {
+        let up = "../".repeat(path.matches('/').count());
+        let (to, label) = (escape(&item.path), escape(&item.label));
+        if item.path == path {
+            format!("<a href=\"{up}{to}\" aria-current=\"page\">{label}</a>")
+        } else if self.screens.contains(&item.path) {
+            format!("<a href=\"{up}{to}\">{label}</a>")
+        } else {
+            format!("<span aria-disabled=\"true\">{label}</span>")
+        }
+    }
+
+    /// The menu block of a screen written before, with the entries `added` to the contract appended and
+    /// the entries whose screen now exists turned into links. The rest stays as it is: a person may have
+    /// edited it.
+    fn brought_up(&self, path: &str, block: &str, added: &[MenuItem]) -> String {
+        let mut text = block.to_owned();
+        for item in &self.contract.menu {
+            let label = escape(&item.label);
+            let Some((range, tag)) = element_saying(&text, "span", &label) else {
+                continue;
+            };
+            if tag.contains("aria-disabled") && self.screens.contains(&item.path) {
+                text.replace_range(range, &self.entry(item, path));
+            }
+        }
+        for item in added {
+            let label = escape(&item.label);
+            let there = text.contains(&format!("{}\"", item.path))
+                || element_saying(&text, "span", &label).is_some();
+            if let Some(end) = text.rfind("</nav>").filter(|_| !there) {
+                text.insert_str(end, &self.entry(item, path));
+            }
+        }
+        text
     }
 
     fn header(&self, path: &str) -> Option<String> {
@@ -195,6 +209,68 @@ fn words(document: &Document, at: usize) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Where the first `<tag …>label</tag>` of a block is, and its opening tag.
+fn element_saying<'a>(block: &'a str, tag: &str, label: &str) -> Option<(Range<usize>, &'a str)> {
+    let end = format!(">{label}</{tag}>");
+    let at = block.find(&end)?;
+    let start = block[..at].rfind(&format!("<{tag} "))?;
+    Some((start..at + end.len(), &block[start..at]))
+}
+
+/// `block` with the entry `old` renamed, or taken out when there is no `new`.
+pub(super) fn renamed_entry(block: &str, old: &str, new: Option<&str>) -> String {
+    let mut text = block.to_owned();
+    for tag in ["a", "span"] {
+        let Some((range, opening)) = element_saying(&text, tag, &escape(old)) else {
+            continue;
+        };
+        let with = new.map_or_else(String::new, |new| {
+            format!("{opening}>{}</{tag}>", escape(new))
+        });
+        text.replace_range(range, &with);
+    }
+    text
+}
+
+fn class_of(document: &Document, at: usize, class: &str) -> bool {
+    document.element(at).is_some_and(|element| {
+        element.attrs.iter().any(|attr| {
+            attr.name == "class" && attr.value.split_ascii_whitespace().any(|c| c == class)
+        })
+    })
+}
+
+/// `(href, label)` of the links of the shared menu of a screen.
+pub(super) fn menu_links(content: &str) -> Vec<(String, String)> {
+    let Ok(document) = parse_document(content) else {
+        return Vec::new();
+    };
+    document
+        .descendants(ROOT)
+        .into_iter()
+        .filter(|&at| class_of(&document, at, MENU.1))
+        .flat_map(|at| document.descendants(at))
+        .filter_map(|at| {
+            let link = document.element(at).filter(|e| e.tag == "a")?;
+            let href = link.attrs.iter().find(|attr| attr.name == "href")?;
+            Some((href.value.clone(), words(&document, at)))
+        })
+        .collect()
+}
+
+/// The state names a screen shows.
+pub(super) fn state_names(content: &str) -> Vec<String> {
+    let Ok(document) = parse_document(content) else {
+        return Vec::new();
+    };
+    document
+        .descendants(ROOT)
+        .into_iter()
+        .filter(|&at| class_of(&document, at, "cn-state"))
+        .map(|at| words(&document, at))
+        .collect()
 }
 
 /// State names and menu entries of a screen that are not those of the contract.
@@ -300,20 +376,35 @@ impl JobTools {
         Ok(text)
     }
 
-    /// Brings the menu of the screens written before up to the one of the contract.
+    /// Brings the menu of the screens written before up to the entries `added` to the contract.
     pub(super) async fn sync_menus(
         &self,
         design: Uuid,
         files: &BTreeMap<String, String>,
+        added: &[MenuItem],
     ) -> Result<(), DesignError> {
         let frame = self.memory().frame.clone();
+        self.patch_menus(design, files, |path, block| {
+            frame.brought_up(path, block, added)
+        })
+        .await
+    }
+
+    /// Writes what `change` makes of the menu block of each screen that has one.
+    pub(super) async fn patch_menus(
+        &self,
+        design: Uuid,
+        files: &BTreeMap<String, String>,
+        change: impl Fn(&str, &str) -> String + Send,
+    ) -> Result<(), DesignError> {
         let author = Author::new(&self.user, Origin::Agent, &self.request);
         for (path, content) in files {
-            let (Some(range), Some(menu)) = (block(content, MENU), frame.menu(path)) else {
+            let Some(range) = block(content, MENU) else {
                 continue;
             };
             let old = &content[range];
-            if without_ids(old) == menu {
+            let menu = change(path, old);
+            if old == menu {
                 continue;
             }
             let patch = Patch {
@@ -339,7 +430,7 @@ impl JobTools {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::designgen::plan::{MenuItem, Screen};
+    use crate::designgen::plan::Screen;
 
     fn frame() -> Frame {
         let item = |label: &str, path: &str| MenuItem {
@@ -382,6 +473,23 @@ mod tests {
         assert_eq!(kept, [("nav", "n1".to_owned())]);
         let nested = "<nav class=\"x cn-menu\"><nav>a</nav></nav><p>";
         assert_eq!(block(nested, MENU), Some(0..nested.len() - 3));
+    }
+
+    #[test]
+    fn an_old_menu_only_gains_what_the_job_added() {
+        let old = "<nav class=\"cn-menu\"><a href=\"index.html\">Home</a></nav>";
+        let added = frame().contract.menu[1..].to_vec();
+        let new = frame().brought_up("index.html", old, &added);
+        assert!(
+            new.contains(">Home</a><a href=\"b.html\">Miembros</a></nav>"),
+            "{new}"
+        );
+        assert_eq!(frame().brought_up("index.html", old, &[]), old);
+        assert_eq!(
+            renamed_entry(&new, "Miembros", Some("Equipo")),
+            new.replace("Miembros", "Equipo")
+        );
+        assert_eq!(renamed_entry(&new, "Miembros", None), old);
     }
 
     #[test]

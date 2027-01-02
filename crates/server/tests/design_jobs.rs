@@ -604,3 +604,61 @@ async fn a_dead_attempt_does_not_keep_the_quota() {
     let (_, design) = quotas::usage(&pool, "o1", today).await.unwrap();
     assert_eq!(design, 500 + 5 * 110);
 }
+
+/// A request to rename a menu entry stays renamed, here and on the screens it did not write.
+#[tokio::test]
+#[ignore = "needs Postgres"]
+async fn a_change_renames_what_the_screens_share() {
+    let pool = postgres::database(SEED).await;
+    let queue = Queue::new(pool.clone(), "o1");
+    let job = queued(&queue, json!({ "brief": "Two screens" })).await;
+    let plan = calls(
+        "save_design_plan",
+        &json!({
+            "skill": "dashboard",
+            "menu": [
+                { "label": "Lista", "path": "index.html" },
+                { "label": "Detalle", "path": "detail.html" },
+            ],
+            "screens": [
+                { "path": "index.html", "title": "Lista", "content": "La lista" },
+                { "path": "detail.html", "title": "Detalle", "content": "El detalle" },
+            ],
+        }),
+    );
+    let framed = PAGE.replace("<main>", "<!-- cn:menu --><main>");
+    let screen = |path: &str| {
+        calls(
+            "create_design_file",
+            &json!({ "path": path, "content": framed }),
+        )
+    };
+    let llm = scripted(vec![
+        plan,
+        screen("index.html"),
+        says("done"),
+        screen("detail.html"),
+        says("done"),
+        says(VERDICT),
+    ]);
+    let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+
+    let ask = json!({ "brief": "Renombrá Detalle a Ficha en el menú", "change": true });
+    let add = NewJob::new(job.design_id, ask, "u");
+    let change = queue.create(&add, &limit()).await.unwrap().unwrap();
+    let patch = calls(
+        "patch_design_file",
+        &json!({ "path": "index.html", "expectedText": ">Detalle</a>", "replacement": ">Ficha</a>" }),
+    );
+    let llm = scripted(vec![patch, says("done")]);
+    let (status, events) = run(&pool, &queue, change.id, &llm, None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+    let contract = contract(&pool, job.design_id).await;
+    assert_eq!(contract["menu"][1]["label"], "Ficha");
+    let store = DesignStore::new(pool.clone(), "o1", Arc::new(NativeScreens));
+    for path in ["index.html", "detail.html"] {
+        let saved = store.read_file(job.design_id, path).await.unwrap().unwrap();
+        assert!(saved.content.contains(">Ficha</a>"), "{}", saved.content);
+    }
+}

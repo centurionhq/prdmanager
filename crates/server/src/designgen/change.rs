@@ -7,8 +7,10 @@ use prdm_agent::{fence_untrusted, Llm};
 
 use super::{
     data,
+    frame::renamed_entry,
     job::{internal, with_contract},
     plan::Screen,
+    renames::after_change,
     run::Run,
 };
 use crate::jobs::JobError;
@@ -79,6 +81,38 @@ impl<L: Llm> Run<L> {
             }
         }
         Ok(ask)
+    }
+
+    /// Keeps what a delivered change renamed: in the contract, and in the menu of the other screens.
+    pub(super) async fn keep_renames(&mut self, base: i32) -> Result<(), JobError> {
+        let Some((paths, before)) = self.touched(base).await? else {
+            return Ok(());
+        };
+        let files = self.files().await?;
+        let next = after_change(&self.contract, &self.ask, &before, &files, &paths);
+        if next == self.contract {
+            return Ok(());
+        }
+        let renames: Vec<(String, Option<String>)> = self
+            .contract
+            .menu
+            .iter()
+            .filter_map(|old| {
+                let new = next.menu.iter().find(|item| item.path == old.path);
+                let label = new.map(|item| item.label.clone());
+                (label.as_ref() != Some(&old.label)).then(|| (old.label.clone(), label))
+            })
+            .collect();
+        self.contract = next;
+        self.save_contract().await?;
+        self.tools
+            .patch_menus(self.tools.design, &files, |_, block| {
+                renames.iter().fold(block.to_owned(), |block, (old, new)| {
+                    renamed_entry(&block, old, new.as_deref())
+                })
+            })
+            .await
+            .map_err(internal)
     }
 
     /// Whether this job, over all its attempts, changed `path`.

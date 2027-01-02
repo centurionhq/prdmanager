@@ -12,6 +12,7 @@ mod job;
 mod model;
 mod plan;
 pub mod prompt;
+mod renames;
 mod review;
 mod run;
 mod screens;

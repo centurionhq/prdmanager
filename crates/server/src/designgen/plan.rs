@@ -70,6 +70,9 @@ pub(super) struct Contract {
 pub(super) struct Plan {
     #[serde(default)]
     pub skill: Option<String>,
+    /// The paths of the menu entries this plan added to the contract.
+    #[serde(default)]
+    pub added: Vec<String>,
     #[serde(flatten)]
     pub contract: Contract,
 }
@@ -335,8 +338,11 @@ impl<L: prdm_agent::Llm> Run<L> {
         Ok((charged, Some(JobError::new("llm_error", true))))
     }
 
-    async fn keep_plan(&mut self, plan: Plan) -> Result<(), JobError> {
+    async fn keep_plan(&mut self, mut plan: Plan) -> Result<(), JobError> {
+        let had: Vec<String> = self.contract.menu.iter().map(|i| i.path.clone()).collect();
         self.contract.extend(&plan.contract);
+        plan.added = self.contract.menu.iter().map(|i| i.path.clone()).collect();
+        plan.added.retain(|path| !had.contains(path));
         self.save_contract().await?;
         let mut event = serde_json::to_value(&plan).unwrap_or_default();
         event["type"] = PLAN_EVENT.into();

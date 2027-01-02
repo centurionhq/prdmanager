@@ -587,6 +587,9 @@ impl<L: Llm> Run<L> {
             if made.failure.is_some() || self.signal.aborted() {
                 return Ok(made);
             }
+            if asked.change {
+                self.keep_renames(base).await?;
+            }
             let (mut charged, mut findings) = (made.charged, made.findings);
             // A change is not reviewed: only a new design is.
             if let Some(config) = self.llm.shared.options.critique.filter(|_| !asked.change) {

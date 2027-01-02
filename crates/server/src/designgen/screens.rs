@@ -157,8 +157,14 @@ impl<L: Llm> Run<L> {
         }
         // The screens written before this job get the entries it added to the menu.
         let files = self.files().await?;
+        let mut added = self.contract.menu.clone();
+        added.retain(|item| {
+            self.plan
+                .as_ref()
+                .is_some_and(|plan| plan.added.contains(&item.path))
+        });
         self.tools
-            .sync_menus(self.tools.design, &files)
+            .sync_menus(self.tools.design, &files, &added)
             .await
             .map_err(super::job::internal)?;
         let ask = self.whole_ask();

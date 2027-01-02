@@ -8,7 +8,10 @@ use prdm_design_html::{
     validate::{validate_design, Issue},
 };
 
-use super::{data::borrowed, frame::label_problems, plan::Screen, run::Run, screens::Stage};
+use super::{
+    data::borrowed, frame::label_problems, plan::Screen, renames::after_change, run::Run,
+    screens::Stage,
+};
 use crate::jobs::JobError;
 
 /// Stands for a planned screen that is not written yet.
@@ -50,7 +53,7 @@ impl Checked {
         }
         if !self.labels.is_empty() {
             parts.push(format!(
-                "Use the names of the contract. Fix each of these:\n{}",
+                "Use the names of the contract, unless the request asks to rename them. Fix each of these:\n{}",
                 fence_untrusted("design_labels", &self.labels.join("\n"))
             ));
         }
@@ -112,6 +115,14 @@ impl<L: Llm> Run<L> {
         if let Stage::Screen(screen) = stage {
             findings.retain(|finding| finding.path == screen.path);
         }
+        // Only the names this job changed are its to answer for: a person's edit is never put back.
+        let done = self.touched(since).await?;
+        let contract = match &done {
+            Some((paths, before)) if change => {
+                after_change(&self.contract, &self.ask, before, &files, paths)
+            }
+            _ => self.contract.clone(),
+        };
         let labels = files
             .iter()
             .filter(|(path, _)| path.ends_with(".html"))
@@ -124,7 +135,13 @@ impl<L: Llm> Run<L> {
                     .as_ref()
                     .is_none_or(|(paths, _)| paths.contains(*path))
             })
-            .flat_map(|(path, content)| label_problems(path, content, &self.contract))
+            .flat_map(|(path, content)| {
+                let old = done.as_ref().and_then(|(_, before)| before.get(path));
+                let had = old.map_or_else(Vec::new, |old| label_problems(path, old, &contract));
+                let mut problems = label_problems(path, content, &contract);
+                problems.retain(|problem| !had.contains(problem));
+                problems
+            })
             .collect();
         // A screen that was there before is not made just by being there.
         let unwritten = match stage {
