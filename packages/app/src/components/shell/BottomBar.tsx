@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState, type ReactElement } from 'react';
 import { Link, NavLink, useLocation } from 'react-router';
 import type { AppShellData } from './AppShell.js';
 import { UserMenuItems } from '../UserMenu/UserMenuItems.js';
+import { accountPath } from '../SettingsNav/account-path.js';
 import { localizePath } from '../../lib/localized-path.js';
 import { buildPrimaryNav, projectBasePath } from './project-nav.js';
 import styles from './BottomBar.module.css';
@@ -27,7 +28,7 @@ function linkClass({ isActive }: { readonly isActive: boolean }): string {
   return isActive ? `${styles.item} ${styles.active}` : (styles.item ?? '');
 }
 
-function MoreMenu({ base, orgSlug }: { readonly base: string; readonly orgSlug: string }): ReactElement {
+function MoreMenu({ base, orgSlug, profileTo }: { readonly base: string; readonly orgSlug: string; readonly profileTo: string }): ReactElement {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuId = useId();
@@ -76,7 +77,7 @@ function MoreMenu({ base, orgSlug }: { readonly base: string; readonly orgSlug: 
             </li>
           ))}
           <li className={styles.moreAccount}>
-            <UserMenuItems profileTo={`/o/${orgSlug}/ajustes/perfil`} />
+            <UserMenuItems profileTo={profileTo} />
           </li>
         </ul>
       )}
@@ -103,7 +104,7 @@ export function BottomBar({ data }: { readonly data: AppShellData }): ReactEleme
           );
         })}
         <li className={styles.cell}>
-          <MoreMenu base={base} orgSlug={data.orgSlug} />
+          <MoreMenu base={base} orgSlug={data.orgSlug} profileTo={accountPath(data.orgSlug, 'perfil', data.projectSlug)} />
         </li>
       </ul>
     </nav>

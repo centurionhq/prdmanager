@@ -3,9 +3,7 @@
  * gathered in titled groups, the current one marked. It was markup Ajustes built for itself; as a component,
  * the next section that needs a sub-navigation does not build a second one.
  *
- * On a phone the groups' titles are hidden and the links become one horizontal strip that scrolls (canvas
- * `AjustesGeneralMobile.dc.html`): a column of grouped links would push the screen itself below the fold.
- * The titles stay in the DOM, so the groups keep their accessible names.
+ * On a phone each group becomes a two-column grid above the screen (SDD-189), keeping titles and sentences.
  */
 import { useId, type ReactElement } from 'react';
 import { NavLink } from 'react-router';
@@ -14,6 +12,8 @@ import styles from './SubNav.module.css';
 export interface SubNavItem {
   readonly to: string;
   readonly label: string;
+  /** One sentence on what the destination is for. */
+  readonly description?: string;
 }
 
 export interface SubNavGroup {
@@ -46,13 +46,27 @@ export function SubNav({ label, groups }: SubNavProps): ReactElement {
                 {group.title}
               </span>
               <ul className={styles.list}>
-                {group.items.map((item) => (
-                  <li key={item.to}>
-                    <NavLink to={item.to} className={linkClassName}>
-                      {item.label}
-                    </NavLink>
-                  </li>
-                ))}
+                {group.items.map((item, itemIndex) => {
+                  // The name of the link is the label alone; the sentence describes it.
+                  const labelId = `${titleId}-${itemIndex}`;
+                  return (
+                    <li key={item.to}>
+                      <NavLink
+                        to={item.to}
+                        className={linkClassName}
+                        aria-labelledby={labelId}
+                        aria-describedby={item.description ? `${labelId}-description` : undefined}
+                      >
+                        <span id={labelId}>{item.label}</span>
+                        {item.description ? (
+                          <span id={`${labelId}-description`} className={styles.description}>
+                            {item.description}
+                          </span>
+                        ) : null}
+                      </NavLink>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
           );

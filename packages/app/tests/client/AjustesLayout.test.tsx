@@ -2,9 +2,11 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { can, ORG_ROLES, PROJECT_ROLES, type PermissionAction } from '@prdm/contracts';
+import * as client from '../../src/api/client.js';
+import { AjustesCuentaLayout } from '../../src/routes/AjustesCuentaLayout.js';
 import { AjustesLayout } from '../../src/routes/AjustesLayout.js';
 import type { ProjectShellContext } from '../../src/routes/ProjectShell.js';
-import { makeProjectShellContext } from './fixtures.js';
+import { makeOrgSummary, makeProjectOverview, makeProjectShellContext } from './fixtures.js';
 
 /**
  * SDD-089 §D6 (WO-698) decides every project destination from `can(subject, …)`. The three actions
@@ -54,7 +56,7 @@ function ajustesNav(): HTMLElement {
 function labelsOf(title: string): (string | null)[] {
   return within(within(ajustesNav()).getByRole('group', { name: title }))
     .getAllByRole('link')
-    .map((link) => link.textContent);
+    .map((link) => link.firstElementChild!.textContent);
 }
 
 const PROJECT_DESTINATIONS = ['General', 'Miembros', 'Tokens de CI', 'Auditoría'];
@@ -70,11 +72,15 @@ describe('AjustesLayout', () => {
     expect(screen.getByText('pantalla general')).toBeTruthy();
   });
 
-  it('groups the destinations the way the approved canvas does: the project first, then your account (WO-578)', () => {
+  it('is one menu: your account first, then this project, with a sentence per section (WO-1403)', () => {
     renderLayout('/o/acme/p/web/ajustes/general');
 
-    expect(labelsOf('Proyecto Web')).toEqual(PROJECT_DESTINATIONS);
-    expect(labelsOf('Tu cuenta')).toEqual(['Perfil', 'Tokens personales']);
+    expect(within(ajustesNav()).getAllByRole('group').map((group) => group.firstElementChild!.textContent)).toEqual(['Mi cuenta', 'Este proyecto']);
+    expect(labelsOf('Este proyecto')).toEqual(PROJECT_DESTINATIONS);
+    expect(labelsOf('Mi cuenta')).toEqual(['Perfil', 'Tokens personales']);
+    for (const link of within(ajustesNav()).getAllByRole('link')) {
+      expect(link.lastElementChild!.textContent).toMatch(/\.$/);
+    }
   });
 
   it('offers only destinations that exist: no SSO, no integrations, none of the organisation screens (FB-035)', () => {
@@ -89,12 +95,12 @@ describe('AjustesLayout', () => {
 
     const hrefs = within(ajustesNav()).getAllByRole('link').map((a) => a.getAttribute('href'));
     expect(hrefs).toEqual([
+      '/o/acme/ajustes/perfil?proyecto=web',
+      '/o/acme/ajustes/tokens-personales?proyecto=web',
       '/o/acme/p/web/ajustes/general',
       '/o/acme/p/web/ajustes/miembros',
       '/o/acme/p/web/ajustes/tokens',
       '/o/acme/p/web/ajustes/auditoria',
-      '/o/acme/ajustes/perfil',
-      '/o/acme/ajustes/tokens-personales',
     ]);
   });
 
@@ -115,18 +121,18 @@ describe('AjustesLayout', () => {
     renderLayout('/o/acme/p/web/ajustes/general', makeProjectShellContext('member', 'viewer'));
 
     for (const name of ['Miembros', 'Tokens de CI', 'Auditoría']) expect(screen.queryByRole('link', { name })).toBeNull();
-    expect(labelsOf('Proyecto Web')).toEqual(['General']);
-    expect(labelsOf('Tu cuenta')).toEqual(['Perfil', 'Tokens personales']);
+    expect(labelsOf('Este proyecto')).toEqual(['General']);
+    expect(labelsOf('Mi cuenta')).toEqual(['Perfil', 'Tokens personales']);
     expect(within(ajustesNav()).getAllByRole('link')).toHaveLength(3);
   });
 
   it('keeps the four project destinations for a project admin — and for an org owner, who inherits admin (WO-698)', () => {
     renderLayout('/o/acme/p/web/ajustes/general', makeProjectShellContext('member', 'admin'));
-    expect(labelsOf('Proyecto Web')).toEqual(PROJECT_DESTINATIONS);
+    expect(labelsOf('Este proyecto')).toEqual(PROJECT_DESTINATIONS);
 
     cleanup();
     renderLayout('/o/acme/p/web/ajustes/general', makeProjectShellContext('owner', 'viewer'));
-    expect(labelsOf('Proyecto Web')).toEqual(PROJECT_DESTINATIONS);
+    expect(labelsOf('Este proyecto')).toEqual(PROJECT_DESTINATIONS);
   });
 
   it('offers each project destination from its own permission, not from the permission all three happen to share today (WO-698)', () => {
@@ -140,7 +146,7 @@ describe('AjustesLayout', () => {
       vi.mocked(can).mockImplementation((_subject, asked) => asked === granted);
       renderLayout('/o/acme/p/web/ajustes/general', makeProjectShellContext('member', 'viewer'));
 
-      expect(labelsOf('Proyecto Web')).toEqual(['General', label]);
+      expect(labelsOf('Este proyecto')).toEqual(['General', label]);
       cleanup();
     }
   });
@@ -153,12 +159,51 @@ describe('AjustesLayout', () => {
         for (const group of within(ajustesNav()).getAllByRole('group')) {
           expect(within(group).getAllByRole('link').length).toBeGreaterThan(0);
         }
-        expect(within(ajustesNav()).getByRole('group', { name: 'Tu cuenta' })).toBeTruthy();
-        expect(labelsOf('Proyecto Web')[0]).toBe('General');
-        expect(labelsOf('Tu cuenta')).toHaveLength(2);
+        expect(within(ajustesNav()).getByRole('group', { name: 'Mi cuenta' })).toBeTruthy();
+        expect(labelsOf('Este proyecto')[0]).toBe('General');
+        expect(labelsOf('Mi cuenta')).toHaveLength(2);
 
         cleanup();
       }
     }
+  });
+});
+
+describe('the account screens inside the same menu (WO-1403)', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function renderAccount(url: string) {
+    const org = makeOrgSummary();
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/o/:orgSlug',
+          element: <Outlet context={{ orgSlug: org.slug, organizations: [org], currentOrg: org }} />,
+          children: [{ element: <AjustesCuentaLayout />, children: [{ path: 'ajustes/perfil', element: <p>pantalla perfil</p> }] }],
+        },
+      ],
+      { initialEntries: [url] },
+    );
+    render(<RouterProvider router={router} />);
+  }
+
+  it('offers the project group to who came from a project, and marks the current screen', async () => {
+    vi.spyOn(client, 'getProjectsOverview').mockResolvedValue([makeProjectOverview()]);
+    renderAccount('/o/acme/ajustes/perfil?proyecto=web');
+
+    expect(await screen.findByRole('group', { name: 'Este proyecto' })).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Perfil' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByText('pantalla perfil')).toBeTruthy();
+  });
+
+  it('offers only the account to who did not', () => {
+    const list = vi.spyOn(client, 'getProjectsOverview');
+    renderAccount('/o/acme/ajustes/perfil');
+
+    expect(labelsOf('Mi cuenta')).toEqual(['Perfil', 'Tokens personales']);
+    expect(screen.queryByRole('group', { name: 'Este proyecto' })).toBeNull();
+    expect(list).not.toHaveBeenCalled();
   });
 });

@@ -37,7 +37,7 @@ describe('localized routes', () => {
     ['en', '/o/acme/p/web/settings', '/o/acme/p/web/settings/general'],
     ['es', '/o/acme/p/web/settings', '/o/acme/p/web/ajustes/general'],
     ['en', '/o/acme/p/web/graph', '/o/acme/p/web/tree'],
-    ['en', '/o/acme/p/web/ajustes/perfil', '/o/acme/settings/profile'],
+    ['en', '/o/acme/p/web/ajustes/perfil', '/o/acme/settings/profile?proyecto=web'],
   ] as const)('in %s, %s ends on %s', async (locale, from, to) => {
     setLocale(locale);
     const { url } = mount(from);
@@ -47,14 +47,15 @@ describe('localized routes', () => {
 
   it('follows a language switch on the same screen and keeps the navigation marked', async () => {
     const { url } = mount('/o/acme/p/web/ajustes/general');
-    await screen.findByRole('group', { name: 'Proyecto' });
-    expect(currentLinks().map((link) => link.textContent)).toEqual(expect.arrayContaining(['General', 'Ajustes']));
+    await screen.findByRole('group', { name: 'Este proyecto' });
+    expect(currentLinks()).toContain(screen.getByRole('link', { name: 'General' }));
+    expect(currentLinks().map((link) => link.textContent)).toContain('Ajustes');
 
     act(() => setLocale('en'));
 
     await waitFor(() => expect(url()).toBe('/o/acme/p/web/settings/general'));
     const main = await screen.findByRole('navigation', { name: 'Main navigation' });
     await waitFor(() => expect(within(main.closest('aside')!).getByRole('link', { name: 'Settings' }).getAttribute('aria-current')).toBe('page'));
-    expect(currentLinks().map((link) => link.textContent)).toContain('General');
+    expect(currentLinks()).toContain(screen.getByRole('link', { name: 'General' }));
   });
 });
