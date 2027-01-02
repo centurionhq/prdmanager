@@ -181,15 +181,12 @@ async fn count_created(
     .await
 }
 
-async fn has_room(
+async fn count_waiting(
     conn: &mut PgConnection,
     kind: JobKind,
     limit: &Limit<'_>,
-) -> Result<(), JobsError> {
-    let Some(max) = limit.max_queued else {
-        return Ok(());
-    };
-    let waiting: i64 = sqlx::query_scalar(
+) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
         "SELECT count(*) FROM agent_jobs WHERE kind = $1 AND status = 'queued' \
          AND ($2::text IS NULL OR request->>'format' = $2) AND ($3::text IS NULL OR request->>'format' IS DISTINCT FROM $3)",
     )
@@ -197,8 +194,25 @@ async fn has_room(
     .bind(limit.request_format)
     .bind(limit.except_format)
     .fetch_one(conn)
-    .await?;
-    if waiting >= max {
+    .await
+}
+
+/// Whether `adding` more jobs fit among those waiting.
+async fn has_room(
+    conn: &mut PgConnection,
+    kind: JobKind,
+    limit: &Limit<'_>,
+    adding: usize,
+) -> Result<(), JobsError> {
+    let Some(max) = limit.max_queued else {
+        return Ok(());
+    };
+    let adding = i64::try_from(adding).unwrap_or(i64::MAX);
+    if count_waiting(conn, kind, limit)
+        .await?
+        .saturating_add(adding)
+        > max
+    {
         return Err(JobsError::QueueFull);
     }
     Ok(())
@@ -206,8 +220,8 @@ async fn has_room(
 
 async fn insert(conn: &mut PgConnection, org: &str, job: &NewJob) -> sqlx::Result<Job> {
     sqlx::query_as(concat!(
-        "INSERT INTO agent_jobs (org_id, design_id, request, requested_by, max_attempts, kind) \
-         VALUES ($1, $2, $3, $4, $5, $6) RETURNING ",
+        "INSERT INTO agent_jobs (org_id, design_id, request, requested_by, max_attempts, kind, created_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp()) RETURNING ",
         columns!()
     ))
     .bind(org)
@@ -271,7 +285,7 @@ impl Queue {
         if count_created(&mut tx, job.kind, limit).await? >= limit.max {
             return Ok(None);
         }
-        has_room(&mut tx, job.kind, limit).await?;
+        has_room(&mut tx, job.kind, limit, 1).await?;
         let made = insert(&mut tx, &self.org_id, job).await?;
         tx.commit().await?;
         Ok(Some(made))
@@ -288,16 +302,52 @@ impl Queue {
         requested_by: &str,
         limit: &Limit<'_>,
     ) -> Result<Option<Job>, JobsError> {
+        let wanted = [(design.clone(), request.clone())];
+        let mut made = self
+            .create_with_new_designs(&wanted, requested_by, limit)
+            .await?;
+        Ok(made.pop())
+    }
+
+    /// Several designs, each with its first job, in the order given and all in one go. What is left of
+    /// `limit.max` may allow only the first of them, or none. All of those have to fit in the queue.
+    ///
+    /// # Errors
+    /// [`JobsError`].
+    pub async fn create_with_new_designs(
+        &self,
+        wanted: &[(NewDesign<'_>, Value)],
+        requested_by: &str,
+        limit: &Limit<'_>,
+    ) -> Result<Vec<Job>, JobsError> {
         let mut tx = self.creating().await?;
-        if count_created(&mut tx, JobKind::Design, limit).await? >= limit.max {
-            return Ok(None);
+        let created = count_created(&mut tx, JobKind::Design, limit).await?;
+        let left = usize::try_from(limit.max.saturating_sub(created)).unwrap_or(0);
+        let wanted = &wanted[..wanted.len().min(left)];
+        if wanted.is_empty() {
+            return Ok(Vec::new());
         }
-        has_room(&mut tx, JobKind::Design, limit).await?;
-        let id = design.insert(&mut tx, &self.org_id).await?;
-        let job = NewJob::new(id, request.clone(), requested_by);
-        let made = insert(&mut tx, &self.org_id, &job).await?;
+        has_room(&mut tx, JobKind::Design, limit, wanted.len()).await?;
+        let mut made = Vec::with_capacity(wanted.len());
+        for (design, request) in wanted {
+            let id = design.insert(&mut tx, &self.org_id).await?;
+            let job = NewJob::new(id, request.clone(), requested_by);
+            let inserted = insert(&mut tx, &self.org_id, &job).await?;
+            made.push(inserted);
+        }
         tx.commit().await?;
-        Ok(Some(made))
+        Ok(made)
+    }
+
+    /// How many design jobs are waiting, and how many were created since `limit.since`.
+    ///
+    /// # Errors
+    /// If the database fails.
+    pub async fn standing(&self, limit: &Limit<'_>) -> sqlx::Result<(i64, i64)> {
+        let mut tx = self.tenant().await?;
+        let waiting = count_waiting(&mut tx, JobKind::Design, limit).await?;
+        let created = count_created(&mut tx, JobKind::Design, limit).await?;
+        Ok((waiting, created))
     }
 
     /// # Errors

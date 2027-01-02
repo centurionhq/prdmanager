@@ -360,6 +360,12 @@ impl ConstruirTools {
     async fn propose_design(&self, input: &Value) -> Result<Value, ToolError> {
         let mut card = input.clone();
         if !input["designId"].is_null() {
+            if !input["alsoDesigns"].is_null() {
+                return Err(refused(
+                    "invalid_arguments",
+                    "alsoDesigns only goes with new designs: change one design per card",
+                ));
+            }
             // A change is confirmed against the real name of the design.
             let design = self.listed_one(&input["designId"]).await.map_err(|_| {
                 refused(

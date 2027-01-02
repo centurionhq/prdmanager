@@ -251,6 +251,12 @@ fn design_cards() -> Vec<Rule> {
     };
     let variant = object(vec![req("name", name()), req("brief", text(1, 1000))]);
     let chosen = object(vec![req("designId", uuid()), req("name", name())]);
+    let other = object(vec![
+        req("title", title()),
+        req("designKind", design_kind()),
+        req("brief", brief()),
+        opt("sectionAnchor", text(1, 200)),
+    ]);
     vec![
         confirm(
             &["generate_design"],
@@ -260,6 +266,7 @@ fn design_cards() -> Vec<Rule> {
                 req("brief", brief()),
                 opt("sectionAnchor", text(1, 200)),
                 opt("designId", uuid()),
+                opt("alsoDesigns", array(other, 1, 4)),
             ],
         ),
         confirm(

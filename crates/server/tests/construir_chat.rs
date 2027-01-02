@@ -324,3 +324,50 @@ async fn the_tools_offered_are_the_same_whatever_the_turn_is_about() {
     assert!(asked.len() > 1);
     assert!(asked.iter().all(|call| tools(call) == tools(&asked[0])));
 }
+
+fn three_designs() -> (&'static str, Value) {
+    let design = |title: &str| json!({ "title": title, "designKind": "web_prototype", "brief": "La pantalla." });
+    let mut first = design("General");
+    first["alsoDesigns"] = json!([design("Miembros"), design("Auditoría")]);
+    ("propose_design", first)
+}
+
+#[tokio::test]
+#[ignore = "needs Postgres, FalkorDB and node"]
+async fn one_card_queues_several_designs_in_order_or_none_when_the_queue_is_short() {
+    let setup = gateway().await;
+    let conversation = conversation(&setup).await;
+    setup.say(vec![Reply::Calls(vec![three_designs()])]);
+    let asked = turn(&setup, &conversation, &json!({ "message": "diseñalos" })).await;
+
+    let answered = confirm(&setup, &conversation, &asked).await;
+
+    let said: String = answered
+        .iter()
+        .filter(|event| event["type"] == "token")
+        .map(|event| event["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        said,
+        "Encolé 3 diseños: General, Miembros y Auditoría. Se generan de a uno."
+    );
+    let queued = || async {
+        sqlx::query_scalar::<_, String>(
+            "SELECT d.title FROM agent_jobs j JOIN design_projects d ON d.id = j.design_id \
+             ORDER BY j.created_at",
+        )
+        .fetch_all(&setup.pool)
+        .await
+        .unwrap()
+    };
+    assert_eq!(queued().await, ["General", "Miembros", "Auditoría"]);
+
+    // Two places left in the queue: none of the three goes in, and the card stays.
+    setup.say(vec![Reply::Calls(vec![three_designs()])]);
+    let asked = turn(&setup, &conversation, &json!({ "message": "otra vez" })).await;
+    let card = asked.iter().find(|event| event["type"] == "card").unwrap();
+    let body = json!({ "cardId": card["card"]["id"], "kind": "confirm", "confirmed": true });
+    let response = setup.construir(&format!("{conversation}/card"), &body);
+    assert_eq!(response.send().await.unwrap().status(), 429);
+    assert_eq!(queued().await.len(), 3);
+}

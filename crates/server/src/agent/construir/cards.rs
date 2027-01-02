@@ -38,7 +38,7 @@ pub(super) fn not_pending() -> ApiError {
 }
 
 /// `MAX_QUEUED_DESIGN_JOBS`.
-const MAX_QUEUED_JOBS: i64 = 5;
+pub(super) const MAX_QUEUED_JOBS: i64 = 5;
 
 pub(super) struct Given {
     pub(super) card_id: String,
@@ -302,6 +302,8 @@ pub(super) struct Made {
     pub(super) research: Option<String>,
     /// The next card of the same errand, which the turn only has to talk about.
     pub(super) card: Option<Value>,
+    /// What the server says instead of [`queued_reply`], when it depends on what was made.
+    pub(super) reply: Option<String>,
 }
 
 pub(super) enum Failed {
@@ -392,6 +394,7 @@ impl Applying<'_> {
             research: Some(format!("¿Qué hay en este proyecto que sustente, acote o contradiga el {kind} «{title}»{from}?")),
             answered_card: None,
             card: None,
+            reply: None,
         })
     }
 
@@ -459,6 +462,9 @@ impl Applying<'_> {
         let document = found.map_err(Failed::NothingMade)?;
         if let Some(existing) = card["designId"].as_str() {
             return design::cards::change_design(self, card, existing).await;
+        }
+        if card["alsoDesigns"].is_array() {
+            return design::cards::several_designs(self, card, document).await;
         }
         let kind = card["designKind"].as_str().unwrap_or_default();
         let design = NewDesign {

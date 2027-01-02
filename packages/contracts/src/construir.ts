@@ -138,6 +138,12 @@ export const construirCardSchema = z.union([
     sectionAnchor: z.string().min(1).max(200).optional(),
     /** The design to change; without it a new one is made. */
     designId: z.uuid().optional(),
+    /** More new designs asked on the same card (SDD-192): one design and one job each. */
+    alsoDesigns: z
+      .array(z.object({ title: construirTitleSchema, designKind: designKindSchema, brief: z.string().min(1).max(CONSTRUIR_BRIEF_MAX_LENGTH), sectionAnchor: z.string().min(1).max(200).optional() }))
+      .min(1)
+      .max(4)
+      .optional(),
   }),
   /** Two or three variants of a design, or of a new one (PRD-046 R4.8): nothing is made until the click. */
   z.object({

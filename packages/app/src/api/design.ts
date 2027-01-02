@@ -24,9 +24,12 @@ const designJobsSchema = z.object({
   jobs: z.array(designJobViewSchema),
   availability: z.object({ enabled: z.boolean(), reason: z.string().max(500).nullable() }),
   quota: z.object({ chat: quotaSchema, design: quotaSchema }).nullable(),
+  /** How many more design jobs fit in the queue, and how many screens today's quota allows. Absent from an older server. */
+  room: z.object({ queue: count, screens: count }).optional(),
 });
 export type DesignJobs = z.infer<typeof designJobsSchema>;
 export type DesignQuota = NonNullable<DesignJobs['quota']>;
+export type DesignRoom = NonNullable<DesignJobs['room']>;
 
 const designDetailSchema = z.object({ design: designProjectSchema, files: z.array(designFileSchema) });
 export type DesignDetail = z.infer<typeof designDetailSchema>;

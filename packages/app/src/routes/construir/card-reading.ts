@@ -77,7 +77,10 @@ export function answerText(card: ConstruirCard, answer: ConstruirCardAnswer): st
     if (card.action === 'design_system') return t.system[card.change.operation](answer.name ?? card.title);
     if (card.action === 'send_comments' || card.action === 'export_design' || card.action === 'import_design' || card.action === 'create_imported_design') return exchanged(card);
     if (card.action === 'create_feedback') return t.register(card.title);
-    if (card.action === 'generate_design') return card.designId ? t.changeDesign(card.title) : t.generateDesign(card.title);
+    if (card.action === 'generate_design') {
+      if (card.alsoDesigns) return t.generateDesigns(1 + card.alsoDesigns.length);
+      return card.designId ? t.changeDesign(card.title) : t.generateDesign(card.title);
+    }
     return t.draft[card.documentKind](card.title);
   }
   if (card.kind !== 'questions' || answer.kind !== 'questions') return '';
@@ -151,8 +154,11 @@ const CONFIRMED: Readonly<Record<Titled, readonly [RegExp, Said]>> = {
   create_draft: [/^Confirmé: se creó el borrador (\S+) \((?:BC|PRD|MRD|FR|SDD|ADR|ART)\)\.$/, (match, card) => cardReadingMessages().draftCreated(match[1]!, card.title)],
   create_feedback: [/^Confirmé: quedó registrado (\S+)\.$/, (match, card) => cardReadingMessages().registered(match[1]!, card.title)],
   generate_design: [
-    /^Confirmé: se encoló el diseño \S+\.$/,
-    (_m, card) => (card.action === 'generate_design' && card.designId ? cardReadingMessages().designChangeQueued(card.title) : cardReadingMessages().designQueued(card.title)),
+    /^Confirmé: se (?:encoló el diseño \S+|encolaron los diseños ([0-9a-f, -]+))\.$/,
+    (match, card) => {
+      if (match[1]) return cardReadingMessages().designsQueued(match[1].split(', ').length);
+      return card.action === 'generate_design' && card.designId ? cardReadingMessages().designChangeQueued(card.title) : cardReadingMessages().designQueued(card.title);
+    },
   ],
   generate_variants: [/^Confirmé: se encolaron las variantes [0-9a-f, -]+\.$/, (_m, card) => cardReadingMessages().variantsQueued(card.title)],
   choose_variant: [/^Confirmé: quedó la variante ([ABC]) en el diseño \S+\.$/, (match, card) => cardReadingMessages().variantKept(match[1]!, card.title)],

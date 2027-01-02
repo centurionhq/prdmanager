@@ -31,6 +31,7 @@ export interface UseDesigns {
   readonly jobs: readonly DesignJobView[];
   readonly disabledReason: string | null;
   readonly quota: DesignJobs['quota'];
+  readonly room: DesignJobs['room'];
   readonly error: string | null;
   readonly reload: () => void;
   readonly cancel: (jobId: string) => void;
@@ -97,6 +98,7 @@ export function useDesigns(orgSlug: string, projectSlug: string, conversationId:
     jobs: current?.jobs.jobs.filter((job, at, all) => !dismissed.includes(job.id) && (job.status !== 'succeeded' || all.findIndex((other) => other.designId === job.designId) === at)) ?? [],
     disabledReason: current && !current.jobs.availability.enabled ? construirMessages().designsUnavailable(current.jobs.availability.reason ?? null) : null,
     quota: current?.jobs.quota ?? null,
+    room: current?.jobs.room,
     error,
     reload,
     cancel: (jobId) => act(cancelDesignJob(orgSlug, projectSlug, jobId)),

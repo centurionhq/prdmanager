@@ -29,6 +29,18 @@ fn queue(call: &Call) -> Queue {
     Queue::new(call.state.pool().clone(), &call.access.org_id)
 }
 
+/// The day's and the queue's limits on design jobs.
+fn limit(call: &Call) -> Limit<'static> {
+    Limit {
+        since: Utc::now().date_naive().and_time(NaiveTime::MIN).and_utc(),
+        max: call.env.jobs_per_day,
+        max_queued: Some(MAX_QUEUED),
+        one_active_per_design: true,
+        request_format: None,
+        except_format: None,
+    }
+}
+
 pub(super) async fn view(call: &Call, job: &Job) -> Result<Value, Stop> {
     let position = match job.status.as_str() {
         "queued" => queue_position(call.state.pool(), job.id).await?,
@@ -61,14 +73,7 @@ const QUEUE_FULL: &str = "this organization already has as many design jobs wait
 
 /// Queues a design job, within the day's and the queue's limits (`enqueueDesignJob`).
 async fn enqueue(call: &Call, design: Uuid, request: Value) -> Result<Value, Stop> {
-    let limit = Limit {
-        since: Utc::now().date_naive().and_time(NaiveTime::MIN).and_utc(),
-        max: call.env.jobs_per_day,
-        max_queued: Some(MAX_QUEUED),
-        one_active_per_design: true,
-        request_format: None,
-        except_format: None,
-    };
+    let limit = limit(call);
     let job = NewJob::new(design, request, &call.access.user_id);
     let made = match queue(call).create(&job, &limit).await {
         Ok(Some(job)) => job,
@@ -237,12 +242,18 @@ pub(super) async fn list(call: &Call) -> Result<Answer, Stop> {
     }
     let (chat, design) = usage(call.state.pool(), &call.access.org_id, today()).await?;
     let enabled = call.env.model;
+    let (waiting, created) = queue.standing(&limit(call)).await?;
     ok(json!({
         "jobs": jobs,
         "availability": { "enabled": enabled, "reason": (!enabled).then_some(NO_MODEL) },
         "quota": {
             "chat": { "used": chat, "limit": call.env.chat_tokens },
             "design": { "used": design, "limit": call.env.design_tokens },
+        },
+        // What a card that asks for several designs is checked against.
+        "room": {
+            "queue": (MAX_QUEUED - waiting).max(0),
+            "screens": call.env.screens_left(created, design),
         },
     }))
 }

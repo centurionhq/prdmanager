@@ -187,6 +187,8 @@ struct Effect {
     answered_card: Value,
     research: Option<String>,
     card: Option<Value>,
+    /// See [`cards::Made::reply`].
+    reply: Option<String>,
 }
 
 /// Everything a turn owns.
@@ -290,6 +292,7 @@ async fn answer(
             opening: made.opening,
             research: made.research,
             card: made.card,
+            reply: made.reply,
         }),
         Err(cards::Failed::NothingMade(error)) => {
             let mut tx = state.tenant(&access.org_id).await?;
@@ -329,22 +332,23 @@ async fn queued(
 ) {
     let saved = async {
         let effect = made?;
+        let reply = effect.reply.as_deref().unwrap_or(reply).to_owned();
         let mut opening = effect.opening;
         if let Some(card) = effect.card {
             opening.push(leave_card(scope, card).await?);
         }
         let said = [
             Message::user(effect.message.message),
-            Message::assistant(reply),
+            Message::assistant(reply.as_str()),
         ];
         transcript
             .append(&said, Some(FinishReason::Stop))
             .await
             .map_err(|error| ApiError::internal(error.0))?;
-        Ok::<_, ApiError>(opening)
+        Ok::<_, ApiError>((opening, reply))
     };
-    let opening = match saved.await {
-        Ok(opening) => opening,
+    let (opening, reply) = match saved.await {
+        Ok(saved) => saved,
         Err(error) => {
             let _ = ready.send(Err(error));
             return;
@@ -353,7 +357,7 @@ async fn queued(
     let _ = ready.send(Ok(()));
     let events = opening.into_iter().map(Event::Custom).chain([
         Event::MessageStart,
-        Event::Token { text: reply.into() },
+        Event::Token { text: reply },
         Event::Done {
             finish_reason: FinishReason::Stop,
         },
@@ -583,6 +587,7 @@ async fn run(
                 answered_card: Value::Null,
                 research: None,
                 card: None,
+                reply: None,
             },
             Asked::Card { card, answer: with } => {
                 let by = cards::Answering {
