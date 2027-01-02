@@ -16,6 +16,7 @@
 //! ```
 
 mod agent_loop;
+mod compaction;
 pub mod deepseek;
 mod event;
 mod fence;

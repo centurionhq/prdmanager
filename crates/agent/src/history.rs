@@ -5,6 +5,7 @@ use std::collections::HashSet;
 
 use serde_json::{json, Map, Value};
 
+pub use crate::compaction::compacted_summary;
 use crate::{
     fence::tool_result,
     message::{utf16_len, Message, Role, ToolCall},
@@ -45,51 +46,6 @@ pub fn estimate_tokens(message: &Message) -> u64 {
 
 fn signed_tokens(message: &Message) -> i64 {
     i64::try_from(estimate_tokens(message)).unwrap_or(i64::MAX)
-}
-
-fn first_units(text: &str, limit: usize) -> &str {
-    let mut units = 0;
-    let end = text.char_indices().find(|(_, c)| {
-        units += c.len_utf16();
-        units > limit
-    });
-    end.map_or(text, |(at, _)| &text[..at])
-}
-
-/// One message standing for everything that fell outside the window.
-#[must_use]
-pub fn compacted_summary(dropped: &[Message]) -> Option<Message> {
-    if dropped.is_empty() {
-        return None;
-    }
-    let asked: Vec<String> = dropped
-        .iter()
-        .filter(|m| m.role == Role::User)
-        .map(|m| m.content.trim())
-        .filter(|c| !c.is_empty())
-        .map(|c| format!("\"{}\"", first_units(c, 200)))
-        .collect();
-    let mut tools: Vec<&str> = vec![];
-    for message in dropped.iter().filter(|m| m.role == Role::Tool) {
-        let name = message.name.as_deref().unwrap_or("herramienta");
-        if !tools.contains(&name) {
-            tools.push(name);
-        }
-    }
-    let mut lines = vec![format!(
-        "[Resumen de {} mensajes anteriores de esta conversación, recortados por tamaño. La conversación completa sigue visible para el usuario.]",
-        dropped.len()
-    )];
-    if !asked.is_empty() {
-        lines.push(format!("Lo que se pidió antes: {}", asked.join(" | ")));
-    }
-    if !tools.is_empty() {
-        lines.push(format!(
-            "Herramientas ya usadas: {}. No hace falta repetirlas salvo que necesites datos nuevos.",
-            tools.join(", ")
-        ));
-    }
-    Some(Message::user(lines.join("\n")))
 }
 
 /// A `tool` answers a specific call: the cut moves back to the first message that stands on its own.
