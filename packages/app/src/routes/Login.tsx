@@ -16,9 +16,11 @@ import { createAccessRequest, signInWithPassword, verifyTotpCode } from '../api/
 import { loginDestinationFromNext, type LoginDestination } from '../api/request.js';
 import { errorMessage } from '../api/error-message.js';
 import { FormError } from '../components/FormError.js';
+import { LanguagePicker } from '../components/LanguagePicker/LanguagePicker.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useFocusOnChange } from '../hooks/use-focus-on-change.js';
-import { applyAccountLocale } from '../lib/account-locale.js';
+import { getLocale } from '../i18n/index.js';
+import { applyAccountLocale, chooseBrowserLocale } from '../lib/account-locale.js';
 import styles from '../styles/auth.module.css';
 import { accessMessages } from './access.messages.js';
 
@@ -216,6 +218,11 @@ export function Login(): ReactElement {
               </button>
             </div>
           ) : null}
+          <div className={styles.accessBlock}>
+            <div className={styles.accessLabel}>{t.login.appLanguage}</div>
+            <LanguagePicker label={t.login.appLanguage} value={getLocale()} onChange={chooseBrowserLocale} />
+            <p className={styles.hint}>{t.login.languageHint}</p>
+          </div>
         </div>
       </form>
       <footer className={styles.footer}>

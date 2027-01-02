@@ -1,9 +1,10 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { buildLoginRedirectUrl } from '../../src/api/request.js';
 import * as client from '../../src/api/client.js';
+import { LocaleProvider } from '../../src/i18n/index.js';
 import { Login } from '../../src/routes/Login.js';
 
 function renderLogin(initialEntry = '/login') {
@@ -20,7 +21,24 @@ function renderLogin(initialEntry = '/login') {
 
 describe('Login', () => {
   afterEach(() => {
+    window.localStorage.clear();
     vi.restoreAllMocks();
+  });
+
+  it('changes the language before signing in, without an account (WO-1401)', async () => {
+    const save = vi.spyOn(client, 'setLocale');
+    const router = createMemoryRouter([{ path: '/login', element: <Login /> }], { initialEntries: ['/login'] });
+    render(
+      <LocaleProvider>
+        <RouterProvider router={router} />
+      </LocaleProvider>,
+    );
+
+    await userEvent.click(within(screen.getByRole('group', { name: 'Idioma de la app' })).getByRole('button', { name: 'English' }));
+
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy();
+    expect(window.localStorage.getItem('prdm.locale-choice')).toBe('en');
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('rejects submission with client-side validation before calling the API', async () => {
