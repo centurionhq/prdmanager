@@ -60,12 +60,24 @@ pub enum ReasoningEffort {
     Max,
 }
 
+/// What one call of a loop asks for beyond the turn's settings. What is `None` keeps those.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CallOptions {
+    /// A name for the step the turn is in, for who records or routes calls. Never sent to the provider.
+    pub phase: Option<&'static str>,
+    pub reasoning_effort: Option<ReasoningEffort>,
+    /// Replaces [`crate::Limits::max_completion_tokens`]; the turn's budget still bounds it.
+    pub max_tokens: Option<u64>,
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct ChatRequest<'a> {
     pub messages: &'a [Message],
     pub tools: &'a [ToolDefinition],
     pub max_tokens: u64,
     pub reasoning_effort: Option<ReasoningEffort>,
+    /// See [`CallOptions::phase`].
+    pub phase: Option<&'static str>,
 }
 
 pub trait Llm: Send + Sync {

@@ -8,7 +8,9 @@ use crate::{
     fence::{fence_untrusted, tool_result},
     history::{self, estimate_tokens, ResendStep, BYTES_PER_TOKEN},
     hooks::{Checkpoint, Hooks},
-    llm::{metered_call, ChatRequest, Llm, LlmEvent, LlmFinish, Meter, ReasoningEffort},
+    llm::{
+        metered_call, CallOptions, ChatRequest, Llm, LlmEvent, LlmFinish, Meter, ReasoningEffort,
+    },
     message::{utf16_len, Message, ToolCall, ToolDefinition, Usage},
     signal::Signal,
     tools::{dispatch, Tools},
@@ -161,6 +163,7 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
         messages: &[Message],
         tools: &[ToolDefinition],
         max_tokens: u64,
+        options: CallOptions,
         emit: &mut Emit<'_>,
     ) -> Reply {
         let mut reply = Reply {
@@ -175,7 +178,8 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
             messages,
             tools,
             max_tokens,
-            reasoning_effort: self.input.reasoning_effort,
+            reasoning_effort: options.reasoning_effort.or(self.input.reasoning_effort),
+            phase: options.phase,
         };
         let offers_tools = !tools.is_empty();
         metered_call(
@@ -272,7 +276,7 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
         let limits = self.input.limits.clone();
         let mut continuations = 0;
         let mut wrapping_up = false;
-        for _ in 0..limits.max_iterations {
+        for call in 0..limits.max_iterations {
             if self.input.signal.aborted() {
                 return FinishReason::Aborted;
             }
@@ -298,12 +302,14 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
             let definitions = serde_json::to_string(&self.definitions).unwrap_or_default();
             let prompt = utf16_len(&definitions).div_ceil(BYTES_PER_TOKEN)
                 + resend.iter().map(estimate_tokens).sum::<u64>();
+            let options = self.input.hooks.call_options(call);
             // The room to write never shrinks below the default as the history grows.
-            let max_tokens = limits
-                .max_completion_tokens
+            let max_tokens = options
+                .max_tokens
+                .unwrap_or(limits.max_completion_tokens)
                 .min(DEFAULT_MAX_COMPLETION_TOKENS.max(self.left().saturating_sub(prompt)));
             let reply = self
-                .call(&resend, &self.definitions, max_tokens, emit)
+                .call(&resend, &self.definitions, max_tokens, options, emit)
                 .await;
             self.used += reply.usage.map_or(0, |u| u.total_tokens);
 
@@ -429,7 +435,13 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
         );
         resend.push(Message::user(FINAL_ANSWER_INSTRUCTION));
         let reply = self
-            .call(&resend, &[], FINAL_ANSWER_MAX_COMPLETION_TOKENS, emit)
+            .call(
+                &resend,
+                &[],
+                FINAL_ANSWER_MAX_COMPLETION_TOKENS,
+                CallOptions::default(),
+                emit,
+            )
             .await;
         if !reply.text.is_empty() {
             let message = self.assistant(&reply);

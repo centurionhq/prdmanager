@@ -211,6 +211,7 @@ async fn run<L: Llm>(
             tools: &definitions,
             max_tokens: MAX_COMPLETION_TOKENS,
             reasoning_effort: Some(ReasoningEffort::Low),
+            phase: None,
         };
         llm.stream_chat(request, signal, &mut |event| match event {
             LlmEvent::Token { text } => content.push_str(&text),

@@ -106,6 +106,7 @@ pub async fn run_sub_turn<L: Llm, T: Tools>(
             tools: &definitions,
             max_tokens: input.max_completion_tokens.min(left),
             reasoning_effort: None,
+            phase: None,
         };
         metered_call(llm, request, signal, &meter, &mut |event| match event {
             LlmEvent::Token { text: said } => text.push_str(&said),
