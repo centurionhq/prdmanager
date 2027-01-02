@@ -39,7 +39,7 @@
 }
 
 .hint {
-  font-size: var(--text-hint);
+  font-size: var(--text-hint, var(--text-xs));
   line-height: 1.4;
   color: var(--apagado);
 }
