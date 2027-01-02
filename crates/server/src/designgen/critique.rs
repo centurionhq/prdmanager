@@ -234,7 +234,7 @@ impl<L: Llm> Run<L> {
             self.messages.push(Message::user(told));
             self.phase = "patch";
             let outcome = self
-                .generate(&Stage::Whole, false, deliverable, budget)
+                .generate(&Stage::Whole, false, deliverable, (budget, 0))
                 .await?;
             revisions_spent += outcome.charged;
             charged += outcome.charged;

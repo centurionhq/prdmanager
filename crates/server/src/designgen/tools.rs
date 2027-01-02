@@ -28,6 +28,17 @@ pub(crate) const MAX_JOB_WRITES: usize = 100;
 /// A designer told that something is locked, and still writing over it, is stopped.
 pub(crate) const MAX_LOCK_REFUSALS: usize = 3;
 const DESIGN_READ_MAX_CHARS: usize = 16_000;
+/// How often one pass over a new design reads one file, and patches: beyond it the model is polishing
+/// what it wrote, with the budget the review needs.
+const MAX_PASS_READS: usize = 3;
+const MAX_PASS_PATCHES: usize = 10;
+
+/// What a pass over a new design has done so far.
+#[derive(Debug, Default)]
+pub(crate) struct PassCounts {
+    reads: BTreeMap<String, usize>,
+    patches: usize,
+}
 /// What `load_skill` may hand over with the skill itself.
 const INLINE_MAX_BYTES: usize = 16 * 1024;
 
@@ -227,6 +238,8 @@ pub(crate) struct Memory {
     skill_optional: bool,
     writes: usize,
     refusals: usize,
+    /// Counted in the passes that write a new design; a change patches as much as it was asked to.
+    pub pass: Option<PassCounts>,
     /// What the screens are framed with as they are saved.
     pub frame: Frame,
     /// Locked blocks of the frame that were left as they were: not the model's refusals.
@@ -388,6 +401,10 @@ fn assert_is_content(written: &str) -> Result<(), ToolError> {
     Ok(())
 }
 
+fn enough(reason: &'static str) -> ToolError {
+    refused(reason, "you have polished enough in this pass and what is written is saved: finish now, in one sentence, without calling tools. What the checks or the reviewer find will be said to you")
+}
+
 /// A whole number, written `2` or `2.0`.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // the schema took it
 fn whole(value: &Value) -> Option<u64> {
@@ -491,6 +508,13 @@ impl JobTools {
 
     async fn read_design_file(&self, input: &Value) -> Result<Value, ToolError> {
         let path = text(input, "path");
+        if let Some(pass) = &mut self.memory().pass {
+            let reads = pass.reads.entry(path.to_owned()).or_default();
+            *reads += 1;
+            if *reads > MAX_PASS_READS {
+                return Err(enough("read_limit"));
+            }
+        }
         let file = self.store.read_file(self.design, path).await;
         let file = file
             .map_err(|error| self.store_error(error))?
@@ -500,8 +524,13 @@ impl JobTools {
             whole(&input[key]).map_or(default, |n| usize::try_from(n).unwrap_or(usize::MAX))
         };
         let offset = number("offset", 0);
-        let limit = number("limit", DESIGN_READ_MAX_CHARS);
         let total = file.content.chars().count();
+        // A file that fits one answer is given whole: a model that asks for a few characters of it, as
+        // if they were lines, pays for a call for each piece.
+        let mut limit = number("limit", DESIGN_READ_MAX_CHARS);
+        if total <= DESIGN_READ_MAX_CHARS {
+            limit = DESIGN_READ_MAX_CHARS;
+        }
         let content: String = file.content.chars().skip(offset).take(limit).collect();
         let mut answer = json!({
             "path": path, "version": file.version, "totalChars": total, "offset": offset,
@@ -516,6 +545,14 @@ impl JobTools {
 
     async fn write(&self, name: &str, input: &Value) -> Result<Value, ToolError> {
         let path = text(input, "path");
+        if name == "patch_design_file" {
+            if let Some(pass) = &mut self.memory().pass {
+                pass.patches += 1;
+                if pass.patches > MAX_PASS_PATCHES {
+                    return Err(enough("patch_limit"));
+                }
+            }
+        }
         match name {
             "create_design_file" | "append_design_file" => {
                 assert_is_content(text(input, "content"))?;

@@ -22,7 +22,7 @@ use super::{
     model::{resendable, Recorded, Store},
     plan::{Contract, Plan, PLAN_EVENT},
     screens::{Stage, SCREEN_DONE_EVENT},
-    tools::JobTools,
+    tools::{JobTools, PassCounts},
 };
 use crate::{
     design::{Author, DesignError, Origin},
@@ -371,12 +371,13 @@ impl<L: Llm> Run<L> {
         stage: &Stage,
         change: bool,
         base: i32,
-        budget: u64,
+        (mut budget, mut spare): (u64, u64),
     ) -> Result<Outcome, JobError> {
         let mut spent = 0;
         let mut correction = 0;
         loop {
             self.attempt = correction;
+            self.tools.memory().pass = (!change).then(PassCounts::default);
             let Turn {
                 charged,
                 failed,
@@ -410,6 +411,10 @@ impl<L: Llm> Run<L> {
                     return done(Some(failure(cause)), Vec::new());
                 }
                 return done(None, checked.findings);
+            }
+            // What is kept for the review is spent on writing only to make the design deliverable.
+            if !checked.issues.is_empty() && budget.saturating_sub(spent) < self.margins.headroom {
+                budget += std::mem::take(&mut spare);
             }
             let out = budget.saturating_sub(spent) < self.margins.headroom;
             if correction >= MAX_CORRECTIONS || out || self.loop_signal.aborted() {
@@ -605,8 +610,8 @@ impl<L: Llm> Run<L> {
             ("screen", "Preparando el diseño")
         };
         self.report(1, phase, label).await;
-        let left = self.left_of_total(planning.charged);
-        let mut made = self.generate(&Stage::Whole, change, base, left).await?;
+        let budget = self.writable(planning.charged, change);
+        let mut made = self.generate(&Stage::Whole, change, base, budget).await?;
         made.charged += planning.charged;
         Ok(made)
     }

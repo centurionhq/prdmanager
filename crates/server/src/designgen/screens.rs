@@ -123,7 +123,8 @@ impl<L: Llm> Run<L> {
             if self.done.contains(&at) {
                 continue;
             }
-            let left = self.left_of_total(charged).min(self.margins.unit);
+            let (left, spare) = self.writable(charged, false);
+            let left = left.min(self.margins.unit);
             if left < self.margins.headroom {
                 let failed = Some(failure("job_budget_exceeded"));
                 return Ok(Outcome::new(charged, failed, Vec::new()));
@@ -140,7 +141,7 @@ impl<L: Llm> Run<L> {
                 .await;
             let path = screen.path.clone();
             let made = self
-                .generate(&Stage::Screen(screen), false, base, left)
+                .generate(&Stage::Screen(screen), false, base, (left, spare))
                 .await?;
             charged += made.charged;
             // What a screen could not get right is judged with the whole design.
@@ -190,7 +191,7 @@ impl<L: Llm> Run<L> {
         self.messages.push(Message::user(checked.correction()));
         self.report(3, "screen", "Corrigiendo lo observado").await;
         let mut made = self
-            .generate(&Stage::Whole, false, base, self.left_of_total(charged))
+            .generate(&Stage::Whole, false, base, self.writable(charged, false))
             .await?;
         made.charged += charged;
         Ok(made)

@@ -70,6 +70,8 @@ Hard rules:
 8. A reviewer scores what you deliver. When told what it found, change the files so that each point is solved without dropping what was asked.
 9. Every screen must also work on a 375 px wide phone, with no horizontal scrolling of the page: keep the skill's @media rules and add yours, stack columns, let rows and navigation wrap, and let a wide table scroll inside its own box. A slide of a deck is exempt.
 
+Write each screen once, whole, with create_design_file. Do not read it back or polish it: patch only to fix what a check or the reviewer reports, or to make the change asked for.
+
 When you are done, answer in one sentence without calling tools.";
 
 /// The review of what a job delivers (`PRDM_DESIGN_CRITIQUE*`).

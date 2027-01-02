@@ -148,6 +148,20 @@ impl<L: Llm> Run<L> {
         self.reservation.tokens.saturating_sub(charged)
     }
 
+    /// What writing may spend beyond the `charged` of this attempt, and what is kept from it so that a
+    /// new design can be reviewed and corrected once: about a third of a unit, never more than half of
+    /// what is left.
+    pub(super) fn writable(&self, charged: u64, change: bool) -> (u64, u64) {
+        let left = self.left_of_total(charged);
+        let kept = match self.llm.shared.options.critique {
+            Some(review) if !change => (self.margins.unit * 7 / 20)
+                .min(review.max_tokens)
+                .min(left / 2),
+            _ => 0,
+        };
+        (left - kept, kept)
+    }
+
     /// Settles the quota by what was really spent.
     pub(super) async fn settle_quota(&self, charged: u64) -> Result<(), JobError> {
         let mut breakdown = Breakdown::default();
