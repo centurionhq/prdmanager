@@ -44,6 +44,14 @@ impl Margins {
             closing_overrun: headroom + headroom.min(16_000),
         }
     }
+
+    /// Of `left`, what is kept from writing for the review: never so much that writing cannot start.
+    fn kept(&self, left: u64, review: u64) -> u64 {
+        (self.unit * 7 / 20)
+            .min(review)
+            .min(left / 2)
+            .min(left.saturating_sub(self.headroom))
+    }
 }
 
 /// What the job holds of the day's quota.
@@ -154,9 +162,7 @@ impl<L: Llm> Run<L> {
     pub(super) fn writable(&self, charged: u64, change: bool) -> (u64, u64) {
         let left = self.left_of_total(charged);
         let kept = match self.llm.shared.options.critique {
-            Some(review) if !change => (self.margins.unit * 7 / 20)
-                .min(review.max_tokens)
-                .min(left / 2),
+            Some(review) if !change => self.margins.kept(left, review.max_tokens),
             _ => 0,
         };
         (left - kept, kept)
@@ -198,5 +204,16 @@ mod tests {
         assert_eq!((screen.headroom, screen.wrap_up_below), (40_000, 70_000));
         let change = Margins::of(150_000);
         assert_eq!((change.headroom, change.wrap_up_below), (15_000, 26_250));
+    }
+
+    #[test]
+    fn what_is_kept_for_the_review_never_stops_the_writing() {
+        let screen = Margins::of(400_000);
+        for left in [40_000, 60_000, 79_999, 391_000] {
+            let kept = screen.kept(left, 200_000);
+            assert!(left - kept >= screen.headroom, "{left}");
+        }
+        assert_eq!(screen.kept(391_000, 200_000), 140_000);
+        assert_eq!(screen.kept(30_000, 200_000), 0);
     }
 }
