@@ -11,6 +11,8 @@ import { Link, useSearchParams } from 'react-router';
 import { completePasswordReset, requestPasswordReset } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { FormError } from '../components/FormError.js';
+import { LanguageBlock } from '../components/LanguagePicker/LanguageBlock.js';
+import { useKeptOnLanguageChange } from '../components/LanguagePicker/use-kept-on-language-change.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useFocusOnChange } from '../hooks/use-focus-on-change.js';
 import styles from '../styles/auth.module.css';
@@ -25,11 +27,11 @@ function Brand(): ReactElement {
 
 function RequestResetForm(): ReactElement {
   const t = accessMessages();
-  const [email, setEmail] = useState('');
+  const [email, setEmail] = useKeptOnLanguageChange('reset.email', '');
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useKeptOnLanguageChange('reset.sent', false);
 
   const emailValid = EMAIL_PATTERN.test(email);
   useDocumentTitle(sent ? t.reset.linkSent : t.reset.recover);
@@ -67,6 +69,7 @@ function RequestResetForm(): ReactElement {
             </h1>
             <p className={styles.statusBody}>{t.reset.checkEmail(email)}</p>
           </div>
+          <LanguageBlock hint />
         </div>
       </div>
     );
@@ -110,6 +113,7 @@ function RequestResetForm(): ReactElement {
               {t.backToSignIn}
             </Link>
           </div>
+          <LanguageBlock hint disabled={submitting} />
         </div>
       </form>
     </div>
@@ -123,7 +127,7 @@ function CompleteResetForm({ token }: { token: string }): ReactElement {
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
+  const [done, setDone] = useKeptOnLanguageChange(`reset.done:${token}`, false);
 
   const passwordValid = password.length >= MIN_PASSWORD_LENGTH;
   const confirmValid = confirmPassword === password;
@@ -161,6 +165,7 @@ function CompleteResetForm({ token }: { token: string }): ReactElement {
           <Link to="/login" className={styles.primaryButton}>
             {t.reset.signIn}
           </Link>
+          <LanguageBlock hint />
         </div>
       </div>
     );
@@ -219,6 +224,7 @@ function CompleteResetForm({ token }: { token: string }): ReactElement {
           <button type="submit" className={styles.primaryButton} disabled={submitting}>
             {t.reset.save}
           </button>
+          <LanguageBlock hint disabled={submitting} />
         </div>
       </form>
     </div>

@@ -5,6 +5,7 @@
 import type { ReactElement } from 'react';
 import { useLocation } from 'react-router';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
+import { LanguageBlock } from '../components/LanguagePicker/LanguageBlock.js';
 import { NotFoundPanel } from '../components/NotFoundPanel/NotFoundPanel.js';
 import { buildPrimaryNav } from '../components/shell/project-nav.js';
 import { useOrgShellContext } from './OrgShell.js';
@@ -37,6 +38,7 @@ export function NotFound(): ReactElement {
         </>
       }
       action={{ to: '/', label: routeShellMessages().backHome }}
+      footer={<LanguageBlock />}
     />
   );
 }

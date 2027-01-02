@@ -22,11 +22,11 @@ import { getProjectsOverview, getSession, listOrganizations } from '../api/clien
 import { errorMessage } from '../api/error-message.js';
 import { AppShell, type AppShellData } from '../components/shell/AppShell.js';
 import { projectRoleLabel } from '../lib/role-labels.js';
-import { FormError } from '../components/FormError.js';
+import { LanguageBlock } from '../components/LanguagePicker/LanguageBlock.js';
+import { LoadErrorPage } from '../components/LoadErrorPage.js';
 import { FormNotice } from '../components/FormNotice.js';
 import { NotFoundPanel } from '../components/NotFoundPanel/NotFoundPanel.js';
 import type { OrgShellContext } from './OrgShell.js';
-import formStyles from '../styles/forms.module.css';
 import { routeShellMessages } from './shell.messages.js';
 
 export interface ProjectShellContext extends OrgShellContext {
@@ -80,13 +80,7 @@ export function ProjectShell(): ReactElement {
   }, [orgSlug, projectSlug]);
 
   if (error) {
-    return (
-      <div className={formStyles.page}>
-        <div className={formStyles.card}>
-          <FormError message={error} />
-        </div>
-      </div>
-    );
+    return <LoadErrorPage message={error} />;
   }
 
   if (!loaded) {
@@ -97,7 +91,11 @@ export function ProjectShell(): ReactElement {
   const project = loaded.projects.find((p) => p.slug === projectSlug);
 
   if (!currentOrg) {
-    return <FormNotice title={routeShellMessages().orgNotFound} subtitle={routeShellMessages().orgNotFoundBody} />;
+    return (
+      <FormNotice title={routeShellMessages().orgNotFound} subtitle={routeShellMessages().orgNotFoundBody}>
+        <LanguageBlock />
+      </FormNotice>
+    );
   }
 
   if (!project) {
@@ -107,6 +105,7 @@ export function ProjectShell(): ReactElement {
         title={routeShellMessages().projectNotFound}
         body={routeShellMessages().projectNotFoundBody}
         action={{ to: `/o/${currentOrg.slug}`, label: routeShellMessages().seeProjects(currentOrg.name) }}
+        footer={<LanguageBlock />}
       />
     );
   }

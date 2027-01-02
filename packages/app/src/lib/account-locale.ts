@@ -65,6 +65,19 @@ export async function saveAccountLocale(locale: Locale): Promise<void> {
   setLocale(locale);
 }
 
+/**
+ * For a screen that does not know whether there is a session: with one, saved in the account (which otherwise wins on
+ * the next load); without one, or when the server does not answer, kept in this browser. Never fails.
+ */
+export async function chooseLocale(locale: Locale): Promise<void> {
+  try {
+    if (await getSession()) return await saveAccountLocale(locale);
+  } catch (error) {
+    console.warn('could not save the language in the account', error);
+  }
+  chooseBrowserLocale(locale);
+}
+
 /** `undefined` when it could not be read. */
 async function readAccountLocale(): Promise<Locale | null | undefined> {
   try {

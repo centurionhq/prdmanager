@@ -13,11 +13,10 @@ import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext, useP
 import type { OrganizationSummary } from '@prdm/contracts';
 import { listOrganizations, setActiveOrganization } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
-import { FormError } from '../components/FormError.js';
+import { LoadErrorPage } from '../components/LoadErrorPage.js';
 import { FormNotice } from '../components/FormNotice.js';
 import { UserMenu } from '../components/UserMenu/UserMenu.js';
 import { LoadingState } from '@prdm/ui';
-import formStyles from '../styles/forms.module.css';
 import styles from '../styles/dashboard.module.css';
 import { localizePath } from '../lib/localized-path.js';
 import { routeShellMessages } from './shell.messages.js';
@@ -92,13 +91,7 @@ export function OrgShell(): ReactElement {
   }
 
   if (error) {
-    return (
-      <div className={formStyles.page}>
-        <div className={formStyles.card}>
-          <FormError message={error} />
-        </div>
-      </div>
-    );
+    return <LoadErrorPage message={error} />;
   }
 
   if (!organizations) {
