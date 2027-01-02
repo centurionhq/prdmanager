@@ -2,6 +2,7 @@
 //! Off unless `PRDM_RUST_JOB_LANES` names `design`; the Node server reads it too and leaves the lane alone.
 
 mod budget;
+mod change;
 pub mod content;
 mod critique;
 mod data;

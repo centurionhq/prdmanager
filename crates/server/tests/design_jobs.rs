@@ -480,7 +480,6 @@ async fn the_life_of_design_jobs() {
     );
     let job = queue.create(&again, &limit()).await.unwrap().unwrap();
     let llm = scripted(vec![
-        loads(),
         calls(
             "patch_design_file",
             &json!({ "path": "index.html", "expectedText": "abiertos", "replacement": "en curso" }),
@@ -490,10 +489,12 @@ async fn the_life_of_design_jobs() {
             &json!({ "commentIds": [comment] }),
         ),
         says("done"),
-        says(VERDICT),
     ]);
     let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
+    // A change needs no skill, is given the screen and is not reviewed.
     assert_eq!(status, "succeeded", "{events:?}");
+    assert!(llm.asked.lock().unwrap()[0].contains("Pedidos abiertos"));
+    assert!(events.iter().all(|e| e["type"] != "critique"), "{events:?}");
     let settled = events.iter().find(|e| e["type"] == "comments").unwrap();
     assert_eq!(settled["resolved"], json!([comment]), "{events:?}");
 }

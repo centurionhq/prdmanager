@@ -232,7 +232,7 @@ async fn sent_comments(
     design: Uuid,
     ids: &[String],
     files: &BTreeMap<String, String>,
-) -> Result<(Vec<String>, String), JobError> {
+) -> Result<(Vec<String>, String, BTreeSet<String>), JobError> {
     let mut tx = crate::store::tenant(pool, org).await.map_err(internal)?;
     let rows: Vec<(String, String, Value, Value, String)> = sqlx::query_as(
         "SELECT id::text, path, anchor, snapshot, body FROM design_comments \
@@ -245,6 +245,7 @@ async fn sent_comments(
     let mut readers: HashMap<&str, Reader> = HashMap::new();
     let mut sent = Vec::new();
     let mut data = Vec::new();
+    let mut commented = BTreeSet::new();
     for (id, path, anchor, snapshot, body) in &rows {
         if !ids.contains(id) {
             continue;
@@ -262,12 +263,13 @@ async fn sent_comments(
         );
         data.push(json!({ "id": id, "screen": path, "anchor": anchor, "anchorState": state, "comment": body }));
         sent.push(id.clone());
+        commented.insert(path.clone());
     }
     let block = format!(
         "Resolve these comments on the design, then call report_resolved_comments with the ids of those you resolved.\n{}",
         fence_untrusted("design_comments", &Value::from(data).to_string())
     );
-    Ok((sent, block))
+    Ok((sent, block, commented))
 }
 
 /// Marks what was reported as resolved and says what is left.
@@ -387,7 +389,10 @@ async fn prepare<L: Llm>(
             .map_err(internal)?;
         Some(sent_comments(pool, &org, job.design_id, &asked.comments, &files).await?)
     };
-    let (sent, block) = comments.map_or_else(Default::default, |(sent, block)| (sent, Some(block)));
+    let (sent, block, commented) = comments
+        .map_or_else(Default::default, |(sent, block, paths)| {
+            (sent, Some(block), paths)
+        });
     let skills = Skills::read(pool, &org, project).await.map_err(internal)?;
     let system: Option<System> = content::of_project(pool, &org, project)
         .await
@@ -452,6 +457,7 @@ async fn prepare<L: Llm>(
             request: asked.brief.clone(),
             conversation: design.conversation_id,
             document: document.and(design.document_id),
+            change: asked.change,
         },
         store,
         system,
@@ -486,6 +492,7 @@ async fn prepare<L: Llm>(
         contract,
         plan: None,
         segment: None,
+        commented,
         stored: HashMap::new(),
         done: BTreeSet::new(),
         // What the document says of the part being designed; nothing fills it yet.

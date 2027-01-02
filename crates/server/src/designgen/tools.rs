@@ -223,6 +223,8 @@ impl Ledger {
 #[derive(Default)]
 pub(crate) struct Memory {
     ledger: Ledger,
+    /// A change may write without loading a skill.
+    skill_optional: bool,
     writes: usize,
     refusals: usize,
     /// What the screens are framed with as they are saved.
@@ -267,6 +269,7 @@ pub(crate) struct Scope {
     pub request: String,
     pub conversation: Option<Uuid>,
     pub document: Option<Uuid>,
+    pub change: bool,
 }
 
 impl JobTools {
@@ -308,6 +311,7 @@ impl JobTools {
             stop,
             memory: Mutex::new(Memory {
                 writes,
+                skill_optional: scope.change,
                 ..Memory::default()
             }),
             specs,
@@ -437,7 +441,7 @@ impl JobTools {
     /// Before anything is written: the skill was read and the job may still write.
     fn claim_write(&self) -> Result<Author, ToolError> {
         let mut memory = self.memory();
-        if let Some(blocker) = memory.ledger.blocker() {
+        if let Some(blocker) = memory.ledger.blocker().filter(|_| !memory.skill_optional) {
             return Err(refused("skill_not_read", blocker));
         }
         memory.writes += 1;

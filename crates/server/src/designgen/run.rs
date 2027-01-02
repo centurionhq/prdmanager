@@ -44,6 +44,8 @@ pub(super) struct Run<L> {
     pub(super) plan: Option<Plan>,
     /// The part of the job being written: a screen of the plan, or the whole after them.
     pub(super) segment: Option<usize>,
+    /// The screens the comments sent with the request are on.
+    pub(super) commented: BTreeSet<String>,
     /// What an earlier attempt stored, by part, until that part is opened.
     pub(super) stored: HashMap<Option<usize>, Vec<Message>>,
     /// The screens of the plan that are written.
@@ -430,6 +432,17 @@ impl<L: Llm> Run<L> {
         };
         issues.dedup_by(|a, b| a.path == b.path && a.code == b.code && a.message == b.message);
         let mut findings = self.p0(&files);
+        // A change answers for what it touched, and for what it broke elsewhere.
+        let touched = if change {
+            self.touched(since).await?
+        } else {
+            None
+        };
+        if let Some((paths, before)) = &touched {
+            let old = self.issues(before, &[]);
+            issues.retain(|issue| paths.contains(&issue.path) || !old.contains(issue));
+            findings.retain(|finding| paths.contains(&finding.path));
+        }
         if let Stage::Screen(screen) = stage {
             findings.retain(|finding| finding.path == screen.path);
         }
@@ -439,6 +452,11 @@ impl<L: Llm> Run<L> {
             .filter(|(path, _)| match stage {
                 Stage::Whole => true,
                 Stage::Screen(screen) => **path == screen.path,
+            })
+            .filter(|(path, _)| {
+                touched
+                    .as_ref()
+                    .is_none_or(|(paths, _)| paths.contains(*path))
             })
             .flat_map(|(path, content)| label_problems(path, content, &self.contract))
             .collect();
@@ -664,7 +682,11 @@ impl<L: Llm> Run<L> {
         if self.plan.is_some() {
             return self.write_screens(base, planning.charged).await;
         }
-        let ask = with_contract(&self.ask, &self.contract);
+        let ask = if change {
+            self.change_ask().await?
+        } else {
+            with_contract(&self.ask, &self.contract)
+        };
         self.open_segment(None, ask);
         let left = self.left_of_total(planning.charged);
         let mut made = self.generate(&Stage::Whole, change, base, left).await?;
@@ -681,7 +703,8 @@ impl<L: Llm> Run<L> {
                 return Ok(made);
             }
             let (mut charged, mut findings) = (made.charged, made.findings);
-            if let Some(config) = self.llm.shared.options.critique {
+            // A change is not reviewed: only a new design is.
+            if let Some(config) = self.llm.shared.options.critique.filter(|_| !asked.change) {
                 let config = Critique {
                     max_tokens: config.max_tokens.min(self.left_of_total(charged)),
                     ..config
