@@ -149,9 +149,12 @@ impl<L: Llm> Run<L> {
 
     pub(super) async fn save_contract(&self) -> Result<(), JobError> {
         let contract = serde_json::to_value(self.contract.stored()).map_err(internal)?;
-        data::save_contract(self.pool(), self.org(), self.tools.design, &contract)
+        let before = data::save_contract(self.pool(), self.org(), self.tools.design, &contract)
             .await
-            .map_err(internal)
+            .map_err(internal)?;
+        // The first of a job is what discarding it puts back (`design/job_written.rs`).
+        self.emit(&json!({ "type": "contract_before", "contract": before }))
+            .await
     }
 
     pub(super) async fn files(&self) -> Result<BTreeMap<String, String>, JobError> {

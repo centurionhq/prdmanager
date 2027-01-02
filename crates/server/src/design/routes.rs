@@ -75,6 +75,7 @@ pub(crate) enum Route {
     Job,
     CancelJob,
     RetryJob,
+    WrittenJob,
     Catalog,
     Card,
     Upload,
@@ -140,6 +141,10 @@ pub(crate) fn router(env: Env) -> Router<AppState> {
         .route(
             project!("design-jobs/{job_id}/retry"),
             post(Route::RetryJob),
+        )
+        .route(
+            project!("design-jobs/{job_id}/written"),
+            post(Route::WrittenJob),
         )
         .route(
             project!("designs/{design_id}/comments/{comment_id}"),
@@ -751,6 +756,7 @@ async fn dispatch(route: Route, call: &Call) -> Result<Answer, Stop> {
         Route::Job => job_routes::detail(call).await,
         Route::CancelJob => job_routes::cancel(call).await,
         Route::RetryJob => job_routes::retry(call).await,
+        Route::WrittenJob => job_routes::written(call).await,
         Route::Catalog => catalog_routes::list(call).await,
         Route::Card => catalog_routes::detail(call).await,
         Route::Upload => catalog_routes::upload(call).await,

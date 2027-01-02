@@ -10,8 +10,10 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::{
-    job_written, requests,
+    job_written::{self, State},
+    requests,
     routes::{invalid_query, invalid_request, ok, Answer, Call, Stop},
+    DesignError,
 };
 use crate::{
     designs::{is_uuid, iso},
@@ -54,10 +56,15 @@ pub(super) async fn view(call: &Call, job: &Job) -> Result<Value, Stop> {
             answer["usage"] = json!({ "used": used, "budget": budget });
         }
     }
-    if finished {
-        let left = job_written::left(pool, &call.access.org_id, job).await?;
+    let org = &call.access.org_id;
+    if job.status == "cancelled" {
+        let (state, left) = job_written::state(pool, org, job).await?;
+        answer["written"] = state.as_str().into();
         answer["saved"] = left.screens.into();
+    } else if finished {
+        answer["saved"] = job_written::left(pool, org, job).await?.screens.into();
     }
+    answer["designIsNew"] = job_written::design_is_new(pool, org, job).await?.into();
     Ok(answer)
 }
 
@@ -232,6 +239,48 @@ pub(super) async fn retry(call: &Call) -> Result<Answer, Stop> {
         return Err(ApiError::conflict(message).into());
     }
     ok(json!({ "job": enqueue(call, job.design_id, job.request).await? }))
+}
+
+const NOT_CANCELLED: &str = "only what a cancelled job wrote can be kept or discarded";
+const NO_DISCARD: &str = "what this job wrote can no longer be discarded";
+const NO_KEEP: &str = "there is nothing of this job to keep";
+
+/// Keeps or discards what a cancelled job wrote. The same permissions as cancelling it, and the one to
+/// write the design.
+pub(super) async fn written(call: &Call) -> Result<Answer, Stop> {
+    let job = find(call, Action::UseAgent).await?;
+    call.require(Action::EditDocument)?;
+    let body = call.body()?;
+    let action = requests::object(&body, &["action"], &[])
+        .and_then(|body| body["action"].as_str())
+        .filter(|action| ["keep", "discard"].contains(action))
+        .ok_or_else(invalid_request)?;
+    if job.status != "cancelled" {
+        return Err(ApiError::conflict(NOT_CANCELLED).into());
+    }
+    let (pool, org) = (call.state.pool(), &call.access.org_id);
+    let (state, left) = job_written::state(pool, org, &job).await?;
+    match (action, state) {
+        ("keep", State::Kept) | ("discard", State::Discarded) => {}
+        ("keep", State::Undecided | State::KeepOnly) => {
+            job_written::record(pool, org, job.id, action).await?;
+        }
+        ("discard", State::Undecided) => {
+            let span = left.span.ok_or_else(|| ApiError::conflict(NO_DISCARD))?;
+            let user = &call.access.user_id;
+            job_written::discard(&call.store(), pool, org, &job, span, user)
+                .await
+                // Locked or changed since it was looked at: it is the same answer.
+                .map_err(|error| match error {
+                    DesignError::Database(error) => Stop::from(error),
+                    DesignError::Refused(..) => ApiError::conflict(NO_DISCARD).into(),
+                })?;
+            job_written::record(pool, org, job.id, action).await?;
+        }
+        ("keep", _) => return Err(ApiError::conflict(NO_KEEP).into()),
+        _ => return Err(ApiError::conflict(NO_DISCARD).into()),
+    }
+    ok(json!({ "job": view(call, &job).await? }))
 }
 
 const NO_MODEL: &str =
