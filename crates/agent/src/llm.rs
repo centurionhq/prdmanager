@@ -75,6 +75,9 @@ pub struct CallOptions {
     pub reasoning_effort: Option<ReasoningEffort>,
     /// Replaces [`crate::Limits::max_completion_tokens`]; the turn's budget still bounds it.
     pub max_tokens: Option<u64>,
+    /// The tools are still sent but none is to be called: the model is told so and what it calls anyway
+    /// is ignored.
+    pub no_tool_calls: bool,
 }
 
 /// Who a turn's calls are made for, as its log and its usage events name them.

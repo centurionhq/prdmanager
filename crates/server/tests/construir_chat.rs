@@ -301,3 +301,26 @@ async fn the_head_of_a_long_conversation_stays_put_from_one_turn_to_the_next() {
         .unwrap()
         .starts_with("[Resumen de "));
 }
+
+#[tokio::test]
+#[ignore = "needs Postgres, FalkorDB and node"]
+async fn the_tools_offered_are_the_same_whatever_the_turn_is_about() {
+    let setup = gateway().await;
+    let conversation = conversation(&setup).await;
+    setup.say(vec![Reply::Calls(vec![design_proposal("Pedidos")])]);
+    let asked = turn(&setup, &conversation, &json!({ "message": "diseñalo" })).await;
+    confirm(&setup, &conversation, &asked).await;
+    sqlx::query("UPDATE design_projects SET revision = 1")
+        .execute(&setup.pool)
+        .await
+        .unwrap();
+    setup.say(vec![Reply::Calls(vec![("read_design_element", json!({}))])]);
+
+    let seen = results(&turn(&setup, &conversation, &json!({ "message": "mirá" })).await);
+
+    assert_eq!(seen[0].1["error"]["code"], "not_available_now", "{seen:?}");
+    let asked = setup.model.asked.lock().unwrap();
+    let tools = |call: &Value| call["tools"].clone();
+    assert!(asked.len() > 1);
+    assert!(asked.iter().all(|call| tools(call) == tools(&asked[0])));
+}

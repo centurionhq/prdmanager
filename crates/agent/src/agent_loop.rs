@@ -26,6 +26,7 @@ const DEFAULT_MAX_COMPLETION_TOKENS: u64 = 8_000;
 const FINAL_ANSWER_HEADROOM_TOKENS: u64 = 40_000;
 const FINAL_ANSWER_MAX_COMPLETION_TOKENS: u64 = 16_000;
 const FINAL_ANSWER_INSTRUCTION: &str = "No quedan herramientas disponibles en este turno: no intentes llamar ninguna, en ninguna forma. Respondé ahora, con lo que ya averiguaste, y decí explícitamente qué quedó sin verificar.";
+const NO_CALLS_INSTRUCTION: &str = "En este turno no se puede llamar ninguna herramienta: no intentes llamar ninguna, en ninguna forma. Contestá en texto.";
 const CONTINUE_INSTRUCTION: &str = "Tu respuesta anterior se cortó por el límite de salida. Seguí donde quedaste, sin repetir lo ya hecho, y escribí los archivos en partes más chicas.";
 const VERIFICATION_NOTE: &str = "Verificación automática del servidor, no la escribió la persona: escribiste en el documento y no revisaste qué falta para publicarlo. Este es el resultado; tenelo en cuenta antes de decir que está listo.";
 
@@ -188,7 +189,7 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
             phase: options.phase,
             attempt,
         };
-        let offers_tools = !tools.is_empty();
+        let offers_tools = !tools.is_empty() && !options.no_tool_calls;
         // Told once the call is over, when all its record is known, and before what it asked to run.
         let mut asked = vec![];
         let record = metered_call(
@@ -344,16 +345,8 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
                 .max_tokens
                 .unwrap_or(limits.max_completion_tokens)
                 .min(DEFAULT_MAX_COMPLETION_TOKENS.max(self.left().saturating_sub(prompt)));
-            let reply = self
-                .call(
-                    &resend,
-                    &self.definitions,
-                    max_tokens,
-                    options,
-                    1 + u32::from(retrying),
-                    emit,
-                )
-                .await;
+            let attempt = 1 + u32::from(retrying);
+            let reply = self.step(resend, max_tokens, options, attempt, emit).await;
             self.used += reply.usage.map_or(0, |u| u.total_tokens);
 
             if reply.failed || self.aborted(&reply) {
@@ -474,7 +467,55 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
         }
     }
 
-    /// One more call with no tools offered, so the model can only answer with what it gathered.
+    /// One call of the loop, as its options ask.
+    async fn step(
+        &self,
+        mut resend: Vec<Message>,
+        max_tokens: u64,
+        options: CallOptions,
+        attempt: u32,
+        emit: &mut Emit<'_>,
+    ) -> Reply {
+        if options.no_tool_calls {
+            resend.push(Message::user(NO_CALLS_INSTRUCTION));
+            return self
+                .answer_in_words(&resend, max_tokens, options, attempt, emit)
+                .await;
+        }
+        let tools = &self.definitions;
+        self.call(&resend, tools, max_tokens, options, attempt, emit)
+            .await
+    }
+
+    /// A call whose answer can only be words. The tools stay in it, so that its head is the same as that
+    /// of the other calls and is read from the cache: `tool_choice: "none"` would take them out of the
+    /// prompt. A model that only calls one anyway is asked again without them.
+    async fn answer_in_words(
+        &self,
+        messages: &[Message],
+        max_tokens: u64,
+        options: CallOptions,
+        attempt: u32,
+        emit: &mut Emit<'_>,
+    ) -> Reply {
+        let reply = self
+            .call(
+                messages,
+                &self.definitions,
+                max_tokens,
+                options,
+                attempt,
+                emit,
+            )
+            .await;
+        if !reply.text.is_empty() || reply.finish != Some(LlmFinish::ToolCalls) {
+            return reply;
+        }
+        self.call(messages, &[], max_tokens, options, attempt, emit)
+            .await
+    }
+
+    /// One more call that may call no tool, so the model can only answer with what it gathered.
     /// `reason` is how the turn ends if that answer comes out whole.
     async fn final_answer(
         &mut self,
@@ -493,15 +534,16 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
             limits.resend_step,
         );
         resend.push(Message::user(FINAL_ANSWER_INSTRUCTION));
+        let options = CallOptions {
+            reasoning_effort: retrying.then_some(ReasoningEffort::None),
+            no_tool_calls: true,
+            ..CallOptions::default()
+        };
         let reply = self
-            .call(
+            .answer_in_words(
                 &resend,
-                &[],
                 FINAL_ANSWER_MAX_COMPLETION_TOKENS,
-                CallOptions {
-                    reasoning_effort: retrying.then_some(ReasoningEffort::None),
-                    ..CallOptions::default()
-                },
+                options,
                 1 + u32::from(retrying),
                 emit,
             )

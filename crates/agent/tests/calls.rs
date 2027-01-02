@@ -20,6 +20,7 @@ struct Asked {
 struct Scripted {
     replies: Mutex<VecDeque<Vec<LlmEvent>>>,
     asked: Mutex<Vec<Asked>>,
+    offered: Mutex<Vec<usize>>,
 }
 
 impl Scripted {
@@ -27,6 +28,7 @@ impl Scripted {
         Self {
             replies: Mutex::new(replies.into_iter().collect()),
             asked: Mutex::default(),
+            offered: Mutex::default(),
         }
     }
 }
@@ -42,6 +44,7 @@ impl Llm for Scripted {
         _: &Signal,
         emit: &mut (dyn FnMut(LlmEvent) + Send),
     ) {
+        self.offered.lock().unwrap().push(request.tools.len());
         self.asked.lock().unwrap().push(Asked {
             phase: request.phase,
             effort: request.reasoning_effort,
@@ -128,6 +131,7 @@ impl Hooks for Phased {
                 phase: Some("plan"),
                 reasoning_effort: Some(ReasoningEffort::Max),
                 max_tokens: Some(1_234),
+                ..CallOptions::default()
             }
         } else {
             CallOptions::default()
@@ -285,4 +289,37 @@ async fn the_usage_event_records_the_call_and_nothing_of_what_was_said() {
             "cacheHitTokens": 8, "reasoningTokens": 3, "durationMs": null,
         })
     );
+}
+
+fn only_calls() -> Vec<LlmEvent> {
+    vec![
+        LlmEvent::ToolCall {
+            tool_call: ToolCall {
+                id: "c1".into(),
+                name: "echo".into(),
+                arguments_json: "{}".into(),
+            },
+        },
+        LlmEvent::Done {
+            finish_reason: LlmFinish::ToolCalls,
+        },
+    ]
+}
+
+#[tokio::test]
+async fn the_last_answer_keeps_the_tools_and_drops_them_only_for_a_model_that_still_calls() {
+    let llm = Scripted::new([only_calls(), only_calls(), answer(LlmFinish::Stop)]);
+    let limits = Limits {
+        max_iterations: 1,
+        ..Limits::default()
+    };
+
+    let (result, _) = run(&llm, &(), limits).await;
+
+    assert_eq!(
+        *llm.offered.lock().unwrap(),
+        [1, 1, 0],
+        "tools in each call"
+    );
+    assert_eq!(result.new_messages.last().unwrap().content, "texto");
 }

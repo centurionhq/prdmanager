@@ -16,8 +16,9 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use prdm_agent::{
-    begin_turn, history::ResendStep, sse_frame, Caller, Event, FinishReason, Hooks, Limits,
-    Message, Meter, Metered, Prepared, Signal, Tools as _, Transcript as _, TurnDeps, TurnGuard,
+    begin_turn, history::ResendStep, sse_frame, CallOptions, Caller, Event, FinishReason, Hooks,
+    Limits, Message, Meter, Metered, Prepared, Signal, Tools as _, Transcript as _, TurnDeps,
+    TurnGuard,
 };
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
@@ -106,6 +107,13 @@ impl TurnHooks<'_> {
 }
 
 impl Hooks for TurnHooks<'_> {
+    fn call_options(&self, _call: u32) -> CallOptions {
+        CallOptions {
+            no_tool_calls: self.scope.design.talks_only(),
+            ..CallOptions::default()
+        }
+    }
+
     fn check_tool(&self) -> Option<&str> {
         Some("check_requirements")
     }
