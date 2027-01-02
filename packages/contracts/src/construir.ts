@@ -350,6 +350,8 @@ export const construirMessageSchema = z.object({
   toolName: z.string().nullable(),
   toolOk: z.boolean().nullable(),
   finishReason: construirFinishReasonSchema.nullable(),
+  /** What the model call that wrote it spent; only an agent message has it. */
+  totalTokens: z.number().int().nonnegative().nullable().optional(),
   createdAt: z.string(),
 });
 export type ConstruirMessage = z.infer<typeof construirMessageSchema>;

@@ -122,6 +122,7 @@ export const chatMessages = defineMessages({
     writing: 'Escribiendo la respuesta',
     thinking: 'Pensando',
     waiting: 'Esperando al modelo',
+    spent: (turn: string, total: string) => `Este turno: ${turn} tokens · Conversación: ${total}`,
     seconds: (s: number) => `${s} s`,
     minutes: (m: number, s: number) => `${m} min ${s} s`,
     /** An SSE `llm_error`: the server writes Spanish, so only Spanish shows it as it came. */
@@ -259,6 +260,7 @@ export const chatMessages = defineMessages({
     writing: 'Writing the reply',
     thinking: 'Thinking',
     waiting: 'Waiting for the model',
+    spent: (turn, total) => `This turn: ${turn} tokens · Conversation: ${total}`,
     seconds: (s) => `${s} s`,
     minutes: (m, s) => `${m} min ${s} s`,
     modelFailed: () => 'The model couldn’t finish the reply. Try again.',
@@ -391,6 +393,7 @@ export const chatMessages = defineMessages({
     writing: '正在撰写回复',
     thinking: '思考中',
     waiting: '等待模型响应',
+    spent: (turn, total) => `本轮：${turn} tokens · 对话：${total}`,
     seconds: (s) => `${s} 秒`,
     minutes: (m, s) => `${m} 分 ${s} 秒`,
     modelFailed: () => '模型未能完成回复。请重试。',
