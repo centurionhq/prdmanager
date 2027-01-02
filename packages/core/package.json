@@ -1,6 +1,6 @@
 {
   "name": "@prdm/core",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Product & Context Graph Engine core: domain, parser, graph, sync, work orders, feedback, artifacts and metrics",
   "type": "module",
   "engines": {
