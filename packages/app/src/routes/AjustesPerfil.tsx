@@ -22,7 +22,7 @@
 import { useEffect, useState, type FormEvent, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';
 import type { AuthUser } from '../api/auth.js';
-import { Button, Panel, ReadOnlyField, SectionHeader, TextField } from '../components/index.js';
+import { Button, NumberedCard, ReadOnlyField, SettingsHeader, TextField } from '../components/index.js';
 import { getProfile, getSession, setProfileHandle, signOut } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { FormError } from '../components/FormError.js';
@@ -32,6 +32,8 @@ import { getLocale, type Locale } from '../i18n/index.js';
 import { saveAccountLocale } from '../lib/account-locale.js';
 import styles from './AjustesPerfil.module.css';
 import { ajustesMessages } from './ajustes.messages.js';
+
+const HANDLE_FORM_ID = 'profile-handle';
 
 export function AjustesPerfil(): ReactElement {
   const t = ajustesMessages().profile;
@@ -96,50 +98,82 @@ export function AjustesPerfil(): ReactElement {
 
   return (
     <div className={styles.screen}>
-      <SectionHeader title={t.title} subtitle={t.subtitle} />
+      <SettingsHeader
+        group="account"
+        title={t.title}
+        subtitle={t.subtitle}
+        actions={
+          handle === null ? (
+            <Button type="submit" form={HANDLE_FORM_ID} variant="primary" disabled={submittingHandle || !handleInput.trim()}>
+              {t.save}
+            </Button>
+          ) : null
+        }
+      />
       <FormError message={error} />
 
-      <Panel>
-        {user ? (
-          <>
-            <ReadOnlyField label={t.name} value={user.name} note={t.readOnly} />
-            <ReadOnlyField label={t.email} value={user.email} note={t.readOnly} />
-          </>
-        ) : null}
+      <div className={styles.columns}>
+        <div className={styles.column}>
+          <NumberedCard head="plain" title={t.dataTitle} badge={<Badge label={t.readOnly} />}>
+            {user ? (
+              <>
+                <ReadOnlyField label={t.name} value={user.name} />
+                <ReadOnlyField label={t.email} value={user.email} />
+              </>
+            ) : null}
+          </NumberedCard>
 
-        {handle !== undefined ? (
-          handle !== null ? (
-            <ReadOnlyField label={t.handle} value={handle} mono note={t.handleFixed(handle)} />
-          ) : (
-            <form className={styles.form} onSubmit={(e) => void handleSetHandle(e)} noValidate>
-              <TextField
-                label={t.handle}
-                value={handleInput}
-                onChange={setHandleInput}
-                placeholder={t.handlePlaceholder}
-                error={handleError}
-                hint={t.handleHint}
-              />
-              <div className={styles.actions}>
-                <Button type="submit" variant="primary" disabled={submittingHandle || !handleInput.trim()}>
-                  {t.saveHandle}
-                </Button>
-              </div>
-            </form>
-          )
-        ) : null}
-
-        <div className={styles.language}>
-          <span className={styles.label}>{t.language}</span>
-          <LanguagePicker label={t.language} value={getLocale()} onChange={(locale) => void handleLanguage(locale)} disabled={savingLocale} />
+          {handle !== undefined ? (
+            <NumberedCard head="plain" title={t.handle}>
+              {handle !== null ? (
+                <ReadOnlyField label={t.handleField} value={handle} mono hint={t.handleFixed(handle)} />
+              ) : (
+                <form id={HANDLE_FORM_ID} onSubmit={(e) => void handleSetHandle(e)} noValidate>
+                  <TextField
+                    label={t.handleField}
+                    value={handleInput}
+                    onChange={setHandleInput}
+                    placeholder={t.handlePlaceholder}
+                    error={handleError}
+                    hint={t.handleHint}
+                    mono
+                  />
+                </form>
+              )}
+            </NumberedCard>
+          ) : null}
         </div>
-      </Panel>
 
-      <div>
-        <Button type="button" variant="destructive" onClick={() => void handleSignOut()}>
-          {t.signOut}
-        </Button>
+        <div className={styles.column}>
+          <NumberedCard head="lead" title={t.language} badge={<Badge label={t.inUse} on />}>
+            <LanguagePicker
+              label={t.language}
+              layout="list-lg"
+              value={getLocale()}
+              onChange={(locale) => void handleLanguage(locale)}
+              disabled={savingLocale}
+            />
+          </NumberedCard>
+
+          <NumberedCard head="plain" title={t.session}>
+            <p className={styles.note}>{t.sessionHint}</p>
+            <div>
+              <Button type="button" onClick={() => void handleSignOut()}>
+                {t.signOut}
+              </Button>
+            </div>
+          </NumberedCard>
+        </div>
       </div>
     </div>
+  );
+}
+
+function Badge({ label, on = false }: { readonly label: string; readonly on?: boolean }): ReactElement {
+  return (
+    <span className={styles.badge}>
+      <span className={on ? `${styles.mark} ${styles.markOn}` : styles.mark} aria-hidden="true" />
+      {label}
+    </span>
   );
 }

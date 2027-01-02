@@ -1,0 +1,32 @@
+.when {
+  display: inline-flex;
+  flex-direction: column;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.hour {
+  font-size: var(--text-xs);
+  color: var(--apagado);
+}
+
+.who {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--texto-secundario);
+  overflow-wrap: anywhere;
+}
+
+/* A target can be a long id: it breaks instead of pushing the table out. */
+.target {
+  display: inline-block;
+  padding: 1px var(--space-2);
+  background: var(--relleno);
+  border: var(--rule-row);
+  border-radius: var(--radius-plate);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}

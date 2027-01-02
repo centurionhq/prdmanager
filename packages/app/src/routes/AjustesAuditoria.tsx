@@ -11,7 +11,7 @@
  * screen; this one only chooses the log and puts its heading above it.
  */
 import type { ReactElement } from 'react';
-import { SectionHeader } from '../components/index.js';
+import { SettingsHeader } from '../components/index.js';
 import { getProjectAuditFacets, getProjectAuditLog } from '../api/client.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useProjectShellContext } from './ProjectShell.js';
@@ -26,9 +26,10 @@ export function AjustesAuditoria(): ReactElement {
 
   return (
     <div className={styles.screen}>
-      <SectionHeader title={t.projectTitle} subtitle={t.projectSubtitle} />
+      <SettingsHeader group="project" title={t.projectTitle} subtitle={t.projectSubtitle} />
       <AuditLogView
         scopeKey={`${orgSlug}/${projectSlug}`}
+        recordDescription={t.projectRecordHelp}
         load={(params) => getProjectAuditLog(orgSlug, projectSlug, params)}
         loadFacets={() => getProjectAuditFacets(orgSlug, projectSlug)}
       />

@@ -63,6 +63,59 @@
   padding-top: 0;
 }
 
+.plain .head,
+.lead .head,
+.inline .head,
+.stacked .head {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.plain .title {
+  font-size: var(--text-md);
+}
+
+.lead {
+  padding: var(--space-8);
+}
+
+.lead .titleRow {
+  justify-content: space-between;
+}
+
+.lead .body {
+  padding-top: var(--space-6);
+}
+
+.inline {
+  padding-block: var(--space-4);
+}
+
+.inline .head {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-3);
+}
+
+.inline .description {
+  flex: 1 1 16rem;
+}
+
+.inline .body {
+  padding-top: var(--space-3);
+}
+
+.stacked .titleRow {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+}
+
+.stacked .head {
+  gap: var(--space-1);
+}
+
 @media (max-width: 767px) {
   .card {
     padding: var(--space-4);

@@ -24,8 +24,8 @@ describe('AjustesPerfil (WO-432)', () => {
 
     renderAjustesPerfil();
 
-    expect(await screen.findByLabelText('Handle')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Guardar handle' })).toBeTruthy();
+    expect(await screen.findByLabelText('Tu handle')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeTruthy();
   });
 
   it('shows the handle read-only once it is already set, with no form', async () => {
@@ -35,7 +35,7 @@ describe('AjustesPerfil (WO-432)', () => {
     renderAjustesPerfil();
 
     expect(await screen.findByText(/dev:tano$/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Guardar handle' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull();
   });
 
   it('sets the handle and then displays it read-only', async () => {
@@ -45,9 +45,9 @@ describe('AjustesPerfil (WO-432)', () => {
 
     renderAjustesPerfil();
 
-    const input = await screen.findByLabelText('Handle');
+    const input = await screen.findByLabelText('Tu handle');
     await userEvent.type(input, 'tano');
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar handle' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     await waitFor(() => expect(setHandle).toHaveBeenCalledWith({ handle: 'tano' }));
     expect(await screen.findByText(/dev:tano$/)).toBeTruthy();
@@ -60,23 +60,23 @@ describe('AjustesPerfil (WO-432)', () => {
 
     renderAjustesPerfil();
 
-    const input = await screen.findByLabelText('Handle');
+    const input = await screen.findByLabelText('Tu handle');
     await userEvent.type(input, 'tano');
-    await userEvent.click(screen.getByRole('button', { name: 'Guardar handle' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Guardar cambios' }));
 
     expect(await screen.findByText('El handle «tano» no está disponible.')).toBeTruthy();
   });
 
-  it('muestra el Nombre como dato de solo lectura con la leyenda del Email (WO-608)', async () => {
+  it('muestra el nombre como dato de solo lectura, en la tarjeta marcada «Solo lectura»', async () => {
     vi.spyOn(client, 'getSession').mockResolvedValue({ user: { id: 'u1', email: 'tano@example.com', name: 'Tano' } });
     vi.spyOn(client, 'getProfile').mockResolvedValue({ handle: null, workProfile: null, locale: null });
 
     renderAjustesPerfil();
 
-    const nombre = await screen.findByRole('group', { name: 'Nombre' });
+    const nombre = await screen.findByRole('group', { name: 'Nombre y apellido' });
     expect(within(nombre).getByText('Tano')).toBeTruthy();
-    expect(within(nombre).getByText('No se puede cambiar')).toBeTruthy();
-    expect(screen.queryByRole('textbox', { name: 'Nombre' })).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Tus datos' })).getByText('Solo lectura')).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: 'Nombre y apellido' })).toBeNull();
   });
 
   it('saves the chosen language in the account and applies it (WO-1383)', async () => {
