@@ -8,6 +8,7 @@ import { DataTable, type DataTableColumn } from '../components/index.js';
 import { localeTag } from '../i18n/index.js';
 import { actorDisplay } from './audit/actor-display.js';
 import { actionLabel, auditMessages } from './audit/audit.messages.js';
+import { targetDisplay } from './audit/target-display.js';
 import styles from './audit-log-table.module.css';
 
 function columns(): readonly DataTableColumn<AuditLogEntryDto>[] {
@@ -40,7 +41,18 @@ function columns(): readonly DataTableColumn<AuditLogEntryDto>[] {
     },
     // The raw code stays as the tooltip: it is what the exact-action filter takes.
     { key: 'action', header: t.action, render: (row) => <span title={row.action}>{actionLabel(row.action)}</span> },
-    { key: 'target', header: t.target, render: (row) => <span className={styles.target}>{row.target}</span> },
+    {
+      key: 'target',
+      header: t.target,
+      render: (row) => {
+        const { text, title } = targetDisplay(row.action, row.target);
+        return (
+          <span className={styles.target} title={title}>
+            {text}
+          </span>
+        );
+      },
+    },
   ];
 }
 

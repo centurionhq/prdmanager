@@ -55,6 +55,12 @@ describe('TokenTable (WO-580, SDD-056)', () => {
     expect(within(row).getByText('reports:baseline')).toBeTruthy();
   });
 
+  it('shortens a long prefix to one line and keeps the whole one in the tooltip', () => {
+    render(<TokenTable tokens={[token({ prefix: 'prdm_ci_521742478d7ac53176' })]} onRevoke={() => {}} />);
+
+    expect(screen.getByText('prdm_ci_52174…').parentElement?.title).toBe('prdm_ci_521742478d7ac53176');
+  });
+
   it('writes dates as a person reads them, not as an ISO string', () => {
     render(<TokenTable tokens={[token({ expiresAt: '2099-12-14T12:00:00.000Z', lastUsedAt: '2026-09-19T10:00:00.000Z' })]} onRevoke={() => {}} />);
 

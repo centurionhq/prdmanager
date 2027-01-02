@@ -4,17 +4,10 @@
   gap: var(--space-6);
 }
 
-.invitations,
-.accessRequests {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.sectionTitle {
-  margin: 0;
-  font-size: var(--text-lg);
-  font-weight: 700;
+/* Emails and messages have nowhere to break: without this the stacked rows cut them. */
+.wrap {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .empty {

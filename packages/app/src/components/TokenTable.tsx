@@ -16,6 +16,13 @@ import { tokenMessages } from './tokens.messages.js';
 
 type TokenState = 'activo' | 'vencido' | 'revocado';
 
+/** The scheme and a few characters: enough to tell tokens apart on one line. The whole prefix is the tooltip. */
+const SHORT_PREFIX_LENGTH = 13;
+
+function shortPrefix(prefix: string): string {
+  return prefix.length > SHORT_PREFIX_LENGTH + 1 ? `${prefix.slice(0, SHORT_PREFIX_LENGTH)}…` : prefix;
+}
+
 function stateOf(token: TokenSummaryDto): TokenState {
   if (token.revokedAt) return 'revocado';
   if (new Date(token.expiresAt).getTime() < Date.now()) return 'vencido';
@@ -37,7 +44,7 @@ export function TokenTable({ tokens, onRevoke }: { tokens: TokenSummaryDto[]; on
       render: (token) => <span className={styles.name}>{token.name}</span>,
       sortValue: (token) => token.name,
     },
-    { key: 'prefix', header: t.prefix, render: (token) => <span className={styles.prefix}><IdTag id={token.prefix} tone="muted" /></span> },
+    { key: 'prefix', header: t.prefix, render: (token) => <span className={styles.prefix} title={token.prefix}><IdTag id={shortPrefix(token.prefix)} tone="muted" /></span> },
     {
       key: 'scopes',
       header: t.scope,
