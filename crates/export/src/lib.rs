@@ -25,6 +25,7 @@ pub mod dom;
 mod export;
 mod handoff;
 mod markdown;
+mod narrow;
 mod page;
 mod pdf;
 mod pptx;
@@ -35,6 +36,7 @@ pub mod tokens;
 
 pub use export::{export, file_name, Exported, Format, Request, Viewport};
 pub use markdown::{markdown, MarkdownDesign, MarkdownDocument};
+pub use narrow::{narrow, Narrow, Offender, NARROW_WIDTH};
 pub use page::{at_end_of_body, preview, standalone};
 pub use render::Cancel;
 pub use sanitize::Files;
