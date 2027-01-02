@@ -234,6 +234,29 @@ async fn insert(conn: &mut PgConnection, org: &str, job: &NewJob) -> sqlx::Resul
     .await
 }
 
+/// [`Queue::append_event`] within a transaction of the organization.
+pub(crate) async fn append_event_in(
+    conn: &mut PgConnection,
+    org: &str,
+    job: Uuid,
+    data: &Value,
+) -> sqlx::Result<i32> {
+    // The job's row orders its writers, so `seq` has no gaps and no repeats.
+    sqlx::query("SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE")
+        .bind(job)
+        .execute(&mut *conn)
+        .await?;
+    sqlx::query_scalar(
+        "INSERT INTO agent_job_events (org_id, job_id, seq, data) \
+         SELECT $1, $2, coalesce(max(seq), 0) + 1, $3 FROM agent_job_events WHERE job_id = $2 RETURNING seq",
+    )
+    .bind(org)
+    .bind(job)
+    .bind(Json(data))
+    .fetch_one(conn)
+    .await
+}
+
 /// The jobs of one organization.
 #[derive(Clone)]
 pub struct Queue {
@@ -450,20 +473,7 @@ impl Queue {
     /// If the database fails.
     pub async fn append_event(&self, job: Uuid, data: &Value) -> sqlx::Result<i32> {
         let mut tx = self.tenant().await?;
-        // The job's row orders its writers, so `seq` has no gaps and no repeats.
-        sqlx::query("SELECT id FROM agent_jobs WHERE id = $1 FOR UPDATE")
-            .bind(job)
-            .execute(&mut *tx)
-            .await?;
-        let seq = sqlx::query_scalar(
-            "INSERT INTO agent_job_events (org_id, job_id, seq, data) \
-             SELECT $1, $2, coalesce(max(seq), 0) + 1, $3 FROM agent_job_events WHERE job_id = $2 RETURNING seq",
-        )
-        .bind(&self.org_id)
-        .bind(job)
-        .bind(Json(data))
-        .fetch_one(&mut *tx)
-        .await?;
+        let seq = append_event_in(&mut tx, &self.org_id, job, data).await?;
         tx.commit().await?;
         Ok(seq)
     }

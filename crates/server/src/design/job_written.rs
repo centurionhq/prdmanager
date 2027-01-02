@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{rows, Author, DesignError, DesignStore, Origin};
+use super::{rows, write::REVISION_EVENT, Author, DesignError, DesignStore, Origin};
 use crate::{
     jobs::{Job, Queue},
     store::tenant,
@@ -63,22 +63,16 @@ pub(super) struct Left {
     pub screens: Vec<String>,
 }
 
-/// A job that never started wrote nothing. Its writes are the designer's revisions, asked by the same
-/// person, made while it ran.
+/// Its writes are the revisions noted on it as they were made: a person's restore, undo or write by
+/// any other way meanwhile is not among them.
 pub(super) async fn left(pool: &PgPool, org: &str, job: &Job) -> sqlx::Result<Left> {
-    let Some(started) = job.started_at else {
-        return Ok(Left::default());
-    };
     let mut tx = tenant(pool, org).await?;
     let (first, last): (Option<i32>, Option<i32>) = sqlx::query_as(
-        "SELECT min(number) FILTER (WHERE origin::text = 'agent' AND created_by = $4), max(number) \
-         FROM design_revisions WHERE design_id = $1 AND created_at >= $2 \
-         AND created_at <= coalesce($3, now())",
+        "SELECT min((data->>'number')::int), max((data->>'number')::int) \
+         FROM agent_job_events WHERE job_id = $1 AND data->>'type' = $2",
     )
-    .bind(job.design_id)
-    .bind(started)
-    .bind(job.finished_at)
-    .bind(&job.requested_by)
+    .bind(job.id)
+    .bind(REVISION_EVENT)
     .fetch_one(&mut *tx)
     .await?;
     let (Some(first), Some(last)) = (first, last) else {
@@ -128,22 +122,23 @@ pub(super) async fn design_is_new(pool: &PgPool, org: &str, job: &Job) -> sqlx::
     .await
 }
 
-/// Every revision since the job's first write is its own and made while it ran, nothing was locked
-/// since it started, and no other job is on the design.
-async fn discardable(pool: &PgPool, org: &str, job: &Job, span: (i32, i32)) -> sqlx::Result<bool> {
+/// Every revision since the job's first write is its own, nothing was locked since it started, and no
+/// other job is on the design.
+async fn discardable(pool: &PgPool, org: &str, job: &Job, base: i32) -> sqlx::Result<bool> {
     let mut tx = tenant(pool, org).await?;
     sqlx::query_scalar(
-        "SELECT NOT EXISTS (SELECT 1 FROM design_revisions WHERE design_id = $1 AND number > $2 \
-           AND (number > $3 OR created_by <> $5 OR origin::text NOT IN ('agent', 'restore'))) \
-         AND NOT EXISTS (SELECT 1 FROM design_element_locks WHERE design_id = $1 AND locked_at >= $4) \
+        "SELECT NOT EXISTS (SELECT 1 FROM design_revisions r WHERE r.design_id = $1 AND r.number > $2 \
+           AND NOT EXISTS (SELECT 1 FROM agent_job_events e WHERE e.job_id = $4 \
+             AND e.data->>'type' = $5 AND (e.data->>'number')::int = r.number)) \
+         AND NOT EXISTS (SELECT 1 FROM design_element_locks WHERE design_id = $1 AND locked_at >= $3) \
          AND NOT EXISTS (SELECT 1 FROM agent_jobs WHERE design_id = $1 AND kind = 'design' \
            AND status IN ('queued', 'running'))",
     )
     .bind(job.design_id)
-    .bind(span.0)
-    .bind(span.1)
+    .bind(base)
     .bind(job.started_at)
-    .bind(&job.requested_by)
+    .bind(job.id)
+    .bind(REVISION_EVENT)
     .fetch_one(&mut *tx)
     .await
 }
@@ -169,7 +164,7 @@ pub(super) async fn state(pool: &PgPool, org: &str, job: &Job) -> sqlx::Result<(
         }
         (Some(_), _) => State::Kept,
         (None, Some(span)) if left.changed => {
-            if discardable(pool, org, job, span).await? {
+            if discardable(pool, org, job, span.0).await? {
                 State::Undecided
             } else {
                 State::KeepOnly

@@ -431,7 +431,7 @@ async fn prepare<L: Llm>(
     }
     about["brief"] = asked.brief.as_str().into();
     let about = about.to_string();
-    let store = DesignStore::new(pool.clone(), &org, Arc::new(NativeScreens));
+    let store = DesignStore::new(pool.clone(), &org, Arc::new(NativeScreens)).for_job(job.id);
     let locks = store.list_locks(job.design_id).await.map_err(internal)?;
     let ask = request_text(asked.change, &about, block, &locks);
     // A contract that cannot be read is as none: the job goes on.

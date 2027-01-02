@@ -151,6 +151,8 @@ pub struct DesignStore {
     pool: PgPool,
     org_id: String,
     pub(super) screens: Arc<dyn Screens>,
+    /// The job whose writes these are.
+    job: Option<Uuid>,
 }
 
 impl DesignStore {
@@ -161,7 +163,16 @@ impl DesignStore {
             pool,
             org_id: org_id.into(),
             screens,
+            job: None,
         }
+    }
+
+    /// A store for the writes of a job: each revision it makes is noted on the job, which is how they
+    /// are told from everyone else's.
+    #[must_use]
+    pub fn for_job(mut self, job: Uuid) -> Self {
+        self.job = Some(job);
+        self
     }
 
     pub(super) async fn tenant(&self) -> sqlx::Result<Transaction<'static, Postgres>> {
@@ -179,6 +190,7 @@ impl DesignStore {
             design,
             screens: self.screens.as_ref(),
             held,
+            job: self.job,
         })
     }
 

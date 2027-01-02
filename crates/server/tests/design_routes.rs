@@ -625,7 +625,7 @@ async fn cancelled_job(pool: &sqlx::PgPool, design: Uuid, writes: &[&str]) -> Uu
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    let store = DesignStore::new(pool.clone(), "o1", Arc::new(NativeScreens));
+    let store = DesignStore::new(pool.clone(), "o1", Arc::new(NativeScreens)).for_job(job);
     let author = Author::new("u", Origin::Agent, "lo que se pidió");
     for content in writes {
         store
@@ -715,9 +715,34 @@ async fn what_a_cancelled_job_wrote_is_kept_or_discarded() {
         "{kept}"
     );
 
+    // The same person restoring while it ran is not the job's doing.
+    let restored = design(&store, "web_prototype", &[("index.html", &page("Base"))]).await;
+    let job = cancelled_job(&pool, restored, &[&page("Del trabajo")]).await;
+    store
+        .restore_revision(restored, 1, "u", None)
+        .await
+        .unwrap();
+    still_running(&pool, job).await;
+    assert_eq!(ana.post(&at(job), discard.clone()).await.0, 409);
+
     // Nothing written.
     let job = cancelled_job(&pool, old, &[]).await;
     let (_, seen) = ana.get(&of(job)).await;
     assert_eq!(seen["job"]["written"], "none", "{seen}");
     assert_eq!(ana.post(&at(job), discard).await.0, 409);
+}
+
+/// The job ended only now: what was done to the design until here was done while it ran.
+async fn still_running(pool: &sqlx::PgPool, job: Uuid) {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.org_id', 'o1', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE agent_jobs SET finished_at = now() WHERE id = $1")
+        .bind(job)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
 }
