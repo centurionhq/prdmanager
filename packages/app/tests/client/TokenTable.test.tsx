@@ -44,12 +44,12 @@ describe('TokenTable (WO-580, SDD-056)', () => {
     expect(headers).toEqual(expect.arrayContaining(['Nombre', 'Prefijo', 'Alcance', 'Vence', 'Último uso', 'Estado']));
   });
 
-  it('shows who made it and when, the prefix as an identifier, and each scope on its own', () => {
+  it('shows only the name in its column, the prefix as an identifier, and each scope on its own (WO-1406)', () => {
     render(<TokenTable tokens={[token()]} onRevoke={() => {}} />);
 
     const row = screen.getByRole('row', { name: /github-actions-main/ });
     expect(within(row).getByText('github-actions-main')).toBeTruthy();
-    expect(within(row).getByText(/Ana Ríos/)).toBeTruthy();
+    expect(within(row).queryByText(/Ana Ríos/)).toBeNull();
     expect(within(row).getByText('prdm_ci_7f3a')).toBeTruthy();
     expect(within(row).getByText('reports:write')).toBeTruthy();
     expect(within(row).getByText('reports:baseline')).toBeTruthy();
@@ -66,7 +66,7 @@ describe('TokenTable (WO-580, SDD-056)', () => {
   it('a token never used says so', () => {
     render(<TokenTable tokens={[token()]} onRevoke={() => {}} />);
 
-    expect(screen.getByText('Sin usar')).toBeTruthy();
+    expect(screen.getByText('Nunca')).toBeTruthy();
   });
 
   it('states are said in words: active, expired and revoked', () => {

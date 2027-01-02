@@ -34,7 +34,7 @@ describe('AjustesPerfil (WO-432)', () => {
 
     renderAjustesPerfil();
 
-    expect(await screen.findByText('dev:tano')).toBeTruthy();
+    expect(await screen.findByText(/dev:tano$/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Guardar handle' })).toBeNull();
   });
 
@@ -50,7 +50,7 @@ describe('AjustesPerfil (WO-432)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Guardar handle' }));
 
     await waitFor(() => expect(setHandle).toHaveBeenCalledWith({ handle: 'tano' }));
-    expect(await screen.findByText('dev:tano')).toBeTruthy();
+    expect(await screen.findByText(/dev:tano$/)).toBeTruthy();
   });
 
   it('surfaces a server error (e.g. handle already taken) without crashing', async () => {
@@ -85,7 +85,7 @@ describe('AjustesPerfil (WO-432)', () => {
     const save = vi.spyOn(client, 'setLocale').mockResolvedValue({ locale: 'zh' });
 
     renderAjustesPerfil();
-    await userEvent.selectOptions(await screen.findByLabelText('Idioma'), '中文');
+    await userEvent.click(within(await screen.findByRole('group', { name: 'Idioma' })).getByRole('button', { name: '中文' }));
 
     expect(save).toHaveBeenCalledWith({ locale: 'zh' });
     await waitFor(() => expect(getLocale()).toBe('zh'));
@@ -97,11 +97,11 @@ describe('AjustesPerfil (WO-432)', () => {
     vi.spyOn(client, 'setLocale').mockRejectedValue(new client.ApiClientError(500, 'unknown', 'boom'));
 
     renderAjustesPerfil();
-    await userEvent.selectOptions(await screen.findByLabelText('Idioma'), 'English');
+    await userEvent.click(within(await screen.findByRole('group', { name: 'Idioma' })).getByRole('button', { name: 'English' }));
 
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(getLocale()).toBe('es');
-    expect((screen.getByLabelText('Idioma') as HTMLSelectElement).value).toBe('es');
+    expect(screen.getByRole('button', { name: 'Español' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('waits for the account language on a first load, also when an old server sends none (WO-1383)', async () => {
