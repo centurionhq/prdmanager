@@ -1,6 +1,6 @@
 {
   "name": "@prdm/design-content",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Design content taken from an upstream project, pinned to a commit, and Centurion's own adaptations of it (ADR-014)",
   "type": "module",
   "private": true,
@@ -26,7 +26,7 @@
     "UPSTREAM.json"
   ],
   "dependencies": {
-    "@prdm/contracts": "0.3.0",
+    "@prdm/contracts": "0.4.0",
     "zod": "4.6.7"
   }
 }

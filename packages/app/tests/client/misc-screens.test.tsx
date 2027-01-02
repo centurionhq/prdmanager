@@ -47,10 +47,9 @@ describe('misc screens', () => {
     );
     render(<RouterProvider router={router} />);
 
-    expect(within(await screen.findByRole('group', { name: 'Nombre' })).getByText('Ana')).toBeTruthy();
-    const email = screen.getByRole('group', { name: 'Email' });
+    expect(within(await screen.findByRole('group', { name: 'Nombre y apellido' })).getByText('Ana')).toBeTruthy();
+    const email = screen.getByRole('group', { name: 'Correo electrónico' });
     expect(within(email).getByText('ana@example.test')).toBeTruthy();
-    expect(within(email).getByText('No se puede cambiar')).toBeTruthy();
 
     await userEvent.click(screen.getByRole('button', { name: 'Cerrar sesión' }));
 

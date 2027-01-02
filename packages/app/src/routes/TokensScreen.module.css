@@ -4,6 +4,8 @@
   gap: var(--space-6);
 }
 
-.orgPicker {
-  max-width: 360px;
+/* The CI table runs edge to edge in its card (design «Tokens de CI»). */
+.flush {
+  --cell-edge: var(--space-4);
+  --cell-head: var(--relleno);
 }

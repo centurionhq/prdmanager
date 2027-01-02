@@ -14,6 +14,8 @@ import { useNavigate, useParams } from 'react-router';
 import { acceptInvitation, getSession } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { FormError } from '../components/FormError.js';
+import { LanguageBlock } from '../components/LanguagePicker/LanguageBlock.js';
+import { useKeptOnLanguageChange } from '../components/LanguagePicker/use-kept-on-language-change.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useFocusOnChange } from '../hooks/use-focus-on-change.js';
 import styles from '../styles/auth.module.css';
@@ -36,12 +38,13 @@ export function InviteAccept(): ReactElement {
   const navigate = useNavigate();
   const [secret, setSecret] = useState<string | null | undefined>(undefined);
   const [isSignedIn, setIsSignedIn] = useState<boolean | undefined>(undefined);
-  const [name, setName] = useState('');
+  const [name, setName] = useKeptOnLanguageChange(`invite.name:${id}`, '');
   const [password, setPassword] = useState('');
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [changingLanguage, setChangingLanguage] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [accepted, setAccepted] = useState(false);
+  const [accepted, setAccepted] = useKeptOnLanguageChange(`invite.accepted:${id}`, false);
 
   useEffect(() => {
     setSecret(readSecretFromHash(window.location.hash));
@@ -105,6 +108,7 @@ export function InviteAccept(): ReactElement {
             </h1>
             <p className={styles.statusBody}>{t.invite.invalidBody}</p>
           </div>
+          <LanguageBlock hint={!isSignedIn} />
         </div>
       </div>
     );
@@ -121,6 +125,7 @@ export function InviteAccept(): ReactElement {
             </h1>
             <p className={styles.statusBody}>{isSignedIn ? t.invite.redirecting : t.invite.created}</p>
           </div>
+          <LanguageBlock hint={!isSignedIn} />
         </div>
       </div>
     );
@@ -181,9 +186,10 @@ export function InviteAccept(): ReactElement {
             </>
           )}
           <FormError message={error} />
-          <button type="submit" className={styles.primaryButton} disabled={submitting}>
+          <button type="submit" className={styles.primaryButton} disabled={submitting || changingLanguage}>
             {acceptLabel}
           </button>
+          <LanguageBlock hint={!isSignedIn} disabled={submitting} onBusyChange={setChangingLanguage} />
         </div>
       </form>
     </div>

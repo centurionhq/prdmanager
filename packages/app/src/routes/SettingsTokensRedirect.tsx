@@ -10,9 +10,9 @@ import { Navigate } from 'react-router';
 import { LoadingState } from '@prdm/ui';
 import { listOrganizations } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
-import { FormError } from '../components/FormError.js';
+import { LoadErrorPage } from '../components/LoadErrorPage.js';
 import { FormNotice } from '../components/FormNotice.js';
-import formStyles from '../styles/forms.module.css';
+import { LanguageBlock } from '../components/LanguagePicker/LanguageBlock.js';
 import { accessMessages } from './access.messages.js';
 
 type Status = { kind: 'loading' } | { kind: 'redirect'; to: string } | { kind: 'no-organization' } | { kind: 'error'; message: string };
@@ -47,18 +47,11 @@ export function SettingsTokensRedirect(): ReactElement {
 
   if (status.kind === 'no-organization') {
     return (
-      <FormNotice
-        title={t.noOrganization.title}
-        subtitle={t.noOrganization.tokens}
-      />
+      <FormNotice title={t.noOrganization.title} subtitle={t.noOrganization.tokens}>
+        <LanguageBlock />
+      </FormNotice>
     );
   }
 
-  return (
-    <div className={formStyles.page}>
-      <div className={formStyles.card}>
-        <FormError message={status.message} />
-      </div>
-    </div>
-  );
+  return <LoadErrorPage message={status.message} />;
 }

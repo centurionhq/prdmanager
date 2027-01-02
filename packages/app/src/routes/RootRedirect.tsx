@@ -8,8 +8,9 @@ import { useEffect, useState, type ReactElement } from 'react';
 import { useNavigate } from 'react-router';
 import { getSession, listOrganizations } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
-import { FormError } from '../components/FormError.js';
+import { LoadErrorPage } from '../components/LoadErrorPage.js';
 import { FormNotice } from '../components/FormNotice.js';
+import { LanguageBlock } from '../components/LanguagePicker/LanguageBlock.js';
 import styles from '../styles/forms.module.css';
 import { accessMessages } from './access.messages.js';
 
@@ -59,18 +60,11 @@ export function RootRedirect(): ReactElement {
 
   if (status.kind === 'no-organizations') {
     return (
-      <FormNotice
-        title={t.noOrganization.title}
-        subtitle={t.noOrganization.waitInvite}
-      />
+      <FormNotice title={t.noOrganization.title} subtitle={t.noOrganization.waitInvite}>
+        <LanguageBlock />
+      </FormNotice>
     );
   }
 
-  return (
-    <div className={styles.page}>
-      <div className={styles.card}>
-        <FormError message={status.message} />
-      </div>
-    </div>
-  );
+  return <LoadErrorPage message={status.message} />;
 }

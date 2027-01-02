@@ -6,8 +6,9 @@
  * The plate is `NotFoundPanel` extended (D2). On screen goes only the code (D4); the raw message and stack go to
  * the console under that same code, and to the screen only in a real dev build.
  */
-import { useEffect, useState, type ReactElement } from 'react';
+import { useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { useOutletContext, useLocation, useNavigate, useParams, useRouteError } from 'react-router';
+import { LanguageBlock } from '../components/LanguagePicker/LanguageBlock.js';
 import {
   NotFoundPanel,
   type NotFoundPanelAction,
@@ -35,9 +36,10 @@ function rawDetail(error: unknown): string {
 interface RouteErrorPlateProps {
   readonly action?: NotFoundPanelAction;
   readonly destinations?: readonly NotFoundPanelDestination[];
+  readonly footer?: ReactNode;
 }
 
-function RouteErrorPlate({ action, destinations }: RouteErrorPlateProps): ReactElement {
+function RouteErrorPlate({ action, destinations, footer }: RouteErrorPlateProps): ReactElement {
   const t = routeShellMessages();
   useDocumentTitle(t.errorTitle);
   const error = useRouteError();
@@ -66,6 +68,7 @@ function RouteErrorPlate({ action, destinations }: RouteErrorPlateProps): ReactE
         onRetry={retry}
         action={action}
         destinations={destinations}
+        footer={footer}
       />
       {SHOW_RAW_DETAIL ? (
         <pre role="note" className={styles.detail}>
@@ -95,5 +98,5 @@ export function OrgScreenError(): ReactElement {
 
 /** Last resort (D1c): no chrome to keep, so no navigation either — just the plate and its retry. */
 export function RootScreenError(): ReactElement {
-  return <RouteErrorPlate />;
+  return <RouteErrorPlate footer={<LanguageBlock />} />;
 }

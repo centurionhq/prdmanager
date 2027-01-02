@@ -84,7 +84,7 @@ describe('TokenCreateForm (WO-580, SDD-056)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Crear token' }));
 
     expect(screen.getByText('Ingresá un nombre.')).toBeTruthy();
-    expect(screen.getByText('Elegí al menos un scope.')).toBeTruthy();
+    expect(screen.getByText('Elegí al menos un alcance.')).toBeTruthy();
     expect(onCreate).not.toHaveBeenCalled();
   });
 
@@ -98,5 +98,16 @@ describe('TokenCreateForm (WO-580, SDD-056)', () => {
 
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect((screen.getByLabelText('Nombre') as HTMLInputElement).value).toBe('ci');
+  });
+
+  it('explains each scope next to its raw name', () => {
+    render(<TokenCreateForm personal availableScopes={['reports:write']} onCreate={vi.fn()} />);
+
+    const box = screen.getByRole('checkbox', { name: 'reports:write' });
+    const help = document.getElementById(box.getAttribute('aria-describedby') ?? '')?.textContent;
+
+    expect(screen.getByText('Enviar reportes')).toBeTruthy();
+    expect(help).toContain('vista previa');
+    expect(help).toContain('dueño o administrador de la organización');
   });
 });

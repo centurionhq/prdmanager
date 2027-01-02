@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -31,9 +31,8 @@ const FULL_SETTINGS = {
   hash_algo_version: 2,
 };
 
-function renderAjustesGeneral(overrides: Record<string, unknown> = {}) {
+function renderAjustesGeneral(overrides: Record<string, unknown> = {}, context = makeProjectShellContext('admin')) {
   const settings = projectSettingsSchema.parse({ ...FULL_SETTINGS, ...overrides });
-  const context = makeProjectShellContext('admin');
   const project = makeProjectOverview({ ...context.project, settings });
   const router = createMemoryRouter(
     [
@@ -58,6 +57,14 @@ describe('AjustesGeneral', () => {
 
     expect(screen.getByText('Web')).toBeTruthy();
     expect(screen.getByLabelText('Rama por defecto')).toHaveProperty('value', 'main');
+  });
+
+  it('is read-only, with no save, without permission to manage the project settings', () => {
+    renderAjustesGeneral({}, makeProjectShellContext('member', 'editor'));
+
+    expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull();
+    expect(screen.getByLabelText('Rama por defecto').closest('fieldset')).toHaveProperty('disabled', true);
+    expect(screen.getByText('Solo quienes administran el proyecto pueden cambiar estos datos.')).toBeTruthy();
   });
 
   it('saves a new default branch', async () => {
@@ -184,8 +191,9 @@ describe('AjustesGeneral', () => {
   it('shows which GitHub repository is connected, and nothing another process decides', () => {
     renderAjustesGeneral();
 
-    expect(screen.getByText('Conectado: acme/web')).toBeTruthy();
-    expect(screen.queryByText('acme/web')).toBeNull();
+    const github = within(screen.getByRole('group', { name: 'Repositorio de GitHub' }));
+    expect(github.getByText('Conectado')).toBeTruthy();
+    expect(github.getByText('acme/web')).toBeTruthy();
     expect(screen.queryByText('Lo que decide otro proceso')).toBeNull();
     expect(screen.queryByText('Documentos exentos del baseline')).toBeNull();
     expect(screen.queryByText('Versión del algoritmo de hash')).toBeNull();

@@ -2,7 +2,6 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { can, ORG_ROLES, PROJECT_ROLES, type PermissionAction } from '@prdm/contracts';
-import * as client from '../../src/api/client.js';
 import { AjustesCuentaLayout } from '../../src/routes/AjustesCuentaLayout.js';
 import { AjustesLayout } from '../../src/routes/AjustesLayout.js';
 import type { ProjectShellContext } from '../../src/routes/ProjectShell.js';
@@ -62,11 +61,10 @@ function labelsOf(title: string): (string | null)[] {
 const PROJECT_DESTINATIONS = ['General', 'Miembros', 'Tokens de CI', 'Auditoría'];
 
 describe('AjustesLayout', () => {
-  it('renders the project/org header, sub-nav and the active screen', () => {
+  it('draws the menu and the active screen, with no page header of its own', () => {
     renderLayout('/o/acme/p/web/ajustes/general');
 
-    expect(screen.getByRole('heading', { name: 'Ajustes' })).toBeTruthy();
-    expect(screen.getByText('Proyecto Web, organización Acme')).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
     expect(screen.getByRole('navigation', { name: 'Ajustes' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Miembros' })).toBeTruthy();
     expect(screen.getByText('pantalla general')).toBeTruthy();
@@ -170,40 +168,33 @@ describe('AjustesLayout', () => {
 });
 
 describe('the account screens inside the same menu (WO-1403)', () => {
-  afterEach(() => {
-    vi.restoreAllMocks();
-  });
-
-  function renderAccount(url: string) {
+  function renderAccount(accountProject?: ReturnType<typeof makeProjectOverview>) {
     const org = makeOrgSummary();
     const router = createMemoryRouter(
       [
         {
           path: '/o/:orgSlug',
-          element: <Outlet context={{ orgSlug: org.slug, organizations: [org], currentOrg: org }} />,
+          element: <Outlet context={{ orgSlug: org.slug, organizations: [org], currentOrg: org, accountProject }} />,
           children: [{ element: <AjustesCuentaLayout />, children: [{ path: 'ajustes/perfil', element: <p>pantalla perfil</p> }] }],
         },
       ],
-      { initialEntries: [url] },
+      { initialEntries: ['/o/acme/ajustes/perfil'] },
     );
     render(<RouterProvider router={router} />);
   }
 
-  it('offers the project group to who came from a project, and marks the current screen', async () => {
-    vi.spyOn(client, 'getProjectsOverview').mockResolvedValue([makeProjectOverview()]);
-    renderAccount('/o/acme/ajustes/perfil?proyecto=web');
+  it('offers the project group to who came from a project, and marks the current screen', () => {
+    renderAccount(makeProjectOverview());
 
-    expect(await screen.findByRole('group', { name: 'Este proyecto' })).toBeTruthy();
+    expect(screen.getByRole('group', { name: 'Este proyecto' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Perfil' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByText('pantalla perfil')).toBeTruthy();
   });
 
   it('offers only the account to who did not', () => {
-    const list = vi.spyOn(client, 'getProjectsOverview');
-    renderAccount('/o/acme/ajustes/perfil');
+    renderAccount();
 
     expect(labelsOf('Mi cuenta')).toEqual(['Perfil', 'Tokens personales']);
     expect(screen.queryByRole('group', { name: 'Este proyecto' })).toBeNull();
-    expect(list).not.toHaveBeenCalled();
   });
 });

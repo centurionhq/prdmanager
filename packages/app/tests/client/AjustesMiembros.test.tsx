@@ -45,8 +45,8 @@ describe('AjustesMiembros', () => {
 
     expect(await screen.findByText('dev@example.test')).toBeTruthy();
     expect(screen.queryByRole('combobox', { name: /Rol de/ })).toBeNull();
-    expect(screen.queryByRole('heading', { name: 'Agregar miembro' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Agregar miembro' })).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Agregar una persona' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Agregar persona' })).toBeNull();
   });
 
   it('an org admin (no project_members row) can manage members via inherited admin', async () => {
@@ -55,12 +55,12 @@ describe('AjustesMiembros', () => {
 
     expect(await screen.findByRole('combobox', { name: 'Rol de dev@example.test' })).toBeTruthy();
 
-    // The form lives in a dialog behind the section's primary action (canvas `AjustesMiembros.dc.html`).
-    await userEvent.click(await screen.findByRole('button', { name: 'Agregar miembro' }));
-    expect(await screen.findByRole('heading', { name: 'Agregar miembro' })).toBeTruthy();
+    // The header's action takes you to the form in its own card.
+    await userEvent.click(await screen.findByRole('button', { name: 'Agregar persona' }));
+    expect(document.activeElement).toBe(screen.getByLabelText('Miembro de la organización'));
     await userEvent.selectOptions(screen.getByLabelText('Miembro de la organización'), 'u3');
     await userEvent.selectOptions(screen.getByLabelText('Rol'), 'editor');
-    await userEvent.click(screen.getByRole('button', { name: 'Agregar' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Agregar al proyecto' }));
 
     await waitFor(() => expect(addMember).toHaveBeenCalledWith('acme', 'web', { userId: 'u3', role: 'editor' }));
   });

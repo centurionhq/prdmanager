@@ -24,7 +24,8 @@ function DriftBadge({ to, base, count }: { readonly to: string; readonly base: s
 export function Sidebar({ data }: { readonly data: AppShellData }): ReactElement {
   const { pathname } = useLocation();
   const base = projectBasePath(data.orgSlug, data.projectSlug);
-  const isSettings = pathname.startsWith(localizePath(`${base}/ajustes`));
+  // The account screens are part of Ajustes too, at the organization level.
+  const isSettings = [`${base}/ajustes`, `/o/${data.orgSlug}/ajustes`].some((path) => pathname.startsWith(localizePath(path)));
   const items = buildPrimaryNav(data.orgSlug, data.projectSlug);
   const t = shellMessages();
 
