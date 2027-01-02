@@ -27,6 +27,8 @@ const MAX_MENU_ITEMS: usize = 20;
 const MAX_STATES: usize = 30;
 const MAX_ASSUMPTIONS: usize = 40;
 const PLAN_ITERATIONS: u32 = 4;
+/// Under the column's 262144 bytes, which Postgres counts with its own spaces.
+const MAX_STORED_BYTES: usize = 200_000;
 
 const PLAN_NOTE: &str = "Plan this design before anything is written: call save_design_plan once and write no files. Do not load a skill now; say which one fits in \"skill\".
 - screens: only the screens this request asks to make or remake, one entry each: path (ending in .html; a new design starts at index.html), title, content (everything that goes on it, from the brief and the document) and menu (false for a screen without the menu, such as a sign in).
@@ -107,6 +109,29 @@ impl Contract {
         if self.css.is_empty() {
             self.css.clone_from(&more.css);
         }
+    }
+
+    /// The contract as it is kept with the design: without what goes on each screen, which only the job's
+    /// plan needs, and small enough for its column.
+    pub(super) fn stored(&self) -> Self {
+        let mut kept = self.clone();
+        for screen in &mut kept.screens {
+            screen.content.clear();
+        }
+        let too_big = |contract: &Self| {
+            serde_json::to_string(contract).is_ok_and(|json| json.len() > MAX_STORED_BYTES)
+        };
+        if too_big(&kept) {
+            kept.assumptions.clear();
+        }
+        if too_big(&kept) {
+            kept.css.clear();
+        }
+        if too_big(&kept) {
+            kept.header.clear();
+        }
+        while too_big(&kept) && (kept.screens.pop().is_some() || kept.states.pop().is_some()) {}
+        kept
     }
 
     /// The contract as the designer reads it: data, since it came out of a request and a document.
@@ -353,6 +378,25 @@ mod tests {
         assert_eq!(kept.states, ["Vence pronto", "Vencido"]);
         assert_eq!((kept.header.as_str(), kept.css.as_str()), ("Acme", ".a{}"));
         assert!(Contract::default().for_model().is_none());
+    }
+
+    #[test]
+    fn what_is_stored_fits_the_column_without_the_screens_content() {
+        let mut contract = Contract {
+            screens: (0..60).map(|n| screen(&format!("{n}.html"), "A")).collect(),
+            css: ".a{}".into(),
+            ..Contract::default()
+        };
+        for screen in &mut contract.screens {
+            screen.content = "x".repeat(10_000);
+        }
+        let stored = contract.stored();
+        assert!(stored.screens.iter().all(|s| s.content.is_empty()));
+        assert_eq!((stored.screens.len(), stored.css.as_str()), (60, ".a{}"));
+        contract.css = "é".repeat(200_000);
+        let stored = contract.stored();
+        assert!(serde_json::to_string(&stored).unwrap().len() <= MAX_STORED_BYTES);
+        assert_eq!(stored.screens.len(), 60);
     }
 
     #[test]

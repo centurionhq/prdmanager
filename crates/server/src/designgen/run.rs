@@ -193,7 +193,7 @@ impl<L: Llm> Run<L> {
     }
 
     pub(super) async fn save_contract(&self) -> Result<(), JobError> {
-        let contract = serde_json::to_value(&self.contract).map_err(internal)?;
+        let contract = serde_json::to_value(self.contract.stored()).map_err(internal)?;
         data::save_contract(self.pool(), self.org(), self.tools.design, &contract)
             .await
             .map_err(internal)
