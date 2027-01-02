@@ -55,6 +55,12 @@ body { padding: var(--space-4); }
 .mail { max-width: 37.5rem; margin: 0 auto; background: var(--surface); border: 1px solid var(--border); padding: var(--space-8) var(--space-6); }
 .mail > * + * { margin-top: var(--space-4); }
 .mail footer { border-top: 1px solid var(--border); padding-top: var(--space-4); font-size: var(--text-xs); color: var(--muted); }
+/* a 375px phone: nothing wider than the screen */
+@media (max-width: 30rem) {
+  body { overflow-wrap: anywhere; }
+  h1 { font-size: var(--text-xl); }
+  body { padding: var(--space-2); } .mail { padding-inline: var(--space-4); }
+}
 </style>
 </head>
 <body>
