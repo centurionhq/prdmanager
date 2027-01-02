@@ -7,23 +7,29 @@
  * SDD-089/WO-697: the two account screens (perfil, tokens personales) now live at the organization level
  * and are reachable from here without belonging to any project, so the nav links them directly (Perfil and
  * Tokens) instead of sending Tokens through the legacy `/settings/tokens` redirect.
+ *
+ * An account screen opened from a project (`?proyecto=`) keeps that project's shell instead of this header.
  */
 import { useEffect, useState, type ReactElement } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate, useOutletContext, useParams } from 'react-router';
-import type { OrganizationSummary } from '@prdm/contracts';
-import { listOrganizations, setActiveOrganization } from '../api/client.js';
+import type { OrganizationSummary, ProjectOverviewDto } from '@prdm/contracts';
+import { getProjectsOverview, getSession, listOrganizations, setActiveOrganization } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
 import { LoadErrorPage } from '../components/LoadErrorPage.js';
 import { FormNotice } from '../components/FormNotice.js';
+import { PROJECT_PARAM } from '../components/SettingsNav/account-path.js';
+import { AppShell } from '../components/shell/AppShell.js';
 import { UserMenu } from '../components/UserMenu/UserMenu.js';
 import { LoadingState } from '@prdm/ui';
 import styles from '../styles/dashboard.module.css';
 import { localizePath } from '../lib/localized-path.js';
+import { shellDataFor } from './shell-data.js';
 import { routeShellMessages } from './shell.messages.js';
 
 /** The paths the personal-tokens screen answers on: its organization-level home (SDD-089) and the two
  * legacy entry points (`/settings/tokens`, `.../p/:projectSlug/ajustes/tokens-personales`) that now
  * redirect there. */
+const ACCOUNT_PATH = /^\/o\/[^/]+\/ajustes\/(?:perfil|tokens-personales)$/;
 const PERSONAL_TOKENS_PATH = /^\/o\/[^/]+\/(?:p\/[^/]+\/)?ajustes\/tokens-personales$/;
 
 /** SDD-077 D3: `NavLink` decides the current org destination and the stylesheet tells it apart by weight + color. */
@@ -43,6 +49,8 @@ export interface OrgShellContext {
   orgSlug: string;
   organizations: OrganizationSummary[];
   currentOrg: OrganizationSummary;
+  /** The project an account screen was opened from. */
+  accountProject?: ProjectOverviewDto | undefined;
 }
 
 /** Nested route components (`ProjectsDashboard`, org/project settings screens) call this instead of
@@ -59,12 +67,49 @@ export function useShellOrgSlug(): string {
   return useOrgShellContext().orgSlug;
 }
 
+interface CameFrom {
+  readonly key: string;
+  readonly project?: ProjectOverviewDto | undefined;
+  readonly personName: string | null;
+}
+
+/** The project of `?proyecto=` on an account screen. `loading` while it is not known which shell to draw. */
+function useCameFrom(orgSlug: string | undefined, projectSlug: string | null): { loading: boolean; cameFrom: CameFrom | undefined } {
+  const [loaded, setLoaded] = useState<CameFrom | null>(null);
+  const key = orgSlug && projectSlug ? `${orgSlug}/${projectSlug}` : null;
+
+  useEffect(() => {
+    if (!orgSlug || !projectSlug) return undefined;
+    let cancelled = false;
+    const found = `${orgSlug}/${projectSlug}`;
+    Promise.all([getProjectsOverview(orgSlug), getSession()])
+      .then(([projects, session]) => {
+        if (cancelled) return;
+        const project = projects.find((candidate) => candidate.slug === projectSlug);
+        setLoaded({ key: found, project, personName: session?.user.name ?? session?.user.email ?? null });
+      })
+      // The screen works without the project: it is only a way back.
+      .catch((err: unknown) => {
+        console.warn('could not read the project of the account screen', err);
+        if (!cancelled) setLoaded({ key: found, personName: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [orgSlug, projectSlug]);
+
+  const cameFrom = loaded?.key === key ? loaded : undefined;
+  return { loading: key !== null && !cameFrom, cameFrom };
+}
+
 export function OrgShell(): ReactElement {
   const { orgSlug } = useParams<{ orgSlug: string }>();
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const [organizations, setOrganizations] = useState<OrganizationSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const isAccountScreen = ACCOUNT_PATH.test(localizePath(pathname, 'es'));
+  const { loading, cameFrom } = useCameFrom(orgSlug, isAccountScreen ? new URLSearchParams(search).get(PROJECT_PARAM) : null);
 
   useEffect(() => {
     let cancelled = false;
@@ -94,7 +139,7 @@ export function OrgShell(): ReactElement {
     return <LoadErrorPage message={error} />;
   }
 
-  if (!organizations) {
+  if (!organizations || loading) {
     return <LoadingState label={routeShellMessages().loadingOrgs} />;
   }
 
@@ -158,6 +203,15 @@ export function OrgShell(): ReactElement {
     );
   }
 
+  const context: OrgShellContext = { orgSlug: currentOrg.slug, organizations, currentOrg, accountProject: cameFrom?.project };
+  if (cameFrom?.project) {
+    return (
+      <AppShell data={shellDataFor(currentOrg, cameFrom.project, cameFrom.personName)}>
+        <Outlet context={context} />
+      </AppShell>
+    );
+  }
+
   return (
     <div className={styles.shell}>
       <header className={styles.header}>
@@ -181,7 +235,7 @@ export function OrgShell(): ReactElement {
         </nav>
       </header>
       <main className={styles.content}>
-        <Outlet context={{ orgSlug: currentOrg.slug, organizations, currentOrg } satisfies OrgShellContext} />
+        <Outlet context={context} />
       </main>
     </div>
   );

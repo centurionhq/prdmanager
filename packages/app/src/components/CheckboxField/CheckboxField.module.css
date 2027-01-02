@@ -22,6 +22,11 @@
   cursor: pointer;
 }
 
+.row:has(:disabled),
+.box:disabled {
+  cursor: default;
+}
+
 .box:focus-visible {
   outline: none;
   box-shadow: var(--focus-ring);

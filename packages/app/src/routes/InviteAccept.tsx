@@ -42,6 +42,7 @@ export function InviteAccept(): ReactElement {
   const [password, setPassword] = useState('');
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [changingLanguage, setChangingLanguage] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [accepted, setAccepted] = useKeptOnLanguageChange(`invite.accepted:${id}`, false);
 
@@ -185,10 +186,10 @@ export function InviteAccept(): ReactElement {
             </>
           )}
           <FormError message={error} />
-          <button type="submit" className={styles.primaryButton} disabled={submitting}>
+          <button type="submit" className={styles.primaryButton} disabled={submitting || changingLanguage}>
             {acceptLabel}
           </button>
-          <LanguageBlock hint={!isSignedIn} disabled={submitting} />
+          <LanguageBlock hint={!isSignedIn} disabled={submitting} onBusyChange={setChangingLanguage} />
         </div>
       </form>
     </div>

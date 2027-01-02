@@ -31,9 +31,8 @@ const FULL_SETTINGS = {
   hash_algo_version: 2,
 };
 
-function renderAjustesGeneral(overrides: Record<string, unknown> = {}) {
+function renderAjustesGeneral(overrides: Record<string, unknown> = {}, context = makeProjectShellContext('admin')) {
   const settings = projectSettingsSchema.parse({ ...FULL_SETTINGS, ...overrides });
-  const context = makeProjectShellContext('admin');
   const project = makeProjectOverview({ ...context.project, settings });
   const router = createMemoryRouter(
     [
@@ -58,6 +57,14 @@ describe('AjustesGeneral', () => {
 
     expect(screen.getByText('Web')).toBeTruthy();
     expect(screen.getByLabelText('Rama por defecto')).toHaveProperty('value', 'main');
+  });
+
+  it('is read-only, with no save, without permission to manage the project settings', () => {
+    renderAjustesGeneral({}, makeProjectShellContext('member', 'editor'));
+
+    expect(screen.queryByRole('button', { name: 'Guardar cambios' })).toBeNull();
+    expect(screen.getByLabelText('Rama por defecto').closest('fieldset')).toHaveProperty('disabled', true);
+    expect(screen.getByText('Solo quienes administran el proyecto pueden cambiar estos datos.')).toBeTruthy();
   });
 
   it('saves a new default branch', async () => {

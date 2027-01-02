@@ -15,6 +15,7 @@ import { LanguageBlock } from '../components/LanguagePicker/LanguageBlock.js';
 import { useKeptOnLanguageChange } from '../components/LanguagePicker/use-kept-on-language-change.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useFocusOnChange } from '../hooks/use-focus-on-change.js';
+import { useIsSignedIn } from '../hooks/use-is-signed-in.js';
 import styles from '../styles/auth.module.css';
 import { accessMessages } from './access.messages.js';
 
@@ -27,6 +28,8 @@ function Brand(): ReactElement {
 
 function RequestResetForm(): ReactElement {
   const t = accessMessages();
+  const [changingLanguage, setChangingLanguage] = useState(false);
+  const signedIn = useIsSignedIn();
   const [email, setEmail] = useKeptOnLanguageChange('reset.email', '');
   const [touched, setTouched] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -69,7 +72,7 @@ function RequestResetForm(): ReactElement {
             </h1>
             <p className={styles.statusBody}>{t.reset.checkEmail(email)}</p>
           </div>
-          <LanguageBlock hint />
+          <LanguageBlock hint={!signedIn} />
         </div>
       </div>
     );
@@ -105,7 +108,7 @@ function RequestResetForm(): ReactElement {
             )}
           </div>
           <FormError message={error} />
-          <button type="submit" className={styles.primaryButton} disabled={submitting}>
+          <button type="submit" className={styles.primaryButton} disabled={submitting || changingLanguage}>
             {t.reset.sendLink}
           </button>
           <div className={styles.actions}>
@@ -113,7 +116,7 @@ function RequestResetForm(): ReactElement {
               {t.backToSignIn}
             </Link>
           </div>
-          <LanguageBlock hint disabled={submitting} />
+          <LanguageBlock hint={!signedIn} disabled={submitting} onBusyChange={setChangingLanguage} />
         </div>
       </form>
     </div>
@@ -122,6 +125,8 @@ function RequestResetForm(): ReactElement {
 
 function CompleteResetForm({ token }: { token: string }): ReactElement {
   const t = accessMessages();
+  const [changingLanguage, setChangingLanguage] = useState(false);
+  const signedIn = useIsSignedIn();
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [touched, setTouched] = useState(false);
@@ -165,7 +170,7 @@ function CompleteResetForm({ token }: { token: string }): ReactElement {
           <Link to="/login" className={styles.primaryButton}>
             {t.reset.signIn}
           </Link>
-          <LanguageBlock hint />
+          <LanguageBlock hint={!signedIn} />
         </div>
       </div>
     );
@@ -221,10 +226,10 @@ function CompleteResetForm({ token }: { token: string }): ReactElement {
             )}
           </div>
           <FormError message={error} />
-          <button type="submit" className={styles.primaryButton} disabled={submitting}>
+          <button type="submit" className={styles.primaryButton} disabled={submitting || changingLanguage}>
             {t.reset.save}
           </button>
-          <LanguageBlock hint disabled={submitting} />
+          <LanguageBlock hint={!signedIn} disabled={submitting} onBusyChange={setChangingLanguage} />
         </div>
       </form>
     </div>

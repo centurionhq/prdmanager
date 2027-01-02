@@ -21,6 +21,7 @@ import { LanguageBlock } from '../components/LanguagePicker/LanguageBlock.js';
 import { useKeptOnLanguageChange } from '../components/LanguagePicker/use-kept-on-language-change.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { useFocusOnChange } from '../hooks/use-focus-on-change.js';
+import { useIsSignedIn } from '../hooks/use-is-signed-in.js';
 import { getLocale } from '../i18n/index.js';
 import { applyAccountLocale, chooseBrowserLocale } from '../lib/account-locale.js';
 import styles from '../styles/auth.module.css';
@@ -249,6 +250,8 @@ interface TotpStepProps {
 
 function TotpStep({ code, onCodeChange, onSubmit, error, submitting }: TotpStepProps): ReactElement {
   const t = accessMessages();
+  const [changingLanguage, setChangingLanguage] = useState(false);
+  const signedIn = useIsSignedIn();
   // Moves focus to this step's own heading so a screen-reader user is told the form changed instead of
   // silently landing in a code input with no context (Phase 3 UI/a11y review, HIGH finding).
   const headingRef = useFocusOnChange<HTMLHeadingElement>('totp');
@@ -276,10 +279,10 @@ function TotpStep({ code, onCodeChange, onSubmit, error, submitting }: TotpStepP
             />
           </div>
           <FormError message={error} />
-          <button type="submit" className={styles.primaryButton} disabled={submitting}>
+          <button type="submit" className={styles.primaryButton} disabled={submitting || changingLanguage}>
             {t.login.verify}
           </button>
-          <LanguageBlock hint disabled={submitting} />
+          <LanguageBlock hint={!signedIn} disabled={submitting} onBusyChange={setChangingLanguage} />
         </div>
       </form>
     </div>
@@ -303,6 +306,8 @@ interface RequestStepProps {
 
 function RequestStep(props: RequestStepProps): ReactElement {
   const t = accessMessages();
+  const [changingLanguage, setChangingLanguage] = useState(false);
+  const signedIn = useIsSignedIn();
   const { orgSlug, email, name, message, emailInvalid, error, submitting } = props;
   const headingRef = useFocusOnChange<HTMLHeadingElement>('request');
   return (
@@ -369,10 +374,10 @@ function RequestStep(props: RequestStepProps): ReactElement {
             </span>
           </div>
           <FormError message={error} />
-          <button type="submit" className={styles.primaryButton} disabled={submitting}>
+          <button type="submit" className={styles.primaryButton} disabled={submitting || changingLanguage}>
             {t.login.send}
           </button>
-          <LanguageBlock hint disabled={submitting} />
+          <LanguageBlock hint={!signedIn} disabled={submitting} onBusyChange={setChangingLanguage} />
         </div>
       </form>
     </div>
@@ -381,6 +386,7 @@ function RequestStep(props: RequestStepProps): ReactElement {
 
 function RequestSentStep({ orgSlug, onBack }: { orgSlug: string; onBack: () => void }): ReactElement {
   const t = accessMessages();
+  const signedIn = useIsSignedIn();
   const headingRef = useFocusOnChange<HTMLHeadingElement>('request-sent');
   return (
     <div className={styles.page}>
@@ -399,7 +405,7 @@ function RequestSentStep({ orgSlug, onBack }: { orgSlug: string; onBack: () => v
           <button type="button" className={styles.secondaryButton} onClick={onBack}>
             {t.backToSignIn}
           </button>
-          <LanguageBlock hint />
+          <LanguageBlock hint={!signedIn} />
         </div>
       </form>
     </div>

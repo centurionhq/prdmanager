@@ -23,7 +23,11 @@
   cursor: pointer;
 }
 
-.plate:hover {
+.plate:disabled {
+  cursor: default;
+}
+
+.plate:hover:not(:disabled) {
   border-color: var(--cianotipo);
 }
 

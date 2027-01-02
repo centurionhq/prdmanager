@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -24,6 +24,13 @@ describe('ResetPassword', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Mandar enlace' }));
     expect(await screen.findByText(/email válido/)).toBeTruthy();
     expect(requestReset).not.toHaveBeenCalled();
+  });
+
+  it('says the language stays in this browser only to who is signed out', async () => {
+    vi.spyOn(client, 'getSession').mockResolvedValue({ user: { id: 'u1', email: 'a@example.test', name: 'A' } });
+    renderAt('/reset-password');
+
+    await waitFor(() => expect(screen.queryByText(/en este navegador/)).toBeNull());
   });
 
   it('sends a request with redirectTo pointed at this same page and shows a generic confirmation', async () => {
