@@ -92,7 +92,8 @@ pub struct Critique {
 pub struct Phases {
     /// `PRDM_DESIGN_EFFORT_PLAN`.
     pub plan: ReasoningEffort,
-    /// `PRDM_DESIGN_EFFORT_WRITE`: screens, patches and corrections.
+    /// `PRDM_DESIGN_EFFORT_WRITE`: screens, patches and corrections. No reasoning by default: measured
+    /// against the provider, `low` still spent most of the cap thinking and was cut.
     pub write: ReasoningEffort,
     /// `PRDM_DESIGN_EFFORT_CRITIQUE`.
     pub critique: ReasoningEffort,
@@ -104,7 +105,7 @@ impl Default for Phases {
     fn default() -> Self {
         Self {
             plan: ReasoningEffort::High,
-            write: ReasoningEffort::Low,
+            write: ReasoningEffort::None,
             critique: ReasoningEffort::Low,
             max_output: 48_000,
         }
@@ -645,6 +646,14 @@ async fn run_job<L: Llm>(
 #[cfg(test)]
 mod tests {
     use super::DESIGNER_RULES;
+
+    #[test]
+    fn screens_are_written_without_reasoning_unless_told_otherwise() {
+        let phases = super::Phases::default();
+        assert_eq!(phases.write, prdm_agent::ReasoningEffort::None);
+        assert_eq!(phases.plan, prdm_agent::ReasoningEffort::High);
+        assert_eq!(phases.max_output, 48_000);
+    }
 
     #[test]
     fn the_designer_is_told_to_fit_a_narrow_phone() {

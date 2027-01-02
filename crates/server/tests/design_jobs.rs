@@ -317,6 +317,7 @@ async fn the_life_of_design_jobs() {
     let (status, events) = run(&pool, &queue, short.id, &llm, None).await;
     assert_eq!(status, "failed", "{events:?}");
     let code = queue.find(short.id).await.unwrap().unwrap().error_code;
+    // Planned at high effort; the plan is asked again without reasoning.
     assert_eq!(code.as_deref(), Some("output_cut_twice"));
     assert_eq!(
         *llm.efforts.lock().unwrap(),
