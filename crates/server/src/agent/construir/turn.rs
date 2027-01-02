@@ -16,8 +16,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use prdm_agent::{
-    begin_turn, sse_frame, Caller, FinishReason, Hooks, Limits, Message, Meter, Metered, Prepared,
-    Signal, TurnDeps, TurnGuard,
+    begin_turn, sse_frame, Caller, Event, FinishReason, Hooks, Limits, Message, Meter, Metered,
+    Prepared, Signal, Transcript as _, TurnDeps, TurnGuard,
 };
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
@@ -288,6 +288,65 @@ async fn answer(
     }
 }
 
+/// Leaves `card` as the pending one and returns the event that shows it.
+async fn leave_card(scope: &Scope, card: Value) -> Result<Value, ApiError> {
+    let mut tx = scope.state.tenant(&scope.access.org_id).await?;
+    sqlx::query("UPDATE agent_conversations SET card = $2 WHERE id = $1")
+        .bind(scope.conversation)
+        .bind(&card)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(json!({ "type": "card", "card": card }))
+}
+
+/// A turn the server answers alone: what the person confirmed and its words are saved and streamed, with
+/// no model asked and no quota taken.
+async fn queued(
+    scope: &Scope,
+    transcript: &Transcript,
+    made: Result<Effect, ApiError>,
+    reply: &str,
+    ready: oneshot::Sender<Result<(), ApiError>>,
+    frames: mpsc::UnboundedSender<String>,
+) {
+    let saved = async {
+        let effect = made?;
+        let mut opening = effect.opening;
+        if let Some(card) = effect.card {
+            opening.push(leave_card(scope, card).await?);
+        }
+        let said = [
+            Message::user(effect.message.message),
+            Message::assistant(reply),
+        ];
+        transcript
+            .append(&said, Some(FinishReason::Stop))
+            .await
+            .map_err(|error| ApiError::internal(error.0))?;
+        Ok::<_, ApiError>(opening)
+    };
+    let opening = match saved.await {
+        Ok(opening) => opening,
+        Err(error) => {
+            let _ = ready.send(Err(error));
+            return;
+        }
+    };
+    let _ = ready.send(Ok(()));
+    let events = opening.into_iter().map(Event::Custom).chain([
+        Event::MessageStart,
+        Event::Token { text: reply.into() },
+        Event::Done {
+            finish_reason: FinishReason::Stop,
+        },
+    ]);
+    for event in events {
+        let _ = frames.send(sse_frame(&event));
+    }
+    transcript.touch().await;
+}
+
 /// `prepareConstruirTurn`.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 async fn prepare(
@@ -364,6 +423,7 @@ async fn prepare(
     }
     let design_scope = (info.scope.is_some() || info.ambiguous).then(|| DesignScope {
         design_id: info.scope.map(|id| id.to_string()),
+        implicit: said.target.is_none(),
     });
     let info = design::Info {
         files: said.files.clone(),
@@ -392,14 +452,7 @@ async fn prepare(
     let mut opening = effect.opening;
     if let Some(card) = effect.card {
         // The next card of the errand: the turn only talks about it.
-        let mut tx = state.tenant(&access.org_id).await?;
-        sqlx::query("UPDATE agent_conversations SET card = $2 WHERE id = $1")
-            .bind(scope.conversation)
-            .bind(&card)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
-        opening.push(json!({ "type": "card", "card": card }));
+        opening.push(leave_card(scope, card).await?);
         scope.design.talk_only();
     }
     Ok(Prepared {
@@ -486,6 +539,22 @@ async fn run(
         signal: guard.signal.clone(),
         side,
     };
+    if let Asked::Card { card, answer: with } = &asked {
+        if let Some(reply) = cards::queued_reply(card, with) {
+            let by = cards::Answering {
+                state: &state,
+                access: &access,
+                conversation: conversation.id,
+                slug: &scope.org_slug,
+                limits: shared.settings.limits,
+            };
+            let Asked::Card { card, answer: with } = asked else {
+                unreachable!("just matched")
+            };
+            let made = answer(by, parts, &conversation, card, with).await;
+            return queued(&scope, &transcript, made, reply, ready, frames).await;
+        }
+    }
     let prepared = async {
         let effect = match asked {
             Asked::Message(message) => Effect {

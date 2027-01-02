@@ -379,6 +379,7 @@ impl Info {
             &access.org_id,
             std::sync::Arc::new(NativeScreens),
         );
+        let jobs = self.jobs(state, access).await?;
         let mut designs = Vec::new();
         for Own {
             id,
@@ -397,9 +398,34 @@ impl Info {
                     .map(|lock| json!({ "screen": lock.path, "elementId": lock.element_id }))
                     .collect();
             }
+            if let Some((_, status, error)) = jobs.iter().find(|(design, ..)| design == id) {
+                design["job"] = json!({ "status": status });
+                if let Some(error) = error {
+                    design["job"]["error"] = error.as_str().into();
+                }
+            }
             designs.push(design);
         }
         Ok((designs.into(), selected))
+    }
+
+    /// The newest generation job of each design: its state and, when it failed, why.
+    async fn jobs(
+        &self,
+        state: &AppState,
+        access: &ProjectAccess,
+    ) -> Result<Vec<(Uuid, String, Option<String>)>, ApiError> {
+        let ids: Vec<Uuid> = self.designs.iter().map(|design| design.id).collect();
+        let mut tx = state.tenant(&access.org_id).await?;
+        Ok(sqlx::query_as(
+            "SELECT DISTINCT ON (design_id) design_id, status::text, error_code FROM agent_jobs \
+             WHERE org_id = $1 AND design_id = ANY($2) AND kind = 'design' \
+             ORDER BY design_id, created_at DESC",
+        )
+        .bind(&access.org_id)
+        .bind(ids)
+        .fetch_all(&mut *tx)
+        .await?)
     }
 }
 

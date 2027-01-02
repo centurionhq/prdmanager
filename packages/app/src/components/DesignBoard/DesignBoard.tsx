@@ -60,7 +60,8 @@ export interface DesignBoardProps {
   readonly designs: readonly BoardDesign[];
   /** The one screen that takes input, as `frameKey`. */
   readonly active: string | null;
-  readonly onActive: (key: string | null) => void;
+  /** `clicked` when the person clicked the screen, not when they moved to it. */
+  readonly onActive: (key: string | null, clicked?: boolean) => void;
   /** The element chosen in the active screen. */
   readonly highlight: string | null;
   /** Takes the view to a screen; `at` tells one request from the next. */
@@ -366,9 +367,9 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
     onActive(null);
   }
 
-  function activate(key: string): void {
+  function activate(key: string, clicked?: boolean): void {
     shown.current = null;
-    onActive(key);
+    onActive(key, clicked);
     // The cover goes away with its focus: the board keeps the keyboard, so Escape releases.
     pane?.focus({ preventScroll: true });
   }
@@ -600,7 +601,7 @@ export function DesignBoard({ designs, active, onActive, highlight, goTo, onLive
                     locked={box.key === active ? layer?.locked : undefined}
                     link={box.key === active ? layer?.link : undefined}
                     animate={box.key === active ? animate : undefined}
-                    onActivate={() => activate(box.key)}
+                    onActivate={() => activate(box.key, true)}
                     onFocus={() => reveal(box, coverOf(box.key))}
                     onRetry={() => onRetry(box.key)}
                     onMessage={(message, place) => receive(box, message, place)}

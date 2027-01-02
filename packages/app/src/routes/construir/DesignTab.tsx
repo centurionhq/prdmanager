@@ -55,6 +55,9 @@ export interface BoardSelection {
   readonly element: SelectedElement | null;
   /** The slide of a deck that is chosen (SDD-154 F5-21). */
   readonly slide?: { readonly id: string; readonly number: number };
+  /** The person clicked this screen or element, so the next message is about it (SDD-192). Opening,
+   * navigating or viewing a version chooses without it; sending consumes it. */
+  readonly picked?: boolean;
 }
 
 /** What a click and a drag on the board do (canvas `Construir-Lienzo*.dc.html`). */
@@ -217,16 +220,16 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     const slide = slideOf(designId, path, slideId);
     return frameKey(designId, slide ? slidePath(path, slide.id) : path);
   };
-  const selectionAt = (designId: string, path: string, slideId?: string, element: SelectedElement | null = null): BoardSelection => {
+  const selectionAt = (designId: string, path: string, slideId?: string, element: SelectedElement | null = null, picked = false): BoardSelection => {
     const slide = slideOf(designId, path, slideId);
-    return { designId, path, element, ...(slide ? { slide: { id: slide.id, number: slide.number } } : {}) };
+    return { designId, path, element, ...(slide ? { slide: { id: slide.id, number: slide.number } } : {}), ...(picked && { picked }) };
   };
   const chosenSlide = selection ? slideOf(selection.designId, selection.path, selection.slide?.id) : undefined;
   const active = selection ? keyOf(selection.designId, selection.path, selection.slide?.id) : null;
   // A deck chosen by its file, or whose slides moved, ends up with a slide and its current number.
   useEffect(() => {
     if (!selection || !chosenSlide || (selection.slide?.id === chosenSlide.id && selection.slide.number === chosenSlide.number)) return;
-    onSelection(selectionAt(selection.designId, selection.path, chosenSlide.id, selection.element));
+    onSelection(selectionAt(selection.designId, selection.path, chosenSlide.id, selection.element, selection.picked));
   }, [selection, chosenSlide?.id, chosenSlide?.number]);
 
   const wantedKey = goTo ? (({ designId, path, slide }) => keyOf(designId, path, slide))(partsOf(goTo.key)) : null;
@@ -320,8 +323,11 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
     onChanged,
     onWritten: steps.note,
     onReselect: (id) => onSelection({ ...selection!, element: { elementId: id, label: selectedElement({ type: 'select', elementId: id, tag: 'ul', text: '', session: '' }).label } }),
-    onAsk,
-    onGone: () => onSelection({ ...selection!, element: null }),
+    onAsk: () => {
+      onSelection({ ...selection!, picked: true });
+      onAsk();
+    },
+    onGone: () => onSelection({ ...selection!, element: null, picked: false }),
     mark: onElement ? elementMark(news) : undefined,
     inspecting: inspecting && panel === null,
     onInspect: inspect,
@@ -449,7 +455,8 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
   const source = useLoad(layersOpen ? `${chosen.id}:${chosen.revision}:${selection!.path}` : null, async () => layersOf((await getDesignFile(orgSlug, projectSlug, chosen!.id, selection!.path)).content));
   // What is shown is kept while the same screen is read again.
   const rows: readonly Layer[] = layersOpen && source.dataKey?.startsWith(`${chosen.id}:`) && source.dataKey.endsWith(`:${selection!.path}`) ? (source.data ?? []) : [];
-  const pickLayer = (path: string, designId: string, row: Layer | undefined): void => onSelection(selectionAt(designId, path, slideHolding(designId, row?.id)?.id, row ? { elementId: row.id, label: row.label } : null));
+  const pickLayer = (path: string, designId: string, row: Layer | undefined, picked = false): void =>
+    onSelection(selectionAt(designId, path, slideHolding(designId, row?.id)?.id, row ? { elementId: row.id, label: row.label } : null, picked));
 
   const asked = useRef(0);
   useEffect(() => {
@@ -544,7 +551,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
             rows={rows}
             selected={elementId ?? null}
             onSelect={(row) => {
-              pickLayer(selection!.path, chosen.id, rows.find((layer) => layer.id === row.id));
+              pickLayer(selection!.path, chosen.id, rows.find((layer) => layer.id === row.id), true);
               // On a phone the sheet covers what was just picked.
               if (isMobile) setLayered(null);
             }}
@@ -619,11 +626,11 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
           generating: jobs.some((job) => job.designId === design.id && !isDesignJobFinished(job.status)),
         }))}
         active={active}
-        onActive={(key) => {
+        onActive={(key, clicked) => {
           if (key === null) return onSelection(null);
-          if (key === active) return;
+          if (key === active && !clicked) return;
           const { designId, path, slide } = partsOf(key);
-          onSelection(selectionAt(designId, path, slide));
+          onSelection(selectionAt(designId, path, slide, null, clicked));
         }}
         highlight={selection?.element?.elementId ?? null}
         goTo={boardGoTo}
@@ -639,7 +646,7 @@ export function DesignTab({ orgSlug, projectSlug, designs, jobs, selection, onSe
             : undefined
         }
         // An element of an earlier version is not something to ask a change about.
-        onSelectElement={(designId, path, element, slideId) => onSelection(selectionAt(designId, path, slideId, readOnly || viewing?.designId === designId ? null : element))}
+        onSelectElement={(designId, path, element, slideId) => onSelection(selectionAt(designId, path, slideId, readOnly || viewing?.designId === designId ? null : element, true))}
         onNavigate={(designId, path) => {
           onSelection(selectionAt(designId, path));
           onGoTo(keyOf(designId, path));

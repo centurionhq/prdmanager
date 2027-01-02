@@ -11,6 +11,7 @@ mod routes;
 pub(crate) mod schema;
 mod store;
 mod tools;
+mod unpublished;
 mod uploads;
 
 pub(crate) use document::sections;
