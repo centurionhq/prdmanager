@@ -56,10 +56,16 @@ pub(super) struct TurnBlock {
 #[serde(rename_all = "camelCase")]
 pub(super) struct DesignScope {
     pub(super) design_id: Option<String>,
+    /// The person pointed at no design: it is only the one there is.
+    #[serde(default)]
+    pub(super) implicit: bool,
 }
 
 fn scope_line(scope: &DesignScope) -> String {
     match &scope.design_id {
+        Some(design) if scope.implicit => format!(
+            "The only design of this conversation, {design}, is available: its shared styles can be changed with set_design_tokens. The person attached no design, so do not take their message to be about it unless they say so."
+        ),
         Some(design) => format!(
             "The active design is {design}: its shared styles can be changed with set_design_tokens."
         ),

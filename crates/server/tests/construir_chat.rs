@@ -255,6 +255,12 @@ async fn the_turn_says_how_the_job_of_each_design_stands() {
     let block = turn_block(&setup);
     assert!(block.contains(r#""job":{"status":"queued"}"#), "{block}");
 
+    // The only design, once it has screens, is offered and not taken as the subject.
+    assert!(!block.contains("attached no design"), "{block}");
+    sqlx::query("UPDATE design_projects SET revision = 1")
+        .execute(&setup.pool)
+        .await
+        .unwrap();
     sqlx::query("UPDATE agent_jobs SET status = 'failed', error_code = 'provider_error'")
         .execute(&setup.pool)
         .await
@@ -265,4 +271,6 @@ async fn the_turn_says_how_the_job_of_each_design_stands() {
         block.contains(r#""job":{"status":"failed","error":"provider_error"}"#),
         "{block}"
     );
+    assert!(block.contains("is available"), "{block}");
+    assert!(block.contains("attached no design"), "{block}");
 }

@@ -423,6 +423,7 @@ async fn prepare(
     }
     let design_scope = (info.scope.is_some() || info.ambiguous).then(|| DesignScope {
         design_id: info.scope.map(|id| id.to_string()),
+        implicit: said.target.is_none(),
     });
     let info = design::Info {
         files: said.files.clone(),

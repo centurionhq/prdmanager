@@ -301,6 +301,8 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
             // The picture of what was marked goes with the message, for people (WO-1074).
             if (shots.length > 0) await capture(id, shots);
           });
+          // What was attached goes with one message.
+          if (context) onRemoveContext();
           onClearMarks();
           onSection(null);
         }}
@@ -349,12 +351,11 @@ function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: Wo
   const exporting = useExports(orgSlug, projectSlug, designs.designs, revision);
   const [activeTab, setActiveTab] = useState(DOCUMENT_TAB);
   const [selection, setSelection] = useState<BoardSelection | null>(null);
-  const [contextRemoved, setContextRemoved] = useState(false);
   const [section, setSection] = useState<string | null>(null);
   const chosen = activeTab === DESIGN_TAB ? designs.designs.find((design) => design.id === selection?.designId) : undefined;
   // Its conversation is another one: asking this agent about it would find nothing.
   const foreign = chosen !== undefined && designs.foreign.includes(chosen.id);
-  const context: DesignContext | null = chosen && !foreign && !contextRemoved ? { designId: chosen.id, title: chosen.title, path: selection!.path, element: selection!.element, slide: selection!.slide?.number } : null;
+  const context: DesignContext | null = chosen && !foreign && selection?.picked ? { designId: chosen.id, title: chosen.title, path: selection!.path, element: selection!.element, slide: selection!.slide?.number } : null;
   /** The design the person asked to see from its finished job; `at` tells one request from the next. */
   const [openRequest, setOpenRequest] = useState<{ designId: string; panel?: 'versions'; at: number } | null>(null);
   const designsSeen = useRef(false);
@@ -418,15 +419,14 @@ function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: Wo
 
   function changeTab(tab: string): void {
     setActiveTab(tab);
-    setContextRemoved(false);
     setRemovedSystem(null);
     // A message is about one thing: moving to a design leaves the document section behind.
     if (tab !== DOCUMENT_TAB) setSection(null);
   }
 
-  function select(selected: BoardSelection | null): void {
-    setSelection(selected);
-    setContextRemoved(false);
+  /** The chosen screen stays chosen; it just stops going with the message. */
+  function unpick(): void {
+    setSelection((now) => (now?.picked ? { ...now, picked: false } : now));
   }
 
   function useAsContext(title: string): void {
@@ -500,7 +500,6 @@ function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: Wo
   function askInChat(): void {
     setView('chat');
     setExpanded(false);
-    setContextRemoved(false);
     setFocusRequest((n) => n + 1);
   }
 
@@ -587,7 +586,7 @@ function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: Wo
       }
       marks={marks}
       onClearMarks={() => setMarks([])}
-      onRemoveContext={() => setContextRemoved(true)}
+      onRemoveContext={unpick}
       section={section}
       onSection={setSection}
       onOpenDesign={openDesign}
@@ -660,7 +659,7 @@ function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: Wo
     ) : null;
   const imported = state.card?.kind === 'confirm' && state.card.action === 'create_imported_design' && conversation.conversationId ? state.card : null;
   const board = designs.available ? (
-    <CanvasTabs note={foreign ? t.foreignDesign : null} orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} present={state.present} onMoved={setMoved} onHand={(text, byPerson) => conversation.note(byPerson ? t.handNote(personName, text) : text, byPerson ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} marks={marks} onMarks={setMarks} viewing={viewing} onViewing={setViewing} comparing={comparing} onComparing={setComparing} version={state.version} approval={state.approval} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} catalog={
+    <CanvasTabs note={foreign ? t.foreignDesign : null} orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={setSelection} openRequest={openRequest} work={state.designWork} layers={state.layers} present={state.present} onMoved={setMoved} onHand={(text, byPerson) => conversation.note(byPerson ? t.handNote(personName, text) : text, byPerson ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} marks={marks} onMarks={setMarks} viewing={viewing} onViewing={setViewing} comparing={comparing} onComparing={setComparing} version={state.version} approval={state.approval} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} catalog={
       <CatalogPane
         orgSlug={orgSlug}
         projectSlug={projectSlug}
