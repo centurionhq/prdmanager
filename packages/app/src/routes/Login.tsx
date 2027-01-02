@@ -22,6 +22,7 @@ import { useFocusOnChange } from '../hooks/use-focus-on-change.js';
 import { getLocale } from '../i18n/index.js';
 import { applyAccountLocale, chooseBrowserLocale } from '../lib/account-locale.js';
 import styles from '../styles/auth.module.css';
+import entry from './Login.module.css';
 import { accessMessages } from './access.messages.js';
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -160,13 +161,17 @@ export function Login(): ReactElement {
 
   return (
     <div className={styles.page}>
-      <form className={styles.card} onSubmit={handleCredentialsSubmit} noValidate>
-        <div className={styles.brand}>Centurion Factory</div>
-        <div className={styles.section}>
+      <div className={entry.card}>
+        <div className={entry.main}>
+          <div className={entry.brand}>
+            <span className={entry.mark} aria-hidden="true" />
+            Centurion Factory
+          </div>
           <div className={styles.heading}>
             <h1 className={styles.title}>{copy.title}</h1>
-            <p className={styles.subtitle}>{copy.subtitle}</p>
+            <p className={entry.lede}>{copy.subtitle}</p>
           </div>
+          <form className={styles.section} onSubmit={handleCredentialsSubmit} noValidate>
           <div className={styles.field}>
             <label htmlFor="login-email">{t.email}</label>
             <input
@@ -204,11 +209,10 @@ export function Login(): ReactElement {
           <button type="submit" className={styles.primaryButton} disabled={submitting}>
             {t.login.submit}
           </button>
-          <div className={styles.actions}>
-            <Link to="/reset-password" className={styles.link}>
-              {t.login.forgot}
-            </Link>
-          </div>
+          </form>
+          <Link to="/reset-password" className={styles.link}>
+            {t.login.forgot}
+          </Link>
           {destination ? (
             <div className={styles.accessBlock}>
               <div className={styles.accessLabel}>{t.login.noAccess}</div>
@@ -218,17 +222,17 @@ export function Login(): ReactElement {
               </button>
             </div>
           ) : null}
-          <div className={styles.accessBlock}>
-            <div className={styles.accessLabel}>{t.login.appLanguage}</div>
-            <LanguagePicker label={t.login.appLanguage} value={getLocale()} onChange={chooseBrowserLocale} />
-            <p className={styles.hint}>{t.login.languageHint}</p>
-          </div>
+          <footer className={entry.note}>{t.login.inviteOnly}</footer>
         </div>
-      </form>
-      <footer className={styles.footer}>
-        <span>{t.login.inviteOnly}</span>
-        <span>Centurion Factory</span>
-      </footer>
+        <aside className={entry.side} aria-labelledby="login-language">
+          <h2 id="login-language" className={entry.sideTitle}>
+            <span className={entry.sideMark} aria-hidden="true" />
+            {t.login.appLanguage}
+          </h2>
+          <LanguagePicker label={t.login.appLanguage} layout="list" value={getLocale()} onChange={chooseBrowserLocale} />
+          <p className={entry.note}>{t.login.languageHint}</p>
+        </aside>
+      </div>
     </div>
   );
 }

@@ -46,7 +46,7 @@ function renderView(
   { loadFacets = () => Promise.resolve(FACETS), scopeKey = 'acme/web', initialEntry = '/auditoria' } = {},
 ): ReturnType<typeof createMemoryRouter> {
   const router = createMemoryRouter(
-    [{ path: '/auditoria', element: <AuditLogView scopeKey={scopeKey} load={load} loadFacets={loadFacets} /> }],
+    [{ path: '/auditoria', element: <AuditLogView scopeKey={scopeKey} recordDescription="filas" load={load} loadFacets={loadFacets} /> }],
     { initialEntries: [initialEntry] },
   );
   render(<RouterProvider router={router} />);
@@ -72,11 +72,10 @@ describe('AuditLogView (WO-582, SDD-056)', () => {
     expect(load).toHaveBeenCalledWith(NO_FILTER);
   });
 
-  it('filters by the exact action typed, and offers to take the filter off once it is on', async () => {
+  it('filters by the exact action typed, and takes the filter off again', async () => {
     const load = loadOf({ items: [entry('a', 'document.published')], nextCursor: null });
     renderView(load);
     await screen.findByText('Documento publicado');
-    expect(screen.queryByRole('button', { name: 'Quitar filtros' })).toBeNull();
 
     await userEvent.selectOptions(screen.getByLabelText('Acción'), 'otra');
     await userEvent.type(screen.getByLabelText('Filtrar por acción'), 'drift.acknowledged');
@@ -132,7 +131,7 @@ describe('AuditLogView (WO-582, SDD-056)', () => {
           <button type="button" onClick={() => setScopeKey('acme/api')}>
             otro log
           </button>
-          <AuditLogView scopeKey={scopeKey} load={load} loadFacets={() => Promise.resolve(FACETS)} />
+          <AuditLogView scopeKey={scopeKey} recordDescription="filas" load={load} loadFacets={() => Promise.resolve(FACETS)} />
         </>
       );
     }
@@ -143,8 +142,7 @@ describe('AuditLogView (WO-582, SDD-056)', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'otro log' }));
 
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Quitar filtros' })).toBeNull());
-    expect(screen.getByLabelText('Acción')).toHaveProperty('value', '');
+    await waitFor(() => expect(screen.getByLabelText('Acción')).toHaveProperty('value', ''));
     expect(dateField('Desde').value).toBe('');
   });
 

@@ -59,8 +59,8 @@ test('cada pantalla de Ajustes muestra contenido real, en escritorio y a 375 px,
     // SDD-089 (WO-697) movió Tokens personales al nivel de cuenta: la pantalla ya no muestra la organización,
     // así que la línea que se busca es su propio subtítulo (estaba roja en main desde ese merge).
     { name: 'Tokens personales', url: () => `${project()}/tokens-personales`, heading: 'Tokens personales', level: 1, content: /Te identifican/ },
-    { name: 'Perfil', url: () => `${project()}/perfil`, heading: 'Perfil', level: 2, content: 'Email' },
-    { name: 'Auditoría del proyecto', url: () => `${project()}/auditoria`, heading: 'Auditoría', level: 2, content: 'Token de CI creado', inTable: true },
+    { name: 'Perfil', url: () => `${project()}/perfil`, heading: 'Perfil', level: 1, content: 'Correo electrónico' },
+    { name: 'Auditoría del proyecto', url: () => `${project()}/auditoria`, heading: 'Auditoría', level: 1, content: 'Token de CI creado', inTable: true },
     { name: 'Miembros de la organización', url: () => `${org()}/miembros`, heading: /^Miembros de /, level: 1, content: 'Invitaciones pendientes' },
     { name: 'Auditoría de la organización', url: () => `${org()}/auditoria`, heading: /^Auditoría de /, level: 1, content: 'Token de CI creado', inTable: true },
   ];

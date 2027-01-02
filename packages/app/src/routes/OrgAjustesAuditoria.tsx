@@ -28,7 +28,7 @@ export function OrgAjustesAuditoria(): ReactElement {
   return (
     <div className={styles.screen}>
       <PageHeader title={t.orgTitle(currentOrg.name)} subtitle={t.orgSubtitle} />
-      <AuditLogView scopeKey={orgSlug} load={(params) => getOrgAuditLog(orgSlug, params)} loadFacets={() => getOrgAuditFacets(orgSlug)} />
+      <AuditLogView scopeKey={orgSlug} recordDescription={t.orgRecordHelp} load={(params) => getOrgAuditLog(orgSlug, params)} loadFacets={() => getOrgAuditFacets(orgSlug)} />
     </div>
   );
 }

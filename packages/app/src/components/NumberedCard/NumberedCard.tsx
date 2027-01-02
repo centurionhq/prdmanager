@@ -10,17 +10,24 @@ export interface NumberedCardProps {
   readonly description?: ReactNode;
   /** The body runs edge to edge under a ruled head: for tables. */
   readonly flush?: boolean;
+  /**
+   * How the head is drawn; `ruled` (the default) has the divider under it. The others have none: `plain` has a
+   * small title (profile), `lead` a roomier card (the profile's language), `inline` puts the sentence beside the
+   * title and `stacked` puts the number over it (audit log).
+   */
+  readonly head?: 'ruled' | 'plain' | 'lead' | 'inline' | 'stacked';
   /** For a caller that names something else after the card's title. */
   readonly titleId?: string;
   readonly children: ReactNode;
 }
 
 /** The card every Ajustes screen is made of (SDD-190): number, title, one sentence and the content. */
-export function NumberedCard({ number, title, badge, description, flush = false, titleId, children }: NumberedCardProps): ReactElement {
+export function NumberedCard({ number, title, badge, description, flush = false, head = 'ruled', titleId, children }: NumberedCardProps): ReactElement {
   const generated = useId();
   const id = titleId ?? generated;
+  const className = [styles.card, flush ? styles.flush : null, head === 'ruled' ? null : styles[head]].filter(Boolean).join(' ');
   return (
-    <section className={flush ? `${styles.card} ${styles.flush}` : styles.card} aria-labelledby={id}>
+    <section className={className} aria-labelledby={id}>
       <div className={styles.head}>
         <div className={styles.titleRow}>
           {number ? (
