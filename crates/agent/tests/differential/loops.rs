@@ -237,7 +237,6 @@ async fn a_whole_turn_of_the_agent_loop() {
         finish("length"),
         usage(900),
     ]);
-    let all_thought = ok(vec![think, finish("length"), usage(900)]);
     let broke = json!({"status": 402, "chunks": []});
     let big = format!("{{\"text\":\"{}\"}}", "ñ<x".repeat(9_000));
     let none = json!({});
@@ -247,13 +246,6 @@ async fn a_whole_turn_of_the_agent_loop() {
             "tools then answer",
             json!([tools, answer()]),
             none.clone(),
-            None,
-            "stop",
-        ),
-        (
-            "cut, goes on",
-            json!([cut, all_thought, answer()]),
-            json!({"maxContinuations": 2}),
             None,
             "stop",
         ),

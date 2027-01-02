@@ -15,6 +15,8 @@ pub enum FinishReason {
     Interrupted,
     Error,
     Truncated,
+    /// A cut answer, and the retry was cut too.
+    TruncatedTwice,
     AwaitingUser,
 }
 

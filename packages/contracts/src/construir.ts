@@ -329,7 +329,7 @@ export const construirDocumentEditSchema = z.object({
 });
 export type ConstruirDocumentEdit = z.infer<typeof construirDocumentEditSchema>;
 
-export const construirFinishReasonSchema = z.enum(['stop', 'max_iterations', 'token_budget_exceeded', 'aborted', 'interrupted', 'error', 'truncated', 'awaiting_user']);
+export const construirFinishReasonSchema = z.enum(['stop', 'max_iterations', 'token_budget_exceeded', 'aborted', 'interrupted', 'error', 'truncated', 'truncated_twice', 'awaiting_user']);
 export type ConstruirFinishReason = z.infer<typeof construirFinishReasonSchema>;
 
 const toolCallSchema = z.object({ id: z.string(), name: z.string(), argumentsJson: z.string() });

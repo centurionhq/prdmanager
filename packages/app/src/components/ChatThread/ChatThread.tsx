@@ -69,6 +69,7 @@ function finishEnding(reason: ConstruirFinishReason): Ending | undefined {
     token_budget_exceeded: { title: t.budget, body: t.savedAskToGoOn, action: t.goOn },
     max_iterations: { title: t.steps, body: t.savedAskToGoOn, action: t.goOn },
     truncated: { title: t.truncated, body: t.maxLength, action: t.goOn },
+    truncated_twice: { title: t.truncated, body: t.maxLength, action: t.goOn },
     aborted: { title: t.aborted, body: t.saved, action: t.goOnFromHere },
     interrupted: { title: t.interrupted, body: t.restarted, action: t.goOnFromHere },
     error: { title: t.interrupted, body: t.saved, action: chatMessages().retry },

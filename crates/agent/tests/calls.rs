@@ -3,9 +3,9 @@
 use std::{collections::VecDeque, sync::Mutex};
 
 use prdm_agent::{
-    run_agent_loop, Abort, CallOptions, ChatRequest, Event, Hooks, Limits, Llm, LlmEvent,
-    LlmFinish, LoopInput, LoopResult, Message, Meter, ReasoningEffort, Signal, ToolDefinition,
-    ToolError, ToolSpec, Tools,
+    run_agent_loop, Abort, CallOptions, ChatRequest, Event, FinishReason, Hooks, Limits, Llm,
+    LlmEvent, LlmFinish, LoopInput, LoopResult, Message, Meter, ReasoningEffort, Signal,
+    ToolDefinition, ToolError, ToolSpec, Tools,
 };
 use serde_json::Value;
 
@@ -164,5 +164,34 @@ async fn a_tool_call_is_told_as_soon_as_it_starts() {
     assert_eq!(
         serde_json::to_value(&events[1]).unwrap(),
         serde_json::json!({"type": "tool_call_start", "id": "c1", "name": "echo"})
+    );
+}
+
+#[tokio::test]
+async fn a_cut_answer_is_retried_once_without_reasoning_and_then_goes_on() {
+    let llm = Scripted::new([
+        answer(LlmFinish::Length),
+        answer(LlmFinish::Stop),
+        answer(LlmFinish::Stop),
+    ]);
+
+    let (result, _) = run(&llm, &Phased, continuing(4)).await;
+
+    assert_eq!(result.finish_reason, FinishReason::Stop);
+    let asked = llm.asked.lock().unwrap();
+    assert_eq!(asked[1].effort, Some(ReasoningEffort::None));
+}
+
+#[tokio::test]
+async fn two_cuts_in_a_row_stop_the_turn_with_their_own_reason() {
+    let llm = Scripted::new([answer(LlmFinish::Length), answer(LlmFinish::Length)]);
+
+    let (result, events) = run(&llm, &(), continuing(4)).await;
+
+    assert_eq!(result.finish_reason, FinishReason::TruncatedTwice);
+    assert_eq!(llm.asked.lock().unwrap().len(), 2);
+    assert_eq!(
+        serde_json::to_value(events.last()).unwrap(),
+        serde_json::json!({"type": "done", "finishReason": "truncated_twice"})
     );
 }
