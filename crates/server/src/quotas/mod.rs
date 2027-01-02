@@ -3,9 +3,12 @@
 //! settled when the work ends. Both counters are shared with Node.
 
 use chrono::{NaiveDate, Utc};
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 
 use crate::store::tenant;
+
+mod job;
+pub use job::{reservation_event, settle_ended, settle_job};
 
 /// Which quota of the organization the work spends against.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -136,11 +139,25 @@ pub async fn reconcile(
     bucket: Bucket,
     breakdown: Breakdown,
 ) -> Result<(), sqlx::Error> {
+    let mut tx = tenant(pool, org).await?;
+    reconcile_in(&mut tx, org, reserved, spent, day, bucket, breakdown).await?;
+    tx.commit().await
+}
+
+/// [`reconcile`] within a transaction of the organization.
+async fn reconcile_in(
+    conn: &mut PgConnection,
+    org: &str,
+    reserved: i64,
+    spent: i64,
+    day: NaiveDate,
+    bucket: Bucket,
+    breakdown: Breakdown,
+) -> Result<(), sqlx::Error> {
     let delta = spent - reserved;
     if delta == 0 && breakdown == Breakdown::default() {
         return Ok(());
     }
-    let mut tx = tenant(pool, org).await?;
     sqlx::query(
         "UPDATE llm_usage SET total_tokens = total_tokens + $1::bigint, cache_hit_tokens = cache_hit_tokens + $2::bigint, \
          cache_miss_tokens = cache_miss_tokens + $3::bigint, reasoning_tokens = reasoning_tokens + $4::bigint, updated_at = now() \
@@ -153,14 +170,14 @@ pub async fn reconcile(
     .bind(org)
     .bind(day)
     .bind(bucket.as_str())
-    .execute(&mut *tx)
+    .execute(&mut *conn)
     .await?;
     sqlx::query("UPDATE llm_global_usage SET total_tokens = total_tokens + $1::bigint, updated_at = now() WHERE usage_date = $2")
         .bind(delta)
         .bind(day)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
-    tx.commit().await
+    Ok(())
 }
 
 /// What the organization has spent of `day`, as `(chat, design)`.

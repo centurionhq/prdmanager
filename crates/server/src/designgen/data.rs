@@ -2,9 +2,11 @@
 
 use std::collections::BTreeMap;
 
+use serde_json::Value;
 use sqlx::{types::Json, PgPool};
 use uuid::Uuid;
 
+use crate::design::REVISION_EVENT;
 use crate::{permissions::ProjectRole, store::tenant};
 
 /// The role the person has in the project now; `None` if they see it no more.
@@ -90,6 +92,27 @@ pub(crate) async fn revisions(
     .await
 }
 
+/// Saves what the screens share with the design, and gives back what it had.
+pub(crate) async fn save_contract(
+    pool: &PgPool,
+    org: &str,
+    design: Uuid,
+    contract: &Value,
+) -> sqlx::Result<Option<Value>> {
+    let mut tx = tenant(pool, org).await?;
+    let before: Option<Value> = sqlx::query_scalar(
+        "UPDATE design_projects d SET contract = $2 \
+         FROM (SELECT id, contract FROM design_projects WHERE id = $1 FOR UPDATE) old \
+         WHERE d.id = old.id RETURNING old.contract",
+    )
+    .bind(design)
+    .bind(contract)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(before)
+}
+
 pub(crate) async fn current_revision(pool: &PgPool, org: &str, design: Uuid) -> sqlx::Result<i32> {
     let mut tx = tenant(pool, org).await?;
     sqlx::query_scalar("SELECT revision FROM design_projects WHERE id = $1")
@@ -136,9 +159,77 @@ pub(crate) async fn files_of(
     Ok(found)
 }
 
+/// The version of `path` that a job may write anew: it created it, and nobody else changed it since. A
+/// screen that was there before is not the job's for having patched it, its menu among other things.
+pub(crate) async fn own_version(
+    pool: &PgPool,
+    org: &str,
+    design: Uuid,
+    job: Uuid,
+    path: &str,
+) -> sqlx::Result<Option<i32>> {
+    let mut tx = tenant(pool, org).await?;
+    let history: Vec<(bool, Option<i32>)> = sqlx::query_as(
+        "SELECT EXISTS (SELECT 1 FROM agent_job_events e WHERE e.job_id = $2 \
+           AND e.data->>'type' = $4 AND (e.data->>'number')::int = r.number), \
+         (SELECT (f->>'version')::int FROM jsonb_array_elements(r.files) f WHERE f->>'path' = $3) \
+         FROM design_revisions r WHERE r.design_id = $1 ORDER BY r.number",
+    )
+    .bind(design)
+    .bind(job)
+    .bind(path)
+    .bind(REVISION_EVENT)
+    .fetch_all(&mut *tx)
+    .await?;
+    Ok(owned(&history))
+}
+
+/// Of the revisions in order, whether each is the job's and the version the file had in it.
+fn owned(history: &[(bool, Option<i32>)]) -> Option<i32> {
+    let (mut before, mut existed, mut created) = (None, false, false);
+    for &(ours, version) in history {
+        if version != before {
+            if ours {
+                created |= !existed;
+            } else if created {
+                return None;
+            }
+        }
+        existed |= version.is_some();
+        before = version;
+    }
+    before.filter(|_| created)
+}
+
 pub(crate) fn borrowed(files: &BTreeMap<String, String>) -> Vec<(&str, &str)> {
     files
         .iter()
         .map(|(path, content)| (path.as_str(), content.as_str()))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::owned;
+
+    #[test]
+    fn a_job_owns_what_it_created_until_someone_else_changes_it() {
+        assert_eq!(
+            owned(&[(true, Some(1)), (true, Some(2)), (false, Some(2))]),
+            Some(2)
+        );
+        // A person's edit is not the job's again because the job patched on top of it.
+        assert_eq!(
+            owned(&[(true, Some(1)), (false, Some(2)), (true, Some(3))]),
+            None
+        );
+        // What was there before the job stays so: a patch of its menu, or even writing it again
+        // after taking it out, creates nothing.
+        assert_eq!(owned(&[(false, Some(1)), (true, Some(2))]), None);
+        assert_eq!(
+            owned(&[(false, Some(1)), (true, None), (true, Some(2))]),
+            None
+        );
+        assert_eq!(owned(&[(false, Some(1))]), None);
+    }
 }

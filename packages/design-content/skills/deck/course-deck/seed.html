@@ -61,6 +61,13 @@ ul { padding-left: var(--space-6); }
 .figure { font-family: var(--font-mono); font-size: clamp(2rem, 6vw, 2.75rem); }
 @page { size: 16in 9in; margin: 0; }
 @media print { body { display: block; padding: 0; } .slide { width: 100%; border: 0; break-after: page; } }
+/* a 375px phone: nothing wider than the screen */
+@media (max-width: 30rem) {
+  body { overflow-wrap: anywhere; }
+  h1 { font-size: var(--text-xl); }
+  .cols { grid-template-columns: minmax(0, 1fr); }
+  body { padding: var(--space-2); } .slide { aspect-ratio: auto; min-height: 14rem; }
+}
 </style>
 </head>
 <body>

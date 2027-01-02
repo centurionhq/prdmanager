@@ -1,6 +1,7 @@
 //! What a turn knows of the designs it is about (`construir/turn.ts`, `design-scope.ts`,
-//! `element-target.ts`) and the tools it gets for them. The model never chooses the design, the screen
-//! or the element it changes.
+//! `element-target.ts`) and the tools it gets for them. The model never chooses the screen or the element
+//! it changes, nor the design when the person marked one or there is only one: with several and none
+//! marked, it says which of them the person named (`use_design`).
 
 pub(super) mod approved;
 mod canvas;
@@ -108,10 +109,12 @@ pub(super) struct Element {
 #[derive(Default)]
 pub(super) struct Info {
     pub(super) designs: Vec<Own>,
-    /// The design whose shared styles and source this turn may change.
+    /// The one the person marked, or the only one with screens.
     pub(super) scope: Option<Uuid>,
     /// There are several and the person chose none.
     pub(super) ambiguous: bool,
+    /// Of those, the one the person named in words.
+    pub(super) picked: Mutex<Option<Uuid>>,
     pub(super) element: Option<Element>,
     /// What the person asked: the summary of the revisions.
     pub(super) request: String,
@@ -120,6 +123,28 @@ pub(super) struct Info {
 }
 
 impl Info {
+    /// The design whose shared styles and source this turn may change.
+    pub(super) fn active(&self) -> Option<Uuid> {
+        self.scope
+            .or_else(|| *self.picked.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+
+    /// Takes the one the person named, among those of this conversation that have screens.
+    fn pick(&self, design: Option<Uuid>) -> Result<&Own, ToolError> {
+        let found = self
+            .designs
+            .iter()
+            .find(|own| Some(own.id) == design && own.revision > 0)
+            .ok_or_else(|| {
+                refused(
+                    "unknown_design",
+                    "this conversation has no design with screens under that id; ask the person which one they mean",
+                )
+            })?;
+        *self.picked.lock().unwrap_or_else(PoisonError::into_inner) = Some(found.id);
+        Ok(found)
+    }
+
     /// The deck the turn is about: the one selected, or the only one there is.
     fn deck(&self) -> Option<Uuid> {
         let decks: Vec<Uuid> = self
@@ -129,7 +154,7 @@ impl Info {
             .map(|design| design.id)
             .collect();
         match self
-            .scope
+            .active()
             .or_else(|| self.element.as_ref().map(|element| element.design))
         {
             Some(pointed) => decks.into_iter().find(|id| *id == pointed),
@@ -153,7 +178,10 @@ impl Info {
                 "compare_with_approved",
             ]);
         }
-        if self.scope.is_some() {
+        if self.ambiguous {
+            names.push("use_design");
+        }
+        if self.active().is_some() {
             names.extend([
                 "list_design_tokens",
                 "set_design_tokens",
@@ -162,7 +190,7 @@ impl Info {
                 "edit_design_source",
             ]);
         }
-        if self.scope.is_some() || self.element.is_some() {
+        if self.active().is_some() || self.element.is_some() {
             names.push("show_layers");
         }
         if self.deck().is_some() {
@@ -217,11 +245,11 @@ impl DesignTurn {
         self.talk_only.get().is_some()
     }
 
-    pub(super) fn specs(&self) -> impl Iterator<Item = &'static prdm_agent::ToolDefinition> {
-        let names = self.info.get().map_or_else(Vec::new, Info::tools);
-        names
-            .into_iter()
-            .filter_map(|name| SHARED.design_tools.iter().find(|tool| tool.name == name))
+    /// Whether a tool of the designs has something to work on in this turn.
+    pub(super) fn applies(&self, name: &str) -> bool {
+        self.info
+            .get()
+            .is_some_and(|info| info.tools().contains(&name))
     }
 
     fn progress(&self, status: &str) -> Option<Value> {
@@ -379,6 +407,7 @@ impl Info {
             &access.org_id,
             std::sync::Arc::new(NativeScreens),
         );
+        let jobs = self.jobs(state, access).await?;
         let mut designs = Vec::new();
         for Own {
             id,
@@ -397,9 +426,34 @@ impl Info {
                     .map(|lock| json!({ "screen": lock.path, "elementId": lock.element_id }))
                     .collect();
             }
+            if let Some((_, status, error)) = jobs.iter().find(|(design, ..)| design == id) {
+                design["job"] = json!({ "status": status });
+                if let Some(error) = error {
+                    design["job"]["error"] = error.as_str().into();
+                }
+            }
             designs.push(design);
         }
         Ok((designs.into(), selected))
+    }
+
+    /// The newest generation job of each design: its state and, when it failed, why.
+    async fn jobs(
+        &self,
+        state: &AppState,
+        access: &ProjectAccess,
+    ) -> Result<Vec<(Uuid, String, Option<String>)>, ApiError> {
+        let ids: Vec<Uuid> = self.designs.iter().map(|design| design.id).collect();
+        let mut tx = state.tenant(&access.org_id).await?;
+        Ok(sqlx::query_as(
+            "SELECT DISTINCT ON (design_id) design_id, status::text, error_code FROM agent_jobs \
+             WHERE org_id = $1 AND design_id = ANY($2) AND kind = 'design' \
+             ORDER BY design_id, created_at DESC",
+        )
+        .bind(&access.org_id)
+        .bind(ids)
+        .fetch_all(&mut *tx)
+        .await?)
     }
 }
 
@@ -467,6 +521,14 @@ impl ConstruirTools {
         Ok(())
     }
 
+    fn use_design(&self, input: &Value) -> Result<Value, ToolError> {
+        let named = input["designId"]
+            .as_str()
+            .and_then(|id| Uuid::parse_str(id).ok());
+        let design = self.info()?.pick(named)?;
+        Ok(json!({ "designId": design.id, "title": design.title, "kind": design.kind }))
+    }
+
     /// One of the design tools of this turn; `None` for a name that is not one.
     pub(super) async fn design_tool(
         &self,
@@ -474,6 +536,7 @@ impl ConstruirTools {
         input: &Value,
     ) -> Option<Result<Value, ToolError>> {
         Some(match name {
+            "use_design" => self.use_design(input),
             "list_design_comments" => self.list_design_comments().await,
             "propose_send_comments" => self.propose_send_comments(input).await,
             "show_design_version" => self.show_design_version(input).await,
@@ -509,10 +572,11 @@ impl ConstruirTools {
     }
 }
 
-/// The specs of the design tools, made as those of the rest.
+/// The specs of the design tools, made as those of the rest. All of them, whatever the turn is about: a
+/// list that changed with it would change the head of every call, and none of it would be read from the
+/// cache. Which of them work is judged when they are called.
 pub(super) fn specs(
-    turn: &DesignTurn,
     spec: fn(&prdm_agent::ToolDefinition) -> ToolSpec,
-) -> Vec<ToolSpec> {
-    turn.specs().map(spec).collect()
+) -> impl Iterator<Item = ToolSpec> {
+    SHARED.design_tools.iter().map(spec)
 }

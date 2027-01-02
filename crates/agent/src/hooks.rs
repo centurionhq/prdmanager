@@ -2,7 +2,7 @@ use std::future::{ready, Future};
 
 use serde_json::Value;
 
-use crate::{event::FinishReason, message::Message, signal::Signal};
+use crate::{event::FinishReason, llm::CallOptions, message::Message, signal::Signal};
 
 /// Told what a turn has produced so far, before a tool runs and after each one.
 pub trait Checkpoint: Send + Sync {
@@ -17,6 +17,11 @@ impl Checkpoint for () {
 
 /// What a route adds to a turn. Every method does nothing by default; `()` is a turn with none.
 pub trait Hooks: Send + Sync {
+    /// Asked before each call of the loop, counted from zero: its phase, effort and output cap.
+    fn call_options(&self, _call: u32) -> CallOptions {
+        CallOptions::default()
+    }
+
     /// The tool that does the same check as [`Hooks::verify`], when the model calls it itself.
     fn check_tool(&self) -> Option<&str> {
         None

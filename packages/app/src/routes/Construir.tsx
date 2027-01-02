@@ -58,6 +58,8 @@ import { useSystemCanvas } from './construir/system/use-system-canvas.js';
 import { useSystemStudio, type SystemStudio } from './construir/system/use-system-studio.js';
 import { useConversation, type MessageExtra, type UseConversation } from './construir/use-conversation.js';
 import { useDesigns, type UseDesigns } from './construir/use-designs.js';
+import { usePoll } from './construir/use-poll.js';
+import { exceedsQueue } from '../components/QuestionCard/DesignsCard.js';
 import { useProjectShellContext } from './ProjectShell.js';
 import { construirMessages } from './construir/construir.messages.js';
 
@@ -225,11 +227,12 @@ interface ChatProps {
 
 /** The design jobs, in the thread where they were asked for. */
 function DesignJobs({ designs, onOpen }: { readonly designs: UseDesigns; readonly onOpen: (designId: string) => void }): ReactElement {
-  const actions = { onCancel: designs.cancel, onRetry: designs.retry, onDismiss: designs.dismiss, onOpen };
+  const actions = { onCancel: designs.cancel, onRetry: designs.retry, onDismiss: designs.dismiss, onSettle: designs.settle, onOpen };
   return (
     <>
       {designs.disabledReason !== null ? <JobStatus title="" job={null} disabledReason={designs.disabledReason} {...actions} /> : null}
-      {designs.jobs.map((job) => (
+      {/* In the order they were asked, as the conversation reads. */}
+      {[...designs.jobs].reverse().map((job) => (
         <JobStatus key={job.id} title={designs.designs.find((design) => design.id === job.designId)?.title ?? construirMessages().design} job={job} {...actions} />
       ))}
     </>
@@ -247,6 +250,15 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
     answer(given);
   };
   const t = construirMessages();
+  const many = state.card?.kind === 'confirm' && state.card.action === 'generate_design' && state.card.alsoDesigns ? state.card : null;
+  // The room left is read when the card arrives, and again while the card waits for the queue.
+  useEffect(() => {
+    if (many) designs.reload();
+  }, [many?.id]);
+  usePoll(many !== null && exceedsQueue(many, designs.room), many?.id ?? '', async () => {
+    designs.reload();
+    return false;
+  });
   const about = !context ? t.askAnything : t.askAbout(context.element ? elementName(context.element.label).this : t.thisDesign);
   const marked = marks.length > 0;
   const placeholder = quotaSpent ? t.quotaSpent : state.busy ? t.waitOrStop : marked ? t.askAboutMarks : about;
@@ -266,7 +278,7 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
         {state.plan ? <TaskPlan plan={state.plan} stopped={state.finishReason === 'aborted' || state.finishReason === 'interrupted'} /> : null}
         <AgentChanges edits={state.edits} onUndo={undo} error={undoError} disabled={state.busy || undoing} />
         {linkedNote}
-        {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
+        {state.card ? <QuestionCard card={state.card} onAnswer={answer} disabled={state.busy} room={designs.room} /> : null}
         {state.card && isDeliveryCard(state.card) ? <DeliveryCard key={state.card.id} card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         {state.card && isContentCard(state.card) ? <ContentCard key={state.card.id} card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
         {state.card && isExchangeCard(state.card) ? <ExchangeCard key={state.card.id} card={state.card} onAnswer={answer} disabled={state.busy} /> : null}
@@ -301,6 +313,8 @@ function Chat({ conversation, designs, studio, context, onRemoveContext, section
             // The picture of what was marked goes with the message, for people (WO-1074).
             if (shots.length > 0) await capture(id, shots);
           });
+          // What was attached goes with one message.
+          if (context) onRemoveContext();
           onClearMarks();
           onSection(null);
         }}
@@ -349,12 +363,11 @@ function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: Wo
   const exporting = useExports(orgSlug, projectSlug, designs.designs, revision);
   const [activeTab, setActiveTab] = useState(DOCUMENT_TAB);
   const [selection, setSelection] = useState<BoardSelection | null>(null);
-  const [contextRemoved, setContextRemoved] = useState(false);
   const [section, setSection] = useState<string | null>(null);
   const chosen = activeTab === DESIGN_TAB ? designs.designs.find((design) => design.id === selection?.designId) : undefined;
   // Its conversation is another one: asking this agent about it would find nothing.
   const foreign = chosen !== undefined && designs.foreign.includes(chosen.id);
-  const context: DesignContext | null = chosen && !foreign && !contextRemoved ? { designId: chosen.id, title: chosen.title, path: selection!.path, element: selection!.element, slide: selection!.slide?.number } : null;
+  const context: DesignContext | null = chosen && !foreign && selection?.picked ? { designId: chosen.id, title: chosen.title, path: selection!.path, element: selection!.element, slide: selection!.slide?.number } : null;
   /** The design the person asked to see from its finished job; `at` tells one request from the next. */
   const [openRequest, setOpenRequest] = useState<{ designId: string; panel?: 'versions'; at: number } | null>(null);
   const designsSeen = useRef(false);
@@ -418,15 +431,14 @@ function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: Wo
 
   function changeTab(tab: string): void {
     setActiveTab(tab);
-    setContextRemoved(false);
     setRemovedSystem(null);
     // A message is about one thing: moving to a design leaves the document section behind.
     if (tab !== DOCUMENT_TAB) setSection(null);
   }
 
-  function select(selected: BoardSelection | null): void {
-    setSelection(selected);
-    setContextRemoved(false);
+  /** The chosen screen stays chosen; it just stops going with the message. */
+  function unpick(): void {
+    setSelection((now) => (now?.picked ? { ...now, picked: false } : now));
   }
 
   function useAsContext(title: string): void {
@@ -500,7 +512,6 @@ function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: Wo
   function askInChat(): void {
     setView('chat');
     setExpanded(false);
-    setContextRemoved(false);
     setFocusRequest((n) => n + 1);
   }
 
@@ -587,7 +598,7 @@ function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: Wo
       }
       marks={marks}
       onClearMarks={() => setMarks([])}
-      onRemoveContext={() => setContextRemoved(true)}
+      onRemoveContext={unpick}
       section={section}
       onSection={setSection}
       onOpenDesign={openDesign}
@@ -660,7 +671,7 @@ function Workspace({ conversation, onNew, onOpen, attachments, documentRef }: Wo
     ) : null;
   const imported = state.card?.kind === 'confirm' && state.card.action === 'create_imported_design' && conversation.conversationId ? state.card : null;
   const board = designs.available ? (
-    <CanvasTabs note={foreign ? t.foreignDesign : null} orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={select} openRequest={openRequest} work={state.designWork} layers={state.layers} present={state.present} onMoved={setMoved} onHand={(text, byPerson) => conversation.note(byPerson ? t.handNote(personName, text) : text, byPerson ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} marks={marks} onMarks={setMarks} viewing={viewing} onViewing={setViewing} comparing={comparing} onComparing={setComparing} version={state.version} approval={state.approval} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} catalog={
+    <CanvasTabs note={foreign ? t.foreignDesign : null} orgSlug={orgSlug} projectSlug={projectSlug} document={pane} designs={designs} studio={studio} activeTab={activeTab} onTab={changeTab} selection={selection} onSelection={setSelection} openRequest={openRequest} work={state.designWork} layers={state.layers} present={state.present} onMoved={setMoved} onHand={(text, byPerson) => conversation.note(byPerson ? t.handNote(personName, text) : text, byPerson ? 'skipped' : 'done')} expanded={expanded} onExpanded={isMobile ? undefined : setExpanded} onAsk={askInChat} unlocks={unlocks} marks={marks} onMarks={setMarks} viewing={viewing} onViewing={setViewing} comparing={comparing} onComparing={setComparing} version={state.version} approval={state.approval} exporting={exportMenu} attached={<AttachedFiles files={attachments.uploaded} />} catalog={
       <CatalogPane
         orgSlug={orgSlug}
         projectSlug={projectSlug}

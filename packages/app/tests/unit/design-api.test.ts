@@ -40,6 +40,13 @@ describe('design API (WO-943)', () => {
     await expect(api.listDesignJobs('acme', 'web', 'c')).resolves.toEqual(body);
   });
 
+  it('reads the phase, the tokens and what was saved of a job (WO-1425)', async () => {
+    const job = { ...JOB, progress: { step: 1, total: 3, label: 'x', phase: 'screen', screen: 1, screens: 2, file: 'a.html', cut: true }, usage: { used: 10, budget: 100 }, saved: ['a.html'] };
+    const body = { jobs: [job], availability: { enabled: true, reason: null }, quota: null };
+    answers(body);
+    await expect(api.listDesignJobs('acme', 'web', 'c')).resolves.toEqual(body);
+  });
+
   it('asks for the addresses of several screens in one request (WO-1127)', async () => {
     const urls = [{ path: 'a.html', url: 'https://p.example.test/a' }, { path: 'b.html', url: 'https://p.example.test/b' }];
     const call = answers({ urls, revision: 2, expiresAt: '2026-12-28T00:00:00Z' });
@@ -69,6 +76,13 @@ describe('design API (WO-943)', () => {
     await send('acme', 'web', 'j1');
     expect(call()[0]).toBe(`${BASE}/design-jobs/j1/${action}`);
     expect(call()[1]?.method).toBe('POST');
+  });
+
+  it('keeps or discards what a cancelled job wrote (WO-1427)', async () => {
+    const call = answers({});
+    await api.settleDesignJob('acme', 'web', 'j1', 'discard');
+    expect(call()[0]).toBe(`${BASE}/design-jobs/j1/written`);
+    expect(call()[1]).toMatchObject({ method: 'POST', body: JSON.stringify({ action: 'discard' }) });
   });
 
   it('rejects a swatch that is not a plain colour', async () => {

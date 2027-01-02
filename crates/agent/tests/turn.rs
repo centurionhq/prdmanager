@@ -7,8 +7,8 @@ use std::{
 };
 
 use prdm_agent::{
-    begin_turn, sse_frame, BeginError, ChatRequest, Event, FinishReason, Hooks, Limits, Llm,
-    LlmEvent, LlmFinish, Message, Meter, Prepared, Quota, QuotaError, Refused, Role, Signal,
+    begin_turn, sse_frame, BeginError, Caller, ChatRequest, Event, FinishReason, Hooks, Limits,
+    Llm, LlmEvent, LlmFinish, Message, Meter, Prepared, Quota, QuotaError, Refused, Role, Signal,
     StoreError, TokenBreakdown, ToolCall, ToolDefinition, ToolError, ToolSpec, Tools, Transcript,
     TurnDeps, Turns, Usage,
 };
@@ -169,6 +169,7 @@ async fn run(llm: &Scripted, book: &Book, signal: Signal) -> (Vec<Value>, Finish
         hooks: &Route,
         quota: book,
         transcript: book,
+        caller: Caller::default(),
         model: Some("deepseek-flash".into()),
         reservation_tokens: 160_000,
         limits: Limits::default(),
@@ -209,8 +210,8 @@ async fn a_turn_is_streamed_saved_as_it_goes_and_charged() {
         [
             "plan",
             "message_start",
-            "tool_call",
             "usage",
+            "tool_call",
             "tool_result",
             "token",
             "usage",
@@ -328,6 +329,7 @@ async fn a_turn_that_cannot_begin_keeps_no_quota() {
             hooks: &(),
             quota: &book,
             transcript: &book,
+            caller: Caller::default(),
             model: None,
             reservation_tokens: 1_000,
             limits: Limits::default(),
@@ -363,5 +365,115 @@ async fn a_transcript_that_cannot_be_saved_is_said_on_the_stream() {
             finish_reason: FinishReason::Stop
         }),
         "event: done\ndata: {\"type\":\"done\",\"finishReason\":\"stop\"}\n\n"
+    );
+}
+
+#[tokio::test]
+async fn a_turn_the_provider_failed_is_saved_as_an_error_with_what_was_said() {
+    let said = LlmEvent::Token {
+        text: "A med".into(),
+    };
+    let broke = LlmEvent::Error {
+        code: "llm_error",
+        message: "no disponible",
+    };
+    for (events, text) in [(vec![said, broke.clone()], "A med"), (vec![broke], "")] {
+        let llm = Scripted(Mutex::new([events].into()));
+        let book = Book::default();
+        let (_guard, signal) = guard_signal(&Turns::default());
+        let (events, finish) = run(&llm, &book, signal).await;
+
+        assert_eq!(finish, FinishReason::Error);
+        assert_eq!(
+            events.last().unwrap(),
+            &json!({"type": "done", "finishReason": "error"})
+        );
+        let batches = book.batches.lock().unwrap();
+        let (messages, saved) = batches.last().unwrap();
+        assert_eq!(*saved, Some(FinishReason::Error));
+        assert_eq!(messages.last().unwrap().content, text);
+    }
+}
+
+/// Keeps what it was sent.
+#[derive(Default)]
+struct Sent(Mutex<Vec<Message>>);
+
+impl Llm for Sent {
+    async fn stream_chat(
+        &self,
+        request: ChatRequest<'_>,
+        _: &Signal,
+        emit: &mut (dyn FnMut(LlmEvent) + Send),
+    ) {
+        *self.0.lock().unwrap() = request.messages.to_vec();
+        answer().into_iter().for_each(emit);
+    }
+}
+
+/// A saved edit of `id`, with how it went.
+fn edited(id: &str, ok: bool) -> [Message; 2] {
+    let text = "x".repeat(600);
+    let mut asked = Message::assistant("");
+    asked.tool_calls.push(ToolCall {
+        id: id.into(),
+        name: "edit_draft".into(),
+        arguments_json: json!({"summary": "s", "edits": [{"section": "A", "replacement": text}]})
+            .to_string(),
+    });
+    let mut result = Message::new(Role::Tool, "{}");
+    result.tool_call_id = Some(id.into());
+    result.tool_ok = Some(ok);
+    [asked, result]
+}
+
+#[tokio::test]
+async fn a_saved_edit_that_was_applied_is_resent_without_its_text() {
+    let llm = Sent::default();
+    let book = Book::default();
+    let tools = Echo::new();
+    let turns = Turns::default();
+    let (_guard, signal) = guard_signal(&turns);
+    let deps = TurnDeps {
+        llm: &llm,
+        tools: &tools,
+        hooks: &Route,
+        quota: &book,
+        transcript: &book,
+        caller: Caller::default(),
+        model: None,
+        reservation_tokens: 160_000,
+        limits: Limits::default(),
+        reasoning_effort: None,
+        signal,
+        side: Meter::default(),
+    };
+    let prior = [edited("ok", true), edited("no", false)].concat();
+    let turn = Prepared {
+        prior,
+        ..prepared()
+    };
+    let ready = begin_turn(deps, async { Ok::<_, ()>(turn) }).await;
+    ready
+        .unwrap_or_else(|_| panic!("the turn begins"))
+        .run(&mut |_| {})
+        .await;
+
+    let sent = llm.0.lock().unwrap();
+    let arguments: Vec<Value> = sent
+        .iter()
+        .flat_map(|m| &m.tool_calls)
+        .map(|call| serde_json::from_str(&call.arguments_json).unwrap())
+        .collect();
+    assert_eq!(
+        arguments[0]["edits"][0],
+        json!({"section": "A", "omittedFromHistory": {"replacement": 600}})
+    );
+    assert_eq!(
+        arguments[1]["edits"][0]["replacement"]
+            .as_str()
+            .unwrap()
+            .len(),
+        600
     );
 }

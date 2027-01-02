@@ -365,6 +365,13 @@
       "when": 1798493004000,
       "tag": "0114_user_locale",
       "breakpoints": true
+    },
+    {
+      "idx": 116,
+      "version": "7",
+      "when": 1798493006000,
+      "tag": "0116_design_contract",
+      "breakpoints": true
     }
   ]
 }

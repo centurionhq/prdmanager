@@ -138,6 +138,12 @@ export const construirCardSchema = z.union([
     sectionAnchor: z.string().min(1).max(200).optional(),
     /** The design to change; without it a new one is made. */
     designId: z.uuid().optional(),
+    /** More new designs asked on the same card (SDD-192): one design and one job each. */
+    alsoDesigns: z
+      .array(z.object({ title: construirTitleSchema, designKind: designKindSchema, brief: z.string().min(1).max(CONSTRUIR_BRIEF_MAX_LENGTH), sectionAnchor: z.string().min(1).max(200).optional() }))
+      .min(1)
+      .max(4)
+      .optional(),
   }),
   /** Two or three variants of a design, or of a new one (PRD-046 R4.8): nothing is made until the click. */
   z.object({
@@ -289,6 +295,7 @@ export const CONSTRUIR_TOOL_NAMES = [
   'read_document',
   'search_project',
   'get_node',
+  'list_documents',
   'get_feature_branch',
   'get_template',
   'validate_document',
@@ -329,7 +336,7 @@ export const construirDocumentEditSchema = z.object({
 });
 export type ConstruirDocumentEdit = z.infer<typeof construirDocumentEditSchema>;
 
-export const construirFinishReasonSchema = z.enum(['stop', 'max_iterations', 'token_budget_exceeded', 'aborted', 'interrupted', 'error', 'truncated', 'awaiting_user']);
+export const construirFinishReasonSchema = z.enum(['stop', 'max_iterations', 'token_budget_exceeded', 'aborted', 'interrupted', 'error', 'truncated', 'truncated_twice', 'awaiting_user']);
 export type ConstruirFinishReason = z.infer<typeof construirFinishReasonSchema>;
 
 const toolCallSchema = z.object({ id: z.string(), name: z.string(), argumentsJson: z.string() });
@@ -343,6 +350,8 @@ export const construirMessageSchema = z.object({
   toolName: z.string().nullable(),
   toolOk: z.boolean().nullable(),
   finishReason: construirFinishReasonSchema.nullable(),
+  /** What the model call that wrote it spent; only an agent message has it. */
+  totalTokens: z.number().int().nonnegative().nullable().optional(),
   createdAt: z.string(),
 });
 export type ConstruirMessage = z.infer<typeof construirMessageSchema>;

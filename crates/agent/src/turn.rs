@@ -12,6 +12,7 @@ use std::{
 
 use serde_json::Value;
 use tokio::time::Instant;
+use tracing::Instrument;
 
 use crate::{
     agent_loop::{run_agent_loop, Limits, LoopInput, LoopResult},
@@ -19,7 +20,7 @@ use crate::{
     fence::fence_design_context,
     history::{self, seal_replayed_history, tool_call_sequence_issues, with_valid_arguments},
     hooks::{Checkpoint, Hooks},
-    llm::{Llm, Meter, ReasoningEffort},
+    llm::{Caller, Llm, Meter, ReasoningEffort},
     message::{Message, Role, Usage},
     signal::{AbortReason, Signal},
     tools::Tools,
@@ -91,6 +92,7 @@ pub struct TurnDeps<'a, L, T, H, Q, S> {
     pub hooks: &'a H,
     pub quota: &'a Q,
     pub transcript: &'a S,
+    pub caller: Caller,
     pub model: Option<String>,
     /// Reserved, and the turn's ceiling.
     pub reservation_tokens: u64,
@@ -136,6 +138,8 @@ fn replayed(row: Message) -> Message {
         .collect();
     message.tool_call_id = row.tool_call_id;
     message.name = row.name;
+    // A call that failed keeps its arguments when the history is resent.
+    message.tool_ok = row.tool_ok;
     message.reasoning_content = row.reasoning_content;
     message
 }
@@ -255,7 +259,7 @@ async fn stream<L: Llm, T: Tools, H: Hooks, Q, S: Transcript>(
 ) -> LoopResult {
     let (hooks, signal) = (deps.hooks, deps.signal.clone());
     if !signal.aborted() {
-        if let Some(preamble) = hooks.preamble(&signal).await {
+        if let Some(preamble) = hooks.preamble(&signal).instrument(deps.caller.span()).await {
             messages.insert(messages.len() - 1, preamble);
         }
     }
@@ -265,6 +269,7 @@ async fn stream<L: Llm, T: Tools, H: Hooks, Q, S: Transcript>(
         hooks,
         checkpoint: saver,
         messages,
+        caller: deps.caller,
         model: deps.model,
         limits: Limits {
             max_tokens_per_turn: deps.reservation_tokens,
@@ -279,15 +284,12 @@ async fn stream<L: Llm, T: Tools, H: Hooks, Q, S: Transcript>(
             send(Event::Custom(event));
         }
     };
-    // The loop answers `stop` after a provider's error: how the turn ended has to remember it.
-    let mut failed = false;
     run_agent_loop(input, &mut |event| {
-        failed |= matches!(event, Event::Error { .. });
         if let Event::Done { finish_reason } = event {
             // Nothing is said after `done`: what was queued on the way to it goes first.
             send_all(hooks.drain_events());
             let how = ending(finish_reason, &signal);
-            send_all(hooks.closing_events(if failed { FinishReason::Error } else { how }));
+            send_all(hooks.closing_events(how));
             send(Event::Done { finish_reason: how });
         } else {
             send(event);
@@ -358,10 +360,10 @@ impl<L: Llm, T: Tools, H: Hooks, Q: Quota, S: Transcript> ReadyTurn<'_, L, T, H,
 
         let finish_reason = ending(result.finish_reason, &signal);
         let mut new_messages = result.new_messages;
-        // How it ended rides on a message: stopped before there was one, an empty one carries it.
+        // How it ended rides on a message: stopped or failed before there was one, an empty one carries it.
         if matches!(
             finish_reason,
-            FinishReason::Aborted | FinishReason::Interrupted
+            FinishReason::Aborted | FinishReason::Interrupted | FinishReason::Error
         ) && new_messages.is_empty()
         {
             new_messages.push(Message::assistant(""));

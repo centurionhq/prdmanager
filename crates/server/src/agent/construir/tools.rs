@@ -198,10 +198,6 @@ pub(super) struct ConstruirTools {
     pub(super) scope: Scope,
     pub(super) events: Events,
     specs: Vec<ToolSpec>,
-    /// Those of `specs` and those of the designs, once the turn knows them.
-    offered: OnceLock<Vec<ToolSpec>>,
-    /// Whether the turn gets the tools of its designs.
-    designs: bool,
 }
 
 impl ConstruirTools {
@@ -210,14 +206,17 @@ impl ConstruirTools {
         let named = |name: &&str| SHARED.tools.iter().find(|tool| tool.name == *name);
         let specs = match only {
             Some(only) => only.iter().filter_map(named).map(spec).collect(),
-            None => SHARED.tools.iter().map(spec).collect(),
+            None => SHARED
+                .tools
+                .iter()
+                .map(spec)
+                .chain(design::specs(spec))
+                .collect(),
         };
         Self {
             scope,
             events,
             specs,
-            offered: OnceLock::new(),
-            designs: only.is_none(),
         }
     }
 
@@ -361,6 +360,12 @@ impl ConstruirTools {
     async fn propose_design(&self, input: &Value) -> Result<Value, ToolError> {
         let mut card = input.clone();
         if !input["designId"].is_null() {
+            if !input["alsoDesigns"].is_null() {
+                return Err(refused(
+                    "invalid_arguments",
+                    "alsoDesigns only goes with new designs: change one design per card",
+                ));
+            }
             // A change is confirmed against the real name of the design.
             let design = self.listed_one(&input["designId"]).await.map_err(|_| {
                 refused(
@@ -709,21 +714,19 @@ impl ConstruirTools {
 
 impl Tools for ConstruirTools {
     fn specs(&self) -> &[ToolSpec] {
-        if self.scope.design.talks_only() {
-            return &[];
-        }
-        self.offered.get_or_init(|| {
-            let mut offered = self.specs.clone();
-            if self.designs {
-                offered.extend(design::specs(&self.scope.design, spec));
-            }
-            offered
-        })
+        &self.specs
     }
 
     async fn run(&self, name: &str, arguments: Value) -> Result<Value, ToolError> {
         let spec = self.specs().iter().find(|s| s.definition.name == name);
         let spec = spec.ok_or_else(|| failed("unknown tool"))?;
+        let of_designs = SHARED.design_tools.iter().any(|tool| tool.name == name);
+        if self.scope.design.talks_only() || (of_designs && !self.scope.design.applies(name)) {
+            return Err(refused(
+                "not_available_now",
+                "this tool does not work in this turn: it has no design of this conversation, or no screen or element the person selected, for it to work on. With several designs and none marked, call use_design first",
+            ));
+        }
         let schema = &spec.definition.parameters;
         let arguments = if matches!(
             name,

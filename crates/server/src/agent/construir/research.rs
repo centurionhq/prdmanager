@@ -211,11 +211,14 @@ async fn run<L: Llm>(
             tools: &definitions,
             max_tokens: MAX_COMPLETION_TOKENS,
             reasoning_effort: Some(ReasoningEffort::Low),
+            phase: None,
+            attempt: 1,
         };
         llm.stream_chat(request, signal, &mut |event| match event {
             LlmEvent::Token { text } => content.push_str(&text),
             LlmEvent::Reasoning { text, .. } => reasoning.push_str(&text),
             LlmEvent::ToolCall { tool_call } => calls.push(tool_call),
+            LlmEvent::ToolCallStart { .. } => {}
             LlmEvent::Usage(usage) => reported = Some(usage.total_tokens),
             LlmEvent::Error { .. } => failed = true,
             LlmEvent::Done { finish_reason } => failed |= finish_reason == LlmFinish::Aborted,

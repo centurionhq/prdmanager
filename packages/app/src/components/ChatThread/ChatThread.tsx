@@ -5,6 +5,7 @@ import { Button } from '../Button/Button';
 import { MarkdownPreview } from '../MarkdownPreview';
 import styles from './ChatThread.module.css';
 import { chatMessages } from '../chat.messages.js';
+import { formatNumber } from '../../i18n/format.js';
 
 export interface ChatThreadProps {
   readonly items: ConstruirState['items'];
@@ -69,6 +70,7 @@ function finishEnding(reason: ConstruirFinishReason): Ending | undefined {
     token_budget_exceeded: { title: t.budget, body: t.savedAskToGoOn, action: t.goOn },
     max_iterations: { title: t.steps, body: t.savedAskToGoOn, action: t.goOn },
     truncated: { title: t.truncated, body: t.maxLength, action: t.goOn },
+    truncated_twice: { title: t.truncated, body: t.maxLength, action: t.goOn },
     aborted: { title: t.aborted, body: t.saved, action: t.goOnFromHere },
     interrupted: { title: t.interrupted, body: t.restarted, action: t.goOnFromHere },
     error: { title: t.interrupted, body: t.saved, action: chatMessages().retry },
@@ -122,6 +124,9 @@ const Item = memo(function Item({ item, conflict }: { readonly item: ThreadItem;
         <span>{said.text}</span>
       </p>
     );
+  }
+  if (item.kind === 'spent') {
+    return <p className={styles.spent}>{chatMessages().spent(formatNumber(item.turn), formatNumber(item.total))}</p>;
   }
   if (item.kind === 'activity') {
     return (

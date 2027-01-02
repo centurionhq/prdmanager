@@ -2,13 +2,17 @@
 //! iterations or the budget run out, or the turn is aborted.
 
 use serde_json::{json, Value};
+use tracing::Instrument;
 
 use crate::{
     event::{Event, FinishReason},
     fence::{fence_untrusted, tool_result},
     history::{self, estimate_tokens, ResendStep, BYTES_PER_TOKEN},
     hooks::{Checkpoint, Hooks},
-    llm::{metered_call, ChatRequest, Llm, LlmEvent, LlmFinish, Meter, ReasoningEffort},
+    llm::{
+        metered_call, CallOptions, CallRecord, Caller, ChatRequest, Llm, LlmEvent, LlmFinish,
+        Meter, ReasoningEffort,
+    },
     message::{utf16_len, Message, ToolCall, ToolDefinition, Usage},
     signal::Signal,
     tools::{dispatch, Tools},
@@ -22,6 +26,7 @@ const DEFAULT_MAX_COMPLETION_TOKENS: u64 = 8_000;
 const FINAL_ANSWER_HEADROOM_TOKENS: u64 = 40_000;
 const FINAL_ANSWER_MAX_COMPLETION_TOKENS: u64 = 16_000;
 const FINAL_ANSWER_INSTRUCTION: &str = "No quedan herramientas disponibles en este turno: no intentes llamar ninguna, en ninguna forma. Respondé ahora, con lo que ya averiguaste, y decí explícitamente qué quedó sin verificar.";
+const NO_CALLS_INSTRUCTION: &str = "En este turno no se puede llamar ninguna herramienta: no intentes llamar ninguna, en ninguna forma. Contestá en texto.";
 const CONTINUE_INSTRUCTION: &str = "Tu respuesta anterior se cortó por el límite de salida. Seguí donde quedaste, sin repetir lo ya hecho, y escribí los archivos en partes más chicas.";
 const VERIFICATION_NOTE: &str = "Verificación automática del servidor, no la escribió la persona: escribiste en el documento y no revisaste qué falta para publicarlo. Este es el resultado; tenelo en cuenta antes de decir que está listo.";
 
@@ -43,9 +48,15 @@ pub struct Limits {
     pub pinned_messages: usize,
     pub resend_step: Option<ResendStep>,
     pub wrap_up: Option<WrapUp>,
-    /// How many times an answer cut by the output limit is asked to go on.
+    /// How many times in the turn an answer cut by the output limit is asked to go on, without reasoning.
+    /// Never twice in a row: a retry that is cut too ends the turn.
     pub max_continuations: u32,
     pub continue_instruction: String,
+    /// Whether running out of iterations asks for one last answer without tools: off where nobody
+    /// reads what the model says.
+    pub closing_answer: bool,
+    /// With less than this left of the turn's budget, the last answer is asked for without tools.
+    pub final_answer_headroom: u64,
 }
 
 impl Default for Limits {
@@ -60,6 +71,8 @@ impl Default for Limits {
             wrap_up: None,
             max_continuations: 0,
             continue_instruction: CONTINUE_INSTRUCTION.into(),
+            closing_answer: true,
+            final_answer_headroom: FINAL_ANSWER_HEADROOM_TOKENS,
         }
     }
 }
@@ -71,6 +84,7 @@ pub struct LoopInput<'a, L, T, H, C> {
     pub checkpoint: &'a C,
     /// The whole conversation, ending with this turn's message from the person.
     pub messages: Vec<Message>,
+    pub caller: Caller,
     /// Stamped on the assistant messages; never sent to the provider.
     pub model: Option<String>,
     pub limits: Limits,
@@ -139,7 +153,8 @@ pub async fn run_agent_loop<L: Llm, T: Tools, H: Hooks, C: Checkpoint>(
         wrote: false,
         reviewed: false,
     };
-    let finish_reason = state.iterate(emit).await;
+    let span = state.input.caller.span();
+    let finish_reason = state.iterate(emit).instrument(span).await;
     emit(Event::Done { finish_reason });
     LoopResult {
         charged_tokens: state.meter.tokens() + state.input.side.tokens(),
@@ -161,6 +176,8 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
         messages: &[Message],
         tools: &[ToolDefinition],
         max_tokens: u64,
+        options: CallOptions,
+        attempt: u32,
         emit: &mut Emit<'_>,
     ) -> Reply {
         let mut reply = Reply {
@@ -175,10 +192,14 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
             messages,
             tools,
             max_tokens,
-            reasoning_effort: self.input.reasoning_effort,
+            reasoning_effort: options.reasoning_effort.or(self.input.reasoning_effort),
+            phase: options.phase,
+            attempt,
         };
-        let offers_tools = !tools.is_empty();
-        metered_call(
+        let offers_tools = !tools.is_empty() && !options.no_tool_calls;
+        // Told once the call is over, when all its record is known, and before what it asked to run.
+        let mut asked = vec![];
+        let record = metered_call(
             self.input.llm,
             request,
             &self.input.signal,
@@ -188,25 +209,23 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
                     reply.text.push_str(&text);
                     emit(Event::Token { text });
                 }
+                LlmEvent::ToolCallStart { id, name } => {
+                    if offers_tools {
+                        emit(Event::ToolCallStart { id, name });
+                    }
+                }
                 // A call with no tools offered has nothing to run: it is not even shown.
                 LlmEvent::ToolCall { tool_call } => {
                     if offers_tools {
                         reply.calls.push(tool_call.clone());
-                        emit(Event::ToolCall { tool_call });
+                        asked.push(Event::ToolCall { tool_call });
                     }
                 }
                 LlmEvent::Reasoning { chars, text } => {
                     reply.reasoning.push_str(&text);
                     emit(Event::Reasoning { chars });
                 }
-                LlmEvent::Usage(usage) => {
-                    reply.usage = Some(usage);
-                    emit(Event::Usage {
-                        prompt_tokens: usage.prompt_tokens,
-                        completion_tokens: usage.completion_tokens,
-                        total_tokens: usage.total_tokens,
-                    });
-                }
+                LlmEvent::Usage(usage) => reply.usage = Some(usage),
                 LlmEvent::Error { code, message } => {
                     reply.failed = true;
                     emit(Event::Error {
@@ -218,6 +237,19 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
             },
         )
         .await;
+        if let Some(usage) = reply.usage {
+            emit(Event::Usage {
+                prompt_tokens: usage.prompt_tokens,
+                completion_tokens: usage.completion_tokens,
+                total_tokens: usage.total_tokens,
+                call: CallRecord {
+                    agent: self.input.caller.agent,
+                    turn: self.input.caller.id.clone(),
+                    ..record
+                },
+            });
+        }
+        asked.into_iter().for_each(emit);
         reply
     }
 
@@ -237,6 +269,15 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
     fn keep(&mut self, message: Message) {
         self.history.push(message.clone());
         self.new_messages.push(message);
+    }
+
+    /// What the person already read is part of the conversation. A half-made call is not.
+    fn keep_partial(&mut self, text: String) {
+        if !text.is_empty() {
+            let mut message = Message::assistant(text);
+            message.model.clone_from(&self.input.model);
+            self.new_messages.push(message);
+        }
     }
 
     fn answer(&mut self, call: &ToolCall, result_json: String, ok: bool, emit: &mut Emit<'_>) {
@@ -272,12 +313,15 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
         let limits = self.input.limits.clone();
         let mut continuations = 0;
         let mut wrapping_up = false;
-        for _ in 0..limits.max_iterations {
+        // The call about to be made is the retry of a cut answer.
+        let mut retrying = false;
+        for call in 0..limits.max_iterations {
             if self.input.signal.aborted() {
                 return FinishReason::Aborted;
             }
-            if self.left() < FINAL_ANSWER_HEADROOM_TOKENS {
-                return self.final_answer(emit).await;
+            if self.left() < limits.final_answer_headroom {
+                let reason = FinishReason::TokenBudgetExceeded;
+                return self.final_answer(reason, retrying, emit).await;
             }
             // Said before the tools go, so what is half made can still be finished.
             if let Some(wrap_up) = limits
@@ -298,30 +342,33 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
             let definitions = serde_json::to_string(&self.definitions).unwrap_or_default();
             let prompt = utf16_len(&definitions).div_ceil(BYTES_PER_TOKEN)
                 + resend.iter().map(estimate_tokens).sum::<u64>();
+            let mut options = self.input.hooks.call_options(call);
+            if retrying {
+                // Reasoning spends the same output limit the answer was cut by.
+                options.reasoning_effort = Some(ReasoningEffort::None);
+            }
             // The room to write never shrinks below the default as the history grows.
-            let max_tokens = limits
-                .max_completion_tokens
+            let max_tokens = options
+                .max_tokens
+                .unwrap_or(limits.max_completion_tokens)
                 .min(DEFAULT_MAX_COMPLETION_TOKENS.max(self.left().saturating_sub(prompt)));
-            let reply = self
-                .call(&resend, &self.definitions, max_tokens, emit)
-                .await;
+            let attempt = 1 + u32::from(retrying);
+            let reply = self.step(resend, max_tokens, options, attempt, emit).await;
             self.used += reply.usage.map_or(0, |u| u.total_tokens);
 
-            if reply.failed {
-                return FinishReason::Stop;
-            }
-            if self.aborted(&reply) {
-                // What the person already read is part of the conversation. A half-made call is not.
-                if !reply.text.is_empty() {
-                    let mut message = Message::assistant(reply.text);
-                    message.model.clone_from(&self.input.model);
-                    self.new_messages.push(message);
-                }
-                return FinishReason::Aborted;
+            if reply.failed || self.aborted(&reply) {
+                self.keep_partial(reply.text);
+                return if reply.failed {
+                    FinishReason::Error
+                } else {
+                    FinishReason::Aborted
+                };
             }
 
             let cut = reply.finish == Some(LlmFinish::Length);
-            let goes_on = cut && continuations < limits.max_continuations;
+            let cut_twice = cut && retrying;
+            let goes_on = cut && !cut_twice && continuations < limits.max_continuations;
+            retrying = goes_on;
             // An answer that was all reasoning leaves nothing to keep or to resend.
             if !goes_on || !reply.text.is_empty() || !reply.calls.is_empty() {
                 let mut message = self.assistant(&reply);
@@ -335,17 +382,16 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
                 self.keep(message);
             }
             if cut {
-                for call in &reply.calls {
-                    let result = json!({"error": "output_cut", "message": "the answer was cut by the output limit; this call was not run"}).to_string();
-                    self.answer(call, result, false, emit);
-                }
-                self.input.checkpoint.save(&self.new_messages).await;
+                self.refuse_cut(&reply.calls, emit).await;
             }
             if goes_on {
                 continuations += 1;
                 self.history
                     .push(Message::user(limits.continue_instruction.clone()));
                 continue;
+            }
+            if cut_twice {
+                return FinishReason::TruncatedTwice;
             }
             if cut {
                 return FinishReason::Truncated;
@@ -357,7 +403,20 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
                 return finish;
             }
         }
-        FinishReason::MaxIterations
+        if !limits.closing_answer {
+            return FinishReason::MaxIterations;
+        }
+        self.final_answer(FinishReason::MaxIterations, retrying, emit)
+            .await
+    }
+
+    /// The calls of a cut answer are answered, not run: their arguments may be half written.
+    async fn refuse_cut(&mut self, calls: &[ToolCall], emit: &mut Emit<'_>) {
+        for call in calls {
+            let result = json!({"error": "output_cut", "message": "the answer was cut by the output limit; this call was not run"}).to_string();
+            self.answer(call, result, false, emit);
+        }
+        self.input.checkpoint.save(&self.new_messages).await;
     }
 
     /// Runs what the model asked for; `Some` ends the turn.
@@ -408,7 +467,11 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
         for call in calls {
             let result_json: Value = json!({"skipped": true, "message": "not run: the turn is waiting for the person to answer"});
             let result_json = result_json.to_string();
-            self.new_messages.push(tool_result(call, &result_json));
+            // It did not run, so a later turn must not take its arguments for written.
+            self.new_messages.push(Message {
+                tool_ok: Some(false),
+                ..tool_result(call, &result_json)
+            });
             emit(Event::ToolResult {
                 tool_call: call.clone(),
                 result_json,
@@ -418,8 +481,72 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
         }
     }
 
-    /// One more call with no tools offered, so the model can only answer with what it gathered.
-    async fn final_answer(&mut self, emit: &mut Emit<'_>) -> FinishReason {
+    /// One call of the loop, as its options ask.
+    async fn step(
+        &self,
+        mut resend: Vec<Message>,
+        max_tokens: u64,
+        options: CallOptions,
+        attempt: u32,
+        emit: &mut Emit<'_>,
+    ) -> Reply {
+        if options.no_tool_calls {
+            resend.push(Message::user(NO_CALLS_INSTRUCTION));
+            return self
+                .answer_in_words(&resend, max_tokens, options, attempt, emit)
+                .await;
+        }
+        let tools = &self.definitions;
+        self.call(&resend, tools, max_tokens, options, attempt, emit)
+            .await
+    }
+
+    /// A call whose answer can only be words. The tools stay in it, so that its head is the same as that
+    /// of the other calls and is read from the cache: `tool_choice: "none"` would take them out of the
+    /// prompt. A model that only calls one anyway is asked again without them.
+    async fn answer_in_words(
+        &self,
+        messages: &[Message],
+        max_tokens: u64,
+        options: CallOptions,
+        attempt: u32,
+        emit: &mut Emit<'_>,
+    ) -> Reply {
+        let reply = self
+            .call(
+                messages,
+                &self.definitions,
+                max_tokens,
+                options,
+                attempt,
+                emit,
+            )
+            .await;
+        if !reply.text.is_empty() || reply.finish != Some(LlmFinish::ToolCalls) {
+            return reply;
+        }
+        // Both calls were paid for: the turn's budget and what is saved count them.
+        let mut again = self
+            .call(messages, &[], max_tokens, options, attempt, emit)
+            .await;
+        again.usage = match (reply.usage, again.usage) {
+            (Some(first), Some(second)) => Some(first.plus(second)),
+            (first, second) => first.or(second),
+        };
+        again
+    }
+
+    /// One more call that may call no tool, so the model can only answer with what it gathered.
+    /// `reason` is how the turn ends if that answer comes out whole.
+    async fn final_answer(
+        &mut self,
+        reason: FinishReason,
+        retrying: bool,
+        emit: &mut Emit<'_>,
+    ) -> FinishReason {
+        if self.input.signal.aborted() {
+            return FinishReason::Aborted;
+        }
         let limits = &self.input.limits;
         let mut resend = history::resend_window(
             &self.history,
@@ -428,8 +555,24 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
             limits.resend_step,
         );
         resend.push(Message::user(FINAL_ANSWER_INSTRUCTION));
+        let options = CallOptions {
+            reasoning_effort: retrying.then_some(ReasoningEffort::None),
+            no_tool_calls: true,
+            ..CallOptions::default()
+        };
         let reply = self
-            .call(&resend, &[], FINAL_ANSWER_MAX_COMPLETION_TOKENS, emit)
+            .answer_in_words(
+                &resend,
+                // A small budget's last answer stays within what was kept for it.
+                FINAL_ANSWER_MAX_COMPLETION_TOKENS.min(
+                    limits
+                        .final_answer_headroom
+                        .max(DEFAULT_MAX_COMPLETION_TOKENS),
+                ),
+                options,
+                1 + u32::from(retrying),
+                emit,
+            )
             .await;
         if !reply.text.is_empty() {
             let message = self.assistant(&reply);
@@ -440,9 +583,13 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
         } else if self.aborted(&reply) {
             FinishReason::Aborted
         } else if reply.finish == Some(LlmFinish::Length) {
-            FinishReason::Truncated
+            if retrying {
+                FinishReason::TruncatedTwice
+            } else {
+                FinishReason::Truncated
+            }
         } else {
-            FinishReason::TokenBudgetExceeded
+            reason
         }
     }
 }

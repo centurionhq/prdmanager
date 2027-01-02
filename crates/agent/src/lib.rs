@@ -16,6 +16,7 @@
 //! ```
 
 mod agent_loop;
+mod compaction;
 pub mod deepseek;
 mod event;
 mod fence;
@@ -36,7 +37,10 @@ pub use agent_loop::{run_agent_loop, Limits, LoopInput, LoopResult, WrapUp};
 pub use event::{sse_frame, Event, FinishReason};
 pub use fence::{fence_design_context, fence_untrusted, tool_result};
 pub use hooks::{Checkpoint, Hooks};
-pub use llm::{ChatRequest, Llm, LlmEvent, LlmFinish, Meter, Metered, ReasoningEffort};
+pub use llm::{
+    CallOptions, CallRecord, Caller, ChatRequest, Llm, LlmEvent, LlmFinish, Meter, Metered,
+    ReasoningEffort,
+};
 pub use message::{Image, Message, Role, ToolCall, ToolDefinition, Usage};
 pub use review::{review_document, Finding, Review, ReviewRule, REVIEW_MAX_TOKENS};
 pub use signal::{Abort, AbortReason, Signal};

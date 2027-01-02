@@ -52,6 +52,8 @@ impl Drop for Slot {
 pub(crate) struct Env {
     /// `PRDM_DESIGN_JOBS_PER_DAY`.
     pub(super) jobs_per_day: i64,
+    /// `PRDM_DESIGN_SCREEN_TOKENS`: what a new screen may spend of the day's design quota.
+    pub(super) screen_tokens: i64,
     /// Whether there is a `DEEPSEEK_API_KEY`: without it no design is generated.
     pub(super) model: bool,
     pub(super) chat_tokens: i64,
@@ -76,6 +78,13 @@ impl Env {
     /// `PRDM_DESIGN_JOBS_PER_DAY`.
     pub(crate) fn jobs_per_day(&self) -> i64 {
         self.jobs_per_day
+    }
+
+    /// How many new screens the day still allows, by the jobs already created and the tokens spent.
+    pub(crate) fn screens_left(&self, created: i64, design_tokens: i64) -> i64 {
+        let jobs = self.jobs_per_day - created;
+        let tokens = (self.design_tokens - design_tokens) / self.screen_tokens;
+        jobs.min(tokens).max(0)
     }
 
     /// # Errors
@@ -103,6 +112,7 @@ impl Env {
             .transpose()?;
         Ok(Self {
             jobs_per_day: positive("PRDM_DESIGN_JOBS_PER_DAY", 20)?,
+            screen_tokens: positive("PRDM_DESIGN_SCREEN_TOKENS", 400_000)?,
             model: var("DEEPSEEK_API_KEY").is_some(),
             chat_tokens: positive("PRDM_AGENT_DAILY_TOKENS_PER_ORG", 600_000)?,
             design_tokens: positive("PRDM_AGENT_DAILY_DESIGN_TOKENS_PER_ORG", 1_000_000)?,

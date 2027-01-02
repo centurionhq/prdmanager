@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{content::System, data};
+use super::{content::System, data, frame::Frame, plan::PLAN_TOOL};
 use crate::{
     agent::{document, schema},
     design::{
@@ -28,6 +28,18 @@ pub(crate) const MAX_JOB_WRITES: usize = 100;
 /// A designer told that something is locked, and still writing over it, is stopped.
 pub(crate) const MAX_LOCK_REFUSALS: usize = 3;
 const DESIGN_READ_MAX_CHARS: usize = 16_000;
+/// How often one pass over a new design reads one file, and patches: beyond it the model is polishing
+/// what it wrote, with the budget the review needs.
+const MAX_PASS_READS: usize = 3;
+pub(super) const MAX_PASS_PATCHES: usize = 10;
+
+/// What a pass over a new design has done so far.
+#[derive(Debug, Default)]
+pub(crate) struct PassCounts {
+    /// By path and offset since the last write: the next piece of a long file is not a repeat.
+    reads: BTreeMap<(String, u64), usize>,
+    pub(super) patches: usize,
+}
 /// What `load_skill` may hand over with the skill itself.
 const INLINE_MAX_BYTES: usize = 16 * 1024;
 
@@ -46,6 +58,29 @@ static DEFINITIONS: LazyLock<Vec<Definition>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../shared/design-job-tools.json"))
         .expect("design-job-tools.json is generated")
 });
+
+fn spec(d: &Definition) -> ToolSpec {
+    ToolSpec {
+        definition: ToolDefinition {
+            name: d.name.clone(),
+            description: d.description.clone(),
+            parameters: d.parameters.clone(),
+        },
+        writes: d.writes,
+        // A saved plan ends its call: nothing more is asked of the planner.
+        terminal: d.name == PLAN_TOOL,
+        max_output_bytes: d.max_output_bytes,
+    }
+}
+
+/// What the planning call may do.
+pub(crate) fn plan_specs() -> Vec<ToolSpec> {
+    DEFINITIONS
+        .iter()
+        .filter(|d| d.name == PLAN_TOOL || d.name == "read_document")
+        .map(spec)
+        .collect()
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -200,8 +235,20 @@ impl Ledger {
 #[derive(Default)]
 pub(crate) struct Memory {
     ledger: Ledger,
+    /// A change may write without loading a skill.
+    skill_optional: bool,
     writes: usize,
     refusals: usize,
+    /// Counted in the passes that write a new design; a change patches as much as it was asked to.
+    pub pass: Option<PassCounts>,
+    /// A correction pass of a new design: a screen this job wrote may be written anew.
+    pub correcting: bool,
+    /// Files whose write was refused in this pass and that nothing was written to since.
+    pub unapplied: BTreeSet<String>,
+    /// What the screens are framed with as they are saved.
+    pub frame: Frame,
+    /// Locked blocks of the frame that were left as they were: not the model's refusals.
+    pub kept: BTreeMap<String, LockedElement>,
     /// What a person locked and the designer tried to change.
     pub refused: BTreeMap<String, LockedElement>,
     /// The comments the model says it resolved.
@@ -209,6 +256,7 @@ pub(crate) struct Memory {
 }
 
 pub(crate) struct JobTools {
+    pub job: Uuid,
     pub pool: PgPool,
     pub org: String,
     pub project: Uuid,
@@ -233,6 +281,7 @@ pub(crate) struct JobTools {
 
 /// What a job's tools are made of.
 pub(crate) struct Scope {
+    pub job: Uuid,
     pub project: Uuid,
     pub design: Uuid,
     pub title: String,
@@ -240,6 +289,7 @@ pub(crate) struct Scope {
     pub request: String,
     pub conversation: Option<Uuid>,
     pub document: Option<Uuid>,
+    pub change: bool,
 }
 
 impl JobTools {
@@ -258,20 +308,13 @@ impl JobTools {
     ) -> Self {
         let specs = DEFINITIONS
             .iter()
+            .filter(|d| d.name != PLAN_TOOL)
             .filter(|d| d.name != "read_document" || scope.document.is_some())
             .filter(|d| d.name != "report_resolved_comments" || !comments.is_empty())
-            .map(|d| ToolSpec {
-                definition: ToolDefinition {
-                    name: d.name.clone(),
-                    description: d.description.clone(),
-                    parameters: d.parameters.clone(),
-                },
-                writes: d.writes,
-                terminal: false,
-                max_output_bytes: d.max_output_bytes,
-            })
+            .map(spec)
             .collect();
         Self {
+            job: scope.job,
             pool,
             org: org.into(),
             project: scope.project,
@@ -289,6 +332,7 @@ impl JobTools {
             stop,
             memory: Mutex::new(Memory {
                 writes,
+                skill_optional: scope.change,
                 ..Memory::default()
             }),
             specs,
@@ -323,13 +367,13 @@ pub(crate) fn code(code: Code) -> &'static str {
     }
 }
 
-fn refused(code: &str, message: impl Into<String>) -> ToolError {
+pub(super) fn refused(code: &str, message: impl Into<String>) -> ToolError {
     ToolError::new(code, message)
 }
 
 /// Nothing internal reaches the model.
 #[track_caller]
-fn failed<E>(_: E) -> ToolError {
+pub(super) fn failed<E>(_: E) -> ToolError {
     let place = std::panic::Location::caller();
     tracing::error!(%place, "a designer tool failed");
     ToolError::new("tool_error", "the tool failed unexpectedly")
@@ -365,6 +409,10 @@ fn assert_is_content(written: &str) -> Result<(), ToolError> {
     Ok(())
 }
 
+pub(super) fn enough(reason: &'static str) -> ToolError {
+    refused(reason, "you have polished enough in this pass and what is written is saved: finish now, in one sentence, without calling tools. What the checks or the reviewer find will be said to you")
+}
+
 /// A whole number, written `2` or `2.0`.
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)] // the schema took it
 fn whole(value: &Value) -> Option<u64> {
@@ -396,7 +444,7 @@ impl JobTools {
     }
 
     /// What the store refused, as the model is told it.
-    fn store_error(&self, error: DesignError) -> ToolError {
+    pub(super) fn store_error(&self, error: DesignError) -> ToolError {
         match error {
             DesignError::Database(error) => failed(error),
             DesignError::Refused(Code::ElementLocked, message) => {
@@ -418,7 +466,7 @@ impl JobTools {
     /// Before anything is written: the skill was read and the job may still write.
     fn claim_write(&self) -> Result<Author, ToolError> {
         let mut memory = self.memory();
-        if let Some(blocker) = memory.ledger.blocker() {
+        if let Some(blocker) = memory.ledger.blocker().filter(|_| !memory.skill_optional) {
             return Err(refused("skill_not_read", blocker));
         }
         memory.writes += 1;
@@ -468,6 +516,14 @@ impl JobTools {
 
     async fn read_design_file(&self, input: &Value) -> Result<Value, ToolError> {
         let path = text(input, "path");
+        if let Some(pass) = &mut self.memory().pass {
+            let piece = (path.to_owned(), whole(&input["offset"]).unwrap_or(0));
+            let reads = pass.reads.entry(piece).or_default();
+            *reads += 1;
+            if *reads > MAX_PASS_READS {
+                return Err(enough("read_limit"));
+            }
+        }
         let file = self.store.read_file(self.design, path).await;
         let file = file
             .map_err(|error| self.store_error(error))?
@@ -477,8 +533,13 @@ impl JobTools {
             whole(&input[key]).map_or(default, |n| usize::try_from(n).unwrap_or(usize::MAX))
         };
         let offset = number("offset", 0);
-        let limit = number("limit", DESIGN_READ_MAX_CHARS);
         let total = file.content.chars().count();
+        // A file that fits one answer is given whole: a model that asks for a few characters of it, as
+        // if they were lines, pays for a call for each piece.
+        let mut limit = number("limit", DESIGN_READ_MAX_CHARS);
+        if total <= DESIGN_READ_MAX_CHARS {
+            limit = DESIGN_READ_MAX_CHARS;
+        }
         let content: String = file.content.chars().skip(offset).take(limit).collect();
         let mut answer = json!({
             "path": path, "version": file.version, "totalChars": total, "offset": offset,
@@ -493,6 +554,14 @@ impl JobTools {
 
     async fn write(&self, name: &str, input: &Value) -> Result<Value, ToolError> {
         let path = text(input, "path");
+        if name == "patch_design_file" {
+            if let Some(pass) = &mut self.memory().pass {
+                pass.patches += 1;
+                if pass.patches > MAX_PASS_PATCHES {
+                    return Err(enough("patch_limit"));
+                }
+            }
+        }
         match name {
             "create_design_file" | "append_design_file" => {
                 assert_is_content(text(input, "content"))?;
@@ -502,28 +571,32 @@ impl JobTools {
         }
         let author = self.claim_write()?;
         let (store, design) = (&self.store, self.design);
+        let piece = if name == "patch_design_file" {
+            text(input, "replacement")
+        } else {
+            text(input, "content")
+        };
+        let piece = self
+            .framed(path, piece)
+            .await
+            .map_err(|error| self.store_error(error))?;
         let written = match name {
             "create_design_file" => {
+                let replaced = self.replaced(path).await?;
                 store
-                    .write_file(design, path, text(input, "content"), None, &author)
+                    .write_file(design, path, &piece, replaced, &author)
                     .await
             }
             "append_design_file" => {
                 store
-                    .append_file(
-                        design,
-                        path,
-                        text(input, "content"),
-                        version(input),
-                        &author,
-                    )
+                    .append_file(design, path, &piece, version(input), &author)
                     .await
             }
             "patch_design_file" => {
                 let replace = Patch {
                     path: path.to_owned(),
                     expected_text: text(input, "expectedText").to_owned(),
-                    replacement: text(input, "replacement").to_owned(),
+                    replacement: piece,
                     occurrence: whole(&input["occurrence"]).and_then(|n| usize::try_from(n).ok()),
                 };
                 store
@@ -538,7 +611,13 @@ impl JobTools {
                 return Ok(json!({ "deleted": path, "revision": revision }));
             }
         };
-        let written = written.map_err(|error| self.store_error(error))?;
+        let written = written.map_err(|error| {
+            if !matches!(error, DesignError::Refused(Code::ElementLocked, _)) {
+                self.memory().unapplied.insert(path.to_owned());
+            }
+            self.store_error(error)
+        })?;
+        self.memory().unapplied.remove(path);
         let mut answer = serde_json::to_value(written.file).map_err(failed)?;
         answer["revision"] = written.revision.into();
         Ok(answer)
@@ -559,7 +638,7 @@ impl JobTools {
             })
     }
 
-    fn load_skill(&self, input: &Value) -> Result<Value, ToolError> {
+    pub(super) fn load_skill(&self, input: &Value) -> Result<Value, ToolError> {
         let Some(id) = input["skill"].as_str() else {
             return Ok(json!({ "skills": self.skills.index() }));
         };
@@ -701,7 +780,13 @@ impl Tools for JobTools {
             "list_design_files" => self.list_files().await,
             "read_design_file" => self.read_design_file(&arguments).await,
             "create_design_file" | "append_design_file" | "patch_design_file"
-            | "delete_design_file" => self.write(name, &arguments).await,
+            | "delete_design_file" => {
+                let written = self.write(name, &arguments).await;
+                if let (Ok(_), Some(pass)) = (&written, &mut self.memory().pass) {
+                    pass.reads.clear();
+                }
+                written
+            }
             "load_skill" => self.load_skill(&arguments),
             "read_skill_file" => self.read_skill_file(&arguments),
             "read_design_system" => self.read_design_system(&arguments),

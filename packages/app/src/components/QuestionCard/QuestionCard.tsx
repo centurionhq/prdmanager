@@ -8,12 +8,16 @@ import { Button } from '../Button/Button';
 import styles from './QuestionCard.module.css';
 import { CONSTRUIR_KINDS } from '../../lib/construir-kinds.js';
 import { cardMessages } from '../cards.messages.js';
+import type { DesignRoom } from '../../api/design.js';
+import { DesignsCard } from './DesignsCard.js';
 
 export interface QuestionCardProps {
   /** Design system, export and import cards have their own components: they are not drawn here. */
   readonly card: ConstruirCard;
   readonly onAnswer: (answer: ConstruirCardAnswer) => void;
   readonly disabled?: boolean;
+  /** What a card of several designs is checked against. */
+  readonly room?: DesignRoom;
 }
 
 type QuestionsCard = Extract<ConstruirCard, { kind: 'questions' }>;
@@ -186,8 +190,11 @@ function Confirmation({ card, onAnswer, disabled }: { card: ConfirmCard; onAnswe
   );
 }
 
-export function QuestionCard({ card, onAnswer, disabled = false }: QuestionCardProps): ReactElement | null {
+export function QuestionCard({ card, onAnswer, disabled = false, room }: QuestionCardProps): ReactElement | null {
   if (card.kind === 'questions') return <Questions key={card.id} card={card} onAnswer={onAnswer} disabled={disabled} />;
   if (card.action !== 'create_draft' && card.action !== 'create_feedback' && card.action !== 'generate_design' && card.action !== 'generate_variants') return null;
+  if (card.action === 'generate_design' && card.alsoDesigns) {
+    return <DesignsCard key={card.id} card={card} room={room} onAnswer={onAnswer} disabled={disabled} />;
+  }
   return <Confirmation key={card.id} card={card} onAnswer={onAnswer} disabled={disabled} />;
 }

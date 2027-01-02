@@ -20,7 +20,7 @@ export interface AgentToolCallDto {
 /** Why a turn stopped. Mirrors the server's `AgentLoopFinishReason`; `'error'` (WO-470) and
  * `'truncated'` (WO-489) were added there while this mirror silently lagged behind — harmless only for
  * as long as nobody read `done`, which WO-499 now does. */
-export type AgentFinishReason = 'stop' | 'max_iterations' | 'token_budget_exceeded' | 'aborted' | 'interrupted' | 'error' | 'truncated';
+export type AgentFinishReason = 'stop' | 'max_iterations' | 'token_budget_exceeded' | 'aborted' | 'interrupted' | 'error' | 'truncated' | 'truncated_twice';
 
 export type AgentSseEvent =
   | { type: 'message_start' }

@@ -171,11 +171,13 @@ describe('Construir — canvas tabs (WO-942)', () => {
     await userEvent.type(message(), 'más grande{Enter}');
     expect(api.send.mock.calls[0]?.[3]).toEqual({ message: 'más grande\n\n[Sobre el diseño «Panel de atrasos · pantalla panel.html»]', target: { designId: 'd1' } });
 
+    await choose('aviso.html');
     await userEvent.click(screen.getByRole('button', { name: 'Quitar del contexto' }));
     await userEvent.type(message(), 'gracias{Enter}');
     await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
     expect(api.send.mock.calls[1]?.[3]).toEqual({ message: 'gracias' });
 
+    await choose('panel.html');
     await choose('aviso.html');
     expect(screen.getByText('Diseño: Panel de atrasos · aviso.html')).toBeTruthy();
     screen.getByRole('application').focus();
@@ -209,10 +211,33 @@ describe('Construir — canvas tabs (WO-942)', () => {
     await waitFor(() => expect(api.send).toHaveBeenCalledTimes(1));
     expect(api.send.mock.calls[0]![3].target).toEqual({ designId: 'd1', path: 'panel.html', elementId: 'cn-7' });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Quitar del contexto' }));
+    // Picked again, and removed before it goes.
+    transfer[0]!.postMessage({ type: 'select', session: init.session, elementId: 'cn-7', tag: 'button', text: 'Avisar' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Quitar del contexto' }));
     await userEvent.type(message(), 'gracias{Enter}');
     await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
     expect(api.send.mock.calls[1]![3]).toEqual({ message: 'gracias' });
+  });
+
+  it('attaches only after a click on a screen or element, and sends it once', async () => {
+    const api = renderConstruir();
+    await openDesign();
+    const element = await frame();
+    const post = vi.spyOn(element.contentWindow!, 'postMessage').mockImplementation(() => {});
+    fireEvent.load(element);
+    const [init, , transfer] = post.mock.calls[0] as unknown as [{ session: string }, string, MessagePort[]];
+    // Navigating is not choosing.
+    transfer[0]!.postMessage({ type: 'navigate', session: init.session, path: 'aviso.html' });
+    expect(await screen.findByText('aviso.html · activa (Esc)')).toBeTruthy();
+    expect(screen.queryByText(/^Diseño: Panel de atrasos/)).toBeNull();
+
+    await choose('panel.html');
+    await userEvent.type(message(), 'más grande{Enter}');
+    expect(api.send.mock.calls[0]?.[3]?.target).toEqual({ designId: 'd1' });
+    expect(screen.queryByText(/^Diseño: Panel de atrasos/)).toBeNull();
+    await userEvent.type(message(), 'gracias{Enter}');
+    await waitFor(() => expect(api.send).toHaveBeenCalledTimes(2));
+    expect(api.send.mock.calls[1]?.[3]).toEqual({ message: 'gracias' });
   });
 
   it('follows a link between screens to the other frame', async () => {
@@ -293,6 +318,22 @@ describe('Construir — canvas tabs (WO-942)', () => {
     await openDesign();
     await press(/^Deshacer en/);
     expect(await screen.findByText('En «Panel de atrasos» hay un elemento bloqueado que eso cambiaría, así que no se deshizo nada.')).toBeTruthy();
+  });
+
+  it('drops a failed card once a newer job of the same design exists', async () => {
+    const failed = { ...JOB, status: 'failed' as const, errorCode: 'llm_error', finishedAt: AT };
+    const retried = { ...JOB, id: 'j2', status: 'succeeded' as const, finishedAt: AT };
+    renderConstruir({ jobs: [{ ...JOBS, jobs: [retried, failed] }] });
+    expect(await screen.findByRole('button', { name: 'Abrir diseño' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
+  });
+
+  it('drops a cancelled card once a newer job of the same design exists', async () => {
+    const cancelled = { ...JOB, status: 'cancelled' as const, finishedAt: AT };
+    const retried = { ...JOB, id: 'j2', status: 'succeeded' as const, finishedAt: AT };
+    renderConstruir({ jobs: [{ ...JOBS, jobs: [retried, cancelled] }] });
+    expect(await screen.findByRole('button', { name: 'Abrir diseño' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Reintentar' })).toBeNull();
   });
 
   it('says why design is off', async () => {

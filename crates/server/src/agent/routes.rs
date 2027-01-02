@@ -16,11 +16,12 @@ use axum::{
     Extension, Json,
 };
 use prdm_agent::{
-    begin_turn, sse_frame, BeginError, Limits, Meter, Prepared, QuotaError, Refused, TurnDeps,
-    TurnGuard,
+    begin_turn, sse_frame, BeginError, Caller, Limits, Meter, Prepared, QuotaError, Refused,
+    TurnDeps, TurnGuard,
 };
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
+use uuid::Uuid;
 
 use super::{
     prompt,
@@ -274,6 +275,10 @@ async fn run(
         hooks: &(),
         quota: &quota,
         transcript: &transcript,
+        caller: Caller {
+            agent: "editor",
+            id: format!("{}/{}", document.id, Uuid::new_v4()),
+        },
         model: shared.settings.model.clone(),
         reservation_tokens: u64::try_from(shared.settings.reservation_tokens).unwrap_or_default(),
         limits,

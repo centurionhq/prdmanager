@@ -3,19 +3,20 @@
 use std::{
     collections::HashMap,
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         Arc, Mutex, PoisonError,
     },
     time::Instant,
 };
 
 use prdm_agent::{
-    history::with_valid_arguments, ChatRequest, Checkpoint, Llm, LlmEvent, Message, Signal,
-    ToolSpec, Tools, Usage,
+    history::with_valid_arguments, ChatRequest, Checkpoint, Llm, LlmEvent, LlmFinish, Message,
+    Signal, ToolSpec, Tools, Usage,
 };
 use serde_json::{json, Value};
 use uuid::Uuid;
 
+use super::budget::BUDGET_EVENT;
 use super::job::{may_design, Shared, CHECKPOINT, STEPS};
 use crate::jobs::Queue;
 
@@ -25,15 +26,73 @@ pub(super) struct Recorded<L> {
     pub(super) shared: Arc<Shared<L>>,
     pub(super) queue: Queue,
     pub(super) job: Uuid,
+    /// This attempt, as its reservation and its calls are noted.
+    pub(super) holder: Uuid,
     pub(super) org: String,
     pub(super) project: Uuid,
     pub(super) user: String,
     pub(super) calls: AtomicUsize,
     pub(super) refused: AtomicBool,
+    /// What earlier attempts of the job spent.
+    pub(super) prior: u64,
+    /// The budget of the job over all its attempts.
+    pub(super) total: AtomicU64,
+    /// Whether the person was told that the budget is running out.
+    pub(super) warned: AtomicBool,
     pub(super) usages: Mutex<Vec<Usage>>,
+    pub(super) progress: Mutex<Progress>,
+}
+
+impl<L> Recorded<L> {
+    pub(super) fn usages(&self) -> Vec<Usage> {
+        self.usages
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    /// What the provider reported of this attempt.
+    pub(super) fn spent(&self) -> u64 {
+        self.usages().iter().map(|usage| usage.total_tokens).sum()
+    }
+
+    /// Changes what the job is said to be doing, and records it if that is news.
+    pub(super) async fn say(&self, change: impl FnOnce(&mut Progress) + Send) {
+        let news = {
+            let mut progress = self.progress.lock().unwrap_or_else(PoisonError::into_inner);
+            change(&mut progress);
+            progress.news()
+        };
+        let Some(data) = news else { return };
+        if self.queue.append_event(self.job, &data).await.is_err() {
+            tracing::error!("a design job could not report its progress");
+        }
+    }
+
+    /// Says once, at 80 % of the budget, that it is running out.
+    async fn warn_budget(&self) {
+        let (used, budget) = (
+            self.prior + self.spent(),
+            self.total.load(Ordering::Relaxed),
+        );
+        if budget == 0
+            || used.saturating_mul(5) < budget.saturating_mul(4)
+            || self.warned.swap(true, Ordering::Relaxed)
+        {
+            return;
+        }
+        let data = json!({ "type": BUDGET_EVENT, "used": used, "budget": budget });
+        if self.queue.append_event(self.job, &data).await.is_err() {
+            tracing::error!("a design job could not say its budget is running out");
+        }
+    }
 }
 
 impl<L: Llm> Llm for Recorded<L> {
+    fn model(&self) -> &str {
+        self.shared.llm.model()
+    }
+
     async fn stream_chat(
         &self,
         request: ChatRequest<'_>,
@@ -45,6 +104,8 @@ impl<L: Llm> Llm for Recorded<L> {
         let mut tools = Vec::new();
         let mut spent = None;
         let mut finish = json!("interrupted");
+        // Whether the answer was cut; nothing new is known of a call that failed.
+        let mut cut = None;
         let allowed = may_design(&self.shared.pool, &self.org, self.project, &self.user).await;
         if matches!(allowed, Ok(true)) {
             self.shared
@@ -53,7 +114,10 @@ impl<L: Llm> Llm for Recorded<L> {
                     match &event {
                         LlmEvent::Usage(usage) => spent = Some(*usage),
                         LlmEvent::ToolCall { tool_call } => tools.push(tool_call.name.clone()),
-                        LlmEvent::Done { finish_reason } => finish = json!(finish_reason),
+                        LlmEvent::Done { finish_reason } => {
+                            finish = json!(finish_reason);
+                            cut = Some(matches!(finish_reason, LlmFinish::Length));
+                        }
                         LlmEvent::Error { .. } => finish = json!("error"),
                         _ => {}
                     }
@@ -67,7 +131,18 @@ impl<L: Llm> Llm for Recorded<L> {
                 message: "forbidden",
             });
         }
-        let mut data = json!({ "type": "usage", "call": call });
+        let mut data = json!({
+            "type": "usage",
+            "call": call,
+            "agent": "designer",
+            "job": self.job,
+            "holder": self.holder,
+            "phase": request.phase,
+            "attempt": request.attempt,
+            "model": self.model(),
+            "effort": request.reasoning_effort,
+            "maxTokens": request.max_tokens,
+        });
         if let Some(usage) = spent {
             self.usages
                 .lock()
@@ -87,6 +162,10 @@ impl<L: Llm> Llm for Recorded<L> {
         if self.queue.append_event(self.job, &data).await.is_err() {
             tracing::error!("a design job could not record a call");
         }
+        if let Some(cut) = cut {
+            self.say(|progress| progress.cut = cut).await;
+        }
+        self.warn_budget().await;
     }
 }
 
@@ -95,6 +174,8 @@ pub(super) struct Store<'a> {
     pub(super) queue: &'a Queue,
     pub(super) job: Uuid,
     pub(super) saved: &'a AtomicUsize,
+    /// The part of the job the messages are of, so only its own are restored.
+    pub(super) segment: Option<usize>,
     /// What the run already holds after the pinned messages.
     pub(super) base: &'a [Message],
 }
@@ -122,7 +203,10 @@ impl Checkpoint for Store<'_> {
         if transcript.len() <= saved {
             return;
         }
-        let data = json!({ "type": CHECKPOINT, "messages": &transcript[saved..] });
+        let mut data = json!({ "type": CHECKPOINT, "messages": &transcript[saved..] });
+        if let Some(segment) = self.segment {
+            data["segment"] = segment.into();
+        }
         // Losing it only costs a retry.
         if self.queue.append_event(self.job, &data).await.is_ok() {
             self.saved.store(transcript.len(), Ordering::Relaxed);
@@ -136,48 +220,85 @@ impl Checkpoint for Store<'_> {
 #[derive(Default)]
 pub(super) struct Progress {
     reached: u32,
-    said: String,
+    label: String,
+    /// `planning`, `screen`, `checking`, `critique` or `change`: the client takes no other.
+    phase: &'static str,
+    /// The planned screen being written, from 1, and how many there are.
+    pub(super) screen: Option<usize>,
+    pub(super) screens: Option<usize>,
+    pub(super) file: Option<String>,
+    /// A cut answer is being asked again.
+    pub(super) cut: bool,
     /// How many writes each file has had.
     writes: HashMap<String, usize>,
+    sent: Value,
 }
 
 impl Progress {
-    pub(super) async fn report(&mut self, queue: &Queue, job: Uuid, step: u32, label: &str) {
-        if step <= self.reached && label == self.said {
-            return;
-        }
+    pub(super) fn at(&mut self, step: u32, phase: &'static str, label: &str) {
         self.reached = self.reached.max(step);
-        label.clone_into(&mut self.said);
-        let data =
-            json!({ "type": "progress", "step": self.reached, "total": STEPS, "label": label });
-        if queue.append_event(job, &data).await.is_err() {
-            tracing::error!("a design job could not report its progress");
-        }
+        self.phase = phase;
+        label.clone_into(&mut self.label);
     }
 
-    pub(super) fn of(&mut self, name: &str, arguments: &str) -> (u32, String) {
-        let path = serde_json::from_str::<Value>(arguments)
-            .ok()
-            .and_then(|value| {
-                value["path"]
-                    .as_str()
-                    .map(|p| p.chars().take(100).collect())
-            })
-            .unwrap_or_else(|| "el diseño".to_owned());
-        if name == "read_design_file" {
-            return (1, format!("Leyendo {path}"));
+    /// The event to record, when anything changed since the last one.
+    fn news(&mut self) -> Option<Value> {
+        if self.label.is_empty() {
+            return None;
         }
-        if !name.ends_with("_design_file") {
-            return (1, "Leyendo la skill".to_owned());
+        let mut data = json!({
+            "type": "progress", "step": self.reached, "total": STEPS, "label": self.label,
+            "phase": self.phase,
+        });
+        if let Some(screen) = self.screen {
+            data["screen"] = screen.into();
         }
-        let nth = self.writes.entry(path.clone()).or_default();
-        *nth += 1;
-        let again = if *nth > 1 {
-            format!(" (cambio {nth})")
+        if let Some(screens) = self.screens {
+            data["screens"] = screens.into();
+        }
+        if let Some(file) = &self.file {
+            data["file"] = file.as_str().into();
+        }
+        if self.cut {
+            data["cut"] = true.into();
+        }
+        if data == self.sent {
+            return None;
+        }
+        self.sent.clone_from(&data);
+        Some(data)
+    }
+
+    /// What a tool call says the job is doing.
+    pub(super) fn call(&mut self, name: &str, arguments: &str) {
+        let path: Option<String> =
+            serde_json::from_str::<Value>(arguments)
+                .ok()
+                .and_then(|value| {
+                    value["path"]
+                        .as_str()
+                        .map(|p| p.chars().take(100).collect())
+                });
+        let shown = path.clone().unwrap_or_else(|| "el diseño".to_owned());
+        let (step, label) = if name == "read_design_file" {
+            (1, format!("Leyendo {shown}"))
+        } else if name.ends_with("_design_file") {
+            let nth = self.writes.entry(shown.clone()).or_default();
+            *nth += 1;
+            let again = if *nth > 1 {
+                format!(" (cambio {nth})")
+            } else {
+                String::new()
+            };
+            (2, format!("Escribiendo {shown}{again}"))
         } else {
-            String::new()
+            (1, "Leyendo la skill".to_owned())
         };
-        (2, format!("Escribiendo {path}{again}"))
+        if name.ends_with("_design_file") {
+            self.file = path.or(self.file.take());
+        }
+        self.reached = self.reached.max(step);
+        self.label = label;
     }
 }
 

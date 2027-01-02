@@ -17,9 +17,6 @@ use crate::{
     store::tenant,
 };
 
-/// What of a conversation is read to be resent.
-const HISTORY_LIMIT: i64 = 100;
-
 /// Only a code: a database's message carries what was being written.
 fn code(error: &sqlx::Error) -> StoreError {
     let code = error
@@ -109,6 +106,7 @@ struct Row {
     tool_call_id: Option<String>,
     tool_name: Option<String>,
     reasoning_content: Option<String>,
+    tool_ok: Option<bool>,
 }
 
 impl Transcript {
@@ -170,23 +168,22 @@ impl Transcript {
         self.history().await
     }
 
-    /// What was said in the conversation, oldest first.
+    /// What was said in the conversation, oldest first. All of it: the loop bounds what is resent, and
+    /// what it leaves out it sums up.
     pub(super) async fn history(&self) -> Result<Vec<Message>, ApiError> {
         let id = self
             .conversation()
             .ok_or_else(|| ApiError::internal("no conversation"))?;
         let mut tx = tenant(&self.pool, &self.org).await?;
         let rows: Vec<Row> = sqlx::query_as(
-            "SELECT role::text, content, tool_calls, tool_call_id, tool_name, reasoning_content \
-             FROM agent_messages WHERE conversation_id = $1 ORDER BY seq DESC LIMIT $2",
+            "SELECT role::text, content, tool_calls, tool_call_id, tool_name, reasoning_content, tool_ok \
+             FROM agent_messages WHERE conversation_id = $1 ORDER BY seq",
         )
         .bind(id)
-        .bind(HISTORY_LIMIT)
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
         rows.into_iter()
-            .rev()
             .map(|row| {
                 let role: Role =
                     serde_json::from_value(Value::String(row.role)).map_err(ApiError::internal)?;
@@ -195,6 +192,7 @@ impl Transcript {
                 message.tool_call_id = row.tool_call_id;
                 message.name = row.tool_name;
                 message.reasoning_content = row.reasoning_content;
+                message.tool_ok = row.tool_ok;
                 Ok(message)
             })
             .collect()

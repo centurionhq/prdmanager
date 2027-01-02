@@ -166,6 +166,12 @@ fn wire(request: &Value) -> Value {
             from = start;
         }
     }
+    // Newer than the Node loop: the last answer keeps the tools.
+    if body.contains("No quedan herramientas disponibles") {
+        if let (Some(from), Some(to)) = (body.find(",\"tools\":["), body.find(",\"max_tokens\":")) {
+            body.replace_range(from..to, "");
+        }
+    }
     json!([
         request["method"],
         request["path"],

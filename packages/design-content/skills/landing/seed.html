@@ -58,6 +58,13 @@ main > section { max-width: 64rem; margin: 0 auto; padding: var(--space-12) var(
 .steps li::before { content: counter(paso); font-family: var(--font-mono); color: var(--muted); }
 .closing { border-top: 1px solid var(--border); }
 @media (max-width: 48rem) { .split { grid-template-columns: 1fr; } h1 { font-size: var(--text-xl); } }
+/* a 375px phone: nothing wider than the screen */
+@media (max-width: 30rem) {
+  body { overflow-wrap: anywhere; }
+  h1 { font-size: var(--text-xl); }
+  main > section { padding-inline: var(--space-4); }
+  .split { grid-template-columns: minmax(0, 1fr); }
+}
 </style>
 </head>
 <body>

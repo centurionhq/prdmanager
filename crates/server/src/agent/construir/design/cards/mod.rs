@@ -6,9 +6,11 @@
 mod delivery;
 mod exchange;
 mod jobs;
+mod several;
 mod systems;
 
 pub(in crate::agent::construir) use jobs::change_design;
+pub(in crate::agent::construir) use several::several_designs;
 
 use serde_json::{json, Map, Value};
 use uuid::Uuid;

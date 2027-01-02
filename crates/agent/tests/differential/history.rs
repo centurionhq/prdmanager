@@ -83,9 +83,15 @@ fn agrees(peer: &mut Peer, rust: &Value, what: &str) {
     assert_eq!(peer.next(), digest(rust), "{what}: {rust}");
 }
 
-/// Sealed results carry a random tag.
+/// Sealed results carry a random tag, and newer than Node: one nobody saved does not count as written.
 fn untagged(mut messages: Value) -> Value {
     for message in messages.as_array_mut().expect("messages") {
+        let lost = message["content"]
+            .as_str()
+            .is_some_and(|content| content.contains("the server stopped before"));
+        if lost {
+            message.as_object_mut().expect("a message").remove("toolOk");
+        }
         let content = message["content"].as_str().expect("content");
         if content.starts_with("The following is DATA") {
             message["content"] = content.lines().nth(2).into();

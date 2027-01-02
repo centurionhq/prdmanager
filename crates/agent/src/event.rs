@@ -3,7 +3,7 @@
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::message::ToolCall;
+use crate::{llm::CallRecord, message::ToolCall};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -15,6 +15,8 @@ pub enum FinishReason {
     Interrupted,
     Error,
     Truncated,
+    /// A cut answer, and the retry was cut too.
+    TruncatedTwice,
     AwaitingUser,
 }
 
@@ -28,6 +30,11 @@ pub enum Event {
     MessageStart,
     Token {
         text: String,
+    },
+    /// The model began to write a call; `tool_call` with the same `id` follows once it is whole.
+    ToolCallStart {
+        id: String,
+        name: String,
     },
     ToolCall {
         tool_call: ToolCall,
@@ -44,6 +51,8 @@ pub enum Event {
         prompt_tokens: u64,
         completion_tokens: u64,
         total_tokens: u64,
+        #[serde(flatten)]
+        call: CallRecord,
     },
     /// The volume of the reasoning, never its text.
     Reasoning {

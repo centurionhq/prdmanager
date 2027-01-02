@@ -1,0 +1,38 @@
+{
+  "window": {
+    "since": "2027-01-02",
+    "until": null,
+    "firstJob": "2027-01-02",
+    "lastJob": "2027-01-02"
+  },
+  "total": {
+    "jobs": 12,
+    "jobsByStatus": {
+      "succeeded": 10,
+      "cancelled": 2
+    },
+    "jobsWithoutCalls": 1,
+    "calls": 298,
+    "truncatedCalls": 16,
+    "truncatedPercent": 5.4,
+    "maxConsecutiveTruncated": 6,
+    "promptTokens": 7459005,
+    "cacheHitTokens": 6517248,
+    "completionTokens": 563160,
+    "reasoningTokens": 463632,
+    "reasoningPercentOfOutput": 82.3,
+    "totalTokens": 8022165,
+    "tokensPerJob": {
+      "min": 312131,
+      "median": 786778,
+      "mean": 729288,
+      "max": 1089901
+    },
+    "callsPerJob": {
+      "min": 13,
+      "median": 28,
+      "mean": 27,
+      "max": 48
+    }
+  }
+}

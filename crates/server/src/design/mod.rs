@@ -22,6 +22,7 @@ mod import_routes;
 mod imports;
 mod job_events;
 mod job_routes;
+mod job_written;
 pub mod limits;
 mod locks;
 pub(crate) mod mcp;
@@ -40,6 +41,7 @@ pub(crate) mod system_library;
 mod system_routes;
 pub mod systems;
 mod write;
+pub(crate) use write::REVISION_EVENT;
 
 /// What a confirmation says when the designs are no longer the ones it listed.
 pub(crate) const DESIGNS_CHANGED: &str =

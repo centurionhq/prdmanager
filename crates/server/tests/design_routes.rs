@@ -604,3 +604,171 @@ async fn the_catalog_and_the_design_jobs() {
     let asked = json!({ "source": "url", "url": "https://x.test/" });
     assert_eq!(ana.post("design-import", asked).await.0, 409);
 }
+
+/// A job of `design` that was cancelled after `writes` wrote it.
+async fn cancelled_job(pool: &sqlx::PgPool, design: Uuid, writes: &[&str]) -> Uuid {
+    let scoped = || async {
+        let mut tx = pool.begin().await.unwrap();
+        sqlx::query("SELECT set_config('app.org_id', 'o1', true)")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx
+    };
+    let mut tx = scoped().await;
+    let job: Uuid = sqlx::query_scalar(
+        "INSERT INTO agent_jobs (org_id, design_id, kind, status, request, requested_by, started_at) \
+         VALUES ('o1', $1, 'design', 'cancelled', '{}', 'u', now()) RETURNING id",
+    )
+    .bind(design)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let store = DesignStore::new(pool.clone(), "o1", Arc::new(NativeScreens)).for_job(job);
+    let author = Author::new("u", Origin::Agent, "lo que se pidió");
+    for content in writes {
+        store
+            .replace_files(design, &[("index.html", content)], &author)
+            .await
+            .unwrap();
+    }
+    let mut tx = scoped().await;
+    sqlx::query("UPDATE agent_jobs SET finished_at = now() WHERE id = $1")
+        .bind(job)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    job
+}
+
+#[tokio::test]
+#[ignore = "needs a throwaway Postgres, see the top of this file"]
+async fn what_a_cancelled_job_wrote_is_kept_or_discarded() {
+    let (pool, database) = postgres::database_with_url(SEED).await;
+    let gateway = gateway(&database, true).await;
+    let ana = Client { gateway, user: "u" };
+    let vero = Client { gateway, user: "v" };
+    let store = DesignStore::new(pool.clone(), "o1", Arc::new(NativeScreens));
+    let (keep, discard) = (json!({ "action": "keep" }), json!({ "action": "discard" }));
+    let page = |word: &str| {
+        format!("<!doctype html><html><head></head><body><h1>{word}</h1></body></html>")
+    };
+    let of = |job: Uuid| format!("design-jobs/{job}");
+    let at = |job: Uuid| format!("design-jobs/{job}/written");
+    let content = |design: Uuid| {
+        let store = store.clone();
+        async move {
+            let file = store.read_file(design, "index.html").await.unwrap();
+            file.map(|file| file.content)
+        }
+    };
+
+    // A new design is emptied, once.
+    let new = store
+        .create(NewDesign::new(PROJECT, "T", "web_prototype", "u"))
+        .await
+        .unwrap();
+    let job = cancelled_job(&pool, new, &[&page("Nuevo")]).await;
+    let (_, seen) = ana.get(&of(job)).await;
+    assert_eq!(
+        (
+            &seen["job"]["written"],
+            &seen["job"]["designIsNew"],
+            &seen["job"]["saved"]
+        ),
+        (&json!("undecided"), &json!(true), &json!(["index.html"])),
+        "{seen}"
+    );
+    assert_eq!(vero.post(&at(job), discard.clone()).await.0, 403);
+    let (status, done) = ana.post(&at(job), discard.clone()).await;
+    assert_eq!(
+        (status, &done["job"]["written"]),
+        (200, &json!("discarded")),
+        "{done}"
+    );
+    assert_eq!(content(new).await, None);
+    assert_eq!(ana.post(&at(job), keep.clone()).await.0, 409);
+
+    // A design that was there goes back to how it was.
+    let old = design(&store, "web_prototype", &[("index.html", &page("Antes"))]).await;
+    let job = cancelled_job(&pool, old, &[&page("Uno"), &page("Dos")]).await;
+    assert_eq!(ana.post(&at(job), discard.clone()).await.0, 200);
+    assert!(content(old).await.unwrap().contains("Antes"));
+
+    // Changed by a person since: it can only be kept.
+    let job = cancelled_job(&pool, old, &[&page("Tres")]).await;
+    let hand = Author::new("u", Origin::Manual, "a mano");
+    store
+        .replace_files(old, &[("index.html", &page("Mío"))], &hand)
+        .await
+        .unwrap();
+    assert_eq!(ana.post(&at(job), discard.clone()).await.0, 409);
+    let (_, jobs) = ana.get("design-jobs").await;
+    assert_eq!(jobs["jobs"][0]["written"], "keep_only", "{jobs}");
+    assert!(content(old).await.unwrap().contains("Mío"));
+    let (status, kept) = ana.post(&at(job), keep).await;
+    assert_eq!(
+        (status, &kept["job"]["written"]),
+        (200, &json!("kept")),
+        "{kept}"
+    );
+
+    // The same person restoring while it ran is not the job's doing.
+    let restored = design(&store, "web_prototype", &[("index.html", &page("Base"))]).await;
+    let job = cancelled_job(&pool, restored, &[&page("Del trabajo")]).await;
+    store
+        .restore_revision(restored, 1, "u", None)
+        .await
+        .unwrap();
+    still_running(&pool, job).await;
+    assert_eq!(ana.post(&at(job), discard.clone()).await.0, 409);
+
+    // A decision that cannot be recorded changes nothing of the design.
+    let stuck = design(&store, "web_prototype", &[("index.html", &page("Fija"))]).await;
+    let job = cancelled_job(&pool, stuck, &[&page("Escrita")]).await;
+    owner(&database, "ALTER TABLE agent_job_events ADD CONSTRAINT no_decision CHECK (data->>'type' <> 'written') NOT VALID").await;
+    assert_eq!(ana.post(&at(job), discard.clone()).await.0, 500);
+    assert!(content(stuck).await.unwrap().contains("Escrita"));
+    owner(
+        &database,
+        "ALTER TABLE agent_job_events DROP CONSTRAINT no_decision",
+    )
+    .await;
+
+    // Nothing written.
+    let job = cancelled_job(&pool, old, &[]).await;
+    let (_, seen) = ana.get(&of(job)).await;
+    assert_eq!(seen["job"]["written"], "none", "{seen}");
+    assert_eq!(ana.post(&at(job), discard).await.0, 409);
+}
+
+/// The job ended only now: what was done to the design until here was done while it ran.
+async fn still_running(pool: &sqlx::PgPool, job: Uuid) {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.org_id', 'o1', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE agent_jobs SET finished_at = now() WHERE id = $1")
+        .bind(job)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// Runs `sql` as the owner of the schema of the database at `url`.
+async fn owner(url: &str, sql: &'static str) {
+    let (_, name) = url.rsplit_once('/').unwrap();
+    let options: sqlx::postgres::PgConnectOptions = std::env::var("PRDM_TEST_OWNER_URL")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let mut connection: sqlx::PgConnection =
+        sqlx::Connection::connect_with(&options.database(name))
+            .await
+            .unwrap();
+    sqlx::raw_sql(sql).execute(&mut connection).await.unwrap();
+}
