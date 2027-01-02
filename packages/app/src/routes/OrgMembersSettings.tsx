@@ -328,6 +328,19 @@ export function OrgMembersSettings(): ReactElement {
         }
       />
       <FormError message={rowError} />
+      {canManage ? (
+        <div className={styles.roles}>
+          <p>{t.orgRolesNote}</p>
+          <dl>
+            {ORG_ROLES.map((role) => (
+              <div key={role}>
+                <dt>{orgRoleLabel(role)}</dt>
+                <dd>{t.orgRoleHelp[role]}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      ) : null}
       <DataTable caption={t.orgMembersCaption} columns={memberColumns} rows={data.members} getRowId={(member) => member.userId} />
 
       {canManage ? (

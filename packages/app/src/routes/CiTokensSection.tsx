@@ -19,6 +19,7 @@ import { CI_TOKEN_SCOPES } from '../auth/token-scopes.js';
 import { Button, ConfirmDialog, NumberedCard, SettingsHeader, Skeleton } from '../components/index.js';
 import { FormError } from '../components/FormError.js';
 import { tokenResourceMeta } from '../lib/token-resource.js';
+import { tokenMessages } from '../components/tokens.messages.js';
 import { TokenCreateForm } from '../components/TokenCreateForm.js';
 import { TokenSecretPanel } from '../components/TokenSecretPanel.js';
 import { TokenTable } from '../components/TokenTable.js';
@@ -92,7 +93,7 @@ export function CiTokensSection({ orgSlug, projectSlug }: { orgSlug: string; pro
       <FormError message={error} />
       {justCreated ? <TokenSecretPanel secret={justCreated.secret} onDismiss={() => setJustCreated(null)} /> : null}
       {creating ? <TokenCreateForm availableScopes={CI_TOKEN_SCOPES} onCreate={handleCreate} onCancel={() => setCreating(false)} /> : null}
-      <NumberedCard number="01" title={t.ciCardTitle} flush>
+      <NumberedCard number="01" title={t.ciCardTitle} description={tokenMessages().prefixHelp} flush>
         <div className={styles.flush}>
           {!tokens ? <Skeleton rows={3} /> : <TokenTable tokens={tokens} onRevoke={askRevoke} />}
         </div>

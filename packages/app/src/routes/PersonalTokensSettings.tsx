@@ -22,6 +22,7 @@ import { Button, ConfirmDialog, NumberedCard, SettingsHeader, Skeleton } from '.
 import { FormError } from '../components/FormError.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import { tokenResourceMeta } from '../lib/token-resource.js';
+import { tokenMessages } from '../components/tokens.messages.js';
 import { TokenCreateForm } from '../components/TokenCreateForm.js';
 import { TokenSecretPanel } from '../components/TokenSecretPanel.js';
 import { TokenTable } from '../components/TokenTable.js';
@@ -108,8 +109,8 @@ export function PersonalTokensSettings(): ReactElement {
       />
 
       {justCreated ? <TokenSecretPanel secret={justCreated.secret} onDismiss={() => setJustCreated(null)} /> : null}
-      {creating ? <TokenCreateForm availableScopes={PERSONAL_TOKEN_SCOPES} onCreate={handleCreate} onCancel={() => setCreating(false)} /> : null}
-      <NumberedCard number="01" title={t.personalCardTitle}>
+      {creating ? <TokenCreateForm personal availableScopes={PERSONAL_TOKEN_SCOPES} onCreate={handleCreate} onCancel={() => setCreating(false)} /> : null}
+      <NumberedCard number="01" title={t.personalCardTitle} description={tokenMessages().prefixHelp}>
         {!tokens ? <Skeleton rows={3} /> : <TokenTable tokens={tokens} onRevoke={askRevoke} />}
       </NumberedCard>
 

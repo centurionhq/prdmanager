@@ -182,7 +182,7 @@ export function ProjectMembersSection({
                   onChange={setAddUserId}
                   options={[{ value: '', label: t.chooseMember }, ...candidates.map((om) => ({ value: om.userId, label: om.email }))]}
                 />
-                <SelectField label={t.role} value={addRole} onChange={(value) => setAddRole(value as ProjectRole)} options={roleOptions()} />
+                <SelectField label={t.role} value={addRole} onChange={(value) => setAddRole(value as ProjectRole)} options={roleOptions()} hint={t.projectRoleHelp[addRole]} />
                 <Button type="submit" className={styles.submit} disabled={adding || !addUserId}>
                   {t.add}
                 </Button>

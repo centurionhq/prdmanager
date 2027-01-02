@@ -24,6 +24,8 @@ function stateOf(token: TokenSummaryDto): TokenState {
 
 export function TokenTable({ tokens, onRevoke }: { tokens: TokenSummaryDto[]; onRevoke: (token: TokenSummaryDto) => void }): ReactElement {
   const t = tokenMessages();
+  // The server's list is of strings: a scope this build does not know shows only its raw name.
+  const scopeLabels: Partial<Record<string, { readonly label: string }>> = t.scopeInfo;
   if (tokens.length === 0) {
     return <EmptyState title={t.emptyTitle} body={t.emptyBody} />;
   }
@@ -43,8 +45,9 @@ export function TokenTable({ tokens, onRevoke }: { tokens: TokenSummaryDto[]; on
       render: (token) => (
         <span className={styles.scopes}>
           {token.scopes.map((scope) => (
-            <span key={scope} className={`id ${styles.scope}`}>
-              {scope}
+            <span key={scope} className={styles.scopeItem}>
+              <span className={`id ${styles.scope}`}>{scope}</span>
+              <span className={styles.scopeLabel}>{scopeLabels[scope]?.label}</span>
             </span>
           ))}
         </span>

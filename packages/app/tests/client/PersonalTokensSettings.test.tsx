@@ -129,7 +129,7 @@ describe('PersonalTokensSettings', () => {
     await userEvent.type(screen.getByLabelText('Nombre'), 'no-scopes');
     await userEvent.click(screen.getByRole('button', { name: 'Crear token' }));
 
-    expect(await screen.findByText(/al menos un scope/)).toBeTruthy();
+    expect(await screen.findByText(/al menos un alcance/)).toBeTruthy();
     expect(create).not.toHaveBeenCalled();
   });
 
