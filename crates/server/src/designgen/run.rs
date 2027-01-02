@@ -582,7 +582,11 @@ impl<L: Llm> Run<L> {
         let ask = if change {
             self.change_ask().await?
         } else {
-            with_contract(&self.ask, &self.contract)
+            let ask = with_contract(&self.ask, &self.contract);
+            match &self.document_section {
+                Some(section) => format!("{ask}\n\n{section}"),
+                None => ask,
+            }
         };
         self.open_segment(None, ask);
         let (phase, label) = if change {

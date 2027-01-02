@@ -35,7 +35,7 @@ const PLAN_NOTE: &str = "Plan this design before anything is written: call save_
 - menu and header: only when the request asks for navigation or a header the screens share; otherwise leave them out. The server draws the menu as <nav class=\"cn-menu\"> with one link for each entry and puts the header inside <header class=\"cn-header\">, where {{title}} stands for each screen's title: style both in css.
 - states: the names of the states the screens show, one name for each state.
 - css: a short stylesheet for what the screens share, using the design system's tokens.
-- assumptions: what you supposed because neither the brief nor the document says it.";
+- assumptions: what you supposed because neither the brief nor the document says it. Invent no option, field, language or rule: when a screen would need one, leave it out and list it here.";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Screen {
@@ -239,6 +239,9 @@ impl<L: prdm_agent::Llm> Run<L> {
     async fn plan_messages(&self) -> Result<Vec<Message>, JobError> {
         let files: Vec<String> = self.files().await?.into_keys().collect();
         let mut ask = format!("{}\n\n{PLAN_NOTE}", self.ask);
+        if let Some(section) = &self.document_section {
+            ask = format!("{ask}\n\n{section}");
+        }
         if !files.is_empty() {
             ask = format!(
                 "{ask}\n\nThe design already has these files:\n{}",

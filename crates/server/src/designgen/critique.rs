@@ -84,11 +84,15 @@ impl<L: Llm> Run<L> {
         let drawn = shots.len();
         let mut spent = 0;
         let phases = self.llm.shared.options.phases;
+        let section = self.document_section.clone().unwrap_or_default();
         loop {
             let shown = shots.len();
             let input = SubTurn {
                 system: review::system(shown > 0),
-                prompt: review::prompt(&files, &contrast, &self.rules, &self.about, &shots),
+                prompt: format!(
+                    "{}\n\n{section}",
+                    review::prompt(&files, &contrast, &self.rules, &self.about, &shots)
+                ),
                 images: shots.drain(..).map(|shot| shot.image).collect(),
                 max_tokens: max_tokens.saturating_sub(spent),
                 max_iterations: 1,

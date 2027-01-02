@@ -17,6 +17,7 @@ mod renames;
 mod review;
 mod run;
 mod screens;
+mod section;
 mod tools;
 pub(crate) use tools::code;
 

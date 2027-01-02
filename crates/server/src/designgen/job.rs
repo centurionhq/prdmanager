@@ -30,6 +30,7 @@ use super::{
     plan::Contract,
     prompt,
     run::Run,
+    section,
     tools::{JobTools, Scope, Skills},
 };
 use crate::{
@@ -63,7 +64,7 @@ Hard rules:
 2. Before writing, pick one skill with load_skill. It brings the files it requires, craft/anti-generic.md among them: read with read_skill_file only what it did not bring.
 3. Start at index.html. Each screen is a whole HTML document. No scripts, no event handlers, nothing loaded from outside the design.
 4. Style with the tokens of the design system.
-5. Never invent metrics, prices, dates or customers: write \"[dato pendiente]\".
+5. Never invent metrics, prices, dates or customers: write \"[dato pendiente]\". Add no option, field, language, rule or permission that neither the request nor the document names.
 6. If the design already has files, read them and change what is asked with patch_design_file; do not rewrite what works.
 7. Make it for this request, never a generic or near-empty page: fill the screen with the content of the brief and the document, in the product's own words, with one clear focal point. Add nothing they did not ask for: no navigation, sidebar, section or text explaining the screen.
 8. A reviewer scores what you deliver. When told what it found, change the files so that each point is solved without dropping what was asked.
@@ -420,6 +421,10 @@ async fn prepare<L: Llm>(
             ..prompt::Turn::default()
         },
     );
+    let document_section = match design.document_id.filter(|_| document.is_some()) {
+        Some(id) => section::of(pool, &org, id, design.section_anchor.as_deref()).await,
+        None => None,
+    };
     let mut about = json!({ "title": design.title, "kind": design.kind });
     if let Some(section) = &design.section_anchor {
         about["section"] = section.as_str().into();
@@ -497,8 +502,7 @@ async fn prepare<L: Llm>(
         stored: HashMap::new(),
         done: BTreeSet::new(),
         narrow: BTreeMap::new(),
-        // What the document says of the part being designed; nothing fills it yet.
-        document_section: None,
+        document_section,
         margins: Margins::of(0),
         reservation: Reservation {
             day: quotas::today(),
@@ -617,6 +621,11 @@ mod tests {
         assert_eq!(phases.write, prdm_agent::ReasoningEffort::None);
         assert_eq!(phases.plan, prdm_agent::ReasoningEffort::High);
         assert_eq!(phases.max_output, 48_000);
+    }
+
+    #[test]
+    fn the_designer_is_told_to_add_no_option_of_its_own() {
+        assert!(DESIGNER_RULES.contains("Add no option, field, language"));
     }
 
     #[test]

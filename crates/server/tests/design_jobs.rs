@@ -699,3 +699,61 @@ async fn a_screen_wider_than_a_phone_is_not_passed_over() {
         assert!(warnings.contains("narrow_overflow"), "{events:?}");
     }
 }
+
+/// The plan, the screen and the review read the section of the document the design illustrates.
+#[tokio::test]
+#[ignore = "needs Postgres"]
+async fn the_document_section_reaches_the_plan_and_the_review() {
+    let pool = postgres::database(SEED).await;
+    let queue = Queue::new(pool.clone(), "o1");
+    let job = queued(&queue, json!({ "brief": "A list of orders" })).await;
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.org_id', 'o1', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let doc = yrs::Doc::new();
+    let text = doc.get_or_insert_text("body");
+    yrs::Text::insert(
+        &text,
+        &mut yrs::Transact::transact_mut(&doc),
+        0,
+        "## Pantallas\nSolo dos idiomas\n## Otra\nNada",
+    );
+    let state = yrs::ReadTxn::encode_state_as_update_v1(
+        &yrs::Transact::transact(&doc),
+        &yrs::StateVector::default(),
+    );
+    let document: Uuid = sqlx::query_scalar(
+        "INSERT INTO documents (org_id, project_id, doc_id, kind, title, source_path, origin, working_state) \
+         VALUES ('o1', '00000000-0000-0000-0000-000000000001', 'PRD-001', 'PRD', 'T', 'docs/PRD-001.md', 'collab', $1) \
+         RETURNING id",
+    )
+    .bind(state)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE design_projects SET document_id = $2, section_anchor = 'pantallas' WHERE id = $1",
+    )
+    .bind(job.design_id)
+    .bind(document)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let llm = scripted(vec![
+        plans(),
+        loads(),
+        creates(PAGE),
+        says("done"),
+        says(VERDICT),
+    ]);
+    let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+    let asked = llm.asked.lock().unwrap().clone();
+    for call in [0, 1, 4] {
+        assert!(asked[call].contains("Solo dos idiomas"), "{}", asked[call]);
+        assert!(!asked[call].contains("## Otra"), "{}", asked[call]);
+    }
+}

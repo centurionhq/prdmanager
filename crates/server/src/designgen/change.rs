@@ -65,6 +65,9 @@ impl<L: Llm> Run<L> {
                 &files.keys().cloned().collect::<Vec<_>>().join("\n")
             )
         );
+        if let Some(section) = &self.document_section {
+            ask = format!("{ask}\n\n{section}");
+        }
         let about = affected(
             &files,
             &self.tools.request,
