@@ -3,9 +3,9 @@
 use std::{collections::VecDeque, sync::Mutex};
 
 use prdm_agent::{
-    run_agent_loop, Abort, CallOptions, ChatRequest, Event, FinishReason, Hooks, Limits, Llm,
-    LlmEvent, LlmFinish, LoopInput, LoopResult, Message, Meter, ReasoningEffort, Signal, ToolCall,
-    ToolDefinition, ToolError, ToolSpec, Tools,
+    run_agent_loop, Abort, CallOptions, Caller, ChatRequest, Event, FinishReason, Hooks, Limits,
+    Llm, LlmEvent, LlmFinish, LoopInput, LoopResult, Message, Meter, ReasoningEffort, Signal,
+    ToolCall, ToolDefinition, ToolError, ToolSpec, Tools, Usage,
 };
 use serde_json::Value;
 
@@ -32,6 +32,10 @@ impl Scripted {
 }
 
 impl Llm for Scripted {
+    fn model(&self) -> &'static str {
+        "fake"
+    }
+
     async fn stream_chat(
         &self,
         request: ChatRequest<'_>,
@@ -92,6 +96,10 @@ async fn run<H: Hooks>(llm: &Scripted, hooks: &H, limits: Limits) -> (LoopResult
         tools: &Offer::new(),
         hooks,
         checkpoint: &(),
+        caller: Caller {
+            agent: "test",
+            id: "t1".into(),
+        },
         messages: vec![Message::user("hacelo")],
         model: None,
         limits,
@@ -242,4 +250,39 @@ async fn out_of_iterations_there_is_a_closing_answer() {
 
     assert_eq!(result.finish_reason, FinishReason::MaxIterations);
     assert_eq!(result.new_messages.last().unwrap().content, "texto");
+}
+
+#[tokio::test]
+async fn the_usage_event_records_the_call_and_nothing_of_what_was_said() {
+    let mut reply = answer(LlmFinish::Stop);
+    reply.insert(
+        1,
+        LlmEvent::Usage(Usage {
+            prompt_tokens: 10,
+            completion_tokens: 5,
+            total_tokens: 15,
+            cache_hit_tokens: Some(8),
+            cache_miss_tokens: Some(2),
+            reasoning_tokens: Some(3),
+        }),
+    );
+    let llm = Scripted::new([reply]);
+
+    let (_, events) = run(&llm, &Phased, Limits::default()).await;
+
+    let mut usage = events
+        .iter()
+        .map(|event| serde_json::to_value(event).unwrap())
+        .find(|event| event["type"] == "usage")
+        .expect("a usage event");
+    assert!(usage["durationMs"].take().is_u64());
+    assert_eq!(
+        usage,
+        serde_json::json!({
+            "type": "usage", "agent": "test", "turn": "t1", "phase": "plan", "attempt": 1,
+            "model": "fake", "effort": "max", "maxTokens": 1_234, "finishReason": "stop",
+            "promptTokens": 10, "completionTokens": 5, "totalTokens": 15,
+            "cacheHitTokens": 8, "reasoningTokens": 3, "durationMs": null,
+        })
+    );
 }

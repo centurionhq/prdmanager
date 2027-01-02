@@ -12,6 +12,7 @@ use std::{
 
 use serde_json::Value;
 use tokio::time::Instant;
+use tracing::Instrument;
 
 use crate::{
     agent_loop::{run_agent_loop, Limits, LoopInput, LoopResult},
@@ -19,7 +20,7 @@ use crate::{
     fence::fence_design_context,
     history::{self, seal_replayed_history, tool_call_sequence_issues, with_valid_arguments},
     hooks::{Checkpoint, Hooks},
-    llm::{Llm, Meter, ReasoningEffort},
+    llm::{Caller, Llm, Meter, ReasoningEffort},
     message::{Message, Role, Usage},
     signal::{AbortReason, Signal},
     tools::Tools,
@@ -91,6 +92,7 @@ pub struct TurnDeps<'a, L, T, H, Q, S> {
     pub hooks: &'a H,
     pub quota: &'a Q,
     pub transcript: &'a S,
+    pub caller: Caller,
     pub model: Option<String>,
     /// Reserved, and the turn's ceiling.
     pub reservation_tokens: u64,
@@ -255,7 +257,7 @@ async fn stream<L: Llm, T: Tools, H: Hooks, Q, S: Transcript>(
 ) -> LoopResult {
     let (hooks, signal) = (deps.hooks, deps.signal.clone());
     if !signal.aborted() {
-        if let Some(preamble) = hooks.preamble(&signal).await {
+        if let Some(preamble) = hooks.preamble(&signal).instrument(deps.caller.span()).await {
             messages.insert(messages.len() - 1, preamble);
         }
     }
@@ -265,6 +267,7 @@ async fn stream<L: Llm, T: Tools, H: Hooks, Q, S: Transcript>(
         hooks,
         checkpoint: saver,
         messages,
+        caller: deps.caller,
         model: deps.model,
         limits: Limits {
             max_tokens_per_turn: deps.reservation_tokens,

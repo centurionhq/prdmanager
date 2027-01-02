@@ -7,8 +7,8 @@ use std::{
 };
 
 use prdm_agent::{
-    begin_turn, sse_frame, BeginError, ChatRequest, Event, FinishReason, Hooks, Limits, Llm,
-    LlmEvent, LlmFinish, Message, Meter, Prepared, Quota, QuotaError, Refused, Role, Signal,
+    begin_turn, sse_frame, BeginError, Caller, ChatRequest, Event, FinishReason, Hooks, Limits,
+    Llm, LlmEvent, LlmFinish, Message, Meter, Prepared, Quota, QuotaError, Refused, Role, Signal,
     StoreError, TokenBreakdown, ToolCall, ToolDefinition, ToolError, ToolSpec, Tools, Transcript,
     TurnDeps, Turns, Usage,
 };
@@ -169,6 +169,7 @@ async fn run(llm: &Scripted, book: &Book, signal: Signal) -> (Vec<Value>, Finish
         hooks: &Route,
         quota: book,
         transcript: book,
+        caller: Caller::default(),
         model: Some("deepseek-flash".into()),
         reservation_tokens: 160_000,
         limits: Limits::default(),
@@ -209,8 +210,8 @@ async fn a_turn_is_streamed_saved_as_it_goes_and_charged() {
         [
             "plan",
             "message_start",
-            "tool_call",
             "usage",
+            "tool_call",
             "tool_result",
             "token",
             "usage",
@@ -328,6 +329,7 @@ async fn a_turn_that_cannot_begin_keeps_no_quota() {
             hooks: &(),
             quota: &book,
             transcript: &book,
+            caller: Caller::default(),
             model: None,
             reservation_tokens: 1_000,
             limits: Limits::default(),

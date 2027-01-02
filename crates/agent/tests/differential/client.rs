@@ -31,6 +31,7 @@ async fn rust_events(llm: &DeepSeek, input: &Value, abort: &Value) -> Vec<Value>
         max_tokens: input["maxTokens"].as_u64().expect("maxTokens"),
         reasoning_effort: (input["reasoningEffort"] == "max").then_some(ReasoningEffort::Max),
         phase: None,
+        attempt: 1,
     };
     let (trigger, signal) = Abort::new();
     let after = abort["afterEvents"].as_u64();

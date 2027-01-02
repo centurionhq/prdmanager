@@ -6,8 +6,8 @@ use std::{
 use prdm_agent::{
     fence_untrusted,
     history::{seal_replayed_history, ResendStep},
-    run_agent_loop, run_sub_turn, Checkpoint, Event, Limits, Llm, LoopInput, Message, Meter,
-    Signal, SubTurn, SubTurnFinish, WrapUp, SUB_TURN_DEFAULT_COMPLETION_TOKENS,
+    run_agent_loop, run_sub_turn, Caller, Checkpoint, Event, Limits, Llm, LoopInput, Message,
+    Meter, Signal, SubTurn, SubTurnFinish, WrapUp, SUB_TURN_DEFAULT_COMPLETION_TOKENS,
 };
 use prdm_design_html::{
     contrast::check_contrast,
@@ -17,6 +17,7 @@ use prdm_design_html::{
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tokio::sync::{mpsc, watch};
+use tracing::Instrument;
 
 use super::{
     data::{self, borrowed},
@@ -211,6 +212,13 @@ impl<L: Llm> Run<L> {
         Ok(())
     }
 
+    fn caller(&self) -> Caller {
+        Caller {
+            agent: "designer",
+            id: self.job.id.to_string(),
+        }
+    }
+
     /// One pass of the model over the design, until it stops calling tools or the model fails.
     async fn pass(&mut self, max_tokens: u64) -> (u64, Vec<Message>, bool) {
         let base: Vec<Message> = self.messages[PINNED..].to_vec();
@@ -225,6 +233,7 @@ impl<L: Llm> Run<L> {
             tools: &self.tools,
             hooks: &(),
             checkpoint: &store,
+            caller: self.caller(),
             messages: self.messages.clone(),
             model: Some(self.llm.shared.options.model.clone()),
             limits: Limits {
@@ -437,6 +446,7 @@ impl<L: Llm> Run<L> {
                     .max(SUB_TURN_DEFAULT_COMPLETION_TOKENS),
             };
             let turn = run_sub_turn(&self.llm, &NoTools, input, &self.signal)
+                .instrument(self.caller().span())
                 .await
                 .map_err(internal)?;
             spent += turn.charged_tokens;

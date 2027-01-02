@@ -266,6 +266,10 @@ impl DeepSeek {
 }
 
 impl Llm for DeepSeek {
+    fn model(&self) -> &str {
+        &self.config.model
+    }
+
     async fn stream_chat(
         &self,
         request: ChatRequest<'_>,
