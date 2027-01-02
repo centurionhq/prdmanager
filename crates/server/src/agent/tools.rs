@@ -514,10 +514,22 @@ impl DocTools<'_> {
         let found = unpublished::find(&self.state, &self.access, text(input, "id"))
             .await
             .map_err(failed)?;
-        Ok(found.map_or_else(
-            || json!({ "found": false }),
-            |document| unpublished::node(&document),
-        ))
+        let Some(document) = found else {
+            return Ok(json!({ "found": false }));
+        };
+        if input["includeBody"] != true {
+            return Ok(unpublished::node(&document));
+        }
+        let (sections, page) = sections_of(input);
+        unpublished::with_body(
+            &self.state,
+            &self.access,
+            &document,
+            sections.as_deref(),
+            page,
+        )
+        .await
+        .ok_or_else(|| failed("unreadable"))?
     }
 
     async fn answer(&self, name: &str, input: &Value) -> Result<Value, ToolError> {
@@ -585,21 +597,22 @@ impl DocTools<'_> {
             "read_document" => {
                 let document = self.document().await?;
                 let working = self.working(&document).await?;
-                let wanted: Option<Vec<u64>> = input["sections"]
-                    .as_array()
-                    .map(|all| all.iter().filter_map(whole).collect());
-                document::view(
-                    &working.fields,
-                    &working.body,
-                    wanted.as_deref(),
-                    whole(&input["page"]),
-                )
+                let (sections, page) = sections_of(input);
+                document::view(&working.fields, &working.body, sections.as_deref(), page)
             }
             "validate_document" => self.validate(text(input, "mode")).await,
             "propose_edit" => self.propose(input).await,
             _ => Err(failed("a tool with no implementation")),
         }
     }
+}
+
+/// The `sections` and `page` a read of a body asks for.
+fn sections_of(input: &Value) -> (Option<Vec<u64>>, Option<u64>) {
+    let sections = input["sections"]
+        .as_array()
+        .map(|all| all.iter().filter_map(whole).collect());
+    (sections, whole(&input["page"]))
 }
 
 /// An integer argument, written `2` or `2.0`.

@@ -2,8 +2,10 @@
 //! only the published ones, so the rest are read from the documents, within the project. The caller has
 //! checked that the person may see it.
 
-use serde_json::{json, Value};
+use prdm_agent::ToolError;
+use serde_json::{json, Map, Value};
 
+use super::document as working;
 use crate::{auth::ProjectAccess, state::AppState, store::documents};
 
 /// The most recently changed are listed, and the rest counted.
@@ -60,4 +62,52 @@ pub(super) fn node(document: &documents::Document) -> Value {
         },
         "links": [],
     })
+}
+
+/// The working copy, as the person sees it; one never opened holds its text in its latest version.
+async fn text_of(
+    state: &AppState,
+    access: &ProjectAccess,
+    document: &documents::Document,
+) -> Result<(Map<String, Value>, String), String> {
+    let held = working::load(state.pool(), &access.org_id, document.id).await?;
+    if !held.body.is_empty() || !held.fields.is_empty() {
+        return Ok((held.fields.clone(), held.body.clone()));
+    }
+    let latest = async {
+        let mut tx = crate::store::tenant(state.pool(), &access.org_id).await?;
+        documents::latest_version(&mut tx, document.id).await
+    };
+    let version = latest.await.map_err(|error| error.to_string())?;
+    Ok((
+        Map::new(),
+        version.map_or_default(|version| version.rendered_markdown),
+    ))
+}
+
+/// Adds the asked sections and page of the body to what `node` says. It travels in the result of the
+/// tool, which the model reads fenced as data. `None` when it could not be read.
+pub(super) async fn with_body(
+    state: &AppState,
+    access: &ProjectAccess,
+    document: &documents::Document,
+    sections: Option<&[u64]>,
+    page: Option<u64>,
+) -> Option<Result<Value, ToolError>> {
+    let (fields, body) = text_of(state, access, document).await.ok()?;
+    let view = working::view(&fields, &body, sections, page);
+    Some(view.map(|view| {
+        let mut said = node(document);
+        if let (Some(said), Value::Object(mut view)) = (said.as_object_mut(), view) {
+            if view.contains_key("more") {
+                // It is `get_node` that reads the rest.
+                view.insert(
+                    "more".into(),
+                    "call get_node again with includeBody: true and the next page, or with sections: [numbers from the index]".into(),
+                );
+            }
+            said.extend(view);
+        }
+        said
+    }))
 }

@@ -197,6 +197,10 @@ async fn seed_owner(database: &str) -> PgPool {
 }
 
 pub async fn write_working_copy(pool: &PgPool, doc_id: &str) {
+    write_body(pool, doc_id, BODY).await;
+}
+
+pub async fn write_body(pool: &PgPool, doc_id: &str, text: &str) {
     let options = yrs::Options {
         offset_kind: yrs::OffsetKind::Utf16,
         skip_gc: true,
@@ -208,7 +212,7 @@ pub async fn write_working_copy(pool: &PgPool, doc_id: &str) {
     let mut txn = doc.transact_mut();
     fm.insert(&mut txn, "title", "Título vivo");
     fm.insert(&mut txn, "status", "approved");
-    body.insert(&mut txn, 0, BODY);
+    body.insert(&mut txn, 0, text);
     let state = txn.encode_state_as_update_v1(&StateVector::default());
     drop(txn);
     sqlx::query("UPDATE documents SET working_state = $1, origin = 'collab' WHERE doc_id = $2")
