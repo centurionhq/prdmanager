@@ -197,6 +197,8 @@ function errorCodeOf(resultJson: string): string | undefined {
 
 function toolOutcome(ok: boolean | null, result: string): Pick<ActivityItem, 'status' | 'errorCode'> {
   if (ok !== false) return { status: 'done' };
+  // Left behind a card that waits for the person: saved as not done, which is not a failure.
+  if (result.split('\n').some((line) => line.startsWith('{"skipped":true'))) return { status: 'skipped' };
   const errorCode = errorCodeOf(result);
   return errorCode === undefined ? { status: 'failed' } : { status: 'failed', errorCode };
 }

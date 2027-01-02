@@ -30,3 +30,12 @@ describe('turn spend', () => {
     expect(state.items.at(-1)?.kind).toBe('spent');
   });
 });
+
+describe('a call left unrun', () => {
+  it('reads as not run after reloading, not as failed', () => {
+    const left = { ...message('t1', 'assistant', null), role: 'tool' as const, toolName: 'set_plan', toolOk: false, content: '{"skipped":true,"message":"not run"}' };
+    const state = turnReducer(INITIAL_STATE, { type: 'hydrate', detail: { plan: null, card: null, messages: [left] } as unknown as ConstruirConversationDetail });
+
+    expect(state.items).toEqual([expect.objectContaining({ kind: 'activity', status: 'skipped' })]);
+  });
+});

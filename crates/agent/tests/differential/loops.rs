@@ -96,6 +96,13 @@ fn untagged(messages: &Value) -> Vec<Value> {
                 .map(|c| c.lines().nth(2).unwrap_or_default())
                 .into();
         }
+        // Newer than the Node loop: a call left unrun is saved as not done.
+        let unrun = m["content"]
+            .as_str()
+            .is_some_and(|c| c.starts_with("{\"skipped\":true"));
+        if unrun {
+            m.as_object_mut().expect("a message").remove("toolOk");
+        }
         // Node omits an empty reasoning or list; so does this side.
         m
     };

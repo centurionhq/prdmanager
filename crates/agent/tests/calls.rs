@@ -323,3 +323,86 @@ async fn the_last_answer_keeps_the_tools_and_drops_them_only_for_a_model_that_st
     );
     assert_eq!(result.new_messages.last().unwrap().content, "texto");
 }
+
+#[tokio::test]
+async fn a_last_answer_asked_twice_saves_and_reports_what_both_calls_spent() {
+    let spent = |mut reply: Vec<LlmEvent>| {
+        let usage = Usage {
+            prompt_tokens: 10,
+            completion_tokens: 5,
+            total_tokens: 15,
+            ..Usage::default()
+        };
+        reply.insert(0, LlmEvent::Usage(usage));
+        reply
+    };
+    // The first call of the loop, then the last answer: a tool call, and again without tools.
+    let llm = Scripted::new([
+        only_calls(),
+        spent(only_calls()),
+        spent(answer(LlmFinish::Stop)),
+    ]);
+    let limits = Limits {
+        max_iterations: 1,
+        ..Limits::default()
+    };
+
+    let (result, _) = run(&llm, &(), limits).await;
+
+    let last = result.new_messages.last().unwrap();
+    assert_eq!(last.usage.map(|u| u.total_tokens), Some(30));
+}
+
+/// The echo tool ends the turn: a second call beside it is left unrun.
+struct Terminal(Offer);
+
+impl Tools for Terminal {
+    fn specs(&self) -> &[ToolSpec] {
+        self.0.specs()
+    }
+
+    async fn run(&self, _: &str, arguments: Value) -> Result<Value, ToolError> {
+        Ok(arguments)
+    }
+}
+
+#[tokio::test]
+async fn a_call_left_unrun_is_not_saved_as_done() {
+    let call = |id: &str| LlmEvent::ToolCall {
+        tool_call: ToolCall {
+            id: id.into(),
+            name: "echo".into(),
+            arguments_json: "{}".into(),
+        },
+    };
+    let llm = Scripted::new([vec![
+        call("c1"),
+        call("c2"),
+        LlmEvent::Done {
+            finish_reason: LlmFinish::ToolCalls,
+        },
+    ]]);
+    let mut offer = Offer::new();
+    offer.0[0].terminal = true;
+    let (_abort, signal) = Abort::new();
+    let input = LoopInput {
+        llm: &llm,
+        tools: &Terminal(offer),
+        hooks: &(),
+        checkpoint: &(),
+        caller: Caller {
+            agent: "test",
+            id: "t1".into(),
+        },
+        messages: vec![Message::user("hacelo")],
+        model: None,
+        limits: Limits::default(),
+        reasoning_effort: None,
+        signal,
+        side: Meter::default(),
+    };
+
+    let result = run_agent_loop(input, &mut |_| {}).await;
+
+    assert_eq!(result.new_messages.last().unwrap().tool_ok, Some(false));
+}

@@ -301,6 +301,14 @@ pub fn seal_unanswered_tool_calls(mut messages: Vec<Message>) -> Vec<Message> {
     messages
 }
 
+/// A result nobody saved: it does not count as written, so the arguments of its call are kept.
+fn lost(call: &ToolCall, result: &str) -> Message {
+    Message {
+        tool_ok: Some(false),
+        ..tool_result(call, result)
+    }
+}
+
 /// A saved history where a kill left calls with no result: each gets one saying it is unknown whether it
 /// ran, so the provider accepts the history and the model checks before writing again.
 #[must_use]
@@ -312,18 +320,14 @@ pub fn seal_replayed_history(messages: Vec<Message>) -> Vec<Message> {
         if message.role == Role::Tool {
             unanswered.retain(|call| Some(call.id.as_str()) != message.tool_call_id.as_deref());
         } else {
-            sealed.extend(
-                unanswered
-                    .drain(..)
-                    .map(|call| tool_result(&call, &unknown)),
-            );
+            sealed.extend(unanswered.drain(..).map(|call| lost(&call, &unknown)));
         }
         if message.role == Role::Assistant {
             unanswered.clone_from(&message.tool_calls);
         }
         sealed.push(message);
     }
-    sealed.extend(unanswered.iter().map(|call| tool_result(call, &unknown)));
+    sealed.extend(unanswered.iter().map(|call| lost(call, &unknown)));
     sealed
 }
 

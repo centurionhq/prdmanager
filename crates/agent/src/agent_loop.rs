@@ -467,7 +467,11 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
         for call in calls {
             let result_json: Value = json!({"skipped": true, "message": "not run: the turn is waiting for the person to answer"});
             let result_json = result_json.to_string();
-            self.new_messages.push(tool_result(call, &result_json));
+            // It did not run, so a later turn must not take its arguments for written.
+            self.new_messages.push(Message {
+                tool_ok: Some(false),
+                ..tool_result(call, &result_json)
+            });
             emit(Event::ToolResult {
                 tool_call: call.clone(),
                 result_json,
@@ -521,8 +525,15 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
         if !reply.text.is_empty() || reply.finish != Some(LlmFinish::ToolCalls) {
             return reply;
         }
-        self.call(messages, &[], max_tokens, options, attempt, emit)
-            .await
+        // Both calls were paid for: the turn's budget and what is saved count them.
+        let mut again = self
+            .call(messages, &[], max_tokens, options, attempt, emit)
+            .await;
+        again.usage = match (reply.usage, again.usage) {
+            (Some(first), Some(second)) => Some(first.plus(second)),
+            (first, second) => first.or(second),
+        };
+        again
     }
 
     /// One more call that may call no tool, so the model can only answer with what it gathered.
