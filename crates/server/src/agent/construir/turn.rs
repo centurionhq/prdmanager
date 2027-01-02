@@ -17,7 +17,7 @@ use axum::{
 };
 use prdm_agent::{
     begin_turn, sse_frame, Caller, Event, FinishReason, Hooks, Limits, Message, Meter, Metered,
-    Prepared, Signal, Transcript as _, TurnDeps, TurnGuard,
+    Prepared, Signal, Tools as _, Transcript as _, TurnDeps, TurnGuard,
 };
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
@@ -28,6 +28,7 @@ use super::{
     compose::{self, DesignScope, Preference, TurnBlock},
     design, requirements, research,
     tools::{ConstruirTools, Events, Scope},
+    turn_log::{fingerprint, TurnLog},
 };
 use crate::{
     agent::{
@@ -71,6 +72,8 @@ pub(super) struct Conversation {
 #[derive(Default)]
 struct Learned {
     research: OnceLock<String>,
+    /// The fingerprint of the instructions of this turn.
+    instructions: OnceLock<String>,
 }
 
 struct TurnHooks<'a> {
@@ -455,12 +458,14 @@ async fn prepare(
         opening.push(leave_card(scope, card).await?);
         scope.design.talk_only();
     }
+    let system_prompt = compose::system(&json!({
+        "name": project.name,
+        "slug": param("project_slug"),
+        "orgSlug": param("org_slug"),
+    }));
+    let _ = learned.instructions.set(fingerprint(&system_prompt));
     Ok(Prepared {
-        system_prompt: compose::system(&json!({
-            "name": project.name,
-            "slug": param("project_slug"),
-            "orgSlug": param("org_slug"),
-        })),
+        system_prompt,
         prior: transcript.history().await?,
         user_message: said.message,
         turn_context: Some(match screens {
@@ -537,7 +542,7 @@ async fn run(
         limits,
         reasoning_effort: None,
         signal: guard.signal.clone(),
-        side,
+        side: side.clone(),
     };
     if let Asked::Card { card, answer: with } = &asked {
         if let Some(reply) = cards::queued_reply(card, with) {
@@ -588,14 +593,20 @@ async fn run(
     };
     let _ = ready.send(Ok(()));
     let auth = SessionAuth::from_ref_state(&state);
+    let mut log = TurnLog::default();
     // A reader that went away is ignored: the turn is saved all the same.
     let mut emit = |event| {
+        log.see(&event);
         let _ = frames.send(sse_frame(&event));
     };
     tokio::select! {
         _ = started.run(&mut emit) => {}
         never = routes::watch_session(&auth, &headers, &shared, &access.user_id) => match never {},
     }
+    let offered: Vec<_> = tools.specs().iter().map(|spec| &spec.definition).collect();
+    let instructions = learned.instructions.get().map_or("", String::as_str);
+    let span = tracing::info_span!("chat_turn", conversation = %conversation.id);
+    span.in_scope(|| log.write(&side.usages(), instructions, &offered));
     transcript.touch().await;
     // Freed before the stream closes, so the next message is not refused.
     drop(guard);

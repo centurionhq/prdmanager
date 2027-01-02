@@ -46,8 +46,8 @@ ROLLBACK;
 `;
 }
 
-const percent = (part, whole) => (whole === 0 ? 0 : Math.round((part / whole) * 1000) / 10);
-const sum = (items, key) => items.reduce((total, item) => total + (item[key] ?? 0), 0);
+export const percent = (part, whole) => (whole === 0 ? 0 : Math.round((part / whole) * 1000) / 10);
+export const sum = (items, key) => items.reduce((total, item) => total + (item[key] ?? 0), 0);
 
 function summarizeJob(rows) {
   const calls = rows.filter((row) => row.finish !== null);
@@ -71,7 +71,7 @@ function summarizeJob(rows) {
   };
 }
 
-function distribution(values) {
+export function distribution(values) {
   if (values.length === 0) return { min: 0, median: 0, mean: 0, max: 0 };
   const sorted = [...values].sort((a, b) => a - b);
   const half = Math.floor(sorted.length / 2);
@@ -121,13 +121,14 @@ export function report(rows, { since = null, until = null } = {}) {
   };
 }
 
-function query(options) {
+/** The rows of `sql`, one JSON object per line, read with `psql` inside the Postgres container. */
+export function readRows(options, sql) {
   const variables = DATES.filter((name) => options[name]).flatMap((name) => ['-v', `${name}=${options[name]}`]);
   const { status, stdout, stderr, error } = spawnSync(
     'docker',
     ['exec', '-i', '-e', 'PGOPTIONS=-c default_transaction_read_only=on', options.container,
       'psql', '-U', 'prdm_owner', '-d', 'prdm', '-q', '-At', '-v', 'ON_ERROR_STOP=1', ...variables],
-    { input: buildQuery(options), encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
+    { input: sql, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 },
   );
   if (error || status !== 0) throw new Error(`the query failed: ${error?.message ?? stderr.trim()}`);
   return stdout.split('\n').filter(Boolean).map((line) => JSON.parse(line));
@@ -135,7 +136,7 @@ function query(options) {
 
 function main(argv) {
   const options = parseArgs(argv);
-  const rows = query(options);
+  const rows = readRows(options, buildQuery(options));
   console.table(summarize(rows).jobs);
   const result = report(rows, options);
   console.log(JSON.stringify(result, null, 2));
