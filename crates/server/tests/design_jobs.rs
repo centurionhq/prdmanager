@@ -323,6 +323,21 @@ async fn the_life_of_design_jobs() {
         [Some(ReasoningEffort::High), Some(ReasoningEffort::None)]
     );
 
+    // A correction cut twice ends the job too: it is not corrected again.
+    let half = queued(&queue, json!({ "brief": "Half" })).await;
+    let llm = scripted(vec![
+        plans(),
+        loads(),
+        creates("<!doctype html><html><body>"),
+        says("done"),
+        cut(),
+        cut(),
+    ]);
+    let (status, events) = run(&pool, &queue, half.id, &llm, None).await;
+    assert_eq!(status, "failed", "{events:?}");
+    let code = queue.find(half.id).await.unwrap().unwrap().error_code;
+    assert_eq!(code.as_deref(), Some("output_cut_twice"));
+
     // A later request on a design reads its contract and only adds to it.
     let more = queued(&queue, json!({ "brief": "Orders" })).await;
     let llm = scripted(vec![

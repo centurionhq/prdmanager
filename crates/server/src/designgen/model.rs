@@ -34,6 +34,10 @@ pub(super) struct Recorded<L> {
 }
 
 impl<L: Llm> Llm for Recorded<L> {
+    fn model(&self) -> &str {
+        self.shared.llm.model()
+    }
+
     async fn stream_chat(
         &self,
         request: ChatRequest<'_>,
@@ -41,8 +45,6 @@ impl<L: Llm> Llm for Recorded<L> {
         emit: &mut (dyn FnMut(LlmEvent) + Send),
     ) {
         let call = self.calls.fetch_add(1, Ordering::Relaxed) + 1;
-        let (phase, effort, max_tokens) =
-            (request.phase, request.reasoning_effort, request.max_tokens);
         let started = Instant::now();
         let mut tools = Vec::new();
         let mut spent = None;
@@ -69,7 +71,17 @@ impl<L: Llm> Llm for Recorded<L> {
                 message: "forbidden",
             });
         }
-        let mut data = json!({ "type": "usage", "call": call });
+        let mut data = json!({
+            "type": "usage",
+            "call": call,
+            "agent": "designer",
+            "job": self.job,
+            "phase": request.phase,
+            "attempt": request.attempt,
+            "model": self.model(),
+            "effort": request.reasoning_effort,
+            "maxTokens": request.max_tokens,
+        });
         if let Some(usage) = spent {
             self.usages
                 .lock()
@@ -81,22 +93,6 @@ impl<L: Llm> Llm for Recorded<L> {
                 data.extend(usage);
             }
         }
-        data["phase"] = json!(phase);
-        data["effort"] = json!(effort);
-        data["maxTokens"] = max_tokens.into();
-        tracing::info!(
-            job = %self.job,
-            call,
-            phase,
-            effort = %data["effort"],
-            max_tokens,
-            finish = %finish,
-            prompt = spent.map(|u| u.prompt_tokens),
-            completion = spent.map(|u| u.completion_tokens),
-            reasoning = spent.and_then(|u| u.reasoning_tokens),
-            ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
-            "a design job called the model"
-        );
         data["finishReason"] = finish;
         data["tools"] = tools.into();
         data["ms"] = u64::try_from(started.elapsed().as_millis())

@@ -121,8 +121,9 @@ pub async fn run_sub_turn<L: Llm, T: Tools>(
                 input.reasoning_effort
             },
             phase: input.phase,
+            attempt: 1 + u32::from(retrying),
         };
-        metered_call(llm, request, signal, &meter, &mut |event| match event {
+        let _record = metered_call(llm, request, signal, &meter, &mut |event| match event {
             LlmEvent::Token { text: said } => text.push_str(&said),
             LlmEvent::Reasoning { text: thought, .. } => reasoning.push_str(&thought),
             LlmEvent::ToolCall { tool_call } => calls.push(tool_call),

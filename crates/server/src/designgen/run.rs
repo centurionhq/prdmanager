@@ -6,8 +6,8 @@ use std::{
 use prdm_agent::{
     fence_untrusted,
     history::{seal_replayed_history, ResendStep},
-    run_agent_loop, CallOptions, Checkpoint, Event, FinishReason, Limits, Llm, LoopInput, Message,
-    Meter, Signal, WrapUp,
+    run_agent_loop, CallOptions, Caller, Checkpoint, Event, FinishReason, Limits, Llm, LoopInput,
+    Message, Meter, Signal, WrapUp,
 };
 use prdm_design_html::{
     lint::{lint_design, render_findings_for_model, Finding, Severity},
@@ -230,6 +230,13 @@ impl<L: Llm> Run<L> {
         Ok(())
     }
 
+    pub(super) fn caller(&self) -> Caller {
+        Caller {
+            agent: "designer",
+            id: self.job.id.to_string(),
+        }
+    }
+
     /// One pass of the model over the design, until it stops calling tools or the model fails.
     async fn pass(&mut self, max_tokens: u64) -> (Turn, Vec<Message>) {
         let phases = self.llm.shared.options.phases;
@@ -251,6 +258,7 @@ impl<L: Llm> Run<L> {
             tools: &self.tools,
             hooks: &hooks,
             checkpoint: &store,
+            caller: self.caller(),
             messages: self.messages.clone(),
             model: Some(self.llm.shared.options.model.clone()),
             limits: Limits {
@@ -258,6 +266,8 @@ impl<L: Llm> Run<L> {
                 max_tokens_per_turn: max_tokens,
                 max_completion_tokens: phases.max_output,
                 max_continuations: MAX_CONTINUATIONS,
+                // Nobody reads the last words of a design job.
+                closing_answer: false,
                 // The rules, the turn context and the brief: nothing else says what is being made.
                 pinned_messages: PINNED,
                 resend_step: Some(ResendStep {
@@ -575,6 +585,10 @@ impl<L: Llm> Run<L> {
                 if let Ok(reviewed) = self.critique(config, findings.clone()).await {
                     charged += reviewed.charged;
                     findings = reviewed.findings;
+                    // The design stays as it was delivered, and the job says why it stopped.
+                    if reviewed.failure.is_some() {
+                        return Ok(Outcome::new(charged, reviewed.failure, Vec::new()));
+                    }
                 } else {
                     tracing::error!("the design could not be reviewed");
                 }

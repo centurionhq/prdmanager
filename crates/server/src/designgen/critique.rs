@@ -6,10 +6,11 @@ use std::collections::{BTreeMap, HashSet};
 use prdm_agent::{run_sub_turn, Llm, Message, SubTurn, SubTurnFinish};
 use prdm_design_html::{contrast::check_contrast, lint::Finding};
 use serde_json::{json, Value};
+use tracing::Instrument;
 
 use super::{
     data::{self, borrowed},
-    job::{internal, Critique, CLOSING_OVERRUN, MIN_REVISION, STEPS},
+    job::{failure, internal, Critique, CLOSING_OVERRUN, MIN_REVISION, STEPS},
     model::NoTools,
     review,
     run::{Outcome, Run},
@@ -95,6 +96,7 @@ impl<L: Llm> Run<L> {
                 phase: Some("critique"),
             };
             let turn = run_sub_turn(&self.llm, &NoTools, input, &self.signal)
+                .instrument(self.caller().span())
                 .await
                 .map_err(internal)?;
             spent += turn.charged_tokens;
@@ -142,7 +144,8 @@ impl<L: Llm> Run<L> {
 
     #[allow(clippy::too_many_lines)] // one review, its rounds in order
     /// Scores a design that can already be delivered and has the designer fix what was found (R4.7).
-    /// Whatever fails here, the design stays as it last could be delivered.
+    /// Whatever fails here, the design stays as it last could be delivered. A correction cut twice in a
+    /// row still ends the job with that cause.
     pub(super) async fn critique(
         &mut self,
         config: Critique,
@@ -183,7 +186,7 @@ impl<L: Llm> Run<L> {
                 SubTurnFinish::Aborted => break "aborted",
                 SubTurnFinish::Error => break "error",
                 // The design stays as it was delivered.
-                SubTurnFinish::TruncatedTwice => break "output_cut_twice",
+                SubTurnFinish::TruncatedTwice => break "review_cut",
                 _ => {}
             }
             let Some(verdict) = review::parse_verdict(&turn.text) else {
@@ -256,6 +259,7 @@ impl<L: Llm> Run<L> {
                 findings = best;
             }
         }
-        Ok(Outcome::new(reviewer + revisions_spent, None, findings))
+        let cut = (stopped_by == "output_cut_twice").then(|| failure("output_cut_twice"));
+        Ok(Outcome::new(reviewer + revisions_spent, cut, findings))
     }
 }

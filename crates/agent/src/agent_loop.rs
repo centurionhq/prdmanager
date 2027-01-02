@@ -2,6 +2,7 @@
 //! iterations or the budget run out, or the turn is aborted.
 
 use serde_json::{json, Value};
+use tracing::Instrument;
 
 use crate::{
     event::{Event, FinishReason},
@@ -9,7 +10,8 @@ use crate::{
     history::{self, estimate_tokens, ResendStep, BYTES_PER_TOKEN},
     hooks::{Checkpoint, Hooks},
     llm::{
-        metered_call, CallOptions, ChatRequest, Llm, LlmEvent, LlmFinish, Meter, ReasoningEffort,
+        metered_call, CallOptions, CallRecord, Caller, ChatRequest, Llm, LlmEvent, LlmFinish,
+        Meter, ReasoningEffort,
     },
     message::{utf16_len, Message, ToolCall, ToolDefinition, Usage},
     signal::Signal,
@@ -49,6 +51,9 @@ pub struct Limits {
     /// Never twice in a row: a retry that is cut too ends the turn.
     pub max_continuations: u32,
     pub continue_instruction: String,
+    /// Whether running out of iterations asks for one last answer without tools: off where nobody
+    /// reads what the model says.
+    pub closing_answer: bool,
 }
 
 impl Default for Limits {
@@ -63,6 +68,7 @@ impl Default for Limits {
             wrap_up: None,
             max_continuations: 0,
             continue_instruction: CONTINUE_INSTRUCTION.into(),
+            closing_answer: true,
         }
     }
 }
@@ -74,6 +80,7 @@ pub struct LoopInput<'a, L, T, H, C> {
     pub checkpoint: &'a C,
     /// The whole conversation, ending with this turn's message from the person.
     pub messages: Vec<Message>,
+    pub caller: Caller,
     /// Stamped on the assistant messages; never sent to the provider.
     pub model: Option<String>,
     pub limits: Limits,
@@ -142,7 +149,8 @@ pub async fn run_agent_loop<L: Llm, T: Tools, H: Hooks, C: Checkpoint>(
         wrote: false,
         reviewed: false,
     };
-    let finish_reason = state.iterate(emit).await;
+    let span = state.input.caller.span();
+    let finish_reason = state.iterate(emit).instrument(span).await;
     emit(Event::Done { finish_reason });
     LoopResult {
         charged_tokens: state.meter.tokens() + state.input.side.tokens(),
@@ -165,6 +173,7 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
         tools: &[ToolDefinition],
         max_tokens: u64,
         options: CallOptions,
+        attempt: u32,
         emit: &mut Emit<'_>,
     ) -> Reply {
         let mut reply = Reply {
@@ -181,9 +190,12 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
             max_tokens,
             reasoning_effort: options.reasoning_effort.or(self.input.reasoning_effort),
             phase: options.phase,
+            attempt,
         };
         let offers_tools = !tools.is_empty();
-        metered_call(
+        // Told once the call is over, when all its record is known, and before what it asked to run.
+        let mut asked = vec![];
+        let record = metered_call(
             self.input.llm,
             request,
             &self.input.signal,
@@ -202,21 +214,14 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
                 LlmEvent::ToolCall { tool_call } => {
                     if offers_tools {
                         reply.calls.push(tool_call.clone());
-                        emit(Event::ToolCall { tool_call });
+                        asked.push(Event::ToolCall { tool_call });
                     }
                 }
                 LlmEvent::Reasoning { chars, text } => {
                     reply.reasoning.push_str(&text);
                     emit(Event::Reasoning { chars });
                 }
-                LlmEvent::Usage(usage) => {
-                    reply.usage = Some(usage);
-                    emit(Event::Usage {
-                        prompt_tokens: usage.prompt_tokens,
-                        completion_tokens: usage.completion_tokens,
-                        total_tokens: usage.total_tokens,
-                    });
-                }
+                LlmEvent::Usage(usage) => reply.usage = Some(usage),
                 LlmEvent::Error { code, message } => {
                     reply.failed = true;
                     emit(Event::Error {
@@ -228,6 +233,19 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
             },
         )
         .await;
+        if let Some(usage) = reply.usage {
+            emit(Event::Usage {
+                prompt_tokens: usage.prompt_tokens,
+                completion_tokens: usage.completion_tokens,
+                total_tokens: usage.total_tokens,
+                call: CallRecord {
+                    agent: self.input.caller.agent,
+                    turn: self.input.caller.id.clone(),
+                    ..record
+                },
+            });
+        }
+        asked.into_iter().for_each(emit);
         reply
     }
 
@@ -247,6 +265,15 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
     fn keep(&mut self, message: Message) {
         self.history.push(message.clone());
         self.new_messages.push(message);
+    }
+
+    /// What the person already read is part of the conversation. A half-made call is not.
+    fn keep_partial(&mut self, text: String) {
+        if !text.is_empty() {
+            let mut message = Message::assistant(text);
+            message.model.clone_from(&self.input.model);
+            self.new_messages.push(message);
+        }
     }
 
     fn answer(&mut self, call: &ToolCall, result_json: String, ok: bool, emit: &mut Emit<'_>) {
@@ -289,7 +316,8 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
                 return FinishReason::Aborted;
             }
             if self.left() < FINAL_ANSWER_HEADROOM_TOKENS {
-                return self.final_answer(retrying, emit).await;
+                let reason = FinishReason::TokenBudgetExceeded;
+                return self.final_answer(reason, retrying, emit).await;
             }
             // Said before the tools go, so what is half made can still be finished.
             if let Some(wrap_up) = limits
@@ -321,21 +349,24 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
                 .unwrap_or(limits.max_completion_tokens)
                 .min(DEFAULT_MAX_COMPLETION_TOKENS.max(self.left().saturating_sub(prompt)));
             let reply = self
-                .call(&resend, &self.definitions, max_tokens, options, emit)
+                .call(
+                    &resend,
+                    &self.definitions,
+                    max_tokens,
+                    options,
+                    1 + u32::from(retrying),
+                    emit,
+                )
                 .await;
             self.used += reply.usage.map_or(0, |u| u.total_tokens);
 
-            if reply.failed {
-                return FinishReason::Stop;
-            }
-            if self.aborted(&reply) {
-                // What the person already read is part of the conversation. A half-made call is not.
-                if !reply.text.is_empty() {
-                    let mut message = Message::assistant(reply.text);
-                    message.model.clone_from(&self.input.model);
-                    self.new_messages.push(message);
-                }
-                return FinishReason::Aborted;
+            if reply.failed || self.aborted(&reply) {
+                self.keep_partial(reply.text);
+                return if reply.failed {
+                    FinishReason::Error
+                } else {
+                    FinishReason::Aborted
+                };
             }
 
             let cut = reply.finish == Some(LlmFinish::Length);
@@ -355,11 +386,7 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
                 self.keep(message);
             }
             if cut {
-                for call in &reply.calls {
-                    let result = json!({"error": "output_cut", "message": "the answer was cut by the output limit; this call was not run"}).to_string();
-                    self.answer(call, result, false, emit);
-                }
-                self.input.checkpoint.save(&self.new_messages).await;
+                self.refuse_cut(&reply.calls, emit).await;
             }
             if goes_on {
                 continuations += 1;
@@ -380,7 +407,20 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
                 return finish;
             }
         }
-        FinishReason::MaxIterations
+        if !limits.closing_answer {
+            return FinishReason::MaxIterations;
+        }
+        self.final_answer(FinishReason::MaxIterations, retrying, emit)
+            .await
+    }
+
+    /// The calls of a cut answer are answered, not run: their arguments may be half written.
+    async fn refuse_cut(&mut self, calls: &[ToolCall], emit: &mut Emit<'_>) {
+        for call in calls {
+            let result = json!({"error": "output_cut", "message": "the answer was cut by the output limit; this call was not run"}).to_string();
+            self.answer(call, result, false, emit);
+        }
+        self.input.checkpoint.save(&self.new_messages).await;
     }
 
     /// Runs what the model asked for; `Some` ends the turn.
@@ -442,7 +482,16 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
     }
 
     /// One more call with no tools offered, so the model can only answer with what it gathered.
-    async fn final_answer(&mut self, retrying: bool, emit: &mut Emit<'_>) -> FinishReason {
+    /// `reason` is how the turn ends if that answer comes out whole.
+    async fn final_answer(
+        &mut self,
+        reason: FinishReason,
+        retrying: bool,
+        emit: &mut Emit<'_>,
+    ) -> FinishReason {
+        if self.input.signal.aborted() {
+            return FinishReason::Aborted;
+        }
         let limits = &self.input.limits;
         let mut resend = history::resend_window(
             &self.history,
@@ -460,6 +509,7 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
                     reasoning_effort: retrying.then_some(ReasoningEffort::None),
                     ..CallOptions::default()
                 },
+                1 + u32::from(retrying),
                 emit,
             )
             .await;
@@ -478,7 +528,7 @@ impl<L: Llm, T: Tools, H: Hooks, C: Checkpoint> State<'_, L, T, H, C> {
                 FinishReason::Truncated
             }
         } else {
-            FinishReason::TokenBudgetExceeded
+            reason
         }
     }
 }

@@ -16,8 +16,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use prdm_agent::{
-    begin_turn, sse_frame, FinishReason, Hooks, Limits, Message, Meter, Metered, Prepared, Signal,
-    TurnDeps, TurnGuard,
+    begin_turn, sse_frame, Caller, FinishReason, Hooks, Limits, Message, Meter, Metered, Prepared,
+    Signal, TurnDeps, TurnGuard,
 };
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
@@ -475,6 +475,10 @@ async fn run(
         hooks: &hooks,
         quota: &quota,
         transcript: &transcript,
+        caller: Caller {
+            agent: "construir",
+            id: format!("{}/{}", conversation.id, Uuid::new_v4()),
+        },
         model: shared.settings.model.clone(),
         reservation_tokens: u64::try_from(shared.settings.reservation_tokens).unwrap_or_default(),
         limits,

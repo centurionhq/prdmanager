@@ -229,6 +229,7 @@ impl<L: prdm_agent::Llm> Run<L> {
                 max_tokens: Some(phases.max_output),
             }),
             checkpoint: &(),
+            caller: self.caller(),
             messages: self.plan_messages().await?,
             model: Some(self.llm.shared.options.model.clone()),
             limits: Limits {
@@ -236,6 +237,7 @@ impl<L: prdm_agent::Llm> Run<L> {
                 max_tokens_per_turn: max_tokens,
                 max_completion_tokens: phases.max_output,
                 max_continuations: 1,
+                closing_answer: false,
                 pinned_messages: PINNED,
                 ..Limits::default()
             },

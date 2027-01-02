@@ -74,6 +74,8 @@ enum Stop {
     Failed {
         status: Option<StatusCode>,
         cause: &'static str,
+        /// The provider's error code and type.
+        reason: Option<String>,
     },
 }
 
@@ -81,7 +83,26 @@ const fn failed(cause: &'static str) -> Stop {
     Stop::Failed {
         status: None,
         cause,
+        reason: None,
     }
+}
+
+const MAX_TAG_CHARS: usize = 64;
+
+/// `error.code` and `error.type` of what the provider answered. Never its message, which may quote the
+/// request or the key; a value that does not read as a tag is left out too.
+fn provider_reason(answer: &Value) -> Option<String> {
+    let tags: Vec<&str> = ["code", "type"]
+        .iter()
+        .filter_map(|field| answer["error"][field].as_str())
+        .filter(|tag| {
+            (1..=MAX_TAG_CHARS).contains(&tag.len())
+                && tag
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"_.-".contains(&b))
+        })
+        .collect();
+    (!tags.is_empty()).then(|| tags.join(" "))
 }
 
 impl DeepSeek {
@@ -103,6 +124,15 @@ impl DeepSeek {
     #[must_use]
     pub fn takes_images(&self) -> bool {
         VISION_MODELS.contains(&self.config.model.as_str())
+    }
+
+    async fn reason_of(&self, response: Response) -> Option<String> {
+        let answer = tokio::time::timeout(self.config.idle_timeout, response.bytes())
+            .await
+            .ok()?
+            .ok()?;
+        let answer = serde_json::from_slice(&answer).ok()?;
+        provider_reason(&answer)
     }
 
     /// The request and the SDK's retry policy: once, and only while no response body has been read.
@@ -131,14 +161,25 @@ impl DeepSeek {
             let (stop, wait) = match outcome {
                 Ok(Ok(response)) if response.status().is_success() => return Ok(response),
                 Ok(Ok(response)) => {
-                    let stop = Stop::Failed {
-                        status: Some(response.status()),
-                        cause: "status",
+                    let status = Some(response.status());
+                    let (retry, wait) = (should_retry(&response), retry_after(&response));
+                    let reason = if retry && attempt < MAX_RETRIES {
+                        None
+                    } else {
+                        tokio::select! {
+                            reason = self.reason_of(response) => reason,
+                            () = signal.fired() => return Err(Stop::Aborted),
+                        }
                     };
-                    if !should_retry(&response) {
+                    let stop = Stop::Failed {
+                        status,
+                        cause: "status",
+                        reason,
+                    };
+                    if !retry {
                         return Err(stop);
                     }
-                    (stop, retry_after(&response))
+                    (stop, wait)
                 }
                 Ok(Err(_)) => (failed("connection"), None),
                 Err(_) => (failed("timeout"), None),
@@ -195,6 +236,10 @@ impl DeepSeek {
 }
 
 impl Llm for DeepSeek {
+    fn model(&self) -> &str {
+        &self.config.model
+    }
+
     async fn stream_chat(
         &self,
         request: ChatRequest<'_>,
@@ -205,7 +250,16 @@ impl Llm for DeepSeek {
         let result = async {
             let body = request_body(&self.config.model, &request).to_string();
             let response = self.send(body, signal).await?;
-            self.consume(response, signal, &mut turn, emit).await
+            let read = self.consume(response, signal, &mut turn, emit).await;
+            // An error sent inside the stream is explained the same way.
+            read.map_err(|stop| match (stop, turn.error.take()) {
+                (Stop::Failed { status, cause, .. }, Some(error)) => Stop::Failed {
+                    status,
+                    cause,
+                    reason: provider_reason(&error),
+                },
+                (stop, _) => stop,
+            })
         }
         .await;
         match result {
@@ -217,10 +271,15 @@ impl Llm for DeepSeek {
                     finish_reason: LlmFinish::Aborted,
                 });
             }
-            Err(Stop::Failed { status, cause }) => {
+            Err(Stop::Failed {
+                status,
+                cause,
+                reason,
+            }) => {
                 tracing::error!(
                     status = status.map(|s| s.as_u16()),
                     cause,
+                    reason,
                     "deepseek call failed"
                 );
                 let message = if status == Some(StatusCode::PAYMENT_REQUIRED) {
@@ -370,6 +429,8 @@ struct Turn {
     suppressing: bool,
     calls: Vec<Accumulated>,
     finish: Option<LlmFinish>,
+    /// The chunk that reported an error.
+    error: Option<Value>,
 }
 
 impl Turn {
@@ -439,6 +500,7 @@ impl Turn {
         let chunk: Value =
             serde_json::from_str(&mark(&frame.data)).map_err(|_| failed("malformed chunk"))?;
         if frame.name.as_deref() == Some("error") || truthy(&chunk["error"]) {
+            self.error = Some(chunk);
             return Err(failed("error in the stream"));
         }
         // `chunk.choices[0]` throws in Node when there is no `choices`.
@@ -513,6 +575,21 @@ fn usage(usage: &Value) -> Usage {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_logged_reason_is_the_code_and_the_type_and_never_the_message() {
+        let answer = json!({"error": {
+            "code": "invalid_request_error",
+            "type": "bad.request-1",
+            "message": "Can't parse 'hunter2secret'",
+        }});
+        assert_eq!(
+            provider_reason(&answer).unwrap(),
+            "invalid_request_error bad.request-1"
+        );
+        let prose = json!({"error": {"code": "hunter2 secret", "type": "x".repeat(65)}});
+        assert_eq!(provider_reason(&prose), None);
+    }
 
     #[test]
     fn a_tool_call_is_announced_once_as_soon_as_it_is_named() {
