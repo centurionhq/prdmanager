@@ -169,4 +169,11 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn asks_before_proposing_a_screen_nobody_described() {
+        let rules = &SHARED.rules;
+        assert!(rules.contains("Before propose_design or propose_variants"));
+        assert!(rules.contains("ask with ask_user and do not fill it in"));
+    }
 }
