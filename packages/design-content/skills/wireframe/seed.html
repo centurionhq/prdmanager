@@ -56,6 +56,13 @@ main { max-width: 60rem; margin: 0 auto; padding: var(--space-6); display: grid;
 .bar.short { width: 60%; }
 .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: var(--space-4); }
 .note { font-family: var(--font-mono); font-size: var(--text-sm); color: var(--accent); }
+/* a 375px phone: nothing wider than the screen */
+@media (max-width: 30rem) {
+  body { overflow-wrap: anywhere; }
+  h1 { font-size: var(--text-xl); }
+  main { padding-inline: var(--space-4); } main > * { min-width: 0; }
+  .cols { grid-template-columns: minmax(0, 1fr); }
+}
 </style>
 </head>
 <body>

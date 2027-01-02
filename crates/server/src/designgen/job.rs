@@ -74,6 +74,7 @@ Hard rules:
 6. If the design already has files, read them and change what is asked with patch_design_file; do not rewrite what works.
 7. Make it for this request, never a generic or near-empty page: fill the screen with the content of the brief and the document, in the product's own words, with one clear focal point. Add nothing they did not ask for: no navigation, sidebar, section or text explaining the screen.
 8. A reviewer scores what you deliver. When told what it found, change the files so that each point is solved without dropping what was asked.
+9. Every screen must also work on a 375 px wide phone, with no horizontal scrolling of the page: keep the skill's @media rules and add yours, stack columns, let rows and navigation wrap, and let a wide table scroll inside its own box. A slide of a deck is exempt.
 
 When you are done, answer in one sentence without calling tools.";
 
@@ -560,4 +561,15 @@ async fn run_job<L: Llm>(
         settle_comments(&run).await?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::DESIGNER_RULES;
+
+    #[test]
+    fn the_designer_is_told_to_fit_a_narrow_phone() {
+        assert!(DESIGNER_RULES.contains("375 px"));
+        assert!(DESIGNER_RULES.contains("@media"));
+    }
 }

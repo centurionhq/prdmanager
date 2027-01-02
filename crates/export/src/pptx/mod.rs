@@ -118,7 +118,7 @@ fn is_bounded(layout: &Layout) -> bool {
         })
 }
 
-fn nonce() -> Result<String, Error> {
+pub(crate) fn nonce() -> Result<String, Error> {
     let mut bytes = [0_u8; 18];
     getrandom::fill(&mut bytes).map_err(|_| Error::Render(RenderError::Failed))?;
     Ok(bytes.iter().fold(String::new(), |mut out, byte| {

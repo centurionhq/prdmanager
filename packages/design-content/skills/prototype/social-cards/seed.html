@@ -57,6 +57,12 @@ body { display: grid; place-items: center; padding: var(--space-4); }
 .story { aspect-ratio: 9 / 16; }
 .inverted { background: var(--fg); color: var(--bg); }
 .mark { width: 3rem; height: 0.5rem; background: var(--accent); }
+/* a 375px phone: nothing wider than the screen */
+@media (max-width: 30rem) {
+  body { overflow-wrap: anywhere; }
+  h1 { font-size: var(--text-xl); }
+  .canvas { padding: var(--space-4); }
+}
 </style>
 </head>
 <body>

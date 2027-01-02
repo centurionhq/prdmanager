@@ -38,3 +38,10 @@ describe.each(['dashboard', 'web-prototype'])('the %s skill', (skill) => {
 test('every skill and the reviewer are told to make only what was asked', () => {
   expect(craft['anti-generic.md']).toMatch(/## Only what was asked[\s\S]*sidebar[\s\S]*explain/i);
 });
+
+test('every seed already adapts to a 375 px phone (PRD-057)', () => {
+  const seeds = Object.entries(skills).filter(([path]) => path.endsWith('seed.html'));
+
+  expect(seeds.length).toBeGreaterThan(30);
+  expect(seeds.filter(([, html]) => !/@media \(max-width: 30rem\)/.test(html)).map(([path]) => path)).toEqual([]);
+});

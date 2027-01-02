@@ -59,6 +59,11 @@ body { display: flex; flex-wrap: wrap; gap: var(--space-8); justify-content: cen
 .tabbar a[aria-current] { color: var(--accent); font-weight: 600; }
 .list-row { display: flex; justify-content: space-between; gap: var(--space-3); min-height: 3.5rem; align-items: center; border-bottom: 1px solid var(--border); }
 .content .button { width: 100%; }
+/* a 375px phone: nothing wider than the screen */
+@media (max-width: 30rem) {
+  body { overflow-wrap: anywhere; }
+  h1 { font-size: var(--text-xl); }
+}
 </style>
 </head>
 <body>

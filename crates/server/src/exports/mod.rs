@@ -11,6 +11,7 @@ mod jobs;
 mod routes;
 
 use std::{
+    collections::BTreeMap,
     net::SocketAddr,
     path::PathBuf,
     sync::{Arc, OnceLock},
@@ -19,8 +20,9 @@ use std::{
 use axum::Router;
 use prdm_export::{
     render::{Draw, Programs, Renderer},
-    Cancel,
+    Cancel, Design,
 };
+pub use prdm_export::{Narrow, Offender};
 
 use crate::{
     auth::ProjectAccess,
@@ -112,6 +114,34 @@ pub async fn capture(html: String, width: u32, height: u32) -> Option<Vec<u8>> {
     }
 }
 
+/// Whether the screen at `path` fits a 375 px wide phone (PRD-057, WO-1420). The design goes through the
+/// same sanitizer and the same isolated renderer as its exports; [`Narrow::NotChecked`] when it cannot be
+/// drawn there, which is not the same as fitting. The names of the offenders come from the design.
+pub async fn narrow_overflow(
+    files: BTreeMap<String, String>,
+    images: BTreeMap<String, String>,
+    path: String,
+) -> Narrow {
+    let renderer = renderer(std::env::var("PRDM_RENDERER").as_deref() != Ok("off"));
+    narrow_with(renderer, files, images, path).await
+}
+
+async fn narrow_with(
+    renderer: Arc<Renderer>,
+    files: BTreeMap<String, String>,
+    images: BTreeMap<String, String>,
+    path: String,
+) -> Narrow {
+    let measured = tokio::task::spawn_blocking(move || {
+        let mut design = Design::new("");
+        design.files = files;
+        design.images = images;
+        prdm_export::narrow(renderer.as_ref(), &design, &path, &Cancel::new())
+    })
+    .await;
+    measured.unwrap_or(Narrow::NotChecked)
+}
+
 fn without_scripts(html: &str) -> String {
     const DOCTYPE: &str = "<!doctype html>";
     const CSP: &str = r#"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:">"#;
@@ -194,4 +224,19 @@ pub(crate) async fn queue(
 ) -> Result<String, ApiError> {
     let renderer = renderer(state.settings().exports.renderer);
     routes::queue(state, access, renderer, design, request).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_screen_that_cannot_be_drawn_is_not_checked() {
+        let files = BTreeMap::from([("index.html".to_owned(), "<p>Hola</p>".to_owned())]);
+        let none = Arc::new(Renderer::unavailable());
+
+        let said = narrow_with(none, files, BTreeMap::new(), "index.html".to_owned()).await;
+
+        assert_eq!(said, Narrow::NotChecked);
+    }
 }

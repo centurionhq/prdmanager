@@ -60,6 +60,13 @@ th, td { text-align: left; padding: var(--space-2); border-bottom: 1px solid var
 .callout { padding: var(--space-4); background: var(--bg); border: 1px solid var(--border); border-radius: var(--radius); }
 @page { size: A4; margin: 20mm; }
 @media print { body { background: var(--surface); } article { max-width: none; padding: 0; } h2, h3 { break-after: avoid; } table, .callout { break-inside: avoid; } }
+/* a 375px phone: nothing wider than the screen */
+@media (max-width: 30rem) {
+  body { overflow-wrap: anywhere; }
+  h1 { font-size: var(--text-xl); }
+  article { padding-inline: var(--space-4); }
+  table { display: block; overflow-x: auto; }
+}
 </style>
 </head>
 <body>
