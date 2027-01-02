@@ -62,7 +62,7 @@ export function useShellOrgSlug(): string {
 
 export function OrgShell(): ReactElement {
   const { orgSlug } = useParams<{ orgSlug: string }>();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const navigate = useNavigate();
   const [organizations, setOrganizations] = useState<OrganizationSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -140,7 +140,7 @@ export function OrgShell(): ReactElement {
   // (no resolved organization to build a path from) falls back to the legacy entry point, which redirects.
   const tokensLink = (
     <Link
-      to={currentOrg ? `/o/${currentOrg.slug}/ajustes/tokens-personales` : '/settings/tokens'}
+      to={currentOrg ? `/o/${currentOrg.slug}/ajustes/tokens-personales${search}` : '/settings/tokens'}
       aria-current={tokensActive ? 'page' : undefined}
       className={tokensActive ? styles.active : undefined}
     >
@@ -180,11 +180,11 @@ export function OrgShell(): ReactElement {
           <NavLink to={localizePath(`/o/${currentOrg.slug}/ajustes/auditoria`)} end className={orgNavLinkClass}>
             {routeShellMessages().audit}
           </NavLink>
-          <NavLink to={localizePath(`/o/${currentOrg.slug}/ajustes/perfil`)} end className={orgNavLinkClass}>
+          <NavLink to={`${localizePath(`/o/${currentOrg.slug}/ajustes/perfil`)}${search}`} end className={orgNavLinkClass}>
             {routeShellMessages().profile}
           </NavLink>
           {tokensLink}
-          <UserMenu placement="down" profileTo={`/o/${currentOrg.slug}/ajustes/perfil`} />
+          <UserMenu placement="down" profileTo={`/o/${currentOrg.slug}/ajustes/perfil${search}`} />
         </nav>
       </header>
       <main className={styles.content}>

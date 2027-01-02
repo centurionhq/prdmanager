@@ -34,7 +34,7 @@ export const ajustesMessages = defineMessages({
       triageDescription: 'Cuando llega feedback, el triage intenta enlazarlo solo con una funcionalidad. Acá elegís cuánto se anima a decidir por su cuenta; los casos que ya entraron quedan como están.',
       triageGroup: 'Cuánto decide solo el triage',
       presets: {
-        never: { title: 'Nunca', description: 'Todo el feedback queda esperando que una persona lo enlace a una funcionalidad. Es lo más lento y lo que menos se equivoca.' },
+        never: { title: 'Nunca', description: 'El feedback espera que una persona lo enlace a una funcionalidad, salvo el que la nombra (por ejemplo «PRD-012»): ese se enlaza igual. Es lo más lento y lo que menos se equivoca.' },
         clear: { title: 'Solo casos claros', description: 'Enlaza cuando el parecido es tan alto que no hay duda; lo demás te espera en la bandeja.' },
         broad: { title: 'Más amplio', description: 'Enlaza también con parecidos parciales, así que quedan menos casos por revisar. Puede enlazar mal; conviene mirar la bandeja seguido.' },
       },
@@ -125,7 +125,7 @@ export const ajustesMessages = defineMessages({
       triageDescription: 'When feedback arrives, triage tries to link it to a feature on its own. Choose how much it decides by itself; cases already received stay as they are.',
       triageGroup: 'How much triage decides on its own',
       presets: {
-        never: { title: 'Never', description: 'All feedback waits for a person to link it to a feature. Slowest, and the least likely to be wrong.' },
+        never: { title: 'Never', description: 'Feedback waits for a person to link it to a feature, unless it names one (for example “PRD-012”): that is still linked. Slowest, and the least likely to be wrong.' },
         clear: { title: 'Only clear cases', description: 'Links when the match is so strong there is no doubt; the rest waits for you in the inbox.' },
         broad: { title: 'Broader', description: 'Also links partial matches, so fewer cases are left to review. It can link wrongly; check the inbox often.' },
       },
@@ -216,7 +216,7 @@ export const ajustesMessages = defineMessages({
       triageDescription: '收到反馈后，自动分类会尝试自行将其关联到功能。在此选择它可自行决定到什么程度；已收到的反馈保持不变。',
       triageGroup: '自动分类自行决定的程度',
       presets: {
-        never: { title: '从不', description: '所有反馈都等待人工关联到功能。最慢，也最不容易出错。' },
+        never: { title: '从不', description: '反馈等待人工关联到功能；但指明了功能（例如“PRD-012”）的反馈仍会自动关联。最慢，也最不容易出错。' },
         clear: { title: '仅明确的情况', description: '只有匹配度高到毫无疑问时才关联；其余留在收件箱等你处理。' },
         broad: { title: '更宽松', description: '部分匹配也会关联，需要人工查看的更少。可能关联错误，请经常查看收件箱。' },
       },

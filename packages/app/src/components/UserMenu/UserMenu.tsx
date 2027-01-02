@@ -41,7 +41,14 @@ export function UserMenu({ children, placement, profileTo }: UserMenuProps): Rea
   }, [open]);
 
   return (
-    <div ref={rootRef} className={styles.root}>
+    <div
+      ref={rootRef}
+      className={styles.root}
+      onBlur={(event) => {
+        // A click inside reports no next focus in some browsers; only a focus that lands elsewhere closes it.
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) setOpen(false);
+      }}
+    >
       <button
         ref={buttonRef}
         type="button"
