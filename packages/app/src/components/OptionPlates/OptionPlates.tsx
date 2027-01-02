@@ -32,6 +32,8 @@ export interface OptionPlatesProps {
   readonly layout?: 'row' | 'stack';
   /** Draw a filled/hollow square, so selection never depends on colour alone. `radio` mode only. */
   readonly marker?: boolean;
+  /** Word drawn beside the selected option's title, so the choice is also read. `radio` mode only. */
+  readonly chosenBadge?: string;
 }
 
 const NEXT_KEYS = new Set(['ArrowRight', 'ArrowDown']);
@@ -46,7 +48,7 @@ function join(...parts: readonly (string | false | null | undefined)[]): string 
  * `FilterChips` is the closest existing piece, but it is a row of short filters; this one carries an
  * explanation per option (PRD-011 §6: when a component is missing it is created, not inlined).
  */
-export function OptionPlates({ label, options, onChange, mode = 'radio', value = null, layout = 'row', marker = false }: OptionPlatesProps): ReactElement {
+export function OptionPlates({ label, options, onChange, mode = 'radio', value = null, layout = 'row', marker = false, chosenBadge }: OptionPlatesProps): ReactElement {
   const groupClass = join(styles.group, layout === 'stack' && styles.stack);
 
   if (mode === 'action') {
@@ -102,7 +104,14 @@ export function OptionPlates({ label, options, onChange, mode = 'radio', value =
           >
             {marker ? <span className={join(styles.marker, selected && styles.markerOn)} aria-hidden="true" /> : null}
             <span className={styles.body}>
-              <span className={styles.title}>{option.title}</span>
+              <span className={styles.title}>
+                {option.title}
+                {selected && chosenBadge ? (
+                  <span className={styles.badge} aria-hidden="true">
+                    {chosenBadge}
+                  </span>
+                ) : null}
+              </span>
               <span className={styles.description}>{option.description}</span>
               {option.meta ? <span className={styles.meta}>{option.meta}</span> : null}
             </span>

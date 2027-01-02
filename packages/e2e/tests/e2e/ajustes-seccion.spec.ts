@@ -53,7 +53,7 @@ test('cada pantalla de Ajustes muestra contenido real, en escritorio y a 375 px,
   // SDD-091/WO-705: en la auditoría el `token.ci.created` también aparece como opción del filtro de acción, así
   // que ahí el contenido se busca dentro de la tabla — lo que esta spec verifica es que la pantalla muestre la fila.
   const screens: Array<{ name: string; url: () => string; heading: string | RegExp; level: 1 | 2; content: string | RegExp; inTable?: boolean }> = [
-    { name: 'General', url: () => `${project()}/general`, heading: 'General', level: 2, content: 'Rama por defecto' },
+    { name: 'General', url: () => `${project()}/general`, heading: 'General', level: 1, content: 'Rama por defecto' },
     { name: 'Miembros del proyecto', url: () => `${project()}/miembros`, heading: 'Miembros del proyecto', level: 2, content: 'Qué puede hacer cada rol' },
     { name: 'Tokens de CI', url: () => `${project()}/tokens`, heading: 'Tokens de CI', level: 2, content: 'e2e-ci' },
     // SDD-089 (WO-697) movió Tokens personales al nivel de cuenta: la pantalla ya no muestra la organización,

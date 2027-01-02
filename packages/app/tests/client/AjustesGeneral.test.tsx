@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, Outlet, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -184,8 +184,9 @@ describe('AjustesGeneral', () => {
   it('shows which GitHub repository is connected, and nothing another process decides', () => {
     renderAjustesGeneral();
 
-    expect(screen.getByText('Conectado: acme/web')).toBeTruthy();
-    expect(screen.queryByText('acme/web')).toBeNull();
+    const github = within(screen.getByRole('group', { name: 'Repositorio de GitHub' }));
+    expect(github.getByText('Conectado')).toBeTruthy();
+    expect(github.getByText('acme/web')).toBeTruthy();
     expect(screen.queryByText('Lo que decide otro proceso')).toBeNull();
     expect(screen.queryByText('Documentos exentos del baseline')).toBeNull();
     expect(screen.queryByText('Versión del algoritmo de hash')).toBeNull();

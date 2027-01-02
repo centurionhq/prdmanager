@@ -12,7 +12,7 @@
 import { useState, type FormEvent, type ReactElement } from 'react';
 import { updateProjectSettings } from '../api/client.js';
 import { errorMessage } from '../api/error-message.js';
-import { Button, CheckboxField, OptionPlates, Panel, ReadOnlyField, SectionHeader, SettingsSection, TextField } from '../components/index.js';
+import { Button, CheckboxField, NumberedCard, OptionPlates, ReadOnlyField, SettingsHeader, SettingsSection, TextField } from '../components/index.js';
 import { FormError } from '../components/FormError.js';
 import { useDocumentTitle } from '../hooks/use-document-title.js';
 import {
@@ -70,7 +70,8 @@ export function AjustesGeneral(): ReactElement {
 
   return (
     <form className={styles.screen} onSubmit={handleSubmit} noValidate>
-      <SectionHeader
+      <SettingsHeader
+        group="project"
         title={t.title}
         subtitle={t.subtitle}
         actions={
@@ -86,30 +87,38 @@ export function AjustesGeneral(): ReactElement {
         </p>
       ) : null}
 
-      <Panel>
-        <SettingsSection title={t.identityTitle} description={t.identityDescription}>
+      <NumberedCard number="01" title={t.identityTitle} description={t.identityDescription}>
+        <div className={styles.grid}>
           <ReadOnlyField label={t.project} value={project.name} hint={t.projectHint} />
           <ReadOnlyField label={t.organization} value={currentOrg.name} hint={t.organizationHint} />
-          <ReadOnlyField label={t.identifier} value={project.slug} mono hint={t.identifierHint(`${orgSlug}/${project.slug}`)} />
-        </SettingsSection>
-      </Panel>
+          <div className={styles.wide}>
+            <ReadOnlyField label={t.identifier} value={project.slug} mono hint={t.identifierHint(`${orgSlug}/${project.slug}`)} />
+          </div>
+        </div>
+      </NumberedCard>
 
-      <Panel>
-        <SettingsSection title={t.repositoryTitle} description={t.repositoryDescription}>
-          <ReadOnlyField
-            label={t.github}
-            value={form.githubRepository === '' ? t.notConnected : `${t.connected}: ${form.githubRepository}`}
-            hint={t.githubHint}
-          />
-          <TextField
-            label={t.branch}
-            value={form.defaultBranch}
-            onChange={(defaultBranch) => patch({ defaultBranch })}
-            required
-            mono
-            error={errors.defaultBranch}
-            hint={t.branchHint}
-          />
+      <NumberedCard number="02" title={t.repositoryTitle} description={t.repositoryDescription}>
+        <div role="group" aria-label={t.github} className={styles.repo}>
+          <span className={styles.repoLine}>
+            <span className={styles.repoName}>GitHub</span>
+            <span className={styles.badge}>
+              <span className={form.githubRepository === '' ? styles.markOff : styles.markOn} aria-hidden="true" />
+              {form.githubRepository === '' ? t.notConnected : t.connected}
+            </span>
+            {form.githubRepository === '' ? null : <span className={`id ${styles.repoId}`}>{form.githubRepository}</span>}
+          </span>
+          <span className={styles.repoHint}>{t.githubHint}</span>
+        </div>
+        <TextField
+          label={t.branch}
+          value={form.defaultBranch}
+          onChange={(defaultBranch) => patch({ defaultBranch })}
+          required
+          mono
+          error={errors.defaultBranch}
+          hint={t.branchHint}
+        />
+        <div className={styles.grid}>
           <TextField
             label={t.maxCommits}
             value={form.git.maxCommits}
@@ -126,64 +135,70 @@ export function AjustesGeneral(): ReactElement {
             error={errors['git.enforceRefsSince']}
             hint={t.sinceHint}
           />
+        </div>
+        <div className={styles.enforce}>
           <CheckboxField
             label={t.enforce}
             hint={t.enforceHint}
             checked={form.git.enforceRefs}
             onChange={(enforceRefs) => patch({ git: { ...form.git, enforceRefs } })}
           />
-        </SettingsSection>
-      </Panel>
+        </div>
+      </NumberedCard>
 
-      <Panel>
-        <SettingsSection title={t.triageTitle} description={t.triageDescription}>
-          <OptionPlates
-            label={t.triageGroup}
-            layout="stack"
-            marker
-            value={preset}
-            options={TRIAGE_PRESETS.map((value) => ({ value, ...t.presets[value] }))}
-            onChange={(value) => patch({ triage: applyPreset(form.triage, value as TriagePreset) })}
-          />
-          {preset === null ? <p className={styles.note}>{t.customTriage}</p> : null}
-        </SettingsSection>
-      </Panel>
+      <NumberedCard number="03" title={t.triageTitle} description={t.triageDescription}>
+        <OptionPlates
+          label={t.triageGroup}
+          layout="stack"
+          marker
+          chosenBadge={t.chosen}
+          value={preset}
+          options={TRIAGE_PRESETS.map((value) => ({ value, ...t.presets[value] }))}
+          onChange={(value) => patch({ triage: applyPreset(form.triage, value as TriagePreset) })}
+        />
+        {preset === null ? <p className={styles.note}>{t.customTriage}</p> : null}
+      </NumberedCard>
 
       <details className={styles.advanced} open={advancedOpen} onToggle={(event) => setAdvancedOpen(event.currentTarget.open)}>
         <summary className={styles.summary}>
-          <span className={styles.summaryTitle}>{t.advancedTitle}</span>
-          <span className={styles.summaryText}>{t.advancedDescription}</span>
+          <span className={styles.summaryHead}>
+            <span className={styles.summaryNumber} aria-hidden="true">
+              04
+            </span>
+            <span className={styles.summaryTitle}>{t.advancedTitle}</span>
+            <span className={styles.summaryText}>{t.advancedDescription}</span>
+          </span>
+          <svg className={styles.chevron} viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <path d="M7.5 4.5 13 10l-5.5 5.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" />
+          </svg>
         </summary>
         <div className={styles.advancedBody}>
-  <SettingsSection
-              title={t.foldersTitle}
-              description={t.foldersDescription}
-            >
-              <div className={styles.grid}>
-                {FOLDER_FIELDS.map(({ kind, label }) => (
-                  <TextField
-                    key={kind}
-                    label={label}
-                    value={form.folders[kind]}
-                    onChange={(value) => patch({ folders: { ...form.folders, [kind]: value } })}
-                    mono
-                    error={errors[`folders.${kind}`]}
-                  />
-                ))}
-              </div>
-            </SettingsSection>
+          <SettingsSection title={t.foldersTitle} description={t.foldersDescription}>
+            <div className={styles.grid}>
+              {FOLDER_FIELDS.map(({ kind, label }) => (
+                <TextField
+                  key={kind}
+                  label={label}
+                  value={form.folders[kind]}
+                  onChange={(value) => patch({ folders: { ...form.folders, [kind]: value } })}
+                  mono
+                  error={errors[`folders.${kind}`]}
+                />
+              ))}
+            </div>
+          </SettingsSection>
 
-  <SettingsSection title={t.ignoredTitle} description={t.ignoredDescription}>
-              <TextField
-                label={t.patterns}
-                value={form.ignore}
-                onChange={(ignore) => patch({ ignore })}
-                multiline
-                rows={4}
-                mono
-                hint={t.patternsHint}
-              />
-            </SettingsSection>
+          <SettingsSection title={t.ignoredTitle} description={t.ignoredDescription}>
+            <TextField
+              label={t.patterns}
+              value={form.ignore}
+              onChange={(ignore) => patch({ ignore })}
+              multiline
+              rows={4}
+              mono
+              hint={t.patternsHint}
+            />
+          </SettingsSection>
 
           <SettingsSection title={t.numbersTitle} description={t.numbersDescription}>
             <div className={styles.grid}>
