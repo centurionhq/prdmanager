@@ -2,7 +2,7 @@
  * `/o/:orgSlug/p/:projectSlug/ajustes/general` (SDD-013 §"Shell y router", SDD-189, WO-1404): the project's
  * identity (read-only), «Repositorio y commits», one triage choice and a folded «Avanzado» with the folders per
  * document kind, the ignore patterns and the four triage numbers. What another process decides (grandfathered
- * documents, GitHub ids, hash algorithm) is not shown; GitHub appears only as connected or not.
+ * documents, GitHub ids, hash algorithm) is not shown; GitHub appears as connected (and which repository) or not.
  *
  * The form's rules live in `lib/project-settings-form.ts` and mirror `projectSettingsSchema`. The PATCH is a total
  * replacement (`updateProjectSettings`, SDD-006 / WO-107), so the request always carries the COMPLETE settings
@@ -98,7 +98,7 @@ export function AjustesGeneral(): ReactElement {
         <SettingsSection title={t.repositoryTitle} description={t.repositoryDescription}>
           <ReadOnlyField
             label={t.github}
-            value={form.githubRepository === '' ? t.notConnected : t.connected}
+            value={form.githubRepository === '' ? t.notConnected : `${t.connected}: ${form.githubRepository}`}
             hint={t.githubHint}
           />
           <TextField

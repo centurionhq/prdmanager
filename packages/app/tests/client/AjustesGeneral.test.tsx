@@ -181,10 +181,10 @@ describe('AjustesGeneral', () => {
     }
   });
 
-  it('shows GitHub only as connected or not, and nothing another process decides', () => {
+  it('shows which GitHub repository is connected, and nothing another process decides', () => {
     renderAjustesGeneral();
 
-    expect(screen.getByText('Conectado')).toBeTruthy();
+    expect(screen.getByText('Conectado: acme/web')).toBeTruthy();
     expect(screen.queryByText('acme/web')).toBeNull();
     expect(screen.queryByText('Lo que decide otro proceso')).toBeNull();
     expect(screen.queryByText('Documentos exentos del baseline')).toBeNull();
