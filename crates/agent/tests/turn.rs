@@ -394,3 +394,86 @@ async fn a_turn_the_provider_failed_is_saved_as_an_error_with_what_was_said() {
         assert_eq!(messages.last().unwrap().content, text);
     }
 }
+
+/// Keeps what it was sent.
+#[derive(Default)]
+struct Sent(Mutex<Vec<Message>>);
+
+impl Llm for Sent {
+    async fn stream_chat(
+        &self,
+        request: ChatRequest<'_>,
+        _: &Signal,
+        emit: &mut (dyn FnMut(LlmEvent) + Send),
+    ) {
+        *self.0.lock().unwrap() = request.messages.to_vec();
+        answer().into_iter().for_each(emit);
+    }
+}
+
+/// A saved edit of `id`, with how it went.
+fn edited(id: &str, ok: bool) -> [Message; 2] {
+    let text = "x".repeat(600);
+    let mut asked = Message::assistant("");
+    asked.tool_calls.push(ToolCall {
+        id: id.into(),
+        name: "edit_draft".into(),
+        arguments_json: json!({"summary": "s", "edits": [{"section": "A", "replacement": text}]})
+            .to_string(),
+    });
+    let mut result = Message::new(Role::Tool, "{}");
+    result.tool_call_id = Some(id.into());
+    result.tool_ok = Some(ok);
+    [asked, result]
+}
+
+#[tokio::test]
+async fn a_saved_edit_that_was_applied_is_resent_without_its_text() {
+    let llm = Sent::default();
+    let book = Book::default();
+    let tools = Echo::new();
+    let turns = Turns::default();
+    let (_guard, signal) = guard_signal(&turns);
+    let deps = TurnDeps {
+        llm: &llm,
+        tools: &tools,
+        hooks: &Route,
+        quota: &book,
+        transcript: &book,
+        caller: Caller::default(),
+        model: None,
+        reservation_tokens: 160_000,
+        limits: Limits::default(),
+        reasoning_effort: None,
+        signal,
+        side: Meter::default(),
+    };
+    let prior = [edited("ok", true), edited("no", false)].concat();
+    let turn = Prepared {
+        prior,
+        ..prepared()
+    };
+    let ready = begin_turn(deps, async { Ok::<_, ()>(turn) }).await;
+    ready
+        .unwrap_or_else(|_| panic!("the turn begins"))
+        .run(&mut |_| {})
+        .await;
+
+    let sent = llm.0.lock().unwrap();
+    let arguments: Vec<Value> = sent
+        .iter()
+        .flat_map(|m| &m.tool_calls)
+        .map(|call| serde_json::from_str(&call.arguments_json).unwrap())
+        .collect();
+    assert_eq!(
+        arguments[0]["edits"][0],
+        json!({"section": "A", "omittedFromHistory": {"replacement": 600}})
+    );
+    assert_eq!(
+        arguments[1]["edits"][0]["replacement"]
+            .as_str()
+            .unwrap()
+            .len(),
+        600
+    );
+}

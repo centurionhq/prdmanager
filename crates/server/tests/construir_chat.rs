@@ -274,3 +274,30 @@ async fn the_turn_says_how_the_job_of_each_design_stands() {
     assert!(block.contains("is available"), "{block}");
     assert!(block.contains("attached no design"), "{block}");
 }
+
+/// 60 exchanges said before: more than what is read and more than what is resent.
+const LONG: &str = r"
+INSERT INTO agent_messages (org_id, conversation_id, seq, role, content, created_at)
+  SELECT 'o1', id, n, (CASE WHEN n % 2 = 1 THEN 'user' ELSE 'assistant' END)::agent_message_role,
+         'mensaje ' || n, now()
+  FROM agent_conversations, generate_series(1, 121) n;
+";
+
+#[tokio::test]
+#[ignore = "needs Postgres, FalkorDB and node"]
+async fn the_head_of_a_long_conversation_stays_put_from_one_turn_to_the_next() {
+    let setup = gateway().await;
+    let conversation = conversation(&setup).await;
+    sqlx::raw_sql(LONG).execute(&setup.pool).await.unwrap();
+
+    turn(&setup, &conversation, &json!({ "message": "una" })).await;
+    turn(&setup, &conversation, &json!({ "message": "otra" })).await;
+
+    let asked = setup.model.asked.lock().unwrap();
+    let head = |call: &Value| call["messages"].as_array().unwrap()[..6].to_vec();
+    assert_eq!(head(&asked[0]), head(&asked[1]));
+    assert!(head(&asked[0])[1]["content"]
+        .as_str()
+        .unwrap()
+        .starts_with("[Resumen de "));
+}

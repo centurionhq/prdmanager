@@ -16,8 +16,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use prdm_agent::{
-    begin_turn, sse_frame, Caller, Event, FinishReason, Hooks, Limits, Message, Meter, Metered,
-    Prepared, Signal, Tools as _, Transcript as _, TurnDeps, TurnGuard,
+    begin_turn, history::ResendStep, sse_frame, Caller, Event, FinishReason, Hooks, Limits,
+    Message, Meter, Metered, Prepared, Signal, Tools as _, Transcript as _, TurnDeps, TurnGuard,
 };
 use serde_json::{json, Value};
 use tokio::sync::{mpsc, oneshot};
@@ -42,6 +42,12 @@ use crate::{
     livedoc::Doc,
     quotas,
     state::AppState,
+};
+
+/// How far the cut of a long conversation moves at a time, so that its head stays in the cache.
+const RESEND_STEP: ResendStep = ResendStep {
+    tokens: 25_000,
+    messages: 16,
 };
 
 /// What the person sent.
@@ -524,6 +530,7 @@ async fn run(
     let limits = Limits {
         max_completion_tokens: prdm_agent::deepseek::MAX_OUTPUT_TOKENS,
         max_continuations: routes::MAX_CONTINUATIONS,
+        resend_step: Some(RESEND_STEP),
         continue_instruction: routes::CONTINUE_INSTRUCTION.into(),
         ..Limits::default()
     };

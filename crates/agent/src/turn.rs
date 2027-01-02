@@ -138,6 +138,8 @@ fn replayed(row: Message) -> Message {
         .collect();
     message.tool_call_id = row.tool_call_id;
     message.name = row.name;
+    // A call that failed keeps its arguments when the history is resent.
+    message.tool_ok = row.tool_ok;
     message.reasoning_content = row.reasoning_content;
     message
 }
