@@ -555,4 +555,22 @@ async fn screens_remade_have_to_be_written() {
     let code = queue.find(job.id).await.unwrap().unwrap().error_code;
     assert_eq!(code.as_deref(), Some("no_changes"));
     assert!(events.iter().all(|e| e["type"] != "screen_done"));
+
+    // Remaking two screens, the second fails for good: the old one is no reason to deliver.
+    let job = again(&queue, first.design_id).await;
+    let patched = calls(
+        "patch_design_file",
+        &json!({ "path": "index.html", "expectedText": "abiertos", "replacement": "nuevos" }),
+    );
+    let mut answers = vec![
+        plans_screens(&["index.html", "detail.html"]),
+        patched,
+        says("done"),
+    ];
+    answers.extend((0..6).map(|_| fails()));
+    answers.push(says(VERDICT));
+    let (status, events) = run(&pool, &queue, job.id, &scripted(answers), None).await;
+    assert_eq!(status, "failed", "{events:?}");
+    let code = queue.find(job.id).await.unwrap().unwrap().error_code;
+    assert_eq!(code.as_deref(), Some("llm_error"));
 }

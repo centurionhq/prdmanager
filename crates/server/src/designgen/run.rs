@@ -441,10 +441,16 @@ impl<L: Llm> Run<L> {
         }
         let latest = revisions.first().map(|r| r.number);
         if deliver {
+            let before = match revisions.iter().find(|r| r.number == first - 1) {
+                Some(revision) => data::files_of(pool, org, design, revision).await?,
+                None => BTreeMap::new(),
+            };
             for revision in &written {
                 let files = data::files_of(pool, org, design, revision).await?;
-                // A planned design is delivered only with all its screens.
-                if !self.issues(&files, self.planned_screens()).is_empty() {
+                // A planned design is delivered only with all its screens, each made by this job.
+                if !self.issues(&files, self.planned_screens()).is_empty()
+                    || !self.all_made(&files, &before)
+                {
                     continue;
                 }
                 if Some(revision.number) != latest {
@@ -483,6 +489,23 @@ impl<L: Llm> Run<L> {
             }
         }
         Ok(false)
+    }
+
+    /// Whether every planned screen was made by this job: a new one by being there, one that was there
+    /// before only once its turn was finished, and changed.
+    fn all_made(
+        &self,
+        files: &BTreeMap<String, String>,
+        before: &BTreeMap<String, String>,
+    ) -> bool {
+        self.planned_screens()
+            .iter()
+            .enumerate()
+            .all(|(at, screen)| {
+                before.get(&screen.path).is_none_or(|old| {
+                    self.done.contains(&at) && files.get(&screen.path) != Some(old)
+                })
+            })
     }
 
     /// Whether a complete version was delivered; a salvage that is refused leaves the job as it ended.
