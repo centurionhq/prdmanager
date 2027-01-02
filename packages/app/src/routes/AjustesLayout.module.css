@@ -1,23 +1,36 @@
+/* The menu is a column of its own, full height, next to the app sidebar: the shell gives up its padding. */
 .page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
+  flex: 1;
+  display: grid;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  min-height: 100%;
 }
 
-.layout {
-  display: grid;
-  grid-template-columns: 240px minmax(0, 1fr);
-  gap: var(--space-8);
-  align-items: start;
+.menu {
+  background: var(--superficie);
+  border-right: var(--rule);
 }
 
 .section {
   min-width: 0;
+  width: 100%;
+  max-width: 70rem;
+  padding: var(--space-8) var(--space-8) var(--space-12);
 }
 
-@media (max-width: 767px) {
-  .layout {
+/* Two columns of navigation do not fit on a narrow screen: the menu goes on top. */
+@media (max-width: 1023px) {
+  .page {
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-4);
+    align-content: start;
+  }
+
+  .menu {
+    border-right: 0;
+    border-bottom: var(--rule);
+  }
+
+  .section {
+    padding: var(--space-4) var(--space-4) var(--space-8);
   }
 }

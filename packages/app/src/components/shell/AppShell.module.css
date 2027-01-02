@@ -10,6 +10,12 @@
   padding: var(--space-6) var(--space-8);
 }
 
+.main:has(> [data-full-bleed]) {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+}
+
 .main:focus-visible {
   box-shadow: none;
 }
@@ -40,5 +46,9 @@
 
   .main {
     padding: var(--space-4);
+  }
+
+  .main:has(> [data-full-bleed]) {
+    padding: 0;
   }
 }

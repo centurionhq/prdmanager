@@ -62,11 +62,10 @@ function labelsOf(title: string): (string | null)[] {
 const PROJECT_DESTINATIONS = ['General', 'Miembros', 'Tokens de CI', 'Auditoría'];
 
 describe('AjustesLayout', () => {
-  it('renders the project/org header, sub-nav and the active screen', () => {
+  it('draws the menu and the active screen, with no page header of its own', () => {
     renderLayout('/o/acme/p/web/ajustes/general');
 
-    expect(screen.getByRole('heading', { name: 'Ajustes' })).toBeTruthy();
-    expect(screen.getByText('Proyecto Web, organización Acme')).toBeTruthy();
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
     expect(screen.getByRole('navigation', { name: 'Ajustes' })).toBeTruthy();
     expect(screen.getByRole('link', { name: 'Miembros' })).toBeTruthy();
     expect(screen.getByText('pantalla general')).toBeTruthy();

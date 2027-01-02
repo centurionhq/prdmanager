@@ -39,6 +39,7 @@ export const ajustesMessages = defineMessages({
         broad: { title: 'Más amplio', description: 'Enlaza también con parecidos parciales, así que quedan menos casos por revisar. Puede enlazar mal; conviene mirar la bandeja seguido.' },
       },
       customTriage: 'Personalizado: los números de «Avanzado» no coinciden con ninguna de estas opciones y se guardan como están.',
+      chosen: 'Elegida',
       advancedTitle: 'Avanzado',
       advancedDescription: 'Carpetas por tipo de documento, archivos ignorados y los cuatro números del triage.',
       foldersTitle: 'Carpetas por tipo de documento',
@@ -59,9 +60,6 @@ export const ajustesMessages = defineMessages({
       minTermsHint: 'Cuántos términos del texto tiene que compartir el candidato para confirmar el enlace. Más alto = más exigente.',
       saved: 'Guardado.',
       save: 'Guardar cambios',
-    },
-    layout: {
-      subtitle: (project: string, org: string) => `Proyecto ${project}, organización ${org}`,
     },
     membersDocumentTitle: 'Ajustes · miembros',
     profile: {
@@ -130,6 +128,7 @@ export const ajustesMessages = defineMessages({
         broad: { title: 'Broader', description: 'Also links partial matches, so fewer cases are left to review. It can link wrongly; check the inbox often.' },
       },
       customTriage: 'Custom: the numbers under “Advanced” match none of these choices and are saved as they are.',
+      chosen: 'Chosen',
       advancedTitle: 'Advanced',
       advancedDescription: 'Folders by document type, ignored files and the four triage numbers.',
       foldersTitle: 'Folders by document type',
@@ -150,9 +149,6 @@ export const ajustesMessages = defineMessages({
       minTermsHint: 'How many of the text’s terms the candidate must share to confirm the link. Higher = stricter.',
       saved: 'Saved.',
       save: 'Save changes',
-    },
-    layout: {
-      subtitle: (project, org) => `Project ${project}, organization ${org}`,
     },
     membersDocumentTitle: 'Settings · members',
     profile: {
@@ -221,6 +217,7 @@ export const ajustesMessages = defineMessages({
         broad: { title: '更宽松', description: '部分匹配也会关联，需要人工查看的更少。可能关联错误，请经常查看收件箱。' },
       },
       customTriage: '自定义：“高级”中的数值与以上任一选项都不一致，将按原样保存。',
+      chosen: '已选',
       advancedTitle: '高级',
       advancedDescription: '各文档类型的文件夹、忽略的文件和分类的四个数值。',
       foldersTitle: '各文档类型的文件夹',
@@ -241,9 +238,6 @@ export const ajustesMessages = defineMessages({
       minTermsHint: '候选项需与文本共有多少个词语才能确认关联。数值越高越严格。',
       saved: '已保存。',
       save: '保存更改',
-    },
-    layout: {
-      subtitle: (project, org) => `项目 ${project}，组织 ${org}`,
     },
     membersDocumentTitle: '设置 · 成员',
     profile: {

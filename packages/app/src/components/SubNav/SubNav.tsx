@@ -24,6 +24,8 @@ export interface SubNavGroup {
 export interface SubNavProps {
   /** Accessible name of the navigation landmark. */
   readonly label: string;
+  /** Visible title above the groups. */
+  readonly heading?: string;
   readonly groups: readonly SubNavGroup[];
 }
 
@@ -31,11 +33,16 @@ function linkClassName({ isActive }: { readonly isActive: boolean }): string {
   return [styles.link, isActive ? styles.active : null].filter((value): value is string => Boolean(value)).join(' ');
 }
 
-export function SubNav({ label, groups }: SubNavProps): ReactElement {
+export function SubNav({ label, heading, groups }: SubNavProps): ReactElement {
   const idPrefix = useId();
 
   return (
     <nav aria-label={label} className={styles.nav}>
+      {heading ? (
+        <p className={styles.heading} aria-hidden="true">
+          {heading}
+        </p>
+      ) : null}
       {groups
         .filter((group) => group.items.length > 0)
         .map((group, index) => {

@@ -9,7 +9,6 @@ import { getProjectsOverview } from '../api/client.js';
 import { PROJECT_PARAM } from '../components/SettingsNav/account-path.js';
 import { AjustesFrame } from './AjustesFrame.js';
 import { useOrgShellContext } from './OrgShell.js';
-import { ajustesMessages } from './ajustes.messages.js';
 
 export function AjustesCuentaLayout(): ReactElement {
   const context = useOrgShellContext();
@@ -39,7 +38,6 @@ export function AjustesCuentaLayout(): ReactElement {
     <AjustesFrame
       orgSlug={orgSlug}
       project={project ? { slug: project.slug, subject: { orgRole: currentOrg.role, projectRole } } : undefined}
-      subtitle={project ? ajustesMessages().layout.subtitle(project.name, currentOrg.name) : undefined}
     >
       <Outlet context={context} />
     </AjustesFrame>
