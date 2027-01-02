@@ -101,6 +101,16 @@ fn fails() -> Vec<LlmEvent> {
     }]
 }
 
+fn plans() -> Vec<LlmEvent> {
+    calls(
+        "save_design_plan",
+        &json!({
+            "screens": [{ "path": "index.html", "title": "Ordenes", "content": "La lista" }],
+            "states": ["Abierta"], "css": "h1{margin:0}",
+        }),
+    )
+}
+
 fn loads() -> Vec<LlmEvent> {
     calls("load_skill", &json!({ "skill": "dashboard" }))
 }
@@ -112,18 +122,21 @@ fn creates(content: &str) -> Vec<LlmEvent> {
     )
 }
 
-async fn queued(queue: &Queue, request: Value) -> Job {
-    let design = NewDesign::new(Uuid::from_u128(1), "Orders", "web_prototype", "u");
-    let limit = Limit {
+fn limit() -> Limit<'static> {
+    Limit {
         since: chrono::Utc::now() - chrono::Duration::hours(1),
         max: 100,
         max_queued: Some(5),
         one_active_per_design: true,
         request_format: None,
         except_format: None,
-    };
+    }
+}
+
+async fn queued(queue: &Queue, request: Value) -> Job {
+    let design = NewDesign::new(Uuid::from_u128(1), "Orders", "web_prototype", "u");
     queue
-        .create_with_new_design(&design, &request, "u", &limit)
+        .create_with_new_design(&design, &request, "u", &limit())
         .await
         .unwrap()
         .unwrap()
@@ -196,6 +209,19 @@ async fn file(pool: &PgPool, design: Uuid) -> Option<String> {
         .map(|file| file.content)
 }
 
+async fn contract(pool: &PgPool, design: Uuid) -> Value {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.org_id', 'o1', true)")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query_scalar("SELECT contract FROM design_projects WHERE id = $1")
+        .bind(design)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap()
+}
+
 fn scripted(answers: Vec<Vec<LlmEvent>>) -> Arc<Scripted> {
     let llm = Scripted::default();
     llm.answers.lock().unwrap().extend(answers);
@@ -214,6 +240,7 @@ async fn the_life_of_design_jobs() {
     // Corrected, reviewed and charged.
     let job = queued(&queue, brief.clone()).await;
     let llm = scripted(vec![
+        plans(),
         says("done"),
         loads(),
         creates(PAGE),
@@ -223,15 +250,17 @@ async fn the_life_of_design_jobs() {
     let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
     assert_eq!(status, "succeeded", "{events:?}");
     let of = |kind: &str| events.iter().filter(|e| e["type"] == kind).count();
-    assert_eq!(of("usage"), 5, "{events:?}");
+    assert_eq!(of("usage"), 6, "{events:?}");
     assert!(of("checkpoint") > 0 && of("progress") > 0, "{events:?}");
     let critique = events.iter().find(|e| e["type"] == "critique").unwrap();
     assert_eq!(critique["passed"], true);
-    assert!(llm.asked.lock().unwrap()[1].contains("no_screen"));
+    assert!(llm.asked.lock().unwrap()[1].contains("design_contract"));
+    assert!(llm.asked.lock().unwrap()[2].contains("no_screen"));
 
     // A model that fails: the next attempt goes on from what was stored.
     let job = queued(&queue, brief.clone()).await;
     let llm = scripted(vec![
+        plans(),
         loads(),
         creates(PAGE),
         fails(),
@@ -241,18 +270,19 @@ async fn the_life_of_design_jobs() {
     ]);
     let (status, events) = run(&pool, &queue, job.id, &llm, None).await;
     assert_eq!(status, "succeeded", "{events:?}");
-    let resumed = llm.asked.lock().unwrap()[4].clone();
+    let resumed = llm.asked.lock().unwrap()[5].clone();
     assert!(resumed.contains("This job was interrupted"), "{resumed}");
     assert!(resumed.contains("create_design_file"), "{resumed}");
 
     // Cancelled with a screen half written: it is taken back.
     let job = queued(&queue, brief.clone()).await;
     let llm = scripted(vec![
+        plans(),
         loads(),
         creates("<!doctype html><html><body>"),
         vec![],
     ]);
-    let (status, events) = run(&pool, &queue, job.id, &llm, Some(3)).await;
+    let (status, events) = run(&pool, &queue, job.id, &llm, Some(4)).await;
     assert_eq!(status, "cancelled", "{events:?}");
     assert_eq!(file(&pool, job.design_id).await, None);
 
@@ -262,7 +292,7 @@ async fn the_life_of_design_jobs() {
         "patch_design_file",
         &json!({ "path": "index.html", "expectedText": "</html>", "replacement": "" }),
     );
-    let mut answers = vec![loads(), creates(PAGE), broke];
+    let mut answers = vec![plans(), loads(), creates(PAGE), broke];
     answers.extend((0..6).map(|_| fails()));
     answers.push(says(VERDICT));
     let (status, events) = run(&pool, &queue, job.id, &scripted(answers), None).await;
@@ -290,8 +320,41 @@ async fn the_life_of_design_jobs() {
     assert_eq!(code.as_deref(), Some("output_cut_twice"));
     assert_eq!(
         *llm.efforts.lock().unwrap(),
-        [Some(ReasoningEffort::Low), Some(ReasoningEffort::None)]
+        [Some(ReasoningEffort::High), Some(ReasoningEffort::None)]
     );
+
+    // A later request on a design reads its contract and only adds to it.
+    let more = queued(&queue, json!({ "brief": "Orders" })).await;
+    let llm = scripted(vec![
+        plans(),
+        loads(),
+        creates(PAGE),
+        says("done"),
+        says(VERDICT),
+    ]);
+    let (status, _) = run(&pool, &queue, more.id, &llm, None).await;
+    assert_eq!(status, "succeeded");
+    let add = NewJob::new(more.design_id, json!({ "brief": "Add the detail" }), "u");
+    let added = queue.create(&add, &limit()).await.unwrap().unwrap();
+    let second = calls(
+        "save_design_plan",
+        &json!({
+            "screens": [{ "path": "detail.html", "title": "Detalle", "content": "Una" }],
+            "states": ["abierta", "Cerrada"], "css": "h1{margin:1px}",
+        }),
+    );
+    let detail = calls(
+        "create_design_file",
+        &json!({ "path": "detail.html", "content": PAGE }),
+    );
+    let llm = scripted(vec![second, loads(), detail, says("done"), says(VERDICT)]);
+    let (status, events) = run(&pool, &queue, added.id, &llm, None).await;
+    assert_eq!(status, "succeeded", "{events:?}");
+    assert!(llm.asked.lock().unwrap()[0].contains("h1{margin:0}"));
+    let contract = contract(&pool, more.design_id).await;
+    assert_eq!(contract["states"], json!(["Abierta", "Cerrada"]));
+    assert_eq!(contract["css"], "h1{margin:0}");
+    assert_eq!(contract["screens"].as_array().map(Vec::len), Some(2));
 
     // A comment sent with the request is resolved when the designer says so.
     let store = DesignStore::new(pool.clone(), "o1", Arc::new(NativeScreens));
@@ -320,15 +383,7 @@ async fn the_life_of_design_jobs() {
         json!({ "brief": "Comments", "change": true, "commentIds": [comment] }),
         "u",
     );
-    let limit = Limit {
-        since: chrono::Utc::now() - chrono::Duration::hours(1),
-        max: 100,
-        max_queued: Some(5),
-        one_active_per_design: true,
-        request_format: None,
-        except_format: None,
-    };
-    let job = queue.create(&again, &limit).await.unwrap().unwrap();
+    let job = queue.create(&again, &limit()).await.unwrap().unwrap();
     let llm = scripted(vec![
         loads(),
         calls(

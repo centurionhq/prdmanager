@@ -26,6 +26,7 @@ use super::{
     content::{self, System},
     data,
     model::{Progress, Recorded},
+    plan::Contract,
     prompt,
     run::Run,
     tools::{JobTools, Scope, Skills},
@@ -221,6 +222,7 @@ struct Design {
     title: String,
     kind: String,
     revision: i32,
+    contract: Option<Value>,
     section_anchor: Option<String>,
     conversation_id: Option<Uuid>,
     document_id: Option<Uuid>,
@@ -321,7 +323,7 @@ async fn load_design(pool: &PgPool, org: &str, design: Uuid) -> Result<Design, J
     let mut tx = crate::store::tenant(pool, org).await.map_err(internal)?;
     let found: Option<Design> = sqlx::query_as(
         "SELECT d.project_id, d.title, d.kind::text AS kind, d.revision, d.section_anchor, \
-         d.conversation_id, d.document_id, p.name, p.slug \
+         d.conversation_id, d.document_id, d.contract, p.name, p.slug \
          FROM design_projects d JOIN projects p ON p.id = d.project_id WHERE d.id = $1",
     )
     .bind(design)
@@ -329,6 +331,14 @@ async fn load_design(pool: &PgPool, org: &str, design: Uuid) -> Result<Design, J
     .await
     .map_err(internal)?;
     found.ok_or_else(|| failure("invalid_request"))
+}
+
+/// The request followed by the contract the screens keep to.
+pub(super) fn with_contract(ask: &str, contract: &Contract) -> String {
+    match contract.for_model() {
+        Some(contract) => format!("{ask}\n\n{contract}"),
+        None => ask.to_owned(),
+    }
 }
 
 /// The request as the designer reads it: the brief, the comments sent with it and what is locked.
@@ -419,6 +429,11 @@ async fn prepare<L: Llm>(
     let store = DesignStore::new(pool.clone(), &org, Arc::new(NativeScreens));
     let locks = store.list_locks(job.design_id).await.map_err(internal)?;
     let ask = request_text(asked.change, &about, block, &locks);
+    // A contract that cannot be read is as none: the job goes on.
+    let contract: Contract = design
+        .contract
+        .and_then(|value| serde_json::from_value(value).ok())
+        .unwrap_or_default();
     let colors = system.as_ref().map_or_else(Vec::new, System::colors);
     let rules = [
         Some(Skills::anti_generic()),
@@ -467,8 +482,11 @@ async fn prepare<L: Llm>(
         messages: vec![
             Message::system(composed.system_prompt),
             Message::user(composed.turn_context),
-            Message::user(ask),
+            Message::user(with_contract(&ask, &contract)),
         ],
+        ask,
+        contract,
+        plan: None,
         colors,
         about,
         rules,

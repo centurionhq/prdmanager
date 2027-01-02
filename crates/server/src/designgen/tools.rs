@@ -13,7 +13,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{content::System, data};
+use super::{content::System, data, plan::PLAN_TOOL};
 use crate::{
     agent::{document, schema},
     design::{
@@ -46,6 +46,29 @@ static DEFINITIONS: LazyLock<Vec<Definition>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../../shared/design-job-tools.json"))
         .expect("design-job-tools.json is generated")
 });
+
+fn spec(d: &Definition) -> ToolSpec {
+    ToolSpec {
+        definition: ToolDefinition {
+            name: d.name.clone(),
+            description: d.description.clone(),
+            parameters: d.parameters.clone(),
+        },
+        writes: d.writes,
+        // A saved plan ends its call: nothing more is asked of the planner.
+        terminal: d.name == PLAN_TOOL,
+        max_output_bytes: d.max_output_bytes,
+    }
+}
+
+/// What the planning call may do.
+pub(crate) fn plan_specs() -> Vec<ToolSpec> {
+    DEFINITIONS
+        .iter()
+        .filter(|d| d.name == PLAN_TOOL || d.name == "read_document")
+        .map(spec)
+        .collect()
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -258,18 +281,10 @@ impl JobTools {
     ) -> Self {
         let specs = DEFINITIONS
             .iter()
+            .filter(|d| d.name != PLAN_TOOL)
             .filter(|d| d.name != "read_document" || scope.document.is_some())
             .filter(|d| d.name != "report_resolved_comments" || !comments.is_empty())
-            .map(|d| ToolSpec {
-                definition: ToolDefinition {
-                    name: d.name.clone(),
-                    description: d.description.clone(),
-                    parameters: d.parameters.clone(),
-                },
-                writes: d.writes,
-                terminal: false,
-                max_output_bytes: d.max_output_bytes,
-            })
+            .map(spec)
             .collect();
         Self {
             pool,

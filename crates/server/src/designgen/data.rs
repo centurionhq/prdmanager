@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use serde_json::Value;
 use sqlx::{types::Json, PgPool};
 use uuid::Uuid;
 
@@ -88,6 +89,22 @@ pub(crate) async fn revisions(
     .bind(job)
     .fetch_all(&mut *tx)
     .await
+}
+
+/// Saves what the screens share with the design.
+pub(crate) async fn save_contract(
+    pool: &PgPool,
+    org: &str,
+    design: Uuid,
+    contract: &Value,
+) -> sqlx::Result<()> {
+    let mut tx = tenant(pool, org).await?;
+    sqlx::query("UPDATE design_projects SET contract = $2 WHERE id = $1")
+        .bind(design)
+        .bind(contract)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await
 }
 
 pub(crate) async fn current_revision(pool: &PgPool, org: &str, design: Uuid) -> sqlx::Result<i32> {
