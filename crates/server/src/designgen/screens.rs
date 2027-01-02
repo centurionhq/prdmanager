@@ -118,6 +118,7 @@ impl<L: Llm> Run<L> {
         let screens = self.planned_screens().to_vec();
         let of = screens.len();
         let fit = self.fit_screens().await?;
+        self.llm.say(|progress| progress.screens = Some(of)).await;
         for (at, screen) in screens.into_iter().enumerate().take(fit) {
             if self.done.contains(&at) {
                 continue;
@@ -129,7 +130,13 @@ impl<L: Llm> Run<L> {
             }
             let ask = self.screen_ask(at, &screen);
             self.open_segment(Some(at), ask);
-            self.report(2, &format!("Escribiendo {}", screen.path))
+            let label = format!("Escribiendo {}", screen.path);
+            self.llm
+                .say(|progress| {
+                    progress.screen = Some(at + 1);
+                    progress.file = Some(screen.path.clone());
+                    progress.at(2, "screen", &label);
+                })
                 .await;
             let path = screen.path.clone();
             let made = self
@@ -169,11 +176,19 @@ impl<L: Llm> Run<L> {
             .map_err(super::job::internal)?;
         let ask = self.whole_ask();
         self.open_segment(Some(of), ask);
+        self.llm
+            .say(|progress| {
+                progress.screen = None;
+                progress.file = None;
+                progress.at(3, "checking", "Revisando");
+            })
+            .await;
         let checked = self.check(&Stage::Whole, false, base).await?;
         if checked.is_clean() {
             return Ok(Outcome::new(charged, None, Vec::new()));
         }
         self.messages.push(Message::user(checked.correction()));
+        self.report(3, "screen", "Corrigiendo lo observado").await;
         let mut made = self
             .generate(&Stage::Whole, false, base, self.left_of_total(charged))
             .await?;

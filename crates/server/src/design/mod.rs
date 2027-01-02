@@ -22,6 +22,7 @@ mod import_routes;
 mod imports;
 mod job_events;
 mod job_routes;
+mod job_written;
 pub mod limits;
 mod locks;
 pub(crate) mod mcp;

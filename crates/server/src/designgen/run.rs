@@ -19,7 +19,7 @@ use super::{
         failure, internal, with_contract, Critique, PassOptions, Request, CHECKPOINT,
         MAX_CONTINUATIONS, MAX_CORRECTIONS, MAX_ITERATIONS, PINNED, REPLAYED, STEPS, WRAP_UP_NOTE,
     },
-    model::{resendable, Progress, Recorded, Store},
+    model::{resendable, Recorded, Store},
     plan::{Contract, Plan, PLAN_EVENT},
     screens::{Stage, SCREEN_DONE_EVENT},
     tools::JobTools,
@@ -57,7 +57,6 @@ pub(super) struct Run<L> {
     pub(super) job: Job,
     /// How many messages after the pinned ones are stored.
     pub(super) saved: AtomicUsize,
-    pub(super) progress: Progress,
     /// The step the job is in, said with each call and in the log.
     pub(super) phase: &'static str,
     /// How many corrections the current pass is: 0 for the first.
@@ -133,10 +132,19 @@ impl<L: Llm> Run<L> {
             .map_err(internal)
     }
 
-    pub(super) async fn report(&mut self, step: u32, label: &str) {
-        self.progress
-            .report(&self.queue, self.job.id, step, label)
+    pub(super) async fn report(&self, step: u32, phase: &'static str, label: &str) {
+        self.llm
+            .say(|progress| progress.at(step, phase, label))
             .await;
+    }
+
+    /// The phase of a pass that writes, as the person is told it.
+    fn writing(&self, change: bool) -> &'static str {
+        match self.phase {
+            "patch" | "critique" => "critique",
+            _ if change => "change",
+            _ => "screen",
+        }
     }
 
     pub(super) async fn save_contract(&self) -> Result<(), JobError> {
@@ -281,21 +289,18 @@ impl<L: Llm> Run<L> {
             })
             .await
         };
-        let (queue, job, progress) = (&self.queue, self.job.id, &mut self.progress);
+        let llm = &self.llm;
         let reading = async move {
             let mut failed = false;
             while let Some(event) = receive.recv().await {
                 match event {
                     Event::Error { .. } => failed = true,
+                    // What it thinks changes nothing of what it is said to be doing.
                     Event::ToolCall { tool_call } => {
-                        let (step, label) = progress.of(&tool_call.name, &tool_call.arguments_json);
-                        progress.report(queue, job, step, &label).await;
-                    }
-                    // A call can think for minutes before it asks for anything.
-                    Event::Reasoning { .. } => {
-                        progress
-                            .report(queue, job, 1, "Pensando el próximo cambio")
-                            .await;
+                        llm.say(|progress| {
+                            progress.call(&tool_call.name, &tool_call.arguments_json);
+                        })
+                        .await;
                     }
                     _ => {}
                 }
@@ -375,7 +380,7 @@ impl<L: Llm> Run<L> {
             if failed && !self.loop_signal.aborted() {
                 return done(Some(JobError::new("llm_error", true)), Vec::new());
             }
-            self.report(3, "Revisando").await;
+            self.report(3, "checking", "Revisando").await;
             let checked = self.check(stage, change, base).await?;
             if checked.is_clean() {
                 return done(None, Vec::new());
@@ -409,6 +414,8 @@ impl<L: Llm> Run<L> {
             }
             correction += 1;
             self.messages.push(Message::user(checked.correction()));
+            let phase = self.writing(change);
+            self.report(2, phase, "Corrigiendo lo observado").await;
         }
     }
 
@@ -538,7 +545,7 @@ impl<L: Llm> Run<L> {
         if !self.try_salvage(deliver).await {
             return Ok(made);
         }
-        self.report(STEPS, "Entregando la última versión completa")
+        self.report(STEPS, "checking", "Entregando la última versión completa")
             .await;
         let findings = self.p0(&self.files().await?);
         Ok(Outcome::new(made.charged, None, findings))
@@ -573,6 +580,12 @@ impl<L: Llm> Run<L> {
             with_contract(&self.ask, &self.contract)
         };
         self.open_segment(None, ask);
+        let (phase, label) = if change {
+            ("change", "Aplicando el cambio")
+        } else {
+            ("screen", "Preparando el diseño")
+        };
+        self.report(1, phase, label).await;
         let left = self.left_of_total(planning.charged);
         let mut made = self.generate(&Stage::Whole, change, base, left).await?;
         made.charged += planning.charged;

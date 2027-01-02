@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::{
-    requests,
+    job_written, requests,
     routes::{invalid_query, invalid_request, ok, Answer, Call, Stop},
 };
 use crate::{
@@ -39,21 +39,52 @@ pub(super) async fn view(call: &Call, job: &Job) -> Result<Value, Stop> {
         "queuePosition": position, "errorCode": job.error_code, "createdAt": iso(job.created_at),
         "startedAt": job.started_at.map(iso), "finishedAt": job.finished_at.map(iso),
     });
-    if job.status == "running" {
+    let finished = matches!(job.status.as_str(), "succeeded" | "failed" | "cancelled");
+    if job.status == "running" || matches!(job.status.as_str(), "failed" | "cancelled") {
         let event = queue(call).latest_event_of_type(job.id, "progress").await?;
+        // Of a job that stopped, only how far a planned one got.
+        let event = event.filter(|event| !finished || event["screens"].is_u64());
         if let Some(progress) = event.as_ref().and_then(progress) {
             answer["progress"] = progress;
         }
     }
+    let pool = call.state.pool();
+    if job.status == "running" || finished {
+        if let Some((used, budget)) = job_written::usage(pool, &call.access.org_id, job.id).await? {
+            answer["usage"] = json!({ "used": used, "budget": budget });
+        }
+    }
+    if finished {
+        let left = job_written::left(pool, &call.access.org_id, job).await?;
+        answer["saved"] = left.screens.into();
+    }
     Ok(answer)
 }
+
+const PHASES: [&str; 5] = ["planning", "screen", "checking", "critique", "change"];
 
 /// `progressSchema`: what a running job last said of how far it is.
 fn progress(event: &Value) -> Option<Value> {
     let step = event["step"].as_u64()?;
     let total = event["total"].as_u64().filter(|total| *total > 0)?;
     let label = requests::text(&event["label"], 0, 200)?;
-    Some(json!({ "step": step, "total": total, "label": label }))
+    let mut answer = json!({ "step": step, "total": total, "label": label });
+    // A phase the client does not know would break its reading of the whole list.
+    if let Some(phase) = PHASES.iter().find(|phase| event["phase"] == **phase) {
+        answer["phase"] = (*phase).into();
+    }
+    for key in ["screen", "screens"] {
+        if let Some(number) = event[key].as_u64().filter(|number| *number > 0) {
+            answer[key] = number.into();
+        }
+    }
+    if let Some(file) = requests::text(&event["file"], 1, 200) {
+        answer["file"] = file.into();
+    }
+    if event["cut"] == true {
+        answer["cut"] = true.into();
+    }
+    Some(answer)
 }
 
 const LIMIT_REACHED: &str = "this organization has used its daily design jobs";
@@ -245,4 +276,25 @@ pub(super) async fn list(call: &Call) -> Result<Answer, Stop> {
             "design": { "used": design, "limit": call.env.design_tokens },
         },
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn progress_says_only_phases_the_client_knows() {
+        let said = json!({
+            "type": "progress", "step": 2, "total": 3, "label": "x", "phase": "screen",
+            "screen": 1, "screens": 2, "file": "index.html", "cut": true,
+        });
+        let mut expected = said.clone();
+        expected.as_object_mut().unwrap().remove("type");
+        assert_eq!(progress(&said), Some(expected));
+        let other = json!({ "step": 1, "total": 3, "label": "x", "phase": "write" });
+        assert_eq!(
+            progress(&other),
+            Some(json!({ "step": 1, "total": 3, "label": "x" }))
+        );
+    }
 }

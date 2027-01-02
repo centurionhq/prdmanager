@@ -19,6 +19,8 @@ pub(super) const PLAN_FIT_EVENT: &str = "plan_fit";
 /// What the job holds of the day's quota, stored so that an attempt that takes over from a dead process
 /// can give it back. Zero tokens once it was settled.
 pub(super) const RESERVATION_EVENT: &str = "reservation";
+/// What the job may spend over all its attempts, for who follows it (`design/job_written.rs`).
+const TOTAL_EVENT: &str = "job_budget";
 
 /// The closing margins of a budget of one unit: a new screen or a change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -154,12 +156,13 @@ impl<L: Llm> Run<L> {
             // It comes back tomorrow: there is nothing to retry now.
             return Err(failure("quota_exhausted"));
         }
-        self.set_total(prior + self.reservation.tokens);
-        Ok(())
+        self.set_total(prior + self.reservation.tokens).await
     }
 
-    fn set_total(&self, total: u64) {
+    async fn set_total(&self, total: u64) -> Result<(), JobError> {
         self.llm.total.store(total, Ordering::Relaxed);
+        self.emit(&json!({ "type": TOTAL_EVENT, "budget": total }))
+            .await
     }
 
     /// Widens the reservation once the plan says how many screens there are, and says how many of them it
@@ -178,7 +181,7 @@ impl<L: Llm> Run<L> {
             }
             fit -= 1;
         }
-        self.set_total(prior + self.reservation.tokens);
+        self.set_total(prior + self.reservation.tokens).await?;
         if fit < of {
             self.emit(&json!({ "type": PLAN_FIT_EVENT, "screens": of, "fit": fit }))
                 .await?;

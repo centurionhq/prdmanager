@@ -267,6 +267,15 @@ async fn the_life_of_design_jobs() {
     let of = |kind: &str| events.iter().filter(|e| e["type"] == kind).count();
     assert_eq!(of("usage"), 6, "{events:?}");
     assert!(of("checkpoint") > 0 && of("progress") > 0, "{events:?}");
+    let said: Vec<&Value> = events.iter().filter(|e| e["type"] == "progress").collect();
+    let writing = said.iter().find(|e| e["phase"] == "screen").unwrap();
+    assert_eq!(
+        (&writing["screen"], &writing["screens"]),
+        (&json!(1), &json!(1))
+    );
+    assert_eq!(writing["file"], "index.html");
+    let budget = events.iter().find(|e| e["type"] == "job_budget").unwrap();
+    assert_eq!(budget["budget"], 400_000);
     let critique = events.iter().find(|e| e["type"] == "critique").unwrap();
     assert_eq!(critique["passed"], true);
     assert!(llm.asked.lock().unwrap()[1].contains("design_contract"));
@@ -334,6 +343,8 @@ async fn the_life_of_design_jobs() {
     let code = queue.find(short.id).await.unwrap().unwrap().error_code;
     // Planned at high effort; the plan is asked again without reasoning.
     assert_eq!(code.as_deref(), Some("output_cut_twice"));
+    let told = events.iter().find(|e| e["cut"] == true).unwrap();
+    assert_eq!(told["label"], "Planificando las pantallas");
     assert_eq!(
         *llm.efforts.lock().unwrap(),
         [Some(ReasoningEffort::High), Some(ReasoningEffort::None)]

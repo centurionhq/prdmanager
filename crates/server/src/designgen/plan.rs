@@ -313,7 +313,8 @@ impl<L: prdm_agent::Llm> Run<L> {
         budget: u64,
     ) -> Result<(u64, Option<JobError>), JobError> {
         self.phase = "plan";
-        self.report(1, "Planificando las pantallas").await;
+        self.report(1, "planning", "Planificando las pantallas")
+            .await;
         let mut charged = 0;
         for attempt in 0..2 {
             self.attempt = attempt;
